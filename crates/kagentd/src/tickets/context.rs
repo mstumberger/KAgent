@@ -125,9 +125,38 @@ fn flat(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Each answer must be part of a message of the owner in this conversation; the first that is not is returned as the error.
+/// The option of a ticket card that ends the interview (factory.md section 8.3).
+pub const LATER: &str = "Later";
+
+/// The values of one answered `ask_owner` card (a stored, successful result of the tool): the labels he picked and the words he typed.
+/// The questions are not answers. A dismissal or an error has none.
+fn card_values(m: &Message) -> Vec<String> {
+    if m.role != Role::Tool || m.tool_name.as_deref() != Some(kagent_core::ask::ASK_TOOL) || m.is_error {
+        return Vec::new();
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&m.content) else { return Vec::new() };
+    let Some(answers) = v.get("answers").and_then(|a| a.as_object()) else { return Vec::new() };
+    answers
+        .values()
+        .flat_map(|a| match a {
+            serde_json::Value::String(s) => vec![s.clone()],
+            serde_json::Value::Array(l) => l.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// The owner answered a card with `Later` and has written nothing since: the interview is over (factory.md section 8.3).
+pub fn chose_later(messages: &[Message]) -> bool {
+    let Some(at) = messages.iter().rposition(|m| card_values(m).iter().any(|v| v.trim().eq_ignore_ascii_case(LATER))) else { return false };
+    !messages[at + 1..].iter().any(is_owner)
+}
+
+/// Each answer must be part of a message of the owner in this conversation, or be a value of a card he answered (factory.md section 8.2);
+/// the first that is not is returned as the error.
 pub fn verify_answers(messages: &[Message], answers: &[String]) -> Result<Vec<String>, String> {
-    let said: Vec<String> = messages.iter().filter(|m| is_owner(m)).map(|m| flat(&m.content)).collect();
+    let mut said: Vec<String> = messages.iter().filter(|m| is_owner(m)).map(|m| flat(&m.content)).collect();
+    said.extend(messages.iter().flat_map(card_values).map(|v| flat(&v)));
     let mut out = Vec::new();
     for a in answers.iter().map(|a| a.trim()).filter(|a| !a.is_empty()) {
         if !said.iter().any(|s| s.contains(&flat(a))) {
@@ -212,5 +241,37 @@ mod tests {
         assert_eq!(verify_answers(&msgs, &["the project is KAgent".into(), " ".into()]).unwrap(), vec!["the project is KAgent"]);
         assert!(verify_answers(&msgs, &["use ZCode".into()]).is_err(), "a note of the daemon is not the owner");
         assert!(verify_answers(&msgs, &["the project is ZCode".into()]).is_err(), "nor is the assistant's own line");
+    }
+
+    fn card(answers: serde_json::Value) -> Message {
+        let mut c = m(Role::Tool, Via::Text, &serde_json::json!({ "answers": answers }).to_string());
+        c.tool_name = Some("ask_owner".into());
+        c
+    }
+
+    #[test]
+    fn a_card_answer_is_his_word_and_its_question_is_not() {
+        let msgs = vec![m(Role::User, Via::Text, "add this to the list"), card(serde_json::json!({"Which project is it for?": "KAgent", "Done when": ["the cache is small", "no crash"]}))];
+        assert_eq!(verify_answers(&msgs, &["KAgent".into(), "the cache is small".into()]).unwrap(), vec!["KAgent", "the cache is small"]);
+        assert!(verify_answers(&msgs, &["Which project".into()]).is_err(), "the question of a card is the model's text");
+        let mut dismissed = card(serde_json::json!({}));
+        dismissed.content = "the owner did not answer (never mind); go on without it".into();
+        assert!(verify_answers(&[dismissed], &["never mind".into()]).is_err());
+        let mut forged = card(serde_json::json!({"q": "ZCode"}));
+        forged.tool_name = Some("bash".into());
+        assert!(verify_answers(&[forged], &["ZCode".into()]).is_err(), "only the answer of ask_owner counts");
+        let mut failed = card(serde_json::json!({"q": "ZCode"}));
+        failed.is_error = true;
+        assert!(verify_answers(&[failed], &["ZCode".into()]).is_err());
+    }
+
+    #[test]
+    fn later_ends_it_until_the_owner_writes_again() {
+        let later = card(serde_json::json!({"Which project is it for?": "Later"}));
+        let msgs = vec![m(Role::User, Via::Text, "add this"), later.clone()];
+        assert!(chose_later(&msgs));
+        assert!(chose_later(&[msgs.clone(), vec![m(Role::Assistant, Via::Text, "ok")]].concat()), "the assistant's line is not a new wish");
+        assert!(!chose_later(&[msgs, vec![m(Role::User, Via::Text, "actually, add it to KAgent")]].concat()));
+        assert!(!chose_later(&[m(Role::User, Via::Text, "hi")]));
     }
 }

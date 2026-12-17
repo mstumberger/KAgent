@@ -1,7 +1,7 @@
 // One ticket as a row of the list, or as a card of the board.
 import type { KeyboardEvent } from "react";
 import type { Ticket, TState } from "./api";
-import { PRIORITY_LABEL, STATES } from "./model";
+import { PRIORITY_LABEL, STATES, needsText } from "./model";
 import MoveMenu from "./MoveMenu";
 
 interface Props {
@@ -49,6 +49,7 @@ export default function Row({ ticket: t, card = false, selected, project, onOpen
       {t.labels.map((l) => (
         <span key={l} className="tk-label">{l}</span>
       ))}
+      {(t.missing?.length ?? 0) > 0 && <span className="tk-needs" title="The daemon says what is missing; open it to answer">{needsText(t)}</span>}
       {(t.outOfLine?.length ?? 0) > 0 && <span className="tk-ool" title="A linked ticket changed">Out of line ({t.outOfLine?.length})</span>}
       {project && <span className="tk-project">{project}</span>}
       {t.assignee && <span className="tk-assignee" title="Assigned to the owner">me</span>}

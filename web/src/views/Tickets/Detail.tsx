@@ -4,9 +4,11 @@ import { useState, type ReactNode } from "react";
 import Icon from "../../components/Icon";
 import Markdown from "../../components/Markdown";
 import { openSession } from "../../store";
-import { errorMessage, type Change, type Link, type LinkKind, type Ticket, type TState, type Priority } from "./api";
+import { ApiError } from "../../api";
+import { errorMessage, ticketsApi, type Change, type Kind, type Link, type LinkKind, type Missing, type Ticket, type TState, type Priority } from "./api";
 import TicketChanges from "./TicketChanges";
-import { PRIORITIES, PRIORITY_LABEL, STATES, STATE_LABEL } from "./model";
+import { KINDS, PRIORITIES, PRIORITY_LABEL, STATES, STATE_LABEL, needsText } from "./model";
+import Needs from "./Needs";
 import Select from "../../settings/Select";
 import OutOfLine from "./OutOfLine";
 import Related from "./Related";
@@ -25,6 +27,10 @@ interface Props {
   onAlign: (key: string, mark: string, action: "accept" | "dismiss") => Promise<void>;
   onOpenTicket?: (key: string) => void;
   onClose: () => void;
+  /** A move to this state was refused as not ready: the pane opens with its questions (factory.md section 8.4). */
+  need?: { state: TState } | null;
+  /** The questions were answered (or the pane was left): the page forgets the refused move. */
+  onNeedDone?: () => void;
   /** More content under the fields (the Changes tab of the diff view). */
   children?: ReactNode;
 }
@@ -70,8 +76,10 @@ const LINK_KINDS: { id: LinkKind; label: string; hint: string }[] = [
   { id: "blocks", label: "Blocks", hint: "the key of the ticket it blocks" },
 ];
 
-export default function Detail({ ticket: t, siblings, projectName, onChange, onDelete, onAlign, onOpenTicket, onClose, children }: Props) {
+export default function Detail({ ticket: t, siblings, projectName, onChange, onDelete, onAlign, onOpenTicket, onClose, need, onNeedDone, children }: Props) {
   const [error, setError] = useState("");
+  // A change the daemon refused as not ready: what it would need, from the daemon's check of that draft.
+  const [pending, setPending] = useState<{ kind?: Kind; state?: TState; missing: Missing[] } | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [label, setLabel] = useState("");
   const [note, setNote] = useState("");
@@ -82,10 +90,28 @@ export default function Detail({ ticket: t, siblings, projectName, onChange, onD
     try {
       await onChange(t.key, change);
       setError("");
+      setPending(null);
+      onNeedDone?.();
     } catch (e) {
+      if (e instanceof ApiError && e.code === "not_ready") {
+        // Not an error text: the questions, asked of the daemon for this draft.
+        try {
+          const c = await ticketsApi.check({ kind: change.kind ?? t.kind, project: t.project, doneWhen: change.doneWhen ?? t.doneWhen });
+          setPending({ kind: change.kind, state: change.state, missing: c.missing });
+          setError("");
+          return;
+        } catch (e2) {
+          setError(errorMessage(e2));
+          return;
+        }
+      }
       setError(errorMessage(e));
     }
   };
+  // What the pane asks: a change he tried, a move the page was refused, or what the ticket lacks as it stands.
+  const asked: { kind?: Kind; state?: TState; missing: Missing[] } | null = pending ?? (need ? { state: need.state, missing: t.missing ?? [] } : null);
+  const lack = asked?.missing ?? t.missing ?? [];
+  const heading = asked?.state ? `To move it to ${STATE_LABEL[asked.state]}, answer:` : asked?.kind ? `To make it ${KINDS.find((k) => k.id === asked.kind)?.label.toLowerCase() ?? "that"}, answer:` : needsText(t);
   const addLink = () => {
     const value = linkValue.trim();
     if (!value) return;
@@ -121,6 +147,7 @@ export default function Detail({ ticket: t, siblings, projectName, onChange, onD
         <>
       <OutOfLine marks={t.outOfLine ?? []} onAlign={(mark, action) => onAlign(t.key, mark, action)} onOpenTicket={onOpenTicket} />
       <Text id="tk-title" label="Title" value={t.title} onSave={(title) => void save({ title })} />
+      {lack.length > 0 && <Needs key={`${t.key}:${heading}`} heading={heading} missing={lack} extra={{ ...(asked?.kind ? { kind: asked.kind } : {}), ...(asked?.state ? { state: asked.state } : {}) }} onAnswer={save} />}
       <Desk ticket={t} />
       <TimeToday ticketKey={t.key} />
       <Related ticketKey={t.key} stamp={t.updatedAt} />
@@ -130,6 +157,15 @@ export default function Detail({ ticket: t, siblings, projectName, onChange, onD
           <Select id="tk-state" value={t.state} onChange={(e) => void save({ state: e.target.value as TState })}>
             {STATES.map((s) => (
               <option key={s} value={s}>{STATE_LABEL[s]}</option>
+            ))}
+          </Select>
+        </label>
+        <label className="tk-field" htmlFor="tk-kind">
+          <span>Kind</span>
+          <Select id="tk-kind" value={t.kind ?? ""} onChange={(e) => { if (e.target.value) void save({ kind: e.target.value as Kind }); }}>
+            {!t.kind && <option value="">No kind</option>}
+            {KINDS.map((k) => (
+              <option key={k.id} value={k.id}>{k.label}</option>
             ))}
           </Select>
         </label>

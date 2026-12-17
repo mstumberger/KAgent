@@ -590,11 +590,12 @@ Specs: `tickets.md`, `diff.md`, `steering.md`. Same transport, auth and error sh
 
 | Method path | Request | Response |
 |---|---|---|
-| GET `/api/tickets` | query `project` (a path or `inbox`), `state`, `label`, `q` | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}` |
+| GET `/api/tickets` | query `project` (a path or `inbox`), `state`, `label`, `q` | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}`; every Ticket the routes send carries `missing: [{item, question}]` while it is not ready (`factory.md` section 8.3) |
 | POST `/api/tickets` | `{project?, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?}` | `201` Ticket; 400 for a folder that is not one, a limit, a bad field; 409 at 500 tickets |
 | PUT `/api/tickets/:key` | any of those but `project`, and `note?` | Ticket; 404 unknown key |
 | DELETE `/api/tickets/:key` | | `204`; 404 |
 | GET `/api/tickets/:key/related` | | `{key, related: [{kind, id, title, state?, why, score}], truncated}`: related work from local stores, `tickets.md` section 11; 404 |
+| POST `/api/tickets/check` | `{kind?, project?: path or null, doneWhen?: [string]}` | `{ready, missing: [{item: "project"\|"doneWhen", question}]}`: the daemon's check of a draft, nothing stored (`factory.md` section 8.3); 400 for another field |
 | POST `/api/tickets/:key/align` | `{mark, action: "accept"\|"dismiss"}` | the Ticket without that mark (`tickets.md` section 12); 404 unknown key or mark; the owner's token only (an agent token is 403) |
 | GET `/api/tickets/:key/desk` | | the desk's state of the ticket and its plan (`factory.md` section 5.4); 404 |
 | POST `/api/tickets/:key/desk/plan` | `{}` | the desk's state; 409 while a plan is made or a build runs, for `machine`, a refused rule, the day's cap (`factory.md` 5.7) |

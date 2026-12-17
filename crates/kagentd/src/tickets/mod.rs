@@ -3,6 +3,7 @@
 //! `tool.rs` the tool of the agent.
 
 pub mod http;
+mod interview;
 mod align;
 pub mod context;
 pub mod conversation;
@@ -26,6 +27,10 @@ mod tests_align;
 mod tests_related;
 #[cfg(test)]
 mod tests_conv;
+#[cfg(test)]
+mod tests_check;
+#[cfg(test)]
+mod tests_interview;
 #[cfg(test)]
 mod tests_kind;
 #[cfg(test)]

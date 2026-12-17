@@ -76,7 +76,10 @@ Each stored ticket also carries `project` (the same value); the file's own `proj
 | PUT `/api/tickets/:key` | any of the fields above, and `note?: string` (appends a note); a field left out is kept | `200` the ticket; `project` cannot be changed (400) |
 | DELETE `/api/tickets/:key` | | `204`; a ticket that has this one as `parent` loses its parent |
 | GET `/api/tickets/:key/related` | | `{key, related: [{kind, id, title, state?, why: [string], score}], truncated}` (section 11) |
+| POST `/api/tickets/check` | `{kind?, project?: path or null, doneWhen?: [string]}` | `{ready, missing: [{item: "project" or "doneWhen", question}]}`: the daemon's check of a draft, nothing stored (`factory.md` section 8.3) |
 | POST `/api/tickets/:key/align` | `{mark: id, action: "accept" or "dismiss"}` | `200` the ticket without that mark (section 12); the owner's only |
+
+Every ticket the routes send also carries `missing`: `[{item, question}]` (the check of `factory.md` section 3.1, computed on the way out, never stored, left out while the list is empty); `ready` is `false` exactly when it is not empty. The window shows it and computes nothing.
 
 Errors: 400 `invalid_input` (a limit, a bad state, a parent that does not exist), 404 `not_found` for an unknown key, 409
 `conflict` for the 500 limit. Request types are `deny_unknown_fields`, camelCase.
@@ -137,6 +140,12 @@ The sidebar gets an entry **Tickets** (icon `list`, between Tasks and Alerts; `n
   and a tab **Changes** (next to **Details**) with the diff view (`diff.md` section 6): with a `range` or `commit` link it
   shows its diff, without one it says so and has a field to link one. A refusal of the daemon is shown in the pane as an alert.
   In a window narrower than 900 px the pane takes the whole view (the list is behind it) and Close goes back to the list. While the time tracker is on, the pane has a line "Time today: 1 h 05 min" under the title: what the tracker put on this ticket today (`GET /api/tracker/ticket/:key`, `time-tracker.md` section 5); nothing is asked while it is off.
+- **New ticket** (the button, or the key `c`) asks for the kind first: **A note** (a reminder), **Work in a project**, **This computer**,
+  **KAgent itself** (`factory.md` section 8.4). Then the title, the project (the Inbox or one of the owner's) and what is needed for that kind
+  (done when). While he types, the window asks `POST /api/tickets/check` and shows what is still missing; **Create** is off, with the
+  reason beside it, until the daemon says `ready`. A ticket that is not ready shows **Needs N answers** on its row, its card and its pane,
+  and the pane has the questions with a field to answer in place; moving it to To do before that opens the pane with the questions.
+  A ticket with no kind looks and works as before; its pane has a **Kind** select to give it one.
 - The view reads `GET /api/tickets` when it opens and on every `ticketChanged`. An empty project says "No tickets yet.
   Press c to add one."; a refusal of the daemon is shown as its message under the field.
 - Accessibility: every control is reachable by keyboard, icon buttons have labels, the board has a keyboard way to move a

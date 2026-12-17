@@ -118,13 +118,13 @@ async fn a_dismissed_question_tells_the_model_to_go_on() {
 
 #[tokio::test]
 async fn a_bad_input_is_an_error_the_model_can_fix() {
-    let r = rig(vec![calls(json!({"questions": [{"question": "only one option", "header": "Pick", "options": [{"label": "A"}]}]})), says("done")]).await;
+    let r = rig(vec![calls(json!({"questions": [{"question": "no options", "header": "Pick", "options": []}]})), says("done")]).await;
     let outcome = r.agent.send_with(&r.session, "ask".into(), Via::Text, TurnOpts::default()).await.unwrap();
     let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
     let result = handle.wait().await;
     assert_eq!(result.status, TurnStatus::Completed, "{:?}", result.error);
     let stored = r.store.load_messages(&r.session).await.unwrap();
     let answer = stored.iter().find(|m| m.tool_name.as_deref() == Some(ASK_TOOL)).expect("the result of ask_owner");
-    assert!(answer.is_error && answer.content.contains("2 to 4 options"), "{answer:?}");
+    assert!(answer.is_error && answer.content.contains("1 to 12 options"), "{answer:?}");
     assert!(r.broker.pending().is_empty(), "no card for a call that was refused");
 }

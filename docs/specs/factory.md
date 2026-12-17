@@ -1,7 +1,7 @@
 # The factory flow: from a wish to finished work
 
-Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 3, 4, 4b and 5 are built**: a ticket
-that is ready, checked by code (section 3), the live model that hands work off instead of starting it (section 4), the desk: a plan by
+Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 2, 3, 4, 4b and 5 are built**: a ticket
+that is ready, checked by code (section 3), the interview in chat and in the Tickets view (section 8), the live model that hands work off instead of starting it (section 4), the desk: a plan by
 Claude Code on the ticket and the owner's go that starts the build (section 5), and the return: the owner hears what changed and talks on,
 with a spoken go (section 6), and the team that builds a ticket (part 4b: section 7). Everything else on this page is the line it belongs to and is NOT built; each part gets its
 own section here when it is built.
@@ -26,7 +26,7 @@ the subscription (`coders.md`), never the `anthropic` provider. Merging, pushing
 | # | Part | State |
 |---|---|---|
 | 1 | Tickets: `kind`, `project` by name, a computed `ready`, the missing list in a refusal, `context` attached by the daemon, the owner's answers verbatim | **built** (section 3) |
-| 2 | The interview in chat and in the Tickets view ("needs N answers") | planned |
+| 2 | The interview in chat and in the Tickets view ("needs N answers") | **built** (section 8) |
 | 3 | `hand_off` and the voice tool set without the orchestration tools (hide and enforce) | **built** (section 4) |
 | 4 | The desk: a plan run from a ticket, the plan back on the ticket, go starts the workflow | **built** (section 5) |
 | 4b | The team: a roster on a definition, an assignee per task checked at the plan gate, a reviewer of another tool, the joined branch, and the desk's choice of a team build | **built** (section 7, `workflows.md` section 26) |
@@ -672,3 +672,92 @@ nothing; a voice go follows the setting; a done team run moves the ticket to `in
 dark and light, 1200 and 360 px. The engine's tests are `workflows.md` 26.10.
 
 Files: `crates/kagentd/src/tickets/desk/`, `workflows/team-ticket.yaml`, `web/src/views/Tickets/Desk.tsx`.
+
+## 8. Part 2: the interview in chat and in the Tickets view
+
+Why: part 1 refuses a ticket that is not ready and lists what is missing, and part 3 interviews by voice. This part is the same interview
+for a typed chat and for the owner who makes a ticket in the window. The check stays the daemon's alone (section 3): the chat model and the
+page show what it says and decide nothing about readiness.
+
+### 8.1 In chat: the refusal carries the card
+
+There is no second card system. The card is the `ask_owner` card (`tools.md` section 19b) and its routes. A `tickets add` that is refused as
+not ready (3.3) now answers, besides the questions of 3.3, with the card for the FIRST missing item, written by the daemon, as the input the
+model passes to `ask_owner` unchanged:
+
+- **project**: question "Which project is it for?" (when a name was given that matches nothing: `There is no project called "X". Which project
+  is it for?`; two matches: the question names both folders), header `Project`, options: the projects of the registry (the first ten, by
+  name), `This computer` (not for kind `self`), and `Later`. The owner may type another answer.
+- **done when**: question "How will we know it worked?", header `Done when`, options: `Later` only; the answer is the free text.
+- One card per refusal, one question per card, in the order of 3.3. The refusal says how to go on: pick `This computer` means call `add` again
+  with kind `machine` and no project; a project means `project` with that name; a line for done-when means `done_when` with that line;
+  and every answer goes into `answers`, exactly as the card returned it. The model does not ask in its own words when a card can be shown
+  (a conversation that cannot show a card, such as Telegram, is told to ask in plain words and pass his reply).
+- At most two questions today (project, done-when). The cap of A.2 (four per ticket) holds for any later field.
+- Nothing is stored before the ticket is ready (3.3): the draft is the conversation's history, as before.
+
+### 8.2 His answers are his words
+
+`answers` of 3.5 are checked against what the owner said in the conversation. A card answer is what he said by clicking or typing in the card,
+so the daemon's own record of it counts: a stored successful `ask_owner` result of this conversation (a message of the tool, never the
+assistant's text) contributes the value of every answer in `{"answers": {question: label or [labels]}}`. The check is the same (an answer
+that is not part of one of these or of a message of the owner refuses the call), the note is stored verbatim `by: owner`, and a model
+cannot write a tool result. The question text of a card is never an answer; the labels are the model's wording of the options, and
+the owner picked one of them or typed his own.
+
+### 8.3 Later, and the daemon's check for the window
+
+- **Later** (the option `Later` of any ticket card, or a dismissed card) ends the interview with no ticket. The refusal says to call
+  nothing else and to say once: `I did not add it: I still need <the project | how we will know it worked>.` The daemon also enforces it:
+  a `tickets add` made after a card answered `Later` and before the owner wrote anything new is refused (`the owner chose Later: nothing was
+  added`).
+- `POST /api/tickets/check` `{kind?, project?, doneWhen?}` answers `{ready, missing: [{item, question}]}` with the same rule as `create`
+  (section 3.1; no kind is ready) and stores nothing. Every ticket the routes send carries `missing` (computed on the way out). Both are the
+  owner's: the route is in the table of owner routes that an agent token never passes. `question` is the wording of 3.3 without the project
+  list (the window has its own select).
+
+### 8.4 In the Tickets view
+
+- **New ticket** (the button, the key `c`) opens a panel that asks for the kind first, as four choices in a radio group: **A note** (a
+  reminder, no work), **Work in a project**, **This computer**, **KAgent itself**. Nothing is chosen at first; Create is off and says
+  "Choose what it is." Then the title, the project select (the Inbox, or a project; the one of the filter is preset; for KAgent itself the project
+  named KAgent when it is registered) and, for every kind but a note, Done when (one line each).
+- While he types (after 250 ms of rest) the window asks `POST /api/tickets/check` and shows the daemon's questions as "Still missing:" in a
+  status region; **Create** is disabled until `ready` and the title is not empty, and the reason is the text next to it (the questions, or
+  "Give it a title."). The window decides nothing about a kind's rule. Create sends `{title, state: todo, project, kind, doneWhen?}`. A
+  ticket made this way for work is handed to the desk like any ready one (5.1). Quick add in a section and the bots, the capture and the
+  workflow engine keep making tickets with no kind.
+- A ticket with `ready: false` shows **Needs N answers** (N is the length of `missing`) on its row, its board card and its pane. The pane
+  has a block with each question; **done when** has a field and **Answer** (one PUT `{doneWhen}`); a missing **project** says why it
+  cannot be answered there: a ticket stays in the project it was made in (keys are per project), so make it again in the project, or change
+  the kind.
+- Moving it into To do, In progress or In review before it is ready: the window sends the move (the daemon decides); a 400 `not_ready`
+  opens its pane with the questions, headed "To move it to To do, answer:", and answering sends one PUT `{doneWhen, state}`. No error
+  text is shown for it.
+- **A ticket with no kind** looks and works as before. Its pane has **Kind** ("No kind" is shown while there is none) with the four kinds;
+  a ticket changed to a kind it is not ready for may rest in the backlog and shows **Needs N answers**; in To do the daemon refuses, and
+  the pane shows what the kind needs and sends `{kind, doneWhen}` together.
+- The keyboard alone: `c`, the arrow keys in the radio group, Tab through the fields, Enter in a field does not submit while Create is off,
+  Escape closes the panel; every block has labels and the status regions are `role=status`. 360 px: the choices stack, nothing scrolls sideways.
+
+### 8.5 Decisions
+
+1. The card is the model's `ask_owner` call from the refusal, not a card the tool raises itself: a tool that waits up to 60 minutes for the
+   owner blocks its own call, the card needs the conversation's origin, and a model that knows the text of the question words the next call
+   with the answers in it.
+2. Card limits rise from 2-4 to 1-12 options: a registry has more than four projects, and done-when has no options.
+3. A project is never changed on an existing ticket (3.4, tickets.md section 2), so a missing project is explained in the pane, not asked.
+4. The page never decides readiness: not for the form (the check route), not for a move (it sends and reads 400 `not_ready`), not for the row
+   (`missing` of the ticket).
+
+### 8.6 Tests
+
+`crates/kagentd/src/tickets/tests_interview.rs`: a scripted model, the real agent loop and the real `ask_owner` card: "add this to the list"
+leads through two cards to exactly one ready ticket whose answers are notes `by: owner`; "Later" leads to none, and an `add` after it is
+refused; a card answer that was never given is refused; the project card lists the registry, `This computer` and `Later`; the check route
+and `missing` are the store's `missing` (a test per kind). `scripts/test-tickets-interview-web.py`: the panel, the check, Create off with its
+reason, the pill on the row, the card and the pane, answering in place, a refused move, the kind of a legacy ticket, the chat card with
+twelve options; dark and light, 1200 and 360 px, keyboard only, no overflow, no console error.
+
+Files: `crates/kagentd/src/tickets/{interview.rs, tool_add.rs, context.rs, http.rs}`, `crates/kagent-core/src/ask.rs`,
+`web/src/views/Tickets/`.

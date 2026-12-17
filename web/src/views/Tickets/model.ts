@@ -1,5 +1,5 @@
 // What the tickets view knows about states, priorities and how a list is grouped (tickets.md section 6).
-import type { Link, Priority, Ticket, TState } from "./api";
+import type { Kind, Link, Priority, Ticket, TState } from "./api";
 
 /** The columns of the board, in order. */
 export const STATES: TState[] = ["backlog", "todo", "in_progress", "in_review", "done", "dropped"];
@@ -85,4 +85,18 @@ export function rangeOf(links: Link[]): { from: string; to?: string } | null {
   }
   const commit = links.find((l) => l.kind === "commit");
   return commit ? { from: `${commit.value}^`, to: commit.value } : null;
+}
+
+/** The kinds, as the New ticket panel and the pane's Kind select name them (factory.md section 8.4). */
+export const KINDS: { id: Kind; label: string; hint: string }[] = [
+  { id: "note", label: "A note", hint: "A reminder for you. No work." },
+  { id: "project", label: "Work in a project", hint: "Code or docs in one of your projects." },
+  { id: "machine", label: "This computer", hint: "Something to do on this machine." },
+  { id: "self", label: "KAgent itself", hint: "A change to KAgent." },
+];
+
+/** "Needs 2 answers": what the daemon says is missing, counted. */
+export function needsText(t: Ticket): string {
+  const n = t.missing?.length ?? 0;
+  return `Needs ${n} ${n === 1 ? "answer" : "answers"}`;
 }

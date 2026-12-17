@@ -42,8 +42,38 @@ pub fn filter_of(q: &HashMap<String, String>) -> Result<Filter, TicketError> {
     Ok(Filter { project: get("project"), state, label: get("label"), text: get("q") })
 }
 
+/// A ticket as the routes send it: the stored fields and `missing`, computed on the way out and left out while empty (factory.md section 8.3).
+pub fn ticket_json(t: &super::Ticket) -> Value {
+    let mut v = serde_json::to_value(t).unwrap_or(Value::Null);
+    let missing = t.missing();
+    if let (Some(o), false) = (v.as_object_mut(), missing.is_empty()) {
+        o.insert("missing".into(), super::kind::missing_json(&missing));
+    }
+    v
+}
+
 pub fn listing_json(l: &Listing) -> Value {
-    json!({"projects": l.projects, "tickets": l.tickets})
+    json!({"projects": l.projects, "tickets": l.tickets.iter().map(ticket_json).collect::<Vec<_>>()})
+}
+
+/// The body of `POST /api/tickets/check`: a draft, nothing stored.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CheckInput {
+    #[serde(default)]
+    kind: Option<super::Kind>,
+    #[serde(default)]
+    project: Option<String>,
+    #[serde(default)]
+    done_when: Vec<String>,
+}
+
+/// What a draft still lacks, by the same rule as `create`.
+pub fn check(body: &Value) -> Result<Value, HttpError> {
+    let i: CheckInput = serde_json::from_value(body.clone()).map_err(|e| shape_error("a check is {kind?, project?, doneWhen?}", e))?;
+    let has_project = i.project.as_deref().is_some_and(|p| !p.trim().is_empty());
+    let missing = super::kind::missing(i.kind, has_project, &i.done_when);
+    Ok(json!({"ready": missing.is_empty(), "missing": super::kind::missing_json(&missing)}))
 }
 
 /// `POST /api/tickets`: the folder must exist (the check of sidebar.md section 3); it is stored canonical.
@@ -68,11 +98,16 @@ pub async fn get(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String
 }
 
 pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
-    Ok((StatusCode::CREATED, Json(create(&st.tickets, &body).await?)).into_response())
+    Ok((StatusCode::CREATED, Json(ticket_json(&create(&st.tickets, &body).await?))).into_response())
 }
 
 pub async fn put(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
-    Ok(Json(change(&st.tickets, &key, &body)?).into_response())
+    Ok(Json(ticket_json(&change(&st.tickets, &key, &body)?)).into_response())
+}
+
+/// `POST /api/tickets/check`.
+pub async fn post_check(Json(body): Json<Value>) -> ApiResult<Response> {
+    Ok(Json(check(&body)?).into_response())
 }
 
 pub async fn delete(State(st): State<Arc<AppState>>, Path(key): Path<String>) -> ApiResult<Response> {
@@ -121,5 +156,5 @@ pub async fn related(State(st): State<Arc<AppState>>, Path(key): Path<String>) -
 /// `POST /api/tickets/:key/align`: the owner's answer to one mark. An agent token never gets here (the door refuses it).
 pub async fn align(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
     let input: super::align::AlignInput = serde_json::from_value(body).map_err(|e| shape_error("expected {mark, action: accept or dismiss}", e))?;
-    Ok(Json(st.tickets.align(&key, &input)?).into_response())
+    Ok(Json(ticket_json(&st.tickets.align(&key, &input)?)).into_response())
 }

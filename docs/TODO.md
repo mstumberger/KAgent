@@ -488,7 +488,8 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 
 - [x] 1 Tickets that are ready: `kind` (note, project, machine, self), `project` by name, a computed `ready`, an unready ticket refused with one question per missing item and nothing stored, `context` attached by the daemon (redacted, untrusted), the owner's answers kept verbatim.
   Built: on `v0.0.3` (`tickets.md` section 13). Not verified: with a real model and a real voice session (the interview that asks the questions is part 2); a real `projects.json`.
-- [ ] 2 The interview in chat and in the Tickets view ("needs N answers").
+- [x] 2 The interview in chat and in the Tickets view ("needs N answers").
+  Built: on `v003/271-factory-interview` (`factory.md` section 8; `tickets/{interview,tool_add,context,http}.rs`, `ask.rs` options 1 to 12, `web/src/views/Tickets/{NewTicket,Needs}.tsx`, `scripts/test-tickets-interview-web.py`). Not verified: a real model following the card text of the refusal (only a scripted one did), the chat card with a real conversation in the window, the daemon route `POST /api/tickets/check` behind the real token (the UI suite ran it against the mock with a stand-in of the rule).
 - [x] 3 `hand_off` and the voice tool set without the orchestration tools (hide and enforce; the recorded session `cf7e90a7` replayed).
   Built: on `v003/266-factory-handoff` (`factory.md` section 4; `permission/voice_work.rs`, `live/hand_off/`, `tickets/{voice,desk}.rs`). Not verified: a real Gemini live model (its use of `hand_off`, the questions spoken, a subject change heard in real speech); the desk seam starts nothing yet (part 4).
 - [x] 4 The desk: a plan run from a ticket, the plan back on the ticket, go starts the workflow.
