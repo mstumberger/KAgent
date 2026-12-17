@@ -6,6 +6,7 @@ pub mod http;
 mod align;
 pub mod context;
 pub mod conversation;
+pub mod desk;
 pub mod kind;
 mod ops;
 pub mod resolve;
@@ -14,6 +15,7 @@ mod tool_conv;
 pub mod related;
 mod store;
 pub mod tool;
+pub mod voice;
 
 #[cfg(test)]
 mod tests;
@@ -277,11 +279,13 @@ pub struct Tickets {
     conversation: OnceLock<Arc<dyn conversation::Conversation>>,
     /// The registry of the projects, for the names the tool takes (factory.md section 3.4).
     projects: OnceLock<Arc<crate::projects::Registry>>,
+    /// What a ticket of another project may copy of a conversation (routes.md section 12.11), for the voice interview.
+    rules: OnceLock<Arc<kagent_core::content_rule::ContentRules>>,
 }
 
 impl Tickets {
     pub fn new(dir: impl Into<PathBuf>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new() })
+        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new() })
     }
 
     /// The agent whose sessions' folders and messages the tool reads.
@@ -306,6 +310,15 @@ impl Tickets {
 
     pub(crate) fn projects(&self) -> Option<&Arc<crate::projects::Registry>> {
         self.projects.get()
+    }
+
+    /// The project rules the voice interview applies to the piece of the conversation it copies (factory.md section 4.5).
+    pub fn attach_rules(&self, rules: Arc<kagent_core::content_rule::ContentRules>) {
+        let _ = self.rules.set(rules);
+    }
+
+    pub(crate) fn rules(&self) -> Option<&Arc<kagent_core::content_rule::ContentRules>> {
+        self.rules.get()
     }
 
     fn announce(&self, key: &str, project: Option<&str>, removed: bool) {

@@ -123,6 +123,8 @@ pub fn select_tools(advertised: Vec<ToolSpec>, mode: VoiceBrain, groups: &[Strin
         out.push(protocol::think_spec());
     }
     if mode != VoiceBrain::Routed {
+        // The live model's one way to hand work off (factory.md section 4.3), whatever the groups hold.
+        out.push(super::hand_off::spec());
         // `settings` is declared whatever `voice.toolGroups` holds (voice-control.md section 1), and so is `screen`, as
         // the live model uses it (vision.md section 3): its frame goes to this session.
         out.extend(
@@ -130,6 +132,8 @@ pub fn select_tools(advertised: Vec<ToolSpec>, mode: VoiceBrain, groups: &[Strin
                 .into_iter()
                 // `tool_search` is for the chat model: the live model's set is fixed (agent-loop.md D.1).
                 .filter(|t| t.name != kagent_core::tools::discover::TOOL_NAME)
+                // The live model starts no worker, plan or run, whatever the groups hold (factory.md section 4.1).
+                .filter(|t| !kagent_core::permission::voice_work::is_orchestration(&t.name))
                 .filter(|t| t.name == SETTINGS_TOOL || t.name == SCREEN_TOOL || groups.iter().any(|g| g == kagent_core::tools::group_of(&t.name)))
                 .map(|t| if t.name == SCREEN_TOOL { crate::screen::live::live_spec() } else { t }),
         );
@@ -334,6 +338,20 @@ mod tests {
             let tools = select_tools(advertised.clone(), mode, &["agent".to_string()]);
             let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
             assert!(names.contains(&"todo_write") && !names.contains(&"tool_search"), "{mode:?}: {names:?}");
+        }
+    }
+
+    /// factory.md section 4.1: no group declares an orchestration tool to the live model.
+    #[test]
+    fn the_live_model_is_declared_no_orchestration_tool_whatever_the_groups() {
+        let spec = |name: &str| ToolSpec { name: name.into(), description: "d".into(), input_schema: serde_json::json!({"type": "object"}) };
+        let names = ["agent_run", "coder_run", "workflow_run", "workflow_message", "plan_enter", "plan_exit", "agent_stop", "tickets", "settings"];
+        let groups: Vec<String> = ["agent", "coders", "desktop", "tasks", "system"].map(String::from).to_vec();
+        for mode in [VoiceBrain::Live, VoiceBrain::Auto] {
+            let tools = select_tools(names.iter().map(|n| spec(n)).collect(), mode, &groups);
+            let got: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
+            assert!(got.iter().all(|n| !kagent_core::permission::voice_work::is_orchestration(n)), "{mode:?}: {got:?}");
+            assert!(got.contains(&"agent_stop") && got.contains(&"tickets"), "a direct command and the notes stay: {got:?}");
         }
     }
 

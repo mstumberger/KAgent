@@ -22,6 +22,8 @@ Checks (voice.md section 10):
                target) is not asked; a locked screen is refused with no frame. The screenshot is a
                generated picture (KAGENT_FAKE_SCREENSHOT), the lock state is faked (KAGENT_FAKE_LOCKED).
   auto mode    the tools declared to the live model.
+  handoff      (factory.md section 4) the live model has hand_off and none of the orchestration tools; its agent_run is refused
+               naming hand_off; hand_off asks the first missing item at once and the answer makes one ready ticket.
   announce     (voice.md section 12, 2026-11-29) a card an outside coding agent raised is said once as a [SAY] turn, answered by
                voice by its id only (a yes approves the card said last, never the others), a no denies, two cards are said in
                order, a card answered on the screen is never said, the setting off says nothing and answers nothing, and a
@@ -310,6 +312,22 @@ async def noise(ws, conn, got):
     await until_message(ws, got, response("n2"), "the answer of n2")
 
 
+async def handoff(ws, conn, got):
+    """live mode (factory.md section 4): the live model's agent_run is refused naming hand_off; hand_off asks what is missing
+    and makes one ready ticket from the owner's own words."""
+    await hear(ws, "Add this to the to-do list: clean the cache on this computer.")
+    await call(ws, "h1", "agent_run", {"task": "clean the cache", "profile": "local"})
+    await until_message(ws, got, response("h1"), "the refusal of agent_run")
+    await call(ws, "h2", "hand_off", {"words": "add this to the to-do list clean the cache on this computer"})
+    await until_message(ws, got, response("h2"), "the question of hand_off")
+    await speak(ws, "How will we know it worked?")  # the turn ends: the wish is stored
+    await asyncio.sleep(0.3)
+    await hear(ws, "It is under one gigabyte.")
+    await call(ws, "h3", "hand_off", {"words": "it is under one gigabyte"})
+    await until_message(ws, got, response("h3"), "the ticket of hand_off")
+    await speak(ws, "Added.")
+
+
 async def look(ws, conn, got):
     """live mode (vision.md section 3): the first look is asked out loud, the yes covers the later ones."""
     # 1. The model calls `screen`: nothing is captured, the owner is asked.
@@ -366,7 +384,7 @@ async def announce(ws, conn, got):
         await asyncio.gather(rt, return_exceptions=True)  # the loop that follows reads the socket: no two readers
 
 
-SCRIPTS = {"announce": announce, "look": look, "voiceroll": voiceroll, "legacy": legacy, "routed": routed, "confirm": confirm_by_voice, "noise": noise, "auto": quiet, "nochat": quiet}
+SCRIPTS = {"announce": announce, "handoff": handoff, "look": look, "voiceroll": voiceroll, "legacy": legacy, "routed": routed, "confirm": confirm_by_voice, "noise": noise, "auto": quiet, "nochat": quiet}
 
 
 async def fake_gemini(ws):
@@ -669,7 +687,7 @@ async def main():
             "routed: a call the server cancelled gets its reply as [SAY]": [t for m in state["recv"] if is_say(m) for t in client_content([m])] == [f"[SAY] {SPOKEN}"]
                 and "k6" not in answers and state["recv"][-1]["clientContent"]["turnComplete"] is True,
             # check 6: the brain turn wrote every turn: the words once, the answer once, nothing of what was read aloud.
-            "routed: the transcript is not stored twice": len(stored) == 13
+            "routed: the transcript is not stored twice": len([m for m in stored if m[2] != "note"]) == 13  # without the notes of the daemon
                 and sum(1 for role, c, _, _ in stored if role == "user" and c == "what is my cpu temperature") == 1
                 and sum(1 for role, c, _, _ in stored if role == "assistant" and c == FIXED) == 4  # k1, k4, k7, k6
                 and not any(c == SPOKEN for _, c, _, _ in stored),
@@ -703,6 +721,25 @@ async def main():
             held.get("status") == "needs_confirmation" and held.get("say", "").startswith('I heard something that may not be you: "Ya es tarde."')
             and state.get("cards_after_n1") == 0)
         checks["noise: the same call after Slovenian or English speech is not held"] = spoken.get("status") not in (None, "needs_confirmation")
+
+        # ---------------------------------------------------------------- work is handed off (factory.md section 4)
+        session = api("POST", "/api/sessions", {"title": "handoff test"})["id"]
+        state["setups"].clear(); state["recv"].clear(); state["tool_responses"].clear()
+        asked_before = len(state["chat_requests"])
+        await live_session(session, "handoff", wait_script)
+        names = declared(state["setups"][0]["setup"])
+        refused, asked, made = (state["tool_responses"].get(k, {}) for k in ("h1", "h2", "h3"))
+        listed = api("GET", "/api/tickets")
+        made_tickets = (listed.get("data") or listed)["tickets"]
+        checks["handoff: hand_off is declared and no orchestration tool is"] = "hand_off" in names and not any(
+            n in names for n in ("agent_run", "coder_run", "workflow_run", "workflow_message", "plan_enter", "plan_exit"))
+        checks["handoff: the live model's agent_run is refused, naming hand_off"] = refused.get("status") == "denied" and "hand_off" in refused.get("output", "")
+        checks["handoff: the first missing item is asked at once"] = asked.get("status") == "question" and asked.get("say") == "How will we know it worked?"
+        checks["handoff: the answer makes one ready ticket from the owner's words, and no model was asked"] = (
+            made.get("status") == "made" and made.get("say", "").endswith("to the Inbox: it is ready to be planned.")
+            and len(made_tickets) == 1 and made_tickets[0]["ready"] and made_tickets[0]["kind"] == "machine"
+            and made_tickets[0]["doneWhen"] == ["It is under one gigabyte."] and made_tickets[0]["key"] == made.get("key")
+            and len(state["chat_requests"]) == asked_before)
 
         # ---------------------------------------------------------------- look at my screen (vision.md section 3)
         api("PUT", "/api/settings", {"voice": {"brain": "live", "toolGroups": ["tasks"]}})  # no desktop group: screen is declared all the same

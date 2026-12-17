@@ -1,7 +1,7 @@
 # The factory flow: from a wish to finished work
 
-Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Only part 1 is built**: a ticket
-that is ready, checked by code (section 3). Everything else on this page is the line it belongs to and is NOT built; each part gets its
+Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1 and 3 are built**: a ticket
+that is ready, checked by code (section 3), and the live model that hands work off instead of starting it (section 4). Everything else on this page is the line it belongs to and is NOT built; each part gets its
 own section here when it is built.
 
 ## 1. The line
@@ -25,7 +25,7 @@ the subscription (`coders.md`), never the `anthropic` provider. Merging, pushing
 |---|---|---|
 | 1 | Tickets: `kind`, `project` by name, a computed `ready`, the missing list in a refusal, `context` attached by the daemon, the owner's answers verbatim | **built** (section 3) |
 | 2 | The interview in chat and in the Tickets view ("needs N answers") | planned |
-| 3 | `hand_off` and the voice tool set without the orchestration tools (hide and enforce) | planned |
+| 3 | `hand_off` and the voice tool set without the orchestration tools (hide and enforce) | **built** (section 4) |
 | 4 | The desk: a plan run from a ticket, the plan back on the ticket, go starts the workflow; 4b the team (roster, assignee per task) | planned |
 | 5 | The outcome message and the return to voice, toast and "while you were away" | planned |
 | 6 | `scripts/gate.sh` and the engine running it | planned |
@@ -113,3 +113,164 @@ voice, at most one question per turn and four per ticket) is part 2.
 5. Outside agents have no ticket route (`agent-integration.md`, the tool `tickets` is on the never list), so they cannot create a ticket.
 
 Files: `crates/kagentd/src/tickets/{kind.rs, context.rs, resolve.rs, tool_add.rs}` and the tests next to them.
+
+## 4. Part 3: the live model hands work off
+
+Why: in the owner's session `cf7e90a7` (2026-12-06) the live speech model chose the worker, wrote the brief and picked the model
+itself; the owner had to correct it four times. The speech model hears noisy speech-to-text and answers in a second: it is the wrong
+place to plan. From now on it hands the owner's words to the daemon, which interviews him until the ticket is ready (section 3), and
+the work starts from the ready ticket (part 4).
+
+### 4.1 What the live model no longer has
+
+In `live` and `auto` (`voice.md` section 1) the live model is never declared, whatever `voice.toolGroups` holds (the names are taken out
+after the groups, so choosing `agent` or `coders` declares none of them), and is refused at execution:
+
+- the **orchestration tools**: `agent_run`, `coder_run`, `workflow_run`, `workflow_message`, `plan_enter`, `plan_exit`;
+- **work tickets**: `tickets add` of a kind other than `note` (the kind of section 3.4: no kind with a `project` or `done_when` is
+  `project`) and `tickets update` of a ticket whose kind is not `note`. `tickets` itself stays declared when its group is chosen: a
+  note, `list`, `close` and `out_of_line` are unchanged. A legacy ticket (no kind) may be updated: section 3.1 never judges it.
+
+It gets ONE function instead, `hand_off {words}` (section 4.3), declared in `live` and `auto` whatever the groups hold.
+Direct commands stay with the live model as before: the volume, opening an app or a page, the doctor, a package update, the settings,
+the screen, a reminder note.
+
+Enforced in two places:
+
+1. **The live path** (`live/tool_call.rs`, before the declared check, so the answer is this one and not "not available in this voice
+   session"): `{"status": "denied", "output": LIVE_REFUSAL}` with
+   `not executed: in voice you do not start workers, plans or work tickets yourself. Call hand_off with the owner's exact words: the daemon asks him what is missing, makes the ticket, and the work starts from the ticket.`
+   The tickets rule is checked here, where the store is known.
+2. **The engine** (`kagent_core::permission::voice_work`, called in `Agent::execute_call_from` before anything runs, status `denied`):
+   a call of an orchestration tool with `Origin::Voice` is refused, declared or not, found by `tool_search` or called by a name the model
+   remembers. The live model's own call (turn id `live`) gets `LIVE_REFUSAL`; a call of a brain turn gets `BRAIN_REFUSAL`:
+   `not executed: a spoken request does not start workers or plans directly. File it as a ticket with tickets add (kind, project, done_when and the owner's answers); in a live session the live model's hand_off does the same. The work starts from the ready ticket.`
+
+### 4.2 Every way in
+
+| Way | What holds |
+|---|---|
+| A tool loaded on request by name | `tool_search` is not offered to the live model (`agent-loop.md` D.1); a name it calls anyway is refused by the live path, and by the engine for `Origin::Voice`. |
+| Tool groups in settings | The six names and `hand_off` do not depend on `voice.toolGroups`: no group declares them, and `hand_off` needs none. |
+| `think` (`auto`) | The brain turn is `Via::Voice`, so its calls are `Origin::Voice`: the orchestration tools are refused there too (`BRAIN_REFUSAL`). `tickets` is not refused in a brain turn: there the chat model's `tickets add` is the interview of section 3, with its ready check and the owner's answers checked against his words. |
+| `routed` and pipeline voice | The same as `think`: every turn is `Via::Voice`. Why: the words came through speech-to-text and, in `routed`, through the live model, which may reword them; a worker or a plan started from them is what went wrong in `cf7e90a7`. The chat model files a ticket instead; the desk (part 4) starts the work. The brain's declared set is not changed per turn (it is the conversation's, `context.md` section 6.3: a set that changes with each turn breaks the provider's prompt cache), so the refusal names the way. |
+| A resumed session | The live set and its declared names are made when the socket connects, from the settings; calls in the history are no permission; the engine refuses by origin whatever the history holds. A turn typed in the same conversation is `Origin::Chat` and keeps every tool. |
+| Chat, Telegram, tasks, workers, outside agents | Unchanged: their origin is not `Voice`. |
+| A session that is planning | `plan_exit` from voice is refused; plan mode is left in the window (the plan route) or by a typed turn. |
+
+### 4.3 `hand_off {words}`
+
+```
+name: hand_off
+description: Hand work the owner asks for (code, a fix, a feature, research, anything for a project or this computer) to the
+  daemon: it asks what is missing, one question at a time, and makes the ticket. Pass the owner's exact words, also his answer to
+  a question it asked.
+parameters: {words: string (required): the owner's exact words, in his language}
+```
+
+Not a tool of the registry (like `think`, `tools.md` section 24): it raises no card and asks nothing out loud, because it only adds to
+the owner's list, from his own words, after his own answers. The call and its result are stored in the conversation as a voice tool
+call, like every call of the live model. The result comes back at once (no model is called):
+
+| `status` | Fields | Means |
+|---|---|---|
+| `question` | `say`, `output` | Say `say` (the question) in the owner's language; his answer goes to `hand_off` again, his exact words. |
+| `made` | `key`, `say` | The ticket is made and ready: `I added KA-14 to KAgent: it is ready to be planned.` |
+| `dropped` | `say` | No ticket: `I did not add it: I still need the project.` (or `... how we will know it worked.`). Said once. |
+| `not_done` | `output` | Nothing changed: the words are not the owner's (4.4), or a stop word came with no interview open. |
+
+When a question is the answer to a dropped earlier wish (4.6), `say` starts with the sentence about the earlier one.
+
+### 4.4 The owner's words, when speech-to-text arrives in pieces
+
+- **Where they are looked for**: the owner's messages of the conversation (`tickets::context::is_owner`, which is
+  `workflow::relay::is_owners`; the messages of an import are left out, section 3.5), the last 12, and the words of the live turn in
+  progress that are not stored yet (the input transcript; a live turn's transcript is stored only when the turn completes). Each run of
+  two or three neighbouring ones, joined, is a candidate too: a wish said over a pause.
+- **Match**: lower case, every character that is not a letter or a digit is a space. A candidate that holds every word of the call is a
+  match at once. One that holds at least half of the call's words (words of two characters or more) is taken only when the wait ends.
+  Below half there is no match.
+- **The wait**: the live model may call before the transcript of the last piece arrives. The daemon looks again every 150 ms, at most
+  3 s; a full match ends the wait at once.
+- **What is kept is the candidate's text**: the owner's transcript, verbatim, never the call's words. A word the live model added
+  (a model, a worker, a name) never reaches the ticket. No match: `not_done` ("these are not words the owner said: call hand_off with
+  his exact words once he has said them"), nothing changes.
+- An **answer** is looked for only among the owner's words said after the question (those that were not there when it was asked).
+
+### 4.5 The interview and who fills the fields
+
+The draft lives in the daemon's memory, keyed by the conversation, never in the ticket store: the wish, the project and kind found,
+the done-when line, the answers, the open question and how many were asked. It is dropped when the ticket is made, on a stop word,
+after a subject change (4.6), and after 30 minutes without a `hand_off` of that conversation; a stopped daemon forgets it. Nothing is
+said when it is dropped without the owner (a closed session, the 30 minutes).
+
+**Nothing is made up. No chat model is asked**: a model's title or summary would be a paraphrase of the owner (OH-2), and the
+planner of part 4 reads his words and the context itself. The fields:
+
+| Field | Filled by | From |
+|---|---|---|
+| `title` | the daemon | the wish verbatim, its first 100 characters cut at a word with `...` |
+| `description` | the daemon | the whole wish, verbatim |
+| `project`, `kind` | the daemon | a project NAME of the registry the owner said, in the wish or an answer, as whole words (ignoring case; then the folder's name); `KAgent` gives kind `self`, another project `project`; "this computer", "this machine", "my computer", "my machine", "the machine", "računalnik", "računalniku" give `machine` with no project. Exactly one; two different ones are a question that names them. |
+| `doneWhen` | the owner, asked | his answer to "How will we know it worked?", verbatim, one line. Never taken from the wish: it cannot be told apart. |
+| answers | the owner | every answer, verbatim, as a note `by: owner` (section 3.5) |
+| `context`, the conversation link | the daemon | section 3.5: redacted, `untrusted: true` |
+| state, priority | defaults | `todo` (the store's for a ready ticket), `none` |
+
+The wish and the answers go through the daemon's redactor first. Constraints and priority are not asked: the owner's words about them
+are in the description and the context, and every question costs a spoken turn.
+
+**Questions**: only what makes it ready, in this order: the project (not for `machine`), then done-when. One per call. A project
+answer that names none asks again ("I did not hear a project in that. Which project is it for: KAgent, ZCode, or this computer?").
+At most FOUR questions per ticket: when a fifth would be needed, the interview ends with no ticket (`dropped`).
+
+When nothing is missing, the ticket is made (`Tickets::create`, by the agent, with the answers as the owner's notes) and the seam of
+part 4 is called once (4.7).
+
+### 4.6 Later, cancel, and another subject
+
+- **A stop word**: the whole answer is at most five words and holds "later", "not now", "cancel", "never mind", "forget it", "stop",
+  "kasneje", "pozneje", "ne zdaj", "prekliči", "pusti" or "pozabi": the draft is dropped, `dropped`
+  with what was still missing. No ticket.
+- **Another subject**: a question waits for the owner's next utterance. When he has spoken after the live turn that asked it and the
+  next live turn ends with no `hand_off` call, the interview ends with no ticket, and the daemon sends one `[SAY]` frame with the
+  `dropped` sentence ("I did not add it: I still need the project."), after the live model's answer to the other subject. Said once.
+- **A new wish given to `hand_off` while the project question waits**: an answer that names no project and has more than six words
+  is a new wish: the earlier draft is dropped and the new one starts; `say` is `I did not add the earlier one: it still needed the
+  project.` followed by the new one's first question (or its `made` sentence). On the done-when question every utterance is the
+  answer (it cannot be told apart); the owner hears the ticket that was made and can drop it in the window.
+
+### 4.7 The seam of part 4
+
+`tickets::desk::ticket_ready(&Ticket)` is called once when `hand_off` makes a ready ticket. It does nothing yet (one log line); part 4
+starts the plan run from it. The live model never starts a worker, a plan or a run.
+
+### 4.8 The instruction
+
+The `live` and `auto` instructions (`live/instruction.rs`) get the `HAND_OFF` sentence: "Work: you do not start workers, plans or work
+tickets yourself. When the owner asks for work (code, a fix, a feature, research, anything that needs a plan), call `hand_off` with his
+exact words in his language and say nothing else; then say the result's `say` word for word. When it is a question, his answer goes to
+`hand_off` again, his exact words. Direct commands (the volume, opening something, the doctor, an update) you do yourself." `routed`
+has no tools of its own and does not get it.
+
+### 4.9 Decisions
+
+1. Brain turns from voice (`think`, `routed`, pipeline) lose the orchestration tools as well (4.2); they keep `tickets`.
+2. The words kept are the owner's transcript found by the call, never the call's own words (4.4).
+3. No model fills a field; the owner is asked only for what makes the ticket ready (4.5).
+4. The draft is in memory per conversation, not in the store; a daemon restart forgets it.
+5. `hand_off` raises no card; `tickets` from voice still asks (its fields are the model's).
+6. A legacy ticket may be updated by the live model.
+
+### 4.10 Tests
+
+`kagent-core` `permission/voice_work.rs` (each orchestration tool from `Origin::Voice` refused at execution with a text that names
+`hand_off`, the stand-in tool never runs; the same calls from chat and Telegram run). `kagentd` `live/brain.rs` (`select_tools`: none of
+the six in `live` and `auto` whatever the groups, `hand_off` declared in both and not in `routed`), `live/hand_off/` (the words: a
+paraphrase with an added word keeps the owner's text, an invention is refused, a call before its last piece waits for it; the interview:
+the questions in order, at most four, a stop word, a subject change, a new wish; the tickets rule of the live path), and
+`live/hand_off/session_cf7e90a7.rs`: the session of the plan's section 2, written from its table (not the owner's files), ends with
+exactly one ready ticket and no worker started. `scripts/test-live.py` scenario `handoff` (fake Gemini): an `agent_run` call is refused
+naming `hand_off`, the interview asks the project and done-when and makes one ready ticket.
+
+Files: `crates/kagent-core/src/permission/voice_work.rs`, `crates/kagentd/src/live/hand_off/`, `crates/kagentd/src/tickets/desk.rs`.

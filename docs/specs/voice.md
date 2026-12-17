@@ -88,6 +88,17 @@ replies.
 - `live` keeps the old instruction (chat system prompt + VOICE MODE rules), without
   the "Recent conversation" block.
 
+### Amendment 2026-12-15: no orchestration from voice, `hand_off` (`factory.md` section 4)
+
+- In `live` and `auto` the live model is never declared `agent_run`, `coder_run`, `workflow_run`, `workflow_message`, `plan_enter` or
+  `plan_exit`, whatever `voice.toolGroups` holds, and `tickets add` / `update` of a kind other than `note` is refused to it. It gets
+  `hand_off {words}` instead (declared whatever the groups hold, like `settings` and `screen`): the daemon interviews the owner and makes
+  the ticket. Direct commands are unchanged.
+- Refused at execution, not only hidden: the live path answers `denied` with a text that names `hand_off` (before the "not available in
+  this voice session" check), and the engine refuses those six tools for every call of `Origin::Voice`, which includes the brain turns of
+  `think`, `routed` and pipeline voice (`factory.md` section 4.2 says why).
+- The `live` and `auto` instructions get the `HAND_OFF` sentence; `routed` does not.
+
 ## 4. History and context (`kagentd/src/live/context.rs`)
 
 - First connection of a session (no resumption handle): the setup adds
@@ -98,6 +109,8 @@ replies.
   answer these (it takes `clientContent` until `turnComplete` is true, and this
   initial history does not trigger a model call); the live model gets real
   conversation turns instead of 8 cut lines.
+  A note of the daemon (the time, recalled memories) is never one of them: it is not the
+  owner's words, and its memories were chosen for the chat model under that model's rules.
 - Context message (`turnComplete: false`), with `voice.context` on: after the history
   on a first connection, and again after every roll (a reconnect with a handle):
 

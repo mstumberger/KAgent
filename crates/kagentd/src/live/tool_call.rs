@@ -23,6 +23,14 @@ use crate::AppState;
 pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::FunctionCall, id: String, own: CancellationToken, out: mpsc::UnboundedSender<Value>, tool_tx: mpsc::UnboundedSender<Value>, cancel: CancellationToken, calls: Arc<brain::Calls>, confirm: Arc<VoiceConfirm>, repeats: Arc<Repeats>, heard: String) {
     tokio::spawn(async move {
         let _ = out.send(json!({"type": "tool", "callId": id, "name": c.name, "state": "started"}));
+        // The live model starts no worker, plan or work ticket (factory.md section 4.1): refused with the way, `hand_off`, before the
+        // declared check so the answer names it. The engine refuses the orchestration tools again for every call of `Origin::Voice`.
+        if let Some(why) = live_refusal(&st.tickets, &c.name, &c.args) {
+            calls.finish(&id);
+            let _ = out.send(json!({"type": "tool", "callId": id, "name": c.name, "state": "denied"}));
+            let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, json!({"status": "denied", "output": why}))]));
+            return;
+        }
         // Enforced, not only hidden: a tool not declared to this live model does not run.
         if !calls.declared(&c.name) {
             calls.finish(&id);
@@ -172,6 +180,12 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
         let result = json!({"status": state, "output": kagent_core::util::cut_with_note(&msg.content, 6_000, "ask for less, or look at the chat")});
         let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, result)]));
     });
+}
+
+/// The refusal of a live model's call of an orchestration tool, or of a work ticket (factory.md section 4.1).
+pub(super) fn live_refusal(tickets: &crate::tickets::Tickets, name: &str, args: &Value) -> Option<&'static str> {
+    use kagent_core::permission::voice_work::{refusal, LIVE_REFUSAL};
+    refusal(name, kagent_core::permission::Origin::Voice, true).or_else(|| (name == "tickets" && crate::tickets::voice::is_work(tickets, args)).then_some(LIVE_REFUSAL))
 }
 
 /// What the live model is told to say for a root action only a click confirms.
