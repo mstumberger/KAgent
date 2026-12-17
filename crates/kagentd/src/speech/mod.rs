@@ -143,8 +143,14 @@ impl Speech {
 
     /// Text to speech through the provider set.
     pub async fn speak(&self, text: &str, format: AudioFormat) -> Result<SpeechAudio, SpeechError> {
+        self.speak_as(text, format, None).await
+    }
+
+    /// Text to speech in `voice` when one is given (media.md section 4), else the voice that is set.
+    pub async fn speak_as(&self, text: &str, format: AudioFormat, voice: Option<&str>) -> Result<SpeechAudio, SpeechError> {
         let picked = self.pick(Kind::Tts)?;
-        let request = TtsRequest { text: text.into(), model: picked.model.clone(), voice: picked.voice.clone(), format };
+        let voice = voice.map(str::trim).filter(|v| !v.is_empty()).map_or_else(|| picked.voice.clone(), str::to_string);
+        let request = TtsRequest { text: text.into(), model: picked.model.clone(), voice, format };
         let audio = picked.adapter.speak(request).await.map_err(|e| picked.failed(e))?;
         self.count(&picked, Kind::Tts);
         Ok(audio)

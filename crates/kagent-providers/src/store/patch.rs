@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer};
 
 use crate::config::{ApiType, BuiltinCatalog, ModelConfigPatch, ModelEntry, ProviderEntry};
-use crate::discovery::{roles_from_id, same_model};
+use crate::discovery::same_model;
 use crate::rules::resolve;
 
 use super::Named;
@@ -70,6 +70,8 @@ pub struct ModelChange {
     pub roles: Option<Vec<String>>,
     pub smart: Option<bool>,
     pub config: Option<ModelConfigPatch>,
+    /// What the owner says the model takes and makes (media.md section 1); replaces the stored override, `{}` clears it.
+    pub capabilities: Option<crate::capabilities::CapabilitiesPatch>,
     /// A format sets the model's own API, `null` goes back to the provider's (models.md section 11).
     #[serde(default, deserialize_with = "key_option_type")]
     pub api_type: Option<Option<ApiType>>,
@@ -147,8 +149,9 @@ fn add_models(out: &mut ProviderEntry, adds: &[ModelAdd]) -> Result<(), Refused>
             let twin = if row.id == *id { String::new() } else { format!(" (as '{}')", row.id) };
             return Err(Refused::Invalid(format!("addModels: model '{id}' already exists{twin}")));
         }
-        let roles = roles_from_id(id);
-        out.models.push(ModelEntry { id: id.clone(), name: String::new(), enabled: false, roles, smart: true, config: ModelConfigPatch::default(), api_type: None, details: None });
+        let mut row = ModelEntry { id: id.clone(), name: String::new(), enabled: false, roles: Vec::new(), smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false };
+        row.refresh_roles();
+        out.models.push(row);
     }
     Ok(())
 }
@@ -207,6 +210,14 @@ fn change_model(catalog: &BuiltinCatalog, provider: &mut ProviderEntry, change: 
             return Err(Refused::Invalid(format!("models: '{}': role '{repeated}' is repeated", change.id)));
         }
         after.roles = roles.clone();
+        // Roles the owner sets are kept as set: the capabilities no longer derive `chat` and `live` (`image` still follows the outputs).
+        after.roles_pinned = true;
+    }
+    if let Some(caps) = &change.capabilities {
+        after.capabilities = caps.clone().normalised();
+    }
+    if change.roles.is_some() || change.capabilities.is_some() {
+        after.refresh_roles();
     }
     // A manual model holds the six editable fields, `reasoningPatches` excepted.
     if (change.smart.is_some() || change.config.is_some()) && !after.smart {

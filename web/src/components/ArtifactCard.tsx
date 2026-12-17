@@ -1,0 +1,118 @@
+// An Artifact in chat (docs/specs/media.md section 2): an image with a full view, or an audio player, in a box whose size is known from the
+// marker before anything is fetched (the transcript is windowed: a card that grows after it loaded would move the list). Under it what made
+// it, Save (the browser writes the file) and, only when Telegram is paired and only on the click, "Send to Telegram".
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { artifactMeta, artifactUrl, saveName, type Artifact, type Marker } from "../artifacts";
+import { useOverlay } from "../router/overlays";
+import Icon from "./Icon";
+import { notify } from "./toasts";
+import "./artifact.css";
+
+/** Whether a chat is paired (asked once per page; an older daemon without the route says no). */
+let paired: Promise<boolean> | null = null;
+function telegramPaired(): Promise<boolean> {
+  paired ??= api.get<{ paired?: boolean }>("/api/telegram").then(
+    (r) => !!r.paired,
+    () => false,
+  );
+  return paired;
+}
+
+type Loaded<T> = { key: string; value: T } | { key: string; failed: true } | null;
+
+function useLoaded<T>(key: string, load: () => Promise<T>): T | "failed" | null {
+  const [got, setGot] = useState<Loaded<T>>(null);
+  useEffect(() => {
+    let live = true;
+    load().then(
+      (value) => live && setGot({ key, value }),
+      () => live && setGot({ key, failed: true }),
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (!got || got.key !== key) return null;
+  return "failed" in got ? "failed" : got.value;
+}
+
+const BOX = 320;
+
+export default function ArtifactCard({ sessionId, marker }: { sessionId: string | null; marker: Marker }) {
+  const key = `${sessionId}/${marker.id}`;
+  const meta = useLoaded<Artifact>(key, () => (sessionId ? artifactMeta(sessionId, marker.id) : Promise.reject(new Error("no session"))));
+  const url = useLoaded<string>(key, () => (sessionId ? artifactUrl(sessionId, marker.id) : Promise.reject(new Error("no session"))));
+  const telegram = useLoaded<boolean>("telegram", telegramPaired);
+  const [open, setOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  useOverlay(open, () => setOpen(false));
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open]);
+
+  const m = meta && meta !== "failed" ? meta : null;
+  const src = url && url !== "failed" ? url : null;
+  const width = marker.w || m?.width || BOX;
+  const height = marker.h || m?.height || BOX;
+  const shown = Math.min(BOX, width);
+  const made = m ? [m.madeBy.model, m.madeBy.provider].filter(Boolean).join(" / ") : "";
+
+  const send = () => {
+    if (!sessionId || sending) return;
+    setSending(true);
+    api.post<{ sent: boolean }>(`/api/sessions/${sessionId}/artifacts/${marker.id}/telegram`, {}).then(
+      () => notify("Sent to Telegram."),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e)),
+    ).finally(() => setSending(false));
+  };
+
+  return (
+    <figure className={`artifact artifact--${marker.kind}`} data-artifact={marker.id} aria-label={marker.kind === "image" ? "Generated image" : "Audio"}>
+      {marker.kind === "image" ? (
+        <button type="button" className="artifact-image" aria-label={`Open image ${width} by ${height}`} disabled={!src} onClick={() => setOpen(true)} style={{ width: shown, aspectRatio: `${width} / ${height}` }}>
+          {src ? <img src={src} alt={m?.prompt ?? "generated image"} width={width} height={height} /> : <span className="artifact-wait" aria-hidden="true" />}
+        </button>
+      ) : (
+        <div className="artifact-audio">
+          {src ? <audio controls preload="metadata" src={src} aria-label="Audio" /> : <span className="artifact-wait" aria-hidden="true" />}
+        </div>
+      )}
+      <figcaption className="artifact-meta">
+        <span className="artifact-made" title={m?.prompt ?? ""}>
+          {m ? (made ? `Made by ${made}` : m.name ?? "Uploaded") : " "}
+          {m?.prompt ? <span className="artifact-prompt"> - {m.prompt}</span> : null}
+        </span>
+        <span className="artifact-actions">
+          {m && src && (
+            <a className="artifact-btn" href={src} download={saveName(m)} aria-label="Save">
+              <Icon name="download" size={14} /> Save
+            </a>
+          )}
+          {m && telegram === true && (
+            <button type="button" className="artifact-btn" onClick={send} disabled={sending}>
+              Send to Telegram
+            </button>
+          )}
+        </span>
+      </figcaption>
+      {open && src && (
+        <div className="lightbox" role="dialog" aria-modal="true" aria-label="Image" onClick={() => setOpen(false)}>
+          <img src={src} alt="full size" />
+          <button type="button" className="lightbox-close" aria-label="Close" onClick={() => setOpen(false)}>
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+      )}
+    </figure>
+  );
+}

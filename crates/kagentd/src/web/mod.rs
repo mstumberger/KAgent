@@ -5,13 +5,13 @@
 #[cfg(test)]
 pub(crate) mod fake;
 pub(crate) mod fetch;
-mod guard;
+pub(crate) mod guard;
 mod html;
 pub(crate) mod http;
 pub(crate) mod search;
 mod chain;
 mod page_reader;
-mod transport;
+pub(crate) mod transport;
 pub use transport::{charset_of, Answer, Request, Transport};
 pub(crate) mod reader;
 pub(crate) mod settings;

@@ -115,6 +115,7 @@ first three are done first.
   audio, video, embedding); image, speech, listening, music and video are jobs with
   routes; four tools make media; every result is an artifact shown in chat; speech
   and images first.
+  Built: capabilities on models with the roles derived from them, Artifacts in chat, `create_image` (an OpenAI-compatible endpoint, cloud or local), `create_audio` and `transcribe` on the voice providers (v0.0.3, `specs/media.md`); music, video, long jobs, budgets and recipes are not built.
 - [ ] Time tracker (optional): KAgent records what the owner works on (the focused
   window, project and branch, browser tab, calls, agent and Copilot sessions), keeps
   the current ticket and asks when unsure, reminds him to stretch, rest his eyes and

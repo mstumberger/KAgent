@@ -17,9 +17,11 @@ use kagent_core::tools;
 use crate::server::{bad_request, not_found, ApiResult, HttpError};
 use crate::AppState;
 
+pub(crate) mod artifacts;
 pub(crate) mod images;
 pub(crate) mod providers;
 pub use images::{get_image, post_image, UPLOAD_BODY_BYTES};
+pub use artifacts::{get_artifact, get_artifact_meta, post_artifact, post_artifact_telegram, UPLOAD_BODY_BYTES as ARTIFACT_BODY_BYTES};
 pub use providers::{
     add_provider, delete_provider, fetch_models, list_models, list_providers, provider_order, provider_templates, test_provider, update_provider,
 };

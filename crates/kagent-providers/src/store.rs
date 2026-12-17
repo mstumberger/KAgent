@@ -4,6 +4,7 @@ mod credentials;
 mod migrate;
 mod patch;
 mod resolve;
+mod view;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -22,8 +23,10 @@ pub use migrate::Migrated;
 pub use credentials::{split_account, valid_name, RouteSource, ROUTE_PROVIDER};
 pub use patch::{ModelAdd, ModelChange, ProviderPatch, Refused};
 
-/// `providers.json` version 3 (models.md section 15.1): the split OpenCode providers are one.
-pub const SCHEMA_VERSION: u32 = 3;
+/// `providers.json` version 3 (models.md section 15.1) merged the split OpenCode providers; version 4 added the capabilities.
+pub const SCHEMA_VERSION: u32 = 4;
+/// Version 4 (media.md section 1): the roles are derived from the capabilities; a row whose stored roles differ from the derived ones is pinned.
+const CAPABILITIES_VERSION: u32 = 4;
 /// Version 2 (S40): the roles of the rows of an old fetch are corrected, in memory, at the load.
 const ROLES_VERSION: u32 = 2;
 
@@ -125,6 +128,19 @@ impl ProviderStore {
                 }
             }
             file.schema_version = ROLES_VERSION;
+        }
+        // Version 4, in memory like version 2: no model changes its roles (media.md section 1).
+        if file.schema_version < CAPABILITIES_VERSION {
+            for p in file.providers.values_mut() {
+                let pinned = p.models.iter_mut().map(|m| m.pin_if_differs()).filter(|pinned| *pinned).count();
+                if pinned > 0 {
+                    tracing::info!("{}: {} models keep their roles as set (capabilities)", p.id, pinned);
+                }
+            }
+            // A file older than 3 still has the OpenCode merge to do (`migrate`), which then writes the new version.
+            if file.schema_version >= 3 {
+                file.schema_version = CAPABILITIES_VERSION;
+            }
         }
         Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None) })
     }
@@ -337,7 +353,8 @@ impl ProviderStore {
             .models
             .iter()
             .chain(tpl.live_models.iter())
-            .map(|m| ModelEntry {
+            .map(|m| {
+                let mut row = ModelEntry {
                 id: m.clone(),
                 name: String::new(),
                 // Live models are always on: they only show up in the voice picker.
@@ -347,6 +364,12 @@ impl ProviderStore {
                 config: ModelConfigPatch::default(),
                 api_type: None,
                 details: None,
+                capabilities: Default::default(),
+                roles_pinned: false,
+                };
+                // A template says its live models; where the id says otherwise the row is pinned as the template says.
+                row.pin_if_differs();
+                row
             })
             .collect();
         let entry = ProviderEntry {
@@ -437,52 +460,6 @@ impl ProviderStore {
             }
         }
         out
-    }
-
-    /// One provider as the API shows it: the key masked, and every model with its
-    /// `inherited` and `effective` config (models.md section 4).
-    pub fn view(&self, p: &ProviderEntry) -> serde_json::Value {
-        let models: Vec<serde_json::Value> = p
-            .models
-            .iter()
-            .map(|m| {
-                let (inherited, effective) = self.configs(p, m);
-                serde_json::json!({
-                    "id": m.id,
-                    "name": m.name,
-                    "enabled": m.enabled,
-                    "roles": m.roles,
-                    "smart": m.smart,
-                    "details": m.details,
-                    "locked": m.details.as_ref().is_some_and(|d| d.locked()),
-                    "apiType": m.api_type,
-                    "effectiveApiType": m.api_type.unwrap_or(p.api.api_type),
-                    "config": m.config,
-                    "inherited": inherited,
-                    "effective": effective,
-                })
-            })
-            .collect();
-        serde_json::json!({
-            "id": p.id,
-            "name": p.name,
-            "templateId": p.template_id,
-            "enabled": p.enabled,
-            "local": crate::local::is_local_url(&p.api.base_url),
-            "api": p.api,
-            "apiKeyMasked": mask_key(&p.api_key),
-            "hasKey": !p.api_key.is_empty(),
-            "credentials": self.credentials(&p.id),
-            "models": models,
-            "modelsFetchedAt": p.models_fetched_at,
-            "lastError": p.last_error,
-        })
-    }
-
-    /// Every provider as the API shows it, in `order`.
-    pub fn masked(&self) -> Vec<serde_json::Value> {
-        let file = self.file.read().unwrap();
-        file.order.iter().filter_map(|id| file.providers.get(id)).map(|p| self.view(p)).collect()
     }
 }
 

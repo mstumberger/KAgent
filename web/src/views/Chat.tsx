@@ -14,6 +14,7 @@ import { ApiError, type Message } from "../api";
 import Attachments from "../components/Attachments";
 import { useComposerImages } from "../components/useComposerImages";
 import { tellProviderLine, imageFiles, ACCEPT } from "../images";
+import { AUDIO_TYPES, audioLine, uploadAudio } from "../artifacts";
 import { notify } from "../components/toasts";
 import { cancelSession, getStore, openSession, rememberImagesNotice, sendMessage, setPlan, setView, takeComposerDraft, useStore } from "../store";
 import Icon from "../components/Icon";
@@ -73,6 +74,18 @@ export default function Chat() {
   // Images of the message being written (vision.md section 1): pasted, dropped on the conversation, or attached.
   const pics = useComposerImages(s.activeSession, choice.answering, s.models, (s.state?.settings.visionModel as string | undefined) ?? "");
   const fileInput = useRef<HTMLInputElement>(null);
+  const audioInput = useRef<HTMLInputElement>(null);
+  // Audio goes to the conversation as an artifact; the message names it so the model has its id (media.md section 4).
+  const attachAudio = (files: File[]) => {
+    const session = s.activeSession;
+    for (const file of files.filter((f) => f.type.startsWith("audio/"))) {
+      if (!session) continue;
+      uploadAudio(session, file).then(
+        (a) => setText((t) => `${t}${t && !t.endsWith("\n") ? "\n" : ""}${audioLine(a)}`),
+        (e: unknown) => notify(e instanceof Error ? e.message : String(e)),
+      );
+    }
+  };
   const [dropping, setDropping] = useState(false);
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
   const canSend = !pics.uploading && (text.trim().length > 0 || pics.items.length > 0) && canAnswer;
@@ -159,6 +172,7 @@ export default function Chat() {
           e.preventDefault();
           setDropping(false);
           pics.add(imageFiles(e.dataTransfer.files));
+          attachAudio(Array.from(e.dataTransfer.files));
         }}
       >
         <Approvals />
@@ -261,8 +275,12 @@ export default function Chat() {
             <ModelMenu sessionId={s.activeSession} onOpenChange={setMenuOpen} />
             <div className="composer-tools">
               <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden aria-label="Attach images" onChange={(e) => { pics.add(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+              <input ref={audioInput} type="file" accept={AUDIO_TYPES.join(",")} multiple hidden aria-label="Attach audio files" onChange={(e) => { attachAudio(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
               <button type="button" className="pics-btn" title="Attach an image" aria-label="Attach an image" disabled={!s.activeSession} onClick={() => fileInput.current?.click()}>
                 <Icon name="paperclip" size={16} />
+              </button>
+              <button type="button" className="pics-btn" title="Attach an audio file" aria-label="Attach an audio file" disabled={!s.activeSession} onClick={() => audioInput.current?.click()}>
+                <Icon name="volume" size={16} />
               </button>
               <button
                 type="button"

@@ -43,6 +43,7 @@ fn one(m: &Value) -> Option<Fetched> {
         "embedding" => "embedding",
         other => other,
     };
+    let strings = |pointer: &str| -> Vec<&str> { m.pointer(pointer).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect() };
     let tool = |name: &str| m.pointer(&format!("/capabilities/{name}/supported")).and_then(Value::as_bool).unwrap_or(false);
     let limit = |name: &str| m.pointer(&format!("/limit/{name}")).and_then(Value::as_u64).filter(|n| *n > 0);
     let input = per_million(m.pointer("/cost/text/input/price"), false);
@@ -56,6 +57,9 @@ fn one(m: &Value) -> Option<Fetched> {
         image: m.pointer("/modalities/input").and_then(Value::as_array).is_some_and(|a| a.iter().any(|x| x.as_str().is_some_and(|s| s.starts_with("image/")))),
         tools: tool("tools"),
         reasoning: tool("reasoning"),
+        inputs: crate::capabilities::media_of(strings("/modalities/input")),
+        outputs: crate::capabilities::media_of(strings("/modalities/output")),
+        image_price: (m.pointer("/cost/image/output/unit").and_then(Value::as_str) == Some("image")).then(|| per_million(m.pointer("/cost/image/output/price"), false)).flatten(),
         input_price: input,
         output_price: output,
         free,
