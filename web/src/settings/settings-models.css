@@ -160,3 +160,22 @@ input.pv-title-input:focus {
     width: 160px;
   }
 }
+
+.pv-locked,
+.pv-price {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.pv-notused {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.pv-notused > summary {
+  cursor: pointer;
+  color: var(--dim);
+}
+.pv-notused p {
+  margin: 6px 0;
+}

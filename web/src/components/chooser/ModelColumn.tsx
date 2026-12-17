@@ -1,6 +1,6 @@
 // The right column of the chooser: the models of the active provider (chooser.md section 3).
 import Icon from "../Icon";
-import { contextLabel, modelLabel, type ChooserModel } from "./data";
+import { contextLabel, modelLabel, priceLabel, type ChooserModel } from "./data";
 
 interface Props {
   models: ChooserModel[];
@@ -29,7 +29,9 @@ export default function ModelColumn({ models, value, cursor, focused, withProvid
             role="option"
             aria-selected={m.ref === value}
             data-ref={m.ref}
-            className={`pop-item mc-model${i === cursor && focused ? " cursor" : ""}${i === cursor ? " at" : ""}`}
+            aria-disabled={m.locked || undefined}
+            title={m.locked ? m.lockedReason : undefined}
+            className={`pop-item mc-model${i === cursor && focused ? " cursor" : ""}${i === cursor ? " at" : ""}${m.locked ? " locked" : ""}`}
             onMouseDown={(e) => e.preventDefault()}
             onMouseEnter={() => onHover(i)}
             onClick={() => onPick(m.ref)}
@@ -39,6 +41,12 @@ export default function ModelColumn({ models, value, cursor, focused, withProvid
               {withProvider && <span className="pop-hint mc-from"> {m.providerName}</span>}
             </span>
             {m.free && <span className="mc-tag free">free</span>}
+            {m.locked && <span className="mc-lock">{m.lockedReason ?? "not available"}</span>}
+            {!m.free && m.price && (
+              <span className="mc-price" title="USD per million tokens, input / output">
+                {priceLabel(m.price)}
+              </span>
+            )}
             {m.config.supportsImage && (
               <span className="mm-image" title="Reads images">
                 <Icon name="image" size={13} />

@@ -48,7 +48,7 @@ impl ProvidersClient {
     }
 
     fn endpoint(resolved: &ResolvedModel) -> String {
-        let base = resolved.provider.api.base_url.trim_end_matches('/');
+        let base = &crate::routing::api_base(&resolved.provider.api, resolved.api_type());
         match resolved.api_type() {
             ApiType::AnthropicMessages => anthropic::messages_url(base),
             ApiType::OpenaiChatCompletions => format!("{base}/chat/completions"),
@@ -176,6 +176,11 @@ impl ProvidersClient {
                     let detail = r.text().await.unwrap_or_default();
                     // The limits an answer says are read for failures too (usage.md section 3).
                     self.observe(&resolved, status.as_u16(), &headers, &detail);
+                    if status.as_u16() == 403 && resolved.model.details.as_ref().is_some_and(|d| d.gated) {
+                        // OpenCode's free models answer only inside its own client: the reason is that, never a bad key
+                        // (and nothing here poses as that client).
+                        anyhow::bail!("{}: this free model answers only from OpenCode's own client, other clients get HTTP 403 (it was not tried as another product)", crate::store::FREE_LOCKED);
+                    }
                     if (status.as_u16() == 429 || status.is_server_error()) && attempt < 2 {
                         tracing::warn!(attempt, %status, "model request failed, retrying: {}", util::short(&detail));
                         tokio::time::sleep(Duration::from_millis(500 * (attempt as u64 + 1))).await;

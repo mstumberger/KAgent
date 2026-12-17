@@ -11,7 +11,7 @@ pub const BATCH: usize = 64;
 
 /// Where the embeddings of this provider are asked for.
 pub fn url(provider: &ProviderEntry) -> String {
-    format!("{}/embeddings", provider.api.base_url.trim_end_matches('/'))
+    crate::routing::embeddings_url(&provider.api)
 }
 
 pub fn body(model: &str, inputs: &[String]) -> Value {
@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn the_request_is_the_openai_one() {
-        let p = ProviderEntry { id: "p".into(), name: "P".into(), template_id: String::new(), enabled: true, api: crate::config::ApiConfig { api_type: ApiType::OpenaiChatCompletions, base_url: "http://127.0.0.1:11434/v1/".into(), headers: Default::default(), auth: None }, api_key: String::new(), api_key_ref: None, models: vec![], models_fetched_at: None, last_error: String::new() };
+        let p = ProviderEntry { id: "p".into(), name: "P".into(), template_id: String::new(), enabled: true, api: crate::config::ApiConfig { api_type: ApiType::OpenaiChatCompletions, base_url: "http://127.0.0.1:11434/v1/".into(), headers: Default::default(), auth: None, routing: None }, api_key: String::new(), api_key_ref: None, models: vec![], models_fetched_at: None, last_error: String::new() };
         assert_eq!(url(&p), "http://127.0.0.1:11434/v1/embeddings");
         assert_eq!(body("nomic-embed-text", &["a".into(), "b".into()]), json!({"model": "nomic-embed-text", "input": ["a", "b"], "encoding_format": "float"}));
     }

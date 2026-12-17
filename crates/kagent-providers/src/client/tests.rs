@@ -275,7 +275,7 @@ async fn a_gemini_model_is_called_on_its_path_with_the_key_the_provider_says() {
 
 #[test]
 fn the_default_auth_follows_the_api_and_the_address() {
-    let api = |t, url: &str, auth| (crate::config::ApiConfig { api_type: t, base_url: url.into(), headers: Default::default(), auth }, t);
+    let api = |t, url: &str, auth| (crate::config::ApiConfig { api_type: t, base_url: url.into(), headers: Default::default(), auth, routing: None }, t);
     for (t, url, auth, want) in [
         (ApiType::GeminiGenerateContent, "https://generativelanguage.googleapis.com/v1beta", None, Auth::XGoogApiKey),
         (ApiType::GeminiGenerateContent, "https://opencode.ai/inference/google/v1beta", None, Auth::Bearer),
@@ -286,4 +286,34 @@ fn the_default_auth_follows_the_api_and_the_address() {
         let (a, t) = api(t, url, auth);
         assert_eq!(Auth::of(&a, t), want, "{url}");
     }
+}
+
+#[tokio::test]
+async fn a_403_on_a_free_model_of_opencode_is_that_reason_and_not_a_bad_key() {
+    use kagent_core::agent::notice::ErrorClass;
+    let body = r#"{"error":{"message":"forbidden"}}"#;
+    let (base, hits, seen) = serve_seen(format!("HTTP/1.1 403 Forbidden\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())).await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_at(dir.path(), &base);
+    store.update("ollama", |p| {
+        p.api_key = "sekret-key".into();
+        p.models[0].details = Some(crate::config::ModelDetails { kind: "chat".into(), free: true, gated: true, ..Default::default() });
+    })
+    .unwrap();
+    let client = ProvidersClient::new(store.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let err = format!("{:#}", client.complete(request_for("ollama::m"), tx, CancellationToken::new()).await.unwrap_err());
+    assert!(err.starts_with("free only inside OpenCode"), "{err}");
+    assert_eq!(ErrorClass::of(&err), ErrorClass::Other, "not a rejected key: {err}");
+    assert!(!kagent_core::compact::is_capacity_error(&err), "{err}");
+    assert!(!err.contains("sekret-key"));
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1, "not retried");
+    // Nothing of another product is sent: no user agent that names one, no client headers.
+    let req = seen.lock().unwrap()[0].to_lowercase();
+    assert!(!req.contains("opencode") && !req.contains("x-opencode") && !req.contains("user-agent: opencode"), "{req}");
+    // The same 403 on a paid model is what it says.
+    store.update("ollama", |p| p.models[0].details = None).unwrap();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let err = format!("{:#}", client.complete(request_for("ollama::m"), tx, CancellationToken::new()).await.unwrap_err());
+    assert!(err.starts_with("provider error 403"), "{err}");
 }

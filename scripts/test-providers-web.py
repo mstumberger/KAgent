@@ -5,13 +5,13 @@ dialog, the OpenCode card (the group "Not used by KAgent", a free model that is 
 The mock and the page driver are picker_web_lib.py; this suite adds `GET /api/providers` and the `PUT` of a provider to it (its `ROUTES`
 hook) so a check can say what the daemon holds. Every wait is an `until`. Screenshots go to /tmp/kagent-providers-shots/. Run from the
 repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
-import asyncio, json, sys
+import asyncio, json, re, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, dd_set, dd_values, report
 
 SHOTS = "/tmp/kagent-providers-shots"
 HASH = "&view=settings&section=models"
-STATE = {"providers": [], "puts": [], "embedding": {}, "settings_puts": []}
+STATE = {"providers": [], "puts": [], "embedding": {}, "settings_puts": [], "tests": []}
 
 
 def config(**kw):
@@ -61,7 +61,22 @@ def route(method, path, body):
     return None
 
 
+def test_route(method, path, body):
+    """`POST /api/providers/:id/test`: a free model of OpenCode that answers (200) is unlocked, one that is refused (403) stays locked."""
+    if method == "POST" and path == "/api/providers/opencode/test":
+        STATE["tests"].append((body or {}).get("modelId"))
+        p = next(p for p in STATE["providers"] if p["id"] == "opencode")
+        m = next(m for m in p["models"] if m["id"] == body["modelId"])
+        if m["id"] == "big-pickle":
+            m["locked"] = False
+            m["details"]["freeAnswered"] = True
+            return 200, {"ok": True, "latencyMs": 80, "reply": "OK", "unlocked": True}
+        return 200, {"ok": False, "latencyMs": 50, "error": "free only inside OpenCode: this free model answers only from OpenCode's own client, other clients get HTTP 403"}
+    return None
+
+
 lib.ROUTES.append(route)
+lib.ROUTES.append(test_route)
 
 
 async def open_models(env, theme, providers, **cfg):
@@ -99,6 +114,74 @@ async def dialog_checks(env, results, theme):
     await page.shot(f"dialog-{theme}")
 
 
+def details(kind="chat", **kw):
+    return {"kind": kind, "free": False, "gated": False, **kw}
+
+
+def opencode_provider():
+    rows = [
+        row("deepseek-v4-pro", api="openai-chat-completions", details=details(inputPrice=1.07, outputPrice=8.5), contextWindow=400000),
+        row("big-pickle", api="openai-chat-completions", details=details(free=True, gated=True, inputPrice=0, outputPrice=0)),
+        row("mimo-v2.6-flash-free", api="openai-chat-completions", details=details(free=True, gated=True, inputPrice=0, outputPrice=0)),
+        row("text-embedding-3-small", roles=(), details=details("embedding", inputPrice=0.02, outputPrice=0)),
+        row("jev-1.13", roles=(), details=details("decision", inputPrice=0.042, outputPrice=0)),
+        row("gpt-image-2.5-sunburst", roles=(), details=details("image", inputPrice=8, outputPrice=30)),
+    ]
+    for r in rows:
+        r["locked"] = bool(r.get("details", {}).get("gated"))
+        r["enabled"] = True
+    return provider("opencode", "OpenCode", rows, base="https://opencode.ai/inference", template="opencode")
+
+
+async def opencode_checks(env, results, theme):
+    page = env.page
+    t = theme
+    STATE["tests"] = []
+    await open_models(env, theme, [opencode_provider()])
+    await page.until("document.querySelectorAll('.pv-model').length >= 4", "the rows of OpenCode")
+    ids = "[...document.querySelectorAll('.pv-models > .pv-model-list > .pv-model .pv-model-id')].map(e => e.textContent)"
+    results[f"{t}: the chat and embedding models are rows with a switch, the others are not"] = await page.js(ids) == ["deepseek-v4-pro", "big-pickle", "mimo-v2.6-flash-free", "text-embedding-3-small"]
+    results[f"{t}: the group 'Not used by KAgent' holds the decision and image models, collapsed, with no switch"] = await page.js("(() => { const d = document.querySelector('.pv-notused'); return !!d && !d.open && d.textContent.includes('Not used by KAgent') && [...d.querySelectorAll('.pv-model-id')].map(e => e.textContent).join() === 'jev-1.13,gpt-image-2.5-sunburst' && d.querySelectorAll('input[type=checkbox], button').length === 0; })()")
+    results[f"{t}: the count of enabled models leaves the unused rows out"] = "4 of 4 enabled" in await page.js("document.querySelector('.pv-models-head h4').textContent")
+    results[f"{t}: a paid model shows its price"] = "$1.07 / $8.50" in await page.js("[...document.querySelectorAll('.pv-model')].find(r => r.textContent.includes('deepseek-v4-pro')).textContent")
+    free = "[...document.querySelectorAll('.pv-model')].find(r => r.querySelector('.pv-model-id').textContent === 'big-pickle')"
+    results[f"{t}: a free model has the badge and the reason it cannot be used"] = await page.js(f"(() => {{ const r = {free}; return r.textContent.includes('free') && !!r.querySelector('.pv-locked') && r.querySelector('.pv-locked').textContent === 'free only inside OpenCode'; }})()")
+    results[f"{t}: an embedding model says so and has no Test"] = await page.js("(() => { const r = [...document.querySelectorAll('.pv-model')].find(r => r.querySelector('.pv-model-id').textContent === 'text-embedding-3-small'); return r.textContent.includes('embedding') && ![...r.querySelectorAll('button')].some(b => b.textContent === 'Test'); })()")
+    await page.shot(f"opencode-card-{theme}")
+    # A refusal (403) leaves it locked and says why, never "key".
+    mimo = "[...document.querySelectorAll('.pv-model')].find(r => r.querySelector('.pv-model-id').textContent === 'mimo-v2.6-flash-free')"
+    await page.js(f"[...{mimo}.querySelectorAll('button')].find(b => b.textContent === 'Test').click()")
+    await page.until("document.body.innerText.includes('free only inside OpenCode: this free model answers only')", "the reason of the refusal")
+    shown = await page.js("(() => { const t = document.body.innerText; const i = t.indexOf('free only inside OpenCode: this'); return t.slice(i, i + 200); })()")
+    results[f"{t}: a refused test says free only inside OpenCode, not a bad key, and the row stays locked"] = await page.js(f"!!{mimo}.querySelector('.pv-locked')") and not re.search(r"api key|rejected", shown, re.I)
+    if re.search(r"api key|rejected", shown, re.I):
+        print("SHOWN", shown)
+    # A 200 unlocks it, and the list is read again.
+    await page.js(f"[...{free}.querySelectorAll('button')].find(b => b.textContent === 'Test').click()")
+    await page.until(f"!{free}.querySelector('.pv-locked')", "the free model unlocked by the test")
+    results[f"{t}: a test that answered 200 unlocks the model, and only that one"] = STATE["tests"] == ["mimo-v2.6-flash-free", "big-pickle"] and await page.js(f"!!{mimo}.querySelector('.pv-locked')")
+
+
+async def chooser_checks(env, results, theme):
+    page = env.page
+    t = theme
+    def view(mid, **kw):
+        return dict(lib.model("opencode", "OpenCode", mid, free=kw.pop("free", False)), **kw)
+    models = [view("deepseek-v4-pro", price={"input": 1.07, "output": 8.5}), view("big-pickle", free=True, locked=True, lockedReason="free only inside OpenCode", price={"input": 0, "output": 0}),
+              view("cheap", price={"input": 0.004, "output": 0.2})]
+    await env.open(theme, ready=".mm-trigger", models=models, default="opencode::deepseek-v4-pro", session={"model": None})
+    await page.js("document.querySelector('.mm-trigger').click()")
+    await page.until("!!document.querySelector('.mc')", "the chooser")
+    results[f"{t}: a locked free model is listed with its reason, dim"] = await page.js("(() => { const r = document.querySelector('.mc-model.locked'); return !!r && r.querySelector('.mc-lock').textContent === 'free only inside OpenCode' && !!r.querySelector('.mc-tag.free') && r.getAttribute('aria-disabled') === 'true' && getComputedStyle(r).opacity < 1; })()")
+    results[f"{t}: the price of a paid model is on its row, a price below a cent as <$0.01"] = await page.js("[...document.querySelectorAll('.mc-price')].map(e => e.textContent)") == ["$1.07 / $8.50", "<$0.01 / $0.20"]
+    await page.shot(f"chooser-locked-{theme}")
+    before = len([c for c in calls() if "/model" in c])
+    await page.js("document.querySelector('.mc-model.locked').click()")
+    await page.js("document.querySelector('.mc-search input').focus()")
+    await page.key("Enter", "Enter", 13)
+    results[f"{t}: a locked model cannot be picked: the chooser stays open and nothing is saved"] = await page.js("!!document.querySelector('.mc')") and len([c for c in calls() if "/model" in c]) == before
+
+
 async def memory_checks(env, results, theme):
     page = env.page
     t = theme
@@ -124,6 +207,8 @@ async def main():
         for theme in ("dark", "light"):
             await dialog_checks(env, results, theme)
             await memory_checks(env, results, theme)
+            await opencode_checks(env, results, theme)
+            await chooser_checks(env, results, theme)
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:

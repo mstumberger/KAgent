@@ -26,6 +26,7 @@ mod hooks;
 mod image_readers;
 mod krunner;
 mod listen_start;
+mod provider_migration;
 mod live;
 mod machine;
 mod mcp;
@@ -183,7 +184,7 @@ async fn run() -> anyhow::Result<()> {
         }
     };
 
-    let settings = settings::Settings::load(&paths.settings())?;
+    let mut settings = settings::Settings::load(&paths.settings())?;
     // Keep the systemd user unit in sync with settings.startup.autostart (user
     // level only; enabling never starts a second copy of this daemon). A daemon
     // started under KAGENT_HOME or from target/ leaves the owner's unit alone.
@@ -194,6 +195,17 @@ async fn run() -> anyhow::Result<()> {
     let providers = Arc::new(kagent_providers::ProviderStore::load(paths.providers(), catalog, &named)?);
     let keyring = secrets::attach(providers.clone()).await;
     tracing::info!("provider keys: {}", if keyring { "Secret Service (desktop keyring)" } else { "providers.json (0600)" });
+    // Schema 3 (models.md section 15.1): the split OpenCode providers become one, now that the keys are in memory; the settings and the
+    // profiles that named a model of an old one follow. The file is copied to providers.json.v2.bak first.
+    match providers.migrate() {
+        Ok(moved) if !moved.moved.is_empty() => {
+            let file = providers.providers();
+            let lines = provider_migration::settings(&file, &moved, &mut settings, &paths.settings()).into_iter().chain(provider_migration::profiles(&file, &moved, &paths.config.join("agents")));
+            lines.for_each(|l| tracing::info!("opencode migration: {l}"));
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!("providers.json could not be migrated to version 3: {e:#}"),
+    }
 
     let snapshot = machine::MachineSnapshot::system().await;
     let machine = snapshot.current();
@@ -322,6 +334,10 @@ async fn run() -> anyhow::Result<()> {
     let _ = settings_cell.set(settings_arc.clone());
     // The vectors of the memories are made again when the embedding model in the settings is not the one that made them.
     memory.sync_in_background();
+    {
+        let providers = providers.clone();
+        tokio::spawn(async move { api::refresh_unlisted(&providers).await });
+    }
     // Usage and limits (usage.md): the providers client reports every answer to the hub.
     let usage = usage::UsageHub::open(&paths.data, providers.clone(), settings_arc.clone(), events.clone());
     let _ = usage_cell.set(usage.clone());

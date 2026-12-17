@@ -36,6 +36,14 @@ impl ApiType {
     }
 }
 
+/// How a provider's paths are laid out (models.md section 15). `opencode`: one base, a family of paths under it
+/// (`/openai/v1`, `/anthropic`, `/google/v1beta`), the model's own API type choosing the family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Routing {
+    #[serde(rename = "opencode")]
+    Opencode,
+}
+
 /// How the key travels (models.md section 12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Auth {
@@ -75,6 +83,9 @@ pub struct ApiConfig {
     /// How the key travels; absent: by API type and address (`Auth::of`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<Auth>,
+    /// The layout of the paths under the base; absent: the base is the API's own (`routing.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<Routing>,
 }
 
 fn default_api_type() -> ApiType {
@@ -186,6 +197,27 @@ pub struct ModelDetails {
     /// The result of a "Test" with the owner's key on a gated model: `true` it answered 200, `false` it was refused (403).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub free_answered: Option<bool>,
+}
+
+impl ModelDetails {
+    /// The fields of a model's config the list says (models.md section 14): a layer between the built-in rules and the owner's patch.
+    /// Reasoning levels only where "enabled" and "disabled" have a meaning in the request (Anthropic and Gemini).
+    pub fn patch(&self, api: ApiType) -> ModelConfigPatch {
+        let levels = (self.reasoning && matches!(api, ApiType::AnthropicMessages | ApiType::GeminiGenerateContent)).then(|| vec!["disabled".to_string(), "enabled".to_string()]);
+        ModelConfigPatch {
+            context_window: self.context_window.filter(|n| *n > 0),
+            max_output_tokens: self.max_output_tokens.filter(|n| *n > 0),
+            supports_tool_call: Some(self.tools),
+            supports_image: Some(self.image),
+            reasoning_levels: levels,
+            ..Default::default()
+        }
+    }
+
+    /// A free model that answers only inside its vendor's client, and has not answered this owner's key.
+    pub fn locked(&self) -> bool {
+        self.gated && self.free_answered != Some(true)
+    }
 }
 
 fn default_roles() -> Vec<String> {
