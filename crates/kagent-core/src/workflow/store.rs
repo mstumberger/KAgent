@@ -108,6 +108,7 @@ mod tests {
             over: Vec::new(),
             warned: Vec::new(),
             compare: None,
+            joined: None,
             created_at: now,
             updated_at: now,
         }

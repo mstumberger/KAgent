@@ -28,6 +28,9 @@ mod scorecard;
 mod worktree;
 mod tools;
 mod talk;
+mod team;
+mod team_join;
+mod team_rig;
 mod relay;
 mod writeset;
 mod usage;
@@ -274,8 +277,8 @@ async fn the_owner_edits_the_plan_before_approving() {
     w.model.script("Implement T2: Renamed", vec![say("ok")]);
     w.model.script("Review T2: Renamed", vec![pass()]);
     let id = planned(&w, &[("T1", &[], &[]), ("T2", &[], &[])]).await;
-    assert!(w.engine.approve_plan(&id, Some(vec![TaskEdit { id: "T9".into(), title: None, class: None }])).is_err());
-    w.engine.approve_plan(&id, Some(vec![TaskEdit { id: "T2".into(), title: Some("Renamed".into()), class: None }])).unwrap();
+    assert!(w.engine.approve_plan(&id, Some(vec![TaskEdit { id: "T9".into(), title: None, class: None, assignee: None }])).is_err());
+    w.engine.approve_plan(&id, Some(vec![TaskEdit { id: "T2".into(), title: Some("Renamed".into()), class: None, assignee: None }])).unwrap();
     let run = w.until_state(&id, RunState::Done).await;
     assert_eq!(run.tasks.len(), 1);
     assert_eq!(run.tasks[0].title, "Renamed");
@@ -342,14 +345,14 @@ async fn at_most_the_limit_of_runs_is_active_and_a_coder_is_refused() {
     w.engine.stop_run(&a.id).await.unwrap();
     w.start("plan-only", "four").await;
     // A coder profile that does not exist is refused when the definition is read.
-    let yaml = "name: coded\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: coder, profile: codex-edit}\n";
+    let yaml = "name: coded\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: coder, profile: ghost-edit}\n";
     w.defs.lock().unwrap().insert("coded".into(), yaml.into());
     let err = w
         .engine
         .start_run(kagent_core::workflow::StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true })
         .await
         .unwrap_err();
-    assert!(err.to_string().contains("no coding agent profile 'codex-edit'"), "{err}");
+    assert!(err.to_string().contains("no coding agent profile 'ghost-edit'"), "{err}");
 }
 
 #[tokio::test]

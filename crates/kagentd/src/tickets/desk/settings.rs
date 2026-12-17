@@ -13,11 +13,24 @@ pub struct DeskSection {
     pub auto_plan: bool,
     /// Plan runs the desk starts in one local day.
     pub plans_per_day: u32,
+    /// What Go starts when the owner does not pick (factory.md section 7.1); a go by voice always follows it.
+    pub build: Build,
+    /// The workflow of a team build: it must have a team (workflows.md section 26).
+    pub team_workflow: String,
+}
+
+/// Claude Code alone (the build of factory.md section 5.6), or the team of a workflow with a roster (section 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Build {
+    #[default]
+    Single,
+    Team,
 }
 
 impl Default for DeskSection {
     fn default() -> Self {
-        Self { auto_plan: true, plans_per_day: 10 }
+        Self { auto_plan: true, plans_per_day: 10, build: Build::Single, team_workflow: super::go::TEAM_WORKFLOW.into() }
     }
 }
 
@@ -25,6 +38,9 @@ impl DeskSection {
     pub fn validate(&self) -> Result<(), SectionError> {
         if !(1..=100).contains(&self.plans_per_day) {
             return Err(SectionError::Invalid { key: "desk".into(), message: format!("plansPerDay must be between 1 and 100, not {}", self.plans_per_day) });
+        }
+        if !kagent_core::workflow::definition::valid_name(&self.team_workflow) {
+            return Err(SectionError::Invalid { key: "desk".into(), message: "teamWorkflow must be a workflow name (lower case letters, digits and hyphens)".into() });
         }
         Ok(())
     }
@@ -44,13 +60,18 @@ mod tests {
     #[test]
     fn the_defaults_plan_at_once_ten_a_day_and_the_range_and_typos_are_refused() {
         let s = Settings::defaults();
-        assert_eq!(s.desk_config(), DeskSection { auto_plan: true, plans_per_day: 10 });
+        assert_eq!(s.desk_config(), DeskSection { auto_plan: true, plans_per_day: 10, build: Build::Single, team_workflow: "team-ticket".into() });
         let mut bad = Settings::defaults();
         bad.patch(json!({"desk": {"plansPerDay": 0}})).unwrap_err();
         let mut typo = Settings::defaults();
         assert!(typo.patch(json!({"desk": {"autoPlann": false}})).is_err(), "a typo fails loudly");
         let mut ok = Settings::defaults();
         ok.patch(json!({"desk": {"autoPlan": false, "plansPerDay": 3}})).unwrap();
-        assert_eq!(ok.desk_config(), DeskSection { auto_plan: false, plans_per_day: 3 });
+        assert_eq!(ok.desk_config(), DeskSection { auto_plan: false, plans_per_day: 3, ..Default::default() });
+        let mut team = Settings::defaults();
+        team.patch(json!({"desk": {"build": "team", "teamWorkflow": "my-crew"}})).unwrap();
+        assert_eq!((team.desk_config().build, team.desk_config().team_workflow.as_str()), (Build::Team, "my-crew"));
+        assert!(Settings::defaults().patch(json!({"desk": {"build": "crowd"}})).is_err());
+        assert!(Settings::defaults().patch(json!({"desk": {"teamWorkflow": "../x"}})).is_err());
     }
 }

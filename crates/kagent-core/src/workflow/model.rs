@@ -61,6 +61,8 @@ pub enum TaskState {
     Changes,
     /// A worker ended on a usage limit: the task waits for the reset (`Task::park`, workflows.md section 13).
     Parked,
+    /// A team's task passed its review and goes into the run's branch (workflows.md section 26.5): working, no worker runs.
+    Joining,
     NeedsOwner,
     Done,
     Dropped,
@@ -86,6 +88,7 @@ impl TaskState {
             Self::InReview => "in review",
             Self::Changes => "changes requested",
             Self::Parked => "parked",
+            Self::Joining => "joining",
             Self::NeedsOwner => "needs the owner",
             Self::Done => "done",
             Self::Dropped => "dropped",
@@ -413,6 +416,9 @@ pub struct Task {
     /// The shared folder when the task's first round started, for the diff check (section 25.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline: Option<super::writeset_check::Baseline>,
+    /// The member a task of a team belongs to and its team history (workflows.md section 26.2); none without a team.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<super::team::TaskTeam>,
 }
 
 impl Task {
@@ -456,6 +462,7 @@ impl Task {
             actions: None,
             write_refusals: Vec::new(),
             baseline: None,
+            team: None,
         }
     }
 
@@ -632,6 +639,9 @@ pub struct Run {
     /// Set when the run is a candidate of a comparison (workflows.md section 22): which, and its neutral label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compare: Option<super::compare::CompareTag>,
+    /// The run's branch of a team and the tasks joined into it, in order (workflows.md section 26.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined: Option<super::join::RunJoined>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

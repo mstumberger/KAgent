@@ -5,11 +5,19 @@ use std::sync::Arc;
 
 use kagent_core::workflow::{Engine, EngineError, StartRequest};
 
+use super::settings::Build;
 use super::{brief, store::Phase, Desk, DeskError, Trigger, View};
 use crate::tickets::{By, Kind, State, Update};
 
 /// The shipped workflow of a ticket's build (workflows.md section 2): Claude Code implements in a worktree, a subagent reviews.
 pub const BUILD_WORKFLOW: &str = "implement-review-ticket";
+/// The shipped workflow of a team build (factory.md section 7, workflows.md section 26): `desk.teamWorkflow`'s default.
+pub const TEAM_WORKFLOW: &str = "team-ticket";
+
+/// Is this run the build of a ticket the owner said go to: the single build, or a team's run of a ticket (factory.md section 7.2)?
+pub fn is_build(run: &kagent_core::workflow::Run) -> bool {
+    run.ticket.is_some() && (run.workflow == BUILD_WORKFLOW || run.definition.has_team())
+}
 pub const ONLY_OWNER: &str = "only the owner says go, in the window";
 pub const STALE: &str = "the ticket or the plan changed after you read it: read it again";
 pub const NEEDS_CLICK: &str = "this ticket needs your click in the window";
@@ -36,8 +44,13 @@ impl Desk {
         let _ = self.engine.set(engine);
     }
 
-    /// Start the build of `key` from the plan whose hash the owner read (factory.md section 5.6).
+    /// Start the build of `key` from the plan whose hash the owner read (factory.md section 5.6), as `desk.build` says.
     pub async fn go(&self, key: &str, plan_hash: &str, caller: Caller) -> Result<View, DeskError> {
+        self.go_with(key, plan_hash, caller, None).await
+    }
+
+    /// The go with the owner's choice beside it (factory.md section 7.1): none follows `desk.build` (a go by voice always does).
+    pub async fn go_with(&self, key: &str, plan_hash: &str, caller: Caller, build: Option<Build>) -> Result<View, DeskError> {
         if !matches!(caller, Caller::OwnerWindow | Caller::OwnerVoice) {
             return Err(DeskError::Forbidden(ONLY_OWNER.into()));
         }
@@ -65,7 +78,20 @@ impl Desk {
             }
             let engine = self.engine.get().ok_or_else(|| DeskError::Failed("the workflow engine is not running".into()))?;
             let project = t.project.clone().ok_or_else(|| DeskError::Invalid("the ticket has no project".into()))?;
-            let req = StartRequest { workflow: BUILD_WORKFLOW.into(), project, goal: brief::build_goal(&t, e.round, &plan), origin_session: None, ticket: Some(key.to_string()), models: Default::default(), schedule: None, attended: true };
+            let config = self.config();
+            let build = if caller == Caller::OwnerVoice { config.build } else { build.unwrap_or(config.build) };
+            let workflow = match build {
+                Build::Single => BUILD_WORKFLOW.to_string(),
+                Build::Team => {
+                    let name = config.team_workflow.clone();
+                    let def = engine.definition(&name).map_err(|e| DeskError::Invalid(format!("desk.teamWorkflow '{name}': {e}")))?;
+                    if !def.has_team() {
+                        return Err(DeskError::Invalid(format!("desk.teamWorkflow '{name}' has no team: pick a workflow with a roster, or build with Claude Code alone")));
+                    }
+                    name
+                }
+            };
+            let req = StartRequest { workflow: workflow.clone(), project, goal: brief::build_goal(&t, e.round, &plan), origin_session: None, ticket: Some(key.to_string()), models: Default::default(), schedule: None, attended: true };
             let run = engine.start_run(req).await.map_err(|err| match err {
                 EngineError::Invalid(m) => DeskError::Invalid(m),
                 EngineError::NotFound(m) => DeskError::NotFound(m),
@@ -77,7 +103,8 @@ impl Desk {
             e.reason.clear();
             self.save(&mut e, None)?;
             let how = if caller == Caller::OwnerVoice { "by voice" } else { "in the window" };
-            let note = format!("Go by the owner ({how}): run {} builds plan {}.", run.id, e.round);
+            let with = if build == Build::Team { format!(" with the team ({workflow})") } else { String::new() };
+            let note = format!("Go by the owner ({how}): run {} builds plan {}{with}.", run.id, e.round);
             if let Err(err) = self.tickets.update(key, Update { note: Some(note), ..Default::default() }, By::Owner) {
                 tracing::warn!(key, "the go's note was not written: {}", err.message());
             }

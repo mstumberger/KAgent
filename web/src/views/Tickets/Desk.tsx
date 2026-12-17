@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Markdown from "../../components/Markdown";
 import { openSession } from "../../store";
-import { errorMessage, ticketsApi, type DeskView, type Ticket } from "./api";
+import Select from "../../settings/Select";
+import { errorMessage, ticketsApi, type DeskBuild, type DeskView, type Ticket } from "./api";
 
 const PHASE: Record<DeskView["phase"], string> = {
   waiting: "Waiting",
@@ -24,6 +25,8 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
   const [dropping, setDropping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  // The owner's choice beside Go (factory.md section 7.1): preset from desk.build, sent with the go.
+  const [build, setBuild] = useState<DeskBuild | "">("");
   const work = ticket.kind === "project" || ticket.kind === "self" || ticket.kind === "machine";
   useEffect(() => {
     if (!work) return;
@@ -88,7 +91,16 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
               <button type="button" disabled={busy} onClick={() => void act(() => ticketsApi.deskPlan(key))}>Plan</button>
             )}
             {v.phase === "planned" && (
-              <button type="button" className="primary" disabled={busy || !v.canGo || !v.planHash} onClick={() => void act(() => ticketsApi.deskGo(key, v.planHash ?? ""))}>Go</button>
+              <div className="tk-desk-build">
+                <span>Build</span>
+                <Select aria-label="Who builds it" value={build || v.build || "single"} onChange={(e) => setBuild(e.target.value as DeskBuild)}>
+                  <option value="single">Claude Code alone</option>
+                  <option value="team">the team ({v.teamWorkflow || "team-ticket"})</option>
+                </Select>
+              </div>
+            )}
+            {v.phase === "planned" && (
+              <button type="button" className="primary" disabled={busy || !v.canGo || !v.planHash} onClick={() => void act(() => ticketsApi.deskGo(key, v.planHash ?? "", build || v.build || "single"))}>Go</button>
             )}
             {v.phase === "planned" && !asking && (
               <button type="button" disabled={busy} onClick={() => setAsking(true)}>Ask for changes</button>

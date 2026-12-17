@@ -223,7 +223,7 @@ fn build(run: &Run, backfill: bool) -> Vec<Row> {
         }
         let at = t.ended_at.map_or(at_run, |e| e.timestamp());
         let parks = |role: Role| t.parked.get(role.word()).copied().unwrap_or_default();
-        if let Some((w, model)) = run.definition.implementer_for(t.class) {
+        if let Some((w, model)) = run.definition.worker_for(t) {
             let p = parks(Role::Implementer);
             let u = usage_of(t, Role::Implementer);
             let picked = t.models.get(Role::Implementer.word());

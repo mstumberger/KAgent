@@ -9,7 +9,7 @@ use kagent_core::workflow::{Engine, Run};
 use tokio::sync::broadcast;
 
 use super::{make, Outcomes};
-use crate::tickets::desk::{go::BUILD_WORKFLOW, Entry};
+use crate::tickets::desk::Entry;
 
 /// A run that changed longer ago than this when the daemon starts gives no outcome any more.
 const STALE_HOURS: i64 = 24;
@@ -25,7 +25,7 @@ impl Outcomes {
 
     /// A run changed: an outcome when it is the build of a ticket and its state is one the owner waits for.
     pub fn run_changed(&self, run: &Run) {
-        if run.workflow != BUILD_WORKFLOW {
+        if !crate::tickets::desk::go::is_build(run) {
             return;
         }
         let Some(key) = run.ticket.as_deref() else { return };

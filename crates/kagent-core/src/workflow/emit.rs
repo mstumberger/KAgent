@@ -9,6 +9,7 @@ pub fn to_yaml(def: &Definition) -> Result<String, String> {
     let mut out = String::new();
     out.push_str(&format!("name: {}\n", quote("name", &def.name)?));
     out.push_str(&format!("description: {}\n", quote("description", &def.description)?));
+    out.push_str(&team(&def.team)?);
     out.push_str("steps:\n");
     for (i, s) in def.steps.iter().enumerate() {
         out.push_str(&step(s, i)?);
@@ -18,6 +19,26 @@ pub fn to_yaml(def: &Definition) -> Result<String, String> {
         out.push_str("checks:\n");
         for (i, c) in def.checks.iter().enumerate() {
             out.push_str(&check(c, i)?);
+        }
+    }
+    Ok(out)
+}
+
+/// The roster of workflows.md section 26.1, every text double quoted.
+fn team(members: &[super::team::Member]) -> Result<String, String> {
+    if members.is_empty() {
+        return Ok(String::new());
+    }
+    let mut out = String::from("team:\n");
+    for (i, m) in members.iter().enumerate() {
+        let at = |f: &str| format!("team[{i}].{f}");
+        out.push_str(&format!("  - name: {}\n    worker: {{kind: {}, profile: {}}}\n", quote(&at("name"), &m.name)?, kind_word(m.worker.kind), quote(&at("worker.profile"), &m.worker.profile)?));
+        if let Some(model) = &m.model {
+            out.push_str(&format!("    model: {}\n", quote(&at("model"), model)?));
+        }
+        out.push_str(&format!("    good_for: {}\n", quote(&at("good_for"), &m.good_for)?));
+        if let Some(l) = m.limit {
+            out.push_str(&format!("    limit: {l}\n"));
         }
     }
     Ok(out)
@@ -69,8 +90,8 @@ fn check(c: &super::checks::CheckCommand, i: usize) -> Result<String, String> {
 pub fn from_json(value: &serde_json::Value, known_profile: &dyn Fn(Kind, &str) -> bool) -> Result<Definition, String> {
     let object = value.as_object().ok_or("the definition must be an object {name, description, steps}")?;
     for key in object.keys() {
-        if !matches!(key.as_str(), "name" | "description" | "steps" | "checks" | "budget") {
-            return Err(format!("unknown field `{key}`, expected one of `name`, `description`, `steps`, `checks`, `budget`"));
+        if !matches!(key.as_str(), "name" | "description" | "steps" | "checks" | "budget" | "team") {
+            return Err(format!("unknown field `{key}`, expected one of `name`, `description`, `steps`, `checks`, `budget`, `team`"));
         }
     }
     let text = |key: &str| object.get(key).and_then(|v| v.as_str()).map(str::to_string).ok_or_else(|| format!("{key}: a text is needed"));
@@ -84,7 +105,11 @@ pub fn from_json(value: &serde_json::Value, known_profile: &dyn Fn(Kind, &str) -
         Some(v) => super::definition::parse_checks(v.as_array().cloned().ok_or("checks: a list of checks is needed")?)?,
     };
     let budget = super::definition::parse_budget(object.get("budget").cloned())?;
-    let def = Definition { name: text("name")?, description: text("description")?, steps, checks, budget };
+    let team = match object.get("team") {
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(v) => super::team::parse_team(v.as_array().cloned().ok_or("team: a list of members is needed")?)?,
+    };
+    let def = Definition { name: text("name")?, description: text("description")?, steps, checks, budget, team };
     def.check(known_profile)?;
     Ok(def)
 }
@@ -177,7 +202,7 @@ mod tests {
             let text = to_yaml(&d).unwrap();
             assert_eq!(Definition::parse(&text, &d.name, &known).unwrap(), d, "{}:\n{text}", d.name);
         }
-        assert_eq!(shipped::all(&known).len(), 6);
+        assert_eq!(shipped::all(&known).len(), 7);
     }
 
     #[test]

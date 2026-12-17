@@ -48,6 +48,9 @@ pub async fn post_plan(State(st): State<Arc<AppState>>, Path(key): Path<String>)
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GoBody {
     plan_hash: String,
+    /// The owner's choice beside Go (factory.md section 7.1); absent: `desk.build`.
+    #[serde(default)]
+    build: Option<super::settings::Build>,
 }
 
 #[derive(Deserialize)]
@@ -66,8 +69,8 @@ fn shape(what: &str, e: serde_json::Error) -> HttpError {
 
 /// `POST /api/tickets/:key/desk/go {planHash}`: the owner's click in the window. Only the owner's token reaches this handler (the door).
 pub async fn post_go(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
-    let b: GoBody = serde_json::from_value(body).map_err(|e| shape("expected {planHash}", e))?;
-    Ok(Json(st.desk.go(&key, &b.plan_hash, Caller::OwnerWindow).await?).into_response())
+    let b: GoBody = serde_json::from_value(body).map_err(|e| shape("expected {planHash, build?: single | team}", e))?;
+    Ok(Json(st.desk.go_with(&key, &b.plan_hash, Caller::OwnerWindow, b.build).await?).into_response())
 }
 
 /// `POST /api/tickets/:key/desk/changes {text}`.

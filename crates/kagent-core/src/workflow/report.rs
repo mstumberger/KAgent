@@ -91,8 +91,9 @@ pub const MANY_ROUNDS: usize = 4;
 /// of the planner's value, so it stands on a line that starts with `|` (data, section 13.8).
 fn class_lines(run: &Run, t: &super::model::Task) -> String {
     use super::class::{ClassBy, TaskClass};
-    let Some(a) = run.definition.assigned(t.class) else { return String::new() };
-    let mut out = String::new();
+    // Who wrote it and who reviewed it, in a team (workflows.md section 26.9): names of the owner's roster.
+    let mut out = super::engine::Engine::team_line(run, t).map(|l| format!("    {l}\n")).unwrap_or_default();
+    let Some(a) = run.definition.assigned_to(t) else { return out };
     if a.by_class {
         let model = a.model.as_deref().map(|m| format!(" ({m})")).unwrap_or_default();
         let by = if t.class_by == ClassBy::Owner { ", set by the owner" } else { "" };

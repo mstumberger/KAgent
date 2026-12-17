@@ -1,0 +1,28 @@
+name: team-ticket
+description: The team build of a ticket the owner said go to (the desk). Claude Code splits the approved plan and names who does each task; Claude Code and Codex build in worktrees of their own, the other reviews; what passed is joined into the run's branch.
+team:
+  - name: claude
+    worker: {kind: coder, profile: claude-edit}
+    good_for: "design, security, migrations, and anything that needs judgment"
+  - name: codex
+    worker: {kind: coder, profile: codex-edit}
+    good_for: "mechanical edits, tests and small fixes"
+    limit: 2
+steps:
+  - id: plan
+    role: planner
+    worker: {kind: coder, profile: claude-plan}
+    gate: owner
+  - id: build
+    role: implementer
+    for_each: task
+    isolation: worktree
+    write_set: required
+    parallel: 3
+  - id: review
+    role: reviewer
+    for_each: task
+    on_changes: {back_to: build, max_rounds: 3, then: owner}
+  - id: wrap
+    role: orchestrator
+    do: summary

@@ -124,6 +124,8 @@ pub struct Engine {
     pub(super) compare_lock: tokio::sync::Mutex<()>,
     /// The daemon's decision on what a conversation may receive of a project (`visible.rs`); none: nothing is restricted.
     pub(super) content: Mutex<Option<Arc<crate::content_rule::ContentRules>>>,
+    /// One join into a run's branch at a time (workflows.md section 26.5).
+    pub(super) join_lock: tokio::sync::Mutex<()>,
 }
 
 impl Engine {
@@ -136,6 +138,7 @@ impl Engine {
             compare_store: super::compare::CompareStore::new(compare_dir),
             compare_lock: tokio::sync::Mutex::new(()),
             content: Mutex::new(None),
+            join_lock: tokio::sync::Mutex::new(()),
             agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),
@@ -334,8 +337,12 @@ impl Engine {
             Some(c) => c.definition.clone(),
             None => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
         };
+        let team = def.has_team();
         for (role, model) in &req.models {
             let step = def.steps.iter_mut().find(|s| s.role.word() == role).ok_or_else(|| EngineError::Invalid(format!("models.{role}: the workflow has no {role} step")))?;
+            if team && matches!(step.role, Role::Implementer | Role::Reviewer) {
+                return Err(EngineError::Invalid(format!("models.{role}: the team decides who is the {role} (workflows.md section 26.1)")));
+            }
             if step.worker.is_none() {
                 return Err(EngineError::Invalid(format!("models.{role}: the {role} step has no worker")));
             }
@@ -408,6 +415,7 @@ impl Engine {
             over: Vec::new(),
             warned: Vec::new(),
             compare: candidate.as_ref().map(|c| c.tag.clone()),
+            joined: None,
             created_at: now,
             updated_at: now,
         };
@@ -447,6 +455,9 @@ pub struct TaskEdit {
     /// The owner's class for the task: exactly `routine` or `hard` (workflows.md section 19.4).
     #[serde(default)]
     pub class: Option<String>,
+    /// The owner's member of the team for the task: exactly a name of the roster (workflows.md section 26.3).
+    #[serde(default)]
+    pub assignee: Option<String>,
 }
 
 pub fn state_word(state: RunState) -> String {

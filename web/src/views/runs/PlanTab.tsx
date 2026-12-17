@@ -10,6 +10,7 @@ import { CheckResults } from "./Checks";
 import { HoldCard, RunBudget, TaskBudget } from "./Budget";
 import { ClassCell, ClassPicker } from "./Class";
 import { RuleCard } from "./Rule";
+import { TeamGate, WhoCell } from "./Team";
 
 interface Props {
   run: Run;
@@ -24,9 +25,15 @@ function Approval({ run, onError, onChanged }: { run: Run; onError: (m: string) 
   const [tasks, setTasks] = useState<TaskEdit[]>(() => run.tasks.map((t) => ({ id: t.id, title: t.title })));
   // The class of each task as the owner has it now; he can change it before he approves (workflows.md section 19.4).
   const [classes, setClasses] = useState<Record<string, TaskClass>>(() => Object.fromEntries(run.tasks.map((t) => [t.id, t.class ?? "routine"])));
-  const withClass = (ts: TaskEdit[]) => (run.hasClasses ? ts.map((t) => ({ ...t, class: classes[t.id] })) : ts);
-  // Without edits and without classes the plan is approved as it is; with two workers the classes always go.
-  const payload = edit ? withClass(tasks) : run.hasClasses ? withClass(run.tasks.map((t) => ({ id: t.id }))) : undefined;
+  // The member of each task the owner changed at the gate (workflows.md section 26.3); only those go with the approval.
+  const [assignees, setAssignees] = useState<Record<string, string>>({});
+  const changed = Object.keys(assignees).filter((id) => assignees[id] !== run.tasks.find((t) => t.id === id)?.team?.assignee);
+  const withTeam = (ts: TaskEdit[]) => (changed.length > 0 ? ts.map((t) => (changed.includes(t.id) ? { ...t, assignee: assignees[t.id] } : t)) : ts);
+  const withClass = (ts: TaskEdit[]) => withTeam(run.hasClasses ? ts.map((t) => ({ ...t, class: classes[t.id] })) : ts);
+  // Without edits, classes or a changed assignee the plan is approved as it is; with two workers the classes always go.
+  const payload = edit ? withClass(tasks) : run.hasClasses || changed.length > 0 ? withClass(run.tasks.map((t) => ({ id: t.id }))) : undefined;
+  // What holds the approval of a team's plan; a changed assignee is checked again by the daemon when it is sent.
+  const held = (run.teamView?.problems.length ?? 0) > 0 && changed.length === 0;
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const act = (f: () => Promise<Run>) => {
@@ -80,8 +87,9 @@ function Approval({ run, onError, onChanged }: { run: Run; onError: (m: string) 
       {run.hasClasses && <p className="rn-none">The class picks the worker. It is fixed when you approve; a rejected plan comes back to this card.</p>}
       {!run.hasClasses && run.tasks.some((t) => t.classNote) && <p className="rn-none">{run.tasks.filter((t) => t.classNote).length} task(s) have a class value that could not be read.</p>}
       <RuleCard run={run} />
+      <TeamGate run={run} assignees={assignees} onAssign={(id, m) => setAssignees((a) => ({ ...a, [id]: m }))} />
       <div className="rn-actions">
-        <button type="button" className="primary" disabled={busy || tasks.length === 0} onClick={() => act(() => runsApi.approve(run.id, payload))}>Approve plan</button>
+        <button type="button" className="primary" disabled={busy || tasks.length === 0 || held} onClick={() => act(() => runsApi.approve(run.id, payload))}>Approve plan</button>
         <button type="button" aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? "Stop editing" : "Edit tasks"}</button>
       </div>
       <div className="rn-reject">
@@ -246,7 +254,7 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
       ) : (
         <table className="rn-table">
           <thead>
-            <tr><th>Task</th><th>Status</th><th>Round</th>{showClass && <th>Class</th>}<th>Worker</th><th>Ticket</th><th><span className="rn-sr">Actions</span></th></tr>
+            <tr><th>Task</th><th>Status</th><th>Round</th>{showClass && <th>Class</th>}{run.teamView && <th>Who</th>}<th>Worker</th><th>Ticket</th><th><span className="rn-sr">Actions</span></th></tr>
           </thead>
           <tbody>
             {run.tasks.map((t) => {
@@ -257,6 +265,7 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
                   <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{noUsage(t.usage) ? null : <div className="rn-used" data-task-usage={t.id}>{usageLine(t.usage!)}</div>}{t.state === "parked" && t.park?.hold ? <HoldCard run={run} task={t} onError={onError} onChanged={onChanged} /> : t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<TaskBudget run={run} task={t} />{t.models && Object.keys(t.models).length > 0 ? <div className="rn-none" data-models={t.id}>Model picked by you: {Object.entries(t.models).map(([r, m]) => `${r} ${m}`).join(", ")}</div> : null}{t.state === "failed" ? <Retry run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<Attempts task={t} /><CheckResults task={t} /></td>
                   <td>{t.round > 0 ? t.round : ""}</td>
                   {showClass && <td><ClassCell run={run} task={t} /></td>}
+                  {run.teamView && <td><WhoCell run={run} task={t} onChanged={onChanged} onError={onError} /></td>}
                   <td>{worker ? <button type="button" className="rn-link" onClick={() => onOpenWorker(worker, `${t.id}`)}>Open worker</button> : ""}</td>
                   <td>{t.kaTicket ?? ""}{t.ticket ? ` ${t.ticket}` : ""}</td>
                   <td>{t.changedFiles.length > 0 || t.files.length > 0 ? <button type="button" className="rn-link" onClick={() => onOpenChanges(t.id)}>Changes</button> : null}</td>

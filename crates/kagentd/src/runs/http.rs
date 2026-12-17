@@ -154,7 +154,7 @@ pub(super) fn run_json(run: &Run) -> Value {
     if let Some(tasks) = v.get_mut("tasks").and_then(Value::as_array_mut) {
         for (json, task) in tasks.iter_mut().zip(&run.tasks) {
             if let Some(o) = json.as_object_mut() {
-                o.insert("assigned".into(), serde_json::to_value(run.definition.assigned(task.class)).unwrap_or(Value::Null));
+                o.insert("assigned".into(), serde_json::to_value(run.definition.assigned_to(task)).unwrap_or(Value::Null));
             }
         }
     }
@@ -167,6 +167,8 @@ pub(super) fn run_view(st: &AppState, run: &Run) -> Value {
     let mut v = run_json(run);
     if let Some(o) = v.as_object_mut() {
         o.insert("providerRule".into(), st.runs.engine.rule_view(run));
+        // The team at the gate: who can run now and what holds the approval (workflows.md section 26.3); null without a team.
+        o.insert("teamView".into(), serde_json::to_value(st.runs.engine.team_view(run)).unwrap_or(Value::Null));
     }
     v
 }
@@ -235,6 +237,19 @@ pub async fn task_continue(State(st): State<Arc<AppState>>, Path((id, task)): Pa
 /// The owner starts a failed task again (workflows.md section 15.3). No tool of the Brain and no route of `/api/agent/*` does this.
 pub async fn task_retry(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>) -> ApiResult<Response> {
     let run = st.runs.engine.retry_task(&id, &task).await?;
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssignBody {
+    member: String,
+}
+
+/// The owner gives a task of a team to another member (workflows.md section 26.6). No tool of the Brain and no route of `/api/agent/*`.
+pub async fn task_assign(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let b: AssignBody = serde_json::from_value(body).map_err(|e| HttpError(StatusCode::BAD_REQUEST, "invalid_input", format!("expected {{member}}: {e}")))?;
+    let run = st.runs.engine.reassign(&id, &task, &b.member).await?;
     Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 

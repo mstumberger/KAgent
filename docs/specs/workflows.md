@@ -5,7 +5,8 @@ Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication), W3 (the 
 per task and the stacked report, section 13), H1 (usage per run, task and worker, section 14), H2 (attempts and a new attempt for a failed
 task, section 15), H3 (checks the engine runs itself, approved once per project, section 16) H4 (a budget and a stall limit per run
 and task, section 17), H5 (a scorecard per role and model from finished runs, section 18) and H6 (a task's class picks one of two
-workers, section 19), and OH-1 to OH-3 (message discipline, relayed owner text and a write-set per task, section 25).
+workers, section 19), OH-1 to OH-3 (message discipline, relayed owner text and a write-set per task, section 25), and the team of the
+factory flow part 4b (a roster, an assignee per task, a reviewer of another tool and the joined branch, section 26).
 
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
@@ -172,7 +173,7 @@ the planner is free again after the pass; the question limits), and the gated pl
    the owner's Retry starts a failed task again and unblocks its dependents (section 15).
 
 States. Run: `planning`, `awaiting_approval`, `working`, `paused`, `parked` (W5, section 13), `done`, `stopped`, `failed`.
-Task: `waiting`, `blocked`, `implementing`, `in_review`, `changes` (with `round`), `parked` (W5), `needs_owner`, `done`, `dropped`, `failed`,
+Task: `waiting`, `blocked`, `implementing`, `in_review`, `changes` (with `round`), `parked` (W5), `joining` (a team, section 26.5), `needs_owner`, `done`, `dropped`, `failed`,
 `stopped`. A run ends `done` when every task is `done` or `dropped` and at least one is `done`; `failed` when a task failed or is
 blocked; `stopped` by the owner. The run's report (the `summary` step, written by the engine, no model) lists the tasks, the
 rounds, the `should` findings and the changed files.
@@ -553,7 +554,8 @@ locked. The command is `worktree remove` **without** `--force`. Each refusal is 
 ### 13.8 Git safety (security work)
 
 - Every git call of the engine goes through one function (`workflow/gitrun.rs::Git::run`): a **fixed list of subcommands**
-  (`rev-parse`, `status`, `worktree`, `add`, `commit`, `diff`, `log`, `rev-list`, `merge-base`, `config`, `check-ignore`, `merge-tree`) and
+  (`rev-parse`, `status`, `worktree`, `add`, `commit`, `diff`, `log`, `rev-list`, `merge-base`, `config`, `check-ignore`, `merge-tree`, and
+  for the join of a team `commit-tree` and `update-ref` in one exact form each, section 26.8) and
   arguments as separate argv entries, never a shell. The function refuses, before it starts anything: any subcommand not in the list (`push`,
   `merge`, `rebase`, `reset`, `clean`, `checkout`, `branch`, `fetch`, `pull`, `stash`, `tag`, `gc`, `prune` are not), `worktree` with anything but `add`,
   `list`, `remove`, `remove` with `--force` or `-f`, `config` with anything but `--get <key>` or `--get-regexp` with the one fixed pattern of
@@ -2014,3 +2016,238 @@ Plan tab line.
 
 Sandboxing of the workers' commands (23.10): a write-set checks where a worker writes, it is not a sandbox. Push and pull requests
 (OH-6, OH-7). The owner cannot edit a task's write-set at the plan gate in this version (he rejects with a reason).
+
+## 26. The team: a roster, an assignee per task and the joined branch (factory flow part 4b, v0.0.3; the join is security work)
+
+The owner's words (`plans/factory-flow.md` B.4): one orchestrator writes the plan and gives each task to someone of a team (Claude Code,
+Codex, OpenCode, Antigravity, KAgent's own models); each works in its own worktree; another member reviews; what passed is joined into one
+tree. This is **three additions to workflows, not a second engine**: a roster on the definition (26.1), an assignee per task checked at
+the plan gate (26.2, 26.3), and the engine's cycle that picks the reviewer and joins what passed into the run's own branch (26.4 to 26.7).
+A definition without `team` (every older file and every stored run) is exactly as before.
+
+### 26.1 The roster
+
+```yaml
+name: team-ticket
+description: Claude Code plans and assigns; the team builds each task in its own worktree; another member reviews it.
+team:
+  - name: claude
+    worker: {kind: coder, profile: claude-edit}
+    good_for: "design, security, migrations, anything that needs judgment"
+  - name: codex
+    worker: {kind: coder, profile: codex-edit}
+    good_for: "mechanical edits, tests, small fixes"
+    limit: 2
+  - name: local
+    worker: {kind: subagent, profile: implementer}
+    model: "ollama::qwen2.5-coder:7b"
+    good_for: "boilerplate and docs"
+steps:
+  - id: plan
+    role: planner
+    worker: {kind: coder, profile: claude-plan}
+    gate: owner
+  - id: build
+    role: implementer
+    for_each: task
+    isolation: worktree
+    write_set: required
+    parallel: 3
+  - id: review
+    role: reviewer
+    for_each: task
+    on_changes: {back_to: build, max_rounds: 3, then: owner}
+  - id: wrap
+    role: orchestrator
+    do: summary
+```
+
+A member (`deny_unknown_fields`; an error names the field, `team[1].limit: 1 to 8, not 12`):
+
+| Field | Rule |
+|---|---|
+| `name` | `^[a-z0-9][a-z0-9-]{0,31}$`, unique in the team. The planner and the owner name a member by it; it is never a path, a branch or an argument of a command |
+| `worker` | `{kind: coder, profile: <coder profile>}` or `{kind: subagent, profile: <profile>}`, a known profile as for a step (section 2). A coder member writes, so its profile must be an `edit` profile (checked when the run starts, as `coders.md` section 12) |
+| `model` | a subagent member **must** name its model ref (`<provider>::<model>`, a route name allowed): it is what the member is, and what decides who may review it (26.4). A coder member has none (its profile's) |
+| `good_for` | 1 to 200 characters, one line: what the planner reads to pick the member |
+| `limit` | 1 to 8, default 1: how many tasks of this member are worked on (`implementing` or `changes`) at once; under the step's `parallel` |
+
+1 to 8 members. A definition with `team` must have: a planner step with `gate: owner` (the owner sees and can change who does what before
+anything is built), an implementer step with `isolation: worktree` and `write_set: required` (each task in its own worktree with its own
+write-set, OH-3, so two members never edit the same file) and **no** `worker`, `model` or `hard` (the members are the workers: "with a team
+the members are the workers: leave `worker` out of the implementer step"), and a reviewer step with `on_changes` and no `worker` or `model`
+(the reviewer is a member, 26.4). Without `team` those two steps still need their `worker`, as before. A run's `models` (New run) cannot
+name the implementer or the reviewer of a team ("the team decides"). A comparison (section 22) refuses a definition with a team (it already
+refuses one with a planner). The emitter writes `team` and the form's JSON reads it (12.2 round trip); the form of Settings -> Workflows does
+not edit a roster in this version: it shows a definition with a team as text and keeps it unchanged.
+
+**What a member is, for the rule "never the same tool"** (the member's **tool**): a coder member is its program (`coder:claude`,
+`coder:codex`, `coder:opencode`, `coder:agy`, read from the coder profile's `tool`, so two profiles of the owner on the same program are the
+same tool); a subagent member is its model ref (`model:ollama::qwen2.5-coder:7b`). Two members of the same tool are allowed (more hands), but
+they never review each other.
+
+### 26.2 The assignee in the plan
+
+With a team the planner's brief lists the members (name, `good_for`, and "not available: <why>" for one that cannot run, 26.3) and asks
+for `assignee` on every task, with `may_change` (25.6). The plan's JSON schema (the repair pass) gets `assignee` as a required enum of the
+member names. Read as a **value only**, like `class` (19.1):
+
+- `assignee` must be a text equal to a member's `name` after trimming (case kept: names are lower case). Missing, empty, another word, a
+  number, an object, a list, or text over 40 characters is a **plan problem** that goes through the planner's one repair request like every
+  rule of 3.2: `tasks[1].assignee: 'gpt' is not a member of the team: claude, codex, local` (the value cut to 40 characters, control
+  characters removed). A second plan with the problem fails the run ("the planner did not return a valid plan: ..."). Nothing is guessed:
+  `"Codex"`, `"codex, claude"`, `{"name": "codex"}` are refused.
+- Without a team, `assignee` is ignored and not stored (a model's plan is not a config file).
+- The task keeps `team {assignee, by: "planner" | "owner", reassigned: [...], reviews: [...], join, joinConflicts}` (26.5 to 26.7).
+
+### 26.3 The plan gate says who does what, and what cannot run
+
+At `awaiting_approval` the run has `teamView` (in `GET /api/runs/:id`, computed now, not stored): per member `{name, worker, model, tool,
+goodFor, limit, ready, why}` and `problems`, a list of sentences. A member is **ready** when its worker can start: a coder member's profile
+exists, fits (an `edit` profile, not one that skips the tool's checks) and `CoderLauncher::available` passes (installed and supported); a
+subagent member's profile exists. A member that is not ready is said with the launcher's own words ("codex: Codex is not installed:
+install it (<link>) ..."). The problems:
+
+- `task T2 is assigned to codex, which cannot run (Codex is not installed ...): assign it to another member`;
+- `no member can review task T1 (claude): a member never reviews work of its own tool, and no other member is ready` (a roster of one, or
+  every other member of the same tool or not ready).
+
+**Approval is refused (409) while there is a problem**, with the sentences; the notice at the gate ("the plan is ready") lists them too. The
+planner's brief already names the members that are not ready, so a good plan avoids them. Nothing has run but the planner: no worktree,
+no worker.
+
+The owner **changes the assignee** at the gate: `POST /api/runs/:id/plan {action: approve, tasks: [{id, title?, class?, assignee?}]}`;
+`assignee` must be exactly a member's name (400 otherwise: the owner's typing is not guessed), and a task he changed is `by: "owner"`. The
+gate's problems are computed again on the edited tasks before the approval holds. After approval an assignee changes only by the owner's
+Reassign (26.6).
+
+### 26.4 Who writes, who reviews
+
+- **The writer** of a task is its assignee's worker (and model): `worker_for(task)` reads the team first, then the class of section 19 (a
+  definition with a team has no `hard`). Used in every place a task's implementer is named: the start of a worker, the attempt's label, the
+  provider rule at the gate and at start (21), the scorecard row (18), the report.
+- **The reviewer** is chosen by the engine **at the start of each review**, by a fixed rule: the first member in roster order whose tool is
+  not the writer's tool and that is ready, preferring one that is not parked at a usage limit (26.6); when every such member is parked,
+  the first of them (its review parks too). It reviews with its **review worker**: a subagent member as the built-in `reviewer` profile
+  (read-only) on its own model; a coder member as the built-in `plan` profile of its program (`claude-plan`, `codex-plan`, `opencode-plan`,
+  `agy-plan`; never an `edit` profile). The choice is recorded per round on the task (`team.reviews: [{round, member}]`) and shown. A
+  member **never** reviews work of its own tool: when no member qualifies the review does not start and the task waits for the owner
+  (`needs_owner`, "no member can review it: ..."); the gate (26.3) makes this rare.
+- The writer and the reviewer of every round are on the board and in the report: "T2: written by codex, reviewed by claude (round 1)".
+
+### 26.5 The cycle: worktree, checks, review, join
+
+Per task, as sections 3.3, 13.6, 16 and 25.6 already do it, in the task's own worktree (`kagent/<run>/t<N>`), with its write-set: the
+writer's round, KAgent's commit of the round, the diff check of the write-set, the engine's checks, then the review. What is new is the end:
+
+- A `pass` with a team does not end the task `done`: the task becomes **`joining`** (a new task state; working, not final). The engine
+  joins the task's branch into **the run's branch** `kagent/<run id>/joined` (made from the run id only, 13.6), and only then is the task
+  `done`. So a task is `done` only when its work is in the run's branch, and a task that depends on it starts (from its branch, 13.6) only
+  after that: tasks are **joined in dependency order**; tasks that do not depend on each other are joined in the order they pass, one at a
+  time (one join lock per engine).
+- The run's branch is **made at the first join**, at the run's base commit (`run.base.sha`). It is never checked out by KAgent and has no
+  worktree: a join writes git objects and moves that one ref, nothing else.
+- **What a join does** (all through `Git::run`, 26.8), with T the task branch's tip and J the run branch's tip, both resolved to full
+  commit ids first:
+  1. T already in J (`merge-base --is-ancestor T J`): nothing to do, recorded `already` (this is how a join that a restart cut off is
+     finished, 26.7).
+  2. J an ancestor of T: the ref moves to T (`fast-forward`).
+  3. Otherwise `merge-tree` J T (the one form of 20.1, after the merge-driver refusal of 20.2): clean -> `commit-tree <tree> -p J -p T -m
+     "KAgent: run <id> joins t<N>"` makes the merge commit (the repository's identity, else `KAgent <kagent@localhost>`), then the ref moves
+     from J to it (`merge`). Conflicts -> 26.6.
+  The ref moves only by `update-ref` with the old value given (compare and swap): a ref that moved meanwhile is not overwritten ("the run's
+  branch moved while joining: try again" -> the task stays `joining` and the join is tried again once, then waits for the owner).
+- The record: on the task `team.join {how: "already" | "fast-forward" | "merge", commit, taskTip, at}`; on the run `joined {branch, base,
+  tip, tasks: [{task, how, commit, at}]}`.
+- **Refused, nothing written**: the repository configures a merge driver (20.2's sentence); the run's branch is checked out in a worktree
+  (someone works on it: `worktree list --porcelain`; "the run's branch is checked out at <path>: KAgent does not move a branch that is
+  checked out"); the project is no longer a repository; git fails. Then the task **needs the owner** with the reason; Accept leaves it
+  `done` on its own branch, **not joined** (said in the report), Drop drops it.
+- `master`, the project's branch, its HEAD, its index and its working tree, and every branch that is not `kagent/<run id>/joined`, are never
+  written: a join creates objects (unreferenced ones stay for git's own collection; KAgent never runs `gc`) and moves one ref.
+
+### 26.6 A join that conflicts, a parked member, the owner's Reassign
+
+- **A conflict is not forced.** The first time a task's join conflicts, the task goes back to **its writer** once: state `changes`, one
+  extra round (`extraRounds + 1`, so the round limit does not swallow it), a `must` finding per conflicted path ("joining t2 into the run's
+  branch conflicts in <path>: the run's branch already changed it (tasks t1); make your change on top of that version"), and below them, as
+  data in a fence, `git diff <base> <J> -- <the paths>`: what the run's branch did there (paths from git's own output, passed after `--`
+  with `:(literal)`, never from a plan). The writer works in its worktree as in any round; review again; join again. A **second** conflict
+  of the same task: `needs_owner` ("joining t2 into the run's branch conflicts again (2 files): one more round, accept it unjoined, or drop
+  it"). `team.joinConflicts` counts them; nothing is resolved, rebased or merged by KAgent in the task's worktree.
+- **A member at its usage limit** (13.1) parks its task as any worker does (13.2); the others go on. While a member has a task parked on a
+  limit, its **waiting** tasks are not started (they would park at once) and it is not picked as a reviewer while another member qualifies.
+  Tasks of other members start, review and join as before; the run is `parked` only when nothing else can run (13.3).
+- **Reassign** (the owner's only, `POST /api/runs/:id/tasks/:task/assign {member}`; no tool of the Brain, no route of `/api/agent/*`, not
+  in MCP): a task that is `waiting`, `parked`, `needs_owner` or `failed`, in a run that is `working`, `parked` or `awaiting_approval`
+  (there it is the gate's change), gets another member, which must be ready (409 with the gate's sentence otherwise) and must not be its assignee
+  now (409); any member may write it, and the reviewer is chosen afresh at its next review (26.4). **The task keeps
+  its history**: its rounds, attempts, findings, usage, worktree and branch stay; `team.reassigned` gets `{from, to, at, state}`; the open
+  attempt ends `reassigned` and the next one opens with the new member's worker; a parked task's park is cleared and it goes back to its
+  stage; a `failed` task is retried as section 15.3 does (dependents unblocked). The new member works in the same worktree on the same branch
+  (the brief says that files may already be changed). **The engine never reassigns by itself**: a parked member's task waits for its reset
+  or for the owner.
+
+### 26.7 Restart
+
+`joining` is a working state: at daemon start a `working` run with a `joining` task becomes `paused` (3.5) and Continue joins it again.
+Because the first step of a join is "already in?", a join cut off after the ref moved is recorded `already` with no second commit, and
+one cut off before the ref moved (a merge commit made but not referenced) is made again; the unreferenced object harms nothing. The ref is
+only ever moved by compare and swap, so the run's branch is always a commit that holds the joined tasks in their order.
+
+### 26.8 The git guard for the join (security work)
+
+Joining commits is a new git write. The guard of 13.8 gets two subcommands, each in **one exact form** with **full commit ids**, and
+nothing else of them:
+
+```
+commit-tree <tree id> -p <commit id> -p <commit id> -m "KAgent: run <run id> joins t<N>"
+update-ref --no-deref refs/heads/kagent/<run id>/joined <new commit id> <old commit id | 40 or 64 zeros>
+```
+
+- `<run id>` is `run_` and 8 lowercase hex characters, `<N>` 1 to 2 digits; the message is exactly that sentence (no task text); ids are
+  40 or 64 lowercase hex characters; the zero id (create only when it does not exist) is the only "old" that is not a commit. Refused before
+  anything starts: any other ref (`refs/heads/master`, `HEAD`, a tag, `kagent/<run>/t1`, a ref with `..`), `-d`/`--delete`, `--stdin`,
+  `-z`, a missing old value, an abbreviated id, a name for an id, another message, `-F`, `-S`/`--gpg-sign`, one parent or three, extra
+  arguments.
+- Every call keeps the `-c` settings of 13.8 (`core.hooksPath=/dev/null`: the `reference-transaction` hook of `update-ref` does not run;
+  `commit.gpgsign=false`: `commit-tree` signs nothing; the cleaned environment) and the merge-tree's `merge.renormalize=false` and
+  `GIT_NO_LAZY_FETCH=1` (20.2): no hook, no filter, no merge driver (refused before the merge), no network.
+- Names from a plan never reach a command: the branches are made from the run id and the task's position, the member names are never
+  arguments, and the conflicted paths come from git's own `-z` output, passed after `--` with `:(literal)` to the one `diff` of 26.6.
+- A test asserts each refusal, that a refused call starts no program (a fake git that would leave a mark), and that the project's refs
+  other than `kagent/<run>/*`, its HEAD, the hash of its index file, `git status --porcelain` and every file of its working tree are byte
+  for byte the same before and after a run that joined three tasks.
+
+### 26.9 Shown
+
+- **Plan tab**: an **Assignee** column (the member's name and its worker; while the plan waits, a selector of the members, the ones that
+  are not ready marked), the members with `good_for` and ready or why not, and the gate's problems above Approve (which is disabled while
+  there is one and the owner changed no assignee: a changed assignee goes with the approval and the daemon checks the gate again). After
+  approval the Plan tab has a **Who** column: the writer and the reviewer of the last round, how it was joined, and Reassign.
+- **The board** (task rows and the run's tree): a "who" line, `codex -> claude` (writer, then the reviewer of the last round), the state
+  word `joining`, and for a parked task of a team **Reassign** (a selector and a button). The Overview's stack shows the run's branch: its
+  name, its tip, the tasks joined in order, and the ones not joined with why; the commands for the owner (`git log --oneline <base>..<branch>`,
+  `git push -u origin <branch>`, `gh pr create --base <base branch> --head <branch>`), printed, never run.
+- **The report** adds per task "written by X, reviewed by Y (round r)" and a section "Joined into kagent/<run>/joined (KAgent never
+  pushes or merges into your branches)" with the order and what was not joined. `workflow_status` says the assignee and the join per task.
+
+### 26.10 Tests
+
+Core, scripted model, a fake coder launcher with two programs (`claude`, `codex`) that write files in the worktree it is given, temporary
+repositories: two fake coders and one scripted model build three tasks (one depending on another) in three worktrees, each reviewed by a
+member of another tool, joined in dependency order; the project's refs, HEAD, index hash, status and files byte for byte the same; an unknown
+assignee is repaired once and fails the plan the second time; a roster of one says at the gate that no member can review and approval is
+refused; a member that is not installed is said at the gate; the owner's assignee at the gate; a conflict goes back to the writer once and
+then to the owner; a parked member does not stop the others; a reassigned task keeps its rounds, attempts and worktree; a restart in the
+middle of a join finishes it with no second commit; the git guard's forms and refusals; old definitions and a stored run without a team
+load and run as before. Web (`scripts/test-runs-web.py`): the Assignee column, the selector, the problems, the "who" line, Reassign and the
+joined branch, dark and light, 1200 and 360 px.
+
+### 26.11 Not built
+
+A member chosen by a score or by the engine (the planner and the owner choose); automatic reassignment; a reviewer named in the plan; a
+team on a step other than the implementer and reviewer; a conflict resolved by KAgent (no merge in a worktree, no rebase); pushing the run's
+branch or merging it into the owner's branch; the form editing a roster; a subagent member on the same vendor's model as a coder member is
+not treated as the same tool (only the program or the model ref is compared); the real Codex, OpenCode or Antigravity programs (tests use
+fake launchers).

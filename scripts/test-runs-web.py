@@ -14,6 +14,7 @@ from runs_budget_web import budget_checks
 from runs_class_web import class_checks
 from runs_merge_web import merge_checks
 from runs_rule_web import rule_checks
+from runs_team_web import team_checks
 
 P1, P2 = "/home/me/code/kagent", "/home/me/code/web-ui"
 T0 = "2026-11-28T09:00:00Z"
@@ -596,6 +597,7 @@ async def main():
             await class_checks(env, results, theme, CFG)
             await merge_checks(env, results, theme, CFG)
             await rule_checks(env, results, theme, CFG)
+            await team_checks(env, results, theme, CFG)
             await review_checks(env, results, theme)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
         errors = [e for e in env.page.errors if not ("/api/runs" in e and ("status of 409" in e or "status of 404" in e))]

@@ -78,9 +78,19 @@ impl Engine {
     async fn plan_phase(self: &Arc<Self>, id: &str, cancel: &CancellationToken) -> Result<(), Stop> {
         let run = self.get(id).ok_or_else(|| Stop::Failed("the run is gone".into()))?;
         let sets = run.definition.write_sets();
-        let fresh = prompts::planner(&run.goal, &run.project, run.feedback.as_deref(), run.definition.has_classes(), sets);
-        // The plan's own rules, then the write-sets against the definition (workflows.md section 25.6): one list of problems.
-        let checked = |text: &str| super::plan::parse(text).and_then(|mut p| super::writeset_check::plan_problems(&run.definition, &mut p).map(|_| p));
+        // With a team the planner is told who is there and who cannot run now (workflows.md section 26.2).
+        let fresh = format!("{}{}", prompts::planner(&run.goal, &run.project, run.feedback.as_deref(), run.definition.has_classes(), sets), self.team_brief(&run));
+        // The plan's own rules, then the write-sets and the assignees against the definition (sections 25.6, 26.2): one list of problems.
+        let checked = |text: &str| {
+            super::plan::parse(text).and_then(|mut p| {
+                let sets = super::writeset_check::plan_problems(&run.definition, &mut p);
+                let team = super::team::plan_problems(&run.definition, &mut p);
+                match (sets, team) {
+                    (Ok(_), Ok(())) => Ok(p),
+                    (a, b) => Err([a.err(), b.err()].into_iter().flatten().collect::<Vec<_>>().join("\n")),
+                }
+            })
+        };
         let resume = run.planner_session.clone().zip(run.feedback.as_deref().map(prompts::rejected));
         let what = format!("Plan: {}", run.title);
         let out = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: fresh.clone(), resume }, 0, cancel).await?;
@@ -89,7 +99,7 @@ impl Engine {
             Err(problems) => {
                 let retry = prompts::plan_retry(&problems, sets);
                 // The repair pass is one request held to the plan's schema (no tools) where the provider can, and quotes the parser's error.
-                self.agent.constrain_child(&out.session, Some(super::plan::schema_for(sets)));
+                self.agent.constrain_child(&out.session, Some(super::team::schema_for(&run.definition)));
                 let again = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((out.session.clone(), retry)) }, 0, cancel).await;
                 self.agent.constrain_child(&out.session, None);
                 let again = again?;
@@ -117,7 +127,10 @@ impl Engine {
                     let unread = plan.tasks.iter().filter(|t| t.class_note.is_some()).count();
                     let classes = if run.definition.has_classes() { format!(" ({hard} hard)") } else { String::new() };
                     let notes = if unread > 0 { format!("; {unread} class value(s) could not be read and are routine") } else { String::new() };
-                    self.needs_owner(id, &format!("the plan is ready{classes}{notes}: approve it, or reject it with a reason"));
+                    // What the team cannot do as planned is said at the gate, before anything runs (workflows.md section 26.3).
+                    let team = self.get(id).map(|r| self.team_problems(&r)).unwrap_or_default();
+                    let team = if team.is_empty() { String::new() } else { format!("; the team cannot build it yet: {}", team.join("; ")) };
+                    self.needs_owner(id, &format!("the plan is ready{classes}{notes}{team}: approve it, or reject it with a reason"));
                 }
                 Ok(())
             }
@@ -215,6 +228,7 @@ impl Engine {
         let mut report = super::report::summary(&run);
         report.push_str(&self.rule_lines(&run));
         report.push_str(&super::stack::text(&run, &stack));
+        report.push_str(&super::team_run::joined_text(&run));
         let _ = self.modify_if(id, Some(cancel), |r| {
             r.report = report;
             r.stack = stack;
@@ -293,7 +307,9 @@ fn pick_ready(run: &Run, running: &HashSet<String>) -> Vec<String> {
     let mut picked: Vec<String> = Vec::new();
     let mut taken_files: Vec<&Vec<String>> = running.iter().filter_map(|id| run.task(id)).map(|t| &t.files).collect();
     // Tasks that were in flight come first, then the waiting ones in plan order.
-    let in_flight = |t: &super::model::Task| matches!(t.state, TaskState::Implementing | TaskState::InReview | TaskState::Changes);
+    let in_flight = |t: &super::model::Task| matches!(t.state, TaskState::Implementing | TaskState::InReview | TaskState::Changes | TaskState::Joining);
+    // A member of a team writes at most `limit` tasks at once, and one that waits for its usage limit starts none (workflows.md 26.1, 26.6).
+    let writing = |m: &str, picked: &[String]| run.tasks.iter().filter(|t| matches!(t.state, TaskState::Implementing | TaskState::Changes) || picked.contains(&t.id)).filter(|t| t.team.as_ref().is_some_and(|x| x.assignee == m)).count();
     for t in run.tasks.iter().filter(|t| in_flight(t)).chain(run.tasks.iter().filter(|t| !in_flight(t))) {
         if running.contains(&t.id) {
             continue;
@@ -305,6 +321,11 @@ fn pick_ready(run: &Run, running: &HashSet<String>) -> Vec<String> {
         }
         if ready && taken_files.iter().any(|f| overlap(f, &t.files)) {
             continue;
+        }
+        if let (true, Some(m)) = (ready, run.definition.member_of(t)) {
+            if writing(&m.name, &picked) >= m.limit() as usize || super::team_run::member_parked(run, &m.name) {
+                continue;
+            }
         }
         picked.push(t.id.clone());
         taken_files.push(&t.files);
@@ -330,7 +351,7 @@ mod tests {
         let text = include_str!("../../../../workflows/plan-implement-review.yaml").replace("parallel: 1", &format!("parallel: {parallel}"));
         let def = crate::workflow::Definition::parse(&text, "plan-implement-review", &|_, _| true).unwrap();
         let now = chrono::Utc::now();
-        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, planner_park: None, planner_parks: 0, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], warned: vec![], compare: None, created_at: now, updated_at: now }
+        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, planner_park: None, planner_parks: 0, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], warned: vec![], compare: None, joined: None, created_at: now, updated_at: now }
     }
 
     fn task(id: &str, deps: &[&str], files: &[&str]) -> Task {

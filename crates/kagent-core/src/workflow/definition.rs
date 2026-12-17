@@ -126,6 +126,9 @@ pub struct Definition {
     /// What a run and a task may use, and the stall limit (workflows.md section 17). Owner-only.
     #[serde(default, skip_serializing_if = "super::budget::Budget::is_empty")]
     pub budget: super::budget::Budget,
+    /// The roster (workflows.md section 26.1): the members the planner assigns tasks to. Empty: one worker per role, as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team: Vec<super::team::Member>,
 }
 
 #[derive(Deserialize)]
@@ -138,6 +141,8 @@ struct Raw {
     checks: Option<Vec<Value>>,
     #[serde(default)]
     budget: Option<Value>,
+    #[serde(default)]
+    team: Option<Vec<Value>>,
 }
 
 /// `^[a-z0-9][a-z0-9-]{0,63}$`
@@ -162,7 +167,8 @@ impl Definition {
         }
         let checks = parse_checks(raw.checks.unwrap_or_default())?;
         let budget = parse_budget(raw.budget)?;
-        let def = Self { name: raw.name, description: raw.description, steps, checks, budget };
+        let team = super::team::parse_team(raw.team.unwrap_or_default())?;
+        let def = Self { name: raw.name, description: raw.description, steps, checks, budget, team };
         if def.name != stem {
             return Err(format!("name: `{}` must equal the file name `{stem}`", def.name));
         }
@@ -201,7 +207,8 @@ impl Definition {
         }
         let find = |role| self.steps.iter().find(|s| s.role == role);
         let (build, review) = (find(Role::Implementer), find(Role::Reviewer));
-        if let (Some(b), Some(r)) = (build, review) {
+        // With a team the members are the workers, and a member never reviews its own tool (workflows.md section 26).
+        if let (Some(b), Some(r), true) = (build, review, self.team.is_empty()) {
             let rw = r.worker.as_ref().unwrap();
             // Every worker the implementer step can give a task (the routine one and the hard one, workflows.md section 19.2).
             let mut implementers = vec![(b.worker.as_ref().unwrap(), &b.model)];
@@ -211,10 +218,13 @@ impl Definition {
                     return Err(format!("steps[{}].worker: the reviewer is the same as the implementer (profile {}, same model): a review by the same model is not a review", self.index(&r.id), rw.profile));
                 }
             }
+        }
+        if let (Some(_), Some(r)) = (build, review) {
             if r.on_changes.is_none() {
                 return Err(format!("steps[{}].on_changes: a reviewer after an implementer says where findings go back to", self.index(&r.id)));
             }
         }
+        self.check_team(known_profile)?;
         self.check_budget()?;
         super::checks::check_all(&self.checks)
     }
@@ -225,7 +235,15 @@ impl Definition {
 
     fn check_step(&self, s: &Step, at: &str, known_profile: &dyn Fn(Kind, &str) -> bool) -> Result<(), String> {
         let worker_role = s.role != Role::Orchestrator;
+        // With a team the implementer and the reviewer are members (workflows.md section 26.1).
+        let by_team = !self.team.is_empty() && matches!(s.role, Role::Implementer | Role::Reviewer);
         match (&s.worker, worker_role) {
+            (Some(_), true) if by_team => return Err(format!("{at}.worker: with a team the members are the workers: leave `worker` out of the {} step", s.role.word())),
+            (None, true) if by_team => {
+                if s.model.is_some() {
+                    return Err(format!("{at}.model: with a team the members are the workers: leave `model` out of the {} step", s.role.word()));
+                }
+            }
             (None, true) => return Err(format!("{at}.worker: a {} step needs {{kind: subagent, profile: <name>}}", s.role.word())),
             (Some(_), false) => return Err(format!("{at}.worker: the orchestrator step has no worker")),
             (Some(w), true) => {

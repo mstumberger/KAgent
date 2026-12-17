@@ -45,7 +45,7 @@ async fn gate_with(w: &Wf, workflow: &str, plan_step: Step) -> String {
 }
 
 fn edit(id: &str, class: Option<&str>) -> TaskEdit {
-    TaskEdit { id: id.into(), title: None, class: class.map(str::to_string) }
+    TaskEdit { id: id.into(), title: None, class: class.map(str::to_string), assignee: None }
 }
 
 fn script_both(w: &Wf) {

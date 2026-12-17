@@ -17,7 +17,7 @@ pub fn task_state(state: TaskState) -> State {
     match state {
         TaskState::Waiting | TaskState::Blocked => State::Todo,
         TaskState::Implementing | TaskState::Changes | TaskState::Parked => State::InProgress,
-        TaskState::InReview | TaskState::NeedsOwner => State::InReview,
+        TaskState::InReview | TaskState::Joining | TaskState::NeedsOwner => State::InReview,
         TaskState::Done => State::Done,
         TaskState::Dropped => State::Dropped,
         TaskState::Failed | TaskState::Stopped => State::Backlog,
@@ -111,7 +111,7 @@ impl TicketSync {
             }
         };
         // The build of a ticket the owner said go to ends in review, not done: he reads the diff and merges (factory.md section 5.6).
-        let desk_build = run.workflow == crate::tickets::desk::go::BUILD_WORKFLOW && run.ticket.is_some();
+        let desk_build = crate::tickets::desk::go::is_build(&run);
         if desk_build && run.state == RunState::Done {
             self.follow(&run_key, run.state.word(), State::InReview, Some("The build is done: read the diff and merge it yourself.".into()), false);
         } else {

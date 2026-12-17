@@ -86,6 +86,8 @@ impl Engine {
                 }
                 TaskState::Implementing | TaskState::Changes => self.implement_stage(&run, &task, cancel).await,
                 TaskState::InReview => self.review_stage(&run, &task, cancel).await,
+                // A team's task that passed goes into the run's branch (workflows.md section 26.5).
+                TaskState::Joining => self.join_stage(&run, &task, cancel).await,
                 _ => return,
             };
             match next {
@@ -217,6 +219,11 @@ impl Engine {
     }
 
     async fn review_stage(self: &Arc<Self>, run: &Run, task: &Task, cancel: &CancellationToken) -> Result<(), Stop> {
+        // A team's round is reviewed by a member of another tool, chosen now and recorded (workflows.md section 26.4).
+        let team = run.definition.has_team();
+        if team && self.reviewer_now(run, task, cancel)?.is_none() {
+            return self.nobody_reviews(run, task, cancel);
+        }
         let diff = self.task_diff(run, task).await;
         // The checks KAgent ran are facts for the reviewer, their output fenced as data (workflows.md section 16.5).
         // The merge check of its branch is a fact too, fenced, its paths data (workflows.md section 20.5).
@@ -245,6 +252,8 @@ impl Engine {
             last.verdict = Some(verdict);
             last.findings = findings;
             match verdict {
+                // A team's task is done only when it is in the run's branch.
+                Verdict::Pass if team => t.state = TaskState::Joining,
                 Verdict::Pass => {
                     t.state = TaskState::Done;
                     t.ended_at = Some(Utc::now());
