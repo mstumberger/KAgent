@@ -55,6 +55,33 @@ export interface Ticket {
   updatedAt: string;
 }
 
+/** A ticket that went off, said from facts (tickets.md section 15). */
+export interface Signal {
+  id: string;
+  key: string;
+  kind: "stale" | "reopened" | "files" | "plan";
+  what: string;
+  at: string;
+  new: boolean;
+}
+
+export interface Proposal {
+  id: string;
+  key: string;
+  kind: "priority" | "plan";
+  what: string;
+  from?: string;
+  to?: string;
+}
+
+export interface Signals {
+  signals: Signal[];
+  proposals: Proposal[];
+  truncated: boolean;
+  /** The record of what was said once cannot be read: nothing new is announced and `do` starts nothing (tickets.md section 15). */
+  recordBroken?: boolean;
+}
+
 export interface TProject {
   id: string;
   path: string | null;
@@ -157,6 +184,9 @@ export const ticketsApi = {
   create: (body: NewTicket) => api.post<Ticket>("/api/tickets", body),
   change: (key: string, body: Change) => api.put<Ticket>(`/api/tickets/${encodeURIComponent(key)}`, body),
   align: (key: string, mark: string, action: "accept" | "dismiss") => api.post<Ticket>(`/api/tickets/${encodeURIComponent(key)}/align`, { mark, action }),
+  signals: () => api.get<Signals>("/api/tickets/signals"),
+  answerProposal: (id: string, action: "accept" | "refuse") => api.post<{ ok: boolean }>("/api/tickets/proposals", { id, action }),
+  setAsideRecord: () => api.post<{ ok: boolean; setAside?: string }>("/api/tickets/signals/set-aside", {}),
   related: (key: string) => api.get<RelatedWork>(`/api/tickets/${encodeURIComponent(key)}/related`),
   remove: (key: string) => api.del<void>(`/api/tickets/${encodeURIComponent(key)}`),
   desk: (key: string) => api.get<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk`),

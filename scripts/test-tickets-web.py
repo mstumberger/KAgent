@@ -236,6 +236,53 @@ async def aligning(env, results, theme):
     results[f"{t}: the link kinds offered include blocks"] = await dd_values(page, ".dd-trigger[aria-label='Link kind']") == ["range", "commit", "conversation", "url", "blocks"]
 
 
+SIGNALS = {"signals": [
+    {"id": "KA-1:stale:1", "key": "KA-1", "kind": "stale", "what": "no change for 9 days", "at": "2026-12-01T09:00:00Z", "new": True},
+    {"id": "KA-5:reopened:2", "key": "KA-5", "kind": "reopened", "what": "reopened from done", "at": "2026-12-02T09:00:00Z", "new": False}],
+    "proposals": [
+    {"id": "KA-2:priority:medium:high", "key": "KA-2", "kind": "priority", "what": "KA-2 blocks KA-1, which is high: raise KA-2 from medium to high", "from": "medium", "to": "high"},
+    {"id": "KA-3:plan:abc", "key": "KA-3", "kind": "plan", "what": "KA-3 changed after its plan: plan it again?"}], "truncated": False}
+
+
+async def signals(env, results, theme, w, h):
+    """Went off (section 15): the signals, the proposals, Accept and Refuse; text of a signal is plain text."""
+    page = env.page
+    t = f"{theme} {w}x{h} went off"
+    await env.size(w, h)
+    await env.open(theme, hash=HASH, **dict(CFG, ticket_signals=json.loads(json.dumps(SIGNALS))))
+    await page.until("!!document.querySelector('.tk-went')", "the Went off block")
+    rows = await page.js("[...document.querySelectorAll('.tk-went li')].map(l => (l.dataset.signal || l.dataset.proposal) + '|' + l.textContent)")
+    results[f"{t}: two signals and two proposals, each with its words"] = len(rows) == 4 and rows[0].startswith("stale|KA-1: no change for 9 days") and rows[2].startswith("priority|KA-2 blocks KA-1")
+    results[f"{t}: only the new signal is marked new"] = await page.js("document.querySelectorAll('.tk-went-new').length") == 1
+    results[f"{t}: the block does not make the page scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await page.shot(f"went-off-{theme}-{w}")
+    await page.js("[...document.querySelectorAll('.tk-went li button')].find(b => b.textContent === 'KA-1').click()")
+    await page.until("!!document.querySelector('aside.tk-detail')", "the ticket of a signal opens")
+    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.js("document.querySelector('.tk-went button[aria-label^=\"Accept: KA-2\"]').click()")
+    await page.until("document.querySelectorAll('.tk-went li[data-proposal]').length === 1", "the accepted proposal goes")
+    results[f"{t}: Accept posts the id and the action once, and the proposal goes"] = 'POST /api/tickets/proposals {"id": "KA-2:priority:medium:high", "action": "accept"}' in calls()
+    await page.js("document.querySelector('.tk-went button[aria-label^=\"Refuse: KA-3\"]').click()")
+    await page.until("document.querySelectorAll('.tk-went li[data-proposal]').length === 0", "the refused proposal goes")
+    results[f"{t}: Refuse posts refuse"] = 'POST /api/tickets/proposals {"id": "KA-3:plan:abc", "action": "refuse"}' in calls()
+    results[f"{t}: the signals stay while their facts hold"] = await page.js("document.querySelectorAll('.tk-went li[data-signal]').length") == 2
+
+
+async def broken_record(env, results, theme):
+    """A record that cannot be read is said on the page (tickets.md section 15)."""
+    page = env.page
+    t = f"{theme} 1200x820 damaged record"
+    await env.size(1200, 820)
+    await env.open(theme, hash=HASH, **dict(CFG, ticket_signals={"signals": [], "proposals": [], "truncated": False, "recordBroken": True}))
+    await page.until("!!document.querySelector('.tk-went')", "the block with only the damaged record")
+    results[f"{t}: the page says the record cannot be read, what that means, and that setting it aside deletes nothing"] = await page.js("(() => { const e = document.querySelector('.tk-went [data-broken=record]'); return !!e && e.textContent.includes('cannot be read') && e.textContent.includes('`do` starts nothing') && e.textContent.includes('ticket-signals.json') && e.textContent.includes('nothing is deleted'); })()")
+    await page.shot(f"went-off-broken-{theme}")
+    await page.js("[...document.querySelectorAll('.tk-went [data-broken=record] button')].find(b => b.textContent === 'Set it aside').click()")
+    await page.until("!document.querySelector('.tk-went [data-broken=record]')", "the damaged record is set aside")
+    said = await page.js("(document.querySelector('.tk-went [data-aside=record]') || {}).textContent || ''")
+    results[f"{t}: Set it aside posts once, the warning goes and the new name is said"] = calls().count('POST /api/tickets/signals/set-aside {}') == 1 and 'ticket-signals.json.damaged-' in said
+
+
 async def narrow(env, results, theme):
     page = env.page
     t = f"{theme} 700x500"
@@ -431,6 +478,9 @@ async def main():
             await checks(env, results, theme)
             await aligning(env, results, theme)
             await narrow(env, results, theme)
+            await broken_record(env, results, theme)
+            for w, h in ((1200, 820), (360, 740)):
+                await signals(env, results, theme, w, h)
             for w, h in ((1200, 820), (360, 740)):
                 await desk(env, results, theme, w, h)
                 await self_desk(env, results, theme, w, h)

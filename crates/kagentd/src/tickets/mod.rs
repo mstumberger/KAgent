@@ -12,6 +12,7 @@ pub mod kind;
 mod ops;
 pub mod outcome;
 pub mod resolve;
+pub mod signals;
 mod tool_add;
 mod tool_conv;
 pub mod related;
@@ -293,11 +294,13 @@ pub struct Tickets {
     review: OnceLock<std::sync::Weak<crate::review::Review>>,
     /// The self queue the tool's `plan_todo` asks (factory.md section 10.5); none in a test of the store.
     self_queue: OnceLock<std::sync::Weak<crate::self_queue::SelfQueue>>,
+    /// The one look at the files of the signals that may run (tickets.md section 15).
+    files_look: std::sync::atomic::AtomicBool,
 }
 
 impl Tickets {
     pub fn new(dir: impl Into<PathBuf>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new(), self_queue: OnceLock::new() })
+        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new(), self_queue: OnceLock::new(), files_look: std::sync::atomic::AtomicBool::new(false) })
     }
 
     /// The agent whose sessions' folders and messages the tool reads.

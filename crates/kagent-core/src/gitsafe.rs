@@ -131,8 +131,9 @@ pub fn gitdir_problem(dir: &Path) -> Option<String> {
 /// and fails on a file that starts git and is not here, or one here that no longer does. Everything else that runs git in a tree a
 /// worker may have written goes through this module: the engine (`workflow/gitrun.rs`), the reviewer's diff (`workflow/git.rs`), the
 /// diff view (kagentd `diff/git.rs`, argv from `argv`) and the self queue's bar (kagentd `self_queue/bar.rs`).
-pub const STARTERS: [(&str, &str); 3] = [
+pub const STARTERS: [(&str, &str); 4] = [
     ("crates/kagent-core/src/gitsafe.rs", "the one hardened way"),
+    ("crates/kagentd/build.rs", "a build script over the owner's own checkout, not a worker's tree: `rev-parse` and `status` only (read-only), hooks and fsmonitor off, no network (install.md section 3)"),
     ("crates/kagentd/src/skills_sources/git.rs", "not a worker's tree: clones and updates a skill source in KAgent's own data folder, hooks off"),
     ("crates/kagentd/src/tracker/evidence/git.rs", "not a worker's tree's content: `git log` and `config user.email` of the owner's work folders read history only; a project's .git is read-only to workers"),
 ];

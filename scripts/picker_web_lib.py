@@ -633,6 +633,23 @@ def tickets_route(method, path, body):
         t = ticket(f"{info['prefix']}-{n}", title, body.get("state", "todo"), project, **{k: v for k, v in body.items() if k in ("description", "priority", "labels", "doneWhen", "kind")})
         TICKETS["tickets"].append(t)
         return 201, ticket_out(t)
+    if path == "/api/tickets/signals" and method == "GET":
+        CALLS.append("GET /api/tickets/signals")
+        return 200, CFG.get("ticket_signals", {"signals": [], "proposals": [], "truncated": False})
+    if path == "/api/tickets/signals/set-aside" and method == "POST":
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        sig = CFG.get("ticket_signals", {})
+        if not sig.get("recordBroken"):
+            return err(409, "the record of the signals can be read: nothing was set aside")
+        sig["recordBroken"] = False
+        return 200, {"ok": True, "setAside": "ticket-signals.json.damaged-20261216T090000.000000Z"}
+    if path == "/api/tickets/proposals" and method == "POST":
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        sig = CFG.get("ticket_signals", {})
+        if not any(p["id"] == body.get("id") for p in sig.get("proposals", [])):
+            return err(404, f"no proposal {body.get('id')}")
+        sig["proposals"] = [p for p in sig["proposals"] if p["id"] != body.get("id")]
+        return 200, {"ok": True}
     m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/align", path)
     if m and method == "POST":
         CALLS.append(f"POST {path} {json.dumps(body)}")

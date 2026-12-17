@@ -330,3 +330,19 @@ fn the_records_of_the_runs_are_protected_and_their_key_is_a_credential() {
     assert!(credential_command(&format!("cat {secret}"), None));
     assert!(!is_credential("/tmp/project/runs.secret"));
 }
+
+/// install.md section 2: the release the service runs from is the owner's; a model that could write there could change the program that
+/// starts at the next login.
+#[test]
+fn the_installed_releases_are_protected_like_the_records_of_the_runs() {
+    let root = home().join(".local/lib/kagent");
+    for path in ["releases/abc123abc123/bin/kagentd", "releases/abc123abc123/web/dist/index.html", "state", "unit.original", ".kagent-install"] {
+        let p = root.join(path).display().to_string();
+        assert!(is_protected(&p), "{p}");
+        for cmd in [format!("echo x > {p}"), format!("rm {p}"), format!("cp /tmp/x {p}"), format!("mv /tmp/x {p}")] {
+            assert!(protected_command(&cmd, None), "{cmd}");
+        }
+    }
+    assert!(protected_command(&format!("rm -rf {}", root.display()), None));
+    assert!(!is_protected(&home().join(".local/lib/kagent-notes/x").display().to_string()), "a sibling name");
+}

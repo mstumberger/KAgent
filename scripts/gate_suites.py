@@ -9,11 +9,13 @@ that failed. Exit status 0 when every suite passed."""
 import argparse, concurrent.futures, glob, os, re, subprocess, sys, threading, time
 
 VOICE = ["test-live.py", "test-pipeline.py"]
+# Shell suites with no daemon and no browser (the install script against a temporary home).
+SHELL = ["test-install.sh"]
 
 
 def suites(root):
     names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(root, "scripts", "test-*-web.py")))
-    return names + [v for v in VOICE if os.path.exists(os.path.join(root, "scripts", v))]
+    return names + [v for v in VOICE + SHELL if os.path.exists(os.path.join(root, "scripts", v))]
 
 
 def imports_of(root, name):
