@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import CauseCard from "./health/CauseCard";
+import WeeklyCard from "./health/WeeklyCard";
 import { clock, type Report } from "./health/api";
 import "./health/health.css";
 
@@ -52,6 +53,7 @@ export default function Health() {
           {scanning ? "Scanning..." : report ? "Scan again" : "Scan"}
         </button>
       </div>
+      <WeeklyCard />
       {error && <div className="hc-error" role="alert">{error}</div>}
       {scanning && <div className="card hc-state hc-scanning">Scanning: it reads the crash log, the journals, the disk and the memory, and takes a few seconds. Nothing is changed.</div>}
       {!scanning && loaded && !report && <div className="card hc-state hc-never">Nothing was scanned yet. A scan only reads: it finds what crashes and what fills the disk and the memory, and explains it by cause.</div>}

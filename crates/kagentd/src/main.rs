@@ -66,6 +66,7 @@ mod sections;
 mod disk_api;
 mod footprint_api;
 mod health_api;
+mod health_weekly;
 mod sentinel;
 mod server;
 mod settings;

@@ -160,6 +160,8 @@ const FREE_KEYS: &[&str] = &[
     "ocr.engine",
     // ocr.md section 10.6: how images reach a model. Setting it to textOnly is free (more private); changing it AWAY from textOnly is refused in `check_changes`.
     "vision.images",
+    // health.md section 9.2: when a read-only check runs and what it calls a problem; the one key that deletes files (cleanOwnTemp) is protected.
+    "health.weekly.enabled", "health.weekly.day", "health.weekly.hour", "health.weekly.crashesPerWeek", "health.weekly.failedUnits", "health.weekly.diskFreePercent", "health.weekly.journalErrorsPerDay",
 ];
 
 #[tokio::test]

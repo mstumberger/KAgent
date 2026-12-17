@@ -21,6 +21,7 @@ function stateOf(t: Task): { label: string; cls: string } {
 
 /** The policy of an agent task in a line. */
 function policy(t: Task): string {
+  if (t.builtin) return "Built in: it runs the health check with no model. Set its day, hour and limits on System -> Health check.";
   const parts = [`Deliver: ${t.deliver.length > 0 ? t.deliver.join(", ") : "nothing shown"}`];
   if (t.kind === "agent") {
     parts.push(t.onApproval === "wait" ? "a step that needs approval waits for me" : "a step that needs approval is skipped");
@@ -100,6 +101,7 @@ export default function Tasks() {
           <span className={`task-state ${st.cls}`}>{st.label}</span>
           <span className="task-title">
             {t.kind === "remind" && <span className="task-kind">Reminder</span>}
+            {t.builtin && <span className="task-kind">Built in</span>}
             {t.title}
             {t.lastStatus && t.lastStatus !== "running" && <span className={`run-pill ${t.lastStatus}`}>{t.lastStatus}</span>}
           </span>
@@ -126,7 +128,7 @@ export default function Tasks() {
               {!t.done && t.schedule && (
                 <button onClick={() => void act(() => tasksApi.update(t.id, { enabled: !t.enabled }))}>{t.enabled ? "Pause" : "Resume"}</button>
               )}
-              {!t.done && <button onClick={() => void act(() => tasksApi.update(t.id, { done: true }))}>Mark done</button>}
+              {!t.done && !t.builtin && <button onClick={() => void act(() => tasksApi.update(t.id, { done: true }))}>Mark done</button>}
               {t.lastSession && (
                 <button
                   onClick={() => {
@@ -137,9 +139,11 @@ export default function Tasks() {
                   Open last run
                 </button>
               )}
-              <button className="danger" onClick={() => void act(() => tasksApi.remove(t.id))}>
-                Delete
-              </button>
+              {!t.builtin && (
+                <button className="danger" onClick={() => void act(() => tasksApi.remove(t.id))}>
+                  Delete
+                </button>
+              )}
             </div>
           </div>
         )}

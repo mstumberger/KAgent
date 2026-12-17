@@ -690,6 +690,10 @@ Spec: `health.md`. The Health check tab of System.
 |---|---|
 | `GET /api/health` | `{report, scanning}`: the last report of this daemon run (`null` before the first scan) and whether a scan is running |
 | `POST /api/health/scan` | scans (one at a time; a second request waits and gets the report of the first) and returns `{report}` |
+| `GET /api/health/weekly` | `{weekly, task}`: the keys of `settings.health.weekly` and the built-in task (`id`, `enabled`, `nextRun`, `lastRun`, `lastStatus`, `lastResult`, `running`) (`health.md` section 9.5) |
+| `PUT /api/health/weekly` | a patch of the keys of `weekly`; 400 with the daemon's sentence for a value out of its range; answers as `GET` |
+| `POST /api/health/weekly/run` | "Run now": 202 `{task}`, 409 while a run goes |
+| `POST /api/health/open` | shows System -> Health check in the UI (the button of the weekly notice) |
 
 `report`: `{scannedAt, tookMs, causes: [{id, title, area, count, bytes, confidence, summary, evidence: [{command, count, note}], items, actions}], unavailable: [{area, command, reason}]}`;
 an action is `{kind: "no_root", what, reversible}`, `{kind: "owner_command", commands: [{text, root, why}]}` or `{kind: "not_fixable", reason}`.
@@ -781,7 +785,7 @@ An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title
 
 ## 19. Artifacts and the image job (v0.0.3, `media.md`)
 
-- `POST /api/sessions/:id/artifacts`: multipart field `file`, audio only (WAV, MP3, OGG, WebM, M4A, FLAC; images go to `/images`); answers the
+- `POST /api/sessions/:id/artifacts`: multipart field `file`, audio (WAV, MP3, OGG, WebM, M4A, FLAC) or a PDF document up to 40 MB (images go to `/images`); answers the
   artifact `{id, kind, mime, bytes, width?, height?, seconds?, madeBy: {provider, model}, prompt?, at, name?}`. 404 for no session, 413 over 24 MB,
   415 for another type, 409 when the conversation holds 200 artifacts.
 - `GET /api/sessions/:id/artifacts/:artifactId`: the file (`Content-Type` as stored, `Cache-Control: private`, bearer token). `GET .../meta`: the JSON above.

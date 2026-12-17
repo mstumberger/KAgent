@@ -670,3 +670,13 @@ GGUF, the `adapter/` and `trained.json` (`{name, version, label, teacher, studen
 `settings.training` (a protected key: the agent cannot change it; unknown keys are refused): `defaultTeacher` (a model ref, default empty), `windowFrom` and `windowTo` (`HH:MM`,
 default `23:00` and `07:00`), `cargo` (a path, empty: discovered), `requireClippy` (default true), `compileSec` (10 to 3600, default 180), `testSec` (2 to 600, default 30), `memoryMb`
 (512 to 65536, default 6144), `tasksMax` (16 to 4096, default 256), `python` (default `python3`).
+
+## 25. settings.health.weekly and the built-in task (v0.0.3, `health.md` section 9)
+
+- `settings.health.weekly`: `{enabled: false, day: "sunday", hour: 10, crashesPerWeek: 3, failedUnits: 1, diskFreePercent: 10, journalErrorsPerDay: 200, cleanOwnTemp: true}`. `deny_unknown_fields`;
+  ranges: `hour` 0..23, `crashesPerWeek` 1..1000, `failedUnits` 1..1000, `diskFreePercent` 1..90, `journalErrorsPerDay` 1..1000000, `day` a weekday name in English, lower case. The `settings` tool: every key is free except
+  `health.weekly.cleanOwnTemp`, which is protected (it lets an unattended run delete KAgent's own temp files).
+- `tasks.json` gains an optional `builtin` string on a task (`"weekly_health"`); a task with `builtin` cannot be deleted, and only `enabled` changes on it through the Tasks routes. Its `kind` is `health`.
+- The weekly check removes only the two kinds of path of `health.md` section 9.4 (`kagent-*` in a RAM-backed folder, files of `<data>/ocr/tmp/`), each not younger than 24 hours.
+- `ArtifactRef.kind` may be `document` (a PDF, `ocr.md` section 12.6); `mime` is `application/pdf`.
+

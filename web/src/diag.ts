@@ -6,6 +6,7 @@ import { api } from "./api";
 import { events } from "./events";
 import { getStore, openSession, showView, subscribe, type Store } from "./store";
 import { currentSection } from "./settings/registry";
+import { openSystemTab } from "./views/health/open";
 import { voice } from "./voice/controller";
 import { DRAWER_BELOW } from "./components/sidebar/prefs";
 
@@ -104,6 +105,7 @@ function run(command: string, args: Record<string, unknown>) {
       break;
     case "show": {
       // `providers` and `tools` open settings pages; `section` names the page (S19).
+      if (args.view === "system" && typeof args.section === "string") openSystemTab(args.section);
       showView(String(args.view ?? ""), typeof args.section === "string" ? args.section : null);
       if (args.session) void openSession(String(args.session));
       window.focus();

@@ -4,7 +4,7 @@
 The mock and the page driver are picker_web_lib.py (its health routes). The Disk tab and the footprint card of Overview (health.md section 7, footprint.md) are in the same file. Dark and light at 1200x820, and 700x500; screenshots go to
 /tmp/kagent-v003-health-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
 import asyncio, json, sys
-from picker_web_lib import Env, calls, report
+from picker_web_lib import Env, calls, dd_set, report
 
 ROOTCMD = "sudo find /var/lib/systemd/coredump -type f -mtime +7 -delete"
 CRASH = {"id": "crash:jcef_helper", "title": "jcef_helper: 285 crashes (signal 6 ABRT)", "area": "crashes", "count": 285, "bytes": 285 * 117440512, "confidence": "high",
@@ -181,6 +181,59 @@ async def disk_checks(env, results, theme):
     results[f"{t}: Update the unit is one POST (the owner's click), says the limits apply at the next start, and the button is gone"] = calls().count("POST /api/footprint/unit") == 1 and await page.js("document.querySelector('.fp-done').textContent.includes('next start') && !document.querySelector('.fp-update')")
 
 
+WEEKLY_DONE = {"weekly": {"enabled": True, "day": "friday", "hour": 7, "crashesPerWeek": 5, "failedUnits": 1, "diskFreePercent": 10, "journalErrorsPerDay": 200, "cleanOwnTemp": True},
+               "task": {"id": "task_health_weekly", "enabled": True, "nextRun": "2026-12-04T07:00:00+01:00", "lastRun": "2026-11-27T07:00:00+01:00", "lastStatus": "ok", "lastResult": "2 things need a look: 3 crashes of x in 7 days; 1 failed unit", "running": False}}
+
+
+async def weekly_checks(env, results, theme):
+    page = env.page
+    t = f"{theme} 1200x820 weekly"
+    await env.size(1200, 820)
+    # --- off by default: Sunday 10:00, the default limits, never run
+    await open_tab(env, theme, health=REPORT)
+    await page.until("!!document.querySelector('.hc-weekly .wk-enabled')", "the Weekly check card")
+    state = await page.js("""(() => { const c = document.querySelector('.hc-weekly'); return {on: c.querySelector('.wk-enabled').checked, day: c.querySelector('.wk-day .dd-value').textContent, hour: c.querySelector('.wk-hour .dd-value').textContent, nums: [...c.querySelectorAll('.wk-num')].map(i => i.dataset.key + '=' + i.value).join(), clean: c.querySelector('.wk-clean').checked, last: c.querySelector('.wk-last').textContent, next: !!c.querySelector('.wk-next'), runDisabled: c.querySelector('.wk-run').disabled}; })()""")
+    results[f"{t}: the card is above the causes, off, Sunday 10:00, the default limits, cleaning on, never run"] = state == {"on": False, "day": "Sunday", "hour": "10:00", "nums": "crashesPerWeek=3,failedUnits=1,diskFreePercent=10,journalErrorsPerDay=200", "clean": True, "last": "Never runRun now", "next": False, "runDisabled": False} and await page.js("document.querySelector('.hc-weekly').compareDocumentPosition(document.querySelector('.hc-card')) & Node.DOCUMENT_POSITION_FOLLOWING") > 0
+    # --- the switch: one PUT, then the next run is shown
+    await page.js("document.querySelector('.wk-enabled').click()")
+    await page.until("!!document.querySelector('.wk-next')", "the next run")
+    results[f"{t}: the switch is one PUT with that key, and the next run is shown"] = [c for c in calls() if "/api/health/weekly" in c] == ['PUT /api/health/weekly {"enabled": true}'] and "Next:" in await page.js("document.querySelector('.wk-next').textContent")
+    # --- the day and the hour
+    await dd_set(page, ".wk-day .dd-trigger", "friday")
+    await page.until("document.querySelector('.wk-day .dd-value').textContent === 'Friday'", "Friday")
+    await dd_set(page, ".wk-hour .dd-trigger", "7")
+    await page.until("document.querySelector('.wk-hour .dd-value').textContent === '07:00'", "07:00")
+    results[f"{t}: the day and the hour are one PUT each (the hour is a number)"] = [c for c in calls() if "/api/health/weekly" in c][1:] == ['PUT /api/health/weekly {"day": "friday"}', 'PUT /api/health/weekly {"hour": 7}']
+    # --- a threshold is saved when the field is left; a value out of its range is refused under the field and the old value comes back
+    set_num = """(key, v) => { const i = document.querySelector('.wk-num[data-key=' + key + ']'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v); i.dispatchEvent(new Event('input', {bubbles: true})); i.dispatchEvent(new FocusEvent('focusout', {bubbles: true})); }"""
+    await page.js(f"({set_num})('crashesPerWeek', '5')")
+    await asyncio.sleep(0.4)
+    results[f"{t}: a limit is one PUT when the field is left"] = calls()[-1] == 'PUT /api/health/weekly {"crashesPerWeek": 5}' and await page.js("document.querySelector('.wk-num[data-key=crashesPerWeek]').value") == "5"
+    await page.js(f"({set_num})('diskFreePercent', '95')")
+    await page.until("!!document.querySelector('.wk-error')", "the refusal")
+    results[f"{t}: a value out of its range shows the daemon's sentence under the field, and the old value stays"] = await page.js("document.querySelector('.wk-error').textContent.includes('must be between 1 and 90') && document.querySelector('.wk-num[data-key=diskFreePercent]').value === '10'")
+    # The refusal is a 400 the browser logs as a console error: it was asked for.
+    env.page.errors[:] = [e for e in env.page.errors if "400 (Bad Request)" not in e]
+    await page.js("document.querySelector('.wk-clean').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: the cleaning checkbox is one PUT"] = calls()[-1] == 'PUT /api/health/weekly {"cleanOwnTemp": false}'
+    # --- the last run and Run now
+    await open_tab(env, theme, health=REPORT, weekly=json.loads(json.dumps(WEEKLY_DONE)))
+    await page.until("!!document.querySelector('.wk-status')", "the last run")
+    results[f"{t}: the last run shows its status and result line"] = await page.js("document.querySelector('.wk-status').textContent") == "ok" and "1 failed unit" in await page.js("document.querySelector('.wk-result').textContent")
+    await page.shot(f"weekly-{theme}")
+    await page.js("document.querySelector('.wk-run').click()")
+    await page.until("document.querySelector('.wk-run').textContent === 'Running...'", "the running state")
+    results[f"{t}: Run now is one POST and the button says Running... and is disabled"] = calls().count("POST /api/health/weekly/run") == 1 and await page.js("document.querySelector('.wk-run').disabled")
+    # --- narrow: no horizontal scroll
+    await env.size(700, 500)
+    await open_tab(env, theme, health=REPORT, weekly=json.loads(json.dumps(WEEKLY_DONE)))
+    await page.until("!!document.querySelector('.wk-num')", "the card at 700x500")
+    results[f"{theme} 700x500 weekly: the card has no horizontal scroll"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await page.shot(f"weekly-narrow-{theme}")
+    await env.size(1200, 820)
+
+
 async def narrow(env, results, theme):
     page = env.page
     t = f"{theme} 700x500"
@@ -204,6 +257,7 @@ async def main():
             await checks(env, results, theme)
             await narrow(env, results, theme)
             await disk_checks(env, results, theme)
+            await weekly_checks(env, results, theme)
         errors = env.page.errors
         results["no console errors"] = not errors
         if errors:
