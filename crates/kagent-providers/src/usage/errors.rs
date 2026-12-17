@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use regex::Regex;
 use serde_json::Value;
 
-use super::headers::{parse_duration, retry_after};
+use super::headers::{parse_duration, parse_reset, retry_after};
 use super::{Headers, Limit, Source, Unit};
 
 /// The limits a 429 says. `body` is the text of the answer (JSON or not).
@@ -18,7 +18,8 @@ pub fn limits_from_error(body: &str, headers: &Headers, now: DateTime<Utc>) -> V
         Value::Array(mut a) if !a.is_empty() => a.remove(0),
         other => other,
     });
-    let header_reset = retry_after(headers, now);
+    // `retry-after`, else OpenRouter's `x-ratelimit-reset` (milliseconds since the epoch: `parse_reset` reads the unit).
+    let header_reset = retry_after(headers, now).or_else(|| headers.get("x-ratelimit-reset").and_then(|v| parse_reset(v, now)));
     if let Some(error) = json.as_ref().and_then(|v| v.get("error")) {
         let google = google(error, now);
         if !google.is_empty() {

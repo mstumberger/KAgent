@@ -80,6 +80,7 @@ impl UsageHub {
                 "knownLimits": known.get(base).cloned().unwrap_or_default(),
                 "billedFrom": self.billed.lock().unwrap().get(id),
                 "checkedAt": self.limits.checked(id).map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+                "quota": if account { Value::Null } else { self.quota_view(id, at.with_timezone(&Utc)) },
             })
         };
         let mut rows: Vec<Value> = Vec::new();

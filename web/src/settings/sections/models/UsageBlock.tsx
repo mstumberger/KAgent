@@ -2,8 +2,8 @@
 // per model, when a limit was last seen, and the limits the owner types (counted by KAgent, never prefilled).
 import { useEffect, useState } from "react";
 import type { ProviderView } from "../../../api";
-import { LimitBar, Spent } from "../../../components/UsageCard";
-import { count, dollars, resetText, usageOf, useUsage, type KnownLimit, type Totals } from "../../../usage";
+import { LimitBar, QuotaNote, Spent } from "../../../components/UsageCard";
+import { count, dollars, refreshQuota, resetText, usageOf, useUsage, type KnownLimit, type Totals } from "../../../usage";
 import { readUsage } from "../../../usageLine";
 import { useSettingPatch } from "../../useSettingPatch";
 import Select from "../../Select";
@@ -75,6 +75,30 @@ function KnownEditor({ providerId, saved }: { providerId: string; saved: KnownLi
   );
 }
 
+/** "Refresh": ask the provider's quota endpoint now. The daemon allows one ask in 30 seconds; the button says how long to wait. */
+function RefreshQuota({ providerId }: { providerId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  const click = () => {
+    setBusy(true);
+    setFailed(false);
+    refreshQuota(providerId)
+      .then((r) => setWait(r.asked ? null : (r.waitSeconds ?? 30)))
+      .catch(() => setFailed(true))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="ub-refresh">
+      <button type="button" disabled={busy} onClick={click} data-refresh-quota>
+        Refresh
+      </button>
+      {wait !== null && <span className="hint" data-refresh-wait>Asked a moment ago: try again in {wait} s.</span>}
+      {failed && <span className="ui-inline-bad">The provider cannot be asked now (it needs its key and to be on).</span>}
+    </div>
+  );
+}
+
 export default function UsageBlock({ p }: { p: ProviderView }) {
   const usage = usageOf(useUsage(), p.id);
   useEffect(() => {
@@ -86,13 +110,19 @@ export default function UsageBlock({ p }: { p: ProviderView }) {
       <h4 className="ub-title">Usage</h4>
       {usage.local ? (
         <p className="hint">A local provider has no limits: only what went through KAgent is counted.</p>
-      ) : usage.limits.length === 0 ? (
+      ) : usage.limits.length === 0 && usage.quota?.noLimit ? null : usage.limits.length === 0 ? (
         <p className="hint">No limit known yet: it shows once the provider reports one on an answer, or when you type one below.</p>
       ) : (
         <div className="ub-limits">
           {usage.limits.map((l) => (
             <LimitBar key={l.id} limit={l} />
           ))}
+        </div>
+      )}
+      {usage.quota && (
+        <div className="ub-quota">
+          <QuotaNote provider={usage} />
+          <RefreshQuota providerId={p.id} />
         </div>
       )}
       <div className="ub-counts">

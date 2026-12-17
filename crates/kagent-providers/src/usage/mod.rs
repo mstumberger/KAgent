@@ -1,9 +1,9 @@
 //! What a provider says about usage (usage.md section 3): the limit type, its levels, and the seam the daemon plugs into.
 //! `headers.rs` reads the rate-limit headers, `errors.rs` the body of a 429.
 
-pub mod credit;
 pub mod errors;
 pub mod headers;
+pub mod quota;
 
 use std::collections::BTreeMap;
 
@@ -30,8 +30,27 @@ pub enum Level {
 pub enum Unit {
     Requests,
     Tokens,
-    /// US dollars: `used` and `total` of the limit are whole cents (usage.md section 10).
+    /// US dollars: `used` and `total` of the limit are whole cents (usage.md section 15).
     Usd,
+    /// Credits of the provider (OpenRouter's key): whole hundredths of a credit (usage.md section 15).
+    Credits,
+}
+
+/// What a limit applies to, when it is not the whole provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Scope {
+    /// Only models whose id ends in `:free` (usage.md section 15.3).
+    FreeModels,
+}
+
+impl Scope {
+    /// Whether `model` is in this scope.
+    pub fn covers(self, model: &str) -> bool {
+        match self {
+            Scope::FreeModels => model.trim().to_ascii_lowercase().ends_with(":free"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -56,7 +75,22 @@ pub struct Limit {
     pub resets_at: Option<String>,
     pub source: Source,
     pub level: Level,
+    /// Not the whole provider: only these models. Left out of the provider's tightest limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
+    /// A fixed word about the reset ("resets weekly"), for a limit with no reset time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// When the provider's quota endpoint said it: such a limit goes stale (usage.md section 15.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked_at: Option<String>,
+    /// Set when it is shown: asked too long ago to be treated as current. Never `out` for the gate.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
 }
+
+/// A limit asked from the endpoint is stale after this long (three asks of 15 minutes).
+pub const STALE_AFTER_MIN: i64 = 45;
 
 /// The level of `used` of `total`: under 70 % fine, 70 to 90 % close, over 90 % nearly out, 100 % out. No total: out.
 pub fn level_of(used: Option<u64>, total: Option<u64>) -> Level {
@@ -84,7 +118,42 @@ impl Limit {
             resets_at: resets_at.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
             source,
             level: level_of(used, total),
+            scope: None,
+            note: None,
+            asked_at: None,
+            stale: false,
         }
+    }
+
+    pub fn scoped(mut self, scope: Scope) -> Self {
+        self.scope = Some(scope);
+        self
+    }
+
+    pub fn noted(mut self, note: &str) -> Self {
+        self.note = Some(note.to_string());
+        self
+    }
+
+    /// Said by the quota endpoint at `at`.
+    pub fn asked(mut self, at: DateTime<Utc>) -> Self {
+        self.asked_at = Some(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        self
+    }
+
+    pub fn asked_time(&self) -> Option<DateTime<Utc>> {
+        self.asked_at.as_deref().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Utc))
+    }
+
+    /// Whether this limit counts for `model` (an unscoped limit counts for all).
+    pub fn applies_to(&self, model: &str) -> bool {
+        self.scope.is_none_or(|s| s.covers(model))
+    }
+
+    /// `stale` at `now`: asked from the endpoint more than `STALE_AFTER_MIN` ago.
+    pub fn with_staleness(mut self, now: DateTime<Utc>) -> Self {
+        self.stale = self.asked_time().is_some_and(|t| now - t > chrono::Duration::minutes(STALE_AFTER_MIN));
+        self
     }
 
     /// `used / total` as a fraction of 1 (1 for a limit with no total: it is out).
@@ -124,6 +193,8 @@ pub fn limits_of_response(status: u16, headers: &Headers, body: &str, now: DateT
     if status == 429 {
         out.extend(errors::limits_from_error(body, headers, now));
     }
+    // OpenRouter's 402 and 403 say which limit was hit (usage.md section 15.4).
+    out.extend(quota::openrouter::limits_from_error(status, body));
     out
 }
 

@@ -217,6 +217,8 @@ def main():
         if t["id"] == "openrouter":
             # OpenRouter's documentation uses a bearer token on its Anthropic-style path too (models.md section 16).
             t["api"]["auth"] = "bearer"
+            # The kind of quota endpoint (usage.md section 15.1): a name that is code in kagent-providers, never a URL.
+            t["quota"] = "openrouter_key"
     templates.extend(EXTRA_TEMPLATES)
 
     mcr = src["config"].get("modelConfigRules", {})

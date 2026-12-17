@@ -20,7 +20,8 @@ struct Entry {
 impl Entry {
     fn alive(&self, now: DateTime<Utc>) -> bool {
         if self.sticky {
-            return true;
+            // What the quota endpoint said ends at its reset (the next ask puts it back); the others stay until replaced.
+            return !(self.limit.asked_at.is_some() && self.limit.resets().is_some_and(|r| r <= now));
         }
         match self.limit.resets() {
             Some(reset) => reset > now,
@@ -76,10 +77,23 @@ impl LimitStore {
         before != state.levels(seen)
     }
 
-    /// The limits of `provider` that are still true at `now`.
+    /// An answer of a quota endpoint: the limits of `ids` are replaced as a set (a field that went away removes its limit), whether they came
+    /// from the endpoint or from the body of an error. `true` when the set of levels changed.
+    pub fn replace_owned(&self, provider: &str, ids: &[&str], limits: Vec<Limit>, seen: DateTime<Utc>) -> bool {
+        let mut all = self.inner.lock().unwrap();
+        let state = all.entry(provider.to_string()).or_default();
+        let before = state.levels(seen);
+        state.entries.retain(|id, _| !ids.contains(&id.as_str()));
+        for limit in limits {
+            state.entries.insert(limit.id.clone(), Entry { limit, seen, sticky: true });
+        }
+        before != state.levels(seen)
+    }
+
+    /// The limits of `provider` that are still true at `now`; one that was asked long ago says `stale`.
     pub fn limits(&self, provider: &str, now: DateTime<Utc>) -> Vec<Limit> {
         let all = self.inner.lock().unwrap();
-        all.get(provider).map(|s| s.entries.values().filter(|e| e.alive(now)).map(|e| e.limit.clone()).collect()).unwrap_or_default()
+        all.get(provider).map(|s| s.entries.values().filter(|e| e.alive(now)).map(|e| e.limit.clone().with_staleness(now)).collect()).unwrap_or_default()
     }
 
     /// When the last answer that carried a limit was seen.
@@ -88,7 +102,8 @@ impl LimitStore {
     }
 }
 
-/// The tightest of `limits`: the highest `used / total` (a limit with no total counts as full), the out ones first.
+/// The tightest of `limits`: the highest `used / total` (a limit with no total counts as full), the out ones first. A limit of some
+/// models only, and one that was asked long ago, are not the provider's tightest (usage.md section 15.3 and 15.5).
 pub fn tightest(limits: &[Limit]) -> Option<&Limit> {
-    limits.iter().max_by(|a, b| (a.level == Level::Out, a.fraction()).partial_cmp(&(b.level == Level::Out, b.fraction())).unwrap_or(std::cmp::Ordering::Equal))
+    limits.iter().filter(|l| l.scope.is_none() && !l.stale).max_by(|a, b| (a.level == Level::Out, a.fraction()).partial_cmp(&(b.level == Level::Out, b.fraction())).unwrap_or(std::cmp::Ordering::Equal))
 }
