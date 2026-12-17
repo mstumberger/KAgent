@@ -98,6 +98,7 @@ pub async fn doors(rule: Value) -> Doors {
         skills: skills.clone(),
         memory: memory.clone(),
         tool_index: tools.iter().map(|t| (t.contract().name.clone(), kagent_core::tools::group_of(&t.contract().name))).collect(),
+        code_graph: None,
     };
     let agent = Agent::new(AgentDeps {
         services: None,

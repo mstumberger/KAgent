@@ -55,7 +55,7 @@ impl Agent {
         self.tools
             .specs()
             .into_iter()
-            .filter(|t| self.tool_enabled(&t.name) && restriction.as_ref().map_or(!WORKER_ONLY.contains(&t.name.as_str()), |r| r.allows(&t.name)))
+            .filter(|t| self.tool_enabled(&t.name) && self.offered_here(session_id, &t.name) && restriction.as_ref().map_or(!WORKER_ONLY.contains(&t.name.as_str()), |r| r.allows(&t.name)))
             .collect()
     }
 

@@ -359,6 +359,9 @@ Specs: `mcp-client.md` section 7, `import.md` section 6. Both are pages of the g
   the variables' names, the last error line, Restart, Log, Remove (asks first), and per tool the two switches (Enabled, Read-only),
   the description, what the server says about itself ("KAgent does not rely on it") and, when it changed, the accepted text beside the
   new one. A tool never seen is off. The page reads the state again every 3 s.
+- **Code graph** (`mcp-client.md` section 10.7, a card under the servers): the switch and the checkout folder (`codeGraph`, saved with
+  `PUT /api/settings`), "uv not found" or "Checkout not valid: ..." when so, the owner's install commands as text, and per project its
+  folder, a state badge, a note, and "Allow this folder" for a refused project (`codeGraph.allowLinks`). Read with the servers every 3 s.
 - **Import**: four steps in a rail (Found, Choose, Preview, Import). Found counts per source (sessions, date range, size, folders) and
   reads no session; Choose has a tab per found source, a folder list (all chosen to begin with, Select all, Clear, nothing chosen is
   allowed and disables Preview), the period (7, 30, 90 days, all) and a switch that makes projects of folders that are not one; Preview

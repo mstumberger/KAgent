@@ -108,6 +108,10 @@ pub struct McpConfig {
 
 /// `name`: `[a-z][a-z0-9-]{0,19}`.
 pub fn valid_name(name: &str) -> Result<(), String> {
+    // The built-in code graph's tools are `mcp__code-graph__*` (section 10.6): a server of the owner's cannot take the name.
+    if name == crate::code_graph::SERVER_NAME {
+        return Err(format!("the name {name} is KAgent's own (the code graph): choose another"));
+    }
     let mut chars = name.chars();
     let ok = chars.next().is_some_and(|c| c.is_ascii_lowercase()) && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && name.len() <= MAX_NAME;
     if ok {
@@ -290,7 +294,7 @@ mod tests {
         for ok in ["a", "files", "my-server2"] {
             assert!(valid_name(ok).is_ok(), "{ok}");
         }
-        for bad in ["", "Files", "1a", "a_b", "a b", "a__b", &"a".repeat(21)] {
+        for bad in ["", "Files", "1a", "a_b", "a b", "a__b", &"a".repeat(21), "code-graph"] {
             assert!(valid_name(bad).is_err(), "{bad}");
         }
         assert!(valid_env_name("GITHUB_TOKEN").is_ok() && valid_env_name("_X1").is_ok());

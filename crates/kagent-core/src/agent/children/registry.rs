@@ -38,7 +38,7 @@ impl Restriction {
         !(self.child && ORCHESTRATION.contains(&tool))
             && (self.worker || !WORKER_ONLY.contains(&tool))
             && !(self.planner && tool == "report_progress")
-            && self.groups.as_ref().map_or(!crate::tools::is_mcp(tool), |groups| groups.iter().any(|g| g == crate::tools::group_of(tool)))
+            && self.groups.as_ref().map_or(!crate::tools::is_mcp(tool) || crate::tools::is_code_graph(tool), |groups| groups.iter().any(|g| g == crate::tools::group_of(tool)))
     }
 }
 
@@ -517,5 +517,20 @@ mod mcp_tests {
         assert!(free.allows("system_info") && !free.allows("mcp__files__read"), "no group list: every enabled built-in group, no server");
         let named = Restriction { groups: Some(vec!["mcp__files".into()]), ..free };
         assert!(named.allows("mcp__files__read") && !named.allows("mcp__other__read") && !named.allows("system_info"));
+    }
+
+    #[test]
+    fn the_code_graph_is_in_a_profile_without_groups_and_in_one_that_names_it() {
+        let free = Restriction { groups: None, read_only: true, child: true, worker: false, planner: false, answer_schema: None };
+        assert!(free.allows("mcp__code-graph__query_graph"), "explore and general have it (the session's project decides the rest)");
+        assert!(!free.allows("mcp__code-graphs__query_graph") && !free.allows("mcp__code-graph"), "only the group itself");
+        let named = Restriction { groups: Some(vec!["files".into()]), ..free.clone() };
+        assert!(!named.allows("mcp__code-graph__query_graph"), "a group list without it");
+        let with = Restriction { groups: Some(vec![kagent_core_group()]), ..free };
+        assert!(with.allows("mcp__code-graph__get_minimal_context"));
+    }
+
+    fn kagent_core_group() -> String {
+        crate::tools::CODE_GRAPH_GROUP.to_string()
     }
 }

@@ -7,6 +7,7 @@ mod agent_api;
 mod agent_cli;
 mod api;
 mod cli;
+mod code_graph;
 mod bots;
 mod calendar;
 mod local_models;
@@ -190,6 +191,8 @@ pub struct AppState {
     pub widgets: Arc<widgets::Widgets>,
     /// The MCP servers of the owner (mcp-client.md): behind `/api/mcp`; their tools are the registry's second source.
     pub mcp: Arc<mcp_client::Mcp>,
+    /// The code graph per project (mcp-client.md section 10): behind `/api/code-graph`; its tools are in the registry's source.
+    pub code_graph: Arc<code_graph::CodeGraph>,
     /// The jobs of Settings -> Import (import.md): behind `/api/import`.
     pub import_jobs: import::http::Jobs,
     /// The allow list of commands of the shell tool (allow-list.md): behind `/api/allow-list`, the owner's only.
@@ -525,7 +528,26 @@ async fn run() -> anyhow::Result<()> {
             limits: Default::default(),
         })
     };
-    registry.with_source(Arc::new(mcp_client::tools::Source(mcp.clone())));
+    // The code graph (mcp-client.md section 10): coograph's server per project, its read tools beside the servers' tools.
+    let code_graph = {
+        let settings = settings_arc.clone();
+        let redact_services = services.clone();
+        code_graph::CodeGraph::new(code_graph::Deps {
+            settings: Arc::new(move || settings.read().unwrap().section::<code_graph::setup::CodeGraphSection>(code_graph::setup::KEY).unwrap_or_default()),
+            data_dir: paths.data.clone(),
+            log_dir: paths.data.join("mcp-logs"),
+            daemon_env: std::env::vars().collect(),
+            systemd_run: appwin::scope::under_systemd().then(|| kagent_core::tools::xdg::which("systemd-run")).flatten(),
+            events: events.clone(),
+            redact: Some(Arc::new(move |text: &str| match redact_services.redact.read().ok().and_then(|r| r.clone()) {
+                Some(f) => f(text),
+                None => text.to_string(),
+            })),
+            own_dirs: kagent_core::agent::hooks::protect::dirs(),
+            limits: Default::default(),
+        })
+    };
+    registry.with_source(Arc::new(code_graph::tools::Joined { mcp: Arc::new(mcp_client::tools::Source(mcp.clone())), graph: code_graph.clone() }));
     // Built for every turn (turn_config.rs).
     let turn_config = turn_config::TurnConfig {
         settings: settings_arc.clone(),
@@ -534,6 +556,7 @@ async fn run() -> anyhow::Result<()> {
         skills: skills.clone(),
         memory: memory.clone(),
         tool_index,
+        code_graph: Some(code_graph.clone()),
     };
     let cfg = move |turn: TurnContext| turn_config.build(turn);
     // How long a local Ollama model stays loaded, and its unload after idle (footprint.md section 7.4).
@@ -575,6 +598,8 @@ async fn run() -> anyhow::Result<()> {
         tracing::warn!("{cut} turn(s) were cut off by the last stop of the daemon");
     }
     mcp.start_all();
+    code_graph.attach(&agent);
+    code_graph.start_reaper();
     todo_access.attach(&agent);
     sessions_access.attach(&agent);
     tickets.attach(&agent);
@@ -810,6 +835,7 @@ async fn run() -> anyhow::Result<()> {
         hooks,
         widgets,
         mcp,
+        code_graph: code_graph.clone(),
         import_jobs: Default::default(),
         live_sessions: Default::default(),
         listen_start: Default::default(),
@@ -873,6 +899,7 @@ async fn run() -> anyhow::Result<()> {
     let coders_on_exit = state.coders.clone();
     let local_models_on_exit = state.local_models.clone();
     let mcp_on_exit = state.mcp.clone();
+    let code_graph_on_exit = state.code_graph.clone();
     let r = server::serve(state).await;
     // The reader's browser is closed with the daemon (web.md section 8).
     web_on_exit.shutdown().await;
@@ -881,6 +908,7 @@ async fn run() -> anyhow::Result<()> {
     coders_on_exit.shutdown().await;
     local_models_on_exit.shutdown().await;
     mcp_on_exit.stop_all().await;
+    code_graph_on_exit.stop_all().await;
     watch_cancel.cancel();
     let _ = audit_on_exit.append(kagent_core::audit::AuditKind::Stop, "daemon", serde_json::json!({"version": VERSION}));
     tracing::info!("kagentd stopped");

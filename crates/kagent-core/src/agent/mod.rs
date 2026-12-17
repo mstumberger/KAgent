@@ -25,6 +25,7 @@ pub mod children;
 mod config;
 pub mod context_view;
 pub mod declare;
+mod folders;
 mod listed;
 pub mod hooks;
 pub mod last_turn;
@@ -126,6 +127,8 @@ pub struct Agent {
     pub(crate) results: results::ResultsState,
     /// The memories recalled for a turn and their project rule, from the daemon (`recalled.rs`).
     recall: Mutex<Option<Arc<dyn recalled::Recall>>>,
+    /// The folder of each loaded session, read without waiting (`folders.rs`).
+    pub(crate) folders: folders::Folders,
 }
 
 impl Agent {
@@ -165,6 +168,7 @@ impl Agent {
             spend: Default::default(),
             results: Default::default(),
             recall: Mutex::new(None),
+            folders: Default::default(),
         })
     }
 

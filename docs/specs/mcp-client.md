@@ -526,3 +526,126 @@ refused without the seam; PKCE; `state` mismatch and a stray request not ending 
 the time limit; the canonical `resource` in both requests; dynamic registration and the hand-typed client; the Bearer header on every
 request, on no other origin, never after a redirect; renewal before expiry, on a `401`, rotation, two renewals at once; the failed
 renewal; the secrets in no response, log or file but the store (a grep with fake tokens); every refusal for the agent.
+
+## 10. The code graph, per project (v0.0.3, T7 of `plans/token-costs.md`)
+
+Security work: KAgent starts a third-party program (coograph's code-graph server, MIT) in a project folder and offers its answers to
+a model. Facts: `plans/facts-coograph.md`, a READ of its repository (HEAD of 2026-10-25) on 2026-12-12: **nothing of coograph or `uv`
+was installed or run for this section**. Every behaviour of the real server below is what that read says; the parameter names of its
+tools and its use of the working folder are marked INFERRED there and are not verified. The tests use a fake server.
+
+### 10.1 What it is and what KAgent uses of it
+
+A tree-sitter index of a repository in SQLite (`<root>/.code-graph/graph.db`, a `server.log` beside it), served as an MCP server over
+stdio. Its root is `git rev-parse --show-toplevel` of the folder it is started in (facts). It parses and never runs project code; it
+opens no port; it calls no model; it reads a symlinked FILE (facts: `builder.py:144,159`), so a link that leaves the project is read.
+KAgent uses only its server, never its workflow, hooks, agent files or init command.
+
+### 10.2 The setting (`settings.codeGraph`, PROTECTED for the `settings` tool)
+
+`{"enabled": false, "checkout": "", "allowLinks": []}` (`deny_unknown_fields`). Only the owner's routes change it (Settings -> MCP
+servers, `PUT /api/settings`); the key `codeGraph` is a protected key of the `settings` tool, so the agent can neither switch it on nor
+point it at another program.
+
+- `checkout`: an absolute folder (or empty). It is valid when, after `canonicalize`, it is a directory that holds the regular files
+  `.github/code-graph/server.py` and `.github/code-graph/requirements.txt` (each, canonicalized, still inside it). A change that
+  switches the feature on with a checkout that is not valid is refused with the reason; at run time the same check runs again, and a
+  checkout that went away offers nothing and says why on the page.
+- `allowLinks`: absolute folders of projects the owner allows although a link in them leaves the project, or the walk reached its cap
+  (10.4).
+- `uv` is looked up on the daemon's `PATH` (the same lookup as a server command). Not found: nothing is offered and the card says
+  "uv not found" (once, on the page; no notice).
+
+### 10.3 The command and the process
+
+The command line is an argv array: `<uv> run -p >=3.10 --with-requirements <checkout>/.github/code-graph/requirements.txt
+<checkout>/.github/code-graph/server.py`, where `<uv>` is the absolute path found on `PATH` and `<checkout>` the canonical checked
+folder. No shell; no text of a model or of a project is in it; the project is only the working folder. Process group, scope (`KAgent
+code graph`), environment (the allow list of `coders/env.rs`, nothing else of the daemon's: never `KAGENT*`, never a provider key) and
+stderr (`<data>/mcp-logs/code-graph.log`, capped as a server's) are those of section 2. The protocol and its limits are section 3.
+
+- **One process per project.** A conversation with a project folder uses the server whose working folder is that project's canonical
+  folder; it is started at the first call and reused by every conversation of that project. Another project gets its own process. A
+  conversation without a project gets no code-graph tool.
+- **Idle stop.** A server that answered no call for 10 minutes is ended (TERM to its group, KILL after 2 s), checked every 60 s; the
+  next call starts it again. The kill switch and the daemon's end stop every one of them. A server that ended or was cut off is started
+  again at the next call, at most 3 starts in 10 minutes per project; then the project's state is `failed` until the owner switches the
+  feature off and on.
+
+### 10.4 Which folders
+
+Before the first start in a project (once per daemon run, and again at every change scan of 10.5):
+
+- The folder must pass the attach check (`sessions_edit::check_folder`: absolute, a directory, canonical, not KAgent's own `<config>`
+  or `<data>`).
+- It must not be a folder INSIDE a git repository whose top is above it (a `.git` in an ancestor and none in the folder): the server
+  would index and write into the whole repository. Refused: "the code graph indexes the whole git repository at <top>: attach that
+  folder".
+- A walk of the tree (no link followed; at most 100,000 entries) finds every symbolic link; a link whose target, canonicalized (or,
+  for a dangling link, resolved against its folder without touching the disk), is not inside the project's canonical folder refuses
+  the project: the server is not started and the owner is told which link (a notice keyed `code-graph:<folder>`, and the card's
+  state "link outside: <link> -> <target>"). Reaching the cap refuses too ("over 100000 entries"). `.code-graph/` is walked too (a
+  planted `graph.db` link would make the server write outside). A folder in `allowLinks` skips both refusals.
+
+### 10.5 The index: approval, build, update
+
+- **The approval.** The first call in a project that is not approved raises ONE card, in every mode (`full` included): "Index this
+  project? It writes .code-graph/ into <folder>" (`ApprovalKind::Tool`, tool `mcp__code-graph`, never rememberable as a rule). A
+  second conversation of the same project waits for the same card. Yes is remembered per project in `<data>/code-graph.json`
+  (`{"projects": {"<folder>": {"approvedAt": "<RFC 3339>"}}}`, 0600, atomic), never in the project. No is remembered until the
+  daemon stops (the calls answer "not done: the owner did not allow indexing of <folder>"). Unattended work (a task, a workflow
+  worker, a subagent) never asks: before the owner approved the project once it is not offered the group at all.
+- **The build.** On yes the daemon calls `build_graph` itself (time limit 300 s), then adds the line `.code-graph/` to
+  `<folder>/.git/info/exclude` when `.git` is a real directory of the folder (not a link, not a file), `info` and `exclude` are not
+  links, and the line is not there yet. `.gitignore` is never touched. A `.git` FILE (a worktree, a submodule) names another folder:
+  KAgent writes nothing there and the card's state says to add the line by hand.
+- **The update.** Before a query the daemon scans the project (the walk of 10.4; at most once every 2 s per project) and computes a
+  fingerprint: the number of entries and the newest modification time of every entry outside `.git/` and `.code-graph/` (a changed
+  file changes its time, an added or removed file changes its folder's time and the count). When the fingerprint differs from the
+  one recorded at the last build or update, it calls `update_graph` before the query and records the new one; when it is the same,
+  nothing is called. Cheap: a walk of `stat` calls, no reading of files, no hashing (the server hashes).
+- The maintenance tools `build_graph`, `update_graph` and `visualize_graph` are the daemon's: they are never declared to a model and a
+  call of one by a model is refused at execution (it is not in the registry, and the call path of 10.6 refuses any tool not in its
+  list).
+
+### 10.6 The tools for the model (group `mcp__code-graph`)
+
+Seven read tools with KAgent's own descriptions and schemas (the server's descriptions never reach the model):
+`mcp__code-graph__get_minimal_context {task}`, `mcp__code-graph__query_graph {pattern: callers_of | callees_of | tests_for |
+imports_of | importers_of | file_summary, node_name}`, `mcp__code-graph__get_impact_radius {files}`,
+`mcp__code-graph__get_review_context {files, budget_tokens?}`, `mcp__code-graph__detect_changes {base?}`,
+`mcp__code-graph__graph_stats {}`, `mcp__code-graph__find_large_functions {}`. (The facts list `graph_stats` with the maintenance
+tools; it only reads, so it is offered.)
+
+- Read-only calls (no card in chat), `remote_asks` (from voice, Telegram and an outside agent they ask, as section 4).
+- **Offered** (`ToolSource::offered_in`, asked for the session's folder at every request and again when a call runs): the setting is
+  on, the checkout is valid, `uv` is found, the conversation has a project, the project is not refused by 10.4 as far as is known, and
+  either the project is approved or the turn is attended (chat, voice, Telegram). So an attended conversation in a project declares
+  the group from its first request and keeps it (the stable prefix, `context.md` section 6); an unattended one gets it once the owner
+  approved the project. `name` `code-graph` is reserved: an entry of `mcp.json` cannot have it.
+- Subagents: the group is in a profile without `toolGroups` (`general`, `explore`), unlike a server's group; a profile that lists
+  groups does not have it (a profile file cannot name an MCP group, `settings::known_groups`).
+- A result is untrusted data exactly as in section 4 (`[untrusted: result of MCP tool ... of MCP server "code-graph" ...]`), cut to
+  100,000 characters, passed through the redactor; an error is one line.
+- The working rule in block 2 of the prompt (`context.md` section 6.2) while the group is offered: "Ask the code graph
+  (`mcp__code-graph__get_minimal_context`, `mcp__code-graph__query_graph`) who calls, imports or tests something, or which files a
+  task needs, before reading files."
+- In `tools.declare: core` the group is found with `tool_search` like any server's group.
+
+### 10.7 The page and the route
+
+Settings -> MCP servers, one card "Code graph" under the servers: the switch, the checkout folder, the state (`GET /api/code-graph`:
+`{enabled, checkout, allowLinks, uv: path | null, checkoutError: string | null, projects: [{folder, state: indexed | running | not
+approved | declined | link outside | refused | failed, note}]}`; a refused project has "Allow this folder", which adds it to `allowLinks`), and the owner's two commands to install, shown as text (KAgent runs neither):
+`git clone https://github.com/paullukic/coograph ~/tools/coograph` and the install of `uv` from its documentation
+(https://docs.astral.sh/uv/). The switch and the folder are saved with `PUT /api/settings` (owner's token).
+
+### 10.8 Tests (no network, nothing installed)
+
+A fake `uv` (`code_graph/fixtures/fake_uv.py`, python3 stdlib, put on a test `PATH`) records its argv, working folder and environment
+and answers MCP. Tests: the argv is exactly the fixed parts and the checked paths; an invalid checkout, a missing `uv` and the setting
+off offer nothing; two conversations of one project share one process, another project gets its own with its own working folder; no
+project, no tool; a link out refuses, an allowed folder starts, the cap refuses; the approval is asked once, remembered, and unattended
+work gets nothing before it; `build_graph` on yes and the exclude line once; `update_graph` before a query after a change and not
+without one; a model's call of a maintenance tool is refused; the read tools are read-only and in their group; `codeGraph.*` is
+protected; the child's environment has no token and no key; the idle stop.

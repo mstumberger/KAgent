@@ -674,6 +674,7 @@ Specs: `mcp-client.md`, `import.md`. All under `/api`, bearer token like the res
 | `GET /api/mcp` | | `{enabled, error, servers: [{name, command, args, env (names), cwd, enabled, state: off\|idle\|starting\|running\|failed, error, tools: [{name, fullName, description, enabled, readOnly, readOnlyHint, destructiveHint, changed, acceptedDescription, refused}], log (last 40 lines)}]}` |
 | `POST /api/mcp/servers` | `{name, command, args?, env?: {NAME: value}, cwd?}` | 201 and the view; 400 for a bad name, command, variable name or folder, or a name in use. The values go to `mcp.secret` and are never sent back |
 | `PUT /api/mcp/servers/:name` | `{enabled}` | the view |
+| `GET /api/code-graph` | | `{enabled, checkout, allowLinks, uv: path \| null, checkoutError, projects: [{folder, state: indexed\|running\|not approved\|declined\|link outside\|refused\|failed, note}]}` (`mcp-client.md` section 10.7); the setting is saved with `PUT /api/settings` `{codeGraph: {...}}` |
 | `DELETE /api/mcp/servers/:name` | | 204; the process ends, the values and the log go |
 | `POST /api/mcp/servers/:name/restart` | | `{ok, error, view}`: the count of restarts is cleared |
 | `PUT /api/mcp/servers/:name/tools/:tool` | `{enabled?, readOnly?}` | the view; `enabled: true` accepts the description as listed now; 400 for a tool that is not listed or whose name is refused |
