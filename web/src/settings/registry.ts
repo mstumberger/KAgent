@@ -26,6 +26,7 @@ import Mcp from "./sections/Mcp";
 import ImportGuide from "./sections/Import";
 import UsageSection from "./sections/Usage";
 import OutsideAgents from "./sections/OutsideAgents";
+import Training from "./sections/Training";
 
 export type SectionGroup = "Basics" | "Agent capabilities" | "Channels";
 
@@ -147,6 +148,15 @@ export const SECTIONS: Section[] = [
     keywords: ["stocks", "crypto", "news", "feeds", "RSS", "prices", "watchlist", "finance", "alerts", "urgency"],
     icon: "bell",
     component: MarketsSection,
+  },
+  {
+    id: "training",
+    title: "Training",
+    group: "Basics",
+    description: "Teach a local model a skill: a teacher writes tasks, only those that compile and pass are kept, and the model is offered only if it beats its base.",
+    keywords: ["distill", "fine-tune", "teacher", "student", "QLoRA", "adapter", "synthetic data", "Rust", "sandbox", "held-out", "night"],
+    icon: "bot",
+    component: Training,
   },
   {
     id: "web",
