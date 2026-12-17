@@ -191,6 +191,12 @@ impl Media {
     }
 }
 
+impl Default for Media {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for Media {
     fn contract(&self) -> &ToolContract {

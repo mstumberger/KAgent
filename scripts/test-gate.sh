@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# The gate's own test (docs/specs/factory.md section 11.8): a temporary git repository with a copy of scripts/gate.sh and stand-in commands for
+# the steps that need cargo, node or a browser. The steps hygiene, silenced and sweep run for real. Plants, one at a time: a Rust allow
+# attribute, a failing test, an unused import, an em dash, a leftover file under /tmp. No cargo, no browser, no network; seconds.
+set -u
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/kagent-gate-selftest.XXXXXX")"
+leak="/tmp/kagent-gate-selftest-leak-$$"
+trap 'rm -rf "$work" "$leak"' EXIT
+pass=0 fail=0
+ok() { pass=$((pass + 1)); }
+bad() { fail=$((fail + 1)); echo "FAIL $1"; [ -n "${2:-}" ] && echo "$2" | sed 's/^/    /' | head -n 25; }
+check() { # name, condition result (0 = ok), output
+  if [ "$2" = 0 ]; then ok; else bad "$1" "$3"; fi
+}
+has() { grep -qF -- "$2" <<<"$1"; }
+
+# Names the sweep must not count: everything in a shared /tmp that is not this test's own (a regex of "not starting with" the prefix).
+prefix="kagent-gate-selftest"
+ignore="^("
+for ((i = 0; i < ${#prefix}; i++)); do ignore+="${prefix:0:i}[^${prefix:i:1}]|"; done
+ignore="${ignore%|})"
+unset TMPDIR
+
+mk() { # a fresh repository with the gate copied in and one commit on master
+  local d="$work/$1"
+  mkdir -p "$d/scripts" "$d/src"
+  cp "$repo/scripts/gate.sh" "$repo/scripts/gate_clippy.py" "$repo/scripts/gate_suites.py" "$d/scripts/"
+  : >"$d/scripts/gate-known.txt"
+  echo 'fn main() {}' >"$d/src/lib.rs"
+  git -C "$d" init -q -b master && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm base
+  echo "$d"
+}
+# Stand-ins: every step that needs a toolchain passes.
+export KAGENT_GATE_CMD_CLIPPY="true" KAGENT_GATE_CMD_TESTS="echo 'test result: ok. 7 passed'" KAGENT_GATE_CMD_WEB_TYPES=true KAGENT_GATE_CMD_WEB_BUILD=true KAGENT_GATE_CMD_DAEMON=true KAGENT_GATE_CMD_SUITES=true KAGENT_GATE_CMD_RELEASE=true
+export KAGENT_GATE_SWEEP_IGNORE="$ignore"
+gate() { (cd "$1" && shift && bash scripts/gate.sh "$@" 2>&1); }
+
+# 1. A clean tree passes; one line per step; the last line says what was left out.
+d=$(mk clean); out=$(gate "$d"); rc=$?
+check "a clean tree passes" "$rc" "$out"
+check "one line per step, the last line names what was left out" "$([ "$(grep -c '^\[gate\] ' <<<"$out")" = 12 ] && has "$out" '[gate] PASSED; left out: format' && echo 0 || echo 1)" "$out"
+
+# 2. A planted allow attribute.
+d=$(mk allow); printf '#[%s(dead_code)]\nfn unused() {}\n' "al""low" >"$d/src/extra.rs"; out=$(gate "$d"); rc=$?
+check "a planted allow attribute fails" "$([ $rc = 1 ] && has "$out" 'silenced check at src/extra.rs:1' && has "$out" 'STOP and ask the owner' && has "$out" 'FAILED at silenced' && echo 0 || echo 1)" "$out"
+check "the steps after the first failure are not run (and the sweep still is)" "$(has "$out" 'not run: format clippy tests' && has "$out" '[gate] sweep' && echo 0 || echo 1)" "$out"
+
+# 3. A planted failing test: the whole output once, an exit status that is not 0.
+d=$(mk test); out=$(KAGENT_GATE_CMD_TESTS="echo THE-FAILING-TEST; exit 1" gate "$d"); rc=$?
+check "a planted failing test fails" "$([ $rc = 1 ] && has "$out" '[gate] tests' && has "$out" 'FAIL' && [ "$(grep -c THE-FAILING-TEST <<<"$out")" = 1 ] && has "$out" 'FAILED at tests' && echo 0 || echo 1)" "$out"
+
+# 4. A planted unused import: a finding that is not in the known file fails; a known one passes; a stale entry fails.
+d=$(mk import)
+finding='{"reason":"compiler-message","message":{"level":"error","code":{"code":"unused_imports"},"message":"unused import: `std::fs`","spans":[{"is_primary":true,"file_name":"src/lib.rs","line_start":1,"column_start":5}],"rendered":"error: unused import: `std::fs`\n --> src/lib.rs:1:5\n"}}'
+out=$(KAGENT_GATE_CMD_CLIPPY="echo '$finding'; exit 101" gate "$d"); rc=$?
+check "a planted unused import fails" "$([ $rc = 1 ] && has "$out" 'unused import' && has "$out" 'not in' && has "$out" 'FAILED at clippy' && echo 0 || echo 1)" "$out"
+printf 'src/lib.rs\tunused_imports\ta stand-in entry\n' >"$d/scripts/gate-known.txt"
+out=$(KAGENT_GATE_CMD_CLIPPY="echo '$finding'; exit 101" gate "$d" --only clippy); rc=$?
+check "a finding in the known file passes" "$([ $rc = 0 ] && has "$out" '1 findings, 1 known' && echo 0 || echo 1)" "$out"
+out=$(gate "$d" --only clippy); rc=$?
+check "an entry that no longer occurs fails" "$([ $rc = 1 ] && has "$out" 'no longer occurs' && echo 0 || echo 1)" "$out"
+printf 'src/lib.rs\tunused_imports\n' >"$d/scripts/gate-known.txt"
+out=$(gate "$d" --only clippy); rc=$?
+check "an entry without a reason is refused" "$([ $rc = 1 ] && has "$out" 'with a reason' && echo 0 || echo 1)" "$out"
+
+# 5. A planted em dash.
+d=$(mk dash); printf '// a note %s here\n' "$(printf '\xe2\x80\x94')" >>"$d/src/lib.rs"; out=$(gate "$d"); rc=$?
+check "a planted em dash fails" "$([ $rc = 1 ] && has "$out" 'em dash at src/lib.rs:2' && has "$out" 'FAILED at hygiene' && echo 0 || echo 1)" "$out"
+
+# 6. A planted leftover file under /tmp.
+d=$(mk leak); out=$(KAGENT_GATE_CMD_TESTS="touch $leak" gate "$d"); rc=$?
+check "a leftover file under /tmp fails the sweep" "$([ $rc = 1 ] && has "$out" 'left under /tmp' && has "$out" "$(basename "$leak")" && has "$out" 'FAILED at sweep' && echo 0 || echo 1)" "$out"
+rm -f "$leak"
+d=$(mk leak2); out=$(KAGENT_GATE_CMD_SUITES="touch \$TMPDIR/left-in-tmpdir" gate "$d"); rc=$?
+check "a file left in the suites' TMPDIR fails the sweep" "$([ $rc = 1 ] && has "$out" "left in the gate's own temporary folder" && echo 0 || echo 1)" "$out"
+d=$(mk leak3); out=$(KAGENT_GATE_CMD_TESTS="sleep 120 & disown; true" gate "$d"); rc=$?
+for p in $(awk '/^  [0-9]+ sleep$/{print $1}' <<<"$out"); do kill "$p" 2>/dev/null; done
+check "a process of the gate's tree that outlives its step fails the sweep" "$([ $rc = 1 ] && has "$out" 'still running' && echo 0 || echo 1)" "$out"
+d=$(mk leak5); out=$(KAGENT_GATE_CMD_TESTS="python3 -c 'import socket, time; s = socket.socket(); s.bind((\"127.0.0.1\", 0)); s.listen(); time.sleep(120)' & disown; sleep 1" gate "$d"); rc=$?
+for p in $(awk '/^  [0-9]+ python3$/{print $1}' <<<"$out"); do kill "$p" 2>/dev/null; done
+check "a port still listened on by a process of the gate fails the sweep" "$([ $rc = 1 ] && has "$out" 'listening ports held by processes of the gate' && has "$out" 'still running' && echo 0 || echo 1)" "$out"
+d=$(mk leak4); out=$(KAGENT_GATE_CMD_TESTS="touch scripts/left-behind.txt" gate "$d"); rc=$?
+check "an untracked file the run made fails the sweep" "$([ $rc = 1 ] && has "$out" 'untracked files' && has "$out" 'scripts/left-behind.txt' && echo 0 || echo 1)" "$out"
+
+# 7. The options.
+d=$(mk opts)
+out=$(gate "$d" --list); check "--list prints every step and runs nothing" "$([ "$(wc -l <<<"$out")" = 11 ] && has "$out" 'suites' && echo 0 || echo 1)" "$out"
+out=$(gate "$d" --only tests); check "--only runs one step" "$([ $? = 0 ] && [ "$(grep -c '^\[gate\] ' <<<"$out")" = 2 ] && echo 0 || echo 1)" "$out"
+out=$(gate "$d" --from clippy); check "--from skips the steps before it" "$(has "$out" 'PASSED; not run: hygiene silenced' && echo 0 || echo 1)" "$out"
+out=$(gate "$d" --without suites,release); check "--without leaves steps out and says so" "$(has "$out" 'suites (--without)' && has "$out" 'release (--without)' && echo 0 || echo 1)" "$out"
+out=$(gate "$d" --fast); check "--fast leaves the release build out and says so" "$(has "$out" 'release (--fast)' && echo 0 || echo 1)" "$out"
+out=$(gate "$d" --only nonsense); rc=$?; check "an unknown step is refused (status 2)" "$([ $rc = 2 ] && echo 0 || echo 1)" "$out"
+out=$(gate "$d" --base nonsense --only hygiene); rc=$?; check "a base that does not exist fails" "$([ $rc = 1 ] && echo 0 || echo 1)" "$out"
+
+# 8. A step that cannot run here fails with its reason, unless it is named in --without.
+bin="$work/bin"; mkdir -p "$bin"
+for t in bash git env mktemp rm ls sed awk grep sort uniq wc tr cut comm cat tee ps ss pkill basename dirname sleep head tail python3 date mkdir touch cp mv chmod find xargs id readlink true false printf echo expr test uname; do
+  p=$(command -v "$t" 2>/dev/null) && [ -x "$p" ] && ln -sf "$p" "$bin/$t"
+done
+d=$(mk cannot)
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_WEB_TYPES PATH="$bin" bash scripts/gate.sh --only web-types 2>&1); rc=$?
+check "a step that cannot run here fails with the reason" "$([ $rc = 1 ] && has "$out" 'node was not found' && has "$out" '--without web-types' && echo 0 || echo 1)" "$out"
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_WEB_TYPES PATH="$bin" bash scripts/gate.sh --only web-types --without web-types 2>&1); rc=$?
+check "named in --without it is left out, and the last line says so" "$([ $rc = 0 ] && has "$out" 'left out: web-types (--without)' && echo 0 || echo 1)" "$out"
+
+# 9. The wrapper: exit status 75 is tried again; the wrapped command runs.
+cat >"$work/wrap.sh" <<EOF
+#!/bin/bash
+n=\$(cat "$work/wrapcount" 2>/dev/null || echo 0); echo \$((n + 1)) >"$work/wrapcount"
+[ "\$n" -lt 2 ] && exit 75
+exec "\$@"
+EOF
+chmod +x "$work/wrap.sh"
+d=$(mk wrap)
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_DAEMON KAGENT_GATE_WRAP="$work/wrap.sh" PATH="$work/fakebin:$PATH" bash -c 'mkdir -p '"$work"'/fakebin; printf "#!/bin/sh\necho built\n" >'"$work"'/fakebin/cargo; chmod +x '"$work"'/fakebin/cargo; bash scripts/gate.sh --only daemon' 2>&1); rc=$?
+check "a wrapper that answers 75 is asked again" "$([ $rc = 0 ] && [ "$(cat "$work/wrapcount")" = 3 ] && echo 0 || echo 1)" "$out (count $(cat "$work/wrapcount" 2>/dev/null))"
+
+echo "GATE TEST $([ $fail = 0 ] && echo OK || echo FAILED): $pass/$((pass + fail)) checks"
+[ $fail = 0 ]

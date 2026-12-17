@@ -207,7 +207,7 @@ async fn what_the_model_hears_when_the_browser_is_out_of_reach() {
     // A port file nobody listens on.
     std::fs::write(profile.join("DevToolsActivePort"), "1\n/devtools/browser/x\n").unwrap();
     let gone = BrowserSession::new(Some((profile.clone(), "Brave".into())));
-    assert_eq!(gone.status_output().content, format!("Browser: Brave (the owner's own window)\nnot connected yet (waiting for Allow in the browser): the next action connects, and the browser asks Allow"));
+    assert_eq!(gone.status_output().content, "Browser: Brave (the owner's own window)\nnot connected yet (waiting for Allow in the browser): the next action connects, and the browser asks Allow");
     let err = gone.pages().await.unwrap_err().to_string();
     assert!(err.contains("did not accept the connection") && err.contains(instruction), "{err}");
     assert!(gone.status().detail.contains("did not accept the connection"), "the card says the connect error: {:?}", gone.status());

@@ -127,7 +127,7 @@ fn every(rest: &str, now: DateTime<Local>) -> Option<Schedule> {
     let words: Vec<&str> = rest.split_whitespace().collect();
     let first = *words.first()?;
     if let Ok(n) = first.parse::<u32>() {
-        return every_n(n, unit_word(*words.get(1)?)?, &words[2..], now);
+        return every_n(n, unit_word(words.get(1)?)?, &words[2..], now);
     }
     if let Some((n, unit)) = duration_token(first) {
         return every_n(n, unit, &words[1..], now);
@@ -158,7 +158,7 @@ fn every_n(n: u32, unit: Unit, tail: &[&str], now: DateTime<Local>) -> Option<Sc
     if unit == Unit::Week {
         // "on monday"; without a day, the weekday of today.
         if rest.first() == Some(&"on") {
-            day = weekday_num(*rest.get(1)?)?;
+            day = weekday_num(rest.get(1)?)?;
             rest = &rest[2..];
         }
     }

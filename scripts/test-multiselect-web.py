@@ -5,12 +5,13 @@ waiting), one Undo for all, the drag of a selection, a range that crosses a clos
 
 Dark and light; screenshots in /tmp/kagent-v003-multiselect-shots/. Run from the repo root with KAGENT_DIST set to a build of web/
 (`npx vite build --outDir <dir>`)."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 
 KA, OT = "/home/me/code/kagent", "/home/me/code/other"
-SHOTS = "/tmp/kagent-v003-multiselect-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-v003-multiselect-shots"
 SESSIONS = {f"p{i:02d}": {"title": f"Alpha {i:02d}", "updatedAt": f"2026-12-03T12:{(59 - i):02d}:00Z", "project": KA} for i in range(1, 41)}
 SESSIONS.update({f"o{i}": {"title": f"Beta {i}", "updatedAt": f"2026-12-02T10:{(59 - i):02d}:00Z", "project": OT} for i in range(1, 4)})
 SESSIONS.update({f"m{i}": {"title": f"Gamma {i}", "updatedAt": f"2026-12-01T10:{(59 - i):02d}:00Z"} for i in range(1, 4)})

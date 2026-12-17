@@ -101,9 +101,7 @@ fn words_of(x: &str, max: usize) -> Option<String> {
 /// The number written in `s` (`1,234.5`, `3.5`, `42`, `3,5`), or `None`.
 pub fn parse_number(s: &str) -> Option<f64> {
     let s = s.trim();
-    let t = if s.contains('.') {
-        s.replace(',', "")
-    } else if re(r"^-?\d{1,3}(,\d{3})+$").is_match(s) {
+    let t = if s.contains('.') || re(r"^-?\d{1,3}(,\d{3})+$").is_match(s) {
         s.replace(',', "")
     } else {
         s.replace(',', ".")

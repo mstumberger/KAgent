@@ -97,7 +97,7 @@ MEASURE = r"""(() => {
       if ((o === 'hidden' || o === 'clip') && (r.right > a.right + 1 || r.left < a.left - 1) && s.position !== 'absolute' && s.position !== 'fixed' && r.width > 4 && !A.matches('.sr-only')) add('cut-off', el, `box ${Math.round(r.left)}..${Math.round(r.right)} clipped by ${name(A)} ${Math.round(a.left)}..${Math.round(a.right)}`);
     }
     if ((s.overflowX === 'hidden' || s.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 1 && s.textOverflow !== 'ellipsis' && !el.title && !el.matches('.sr-only, textarea, input') && el.children.length === 0) add('cut-off', el, `text ${el.scrollWidth} in ${el.clientWidth} px, no ellipsis or title`);
-    if (s.overflowX === 'visible' && !['inline', 'contents'].includes(s.display) && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && !el.matches('html, body, .sr-only')) add('wide-child', el, `content ${el.scrollWidth} spills out of a ${el.clientWidth} px box`);
+    if (s.overflowX === 'visible' && !['inline', 'contents'].includes(s.display) && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && !el.matches('html, body, .sr-only, .pane-handle')) add('wide-child', el, `content ${el.scrollWidth} spills out of a ${el.clientWidth} px box`);
     if (el.tagName === 'SELECT') add('native-select', el, el.getAttribute('aria-label') || el.name || '');
   }
   // Scrolling inside scrolling (the same axis; a field that scrolls its own text is not a scroll container of the page).

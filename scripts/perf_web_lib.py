@@ -197,7 +197,7 @@ async def runs(dist, count=1):
     """`count` runs of the scenario against the build in `dist` (a fresh browser page each)."""
     lib.DIST = dist
     results = []
-    async with lib.Env("kagent-perf", "/tmp/kagent-perf-shots") as env:
+    async with lib.Env("kagent-perf", tempfile.gettempdir() + "/kagent-perf-shots") as env:
         for _ in range(count):
             results.append(await one_run(env))
     return results
@@ -206,4 +206,4 @@ async def runs(dist, count=1):
 def cleanup(dist, made):
     if made:
         shutil.rmtree(dist, ignore_errors=True)
-    shutil.rmtree("/tmp/kagent-perf-shots", ignore_errors=True)
+    shutil.rmtree(tempfile.gettempdir() + "/kagent-perf-shots", ignore_errors=True)

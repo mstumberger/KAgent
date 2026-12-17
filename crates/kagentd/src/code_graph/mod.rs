@@ -94,7 +94,7 @@ pub struct Deps {
     pub daemon_env: Vec<(String, String)>,
     pub systemd_run: Option<PathBuf>,
     pub events: broadcast::Sender<AgentEvent>,
-    pub redact: Option<Arc<dyn Fn(&str) -> String + Send + Sync>>,
+    pub redact: Option<Redactor>,
     /// KAgent's `<config>` and `<data>`: never a project (the attach check).
     pub own_dirs: (PathBuf, PathBuf),
     pub limits: Limits,
@@ -243,3 +243,6 @@ impl CodeGraph {
         json!({"enabled": section.enabled, "checkout": section.checkout, "allowLinks": section.allow_links, "uv": uv, "checkoutError": checkout_error, "projects": projects})
     }
 }
+
+/// Takes the API token out of a text.
+type Redactor = Arc<dyn Fn(&str) -> String + Send + Sync>;

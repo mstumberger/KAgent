@@ -177,7 +177,7 @@ impl Proposals {
     /// For Settings -> Agents: what waits and what finished lately, newest first. Plain text for the owner's screen.
     pub fn view(&self) -> Vec<Value> {
         let mut all: Vec<Proposal> = self.map.lock().unwrap().values().cloned().collect();
-        all.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        all.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         all.iter()
             .take(30)
             .map(|p| {

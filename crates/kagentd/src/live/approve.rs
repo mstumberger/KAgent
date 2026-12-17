@@ -57,7 +57,7 @@ pub fn classify_for(text: &str, strong: bool, action: &str) -> Option<Answer> {
     let verb = action.split_whitespace().next().unwrap_or("").to_lowercase();
     let said_yes = w.iter().any(|x| YES.contains(&x.as_str())) || YES_PHRASES.iter().any(|p| lower.contains(&format!(" {p} ")));
     let yes = if privileged {
-        w.iter().any(|x| STRONG.contains(&x.as_str())) || (said_yes && verb.len() >= 3 && w.iter().any(|x| *x == verb))
+        w.iter().any(|x| STRONG.contains(&x.as_str())) || (said_yes && verb.len() >= 3 && w.contains(&verb))
     } else {
         w.iter().any(|x| YES.contains(&x.as_str())) || YES_PHRASES.iter().any(|p| lower.contains(&format!(" {p} ")))
     };

@@ -25,7 +25,7 @@ fn the_documentation_line_of_claude_parses_as_it_is_with_the_first_word_changed(
     assert_eq!(add(&["add", "--transport", "sse", "g", "https://x.example/sse"]).transport, "http", "sse is found out by the daemon");
     let stdio = add(&["add", "files", "--env", "K=v", "--", "/usr/bin/files", "--root", "/srv"]);
     assert_eq!((stdio.transport.as_str(), stdio.target.as_str(), stdio.args.clone(), stdio.env.clone()), ("stdio", "/usr/bin/files", vec!["--root".to_string(), "/srv".to_string()], vec![("K".to_string(), "v".to_string())]));
-    assert_eq!(add(&["add", "-H", "X-Key: v", "-s", "local", "g", "https://x.example/m", "--local"]).local, true);
+    assert!(add(&["add", "-H", "X-Key: v", "-s", "local", "g", "https://x.example/m", "--local"]).local);
     let s = add(&["add", "g", "https://x.example/m", "--header-from-env", "Authorization=TOK", "--header-stdin", "X-Other"]);
     assert_eq!((s.headers_from_env, s.header_stdin), (vec![("Authorization".to_string(), "TOK".to_string())], vec!["X-Other".to_string()]));
 }

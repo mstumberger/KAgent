@@ -60,7 +60,7 @@ fn the_file_round_trips_ids_count_up_and_a_typo_is_not_read() {
     let dir = tempfile::tempdir().unwrap();
     assert!(load(dir.path()).rules.is_empty());
     let a = Rule { id: "r1".into(), ..ok("ETH drawdown 20% 90d") };
-    let b = Rule { id: next_id(&[a.clone()]), ..ok("BTC price_below 5") };
+    let b = Rule { id: next_id(std::slice::from_ref(&a)), ..ok("BTC price_below 5") };
     assert_eq!(b.id, "r2");
     save(dir.path(), &RulesFile { schema_version: 1, rules: vec![a.clone(), b] }).unwrap();
     assert_eq!(load(dir.path()).rules.len(), 2);

@@ -221,15 +221,15 @@ pub fn parse_duckduckgo(page: &str) -> Vec<Hit> {
         let attrs = html::attrs_of(whole);
         let class = attrs.iter().find(|(key, _)| key == "class").map(|(_, value)| value.as_str()).unwrap_or_default();
         let classes: Vec<&str> = class.split_whitespace().collect();
-        if classes.iter().any(|c| *c == "result") {
+        if classes.contains(&"result") {
             ad = classes.iter().any(|c| *c == "result--ad" || *c == "result--sponsor");
         }
-        if classes.iter().any(|c| *c == "result__snippet") {
+        if classes.contains(&"result__snippet") {
             if let Some(hit) = pending.as_mut() {
                 hit.snippet = inner_text(&page[from..], name);
             }
             hits.extend(pending.take());
-        } else if classes.iter().any(|c| *c == "result__a") {
+        } else if classes.contains(&"result__a") {
             hits.extend(pending.take());
             let href = attrs.iter().find(|(key, _)| key == "href").and_then(|(_, href)| ddg_target(href));
             if let (false, Some(url)) = (ad, href) {

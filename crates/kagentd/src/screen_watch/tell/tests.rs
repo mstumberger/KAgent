@@ -89,7 +89,7 @@ async fn telegram_gets_it_when_switched_on_with_or_without_the_voice() {
         tell(&d, &watch(), HIT).await;
         let n = d.notes.lock().unwrap();
         assert_eq!(n.len(), 1, "live {live}");
-        assert_eq!(n[0].channels.contains(&Channel::Telegram), true);
+        assert!(n[0].channels.contains(&Channel::Telegram));
         assert_eq!(n[0].channels.contains(&Channel::Desktop), !live);
     }
 }

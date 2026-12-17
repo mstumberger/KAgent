@@ -165,7 +165,7 @@ async fn a_local_source_is_added_synced_after_a_change_and_removed() {
     let real = std::fs::canonicalize(&repo).unwrap().display().to_string();
     assert_eq!((saved.id.as_str(), saved.name.as_str(), saved.subdir.as_str(), saved.url.as_str()), (id.as_str(), "repo", "skills", real.as_str()));
     assert!(saved.commit.is_none() && saved.last_error.is_none() && saved.last_sync.is_some(), "a local path has no commit");
-    assert_eq!(rig.store.list(), [saved.clone()], "saved");
+    assert_eq!(rig.store.list(), std::slice::from_ref(&saved), "saved");
     assert!(!rig.home.path().join("data").exists(), "a local path is read in place: nothing is cloned");
     rig.library_with(&disabled);
     assert!(!rig.hub.view("alpha", false).unwrap().enabled && !rig.hub.view("beta", false).unwrap().enabled);

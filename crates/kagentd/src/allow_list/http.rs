@@ -17,8 +17,8 @@ fn refused(why: String) -> Response {
     (StatusCode::BAD_REQUEST, Json(json!({"error": {"code": "refused", "message": why}}))).into_response()
 }
 
-fn input(body: Value) -> Result<EntryInput, Response> {
-    serde_json::from_value(body).map_err(|e| refused(format!("not an entry: {e}")))
+fn input(body: Value) -> Result<EntryInput, Box<Response>> {
+    serde_json::from_value(body).map_err(|e| Box::new(refused(format!("not an entry: {e}"))))
 }
 
 async fn list(State(s): State<Arc<AllowStore>>) -> Response {
@@ -28,7 +28,7 @@ async fn list(State(s): State<Arc<AllowStore>>) -> Response {
 async fn add(State(s): State<Arc<AllowStore>>, Json(body): Json<Value>) -> Response {
     let i = match input(body) {
         Ok(i) => i,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match s.add(&i) {
         Ok(e) => Json(e).into_response(),
@@ -39,7 +39,7 @@ async fn add(State(s): State<Arc<AllowStore>>, Json(body): Json<Value>) -> Respo
 async fn edit(State(s): State<Arc<AllowStore>>, Path(id): Path<String>, Json(body): Json<Value>) -> Response {
     let i = match input(body) {
         Ok(i) => i,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match s.edit(&id, &i) {
         Ok(e) => Json(e).into_response(),

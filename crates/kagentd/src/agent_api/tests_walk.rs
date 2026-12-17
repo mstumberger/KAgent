@@ -38,7 +38,7 @@ fn the_tables_are_read_whole() {
     // Outside the table: the calendar callback, `/ws` and `/live` (their own token checks). A new route outside it must be listed here.
     assert_eq!(all, paths.len() + 3, "a route was added to server.rs outside the table: decide what an agent token may do there");
     let agent = agent_paths();
-    assert!(agent.len() >= 1 && agent.iter().all(|p| p.starts_with("/api/agent/")), "{agent:?}");
+    assert!(!agent.is_empty() && agent.iter().all(|p| p.starts_with("/api/agent/")), "{agent:?}");
 }
 
 #[tokio::test]

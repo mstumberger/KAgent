@@ -21,7 +21,7 @@ async fn alerts_and_the_telegram_channel_reach_the_paired_chat_only_while_the_bo
     // Ack from the phone.
     r.api.update(press(2, 42, r.api.last_id(), &ack));
     assert!(eventually(|| r.agent.acked.lock().unwrap().len() == 1).await);
-    assert_eq!(*r.agent.acked.lock().unwrap(), [high.id.clone()]);
+    assert_eq!(*r.agent.acked.lock().unwrap(), std::slice::from_ref(&high.id));
     assert!(r.api.until(|s| s.text.ends_with("Acknowledged from Telegram.")).await);
 
     // The Telegram channel of the notifier: a reminder, or the result of an automation.

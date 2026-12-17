@@ -6,6 +6,7 @@ narrow layout.
 The mock and the page driver are picker_web_lib.py (its runs routes); the window's event stream is its FAKE_WS, so a check feeds the
 page the events the daemon would send (`window.__emit`). Dark and light at 1200x820, and 700x500 for the narrow layout; screenshots
 go to /tmp/kagent-v003-runs-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
+import tempfile
 import asyncio, datetime, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, dd_values, report, set_run
@@ -580,7 +581,7 @@ async def usage_checks(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-runs", "/tmp/kagent-v003-runs-shots") as env:
+    async with Env("kagent-runs", tempfile.gettempdir() + "/kagent-v003-runs-shots") as env:
         for theme in ("dark", "light"):
             await tree_checks(env, results, theme)
             await run_checks(env, results, theme)

@@ -185,7 +185,7 @@ impl LocalModels {
 
         let me = self.clone();
         let (ctx, vision) = (header.context_length, found.has_projector);
-        let roles = library::guess_roles(Some(&header), vision).iter().any(|r| *r == "chat");
+        let roles = library::guess_roles(Some(&header), vision).contains(&"chat");
         tokio::spawn(async move { me.await_ready(pid, port, alias, ctx, roles).await });
         Ok(self.server_view())
     }

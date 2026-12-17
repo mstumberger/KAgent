@@ -5,7 +5,7 @@ Overview's joined branch with the owner's commands. Every name and reason is tex
 import asyncio, json, re
 
 import picker_web_lib as lib
-from picker_web_lib import calls
+from picker_web_lib import calls, dd_open, dd_set
 
 P1 = "/home/me/code/kagent"
 HOSTILE = "<img src=x onerror=window.__pwned=1>"

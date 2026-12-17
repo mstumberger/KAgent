@@ -169,9 +169,12 @@ pub fn is_lan(ip: &IpAddr) -> bool {
 
 #[cfg(test)]
 pub mod testpkt {
+    /// A flow: source, destination, ports, protocol, packets and bytes.
+    pub type FlowRow = ([u8; 4], [u8; 4], u16, u16, u8, u64, u64);
+
     /// IPFIX packet: one template (id 256: src4, dst4, sport, dport, proto, bytes8,
     /// packets8) and `flows` data records.
-    pub fn ipfix(flows: &[([u8; 4], [u8; 4], u16, u16, u8, u64, u64)]) -> Vec<u8> {
+    pub fn ipfix(flows: &[FlowRow]) -> Vec<u8> {
         let fields: [(u16, u16); 7] = [(8, 4), (12, 4), (7, 2), (11, 2), (4, 1), (1, 8), (2, 8)];
         let mut tpl = vec![];
         tpl.extend(256u16.to_be_bytes());

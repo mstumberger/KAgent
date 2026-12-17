@@ -134,9 +134,7 @@ pub async fn origin(target: &str, size: (u32, u32), ctx: &ToolContext) -> Result
 }
 
 async fn run(ctx: &ToolContext, argv: &[&str]) -> Option<String> {
-    if kagent_core::tools::xdg::which(argv[0]).is_none() {
-        return None;
-    }
+    kagent_core::tools::xdg::which(argv[0])?;
     let mut c = ToolContext::standalone(Duration::from_secs(5), 64_000);
     c.cancel = ctx.cancel.clone();
     exec(&c, argv).run().await.ok().filter(|r| r.success()).map(|r| r.stdout)

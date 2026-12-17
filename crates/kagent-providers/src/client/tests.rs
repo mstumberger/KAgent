@@ -151,7 +151,8 @@ pub(crate) fn store_at(dir: &std::path::Path, base: &str) -> Arc<ProviderStore> 
 }
 
 #[derive(Default)]
-struct Counted(std::sync::Mutex<Vec<(String, String, kagent_core::model::CallSource, u64, u64)>>);
+struct Counted(std::sync::Mutex<Vec<CountedRow>>);
+type CountedRow = (String, String, kagent_core::model::CallSource, u64, u64);
 impl UsageSink for Counted {
     fn counted(&self, provider: &str, model: &str, source: kagent_core::model::CallSource, usage: &kagent_core::protocol::Usage) {
         self.0.lock().unwrap().push((provider.into(), model.into(), source, usage.input_tokens, usage.output_tokens));

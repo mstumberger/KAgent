@@ -57,7 +57,7 @@ async fn a_sandboxed_project_runs_its_check_in_the_sandbox_and_a_changed_term_as
     assert!(again.pending_checks[0].terms.network);
     // A card made under other terms cannot approve: refused, and the card is made again.
     store.set_policy(&project(&w), SandboxMode::Unsandboxed, &[], &[], chrono::Utc::now()).unwrap();
-    assert!(matches!(w.engine.approve_checks(&again.id, &[old.clone()]), Err(EngineError::Conflict(m)) if m.contains("sandbox terms changed")));
+    assert!(matches!(w.engine.approve_checks(&again.id, std::slice::from_ref(&old)), Err(EngineError::Conflict(m)) if m.contains("sandbox terms changed")));
     let card = w.run(&again.id).pending_checks.clone();
     assert!(card[0].hash != old && !card[0].terms.sandboxed());
     w.engine.stop_run(&again.id).await.ok();

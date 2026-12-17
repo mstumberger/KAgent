@@ -1,0 +1,18 @@
+# Findings of `cargo clippy` that are old and cannot be fixed without risk (docs/specs/factory.md section 11.4).
+# One line per finding: path, TAB, lint, TAB, the reason. The gate fails on a finding that is not listed here and on an entry that no longer occurs.
+# Each of these is a function with 8 or 9 positional parameters: grouping them changes every call site and the order of values of equal types,
+# which only the tests of that function would catch; it is a change of its own, not a clean-up.
+crates/kagent-core/src/agent/unasked.rs	clippy::too_many_arguments	a function of 8 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagent-core/src/compact/loop_side.rs	clippy::too_many_arguments	a function of 9 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagent-core/src/health/cleanup/models.rs	clippy::too_many_arguments	a function of 8 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagent-core/src/tools/privop.rs	clippy::too_many_arguments	a function of 9 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagent-core/src/workflow/coder.rs	clippy::too_many_arguments	a function of 8 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagent-core/src/workflow/worker.rs	clippy::too_many_arguments	a function of 8 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagentd/src/live/hand_off/mod.rs	clippy::too_many_arguments	a function of 8 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagentd/src/net/store.rs	clippy::too_many_arguments	a function of 8 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagentd/src/runs/mod.rs	clippy::too_many_arguments	a function of 9 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagentd/src/tracker/attend.rs	clippy::too_many_arguments	a function of 8 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagentd/src/usage/media_spend.rs	clippy::too_many_arguments	a function of 8 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagentd/src/usage/store.rs	clippy::too_many_arguments	a function of 8 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagentd/src/usage/store.rs	clippy::too_many_arguments	a function of 8 positional parameters (7 allowed): grouping them is a change of its own
+crates/kagentd/src/watch/rules.rs	clippy::too_many_arguments	a function of 9 positional parameters (7 allowed): grouping them is a change of its own

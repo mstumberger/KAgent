@@ -6,6 +6,7 @@ The mock and the page driver are picker_web_lib.py; this suite adds the `/api/ex
 asked and no key exists. The window's event stream is its FAKE_WS: a check feeds the page an `extensionChanged` event (`window.__emit`), as the
 daemon does after a pairing. Dark and light at 1200x820, and 700x500; screenshots go to /tmp/kagent-v003-extension-web-shots/. Run from the
 repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`) and the two port variables."""
+import tempfile
 import asyncio, datetime, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
@@ -137,7 +138,7 @@ async def narrow(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-extension", "/tmp/kagent-v003-extension-web-shots") as env:
+    async with Env("kagent-extension", tempfile.gettempdir() + "/kagent-v003-extension-web-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
             await narrow(env, results, theme)

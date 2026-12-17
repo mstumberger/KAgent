@@ -5,8 +5,8 @@
 //!   out of the taskbar, where the user last put it (default: bottom-right);
 //! - `full`: the main window, frameless too: the page draws its bar (drag, maximize, close; shell.md section 10.9);
 //! - `hidden`: minimized to the tray (voice keeps listening).
-//! KDE: KWin scripts; other X11 desktops: wmctrl/xdotool. With `footprint.windowHost` `tauri` the window is the Tauri host's
-//! (`tauri_host.rs`, shell.md section 10.11) and the daemon tells it the mode over its standard input instead.
+//!   KDE: KWin scripts; other X11 desktops: wmctrl/xdotool. With `footprint.windowHost` `tauri` the window is the Tauri host's
+//!   (`tauri_host.rs`, shell.md section 10.11) and the daemon tells it the mode over its standard input instead.
 
 pub mod drag;
 pub(crate) mod card_notice;

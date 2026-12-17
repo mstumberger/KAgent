@@ -16,7 +16,7 @@ fn with_provider(s: &ProviderStore, template: &str) -> String {
 
 /// `HttpError` has no `Debug`: these take the value, or the error, of a call.
 fn ok<T>(r: Result<T, HttpError>) -> T {
-    r.ok().expect("refused")
+    r.expect("refused")
 }
 
 fn refused<T>(r: Result<T, HttpError>) -> HttpError {

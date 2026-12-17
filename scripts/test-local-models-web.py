@@ -6,12 +6,13 @@ the "Use for ..." save). Checks: each fit chip, the Recommended badge, a running
 with Retry, Remove, "Use for vision", the no-GPU state and the no-Ollama state; dark and light at 1200x820 and 700x500. Screenshots
 go to /tmp/kagent-s47-shots/ (the library, the Hub and the runtimes are in test-library-web.py). Run from the repo root after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere,
 so the owner's web/dist is left alone)."""
+import tempfile
 import asyncio, json, sys
 from picker_web_lib import Env, calls, configure, local, report
 from library_web_lib import CARDS, FITS, HASH, RECOMMENDED, SHIPPED, build, btn, got, place, press, row
 
 
-SHOTS = "/tmp/kagent-s47-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-s47-shots"
 
 
 async def main():

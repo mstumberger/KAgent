@@ -18,6 +18,8 @@ pub enum CheckOutcome {
     NotApproved,
     /// The project's checks run sandboxed and there is no sandbox on this machine: not run (section 23.6).
     NoSandbox,
+    /// The check is the gate (`scripts/gate.sh`) and the project has none: not run, not a failure (section 16.9).
+    NoGate,
     Error,
 }
 
@@ -32,6 +34,7 @@ impl CheckOutcome {
             Self::Refused => "refused",
             Self::NotApproved => "not approved",
             Self::NoSandbox => "not run: no sandbox",
+            Self::NoGate => "no gate",
             Self::Error => "could not start",
         }
     }
@@ -85,6 +88,9 @@ pub struct CheckResult {
     /// Why it was refused or could not start (the engine's words).
     #[serde(default)]
     pub reason: String,
+    /// The gate's own line per step (`[gate] ...`), facts of its output (section 16.9); empty for every other check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<String>,
     /// How it ran: in the sandbox (section 23.7); none: unsandboxed, as the owner (and every result from before the sandbox).
     #[serde(default)]
     pub sandbox: Option<SandboxFacts>,
@@ -97,13 +103,14 @@ impl CheckResult {
 
     /// A required check that did not pass sends the task back.
     pub fn blocks(&self) -> bool {
-        self.required && !self.passed()
+        self.required && !self.passed() && self.outcome != CheckOutcome::NoGate
     }
 
     /// `exit status 1`, `killed by signal 9`, `timed out after 12 s` ...
     pub fn status_words(&self) -> String {
         match (self.outcome, self.exit_code, self.signal) {
             (CheckOutcome::Passed, _, _) => "exit status 0".into(),
+            (CheckOutcome::NoGate, _, _) => "no gate: the project has no scripts/gate.sh".into(),
             (CheckOutcome::Failed, Some(c), _) => format!("exit status {c}"),
             (CheckOutcome::Signalled, _, Some(s)) => format!("killed by signal {s}"),
             (CheckOutcome::TimedOut, _, _) => format!("timed out after {:.0} s", self.seconds),
@@ -116,6 +123,7 @@ impl CheckResult {
     pub fn ran_words(&self) -> String {
         match (self.outcome, &self.sandbox) {
             (CheckOutcome::NoSandbox, _) => "did not run: no sandbox".into(),
+            (CheckOutcome::NoGate, _) => "did not run: no gate".into(),
             (CheckOutcome::NotApproved | CheckOutcome::Refused, _) => "did not run".into(),
             (_, Some(s)) if s.network => "ran in a sandbox with network".into(),
             (_, Some(_)) => "ran in a sandbox without network".into(),
@@ -180,6 +188,11 @@ pub fn for_reviewer(results: &[CheckResult], related: &[String]) -> String {
 
 /// `2 of 3 passed; failed: unit (required)`.
 pub fn summary_line(results: &[CheckResult]) -> String {
+    let no_gate = results.iter().any(|r| r.outcome == CheckOutcome::NoGate);
+    let results: Vec<CheckResult> = results.iter().filter(|r| r.outcome != CheckOutcome::NoGate).cloned().collect();
+    if results.is_empty() && no_gate {
+        return "no gate".into();
+    }
     let passed = results.iter().filter(|r| r.passed()).count();
     let failed: Vec<String> = results.iter().filter(|r| !r.passed()).map(|r| format!("{} ({}, {})", r.name, if r.required { "required" } else { "informational" }, r.outcome.word())).collect();
     let mut line = format!("{passed} of {} passed", results.len());
@@ -189,6 +202,9 @@ pub fn summary_line(results: &[CheckResult]) -> String {
     let changed: Vec<&str> = results.iter().flat_map(|r| r.scripts_changed.iter().map(String::as_str)).collect();
     if !changed.is_empty() {
         line.push_str(&format!("; check scripts changed in this task: {}", changed.join(", ")));
+    }
+    if no_gate {
+        line.push_str("; no gate");
     }
     let mut how: Vec<String> = results.iter().map(CheckResult::ran_words).collect();
     how.sort();

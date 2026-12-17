@@ -2,6 +2,7 @@
 """The cleanup groups of the Disk page (health.md section 7.1 to 7.5): six collapsible cards, List on a press, ticks, the confirm, the result,
 the states. The mock and the page driver are picker_web_lib.py (its cleanup routes). Dark and light at 1200x820, and 700x500; screenshots go to
 /tmp/kagent-v003-disk-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
+import tempfile
 import asyncio, json, sys, time
 from picker_web_lib import Env, calls, report
 import footprint_web_mock  # answers /api/footprint/growth for the card of Overview
@@ -181,7 +182,7 @@ async def narrow(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-disk", "/tmp/kagent-v003-disk-shots") as env:
+    async with Env("kagent-disk", tempfile.gettempdir() + "/kagent-v003-disk-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
             await narrow(env, results, theme)

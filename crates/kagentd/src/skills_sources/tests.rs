@@ -64,10 +64,10 @@ fn the_file_round_trips_and_a_damaged_file_is_an_error() {
     };
     store.put(&superpowers).unwrap();
     let zeta = ImportRecord { name: "zeta".into(), source: "ZCode".into(), path: PathBuf::from("/home/me/.zcode/skills/zeta"), hash: "cd".repeat(32) };
-    store.note_import(&[zeta.clone()]).unwrap();
+    store.note_import(std::slice::from_ref(&zeta)).unwrap();
 
     let store = SourceStore::load(&path, &clones).unwrap();
-    assert_eq!(store.list(), [superpowers.clone()], "what was saved is what loads");
+    assert_eq!(store.list(), std::slice::from_ref(&superpowers), "what was saved is what loads");
     assert_eq!(store.get("superpowers-8c6014a3"), Some(superpowers.clone()));
     let from = |source: &str, path: PathBuf, hash: String| Some(ImportedFrom { source: source.into(), path, hash });
     assert_eq!(store.provenance("brainstorming"), from("Superpowers", superpowers.skills[0].path.clone(), "ab".repeat(32)));
@@ -92,7 +92,7 @@ fn the_file_round_trips_and_a_damaged_file_is_an_error() {
     assert!(!store.imported_by_hand("zeta"));
     assert_eq!(store.provenance("zeta").map(|p| p.source), Some("repo".into()));
     store.remove(&takes.id).unwrap();
-    assert_eq!(store.list(), [superpowers.clone()]);
+    assert_eq!(store.list(), std::slice::from_ref(&superpowers));
 
     // Damaged: an error that names the file, never an empty store over the owner's sources.
     std::fs::write(&path, "{not json").unwrap();

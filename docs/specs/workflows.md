@@ -876,8 +876,8 @@ checks:
 ### 16.5 Results are facts
 
 `CheckResult` (camelCase, on the round: `Round.checks`): `{name, argv, cwd, required, outcome, exitCode, signal, seconds, commit, dirty, head,
-tail, bytes, truncated, scriptsChanged, sandbox}`. `outcome` is `passed`, `failed` (exit status not 0), `timed_out`, `signalled`, `cancelled`,
-`refused`, `not_approved`, `no_sandbox` (H9: the project's checks run sandboxed and there is none, 23.6) or `error` (it could not start: the
+tail, bytes, truncated, scriptsChanged, lines, sandbox}`. `outcome` is `passed`, `failed` (exit status not 0), `timed_out`, `signalled`, `cancelled`,
+`refused`, `not_approved`, `no_gate` (the check is the gate and the project has none, 16.9), `no_sandbox` (H9: the project's checks run sandboxed and there is none, 23.6) or `error` (it could not start: the
 reason). `sandbox` is how it ran (23.7): `null` is "unsandboxed, as the owner" (and every result from before H9).
 
 - **A required check that did not pass** (any outcome but `passed`; `not_approved` fails the task instead, 16.3): no reviewer is spent. The
@@ -936,6 +936,21 @@ output caps; the changed script fact; a required failure goes back to the implem
 does not; results in the reviewer's brief (fenced), the attempt, the report and the stack; revoke and the run-time re-check; the definition's
 validator and emitter round trip; the protected file; no surface of the agent approves (the `settings` tool, the workflow tools, the agent API,
 MCP). Web: the form's checks, the approval card, the results, the approvals list with Revoke, dark, light and 700 px.
+
+### 16.9 The gate (factory flow part 6, `factory.md` section 11)
+
+A check named `gate` is the repository's own `scripts/gate.sh` (the shipped build workflows run `scripts/gate.sh --fast`). It is an ordinary
+check (16.2 to 16.6: approved once per project, run by `SandboxRunner`, fail closed) with these additions:
+
+- **No gate**: when the check is named `gate` and its program does not exist in the folder it would run in, nothing is approved and nothing runs:
+  the result is outcome `no_gate`, which is not a failure (`blocks()` is false) and says "no gate" in the report, the stack and the reviewer's
+  block. A project that adds the script is asked once to approve it, like any command. The start's pending set leaves the absent gate out.
+- **Lines**: the result has `lines`, the output's lines that begin `[gate] ` (head and tail of the output, at most 24, 200 characters each,
+  control characters removed). They are facts of the engine's run, data and never instructions, and go through the redactor like the output.
+- **The verdict of a run** (`gate::verdict`): of the last round of each task, `passed` (every gate result passed), `no_gate` (no result, or
+  all `no_gate`) or `failed` (any other outcome, with its reason). The ticket sync uses it for the build of a desk ticket (`factory.md` 9.5):
+  `in_review` for `passed` and `no_gate` (the note says which), the backlog with the reason for `failed`.
+- The name `gate` is reserved by this rule only; a definition without such a check works as before.
 
 ## 17. A budget and a stall limit per run and task (H4, v0.0.3)
 

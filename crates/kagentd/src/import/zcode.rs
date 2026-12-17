@@ -99,7 +99,7 @@ pub fn failure(e: &rusqlite::Error) -> String {
 }
 
 /// The sessions of each folder: `(directory, count, oldest, newest)`, subagents and deleted ones left out.
-pub fn by_directory(conn: &Connection) -> Result<Vec<(String, usize, Option<i64>, Option<i64>)>, String> {
+pub fn by_directory(conn: &Connection) -> Result<Vec<DirectoryRow>, String> {
     let mut stmt = conn
         .prepare("select directory, count(*), min(time_created), max(time_updated) from session where parent_id is null and time_deleted is null group by directory order by max(time_updated) desc")
         .map_err(|e| failure(&e))?;
@@ -162,6 +162,9 @@ pub fn read_session(conn: &Connection, session: &ZSession, sink: &mut dyn FnMut(
     }
     Ok(summary)
 }
+
+/// A directory of sessions: its path, the count, the first and the last time.
+pub type DirectoryRow = (String, usize, Option<i64>, Option<i64>);
 
 #[cfg(test)]
 mod tests {

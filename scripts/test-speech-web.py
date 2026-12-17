@@ -8,11 +8,12 @@ what the pipeline lacks; a pick is saved; the key form (the key is never in the 
 the address of the local server; each Test (the recording is 3 seconds of PCM, the sentence is played, the time is shown), a Test that fails
 says the provider's sentence, and no Test runs by itself. Every wait is an `until`. Screenshots go to /tmp/kagent-speech-shots/. Run from the
 repo root after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere)."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, dd_set, report
 
-SHOTS = "/tmp/kagent-speech-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-speech-shots"
 CATALOG = json.load(open("crates/kagent-providers/src/voice/catalog.json"))["providers"]
 ORDER = sorted(CATALOG, key=lambda e: (not e["local"], not e["free"]))
 STATE = {"keys": set(), "fail": None}

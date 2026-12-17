@@ -326,9 +326,8 @@ mod tests {
     fn reducer_invalid_json_becomes_raw() {
         let mut r = Reducer::new();
         let (tx, _rx) = mpsc::unbounded_channel();
-        for d in [
-            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"t","arguments":"not-json"}}]}}]}"#,
-        ] {
+        {
+            let d = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"t","arguments":"not-json"}}]}}]}"#;
             r.feed(&SseEvent { event: None, data: d.into() }, &tx);
         }
         let out = r.finish();

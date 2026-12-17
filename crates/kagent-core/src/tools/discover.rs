@@ -59,7 +59,7 @@ pub fn rank(query: &str, specs: &[ToolSpec], limit: usize) -> Vec<Hit> {
     for (i, spec) in specs.iter().enumerate() {
         let name = spec.name.to_lowercase();
         let group = crate::tools::group_of(&spec.name);
-        let parts: Vec<String> = name.split('_').flat_map(|p| words(p)).collect();
+        let parts: Vec<String> = name.split('_').flat_map(words).collect();
         let described = words(&spec.description);
         let mut score = 0u32;
         for w in &wanted {

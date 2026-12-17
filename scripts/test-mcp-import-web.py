@@ -5,11 +5,12 @@ The mock and the page driver are picker_web_lib.py; this suite adds the routes o
 rules (limits, gates, idempotence) are unit-tested in Rust, here the pages are: what they show, what they send, what they refuse
 before sending. Every wait is an `until`. Screenshots go to /tmp/kagent-mcp-import-shots/. Run from the repo root after a build of the
 current tree (KAGENT_DIST=<dir> names a build elsewhere)."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 
-SHOTS = "/tmp/kagent-mcp-import-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-mcp-import-shots"
 MCP = {"enabled": True, "error": None, "servers": []}
 
 

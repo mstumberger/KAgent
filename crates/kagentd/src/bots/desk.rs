@@ -145,7 +145,7 @@ impl BotDesk for DaemonAgent {
 
     fn tickets(&self) -> Vec<TicketRow> {
         let mut open: Vec<_> = self.tickets.list(&Filter::default()).tickets.into_iter().filter(|t| !matches!(t.state, State::Done | State::Dropped)).collect();
-        open.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        open.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
         open.into_iter().map(|t| TicketRow { key: t.key, state: t.state.word().to_string(), title: t.title }).collect()
     }
 

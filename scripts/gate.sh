@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# The gate: ONE command that runs every check of the repository in a fixed order (docs/specs/factory.md section 11).
+#
+#   scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list]
+#
+# One line per step (name, result, time, counts), the whole output of the FIRST failure only, a non-zero exit on any failure, and a last
+# line that says what was left out. It works on any clone and names no path of a machine. KAGENT_GATE_WRAP (optional) is a command that every
+# cargo and pnpm call runs through; its exit status 75 means "try again". KAGENT_GATE_CMD_<STEP> replaces a step's command with a stand-in
+# (scripts/test-gate.sh); KAGENT_GATE_SWEEP_IGNORE is a regular expression of names the leak sweep does not count.
+set -u -o pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { echo "[gate] not inside a git repository" >&2; exit 2; }
+cd "$ROOT" || exit 2
+
+STEPS=(hygiene silenced format clippy tests web-types web-build daemon suites release sweep)
+declare -A WHAT=(
+  [hygiene]="git diff --check, and no em dash in an added line"
+  [silenced]="no silenced check in an added line (allow, ignore, ts-ignore, eslint-disable, noqa, skip, or-true)"
+  [format]="left out: no rustfmt configuration keeps this repository's long-line style"
+  [clippy]="cargo clippy --workspace --all-targets, warnings as errors, against scripts/gate-known.txt"
+  [tests]="cargo test --workspace --no-fail-fast"
+  [web-types]="tsc -b in web/"
+  [web-build]="vite build in web/ (a fresh web/dist)"
+  [daemon]="cargo build -p kagentd (the debug daemon the suites start)"
+  [suites]="every scripts/test-*-web.py and the voice suites, two at a time, on that build and daemon"
+  [release]="cargo build --release --workspace"
+  [sweep]="the leak sweep: files under /tmp, ports, child processes, worktrees, untracked files that were not there at the start")
+declare -A NEEDS=([clippy]="cargo python3" [tests]="cargo" [daemon]="cargo" [release]="cargo" [web-types]="node pnpm" [web-build]="node pnpm" [suites]="python3 google-chrome ss" [sweep]="ss ps")
+
+FAST=0 FROM="" ONLY="" BASE="${KAGENT_GATE_BASE:-}" WITHOUT="" KEEP=0 LIST=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fast) FAST=1 ;; --keep-going) KEEP=1 ;; --list) LIST=1 ;;
+    --from) FROM=${2:-}; shift ;; --only) ONLY=${2:-}; shift ;; --base) BASE=${2:-}; shift ;; --without) WITHOUT=${2:-}; shift ;;
+    -h|--help) sed -n 2,9p "$0"; exit 0 ;;
+    *) echo "[gate] unknown option '$1' (see --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
+known_step() { local s; for s in "${STEPS[@]}"; do [ "$s" = "$1" ] && return 0; done; return 1; }
+for s in "$FROM" "$ONLY" ${WITHOUT//,/ }; do
+  [ -n "$s" ] && ! known_step "$s" && { echo "[gate] no step '$s'; the steps are: ${STEPS[*]}" >&2; exit 2; }
+done
+if [ "$LIST" = 1 ]; then
+  for s in "${STEPS[@]}"; do printf '%-10s %s%s\n' "$s" "${WHAT[$s]}" "${NEEDS[$s]:+  (needs: ${NEEDS[$s]})}"; done
+  exit 0
+fi
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/gate-run.XXXXXX") || exit 2
+mkdir -p "$WORK/tmp"
+cleanup() { pkill -P $$ 2>/dev/null; rm -rf "$WORK"; }
+trap cleanup EXIT
+REAL_TMP=${TMPDIR:-/tmp}
+export KAGENT_GATE_ID=$$ NODE_DISABLE_COMPILE_CACHE=1 RUSTFLAGS="${RUSTFLAGS:--D warnings}" CARGO_INCREMENTAL=0 RUST_TEST_THREADS="${RUST_TEST_THREADS:-8}"
+
+wrapped() { # run a build command through KAGENT_GATE_WRAP; 75 means another build runs: try again
+  local n=0 rc wrap=()
+  [ -n "${KAGENT_GATE_WRAP:-}" ] && read -ra wrap <<<"$KAGENT_GATE_WRAP"
+  while :; do
+    "${wrap[@]}" "$@"; rc=$?
+    if [ $rc -eq 75 ] && [ $n -lt 20 ]; then n=$((n + 1)); continue; fi
+    return $rc
+  done
+}
+
+# ---- the base the added lines are counted against
+if [ -z "$BASE" ]; then
+  for ref in origin/HEAD origin/master origin/main master main; do
+    if git rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1; then BASE=$(git merge-base HEAD "$ref" 2>/dev/null) && break; fi
+  done
+fi
+added_lines() { # FILE<TAB>LINE<TAB>TEXT of every line added against the base, untracked files included
+  [ -n "$BASE" ] || return 0
+  {
+    git diff -U0 --no-color --no-ext-diff "$BASE" --
+    git ls-files -o --exclude-standard -z | while IFS= read -r -d '' f; do [ -f "$f" ] && git diff --no-index -U0 --no-color -- /dev/null "$f"; done
+  } | awk '/^\+\+\+ /{f=$0; sub(/^\+\+\+ (b\/)?/,"",f); next} /^@@ /{match($0,/\+[0-9]+/); n=substr($0,RSTART+1,RLENGTH-1)+0; next} /^\+/{print f "\t" n "\t" substr($0,2); n++}'
+}
+need_base() { [ -n "$BASE" ] || { echo "no base to compare with (no master, main or origin branch): pass --base REF"; return 1; }; }
+
+# ---- the steps: each prints its output; the exit status is its result; COUNTS_<name> is read after it
+step_hygiene() {
+  need_base || return 1
+  local rc=0 lines
+  git diff --check "$BASE" -- || rc=1
+  lines=$(added_lines | grep -F "$(printf '\xe2\x80\x94')")
+  if [ -n "$lines" ]; then echo "$lines" | awk -F'\t' '{print "em dash at " $1 ":" $2 ": " $3}'; echo "use a hyphen (-), never the em dash character"; rc=1; fi
+  COUNTS="$(added_lines | grep -c .) added lines"
+  return $rc
+}
+step_silenced() {
+  need_base || return 1
+  # The patterns are written in pieces so this file does not hold the words it forbids.
+  local al="al""low" ig="ig""nore" ex="ex""pect" sk="sk""ip" dis="dis""able" tr="tr""ue"
+  local rs="#!?\[[^]]*(\b($al|$ex)\(|\b$ig\b)"
+  local ts="@ts-($ig|$ex-error|nocheck)|(eslint|oxlint)-$dis|\.$sk\(|\bx(it|describe)\("
+  local py="no""qa|type: $ig|pytest\.(mark\.)?$sk|unittest\.$sk|\.$sk""Test\(|pragma: no cover"
+  local any="\|\| $tr|\|\| :( |\$)"
+  local all hits
+  all=$(added_lines | grep -Ev '^[^	]*\.md	|^plans/')
+  hits=$( { echo "$all" | grep -E '^[^	]+\.rs	' | grep -E "$rs"; echo "$all" | grep -E '^[^	]+\.(ts|tsx|js|jsx|mjs)	' | grep -E "$ts"
+            echo "$all" | grep -E '^[^	]+\.py	' | grep -E "$py"; echo "$all" | grep -E '^[^	]+\.(rs|ts|tsx|js|py|sh|yml|yaml)	' | grep -E "$any"; } | sort -u)
+  COUNTS="$(grep -c . <<<"$all") added lines"
+  [ -z "$hits" ] && return 0
+  echo "$hits" | awk -F'\t' '{print "silenced check at " $1 ":" $2 ": " $3}'
+  echo
+  echo "A failing check is fixed at its cause, never silenced, skipped or loosened. Fix the cause."
+  echo "If it cannot be fixed in 3 tries, STOP and ask the owner: name the check, the exact error and 2 or 3 options."
+  return 1
+}
+step_format() { echo "left out: ${WHAT[format]}"; return 3; }
+step_clippy() {
+  local var=KAGENT_GATE_CMD_CLIPPY rc
+  if [ -n "${!var:-}" ]; then bash -c "${!var}" >"$WORK/clippy.json" 2>"$WORK/clippy.err"; rc=$?
+  else wrapped cargo clippy --workspace --all-targets --message-format=json -- --cap-lints warn >"$WORK/clippy.json" 2>"$WORK/clippy.err"; rc=$?; fi
+  python3 "$HERE/gate_clippy.py" "$WORK/clippy.json" "$HERE/gate-known.txt" $rc >"$WORK/clippy.out" 2>&1; local py=$?
+  grep -q 'no finding' "$WORK/clippy.out" && grep -Ev '^ *(Compiling|Checking|Finished)' "$WORK/clippy.err" | tail -n 40
+  if [ $py = 0 ]; then COUNTS=$(tail -n 1 "$WORK/clippy.out"); else cat "$WORK/clippy.out"; COUNTS="findings that are not allowed"; fi
+  return $py
+}
+step_tests() {
+  wrapped cargo test --workspace --no-fail-fast --quiet >"$WORK/tests.out" 2>&1; local rc=$?
+  cat "$WORK/tests.out"
+  COUNTS="$(grep -Eo '[0-9]+ passed' "$WORK/tests.out" | awk '{s+=$1} END{print s+0}') tests passed"
+  return $rc
+}
+step_web_types() { ( cd web && wrapped pnpm exec tsc -b ); }
+step_web_build() { ( cd web && wrapped pnpm exec vite build ) 2>&1 | tail -n 40; return "${PIPESTATUS[0]}"; }
+step_daemon() { wrapped cargo build -p kagentd; }
+step_release() { wrapped cargo build --release --workspace; }
+step_suites() {
+  # The voice suites wait on the clock (a pause of 1.5 s, an open call): beside another suite their `return` scenario failed 3 runs of 3, alone 3 of 3 passed.
+  local changed=() serial="test-live.py,test-pipeline.py"
+  if [ "$FAST" = 1 ]; then
+    { git diff --name-only "${BASE:-HEAD}" --; git ls-files -o --exclude-standard; } >"$WORK/changed.txt"
+    changed=(--changed "$WORK/changed.txt")
+  fi
+  TMPDIR="$WORK/tmp" python3 "$HERE/gate_suites.py" --root "$ROOT" --work "$WORK" --jobs 2 --serial "$serial" "${changed[@]}" >"$WORK/suites.out" 2>&1; local rc=$?
+  cat "$WORK/suites.out" | grep -v '^suite .*: ok '
+  COUNTS=$(grep '^SUITES ' "$WORK/suites.out" | sed 's/^SUITES //' | cut -c1-60)
+  return $rc
+}
+
+# ---- the leak sweep: what was there at the start (taken now) against what is there at the end
+# The names a browser or a runtime makes in /tmp on its own (the owner's own browser makes them too), and the work folder of another gate
+# that runs at the same time: never counted.
+SWEEP_NOISE='^(\.?com\.google\.Chrome\.|\.?org\.chromium\.|node-compile-cache$|gate-run\.)'
+snap_tmp() { { ls -A /tmp; [ "$REAL_TMP" != /tmp ] && ls -A "$REAL_TMP"; } 2>/dev/null | grep -Ev "^$(basename "$WORK")\$|$SWEEP_NOISE" | LC_ALL=C sort -u; }
+snap_trees() { git worktree list --porcelain 2>/dev/null | grep '^worktree ' | LC_ALL=C sort; }
+snap_untracked() { git status --porcelain -uall 2>/dev/null | grep '^??' | cut -c4- | LC_ALL=C sort; }
+fresh() { LC_ALL=C comm -13 "$1" <(LC_ALL=C sort -u); }
+snapshot() { snap_tmp >"$WORK/s.tmp"; snap_trees >"$WORK/s.trees"; snap_untracked >"$WORK/s.untracked"; }
+# Every process that carries this gate's marker (children, and orphans a step left behind), read without starting a program.
+descendants() {
+  local p pid line comm; local -a vars
+  for p in /proc/[0-9]*; do
+    pid=${p#/proc/}; [ "$pid" = "$$" ] || [ "$pid" = "$BASHPID" ] && continue
+    vars=(); { mapfile -d '' -t vars <"$p/environ"; } 2>/dev/null || continue
+    for line in "${vars[@]}"; do
+      if [ "$line" = "KAGENT_GATE_ID=$$" ]; then comm=""; read -r comm <"$p/comm" 2>/dev/null; echo "$pid $comm"; break; fi
+    done
+  done
+}
+# The listening ports (and the process) of what carries this gate's marker; a port of some other program is not this gate's.
+held_ports() {
+  local pids; pids=$(descendants | awk '{print $1}')
+  [ -n "$pids" ] || return 0
+  ss -ltnpH 2>/dev/null | awk -v list="$pids" 'BEGIN { n = split(list, a, "\n"); for (i = 1; i <= n; i++) want[a[i]] = 1 } { if (match($0, /pid=[0-9]+/)) { pid = substr($0, RSTART + 4, RLENGTH - 4); if (pid in want) print $4 " (pid " pid ")" } }'
+}
+step_sweep() {
+  local ign="${KAGENT_GATE_SWEEP_IGNORE:-^$}" bad=0 new
+  new=$(snap_tmp | fresh "$WORK/s.tmp" | grep -Ev "$ign"); [ -n "$new" ] && { echo "left under /tmp:"; echo "$new" | sed 's/^/  /'; bad=1; }
+  new=$(held_ports); [ -n "$new" ] && { echo "listening ports held by processes of the gate:"; echo "$new" | sed 's/^/  /'; bad=1; }
+  new=$(descendants); new=$(grep -Ev ' (ps|awk|sort|comm|grep|sed|cut|cat|tee|wc|ls)$' <<<"$new"); [ -n "$new" ] && { echo "processes of the gate that are still running (pid name):"; echo "$new" | sed 's/^/  /'; bad=1; }
+  new=$(snap_trees | fresh "$WORK/s.trees"); [ -n "$new" ] && { echo "worktrees that were not there at the start:"; echo "$new" | sed 's/^/  /'; bad=1; }
+  new=$(snap_untracked | fresh "$WORK/s.untracked"); [ -n "$new" ] && { echo "untracked files that were not there at the start:"; echo "$new" | sed 's/^/  /'; bad=1; }
+  new=$(ls -A "$WORK/tmp" 2>/dev/null | grep -Ev "$SWEEP_NOISE|-shots$"); [ -n "$new" ] && { echo "left in the gate's own temporary folder (the TMPDIR of the suites):"; echo "$new" | sed 's/^/  /'; bad=1; }
+  [ $bad = 1 ] && echo "Remove what the check left behind (the gate never deletes it for you), then run the gate again. A name another program made meanwhile can be named in KAGENT_GATE_SWEEP_IGNORE."
+  COUNTS="nothing left"
+  return $bad
+}
+
+# ---- running
+in_list() { local x; for x in ${2//,/ }; do [ "$x" = "$1" ] && return 0; done; return 1; }
+missing_tool() { local t; for t in ${NEEDS[$1]:-}; do command -v "$t" >/dev/null 2>&1 || { echo "$t"; return 0; }; done; return 1; }
+fmt_line() { printf '[gate] %-10s %-8s %5ss  %s\n' "$1" "$2" "$3" "$4"; }
+
+snapshot
+LEFT=() NOTRUN=() FAILED="" SEEN_FROM=0
+[ -z "$FROM" ] && SEEN_FROM=1
+for step in "${STEPS[@]}"; do
+  [ "$step" = "$FROM" ] && SEEN_FROM=1
+  [ -n "$ONLY" ] && [ "$step" != "$ONLY" ] && continue
+  [ "$SEEN_FROM" = 0 ] && { NOTRUN+=("$step"); continue; }
+  if in_list "$step" "$WITHOUT"; then fmt_line "$step" "left out" 0 "named in --without"; LEFT+=("$step (--without)"); continue; fi
+  if [ "$FAST" = 1 ] && [ "$step" = release ]; then fmt_line "$step" "left out" 0 "--fast"; LEFT+=("release (--fast)"); continue; fi
+  if [ -n "$FAILED" ] && [ "$KEEP" = 0 ] && [ "$step" != sweep ]; then NOTRUN+=("$step"); continue; fi
+  var="KAGENT_GATE_CMD_$(echo "${step//-/_}" | tr a-z A-Z)"
+  t0=$SECONDS; COUNTS=""; log="$WORK/step-$step.log"
+  if [ "$step" != format ] && [ -z "${!var:-}" ] && tool=$(missing_tool "$step"); then
+    printf 'cannot run here: %s was not found. Install it, or leave this step out by name: scripts/gate.sh --without %s\n' "$tool" "$step" >"$log"; rc=1
+  elif [ -n "${!var:-}" ] && [ "$step" != clippy ]; then
+    if [ "$step" = suites ]; then TMPDIR="$WORK/tmp" bash -c "${!var}" >"$log" 2>&1; rc=$?; else bash -c "${!var}" >"$log" 2>&1; rc=$?; fi
+    COUNTS="stand-in command"
+  else
+    "step_${step//-/_}" >"$log" 2>&1; rc=$?
+  fi
+  secs=$((SECONDS - t0))
+  if [ "$step" = format ] && [ $rc = 3 ]; then fmt_line "$step" "left out" "$secs" "no rustfmt configuration keeps the style"; LEFT+=("format (no rustfmt configuration keeps this repository's style)"); continue; fi
+  if [ $rc = 0 ]; then fmt_line "$step" ok "$secs" "$COUNTS"; else
+    fmt_line "$step" FAIL "$secs" "${COUNTS:-see below}"
+    if [ -z "$FAILED" ]; then FAILED=$step; cat "$log"; elif [ "$step" = sweep ]; then cat "$log"; fi
+  fi
+done
+
+if [ -n "$FAILED" ]; then
+  line="[gate] FAILED at $FAILED"
+else
+  line="[gate] PASSED"
+fi
+[ ${#NOTRUN[@]} -gt 0 ] && line+="; not run: ${NOTRUN[*]}"
+[ ${#LEFT[@]} -gt 0 ] && line+="; left out: $(IFS=,; echo "${LEFT[*]}" | sed 's/,/, /g')"
+echo "$line"
+[ -z "$FAILED" ]

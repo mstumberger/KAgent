@@ -29,6 +29,12 @@ impl WhatChanged {
     }
 }
 
+impl Default for WhatChanged {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// dpkg.log lines: `2026-11-23 10:12:01 upgrade htop:amd64 3.2 3.3` -> (time, text).
 pub fn parse_dpkg(log: &str, since: DateTime<Local>) -> Vec<(DateTime<Local>, String)> {
     log.lines()
@@ -101,7 +107,7 @@ impl Tool for WhatChanged {
                 }
             }
         }
-        events.sort_by(|a, b| a.0.cmp(&b.0));
+        events.sort_by_key(|a| a.0);
 
         let mut out = format!("## what changed in the last {hours} h ({} events)\n", events.len());
         for (ts, text) in events.iter().rev().take(150).collect::<Vec<_>>().into_iter().rev() {
@@ -120,7 +126,7 @@ impl Tool for WhatChanged {
 }
 
 fn collapse(mut events: Vec<(DateTime<Local>, String)>) -> Vec<(DateTime<Local>, String)> {
-    events.sort_by(|a, b| a.0.cmp(&b.0));
+    events.sort_by_key(|a| a.0);
     let mut out: Vec<(DateTime<Local>, String)> = Vec::new();
     let mut group: Vec<(DateTime<Local>, String)> = Vec::new();
     let flush = |group: &mut Vec<(DateTime<Local>, String)>, out: &mut Vec<(DateTime<Local>, String)>| {
@@ -158,6 +164,12 @@ impl Doctor {
             )
             .timeout(30_000, 60_000),
         }
+    }
+}
+
+impl Default for Doctor {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -201,8 +213,7 @@ pub async fn checkup(ctx: &ToolContext) -> Value {
     }
     let swap_total = snap["memoryMiB"]["swapTotal"].as_u64().unwrap_or(0);
     let swap_used = swap_total.saturating_sub(snap["memoryMiB"]["swapFree"].as_u64().unwrap_or(0));
-    if swap_total > 0 {
-        let pct = swap_used * 100 / swap_total;
+    if let Some(pct) = (swap_used * 100).checked_div(swap_total) {
         add("swap in use", if pct > 50 { "warn" } else { "ok" }, format!("{pct}% ({swap_used} MiB)"), if pct > 50 { 5 } else { 0 });
     }
     let pm = crate::platform::package_manager();

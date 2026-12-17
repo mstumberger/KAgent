@@ -123,7 +123,7 @@ impl Runs {
             }),
         );
         engine.set_config(EngineConfig { max_runs: max_runs as usize, ..Default::default() });
-        engine.set_config(EngineConfig { continue_after_limit: continue_after_limit, ..engine.config() });
+        engine.set_config(EngineConfig { continue_after_limit, ..engine.config() });
         // The owner's approvals of check commands live in the config folder, never in a project (workflows.md section 16.3).
         // A sandboxed check never sees KAgent's own config and data folders: they are on the deny list of grants (section 23.4).
         let own: Vec<PathBuf> = [dir.parent().map(Path::to_path_buf), data_runs_parent.clone()].into_iter().flatten().collect();

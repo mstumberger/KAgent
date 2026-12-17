@@ -287,7 +287,7 @@ impl Agent {
             return Err(e);
         }
         // The page learns of the approval at once, not at the end of the turn (the Plan section).
-        let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: session_id.into(), meta: meta.clone() });
+        let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: session_id.into(), meta: Box::new(meta.clone()) });
         Ok(plan)
     }
 

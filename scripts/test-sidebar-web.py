@@ -5,6 +5,7 @@ A real kagentd (temporary KAGENT_HOME, a free port of its own, never 7878) answe
 projects and a few fields of GET /api/state, which the proxy of picker_web_lib.py mocks in memory.
 Dark and light at 1200x820, then 700x500 (the drawer) and 340x460 (the widget); screenshots go to
 /tmp/kagent-s42-shots/. Run from the repo root after `cargo build` and `npm run build` in web/."""
+import tempfile
 import asyncio, json, sys
 from datetime import datetime, timedelta, timezone
 import picker_web_lib as lib
@@ -59,7 +60,7 @@ section_of = lambda title: f"(() => {{ const r = {row(title)}; let n = r; while 
 
 async def main():
     results = {}
-    async with Env("kagent-s42", "/tmp/kagent-s42-shots") as env:
+    async with Env("kagent-s42", tempfile.gettempdir() + "/kagent-s42-shots") as env:
         page = env.page
 
         init = {"id": None, "n": 0}

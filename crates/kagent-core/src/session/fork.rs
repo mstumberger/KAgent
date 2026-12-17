@@ -80,7 +80,7 @@ impl SessionStore {
     /// Make the fork of session `from` at message `index` under `title` and save it: the messages, the images and artifacts they
     /// name, then the meta last, so a failed copy leaves no session in the list (the files are removed). The original is only read.
     pub async fn fork(&self, from: &str, title: &str, index: usize, edit: bool) -> Result<SessionMeta, ForkError> {
-        let src = self.meta(from).await.map_err(anyhow::Error::from)?;
+        let src = self.meta(from).await?;
         let messages = self.load_messages(from).await.map_err(ForkError::Io)?;
         let count = copied(&messages, index, edit)?;
         let meta = fork_meta(&src, uuid::Uuid::new_v4().to_string(), title, index, count);

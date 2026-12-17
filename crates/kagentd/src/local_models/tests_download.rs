@@ -261,7 +261,7 @@ async fn a_restart_keeps_the_rows_paused_and_starts_nothing() {
         m.hub = Hub::for_test(s.hub.base(), s.r.lm.dirs.config.join("hf.secret"));
     }
     let before = s.hub.file_requests();
-    assert_eq!(saved.contains("downloading"), true);
+    assert!(saved.contains("downloading"));
     again.lm.restore();
     let rows = again.lm.download_rows();
     assert_eq!(rows.len(), 1);

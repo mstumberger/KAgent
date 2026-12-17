@@ -4,7 +4,7 @@ use super::*;
 fn dump() -> Vec<u8> {
     let name = b"w\0";
     let header = 100 + name.len();
-    let mut words = vec![0u32; 25];
+    let mut words = [0u32; 25];
     words[0] = header as u32;
     words[1] = 7;
     words[2] = 2; // ZPixmap

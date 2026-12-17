@@ -4,6 +4,7 @@ with the sentence of what it means, and Make general asks first and then clears 
 without a project shows none; hostile text is text. In headless Chrome against the mocked API (picker_web_lib.py, `skills` of
 `reset`). Dark and light at 1200x820, and 340x620 for the narrow layout. Screenshots go to /tmp/kagent-v003-skills-shots/. Run from
 the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
+import tempfile
 import asyncio, json, sys
 from picker_web_lib import Env, calls, report
 
@@ -60,7 +61,7 @@ async def checks(env, results, theme, w, h):
 
 async def main():
     results = {}
-    async with Env("kagent-skills", "/tmp/kagent-v003-skills-shots") as env:
+    async with Env("kagent-skills", tempfile.gettempdir() + "/kagent-v003-skills-shots") as env:
         for w, h in ((1200, 820), (340, 620)):
             await env.size(w, h)
             for theme in ("dark", "light"):

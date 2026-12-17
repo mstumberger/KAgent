@@ -81,7 +81,7 @@ pub struct Training {
     /// The setup of the training environment (a job of its own).
     pub(crate) setup: Mutex<pyenv::Setup>,
     /// What is known about a teacher ref: its tools, its place, its price.
-    pub(crate) teachers: Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync>,
+    pub(crate) teachers: Teachers,
     pub(crate) events: broadcast::Sender<AgentEvent>,
     /// The states of the runs, in memory; every change is written to the run's folder.
     pub(crate) states: Mutex<HashMap<String, State>>,
@@ -98,7 +98,7 @@ pub struct Training {
 impl Training {
     pub fn new(data: &Path, settings: Arc<RwLock<Settings>>, providers: Arc<ProviderStore>, events: broadcast::Sender<AgentEvent>, client: Arc<dyn ModelClient>, host: Arc<dyn host::Host>) -> Arc<Self> {
         let known = providers.clone();
-        let teachers: Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync> = Arc::new(move |r| teacher::lookup(&known, r));
+        let teachers: Teachers = Arc::new(move |r| teacher::lookup(&known, r));
         Self::build(data, settings, providers, events, client, teachers, host)
     }
 
@@ -108,7 +108,7 @@ impl Training {
         providers: Arc<ProviderStore>,
         events: broadcast::Sender<AgentEvent>,
         client: Arc<dyn ModelClient>,
-        teachers: Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync>,
+        teachers: Teachers,
         host: Arc<dyn host::Host>,
     ) -> Arc<Self> {
         Arc::new(Self { store: Store::new(data), settings, providers, client, teachers, host, trainer: Mutex::new(None), setup: Mutex::new(pyenv::Setup::default()), events, states: Mutex::new(HashMap::new()), live: Mutex::new(None), timing: Timing::default(), validator: Mutex::new(None), probes: sandbox::Cached::new(), #[cfg(test)] stop_after: Mutex::new(None) })
@@ -198,3 +198,6 @@ mod tests_sandbox;
 mod tests_train;
 #[cfg(test)]
 mod tests_validate;
+
+/// Looks a teacher model up by its reference.
+pub(crate) type Teachers = Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync>;

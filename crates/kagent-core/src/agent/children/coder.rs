@@ -36,7 +36,7 @@ impl Agent {
     }
 
     /// As `start_coder`; `created` is called with the new session's id before the process can start (see `start_child_in`).
-    pub async fn start_coder_tagged(self: &Arc<Self>, req: CoderRequest, created: Option<Box<dyn FnOnce(&str) + Send>>) -> anyhow::Result<ChildView> {
+    pub async fn start_coder_tagged(self: &Arc<Self>, req: CoderRequest, created: Option<super::CreatedHook>) -> anyhow::Result<ChildView> {
         let description = req.description.trim();
         let prompt = req.prompt.trim();
         if description.is_empty() || description.chars().count() > MAX_DESCRIPTION_CHARS {
@@ -175,7 +175,7 @@ impl Agent {
             if coder.session_id.as_deref() != Some(tool_session) {
                 coder.session_id = Some(tool_session.to_string());
                 let _ = self.store.save_meta(&meta).await;
-                let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: id.into(), meta: meta.clone() });
+                let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: id.into(), meta: Box::new(meta.clone()) });
             }
         }
     }

@@ -5,6 +5,7 @@ The folder tree with counts and "Needs review (n)" pinned on top, a click on a f
 together with the tree, a `[[name]]` link that shows its memory (and one that names nothing stays text), opening an agent's memory marks it
 reviewed, Forget and Delete. Dark and light at 1200x820. Screenshots go to /tmp/kagent-memory-shots/. Run from the repo root after
 `pnpm build` in web/ (KAGENT_DIST=<worktree>/web/dist)."""
+import tempfile
 import asyncio, json, re, sys
 import picker_web_lib as lib
 from picker_web_lib import ROUTES, Env, calls, report
@@ -79,7 +80,7 @@ async def folder(page, key):
 
 async def main():
     results = {}
-    async with Env("kagent-memory", "/tmp/kagent-memory-shots") as env:
+    async with Env("kagent-memory", tempfile.gettempdir() + "/kagent-memory-shots") as env:
         page = env.page
         ROUTES.append(memory_route)
         await env.size(1200, 820)

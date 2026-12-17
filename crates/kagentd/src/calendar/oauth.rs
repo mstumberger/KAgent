@@ -144,7 +144,7 @@ async fn token_call(http: &reqwest::Client, hosts: &Hosts, form: &[(&str, &str)]
             return Err(TokenError::InvalidGrant);
         }
         let detail = body.error_description.unwrap_or_default();
-        return Err(TokenError::Other(scrub(&format!("Google refused the sign-in: {error} {detail}").trim().to_string(), secrets)));
+        return Err(TokenError::Other(scrub(format!("Google refused the sign-in: {error} {detail}").trim(), secrets)));
     }
     match (status.is_success(), body.access_token) {
         (true, Some(access)) => Ok(Granted { access, expires_in: body.expires_in.unwrap_or(3600), refresh: body.refresh_token }),

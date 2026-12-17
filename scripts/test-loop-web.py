@@ -7,6 +7,7 @@ The mock and the page driver are picker_web_lib.py. A session of stored messages
 (ok, error, `not done`, `shown`, `partly done`) and a note message (`via: "note"`); the checks read the card labels and
 their marks, and that the note is its own dimmed line, in dark and light at 1200x820 and 340x460. Screenshots go to
 /tmp/kagent-loop-shots/. Run from the repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
+import tempfile
 import asyncio
 import json, sys
 import picker_web_lib as lib
@@ -289,7 +290,7 @@ async def streaming(page, results, t):
 
 async def main():
     results = {}
-    async with Env("kagent-loop", "/tmp/kagent-loop-shots") as env:
+    async with Env("kagent-loop", tempfile.gettempdir() + "/kagent-loop-shots") as env:
         for w, h, label in ((1200, 820, "1200x820"), (340, 460, "340x460")):
             await env.size(w, h)
             for theme in ("dark", "light"):

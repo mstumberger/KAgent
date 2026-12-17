@@ -143,11 +143,11 @@ impl ProfileHub {
 /// `project` keeps the sessions of that folder (sidebar.md section 3).
 pub fn listed(all: Vec<SessionMeta>, parent: Option<&str>, project: Option<&str>) -> Vec<SessionMeta> {
     let visible = SessionStore::visible(all.clone(), parent);
-    let visible = match project {
+
+    match project {
         Some(path) => crate::project_api::in_project(visible, path),
         None => visible,
-    };
-    visible
+    }
 }
 
 /// A session of a listing as JSON, with `agents`: how many of its subagents run or wait

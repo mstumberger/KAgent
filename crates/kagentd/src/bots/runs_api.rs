@@ -130,7 +130,7 @@ impl BotRuns for DaemonAgent {
 
     fn runs(&self) -> Vec<RunView> {
         let mut runs: Vec<Run> = self.runs.engine.list(None);
-        runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        runs.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         runs.iter().map(RunView::of).collect()
     }
 

@@ -11,7 +11,7 @@ import daemon_lib
 
 ROOT = os.getcwd()
 DIST = os.environ.get("KAGENT_DIST") or f"{ROOT}/web/dist"
-SHOTS = "/tmp/kagent-s45-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-s45-shots"
 PORT, CDP = int(os.environ.get("KAGENT_TEST_PORT", "18801")), int(os.environ.get("KAGENT_TEST_CDP", "9333"))
 from picker_web_lib import DAEMON, STUB, start_daemon, stub  # noqa: E402
 OWNER = "owner@example.com"

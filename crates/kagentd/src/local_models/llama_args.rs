@@ -124,7 +124,7 @@ pub enum Split {
 pub fn plan(class: Class, need_mb: u64, gpu_mb: u64, ram_mb: u64, cards: &[Gpu], blocks: Option<u64>, sparse: bool) -> Plan {
     let largest = cards.iter().enumerate().max_by_key(|(_, g)| g.vram_total_mb).map(|(i, _)| i).unwrap_or(0);
     let layers = || Split::Layers(cards.iter().map(|g| g.vram_total_mb.saturating_sub(OVERHEAD_MB).max(1)).collect());
-    let split = if cards.len() > 1 && matches!(class, Class::AllCards) { layers() } else if cards.len() > 1 && class == Class::Offload { layers() } else { Split::One(largest) };
+    let split = if cards.len() > 1 && (matches!(class, Class::AllCards) || class == Class::Offload) { layers() } else { Split::One(largest) };
     let blocks = blocks.filter(|b| *b > 0).unwrap_or(48);
     match class {
         Class::Cpu | Class::TooBig => Plan { gpu_layers: Some(0), cpu_moe: None, split: Split::One(0) },

@@ -228,11 +228,16 @@ pub struct ToolContext {
     pub services: Option<Arc<ToolServices>>,
 }
 
+/// Where a long root operation sends its progress events.
+pub type ProgressSink = Arc<dyn Fn(crate::protocol::AgentEvent) + Send + Sync>;
+/// The daemon's redactor of a tool output.
+pub type Redactor = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 /// Shared services tools may use for side effects that must be journaled.
 pub struct ToolServices {
     pub journal: Arc<crate::journal::ChangeJournal>,
     /// Where a long root operation sends its progress lines (`toolProgress`, priv-ops.md section 6.5); `None`: nowhere.
-    pub progress: std::sync::RwLock<Option<Arc<dyn Fn(crate::protocol::AgentEvent) + Send + Sync>>>,
+    pub progress: std::sync::RwLock<Option<ProgressSink>>,
     pub priv_client: Arc<crate::tools::privop::PrivClient>,
     /// settings.desktop, updated when settings change.
     pub desktop: std::sync::RwLock<DesktopPrefs>,
@@ -240,7 +245,7 @@ pub struct ToolServices {
     pub hooks: std::sync::RwLock<Option<Arc<dyn crate::agent::hooks::ToolHooks>>>,
     /// The daemon's redactor of every tool output (token-guard.md): it takes the API token
     /// out; `None`: outputs pass as they are.
-    pub redact: std::sync::RwLock<Option<Arc<dyn Fn(&str) -> String + Send + Sync>>>,
+    pub redact: std::sync::RwLock<Option<Redactor>>,
     /// Undo of changes that only the daemon can reverse (a calendar event): `undo_change`
     /// asks the handler of the journal record's `action`.
     pub undo: std::sync::RwLock<Vec<Arc<dyn UndoHandler>>>,

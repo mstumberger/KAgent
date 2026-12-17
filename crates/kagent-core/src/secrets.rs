@@ -61,7 +61,7 @@ fn key_like(token: &str) -> bool {
 
 /// A word that starts as a file path does (`/`, `~/`, `./`, `../`), after an opening quote or bracket.
 fn is_path(token: &str) -> bool {
-    let t = token.trim_start_matches(|c: char| matches!(c, '"' | '\'' | '`' | '(' | '[' | '<'));
+    let t = token.trim_start_matches(['"', '\'', '`', '(', '[', '<']);
     t.starts_with('/') || t.starts_with("~/") || t.starts_with("./") || t.starts_with("../")
 }
 

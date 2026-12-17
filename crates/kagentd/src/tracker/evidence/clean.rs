@@ -55,7 +55,7 @@ mod tests {
             format!("fetch-it -H \"Authorization: Bearer {fake}\" https://api.test/x"),
             format!("deploy --token {fake}"),
             format!("API_TOKEN={fake} ./run.sh"),
-            format!("mysql --password=hunter2hunter2 -h db"),
+            "mysql --password=hunter2hunter2 -h db".to_string(),
             format!("git clone https://bob:{fake}@host.test/r.git"),
         ] {
             let out = clean(&line, 300, &same);
@@ -69,7 +69,7 @@ mod tests {
     fn a_url_keeps_host_and_path_only() {
         let fake = "sk-FAKE0123456789abcdefghijkl";
         assert_eq!(clean_url(&format!("https://user:pw@docs.test/a/b/?token={fake}&x=1#frag"), 200, &same), "docs.test/a/b");
-        assert_eq!(clean_url(&format!("https://docs.test/cb/{fake}"), 200, &same).contains(fake), false, "a key in the path is scrubbed");
+        assert!(!clean_url(&format!("https://docs.test/cb/{fake}"), 200, &same).contains(fake), "a key in the path is scrubbed");
         assert_eq!(clean_url("https://example.test/", 200, &same), "example.test");
     }
 

@@ -66,7 +66,7 @@ pub fn largest(root: &Path, depth: usize, limit: usize, deadline: Instant) -> (V
         }
         level = next;
     }
-    found.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    found.sort_by_key(|a| std::cmp::Reverse(a.bytes));
     found.truncate(limit);
     (found, partial)
 }

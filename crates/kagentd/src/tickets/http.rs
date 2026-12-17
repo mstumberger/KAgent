@@ -140,7 +140,7 @@ pub async fn related_sources(st: &AppState, of: &super::Ticket) -> super::relate
         None => Vec::new(),
     };
     let mut metas = st.agent.store().list().await.unwrap_or_default();
-    metas.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    metas.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
     let sessions = metas.into_iter().take(200).map(|m| SessionRef { id: m.id, title: m.title, summary: m.summary.unwrap_or_default() }).collect();
     let changes = st.services.journal.list(300).into_iter().map(|c| ChangeRef { id: c.id, session: c.session_id, summary: c.summary }).collect();
     Sources { tickets, runs, sessions, changes }

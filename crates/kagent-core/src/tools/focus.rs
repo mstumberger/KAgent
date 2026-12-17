@@ -69,7 +69,7 @@ fn newest(dir: PathBuf, n: usize) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by_key(|a| std::cmp::Reverse(a.0));
     v.into_iter().take(n).map(|(t, p)| format!("{}  ({})", p.display(), chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M"))).collect()
 }
 
@@ -88,6 +88,12 @@ impl FocusContext {
                 json!({"type":"object","properties":{"include_clipboard_text":{"type":"boolean"}}}),
             ),
         }
+    }
+}
+
+impl Default for FocusContext {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -176,6 +182,12 @@ impl Clipboard {
     }
 }
 
+impl Default for Clipboard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for Clipboard {
     fn contract(&self) -> &ToolContract {
@@ -228,6 +240,12 @@ impl Input {
             .mutating(SideEffect::System, Risk::Medium),
             named: Default::default(),
         }
+    }
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

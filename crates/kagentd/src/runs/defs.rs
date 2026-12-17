@@ -171,8 +171,11 @@ impl Runs {
     }
 
     /// The profile check of the validator, as the catalog uses it.
-    pub fn known(&self) -> Box<dyn Fn(Kind, &str) -> bool + Send + Sync> {
+    pub fn known(&self) -> KnownFn {
         let (hub, coders) = (self.profiles.clone(), self.coders.clone());
         Box::new(move |kind, p| super::known_profile(&hub, &coders, kind, p))
     }
 }
+
+/// Tells whether a worker profile exists.
+pub type KnownFn = Box<dyn Fn(Kind, &str) -> bool + Send + Sync>;

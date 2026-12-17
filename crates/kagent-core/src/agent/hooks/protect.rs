@@ -167,14 +167,14 @@ fn credential_hits(text: &str, base: &Path, protected: &Protected) -> bool {
 /// the projects of the skills (skills.md section 13).
 pub fn is_protected(path: &str) -> bool {
     let protected = protected();
-    forms(path, &Path::new(".")).iter().any(|p| protected.holds(p))
+    forms(path, Path::new(".")).iter().any(|p| protected.holds(p))
 }
 
 /// Whether a path names one of KAgent's credential files: the API token, or the secret
 /// file of a feature (token-guard.md). The file tools refuse them, in every mode.
 pub fn is_credential(path: &str) -> bool {
     let protected = protected();
-    forms(path, &Path::new(".")).iter().any(|p| protected.credential(p))
+    forms(path, Path::new(".")).iter().any(|p| protected.credential(p))
 }
 
 /// Whether a shell command line changes one of those files (hooks.md section 5): a part
@@ -279,7 +279,7 @@ fn part_changes(part: &str, base: &Path, protected: &Protected) -> bool {
             .and_then(|j| args.get(j + 1))
             .copied()
             .or_else(|| args.iter().find_map(|a| a.strip_prefix("--target-directory=")));
-        target.is_some_and(|t| hits(t, base, protected)) || operands().last().is_some_and(|a| hits(a, base, protected)) || (program == "mv" && files())
+        target.is_some_and(|t| hits(t, base, protected)) || operands().next_back().is_some_and(|a| hits(a, base, protected)) || (program == "mv" && files())
     } else {
         false
     }

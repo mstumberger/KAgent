@@ -9,6 +9,7 @@
    in the best of the three (the machine is shared: a run can be slow for reasons that are not the page's).
 
 Run from the repo root. KAGENT_PERF_DIST names a build made with `vite build --mode perf` (else one is built in a temporary directory)."""
+import tempfile
 import asyncio
 import json
 import os
@@ -248,7 +249,7 @@ async def main():
     dist = os.environ.get("KAGENT_PERF_DIST") or pl.build_perf()
     try:
         lib.DIST = dist
-        async with lib.Env("kagent-perf", "/tmp/kagent-perf-shots") as env:
+        async with lib.Env("kagent-perf", tempfile.gettempdir() + "/kagent-perf-shots") as env:
             await functional(env, results)
             runs = []
             for _ in range(3):

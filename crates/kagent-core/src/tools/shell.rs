@@ -57,7 +57,7 @@ fn constrained_ok(prog: &str, words: &[&str]) -> bool {
                 }
                 return sub == "dev"
                     && words.get(2) == Some(&"wifi")
-                    && words.get(3).map_or(false, |w| w.starts_with("list"));
+                    && words.get(3).is_some_and(|w| w.starts_with("list"));
             }
             allowed.iter().any(|p| sub.starts_with(p))
         }
@@ -114,6 +114,12 @@ impl Shell {
             .timeout(30_000, 120_000),
             tasks,
         }
+    }
+}
+
+impl Default for Shell {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

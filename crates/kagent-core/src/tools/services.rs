@@ -33,6 +33,12 @@ impl Systemd {
     }
 }
 
+impl Default for Systemd {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct SystemdArgs {
     action: Option<String>,
@@ -315,6 +321,12 @@ impl Journal {
     }
 }
 
+impl Default for Journal {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for Journal {
     fn contract(&self) -> &ToolContract {
@@ -349,6 +361,12 @@ impl BootAnalysis {
             )
             .timeout(30_000, 60_000),
         }
+    }
+}
+
+impl Default for BootAnalysis {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

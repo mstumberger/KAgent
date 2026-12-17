@@ -312,12 +312,12 @@ async fn cancel_stops_the_run_and_it_is_recorded_cancelled() {
     })
     .await
     .expect("the run waits for its turn");
-    assert_eq!(r.store.cancel(&t.id).unwrap(), true);
+    assert!(r.store.cancel(&t.id).unwrap());
     tokio::time::timeout(Duration::from_secs(5), run).await.unwrap().unwrap();
     let after = r.store.get(&t.id).unwrap();
     assert_eq!((after.last_status, after.last_result.as_deref()), (Some(RunStatus::Cancelled), Some("half a report")));
     assert!(r.sent.items().is_empty(), "a cancelled run is not announced");
-    assert_eq!(r.store.cancel(&t.id).unwrap(), false, "a finished run has nothing to cancel");
+    assert!(!r.store.cancel(&t.id).unwrap(), "a finished run has nothing to cancel");
     // A task cancelled between its claim and its run does not start.
     let t = add(&r, json!({"what": "check", "kind": "agent"}));
     let claimed = claimed(&r, &t);

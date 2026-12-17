@@ -21,6 +21,9 @@ use kagent_core::tool::{Risk, SideEffect, Tool, ToolContext, ToolContract, ToolO
 
 // ------------------------------------------------------------------ fake model
 
+/// The model and the output limit of every request.
+pub type ModelRefs = Arc<Mutex<Vec<(String, Option<u64>)>>>;
+
 #[derive(Clone)]
 pub struct ScriptedModel {
     /// The answers in order; `Err` fails its request with that text.
@@ -29,7 +32,7 @@ pub struct ScriptedModel {
     /// The system prompt of every request, in order.
     pub systems: Arc<Mutex<Vec<String>>>,
     /// The model and the output limit of every request, in order.
-    pub model_refs: Arc<Mutex<Vec<(String, Option<u64>)>>>,
+    pub model_refs: ModelRefs,
     /// The reasoning level of every request, in order.
     pub levels: Arc<Mutex<Vec<Option<String>>>>,
     /// The names of the tools declared in every request, in order.

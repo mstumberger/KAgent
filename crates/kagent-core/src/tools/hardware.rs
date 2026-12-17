@@ -40,6 +40,12 @@ impl Hardware {
     }
 }
 
+impl Default for Hardware {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct SectionArgs {
     section: Option<String>,
@@ -103,6 +109,12 @@ impl Power {
                 json!({"type":"object","properties":{}}),
             ),
         }
+    }
+}
+
+impl Default for Power {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -187,6 +199,12 @@ impl Audio {
     }
 }
 
+impl Default for Audio {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for Audio {
     fn contract(&self) -> &ToolContract {
@@ -244,6 +262,12 @@ impl Bluetooth {
     }
 }
 
+impl Default for Bluetooth {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for Bluetooth {
     fn contract(&self) -> &ToolContract {
@@ -290,6 +314,12 @@ impl Crashes {
                 }}),
             ),
         }
+    }
+}
+
+impl Default for Crashes {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -346,6 +376,12 @@ impl Drivers {
     }
 }
 
+impl Default for Drivers {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for Drivers {
     fn contract(&self) -> &ToolContract {
@@ -391,6 +427,12 @@ impl DiskHealth {
     }
 }
 
+impl Default for DiskHealth {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct DiskHealthArgs {
     device: Option<String>,
@@ -405,14 +447,14 @@ impl Tool for DiskHealth {
         let device = input.get("device").and_then(Value::as_str).unwrap_or("(list)");
         // Listing is read-only; a SMART read goes through the privileged helper.
         let mut a = CallAssessment::from_contract(&self.contract, format!("smartctl {device}"), format!("smartctl {device}"));
-        if input.get("device").and_then(Value::as_str).map_or(true, |d| d.is_empty()) {
+        if input.get("device").and_then(Value::as_str).is_none_or(|d| d.is_empty()) {
             a = a.as_read_only();
         }
         a
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let args: DiskHealthArgs = parse(input)?;
-        if args.device.as_deref().map_or(true, |d| d.is_empty()) {
+        if args.device.as_deref().is_none_or(|d| d.is_empty()) {
             let r = exec(&ctx, &["lsblk".to_string(), "-dn".into(), "-o".into(), "NAME,TYPE,SIZE,MODEL".into()])
                 .run()
                 .await;

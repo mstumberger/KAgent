@@ -97,7 +97,7 @@ pub struct Deps {
     pub events: broadcast::Sender<AgentEvent>,
     /// `settings.mcp.enabled`.
     pub master: Arc<dyn Fn() -> bool + Send + Sync>,
-    pub redact: Option<Arc<dyn Fn(&str) -> String + Send + Sync>>,
+    pub redact: Option<Redactor>,
     /// The rules about where a server at an address may be reached (`connect::Open` has none).
     pub admit: Arc<dyn http_wire::Admit>,
     /// Where the sign-in tokens are kept (section 9.8): the keyring, or `<config>/mcp-oauth.secret`.
@@ -295,3 +295,6 @@ impl Mcp {
         self.server(name).map(|s| s.log.tail(n).into_iter().map(|l| self.redact(&l)).collect()).unwrap_or_default()
     }
 }
+
+/// Takes the API token out of a text.
+pub type Redactor = Arc<dyn Fn(&str) -> String + Send + Sync>;

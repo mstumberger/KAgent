@@ -144,7 +144,7 @@ async fn search_get_and_forget_answer_what_the_spec_says() {
     assert_eq!(call(&forget, json!({"name": "printer"})).await, (false, "Forgot 'printer': its file stays for the owner and it is no longer recalled.".into()));
     assert!(matches!(rx.try_recv(), Ok(AgentEvent::MemoryChanged { name, removed: false }) if name == "printer"));
     assert_eq!(call(&forget, json!({"name": USER})).await.1, "the core files 'user' and 'machine' are not forgotten: edit them in Settings -> Memory");
-    assert_eq!(call(&forget, json!({"name": MACHINE})).await.0, true);
+    assert!(call(&forget, json!({"name": MACHINE})).await.0);
     assert_eq!(call(&forget, json!({"name": "nope"})).await, (true, "there is no memory named 'nope'".into()));
     // Forgotten: out of a search, still in memory_get with the reason; the file stays.
     assert_eq!(call(&search, json!({"query": "printer"})).await.1, "no memory matches 'printer'");

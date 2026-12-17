@@ -164,7 +164,7 @@ fn plan_card(request: &str) -> ApprovalRequest {
 }
 
 fn hit(key: &str, severity: Severity) -> Hit {
-    Hit { rule: "r".into(), key: key.into(), severity, title: "t".into(), cause: "c".into(), evidence: "e".into(), proposal: "p".into(), threshold: None, cooldown: Duration::from_secs(3600) }
+    Hit { rule: "r", key: key.into(), severity, title: "t".into(), cause: "c".into(), evidence: "e".into(), proposal: "p".into(), threshold: None, cooldown: Duration::from_secs(3600) }
 }
 
 /// The `telegramStatus` events that came, as `status:detail`.

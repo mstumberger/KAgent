@@ -46,7 +46,9 @@ fn pending_of(c: &CheckCommand, project: &str, store: &ApprovalStore) -> Pending
 
 /// The checks of `checks` pending for `project` now, as the card shows them.
 pub(crate) fn pending_now(store: &ApprovalStore, project: &str, checks: &[CheckCommand]) -> Vec<PendingCheck> {
-    store.pending(project, checks).into_iter().map(|c| pending_of(c, project, store)).collect()
+    // A gate the project does not have is not asked about (section 16.9): nothing would run.
+    let present: Vec<CheckCommand> = checks.iter().filter(|c| !super::gate::absent(c, Path::new(project))).cloned().collect();
+    store.pending(project, &present).into_iter().map(|c| pending_of(c, project, store)).collect()
 }
 
 /// The owner's `hashes` against the card the run showed and against the commands pending NOW (the terms may have changed since the
@@ -182,7 +184,15 @@ impl Engine {
         let runner = self.check_runner.lock().unwrap().clone();
         let mut out = Vec::new();
         for c in &run.definition.checks {
-            let mut r = CheckResult { name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), required: c.required, outcome: CheckOutcome::Error, exit_code: None, signal: None, seconds: 0.0, commit: commit.clone(), dirty, head: String::new(), tail: String::new(), bytes: 0, truncated: false, scripts_changed: Vec::new(), reason: String::new(), sandbox: None };
+            let mut r = CheckResult { name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), required: c.required, outcome: CheckOutcome::Error, exit_code: None, signal: None, seconds: 0.0, commit: commit.clone(), dirty, head: String::new(), tail: String::new(), bytes: 0, truncated: false, scripts_changed: Vec::new(), reason: String::new(), lines: Vec::new(), sandbox: None };
+            // A project without the gate has none (section 16.9): nothing is approved, nothing runs, and it is no failure.
+            let at = c.cwd.as_deref().map(|d| Path::new(&folder).join(d)).unwrap_or_else(|| Path::new(&folder).to_path_buf());
+            if super::gate::absent(c, &at) {
+                r.outcome = CheckOutcome::NoGate;
+                r.reason = "the project has no scripts/gate.sh".into();
+                out.push(r);
+                continue;
+            }
             // The approval is looked up again, under the terms that hold now: a revoked or changed command, or changed terms, do not
             // run (fail closed).
             let Some(approval) = store.as_ref().and_then(|s| s.find(&run.project, c)) else {
@@ -231,6 +241,9 @@ impl Engine {
             drop(live);
             r.outcome = got.outcome.unwrap_or(CheckOutcome::Error);
             (r.exit_code, r.signal, r.seconds, r.head, r.tail, r.bytes, r.truncated, r.reason, r.sandbox) = (got.exit_code, got.signal, got.seconds, got.head, got.tail, got.bytes, got.truncated, got.error, got.sandbox);
+            if super::gate::is_gate(c) {
+                r.lines = super::gate::lines_of(&r.head, &r.tail);
+            }
             let cut = r.outcome == CheckOutcome::Cancelled;
             out.push(r);
             if cancel.is_cancelled() {

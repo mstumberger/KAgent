@@ -292,7 +292,9 @@ impl BrowserSession {
         }
         let mut inner = self.inner.lock().unwrap();
         inner.tabs = inner.tabs.saturating_sub(1);
-        inner.agent_tabs.iter_mut().find(|t| t.id == id).map(|t| t.seen = false);
+        if let Some(t) = inner.agent_tabs.iter_mut().find(|t| t.id == id) {
+            t.seen = false;
+        }
         Ok(())
     }
 

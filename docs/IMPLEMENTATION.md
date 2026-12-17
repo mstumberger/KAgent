@@ -5879,3 +5879,37 @@ Three items, one commit each (the first two with their spec first).
 - Not verified: the real `claude` planning and building KAgent (only the fake script ran); a real weekend with sleep and wake on the owner's
   machine; Claude Code's real limit messages for the reserve; `plan_todo` said to a real live model; the model of a security build is the
   profile's (not the "stronger model" of the plan's decision 3).
+
+### The factory flow, part 6: one gate for the repository, and the engine runs it (2026-12-16; `specs/factory.md` section 11, `workflows.md` section 16.9)
+
+- `scripts/gate.sh`: one command, fixed order (`hygiene`, `silenced`, `format` left out, `clippy`, `tests`, `web-types`, `web-build`, `daemon`, `suites`,
+  `release`, `sweep`), one line per step (name, result, time, counts), the whole output of the first failure only, status 1 on any failure, a last line
+  that names what was left out. `--fast`, `--from`, `--only`, `--base`, `--without`, `--keep-going`, `--list`; `KAGENT_GATE_WRAP` for the build lock (75 =
+  try again); a step that cannot run here fails with the reason. Added lines (against the base, untracked files too) are scanned for an em dash and for a
+  silenced check (an allow or ignore attribute, `ts-ignore`, `eslint-disable`, `noqa`, a skip, `|| true`): the message says to fix the cause and to stop and
+  ask with 2 or 3 options after 3 tries. Clippy runs with `--cap-lints warn` so that every crate is listed (a crate that fails hides its dependants) and
+  every finding is an error unless `scripts/gate-known.txt` lists it with a reason. The suites run two at a time on ports derived from the gate's pid; the
+  two voice suites run alone (beside another suite their `return` scenario failed 3 runs of 3, alone 3 of 3 passed). The sweep: entries of `/tmp`,
+  the suites' `TMPDIR`, processes carrying the gate's marker (`KAGENT_GATE_ID`, so orphans too), the ports they hold, worktrees, untracked files.
+- The engine: a check named `gate` is an ordinary check (approved once per project) with `no_gate` for a project without the script (nothing asked, not a
+  failure, "no gate" in the report, the stack and the reviewer's block), `lines` (the `[gate] ` lines of its output, as facts) and a verdict of the run
+  (`passed`, `no_gate`, `failed`). The ticket of a desk build is `in_review` only when the run is done and the verdict is not `failed` (its note says
+  `Gate: passed (N steps).` or `Gate: no gate.`); while the gate's command waits for the owner's approval it stays `in_progress`; a finished run
+  whose gate did not pass goes to the backlog with the gate's lines. The shipped `implement-review-ticket` and `team-ticket` run `scripts/gate.sh --fast`.
+- Old findings: `cargo clippy --fix` and by hand, no behaviour change and no allow: descending sorts as `sort_by_key(Reverse(..))`, type aliases for complex
+  types, `Default` impls, `SessionMetaChanged` boxes its meta (one event variant was 904 bytes), `Result<_, Box<Response>>` in two handlers, a few merged
+  branches. One thing the tool broke and the compiler caught: `#[cfg(test)]` on a tail expression (`net/mikrotik.rs`). 14 functions of 8 or 9 parameters stay
+  (`gate-known.txt`). `cargo fmt` would rewrite 16787 hunks even with `max_width = 400` and `use_small_heuristics = "Max"`: `format` is left out and says so.
+- Suites that were red on this tree: `test-steering-web` (a finished worker has no line in the Agents section any more: test data), `test-media-web` (the
+  composer has three file inputs; a text model has a token price block of its own: test data), `test-usage-page-web` (the spend tables share the class
+  `up-table`: selectors), `test-vision-web` (the first `.pics-btn` is the context ring: selector), `test-shell-web` (two native `<select>` in
+  `runs/Team.tsx` and `Tickets/Desk.tsx`: a page fault, now the themed `Select`; and the matrix's spill check counted the pane handle's knob, which is
+  wider than its hit box on purpose), `test-runs-web` and `test-tickets-web` (drive the dropdown now). `test-live` and `test-pipeline` do not build the
+  daemon when `KAGENT_NO_BUILD=1`. Every suite wrote screenshots to a literal `/tmp/kagent-*` path: now `tempfile.gettempdir()` (57 files); the media and
+  vision suites remove the fixture files they wrote.
+- Counts: `scripts/test-gate.sh` 25/25 (seconds); `cargo test -p kagent-core --test workflow checks_gate` 4 (new), `kagentd tickets::desk` 23 (2 new);
+  the whole gate on the final tree is in `plans/factory-PROGRESS.md` (3871 tests, 54 suites).
+- **Not verified:** the engine running the gate in a real desk build (the approval card for `scripts/gate.sh --fast` and the sandbox terms it needs to run `cargo`
+  and a browser: only fake scripts ran); the gate on a clone on another machine and without the wrapper; `format`. In a shared `/tmp` a name another program
+  makes meanwhile counts as a leak unless it is named in `KAGENT_GATE_SWEEP_IGNORE` (the final run named the other checkouts' `kagent-*` screenshot folders and
+  the `.tmp*` folders of their tests).

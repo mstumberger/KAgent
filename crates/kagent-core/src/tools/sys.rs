@@ -30,6 +30,12 @@ impl SystemInfo {
     }
 }
 
+impl Default for SystemInfo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub async fn system_snapshot() -> Value {
     let meminfo = read_trim("/proc/meminfo").await.unwrap_or_default();
     let mem = |key: &str| -> u64 {
@@ -139,6 +145,12 @@ impl ProcessList {
     }
 }
 
+impl Default for ProcessList {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct ProcArgs {
     view: Option<String>,
@@ -230,7 +242,7 @@ impl Tool for ProcessList {
             rows.push((s, cpu, cmdline));
         }
         match args.sort.as_deref().unwrap_or("cpu") {
-            "mem" => rows.sort_by(|a, b| b.0.rss_kib.cmp(&a.0.rss_kib)),
+            "mem" => rows.sort_by_key(|a| std::cmp::Reverse(a.0.rss_kib)),
             "pid" => rows.sort_by_key(|r| r.0.pid),
             _ => rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(b.0.rss_kib.cmp(&a.0.rss_kib))),
         }
@@ -277,6 +289,12 @@ impl ProcessSignal {
             .mutating(SideEffect::System, Risk::High)
             .destructive(),
         }
+    }
+}
+
+impl Default for ProcessSignal {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

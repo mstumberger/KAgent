@@ -9,11 +9,12 @@
   (nothing covers them), the stack is bounded;
 - the close button: only in the app window (?app), posts {mode: "hidden"} to /api/ui/window, absent in a browser tab and in the widget.
 Screenshots go to /tmp/kagent-settings-layout-shots/ (removed at the end of a clean run). Run from the repo root with KAGENT_DIST set to a build of web/."""
+import tempfile
 import asyncio, json, os, re, shutil, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, dd_open, dd_set, report
 
-SHOTS = "/tmp/kagent-settings-layout-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-settings-layout-shots"
 SIZES = [(2560, 1440), (1920, 1080), (1200, 820), (800, 600), (360, 640)]
 SECTIONS = re.findall(r'^\s{4}id: "([a-z-]+)"', open("web/src/settings/registry.ts").read(), re.M)
 LONG = "Warning: " + "withalongunbrokenwordthatkeepsgoing" * 5 + " and more text that has to wrap onto many lines of the bar " * 5

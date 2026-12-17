@@ -6,6 +6,7 @@ fetched. Checks: the Markets tab of Alerts (off message, the watchlist with pric
 their urgency, the filters, the evidence of an event with its sources as links) and Settings -> Markets (the switch, the boundary, the watchlist, the
 feeds with their terms and Test, the stock key, thresholds, the urgency table, delivery, the model switches). Dark and light at 1200x820, and 700x500; screenshots go to
 /tmp/kagent-v003-markets-web-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`) and the two port variables."""
+import tempfile
 import asyncio, json, re, sys, time, urllib.parse
 import picker_web_lib as lib
 import markets_holdings_web as hold
@@ -362,7 +363,7 @@ async def narrow(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-markets", "/tmp/kagent-v003-markets-web-shots") as env:
+    async with Env("kagent-markets", tempfile.gettempdir() + "/kagent-v003-markets-web-shots") as env:
         for theme in ("dark", "light"):
             await tab_checks(env, results, theme)
             await rules_checks(env, results, theme)

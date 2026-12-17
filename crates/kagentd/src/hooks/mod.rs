@@ -178,7 +178,7 @@ impl ToolHooks for HookHub {
         for hook in &hooks {
             let payload = payload(Event::PostToolUse, session_id, via, json!({ "tool": call.name, "input": redact_input(&call.input), "output": output, "isError": is_error, "durationMs": duration_ms }));
             if hook.r#async {
-                self.start_async(&hook, payload, session_id, true);
+                self.start_async(hook, payload, session_id, true);
                 continue;
             }
             context = after(context, self.teller.run(hook, &payload, session_id).await.or_allow().additional_context);

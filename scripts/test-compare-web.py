@@ -5,6 +5,7 @@ and nothing else), Stop, the card of check commands, cleanup, and that candidate
 narrow. The mock is a stand-in for the daemon's routes; the page's own checks only read what the mock answers.
 
 Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`); screenshots go to /tmp/kagent-v003-compare-shots/."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
@@ -269,7 +270,7 @@ async def checks_card(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-compare", "/tmp/kagent-v003-compare-shots") as env:
+    async with Env("kagent-compare", tempfile.gettempdir() + "/kagent-v003-compare-shots") as env:
         for theme in ("dark", "light"):
             await form_checks(env, results, theme)
             await facts_checks(env, results, theme)

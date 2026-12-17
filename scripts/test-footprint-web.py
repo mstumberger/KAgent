@@ -3,6 +3,7 @@
 (picker_web_lib.py; this suite adds `/api/footprint/growth` and `/api/footprint/sweep` through its `ROUTES` hook). Dark and light at
 1200x820, and 700x500; screenshots go to /tmp/kagent-v003-footprint-shots/. Run from the repo root with KAGENT_DIST set to a build of web/
 (`npx vite build --outDir <dir>`) and the two port variables (KAGENT_TEST_PORT, KAGENT_TEST_CDP)."""
+import tempfile
 import asyncio, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
@@ -118,7 +119,7 @@ async def survives_the_window(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-footprint", "/tmp/kagent-v003-footprint-shots") as env:
+    async with Env("kagent-footprint", tempfile.gettempdir() + "/kagent-v003-footprint-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
             await narrow(env, results, theme)

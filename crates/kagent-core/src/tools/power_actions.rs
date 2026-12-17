@@ -28,6 +28,12 @@ impl SystemPower {
     }
 }
 
+impl Default for SystemPower {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// argv for an action (pure, tested).
 pub fn power_argv(action: &str, minutes: u64) -> Option<Vec<String>> {
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();

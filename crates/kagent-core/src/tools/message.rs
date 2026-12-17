@@ -37,6 +37,12 @@ impl MessageTool {
     }
 }
 
+impl Default for MessageTool {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// What a session typed and did not send, and how many turns of the owner it had by then.
 struct Typed {
     app: String,

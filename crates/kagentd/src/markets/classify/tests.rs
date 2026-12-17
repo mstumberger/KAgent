@@ -28,7 +28,7 @@ fn the_prompt_holds_the_headline_and_the_fixed_types_and_nothing_else() {
 
 #[test]
 fn answers_are_read_tolerantly() {
-    let table: Vec<(&str, Option<(&str, Vec<&str>, &str, &str, &str, f64)>)> = vec![
+    let table: Vec<(&str, Option<Expected>)> = vec![
         ("{\"event_type\":\"hack\",\"assets\":[\"BTC\"],\"direction\":\"negative\",\"scope\":\"market\",\"novelty\":\"new\",\"confidence\":0.9}", Some(("hack", vec!["BTC"], "negative", "market", "new", 0.9))),
         ("```json\n{\"event_type\": \"Exchange Failure\", \"assets\": [\"$btc\", \"DOGE\"], \"direction\": \"Negative\", \"confidence\": \"0.7\"}\n```", Some(("exchange_failure", vec!["BTC"], "negative", "asset", "new", 0.7))),
         ("Sure! Here is the answer: {\"event_type\":\"made_up\",\"direction\":\"sideways\",\"scope\":\"galaxy\",\"novelty\":\"old\",\"confidence\":7}", Some(("other", vec![], "unclear", "asset", "new", 1.0))),
@@ -52,3 +52,5 @@ fn answers_are_read_tolerantly() {
         }
     }
 }
+
+type Expected<'a> = (&'a str, Vec<&'a str>, &'a str, &'a str, &'a str, f64);

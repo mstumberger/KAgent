@@ -272,7 +272,7 @@ async fn updates_of_every_kind_are_read_and_the_rest_is_left() {
     assert!(!shot.is_attachment() && shot.text.is_none() && !shot.photo.is_empty(), "a photo is read as an image (vision.md section 2), and its caption is not text");
     assert_eq!(shot.caption.as_deref(), Some("what is this?"));
     for update in [&text, &command, &callback, &voice, &photo] {
-        assert_eq!(update.message.is_some() || update.callback_query.is_some(), true, "a kind the bot uses");
+        assert!(update.message.is_some() || update.callback_query.is_some(), "a kind the bot uses");
     }
     for update in [&unsupported, &my_chat] {
         assert!(update.message.is_none() && update.callback_query.is_none(), "a kind the bot drops: {}", update.update_id);

@@ -38,6 +38,12 @@ impl Windows {
     }
 }
 
+impl Default for Windows {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// `_NET_CLIENT_LIST(WINDOW): window id # 0x4a00007, 0x5200003` -> ids.
 pub fn parse_client_list(out: &str) -> Vec<String> {
     out.split('#').nth(1).map(|ids| ids.split(',').map(|s| s.trim().to_string()).filter(|s| s.starts_with("0x")).collect()).unwrap_or_default()
@@ -212,6 +218,12 @@ impl Notify {
     }
 }
 
+impl Default for Notify {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for Notify {
     fn contract(&self) -> &ToolContract {
@@ -240,6 +252,12 @@ impl Open {
                 }}),
             ),
         }
+    }
+}
+
+impl Default for Open {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

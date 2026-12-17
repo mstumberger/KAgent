@@ -238,7 +238,7 @@ impl Ocr {
         }
         let gone = match what {
             "ocria" => [self.lit_dir(), self.loc.models.clone()].iter().all(|d| !d.exists() || std::fs::remove_dir_all(d).is_ok()),
-            _ => self.loc.tessdata.exists().then(|| std::fs::remove_dir_all(&self.loc.tessdata).is_ok()).unwrap_or(true),
+            _ => if self.loc.tessdata.exists() { std::fs::remove_dir_all(&self.loc.tessdata).is_ok() } else { true },
         };
         if !gone {
             return Err(Refusal::Conflict("the files could not be deleted: check the folder's rights".into()));

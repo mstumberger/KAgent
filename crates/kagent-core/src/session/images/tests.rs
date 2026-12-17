@@ -114,11 +114,11 @@ async fn an_image_round_trips_through_the_session_file_and_a_restart() {
     assert_eq!(msgs[0].images, vec![image.clone()]);
     let (bytes, mime) = again.image_file(&meta.id, &image.id).await.unwrap();
     assert_eq!((mime.as_str(), bytes.len() as u64), ("image/png", image.bytes));
-    assert_eq!(again.image_refs(&meta.id, &[image.id.clone()]).await.unwrap(), vec![image]);
+    assert_eq!(again.image_refs(&meta.id, std::slice::from_ref(&image.id)).await.unwrap(), vec![image]);
     // A message without images has no key.
     store.append(&meta.id, &[Message::user("plain")]).await.unwrap();
     let raw = std::fs::read_to_string(dir.path().join(format!("{}.jsonl", meta.id))).unwrap();
-    assert_eq!(raw.lines().last().unwrap().contains("images"), false, "empty is left out of the file");
+    assert!(!raw.lines().last().unwrap().contains("images"), "empty is left out of the file");
 }
 
 #[tokio::test]

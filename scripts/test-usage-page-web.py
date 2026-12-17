@@ -8,10 +8,11 @@ the limits now, the export of the table as shown (CSV and JSON: columns, content
 the daemon), the loading, empty and error states (and Retry). Dark and light, 1200x820 and 340x460. Screenshots go to
 /tmp/kagent-v003-usage-page-shots/. The page's clock is pinned to TODAY (the real day, or KAGENT_TEST_TODAY=YYYY-MM-DD) and the expected numbers are
 worked out from the fixture for that day, so the suite does not depend on the day it runs (a month boundary moves rows in and out of a range). Run from the repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
+import tempfile
 import asyncio, csv, datetime, io, json, os, sys
 from picker_web_lib import Env, calls, report
 
-SHOTS = "/tmp/kagent-v003-usage-page-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-v003-usage-page-shots"
 HASH = "&view=settings&section=usage"
 TODAY = datetime.date.fromisoformat(os.environ.get("KAGENT_TEST_TODAY") or datetime.date.today().isoformat())
 iso = lambda d: d.isoformat()
@@ -64,7 +65,7 @@ async def css_color(page, var):
 
 
 async def ready(page, what="the table"):
-    await page.until("!!document.querySelector('.up-table')", what)
+    await page.until("!!document.querySelector('.up-table:not([data-spend]):not([data-live])')", what)
 
 
 async def total(page, key="requests"):
@@ -94,10 +95,10 @@ async def page_checks(env, results, theme, w, h):
     results[f"{t}: the segments touch: each one starts where the one below it ends"] = abs(sorted(segs, key=lambda s: -s[3])[1][3] + sorted(segs, key=lambda s: -s[3])[1][2] - sorted(segs, key=lambda s: -s[3])[0][3]) < 0.01
     results[f"{t}: segments are drawn in the theme's colours (chat is --ice)"] = await page.js("getComputedStyle(document.querySelector('.up-seg.s-chat')).fill") == await css_color(page, "--ice")
     results[f"{t}: the legend names the five sources"] = await page.js("[...document.querySelectorAll('.up-legend li')].map(l => l.textContent).join()") == "Chat,Voice,Subagents,Tasks,Other"
-    results[f"{t}: the table has a row for each provider and model, the busiest first, and a total row"] = await page.js("[...document.querySelectorAll('.up-table tbody tr')].map(r => r.dataset.provider + '/' + r.dataset.model).join('|')") == "Google Gemini/gemini-3.8-flash|Ollama/qwen2.5:7b|Anthropic/claude-opus-4-6|Total/"
-    results[f"{t}: and the columns: requests, tokens, cost and the five sources"] = await page.js("[...document.querySelectorAll('.up-table thead th')].map(h => h.textContent).join()") == "Provider,Model,Requests,Input,Output,Cost,Chat,Voice,Subagents,Tasks,Other"
-    results[f"{t}: Gemini's row counts its chat and task requests apart"] = await page.js("(() => { const r = document.querySelector('.up-table tr[data-provider=\"Google Gemini\"]'); return r.querySelector('[data-col=requests]').textContent === '19' && r.querySelector('[data-col=chat]').textContent === '15' && r.querySelector('[data-col=task]').textContent === '4' && r.querySelector('[data-col=costUsd]').textContent === ''; })()")
-    results[f"{t}: the cost shows only where it was reported"] = await page.js("document.querySelector('.up-table tr[data-provider=Anthropic] [data-col=costUsd]').textContent") == "$0.50"
+    results[f"{t}: the table has a row for each provider and model, the busiest first, and a total row"] = await page.js("[...document.querySelectorAll('.up-table:not([data-spend]):not([data-live]) tbody tr')].map(r => r.dataset.provider + '/' + r.dataset.model).join('|')") == "Google Gemini/gemini-3.8-flash|Ollama/qwen2.5:7b|Anthropic/claude-opus-4-6|Total/"
+    results[f"{t}: and the columns: requests, tokens, cost and the five sources"] = await page.js("[...document.querySelectorAll('.up-table:not([data-spend]):not([data-live]) thead th')].map(h => h.textContent).join()") == "Provider,Model,Requests,Input,Output,Cost,Chat,Voice,Subagents,Tasks,Other"
+    results[f"{t}: Gemini's row counts its chat and task requests apart"] = await page.js("(() => { const r = document.querySelector('.up-table:not([data-spend]):not([data-live]) tr[data-provider=\"Google Gemini\"]'); return r.querySelector('[data-col=requests]').textContent === '19' && r.querySelector('[data-col=chat]').textContent === '15' && r.querySelector('[data-col=task]').textContent === '4' && r.querySelector('[data-col=costUsd]').textContent === ''; })()")
+    results[f"{t}: the cost shows only where it was reported"] = await page.js("document.querySelector('.up-table:not([data-spend]):not([data-live]) tr[data-provider=Anthropic] [data-col=costUsd]').textContent") == "$0.50"
     await page.shot(f"usage-page-7d-{theme}-{w}x{h}")
     await page.js("document.querySelector('[data-metric=tokens]').click()")
     await asyncio.sleep(0.2)
@@ -121,7 +122,7 @@ async def page_checks(env, results, theme, w, h):
     in_month = [r for r in ROWS if r["day"][:7] == month]
     top = max(groups(in_month).items(), key=lambda kv: kv[1])[0][0]
     results[f"{t}: a picked month reads that month and shows its days"] = REPORT_CALLS()[-1] == f"GET /api/usage/report {FIRST_OF_LAST.isoformat()} {(FIRST_OF_LAST.replace(day=LAST_MONTH_DAYS)).isoformat()}" and await total(page) == f"{sum(r['requests'] for r in in_month)} requests"
-    results[f"{t}: a credential's row is the provider's name with its key's name"] = await page.js("document.querySelector('.up-table tbody tr').dataset.provider") == top
+    results[f"{t}: a credential's row is the provider's name with its key's name"] = await page.js("document.querySelector('.up-table:not([data-spend]):not([data-live]) tbody tr').dataset.provider") == top
     await page.shot(f"usage-page-month-{theme}-{w}x{h}")
     # Limits now.
     results[f"{t}: the limits now are the bars of the providers that have one"] = await page.js("(() => { const s = document.querySelector('.up-limits[data-provider=gemini]'); return !!s && s.querySelectorAll('.uc-limit').length === 1 && s.textContent.includes('Requests per day'); })()")
@@ -163,13 +164,13 @@ async def state_checks(env, results, theme, w, h):
     t = f"{theme} {w}x{h}"
     await env.open(theme, ready=".ui-section-head", hash=HASH, init=INIT, report=ROWS, usage=USAGE, report_delay=1.2)
     await page.until("!!document.querySelector('[data-state=loading]')", "the loading line")
-    results[f"{t}: while the report is read the page says so and shows no table"] = await page.js("document.querySelector('[data-state=loading]').textContent") == "Reading the usage..." and await page.js("!document.querySelector('.up-table') && !document.querySelector('.up-chart')")
+    results[f"{t}: while the report is read the page says so and shows no table"] = await page.js("document.querySelector('[data-state=loading]').textContent") == "Reading the usage..." and await page.js("!document.querySelector('.up-table:not([data-spend]):not([data-live])') && !document.querySelector('.up-chart')")
     await page.shot(f"usage-page-loading-{theme}-{w}x{h}")
     await ready(page, "the table after the delay")
     results[f"{t}: and the line is gone when the answer comes"] = await page.js("!document.querySelector('[data-state=loading]')")
     await env.open(theme, ready=".ui-section-head", hash=HASH, init=INIT, report=[], usage={"providers": []})
     await page.until("!!document.querySelector('[data-state=empty]')", "the empty state")
-    results[f"{t}: an empty range says nothing was used, with no chart and no table"] = "Nothing used in this range yet." in await page.js("document.querySelector('[data-state=empty]').textContent") and await page.js("!document.querySelector('.up-chart') && !document.querySelector('.up-table')")
+    results[f"{t}: an empty range says nothing was used, with no chart and no table"] = "Nothing used in this range yet." in await page.js("document.querySelector('[data-state=empty]').textContent") and await page.js("!document.querySelector('.up-chart') && !document.querySelector('.up-table:not([data-spend]):not([data-live])')")
     results[f"{t}: and the export buttons are off"] = await page.js("document.querySelector('[data-export=csv]').disabled && document.querySelector('[data-export=json]').disabled")
     results[f"{t}: with no limit known, the limits card says so"] = await page.js("document.querySelector('[data-limits=none]').textContent.includes('No provider has said a limit yet')")
     await page.shot(f"usage-page-empty-{theme}-{w}x{h}")

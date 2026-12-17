@@ -30,7 +30,8 @@ fn repo(w: &Wf) {
 }
 
 /// A plan whose tasks have these write-sets and actions: (id, depends_on, may_change, actions).
-fn planned(tasks: &[(&str, &[&str], &[&str], Option<&[&str]>)]) -> Step {
+type PlannedTask<'a> = (&'a str, &'a [&'a str], &'a [&'a str], Option<&'a [&'a str]>);
+fn planned(tasks: &[PlannedTask]) -> Step {
     let items: Vec<Value> = tasks
         .iter()
         .map(|(id, deps, set, actions)| {

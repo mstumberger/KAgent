@@ -151,6 +151,8 @@
 .rn-check-results { margin-top: 4px; font-size: 12.5px; }
 .rn-check-results summary { cursor: pointer; color: var(--dim); }
 .rn-check-argv-line { display: block; overflow-wrap: anywhere; color: var(--dim); }
+.rn-check-lines { margin: 4px 0; padding-left: 16px; list-style: none; font-size: 12px; }
+.rn-check-lines code { overflow-wrap: anywhere; white-space: pre-wrap; color: var(--dim); }
 .rn-check-outcome[data-outcome="passed"] { color: var(--ok); }
 .rn-check-outcome:not([data-outcome="passed"]) { color: var(--bad); }
 .rn-check-changed { color: var(--signal); }
