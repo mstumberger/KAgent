@@ -126,8 +126,12 @@ impl Reducer {
     pub fn feed(&mut self, ev: &SseEvent, deltas: &mpsc::UnboundedSender<ModelDelta>) {
         let Ok(v) = serde_json::from_str::<Value>(&ev.data) else { return };
         if let Some(u) = v.get("usage").filter(|u| !u.is_null()) {
-            self.usage.input_tokens = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-            self.usage.output_tokens = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let n = |path: &str| u.pointer(path).and_then(Value::as_u64);
+            self.usage.input_tokens = n("/prompt_tokens").unwrap_or(0);
+            self.usage.output_tokens = n("/completion_tokens").unwrap_or(0);
+            // The cached part of the prompt (DeepSeek names it apart) and the reasoning part of the output (context.md section 4.1).
+            self.usage.cache_read_tokens = n("/prompt_tokens_details/cached_tokens").or_else(|| n("/prompt_cache_hit_tokens")).unwrap_or(0);
+            self.usage.reasoning_tokens = n("/completion_tokens_details/reasoning_tokens").unwrap_or(0);
             super::read_cost(u, &mut self.usage);
         }
         let Some(choice) = v.get("choices").and_then(|c| c.get(0)) else { return };
@@ -280,6 +284,24 @@ mod tests {
         assert_eq!(out.tool_calls.len(), 1);
         assert_eq!(out.tool_calls[0].id, "call_1");
         assert_eq!(out.tool_calls[0].input, json!({"a": 1, "b": 2}));
+    }
+
+    #[test]
+    fn the_cached_prompt_and_the_reasoning_are_read() {
+        let usage = |data: &str| {
+            let mut r = Reducer::new();
+            let (tx, _rx) = mpsc::unbounded_channel();
+            r.feed(&SseEvent { event: None, data: data.into() }, &tx);
+            r.finish().usage
+        };
+        // FIXTURE: from documentation, not recorded (OpenAI's usage details).
+        let u = usage(r#"{"choices":[],"usage":{"prompt_tokens":2006,"completion_tokens":300,"prompt_tokens_details":{"cached_tokens":1920},"completion_tokens_details":{"reasoning_tokens":256}}}"#);
+        assert_eq!((u.input_tokens, u.cache_read_tokens, u.output_tokens, u.reasoning_tokens), (2006, 1920, 300, 256));
+        // FIXTURE: from documentation, not recorded (DeepSeek names the cache hits apart; `prompt_tokens` holds both).
+        let u = usage(r#"{"choices":[],"usage":{"prompt_tokens":150228,"completion_tokens":21,"prompt_cache_hit_tokens":150016,"prompt_cache_miss_tokens":212}}"#);
+        assert_eq!((u.input_tokens, u.cache_read_tokens), (150_228, 150_016));
+        let u = usage(r#"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}"#);
+        assert_eq!((u.cache_read_tokens, u.reasoning_tokens), (0, 0), "nothing said, nothing counted");
     }
 
     #[test]

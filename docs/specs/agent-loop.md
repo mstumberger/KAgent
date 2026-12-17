@@ -328,7 +328,7 @@ request the loop drains it and stores what it drained as ONE message: role `user
 - Each kind has a cooldown (in model requests of the session): a second note of the
   same kind inside it waits.
 
-### C.2 The five kinds
+### C.2 The six kinds
 
 | Kind | Source | Text | Cooldown |
 |---|---|---|---|
@@ -337,6 +337,7 @@ request the loop drains it and stores what it drained as ONE message: role `user
 | `file` | the file tools remember the mtime of what a session read (`tools/seen.rs`); checked at every model request | `<path> changed on disk since you read it. Read it again before you edit it.` | per path, 3 requests |
 | `todo` | the loop counts tool calls since the last `todo_write` of the session | `Your todo list has <n> open items: <first 5>. Update it with todo_write.` after 8 calls with items open | 10 calls |
 | `brain` | the first request after the model of the session changed | `The Brain is now <model id>.` | 0 |
+| `clash` | a call of a parent that names a file a running child of that session touched (`Agent::live_start`, `children::clash`; context.md section 5) | `A running subagent "<title>" (agent <id>) touched <path> too: its version may replace yours, or yours its. Wait for it with agent_wait, or stop it with agent_stop, before you read or change that file again.` | per path, 10 requests |
 
 `file` checks happen at a turn's first request ("when a turn resumes") and at every other
 request, so an edit that the model plans after a read sees the note before it runs. The
@@ -377,6 +378,10 @@ D declares a small core set and lets the model find the rest.
   conversation (D.2), then the groups the latest owner message **hints** (`context::hinted_groups`: the words of before,
   and, added with D, words for the services, web, kernel, system, hardware, memory, files and skills groups and for
   tickets; hinted groups count as found for that request). The window cut (`budget_tools`) is applied after that, as before.
+  The hint is the latest **owner** message (text, voice, Telegram, a task's prompt), never a report of a subagent or a
+  background task; a session with no owner message takes its latest user message (`agent::declare::hint_of`, context.md
+  section 4.4: "[Task bg_... finished]" and "Open questions:" of child reports declared whole groups in most requests of the
+  VST session and broke the provider's prompt cache).
   The system prompt says so (D.5).
 - The live voice model keeps its own fixed set (`voice.md` section 6); `tools.declare` does not touch it, and `tool_search`
   is not offered to it.
@@ -539,9 +544,6 @@ conversation's own state**, never by asking the model to remember:
 # Where it is
 Goal: <the owner's words that started the work, cut at 300 characters>
 Latest request: <the newest owner message, when it is another one>
-## Done
-1. read_file /etc/fstab: ok - <first 80 characters of the result>
-2. package search nginx: error - <...>
 ## In progress
 - <todo items that are in_progress>
 ## Left
@@ -550,6 +552,9 @@ Latest request: <the newest owner message, when it is another one>
 - <the notes the model added, oldest first>
 ## Files touched
 - /path/a (edit_file), /path/b (write_file)
+## Done
+1. read_file /etc/fstab: ok - <first 80 characters of the result>
+2. package search nginx: error - <...>
 ```
 
 - **Goal**: `SessionMeta.task.goal`, set when the file is first made: the owner message of the turn that made it. Never
@@ -559,12 +564,18 @@ Latest request: <the newest owner message, when it is another one>
   80 characters of the result. Only the last 40 lines; older ones become "N earlier steps not listed".
 - **In progress / Left**: the session's todo list. A todo list that is all done leaves "In progress" and "Left" as "(nothing
   open)".
-- **Decisions and notes**: `SessionMeta.task.notes`, added by `todo_write` (E.4). At most 20, 300 characters each.
-- **Files touched**: the `path` of `write_file` and `edit_file` calls that succeeded (at most 30).
+- **Decisions and notes**: `SessionMeta.task.notes`, added by `todo_write` (E.4). At most 20, 300 characters each. A note whose
+  first 40 letters and digits are those of a note already kept replaces it (context.md section 4.5): the VST session kept the
+  same sentence twice.
+- **Files touched**: the `path` of `write_file` and `edit_file` calls that succeeded, at most 30, the newest first (a path
+  written again moves to the front).
 - The text is redacted before it is written: the daemon's redactor (the token guard) and the secret markers of
   `kagent_core::secrets` (the rules of the memory guard: an API key, a token, a password with its value, a key block, a
-  long key-like run) are replaced by `[removed]`. The file never holds a secret (tested with a secret in a tool result).
-- The file is at most 6000 characters; "Done" gives way first.
+  long key-like run) are replaced by `[removed]`. The file never holds a secret (tested with a secret in a tool result). A file
+  path is checked one segment at a time: `/home/me/Source/Synthesis/KickEngine.cpp` is a path, not a key (context.md section 4.5;
+  every file of the VST session read `[removed]`).
+- The file is at most 6000 characters: the oldest steps give way first, then the oldest notes; the open items, the notes and the
+  files stay (the sections are ordered for that, context.md section 4.5).
 
 ### E.2 When it is made, kept and removed
 
@@ -581,12 +592,15 @@ The file's text is given as a **note of the daemon** (section C: `NoteKind::Task
 replaces a waiting one):
 
 > `Where the work stands, from your task file (the summary above may be shorter). Do not redo a step listed as done.`
-> followed by the file's text, cut at 3000 characters.
+> followed by the file's text, rendered for 3000 characters (the same order as the file: open items, notes, files, the newest
+> steps).
 
 - at the **first request after a compaction** (the summary changed), and
 - at the **first request of a turn** in a session that has a file (a continued turn, after a restart too).
 
-It is not repeated at every request. Compaction drops notes as before (the file has the content).
+It is not repeated at every request, **nor while a copy of it is in the stored messages the next request carries** (those after
+the summary; context.md section 4.5: the VST session carried 13 copies). Compaction drops notes as before (the file has the
+content).
 
 ### E.4 Notes: `todo_write` with `note`
 
@@ -645,7 +659,9 @@ a workflow step fails its worker with the same words.
 
 - **`agent_run`**: `prompt` stays the goal (one text or lines), and the new fields are `known` (lines, each may end
   `(source: ...)`), `done_when` (lines), `constraints` (lines), `budget_calls` and `budget_minutes`. The tool's description
-  lists the fields, so the Brain fills them. Profile `explore` and the others are unchanged.
+  lists the fields, so the Brain fills them. Profile `explore` and the others are unchanged. `budget_calls` is also the job's
+  request limit (`budget_calls + 1`, clamped to 1..=80; context.md section 5): before, the brief said 150 while the profile
+  stopped the child at 25.
 - **A workflow Worker** (`workflow/prompts.rs`): the planner, the implementer and the reviewer prompts are built with
   `Brief`: the goal is the run's goal and the task; "known" is the dependencies' summaries, the reviewer's findings and the
   restart notice; "done when" is the task's `done_when` lines (the planner's: "the plan is ONE fenced json block in this

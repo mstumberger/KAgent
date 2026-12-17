@@ -14,6 +14,7 @@ pub mod artifacts;
 pub mod images;
 pub mod imported;
 pub mod last_turn;
+pub mod tokens;
 mod atomic;
 
 pub use atomic::write_atomic;
@@ -111,6 +112,9 @@ pub struct SessionMeta {
     /// How the last turn ended (api.md section 21); `None` until a turn has run. Not a message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_turn: Option<last_turn::LastTurn>,
+    /// What the conversation's model requests used, summed (context.md section 2); `None` until one was answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<tokens::TokenTotals>,
 }
 
 /// The state of a task file that is not in the messages: the goal in the owner's words, where the work began, and the notes the
@@ -153,6 +157,7 @@ impl SessionMeta {
             task: None,
             record_for_tests: false,
             last_turn: None,
+            tokens: None,
         }
     }
 }

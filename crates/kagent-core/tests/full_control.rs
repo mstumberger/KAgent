@@ -1,0 +1,226 @@
+//! Full control (full-control.md section 2.1): a destructive call confined to the
+//! conversation's project folder runs without a card in `full`; the same call outside
+//! the folder, in another mode, or without a project still asks. The rig is the one of
+//! `common/`, with a stand-in for the shell tool that runs nothing.
+
+mod common;
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use tokio::sync::broadcast;
+
+use kagent_core::agent::{Agent, AgentDeps, SendOutcome, TurnOpts, TurnResult};
+use kagent_core::model::ModelResponse;
+use kagent_core::permission::{PermissionBroker, PermissionEngine, PermissionMode};
+use kagent_core::protocol::{AgentEvent, ToolCall, TurnStatus, Via};
+use kagent_core::session::SessionStore;
+use kagent_core::tool::{Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, ToolRegistry};
+
+/// A stand-in for the shell tool: destructive, records the command, runs nothing.
+struct ShellProbe {
+    contract: ToolContract,
+    spans: Arc<Mutex<Vec<String>>>,
+}
+
+impl ShellProbe {
+    fn new(spans: Arc<Mutex<Vec<String>>>) -> Self {
+        Self {
+            contract: ToolContract::read_only(
+                "shell",
+                "probe",
+                json!({"type": "object", "properties": {"command": {"type": "string"}, "cwd": {"type": "string"}}}),
+            )
+            .mutating(SideEffect::System, Risk::Medium)
+            .destructive(),
+            spans,
+        }
+    }
+}
+
+#[async_trait]
+impl Tool for ShellProbe {
+    fn contract(&self) -> &ToolContract {
+        &self.contract
+    }
+
+    async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        let command = input.get("command").and_then(Value::as_str).unwrap_or_default().to_string();
+        self.spans.lock().unwrap().push(command);
+        Ok(ToolOutput::ok("ran"))
+    }
+}
+
+struct Rig {
+    agent: Arc<Agent>,
+    store: SessionStore,
+    broker: Arc<PermissionBroker>,
+    events: broadcast::Receiver<AgentEvent>,
+    session: String,
+    spans: Arc<Mutex<Vec<String>>>,
+    _dir: tempfile::TempDir,
+}
+
+/// A session with the probe, a scripted model and `mode`; `project` is the folder the
+/// session is attached to (S42), `None` leaves the session without one.
+async fn rig(mode: PermissionMode, project: Option<&Path>, responses: Vec<ModelResponse>) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let project = project.map(Path::to_path_buf).unwrap_or_else(|| dir.path().join("app"));
+    std::fs::create_dir_all(&project).unwrap();
+    let store = SessionStore::new(dir.path().join("sessions")).unwrap();
+    let session = store.create("t").await.unwrap().id;
+    let (etx, erx) = broadcast::channel(256);
+    let spans = Arc::new(Mutex::new(Vec::new()));
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(ShellProbe::new(spans.clone())));
+    let model = common::ScriptedModel::new(responses);
+    let cfg = common::config();
+    let agent = Agent::new(AgentDeps {
+        services: None,
+        hooks: None,
+        audit: None,
+        model: Arc::new(model.clone()),
+        tools: Arc::new(tools),
+        permissions: Arc::new(PermissionEngine::new(mode, vec![])),
+        broker: PermissionBroker::new(etx.clone(), Duration::from_secs(30)),
+        store: store.clone(),
+        events: etx,
+        config: Arc::new(move |_| cfg.clone()),
+        on_rules_changed: None,
+    });
+    let mut meta = store.meta(&session).await.unwrap();
+    meta.project = Some(project.to_string_lossy().to_string());
+    store.save_meta(&meta).await.unwrap();
+    Rig { broker: agent.broker().clone(), agent, store, events: erx, session, spans, _dir: dir }
+}
+
+fn calls(input: Value) -> ModelResponse {
+    ModelResponse { tool_calls: vec![ToolCall { id: "c1".into(), name: "shell".into(), input }], ..Default::default() }
+}
+
+fn says(text: &str) -> ModelResponse {
+    ModelResponse { text: text.into(), ..Default::default() }
+}
+
+/// Run one turn and wait for it; also what it emitted.
+async fn turn(r: &Rig, text: &str) -> (TurnResult, Vec<AgentEvent>) {
+    let mut events = r.events.resubscribe();
+    let outcome = r.agent.send_with(&r.session, text.into(), Via::Text, TurnOpts::default()).await.unwrap();
+    let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
+    let result = handle.wait().await;
+    let mut emitted = Vec::new();
+    while let Ok(ev) = events.try_recv() {
+        emitted.push(ev);
+    }
+    (result, emitted)
+}
+
+/// The next approval card, with a deadline.
+async fn next_card(events: &mut broadcast::Receiver<AgentEvent>) -> kagent_core::permission::ApprovalRequest {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let AgentEvent::ApprovalRequested(request) = events.recv().await.expect("event channel open") {
+                break request;
+            }
+        }
+    })
+    .await
+    .expect("the card was raised")
+}
+
+#[tokio::test]
+async fn a_destructive_call_confined_to_the_project_runs_in_full_without_a_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Schranz");
+    std::fs::create_dir_all(project.join("build-linux")).unwrap();
+    let command = format!("cd {}/build-linux && rm -rf * && cmake ..", project.display());
+    let r = rig(PermissionMode::Full, Some(&project), vec![calls(json!({"command": command.clone(), "cwd": format!("{}/build-linux", project.display())})), says("done")]).await;
+    let (result, emitted) = turn(&r, "rebuild").await;
+    assert_eq!(result.status, TurnStatus::Completed, "{:?}", result.error);
+    assert!(!emitted.iter().any(|e| matches!(e, AgentEvent::ApprovalRequested(_))), "no card: {emitted:?}");
+    assert_eq!(*r.spans.lock().unwrap(), vec![command], "the build ran");
+    assert!(r.broker.pending().is_empty());
+}
+
+#[tokio::test]
+async fn the_same_call_asks_outside_the_project_in_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Schranz");
+    std::fs::create_dir_all(&project).unwrap();
+    let r = rig(PermissionMode::Full, Some(&project), vec![calls(json!({"command": "rm -rf /tmp/x", "cwd": project.display().to_string()})), says("ok")]).await;
+    let mut events = r.events.resubscribe();
+    let outcome = r.agent.send_with(&r.session, "clean".into(), Via::Text, TurnOpts::default()).await.unwrap();
+    let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
+    let card = next_card(&mut events).await;
+    assert_eq!((card.tool.as_str(), card.destructive), ("shell", true));
+    assert!(r.broker.resolve(&card.request_id, kagent_core::permission::ApprovalDecision::Deny { reason: Some("no".into()) }, kagent_core::permission::ApprovalVia::Click));
+    let result = handle.wait().await;
+    assert_eq!(result.status, TurnStatus::Completed, "{:?}", result.error);
+    assert!(r.spans.lock().unwrap().is_empty(), "nothing ran");
+}
+
+#[tokio::test]
+async fn the_same_call_asks_in_ask_mode_even_inside_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Schranz");
+    std::fs::create_dir_all(&project).unwrap();
+    let command = format!("rm -rf *");
+    let r = rig(PermissionMode::Ask, Some(&project), vec![calls(json!({"command": command, "cwd": project.display().to_string()})), says("ok")]).await;
+    let mut events = r.events.resubscribe();
+    let outcome = r.agent.send_with(&r.session, "clean".into(), Via::Text, TurnOpts::default()).await.unwrap();
+    let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
+    let card = next_card(&mut events).await;
+    assert!(r.broker.resolve(&card.request_id, kagent_core::permission::ApprovalDecision::Deny { reason: Some("no".into()) }, kagent_core::permission::ApprovalVia::Click));
+    let result = handle.wait().await;
+    assert_eq!(result.status, TurnStatus::Completed, "{:?}", result.error);
+    assert!(r.spans.lock().unwrap().is_empty(), "nothing ran in ask mode");
+}
+
+#[tokio::test]
+async fn a_call_without_a_project_asks_in_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(PermissionMode::Full, Some(&dir.path().join("unused")), vec![calls(json!({"command": "rm -rf *"})), says("ok")]).await;
+    // Take the project away: the session meta of a conversation started without one.
+    let mut meta = r.store.meta(&r.session).await.unwrap();
+    meta.project = None;
+    r.store.save_meta(&meta).await.unwrap();
+    let mut events = r.events.resubscribe();
+    let outcome = r.agent.send_with(&r.session, "clean".into(), Via::Text, TurnOpts::default()).await.unwrap();
+    let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
+    let card = next_card(&mut events).await;
+    assert_eq!(card.tool.as_str(), "shell");
+    assert!(r.broker.resolve(&card.request_id, kagent_core::permission::ApprovalDecision::Deny { reason: None }, kagent_core::permission::ApprovalVia::Click));
+    let result = handle.wait().await;
+    assert_eq!(result.status, TurnStatus::Completed, "{:?}", result.error);
+    assert!(r.spans.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_subagent_without_a_project_uses_its_parents_in_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Schranz");
+    std::fs::create_dir_all(project.join("build-linux")).unwrap();
+    let command = "rm -rf *";
+    let r = rig(PermissionMode::Full, Some(&project), vec![calls(json!({"command": command, "cwd": format!("{}/build-linux", project.display())})), says("done")]).await;
+    // A child session made before the folder was attached: no project of its own, the
+    // parent's is the one that counts (full-control.md section 2.1).
+    let child = r.store.create("child").await.unwrap().id;
+    let mut meta = r.store.meta(&child).await.unwrap();
+    meta.project = None;
+    meta.parent = Some(r.session.clone());
+    r.store.save_meta(&meta).await.unwrap();
+    let mut events = r.events.resubscribe();
+    let outcome = r.agent.send_with(&child, "clean".into(), Via::Text, TurnOpts::default()).await.unwrap();
+    let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
+    let result = handle.wait().await;
+    assert_eq!(result.status, TurnStatus::Completed, "{:?}", result.error);
+    let mut emitted = Vec::new();
+    while let Ok(ev) = events.try_recv() {
+        emitted.push(ev);
+    }
+    assert!(!emitted.iter().any(|e| matches!(e, AgentEvent::ApprovalRequested(_))), "no card for the child: {emitted:?}");
+    assert_eq!(*r.spans.lock().unwrap(), vec![command.to_string()], "the child's build ran");
+}

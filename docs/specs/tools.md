@@ -228,6 +228,11 @@ Only paths under `$HOME` (after canonicalize). Previous content saved in the cha
 journal. System paths -> error "use edit_file with a root path from the allowlist".
 rule_key `write <canonical path>`.
 
+### write (MUT, risk medium; v0.0.3)
+The write of `write_file` under the name Claude Code's models use: `{content (required),
+path or file_path, mode: enum [overwrite, append, create]}`. Everything else, the
+assessment, the undo and the change record, as `write_file`.
+
 ### edit_file (MUT; PRIV for root paths; S8)
 `{path (required), old (required, exact string, must occur once), new (required)}`.
 Home paths: direct, backup in journal. Root paths only if in the priv `write_file`
@@ -241,8 +246,12 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
 {"type":"object","required":["command"],"properties":{
  "command":{"type":"string","description":"bash command line"},
  "cwd":{"type":"string"},
- "sudo":{"type":"boolean","description":"run as root (always asks)"}}}
+ "sudo":{"type":"boolean","description":"run as root (always asks)"},
+ "background":{"type":"boolean","description":"true: run it in the background; the answer is {taskId, outputFile} at once"},
+ "timeout_ms":{"type":"integer","description":"how long the command may run, in milliseconds: default 30000, at most 120000; longer work goes in the background"}}}
 ```
+- `timeout_ms` is advertised since `context.md` section 5: the loop always read it, but a model could not know it existed, and every
+  `sleep 30` of the VST session ran into the 30 s default. A wait for a background task is `task_output {wait_sec}`.
 - Runs `bash -c <command>`. With `sudo: true` the command goes to the root helper's
   `shell_root` as one string (`priv-ops.md` section 7): the helper runs it only while the
   owner's gate file `/etc/kagent/allow-root-shell` exists (only root creates it; there is
@@ -621,6 +630,16 @@ Rules, protected keys and the voice side: `voice-control.md`.
 |---|---|---|---|
 | `settings` | `get`, `models`: RO. `set`: MUT, risk medium, `always_ask`, never rememberable (a call that is refused for its keys is RO: it says why, without a card) | `{action: enum [get, models, set], key?: string (get), changes?: {<dotted key>: value} (set, 1 to 8 keys)}` | `get`: the settings as JSON (secrets `"<set>"` or `"<empty>"`), or the value at `key`. `models`: per provider its enabled models as `ref`, roles and the jobs they hold, and `voices` of the live model's template; no keys. `set`: one patch through the function of `PUT /api/settings`, all or none; result `{changed: [{key, old, new}], notes}`. Card: `change setting <key> from <old> to <new>` (joined with "; "). Protected keys, an unknown key (the 3 nearest are named) and a voice not of the template are errors |
 
+## 19b. ask_owner (group `agent`)
+
+The card asks the owner and waits for the answer, as ZCode's interactive question
+window does (AskUserQuestion): use it only when the agent is genuinely blocked on a
+decision that is the owner's to make.
+
+| Tool | Assess | Input | What |
+|---|---|---|---|
+| `ask_owner` | RO-equivalent (no approval of its own; works in read-only and plan mode; the card waits up to 60 min) | `{questions: [{question: string, header: string (<= 12 chars), options: [{label: string, description?: string, preview?: string}] (2 to 4), multiSelect?: boolean (default false)}] (1 to 4)}` | One card, kind `question`, title "Ask owner", reason "The agent asks you a question and waits for your answer." Every option is a button; `multiSelect` toggles several; a free answer is typed in "Other". Answered by a click (or, for one single-choice question, by saying its number or label in a voice session: a plain yes does not answer it, "no" dismisses it). The result of the call is the answer: `{"answers": {<question>: <label> or [<labels>]}}`; dismissed or timed out: `the owner did not answer (<reason>); go on without it`. Never remembered, never forwarded to Telegram (a question is answered on the desktop only). Audit: kind `approval`, tool `ask_owner`, decision `answer` or `deny` |
+
 ## 20. Web (group `web`; S30)
 
 Guards, extraction and engines: `web.md`. Both are read-only with side effect
@@ -641,8 +660,8 @@ Profiles, completion notifications and limits: `agents.md`.
 
 | Tool | Assess | Input | What |
 |---|---|---|---|
-| `agent_run` | MUT, risk low, no approval | `{description: string (<= 80), prompt: string or an array of lines (the schema says `anyOf`), profile?: string (default "general"), model?: a model ref the providers know (`<providerId>::<modelId>`), else an error and no subagent, background?: boolean (default true)}` | starts a child session (`origin: subagent`, parent = this session) running the prompt with the profile's model and tool groups. Returns `agentId` and `running` or `queued`. `background: false` waits up to 120 s, then keeps running in the background and returns. Because it is MUT, a planning session cannot start a subagent |
-| `agent_wait` | RO | `{ids: string[] (<= 8), timeout_sec?: 0..120 (default 60)}` | output (<= 6000 chars each) and state of the named agents when they finish or the time is up |
+| `agent_run` | MUT, risk low, no approval | `{description: string (<= 80), prompt: string or an array of lines (the schema says `anyOf`), profile?: string (default "general"), model?: a model ref the providers know (`<providerId>::<modelId>`), else an error and no subagent, background?: boolean (default true); with the brief of `agent-loop.md` F: `done_when` (needed), `known`, `constraints`, `budget_calls`, `budget_minutes`}` | starts a child session (`origin: subagent`, parent = this session) running the prompt with the profile's model and tool groups. A call and profile that name no model take the parent conversation's, when it can answer (`agents.md` section 2, context.md section 5). `budget_calls` is the job's request limit + 1. Returns `agentId` and `running` or `queued`. `background: false` waits up to 120 s, then keeps running in the background and returns. Because it is MUT, a planning session cannot start a subagent |
+| `agent_wait` | RO | `{ids: string[] (<= 8), timeout_sec?: 0..120 (default 60)}` | output (<= 6000 chars each) and state of the named agents when they finish or the time is up. No ids: only the children that have not reported yet are waited for; one that reported gets one line ("reported earlier"), its id gives the whole answer again (context.md section 4.6) |
 | `agent_stop` | MUT, risk low, no approval | `{id: string}` | cancels the child's running turn |
 | `agent_list` | RO | `{}` | children of this session: id, profile, state, duration |
 | `agent_tell` | MUT, risk low, `always_ask` | `{id?: string, name?: part of the name of its job, text: string (<= 2000), interrupt?: boolean (default false)}` | the owner's message to a running child of this session (`steering.md`): read at its next model request as `[from the owner] ...` (it keeps going), or with `interrupt` after its current request or command is cancelled, and the session resumes with the message first. "Told \"<job>\": it will see it at its next step." Only the main agent has it: a subagent is refused (depth rule), another session's child is `not_done`. Never an approval |

@@ -78,7 +78,7 @@ async def main():
             async def open_page(theme, query="", remember=None, **cfg):
                 reset(**cfg)
                 await page.send("Page.navigate", url="about:blank")
-                mem = (f"localStorage.setItem('kagent.picker', {json.dumps(json.dumps(remember))});" if remember else "localStorage.removeItem('kagent.picker');") + "localStorage.removeItem('kagent.chooser.recent');"
+                mem = (f"localStorage.setItem('kagent.picker', {json.dumps(json.dumps(remember))});" if remember else "localStorage.removeItem('kagent.picker');") + "localStorage.removeItem('kagent.chooser.recent');localStorage.removeItem('kagent.draft');"
                 await page.send("Page.addScriptToEvaluateOnNewDocument", source=f"try {{ localStorage.setItem('kagent.theme','{theme}'); {mem} }} catch (e) {{}}")
                 configure(**cfg)
                 await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/{query}#ticket=abc123")
@@ -103,7 +103,7 @@ async def main():
                 results[f"{t}: the trigger names the default model, without its models/ prefix"] = await page.js(f"{TRIGGER_TEXT} === 'gemini-3.8-flash'")
                 results[f"{t}: the composer has two rows (input, then the bar with the trigger at the left)"] = await page.js("(() => { const i = document.querySelector('.composer .cmd').getBoundingClientRect(), b = document.querySelector('.composer-bar').getBoundingClientRect(), m = document.querySelector('.mm-trigger').getBoundingClientRect(), s = document.querySelector('.composer-tools').getBoundingClientRect(); return b.top >= i.bottom - 1 && m.left < s.left && Math.abs(b.height - 32) < 4; })()")
                 results[f"{t}: the trigger is 28 px high"] = await page.js("Math.round(document.querySelector('.mm-trigger').getBoundingClientRect().height) === 28")
-                await page.js("document.querySelector('.composer input').focus()")
+                await page.js("document.querySelector('.composer textarea').focus()")
                 await page.ctrl_m()
                 await page.until("!!document.querySelector('.mm-pop')", "Ctrl+M opens the menu")
                 results[f"{t}: Ctrl+M opens the menu"] = True
@@ -120,7 +120,7 @@ async def main():
                 # slash picker is suspended while the menu is open
                 await page.ctrl_m()
                 results[f"{t}: Ctrl+M closes it again"] = not await menu_open()
-                await page.js("document.querySelector('.composer input').focus()")
+                await page.js("document.querySelector('.composer textarea').focus()")
                 await page.send("Input.insertText", text="/")
                 await page.until("!!document.querySelector('.cmd-list')", "the slash list")
                 await page.ctrl_m()
@@ -128,7 +128,7 @@ async def main():
                 results[f"{t}: the slash list stays shut while the model menu is open"] = await page.js("!document.querySelector('.cmd-list') && !!document.querySelector('.mm-pop')")
                 await page.key("Escape", "Escape", 27)
                 results[f"{t}: Escape closes the menu and the focus returns to the trigger"] = await page.js(f"!document.querySelector('.mm-pop') && {ACTIVE} === document.querySelector('.mm-trigger')")
-                await page.js("document.querySelector('.composer input').value = ''")
+                await page.js("document.querySelector('.composer textarea').value = ''")
 
                 # a pick sends one PUT; the trigger changes; the slider shows for a model with levels
                 before = len(calls())
@@ -142,7 +142,7 @@ async def main():
                 await page.js("document.querySelector('.mm-trigger').click()")
                 await page.until("!!document.querySelector('.mm-pop')", "reopen")
                 results[f"{t}: the check sits on the current one"] = await page.js(f"(() => {{ const r = {ROW('claude-opus-4-6')}; return !!r.querySelector('.pop-check') && !{ROW('Default')}.querySelector('.pop-check') && {ROWS}.filter(x => x.querySelector('.pop-check')).length === 1; }})()")
-                results[f"{t}: the slider shows for a model with levels, at its first stop"] = await page.js("(() => { const i = document.querySelector('.mm-effort input'); return !!i && i.max === '3' && i.value === '0' && document.querySelector('.mm-stop').textContent === 'Provider default' && document.querySelectorAll('.mm-range i').length === 4; })()")
+                results[f"{t}: the slider shows for a model with levels, at its first stop"] = await page.js("(() => { const i = document.querySelector('.mm-effort input'); return !!i && i.max === '3' && i.value === '0' && document.querySelector('.mm-stop').textContent === 'Provider default' && document.querySelectorAll('.mm-slider .mm-stop-dot').length === 4 && !!document.querySelector('.mm-slider .mm-fill') && !!document.querySelector('.mm-slider .mm-thumb'); })()")
                 # the slider: one PUT per change
                 before = len(calls())
                 await page.js("document.querySelector('.mm-effort input').focus()")
@@ -153,6 +153,10 @@ async def main():
                 results[f"{t}: the slider sends one PUT per change"] = made == ['PUT /api/sessions/s1/model {"reasoningLevel": "low"}', 'PUT /api/sessions/s1/model {"reasoningLevel": "medium"}']
                 results[f"{t}: the trigger shows the effort in dim after a middle dot"] = await page.js(f"{TRIGGER_TEXT} === 'claude-opus-4-6 · medium' && document.querySelector('.mm-effort-tag') !== null")
                 results[f"{t}: the stop is named at the right and the menu stays open"] = await page.js("document.querySelector('.mm-stop').textContent === 'medium' && !!document.querySelector('.mm-pop') && document.querySelector('.mm-effort input').value === '2'")
+                # the top stop: the fill takes the ice-to-ok gradient and the bubbles flow
+                await page.key("ArrowRight", "ArrowRight", 39)
+                await page.until(f"{TRIGGER_TEXT}.includes('high')", "the top stop")
+                results[f"{t}: the top stop lights the gradient and the bubbles"] = await page.js("!!document.querySelector('.mm-fill[data-max=true]') && !!document.querySelector('.mm-bubbles') && document.querySelector('.mm-stop').textContent === 'high'")
                 await page.shot(f"menu-effort-{t}")
                 # Tab: the chooser (its last chip) -> slider -> Manage models
                 await page.js("document.querySelector('.mc-chip[data-chip=reasoning]').focus()")
@@ -270,17 +274,17 @@ async def main():
 
             # ================================================================ no usable model
             await open_page("dark", valid=False, default="", models=[])
-            results["none: the trigger reads No model in the bad colour"] = await page.js(f"{TRIGGER_TEXT} === 'No model' && getComputedStyle(document.querySelector('.mm-trigger')).color !== getComputedStyle(document.querySelector('.composer input')).color")
-            await page.js("document.querySelector('.composer input').focus()")
+            results["none: the trigger reads No model in the bad colour"] = await page.js(f"{TRIGGER_TEXT} === 'No model' && getComputedStyle(document.querySelector('.mm-trigger')).color !== getComputedStyle(document.querySelector('.composer textarea')).color")
+            await page.js("document.querySelector('.composer textarea').focus()")
             await page.send("Input.insertText", text="hello")
             await asyncio.sleep(0.2)
-            results["none: Send is disabled and the placeholder says what to do"] = await page.js("document.querySelector('.composer .primary').disabled && document.querySelector('.composer input').placeholder === 'Pick a model in the menu below first'")
+            results["none: Send is disabled and the placeholder says what to do"] = await page.js("document.querySelector('.composer .primary').disabled && document.querySelector('.composer textarea').placeholder === 'Pick a model in the menu below first'")
             await page.shot("none-dark")
             await page.js("document.querySelector('.mm-trigger').click()")
             await page.until("!!document.querySelector('.mm-pop')", "open none")
             results["none: Default says pick a model, and Manage models is there"] = await page.js(f"{ROW('Default')}.querySelector('.pop-hint').textContent === 'none: pick a model' && !!document.querySelector('.mm-manage')")
             await open_page("dark", valid=False, default="", session={"model": "anthropic::claude-opus-4-6"})
-            await page.js("document.querySelector('.composer input').focus()")
+            await page.js("document.querySelector('.composer textarea').focus()")
             await page.send("Input.insertText", text="hello")
             await asyncio.sleep(0.2)
             results["none: with no default but a usable choice Send is enabled"] = await page.js("!document.querySelector('.composer .primary').disabled && document.querySelector('.mm-trigger').textContent.includes('claude-opus-4-6')")

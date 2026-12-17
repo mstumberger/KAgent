@@ -15,9 +15,11 @@ plan for a single approval before it changes anything.
   starting the next step.
 - Event: `todoUpdated {sessionId, items}` after every change.
 - UI:
-  - Chat: from S43 the list is the Progress section of the work panel (`work-windows.md`), not a panel of its own above the composer. Checkbox per item
-    (a click marks a pending or in_progress item completed, and a completed one
-    pending), a mark for `high`, "3 of 7", and Clear.
+  - Chat: from S43 the list is the Progress section of the work panel (`work-windows.md`), not a panel of its own above the composer. Each item shows
+    the tick of its status; the statuses are the orchestrator's (`todo_write`), the
+    owner never checks progress. The owner's click on a task that is not done marks it
+    done; a done task is not clickable (only the agent reopens it). A mark for `high`,
+    "3 of 7", and Clear.
     Clicks go to `PUT /api/sessions/:id/todo`. The daemon normalises what it receives
     like `todo_write` does.
   - Widget: the capsule of the work panel shows "3/7" (S43; the chip of its own is gone).

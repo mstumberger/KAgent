@@ -2,6 +2,7 @@
 //! permission, the call itself, audit and events. Also the entry point for voice and
 //! MCP callers.
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -9,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::hooks::HookRefusal;
 use super::Agent;
-use crate::permission::{AllowRule, ApprovalDecision, ApprovalKind, ApprovalRequest, Decision, Origin};
+use crate::permission::{AllowRule, ApprovalDecision, ApprovalKind, ApprovalRequest, Decision, Origin, PermissionMode};
 use crate::protocol::{AgentEvent, Message, ToolCall, ToolCallStatus};
 use crate::scheduler::parallel_groups;
 use crate::tool::{CallAssessment, PrivilegeMethod, ResultKind, ToolContext};
@@ -298,7 +299,41 @@ impl Agent {
         }
         // A hook's `ask` gets its card where the engine would allow the call (hooks.md
         // section 3). The other way round a hook relaxes nothing: a denial stays one.
-        let reason = match self.permissions.evaluate_listed(session_id, &call.name, assessment, origin, listed.map(|l| l.entry.as_str())) {
+        let decision = self.permissions.evaluate_listed(session_id, &call.name, assessment, origin, listed.map(|l| l.entry.as_str()));
+        // Full control (full-control.md section 2.1): a destructive call confined to the
+        // conversation's project folder runs without a card, for the agent and for its
+        // subagents alike. It never overturns a denial, an override `ask`, a hook of the
+        // owner's, a root action, or any origin but the chat.
+        if matches!(decision, Decision::Ask { .. })
+            && self.permissions.mode() == PermissionMode::Full
+            && origin == Origin::Chat
+            && !assessment.privileged
+            && !assessment.root_action
+            && assessment.destructive
+            && hook_ask.is_none()
+        {
+            // The project of the conversation, or of its parent: a subagent inherits the
+            // parent's folder, but a child made before the folder was attached has none
+            // of its own, and the parent's is the one that counts for it.
+            let mut project = None;
+            if let Ok(meta) = self.store.meta(session_id).await {
+                project = meta.project.clone();
+                if project.is_none() {
+                    if let Some(parent) = meta.parent {
+                        if let Ok(pm) = self.store.meta(&parent).await {
+                            project = pm.project;
+                        }
+                    }
+                }
+            }
+            if let Some(project) = project {
+                if crate::permission::full::confined(call, Path::new(&project)) {
+                    tracing::info!(session = session_id, tool = call.name, "full control: destructive call confined to the project {project}: {}", assessment.summary);
+                    return Ok(false);
+                }
+            }
+        }
+        let reason = match decision {
             Decision::Allow { reason: why } => match hook_ask.as_deref() {
                 Some(reason) => format!("a PreToolUse hook asks for your confirmation: {reason}"),
                 None => return Ok(self.listed_allowed(call, &why, listed)),
@@ -402,6 +437,9 @@ impl Agent {
             ApprovalDecision::Deny { reason } => {
                 Err(reason.unwrap_or_else(|| "the user denied this action".into()))
             }
+            // An answer belongs to a question card (`ask_owner`), never to a tool call; whoever
+            // sent one here meant to allow the call.
+            ApprovalDecision::Answer { .. } => Ok(false),
         }
     }
 

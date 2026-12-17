@@ -1058,6 +1058,11 @@ class Mock(BaseHTTPRequestHandler):
             state["privHelper"] = CFG.get("priv", state.get("privHelper"))
             state["daemonPath"] = CFG.get("daemon_path", state.get("daemonPath"))
             return self.send(200, state)
+        # The children the window reads when a session opens (agents.md section 6): the
+        # tests feed them by events, so the list is empty here.
+        mt = re.fullmatch(r"/api/sessions/([^/]+)/subagents", path)
+        if mt and method == "GET":
+            return self.send(200, {"children": []})
         mt = re.fullmatch(r"/api/sessions/([^/]+)/(background|todo|plan)", path)
         if mt and mt.group(1) in SESSIONS:
             m = SESSIONS[mt.group(1)]

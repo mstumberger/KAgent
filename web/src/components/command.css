@@ -7,7 +7,7 @@
   display: flex;
 }
 
-.cmd input {
+.cmd input, .cmd textarea {
   width: 100%;
 }
 

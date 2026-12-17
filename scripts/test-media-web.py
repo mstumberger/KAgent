@@ -256,8 +256,8 @@ async def composer_checks(env, results, theme):
     doc = await page.send("DOM.getDocument")
     node = await page.send("DOM.querySelector", nodeId=doc["root"]["nodeId"], selector="input[aria-label='Attach audio files']")
     await page.send("DOM.setFileInputFiles", files=["/tmp/kagent-media-note.wav"], nodeId=node["nodeId"])
-    await page.until("document.querySelector('.cmd input').value.includes('[audio file up1')", "the audio line in the composer")
-    results[f"{t}: a chosen audio file is uploaded as an artifact and the message names its id"] = STATE["uploads"] == 1 and await page.js("document.querySelector('.cmd input').value") == "[audio file up1, 1.0 s: note.wav]"
+    await page.until("document.querySelector('.cmd textarea').value.includes('[audio file up1')", "the audio line in the composer")
+    results[f"{t}: a chosen audio file is uploaded as an artifact and the message names its id"] = STATE["uploads"] == 1 and await page.js("document.querySelector('.cmd textarea').value") == "[audio file up1, 1.0 s: note.wav]"
 
 
 async def type_in(page, sel, text):
@@ -398,7 +398,7 @@ async def recipes_checks(env, results, theme, w, h):
     results[f"{t}: and then it is a DELETE of that recipe"] = STATE["recipe_calls"][-1][:2] == ("DELETE", "/api/media/recipes/flat-icon")
     # Run opens the chat with /name in the composer.
     await page.js("document.querySelector('[aria-label=\"Run flat-icon\"]').click()")
-    await page.until("document.querySelector('.cmd input')?.value === '/flat-icon '", "the composer with /flat-icon")
+    await page.until("document.querySelector('.cmd textarea')?.value === '/flat-icon '", "the composer with /flat-icon")
     results[f"{t}: Run opens the chat with the slash command in the composer"] = True
     results[f"{t}: nothing overflows sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
 

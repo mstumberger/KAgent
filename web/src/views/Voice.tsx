@@ -16,11 +16,20 @@ export default function Voice() {
   const lines = v.lines;
   const [theme, setTheme] = useState<OrbTheme>(() => normalizeTheme(localStorage.getItem("kagent.orb")));
   const [typed, setTyped] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     localStorage.setItem("kagent.orb", theme);
   }, [theme]);
+
+  // The box grows with its text so a line made with Shift+Enter stays visible.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [typed]);
 
   useEffect(() => {
     const onOrb = () => setTheme(normalizeTheme(localStorage.getItem("kagent.orb")));
@@ -154,7 +163,21 @@ export default function Voice() {
             setTyped("");
           }}
         >
-          <input value={typed} disabled={!active} placeholder="Type into the live session..." onChange={(e) => setTyped(e.target.value)} />
+          <textarea
+            ref={box}
+            rows={1}
+            value={typed}
+            disabled={!active}
+            placeholder="Type into the live session..."
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter sends (the form does it, as with the Send button); Shift+Enter makes a new line.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
           <button className="primary" disabled={!active || !typed.trim()}>
             Send
           </button>

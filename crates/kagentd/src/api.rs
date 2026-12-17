@@ -111,11 +111,23 @@ pub async fn list_sessions(
     let project = q.get("project").map(String::as_str).filter(|p| !p.is_empty());
     crate::project_api::list_filters(parent, project)?;
     let mut listed = crate::subagents::listed(st.agent.store().list().await.map_err(internal)?, parent, project);
-    for (m, _) in &mut listed {
+    for m in &mut listed {
         m.message_count = st.agent.store().load_messages(&m.id).await.map(|v| v.len()).unwrap_or(0);
     }
-    // Each with `agents`, how many subagents it started (the row of a parent says "3 agents").
-    let sessions: Vec<Value> = listed.iter().map(|(m, n)| crate::subagents::with_agents(m, *n)).collect();
+    // Each with `agents`, how many of its subagents run or wait for a slot (api.md section 6):
+    // the finished ones live in the cards of the transcript, not in the count.
+    let sessions: Vec<Value> = listed
+        .iter()
+        .map(|m| {
+            let live = st
+                .agent
+                .children_of(&m.id)
+                .into_iter()
+                .filter(|c| matches!(c.status, kagent_core::agent::children::ChildStatus::Queued | kagent_core::agent::children::ChildStatus::Running))
+                .count();
+            crate::subagents::with_agents(m, live)
+        })
+        .collect();
     Ok(ok_json(json!({"sessions": sessions})))
 }
 
@@ -235,6 +247,8 @@ pub async fn resolve_approval(
         "allowSession" => ApprovalDecision::AllowSession,
         "allowAlways" => ApprovalDecision::AllowAlways,
         "deny" => ApprovalDecision::Deny { reason: body.get("reason").and_then(Value::as_str).map(str::to_string) },
+        // A question card (tools.md section 19b): `answer` is `{"<question>": "<label>" | [<labels>]}`.
+        "answer" => ApprovalDecision::Answer { answer: body.get("answer").cloned().ok_or_else(|| bad_request("answer required"))? },
         other => return Err(bad_request(format!("unknown decision '{other}'"))),
     };
     if st.agent.broker().resolve(&id, d, kagent_core::permission::ApprovalVia::Click) {

@@ -107,10 +107,14 @@ impl Tool for AgentRun {
             Ok(agent) => agent,
             Err(e) => return Ok(ToolOutput::error(e.to_string())),
         };
-        let profile = match self.access.profile(args.profile.as_deref().unwrap_or(GENERAL)) {
+        let mut profile = match self.access.profile(args.profile.as_deref().unwrap_or(GENERAL)) {
             Ok(profile) => profile,
             Err(reason) => return Ok(ToolOutput::error(reason)),
         };
+        // The budget the brief states is the job's limit, and one request more writes the answer (context.md section 5).
+        if let Some(calls) = args.budget_calls {
+            profile.max_iterations = (calls as usize).saturating_add(1).clamp(1, children::MAX_JOB_ITERATIONS);
+        }
         let request = ChildRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile, model: args.model, worker: false, no_digest: false };
         let started = match agent.start_child(request).await {
             Ok(view) => view,

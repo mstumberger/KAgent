@@ -1,0 +1,183 @@
+// The context ring of the composer and its card (context.md section 3): how much of the model's window the last request used,
+// split into its parts (system prompt, tools, summary, messages, tool calls and results, reasoning, notes), the conversation's
+// tokens, the plan's tightest limit, and "Compact conversation". Hover opens the card, a click pins it, Escape closes it.
+import { useEffect, useId, useRef, useState } from "react";
+import { api } from "../api";
+import { contextLevel, percentText, readContext, tokenText, useContextUsage, type ContextUsage } from "../contextUsage";
+import { amount, dollars, percent, providerOfRef, usageOf, useUsage } from "../usage";
+import { showView } from "../store";
+import "./context.css";
+
+const R = 6.5;
+const C = 2 * Math.PI * R;
+
+/** The plan's row: the tightest limit of the provider that answered. */
+function PlanRow({ model }: { model: string }) {
+  const provider = usageOf(useUsage(), providerOfRef(model));
+  const limit = provider?.tightest ?? null;
+  return (
+    <div className="cx-row" data-row="plan">
+      <span className="cx-key">Plan</span>
+      <span className="cx-val">{limit ? `${limit.name} ${amount(limit) || percent(limit)}` : "No limit known"}</span>
+    </div>
+  );
+}
+
+/** The card of one view. */
+export function ContextCard({ view, running, onCompacted }: { view: ContextUsage; running: boolean; onCompacted: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const t = view.total;
+  const whole = view.window > 0 ? view.window : view.used;
+  const compact = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.post(`/api/sessions/${encodeURIComponent(view.sessionId)}/compact`, {});
+      onCompacted();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="cx">
+      <PlanRow model={view.model} />
+      <div className="cx-row" data-row="session">
+        <span className="cx-key">Session</span>
+        <span className="cx-val" title={t.costUsd !== null ? "As the provider reports it on its answers: not an estimate" : undefined}>
+          {t.costUsd !== null ? `${dollars(t.costUsd)} reported` : `${t.requests} ${t.requests === 1 ? "request" : "requests"}`}
+        </span>
+      </div>
+      <div className="cx-row" data-row="tokens">
+        <span className="cx-key">Tokens</span>
+        <span className="cx-val cx-tokens">
+          <span title="Prompt tokens sent in this conversation">
+            ↑ <b>{tokenText(t.input)}</b>
+            {t.cached > 0 && <span className="cx-dim"> ({tokenText(t.cached)} cached)</span>}
+          </span>
+          <span title="Tokens the model wrote in this conversation">
+            ↓ <b>{tokenText(t.output)}</b>
+            {t.reasoning > 0 && <span className="cx-dim"> ({tokenText(t.reasoning)} reasoning)</span>}
+          </span>
+        </span>
+      </div>
+      <div className="cx-sep" />
+      <div className="cx-title">Context</div>
+      <div className="cx-bar" role="img" aria-label={`${percentText(view.used, whole)} of ${tokenText(whole)} used`}>
+        {view.parts.map((p) => (
+          <i key={p.id} className={`cx-seg cx-${p.id}`} data-part={p.id} style={{ width: `${whole > 0 ? Math.min(100, (p.tokens / whole) * 100) : 0}%` }} />
+        ))}
+      </div>
+      <div className="cx-total">
+        <b data-total>{view.window > 0 ? percentText(view.used, view.window) : tokenText(view.used)}</b>
+        <span className="cx-dim">{view.window > 0 ? tokenText(view.window) : "window not known"}</span>
+      </div>
+      <ul className="cx-legend">
+        {view.parts.map((p) => (
+          <li key={p.id} data-part={p.id} title={`${p.chars.toLocaleString()} characters`}>
+            <i className={`cx-dot cx-${p.id}`} aria-hidden="true" />
+            <span className="cx-name">
+              {p.label}
+              {p.id === "tools" && view.tools > 0 ? ` (${view.tools})` : ""}
+            </span>
+            <span className="cx-pct">{percentText(p.tokens, whole)}</span>
+            <span className="cx-num">{tokenText(p.tokens)}</span>
+          </li>
+        ))}
+      </ul>
+      {view.compactAt > 0 && <div className="cx-meta" data-compact-at>Compacts at {tokenText(view.compactAt)}</div>}
+      {!view.measured && <div className="cx-meta" data-estimated>Estimated: no answer measured yet</div>}
+      {error && (
+        <div className="cx-error" role="alert">
+          {error}
+        </div>
+      )}
+      <div className="cx-sep" />
+      <button type="button" className="cx-action" disabled={busy || running} title={running ? "Wait for the turn to end" : undefined} onClick={() => void compact()}>
+        {busy ? "Compacting..." : "Compact conversation"}
+      </button>
+      <button type="button" className="cx-action" onClick={() => showView("settings", "usage")}>
+        View usage...
+      </button>
+    </div>
+  );
+}
+
+/** The ring in the composer's bar, with its card. */
+export default function ContextRing({ sessionId, running }: { sessionId: string | null; running: boolean }) {
+  const view = useContextUsage(sessionId);
+  const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const id = useId();
+
+  // A conversation that opens shows its view; the card reads it again when it opens.
+  useEffect(() => {
+    if (sessionId) void readContext(sessionId);
+  }, [sessionId]);
+  useEffect(() => {
+    if (open && sessionId) void readContext(sessionId);
+  }, [open, sessionId]);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => {
+      setOpen(false);
+      setPinned(false);
+    };
+    const outside = (e: Event) => {
+      if (!root.current?.contains(e.target as Node)) close();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+
+  if (!sessionId) return null;
+  const f = view && view.window > 0 ? Math.min(1, view.used / view.window) : 0;
+  const level = view ? contextLevel(view) : "fine";
+  const label = !view ? "Context" : view.window > 0 ? `Context: ${percentText(view.used, view.window)} of ${tokenText(view.window)}` : `Context: ${tokenText(view.used)} tokens`;
+  return (
+    <span
+      ref={root}
+      className="cx-wrap"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => {
+        if (!pinned) setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        className={`pics-btn cx-ring cx-ring-${level}`}
+        aria-label={label}
+        title={label}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        data-fraction={f.toFixed(2)}
+        data-level={level}
+        onClick={(e) => {
+          e.stopPropagation();
+          setPinned(!pinned);
+          setOpen(!pinned);
+        }}
+      >
+        <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
+          <circle className="cx-track" cx="8" cy="8" r={R} fill="none" strokeWidth="2" />
+          {f > 0 && <circle className="cx-fill" cx="8" cy="8" r={R} fill="none" strokeWidth="2" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - f)} transform="rotate(-90 8 8)" />}
+        </svg>
+      </button>
+      {open && (
+        <div id={id} className="cx-card" role="dialog" aria-label="Context usage">
+          {view ? <ContextCard view={view} running={running} onCompacted={() => void readContext(sessionId)} /> : <div className="cx-meta">Reading the context...</div>}
+        </div>
+      )}
+    </span>
+  );
+}

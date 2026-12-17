@@ -22,10 +22,12 @@ mod calls;
 pub mod outside;
 pub mod children;
 mod config;
+pub mod context_view;
 pub mod declare;
 mod listed;
 pub mod hooks;
 pub mod last_turn;
+mod limit;
 #[cfg(test)]
 mod tests_last_turn;
 pub mod title;
@@ -258,10 +260,11 @@ impl Agent {
             self.notes.push(session_id, notes::NoteKind::File, &path, notes::file_changed(&path));
         }
         self.notes.brain_check(session_id, model_ref);
-        // The task file, after a compaction and at the start of a continued turn (agent-loop.md E.3).
-        if state.task_note_due.swap(false, std::sync::atomic::Ordering::Relaxed) {
-            if let Some(file) = self.task_text(session_id).await {
-                self.notes.push(session_id, notes::NoteKind::Task, "", task_file::note_text(&file));
+        // The task file, after a compaction and at the start of a continued turn (agent-loop.md E.3), unless the request still
+        // carries a copy of it (context.md section 4.5).
+        if state.task_note_due.swap(false, std::sync::atomic::Ordering::Relaxed) && !self.task_note_visible(state).await {
+            if let Some(note) = self.task_note(state).await {
+                self.notes.push(session_id, notes::NoteKind::Task, "", note);
             }
         }
         let open: Vec<String> = state.meta.lock().await.todo.iter().filter(|t| t.status != crate::todo::TodoStatus::Completed).map(|t| t.content.clone()).collect();
@@ -325,6 +328,8 @@ impl Agent {
             state.task_note_due.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         let mut turn_calls = 0usize;
+        // The request after the limit has no tools and writes the answer (context.md section 5); its note is stored once.
+        let mut wrapping = false;
         loop {
             if cancel.is_cancelled() {
                 return Ok(());
@@ -346,8 +351,14 @@ impl Agent {
             self.push_notes(session_id, state, &config.model_ref).await?;
 
             iteration += 1;
-            if iteration > config.max_iterations.max(1) {
-                anyhow::bail!("stopped after {} model requests (max iterations)", config.max_iterations);
+            let limit = config.max_iterations.max(1);
+            let last = iteration > limit;
+            if iteration > limit + 1 {
+                return Err(limit::error(config.max_iterations));
+            }
+            if last && !wrapping {
+                wrapping = true;
+                self.push_messages(session_id, state, vec![limit::note(limit)]).await?;
             }
             // A budget of a workflow run (workflows.md section 17.3): asked before the request is built, outside the model. A refusal ends the
             // turn and the provider is never called; the permit stays until the answer is counted.
@@ -355,10 +366,10 @@ impl Agent {
 
             // The tools of this session: a subagent is offered only those of its profile.
             // The latest user message decides which groups win when not all fit, and which are declared in `core` mode.
-            let hint = state.messages.lock().await.iter().rev().find(|m| m.is_user_turn()).map(|m| m.content.clone()).unwrap_or_default();
+            let hint = declare::hint_of(&state.messages.lock().await);
             let n_declared = self.declared(session_id, self.tools_for(session_id), &hint).len();
             let answer_schema = self.restriction(session_id).and_then(|r| r.answer_schema);
-            let tools = if answer_schema.is_some() { Vec::new() } else { self.request_tools(session_id, &hint, config.context_tokens) };
+            let tools = if answer_schema.is_some() || last { Vec::new() } else { self.request_tools(session_id, &hint, config.context_tokens) };
             if tools.len() < n_declared && iteration == 1 {
                 tracing::info!(session_id, kept = tools.len(), of = n_declared, "small context window: advertising a reduced tool set");
             }
@@ -380,8 +391,8 @@ impl Agent {
                 system.len(),
                 tools_chars,
             );
-            // Summarized or trimmed first (compaction.md sections 1 and 4).
-            let (mut messages, _dropped) = self.request_history(session_id, state, &config, budget, cancel).await?;
+            // Summarized or trimmed first (compaction.md sections 1 and 4), old payloads shortened (context.md section 4.3).
+            let (mut messages, head) = self.request_history(session_id, state, &config, budget, cancel).await?;
             // The images of the last 6 messages as pixels, the rest as their descriptions (vision.md section 2).
             self.images_for_request(session_id, &mut messages, &config.model_ref, cancel).await;
             // "Record for tests" (agent-loop.md G.2): what the model is shown, kept for the step.
@@ -394,6 +405,8 @@ impl Agent {
                 tools,
                 options: ModelOptions { response_schema: answer_schema, ..config.options.clone() },
             };
+            // What the request carries, for the context view (context.md section 2): counted now, completed by the answer.
+            let view = self.context_of(session_id, &request, head, config.context_tokens);
             let (tx, mut rx) = mpsc::unbounded_channel::<ModelDelta>();
             let events = self.events.clone();
             let (sid, tid) = (session_id.to_string(), turn_id.to_string());
@@ -455,14 +468,18 @@ impl Agent {
             }
             usage.input_tokens += response.usage.input_tokens;
             usage.output_tokens += response.usage.output_tokens;
+            usage.cache_read_tokens += response.usage.cache_read_tokens;
+            usage.reasoning_tokens += response.usage.reasoning_tokens;
+            self.context_answered(state, view, &response.usage).await;
             // The workflow engine counts a worker's answers against its run and task (workflows.md section 14).
             self.tap_usage(session_id, crate::workflow::usage::Reported::answer(&config.model_ref, response.usage.input_tokens, response.usage.output_tokens, response.usage.cost));
             drop(permit);
             // The provider's count of the prompt calibrates the estimate (compaction.md section 6).
             state.last_input_tokens.store(response.usage.input_tokens, std::sync::atomic::Ordering::Relaxed);
 
-            let calls: Vec<ToolCall> = response
-                .tool_calls
+            // The last request offered no tools: a call in its answer is not run (context.md section 5).
+            let offered = if last { Vec::new() } else { response.tool_calls };
+            let calls: Vec<ToolCall> = offered
                 .into_iter()
                 .enumerate()
                 .map(|(i, mut c)| {
@@ -488,6 +505,9 @@ impl Agent {
             self.push_messages(session_id, state, vec![assistant]).await?;
 
             if calls.is_empty() {
+                if last {
+                    return Err(limit::error(config.max_iterations));
+                }
                 if state.pending.lock().unwrap().is_empty() || cancel.is_cancelled() {
                     return Ok(());
                 }

@@ -157,6 +157,8 @@ impl Reducer {
             let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
             self.usage.input_tokens = n("promptTokenCount");
             self.usage.output_tokens = n("candidatesTokenCount") + n("thoughtsTokenCount");
+            self.usage.cache_read_tokens = n("cachedContentTokenCount");
+            self.usage.reasoning_tokens = n("thoughtsTokenCount");
         }
         if let Some(reason) = v.pointer("/promptFeedback/blockReason").and_then(Value::as_str) {
             self.stop_reason = Some(format!("blocked: {reason}"));

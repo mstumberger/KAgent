@@ -157,13 +157,13 @@ remembered (`kagent.work.closed`).
 
 ### 5.2 The sections
 
-**Agents** (`components/work/AgentsSection.tsx`). One line per child of the open session,
-in the order of `agentCards` (the events first, then those only the transcript tells
-of): the dot by state and the pulsing while it runs (`.agent-dot` of `agents.css`), the
-title, the profile (`general`, `explore`, `claude-edit`...), the state, the time
-(`elapsedOf`, ticking while it runs), Stop while it waits or runs (the same
-`stopSubagent`). The count in the header: "2 of 3 running", or "3". A click on the line
-opens its Subagent tab (5.4). With no child: "No agents yet".
+**Agents** (`components/work/AgentsSection.tsx`). One line per live child of the open session
+(queued or running), in the order of `agentCards`: the dot by state and the pulsing while
+it runs (`.agent-dot` of `agents.css`), the title, the profile (`general`, `explore`,
+`claude-edit`...), the state, the time (`elapsedOf`, ticking while it runs), Stop (the
+same `stopSubagent`). A finished child is not listed: its card stays in the transcript.
+The count in the header: "2 running" or "2 waiting". A click on the line opens its
+Subagent tab (5.4). With no live child: "No agents running".
 
 Since v0.0.3 (`steering.md` section 6) a line that has a last action shows a second line under it, "Doing: <summary>" while a call
 runs and "Last: <summary>" after, with the count of files its calls named; the Subagent tab becomes the worker pane: a block above

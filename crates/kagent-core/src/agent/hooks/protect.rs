@@ -118,15 +118,17 @@ fn lexical(p: &Path) -> PathBuf {
     out
 }
 
-/// Where a written path points: relative to `base`.
-fn resolve(text: &str, base: &Path) -> PathBuf {
+/// Where a written path points: relative to `base`. Shared with the confinement check of
+/// full control (`permission/full.rs`).
+pub(crate) fn resolve(text: &str, base: &Path) -> PathBuf {
     let p = PathBuf::from(expand(text));
     lexical(&if p.is_absolute() { p } else { base.join(p) })
 }
 
 /// Where a written path can point: as written, and through the links that exist now
-/// (a folder linked to KAgent's config, a file linked to its settings).
-fn forms(text: &str, base: &Path) -> Vec<PathBuf> {
+/// (a folder linked to KAgent's config, a file linked to its settings). Shared with the
+/// confinement check of full control (`permission/full.rs`).
+pub(crate) fn forms(text: &str, base: &Path) -> Vec<PathBuf> {
     let written = resolve(text, base);
     let mut out = vec![written.clone()];
     if let (Some(parent), Some(name)) = (written.parent(), written.file_name()) {
@@ -137,8 +139,9 @@ fn forms(text: &str, base: &Path) -> Vec<PathBuf> {
 }
 
 /// Where a relative path of a shell command starts: the call's `cwd`, else this process's.
-fn base(cwd: Option<&str>) -> PathBuf {
-    cwd.map(|c| resolve(c, &Path::new("."))).or_else(|| std::env::current_dir().ok()).unwrap_or_else(|| PathBuf::from("."))
+/// Shared with the confinement check of full control (`permission/full.rs`).
+pub(crate) fn base(cwd: Option<&str>) -> PathBuf {
+    cwd.map(|c| resolve(c, Path::new("."))).or_else(|| std::env::current_dir().ok()).unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// Whether a name a command writes names one of the protected files, a folder of them,
@@ -225,8 +228,8 @@ pub fn own_api(command: &str) -> bool {
 const WRAPPERS: [&str; 7] = ["sudo", "command", "nohup", "time", "builtin", "exec", "env"];
 
 /// The program a command runs: past variables set for the call, options of a wrapper, and
-/// the wrappers.
-fn program_of(part: &str) -> &str {
+/// the wrappers. Shared with the confinement check of full control (`permission/full.rs`).
+pub(crate) fn program_of(part: &str) -> &str {
     let part = part.trim_start_matches(['(', '{', '!', ' ']);
     let tokens: Vec<&str> = part.split_whitespace().collect();
     let mut i = 0;
@@ -282,8 +285,9 @@ fn part_changes(part: &str, base: &Path, protected: &Protected) -> bool {
     }
 }
 
-/// `a>b` and `2>>c` are three words to the shell: the pieces up to a redirect.
-fn split_redirects(word: &str) -> Vec<&str> {
+/// `a>b` and `2>>c` are three words to the shell: the pieces up to a redirect. Shared
+/// with the confinement check of full control (`permission/full.rs`).
+pub(crate) fn split_redirects(word: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = word;
     while let Some(i) = rest.find('>') {
@@ -301,7 +305,8 @@ fn split_redirects(word: &str) -> Vec<&str> {
 }
 
 /// `cd` at the start of a command: the folder it names, or the home folder when alone.
-fn cd_target(part: &str) -> Option<&str> {
+/// Shared with the confinement check of full control (`permission/full.rs`).
+pub(crate) fn cd_target(part: &str) -> Option<&str> {
     let part = part.trim_start_matches(['(', '{', '!', ' ']);
     if part == "cd" {
         return Some("~");

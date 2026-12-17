@@ -146,21 +146,27 @@ pub struct CompactionSection {
     pub enabled: bool,
     /// 50..=95: the share of the context window at which the oldest turns are summarized.
     pub threshold_pct: u8,
+    /// The soft line works on at most this many tokens of a window (context.md section 4.2): 0 (no cap) or 32768..=4000000.
+    pub max_context_tokens: u64,
 }
 
 impl CompactionSection {
-    /// A threshold outside 50..=95 makes the settings file invalid.
+    /// A threshold outside 50..=95, or a cap that is neither 0 nor 32768..=4000000, makes the settings file invalid.
     pub fn validate(&self) -> Result<(), SectionError> {
-        if (50..=95).contains(&self.threshold_pct) {
-            return Ok(());
+        let invalid = |message: &str| Err(SectionError::Invalid { key: "compaction".into(), message: message.into() });
+        if !(50..=95).contains(&self.threshold_pct) {
+            return invalid("thresholdPct must be between 50 and 95");
         }
-        Err(SectionError::Invalid { key: "compaction".into(), message: "thresholdPct must be between 50 and 95".into() })
+        if self.max_context_tokens != 0 && !(32_768..=4_000_000).contains(&self.max_context_tokens) {
+            return invalid("maxContextTokens must be 0 (no cap) or between 32768 and 4000000");
+        }
+        Ok(())
     }
 }
 
 impl Default for CompactionSection {
     fn default() -> Self {
-        Self { enabled: true, threshold_pct: 80 }
+        Self { enabled: true, threshold_pct: 80, max_context_tokens: kagent_core::compact::DEFAULT_MAX_CONTEXT_TOKENS as u64 }
     }
 }
 
@@ -357,9 +363,20 @@ mod tests {
     #[test]
     fn compaction_section_has_defaults_and_a_threshold_range() {
         let mut s = Settings::defaults();
-        assert_eq!(s.compaction_config(), CompactionSection { enabled: true, threshold_pct: 80 }, "a missing section has the defaults");
+        assert_eq!(s.compaction_config(), CompactionSection { enabled: true, threshold_pct: 80, max_context_tokens: 200_000 }, "a missing section has the defaults");
         s.patch(serde_json::json!({"compaction": {"enabled": false}})).unwrap();
-        assert_eq!(s.compaction_config(), CompactionSection { enabled: false, threshold_pct: 80 }, "a missing field takes the default");
+        assert_eq!(s.compaction_config(), CompactionSection { enabled: false, threshold_pct: 80, max_context_tokens: 200_000 }, "a missing field takes the default");
+        // The cap of the soft line (context.md section 4.2): 0 or 32768..=4000000.
+        for ok in [0u64, 32_768, 4_000_000] {
+            s.patch(serde_json::json!({"compaction": {"maxContextTokens": ok}})).unwrap();
+            assert_eq!(s.compaction_config().max_context_tokens, ok);
+        }
+        for bad in [1u64, 32_767, 4_000_001] {
+            assert_eq!(
+                s.patch(serde_json::json!({"compaction": {"maxContextTokens": bad}})).unwrap_err().to_string(),
+                "invalid settings.compaction: maxContextTokens must be 0 (no cap) or between 32768 and 4000000"
+            );
+        }
         s.patch(serde_json::json!({"compaction": {"thresholdPct": 95}})).unwrap();
         assert_eq!(s.compaction_config().threshold_pct, 95, "the top end of the range is taken (50 is the other: 49 and 96 are refused below)");
         for pct in [49u8, 96, 0, 255] {

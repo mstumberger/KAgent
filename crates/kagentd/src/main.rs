@@ -23,6 +23,7 @@ mod tickets;
 mod tool_catalog;
 mod background_api;
 mod compact_api;
+mod context_api;
 mod credentials_api;
 mod rounded;
 mod root_api;
@@ -330,6 +331,9 @@ async fn run() -> anyhow::Result<()> {
     let plan_access = kagent_core::plan::PlanAccess::default();
     registry.register(Arc::new(kagent_core::plan::PlanEnter::new(plan_access.clone())));
     registry.register(Arc::new(kagent_core::plan::PlanExit::new(plan_access.clone(), paths.data.join("plans"))));
+    // Questions to the owner (tools.md section 19b): the same kind of handle.
+    let ask_access = kagent_core::ask::AskAccess::default();
+    registry.register(Arc::new(kagent_core::ask::AskOwner::new(ask_access.clone())));
     // Subagents and background tasks (agents.md): the four subagent tools reach the agent
     // and its profiles through this handle; the tasks use the daemon's one registry.
     let agent_access = kagent_core::tools::agents::AgentAccess::default();
@@ -583,6 +587,7 @@ async fn run() -> anyhow::Result<()> {
     );
     let agent_api = agent_api::AgentApi::new(agent_api::Deps { agent: agent.clone(), settings: settings_arc.clone(), events: events.clone(), version: VERSION, tokens_path: paths.config.join("agent-tokens.json") });
     plan_access.attach(&agent);
+    ask_access.attach(&agent);
     // Subagents (agents.md): the profiles, the model windows, the background tasks and the limit.
     let subagents = subagents::Subagents::start(
         agent.clone(),
@@ -629,6 +634,7 @@ async fn run() -> anyhow::Result<()> {
             threshold_pct: section.threshold_pct,
             // A fast model that is not set, or cannot be used, is none.
             fast_model_ref: if providers_for_compaction.usable(&s.fast_model).is_some() { s.fast_model.clone() } else { String::new() },
+            max_context_tokens: usize::try_from(section.max_context_tokens).unwrap_or(usize::MAX),
         }
     }));
 

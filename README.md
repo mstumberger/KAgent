@@ -23,7 +23,7 @@ It is a Rust daemon with a small optional root helper and a React window, and it
 
 ## How safety works
 
-- **Permission modes.** `read-only` allows no changes. `ask` (the default) shows an approval card for every change. `trusted` skips the card for ordinary changes but still asks for root actions and for tools that always ask (typing into a terminal, sending messages, reboot). `full` skips every card except root actions. Per-tool rules (allow, ask, deny) apply on top.
+- **Permission modes.** `read-only` allows no changes. `ask` (the default) shows an approval card for every change. `trusted` skips the card for ordinary changes but still asks for root actions and for tools that always ask (typing into a terminal, sending messages, reboot). `full` skips every card except root actions; a destructive command or file write that stays inside the conversation's project folder also runs without a card (it is in the audit log). Per-tool rules (allow, ask, deny) apply on top.
 - **Approval cards and spoken confirmation.** In the `live` and `auto` voice modes a call that would ask does not run until you confirm out loud, in every permission mode; in `routed` mode the card is answered by voice. Only your own speech counts, never the model's words.
 - **The root helper.** Root actions go only through `kagent-priv`, a root-owned program started with `sudo -n`. It accepts a fixed set of typed, validated operations, computes their undo and refuses everything else. There is no root shell unless you create `/etc/kagent/allow-root-shell`. Without the helper, everything read-only still works. Spec: `docs/specs/priv-ops.md`.
 - **The token guard.** The API listens on 127.0.0.1 and needs a bearer token. The agent cannot read the token file or other credential files, shell commands that name them or the API port ask in every mode, and the token is replaced in every tool output before the model sees it. Spec: `docs/specs/token-guard.md`.
@@ -94,6 +94,10 @@ Local models, judged against the graphics card and its free memory.
 ![The voice view](docs/images/voice.png)
 
 The voice view: the orb, the transcript and the talk button.
+
+![Subagents working on a task](docs/images/agents.png)
+
+A conversation with the work panel: a subagent is building a plugin, the task file tracks where it is, and the sidebar groups the conversation under its project folder.
 
 ![The small widget](docs/images/widget.png)
 

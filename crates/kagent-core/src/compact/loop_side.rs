@@ -31,7 +31,9 @@ async fn history_of(state: &SessionState) -> (Vec<Message>, Option<(String, usiz
 
 impl Agent {
     /// The messages of the next model request (compaction.md sections 1, 4 and 6): the
-    /// history is summarized or trimmed first. A failed summary trims instead.
+    /// history is summarized or trimmed first. A failed summary trims instead. Old tool
+    /// payloads are shortened (context.md section 4.3). With the messages: how many of the
+    /// first ones are the summary (0 or 1).
     pub(crate) async fn request_history(
         &self,
         session_id: &str,
@@ -59,11 +61,26 @@ impl Agent {
         }
         let message = summary.as_ref().map(|(text, upto)| (message_of(text, *upto), *upto));
         let summary = message.as_ref().map(|(message, upto)| HistorySummary { message, upto: *upto });
-        let (messages, dropped) = context::request_history(&stored, summary, budget_tokens);
+        let head = usize::from(summary.is_some());
+        let (mut messages, dropped) = context::request_history(&stored, summary, budget_tokens);
         if dropped > 0 {
             tracing::info!(session_id, dropped, "trimmed history to fit the context window");
         }
-        Ok((messages, dropped))
+        context::shorten::shorten_old_payloads(&mut messages, head);
+        Ok((messages, head))
+    }
+
+    /// The history the next request would carry, as far as it is known without a turn (context.md section 2): the summary there
+    /// is, the stored messages after it, old payloads shortened; never summarized or trimmed. With how many are the summary.
+    pub(crate) async fn next_history(&self, state: &SessionState) -> (Vec<Message>, usize) {
+        let (stored, old) = history_of(state).await;
+        let window = self.config().context_tokens;
+        let message = old.as_ref().map(|(text, upto)| (Message::user(summary_message(text, *upto, window)), *upto));
+        let summary = message.as_ref().map(|(message, upto)| HistorySummary { message, upto: *upto });
+        let head = usize::from(summary.is_some());
+        let (mut messages, _) = context::request_history(&stored, summary, usize::MAX);
+        context::shorten::shorten_old_payloads(&mut messages, head);
+        (messages, head)
     }
 
     /// Everything before the last user message, summarized into the session's summary
@@ -126,8 +143,9 @@ impl Agent {
         // What was found with `tool_search` may be found again (agent-loop.md D.2); the model gets the task file next (E.3).
         self.clear_found(session_id);
         state.task_note_due.store(true, Ordering::Relaxed);
-        // The next prompt is not the one the provider last counted.
+        // The next prompt is not the one the provider last counted, nor the one the context view shows.
         state.last_input_tokens.store(0, Ordering::Relaxed);
+        *state.context.lock().unwrap() = None;
         Ok(text)
     }
 

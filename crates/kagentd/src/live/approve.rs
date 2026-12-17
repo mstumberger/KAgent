@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
-use kagent_core::permission::{ApprovalDecision, ApprovalRequest};
+use kagent_core::permission::{ApprovalDecision, ApprovalKind, ApprovalRequest};
 
 use crate::AppState;
 
@@ -139,6 +139,24 @@ impl VoiceCards {
         for p in pending {
             let buf = heard.entry(p.request_id.clone()).or_default();
             buf.push_str(chunk);
+            if p.kind == ApprovalKind::Question {
+                // A question card is answered by naming an option (tools.md section 19b);
+                // "no" still dismisses it, any other words just keep waiting.
+                if classify_for(buf, false, "") == Some(Answer::No) {
+                    if resolve(st, &p, Answer::No, buf, out) {
+                        self.answered.lock().unwrap().push((Card::of(&p), Instant::now()));
+                    }
+                    heard.remove(&p.request_id);
+                    continue;
+                }
+                if let Some(label) = question_answer(&p, buf) {
+                    if resolve_answer(st, &p, label, buf, out) {
+                        self.answered.lock().unwrap().push((Card::of(&p), Instant::now()));
+                    }
+                    heard.remove(&p.request_id);
+                }
+                continue;
+            }
             let Some(answer) = classify_for(buf, strong(&p), action_of(&p)) else { continue };
             if resolve(st, &p, answer, buf, out) {
                 self.answered.lock().unwrap().push((Card::of(&p), Instant::now()));
@@ -225,6 +243,58 @@ pub(super) fn resolve(st: &AppState, request: &ApprovalRequest, answer: Answer, 
     true
 }
 
+/// The option of a single-choice question card the utterance names (tools.md section
+/// 19b): its number ("one", "1", "first") or its label. None for a card that is no
+/// question, a card with several questions or a question the words do not name.
+pub fn question_answer(request: &ApprovalRequest, text: &str) -> Option<String> {
+    if request.kind != ApprovalKind::Question {
+        return None;
+    }
+    let Ok(questions) = kagent_core::ask::questions_of(&request.input) else { return None };
+    if questions.len() != 1 || questions[0].multi_select {
+        return None;
+    }
+    let question = &questions[0];
+    let w = words(text);
+    if w.is_empty() {
+        return None;
+    }
+    const ORDINALS: [&[&str]; 4] = [
+        &["one", "first", "1", "prva", "prvo"],
+        &["two", "second", "2", "druga", "drugo"],
+        &["three", "third", "3", "tretja", "tretje"],
+        &["four", "fourth", "4", "četrta", "četrto"],
+    ];
+    for (i, names) in ORDINALS.iter().enumerate() {
+        if w.iter().any(|x| names.contains(&x.as_str())) {
+            return question.options.get(i).map(|o| o.label.clone());
+        }
+    }
+    question
+        .options
+        .iter()
+        .find(|o| {
+            let label = words(&o.label);
+            !label.is_empty() && label.iter().all(|x| w.contains(x))
+        })
+        .map(|o| o.label.clone())
+}
+
+/// Resolve a question card with the owner's spoken option, as a click on it would: the
+/// answer the tool renders is `{"answers": {"<question>": "<label>"}}`.
+pub(super) fn resolve_answer(st: &AppState, request: &ApprovalRequest, label: String, said: &str, out: &mpsc::UnboundedSender<Value>) -> bool {
+    let Ok(questions) = kagent_core::ask::questions_of(&request.input) else { return false };
+    let Some(question) = questions.into_iter().next() else { return false };
+    let mut picked = serde_json::Map::new();
+    picked.insert(question.question.clone(), Value::String(label));
+    if !st.agent.broker().resolve(&request.request_id, ApprovalDecision::Answer { answer: Value::Object(picked) }, kagent_core::permission::ApprovalVia::Voice) {
+        return false;
+    }
+    tracing::info!("voice answered '{}' for {}: \"{}\"", question.question, request.tool, said.trim());
+    let _ = out.send(json!({"type": "tool", "callId": request.call_id, "name": request.tool, "state": "answered by voice"}));
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,5 +373,46 @@ mod tests {
         assert!(!root.answers("yes") && root.answers("approve") && root.answers("confirm") && root.answers("no"), "root needs approve");
         let card = Card { strong: false, summary: "send the message".into() };
         assert!(card.answers("stop the music") && card.answers("stop"));
+    }
+
+    fn question_card(input: Value) -> ApprovalRequest {
+        ApprovalRequest {
+            request_id: "q".into(),
+            session_id: "s".into(),
+            call_id: "c".into(),
+            tool: "ask_owner".into(),
+            kind: ApprovalKind::Question,
+            input,
+            summary: "Ask owner".into(),
+            reason: String::new(),
+            risk: kagent_core::tool::Risk::Low,
+            privileged: false,
+            destructive: false,
+            can_remember: false,
+            rule_key: String::new(),
+            preview: None,
+            agent: None,
+            root_action: false,
+            voice_ok: false,
+        }
+    }
+
+    #[test]
+    fn a_question_card_is_answered_by_number_or_label() {
+        let card = question_card(json!({"questions": [{"question": "Which engine type?", "header": "Engine type",
+            "options": [{"label": "Hybrid"}, {"label": "Synthesis"}], "multiSelect": false}]}));
+        assert_eq!(question_answer(&card, "the first"), Some("Hybrid".into()));
+        assert_eq!(question_answer(&card, "two"), Some("Synthesis".into()));
+        assert_eq!(question_answer(&card, "2"), Some("Synthesis".into()));
+        assert_eq!(question_answer(&card, "hybrid please"), Some("Hybrid".into()));
+        assert_eq!(question_answer(&card, "yes"), None, "a plain yes does not answer a question card");
+        assert_eq!(question_answer(&card, "maybe later"), None);
+        let multi = question_card(json!({"questions": [{"question": "Which?", "header": "Pick", "options": [{"label": "A"}, {"label": "B"}], "multiSelect": true}]}));
+        assert_eq!(question_answer(&multi, "A"), None, "a multi-choice question is answered by click");
+        let two = question_card(json!({"questions": [{"question": "a?", "header": "A", "options": [{"label": "x"}, {"label": "y"}]}, {"question": "b?", "header": "B", "options": [{"label": "m"}, {"label": "n"}]}]}));
+        assert_eq!(question_answer(&two, "x"), None, "two questions are answered by click");
+        let mut tool_card = question_card(json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "a"}, {"label": "b"}]}]}));
+        tool_card.kind = ApprovalKind::Tool;
+        assert_eq!(question_answer(&tool_card, "a"), None, "only a question card");
     }
 }

@@ -1,6 +1,6 @@
 // The model picker of the composer (picker.md section 5): a trigger with the model and the
 // effort, and the menu above it. The body of the menu is also the content of the widget's sheet.
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { api, type ProviderView } from "../api";
 import { label } from "../picker";
 import { providerOfRef } from "../usage";
@@ -14,6 +14,14 @@ import "./popup.css";
 import "./model-menu.css";
 import { useOverlay } from "../router/overlays";
 import { OPEN_MODEL_MENU } from "./TurnEnd";
+
+/** The bubbles that flow through the fill at the top stop, as ZCode's slider shows them. */
+const BUBBLES = [
+  { top: "20%", size: 4, duration: 2.4, delay: 0 },
+  { top: "52%", size: 3, duration: 3.1, delay: 0.6 },
+  { top: "36%", size: 5, duration: 2.8, delay: 1.3 },
+  { top: "64%", size: 3, duration: 3.6, delay: 1.9 },
+];
 
 /** Why a chosen model that is not in the list cannot answer (the providers say). */
 function useWhy(ref: string | null, missing: boolean): string {
@@ -59,6 +67,15 @@ export function ModelBody({ sessionId, onPicked, onClose, onEscape, ringOnly = f
     setDraft(n);
     if (sessionId) setSessionModel(sessionId, { reasoningLevel: n === 0 ? null : c.levels[n - 1] }).catch(() => {}).finally(() => setDraft(null));
   };
+  // The dot the pointer is over: ZCode's slider grows it (1.75x) as feedback.
+  const [hovered, setHovered] = useState<number | null>(null);
+  const hover = (e: ReactPointerEvent<HTMLInputElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const track = rect.width - 28;
+    const index = Math.round(((e.clientX - rect.left - 14) / track) * (stops.length - 1));
+    const center = rect.left + 14 + (track * index) / (stops.length - 1);
+    setHovered(index >= 0 && index < stops.length && Math.abs(e.clientX - center) <= 10 ? index : null);
+  };
 
   return (
     <div
@@ -85,11 +102,38 @@ export function ModelBody({ sessionId, onPicked, onClose, onEscape, ringOnly = f
           <div className="pop-sep" />
           <div className="mm-effort">
             <label htmlFor={`${listId}-effort`}>Effort</label>
-            <div className="mm-range" style={{ "--n": stops.length - 1, "--at": at } as CSSProperties}>
+            <div className="mm-slider" data-disabled={!sessionId} style={{ "--n": stops.length - 1, "--at": at } as CSSProperties}>
+              <div className="mm-track" aria-hidden="true">
+                <div className="mm-fill" data-max={at === stops.length - 1}>
+                  {at === stops.length - 1 && sessionId && (
+                    <span className="mm-bubbles">
+                      {BUBBLES.map((b, i) => (
+                        <span key={i} className="mm-bubble" style={{ top: b.top, animationDuration: `${b.duration}s`, animationDelay: `${b.delay}s` }}>
+                          <i style={{ width: b.size, height: b.size }} />
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </div>
+              </div>
               {stops.map((stop, i) => (
-                <i key={stop} className={i <= at ? "on" : ""} style={{ "--i": i } as CSSProperties} />
+                <i key={stop} className="mm-stop-dot" data-filled={i <= at} data-hovered={hovered === i} style={{ "--i": i } as CSSProperties} />
               ))}
-              <input id={`${listId}-effort`} type="range" min={0} max={stops.length - 1} step={1} value={at} disabled={!sessionId} aria-valuetext={at === 0 ? "Provider default" : stops[at]} onChange={(e) => setLevel(Number(e.target.value))} />
+              <span className="mm-thumb" />
+              <input
+                id={`${listId}-effort`}
+                type="range"
+                min={0}
+                max={stops.length - 1}
+                step={1}
+                value={at}
+                disabled={!sessionId}
+                aria-valuetext={at === 0 ? "Provider default" : stops[at]}
+                onPointerMove={hover}
+                onPointerLeave={() => setHovered(null)}
+                onBlur={() => setHovered(null)}
+                onChange={(e) => setLevel(Number(e.target.value))}
+              />
             </div>
             <span className="mm-stop">{at === 0 ? "Provider default" : stops[at]}</span>
           </div>

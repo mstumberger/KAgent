@@ -58,6 +58,25 @@ fn soft_line_of_a_wide_window() {
 }
 
 #[test]
+fn a_window_of_a_million_tokens_is_summarized_at_the_cap() {
+    // context.md section 4.2: 81,000 tokens of history in a million-token window, with a cap of 100,000.
+    let (tail, million) = (flat(81, 3_000), 1_000_000);
+    let capped = CompactionConfig { max_context_tokens: 100_000, ..Default::default() };
+    let Plan::Summarize { tail_cut } = plan_with(&tail, None, million, usize::MAX, 0, capped.clone()) else { panic!("over 80 percent of the cap is summarized") };
+    back_to(&tail, tail_cut, 100_000, 8_000, 0);
+    assert_eq!(plan_with(&flat(79, 3_000), None, million, usize::MAX, 0, capped.clone()), Plan::Keep, "under 80 percent of the cap: nothing");
+    // 0 switches the cap off: 81,000 tokens are 8 percent of the window.
+    assert_eq!(plan_with(&tail, None, million, usize::MAX, 0, CompactionConfig { max_context_tokens: 0, ..Default::default() }), Plan::Keep);
+    // A window under the cap is not changed by it.
+    assert!(matches!(plan_with(&tail, None, WIDE, usize::MAX, 0, capped.clone()), Plan::Summarize { .. }));
+    // Where the view says it compacts (context.md section 2).
+    assert_eq!((capped.compact_at(million), capped.compact_at(WIDE), capped.compact_at(0)), (80_000, 80_000, 0));
+    assert_eq!(CompactionConfig::default().compact_at(million), 160_000);
+    assert_eq!(CompactionConfig { enabled: false, ..Default::default() }.compact_at(million), 0, "off: never");
+    assert_eq!(CompactionConfig::default().compact_at(16_384), 0, "a small window without a fast model never summarizes");
+}
+
+#[test]
 fn a_small_window_summarizes_only_with_a_fast_model() {
     let (tail, small) = (flat(60, 3_000), 16_384);
     // Without a fast model there is no soft line, however long the history is by estimate...
@@ -180,7 +199,7 @@ fn the_summary_request_puts_the_old_summary_first_and_cuts_tool_results() {
     let request = summary_request("fast::f", Some("Earlier: the user asked about swap."), &messages);
     assert_eq!(request.system, SUMMARY_SYSTEM);
     assert!(request.tools.is_empty(), "no tools");
-    assert_eq!((request.options.max_output_tokens, request.options.reasoning_level.as_deref(), request.options.temperature), (Some(1_500), None, None), "max_output_tokens 1500, nothing else");
+    assert_eq!((request.options.max_output_tokens, request.options.reasoning_level.as_deref(), request.options.temperature), (Some(4_000), None, None), "max_output_tokens 4000 (context.md section 4.2), nothing else");
     assert_eq!(request.model_ref, "fast::f");
     assert_eq!(request.messages.len(), 5);
     assert_eq!(request.messages[0].role, Role::User);
@@ -213,7 +232,7 @@ fn a_long_summary_is_cut_at_a_sentence() {
 #[test]
 fn the_view_the_api_answers_and_the_capacity_errors() {
     assert_eq!(serde_json::to_value(CompactView { summary: "s".into(), kept_messages: 2 }).unwrap(), json!({"summary": "s", "keptMessages": 2}));
-    assert_eq!(CompactionConfig::default(), CompactionConfig { enabled: true, threshold_pct: 80, fast_model_ref: String::new() });
+    assert_eq!(CompactionConfig::default(), CompactionConfig { enabled: true, threshold_pct: 80, fast_model_ref: String::new(), max_context_tokens: 200_000 });
     for e in ["HTTP 503 Service Unavailable", "429 Too Many Requests", "API key not valid", "rate limit exceeded", "403 Forbidden"] {
         assert!(is_capacity_error(e), "{e}");
     }

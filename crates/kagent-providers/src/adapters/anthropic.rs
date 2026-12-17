@@ -44,9 +44,25 @@ pub fn build_body(p: &BodyParams) -> Value {
             }
             Role::Assistant => {
                 let mut blocks: Vec<Value> = Vec::new();
-                // Replay provider thinking blocks (with signatures) verbatim.
+                // Replay provider thinking blocks (with signatures), skipping a block the
+                // API would refuse: one without thinking content or without a signature
+                // (an older daemon stored both empty: the call then failed with
+                // "each thinking block must contain thinking"). A redacted block is kept
+                // as it is.
                 if let Some(Value::Array(thinking)) = &m.provider_state {
-                    blocks.extend(thinking.iter().cloned());
+                    for block in thinking {
+                        let keep = match block.get("type").and_then(Value::as_str) {
+                            Some("redacted_thinking") => true,
+                            Some("thinking") => {
+                                block.get("thinking").and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty())
+                                    && block.get("signature").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
+                            }
+                            _ => false,
+                        };
+                        if keep {
+                            blocks.push(block.clone());
+                        }
+                    }
                 }
                 if !m.content.is_empty() {
                     blocks.push(json!({"type": "text", "text": m.content}));
@@ -134,8 +150,13 @@ pub struct Reducer {
     current_block_type: Option<String>,
     current_index: u64,
     usage: Usage,
+    /// `input_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`: this API counts the cached part of the prompt
+    /// apart (context.md section 4.1), and the last `message_delta` that names one wins over `message_start`.
+    prompt: [u64; 3],
     stop_reason: Option<String>,
 }
+
+const PROMPT_FIELDS: [&str; 3] = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"];
 
 // Index-ordered accumulation (blocks arrive in order with an index).
 #[derive(Default)]
@@ -154,7 +175,7 @@ impl Reducer {
         match kind {
             "message_start" => {
                 if let Some(u) = v.pointer("/message/usage") {
-                    self.usage.input_tokens = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+                    self.read_prompt(u);
                     super::read_cost(u, &mut self.usage);
                 }
             }
@@ -194,7 +215,13 @@ impl Reducer {
                         let _ = deltas.send(ModelDelta::Reasoning(text.to_string()));
                     }
                     "signature_delta" => {
-                        let sig = delta.get("thinking_signature").and_then(Value::as_str).unwrap_or_default();
+                        // The field is `signature`; `thinking_signature` was the name of an
+                        // early API version and is accepted as a fallback.
+                        let sig = delta
+                            .get("signature")
+                            .or_else(|| delta.get("thinking_signature"))
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
                         if let Some(last) = self.thinking.last_mut() {
                             last.signature.push_str(sig);
                         }
@@ -208,6 +235,7 @@ impl Reducer {
                 }
                 if let Some(u) = v.get("usage") {
                     self.usage.output_tokens = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(self.usage.output_tokens);
+                    self.read_prompt(u);
                     super::read_cost(u, &mut self.usage);
                 }
             }
@@ -215,21 +243,35 @@ impl Reducer {
         }
     }
 
-    pub fn finish(self) -> ModelResponse {
+    /// The parts of the prompt a usage object names; a part it leaves out keeps what was read before.
+    fn read_prompt(&mut self, u: &Value) {
+        for (slot, field) in self.prompt.iter_mut().zip(PROMPT_FIELDS) {
+            if let Some(n) = u.get(field).and_then(Value::as_u64) {
+                *slot = n;
+            }
+        }
+    }
+
+    pub fn finish(mut self) -> ModelResponse {
+        self.usage.input_tokens = self.prompt.iter().sum();
+        self.usage.cache_read_tokens = self.prompt[1];
         let tool_calls: Vec<ToolCall> = self
             .calls
             .calls
             .into_values()
             .map(|c| ToolCall { id: c.id, name: c.name, input: parse_tool_arguments(&c.args) })
             .collect();
-        let provider_state = if self.thinking.is_empty() {
-            None
-        } else {
-            Some(json!(self
+        // A block without thinking content or without a signature cannot be replayed (the
+        // API refuses it), so it is never kept: an empty one arrives when the API
+        // redacts a thinking block (tool use) and sends only its signature.
+        let provider_state = {
+            let kept: Vec<Value> = self
                 .thinking
                 .iter()
+                .filter(|t| !t.thinking.trim().is_empty() && !t.signature.trim().is_empty())
                 .map(|t| json!({"type": "thinking", "thinking": t.thinking, "signature": t.signature}))
-                .collect::<Vec<_>>()))
+                .collect();
+            (!kept.is_empty()).then(|| json!(kept))
         };
         ModelResponse {
             text: self.text,
@@ -324,6 +366,24 @@ mod tests {
     }
 
     #[test]
+    fn the_prompt_counts_its_cached_part_and_the_last_delta_wins() {
+        let usage = |events: &[&str]| {
+            let mut r = Reducer::new();
+            let (tx, _rx) = mpsc::unbounded_channel();
+            for data in events {
+                r.feed(&SseEvent { event: None, data: (*data).into() }, &tx);
+            }
+            r.finish().usage
+        };
+        // Anthropic: the cached part is counted apart from `input_tokens` (context.md section 4.1).
+        let u = usage(&[r#"{"type":"message_start","message":{"usage":{"input_tokens":120,"cache_read_input_tokens":84000,"cache_creation_input_tokens":800}}}"#, r#"{"type":"message_delta","delta":{},"usage":{"output_tokens":40}}"#]);
+        assert_eq!((u.input_tokens, u.cache_read_tokens, u.output_tokens), (84_920, 84_000, 40));
+        // FIXTURE: from documentation, not recorded (DeepSeek's anthropic endpoint: the whole usage in the last message_delta).
+        let u = usage(&[r#"{"type":"message_start","message":{"usage":{"input_tokens":0,"output_tokens":0}}}"#, r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":212,"cache_read_input_tokens":150016,"cache_creation_input_tokens":0,"output_tokens":321}}"#]);
+        assert_eq!((u.input_tokens, u.cache_read_tokens, u.output_tokens), (150_228, 150_016, 321));
+    }
+
+    #[test]
     fn thinking_round_trips_into_provider_state() {
         let mut r = Reducer::new();
         let (tx, _rx) = mpsc::unbounded_channel();
@@ -342,6 +402,56 @@ mod tests {
         let f = fx();
         let body = build_body(&params(&f, &messages));
         assert_eq!(body["messages"][0]["content"][0]["type"], "thinking");
+    }
+
+    #[test]
+    fn the_signature_field_of_the_api_and_the_old_name_both_fill_the_block() {
+        let mut r = Reducer::new();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        for data in [
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-real"}}"#,
+        ] {
+            r.feed(&SseEvent { event: None, data: data.into() }, &tx);
+        }
+        let out = r.finish();
+        assert_eq!(out.provider_state.expect("thinking kept")[0]["signature"], "sig-real");
+    }
+
+    #[test]
+    fn an_empty_thinking_block_is_never_kept() {
+        // A redacted block (tool use): its start arrives, but no thinking and no signature follow.
+        let mut r = Reducer::new();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        for data in [
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}"#,
+            r#"{"type":"content_block_start","index":1,"content_block":{"type":"text"}}"#,
+            r#"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hi"}}"#,
+        ] {
+            r.feed(&SseEvent { event: None, data: data.into() }, &tx);
+        }
+        let out = r.finish();
+        assert_eq!(out.text, "Hi");
+        assert!(out.provider_state.is_none(), "an empty block cannot be replayed: the API refuses it");
+    }
+
+    #[test]
+    fn the_body_skips_thinking_blocks_the_api_would_refuse() {
+        let f = fx();
+        let state = json!([
+            {"type": "thinking", "thinking": "", "signature": "sig"},
+            {"type": "thinking", "thinking": "hm", "signature": ""},
+            {"type": "redacted_thinking", "data": "red"},
+            {"type": "thinking", "thinking": "hm", "signature": "sig"},
+        ]);
+        let messages = vec![Message { provider_state: Some(state), ..Message::assistant("answer", vec![]) }];
+        let body = build_body(&params(&f, &messages));
+        let blocks = body["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(blocks.len(), 3, "{blocks:?}");
+        assert_eq!(blocks[0]["type"], "redacted_thinking");
+        assert_eq!((blocks[1]["type"].as_str(), blocks[1]["signature"].as_str()), (Some("thinking"), Some("sig")));
+        assert_eq!(blocks[2]["type"], "text");
     }
 
     #[test]

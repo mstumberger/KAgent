@@ -201,6 +201,7 @@ impl Tool for AgentWait {
         if ids.len() > 8 {
             return Ok(ToolOutput::error(format!("agent_wait names {} agents; at most 8 at a time", ids.len())));
         }
+        let named = !ids.is_empty();
         if ids.is_empty() {
             ids = agent.children_of(&session).into_iter().map(|child| child.id).collect();
         }
@@ -209,6 +210,18 @@ impl Tool for AgentWait {
         }
         if let Some(unknown) = ids.iter().find(|id| agent.child_of(&session, id).is_none()) {
             return Ok(ToolOutput::error(format!("no subagent of this session has the id '{unknown}': agent_list names them")));
+        }
+        // With no ids, a child that ended has reported already through its notification: one line, not its answer again (context.md
+        // section 4.6). Only the others are waited for.
+        let mut earlier = Vec::new();
+        if !named {
+            ids.retain(|id| match agent.child_of(&session, id) {
+                Some((view, Some(end), _)) => {
+                    earlier.push(reported_line(&view, &end));
+                    false
+                }
+                _ => true,
+            });
         }
         let states = |ids: &[String]| ids.iter().filter_map(|id| agent.child_of(&session, id).map(|(view, end, _)| (view, end))).collect::<Vec<_>>();
         let deadline = Instant::now() + Duration::from_secs(args.timeout_sec.unwrap_or(60).min(120));
@@ -220,8 +233,14 @@ impl Tool for AgentWait {
             }
             now = states(&ids);
         }
-        Ok(ToolOutput::ok(now.iter().map(|(view, end)| children::render(view, end.as_ref(), WAIT_OUTPUT_CHARS)).collect::<Vec<_>>().join("\n")))
+        let answers = now.iter().map(|(view, end)| children::render(view, end.as_ref(), WAIT_OUTPUT_CHARS));
+        Ok(ToolOutput::ok(earlier.into_iter().chain(answers).collect::<Vec<_>>().join("\n")))
     }
+}
+
+/// The line of a child whose end its notification brought already.
+fn reported_line(view: &ChildView, end: &End) -> String {
+    format!("[Agent \"{}\" {} in {} s] agent {}: reported earlier (agent_wait with its id repeats it)", view.title, end.status.label(), end.seconds, view.id)
 }
 
 /// What `agent_stop` answers: the cancel is a request, a running subagent ends at its next step (agent-loop.md B.2, question 2).
