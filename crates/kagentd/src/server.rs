@@ -260,6 +260,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}/continue", post(crate::runs::http::resume))
         .route("/runs/{id}/plan", post(crate::runs::http::post_plan))
         .route("/runs/{id}/tasks/{task}/decision", post(crate::runs::http::post_decision))
+        .route("/runs/{id}/worktrees/cleanup", post(crate::runs::http::worktrees_cleanup))
+        .route("/runs/{id}/tasks/{task}/continue", post(crate::runs::http::task_continue))
         .route("/runs/{id}/tasks/{task}/diff", get(crate::runs::http::task_diff))
         .route("/runs/{id}/questions/{qid}/answer", post(crate::runs::http::post_answer))
         .route("/tickets", get(crate::tickets::http::get).post(crate::tickets::http::post))

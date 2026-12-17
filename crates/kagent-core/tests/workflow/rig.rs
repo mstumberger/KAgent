@@ -157,6 +157,8 @@ pub struct Wf {
     pub events: Arc<Mutex<Vec<AgentEvent>>>,
     pub spans: Arc<Mutex<Spans>>,
     pub waccess: WorkflowAccess,
+    /// The engine's clock (2030-01-01 10:00 UTC); a test moves it (`at`).
+    pub clock: Arc<Mutex<chrono::DateTime<chrono::Utc>>>,
 }
 
 pub fn lookup_profile(name: &str) -> Option<Profile> {
@@ -212,6 +214,11 @@ pub async fn wf() -> Wf {
     let defs = Arc::new(Mutex::new(HashMap::new()));
     let engine = Engine::new(agent.clone(), dir.path().join("runs"), Arc::new(lookup_profile), definitions(defs.clone()));
     waccess.attach(&engine);
+    let clock = Arc::new(Mutex::new(chrono::DateTime::parse_from_rfc3339("2030-01-01T10:00:00Z").unwrap().with_timezone(&chrono::Utc)));
+    {
+        let c = clock.clone();
+        engine.set_clock(Arc::new(move || *c.lock().unwrap()));
+    }
     // The reviewer's diff is not under test here: git is not needed.
     engine.set_differ(Arc::new(|_, files| format!("diff of {}", files.join(","))));
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -229,10 +236,15 @@ pub async fn wf() -> Wf {
     }
     let project = dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
-    Wf { engine, agent, model, store, dir, project, defs, events, spans, waccess }
+    Wf { engine, agent, model, store, dir, project, defs, events, spans, waccess, clock }
 }
 
 impl Wf {
+    /// The engine's clock goes to `hh:mm:ss` of 2030-01-01 (UTC).
+    pub fn at(&self, hms: &str) {
+        *self.clock.lock().unwrap() = chrono::DateTime::parse_from_rfc3339(&format!("2030-01-01T{hms}Z")).unwrap().with_timezone(&chrono::Utc);
+    }
+
     pub async fn start(&self, workflow: &str, goal: &str) -> Run {
         self.start_with(workflow, goal, None).await
     }

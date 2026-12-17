@@ -28,6 +28,9 @@ pub type DefinitionLookup = Arc<dyn Fn(&str) -> Result<Definition, String> + Sen
 /// The diff of a task's files in a project, as text (the reviewer's view); runs on a blocking thread.
 pub type Differ = Arc<dyn Fn(&str, &[String]) -> String + Send + Sync>;
 
+/// What time it is (tests inject one).
+pub type Clock = Arc<dyn Fn() -> chrono::DateTime<Utc> + Send + Sync>;
+
 pub const MAX_GOAL_CHARS: usize = 8_000;
 /// Rejected plans before the run stops.
 pub const MAX_REJECTIONS: u32 = 3;
@@ -64,11 +67,15 @@ pub struct EngineConfig {
     pub answer_wait: Duration,
     /// How long a blocking `ask` waits, and how long a message waits for a running worker.
     pub ask_wait: Duration,
+    /// A parked task goes on by itself after the reset (`workflows.continueAfterLimit`).
+    pub continue_after_limit: bool,
+    /// The longest one sleep of the timer of a parked run: the clock is read again after it.
+    pub park_chunk: Duration,
 }
 
 impl Default for EngineConfig {
     fn default() -> Self {
-        Self { max_runs: 2, answer_wait: Duration::from_secs(120), ask_wait: Duration::from_secs(30 * 60) }
+        Self { max_runs: 2, answer_wait: Duration::from_secs(120), ask_wait: Duration::from_secs(30 * 60), continue_after_limit: true, park_chunk: Duration::from_secs(300) }
     }
 }
 
@@ -96,6 +103,7 @@ pub struct Engine {
     pub(super) definitions: DefinitionLookup,
     pub(super) differ: Mutex<Differ>,
     pub(super) cfg: Mutex<EngineConfig>,
+    pub(super) clock: Mutex<Clock>,
 }
 
 impl Engine {
@@ -109,6 +117,7 @@ impl Engine {
             definitions,
             differ: Mutex::new(Arc::new(super::git::diff)),
             cfg: Mutex::new(EngineConfig::default()),
+            clock: Mutex::new(Arc::new(Utc::now)),
         })
     }
 
@@ -163,6 +172,7 @@ impl Engine {
                 return Ok(None);
             }
             let out = f(&mut run);
+            run.parked_until = run.earliest_park();
             run.updated_at = Utc::now();
             if let Err(e) = self.store.save(&run) {
                 tracing::warn!(run = %run.id, "the run could not be saved: {e}");
@@ -197,7 +207,13 @@ impl Engine {
                     tracing::warn!(run = %run.id, "the run could not be saved: {e}");
                 }
             }
+            let parked = run.state == RunState::Parked;
+            let id = run.id.clone();
             self.insert_cell(run);
+            // A parked run keeps its wake-up: its driver (and so its timer) starts again (workflows.md section 13.5).
+            if parked {
+                self.spawn_driver(&id);
+            }
         }
         n
     }
@@ -231,6 +247,11 @@ impl Engine {
             return Err(EngineError::Invalid(format!("goal: 1 to {MAX_GOAL_CHARS} characters")));
         }
         let project = std::fs::canonicalize(req.project.trim()).ok().filter(|p| p.is_dir()).ok_or_else(|| EngineError::Invalid(format!("project: '{}' is not a folder", req.project)))?.to_string_lossy().to_string();
+        // `isolation: worktree` needs a repository with a commit: nothing runs without worktrees behind the owner's back (section 13.6).
+        if def.isolated() {
+            let p = project.clone();
+            tokio::task::spawn_blocking(move || super::worktree::inspect(&p)).await.map_err(|e| EngineError::Failed(e.to_string()))?.map_err(|e| EngineError::Invalid(format!("isolation: worktree: {e}")))?;
+        }
         let max = self.config().max_runs;
         if self.list(None).iter().filter(|r| r.state.is_active()).count() >= max {
             return Err(EngineError::Conflict(format!("{max} runs are active already (workflows.maxRuns): wait for one to end, or stop one")));
@@ -262,6 +283,9 @@ impl Engine {
             rejections: 0,
             schedule: req.schedule.filter(|s| !s.is_empty()),
             report: String::new(),
+            parked_until: None,
+            base: None,
+            stack: Vec::new(),
             created_at: now,
             updated_at: now,
         };

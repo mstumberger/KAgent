@@ -12,11 +12,13 @@ pub const DEFAULT_MAX_RUNS: u32 = 2;
 pub struct WorkflowsSection {
     /// 1..=4.
     pub max_runs: u32,
+    /// A task parked for a usage limit goes on by itself after the reset (workflows.md section 13.3).
+    pub continue_after_limit: bool,
 }
 
 impl Default for WorkflowsSection {
     fn default() -> Self {
-        Self { max_runs: DEFAULT_MAX_RUNS }
+        Self { max_runs: DEFAULT_MAX_RUNS, continue_after_limit: true }
     }
 }
 
@@ -42,6 +44,9 @@ mod tests {
         assert_eq!(s.workflows_config().max_runs, 2);
         s.patch(serde_json::json!({"workflows": {"maxRuns": 4}})).unwrap();
         assert_eq!(s.workflows_config().max_runs, 4);
+        assert!(s.workflows_config().continue_after_limit, "on by default");
+        s.patch(serde_json::json!({"workflows": {"continueAfterLimit": false}})).unwrap();
+        assert!(!s.workflows_config().continue_after_limit);
         for n in [0u32, 5] {
             assert_eq!(s.patch(serde_json::json!({"workflows": {"maxRuns": n}})).unwrap_err().to_string(), format!("invalid settings.workflows: maxRuns must be between 1 and 4, not {n}"));
         }

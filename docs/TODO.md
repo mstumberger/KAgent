@@ -49,7 +49,7 @@ first three are done first.
   board) shows projects, runs, tasks and the running and ended workers; a run that
   ends or needs the owner is announced on Telegram, the desktop, by voice and in
   the morning report.
-  Built: W1 to W3 (`docs/specs/workflows.md`): the engine, tools, API, mailbox and the Runs board with KAgent's own subagents; W4: a step may be a coding agent (`kind: coder`, the shipped `implement-review-coder`, its progress on the board's worker card); W6: Settings -> Workflows (list, duplicate, the step form, delete) and a schedule per definition that starts a run (a task of kind `workflow`); not built: park and continue, worktrees, and the Telegram, spoken and morning-report announcements. The planner on a small local model: 10 of 10 valid plans (an ask guard, a worked example, a tolerant reader, one constrained repair pass); not built: a request counter per run, `supportsJsonSchema` in the model dialog.
+  Built: W1 to W3 (`docs/specs/workflows.md`): the engine, tools, API, mailbox and the Runs board with KAgent's own subagents; W4: a step may be a coding agent (`kind: coder`, the shipped `implement-review-coder`, its progress on the board's worker card); W6: Settings -> Workflows (list, duplicate, the step form, delete) and a schedule per definition that starts a run (a task of kind `workflow`); W5: a task parks on a usage limit (a coder's words, the route book's `out` for a subagent) and goes on after the reset, on Continue or never, and a task that changes code works in its own git worktree and branch with the run's report as a stack (`workflows.md` section 13); not built: parking the planner, a `fallback` on a step, `do: push`, and the Telegram, spoken and morning-report announcements. The planner on a small local model: 10 of 10 valid plans (an ask guard, a worked example, a tolerant reader, one constrained repair pass); not built: a request counter per run, `supportsJsonSchema` in the model dialog.
 - [ ] Telegram as a remote: only the owner (sender checked on every message and button,
   private chat only); a command menu (runs, sessions, model, status, alerts); one
   live message per run with buttons; voice notes in through any speech-to-text
@@ -63,7 +63,7 @@ first three are done first.
 - [ ] Coding agents (S35 to S39, `specs/coders.md`): Claude Code and Codex as agents of
   KAgent, then as workers of a workflow, with worktrees and stacked pull requests
   pushed by a run after the owner approved that step.
-  Built: S35 on one runner with Claude Code, Antigravity and OpenCode, the tool `coder_run`, the page Settings -> Coding agents and the coder step of a workflow (v0.0.3); not built: Codex and the profiles of the owner (S36), history, resume and the terminal (S37), worktrees and review (S38), scheduled runs (S39); no real run of any tool has been made.
+  Built: S35 on one runner with Claude Code, Antigravity and OpenCode, the tool `coder_run`, the page Settings -> Coding agents and the coder step of a workflow (v0.0.3); worktrees per workflow task (W5); not built: Codex and the profiles of the owner (S36), history, resume and the terminal (S37), worktrees and review of `coder_run` (S38), scheduled coder runs (S39); no real run of any tool has been made.
 - [ ] GitHub Copilot as a provider, with the API format chosen per model (not decided).
 - [ ] Agent integration: expose KAgent via CLI/MCP + publish thin SKILL.md wrapper
   (Agensi / other skill marketplaces). KAgent stays a local daemon; an agent can ask,

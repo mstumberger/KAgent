@@ -2,8 +2,8 @@
 import { api, ApiError } from "../../api";
 import type { Diff } from "../../components/diff/model";
 
-export type RunState = "planning" | "awaiting_approval" | "working" | "paused" | "done" | "stopped" | "failed";
-export type TaskState = "waiting" | "blocked" | "implementing" | "in_review" | "changes" | "needs_owner" | "done" | "dropped" | "failed" | "stopped";
+export type RunState = "planning" | "awaiting_approval" | "working" | "paused" | "parked" | "done" | "stopped" | "failed";
+export type TaskState = "waiting" | "blocked" | "implementing" | "in_review" | "changes" | "parked" | "needs_owner" | "done" | "dropped" | "failed" | "stopped";
 export type Choice = "more_round" | "accept" | "drop";
 
 /** A row of `GET /api/runs`. */
@@ -50,6 +50,45 @@ export interface WorkerRecord {
   endedAt: string | null;
 }
 
+/** Why a task waits for a usage limit to reset (workflows.md section 13.2). */
+export interface Park {
+  reason: string;
+  until: string | null;
+  since: string;
+  stage: TaskState;
+  auto: boolean;
+}
+
+/** The task's own git worktree and branch (workflows.md section 13.6). */
+export interface TaskTree {
+  n: number;
+  path: string;
+  branch: string;
+  baseBranch: string;
+  baseSha: string;
+  baseKind: "project" | "task";
+  alsoDepends: string[];
+}
+
+/** One branch of the run's stack (workflows.md section 13.9). Text from a worker: shown as text only. */
+export interface StackEntry {
+  order: number;
+  task: string;
+  title: string;
+  state: string;
+  branch: string;
+  baseBranch: string;
+  baseSha: string;
+  baseKind: string;
+  commits: { sha: string; subject: string }[];
+  commitCount: number;
+  worktree: string;
+  worktreeState: "present" | "removed";
+  verified: string;
+  notVerified: string;
+  alsoDepends: string[];
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -68,6 +107,9 @@ export interface Task {
   workers: WorkerRecord[];
   progress: ProgressStep[];
   changedFiles: string[];
+  park?: Park | null;
+  parks?: number;
+  worktree?: TaskTree | null;
   startedAt: string | null;
   endedAt: string | null;
 }
@@ -114,6 +156,9 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   plannerSession: string | null;
   rejections: number;
   report: string;
+  parkedUntil?: string | null;
+  base?: { branch: string; sha: string; dirty: boolean } | null;
+  stack?: StackEntry[];
 }
 
 export interface WorkflowInfo {
@@ -148,6 +193,8 @@ export const runsApi = {
   resume: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/continue`, {}),
   approve: (id: string, tasks?: TaskEdit[]) => api.post<Run>(`/api/runs/${enc(id)}/plan`, { action: "approve", ...(tasks ? { tasks } : {}) }),
   reject: (id: string, reason: string) => api.post<Run>(`/api/runs/${enc(id)}/plan`, { action: "reject", reason }),
+  continueTask: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/continue`, {}),
+  cleanup: (id: string) => api.post<{ removed: { task: string; path: string }[]; kept: { task: string; path: string; why: string }[] }>(`/api/runs/${enc(id)}/worktrees/cleanup`, {}),
   decide: (id: string, task: string, choice: Choice) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/decision`, { choice }),
   answer: (id: string, qid: string, text: string) => api.post<Run>(`/api/runs/${enc(id)}/questions/${enc(qid)}/answer`, { text }),
   diff: (id: string, task: string) => api.get<{ project: string; from: string; files: string[]; diff: Diff }>(`/api/runs/${enc(id)}/tasks/${enc(task)}/diff`),

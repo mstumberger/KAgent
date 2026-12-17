@@ -191,6 +191,19 @@ pub async fn post_decision(State(st): State<Arc<AppState>>, Path((id, task)): Pa
     Ok(redacted(&st, StatusCode::OK, run_json(&run)))
 }
 
+/// The owner removes the worktrees of finished tasks that hold nothing that would be lost (workflows.md section 13.7).
+pub async fn worktrees_cleanup(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    let rows = st.runs.engine.cleanup_worktrees(&id).await?;
+    let (removed, kept): (Vec<_>, Vec<_>) = rows.into_iter().partition(|r| r.removed);
+    Ok(redacted(&st, StatusCode::OK, json!({"removed": removed.iter().map(|r| json!({"task": r.task, "path": r.path})).collect::<Vec<_>>(), "kept": kept.iter().map(|r| json!({"task": r.task, "path": r.path, "why": r.why})).collect::<Vec<_>>()})))
+}
+
+/// One parked task goes on now (workflows.md section 13.4).
+pub async fn task_continue(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>) -> ApiResult<Response> {
+    let run = st.runs.engine.continue_parked(&id, Some(&task))?;
+    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+}
+
 pub async fn post_answer(State(st): State<Arc<AppState>>, Path((id, qid)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = answer(&st.runs.engine, &id, &qid, &body)?;
     Ok(redacted(&st, StatusCode::OK, run_json(&run)))
@@ -200,6 +213,13 @@ pub async fn post_answer(State(st): State<Arc<AppState>>, Path((id, qid)): Path<
 pub async fn task_diff(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>) -> ApiResult<Response> {
     let run = get_run(&st, &id)?;
     let t = run.task(&task).ok_or_else(|| HttpError(StatusCode::NOT_FOUND, "not_found", format!("no task '{task}' in this run")))?;
+    // A task with its own worktree: everything it did against its base (workflows.md section 13.6).
+    if let Some(tree) = &t.worktree {
+        let diff = crate::diff::git::diff(std::path::Path::new(&tree.path), &tree.base_sha, None).await?;
+        let files: Vec<String> = diff.files.iter().map(|f| f.path.clone()).collect();
+        let diff = crate::diff::Diff::of(diff.files, diff.truncated);
+        return Ok(redacted(&st, StatusCode::OK, json!({"project": tree.path, "from": tree.base_sha, "files": files, "diff": diff})));
+    }
     let mut diff = crate::diff::git::diff(std::path::Path::new(&run.project), "HEAD", None).await?;
     let wanted = kagent_core::workflow::relative_files(&run.project, if t.changed_files.is_empty() { &t.files } else { &t.changed_files });
     diff.files.retain(|f| wanted.iter().any(|w| &f.path == w || f.path.starts_with(&format!("{}/", w.trim_end_matches('/')))));

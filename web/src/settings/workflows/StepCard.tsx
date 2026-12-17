@@ -95,6 +95,13 @@ export default function StepCard({ step, index, count, workers, models, implemen
             <span className="hint">1 to 8 tasks at the same time. Tasks that touch the same files never run together.</span>
           </label>
         )}
+        {step.role === "implementer" && (
+          <label className="ui-toggle-line">
+            <input type="checkbox" checked={step.isolation === "worktree"} aria-label="Each task works in its own git worktree" onChange={(e) => set({ isolation: e.target.checked ? "worktree" : null })} />
+            <span>Each task works in its own git worktree, on its own branch</span>
+            <span className="hint">The project must be a git repository with a commit. A task that depends on another starts on that task's branch. KAgent commits each round there and never pushes or merges.</span>
+          </label>
+        )}
         {step.role === "reviewer" && (
           <>
             <label className="ui-field">

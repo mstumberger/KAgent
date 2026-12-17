@@ -4180,7 +4180,7 @@ Stages W1, W2 and W3 of `plans/workers-and-workflows.md` (local). Eight commits 
   owner's hand-made move survives. The keys are stored on the run.
 - **Settings**: `workflows.maxRuns` (1..4, default 2) is protected from the `settings` tool (it decides how much runs unattended).
 - **Prompt**: one working rule (`WORKFLOW_RULE`), no "never" or "always" sentence, so no row in the rules table.
-- **Not built**: coding agents as workers, park and continue and worktrees, the Settings page, schedules (W4 to W6); Telegram, spoken and
+- **Not built**: coding agents as workers, park and continue and worktrees, the Settings page, schedules (W4 to W6; W4 and W6 came later, W5 is below); Telegram, spoken and
   morning-report announcements of a run (a keyed notice toast and a message to the starting conversation are sent); the voice reading of the
   plan. The reviewer's diff is `git diff HEAD` of the task's files through `std::process` (read-only flags), not the daemon's exec helper.
 - **Tests that changed on purpose**: `test-sidebar-web.py` lists nine views (count 168 unchanged) and `test-tickets-web.py` expects Tickets
@@ -4495,3 +4495,32 @@ tag field (`schedule`, the id of the scheduled task that started the run).
 - **Counts**: `cargo test --workspace` (warnings as errors) 2631 -> 2664 passed, 0 failed (the two known flaky tests passed in the runs that counted); `cargo check --release -p kagentd` and `tsc --noEmit` clean;
   `scripts/test-usage-web.py` 125 of 125 (24 new), `test-shell-web.py` 128, `test-chooser-web.py` 118, `test-picker-web.py` 106, `test-providers-web.py` 123, all on a fresh build.
   `test-usage-page-web.py` has 8 failures per theme (30 days, a picked month, the table, the CSV) that fail the same on a build of the commit before this item: they depend on today's date (2026-12-04); not fixed here.
+
+### 2026-12-04 - W5: park and continue after a usage limit, a worktree per task and the stacked report (`specs/workflows.md` section 13)
+
+Spec first (section 13), then park (A), then worktrees with the stack (B), then the page.
+
+- **One notion of a limit** (`workflow/limit.rs`). A coder's failed end says `usage limit reached: <said>` (the existing contract of `coders/feed.rs`); the reset is read out of
+  `said` (`|<epoch>`, RFC 3339, `resets 3pm`, `in 2 hours`; a time in the past is none). A subagent's limit comes from the route book, not from a second list: `Routes::limit_seen(session)`
+  is filled by `RouteBook` when a walk is refused because every entry is `out` or `kept for you` (the earliest `until`, unknown when one has none) and when a `quota` failure ended the turn
+  (the reset the limits give that entry). A planner that hits a limit fails the run (it has nothing to lose).
+- **Park** (`workflow/park.rs`): task state `parked` (`park {reason, until, since, stage, auto}`, `parks`), run state `parked` when nothing runs, `parkedUntil` kept in `modify_if`. The driver's one
+  `sleep` (cut into `park_chunk` = 5 min pieces, the clock read again each time) wakes a task at `until + 1 min`; not when `workflows.continueAfterLimit` is off or the wake is more than 30 minutes
+  late. Continue (run or task), Drop and Stop of a parked task. `recover` keeps a `parked` run and starts its driver; a `working` run with a parked task comes back `paused` as before.
+  A worker that failed on a limit goes on in its own session (`revive` now accepts a failed child) with "Your usage limit has reset. Continue the task you were working on."
+- **Worktrees** (`workflow/{gitrun, worktree, isolate, stack}.rs`): `isolation: worktree` on the implementer step. Every git call goes through `Git::run` (a fixed list of subcommands, `worktree`
+  only `add|list|remove`, no force, no `-D`, no `--hard`, the project's hooks off with `core.hooksPath=/dev/null`, a test that no other file starts git). Names are made from the run id and the task's
+  position only. KAgent commits after each implementer round; the reviewer's diff is against the base; the report has the stack; cleanup is the owner's button and removes only a clean worktree
+  whose HEAD is on its branch and never by `--force`.
+- **Decisions** (the plan left them open): N = 3 parks per task, then failed. No reset time and no fallback: failed at once (the plan said "offers Continue now"; the brief of this stage said failed,
+  and a wait with nothing to wait for is a hang). A fallback is the route walk inside the worker's own turn, so none is left when a subagent ends on a limit. A non-repository, a project with no commit
+  or a subfolder of a repository: the run is refused. A project with uncommitted changes: the run starts from the commit, says so, and touches nothing. Worktrees live in
+  `<project>/.kagent/worktrees/<run>-t<N>` (the plan's place), `.kagent/` in `info/exclude`. A dependent task is based on its first dependency that has a branch; the others are said in the
+  brief and the report (KAgent never merges). Cleanup is never automatic. A parked run does not count against `workflows.maxRuns`. The text of a worker in the stack is on lines that start with `|`; the
+  message to the starting conversation holds the whole report between fences, with any triple backtick inside it changed.
+- **Not built**: parking the planner, a `fallback` on a step, `do: push`, merging a task with two branch parents, cleanup by itself.
+- **Not verified**: a real usage limit of a real coding agent or provider (the words and the reset formats are from documentation and one recorded fixture, `claude-limit.jsonl`); real repositories (all git tests
+  use temporary ones); the page against the real daemon (the web suites use the mock API); the identity fallback of a commit with a global git identity present (tested on a handle, not through a run).
+- **Counts**: `cargo test --workspace` (warnings as errors) 2664 -> 2693 passed; `tools::exec::tests::cancel_kills_process_group` failed in the run that counted because the orchestrator's watchdog was
+  running `sleep 60` (the test counts every `sleep 60` of the machine); it is not this item's. `scripts/test-runs-web.py` 109 -> 141, `test-workflows-web.py` 77 -> 79, `test-shell-web.py` 128, on a
+  fresh build; `cargo check --release -p kagentd` and `tsc --noEmit` clean.

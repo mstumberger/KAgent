@@ -87,7 +87,7 @@ pub fn catalog(dir: &Path, known: &dyn Fn(Kind, &str) -> bool) -> (Vec<(Definiti
 
 impl Runs {
     /// Once the agent exists: the engine over `<data>/runs`, the runs on disk read back, the tools attached.
-    pub fn start(agent: Arc<Agent>, access: WorkflowAccess, profiles: Arc<ProfileHub>, coders: Arc<crate::coders::Coders>, data_runs: PathBuf, dir: PathBuf, max_runs: u32, project_check: kagent_core::tools::workflow::ProjectCheck) -> Arc<Self> {
+    pub fn start(agent: Arc<Agent>, access: WorkflowAccess, profiles: Arc<ProfileHub>, coders: Arc<crate::coders::Coders>, data_runs: PathBuf, dir: PathBuf, max_runs: u32, continue_after_limit: bool, project_check: kagent_core::tools::workflow::ProjectCheck) -> Arc<Self> {
         let (lookup_hub, def_hub, def_dir, def_coders) = (profiles.clone(), profiles.clone(), dir.clone(), coders.clone());
         let engine = Engine::new(
             agent,
@@ -100,6 +100,7 @@ impl Runs {
             }),
         );
         engine.set_config(EngineConfig { max_runs: max_runs as usize, ..Default::default() });
+        engine.set_config(EngineConfig { continue_after_limit: continue_after_limit, ..engine.config() });
         let n = engine.recover();
         if n > 0 {
             tracing::info!("{n} workflow run(s) read back");
@@ -112,6 +113,13 @@ impl Runs {
     pub fn set_max_runs(&self, max: u32) {
         let mut cfg = self.engine.config();
         cfg.max_runs = max as usize;
+        self.engine.set_config(cfg);
+    }
+
+    /// `workflows.continueAfterLimit` (workflows.md section 13.3).
+    pub fn set_continue_after_limit(&self, on: bool) {
+        let mut cfg = self.engine.config();
+        cfg.continue_after_limit = on;
         self.engine.set_config(cfg);
     }
 

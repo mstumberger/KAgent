@@ -26,7 +26,7 @@ pub enum Play {
 
 #[derive(Default)]
 pub struct FakeCoder {
-    agent: Mutex<Option<Arc<Agent>>>,
+    pub agent: Mutex<Option<Arc<Agent>>>,
     plays: Mutex<VecDeque<Play>>,
     pub started: Mutex<Vec<CoderJob>>,
     pub stopped: Mutex<Vec<String>>,
@@ -94,7 +94,7 @@ impl CoderLauncher for FakeCoder {
 
 const CODED: &str = "name: coded\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: coder, profile: claude-edit}\n  - id: review\n    role: reviewer\n    for_each: task\n    worker: {kind: subagent, profile: reviewer}\n    on_changes: {back_to: build, max_rounds: 3, then: owner}\n  - id: wrap\n    role: orchestrator\n    do: summary\n";
 
-async fn coded() -> (Wf, Arc<FakeCoder>) {
+pub async fn coded() -> (Wf, Arc<FakeCoder>) {
     let w = wf().await;
     let fake = Arc::new(FakeCoder::default());
     *fake.agent.lock().unwrap() = Some(w.agent.clone());
@@ -151,13 +151,14 @@ async fn round_two_starts_a_new_coder_run_with_the_findings_because_a_coder_cann
 }
 
 #[tokio::test]
-async fn a_coder_that_hits_a_usage_limit_fails_the_task_with_that_reason_and_does_not_park() {
+async fn a_coder_limit_with_no_reset_time_fails_the_task_with_that_reason() {
+    // A reset in the past is no reset (W5, workflows.md section 13.1): nothing to wait for, so the task fails.
     let (w, fake) = coded().await;
     fake.play(Play::Fail("usage limit reached: Claude AI usage limit reached|1764500000"));
     let run = w.start("coded", "build the thing").await;
     let run = w.until_state(&run.id, RunState::Failed).await;
     assert_eq!(run.tasks[0].state, TaskState::Failed);
-    assert!(run.tasks[0].error.starts_with("usage limit reached: Claude AI usage limit"), "{}", run.tasks[0].error);
+    assert!(run.tasks[0].error.starts_with("usage limit reached and no reset time is known") && run.tasks[0].error.contains("Claude AI usage limit"), "{}", run.tasks[0].error);
     assert!(w.model.of("Review T1: build the thing").is_empty(), "nothing was reviewed");
 }
 
