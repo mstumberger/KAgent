@@ -20,6 +20,14 @@ pub struct Create {
     pub links: Vec<Link>,
     pub assignee: Option<String>,
     pub done_when: Vec<String>,
+    /// Absent: a legacy ticket, never refused (factory.md section 3.1).
+    pub kind: Option<Kind>,
+    /// Set only by the daemon from the conversation (never read from a body: factory.md section 3.5).
+    #[serde(skip)]
+    pub context: Option<context::Context>,
+    /// The owner's own words, already checked against the conversation by the tool; kept as notes `by: owner`.
+    #[serde(skip)]
+    pub answers: Vec<String>,
 }
 
 /// What a change may touch; a field left out is kept. `parent` and `assignee` take `null` to clear.
@@ -39,6 +47,11 @@ pub struct Update {
     #[serde(deserialize_with = "nullable")]
     pub assignee: Option<Option<String>>,
     pub done_when: Option<Vec<String>>,
+    /// The owner's: the tool never sets it (refused for `By::Agent`).
+    pub kind: Option<Kind>,
+    /// The owner's own words, checked by the tool; appended as notes `by: owner`.
+    #[serde(skip)]
+    pub answers: Vec<String>,
     /// Appended as a note.
     pub note: Option<String>,
 }
@@ -191,6 +204,22 @@ fn check_blocks(file: &ProjectFile, own_key: Option<&str>, links: &[Link]) -> Re
     Ok(())
 }
 
+/// The owner's answers as notes `by: owner`, each within the note's limits.
+fn answer_notes(answers: &[String], have: usize) -> Result<Vec<Note>, TicketError> {
+    if have + answers.len() > MAX_NOTES {
+        return Err(TicketError::Limit(format!("a ticket holds at most {MAX_NOTES} notes")));
+    }
+    answers
+        .iter()
+        .map(|a| {
+            if chars(a) > MAX_NOTE {
+                return Err(invalid(format!("an answer is at most {MAX_NOTE} characters (it has {})", chars(a))));
+            }
+            Ok(Note { at: Utc::now(), by: By::Owner, text: a.clone() })
+        })
+        .collect()
+}
+
 fn entry(by: By, what: impl Into<String>) -> Entry {
     Entry { at: Utc::now(), by, what: what.into() }
 }
@@ -218,6 +247,19 @@ impl Tickets {
         let done_when = clean_done_when(&input.done_when)?;
         let links = clean_links(&input.links)?;
         let assignee = clean_assignee(input.assignee.as_deref())?;
+        let mut labels = labels;
+        if input.kind == Some(Kind::SelfWork) && !labels.iter().any(|l| l == kind::SELF_LABEL) {
+            labels.push(kind::SELF_LABEL.into());
+        }
+        let notes = answer_notes(&input.answers, 0)?;
+        let mut history = vec![entry(by, "created")];
+        if !notes.is_empty() {
+            history.push(entry(by, "the owner's answers noted"));
+        }
+        let missing = kind::missing(input.kind, project.is_some(), &done_when);
+        if !missing.is_empty() {
+            return Err(kind::not_ready(&missing));
+        }
         let mut file = match self.load(project.as_deref())? {
             Some(f) => f,
             None => self.fresh(project.as_deref()),
@@ -235,7 +277,7 @@ impl Tickets {
         let key = format!("{}-{}", file.prefix, file.next);
         file.next += 1;
         let now = Utc::now();
-        let ticket = Ticket {
+        let mut ticket = Ticket {
             key: key.clone(),
             project: project.clone(),
             title,
@@ -247,12 +289,16 @@ impl Tickets {
             links,
             assignee,
             done_when,
-            notes: Vec::new(),
-            history: vec![entry(by, "created")],
+            kind: input.kind,
+            ready: false,
+            context: input.context,
+            notes,
+            history,
             out_of_line: Vec::new(),
             created_at: now,
             updated_at: now,
         };
+        ticket.refresh_ready();
         file.tickets.push(ticket.clone());
         self.save(&file)?;
         self.announce(&key, project.as_deref(), false);
@@ -349,6 +395,20 @@ impl Tickets {
                 t.assignee = a;
             }
         }
+        if let Some(k) = input.kind {
+            if by == By::Agent {
+                return Err(invalid("kind: only the owner changes the kind of a ticket"));
+            }
+            if t.kind != Some(k) {
+                said.push(format!("kind: {} -> {}", t.kind.map_or("none", Kind::word), k.word()));
+                t.kind = Some(k);
+            }
+        }
+        if !input.answers.is_empty() {
+            let notes = answer_notes(&input.answers, t.notes.len())?;
+            t.notes.extend(notes);
+            said.push("the owner's answers noted".into());
+        }
         if let Some(n) = input.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             if chars(n) > MAX_NOTE {
                 return Err(invalid(format!("note: at most {MAX_NOTE} characters (it has {})", chars(n))));
@@ -362,6 +422,12 @@ impl Tickets {
         if said.is_empty() {
             return Ok((t, said));
         }
+        // A ticket of a kind that is not ready may rest; it may not be put to work (factory.md section 3.3).
+        let missing = t.missing();
+        if !missing.is_empty() && kind::is_active(t.state) && (t.state != old.state || t.kind != old.kind || old.missing().is_empty()) {
+            return Err(kind::not_ready(&missing));
+        }
+        t.refresh_ready();
         t.updated_at = Utc::now();
         t.history.extend(said.iter().map(|w| entry(by, w.clone())));
         cap_history(&mut t);

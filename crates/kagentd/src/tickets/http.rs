@@ -21,6 +21,7 @@ impl From<TicketError> for HttpError {
             TicketError::NotFound(m) => HttpError(StatusCode::NOT_FOUND, "not_found", m),
             TicketError::Limit(m) => HttpError(StatusCode::CONFLICT, "conflict", m),
             TicketError::Failed(m) => HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", m),
+            TicketError::NotReady { text, .. } => HttpError(StatusCode::BAD_REQUEST, "not_ready", text),
         }
     }
 }
