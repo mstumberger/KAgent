@@ -22,6 +22,7 @@ mod budget;
 pub mod brief;
 mod coder;
 pub mod external;
+pub mod history;
 mod guards;
 pub mod live;
 mod registry;

@@ -456,6 +456,8 @@ lists under "Tests".
    a project; renaming or deleting it is refused with where it is used.
 
 ## S37 history, resume and the terminal
+(Built 2026-12-16: items 1 to 3 automatic on temporary homes, fake tools and a fake terminal; the route refuses an agent token; items 4
+and 5 are the owner's, item 5 needs the handover skill, not built.)
 1. **[auto]** The index on temporary stores: the folder encoding, the attribution of a
    record (two projects that encode alike), titles, sub-agent rollouts left out, a
    failed read changes nothing.

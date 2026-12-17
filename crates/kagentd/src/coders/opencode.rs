@@ -125,7 +125,7 @@ mod tests {
 
     fn launch(mode: CoderMode, model: Option<&str>) -> Launch {
         let p = CoderProfile { name: format!("opencode-{}", mode.id()), description: String::new(), tool: CoderTool::Opencode, mode, model: String::new(), skip_permissions: false };
-        OpenCode.launch(&RunSpec { profile: &p, model, run_id: "r", deny: &[], mcp_config: None })
+        OpenCode.launch(&RunSpec { profile: &p, model, run_id: "r", deny: &[], mcp_config: None, resume: None })
     }
 
     #[test]

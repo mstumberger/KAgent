@@ -37,7 +37,8 @@ async fn a_claude_run_ends_with_the_report_the_denials_and_the_transcript_of_its
     r.wait(&child.id, ChildStatus::Done).await;
     let (view, end, _) = r.agent.child_of(&r.parent, &child.id).unwrap();
     let end = end.unwrap();
-    assert_eq!(end.detail, "claude claude-sonnet-4-5 in project, 5 turns, $0.12, not done, it needed permission: Bash(cargo publish)");
+    // From S37 the line ends with the tool's conversation id, so the run can be resumed (coders.md section 7.3).
+    assert_eq!(end.detail, "claude claude-sonnet-4-5 in project, 5 turns, $0.12, not done, it needed permission: Bash(cargo publish), resume 11111111-2222-3333-4444-555555555555");
     assert!(end.output.starts_with("Added the test and it passes"), "{}", end.output);
     assert_eq!(view.files.iter().map(|f| (f.path.as_str(), f.changed)).collect::<Vec<_>>(), [("/p/app/src/lib.rs", true)]);
     let m = r.messages(&child.id).await;

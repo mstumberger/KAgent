@@ -82,6 +82,7 @@ impl AgentAccess {
         registry.register(Arc::new(AgentList::new(self.clone())));
         registry.register(Arc::new(super::agent_tell::AgentTell::new(self.clone())));
         registry.register(Arc::new(super::coders::CoderRun::new(self.clone())));
+        registry.register(Arc::new(super::coder_sessions::CoderSessions::new(self.clone())));
     }
 
     fn run_wait(&self) -> Duration {

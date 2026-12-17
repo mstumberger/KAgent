@@ -62,6 +62,20 @@ pub fn hidden_char(c: char) -> bool {
         || u >= 0xF0000
 }
 
+/// `text` with every hidden character written as `U+XXXX`, so it can be seen (text of another program on a card, for a model and on the
+/// page: coders.md section 7.2). `newlines`: a line break stays one (the read text of a conversation).
+pub fn shown(text: &str, newlines: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if hidden_char(c) && !(newlines && c == '\n') {
+            out.push_str(&format!("U+{:04X}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Why a root command is refused for its characters, if it is.
 pub fn hidden_reason(cmd: &str) -> Option<String> {
     cmd.chars().find(|c| hidden_char(*c)).map(|c| format!("the command holds a hidden or direction-changing character (U+{:04X}: a control, invisible or bidirectional character), so what the card shows may not be what runs; write it with plain printable characters on one line", c as u32))

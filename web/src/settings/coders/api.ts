@@ -99,8 +99,31 @@ export interface CoderProfileBody {
   rename?: string;
 }
 
+/** One conversation a coding tool kept on this machine (coders.md section 7.1). Its title is the tool's text, redacted. */
+export interface CoderSessionView {
+  tool: "claude" | "codex";
+  id: string;
+  title: string;
+  folder: string | null;
+  project: string | null;
+  updated: string | null;
+  /** The child session of the run of KAgent that made it. */
+  kagent: string | null;
+  state: "running" | "in use" | "folder gone" | "idle";
+}
+
+/** `GET /api/coders/sessions`. */
+export interface CoderHistoryView {
+  sessions: CoderSessionView[];
+  cut: boolean;
+  skipped: { file: string; reason: string }[];
+}
+
 export const codersApi = {
   list: () => api.get<CodersView>("/api/coders"),
+  sessions: () => api.get<CoderHistoryView>("/api/coders/sessions"),
+  /** The owner's click only (coders.md section 7.4). */
+  terminal: (tool: string, sessionId: string) => api.post<{ ok: boolean; terminal: string }>("/api/coders/terminal", { tool, sessionId }),
   test: (tool: string, run: boolean) => api.post<CoderTestResult>("/api/coders/test", { tool, run }),
   save: (name: string, body: CoderProfileBody) => api.put<CoderProfileView>(`/api/coders/${encodeURIComponent(name)}`, body),
   remove: (name: string) => api.del<{ deleted: string }>(`/api/coders/${encodeURIComponent(name)}`),

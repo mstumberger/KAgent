@@ -21,6 +21,7 @@ fn call(read_only: bool, needs_approval: bool, privileged: bool) -> CallAssessme
         unsayable: false,
         kagent_says: false,
         guard_action: false,
+        full_asks: false,
         timeout_ms: None,
     }
 }

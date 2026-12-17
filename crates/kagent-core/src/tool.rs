@@ -161,6 +161,11 @@ pub struct CallAssessment {
     /// is false), elsewhere it is the plain card of an `always_ask` call. It is not refused where root actions are.
     #[serde(default)]
     pub guard_action: bool,
+    /// Asks in every mode, `full` included, and no stored rule or override answers it; its card is a plain one, so a spoken yes
+    /// answers it (a resume of a conversation KAgent did not start, or one it cannot place: coders.md section 7.3, the owner's
+    /// decision of 2026-12-16).
+    #[serde(default)]
+    pub full_asks: bool,
     /// This call's own time limit, when it needs more than the tool's (an upgrade: 31 minutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
@@ -186,6 +191,7 @@ impl CallAssessment {
             unsayable: false,
             kagent_says: false,
             guard_action: false,
+            full_asks: false,
             timeout_ms: None,
         }
     }

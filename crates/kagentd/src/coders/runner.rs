@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
-use super::adapter::RunSpec;
+use super::adapter::{ResumeSpec, RunSpec};
 use super::feed::Feed;
 use super::lines::{BoundedLines, Line};
 use super::{env, Coders, Live};
@@ -49,20 +49,26 @@ pub fn write_record(data: &Path, record: &Record) {
 
 /// The command line and environment of a run of `profile` on `project` (nothing is started).
 pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>) -> Result<Prepared, String> {
-    prepare_wrapped(coders, profile, model, run_id, mcp_config, |a| a)
+    prepare_wrapped(coders, profile, model, run_id, mcp_config, None, |a| a)
 }
 
 /// As `prepare`, with `wrap` around the agent's command inside its scope (the files-only box, workflows.md section 29.7).
-pub fn prepare_wrapped(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>, wrap: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<Prepared, String> {
+pub fn prepare_wrapped(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>, resume: Option<ResumeSpec>, wrap: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<Prepared, String> {
     let cfg = coders.settings();
     let adapter = coders.adapter(profile.tool).ok_or_else(|| format!("no adapter for {}", profile.tool.label()))?;
     let research = profile.mode == CoderMode::Research;
     if research && (profile.tool != CoderTool::Claude || mcp_config.is_none()) {
         return Err("only Claude Code researches this machine, with KAgent's MCP configuration".into());
     }
+    // Again where the command is made: only a canonical UUID reaches it, and only for a tool that resumes (coders.md section 7.3).
+    if let Some(r) = resume {
+        if research || !kagent_core::agent::children::history::is_session_id(r.id) || !matches!(profile.tool, CoderTool::Claude | CoderTool::Codex) || !r.folder.is_absolute() {
+            return Err(format!("{} cannot resume this conversation", profile.tool.label()));
+        }
+    }
     let binary = super::probe::find(cfg.binary(profile.tool), adapter.command()).unwrap_or_else(|| PathBuf::from(adapter.command()));
     let deny = [coders.config.clone(), coders.data.clone()];
-    let mut launch = adapter.launch(&RunSpec { profile, model, run_id, deny: &deny, mcp_config });
+    let mut launch = adapter.launch(&RunSpec { profile, model, run_id, deny: &deny, mcp_config, resume });
     // A profile of the owner: the flags of the tool's fixed table, and the daemon's own value of each name the table allows. Never for
     // a research run (coders.md section 14.2): its command is fixed.
     if let Some(own) = coders.owner_profile(&profile.name).filter(|o| o.tool == profile.tool && !research) {
@@ -141,9 +147,16 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     let started = Instant::now();
     let finish = |end: CoderEnd| {
         let (agent, id, coders) = (agent.clone(), job.id.clone(), coders.clone());
+        let resumed = job.resume.as_ref().map(|r| r.id.clone());
+        let title = job.title.clone();
         async move {
             coders.runs.lock().unwrap().remove(&id);
             let _ = std::fs::remove_file(record_path(&coders.data, &id));
+            // The tool's own conversation id, once it said it: the index names this run beside it (coders.md section 7.1). Only what the run
+            // made (a new conversation, a copy): a resumed id is never noted again, so a conversation of the owner never becomes KAgent's.
+            if let Some(tool_session) = agent.store().meta(&id).await.ok().and_then(|m| m.coder).and_then(|c| c.session_id).filter(|s| resumed.as_deref() != Some(s.as_str())) {
+                super::history::note_made(&coders.data, &tool_session, &id, &title);
+            }
             agent.coder_ended(&id, end).await;
         }
     };
@@ -170,7 +183,16 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         Some(w) => w(a),
         None => a,
     };
-    let (argv, env, binary) = match prepare_wrapped(&coders, &job.profile, job.model.as_deref(), &job.id, research.as_ref().map(|r| r.mcp_config.as_path()), wrap) {
+    // A resume is checked again right before it starts (coders.md section 7.3), and the check says whether it continues a copy.
+    let fork = match job.resume.as_ref() {
+        Some(r) => match super::recheck::recheck(&coders, job.profile.tool, r, &folder).await {
+            Ok(fork) => fork,
+            Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
+        },
+        None => false,
+    };
+    let spec = job.resume.as_ref().map(|r| ResumeSpec { id: &r.id, folder: &folder, fork });
+    let (argv, env, binary) = match prepare_wrapped(&coders, &job.profile, job.model.as_deref(), &job.id, research.as_ref().map(|r| r.mcp_config.as_path()), spec, wrap) {
         Ok(p) => p,
         Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
     };
@@ -188,6 +210,10 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         command: binary.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
     };
     write_record(&coders.data, &record);
+    // Claude Code keeps the conversation under the run's id (a research run keeps none): the index knows it as KAgent's from the start.
+    if job.resume.is_none() && job.profile.tool == CoderTool::Claude && job.profile.mode != CoderMode::Research {
+        super::history::note_made(&coders.data, &job.id, &job.id, &job.title);
+    }
     let mut child = match spawn(&argv, &env, &folder) {
         Ok(c) => c,
         Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(format!("{} could not be started: {e}", job.profile.tool.label())), usage: Default::default() }).await,
@@ -207,6 +233,9 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         None => coders.redact.clone(),
     };
     let mut feed = Feed::new(agent.clone(), job.id.clone(), redact, adapter, job.model.clone().unwrap_or_else(|| job.profile.model.clone()));
+    // A copy gets its own id from the tool's first line; a resume in place keeps the one it continues.
+    feed.session = job.resume.as_ref().filter(|_| !fork).map(|r| r.id.clone());
+    feed.resumed = job.resume.is_some();
     feed.job(&job.text).await;
     let mut lines = BoundedLines::new(BufReader::new(child.stdout.take().expect("stdout is piped")));
     let limit = coders.timeout();

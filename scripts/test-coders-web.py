@@ -9,6 +9,7 @@ root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`). 
 import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
+import coders_history_web as history
 from picker_web_lib import Env, calls, report
 
 HASH = "&view=settings&section=coders"
@@ -30,10 +31,13 @@ TOOLS = [
     {"tool": "opencode", "label": "OpenCode", "state": "not_supported", "installed": False, "path": "/usr/bin/opencode", "version": "0.1.0", "installLink": "https://opencode.ai", "reason": "its help does not print --format"},
     {"tool": "codex", "label": "Codex", "state": "installed", "installed": True, "path": "/home/me/.local/bin/codex", "version": "codex-cli 0.1.0", "installLink": "https://github.com/openai/codex", "reason": None},
 ]
-STATE = {"puts": [], "profile_calls": [], "invalid": [{"file": "typo.json", "reason": "unknown field `flagz`"}], "test": {"tool": "claude", "installed": True, "version": "2.1.332 (Claude Code)", "ok": True, "seconds": 7, "reply": "OK"}}
+# The index of coders.md section 7.1 as the daemon gives it (titles are the tools' text, redacted; one tries to be markup).
+STATE = {"terminal": [], "puts": [], "profile_calls": [], "invalid": [{"file": "typo.json", "reason": "unknown field `flagz`"}], "test": {"tool": "claude", "installed": True, "version": "2.1.332 (Claude Code)", "ok": True, "seconds": 7, "reply": "OK"}}
 
 
 def route(method, path, body):
+    if (answer := history.route(method, path, body, STATE)) is not None:
+        return answer
     if path == "/api/coders" and method == "GET":
         return 200, {"tools": TOOLS, "profiles": PROFILES + OWNER, "invalid": STATE["invalid"], "tables": TABLES, "skipSentence": SENTENCE, "running": [], "defaultProfile": "claude-edit", "timeoutMin": 60}
     if path.startswith("/api/coders/") and method in ("PUT", "DELETE") and path != "/api/coders/test":
@@ -352,11 +356,13 @@ async def main():
             await profile_checks(env, results, theme)
             await narrow_checks(env, results, theme)
             await research_checks(env, results, theme)
+            await history.history_checks(env, results, theme, HASH, STATE)
+            await history.header_checks(env, results, theme, STATE, SESSIONS, MESSAGES, DETAIL)
             await card_checks(env, results, theme)
             await pane_checks(env, results, theme)
             await board_checks(env, results, theme)
         # The refusals the suite asks for on purpose (a profile that is used: 409) are logged by the browser as failed loads.
-        errors = [e for e in env.page.errors if not ('status of 409' in e and '/api/coders/codex-used' in e)]
+        errors = [e for e in env.page.errors if not ('status of 409' in e and ('/api/coders/codex-used' in e or '/api/coders/terminal' in e))]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

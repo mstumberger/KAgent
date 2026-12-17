@@ -64,6 +64,17 @@ impl Agent {
         if let Some(why) = (!research).then(|| self.rule_refuses_coder(&req.project.to_string_lossy(), &req.profile.name)).flatten() {
             anyhow::bail!(why);
         }
+        // A resume (coders.md section 7.3): a strict id, and never a conversation a run of KAgent uses now.
+        let resume = req.resume.map(|r| super::history::Resume { id: r.id.trim().to_ascii_lowercase(), stamp: r.stamp });
+        let resume_id = resume.as_ref().map(|r| r.id.clone());
+        if let Some(id) = resume_id.as_deref() {
+            if research || !super::history::is_session_id(id) {
+                anyhow::bail!("a resume names a whole conversation id (a UUID) of a coding tool, and a research run resumes nothing");
+            }
+            if self.coder_sessions_in_use().await.iter().any(|b| b == id) {
+                anyhow::bail!(super::history::ALREADY_RUNNING);
+            }
+        }
         // The tool is installed and supported, and the rate cap: nothing exists yet when this fails.
         launcher.admit(&req.profile).map_err(anyhow::Error::msg)?;
         let state = self.state(&req.parent).await?;
@@ -71,7 +82,8 @@ impl Agent {
         let mut meta = self.store.create_with(description, SessionOrigin::Subagent, Some(req.parent.clone())).await?;
         // The run works in this folder (sidebar.md section 4.2: the card shows it), before anything is written.
         meta.project = (!research).then(|| req.project.to_string_lossy().to_string());
-        meta.coder = Some(CoderMeta { tool: req.profile.tool, session_id: None, profile: req.profile.name.clone(), project: req.project.to_string_lossy().to_string(), resume: None });
+        // A resumed conversation keeps its id (Claude Code reopens it under the same id): the run uses it from the start.
+        meta.coder = Some(CoderMeta { tool: req.profile.tool, session_id: resume_id.clone(), profile: req.profile.name.clone(), project: req.project.to_string_lossy().to_string(), resume: resume_id });
         self.store.save_meta(&meta).await?;
         let id = meta.id;
         if let Some(created) = created {
@@ -85,7 +97,7 @@ impl Agent {
         let project = req.project.to_string_lossy();
         let memory = self.child_memory().map(|m| m.coder_block((!research).then_some(project.as_ref()), &req.profile.name)).unwrap_or_default();
         let text = coder_job_text(&digest, prompt, &memory);
-        let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: req.project, text, model: req.model.filter(|m| !m.trim().is_empty()), sandbox: None };
+        let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: req.project, text, model: req.model.filter(|m| !m.trim().is_empty()), sandbox: None, resume };
         let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt), decisions: false, watched: false }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job), watch: Default::default() };
         let (run_now, view) = self.children.insert(child);
         if run_now {

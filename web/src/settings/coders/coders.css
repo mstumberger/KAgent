@@ -30,3 +30,24 @@
   .cd-profiles th:nth-child(3), .cd-profiles td:nth-child(3) { display: none; }
 }
 .cd-profiles .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* History (coders.md section 7.5). */
+.cd-sessions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.cd-session { display: flex; gap: 10px 14px; align-items: center; justify-content: space-between; padding: 8px 4px; border-bottom: 1px solid var(--border); min-width: 0; }
+.cd-session-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.cd-session-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-session-facts { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.88em; opacity: 0.85; min-width: 0; }
+.cd-session-facts [data-fact="folder"] { overflow-wrap: anywhere; min-width: 0; }
+.cd-session-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.cd-session-side button { padding: 3px 8px; white-space: nowrap; }
+.cd-skipped { font-size: 0.88em; margin-top: 8px; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .cd-session { flex-direction: column; align-items: stretch; }
+  .cd-session-side { flex-direction: row; align-items: center; justify-content: space-between; }
+}
+.cd-open-terminal { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.cd-terminal-said { font-size: 0.85em; max-width: 260px; overflow-wrap: anywhere; text-align: right; }
+.cd-terminal-said[data-ok="false"] { color: var(--danger); }
+@media (max-width: 520px) {
+  .cd-open-terminal { align-items: flex-start; }
+  .cd-terminal-said { text-align: left; }
+}

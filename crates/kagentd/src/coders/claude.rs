@@ -34,8 +34,16 @@ impl Adapter for Claude {
         if spec.profile.mode == CoderMode::Research {
             return research_launch(spec);
         }
-        let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--session-id"].iter().map(|s| s.to_string()).collect();
-        args.push(spec.run_id.to_string());
+        // A resume names the old conversation in place of the run's own id (coders.md section 7.3); every flag after it is today's.
+        let (flag, id) = match spec.resume {
+            Some(r) => ("--resume", r.id),
+            None => ("--session-id", spec.run_id),
+        };
+        let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", flag, id].iter().map(|s| s.to_string()).collect();
+        // A conversation KAgent did not start is continued as a copy under a new id (the facts: `--fork-session`); the original is unchanged.
+        if spec.resume.is_some_and(|r| r.fork) {
+            args.push("--fork-session".into());
+        }
         // `plan` and `edit` pass `--permission-prompts none`: what would prompt is denied, nobody can be asked (coders.md section 3).
         let mode = if spec.profile.mode == CoderMode::Plan { "plan" } else { "acceptEdits" };
         args.extend(["--permission-mode".into(), mode.into(), "--permission-prompts".into(), "none".into()]);
@@ -44,8 +52,11 @@ impl Adapter for Claude {
             args.push("--allowedTools".into());
             args.push(EDIT_COMMANDS.iter().map(|c| format!("Bash({c}:*)")).chain(["Bash(git status)".to_string()]).collect::<Vec<_>>().join(","));
         }
-        if let Some(model) = spec.model() {
-            args.extend(["--model".into(), model.into()]);
+        // A resume restores the conversation's model (the facts): today's profile names it every time, `default` when it names none.
+        match spec.model() {
+            Some(model) => args.extend(["--model".into(), model.into()]),
+            None if spec.resume.is_some() => args.extend(["--model".into(), "default".into()]),
+            None => {}
         }
         // A flag that skips the tool's own checks exists only for a profile the owner made and marked so (S36).
         if spec.profile.skip_permissions {
@@ -198,7 +209,7 @@ mod tests {
     fn argv(mode: CoderMode, skip: bool, model: Option<&str>) -> Vec<String> {
         let p = profile(mode, skip);
         let deny = [PathBuf::from("/home/o/.config/kagent"), PathBuf::from("/home/o/.local/share/kagent")];
-        Claude.launch(&RunSpec { profile: &p, model, run_id: "11111111-2222-3333-4444-555555555555", deny: &deny, mcp_config: None }).args
+        Claude.launch(&RunSpec { profile: &p, model, run_id: "11111111-2222-3333-4444-555555555555", deny: &deny, mcp_config: None, resume: None }).args
     }
 
     fn events(text: &str) -> Vec<Event> {
@@ -268,7 +279,7 @@ mod tests {
         let p = profile(CoderMode::Research, false);
         let deny = [PathBuf::from("/home/o/.config/kagent"), PathBuf::from("/home/o/.local/share/kagent")];
         let mcp = PathBuf::from("/run/user/1000/kagent/research/r1/mcp.json");
-        let l = Claude.launch(&RunSpec { profile: &p, model: Some("sonnet"), run_id: "r1", deny: &deny, mcp_config: Some(&mcp) });
+        let l = Claude.launch(&RunSpec { profile: &p, model: Some("sonnet"), run_id: "r1", deny: &deny, mcp_config: Some(&mcp), resume: None });
         let at = |flag: &str| l.args[l.args.iter().position(|a| a == flag).unwrap_or_else(|| panic!("{flag} in {:?}", l.args)) + 1].clone();
         assert_eq!(&l.args[..10], ["-p", "--output-format", "stream-json", "--verbose", "--session-id", "r1", "--no-session-persistence", "--restricted", "--tools", ""]);
         assert!(l.args.contains(&"--strict-mcp-config".to_string()));
