@@ -59,4 +59,6 @@ def guard(home, port):
 def test_env(home, port, ollama=None, **extra):
     """The environment of a test daemon: the process's own, with KAGENT_HOME, KAGENT_PORT and the switches above."""
     port = guard(home, port)
+    # KAGENT_PRIV: a test daemon never reaches the real root helper (sudo), not even for its `info` (priv-ops.md section 6.7).
+    extra.setdefault("KAGENT_PRIV", "/nonexistent/kagent-priv")
     return dict(os.environ, KAGENT_HOME=home, KAGENT_PORT=str(port), KAGENT_NO_TRAY="1", KAGENT_NO_NOTIFY="1", KAGENT_FAKE_OLLAMA=ollama or closed_base(), **extra)

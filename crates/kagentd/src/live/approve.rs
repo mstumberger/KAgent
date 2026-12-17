@@ -118,6 +118,17 @@ impl VoiceCards {
         pending(st, session)
     }
 
+    /// An utterance ended: a root card that heard words which did not answer it is no longer answered by voice
+    /// (priv-ops.md section 8).
+    pub fn utterance_end(&self, st: &AppState, session: &str) {
+        let heard = self.heard.lock().unwrap();
+        for p in self.pending(st, session).into_iter().filter(|p| p.root_action) {
+            if heard.get(&p.request_id).is_some_and(|h| !h.trim().is_empty()) {
+                spend(&p.request_id);
+            }
+        }
+    }
+
     /// Offer the user's latest words to the waiting cards; the first one they answer is resolved.
     pub fn hear(&self, st: &AppState, session: &str, chunk: &str, out: &mpsc::UnboundedSender<Value>) {
         let pending = self.pending(st, session);
@@ -159,7 +170,8 @@ pub fn strong(request: &ApprovalRequest) -> bool {
 /// The action word that counts with a yes for a strong card: its summary, but never for a card of another origin (only "approve" or
 /// "confirm" answers that one: its summary is the other program's words).
 pub fn action_of(request: &ApprovalRequest) -> &str {
-    if request.agent.is_some() || request.session_id.starts_with("agent:") {
+    // A root action: only "confirm" or "approve" (priv-ops.md section 8).
+    if request.agent.is_some() || request.session_id.starts_with("agent:") || request.root_action {
         ""
     } else {
         &request.summary
@@ -173,9 +185,32 @@ pub fn pending(st: &AppState, session: &str) -> Vec<ApprovalRequest> {
     st.agent.broker().pending().into_iter().filter(|a| a.session_id == session || said.as_deref() == Some(a.request_id.as_str())).collect()
 }
 
+/// Root cards that something else was said after (priv-ops.md section 8): no spoken yes answers them any more.
+static SPENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The owner said something that did not answer this root card: from now on only a click does.
+pub fn spend(request_id: &str) {
+    let mut spent = SPENT.lock().unwrap();
+    if !spent.iter().any(|s| s == request_id) {
+        spent.push(request_id.to_string());
+        let n = spent.len();
+        if n > 64 {
+            spent.drain(..n - 64);
+        }
+    }
+}
+
+pub fn spent(request_id: &str) -> bool {
+    SPENT.lock().unwrap().iter().any(|s| s == request_id)
+}
+
 /// Resolve a waiting card with the user's answer, as a click on it would. False when
-/// it was resolved already (by the page, or by these words a moment earlier).
+/// it was resolved already (by the page, or by these words a moment earlier), or when the voice may not allow it (a root
+/// card: the broker's rules, and not after other words).
 pub(super) fn resolve(st: &AppState, request: &ApprovalRequest, answer: Answer, said: &str, out: &mpsc::UnboundedSender<Value>) -> bool {
+    if answer == Answer::Yes && request.root_action && spent(&request.request_id) {
+        return false;
+    }
     let decision = match answer {
         Answer::Yes => ApprovalDecision::AllowOnce,
         Answer::No => ApprovalDecision::Deny { reason: Some("denied by voice".into()) },
@@ -239,12 +274,23 @@ mod tests {
             rule_key: String::new(),
             preview: None,
             agent: Some(kagent_core::permission::AgentAsk { name: "claude-code".into(), reason: "x".into(), token_id: String::new(), proposal_id: String::new() }),
+            root_action: false,
+            voice_ok: false,
         };
         // A card of another origin is answered only once it was said, so a plain yes answers it; its summary is never the action word.
         assert!(!strong(&agent_card) && action_of(&agent_card).is_empty());
         let c = Card::of(&agent_card);
         assert!(c.answers("yes") && c.answers("ok go ahead") && c.answers("no") && c.answers("stop"));
         assert!(!c.answers("yes agent please restart the nginx service and then the database too"), "a long utterance is a new request");
+        // A root action (priv-ops.md section 8): "yes" with the action's word does not answer it, only confirm/approve.
+        let mut upgrade = agent_card.clone();
+        upgrade.agent = None;
+        upgrade.session_id = "s".into();
+        upgrade.summary = "upgrade 2 packages (apt)".into();
+        upgrade.privileged = true;
+        upgrade.root_action = true;
+        let c = Card::of(&upgrade);
+        assert!(!c.answers("yes upgrade") && !c.answers("yes") && c.answers("confirm") && c.answers("approve"));
         let root = Card { strong: true, summary: String::new() };
         assert!(!root.answers("yes") && root.answers("approve") && root.answers("confirm") && root.answers("no"), "root needs approve");
         let card = Card { strong: false, summary: "send the message".into() };

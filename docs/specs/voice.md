@@ -334,6 +334,17 @@ Wayland on a desktop other than GNOME, says "the focused window, which this sess
 says that window. A name found for one input is never used for another (`tools/named_target.rs`). `message` already says the app.
 The lookup is a read; when it finds nothing the words of the model stand and the call is asked as before.
 
+### Amendment 2026-12-05: root actions (`priv-ops.md` section 8)
+
+- An update or upgrade asked in a live session in mode `full`: its card is raised FIRST (the call starts and waits on
+  it), then the model gets `needs_confirmation`; the owner's "confirm" or "approve" answers that same card when the model
+  calls again within 30 s, and the first call's result is the answer. A "no" denies the card. Speech in a later
+  utterance after the yes voids it.
+- A root shell command (`shell` with `sudo: true`) in a live session is never asked out loud: the card appears, a
+  `[SAY]` frame tells the model to say "It is on the screen: click Allow to run it as root, or Deny.", and only a click
+  answers it. Pipeline voice reads it with KAgent's own text to speech from the card.
+- Only "confirm", "approve" and the Slovenian words of `approve.rs` STRONG answer a root card; "yes, <action>" does not.
+
 ## 13. A call after a noise fragment (agent-loop.md A.2, 2026-11-28)
 
 Why: the live transcript turns background noise into short sentences in other languages

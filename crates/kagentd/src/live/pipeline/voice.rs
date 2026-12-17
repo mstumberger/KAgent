@@ -196,7 +196,14 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
             AgentEvent::ApprovalRequested(request) if request.session_id == session || request.agent.is_some() => {
                 asked.insert(request.request_id.clone());
                 // An outside agent's request is asked in whatever voice session is open, and needs the strong word.
-                ctl.say(if request.agent.is_some() { confirm::sentence_agent(&request.summary) } else { confirm::sentence(&request.summary, request.privileged || request.destructive, request.destructive) });
+                ctl.say(if request.agent.is_some() {
+                    confirm::sentence_agent(&request.summary)
+                } else if request.root_action && !request.voice_ok {
+                    // Outside `full` a root action is confirmed on the screen only (priv-ops.md section 8).
+                    confirm::sentence_screen(&request.summary)
+                } else {
+                    confirm::sentence(&request.summary, request.privileged || request.destructive, request.destructive)
+                });
             }
             // The owner answered the question (by voice, which interrupted the speech, or by a click): the answer to it is not "the rest".
             AgentEvent::ApprovalResolved { request_id, .. } if asked.remove(&request_id) => {

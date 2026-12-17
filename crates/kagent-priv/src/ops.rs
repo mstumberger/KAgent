@@ -31,6 +31,12 @@ pub enum Op {
     FirewallStatus {},
     Bpftrace { script: String, seconds: u64, #[serde(default)] path_prefix: Option<String> },
     ShellRoot { command: String },
+    /// Refresh the package lists (priv-ops.md section 6): nothing but the name.
+    PackageUpdate {},
+    /// Install the available upgrades, never removing a package (section 6).
+    PackageUpgrade { #[serde(default)] security_only: bool },
+    PackageStop {},
+    Info {},
 }
 
 fn yes() -> bool {
@@ -65,6 +71,9 @@ pub struct Response {
     pub message: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
+    /// The answer of `info` (section 6.7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub info: Option<Value>,
 }
 
 #[derive(Debug)]
@@ -110,6 +119,21 @@ pub const SIGNALS: [&str; 7] = ["TERM", "KILL", "HUP", "INT", "STOP", "CONT", "U
 const SYSCTL_PERSIST: &str = "/etc/sysctl.d/99-kagent.conf";
 const BACKUP_DIR: &str = "/var/lib/kagent/backup";
 const ROOT_SHELL_FLAG: &str = "/etc/kagent/allow-root-shell";
+
+/// A character that is invisible, moves the cursor, or changes the reading direction: a command holding one may run
+/// something else than what was shown (priv-ops.md section 7). The same list as the daemon's `safety::hidden_char`.
+pub fn hidden_char(c: char) -> bool {
+    let u = c as u32;
+    (c.is_control() && c != ' ')
+        || matches!(u, 0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180E | 0x3164 | 0xFEFF | 0xFFA0)
+        || (0x200B..=0x200F).contains(&u)
+        || (0x2028..=0x202E).contains(&u)
+        || (0x2060..=0x206F).contains(&u)
+        || (0xFFF0..=0xFFFB).contains(&u)
+        || (0xE000..=0xF8FF).contains(&u)
+        || (0xE0000..=0xE007F).contains(&u)
+        || u >= 0xF0000
+}
 
 /// Lexical check: absolute, no `..`, `.` or empty components.
 fn clean_abs(path: &str) -> bool {
@@ -330,7 +354,13 @@ fn run(op: Op, sys: &mut dyn System, dry: bool, r: &mut Response) -> Result<(), 
             output(r, sys.run(&argv(&["/usr/bin/systemctl", &action, &full]), Duration::from_secs(60)));
             r.after = Some(format!("{}/{}", q(sys, "is-active"), q(sys, "is-enabled")));
         }
-        Op::Package { action, packages, simulate } => crate::pkg::run(sys, &action, &packages, simulate || dry, r)?,
+        // One package operation at a time (section 6.4); a simulation changes nothing and needs no slot.
+        Op::Package { action, packages, simulate } if simulate || dry => crate::pkg::run(sys, &action, &packages, true, r)?,
+        Op::Package { action, packages, .. } => crate::upgrade::exclusive(sys, "package", |sys| crate::pkg::run(sys, &action, &packages, false, r))?,
+        Op::PackageUpdate {} => crate::upgrade::update(sys, dry, r)?,
+        Op::PackageUpgrade { security_only } => crate::upgrade::upgrade(sys, security_only, dry, r)?,
+        Op::PackageStop {} => crate::upgrade::stop(sys, r)?,
+        Op::Info {} => crate::upgrade::info(sys, r),
         Op::WriteFile { path, content, mode, delete } => {
             if !re_mode().is_match(&mode) || content.len() > 256 * 1024 {
                 return fail("invalid_input", "bad mode or content over 256 KiB");
@@ -420,11 +450,18 @@ fn run(op: Op, sys: &mut dyn System, dry: bool, r: &mut Response) -> Result<(), 
             output(r, sys.run(&["/usr/bin/bpftrace".into(), "-e".into(), body], Duration::from_secs(seconds + 15)));
         }
         Op::ShellRoot { command } => {
+            // A dry run of a shell command cannot be computed: refused, never run (priv-ops.md section 7).
+            if dry {
+                return fail("invalid_input", "shell_root has no dry run");
+            }
             if !sys.exists(Path::new(ROOT_SHELL_FLAG)) {
                 return fail("not_allowed", format!("root shell disabled (owner creates {ROOT_SHELL_FLAG} to enable)"));
             }
             if command.is_empty() || command.len() > 4096 {
                 return fail("invalid_input", "command must be 1-4096 bytes");
+            }
+            if let Some(c) = command.chars().find(|c| hidden_char(*c)) {
+                return fail("invalid_input", format!("the command holds a hidden or direction-changing character (U+{:04X}): what the owner read is not what would run", c as u32));
             }
             output(r, sys.run(&argv(&["/bin/bash", "-c", &command]), Duration::from_secs(120)));
         }

@@ -58,14 +58,23 @@ fn print_sudoers() {
     } else {
         println!("# KAgent root helper setup. Review, then run these yourself (KAgent never runs sudo).");
     }
+    println!("# must print nothing: the agent can write this folder, so build the helper only from committed code you have read");
+    println!("git -C {repo} status --porcelain crates/kagent-priv Cargo.lock");
+    println!("# the commit the helper is built from: read its changes to crates/kagent-priv first");
+    println!("git -C {repo} log -1 --format=%H -- crates/kagent-priv");
     println!("cd {repo}");
     println!("cargo build --release -p kagent-priv");
     println!("sudo install -o root -g root -m 0755 target/release/kagent-priv {}", kagent_core::tools::privop::DEFAULT_HELPER);
     println!("echo '{user} ALL=(root) NOPASSWD: {}' | sudo tee /etc/sudoers.d/kagent", kagent_core::tools::privop::DEFAULT_HELPER);
     println!("sudo chmod 0440 /etc/sudoers.d/kagent && sudo visudo -c");
     println!();
-    println!("# Optional: allow free-form root shell commands (each one still asks in KAgent):");
+    println!("# After an update of KAgent that adds helper operations (system update and upgrade, the root shell's");
+    println!("# switch): build and install the helper again with the two lines above; the sudoers line stays as it is.");
+    println!();
+    println!("# Optional: the root shell (the shell tool's sudo option). Once on, ANY command you confirm runs as root;");
+    println!("# each one still asks, every time. On:");
     println!("# sudo mkdir -p /etc/kagent && sudo touch /etc/kagent/allow-root-shell");
+    println!("# Off: sudo rm -f /etc/kagent/allow-root-shell");
     println!("# Remove everything: sudo rm /etc/sudoers.d/kagent {}", kagent_core::tools::privop::DEFAULT_HELPER);
 }
 

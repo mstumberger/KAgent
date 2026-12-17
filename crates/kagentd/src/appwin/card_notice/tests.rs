@@ -22,6 +22,8 @@ fn card() -> ApprovalRequest {
         rule_key: "shell".into(),
         preview: None,
         agent: None,
+        root_action: false,
+        voice_ok: false,
     }
 }
 

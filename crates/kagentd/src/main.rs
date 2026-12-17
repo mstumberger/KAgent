@@ -25,6 +25,7 @@ mod background_api;
 mod compact_api;
 mod credentials_api;
 mod rounded;
+mod root_api;
 mod routes;
 mod tasks;
 mod task_api;
@@ -416,6 +417,13 @@ async fn run() -> anyhow::Result<()> {
     tracing::info!("root helper {}: {}", priv_client.helper().display(), priv_client.status());
     let services = Arc::new(kagent_core::tool::ToolServices::new(journal.clone(), priv_client.clone()));
     *services.desktop.write().unwrap() = settings.desktop_prefs();
+    // The progress of an update or upgrade goes to the conversation (`toolProgress`, priv-ops.md section 6.5).
+    {
+        let events = events.clone();
+        *services.progress.write().unwrap() = Some(Arc::new(move |ev| {
+            let _ = events.send(ev);
+        }));
+    }
     let engine = Arc::new(PermissionEngine::new(settings.permission_mode, settings.rules.clone()));
     let broker = PermissionBroker::new(events.clone(), std::time::Duration::from_secs(settings.approval_timeout_sec));
     let store = SessionStore::new(paths.sessions())?;

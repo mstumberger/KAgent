@@ -105,7 +105,7 @@ impl Shell {
                 json!({"type":"object","required":["command"],"properties":{
                     "command":{"type":"string","description":"bash command line"},
                     "cwd":{"type":"string"},
-                    "sudo":{"type":"boolean","description":"run as root (always asks)"},
+                    "sudo":{"type":"boolean","description":"run as root through the root helper, when the owner switched the root shell on (asks every time, never remembered)"},
                     "background":{"type":"boolean","description":"true: run it in the background; the answer is {taskId, outputFile} at once"}
                 }}),
             )
@@ -154,10 +154,29 @@ impl Tool for Shell {
         {
             a = a.destructive();
         }
+        // The `sudo` option: a root action through the helper's `shell_root` (priv-ops.md section 7). The card shows the
+        // exact command; by voice it is said in words, or it is a card when it cannot be said faithfully.
+        if sudo {
+            a.summary = format!("as ROOT: {}", truncate(command, 300));
+            a.rule_key = "shell sudo".into();
+            a.root_action = true;
+            a.unsayable = !sayable(command);
+            a.kagent_says = true;
+            // Refused in `precheck` and in `call`; the summary says why in case a card is drawn at all.
+            if crate::safety::hidden_reason(command).is_some() {
+                a.summary = "as ROOT: a command with hidden characters (refused)".into();
+                a.unsayable = true;
+            }
+            a.timeout_ms = Some(130_000);
+            a.ask_reason = Some(match crate::safety::destructive_reason(command) {
+                Some(why) => format!("runs as ROOT and looks destructive: {why}"),
+                None => "runs as ROOT: check the exact command".into(),
+            });
+        }
         // Root in the command text (`sudo x`, `doas x`, `su -c x`) is assessed as `sudo: true`: it asks in every mode.
         let text_root = crate::safety::runs_as_root(command);
         if sudo || text_root {
-            if text_root {
+            if text_root && !sudo {
                 a.ask_reason = Some("the command runs a program as root (sudo): needs your confirmation".into());
             }
             a.privileged = true;
@@ -173,9 +192,18 @@ impl Tool for Shell {
             return Ok(ToolOutput::error("command is required"));
         };
         if args.sudo == Some(true) {
-            return Ok(ToolOutput::error(
-                "root shell disabled by default; use a typed tool (sysctl, systemd, package, kernel_module) instead",
-            ));
+            if args.background == Some(true) {
+                return Ok(ToolOutput::error("not executed: a root command does not run in the background; call it without background"));
+            }
+            if let Some(why) = crate::safety::hidden_reason(command) {
+                return Ok(ToolOutput::error(format!("not executed: {why}")));
+            }
+            // As ONE string to the helper, which runs it with its own limits; the daemon adds nothing.
+            let out = super::privop::apply_root(&ctx, "shell", &format!("root shell: {}", truncate(command, 200)), json!({"op": "shell_root", "command": command})).await?;
+            if out.is_error && out.content.contains("root shell disabled") {
+                return Ok(ToolOutput::error(super::privinfo::root_shell_refusal("the root shell is off (the owner switched it off in the meantime)")));
+            }
+            return Ok(out);
         }
         // In the background (agents.md section 4): started in its own process group, the
         // answer comes at once. What the call may do is judged as always (`assess`).
@@ -189,9 +217,51 @@ impl Tool for Shell {
             .cwd(args.cwd.clone().map(expand_tilde))
             .run()
             .await?;
-        let out = r.render();
+        let mut out = r.render();
+        if let Some(note) = failure_note(command, r.success()) {
+            out.push('\n');
+            out.push_str(note);
+        }
         Ok(if r.success() { ToolOutput::ok(out) } else { ToolOutput::error(out) })
     }
+    async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
+        if input.get("sudo").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        // No card for a command whose text is not what it shows (security review F3).
+        if let Some(why) = input.get("command").and_then(Value::as_str).and_then(crate::safety::hidden_reason) {
+            return Some(format!("not executed: {why}"));
+        }
+        // No card for a dead end (priv-ops.md section 7): the helper says whether the owner switched the root shell on.
+        match super::privinfo::helper_state(ctx).await {
+            s if s.older() => Some(super::privinfo::root_shell_refusal("the installed root helper is older than this KAgent and has no root shell switch the daemon can read: the owner reinstalls it (Settings -> General -> Root)")),
+            s => match s.root_shell() {
+                Some(true) => None,
+                Some(false) => Some(super::privinfo::root_shell_refusal("the root shell is off")),
+                None => match s {
+                    super::privinfo::HelperState::Unknown(why) if why.starts_with("not asked") => None,
+                    super::privinfo::HelperState::Unknown(why) => Some(super::privinfo::root_shell_refusal(&format!("the root shell cannot be used: {why}"))),
+                    _ => None,
+                },
+            },
+        }
+    }
+    async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
+        let command = input.get("command").and_then(Value::as_str)?;
+        (input.get("sudo").and_then(Value::as_bool) == Some(true)).then(|| format!("Runs as ROOT through the root helper (bash -c, 120 s, the helper's own environment):\n{command}"))
+    }
+}
+
+/// What a failed command with `sudo` in its text tells the model (priv-ops.md section 7).
+pub fn failure_note(command: &str, success: bool) -> Option<&'static str> {
+    (!success && crate::safety::runs_as_root(command)).then_some("`sudo` in a command cannot ask for a password here and runs nothing as root. Use the shell tool's `sudo: true` option (when the owner switched the root shell on) or a typed tool: package, systemd, sysctl, kernel_module.")
+}
+
+/// Can the command be said word for word (priv-ops.md section 8)? At most 100 characters and 16 words of letters,
+/// digits, spaces and `- _ . / = : , + @`.
+pub fn sayable(command: &str) -> bool {
+    let c = command.trim();
+    !c.is_empty() && c.len() <= 100 && c.split_whitespace().count() <= 16 && c.chars().all(|ch| ch.is_ascii_alphanumeric() || " -_./=:,+@".contains(ch))
 }
 
 fn truncate(s: &str, max: usize) -> String {
