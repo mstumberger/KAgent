@@ -127,15 +127,24 @@ impl Looker {
     /// Decide on a frame (a PNG): skip it, or make the JPEG for the model. `force` is the second look
     /// of a low confidence hit: it always goes to the model. A frame that cannot be read is an error.
     pub fn prepare(&mut self, png: &[u8], force: bool) -> Result<Prepared, String> {
-        let thumb = kagent_core::session::images::thumb_gray(png, THUMB_W, THUMB_H).map_err(|e| e.to_string())?;
-        if !force && should_skip(self.last.as_deref(), &thumb, self.skipped) {
-            self.skipped += 1;
+        if self.skips(png, force)? {
             return Ok(Prepared::Skip);
         }
         let jpeg = kagent_core::session::images::to_frame(png, FRAME_SIDE).map_err(|e| e.to_string())?.bytes;
+        Ok(Prepared::Frame(jpeg))
+    }
+
+    /// The cheap skip alone (a text goal reads the frame itself): whether the frame is nearly the last one looked at. A frame
+    /// that is not skipped becomes the last one.
+    pub fn skips(&mut self, png: &[u8], force: bool) -> Result<bool, String> {
+        let thumb = kagent_core::session::images::thumb_gray(png, THUMB_W, THUMB_H).map_err(|e| e.to_string())?;
+        if !force && should_skip(self.last.as_deref(), &thumb, self.skipped) {
+            self.skipped += 1;
+            return Ok(true);
+        }
         self.last = Some(thumb);
         self.skipped = 0;
-        Ok(Prepared::Frame(jpeg))
+        Ok(false)
     }
 }
 

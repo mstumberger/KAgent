@@ -13,13 +13,15 @@ pub mod run;
 pub mod say;
 pub mod settings;
 pub mod tell;
+pub mod text;
+pub mod text_read;
 pub mod tool;
 pub mod vision;
 
 #[cfg(test)]
 mod gated;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::sync::{Arc, Mutex};
 
@@ -32,6 +34,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use capture::{CaptureError, WindowInfo};
 pub use settings::ScreenWatchSection;
+pub use text::{Kind, Matcher};
 pub use vision::LocalModel;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +89,11 @@ pub struct Watch {
     pub id: String,
     pub session_id: String,
     pub goal: String,
+    /// `text`: the goal is words on the screen, read with OCR and matched, no model (section 9); `picture`: a vision model looks.
+    #[serde(default)]
+    pub kind: Kind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matcher: Option<Matcher>,
     pub target: Target,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_id: Option<String>,
@@ -136,6 +144,14 @@ pub trait Env: Send + Sync {
     fn config(&self) -> ScreenWatchSection;
     /// The local vision model, or the refusal that names the page (section 4).
     async fn local_model(&self) -> Result<LocalModel, String>;
+    /// A local OCR engine is installed and allowed: a text goal is read, not shown to a model.
+    fn ocr_ready(&self) -> bool {
+        false
+    }
+    /// The page OCR read of this frame (a PNG; the engine's tmp file is removed at once).
+    async fn read_frame(&self, _png: &[u8]) -> Result<crate::ocr::Page, String> {
+        Err("no OCR engine is installed".into())
+    }
     async fn active_window(&self) -> Result<WindowInfo, String>;
     /// The PNG of the target. Never stored by the caller.
     async fn capture(&self, target: Target, window_id: Option<&str>) -> Result<Vec<u8>, CaptureError>;
@@ -287,7 +303,11 @@ impl ScreenWatch {
         if let Some(w) = self.current() {
             return Err(format!("a screen watch is already running (\"{}\", {} looks so far): stop it first with screen_watch stop, then start the new one.", w.goal, w.looks));
         }
-        let model = self.env.local_model().await?;
+        // Classified once, by a pure function: a text goal with an OCR engine is read and matched, and needs no vision model.
+        let (kind, matcher, model) = match text::classify(&goal)? {
+            text::Goal::Text(m) if self.env.ocr_ready() => (Kind::Text, Some(m), self.env.local_model().await.ok()),
+            _ => (Kind::Picture, None, Some(self.env.local_model().await?)),
+        };
         let target = a.target.unwrap_or(Target::Window);
         let (window_id, window_title) = match target {
             Target::Monitor => (None, None),
@@ -304,6 +324,8 @@ impl ScreenWatch {
             id: new_id(),
             session_id: a.session_id,
             goal,
+            kind,
+            matcher,
             target,
             window_id,
             window_title,

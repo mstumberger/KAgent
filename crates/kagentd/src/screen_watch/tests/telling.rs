@@ -30,6 +30,7 @@ fn rig_in(dir: &std::path::Path) -> Rig {
 
 #[tokio::test(start_paused = true)]
 async fn frames_never_reach_disk_the_home_is_the_same_before_and_after_a_run() {
+    let _seams = crate::seams::test_guard();
     let home = tempfile::tempdir().unwrap();
     let shots = tempfile::tempdir().unwrap();
     // The frame the "screen" shows: a file outside the home, read through the daemon's own capture.

@@ -48,6 +48,12 @@ pub struct Fake {
     pub no_model: AtomicBool,
     pub own_window: AtomicBool,
     pub capture_error: Mutex<Option<String>>,
+    /// An OCR engine is installed; the pages (lines with confidence) it reads, in order (the last one repeats).
+    pub ocr: AtomicBool,
+    pub pages: Mutex<VecDeque<Vec<crate::ocr::Line>>>,
+    pub reads: AtomicU32,
+    /// Read through this real service (a fake `lit` in a temporary folder) instead of the scripted pages.
+    pub engine: Mutex<Option<std::sync::Arc<crate::ocr::Ocr>>>,
 }
 
 impl Fake {
@@ -71,6 +77,10 @@ impl Fake {
             no_model: AtomicBool::new(false),
             own_window: AtomicBool::new(false),
             capture_error: Mutex::new(None),
+            ocr: AtomicBool::new(false),
+            pages: Mutex::new(VecDeque::new()),
+            reads: AtomicU32::new(0),
+            engine: Mutex::new(None),
         })
     }
     pub fn say(&self, replies: &[&str]) {
@@ -91,6 +101,21 @@ impl Env for Fake {
             return Err("Screen watch needs a local vision model: Settings -> Local models recommends gemma3:4b for this machine.".into());
         }
         Ok(LocalModel { id: "gemma3:4b".into(), base: "http://127.0.0.1:11434".into(), api: Api::Ollama })
+    }
+    fn ocr_ready(&self) -> bool {
+        self.ocr.load(Ordering::SeqCst)
+    }
+    async fn read_frame(&self, png: &[u8]) -> Result<crate::ocr::Page, String> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(&png[..4], b"\x89PNG", "OCR gets the PNG of the frame");
+        let engine = self.engine.lock().unwrap().clone();
+        if let Some(ocr) = engine {
+            return ocr.read_bytes(png, "image/png", &crate::ocr::ReadOptions::default()).await.map_err(|e| e.to_string());
+        }
+        let mut pages = self.pages.lock().unwrap();
+        let lines = if pages.len() > 1 { pages.pop_front().unwrap() } else { pages.front().cloned().unwrap_or_default() };
+        let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
+        Ok(crate::ocr::finish("ocria", text, lines, 320.0, 180.0))
     }
     async fn active_window(&self) -> Result<WindowInfo, String> {
         Ok(WindowInfo { id: "0x0460000a".into(), title: "konsole: cargo build".into(), own: self.own_window.load(Ordering::SeqCst) })
@@ -182,4 +207,5 @@ mod guards;
 mod hits;
 mod models;
 mod telling;
+mod text;
 mod tool;

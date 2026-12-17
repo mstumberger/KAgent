@@ -73,6 +73,7 @@ fn frames(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Value>) -> Vec<Value> {
 /// One test: it sets the two variables that stand in for the screenshot program and the lock state (a file).
 #[tokio::test]
 async fn a_live_look_sends_one_jpeg_frame_and_answers_ok() {
+    let _seams = crate::seams::test_guard();
     let dir = tempfile::tempdir().unwrap();
     let shot = dir.path().join("fake.png");
     std::fs::write(&shot, screenshot(3000, 1800)).unwrap();
@@ -80,7 +81,7 @@ async fn a_live_look_sends_one_jpeg_frame_and_answers_ok() {
     let lock = dir.path().join("locked");
     std::env::set_var("KAGENT_FAKE_LOCKED", &lock);
     let providers = Arc::new(kagent_providers::ProviderStore::load(dir.path().join("providers.json"), kagent_providers::ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
-    let screen = crate::screen::Screen::new(providers, Arc::new(OnceLock::new()), dir.path());
+    let screen = crate::screen::Screen::new(providers, Arc::new(OnceLock::new()), dir.path(), Default::default());
     let ctx = |call: &str| {
         let mut ctx = ToolContext::standalone(Duration::from_secs(30), 24_000);
         ctx.call_id = call.into();

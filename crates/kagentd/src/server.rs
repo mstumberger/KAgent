@@ -278,6 +278,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/local-models/pull/{id}", delete(crate::local_models::http::cancel))
         .route("/local-models/{id}", delete(crate::local_models::http::remove))
         .route("/ocr", get(crate::ocr::http::get))
+        .route("/ocr/licence", get(crate::ocr::http::licence))
         .route("/ocr/install", post(crate::ocr::http::install))
         .route("/ocr/read", post(crate::ocr::http::read).layer(axum::extract::DefaultBodyLimit::max(crate::ocr::http::UPLOAD_BODY_BYTES)))
         .route("/ocr/{what}", delete(crate::ocr::http::remove))

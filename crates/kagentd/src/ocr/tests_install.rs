@@ -58,6 +58,7 @@ async fn setup(tar: &[u8], tessdata: &[(&str, &[u8])], model_aaaa: &[u8]) -> Set
         model_files: vec![Pin::new("det.onnx", 4, &sha(model_aaaa)), Pin::new("LICENSE", 16, &sha(b"THE LICENCE TEXT"))],
         tessdata_url: format!("{}/dl/", hub.base()),
         tessdata: tessdata.iter().map(|(n, b)| Pin::new(n, b.len() as u64, &sha(b))).collect(),
+        licence_url: format!("{}/licence/LICENSE", hub.base()),
     });
     let settings = Arc::new(std::sync::RwLock::new(crate::settings::Settings::defaults()));
     let ocr = Ocr::with_locations(loc, settings);
@@ -177,4 +178,45 @@ async fn the_language_data_is_two_checked_downloads_and_removable() {
     assert_eq!(s.ocr.view().await["tesseract"]["tessdata"]["installed"], true);
     s.ocr.remove("tessdata").await.unwrap();
     assert!(!s.ocr.loc.own_tessdata() && !s.root.join("tessdata").exists());
+}
+
+#[tokio::test]
+async fn the_full_licence_is_fetched_only_when_asked_and_read_from_the_file_once_the_package_is_there() {
+    let work = tempfile::tempdir().unwrap();
+    let tar = tarball(work.path(), LIT, &[]);
+    let s = setup(&tar, &[], b"aaaa").await;
+    s.hub.file("/licence/LICENSE", b"The publisher's licence, in full.\n<b>not html</b> # not markdown".to_vec());
+    // The card and its refreshes never fetch it: only the owner's click does.
+    for _ in 0..3 {
+        s.ocr.view().await;
+    }
+    assert!(s.hub.seen().is_empty(), "nothing is requested until the click: {:?}", s.hub.seen());
+    let (text, source) = s.ocr.licence().await.unwrap();
+    assert_eq!((source, text.as_str()), ("huggingface", "The publisher's licence, in full.\n<b>not html</b> # not markdown"), "plain text as it is");
+    assert_eq!(s.hub.seen().iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), vec!["/licence/LICENSE"]);
+    assert!(s.hub.seen()[0].authorization.is_none(), "no token goes with it");
+    // The package on disk: its own file, no request.
+    std::fs::create_dir_all(s.root.join("models/ocria-nano")).unwrap();
+    std::fs::write(s.root.join("models/ocria-nano/LICENSE"), "THE LICENCE TEXT").unwrap();
+    std::fs::write(s.root.join("lit.marker"), b"").ok();
+    let (text, source) = s.ocr.licence().await.unwrap();
+    assert_eq!((source, text.as_str()), ("installed", "THE LICENCE TEXT"));
+    assert_eq!(s.hub.seen().len(), 1, "the installed file is read without a request");
+}
+
+#[tokio::test]
+async fn the_fetched_licence_is_cut_at_200_kb_and_a_missing_one_says_where_to_read_it() {
+    let work = tempfile::tempdir().unwrap();
+    let tar = tarball(work.path(), LIT, &[]);
+    let s = setup(&tar, &[], b"aaaa").await;
+    s.hub.file("/licence/LICENSE", "x".repeat(300 * 1024).into_bytes());
+    let (text, source) = s.ocr.licence().await.unwrap();
+    assert_eq!(source, "huggingface");
+    assert!(text.len() > 200 * 1024 && text.len() < 200 * 1024 + 200 && text.ends_with("the rest is on the model page]"), "{}", text.len());
+    s.hub.status("/licence/LICENSE", 404);
+    let e = s.ocr.licence().await.unwrap_err();
+    assert!(e.to_string().contains("model page"), "{e}");
+    // A host that cannot be reached is the same answer, not a crash.
+    s.hub.status("/licence/LICENSE", 500);
+    assert!(s.ocr.licence().await.unwrap_err().to_string().contains("could not be fetched"));
 }

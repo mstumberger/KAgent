@@ -149,7 +149,12 @@ impl Hub {
 
     /// A plain-text file of a repository (the card), at most `cap` bytes; `None` when there is none or it is not text.
     pub async fn get_text(&self, path: &str, cap: usize) -> Result<Option<(String, bool)>, HubError> {
-        let answer = self.fetch(&self.api, &format!("{}{path}", self.base), 0).await?;
+        self.get_text_at(&format!("{}{path}", self.base), cap).await
+    }
+
+    /// The same for a whole address (the egress of this client says which are allowed).
+    pub async fn get_text_at(&self, url: &str, cap: usize) -> Result<Option<(String, bool)>, HubError> {
+        let answer = self.fetch(&self.api, url, 0).await?;
         match answer.status {
             200 => {}
             404 => return Ok(None),
