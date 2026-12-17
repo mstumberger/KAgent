@@ -39,7 +39,7 @@ pub async fn clipboard_get(ctx: &ToolContext) -> Option<String> {
 /// Clipboard owners (xclip, wl-copy) fork a server that keeps the pipes open, so the
 /// text goes in on stdin and stdout/stderr are not captured.
 async fn feed(argv: &[&str], text: &str) -> Result<(), String> {
-    let mut child = tokio::process::Command::new(argv[0])
+    let mut child = crate::footprint::tokio_command(argv[0])
         .args(&argv[1..])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

@@ -7,6 +7,7 @@ use std::process::Command;
 const MAX_DIFF_BYTES: usize = 40_000;
 
 fn git(project: &str) -> Command {
+    crate::footprint::note_spawn("git");
     let mut c = Command::new("git");
     c.env("GIT_OPTIONAL_LOCKS", "0")
         .args(["-C", project, "--no-pager", "--no-optional-locks", "-c", "core.quotepath=false", "-c", "core.fsmonitor=false"]);

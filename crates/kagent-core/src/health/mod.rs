@@ -3,6 +3,7 @@
 //! backup and a journal entry). Nothing here runs root.
 
 pub mod collect;
+pub mod disk;
 pub mod fix;
 pub mod fix_exec;
 pub mod group;
@@ -15,6 +16,8 @@ pub mod render;
 pub mod rootcmds;
 pub mod session;
 pub mod trash;
+pub mod usage;
+pub mod usage_state;
 pub mod walk;
 
 #[cfg(test)]

@@ -81,7 +81,7 @@ impl Notifier {
             }
         }
         for argv in self.plan(&notification) {
-            let status = tokio::process::Command::new(&argv[0])
+            let status = kagent_core::footprint::tokio_command(&argv[0])
                 .args(&argv[1..])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())

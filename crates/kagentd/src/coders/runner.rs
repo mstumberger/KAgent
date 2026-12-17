@@ -72,6 +72,7 @@ pub fn spawn(argv: &[String], env: &[(String, String)], dir: &Path) -> std::io::
 }
 
 fn spawn_once(argv: &[String], env: &[(String, String)], dir: &Path) -> std::io::Result<tokio::process::Child> {
+    kagent_core::footprint::note_spawn(&argv[0]);
     Command::new(&argv[0])
         .args(&argv[1..])
         .env_clear()

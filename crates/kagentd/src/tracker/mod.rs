@@ -15,6 +15,7 @@ pub mod settings;
 pub mod source;
 pub mod switch;
 pub mod tool;
+pub mod x11;
 pub mod store;
 pub mod ticket;
 

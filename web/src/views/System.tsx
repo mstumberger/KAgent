@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Page, PageHeader } from "../components/page/Page";
+import Disk from "./Disk";
+import Footprint from "./Footprint";
 import Health from "./Health";
 
 interface Snapshot {
@@ -58,7 +60,7 @@ function Doctor() {
 
 export default function System() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
-  const [tab, setTab] = useState<"overview" | "health">("overview");
+  const [tab, setTab] = useState<"overview" | "health" | "disk">("overview");
 
   useEffect(() => {
     void api.get<Snapshot>("/api/system").then(setSnap);
@@ -72,14 +74,16 @@ export default function System() {
     <Page>
       <PageHeader title="System" />
       <div className="sys-tabs" role="tablist" aria-label="System">
-        {([["overview", "Overview"], ["health", "Health check"]] as const).map(([id, label]) => (
+        {([["overview", "Overview"], ["health", "Health check"], ["disk", "Disk"]] as const).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} data-tab={id} onClick={() => setTab(id)}>
             {label}
           </button>
         ))}
       </div>
       {tab === "health" && <Health />}
+      {tab === "disk" && <Disk />}
       {tab === "overview" && <Doctor />}
+      {tab === "overview" && <Footprint />}
       {tab === "overview" && <div className="cards-grid">
         <div className="card">
           <h3>Machine</h3>

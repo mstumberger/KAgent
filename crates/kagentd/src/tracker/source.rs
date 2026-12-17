@@ -35,6 +35,12 @@ impl Source for Desktop {
     }
 
     async fn window(&self) -> Result<Option<Focused>, String> {
+        // An X11 session: one kept connection, no program. Anything else, or a failed read, goes the old way.
+        if active::reader() == active::Reader::X11 {
+            if let Some(w) = super::x11::focused_window() {
+                return Ok(w);
+            }
+        }
         active::focused_window(&ctx()).await
     }
 }

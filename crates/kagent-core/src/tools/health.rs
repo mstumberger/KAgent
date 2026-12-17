@@ -17,9 +17,9 @@ impl Health {
         Self {
             contract: ToolContract::read_only(
                 "health",
-                "Health check and cleanup of this machine. scan: find what crashes and fills the disk and memory (crashes, failed units, core dumps, caches, leaked temp folders, a container build cache, programs a saved session restores only to crash) and group it by cause. explain: one cause in full (id from the scan). fix: ONE cause at a time, only the part that needs no root, after the owner approves; it backs up what it edits and can be undone from Changes. The commands that need root are shown to the owner as text; KAgent never runs them.",
+                "Health check and cleanup of this machine. scan: find what crashes and fills the disk and memory (crashes, failed units, core dumps, caches, leaked temp folders, a container build cache, programs a saved session restores only to crash) and group it by cause. explain: one cause in full (id from the scan). disk: the file systems with size, used and free, and the largest folders under the home (names and sizes only). fix: ONE cause at a time, only the part that needs no root, after the owner approves; it backs up what it edits and can be undone from Changes. The commands that need root are shown to the owner as text; KAgent never runs them.",
                 json!({"type":"object","required":["action"],"properties":{
-                    "action":{"type":"string","enum":["scan","explain","fix"],"description":"scan: find and group; explain: one cause (id) or the last scan; fix: the no-root part of one cause (id)"},
+                    "action":{"type":"string","enum":["scan","explain","disk","fix"],"description":"scan: find and group; explain: one cause (id) or the last scan; disk: the file systems and the largest folders (read-only); fix: the no-root part of one cause (id)"},
                     "id":{"type":"string","description":"the cause id from the scan (crash:<program>, ram:leftovers, ...); fix needs it, never 'all'"},
                     "files":{"type":"array","items":{"type":"string"},"description":"fix only: exact paths of crash reports or dumps newer than 7 days the owner named; nothing newer is touched otherwise"}
                 }}),
@@ -62,6 +62,19 @@ fn named_files(files: &[String]) -> Result<Vec<std::path::PathBuf>, String> {
 /// Ids the model might send meaning "everything": there is no fix-all.
 pub fn is_all(id: &str) -> bool {
     matches!(id.trim().to_ascii_lowercase().as_str(), "" | "all" | "*" | "everything")
+}
+
+/// The answer of `disk`: the file systems, and the largest folders of the last usage scan or of `home` (two levels, 12 s).
+async fn disk_text(ctx: &ToolContext, home: std::path::PathBuf) -> String {
+    let fs = health::disk::collect_filesystems(&health::collect::ExecRunner::new(ctx)).await;
+    let (dirs, note) = match health::usage_state::last_usage() {
+        Some(u) => (u.top_dirs.iter().take(10).map(|i| (i.path.clone(), i.bytes)).collect::<Vec<_>>(), format!("from the usage scan of {}{}", u.root, if u.partial { ", partial: time limit" } else { "" })),
+        None => {
+            let (rows, partial) = tokio::task::spawn_blocking(move || health::walk::largest(&home, 2, 10, std::time::Instant::now() + std::time::Duration::from_secs(12))).await.unwrap_or_default();
+            (rows.into_iter().map(|r| (r.path.display().to_string(), r.bytes)).collect(), format!("the home folder, 2 levels{}", if partial { ", partial: time limit" } else { "" }))
+        }
+    };
+    health::disk::render_disk(&fs, &dirs, &note)
 }
 
 #[async_trait]
@@ -113,6 +126,10 @@ impl Tool for Health {
                     },
                 }
             }
+            Some("disk") => {
+                let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+                Ok(ToolOutput::ok(disk_text(&ctx, home).await))
+            }
             Some("fix") => match args.id.as_deref() {
                 Some(id) if !is_all(id) => {
                     let named = match named_files(args.files.as_deref().unwrap_or(&[])) {
@@ -124,7 +141,7 @@ impl Tool for Health {
                 }
                 _ => Ok(ToolOutput::not_done("fix needs the id of one cause; there is no fix-all", "run health scan, then ask to fix one cause by its id")),
             },
-            Some(other) => Ok(ToolOutput::error(format!("unknown action '{other}': use scan, explain or fix"))),
+            Some(other) => Ok(ToolOutput::error(format!("unknown action '{other}': use scan, explain, disk or fix"))),
         }
     }
 }
@@ -134,9 +151,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scan_and_explain_are_read_only_and_fix_always_asks() {
+    fn scan_explain_and_disk_are_read_only_and_fix_always_asks() {
         let t = Health::new();
-        for a in ["scan", "explain"] {
+        for a in ["scan", "explain", "disk"] {
             let x = t.assess(&json!({"action": a}));
             assert!(x.read_only && !x.needs_approval && !x.always_ask && !x.destructive, "{a}");
         }
@@ -162,5 +179,18 @@ mod tests {
             assert_eq!(o.kind, crate::tool::ResultKind::NotDone);
             assert!(o.content.contains("no fix-all"), "{}", o.content);
         }
+    }
+
+    #[tokio::test]
+    async fn disk_lists_file_systems_and_folders_without_changing_anything() {
+        // A temporary home: the test never reads the owner's.
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("big")).unwrap();
+        std::fs::write(home.path().join("big/f"), vec![1u8; 300_000]).unwrap();
+        let ctx = ToolContext::standalone(std::time::Duration::from_secs(30), 24_000);
+        let text = disk_text(&ctx, home.path().to_path_buf()).await;
+        assert!(text.starts_with("File systems:") && text.contains("Largest folders"), "{text}");
+        assert!(text.contains("health fix <id>"), "it points at the approved way to free space");
+        assert!(text.contains(&format!("- {}/big: ", home.path().display())) || text.contains("usage scan of"), "{text}");
     }
 }

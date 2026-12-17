@@ -63,7 +63,7 @@ pub enum GitError {
 /// output is kept; a failure keeps the end of its stderr. Output is never shown to
 /// anything else, and nothing of the repository is executed (no hooks, no prompts).
 pub async fn git(argv: &[String]) -> Result<String, GitError> {
-    let mut command = tokio::process::Command::new(&argv[0]);
+    let mut command = kagent_core::footprint::tokio_command(&argv[0]);
     command
         .args(&argv[1..])
         .stdin(Stdio::null())
@@ -82,7 +82,7 @@ pub async fn git(argv: &[String]) -> Result<String, GitError> {
         Ok(Err(e)) => Err(GitError::Failed(e.to_string())),
         Err(_) => {
             if let Some(pid) = pid {
-                let _ = std::process::Command::new("kill").args(["-KILL", &format!("-{pid}")]).status();
+                let _ = kagent_core::footprint::std_command("kill").args(["-KILL", &format!("-{pid}")]).status();
             }
             Err(GitError::TimedOut)
         }

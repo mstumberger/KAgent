@@ -162,27 +162,15 @@ pub fn group_failed(units: &[String]) -> Vec<(String, usize, String)> {
     map.into_iter().map(|(t, (n, ex))| (t, n, ex)).collect()
 }
 
-/// `df -P --output=target,pcent,fstype` -> (mount, percent) for real filesystems.
-pub fn disk_usage(df: &str) -> Vec<(String, u32)> {
-    df.lines()
-        .skip(1)
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split_whitespace().collect();
-            let (mount, pct, fs) = (f.first()?, f.get(1)?, f.get(2)?);
-            if !["ext4", "ext3", "btrfs", "xfs", "vfat", "f2fs", "zfs"].contains(fs) {
-                return None;
-            }
-            Some((mount.to_string(), pct.trim_end_matches('%').parse().ok()?))
-        })
-        .collect()
-}
 
 pub fn disk_hit(mount: &str, pct: u32) -> Option<Hit> {
     let sev = if pct >= 97 { Severity::High } else if pct >= 90 { Severity::Review } else { return None };
     Some(hit("disk-space", format!("disk:{mount}"), sev, format!("{mount} is {pct}% full"), "low free space breaks updates, logs and apps", &format!("{mount} {pct}%"), "run the disk-full playbook: biggest dirs, journal vacuum, apt clean, old snaps", None, 12 * H))
 }
 
-/// `sensors -j` -> (label, temp, high) for every temperature input.
+/// `sensors -j` -> (label, temp, high) for every temperature input. The watcher reads `/sys/class/hwmon` now (`hwmon.rs`);
+/// this parser stays as the reference the new source is compared with in the tests.
+#[cfg(test)]
 pub fn temperatures(sensors_json: &str) -> Vec<(String, f64, f64)> {
     let mut out = Vec::new();
     let Ok(Value::Object(chips)) = serde_json::from_str::<Value>(sensors_json) else { return out };
@@ -266,8 +254,6 @@ mod tests {
     fn poll_parsers() {
         assert_eq!(failed_units(r#"[{"unit":"foo.service","load":"loaded"}]"#), vec!["foo.service"]);
         assert!(failed_units("[]").is_empty());
-        let df = "Mounted on Use% Type\n/ 93% ext4\n/run 1% tmpfs\n/boot/efi 6% vfat\n";
-        assert_eq!(disk_usage(df), vec![("/".into(), 93), ("/boot/efi".into(), 6)]);
         assert_eq!(disk_hit("/", 93).unwrap().severity, Severity::Review);
         assert_eq!(disk_hit("/", 98).unwrap().severity, Severity::High);
         assert!(disk_hit("/", 80).is_none());

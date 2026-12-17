@@ -212,6 +212,10 @@ impl AppWindows {
     }
 
     async fn find_window(&self) -> Option<String> {
+        // An X11 session: the client list and the classes over one kept connection (it was one `xprop` program per window).
+        if let Some(found) = crate::tracker::x11::client_with_class(CLASS) {
+            return found;
+        }
         let c = ctx();
         let list = exec(&c, &["xprop", "-root", "_NET_CLIENT_LIST"]).run().await.ok()?;
         for id in kagent_core::tools::apps::parse_client_list(&list.stdout) {
@@ -222,6 +226,11 @@ impl AppWindows {
             }
         }
         None
+    }
+
+    /// The process id of the window's browser, when this daemon started it (`footprint.md` reads its scope).
+    pub fn pid(&self) -> Option<u32> {
+        self.child.lock().unwrap().as_ref().and_then(|c| c.id())
     }
 
     pub async fn running(&self) -> bool {
@@ -271,7 +280,7 @@ impl AppWindows {
         }
         let a = argv(&bin, &profile, &url, query.contains("compact"));
         let a = scope::in_own_scope(a, scope::under_systemd(), which("systemd-run").as_deref());
-        let child = tokio::process::Command::new(&a[0])
+        let child = kagent_core::footprint::tokio_command(&a[0])
             .args(&a[1..])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

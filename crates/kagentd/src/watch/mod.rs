@@ -1,7 +1,11 @@
 //! Watchers and alerts (docs/specs/alerts.md). Rules produce hits; the manager applies
 //! thresholds, dedupe and cooldown, stores alerts, notifies, and feeds the UI/audit.
 
+pub mod cadence;
+pub mod hwmon;
 mod investigate;
+pub mod units;
+
 pub use investigate::prompt as investigation_prompt;
 pub mod rules;
 pub mod sources;
@@ -247,7 +251,7 @@ impl AlertManager {
             return;
         }
         let urgency = if a.severity == Severity::High { "critical" } else { "normal" };
-        let _ = std::process::Command::new("notify-send")
+        let _ = kagent_core::footprint::std_command("notify-send")
             .args(["-a", "KAgent", "-i", "dialog-warning", "-u", urgency, &a.title, &format!("{}\n{}", a.cause, a.proposal)])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

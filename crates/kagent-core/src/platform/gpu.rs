@@ -107,7 +107,7 @@ pub async fn probe() -> Option<Gpu> {
     if std::env::var("KAGENT_GPU").is_ok_and(|v| v == "none") {
         return None;
     }
-    let run = tokio::process::Command::new("nvidia-smi").args(NVIDIA_ARGS).kill_on_drop(true).output();
+    let run = crate::footprint::tokio_command("nvidia-smi").args(NVIDIA_ARGS).kill_on_drop(true).output();
     if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(5), run).await {
         if o.status.success() {
             if let Some(g) = parse_nvidia_smi(&String::from_utf8_lossy(&o.stdout)) {

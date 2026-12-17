@@ -33,7 +33,7 @@ pub fn session_id(text: &str) -> Option<String> {
 }
 
 async fn loginctl(args: &[&str]) -> Option<String> {
-    let out = tokio::process::Command::new("loginctl").args(args).output().await.ok()?;
+    let out = kagent_core::footprint::tokio_command("loginctl").args(args).output().await.ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
