@@ -60,6 +60,7 @@ mod paths;
 mod model_api;
 mod plan_api;
 mod project_api;
+mod project_rules;
 mod prompt;
 mod seams;
 mod secrets;
@@ -430,6 +431,8 @@ async fn run() -> anyhow::Result<()> {
     // Routes (routes.md): `route::<name>` resolves in the providers, and the loop walks the entries of a turn.
     let route_book = routes::RouteBook::new(settings_arc.clone(), providers.clone());
     route_book.install();
+    // A provider rule per project (routes.md section 12): the providers refuse a request of a project its rule does not allow.
+    project_rules::install(&providers, settings_arc.clone());
     route_book.set_gate(usage.clone());
     // The voice providers (voice-providers.md): their keys are read into memory now.
     let speech = speech::Speech::new(settings_arc.clone(), usage.clone(), paths.config.clone());
@@ -518,6 +521,7 @@ async fn run() -> anyhow::Result<()> {
     });
     agent.set_tool_groups(Some(settings_arc.read().unwrap().tool_groups.clone()));
     agent.set_routes(route_book.clone());
+    agent.set_project_rules(Arc::new(project_rules::Policy { settings: settings_arc.clone(), providers: providers.clone() }));
     // A turn that was running when the daemon stopped is over: its conversation says so (api.md section 21).
     let cut = agent.mark_interrupted_turns().await;
     if cut > 0 {

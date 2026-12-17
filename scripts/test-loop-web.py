@@ -71,6 +71,7 @@ async def checks(env, results, theme, label):
     await new_build(page, results, t)
     await where_it_is(env, results, theme, label)
     await waiting_and_end(env, results, theme, label)
+    await rule_refusal(env, results, theme, label)
     if label.startswith("1200"):
         await record_for_tests(env, results, theme, label)
 
@@ -192,6 +193,23 @@ async def waiting_and_end(env, results, theme, label):
     await emit({"type": "turnFinished", "turnId": "t9", "status": "completed", "usage": {"inputTokens": 0, "outputTokens": 0}})
     await asyncio.sleep(0.5)
     results[f"{t}: a completed turn draws no block"] = await page.js(f"!{END} && !{WAITING}")
+
+
+RULE_REFUSED = {"turnId": "t6", "status": "failed", "error": "not sent: project acme allows only local providers; gemini-3.8-flash is at Google Gemini (https://generativelanguage.googleapis.com/v1beta)",
+                "class": "other", "model": "gemini::gemini-3.8-flash", "at": "2026-12-04T18:00:00Z"}
+
+
+async def rule_refusal(env, results, theme, label):
+    """routes.md section 12.5: a request the project's provider rule refused ends the turn with the rule's sentence, in the same block, with
+    Choose another model."""
+    page, t = env.page, f"{label} {theme}"
+    await env.open(theme, messages={"s1": [{"role": "user", "content": "acme code"}]}, **with_last(RULE_REFUSED))
+    await page.until(f"!!{END}", "the block of a refused request")
+    body = await page.js(f"{END}.textContent")
+    results[f"{t}: a request the project's rule refused ends the turn with the rule's sentence"] = body.startswith("No answer: not sent: project acme allows only local providers; gemini-3.8-flash is at Google Gemini")
+    results[f"{t}: it offers Choose another model"] = await page.js(f"[...{END}.querySelectorAll('button')].map(b => b.textContent)") == ["Try again", "Choose another model"]
+    results[f"{t}: the refusal block fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await page.shot(f"rule-refused-{t.replace(' ', '-')}")
 
 
 ROW = "[...document.querySelectorAll('.sb-item')].find(r => r.querySelector('.sb-title').textContent === 'Results')"

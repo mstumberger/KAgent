@@ -124,7 +124,9 @@ impl super::Agent {
         let (model, model_ref) = (self.model.clone(), self.config().model_ref);
         let (refined, sessions, store, events, sid) = (self.refined.clone(), self.sessions.clone(), self.store.clone(), self.events.clone(), session_id.to_string());
         tokio::spawn(async move {
-            let Some(t) = summarize(model, &model_ref, &text).await else { return };
+            // The title request carries the session's folder (routes.md section 12.5): this task is not the turn's.
+            let project = store.meta(&sid).await.ok().and_then(|m| m.project);
+            let Some(t) = crate::model::CALL_PROJECT.scope(project, summarize(model, &model_ref, &text)).await else { return };
             apply_title(&sessions, &store, &refined, &sid, &t).await;
             let _ = events.send(AgentEvent::SessionUpdated { session_id: sid, title: t });
         });

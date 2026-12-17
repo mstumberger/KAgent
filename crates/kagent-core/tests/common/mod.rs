@@ -36,6 +36,8 @@ pub struct ScriptedModel {
     pub declared: Arc<Mutex<Vec<Vec<String>>>>,
     /// Who each request was made for (`CALL_SOURCE` of the turn).
     pub sources: Arc<Mutex<Vec<kagent_core::model::CallSource>>>,
+    /// The project each request was made for (`CALL_PROJECT`, routes.md section 12.3).
+    pub projects: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 impl ScriptedModel {
@@ -53,6 +55,7 @@ impl ScriptedModel {
             levels: Arc::new(Mutex::new(Vec::new())),
             declared: Arc::new(Mutex::new(Vec::new())),
             sources: Arc::new(Mutex::new(Vec::new())),
+            projects: Arc::new(Mutex::new(Vec::new())),
         }
     }
 }
@@ -71,6 +74,7 @@ impl ModelClient for ScriptedModel {
         self.model_refs.lock().unwrap().push((request.model_ref.clone(), request.options.max_output_tokens));
         self.levels.lock().unwrap().push(request.options.reasoning_level.clone());
         self.sources.lock().unwrap().push(kagent_core::model::current_source());
+        self.projects.lock().unwrap().push(kagent_core::model::current_project());
         let reply = self.queue.lock().unwrap().remove(0).map_err(anyhow::Error::msg)?;
         let _ = deltas.send(ModelDelta::Text(request.system.clone()));
         Ok(reply)

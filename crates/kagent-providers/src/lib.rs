@@ -10,6 +10,7 @@ pub mod images;
 pub mod keepalive;
 pub mod listing;
 pub mod price;
+pub mod project_rule;
 pub mod local;
 pub mod routing;
 pub mod rules;

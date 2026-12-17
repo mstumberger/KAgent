@@ -261,6 +261,9 @@ impl Settings {
         // edit) must not block an unrelated update.
         check_tool_groups(&patch)?;
         check_tool_overrides(&patch)?;
+        // The folders of provider rules are saved canonical (routes.md section 12.2).
+        let mut patch = patch;
+        crate::project_rules::canonical_patch(&mut patch)?;
         let mut merged = serde_json::to_value(&*self).ok().unwrap_or(Value::Object(Default::default()));
         merge_patch(&mut merged, &patch);
         // `{"tool": null}` in a `toolOverrides` patch removes that override.
@@ -276,6 +279,14 @@ impl Settings {
             for (name, value) in patch.get("routing").and_then(|r| r.get("routes")).and_then(Value::as_object).into_iter().flatten() {
                 if value.is_null() {
                     held.remove(name);
+                }
+            }
+        }
+        // `{"projectRules": {"rules": {"<folder>": null}}}` removes that project's rule.
+        if let Some(held) = merged.get_mut(crate::project_rules::KEY).and_then(|r| r.get_mut("rules")).and_then(Value::as_object_mut) {
+            for (folder, value) in patch.get(crate::project_rules::KEY).and_then(|r| r.get("rules")).and_then(Value::as_object).into_iter().flatten() {
+                if value.is_null() {
+                    held.remove(folder);
                 }
             }
         }
@@ -360,6 +371,7 @@ impl Settings {
         self.section::<crate::ocr::settings::OcrSection>("ocr")?.validate()?;
         self.section::<crate::ocr::settings::VisionSection>("vision")?.validate()?;
         self.section::<crate::training::settings::TrainingSection>("training")?.validate()?;
+        self.section::<crate::project_rules::ProjectRulesSection>(crate::project_rules::KEY)?.validate()?;
         self.section::<crate::routes::RoutingSection>("routing")?.validate()
     }
 

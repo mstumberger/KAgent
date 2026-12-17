@@ -105,7 +105,7 @@ pub struct Seen {
 #[derive(Clone, Default)]
 pub struct RoleModel {
     queue: Arc<Mutex<HashMap<String, VecDeque<Step>>>>,
-    seen: Arc<Mutex<Vec<Seen>>>,
+    pub seen: Arc<Mutex<Vec<Seen>>>,
 }
 
 fn tag_of(request: &ModelRequest) -> String {

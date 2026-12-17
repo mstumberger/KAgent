@@ -161,6 +161,16 @@ pub(super) fn run_json(run: &Run) -> Value {
     v
 }
 
+/// `run_json` with the project's provider rule and the workers it refuses (workflows.md section 21): the plan gate shows them before
+/// approval.
+pub(super) fn run_view(st: &AppState, run: &Run) -> Value {
+    let mut v = run_json(run);
+    if let Some(o) = v.as_object_mut() {
+        o.insert("providerRule".into(), st.runs.engine.rule_view(run));
+    }
+    v
+}
+
 fn get_run(st: &AppState, id: &str) -> Result<Run, HttpError> {
     st.runs.engine.get(id).ok_or_else(|| HttpError(StatusCode::NOT_FOUND, "not_found", format!("no run '{id}'")))
 }
@@ -177,36 +187,36 @@ pub async fn list(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<Strin
 
 pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = start(&st.runs.engine, &body, true).await?;
-    Ok(redacted(&st, StatusCode::CREATED, run_json(&run)))
+    Ok(redacted(&st, StatusCode::CREATED, run_view(&st, &run)))
 }
 
 pub async fn get(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
-    Ok(redacted(&st, StatusCode::OK, run_json(&get_run(&st, &id)?)))
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &get_run(&st, &id)?)))
 }
 
 pub async fn stop(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
     let run = st.runs.engine.stop_run(&id).await?;
-    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 
 pub async fn pause(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
     let run = st.runs.engine.pause_run(&id).await?;
-    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 
 pub async fn resume(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
     let run = st.runs.engine.continue_run(&id).await?;
-    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 
 pub async fn post_plan(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = plan(&st.runs.engine, &id, &body)?;
-    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 
 pub async fn post_decision(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = decision(&st.runs.engine, &id, &task, &body)?;
-    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 
 /// The owner removes the worktrees of finished tasks that hold nothing that would be lost (workflows.md section 13.7).
@@ -219,18 +229,18 @@ pub async fn worktrees_cleanup(State(st): State<Arc<AppState>>, Path(id): Path<S
 /// One parked task goes on now (workflows.md section 13.4).
 pub async fn task_continue(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>) -> ApiResult<Response> {
     let run = st.runs.engine.continue_parked(&id, Some(&task))?;
-    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 
 /// The owner starts a failed task again (workflows.md section 15.3). No tool of the Brain and no route of `/api/agent/*` does this.
 pub async fn task_retry(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>) -> ApiResult<Response> {
     let run = st.runs.engine.retry_task(&id, &task).await?;
-    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 
 pub async fn post_answer(State(st): State<Arc<AppState>>, Path((id, qid)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = answer(&st.runs.engine, &id, &qid, &body)?;
-    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 
 /// The changes of one task: the working tree against the last commit, only the files its worker changed (workflows.md section 8).

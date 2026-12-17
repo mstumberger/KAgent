@@ -33,6 +33,7 @@ pub mod notes;
 pub mod notice;
 mod picker;
 pub mod project;
+pub mod project_rules;
 mod recording;
 pub mod routes;
 mod spawn;
@@ -98,6 +99,8 @@ pub struct Agent {
     local_read: Mutex<std::collections::HashMap<String, Option<vision::LocalText>>>,
     /// The daemon's routes (`routes.rs`).
     routes: Mutex<Option<Arc<dyn routes::Routes>>>,
+    /// The provider rules per project (routes.md section 12), from the daemon. Unset: no rule anywhere.
+    project_rules: Mutex<Option<Arc<dyn project_rules::ProjectRules>>>,
     /// Descriptions made for an image that was not stored with one, by `<session>:<image>`.
     described: Mutex<std::collections::HashMap<String, String>>,
     /// The outside agents whose calls run now (`outside.rs`).
@@ -136,6 +139,7 @@ impl Agent {
             local_reader: Mutex::new(None),
             local_read: Mutex::new(std::collections::HashMap::new()),
             routes: Mutex::new(None),
+            project_rules: Mutex::new(None),
             described: Mutex::new(std::collections::HashMap::new()),
             callers: Default::default(),
             tap: Default::default(),
@@ -412,10 +416,17 @@ impl Agent {
                 }
             });
             let limit = self.restriction(session_id).is_some_and(|r| r.worker).then_some(children::WORKER_REQUEST_LIMIT);
-            let response = match limit {
-                Some(limit) => tokio::time::timeout(limit, self.model.complete(request, tx, cancel.clone())).await.unwrap_or_else(|_| Err(anyhow::anyhow!("{}{} s (a worker's request is limited)", children::REQUEST_TIMEOUT_PREFIX, limit.as_secs()))),
-                None => self.model.complete(request, tx, cancel.clone()).await,
-            };
+            // The folder now, not at the turn's start: a conversation the owner moved is under its new project's rule from this
+            // request on (routes.md section 12.3).
+            let project = state.meta.lock().await.project.clone();
+            let response = crate::model::CALL_PROJECT
+                .scope(project, async {
+                    match limit {
+                        Some(limit) => tokio::time::timeout(limit, self.model.complete(request, tx, cancel.clone())).await.unwrap_or_else(|_| Err(anyhow::anyhow!("{}{} s (a worker's request is limited)", children::REQUEST_TIMEOUT_PREFIX, limit.as_secs()))),
+                        None => self.model.complete(request, tx, cancel.clone()).await,
+                    }
+                })
+                .await;
             let _ = forward.await;
             // A full or overloaded model (compaction.md section 1): compacted once and retried, then the fallback.
             if let Err(e) = &response {

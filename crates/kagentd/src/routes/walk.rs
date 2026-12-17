@@ -19,7 +19,7 @@ pub(super) struct Cand {
 /// Why a candidate is not used now.
 #[derive(Debug, Clone)]
 pub(super) struct Why {
-    /// `switched off`, `no key`, `out`, `kept for you`, `cooling`.
+    /// `switched off`, `no key`, `out`, `kept for you`, `cooling`, `not allowed` (a project's provider rule).
     pub state: &'static str,
     pub text: String,
     pub until: Option<DateTime<Utc>>,
@@ -94,7 +94,15 @@ impl RouteBook {
             }
         }
         let (mut ready, mut cooling, mut skipped) = (Vec::new(), Vec::new(), Vec::<(Cand, Why)>::new());
+        // The project's provider rule (routes.md section 12.6) comes first: a refused entry is never asked, whatever else it is.
+        let mut refused: Option<String> = None;
         for c in cands.iter() {
+            if let Some(sentence) = ask.project.and_then(|p| self.providers.project_refusal(p, &c.concrete)) {
+                let name = ask.project.and_then(|p| self.providers.rule_for(p).ok().flatten()).map_or_else(|| "this project".to_string(), |a| format!("project {}", a.name()));
+                skipped.push((c.clone(), Why { state: "not allowed", text: format!("is not allowed by the provider rule of {name}"), until: None }));
+                refused.get_or_insert(sentence);
+                continue;
+            }
             match self.verdict(c, ask.unattended) {
                 Ok(()) => ready.push(c.clone()),
                 Err(w) if w.state == "cooling" => cooling.push(c.clone()),
@@ -115,6 +123,8 @@ impl RouteBook {
         let mut walk = Walk { steps, refuse: None, notice: None };
         let mut limit = None;
         match walk.steps.first() {
+            // Nothing allowed is left: the turn ends with the rule's sentence before any request, never with a refused entry.
+            None if refused.is_some() => walk.refuse = refused,
             None => {
                 // Nothing can be asked: the reasons end the turn, when a limit or a cool-down is among them (a model that is only
                 // switched off keeps the old behaviour, and the request fails with its own error).

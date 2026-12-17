@@ -1452,3 +1452,24 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 7. The run page: the stack shows the "Merge check" block and each row its own pairs, hostile names as text; dark, light, 700 px.
 8. The owner (not verified by the agent: no real run with real workers): run a workflow with `isolation: worktree` whose two tasks touch the same file and read the
    stack before merging.
+
+## HH8 A provider rule per project (routes.md section 12, workflows.md section 21)
+
+1. A project with `localOnly`: a conversation in it whose model is at a remote provider ends with "No answer: not sent: project acme allows only local
+   providers; ..." and the remote provider gets no request at all; the same model answers a conversation with no project.
+2. A conversation moved into the project: its next request is under the rule; what was sent before stays sent. The agent cannot move a conversation out
+   from under a rule (`sessions` tool); the owner can.
+3. A route of a local entry that fails, a remote one and another local one: the turn rotates past the remote entry to the second local one; a route with
+   only refused entries ends the turn with the rule's sentence before any request.
+4. A subagent, a compaction by hand, the title, an image described by `visionModel` and the embedding of a memory search inside a turn carry the project and
+   are refused the same way.
+5. A run: a refused planner, reviewer or default implementer refuses the start; a refused second worker (a hard task) is shown at the plan gate with its
+   reason, approval is refused until the class, the plan or the rule changes; "Continue with another model" refuses a refused model; the report says which
+   rule applied.
+6. A coding agent under a rule other than `any`: refused at the start of a run, by `start_coder` and where the process starts, unless the rule names the
+   profile with the owner's words for where it sends the project.
+7. `any`, or no rule: nothing changes. A symlink, `..` and a subfolder get the project's rule; a sibling folder with the same prefix does not.
+8. The `settings` tool, the agent API, its MCP server and a file write to `settings.json` cannot set, widen or remove a rule.
+9. Settings -> Project rules: the modes, the providers with their address and a local mark, a credential, the coders with their words, what is refused now,
+   what is not covered; dark, light, 1200 and 340 px.
+10. The owner (not verified by the agent: no real provider, no real coder): set `localOnly` on a real project and ask the Brain with a cloud model.

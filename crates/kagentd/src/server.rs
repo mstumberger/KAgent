@@ -170,6 +170,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{id}/archive", put(crate::project_api::put_archive))
         .route("/sessions/{id}/images-notice", put(crate::project_api::put_images_notice))
         .route("/projects", get(crate::project_api::get_projects))
+        .route("/project-rules/view", get(crate::project_rules::http::view))
         .route("/approvals/{id}", post(api::resolve_approval))
         .route("/stop-all", post(api::stop_all))
         .route("/system", get(api::get_system))

@@ -9,6 +9,7 @@ import { Attempts, UsageLine } from "./Usage";
 import { CheckResults } from "./Checks";
 import { HoldCard, RunBudget, TaskBudget } from "./Budget";
 import { ClassCell, ClassPicker } from "./Class";
+import { RuleCard } from "./Rule";
 
 interface Props {
   run: Run;
@@ -78,6 +79,7 @@ function Approval({ run, onError, onChanged }: { run: Run; onError: (m: string) 
       )}
       {run.hasClasses && <p className="rn-none">The class picks the worker. It is fixed when you approve; a rejected plan comes back to this card.</p>}
       {!run.hasClasses && run.tasks.some((t) => t.classNote) && <p className="rn-none">{run.tasks.filter((t) => t.classNote).length} task(s) have a class value that could not be read.</p>}
+      <RuleCard run={run} />
       <div className="rn-actions">
         <button type="button" className="primary" disabled={busy || tasks.length === 0} onClick={() => act(() => runsApi.approve(run.id, payload))}>Approve plan</button>
         <button type="button" aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? "Stop editing" : "Edit tasks"}</button>
