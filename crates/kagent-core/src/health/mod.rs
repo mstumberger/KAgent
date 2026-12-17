@@ -11,6 +11,7 @@ pub mod group;
 pub mod group_disk;
 pub mod guard;
 pub mod history;
+pub mod leftovers;
 pub mod model;
 pub mod own_temp;
 pub mod parse;
@@ -28,6 +29,8 @@ pub mod weekly;
 mod samples;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_leftovers;
 #[cfg(test)]
 mod tests_group;
 #[cfg(test)]

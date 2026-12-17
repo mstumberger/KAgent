@@ -297,6 +297,8 @@ pub async fn collect(r: &dyn Runner, env: &Env, areas: &[Area]) -> Facts {
         journal_bytes: if has(Area::Disk) { collect_journal(r).await } else { skipped() },
         pkg_cache: if has(Area::Disk) { collect_pkg_cache(env, pkg_cache_path(env.pm)) } else { skipped() },
         containers: if has(Area::Disk) { collect_containers(r).await } else { skipped() },
+        flatpak: if has(Area::Disk) { super::leftovers::collect_flatpak(r).await } else { skipped() },
+        snap: if has(Area::Disk) { super::leftovers::collect_snap(r, Path::new(super::leftovers::SNAP_DIR)).await } else { skipped() },
         trash: if has(Area::Disk) { collect_trash(env) } else { skipped() },
         caches: if has(Area::Disk) { collect_caches(env) } else { skipped() },
         home_big: if has(Area::Disk) { collect_home_big(env) } else { skipped() },

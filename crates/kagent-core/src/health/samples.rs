@@ -47,3 +47,17 @@ pub fn triage_json(now: i64) -> String {
 
 /// The saved session of the triage: the crash handler restored at every login.
 pub const TRIAGE_SESSION: &str = "[1]\nclientId=1\nprogram=chrome_crashpad_handler\nrestartCommand[$e]=/opt/idea/jbr/lib/chrome_crashpad_handler,--monitor-self\n\n[2]\nclientId=2\nprogram=konsole\nrestartCommand=konsole\n\n[3]\nclientId=3\nprogram=chrome_crashpad_handler\nrestartCommand=/opt/idea/jbr/lib/chrome_crashpad_handler,--url=https://x\n\n[General]\ncount=3\nloginMode=restorePreviousLogout\n";
+
+// Flatpak and snap listings. Both are written from the CLIs' documented output, NOT recorded on a machine
+// ("from documentation, not recorded"): `flatpak list` prints tab-separated columns when piped, sizes as
+// GLib's `g_format_size` writes them (`341.3 MB`, with a no-break space in newer GLib); `snap list --all`
+// prints a header and whitespace-separated columns, `disabled` among the Notes of a superseded revision.
+
+/// from documentation, not recorded: `flatpak list --app --columns=application,runtime,installation`.
+pub const FLATPAK_APPS: &str = "org.mozilla.firefox\torg.freedesktop.Platform/x86_64/24.08\tsystem\ncom.valvesoftware.Steam\torg.freedesktop.Platform/x86_64/23.08\tuser\norg.gnome.Calculator\torg.gnome.Platform/x86_64/47\tsystem\n";
+
+/// from documentation, not recorded: `flatpak list --runtime --columns=application,branch,size,installation`.
+pub const FLATPAK_RUNTIMES: &str = "org.freedesktop.Platform\t24.08\t604.5 MB\tsystem\norg.freedesktop.Platform.GL.default\t24.08\t424.7 MB\tsystem\norg.freedesktop.Platform\t22.08\t590.1 MB\tsystem\norg.freedesktop.Platform.GL.default\t22.08\t410.0 MB\tsystem\norg.freedesktop.Platform.Locale\t22.08\t12.3 MB\tsystem\norg.freedesktop.Platform\t23.08\t599.0 MB\tuser\norg.gnome.Platform\t47\t801.2 MB\tsystem\norg.gnome.Platform\t45\t780.0 MB\tsystem\norg.gtk.Gtk3theme.Breeze\t3.22\t1.1 MB\tsystem\norg.kde.Platform\t5.15-23.08\t512 bytes\tuser\n";
+
+/// from documentation, not recorded: `snap list --all` (core22 and firefox each have a disabled older revision).
+pub const SNAP_LIST_ALL: &str = "Name      Version   Rev   Tracking       Publisher   Notes\ncore22    20240111  1122  latest/stable  canonical** base,disabled\ncore22    20240408  1380  latest/stable  canonical** base\nfirefox   125.0.1-1 4336  latest/stable  mozilla**   disabled\nfirefox   126.0-2   4379  latest/stable  mozilla**   -\nsnapd     2.62      21759 latest/stable  canonical** snapd\n";
