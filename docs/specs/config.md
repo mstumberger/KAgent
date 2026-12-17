@@ -625,7 +625,7 @@ Specs: `mcp-client.md`, `import.md`.
   leaves the project)}`; unknown keys fail. Switching it on with a checkout that is not valid is refused with the reason.
   `<data>/code-graph.json` (0600, atomic): `{projects: {<folder>: {approvedAt}}}`, the projects the owner allowed to be indexed. The
   index itself is in the project (`<folder>/.code-graph/`, written by the server), excluded through `<folder>/.git/info/exclude`.
-- Session meta `imported` (`config.md` section 12 lists the others): `{source: "claude"|"zcode", sourceId, label, stamp, hash,
+- Session meta `imported` (`config.md` section 12 lists the others): `{source: "claude"|"zcode"|"copilot", sourceId, label, stamp, hash,
   importedAt, messages}`. The id of an imported session is `imp-<source>-<24 hex of sha256(sourceId)>`. Stored messages are plain user
   and assistant text (a tool call and its result are text inside an assistant message); the first `messages` of them are the
   import, later ones are the owner's. A new `<id>.jsonl.import` file exists only while an import writes.

@@ -1,7 +1,7 @@
 // Import from other agents (import.md; api.md section 14): the types and the client of Settings -> Import.
 import { api } from "../../api";
 
-export type SourceId = "claude" | "zcode";
+export type SourceId = "claude" | "zcode" | "copilot";
 
 export interface ProjectScan {
   /** What a request names to choose this folder. */
@@ -78,6 +78,16 @@ export interface McpOffer {
   suggestedName: string | null;
   url: string;
   headers: string[];
+  /** A program (ZCode's): the command, its arguments (a secret-looking value dropped), the NAMES of its variables. Added OFF. */
+  type?: "stdio" | "http";
+  command?: string;
+  args?: string[];
+  /** Why an argument may hold a secret that is shown in full, and what a variable that changes loading holds. */
+  argWarnings?: string[];
+  loadEnv?: { name: string; value: string; warning: string }[];
+  env?: string[];
+  cwd?: string;
+  off?: boolean;
   placeholders: { header: string; vars: string[] }[];
   local: boolean;
   needsLocal: boolean;
@@ -93,6 +103,31 @@ export interface McpScan {
   entries: (McpOffer | null)[];
 }
 
+/** One Claude Code command offered as a skill (import.md section 9). Text only: nothing of it was run or read. */
+export interface CommandOffer {
+  key: string;
+  name: string;
+  agent: string;
+  where: string;
+  description: string;
+  exists: boolean;
+  runs: string[];
+  refs: string[];
+  args: "none" | "mapped" | "positional";
+  ignored: { key: string; value: string }[];
+}
+
+export interface CommandScan {
+  files: { path: string; entries: number; error: string | null }[];
+  commands: CommandOffer[];
+}
+
+export interface CommandResult {
+  imported: string[];
+  skipped: { name: string; reason: string }[];
+  disabled: string[];
+}
+
 export interface McpChoice {
   key: string;
   name?: string;
@@ -105,6 +140,8 @@ export const importApi = {
   mcp: () => api.get<McpScan>("/api/import/mcp"),
   mcpCheck: (c: McpChoice) => api.post<McpOffer>("/api/import/mcp", c),
   mcpAdd: (c: McpChoice) => api.post<{ added: string[] }>("/api/import/mcp", { ...c, confirm: true }),
+  commands: () => api.get<CommandScan>("/api/import/commands"),
+  commandsImport: (keys: string[]) => api.post<CommandResult>("/api/import/commands", { keys }),
   scan: () => api.get<{ sources: SourceScan[] }>("/api/import/scan"),
   start: (body: JobRequest) => api.post<{ id: string }>("/api/import/jobs", body),
   job: (id: string) => api.get<Job>(`/api/import/jobs/${encodeURIComponent(id)}`),

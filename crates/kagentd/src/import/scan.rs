@@ -83,6 +83,33 @@ pub fn scan_source(env: &Env, source: Source) -> SourceScan {
                 projects,
             }
         }
+        Source::Copilot => {
+            let list = match candidates(env, source) {
+                Ok(l) => l,
+                Err(e) => return empty(source, Some(e)),
+            };
+            let mut groups: BTreeMap<String, ProjectScan> = BTreeMap::new();
+            for c in list.iter().filter(|c| c.problem.is_none()) {
+                let g = groups.entry(c.key.clone()).or_insert_with(|| ProjectScan { is_project: is_project(env, &c.key), key: c.key.clone(), folder: c.key.clone(), exact: true, sessions: 0, bytes: 0, first: None, last: None });
+                g.sessions += 1;
+                g.bytes += c.size();
+                g.first = Some(g.first.map_or(c.updated, |f| f.min(c.updated)));
+                g.last = Some(g.last.map_or(c.updated, |l| l.max(c.updated)));
+            }
+            let mut projects: Vec<ProjectScan> = groups.into_values().collect();
+            projects.sort_by_key(|a| std::cmp::Reverse(a.last));
+            SourceScan {
+                source: source.id(),
+                label: source.label(),
+                found: true,
+                error: None,
+                sessions: projects.iter().map(|p| p.sessions).sum(),
+                bytes: projects.iter().map(|p| p.bytes).sum(),
+                first: projects.iter().filter_map(|p| p.first).min(),
+                last: projects.iter().filter_map(|p| p.last).max(),
+                projects,
+            }
+        }
         Source::Zcode => {
             let run = || -> Result<SourceScan, String> {
                 let conn = zcode::open(&env.sources.zcode)?;

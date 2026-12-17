@@ -2,6 +2,7 @@
 //! protocol, the limits, and the state the page shows. The tools they offer to the model are in `tools.rs`.
 
 pub mod address;
+pub mod args;
 pub mod config;
 pub mod connect;
 pub mod http;
@@ -33,6 +34,8 @@ mod http_stream_tests;
 mod http_tests;
 #[cfg(test)]
 mod import_tests;
+#[cfg(test)]
+mod mcp_zcode_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -265,6 +268,10 @@ impl Mcp {
                 }
                 found.push(value);
             }
+        }
+        // The value of an argument that a card masks is as secret as one of the secret file.
+        for server in &self.cfg.lock().unwrap().servers {
+            found.extend(args::shown_args(&server.args).masked);
         }
         found.retain(|v| v.len() >= 4);
         found.sort_by_key(|v| std::cmp::Reverse(v.len()));

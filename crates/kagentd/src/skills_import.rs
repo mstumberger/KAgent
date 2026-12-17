@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 use crate::skills::Installed;
 
 mod copy;
+pub mod commands;
+#[cfg(test)]
+mod commands_tests;
 
 pub use copy::{bytes_of, clear_staging, hash_of, link, skill_files, stage};
 #[cfg(test)]
@@ -168,6 +171,10 @@ pub fn candidates(root: &Path, installed: &[Installed]) -> Vec<Candidate> {
 
 /// A skill has the name, or something of that name is in the imported folder already
 /// (a link that leads nowhere, too).
+pub fn is_taken(name: &str, installed: &[Installed], imported_root: &Path) -> bool {
+    taken(name, installed, imported_root)
+}
+
 fn taken(name: &str, installed: &[Installed], imported_root: &Path) -> bool {
     installed.iter().any(|s| s.name == name) || std::fs::symlink_metadata(imported_root.join(name)).is_ok()
 }

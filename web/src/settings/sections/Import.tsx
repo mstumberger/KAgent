@@ -1,4 +1,4 @@
-// Settings -> Import (import.md section 6): the guide that brings the sessions of Claude Code and ZCode on this computer into KAgent.
+// Settings -> Import (import.md section 6): the guide that brings the sessions of Claude Code, ZCode and Copilot CLI on this computer into KAgent.
 // Found, Choose, Preview, Import. Nothing is read beyond counting until the owner starts, and nothing leaves the machine.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SectionProps } from "../registry";
@@ -8,6 +8,7 @@ import { openSession, showView } from "../../store";
 import { importApi, PERIODS, range, size, type Job, type SourceId, type SourceScan } from "../import/api";
 import Results from "../import/Results";
 import McpOffers from "../import/McpOffers";
+import CommandOffers from "../import/CommandOffers";
 import "../import/import.css";
 
 const STEPS = ["Found", "Choose", "Preview", "Import"] as const;
@@ -147,7 +148,7 @@ export default function Import({ title, description }: SectionProps) {
               </div>
             ))
           )}
-          {scan && found.length === 0 && <EmptyState title="Nothing to import" hint="No sessions of Claude Code or ZCode were found in their usual places." />}
+          {scan && found.length === 0 && <EmptyState title="Nothing to import" hint="No sessions of Claude Code, ZCode or Copilot CLI were found in their usual places." />}
           <div className="imp-actions">
             <button className="primary" type="button" disabled={found.length === 0} onClick={() => setStep(1)}>
               Continue
@@ -249,6 +250,7 @@ export default function Import({ title, description }: SectionProps) {
           </div>
         </GroupCard>
       )}
+      <CommandOffers />
       <McpOffers />
     </SectionPage>
   );

@@ -5,11 +5,14 @@
 mod build;
 pub mod claude;
 pub mod cli;
+pub mod copilot;
+pub mod commands_http;
 pub mod core;
 pub mod http;
 mod lines;
 pub mod mcp;
 pub mod mcp_http;
+mod mcp_zcode;
 pub mod model;
 pub mod redact;
 pub mod scan;
@@ -18,6 +21,8 @@ pub mod sources;
 mod tests;
 #[cfg(test)]
 mod tests_big;
+#[cfg(test)]
+mod tests_copilot;
 #[cfg(test)]
 pub mod testing;
 pub mod zcode;

@@ -1,8 +1,9 @@
 # Spec: import from other agents (v0.0.3, stages M1 and M2)
 
 Plan: `plans/importer.md` (local). Past sessions of Claude Code and ZCode on this machine become KAgent conversations.
-Out of scope: Copilot readers and commands as skills (M3), skills, AGENTS.md (steps 2 to 4 of the plan's guide; the Skills page has
-its own import). The MCP step (M4) is section 8: it offers the servers at an address only; programs stay with Paste a config.
+Out of scope: skills of other tools, AGENTS.md (steps 2 to 4 of the plan's guide; the Skills page has its own import). The MCP step (M4)
+is section 8: it offers the servers at an address (Claude Code) and the servers of ZCode, programs included but off (section 8.1).
+Copilot CLI sessions are section 1 (third source); Claude Code's commands as skills are section 9.
 
 An imported session is untrusted text: it was written partly by other models and by the web pages they read. It is **history**.
 
@@ -23,6 +24,16 @@ copied.
   `message` (`session_id`, `time_created`, `data` JSON with `role`), `part` (`message_id`, `data` JSON with `type`: `text` {text},
   `tool` {tool, callID, state {status, input, output}}; `reasoning`, `step-start`, `step-finish`, `file`, `compaction`, `timeline`
   are dropped). Messages and parts are read by time and id, one session at a time.
+- **Copilot CLI** (v0.0.3, A-imp-cop; the folder `cwd` of a session is read by `project_of` as an absolute path without `..` or not at all, a link is resolved to the project it leads to; the file is read through `take(1 GiB)` whatever it has grown to; an imported message is marked by `imported.messages` of the meta and given to a model only as the quote of `session/imported.rs`, every line `> `): `~/.copilot/session-state/<id>/events.jsonl` (JSON lines) and `workspace.yaml` beside it (`name`:
+  the title, `cwd`: the folder, `created_at`, `updated_at`; read as `key: value` lines, a block scalar gives its first line; nothing is
+  interpreted). Format taken from the `import-sessions` skill (from documentation, not recorded). Used: `type` `user.message`
+  (`data.content`: a user message) and `assistant.message` (`data.content`: text; `data.toolRequests[]` {name, arguments}: a tool
+  call), `timestamp`. The events that carry a tool's RESULT are not documented there and are not read: a call is stored without its
+  result. Every other `type` is ignored without being counted as bad. A session is a folder: a folder or an `events.jsonl` that is a
+  link, or not a regular file, is skipped with the reason `is a link` or `is not a regular file` (never followed); a file over 1 GiB
+  is skipped with `file over 1 GiB`; the line cap (8 MiB) and every limit of section 3 are the others'. The session id is the folder's
+  name; its key (for the choice of folders) is the `cwd`. The stamp is size and mtime of `events.jsonl`, so an import again is
+  `skipped: unchanged`, or `updated` without doubles (the id is `imp-copilot-<24 hex>`). The source is `copilot`, label `Copilot CLI`.
 - **A shape KAgent does not know** (no `session` table, a missing column, a file whose lines are all unreadable) is reported as
   "this version of <tool> stores sessions in a way KAgent does not know yet", and nothing is imported from it.
 
@@ -87,7 +98,7 @@ One KAgent session per source session. Id `imp-<source>-<24 hex of sha256(source
 
 ## 5. Command line
 
-`kagentd import --from claude|zcode [--since 30d] [--project <path>] [--dry-run] [--create-projects]` (the product's `kagent`
+`kagentd import --from claude|zcode|copilot [--since 30d] [--project <path>] [--dry-run] [--create-projects]` (the product's `kagent`
 command is the same program). `--since` takes `Nd`, `Nw` or `all`; `--project` a folder, matched to the source's. Prints one line
 per session (`imported|updated|skipped|failed`, title, messages, reason) and a total. The data folder is KAgent's (`KAGENT_HOME`).
 Exit code 0, or 1 when any session failed.
@@ -153,3 +164,63 @@ or an entry with a `url`) and offers each to the owner through the SAME code as 
   every log line of a scan, a preview and a confirm; the scan opens no socket (a listener on loopback sees nothing); placeholder, bad
   name, existing name, local address, secret in the query, `sse` and `streamable-http` types, a program entry counted only; a confirm
   puts the value in `mcp.secret` and not in `mcp.json`; two confirms of one key give "exists". Web: `scripts/test-mcp-import-web.py`.
+
+### 8.1 ZCode's servers (A-imp-zmcp)
+
+The step also reads ZCode's files, `Sources::home()` again: `~/.zcode/cli/config.json` (only `mcp.servers`, a map) and
+`~/.agents/mcp.json` (only `mcpServers`), at most 8 MiB, a link not followed (shape from ZCode's own tests, from documentation, not
+recorded; nothing else of these files is read, kept or shown). The same rules as above hold: nothing is read before the button, nothing
+connects, one server per confirm, the file is read again at the confirm. What differs: an entry of ZCode that starts a program
+(`command`, `args`, `env`, `cwd`) is OFFERED, not only counted, because the owner asked for it:
+
+- The owner sees the command, the arguments and the NAMES of the variables (never a value), and this line: "This starts a program on
+  your computer. It is added OFF. Switch it on in Settings -> MCP servers when you trust it." A value of `env` is read from the file at
+  the confirm and goes to `mcp.secret` as a pasted one does; it is in no view, event, log line or error of this step.
+- **The card shows everything that would run** (a secret may be masked, a command never). The command, every argument (one row each, the
+  boundaries marked, line breaks, control and bidirectional characters made visible) and the working folder are shown. Arguments are
+  copied as they are into `mcp.json`. Only the VALUE of a secret flag (`--token=VALUE`; `--token` then `VALUE` as two arguments; the
+  names that say key, token, secret, password, auth, credential) and the password of an address (`scheme://user:PASSWORD@host`) is
+  masked, and only when it is ONE plain word (letters, digits and `. _ ~ + / = -`). Anything else is shown as it is with a warning that it
+  may hold a secret. An argument over 2000 characters is cut with "(N more characters)" and the server CANNOT be approved from the import
+  (with the reason); so cannot one with over 100 arguments. The two-argument form is masked wherever a server is shown (`GET /api/mcp`),
+  and a masked value joins the redaction set of errors and logs (`mcp_client/args.rs`).
+- A variable whose name changes what a program loads or runs (`LD_*`, `DYLD_*`, `GIT_*`, `PYTHON*`, `NODE_*`, `PATH`, `BASH_ENV`, `ENV`,
+  `IFS`, `HOME` and the like) is shown with its VALUE and a warning ("changes what the program loads"). It is not refused.
+- A confirm adds the server with `enabled: false` (the field `off` of the paste type): no process is started, nothing connects, every
+  tool is off. Switching it on is the owner's second step on the MCP page, where the warning of `mcp-client.md` section 7 stands.
+- A `${VAR}` in an `env` value is a placeholder like one in a header: the name is shown, a field takes the value.
+- The programs of Claude Code's files are still only counted.
+- Tests: `import/mcp_zcode_tests.rs` (fixtures from documentation): both files, the program entry offered with command and env names,
+  a fake secret searched for in every view, scan and log line, the confirm writes `mcp.secret` and not `mcp.json`, the server is off and
+  no process ran, a placeholder, an existing name, a link and a file over the cap skipped with a line.
+
+## 9. Claude Code's commands as skills (A-imp-cmd)
+
+A Claude Code command is a file `commands/**/*.md`: `~/.claude/commands/` (user) and `<folder>/.claude/commands/` for each folder named in
+`~/.claude.json` `projects` (at most 50 folders, `Sources::home()`; depth at most 3; at most 200 files; a file over 100 KB, a link or
+a folder that is a link is skipped with a line; what the limits leave out is named: "N commands not read", "N project folders not read", "N entries not read"; at most 500 entries are read of one folder). Its name is the path without `.md`, a folder as a prefix with `-`
+(`git/commit.md` is `git-commit`), made to fit `[a-z0-9][a-z0-9-]{0,63}`. It is offered, never imported by itself: the owner presses
+"Look for commands" in Settings -> Import (`GET /api/import/commands`, which reads files and nothing else) and imports each one he
+chooses (`POST /api/import/commands` `{keys: [...]}`; the file is read AGAIN).
+
+- **It becomes a skill** `<config>/skills-imported/<name>/SKILL.md` through the review of imported skills (`skills.md` sections 7 and
+  10): the name is added to `skills.disabled` BEFORE the file is written, so it is OFF until the owner switches it on in Settings ->
+  Skills; a name that any skill has, or that has a folder or a link in the imported root, is skipped with `name exists`. The copy
+  lands in one step (beside the root, then renamed); where it came from is noted as for other imports.
+- **Frontmatter**: `description` is kept (else the first non-empty line of the body, cut at 140). `name` is never taken from the file.
+  `allowed-tools`, `model`, `argument-hint`, `disable-model-invocation` and any other key have no field in KAgent: they are DROPPED
+  and listed on the card with their values (as text). The tool permissions of the file grant NOTHING: the skill runs under the owner's
+  permission mode and rules.
+- **`!`-lines and `@`-references** (`` !`cmd` `` and a line that starts with `!`; `@path` words): neither is run nor read, at import or
+  later. They stay in the body as text; the card lists each (the first 20, each cut at 200 characters), and the body starts with a line
+  saying that they were not run and not read, so the model does not take them for results.
+- **Arguments**: `$ARGUMENTS` becomes "the request that follows /<name>" (KAgent sends `/<name> <request>`, `skills.md` section 6);
+  `$1` to `$9` are not supported: kept as text, named on the card.
+- **Redacted, scanned apart**: the text of a file passes `import/redact.rs` before it is in the skill or on the card. The files are read BEFORE the lock of the imported skills is taken, for at most 10 s (a folder on a dead mount blocks nothing else; the answer is a timeout and nothing is imported). Two commands that give one skill name: the first is written and noted, the second is listed as `name exists`.
+- **Untrusted**: the text of the file is data. It is shown on the card as text, it is never the owner's own words, a consent or a
+  "go". A body over 100 KB is skipped.
+- **Owner only**: both routes are in the owner's table (an agent token is 403: the walk of `agent_api/tests_walk.rs`).
+- **Tests**: `skills_import/commands_tests.rs` (fixtures from documentation): a file becomes a skill that is off, with the
+  description, without `allowed-tools`; `!` and `@` are text and a marker file that a `!`-line would create does not exist; `$ARGUMENTS`
+  and `$1`; a name that exists; a link, a huge file and a nested folder; the same file twice is `name exists`; no response or log holds
+  a canary. Web: `scripts/test-mcp-import-web.py` (the commands card).

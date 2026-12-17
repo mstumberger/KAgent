@@ -35,3 +35,5 @@
 .imp-offer:first-of-type { border-top: 0; }
 .imp-offer-head { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .imp-tick { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.imp-args { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.imp-args li { overflow-wrap: anywhere; }

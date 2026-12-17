@@ -50,7 +50,7 @@ impl Mcp {
         json!({
             "changeStream": stream.as_ref().map(super::session::Stream::word), "changeStreamNote": note,
             "auth": if s.auth == Auth::Oauth { "oauth" } else { "headers" }, "oauth": self.oauth_view(s, &state),
-            "name": s.name, "type": s.kind.word(), "url": s.url, "headers": s.headers, "local": s.local, "command": s.command, "args": s.args, "env": s.env, "cwd": s.cwd, "enabled": s.enabled,
+            "name": s.name, "type": s.kind.word(), "url": s.url, "headers": s.headers, "local": s.local, "command": s.command, "args": super::args::shown_args(&s.args).items, "env": s.env, "cwd": s.cwd, "enabled": s.enabled,
             "state": state.word(), "error": error, "tools": tools, "log": self.log_tail(&s.name, 40),
         })
     }
