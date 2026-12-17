@@ -3,6 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use kagent_providers::voice::catalog;
+use kagent_providers::voice::openai::check_base;
+use kagent_providers::voice::Kind;
+
 use super::SectionError;
 use crate::settings::{known_groups, Settings};
 
@@ -26,6 +30,29 @@ pub struct VoiceSection {
     pub listen_on_start: bool,
     /// 1..=120: a session started that way ends after this long without speech of the owner. Protected key.
     pub listen_on_start_idle_minutes: u32,
+    /// `live` (default) or `pipeline`: which engine the next voice session runs (voice.md section 15). Protected key.
+    pub engine: VoiceEngine,
+    /// The speech-to-text provider (a catalog id of voice-providers.md, or empty), its model and, for the local server, its address.
+    /// Protected keys: they decide where what is said goes.
+    pub stt_provider: String,
+    pub stt_model: String,
+    pub stt_url: String,
+    /// The text-to-speech provider, its model, voice and, for the local server, its address.
+    pub tts_provider: String,
+    pub tts_model: String,
+    pub tts_voice: String,
+    pub tts_url: String,
+}
+
+/// Which engine a voice session runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceEngine {
+    /// Gemini Live: one model listens, thinks and speaks (the default).
+    #[default]
+    Live,
+    /// Speech to text, the Brain, text to speech, each from its own provider.
+    Pipeline,
 }
 
 impl Default for VoiceSection {
@@ -39,6 +66,14 @@ impl Default for VoiceSection {
             volume: 100,
             listen_on_start: false,
             listen_on_start_idle_minutes: 10,
+            engine: VoiceEngine::Live,
+            stt_provider: String::new(),
+            stt_model: String::new(),
+            stt_url: String::new(),
+            tts_provider: String::new(),
+            tts_model: String::new(),
+            tts_voice: String::new(),
+            tts_url: String::new(),
         }
     }
 }
@@ -52,6 +87,15 @@ impl VoiceSection {
         }
         if !(1..=120).contains(&self.listen_on_start_idle_minutes) {
             return Err(SectionError::Invalid { key: "voice".into(), message: format!("listenOnStartIdleMinutes must be between 1 and 120, not {}", self.listen_on_start_idle_minutes) });
+        }
+        let bad = |message: String| SectionError::Invalid { key: "voice".into(), message };
+        for (kind, provider, url) in [(Kind::Stt, &self.stt_provider, &self.stt_url), (Kind::Tts, &self.tts_provider, &self.tts_url)] {
+            if !provider.is_empty() && !catalog::find(provider).is_some_and(|e| e.does(kind)) {
+                return Err(bad(format!("{}Provider '{provider}' is not a voice provider that does {}", kind.as_str(), kind.as_str())));
+            }
+            if !url.is_empty() {
+                check_base(url).map_err(|why| bad(format!("{}Url: {why}", kind.as_str())))?;
+            }
         }
         match self.tool_groups.iter().find(|g| !known_groups().contains(&g.as_str())) {
             Some(group) => Err(SectionError::Invalid { key: "voice".into(), message: format!("toolGroups must name tool groups: unknown tool group '{group}'") }),
@@ -114,7 +158,13 @@ mod tests {
         s.patch(json!({"voice": {"brain": "auto", "toolGroups": ["tasks"], "context": false, "vocabulary": false}})).unwrap();
         let v = s.voice_config();
         assert_eq!((v.brain, v.tool_groups.clone(), v.context, v.vocabulary, v.pause_media), (VoiceBrain::Auto, vec!["tasks".to_string()], false, false, true));
-        assert_eq!(serde_json::to_value(&v).unwrap(), json!({"brain": "auto", "toolGroups": ["tasks"], "context": false, "vocabulary": false, "pauseMedia": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10}), "the names of config.md section 11");
+        assert_eq!(serde_json::to_value(&v).unwrap(), json!({"brain": "auto", "toolGroups": ["tasks"], "context": false, "vocabulary": false, "pauseMedia": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10,
+            "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": ""}), "the names of config.md section 11");
+        // The speech settings are read back as they were set (voice-providers.md section 4).
+        s.patch(json!({"voice": {"engine": "pipeline", "sttProvider": "groq", "sttModel": "whisper-large-v3", "ttsProvider": "local", "ttsModel": "kokoro", "ttsVoice": "af_heart", "ttsUrl": "http://127.0.0.1:8880/v1"}})).unwrap();
+        let v = s.voice_config();
+        assert_eq!((v.engine, v.stt_provider.as_str(), v.stt_model.as_str(), v.tts_provider.as_str(), v.tts_model.as_str(), v.tts_voice.as_str(), v.tts_url.as_str()), (VoiceEngine::Pipeline, "groq", "whisper-large-v3", "local", "kokoro", "af_heart", "http://127.0.0.1:8880/v1"));
+        assert!(s.patch(json!({"voice": {"engine": "both"}})).is_err(), "an unknown engine is refused");
     }
 
     #[test]

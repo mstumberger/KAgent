@@ -80,6 +80,13 @@ pub fn question(heard: &str, a: &CallAssessment) -> Option<String> {
     Some(format!("I heard something that may not be you: \"{heard}\". Do you want me to do this: {what}? Say yes to go ahead, or no."))
 }
 
+/// What pipeline voice says when an utterance is surely neither Slovenian nor English (voice.md section 15.3): the words are not given to
+/// the Brain before the owner says yes.
+pub fn turn_question(heard: &str) -> String {
+    let heard = kagent_core::util::truncate_str(heard.trim(), 80);
+    format!("I heard something that may not be you: \"{heard}\". Do you want me to act on it? Say yes to go ahead, or no.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

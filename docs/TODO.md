@@ -52,11 +52,12 @@ first three are done first.
   private chat only); a command menu (runs, sessions, model, status, alerts); one
   live message per run with buttons; voice notes in through any speech-to-text
   provider, and the answer as text and as a voice note.
-  Built: T1 and T3 (`docs/specs/bots.md` sections 10 to 12): owner-only checks on every update, the command menu, runs with a live message and their questions as buttons; not built: voice notes through a provider (T2), "more" as a file, pinning the live message.
+  Built: T1 and T3 (`docs/specs/bots.md` sections 10 to 12): owner-only checks on every update, the command menu, runs with a live message and their questions as buttons; not built: voice notes through a provider (T2), "more" as a file, pinning the live message. T2 since built (`docs/specs/bots.md` section 3.1): a voice note is transcribed by the speech-to-text provider of Settings -> Voice and shown as `heard: ...`, and the answer also goes back as a voice note (`telegram.voiceReplies`, default when he spoke) through the text-to-speech provider; the Gemini model of S29 reads a note when no provider is set; not built: audio files, "more" as a file, pinning the live message.
 - [ ] Voice providers: live voice (one speech-to-speech model, as today) or pipeline
   voice (speech-to-text, the Brain, text-to-speech), switchable; a Settings page
   with the providers by kind, free and local ones first, with links; local speech
   engines downloaded by KAgent, found on the machine, or reached as a local server.
+  Built: V1 and V3 (`docs/specs/voice-providers.md`, `voice.md` section 15; v0.0.3): the provider layer for speech to text and text to speech (OpenAI, Groq and "a local server" at an address, keys in the keyring, counters), the Speech card of Settings -> Voice with a Test row each, and pipeline voice as a second engine on the same socket with barge-in, the spoken confirmation, the noise and repeat rules and the latency per stage; not built: V2 (engines KAgent downloads and runs), V4 (more providers, a second live voice); no real provider, microphone or speaker was used.
 - [ ] Coding agents (S35 to S39, `specs/coders.md`): Claude Code and Codex as agents of
   KAgent, then as workers of a workflow, with worktrees and stacked pull requests
   pushed by a run after the owner approved that step.
@@ -193,3 +194,8 @@ first three are done first.
   only those that compile and pass their tests in a sandbox, trains an adapter when
   the graphics card is free, measures the new model against its base on held-out
   tasks, and offers it for a job only when it is better.
+- [ ] Testing a model shows its result the way ZCode does: one toast per provider and
+  model that goes from "Testing <provider> / <model>" to "<provider> / <model>
+  connected" or "Failed to connect <provider> / <model>: <reason>", the reason as a
+  short category (authentication, model not found, rate limited, network, server)
+  with the provider's own words; a mark on the model's row; "Test all" for a provider.

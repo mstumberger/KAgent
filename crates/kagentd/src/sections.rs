@@ -38,7 +38,7 @@ impl std::fmt::Display for SectionError {
 mod browser;
 mod voice;
 pub use browser::{AttachTrust, BrowserBackend, BrowserSection};
-pub use voice::{VoiceBrain, VoiceSection};
+pub use voice::{VoiceBrain, VoiceEngine, VoiceSection};
 
 /// settings.tasks: how unattended task runs behave (read from S28 on).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

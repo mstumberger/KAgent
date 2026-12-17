@@ -45,6 +45,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/agents.md` | subagents and background tasks (S31) |
 | `docs/specs/hooks.md` | hooks (S32) |
 | `docs/specs/widgets.md` | inline HTML widgets (S33) |
+| `docs/specs/voice-providers.md` | speech-to-text and text-to-speech providers, keys, the Speech card; pipeline voice is `voice.md` section 15, Telegram voice notes `bots.md` section 3.1 (v0.0.3) |
 | `docs/specs/voice-control.md` | the `settings` tool, voice and volume by voice, calls from voice (S44) |
 | `docs/specs/calendar.md` | Google Calendar, places, the morning report (S45) |
 | `docs/specs/notices.md` | notices as toasts (with S43) |

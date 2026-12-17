@@ -91,7 +91,7 @@ pub fn sorry(why: &str) -> String {
     format!("Sorry, I could not think: {why}")
 }
 
-fn chat_model_usable(st: &AppState) -> bool {
+pub(super) fn chat_model_usable(st: &AppState) -> bool {
     let chat = st.settings.read().unwrap().chat_model.clone();
     // The same test the turn uses (`usable`: enabled, chat role, provider on), and not live.
     st.providers.usable(&chat).is_some_and(|r| !r.is_live())
@@ -266,7 +266,7 @@ pub fn spawn_think(st: Arc<AppState>, session: String, c: FunctionCall, id: Stri
 
 /// The steps of voice.md section 2, in order.
 #[allow(clippy::too_many_arguments)]
-async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCall, out: &mpsc::UnboundedSender<Value>, voice_cards: &VoiceCards, calls: &Calls) -> (String, &'static str) {
+pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCall, out: &mpsc::UnboundedSender<Value>, voice_cards: &VoiceCards, calls: &Calls) -> (String, &'static str) {
     let text = c.args.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
     if text.is_empty() {
         return (String::new(), CANCELLED);

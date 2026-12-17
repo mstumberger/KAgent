@@ -30,6 +30,8 @@ pub const POLL_SEC: u32 = 30;
 pub const POLL_HTTP_TIMEOUT: Duration = Duration::from_secs(40);
 /// Every other call.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// A file goes up in this time.
+pub const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 /// After a failed poll, the next one starts this late.
 pub const RETRY_DELAY: Duration = Duration::from_secs(5);
 /// Telegram gives bots files up to this size.
@@ -117,6 +119,8 @@ pub trait TelegramApi: Send + Sync {
     async fn leave_chat(&self, chat_id: i64) -> Result<bool, ApiError>;
     /// The commands of Telegram's "/" menu, for the chat `chat_id` only (`BotCommandScopeChat`).
     async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError>;
+    /// A voice note (`sendVoice`): OGG with Opus, or MP3. `mime` is `audio/ogg` or `audio/mpeg`.
+    async fn send_voice(&self, chat_id: i64, audio: Vec<u8>, mime: &str) -> Result<Message, ApiError>;
 }
 
 /// `edit`: the body of `editMessageText`, which says its keyboard every time.
@@ -136,6 +140,13 @@ fn text_args(chat_id: i64, text: &str, markup: Markup, keyboard: Option<Keyboard
 }
 
 // ------------------------------------------------------------------ the real client
+
+/// What a call sends: JSON, or a multipart form (the file of `sendVoice`).
+#[derive(Clone)]
+enum Payload {
+    Json(Value),
+    Form(String, Vec<u8>),
+}
 
 pub struct TelegramClient {
     http: reqwest::Client,
@@ -174,14 +185,23 @@ impl TelegramClient {
     /// One Bot API method. It waits for a free call, and for a 429 that still holds; a
     /// 429 is tried once more after the wait Telegram named.
     async fn call<T: DeserializeOwned>(&self, method: &str, body: Value, timeout: Duration) -> Result<T, ApiError> {
+        self.call_with(method, Payload::Json(body), timeout).await
+    }
+
+    async fn call_with<T: DeserializeOwned>(&self, method: &str, payload: Payload, timeout: Duration) -> Result<T, ApiError> {
         let url = format!("{}/bot{}/{}", self.base, self.token, method);
         for attempt in 0..2 {
             self.admit().await;
             let http = self.http.clone();
             let url = url.clone();
-            let body = body.clone();
+            let payload = payload.clone();
             let (status, bytes) = match bounded(self.clock.as_ref(), timeout, async move {
-                let resp = http.post(&url).json(&body).send().await.map_err(transport)?;
+                let request = http.post(&url);
+                let request = match payload {
+                    Payload::Json(body) => request.json(&body),
+                    Payload::Form(content_type, body) => request.header("content-type", content_type).body(body),
+                };
+                let resp = request.send().await.map_err(transport)?;
                 let status = resp.status();
                 let bytes = resp.bytes().await.map_err(transport)?;
                 Ok::<_, ApiError>((status, bytes))
@@ -285,6 +305,12 @@ impl TelegramApi for TelegramClient {
     async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError> {
         let list: Vec<Value> = commands.iter().map(|(command, description)| json!({ "command": command, "description": description })).collect();
         self.call("setMyCommands", json!({ "commands": list, "scope": { "type": "chat", "chat_id": chat_id } }), CALL_TIMEOUT).await
+    }
+
+    async fn send_voice(&self, chat_id: i64, audio: Vec<u8>, mime: &str) -> Result<Message, ApiError> {
+        let name = if mime == "audio/mpeg" { "voice.mp3" } else { "voice.ogg" };
+        let (content_type, body) = kagent_providers::voice::multipart::Multipart::default().text("chat_id", &chat_id.to_string()).file("voice", name, mime, &audio).finish();
+        self.call_with("sendVoice", Payload::Form(content_type, body), UPLOAD_TIMEOUT).await
     }
 
     async fn download(&self, path: &str) -> Result<Vec<u8>, ApiError> {

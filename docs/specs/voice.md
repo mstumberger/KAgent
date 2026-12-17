@@ -412,3 +412,102 @@ later session, a reconnect of the same one and a session started by a click neve
   invented marker do not; the card of Settings -> Voice saves its three keys and shows the
   greeting switch disabled while Listen on start is off.
 - Not tested without an owner: a real login, a real microphone, the lock screen.
+
+## 15. Pipeline voice (v0.0.3, V3; `voice-providers.md`)
+
+Why: live voice is one provider, Gemini Live. Pipeline voice is the second way to talk: microphone, speech to text, the Brain,
+text to speech, speaker, each part from the provider the owner picked (a local server makes it work offline with a local Brain).
+Live voice is unchanged. `voice.engine` (`live` default, `pipeline`) is read when a session connects: a change applies to the next one.
+
+### 15.1 One socket, two engines
+
+The page does not change its way of talking: it opens `/live` and streams the microphone as 16 kHz PCM16, and plays 24 kHz PCM16 that
+the daemon sends. The daemon decides the engine from the settings when the socket connects (`live/mod.rs`, then `live/pipeline/`).
+The microphone and the speaker stay in the page, as for live voice. Protocol additions (api.md section 5):
+
+- Server: `{"type": "engine", "engine": "live"|"pipeline", "stt": "<provider / model>", "tts": "..."}` right after `session` (the
+  Voice view shows which engine runs); `{"type": "timing", "sttMs", "brainMs", "ttsMs", "totalMs"}` once per answer, when its first
+  sound is sent; `{"type": "ignored", "text", "why"}` for an utterance that started no turn. Everything else is as for live voice:
+  `status`, `transcript` (`who: user`, the words as stt heard them), `audio`, `interrupted`, `tool` (`think`), `turnComplete`.
+- Client: unchanged (`audio`, `text`, `start`, `stop`). A typed `text` is a turn without speech to text.
+- With `pipeline` chosen and a part missing, the session ends at once with `status: error` and the detail "Pipeline voice cannot start."
+  followed by the sentence of each missing part (`SET_STT`, `SET_TTS` of `speech/mod.rs`: "No speech-to-text provider is set: pick one
+  in Settings -> Voice (Speech)."; a provider with no key or no address says that instead) and, when there is none, "Pipeline voice also
+  needs a chat model: pick one in Settings -> Models." Live voice is not affected: set `voice.engine` back to `live`, or add the parts.
+- `{"type": "notice", "text": "..."}` carries the plain sentence of a provider that failed (speech to text or text to speech) to the
+  status line for a few seconds; the session goes on. Screen-watch hits (`screen-watch.md` section 3) reach a pipeline session as
+  notifications, not as speech: the spoken frame of a live session does not exist here (not built).
+
+### 15.2 The loop (`kagentd/src/live/pipeline/`)
+
+```
+page PCM16 16 kHz -> segmenter (energy) -> utterance -> stt -> Gate -> the Brain (a turn, Via::Voice)
+Brain's text stream -> chunker (sentences) -> tts -> 24 kHz PCM16 to the page, piece by piece
+```
+
+- **Segmenter** (`vad.rs`, pure, tested on synthetic audio): frames of 40 ms; the loudness is the RMS of a frame; a frame is voiced
+  when it is above `max(500, 3 x the noise floor)` (the floor follows the quiet frames, slowly). Speech starts after 3 voiced frames in
+  a row (120 ms, with 200 ms before it kept), ends after 700 ms without a voiced frame, and an utterance with less than 240 ms of
+  voiced frames is dropped (a click). An utterance longer than 30 s is cut there and sent, and listening goes on. While KAgent speaks
+  the threshold is twice as high (an echo that got through the page's echo cancellation does not interrupt it).
+- **Speech to text** per utterance: wrapped in a WAV and sent through `Speech::transcribe` (the provider of `voice.sttProvider`; the
+  language is not forced, the provider detects it). The transcript is sent to the page as it was heard (`transcript`, `who: user`).
+  An empty transcript, one the provider marks `low_confidence`, and one with no letter or digit start no turn (`ignored`).
+- **The Brain**: the text goes to `brain::think`, the same call of the routed mode (section 2): it answers a waiting card, stops on a
+  stop phrase, or is `Agent::send_with(session, text, Via::Voice, ...)`, so memory, skills, every tool and every rule for voice
+  origin apply unchanged (`voice-control.md` section 4), and a second utterance while a turn runs steers it.
+- **Speaking**: the turn's text deltas (turns of origin voice of this session) go through the **chunker** (`speak.rs`, pure, tested):
+  a piece ends at a sentence end or a paragraph end outside a code block, is at least 12 characters (shorter ones join the next) and at
+  most 400 (cut at a space); each piece goes through `util::speakable` (no code, no tables, no links); at most 1200 characters are
+  spoken per answer, then "More is on screen." once. Each piece is a speech request and its audio is sent at once, so the first
+  sentence plays while the Brain still writes the rest. A failed turn is spoken as "Sorry, I could not think: <why>"; a cancelled one
+  says nothing. A failed speech request is shown as a notice with the provider's plain sentence and the text stays on screen.
+- **Barge-in**: when the segmenter reports speech starting while KAgent speaks (or has audio queued), the daemon stops the pieces in
+  flight, drops the rest of that answer's pieces and sends `interrupted` (the page flushes playback at once). The text of the
+  answer stays in the conversation; the Brain's turn is not cancelled (interrupting the voice does not mean the thinking is unwanted,
+  section 2). A question about an approval is spoken even after a barge-in: it is a new event.
+
+### 15.3 The same safety as live voice, through the same code
+
+| Rule | Live voice | Pipeline voice |
+|---|---|---|
+| Spoken confirmation (section 12) | the call is held, the model says the `say` text, the owner's yes or no runs or refuses it | a call that asks raises its card (the Brain's turn, section 2); the daemon speaks the question with `confirm::sentence` (the same sentence: "I want to do this: ... Say confirm to go ahead, or no."), and the owner's next words go to `brain::classify_think` and `approve::classify_for`, the same matcher: `confirm` for root and destructive calls, a bare "yes" or a question never confirms them; the card is resolved by voice, not by a click |
+| The noise rule (section 13) | a changing call after only a noise fragment is asked first | an utterance for which `noise::not_sl_en` is true is **held**: not given to the Brain; the daemon says "I heard something that may not be you: "<text>". Do you want me to act on it? Say yes to go ahead, or no."; a yes gives the held words to the Brain, a no or any other words drop them. Held for 90 s. (Stricter than live voice: the Brain's calls cannot be inspected before they raise a card, so the question comes before the turn, also for a read-only request) |
+| The repeat guard (section 12 amendment) | the same changing call twice in 20 s runs once | the same words twice within 20 s (`confirm::Repeats`) start one turn: the second is ignored with `ignored: repeated` (an echo of the speaker or a stuck microphone does not make two turns) |
+| Stop phrases | `approve::is_stop` at most two words | the same function: the Brain's turn is cancelled and speaking stops |
+| The kill switch | Stop all cancels the turn | the turn ends cancelled; `TurnFinished` with `cancelled` stops speaking and sends `interrupted` |
+| The lock screen | `screen` is refused while locked; listen on start waits | the same for `screen` (the Brain's tool) and for listen on start; and an utterance heard while the screen is locked is dropped (`ignored: the screen is locked`), the lock is read at most every 3 s |
+
+The listen-on-start session (section 14) works with this engine: its idle end, "stop listening", and the spoken greeting (said through
+text to speech) apply to the pipeline session started at login as to a live one.
+
+### 15.4 Latency
+
+Per answer, three times in milliseconds, measured by the daemon (`pipeline/timing.rs`): `sttMs` (the utterance sent, the transcript
+back), `brainMs` (the turn started, its first text), `ttsMs` (the first piece sent to speech, its audio back), and `totalMs` from the end
+of the utterance to the first sound sent. They go to the page in `timing` and the Voice view shows them in its details ("Last answer:
+stt 640 ms, Brain 1300 ms, tts 520 ms, 2.5 s to the first sound"). They are also written to the log at `info`.
+
+### 15.5 The Voice view and the engine
+
+- The status line says "Pipeline voice" beside the state while a pipeline session runs, and "Live voice" otherwise; a `details` row
+  lists the stt and tts provider and the last timing.
+- The Talk button needs a live model only for live voice; with the pipeline it needs the two parts, and says what is missing from
+  the daemon's status.
+- The switch itself is in Settings -> Voice (card "Speech", `voice-providers.md` section 8).
+
+### 15.6 Tests
+
+- `vad.rs`: silence, a short click, a sentence with a pause shorter and longer than 700 ms, a 30 s cut, a rising noise floor, the barge-in
+  threshold; synthetic audio only.
+- `speak.rs`: the chunker (a sentence is a piece before the answer is complete, a code block is one piece or none, short pieces join,
+  400 cut, the 1200 total and the "More is on screen." note).
+- `gate.rs`: the table of what an utterance becomes (a card answer, a stop phrase, a noise fragment held then yes and no, a repeat, an
+  empty one); `timing.rs`.
+- `live/pipeline/tests.rs`, a scripted stt, Brain and tts through the real loop: an utterance becomes a turn and a spoken answer, the
+  first sentence is spoken before the answer ends, barge-in sends `interrupted` and drops the rest, a call that asks is spoken and
+  a spoken yes resolves its card, a noise fragment is asked first, the missing parts are named, a stop phrase cancels.
+- `scripts/test-pipeline.py` (fake microphone, a fake stt and tts server, the fake chat model; needs port 7878, so it is skipped
+  while the owner's daemon holds it): the whole pipeline in a test daemon.
+- Not verified without the owner: a real microphone and speaker, a real provider, Slovenian by voice, the echo of the speaker into the
+  microphone.

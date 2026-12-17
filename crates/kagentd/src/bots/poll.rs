@@ -60,6 +60,10 @@ impl TelegramApi for NoToken {
         Err(no_token())
     }
 
+    async fn send_voice(&self, _chat_id: i64, _audio: Vec<u8>, _mime: &str) -> Result<Message, ApiError> {
+        Err(no_token())
+    }
+
     async fn set_my_commands(&self, _chat_id: i64, _commands: &[(&str, &str)]) -> Result<bool, ApiError> {
         Err(no_token())
     }

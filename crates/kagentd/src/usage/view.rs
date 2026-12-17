@@ -86,7 +86,24 @@ impl UsageHub {
                 })
             })
             .collect();
-        json!({ "providers": rows })
+        json!({ "providers": rows, "speech": self.speech_view_at(at) })
+    }
+
+    /// What the voice providers were asked for (voice-providers.md section 7): per provider, the requests of today and of the month by
+    /// model (`stt:<model>` and `tts:<model>`). They are counted under `voice:<id>`, apart from the models' providers.
+    pub fn speech_view_at(&self, at: DateTime<Local>) -> Value {
+        let rows: Vec<Value> = kagent_providers::voice::catalog::all()
+            .iter()
+            .map(|e| {
+                let id = format!("voice:{}", e.id);
+                json!({"id": e.id, "name": e.name, "today": self.counters.totals(&id, Window::Day, at).requests, "month": self.counters.totals(&id, Window::Month, at).requests, "models": self.counters.per_model(&id, at)})
+            })
+            .collect();
+        json!(rows)
+    }
+
+    pub fn speech_view(&self) -> Value {
+        self.speech_view_at(Local::now())
     }
 
     pub fn view(&self) -> Value {

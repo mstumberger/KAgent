@@ -11,6 +11,7 @@ use tokio_tungstenite::tungstenite::Message as UpMsg;
 
 use kagent_core::protocol::{AgentEvent, Message, Via};
 
+use super::protocol;
 use crate::AppState;
 
 pub(super) fn status(out: &mpsc::UnboundedSender<Value>, st: &AppState, session: &str, s: &str, detail: &str) {
@@ -48,4 +49,25 @@ where
     S: futures::Sink<UpMsg> + Unpin,
 {
     matches!(tokio::time::timeout(Duration::from_secs(5), up_tx.send(msg)).await, Ok(Ok(())))
+}
+
+/// Where the live session connects: the Gemini address (with the key) and the model.
+pub(super) struct Target {
+    pub(super) url: String,
+    pub(super) model: String,
+}
+
+pub(super) fn resolve_target(st: &AppState) -> Result<Target, String> {
+    let model_ref = st.settings.read().unwrap().live_model.clone();
+    if model_ref.trim().is_empty() {
+        return Err("no live model: pick one in Settings -> Voice (a Gemini *-live model)".into());
+    }
+    let r = st.providers.resolve(&model_ref).map_err(|e| format!("live model {model_ref}: {e}"))?;
+    if r.provider.api_key.is_empty() {
+        return Err(format!("provider {} has no API key", r.provider.id));
+    }
+    // Tests point this at a fake server.
+    let base = std::env::var("KAGENT_GEMINI_WS").unwrap_or_else(|_| protocol::GEMINI_WS.into());
+    let sep = if base.contains('?') { '&' } else { '?' };
+    Ok(Target { url: format!("{base}{sep}key={}", r.provider.api_key), model: r.model.id.clone() })
 }

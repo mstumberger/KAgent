@@ -364,7 +364,11 @@ def stub(method, path, body):
     if method == "GET" and path == "/api/tools":
         return j(200, {"tools": []})
     if method == "GET" and path == "/api/usage":
-        return j(200, {"providers": []})
+        return j(200, {"providers": [], "speech": []})
+    if method == "GET" and path == "/api/voice/providers":
+        # The card "Speech" of Settings -> Voice reads this when the page opens (voice-providers.md section 8).
+        return j(200, {"providers": [], "stt": {"provider": "", "model": "", "url": "", "missing": "No speech-to-text provider is set: pick one in Settings -> Voice (Speech)."},
+                       "tts": {"provider": "", "model": "", "voice": "", "url": "", "missing": "No text-to-speech provider is set: pick one in Settings -> Voice (Speech)."}, "engine": "live", "usage": []})
     if method == "GET" and path == "/api/screen-watch":
         return j(200, None)
     if method == "GET" and path == "/api/sentinel":
@@ -890,7 +894,7 @@ class Env:
         server = Quiet(("127.0.0.1", PORT), Mock)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         profile = self.profile = tempfile.mkdtemp(prefix=f"{self.prefix}-chrome-")
-        self.chrome = subprocess.Popen(["google-chrome", "--headless=new", f"--remote-debugging-port={CDP}", f"--user-data-dir={profile}", "--use-fake-device-for-media-stream",
+        self.chrome = subprocess.Popen(["google-chrome", "--headless=new", "--mute-audio", f"--remote-debugging-port={CDP}", f"--user-data-dir={profile}", "--use-fake-device-for-media-stream",
                                         "--use-fake-ui-for-media-stream", "--no-first-run", "--disable-gpu", "--hide-scrollbars", "--window-size=1200,820", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         tabs = []
         for _ in range(100):
