@@ -187,3 +187,30 @@ async fn the_report_has_the_block_after_the_tasks_before_the_markets_and_counts_
     // Tomorrow's report has no work block.
     assert!(!r.cal.compose(Day::Tomorrow).await.unwrap().contains("Work, since"));
 }
+
+/// The spoken report (calendar.md section 6, channel `spoken`) names the runs that ended since the last report, by title and counts only:
+/// the reason of a failure and a worker's report are in neither the text nor what is said; a run that ended before the last report is not
+/// named again.
+#[tokio::test]
+async fn the_spoken_report_names_the_runs_that_ended_since_the_last_one_and_no_worker_text() {
+    let r = rig().await;
+    r.ready(&["primary"]).await;
+    r.settings.write().unwrap().patch(json!({"persona": {"address": "", "language": "en"}})).unwrap();
+    let start = r.cal.now();
+    let runs = std::sync::Arc::new(vec![
+        run("Build it", RunState::Done, vec![task("a", TaskState::Done), task("b", TaskState::Done)], start - Duration::hours(2)),
+        run("Parser", RunState::Failed, vec![task("a", TaskState::Done), task("b", TaskState::Failed)], start - Duration::hours(1)),
+    ]);
+    let seen = runs.clone();
+    r.cal.set_work_data(std::sync::Arc::new(move |since| gather(&seen, &[], since)));
+    let text = r.cal.compose(Day::Today).await.unwrap();
+    r.cal.deliver(&text).await;
+    let spoken = r.cal.take_spoken().expect("the report waits for a voice session");
+    assert!(spoken.contains("- Run \"Build it\" finished: 2 of 2 tasks done.") && spoken.contains("- Run \"Parser\" failed: 1 of 2 tasks done. Reason on the Runs page."), "{spoken}");
+    for worker in ["sk-LEAK", ".env", "hunter2", "worker said", "secret-project", "cargo test"] {
+        assert!(!spoken.contains(worker), "{worker} must not be said: {spoken}");
+    }
+    // The next report counts from this one: the same runs are not named again.
+    let next = r.cal.compose(Day::Today).await.unwrap();
+    assert!(!next.contains("Build it") && !next.contains("Parser"), "{next}");
+}

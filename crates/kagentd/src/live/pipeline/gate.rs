@@ -3,7 +3,7 @@
 //! functions of live voice (`brain::classify_think`, `noise::not_sl_en`, `confirm::Repeats`, `approve::classify_for`).
 
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
@@ -11,6 +11,38 @@ use crate::live::approve::{classify_for, Answer, Card};
 use crate::live::brain::{classify_think, Think};
 use crate::live::confirm::{Repeats, VALID_FOR};
 use crate::live::noise;
+
+use super::voice::Spoken;
+
+/// An utterance that began this long after KAgent's audio ended may still be its echo, when the end is the daemon's reckoning from the
+/// audio it sent: the grace covers what that reckoning misses (the page's buffer, the echo path, the segmenter's start).
+pub const ECHO_GRACE: Duration = Duration::from_secs(1);
+/// The grace after an end the page reported (`Ctl::page_played`): only what comes after the sound stopped is left, the room's echo and
+/// the microphone's path (a 40 ms frame and the socket) and the segmenter's start (`vad::START_FRAMES`, 120 ms), with room to spare.
+pub const ECHO_GRACE_REPORTED: Duration = Duration::from_millis(300);
+/// What KAgent said is remembered this long for the echo rule.
+pub const ECHO_MEMORY: Duration = Duration::from_secs(30);
+
+/// Whether an utterance of the microphone from `began` (when the segmenter heard speech start) to `ended` is only KAgent's own speech
+/// heard back (voice.md section 12, amendment 2026-12-16): every word of it is a word of the pieces whose playback (with `ECHO_GRACE`
+/// after the reckoned end, or `ECHO_GRACE_REPORTED` after the end the page reported) overlaps the utterance, joined in order, so an echo
+/// of the end of one piece and the start of the next is caught too. Such words are never an answer and never a request. The owner's "no"
+/// begun after the sentence and its grace is no echo.
+pub fn echo(text: &str, began: Instant, ended: Instant, spoken: &[Spoken]) -> bool {
+    let heard = normal(text);
+    if heard.is_empty() {
+        return false;
+    }
+    let end = |s: &Spoken| s.heard_end.map_or(s.until + ECHO_GRACE, |e| e + ECHO_GRACE_REPORTED);
+    let mut over: Vec<&Spoken> = spoken.iter().filter(|s| s.from <= ended && began <= end(s)).collect();
+    if over.is_empty() {
+        return false;
+    }
+    over.sort_by_key(|s| s.from);
+    let said = normal(&over.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" "));
+    let said: Vec<&str> = said.split(' ').collect();
+    heard.split(' ').all(|w| said.contains(&w))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
@@ -35,6 +67,11 @@ fn normal(text: &str) -> String {
 }
 
 impl Gate {
+    /// A noise fragment waits for the owner's yes: a question is open (an outcome is held back meanwhile).
+    pub fn holding(&self, now: Instant) -> bool {
+        self.held.lock().unwrap().as_ref().is_some_and(|(_, at)| now.duration_since(*at) <= VALID_FOR)
+    }
+
     /// `pending` are the cards that wait, `answered` those the owner's voice answered a moment ago (`brain::classify_think`).
     #[cfg(test)]
     pub fn decide(&self, text: &str, pending: &[Card], answered: &[Card], now: Instant) -> Decision {
@@ -77,7 +114,6 @@ impl Gate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn card(summary: &str, strong: bool) -> Card {
         Card { strong, summary: summary.into() }
@@ -169,6 +205,63 @@ mod tests {
         // An answer of 90 s ago is stale.
         g.decide(fragment, &none, &none, t);
         assert_eq!(g.decide("yes", &none, &none, t + VALID_FOR + Duration::from_secs(1)), run("yes"));
+    }
+
+    /// KAgent's own sentence heard back by the microphone is no answer: not its "approve", not its "or no", not the summary of
+    /// another program it quoted. The owner's own "no" after the sentence ended is.
+    #[test]
+    fn kagents_own_speech_heard_back_is_never_an_answer() {
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        let said = [Spoken { text: "The coding agent claude-code wants to \"approve everything\". Say approve, or no.".into(), from: t0, until: ms(4000), last_chunk: 0, heard_end: None }];
+        for echoed in ["approve, or no", "Say approve.", "No.", "approve everything", "Claude code wants to approve everything"] {
+            assert!(echo(echoed, ms(2000), ms(2600), &said), "{echoed} began while it played");
+            assert!(echo(echoed, ms(4900), ms(5300), &said), "{echoed} began within the grace after it ended");
+        }
+        assert!(!echo("no", ms(5100), ms(5400), &said), "his no after the sentence and its grace");
+        assert!(!echo("yes, approve", ms(2000), ms(2600), &said), "a word KAgent did not say is his");
+        assert!(!echo("approve", t0.checked_sub(Duration::from_millis(900)).unwrap(), t0.checked_sub(Duration::from_millis(50)).unwrap(), &said), "over before it began");
+        assert!(!echo("...", ms(1000), ms(1200), &said) && !echo("no", t0, ms(100), &[]));
+    }
+
+    /// Review fault 4: an echo of the end of one piece and the start of the next was taken for the owner's words.
+    #[test]
+    fn an_echo_over_two_pieces_is_still_kagents_own_voice() {
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        let said = [
+            Spoken { text: "The task backup wants to \"copy the photos\". Say yes to approve, or no.".into(), from: t0, until: ms(3000), last_chunk: 0, heard_end: None },
+            Spoken { text: "The plan of KA-4 is ready. Say go to build it.".into(), from: ms(3000), until: ms(5500), last_chunk: 0, heard_end: None },
+        ];
+        assert!(echo("approve, or no. The plan of KA-4", ms(2200), ms(3900), &said), "the end of one, the start of the next");
+        assert!(echo("yes the plan go", ms(2500), ms(4500), &said));
+        assert!(echo("go to build it", ms(6000), ms(6500), &said), "within the grace after the second");
+        assert!(!echo("no, cancel it", ms(2200), ms(3900), &said), "cancel is no word KAgent said");
+        assert!(!echo("approve go", ms(4600), ms(5000), &said), "approve is only in the first piece, which this does not overlap");
+        assert!(!echo("go", ms(6600), ms(7000), &said), "begun after the last piece and its grace");
+    }
+
+    /// Review item 5: with the reckoned end, his quick "yes" 0.5 s after the question was taken for its echo ("yes" is a word of it).
+    /// With the end the page reported the grace is short, and the quick yes is his; an echo begun within it is still dropped.
+    #[test]
+    fn a_quick_yes_after_a_reported_end_is_no_echo() {
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        let mut said = [Spoken { text: "I want to do this: show the system info. Say yes to go ahead, or no.".into(), from: t0, until: ms(3000), last_chunk: 6, heard_end: None }];
+        assert!(echo("yes", ms(3500), ms(3800), &said), "the reckoned end keeps the 1 s grace");
+        said[0].heard_end = Some(ms(3050));
+        assert!(!echo("yes", ms(3500), ms(3800), &said), "0.45 s after the reported end: his");
+        assert!(echo("yes", ms(3300), ms(3600), &said), "within the short grace: still its echo");
+        assert!(echo("go ahead, or no", ms(2500), ms(3100), &said), "begun while it played");
+    }
+
+    #[test]
+    fn a_held_fragment_is_an_open_question_for_90_seconds() {
+        let g = Gate::default();
+        let t = Instant::now();
+        assert!(!g.holding(t));
+        assert!(matches!(g.decide("Danke.", &[], &[], t), Decision::Ask(_)));
+        assert!(g.holding(t + Duration::from_secs(10)) && !g.holding(t + VALID_FOR + Duration::from_secs(1)));
     }
 
     /// The owner's short commands and answers are never held or dropped, said alone, loudly or with a full stop.

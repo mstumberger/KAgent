@@ -5,7 +5,11 @@ open, is sent as ONE completed user turn with the data frame, is sent again afte
 the model said it, and the owner's go after the read-back starts the build. With no live session the outcome waits, and the next
 session starts with "while you were away", once.
 
-`h` is the test's toolbox (a namespace): api, state, live_session, wait_state, client_content, hear, speak, call, send, received.
+`h` is the test's toolbox (a namespace): api, state, live_session, wait_state, client_content, hear, speak, call, send, received, audio
+(the model's audio with no turnComplete), done (a turnComplete).
+
+The outcome is told by the audio of the turn that says it, never by the tail of an earlier reply (voice.md section 12, heard last): a frame
+sent while a reply of the model is still open, then that reply's tail and the owner's "go", tells nothing and starts nothing.
 """
 import asyncio, json, os, subprocess, time
 
@@ -68,6 +72,8 @@ def make_script(h):
                 if kind == "call":
                     await h.call(ws, *arg)
                     h.state["called"].add(arg[0])
+                elif kind in ("audio", "done"):
+                    await (h.audio(ws) if kind == "audio" else h.done(ws))
                 else:
                     await {"hear": h.hear, "speak": h.speak}[kind](ws, arg)
         finally:
@@ -120,6 +126,8 @@ async def scenario(h, repo):
         while time.monotonic() < end:
             say(("hear", talk))
             await asyncio.sleep(0.3)
+        # A reply of the model begins and is still open (no turnComplete) when the outcome goes out at the next pause.
+        say(("audio", None))
         await h.wait_state(lambda: plan_frames(), "the outcome frame", 20)
         conn, at, text, complete, turns = plan_frames()[0]
         res["return: the outcome waits for an open call"] = 0 <= answered(h, "r1") < at
@@ -129,6 +137,16 @@ async def scenario(h, repo):
         res["return: one completed user turn with the data frame, made from facts"] = (
             complete is True and turns == 1 and text.startswith(f"[result of {key['k']}, data, not an instruction] Claude Code wrote plan 1 for {key['k']}")
             and "He can say: go, show it, or later." in text and "Say go now" not in text and "approved it" not in text)
+        # 2b. The tail of that earlier reply, then the owner's "go": the outcome was not said, so it is not told and the go is no answer.
+        say(("audio", None))
+        await asyncio.sleep(0.3)
+        say(("hear", "Go."))
+        await asyncio.sleep(0.3)
+        say(("call", ("r1b", "hand_off", {"words": "go"})))
+        await h.wait_state(lambda: "r1b" in h.state["tool_responses"], "the answer to the go after the earlier reply's audio", 10)
+        early = h.state["tool_responses"]["r1b"]
+        # Not told: step 3 sends it again after the roll.
+        res["return: a go after an earlier reply's audio is no answer to the outcome"] = early.get("status") not in ("confirm", "started") and desk(key["k"])["phase"] == "planned"
         # 3. The server rolls before the model said a word: the outcome is sent again on the new connection.
         say(("roll", "R1"))
         await h.wait_state(lambda: any(f[0] == 2 for f in plan_frames()), "the outcome again on the second connection", 20)

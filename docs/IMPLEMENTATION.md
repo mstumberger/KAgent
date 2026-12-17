@@ -4374,6 +4374,33 @@ compile there: their types did not exist).
   (fixtures from documentation, not recorded); how long a full table takes to read; that the pool list does not raise false alerts on
   real traffic; the process column against real sockets.
 
+- **A-pipe, A-spoken, A-notify** (`voice.md` section 12, amendment 2026-12-16; `factory.md` 6.3 and 6.7; `notices.md` section 7):
+  `live/card_voice.rs` is the one rule for who may answer a card of another origin by voice, per engine; live voice keeps its column
+  (its tests and `scripts/test-live.py` unchanged). Pipeline voice reuses `announce.rs` (`Announce::start_for` with `Engine::Pipeline`;
+  the said card is stored with its engine, and `approve::pending` offers it only to a live session's words, so `brain::think` never answers
+  it in pipeline) and `returns.rs` (`Returns::start_spoken`: the fixed sentence by text to speech, told on its audio, given up after 5 s
+  without audio). `returns::question_open` and `returns::set_subject` are shared by both engines. The pipeline's own side is
+  `live/pipeline/pause.rs`. Decisions: an outside agent's card needs the strong word in pipeline voice (as it did there, and
+  `agent-integration.md` section 5), live keeps its plain yes; a click-only card is said once and holds no spoken answer; echo is judged
+  by the moment the segmenter heard speech start (not by the length of the utterance, which counts the pre-roll and the trailing silence),
+  with a grace of 0.3 s; an outcome cut by a barge-in before its audio is given up with its toast, not told again; the owner's words about
+  an outcome are stored as his voice turn first, so each utterance is its own answer to `subject::resolve`. The morning report: the text
+  already named the runs (`calendar/work.rs`); pipeline voice now reads it in pieces through `util::speakable` (no list dashes) and to its
+  end (no 1200 cap). The notice: zbus `call_method` and a `MessageStream` on the signals (no `proxy` feature, no new dependency); a Deny
+  goes through `broker.resolve(.., ApprovalVia::Click)` like the window's route; no bus is opened under `KAGENT_NO_NOTIFY`.
+- Not verified: a real microphone, speaker and speech provider; the echo rule against a real speaker; the buttons on the real Plasma
+  notification server and session bus (the fake bus only).
+- **Review of A-pipe, A-spoken, A-notify** (2026-12-16; `voice.md` section 15.7, `notices.md` section 7): `live/pipeline/asked.rs` is
+  the one rule for cards and outcomes: his words answer only the question said last, and spoken words only when he began after its audio
+  began; any other piece KAgent says ends it, a barge-in or a failed piece cuts it. A card that lost its place is put back in the queue
+  (`Queue::put_back`) and said again; a card is said only with no Brain turn and no held fragment. An outcome's subject is set when its
+  audio begins. The echo rule joins every piece that overlaps the utterance, with a grace of 1 s (the page reports no end of playback).
+  The notice reads signals only from the unique name that owns the notification server and forgets the ids when it changes; every bus
+  call waits at most 2 s. Decisions: "wait" alone stops a pipeline Brain turn like "stop" (live voice is untouched; it was already a no
+  for a card); a card whose speech failed is not said again (it waits on the screen), so a failing speech server cannot loop on it;
+  `announce.rs` tests moved to `announce/tests.rs` (the file passed 400 lines).
+- Not verified: the timing rule and the echo grace against a real speaker and room; `NameOwnerChanged` on the real session bus.
+
 ## F. Progress
 
 - [x] S0 compile drafts

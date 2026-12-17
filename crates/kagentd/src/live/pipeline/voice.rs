@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 
+use super::asked::{Asked, Lost, Question};
 use super::speak::Chunker;
 use super::timing::Timing;
 use crate::live::{brain, confirm};
@@ -46,7 +47,8 @@ impl Mouth for RealMouth {
 }
 
 pub(super) enum Piece {
-    Say { epoch: u64, text: String },
+    /// `mark`: 0, or the number `say_marked` gave, told by `audio_began` when the piece's audio starts.
+    Say { epoch: u64, text: String, mark: u64 },
     /// The answer is over: tell the page, unless it was interrupted since.
     Done { epoch: u64 },
 }
@@ -60,6 +62,17 @@ pub struct Ctl {
     /// When the audio sent so far has been played, as far as the page can tell.
     playing_until: Mutex<Instant>,
     turns_started: AtomicU64,
+    /// The last mark given, and the last mark whose audio began.
+    marks: AtomicU64,
+    began: AtomicU64,
+    /// What KAgent said lately, with when its audio played: an utterance that is only an echo of it is no answer (`gate::echo`).
+    spoken: Mutex<Vec<Spoken>>,
+    /// The audio messages sent to the page so far: the page counts them too, and names one in its reports of playback.
+    chunks: AtomicU64,
+    /// When the page reported its playback ended, with the count of audio messages it had got then.
+    ends: Mutex<Vec<(u64, Instant)>>,
+    /// The question said last, the only one his words answer (`asked.rs`).
+    asked: Mutex<Asked>,
     tx: mpsc::UnboundedSender<Piece>,
     out: mpsc::UnboundedSender<Value>,
     pub timing: Mutex<Timing>,
@@ -68,13 +81,96 @@ pub struct Ctl {
 impl Ctl {
     pub(super) fn new(out: mpsc::UnboundedSender<Value>) -> (Arc<Self>, mpsc::UnboundedReceiver<Piece>) {
         let (tx, rx) = mpsc::unbounded_channel::<Piece>();
-        (Arc::new(Self { epoch: AtomicU64::new(0), pending: AtomicUsize::new(0), playing_until: Mutex::new(Instant::now()), turns_started: AtomicU64::new(0), tx, out, timing: Mutex::new(Timing::default()) }), rx)
+        (
+            Arc::new(Self {
+                epoch: AtomicU64::new(0),
+                pending: AtomicUsize::new(0),
+                // Nothing has played yet: the session starts quiet.
+                playing_until: Mutex::new(Instant::now().checked_sub(Duration::from_secs(60)).unwrap_or_else(Instant::now)),
+                turns_started: AtomicU64::new(0),
+                marks: AtomicU64::new(0),
+                began: AtomicU64::new(0),
+                spoken: Mutex::new(Vec::new()),
+                chunks: AtomicU64::new(0),
+                ends: Mutex::new(Vec::new()),
+                asked: Mutex::new(Asked::default()),
+                tx,
+                out,
+                timing: Mutex::new(Timing::default()),
+            }),
+            rx,
+        )
     }
 
-    /// Say `text` as one piece (a question, a greeting, a failure).
+    /// Say `text` as one piece (a question of the gate, a greeting, the Brain's words, a failure). It is newer than the question asked
+    /// before it, which his words no longer answer.
     pub fn say(&self, text: String) {
+        self.asked.lock().unwrap().other();
+        self.send_piece(text, 0);
+    }
+
+    /// Ask `question` with `text` as one piece: from now on the only question his words answer, once its audio plays (`asked.rs`).
+    /// The number is the piece's: `audio_began` tells when its audio started (an outcome is told then).
+    pub fn ask(&self, question: Question, text: String) -> u64 {
+        let mark = self.marks.fetch_add(1, Ordering::SeqCst) + 1;
+        self.asked.lock().unwrap().ask(question, mark);
+        self.send_piece(text, mark);
+        mark
+    }
+
+    /// The question words answer: `began` is when he began to speak, `None` for typed words.
+    pub fn answers(&self, began: Option<Instant>) -> Option<Question> {
+        self.asked.lock().unwrap().answers(began).cloned()
+    }
+
+    /// He answered the question (or it is over): his next words answer nothing.
+    pub fn answered(&self) {
+        self.asked.lock().unwrap().end();
+    }
+
+    /// The question that stopped being answerable before he answered it, once.
+    pub fn take_lost(&self) -> Option<(Question, Lost)> {
+        self.asked.lock().unwrap().take_lost()
+    }
+
+    fn send_piece(&self, text: String, mark: u64) {
         self.pending.fetch_add(1, Ordering::SeqCst);
-        let _ = self.tx.send(Piece::Say { epoch: self.epoch.load(Ordering::SeqCst), text });
+        let _ = self.tx.send(Piece::Say { epoch: self.epoch.load(Ordering::SeqCst), text, mark });
+    }
+
+    /// The audio of the piece `say_marked` numbered `mark` began.
+    pub fn audio_began(&self, mark: u64) -> bool {
+        mark != 0 && self.began.load(Ordering::SeqCst) == mark
+    }
+
+    /// Nothing is being made and nothing has played for `d`.
+    pub fn quiet_for(&self, d: Duration) -> bool {
+        self.pending.load(Ordering::SeqCst) == 0 && Instant::now() >= *self.playing_until.lock().unwrap() + d
+    }
+
+    /// What KAgent said within `ECHO_MEMORY` of now, each with the end of its playback the page reported, if it did.
+    pub fn spoken(&self) -> Vec<Spoken> {
+        let mut spoken = self.spoken.lock().unwrap();
+        spoken.retain(|s| s.until.elapsed() <= super::gate::ECHO_MEMORY);
+        let ends = self.ends.lock().unwrap();
+        spoken.iter().map(|s| Spoken { heard_end: heard_end(&ends, s), ..s.clone() }).collect()
+    }
+
+    /// The page reported its playback (`{"type": "playback", "state": "start"|"end", "chunk": n}`, web/src/voice/live.ts): it began with
+    /// audio message `n` after silence, or it ended with all `n` messages it got played. Measured ends replace the daemon's reckoning.
+    pub fn page_played(&self, started: bool, chunk: u64, at: Instant) {
+        if started {
+            self.asked.lock().unwrap().page_started(chunk, at);
+            return;
+        }
+        let mut ends = self.ends.lock().unwrap();
+        ends.retain(|(_, e)| e.elapsed() <= super::gate::ECHO_MEMORY);
+        ends.push((chunk, at));
+    }
+
+    /// The outcome of piece `mark` is still the question said last, not cut (its subject is set only then).
+    pub fn still_asks(&self, mark: u64) -> bool {
+        self.asked.lock().unwrap().still_asks(mark)
     }
 
     fn done(&self) {
@@ -84,7 +180,9 @@ impl Ctl {
     /// Stop at once: the pieces in flight are dropped, the page flushes what it holds, and the rest of the answer in progress is not spoken.
     pub fn interrupt(&self) {
         self.epoch.fetch_add(1, Ordering::SeqCst);
-        *self.playing_until.lock().unwrap() = Instant::now();
+        let now = Instant::now();
+        *self.playing_until.lock().unwrap() = now;
+        self.asked.lock().unwrap().interrupted(now);
         let _ = self.out.send(json!({"type": "interrupted"}));
     }
 
@@ -102,6 +200,25 @@ impl Ctl {
     }
 }
 
+/// The first end of playback the page reported for piece `s`: one that came with its last audio message or later. A report earlier than
+/// the piece's start is an older piece's (or a wrong clock) and is ignored.
+pub(super) fn heard_end(ends: &[(u64, Instant)], s: &Spoken) -> Option<Instant> {
+    ends.iter().filter(|(n, at)| *n >= s.last_chunk && *at >= s.from).map(|(_, at)| *at).min()
+}
+
+/// A piece KAgent said, and when its audio played.
+#[derive(Debug, Clone)]
+pub struct Spoken {
+    pub text: String,
+    pub from: Instant,
+    /// The daemon's reckoning of the end of its playback.
+    pub until: Instant,
+    /// The number of its last audio message.
+    pub last_chunk: u64,
+    /// When the page reported its playback over (with this piece played), if it did.
+    pub heard_end: Option<Instant>,
+}
+
 /// Make the audio of each piece, in order, and send it to the page.
 pub(super) async fn synth(mouth: Arc<dyn Mouth>, ctl: Arc<Ctl>, mut rx: mpsc::UnboundedReceiver<Piece>, cancel: CancellationToken) {
     loop {
@@ -115,17 +232,34 @@ pub(super) async fn synth(mouth: Arc<dyn Mouth>, ctl: Arc<Ctl>, mut rx: mpsc::Un
                     let _ = ctl.out.send(json!({"type": "turnComplete"}));
                 }
             }
-            Piece::Say { epoch, text } => {
+            Piece::Say { epoch, text, mark } => {
                 if epoch == ctl.epoch() {
                     ctl.timing.lock().unwrap().tts_requested(Instant::now());
                     match mouth.speak(&text).await {
-                        Ok(audio) if epoch == ctl.epoch() => send_audio(mouth.as_ref(), &ctl, &audio.bytes, audio.rate, epoch),
-                        Ok(_) => {}
+                        Ok(audio) if epoch == ctl.epoch() && !audio.bytes.is_empty() => {
+                            if mark != 0 {
+                                ctl.began.store(mark, Ordering::SeqCst);
+                            }
+                            let from = (*ctl.playing_until.lock().unwrap()).max(Instant::now());
+                            ctl.asked.lock().unwrap().playing(mark, from, ctl.chunks.load(Ordering::SeqCst) + 1);
+                            send_audio(mouth.as_ref(), &ctl, &audio.bytes, audio.rate, epoch);
+                            let until = *ctl.playing_until.lock().unwrap();
+                            if epoch == ctl.epoch() {
+                                ctl.asked.lock().unwrap().played_until(mark, until);
+                            }
+                            let last_chunk = ctl.chunks.load(Ordering::SeqCst);
+                            ctl.spoken.lock().unwrap().push(Spoken { text: text.clone(), from, until, last_chunk, heard_end: None });
+                        }
+                        Ok(audio) => ctl.asked.lock().unwrap().dropped(mark, !audio.bytes.is_empty()),
                         Err(e) => {
+                            ctl.asked.lock().unwrap().dropped(mark, false);
                             tracing::warn!("pipeline voice: text to speech failed: {e}");
                             let _ = ctl.out.send(json!({"type": "notice", "text": e.plain()}));
                         }
                     }
+                } else {
+                    // Dropped by a barge-in before it was made.
+                    ctl.asked.lock().unwrap().dropped(mark, true);
                 }
                 ctl.pending.fetch_sub(1, Ordering::SeqCst);
             }
@@ -146,6 +280,7 @@ fn send_audio(mouth: &dyn Mouth, ctl: &Ctl, pcm: &[u8], rate: u32, epoch: u64) {
         let samples: Vec<i16> = block.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
         mouth.level(&samples);
         let _ = ctl.out.send(json!({"type": "audio", "data": base64::engine::general_purpose::STANDARD.encode(block), "rate": rate}));
+        ctl.chunks.fetch_add(1, Ordering::SeqCst);
         let mut until = ctl.playing_until.lock().unwrap();
         let from = (*until).max(Instant::now());
         *until = from + Duration::from_millis(block.len() as u64 * 1000 / (2 * u64::from(rate.max(1))));
@@ -193,12 +328,12 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                 }
             }
             // A card of this session is a question for the owner: said out loud as live voice says it (voice.md section 12), also after a barge-in.
-            AgentEvent::ApprovalRequested(request) if request.session_id == session || request.agent.is_some() => {
+            // A card of another origin (an outside agent's too) waits for a pause and is said by `pause.rs`.
+            AgentEvent::ApprovalRequested(request) if request.session_id == session => {
                 asked.insert(request.request_id.clone());
-                // An outside agent's request is asked in whatever voice session is open, and needs the strong word.
-                ctl.say(if request.agent.is_some() {
-                    confirm::sentence_agent(&request.summary)
-                } else if request.root_action && !request.voice_ok && !request.privileged {
+                // It is another question: the outcome told before is no longer what his answer is about.
+                crate::live::hand_off::subject::global().end(&session);
+                ctl.say(if request.root_action && !request.voice_ok && !request.privileged {
                     // A change of the network guard from a Brain turn: the card and a click only (network-guard.md section 13.7).
                     confirm::sentence_click(&request.summary)
                 } else if request.root_action && !request.voice_ok {

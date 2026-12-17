@@ -329,7 +329,7 @@ answered every waiting card of an outside agent at once.
   (`Agent <name> asks: `, `subagent "<title>": `), newlines and quotes removed, cut at 160 characters. It is DATA: it sits inside the fixed
   sentence as a quoted fact and is never given to the live model as an instruction. The reason an outside agent gives (`agent.reason`) is
   not spoken at all.
-- **When.** Each open `live` or `auto` session (a `pipeline` session is not touched) holds a queue of the cards that appeared since it
+- **When.** Each open `live` or `auto` session (a `pipeline` session too since 2026-12-16, amendment below) holds a queue of the cards that appeared since it
   opened and of those waiting when it opened, in the order they were raised. The next one is said when the session is quiet: nothing from
   the owner and no audio of the model for 1.5 s, and no card of the session's own waits. Never over a sentence. A card answered on the
   screen (or gone: expired, cancelled) before its turn is dropped and never said. One announcement per card. Two cards wait: the second is
@@ -415,6 +415,116 @@ gate above, plus no open function call and no question waiting) as ONE completed
 the model stayed silent. Told once: when its audio began; a reconnect before that sends it again, after that never. A session that opens
 after outcomes were made starts with "while you were away" (at most three). The owner's next words go to `hand_off`, which resolves them
 against that ticket; a spoken go is read back first and needs a second go from his own transcript (`factory.md` section 6.6).
+
+### Amendment 2026-12-16: cards of another origin and outcomes in pipeline voice (A-pipe, A-spoken)
+
+Pipeline voice (section 15) now announces cards of another origin and tells outcomes, with the code of live voice: `live/announce.rs`
+(the queue, who, the cleaned and cut summary, the fixed sentence, quiet hours, `voice.announceCards`) and `live/returns.rs` (the teller on
+the outcome hub). The rules for who may answer by voice are one function, `live/card_voice.rs` `voice_of(engine, card)`: live voice keeps
+its rules unchanged (strong for root and destructive), pipeline voice has its own column.
+
+| Card of another origin | Live voice | Pipeline voice |
+|---|---|---|
+| root (`rootAction`), privileged, destructive, a network guard action (`permission::is_guard`) | said; "Say approve, or no." (the broker still refuses a spoken yes to a root card) | said with `It is on the screen: a spoken answer does not count for this one. Click Allow or Deny there.`; no word of the owner answers it, and the card is not offered to his words at all (`approve::pending` checks the rule again on the card itself) |
+| an outside agent's card (`agent`) | "Say yes to approve, or no." | "Say approve, or no.": only the closed STRONG list (`agent-integration.md` section 5) |
+| a worker, a subagent, a task | "Say yes to approve, or no." | the same |
+
+- **When.** At a pause of the pipeline session: no utterance of the owner (the segmenter is not in speech and no utterance ended) and none
+  of KAgent's audio playing or being made for `announce::QUIET_FOR` (1.5 s), no card of the session's own waits, no Brain turn of the
+  session runs and no noise fragment waits for his yes ("I heard something that may not be you ..."): a yes to that question must never
+  answer the card (review 2026-12-16). The tick is 300 ms.
+  The order, one announcement per card, a card answered on the screen before its turn, 60 s without an answer, quiet hours and the setting
+  are those of the live queue. A card only a click answers is said once and does not hold the next one: nothing waits for a spoken answer.
+  The immediate question about an outside agent's card that pipeline voice had (`confirm::sentence_agent`) is gone: such a card waits for
+  the pause like the others.
+- **Answering.** Only the card said last is offered the owner's words, and only while it is the question said last and he began to speak
+  after its audio began (section 15.7); a card that lost that place before he answered it (a newer question, a barge-in, a stop) is said
+  again at a later pause, first; one whose sentence could not be spoken waits on the screen only. In pipeline voice a "not" anywhere in the answer makes it a no for every card of another origin ("please do not
+  approve" denies), and an answer of more than 8 words is a new request. The summary and the name are data of another program: quoted
+  inside the fixed sentence, newlines and quotes removed, cut at 160 and 40 characters, spoken by text to speech and never given to the
+  Brain; they cannot answer the question (the echo rule below).
+- **KAgent's own speech is never an answer.** An utterance from the microphone (from the moment the segmenter heard speech start to its
+  end) whose words are all words of the pieces whose playback, with a grace of 1 s after it, overlaps the utterance, joined in order, is
+  dropped as `ignored: echo` before the gate: an echo of the end of one piece and the start of the next is caught too. The end of playback
+  is the daemon's reckoning from the audio it sent, unless the page reported it (since 2026-12-16, evening: `web/src/voice/live.ts` sends
+  `{"type": "playback", "state": "start"|"end", "chunk": n}` when its playback begins after silence with audio message `n`, and when it
+  ended with all `n` messages it got played; the daemon counts the messages it sent, so a report is matched to its pieces exactly). After a
+  reported end the grace is 0.3 s (`gate::ECHO_GRACE_REPORTED`: the room's echo, the microphone's 40 ms frame and the socket, the
+  segmenter's 120 ms start), so his quick "yes" half a second after "Say yes to go ahead, or no." is his; without a report the 1 s stays.
+  The owner's own "no" begun after the sentence and its grace is an answer; one said over it may be dropped, and the card waits (the safe
+  side). Typed text is never an echo.
+- **Outcomes.** The outcome queue of `factory.md` section 6 serves a pipeline session too (`Returns::start_spoken`): at a pause, with no
+  question waiting (a card said, an own card, a noise fragment held, an outcome waiting for its answer) and no Brain turn of the session
+  running, the fixed sentence of the outcome (`<done> <open>`, or the content-free sentence of a ruled project) is spoken by text to
+  speech; it is told, and becomes the subject of his next words, when its audio begins, never when it is queued. A barge-in that cuts it
+  before its end ends that subject: he did not hear its question (section 15.7). No audio within 5 s (text to speech failed, or a barge-in cut it before it began): given up for
+  the voice with its toast, and the next outcome follows at the next pause. "While you were away" is spoken first, after the greeting and
+  the morning report (`While you were away: ...`). With one outcome told, the owner's next utterance is offered to
+  `hand_off::subject` before the Brain: later, a question about it, or the go, read back first and started only by his own second go,
+  as in live voice (`factory.md` section 6.6); anything else ends the subject and goes to the Brain. His words and KAgent's reply are stored
+  in the conversation as a voice turn.
+- Tests: `card_voice.rs` (the table, a "not", the strong list, the click-only kinds), `announce/tests.rs` (a click-only card does not hold
+  the next one; a card put back is said again first, a forgotten one is not), `pipeline/gate.rs` (the echo rule, over two pieces),
+  `pipeline/asked.rs` (section 15.7), `pipeline/pause.rs` (his words about an outcome, a pause), `pipeline/tests_pause.rs` (a card only at
+  a free pause, the away block first, an outcome told and his subject when its audio begins, held while a question is open, one cut off
+  answers nothing, a stop word while a turn runs), `returns.rs` (a spoken teller gives up after 5 s without a fallback, an outcome given
+  up does not hold the next one), `scripts/test-pipeline.py` (a card said and answered, a refused voice answer to a privileged card, an
+  approve begun before a card's audio and one said to a newer question, an outcome, two outcomes with the first given up, the away block,
+  an outcome cut off before it was heard and then "go", an echo over two pieces, a quick yes half a second after
+  a question whose end of playback the page reported), `pipeline/gate.rs` (the short grace after a reported end), `pipeline/asked.rs` (the
+  0.3 s margin after a reckoned start, none after a reported one), `pipeline/tests_pause.rs` (an outcome overtaken before its tick is no subject). A pipeline card is never offered to `brain::think`:
+  `approve::pending` filters on the engine (read in the code; it needs a daemon, so its test is the script's).
+
+### Amendment 2026-12-16, evening: live voice answers only the question that was heard last
+
+Why (review of 2026-12-16): in live voice an announced card was answerable as soon as its `[SAY]` frame was sent, before any audio of
+the model, so the transcript of words begun earlier answered it; the owner's words for a card were added up across utterances until it
+was answered, so a "yes" to a newer question answered the older card, and "what should I do" ... "it is raining" made a "do it"; an outcome
+became his subject when its frame was sent, and was told on any audio of the model, also the tail of an earlier reply. Live voice now has
+the rule of pipeline voice (section 15.7), in `live/heard_last.rs`:
+
+- **What the protocol tells the daemon** (`protocol.rs` `translate`; `plans/facts-live-context.md`): the model's audio, `turnComplete`,
+  `interrupted`, the tool calls, and the transcripts of both sides with no time and no utterance on them. Nothing says when the owner
+  began to speak, and the pages read say nothing of when input transcription arrives against the model's turns. Where it is silent the
+  safe side wins: the question stays open and he is asked again.
+- **Said.** A card of another origin or an outcome is said by the first audio of the model's turn after its frame. When the frame went
+  out while a turn of the model was still open (its audio came, its `turnComplete` or `interrupted` not yet), the audio that follows may
+  be that turn's tail: only the audio after that turn's end says it. Only then is an outcome told and made his subject.
+- **Answerable.** Once the turn that says it ended (`turnComplete`). A turn he cut into (`interrupted`) did not end: he spoke over the
+  question and did not hear it, so the question is lost like one never said (a card is said again, within the three times; an outcome
+  takes no words and is no longer his subject), and a "yes" he said over it answers nothing. Words that arrive before its audio lose it: he did not hear it over them (it may be a late transcript of words begun before),
+  so a card is said again at a later pause and an outcome falls back to its `[SAY]` sentence and its toast as before (factory.md 6.4).
+  Words that arrive while it is being said (a late transcript) count for nothing. Words within a second of the turn's end
+  (`heard_last::LATE_WORDS`) may still be a late transcript of words begun over it: they lose it the same way, unless the page reported
+  that it played all the audio it got to its end (`{"type": "playback", "state": "end", "chunk": n}`, `n` the count of audio messages
+  of the socket, web/src/voice/live.ts). `turnComplete` comes well before the audio has played to its end, so an ordinary quick "yes"
+  comes after that report and counts at the first try. A turn that ends with no audio after the frame (the
+  model stayed silent), a reconnect before the question was open, or no audio within 5 s: not said, said again later. Only the card that is
+  open in this sense is offered to his words (`announce::announced`, read by `approve::pending`, so also by a `think` call). An outcome
+  is told by the first audio of the turn after its frame even when it lost its place as the question before that (his words, a newer
+  question): the model says it anyway, so `returns.rs` does not say its `[SAY]` sentence a second time; it is only not his subject.
+- **One utterance.** What a card heard of his words is one utterance: it starts again empty at every `turnComplete` and `interrupted`, so
+  words of two utterances never add up. (A root card that heard other words is still spent then, priv-ops.md section 8.)
+- **The question said last.** A newer question (another card, an outcome, an alert, a spoken confirmation) ends the one before it, and
+  so does a newer turn of the model with audio: a card is said again later; an outcome is no longer his subject, unless he already spoke
+  about it (then the reply about it is a turn of its subject, `hand_off::subject`, factory.md 6.6). An outcome's subject takes his words
+  from the end of the turn that told it, not from its frame.
+- **At most three times.** A card that lost its place is said again, at most three times in all (`announce::MOST_SAID`, both engines);
+  then it waits on the screen, answerable by a click.
+- **Unchanged.** The strong words, the "not" that makes a no, the 8-word limit, a click-only card, the network guard (a guard card is
+  never answered by the transcript; the `armed` rule of network-guard.md 13.4) and the look question of vision.md section 3 are as before;
+  the spoken confirmation of `confirm.rs` keeps its own first-utterance rules.
+- **Gaps.** A transcript of words begun over the question that arrives more than a second after the turn's end, or after the page's
+  report of the end of playback, still counts as his answer (no time on it to tell); one that arrives after the model's reply to it is
+  lost, and the card is said again. A page that does not report its playback (an older page, a lost message) only ever gets the second:
+  a quick "yes" within it is taken as late, and the card is said again (at most three times, then a click). A turn cut by something other
+  than his voice (a `clientContent` of the daemon) also loses the question, which is said again. A turn the model starts by itself right after the
+  frame cannot be told from the turn that says it.
+- Tests: `heard_last.rs` (each rule), `announce/tests.rs` (three times), `scripts/test-live.py` (a yes before the card's audio, a yes to a
+  newer turn, words that add up, a transcript while the card is said, a yes over a card he cut off, a yes within a second of the turn's
+  end with no report of the end of playback answer nothing; an ordinary quick yes after its turn and that report approves it at the
+  first try), `scripts/live_return.py` (a go after the tail of an earlier reply is no answer to the outcome, which is told only by the
+  audio of its own turn).
 
 ## 13. A call after a noise fragment (agent-loop.md A.2, 2026-11-28)
 
@@ -593,7 +703,8 @@ rate it got) make no other assumption. Protocol additions (api.md section 5):
   needs a chat model: pick one in Settings -> Models." Live voice is not affected: set `voice.engine` back to `live`, or add the parts.
 - `{"type": "notice", "text": "..."}` carries the plain sentence of a provider that failed (speech to text or text to speech) to the
   status line for a few seconds; the session goes on. Screen-watch hits (`screen-watch.md` section 3) reach a pipeline session as
-  notifications, not as speech: the spoken frame of a live session does not exist here (not built).
+  notifications, not as speech: the spoken frame of a live session does not exist here (not built). Cards of another origin and the
+  outcomes of the owner's work are spoken (section 12, amendment 2026-12-16); `ignored` has the reason `echo` for KAgent's own speech.
 
 ### 15.2 The loop (`kagentd/src/live/pipeline/`)
 
@@ -663,8 +774,29 @@ stt 640 ms, Brain 1300 ms, tts 520 ms, 2.5 s to the first sound"). They are also
   empty one); `timing.rs`.
 - `live/pipeline/tests.rs`, a scripted stt, Brain and tts through the real loop: an utterance becomes a turn and a spoken answer, the
   first sentence is spoken before the answer ends, barge-in sends `interrupted` and drops the rest, a call that asks is spoken and
-  a spoken yes resolves its card, a noise fragment is asked first, the missing parts are named, a stop phrase cancels.
-- `scripts/test-pipeline.py` (fake microphone, a fake stt and tts server, the fake chat model; needs port 7878, so it is skipped
-  while the owner's daemon holds it): the whole pipeline in a test daemon.
+  a spoken yes resolves its card, a noise fragment is asked first, the missing parts are named, a stop phrase cancels. Cards of another
+  origin, outcomes and the echo rule: section 12, amendment 2026-12-16.
+- `scripts/test-pipeline.py` (fake microphone, a fake stt and tts server, the fake chat model; each on a free port, never the owner's
+  7878): the whole pipeline in a test daemon.
 - Not verified without the owner: a real microphone and speaker, a real provider, Slovenian by voice, the echo of the speaker into the
   microphone.
+
+### 15.7 Which question his words answer (review 2026-12-16)
+
+The owner's words answer a question only when he began to speak after that question's audio began to play, and only the question that was
+said last. One place serves the cards of another origin and the outcomes: `live/pipeline/asked.rs`, fed by `voice::Ctl`.
+
+- A card of another origin and an outcome are asked (`Ctl::ask`): from then on they are the only question his words answer. Every other
+  piece KAgent says (`Ctl::say`: a question of the gate, a card of the session's own, the Brain's words, a greeting) is newer and ends the
+  question before it.
+- His spoken words answer it only when the segmenter heard him begin at least 0.3 s after the moment its audio began to play by the
+  daemon's reckoning (after the audio before it; `asked::START_MARGIN`, for the page's buffer), or at or after the start the page
+  reported for that question's first audio message (`playback` `start`, section 12). A "yes" begun while the sentence is still being
+  made, or before it plays, answers nothing. The subject of an outcome is set when its audio began only while it is still the question
+  said last; one a newer question overtook before that is told and is no subject.
+- A question cut before it was played to its end (a barge-in, a stop, the kill switch, a piece dropped without audio) answers nothing.
+  A card that lost its place this way, or to a newer question, is put back and said again at a later pause, at most three times in all;
+  one whose text to speech failed waits on the screen only. An outcome that lost it is no longer his subject.
+- Typed words are not bound to the audio: they answer the question said last as soon as it is asked.
+- A stop phrase of live voice (`approve::is_stop`) or "wait" alone while a Brain turn runs stops that turn and answers no card and no
+  outcome.

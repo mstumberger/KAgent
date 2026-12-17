@@ -547,8 +547,9 @@ window.` (the others). The toast and the note are local and keep the three sente
 ### 6.3 Where it goes
 
 - **Always a note** on the ticket (`by: agent`): `Outcome: <the three sentences>`. The note, the toast and the voice say the same.
-- **A live voice session is open** (a Gemini `live` or `auto` session of this daemon; `routed` and pipeline sessions do not tell outcomes):
-  the outcome waits in the daemon's queue for the session (6.4). No toast.
+- **A voice session is open** (a Gemini `live` or `auto` session of this daemon, or a pipeline session since 2026-12-16; `routed` does not
+  tell outcomes): the outcome waits in the daemon's queue for the session (6.4). No toast. A pipeline session has no model to word it: it
+  speaks the fixed sentence with text to speech (`voice.md` section 12, amendment 2026-12-16).
 - **No live session**: a toast (`notices.md`; level `info`, key `outcome:<key>`, it stays 10 minutes), and the outcome waits for the next
   live session's "while you were away" (6.5).
 - A live session that closes with an outcome it did not tell: the outcome gets its toast then and waits for the next session.
@@ -574,8 +575,10 @@ He can say: go, show it, or later. Pass his answer to hand_off, his exact words.
 (`go` only for `plan_ready`; the others: `show it, or later`.) Text inside the frame is data: the live instruction already says so of every
 bracketed daemon text, and the frame says it again.
 
-- **Told** means the model's audio began after the frame. Then the outcome is marked told (in the file) and never sent again, not after a
-  reconnect, not in another session.
+- **Told** means the audio of the model's turn that says it began after the frame. Then the outcome is marked told (in the file) and
+  never sent again, not after a reconnect, not in another session. When the frame went out while a reply of the model was still open,
+  only audio after that reply's end (`turnComplete` or `interrupted`) counts, never its tail; his words that arrive before that audio
+  leave it unsaid, and the fallback below follows (`live/heard_last.rs`, `voice.md` section 12, amendment 2026-12-16 evening).
 - **A reconnect before any audio** (a `goAway`, a dropped socket, the 25 s watchdog): the frame may be lost with the old connection, so the
   outcome goes back to the queue and is sent again on the new connection at the next pause. The owner never heard it, so this is no repeat.
 - **No audio within 5 s** (proactive audio may keep the model silent): the fixed sentence is sent once as `[SAY]` (`<done> <open>`, or
@@ -603,8 +606,9 @@ It follows the same turns as an interview question (4.6): the owner's next utter
 model calls `hand_off` in that turn; when he speaks of something else (his turn ends with no `hand_off`), the subject is gone. A spoken
 confirmation question, a card said, or an interview question after the outcome also ends it.
 
-`hand_off {words}` with a subject: the words are looked for, as in 4.4, only among the owner's utterances made after the outcome was sent
-(and the turn in progress). The owner's text found is classified, never the call's words:
+`hand_off {words}` with a subject: the words are looked for, as in 4.4, only among the owner's utterances made after the turn that told
+the outcome ended or he cut into it (and the turn in progress). The subject is set when that turn's audio began, never when the frame was
+sent: an outcome nobody heard is nobody's subject. The owner's text found is classified, never the call's words:
 
 | His words (at most 12) | `status` | What happens |
 |---|---|---|
@@ -642,7 +646,10 @@ read back again.
 3. "While you were away" lets the owner answer only when it holds one outcome.
 4. A model-worded turn first, the fixed `[SAY]` only when the model stayed silent (the facts file, section 7); `interactionStatus` is not
    read (3.8 Live without thinking is the tested model).
-5. Pipeline voice and `routed` do not tell outcomes yet: they get the toast and the away block waits for a live session.
+5. `routed` does not tell outcomes: it gets the toast and the away block waits for a live or pipeline session. Pipeline voice tells them
+   (2026-12-16): the fixed sentence by text to speech, told when its audio begins, given up with its toast when no audio began within 5 s
+   (text to speech failed, or a barge-in cut it first), the away block first, and the owner's next words offered to the subject before
+   the Brain with the same read-back and go of 6.6.
 
 ### 6.8 Tests
 
