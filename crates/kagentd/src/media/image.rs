@@ -6,12 +6,14 @@ use async_trait::async_trait;
 use kagent_core::session::artifacts::{ArtifactKind, ArtifactRef, MadeBy};
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use kagent_providers::images::{Generated, ImageError, ImageMaker, ImageRequest, OpenAiImages, SIZES};
+use kagent_providers::price::Quantity;
 use kagent_providers::routing::api_base;
 use kagent_providers::{is_local_url, ApiType};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{dollars, markers, plural, Media, MediaCell};
+use super::estimate::{estimate, image_price, Estimate};
+use super::{markers, plural, Media, MediaCell};
 
 const MAX_PROMPT_CHARS: usize = 4000;
 
@@ -22,11 +24,11 @@ pub struct CreateImage {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Input {
-    prompt: String,
-    size: Option<String>,
-    n: Option<u64>,
-    from: Option<String>,
+pub(super) struct Input {
+    pub(super) prompt: String,
+    pub(super) size: Option<String>,
+    pub(super) n: Option<u64>,
+    pub(super) from: Option<String>,
 }
 
 impl CreateImage {
@@ -47,23 +49,42 @@ impl CreateImage {
     }
 }
 
-/// What the call is about, before it runs: the model, the provider, whether it is local, the estimate.
-struct Plan {
+/// What the call is about, before it runs: the model, the provider, whether it is local, the price.
+pub(super) struct Plan {
     model_ref: String,
     provider: String,
     provider_id: String,
     model: String,
     local: bool,
-    price: Option<f64>,
+    price: Option<kagent_providers::price::Price>,
 }
 
-fn plan(media: &Media) -> Option<Plan> {
-    let model_ref = media.image_model();
+/// The plan of a call that uses `model` (a recipe's) or else the `imageModel` setting.
+pub(super) fn plan(media: &Media, model: Option<&str>) -> Option<Plan> {
+    let model_ref = model.filter(|m| !m.is_empty()).map(str::to_string).unwrap_or_else(|| media.image_model());
     if model_ref.is_empty() {
         return None;
     }
     let r = media.providers.resolve(&model_ref).ok()?;
-    Some(Plan { local: is_local_url(&r.provider.api.base_url), price: r.model.details.as_ref().and_then(|d| d.image_price), provider: r.provider.name.clone(), provider_id: r.provider.id.clone(), model: r.model.id.clone(), model_ref })
+    let local = is_local_url(&r.provider.api.base_url);
+    Some(Plan { price: image_price(&r, local, media.providers.templates()), local, provider: r.provider.name.clone(), provider_id: r.provider.id.clone(), model: r.model.id.clone(), model_ref })
+}
+
+/// `WxH` of a size the tool takes.
+fn pixels_of(size: Option<&str>) -> Option<(u64, u64)> {
+    let (w, h) = size?.split_once('x')?;
+    Some((w.parse().ok()?, h.parse().ok()?))
+}
+
+/// The estimate of `n` pictures of `size` (media.md section 8.1): a size left out is assumed to be 1024x1024 and the estimate says so.
+fn estimate_of(plan: &Plan, n: usize, size: Option<&str>) -> Estimate {
+    let ((w, h), assumed) = match pixels_of(size) {
+        Some(wh) => (wh, None),
+        None => ((1024, 1024), Some("assuming 1024x1024".to_string())),
+    };
+    let q = Quantity { images: n as u64, pixels: Some(n as u64 * w * h), ..Default::default() };
+    let note = matches!(plan.price.as_ref().map(|p| p.unit), Some(kagent_providers::price::Unit::Megapixel)).then_some(assumed).flatten();
+    estimate(plan.price.as_ref(), plan.local, "create_image", &q, note)
 }
 
 fn count_of(input: &Value) -> usize {
@@ -74,6 +95,65 @@ fn prompt_of(input: &Value) -> String {
     input.get("prompt").and_then(Value::as_str).unwrap_or("").trim().to_string()
 }
 
+/// The estimate and where it is said: `, estimated 0.08 USD for 2 pictures` / `, price unknown` for a call that costs or may cost.
+fn estimate_tail(e: &Estimate, n: usize) -> String {
+    match e {
+        Estimate::Free => String::new(),
+        Estimate::Unknown { .. } => format!(", {}", e.text()),
+        Estimate::Priced { .. } => format!(", {} for {}", e.text(), plural(n, "picture")),
+    }
+}
+
+/// The assessment of a call of `create_image` (or of a recipe that runs it, with its `model`): media.md sections 3 and 8.2.
+pub(super) fn assess_call(contract: &ToolContract, media: Option<&Media>, input: &Value, model: Option<&str>) -> CallAssessment {
+    let n = count_of(input);
+    let Some(plan) = media.and_then(|m| plan(m, model)) else {
+        return CallAssessment::from_contract(contract, "make a picture (no image model is set)".into(), "create_image".into());
+    };
+    let estimate = estimate_of(&plan, n, input.get("size").and_then(Value::as_str));
+    let what = prompt_of(input);
+    let shown: String = what.chars().take(160).collect();
+    let more = if what.chars().count() > 160 { "..." } else { "" };
+    let tail = estimate_tail(&estimate, n);
+    let mut a = if plan.local {
+        CallAssessment::from_contract(contract, format!("make {} with {} ({}), on this machine{tail}: \"{shown}{more}\"", plural(n, "picture"), plan.model, plan.provider), format!("create_image {}", plan.model_ref))
+    } else {
+        CallAssessment::from_contract(contract, format!("make {} with {} ({}){tail}; the prompt goes to {}: \"{shown}{more}\"", plural(n, "picture"), plan.model, plan.provider, plan.provider), format!("create_image {}", plan.model_ref))
+    };
+    // A local model costs nothing and sends nothing: no card. A cloud one asks the first time in each conversation.
+    if plan.local {
+        a.needs_approval = false;
+    } else {
+        a.ask_first = true;
+    }
+    a
+}
+
+/// The estimate of a call, for the page (`POST /api/media/recipes/:name/render`).
+pub(super) fn estimate_input(media: &Media, input: &Value, model: Option<&str>) -> Option<Estimate> {
+    Some(estimate_of(&plan(media, model)?, count_of(input), input.get("size").and_then(Value::as_str)))
+}
+
+/// The card's text: provider, model, the estimate with what is left of the budget, and the prompt in full.
+pub(super) fn preview_call(media: &Media, input: &Value, model: Option<&str>) -> Option<String> {
+    let plan = plan(media, model)?;
+    let n = count_of(input);
+    let e = estimate_of(&plan, n, input.get("size").and_then(Value::as_str));
+    let mut lines = format!("Provider: {} ({})\nModel: {}", plan.provider, plan.provider_id, plan.model);
+    match &e {
+        Estimate::Free => {}
+        Estimate::Unknown { why } => lines.push_str(&format!("\nEstimate: price unknown ({why}).")),
+        Estimate::Priced { currency, .. } => {
+            lines.push_str(&format!("\nEstimate: {} for {}.", e.text(), plural(n, "picture")));
+            if let Some(left) = media.budget_left_line(currency) {
+                lines.push_str(&format!("\n{left}"));
+            }
+        }
+    }
+    lines.push_str(&format!("\nPrompt:\n{}", prompt_of(input)));
+    Some(lines)
+}
+
 #[async_trait]
 impl Tool for CreateImage {
     fn contract(&self) -> &ToolContract {
@@ -81,33 +161,11 @@ impl Tool for CreateImage {
     }
 
     fn assess(&self, input: &Value) -> CallAssessment {
-        let n = count_of(input);
-        let Some(plan) = self.cell.get().and_then(|m| plan(m)) else {
-            return CallAssessment::from_contract(&self.contract, "make a picture (no image model is set)".into(), "create_image".into());
-        };
-        let estimate = plan.price.map(|p| format!(", about {}", dollars(p * n as f64))).unwrap_or_default();
-        let what = prompt_of(input);
-        let shown: String = what.chars().take(160).collect();
-        let more = if what.chars().count() > 160 { "..." } else { "" };
-        let mut a = if plan.local {
-            CallAssessment::from_contract(&self.contract, format!("make {} with {} ({}), on this machine: \"{shown}{more}\"", plural(n, "picture"), plan.model, plan.provider), format!("create_image {}", plan.model_ref))
-        } else {
-            CallAssessment::from_contract(&self.contract, format!("make {} with {} ({}){estimate}; the prompt goes to {}: \"{shown}{more}\"", plural(n, "picture"), plan.model, plan.provider, plan.provider), format!("create_image {}", plan.model_ref))
-        };
-        // A local model costs nothing and sends nothing: no card. A cloud one asks the first time in each conversation.
-        if plan.local {
-            a.needs_approval = false;
-        } else {
-            a.ask_first = true;
-        }
-        a
+        assess_call(&self.contract, self.cell.get().map(Arc::as_ref), input, None)
     }
 
     async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
-        let plan = self.cell.get().and_then(|m| plan(m))?;
-        let n = count_of(input);
-        let estimate = plan.price.map(|p| format!("\nEstimate: about {} for {}.", dollars(p * n as f64), plural(n, "picture"))).unwrap_or_default();
-        Some(format!("Provider: {} ({})\nModel: {}{estimate}\nPrompt:\n{}", plan.provider, plan.provider_id, plan.model, prompt_of(input)))
+        preview_call(self.cell.get()?, input, None)
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -116,7 +174,7 @@ impl Tool for CreateImage {
             Ok(i) => i,
             Err(e) => return Ok(ToolOutput::not_done(&format!("the arguments are wrong ({e})"), "give `prompt`, and optionally `size`, `n` and `from`")),
         };
-        Ok(run(&media, input, &ctx).await)
+        Ok(run(&media, input, &ctx, None).await)
     }
 }
 
@@ -130,7 +188,8 @@ fn refusal_next(e: &ImageError) -> &'static str {
     }
 }
 
-async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext) -> ToolOutput {
+/// The call itself. `model` is a recipe's own model (already checked by the recipe); none uses the `imageModel` setting.
+pub(super) async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext, model: Option<&str>) -> ToolOutput {
     let prompt = input.prompt.trim().to_string();
     if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT_CHARS {
         return ToolOutput::not_done("the prompt is empty or over 4000 characters", "write the picture's description in 1 to 4000 characters");
@@ -142,7 +201,7 @@ async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext) -> ToolOutput 
         return ToolOutput::not_done("n is 1 to 4", "ask for 1 to 4 pictures");
     }
     let n = input.n.unwrap_or(1) as u8;
-    let Some(plan) = plan(media) else {
+    let Some(plan) = plan(media, model) else {
         return ToolOutput::not_done("no image model is set", "ask the owner to pick one in Settings -> Models -> Defaults (Image model)");
     };
     let r = match media.providers.resolve(&plan.model_ref) {
@@ -164,23 +223,32 @@ async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext) -> ToolOutput 
             }
         }
     };
+    // The budget (media.md section 8.3): checked, and the money held, before anything is sent.
+    let estimate = estimate_of(&plan, n as usize, input.size.as_deref());
+    let ticket = match media.authorize("create_image", &estimate, &ctx.session_id, &plan.provider_id, &plan.model, &format!("{} ({})", plan.model, plan.provider)).await {
+        Ok(t) => t,
+        Err(refusal) => return refusal.output(),
+    };
     let base = api_base(&r.provider.api, ApiType::OpenaiChatCompletions);
     let maker = OpenAiImages::new(media.http.clone(), &base, &r.provider.api_key);
     let request = ImageRequest { model: plan.model.clone(), prompt: prompt.clone(), n, size: input.size.clone(), from };
     let made = tokio::select! {
-        r = maker.make(request) => r,
-        () = ctx.cancel.cancelled() => return ToolOutput::not_done("the owner stopped the call", "ask what to do instead"),
+        r = maker.make_charged(request) => r,
+        () = ctx.cancel.cancelled() => { ticket.release(); return ToolOutput::not_done("the owner stopped the call", "ask what to do instead") }
     };
-    let results = match made {
-        Ok(list) => list,
-        Err(e) => return ToolOutput::not_done(&e.plain(&plan.provider), refusal_next(&e)),
+    let made = match made {
+        Ok(m) => m,
+        Err(e) => {
+            ticket.release();
+            return ToolOutput::not_done(&e.plain(&plan.provider), refusal_next(&e));
+        }
     };
     // One request, one count, whatever it gave (usage.md).
     media.count(&plan.provider_id, &plan.model);
     let local_base = plan.local.then_some(base.as_str());
     let by = MadeBy { provider: plan.provider_id.clone(), model: plan.model.clone() };
     let (mut kept, mut failed): (Vec<ArtifactRef>, Vec<String>) = (Vec::new(), Vec::new());
-    for item in results {
+    for item in made.items {
         let bytes = match item {
             Generated::Bytes(b) => Ok(b),
             Generated::Url(url) => super::fetch::fetch_picture(&media.transport, &media.http, &url, local_base).await,
@@ -194,13 +262,17 @@ async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext) -> ToolOutput 
             Err(why) => failed.push(why),
         }
     }
+    // The provider was asked and answered: the money counts, whatever of it could be kept (a stored picture is not what is charged for).
+    let spent = ticket.settle(made.charged_usd_micro.map(|m| (m, "USD")));
     let line = markers(&kept);
+    let cost = spent.map(|s| format!("\n{s}.")).unwrap_or_default();
     match (kept.len(), failed.first()) {
         (0, Some(why)) => ToolOutput::not_done(&format!("no picture could be kept ({why})"), "try again, or tell the owner"),
         (0, None) => ToolOutput::not_done("the provider gave no picture", "try again, or tell the owner"),
-        (k, None) => ToolOutput::ok(format!("made {}, shown to the owner.\n{line}", plural(k, "image"))),
+        (k, None) => ToolOutput::ok(format!("made {}, shown to the owner.{cost}\n{line}", plural(k, "image"))),
         (k, Some(why)) => {
             let mut out = ToolOutput::partial(&format!("{} of {n} made and shown to the owner", k), &format!("{} failed ({why})", failed.len()), "tell the owner, or ask again for the rest");
+            out.content.push_str(&cost);
             out.content.push('\n');
             out.content.push_str(&line);
             out

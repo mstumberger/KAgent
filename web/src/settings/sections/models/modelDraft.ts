@@ -1,11 +1,11 @@
 // The draft of the model dialog (models.md section 7.5): what its fields hold, how the
 // Smart switch fills and empties them, the checks of the server in its order (section
 // 4), and the one request of Save. A .ts file, so the component files export components only.
-import type { Capabilities, CapabilitiesPatch, Medium, ModelConfigPatch, ModelRow, ResolvedModelConfig } from "../../../api";
+import type { Capabilities, CapabilitiesPatch, MediaPrice, Medium, ModelConfigPatch, ModelRow, ResolvedModelConfig } from "../../../api";
 import { MEDIA } from "../../../api";
 import { bareId } from "./present";
 
-export type Field = "id" | "contextWindow" | "maxOutputTokens" | "reasoningLevels" | "reasoningPatches";
+export type Field = "id" | "contextWindow" | "maxOutputTokens" | "reasoningLevels" | "reasoningPatches" | "price";
 
 export interface DraftError {
   field: Field;
@@ -33,6 +33,8 @@ export interface ModelDraft {
   /** JSON text; empty: inherit. */
   mapping: string;
   held: Held[];
+  /** What a picture costs (media.md section 8.1): an empty amount is no price. */
+  price: { unit: "image" | "megapixel"; amount: string; currency: string };
 }
 
 /** What `PUT /api/providers/:id` carries for the model. */
@@ -68,9 +70,14 @@ const HELD: Held[] = ["supportsImage", "supportsToolCall", "reasoningLevels"];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const mappingText = (config: ResolvedModelConfig) => (Object.keys(config.reasoningPatches).length ? JSON.stringify(config.reasoningPatches, null, 2) : "");
 
+const priceDraft = (p: MediaPrice | undefined): ModelDraft["price"] => ({ unit: p?.unit === "megapixel" ? "megapixel" : "image", amount: p?.amount ?? "", currency: p?.currency ?? "USD" });
+
+/** The owner's price of the draft: none while the amount is empty. */
+const priceOf = (draft: ModelDraft): MediaPrice | undefined => (draft.price.amount.trim() === "" ? undefined : { unit: draft.price.unit, amount: draft.price.amount.trim(), currency: draft.price.currency.trim() });
+
 /** The empty form of "Add model". */
 export function emptyDraft(id = ""): ModelDraft {
-  return { id, smart: true, contextWindow: "", maxOutputTokens: "", supportsImage: DEFAULTS.supportsImage, supportsToolCall: DEFAULTS.supportsToolCall, roles: [], apiType: "", levels: [], capInput: ["text"], capOutput: ["text"], mapping: "", held: [] };
+  return { id, smart: true, contextWindow: "", maxOutputTokens: "", supportsImage: DEFAULTS.supportsImage, supportsToolCall: DEFAULTS.supportsToolCall, roles: [], apiType: "", levels: [], capInput: ["text"], capOutput: ["text"], mapping: "", held: [], price: { unit: "image", amount: "", currency: "USD" } };
 }
 
 /** The stored values. Smart: the fields hold what the patch holds, the rest shows what is effective. */
@@ -91,6 +98,7 @@ export function draftOf(model: ModelRow): ModelDraft {
     capOutput: model.effectiveCapabilities?.output ?? ["text"],
     mapping: p.reasoningPatches ? JSON.stringify(p.reasoningPatches, null, 2) : "",
     held: HELD.filter((field) => manual || p[field] !== undefined),
+    price: priceDraft(model.capabilities?.price),
   };
 }
 
@@ -151,7 +159,8 @@ export function capsPatch(draft: ModelDraft, base: Capabilities | null): Capabil
   const output = MEDIA.filter((k) => draft.capOutput.includes(k));
   const baseIn = base?.input ?? ["text"];
   const baseOut = base?.output ?? ["text"];
-  return { ...(same(input, baseIn) ? {} : { input }), ...(same(output, baseOut) ? {} : { output }) };
+  const price = priceOf(draft);
+  return { ...(same(input, baseIn) ? {} : { input }), ...(same(output, baseOut) ? {} : { output }), ...(price ? { price } : {}) };
 }
 
 const whole = (text: string): number | null => (/^\d+$/.test(text.trim()) && Number.isSafeInteger(Number(text)) && Number(text) > 0 ? Number(text) : null);
@@ -175,6 +184,9 @@ export function planSave(draft: ModelDraft, opts: { model?: ModelRow; ids: strin
   const maxOutputTokens = whole(draft.maxOutputTokens);
   if (!draft.smart && maxOutputTokens === null) return fail("maxOutputTokens", "Required: a whole number above 0.");
   if (maxOutputTokens === null && draft.maxOutputTokens.trim() !== "") return fail("maxOutputTokens", "A whole number above 0.");
+  const price = priceOf(draft);
+  if (price && !/^\d{1,7}(\.\d{1,6})?$/.test(price.amount)) return fail("price", "An amount like 0.04: digits with up to 6 decimals.");
+  if (price && !/^[A-Z]{3}$/.test(price.currency)) return fail("price", "A currency of three capital letters, like USD or EUR.");
   const levels = draft.levels.map((l) => l.trim());
   if (levels.some((l) => l === "")) return fail("reasoningLevels", "No blank level.");
   if (new Set(levels).size !== levels.length) return fail("reasoningLevels", "No repeated level.");
@@ -217,7 +229,7 @@ export function planSave(draft: ModelDraft, opts: { model?: ModelRow; ids: strin
   // The capabilities likewise: only when a kind was switched, and as the difference from what the list and the id say.
   const capsChanged =
     (replace && Object.keys(opts.model?.capabilities ?? {}).length > 0) ||
-    (!opts.initial ? !same(draft.capOutput, ["text"]) || !same(draft.capInput, ["text"]) : !same(draft.capInput, opts.initial.capInput) || !same(draft.capOutput, opts.initial.capOutput) || draft.supportsImage !== opts.initial.supportsImage);
+    (!opts.initial ? !same(draft.capOutput, ["text"]) || !same(draft.capInput, ["text"]) || !!price : !same(draft.capInput, opts.initial.capInput) || !same(draft.capOutput, opts.initial.capOutput) || draft.supportsImage !== opts.initial.supportsImage || !same(draft.price, opts.initial.price));
   const capabilities = capsChanged ? capsPatch(draft, opts.model?.inheritedCapabilities ?? null) : undefined;
   return {
     body: {

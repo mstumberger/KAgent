@@ -187,6 +187,19 @@ export default function ModelDialog({
           <span className="hint">What the model takes in and gives back. A model that makes images can be the Image model in Defaults; one that makes text and takes text answers chat.</span>
         </div>
 
+        {draft.capOutput.includes("image") && (
+          <div className="md-block md-price" role="group" aria-label="Price" data-field="price" tabIndex={-1} {...described("price")}>
+            <span className="md-label">Price of a picture {model?.details?.imagePrice != null && !draft.price.amount ? <span className="md-tag" title="The provider's own list says it">{`list: ${model.details.imagePrice} USD per image`}</span> : null}</span>
+            <div className="md-price-row">
+              <Dropdown id={`${formId}-price-unit`} ariaLabel="Price per" value={draft.price.unit} options={[{ value: "image", label: "per image" }, { value: "megapixel", label: "per megapixel" }]} onChange={(unit) => update({ ...draft, price: { ...draft.price, unit: unit === "megapixel" ? "megapixel" : "image" } })} />
+              <input type="text" inputMode="decimal" aria-label="Price amount" placeholder="price unknown" value={draft.price.amount} onChange={(e) => update({ ...draft, price: { ...draft.price, amount: e.target.value } })} />
+              <input type="text" aria-label="Price currency" className="md-currency" maxLength={3} value={draft.price.currency} onChange={(e) => update({ ...draft, price: { ...draft.price, currency: e.target.value.toUpperCase() } })} />
+            </div>
+            <span className="hint">What you pay per call. Empty: the price is unknown and a media budget refuses the call; the provider&apos;s list is used while it gives one. Never prefilled: type the price from your provider&apos;s page.</span>
+            {message("price")}
+          </div>
+        )}
+
         <div className="md-advanced">
           <button type="button" className="md-advanced-toggle" aria-expanded={advanced} aria-controls={advancedId} onClick={() => setAdvanced(!advanced)}>
             <svg className={`md-chevron${advanced ? " open" : ""}`} width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -162,6 +162,8 @@ export interface ModelDetails {
   inputPrice?: number;
   outputPrice?: number;
   free: boolean;
+  /** USD per image, when the provider's list says (media.md section 8.1). */
+  imagePrice?: number | null;
   /** A free model that answers only inside its vendor's own client, until a test with the owner's key answered. */
   gated: boolean;
   freeAnswered?: boolean | null;
@@ -204,7 +206,13 @@ export interface Capabilities {
   tools: boolean;
   reasoning: boolean;
 }
-export type CapabilitiesPatch = Partial<Capabilities>;
+/** What a call of an image model costs, as the owner typed it (media.md section 8.1): `amount` is decimal text. */
+export interface MediaPrice {
+  unit: "image" | "megapixel" | "second" | "kchars" | "request";
+  amount: string;
+  currency: string;
+}
+export type CapabilitiesPatch = Partial<Capabilities> & { price?: MediaPrice };
 
 /** What `POST /api/providers` sends: a template with its key, or `custom` with a name, an address and a format. */
 export interface NewProvider {
@@ -269,6 +277,8 @@ export interface Settings {
   fallbackModel?: string;
   visionModel?: string;
   imageModel?: string;
+  /** settings.media (media.md section 8.3): the budgets per currency, the prices of the speech providers. */
+  media?: { budgets?: Record<string, { day?: string | null; month?: string | null }>; speechPrices?: Record<string, MediaPrice> };
   permissionMode: "read-only" | "ask" | "trusted" | "full";
   rules: { tool: string; prefix: string }[];
   /** Tool name -> `allow`, `ask` or `deny`; applied after the mode, before the rules. */

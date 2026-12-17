@@ -6,6 +6,7 @@ import { api } from "../api";
 import { artifactMeta, artifactUrl, saveName, type Artifact, type Marker } from "../artifacts";
 import { useOverlay } from "../router/overlays";
 import Icon from "./Icon";
+import RecipeDialog, { recipeFrom } from "../settings/sections/models/RecipeDialog";
 import { notify } from "./toasts";
 import "./artifact.css";
 
@@ -47,6 +48,7 @@ export default function ArtifactCard({ sessionId, marker }: { sessionId: string 
   const telegram = useLoaded<boolean>("telegram", telegramPaired);
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
+  const [recipe, setRecipe] = useState(false);
   useOverlay(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
@@ -98,6 +100,11 @@ export default function ArtifactCard({ sessionId, marker }: { sessionId: string 
               <Icon name="download" size={14} /> Save
             </a>
           )}
+          {m && m.prompt && m.madeBy.provider !== "upload" && (
+            <button type="button" className="artifact-btn" onClick={() => setRecipe(true)}>
+              Save as recipe
+            </button>
+          )}
           {m && telegram === true && (
             <button type="button" className="artifact-btn" onClick={send} disabled={sending}>
               Send to Telegram
@@ -105,6 +112,16 @@ export default function ArtifactCard({ sessionId, marker }: { sessionId: string 
           )}
         </span>
       </figcaption>
+      {recipe && m?.prompt && (
+        <RecipeDialog
+          initial={recipeFrom(marker.kind === "audio" ? "create_audio" : "create_image", m.prompt, m.width && m.height ? `${m.width}x${m.height}` : undefined)}
+          onClose={() => setRecipe(false)}
+          onSaved={() => {
+            setRecipe(false);
+            notify("Saved as a recipe. It is on the Skills page too.");
+          }}
+        />
+      )}
       {open && src && (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label="Image" onClick={() => setOpen(false)}>
           <img src={src} alt="full size" />

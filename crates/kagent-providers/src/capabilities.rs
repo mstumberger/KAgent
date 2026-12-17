@@ -52,6 +52,10 @@ pub struct CapabilitiesPatch {
     pub tools: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<bool>,
+    /// What a call of the model costs, as the owner typed it (media.md section 8.1): not a capability, but it is the owner's word
+    /// about the model and is saved with the rest of the dialog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<crate::price::Price>,
 }
 
 impl CapabilitiesPatch {

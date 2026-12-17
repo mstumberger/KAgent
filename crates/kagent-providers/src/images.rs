@@ -92,10 +92,31 @@ impl std::fmt::Display for ImageError {
 
 impl std::error::Error for ImageError {}
 
+/// What an answer gave: the pictures, and what the provider said it charged (media.md section 8.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Made {
+    pub items: Vec<Generated>,
+    /// USD in micro-units, when the answer says (`usage.cost`, a number; shape from documentation, not recorded); a missing, negative or
+    /// absurd one is none.
+    pub charged_usd_micro: Option<i64>,
+}
+
 #[async_trait]
 pub trait ImageMaker: Send + Sync {
-    /// New pictures from a prompt, or edits of `request.from`.
-    async fn make(&self, request: ImageRequest) -> Result<Vec<Generated>, ImageError>;
+    /// New pictures from a prompt, or edits of `request.from`, with what was charged when the answer says.
+    async fn make_charged(&self, request: ImageRequest) -> Result<Made, ImageError>;
+
+    /// The pictures only.
+    async fn make(&self, request: ImageRequest) -> Result<Vec<Generated>, ImageError> {
+        Ok(self.make_charged(request).await?.items)
+    }
+}
+
+/// `usage.cost` of an answer in micro-USD: a finite number of 0 to 1 000 000.
+pub fn charged_of(body: &str) -> Option<i64> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let cost = v.pointer("/usage/cost").and_then(Value::as_f64).filter(|c| c.is_finite() && (0.0..=1_000_000.0).contains(c))?;
+    Some((cost * 1_000_000.0).round() as i64)
 }
 
 /// The results of an answer: `data[]` with `b64_json` or `url`. FIXTURES are from documentation, not recorded.
@@ -185,7 +206,7 @@ fn extension(mime: &str) -> &'static str {
 
 #[async_trait]
 impl ImageMaker for OpenAiImages {
-    async fn make(&self, request: ImageRequest) -> Result<Vec<Generated>, ImageError> {
+    async fn make_charged(&self, request: ImageRequest) -> Result<Made, ImageError> {
         let builder = match &request.from {
             None => self.post("/images/generations").json(&generation_body(&request)),
             Some((bytes, mime)) => {
@@ -204,7 +225,7 @@ impl ImageMaker for OpenAiImages {
         if !(200..300).contains(&status) {
             return Err(ImageError::from_status(status, &text));
         }
-        parse_answer(&text)
+        Ok(Made { items: parse_answer(&text)?, charged_usd_micro: charged_of(&text) })
     }
 }
 

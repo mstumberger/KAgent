@@ -214,6 +214,10 @@ fn change_model(catalog: &BuiltinCatalog, provider: &mut ProviderEntry, change: 
         after.roles_pinned = true;
     }
     if let Some(caps) = &change.capabilities {
+        // What a model costs is for the media tools: an image model's price is per image or per megapixel (media.md section 8.1).
+        if let Some(price) = caps.price.as_ref().filter(|p| !p.fits("create_image")) {
+            return Err(Refused::Invalid(format!("models: '{}': a price of an image model is per image or per megapixel, not per {:?}", change.id, price.unit).to_lowercase()));
+        }
         after.capabilities = caps.clone().normalised();
     }
     if change.roles.is_some() || change.capabilities.is_some() {

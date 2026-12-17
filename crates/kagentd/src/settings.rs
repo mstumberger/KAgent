@@ -286,6 +286,16 @@ impl Settings {
                 }
             }
         }
+        // `{"media": {"budgets": {"EUR": null}}}` removes that currency's budget, and the same for a speech price (media.md section 8.3).
+        for map in ["budgets", "speechPrices"] {
+            if let Some(held) = merged.get_mut("media").and_then(|r| r.get_mut(map)).and_then(Value::as_object_mut) {
+                for (name, value) in patch.get("media").and_then(|r| r.get(map)).and_then(Value::as_object).into_iter().flatten() {
+                    if value.is_null() {
+                        held.remove(name);
+                    }
+                }
+            }
+        }
         if let Value::Object(m) = &mut merged {
             m.remove("schemaVersion");
         }
@@ -350,6 +360,7 @@ impl Settings {
         self.section::<crate::tracker::settings::TrackerSection>("tracker")?.validate()?;
         self.section::<crate::markets::MarketsSection>("markets")?.validate()?;
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
+        self.section::<crate::media::settings::MediaSection>("media")?.validate()?;
         self.section::<crate::local_models::settings::ModelsSection>("models")?.validate()?;
         self.section::<crate::health_weekly::HealthSection>("health")?.validate()?;
         self.section::<crate::footprint_settings::FootprintSection>("footprint")?.validate()?;
