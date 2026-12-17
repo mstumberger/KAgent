@@ -4662,3 +4662,29 @@ and `Stream` (`session.rs`), `Limits.relist_gap`, `changeStream` in `GET /api/mc
   `test-mcp-import-web.py` 130 -> 166, `test-mcp-remote-web.py` 70 -> 88 (both dark, light and narrow dark, on a fresh build); `test-shell-web.py` 128 of 128 on the final fresh build (an earlier run of the same tree was 127 of 128: the known native "Sort by" select on the Local models page, `Find.tsx`, which this work does not touch).
 - **Not verified**: any real MCP server (the change stream was run only against the fake on loopback; no real server's event ids, replay or `404` behaviour was seen), any real agent's configuration (the fixtures are invented, from the shape
   `mcpServers` and `projects` known from documentation, not recorded), the two new routes against a running daemon (the functions and the table walk are tested; the pages use the mock), a `${VAR:-default}` as Claude Code really writes it.
+### 2026-12-04 - The shell follow-ups: the Sort by select, 2560 px, several conversations, `archive` and `move` of the `sessions` tool (`specs/shell.md` sections 3, 5.1, 8.1; `specs/tools.md` section 15; second checkout `v0.0.3-b`)
+
+Code: `Find.tsx` (the themed `Select`), `scripts/shell_matrix_lib.py` (settle, the Local models view, 2560 and `stretch`), `web/src/components/sidebar/{selection,bulk}.ts`, `SelectionBar.tsx`, `SessionList.tsx`, `SessionRow.tsx`, `convo.ts`
+(`deleteManyWithUndo`), `crates/kagent-core/src/tools/sessions_edit.rs` (`SessionsAccess`, `check_folder`, `change`), `Agent::family_running`.
+
+- **Why the select was seen only sometimes** (not a race, as the brief guessed): the Find card is drawn only when Ollama answers "running", and the matrix never fixed that answer. With nothing mocked, the request goes to the real
+  daemon of the test, which probes the real Ollama on 127.0.0.1:11434 (up on this machine), or, when port 7878 is busy (the owner's daemon, or another checkout's verification run), to the stand-in, which says "not running" and draws
+  no Find card. So the page, and its select, depended on the machine and on who held port 7878. The matrix now gives the page a view with Ollama running (`data()["local"]`) and waits until the page is settled (no request on its way and
+  none ended in 400 ms, then three equal layouts). Shown: the build with only the suite change (old `<select>`) gave 6 findings (2 themes x 3 sizes) in each of 3 runs; with the dropdown 0.
+  The other native selects of the tree (`Jira.tsx`, `StepCard.tsx`, `NewRun.tsx`, `RunPage.tsx`, `Coders.tsx`) are on pages the matrix does not open; they were not changed (not asked).
+- **2560 px**: the six old kinds found nothing; looking at the screenshots gave a seventh kind, `stretch`, which found 12 (tickets' filter and "Add to ..." fields at 1309 and 1560 px, the Changes description at 1600 px); fixed with a `max-width`
+  (640 px for a field, `100ch` for a page header's description). Table in `shell.md` section 8.1.
+- **Multi-select**: its own store (`selection.ts`, `useSyncExternalStore`), so a click renders only the list, its rows and the bar. A range is made from the drawn order, not the DOM. **The sidebar list is not windowed** (the windowing of
+  `ui-performance.md` section 4 is the transcript's), so the only rows not in the DOM are those of a closed folder; the decision is that a closed folder is not in a range and that a row no longer drawn leaves the selection. The test
+  "a range that spans rows not in the DOM" is therefore the range over a closed folder and the range over 46 rows (most scrolled out of view). `scripts/test-perf-web.py` 39 of 39.
+- **Decisions taken (defaults, the owner may overrule):** (1) a plain click ends the selection and opens the row. (2) Skips: running, or an approval waiting (single delete only checked running; an approval implies a running turn, so the sets
+  are the same, the second is named for the notice); archived rows are skipped by Move, already-there rows too. (3) The skipped rows stay selected, the done ones leave it. (4) One notice for Move and Archive, the Undo toast for Delete plus a
+  separate notice for the skipped. (5) Selection ends on a new query, a changed Projects/Recent view. (6) The new suite is `scripts/test-multiselect-web.py` and not an extension of the shell or sidebar suite (both are over 400 lines).
+  (7) `sessions archive|move` are assessed as `export` (mutating, workspace, low, no approval): they are reversible changes of the owner's own list. They are allowed for origins `chat` and `voice` only; `session` is required (no default to the
+  current conversation); a conversation or a subagent of it with a turn running is refused; `move` refuses an archived conversation and every folder `PUT .../project` refuses (`check_folder` is now the one rule, the route calls it).
+  The tool gets the agent through `SessionsAccess` (as the todo tools do); without it (the registry of the tests) both actions refuse. No delete and no unarchive for the agent.
+- **The agent API and the MCP server**: `sessions` is in `NEVER` (`agent_api/allow.rs`) and every tool of an MCP server is refused, so neither surface gets the two actions; nothing was added there.
+- **Counts**: `cargo test --workspace --no-fail-fast` (`-D warnings`) 2868 passed, 0 failed before -> 2874 passed, 0 failed after (6 new tests of the tool); `cargo check --release -p kagentd` clean; `tsc --noEmit` clean;
+  `test-shell-web.py` 128 of 128 (three runs in a row at the end), `test-sidebar-web.py` 174 of 174, `test-perf-web.py` 39 of 39, `test-loop-web.py` 167 of 167, `test-multiselect-web.py` 65 of 65 (new), all on a fresh build.
+- **Not verified**: the real window (WebKitGTK) with a real mouse and the real 10 s; Ollama off or on is no longer part of the matrix, so the page's "not running" card is measured only in the Local models suites; the agent calling the two
+  actions in a real turn (the tool is tested directly, not through a model).

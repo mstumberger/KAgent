@@ -1,6 +1,6 @@
 //! `sessions` tool (docs/specs/tools.md section 15): the conversation history KAgent
 //! keeps (chat and voice, with tool calls): list, read one as a transcript, or export
-//! it to a Markdown file the user can share.
+//! it to a Markdown file the user can share. `archive` and `move` change another conversation of the owner (`sessions_edit.rs`).
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -9,25 +9,34 @@ use crate::protocol::{Message, Role};
 use crate::session::SessionStore;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
+pub use super::sessions_edit::SessionsAccess;
+
 pub struct Sessions {
     contract: ToolContract,
     store: SessionStore,
+    access: SessionsAccess,
 }
 
 impl Sessions {
     pub fn new(dir: std::path::PathBuf) -> anyhow::Result<Self> {
         let mut contract = ToolContract::read_only(
             "sessions",
-            "KAgent's saved conversations (chat and voice, including tool calls). list: recent sessions; read: one session as a transcript (session id, or omit for the current one); export: write it as Markdown to ~/Documents/KAgent/<title>.md (or `path` under your home) and return the path.",
+            "KAgent's saved conversations (chat and voice, including tool calls). list: recent sessions; read: one session as a transcript (session id, or omit for the current one); export: write it as Markdown to ~/Documents/KAgent/<title>.md (or `path` under your home) and return the path; archive: put another conversation of the owner away (`session` is required); move: set its folder (`session` and `path`, a folder or empty for none). Neither touches a conversation that is running or one that is not the owner's own, and there is no delete.",
             json!({"type":"object","required":["action"],"properties":{
-                "action":{"type":"string","enum":["list","read","export"]},
+                "action":{"type":"string","enum":["list","read","export","archive","move"]},
                 "session":{"type":"string"},
                 "path":{"type":"string"}
             }}),
         )
         .mutating(SideEffect::Workspace, Risk::Low);
-        contract.needs_approval = false; // export writes a new file in the user's documents
-        Ok(Self { contract, store: SessionStore::new(dir)? })
+        contract.needs_approval = false; // export writes a new file in the user's documents; archive and move are reversible changes of the owner's own list (tools.md section 15)
+        Ok(Self { contract, store: SessionStore::new(dir)?, access: SessionsAccess::default() })
+    }
+
+    /// The tool that can archive and move: `access` is attached to the agent once it exists.
+    pub fn with_access(mut self, access: SessionsAccess) -> Self {
+        self.access = access;
+        self
     }
 }
 
@@ -98,7 +107,7 @@ impl Tool for Sessions {
     fn assess(&self, input: &Value) -> CallAssessment {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
         let a = CallAssessment::from_contract(&self.contract, format!("sessions {action}"), format!("sessions {action}"));
-        if action == "export" { a } else { a.as_read_only() }
+        if matches!(action, "export" | "archive" | "move") { a } else { a.as_read_only() }
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
@@ -106,6 +115,9 @@ impl Tool for Sessions {
         if action == "list" {
             let rows = metas.iter().take(30).map(|m| format!("{}  {}  {} messages  \"{}\"", m.id, m.updated_at.format("%Y-%m-%d %H:%M"), m.message_count, m.title)).collect::<Vec<_>>().join("\n");
             return Ok(ToolOutput::ok(format!("{rows}\n{}", crate::util::more_note(metas.len(), 30, "session_search finds an older conversation by its words")).trim_end().to_string()));
+        }
+        if matches!(action, "archive" | "move") {
+            return super::sessions_edit::change(&self.access, action, &input, &metas).await;
         }
         let wanted = input.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| ctx.session_id.clone());
         let Some(meta) = metas.iter().find(|m| m.id == wanted || m.id.starts_with(&wanted)) else {
@@ -129,7 +141,7 @@ impl Tool for Sessions {
                 tokio::fs::write(&path, &text).await?;
                 Ok(ToolOutput::ok(format!("exported to {}", path.display())))
             }
-            _ => Ok(ToolOutput::error("action must be list, read or export")),
+            _ => Ok(ToolOutput::error("action must be list, read, export, archive or move")),
         }
     }
 }

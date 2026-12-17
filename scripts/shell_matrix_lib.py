@@ -3,7 +3,7 @@ with the facts measured in the page. Used by shell-matrix.py (screenshots and th
 import asyncio, json, os
 import picker_web_lib as lib
 
-SIZES = [(1920, 1080), (1200, 820), (700, 500)]
+SIZES = [(2560, 1440), (1920, 1080), (1200, 820), (700, 500)]
 WIDGET = (340, 460)
 KA = "/home/me/code/kagent"
 
@@ -37,11 +37,15 @@ def data():
     sessions = {"s1": {"title": "Free the disk", "updatedAt": "2026-11-28T08:00:00Z", "project": KA}, "s2": {"title": "Unit tests for the loop", "updatedAt": "2026-11-28T07:00:00Z", "project": KA},
                 "ab12": {"title": "A conversation with a hex id", "updatedAt": "2026-11-26T07:00:00Z"},
                 "s3": {"title": "Why is the fan loud and what can be done about it in the long run", "updatedAt": "2026-11-27T07:00:00Z"}}
-    return dict(sessions=sessions, dirs=[KA], messages=messages, runs=runs, workflows=workflows, tickets=tickets, ticket_projects=projects, changes=changes, alerts=2,
+    # The Local models page asks the daemon about Ollama: without this view the answer is the real machine's (a test daemon probing
+    # 127.0.0.1:11434) or, when port 7878 is busy, the stand-in's "not running", so the Find card (and its Sort by control) was on the page
+    # in one run and not in the next. Ollama is up here, with nothing installed: the page is the same on every machine.
+    local = {"ollama": {"reachable": True, "version": "0.9.0", "baseUrl": "http://127.0.0.1:11434"}, "gpu": None, "ramTotalMb": 32000, "installed": [], "recommended": [], "pulls": []}
+    return dict(local=local, sessions=sessions, dirs=[KA], messages=messages, runs=runs, workflows=workflows, tickets=tickets, ticket_projects=projects, changes=changes, alerts=2,
                 projects=[{"path": KA, "name": "kagent", "agentsMd": True}])
 
 
-# Measured in the page at its current size: a list of {kind, at, detail}. Kinds are the six findings of shell.md section 3.
+# Measured in the page at its current size: a list of {kind, at, detail}. Kinds are the seven findings of shell.md section 3.
 MEASURE = r"""(() => {
   const out = [], seen = new Set();
   const vw = innerWidth, de = document.documentElement;
@@ -76,6 +80,15 @@ MEASURE = r"""(() => {
       for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) if (scrolls(n, axis) && n !== document.body) { add('nested-scroll', el, `${axis} scroller in ${name(n)}`); break; }
     }
   }
+  // A column that stretches: on a very wide window a paragraph, a list item or a text field is not wider than a line can be read
+  // (1000 px). Code and tables scroll inside their card and are not counted; neither is a heading, which only names its card.
+  if (vw >= 2000) {
+    for (const el of document.querySelectorAll('main p, main li, main textarea, main input[type=text], main input[type=search], main input:not([type])')) {
+      if (!shown(el) || el.closest('pre, table, .scroll-x, .sr-only')) continue;
+      const w = el.getBoundingClientRect().width;
+      if (w > 1000) add('stretch', el, `${Math.round(w)} px wide: a line this long is not read, cap it`);
+    }
+  }
   // The main column: how much of the area beside the sidebar the content of the page uses.
   const view = document.querySelector('.settings-detail') || document.querySelector('main .view'); const host = view && view.matches('.settings-detail') ? view : document.querySelector('main');
   if (view && host && !document.querySelector('.widget')) {
@@ -97,15 +110,32 @@ MEASURE = r"""(() => {
 
 STABLE = "new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(document.documentElement.scrollWidth + 'x' + document.documentElement.scrollHeight + ':' + document.querySelectorAll('*').length))))"
 
+# Counts the page's own requests, from before its first script: a page whose controls come after an answer (the Local models page
+# draws its cards when the machine, the library and the downloads have been read) is not measured while one is on its way.
+NET_INIT = """(() => { const w = window; w.__net = { pending: 0, last: performance.now() }; const f = w.fetch.bind(w);
+  w.fetch = (...a) => { w.__net.pending++; w.__net.last = performance.now(); const done = () => { w.__net.pending--; w.__net.last = performance.now(); };
+    return f(...a).then((r) => { r.clone().arrayBuffer().then(done, done); return r; }, (e) => { done(); throw e; }); }; })();"""
+QUIET_MS = 400
+IDLE = f"!window.__net || (window.__net.pending === 0 && performance.now() - window.__net.last > {QUIET_MS})"
+
 
 async def settle(page):
-    """The layout is the same on two reads in a row (the page is done reacting to the new size)."""
-    last = None
-    for _ in range(30):
+    """The page is settled: no request is on its way and none ended in the last 400 ms, and the layout is the same on three reads in a
+    row. A page that came to rest early is not scanned before its answers are drawn (the matrix once found a select on the Local models page only
+    when the mock answered first)."""
+    for _ in range(100):
+        if await page.js(IDLE):
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise RuntimeError("the page never went quiet: a request is still on its way")
+    last, same = None, 0
+    for _ in range(40):
         now = await page.js(STABLE)
-        if now == last:
-            return
+        same = same + 1 if now == last else 0
         last = now
+        if same >= 2:
+            return
         await asyncio.sleep(0.08)
 
 
@@ -115,7 +145,7 @@ async def measure(page):
 
 
 async def open_page(env, theme, hash, query="", **cfg):
-    await env.open(theme, query=query, hash=hash, **{**data(), **cfg})
+    await env.open(theme, query=query, hash=hash, init=NET_INIT, **{**data(), **cfg})
     await asyncio.sleep(0.3)
 
 
