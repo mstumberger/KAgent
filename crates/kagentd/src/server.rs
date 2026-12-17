@@ -443,6 +443,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/agent-tokens/{id}", put(crate::agent_api::owner::put).delete(crate::agent_api::owner::delete))
         // The allow list of commands (allow-list.md section 6): the owner's routes, with the store as their state.
         .merge(crate::allow_list::http::routes(state.allow_list.clone()))
+        .merge(crate::net::guard::http::routes(state.net.clone()))
+        .merge(crate::net::guard::http_owner::routes(state.net.clone()))
         // A path under /api that matches no route is a 404 of the API, never the page (shell.md section 7).
         .fallback(api_not_found);
     let api_routes = guard_api(api_routes, Arc::new(state.token.clone()));

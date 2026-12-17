@@ -41,6 +41,8 @@ export function parsePath(pathname: string): Place | null {
   if (head === "settings") return place("settings", { section: x, id: y });
   if (head === "tickets") return b === undefined ? place("tickets", { id: x }) : null;
   if (head === "runs") return place("runs", { id: x, sub: y });
+  // The router form was a card of Security: its old addresses open its page in Settings.
+  if (head === "security" && b === undefined && (x === "network" || x === "router")) return place("settings", { section: "network" });
   // `/providers` and `/tools` were tabs before the settings screen: their pages are settings pages.
   const target = parts.length === 1 ? resolveView(head) : null;
   if (!target) return null;
@@ -67,6 +69,7 @@ export function buildPath(p: Place): string {
 
 /** The place of an old link: `#view=..&section=..&session=..` (KRunner and `ui show` still make them). `null` when it names nothing. */
 export function fromLegacy(view: string | null, section: string | null, session: string | null): Place | null {
+  if (view === "security" && (section === "network" || section === "router")) return place("settings", { section: "network" });
   const target = view ? resolveView(view, section) : null;
   if (target) return place(target.view, { section: target.section, session: target.view === "chat" ? session : null });
   return session ? place("chat", { session }) : null;

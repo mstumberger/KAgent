@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::clean;
 use crate::sections::SectionError;
 use crate::settings::Settings;
 
@@ -31,15 +32,113 @@ impl Default for BlockingConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The rule ids of network-guard.md section 10: what `detection.disabled` may name.
+pub const RULE_IDS: [&str; 5] = ["guard-mining-port", "guard-pool-dns", "guard-upload-new-dest", "guard-block-leak", "guard-containment-missing"];
+/// The curated mining-pool names (section 10); a name with a label `stratum` matches too, always.
+pub const DEFAULT_POOLS: [&str; 10] = ["nicehash.com", "minergate.com", "nanopool.org", "supportxmr.com", "moneroocean.stream", "hashvault.pro", "f2pool.com", "antpool.com", "slushpool.com", "xmrpool.eu"];
+pub const MAX_PORTS: usize = 64;
+pub const MAX_POOLS: usize = 500;
+
+/// `netguard.detection` (section 9). Ports are numbers so that 70000 is refused with a reason on load, not by the parser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct DetectionConfig {
+    pub mining_ports: Vec<u32>,
+    pub pool_domains: Vec<String>,
+    /// Spelled `uploadMiB` in the file (config.md), which `rename_all` would make `uploadMib`.
+    #[serde(rename = "uploadMiB")]
+    pub upload_mib: u32,
+    pub disabled: Vec<String>,
+}
+
+impl Default for DetectionConfig {
+    fn default() -> Self {
+        Self { mining_ports: vec![3333, 4444, 14433, 14444, 45560], pool_domains: DEFAULT_POOLS.iter().map(|s| s.to_string()).collect(), upload_mib: 100, disabled: vec![] }
+    }
+}
+
+/// A pool name: letters, digits, `-` and `.`, labels not empty, at most 253 characters.
+pub fn valid_name(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 253 && n.split('.').all(|l| !l.is_empty() && l.len() <= 63 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+}
+
+impl DetectionConfig {
+    fn check(&self) -> Result<(), String> {
+        if self.mining_ports.len() > MAX_PORTS || self.mining_ports.iter().any(|p| !(1..=65535).contains(p)) {
+            return Err(format!("detection.miningPorts is at most {MAX_PORTS} ports, each 1 to 65535"));
+        }
+        if self.pool_domains.len() > MAX_POOLS || self.pool_domains.iter().any(|n| !valid_name(n)) {
+            return Err(format!("detection.poolDomains is at most {MAX_POOLS} names of letters, digits, '-' and '.'"));
+        }
+        if !(10..=100_000).contains(&self.upload_mib) {
+            return Err("detection.uploadMiB is 10 to 100000".into());
+        }
+        if let Some(bad) = self.disabled.iter().find(|r| !RULE_IDS.contains(&r.as_str())) {
+            return Err(format!("detection.disabled names rules of network-guard.md section 10, not '{}'", clean::line(bad, 40)));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct RetentionDays {
+    pub names: u32,
+}
+
+impl Default for RetentionDays {
+    fn default() -> Self {
+        Self { names: 7 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct NetguardSection {
     pub blocking: BlockingConfig,
+    /// The detection rules on or off (section 9).
+    pub enabled: bool,
+    pub detection: DetectionConfig,
+    pub retention_days: RetentionDays,
+}
+
+impl Default for NetguardSection {
+    fn default() -> Self {
+        Self { blocking: BlockingConfig::default(), enabled: true, detection: DetectionConfig::default(), retention_days: RetentionDays::default() }
+    }
 }
 
 impl NetguardSection {
     pub fn validate(&self) -> Result<(), SectionError> {
-        self.blocking.check().map_err(|message| SectionError::Invalid { key: "netguard".into(), message })
+        let invalid = |message| SectionError::Invalid { key: "netguard".into(), message };
+        self.blocking.check().map_err(invalid)?;
+        self.detection.check().map_err(invalid)?;
+        if !(1..=30).contains(&self.retention_days.names) {
+            return Err(invalid("retentionDays.names is 1 to 30".into()));
+        }
+        Ok(())
+    }
+}
+
+/// What the detection rules run with: `netguard.enabled`, `detection`, and how long names are kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detect {
+    pub enabled: bool,
+    pub cfg: DetectionConfig,
+    pub names_days: u32,
+}
+
+impl Default for Detect {
+    fn default() -> Self {
+        Self { enabled: true, cfg: DetectionConfig::default(), names_days: 7 }
+    }
+}
+
+/// The detection settings. A section that does not validate counts as the defaults (the loader refuses it anyway).
+pub fn detect(s: &Settings) -> Detect {
+    match s.section::<NetguardSection>("netguard") {
+        Ok(n) if n.validate().is_ok() => Detect { enabled: n.enabled, cfg: n.detection, names_days: n.retention_days.names },
+        _ => Detect::default(),
     }
 }
 
@@ -115,5 +214,31 @@ mod tests {
             assert!(s.patch(bad.clone()).is_err(), "{bad}");
         }
         assert!(s.patch(json!({"netguard": {"blocking": {"maxDays": 30, "maxEntries": 1000}}})).is_ok());
+    }
+
+    #[test]
+    fn detection_keys_have_defaults_limits_and_consumers() {
+        assert_eq!(detect(&Settings::defaults()), Detect::default());
+        assert!(detect(&Settings::defaults()).enabled);
+        let s = with(json!({"netguard": {"enabled": false, "detection": {"miningPorts": [1234], "poolDomains": ["pool.example"], "uploadMiB": 10, "disabled": ["guard-block-leak"]}, "retentionDays": {"names": 3}}}));
+        let d = detect(&s);
+        assert_eq!((d.enabled, d.cfg.mining_ports.clone(), d.cfg.pool_domains.clone(), d.cfg.upload_mib, d.cfg.disabled.clone(), d.names_days), (false, vec![1234], vec!["pool.example".to_string()], 10, vec!["guard-block-leak".to_string()], 3));
+        let mut s = Settings::defaults();
+        for bad in [
+            json!({"netguard": {"detection": {"miningPorts": [3333, 70000]}}}),
+            json!({"netguard": {"detection": {"miningPorts": [0]}}}),
+            json!({"netguard": {"detection": {"miningPorts": (1..=65).collect::<Vec<u32>>()}}}),
+            json!({"netguard": {"detection": {"poolDomains": ["bad name.example"]}}}),
+            json!({"netguard": {"detection": {"poolDomains": ["a..b"]}}}),
+            json!({"netguard": {"detection": {"uploadMiB": 9}}}),
+            json!({"netguard": {"detection": {"uploadMiB": 100001}}}),
+            json!({"netguard": {"detection": {"disabled": ["guard-nope"]}}}),
+            json!({"netguard": {"detection": {"keywords": ["coin"]}}}),
+            json!({"netguard": {"retentionDays": {"names": 0}}}),
+            json!({"netguard": {"retentionDays": {"names": 31}}}),
+        ] {
+            assert!(s.patch(bad.clone()).is_err(), "{bad}");
+        }
+        assert!(s.patch(json!({"netguard": {"detection": {"miningPorts": [65535], "uploadMiB": 100000}, "retentionDays": {"names": 30}}})).is_ok());
     }
 }

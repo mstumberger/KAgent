@@ -37,7 +37,7 @@ fn ro(name: &str, desc: &str, schema: Value) -> ToolContract {
 
 pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
     let mk = |contract: ToolContract| Arc::new(RouterTool { contract, net: net.clone() }) as Arc<dyn Tool>;
-    vec![
+    let mut tools = vec![
         mk(ro("router_status", "MikroTik router: model, version, uptime, CPU, memory, interfaces with traffic counters, connection count.", json!({"type":"object","properties":{}}))),
         mk(ro("lan_devices", "Devices on the LAN (router DHCP leases + ARP) with first/last seen from KAgent's history.", json!({"type":"object","properties":{}}))),
         mk(ro("router_log", "Recent router log lines (logins, DHCP, firewall), optional text filter.", json!({"type":"object","properties":{"grep":{"type":"string"},"limit":{"type":"integer"}}}))),
@@ -47,7 +47,12 @@ pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
             .mutating(SideEffect::Network, Risk::High)),
         mk(ro("router_unblock_ip", "Remove KAgent's block of an IP from the router block list (entries KAgent did not make are left). Always asks.", json!({"type":"object","required":["address"],"properties":{"address":{"type":"string"}}}))
             .mutating(SideEffect::Network, Risk::Medium)),
-    ]
+    ];
+    // The read-only tools of the group `network` (network-guard.md section 11).
+    tools.extend(super::guard::tools::all(net.clone()));
+    // The owner's containment tools of the same group (section 21.6): they ask with a card and are refused while blocking is off.
+    tools.extend(super::guard::qtools::all(net.clone()));
+    tools
 }
 
 #[async_trait]
@@ -133,7 +138,7 @@ impl Tool for RouterTool {
                     Some(Value::String(t)) => Some(t.clone()),
                     Some(_) => return Ok(refused("timeout must be text like 90m or 1d; use minutes for a number")),
                 };
-                let req = BlockRequest { address: s("address"), minutes, timeout, reason };
+                let req = BlockRequest { address: s("address"), minutes, timeout, reason, alert_id: None };
                 match actions::block(net, &req, &who(&ctx)).await {
                     Ok(d) if d.ok => Ok(ToolOutput::ok(d.text)),
                     Ok(d) => Ok(ToolOutput::error(d.text)),

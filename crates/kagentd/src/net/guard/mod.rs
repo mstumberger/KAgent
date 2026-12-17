@@ -4,10 +4,25 @@
 
 pub mod actions;
 pub mod clean;
+pub mod conns;
+pub mod contain;
+pub mod detect;
+pub mod dnsnames;
+pub mod http;
+pub mod http_owner;
+pub mod qtools;
 pub mod limits;
+pub mod owner;
+pub mod procs;
+pub mod quarantine;
+pub mod rates;
+pub mod reconcile;
 pub mod registry;
+pub mod rules;
 pub mod settings;
 pub mod targets;
+pub mod tools;
+pub mod view;
 
 #[cfg(test)]
 pub mod fake;
@@ -17,6 +32,14 @@ mod tests;
 mod tests_actions;
 #[cfg(test)]
 mod tests_closed;
+#[cfg(test)]
+mod tests_live;
+#[cfg(test)]
+mod tests_names;
+#[cfg(test)]
+mod tests_owner;
+#[cfg(test)]
+mod tests_rules;
 #[cfg(test)]
 mod tests_text;
 #[cfg(test)]
@@ -32,21 +55,35 @@ use kagent_core::journal::ChangeJournal;
 use serde_json::Value;
 
 use super::mikrotik::Router;
+use dnsnames::NameStore;
 use registry::Registry;
-use settings::BlockingConfig;
+use settings::{BlockingConfig, Detect};
 use targets::{Facts, Prefix};
 
 /// The list KAgent blocks addresses in; the owner's raw rule drops it (network-guard.md section 18).
 pub const BLOCK_LIST: &str = "kagent-block";
+/// The list of quarantined devices (network-guard.md section 15.1, 21.2).
+pub const QUARANTINE_LIST: &str = "kagent-quarantine";
 
 pub struct Guard {
     cfg: RwLock<BlockingConfig>,
     pub registry: Option<Registry>,
+    /// The router's DNS cache names per remote address (N2).
+    pub names: Option<NameStore>,
+    /// The last interface read, for the rates (N3).
+    pub rates: rates::Last,
+    /// `/proc`, where this PC's sockets and their owners are read (a test folder in tests).
+    pub proc_root: RwLock<std::path::PathBuf>,
+    detect: RwLock<Detect>,
     /// The change journal and the audit log every router change is written to (S-10), attached at start.
     journal: RwLock<Option<Arc<ChangeJournal>>>,
     audit: RwLock<Option<Arc<AuditLog>>>,
     /// One block at a time, from the first check to the registry row: the caps and the duplicate check cannot race (`actions::block`).
     pub block_lock: tokio::sync::Mutex<()>,
+    /// Entries of KAgent's lists that KAgent did not make, as the last reconcile saw them (section 21.4).
+    pub unknown: RwLock<Vec<Value>>,
+    /// Until when the detection rules are paused (unix seconds, 0 for not paused; section 21.1).
+    pub pause_until: std::sync::atomic::AtomicI64,
     /// This PC's addresses and resolvers in tests (the real ones are read from `/proc` and `/etc`).
     #[cfg(test)]
     pub local: std::sync::Mutex<Option<(Vec<IpAddr>, Vec<IpAddr>)>>,
@@ -60,6 +97,8 @@ pub struct BlockRequest {
     /// The older RouterOS duration (`90m`), accepted for one release.
     pub timeout: Option<String>,
     pub reason: String,
+    /// The alert the owner clicked, kept in the registry and the audit record.
+    pub alert_id: Option<String>,
 }
 
 /// A block that passed every check before the request: what is sent.
@@ -78,9 +117,15 @@ impl Guard {
         Self {
             cfg: RwLock::new(BlockingConfig::default()),
             registry,
+            names: NameStore::open(&data_dir.join("net.sqlite")).map_err(|e| tracing::warn!("network guard names: {e:#}")).ok(),
+            rates: Default::default(),
+            proc_root: RwLock::new("/proc".into()),
+            detect: Default::default(),
             journal: Default::default(),
             audit: Default::default(),
             block_lock: Default::default(),
+            unknown: Default::default(),
+            pause_until: Default::default(),
             #[cfg(test)]
             local: Default::default(),
         }
@@ -93,6 +138,15 @@ impl Guard {
 
     pub fn config(&self) -> BlockingConfig {
         self.cfg.read().unwrap().clone()
+    }
+
+    /// The detection settings (`netguard.enabled`, `detection`, `retentionDays.names`), at start and after every change.
+    pub fn set_detect(&self, d: Detect) {
+        *self.detect.write().unwrap() = d;
+    }
+
+    pub fn detect(&self) -> Detect {
+        self.detect.read().unwrap().clone()
     }
 
     pub fn attach(&self, journal: Arc<ChangeJournal>, audit: Arc<AuditLog>) {
@@ -108,7 +162,7 @@ impl Guard {
         self.audit.read().unwrap().clone()
     }
 
-    fn local(&self) -> Result<(Vec<IpAddr>, Vec<IpAddr>), String> {
+    pub(super) fn local(&self) -> Result<(Vec<IpAddr>, Vec<IpAddr>), String> {
         #[cfg(test)]
         if let Some(l) = self.local.lock().unwrap().clone() {
             return Ok(l);
@@ -142,7 +196,7 @@ impl Guard {
     }
 
     /// The never-block set's facts (section 4.2), read at every block. A failed read refuses the block: fail closed.
-    async fn facts(&self, router: &Router, registry: &Registry) -> Result<Facts, String> {
+    pub(super) async fn facts(&self, router: &Router, registry: &Registry) -> Result<Facts, String> {
         let unread = |e: anyhow::Error| format!("could not read the router's own addresses, gateways and DNS servers ({e:#}), so the never-block check cannot run; nothing was sent");
         let addresses = router.get("/ip/address").await.map_err(unread)?;
         let routes = router.get("/ip/route").await.map_err(unread)?;

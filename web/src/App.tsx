@@ -24,6 +24,7 @@ import Overlay from "./views/Overlay";
 import Alerts from "./views/Alerts";
 import Changes from "./views/Changes";
 import Security from "./views/Security";
+import Network from "./views/Network";
 import Tasks from "./views/Tasks";
 import Tickets from "./views/Tickets";
 import Time from "./views/Time";
@@ -209,6 +210,7 @@ export default function App() {
         {s.view === "alerts" && <Alerts />}
         {s.view === "changes" && <Changes />}
         {s.view === "security" && <Security />}
+        {s.view === "network" && <Network />}
         {s.view === "settings" && <SettingsPage />}
         {s.view === "system" && <System />}
         </ErrorBoundary>

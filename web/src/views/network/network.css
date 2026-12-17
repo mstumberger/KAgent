@@ -1,0 +1,77 @@
+/* The Network view and Settings -> Network (ui-settings.md section 23). Colours are the skin's tokens only. */
+.network { display: flex; flex-direction: column; gap: 12px; }
+.net-card { min-width: 0; }
+.net-card h3 { margin: 0 0 6px; }
+.net-card h4 { margin: 6px 0 4px; font-size: 13px; }
+.net-state { margin: 6px 0; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); overflow-wrap: anywhere; }
+.net-state.warn { border-color: var(--warn); }
+.net-state.bad { border-color: var(--danger); }
+.net-state .row { margin-top: 8px; }
+.net-why { margin-top: 4px; color: var(--muted); font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.net-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.net-stat { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; min-width: 0; overflow-wrap: anywhere; }
+.net-stat.ok b { color: var(--ok); }
+.net-stat.warn b { color: var(--warn); }
+.net-stat.bad b { color: var(--danger); }
+.net-stat-label { font-size: 12px; color: var(--muted); }
+.net-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.net-pick { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.net-pick > span { flex: none; }
+.net-list { list-style: none; margin: 0; padding: 0; }
+.net-list li { display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; min-width: 0; }
+.net-list.tight li { padding: 3px 0; }
+.net-title { font-weight: 600; min-width: 0; }
+.net-evidence { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.net-sev { padding: 0 6px; border-radius: 8px; border: 1px solid var(--border); font-size: 11px; text-transform: uppercase; }
+.net-sev.high { border-color: var(--danger); color: var(--danger); }
+.net-sev.review { border-color: var(--warn); color: var(--warn); }
+.net-grid { display: flex; flex-direction: column; min-width: 0; }
+.net-grid-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 5px 0; border-top: 1px solid var(--border); }
+.net-grid-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.net-grid-row.head { color: var(--muted); font-size: 12px; border-top: 0; }
+.net-grid.ifaces .net-grid-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr); }
+.net-grid.blocks .net-grid-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, .7fr) minmax(0, .9fr) minmax(0, 1fr); }
+.net-grid.devices .net-grid-row { grid-template-columns: minmax(0, 1.4fr) minmax(0, .9fr) minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, .8fr) minmax(0, 1.4fr); }
+.net-grid-row.ended { color: var(--muted); }
+.net-grid-row > span.net-actions { overflow: visible; white-space: normal; }
+.net-grid.top .net-grid-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, .8fr); }
+.net-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.net-one { min-width: 0; }
+.cn-table { display: flex; flex-direction: column; min-width: 0; }
+.cn-scroll { overflow-y: auto; overflow-x: hidden; border: 1px solid var(--border); border-radius: 6px; }
+.cn-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1.1fr) minmax(0, .5fr) minmax(0, .8fr) minmax(0, .7fr) minmax(0, .9fr) minmax(0, 1.4fr); gap: 10px; height: 30px; align-items: center; padding: 0 8px; box-sizing: border-box; font-size: 12px; }
+.cn-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cn-row.cn-head { height: 24px; color: var(--muted); }
+.cn-scroll .cn-row:nth-child(even) { background: var(--panel); }
+.net-foot { margin: 6px 0 0; }
+.net-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 16px; margin-bottom: 8px; }
+.net-form input { width: 100%; box-sizing: border-box; }
+.net-pin { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .net-sm, .cn-sm { display: none; }
+  .net-grid-row { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .net-grid.ifaces .net-grid-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .net-grid.blocks .net-grid-row { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
+  .net-grid.blocks .net-grid-row.head { display: none; }
+  .net-grid.blocks .net-grid-row > span { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+  .net-grid.blocks .net-grid-row > span:nth-child(2) { order: 5; flex-basis: 100%; color: var(--muted); font-size: 12px; }
+  .net-grid.devices .net-grid-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .7fr) minmax(0, 1.4fr); }
+  .cn-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, .7fr) minmax(0, .7fr) minmax(0, 1.3fr); }
+}
+.net-intro { margin: 0 0 10px; }
+.net-save { margin-top: 10px; }
+.net-pin { margin: 6px 0 0; }
+.net-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; min-width: 0; }
+.net-actions button { padding: 2px 8px; font-size: 12px; }
+.net-note { flex-basis: 100%; margin: 2px 0 0; padding: 4px 8px; }
+.net-state.ok { border-color: var(--ok); }
+.net-badge { color: var(--warn); font-size: 12px; }
+.net-row { margin: 8px 0; gap: 8px; flex-wrap: wrap; }
+.net-pre { margin: 6px 0; padding: 8px 10px; max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); font-family: var(--font-mono); font-size: 12px; white-space: pre; }
+.net-add { display: flex; gap: 6px; margin-top: 6px; min-width: 0; }
+.net-add input { flex: 1; min-width: 0; }
+.net-sheet dl { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.net-sheet dt { font-size: 12px; color: var(--muted); }
+.net-sheet dd { margin: 0; overflow-wrap: anywhere; }
+.net-sheet .net-state { margin-top: 10px; }
+.net-grid.devices .net-grid-row input { width: 100%; box-sizing: border-box; }

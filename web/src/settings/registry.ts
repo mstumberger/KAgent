@@ -11,6 +11,7 @@ import Desktop from "./sections/Desktop";
 import ProjectRules from "./sections/ProjectRules";
 import Projects from "./sections/Projects";
 import Watchers from "./sections/Watchers";
+import NetworkSection from "./sections/Network";
 import TimeTracker from "./sections/TimeTracker";
 import MarketsSection from "./sections/Markets";
 import WebSection from "./sections/Web";
@@ -152,6 +153,15 @@ export const SECTIONS: Section[] = [
     keywords: ["quiet hours", "notifications", "alerts", "night"],
     icon: "bell",
     component: Watchers,
+  },
+  {
+    id: "network",
+    title: "Network",
+    group: "Basics",
+    description: "The MikroTik router KAgent reads to watch your home network: its address, a read-only user and the certificate it pins.",
+    keywords: ["router", "mikrotik", "lan", "routeros", "traffic flow", "ipfix", "honeypot", "security"],
+    icon: "shield",
+    component: NetworkSection,
   },
   {
     id: "time-tracker",

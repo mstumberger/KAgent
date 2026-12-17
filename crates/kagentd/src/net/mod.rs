@@ -43,6 +43,11 @@ impl Net {
         Arc::new(Self { router: Router::new(cfg, pass), store, guard: guard::Guard::new(data_dir), secret_path, alerts, started: Mutex::new(None) })
     }
 
+    /// The owner's `netguard` detection settings (at start and after every change).
+    pub fn set_detect(&self, d: guard::settings::Detect) {
+        self.guard.set_detect(d);
+    }
+
     /// The owner's `netguard.blocking` (at start and after every settings change): the guard's checks, and HTTPS only for every
     /// request once blocking is on (network-guard.md S-19).
     pub fn set_blocking(&self, cfg: guard::settings::BlockingConfig) {
@@ -86,6 +91,7 @@ impl Net {
         tracing::info!("Traffic Flow collector on UDP {port} (accepting only {router_host})");
         let mut decoder = flows::Decoder::new();
         let mut agg = Agg::new();
+        let mut uploads = guard::rules::Uploads::new();
         let mut bucket = now() / BUCKET * BUCKET;
         let mut buf = vec![0u8; 65535];
         let mut flush = tokio::time::interval(Duration::from_secs(30));
@@ -99,13 +105,15 @@ impl Net {
                     }
                     for f in decoder.decode(&from.ip().to_string(), &buf[..n]) {
                         store::add_flow(&mut agg, &f);
+                        guard::rules::add_upload(&mut uploads, &f);
                     }
                 }
                 _ = flush.tick() => {
                     let b = now() / BUCKET * BUCKET;
                     if b != bucket {
                         let done = std::mem::take(&mut agg);
-                        self.finish_bucket(bucket, &done);
+                        let up = std::mem::take(&mut uploads);
+                        self.finish_bucket(bucket, &done, &up);
                         bucket = b;
                     }
                 }
@@ -114,7 +122,7 @@ impl Net {
         }
     }
 
-    fn finish_bucket(&self, bucket: i64, agg: &Agg) {
+    fn finish_bucket(&self, bucket: i64, agg: &Agg, uploads: &guard::rules::Uploads) {
         let Some(s) = &self.store else { return };
         use chrono::Timelike;
         let hour = chrono::Local::now().hour();
@@ -122,6 +130,7 @@ impl Net {
         for h in store::bucket_rules(s, bucket, agg, hour, (!honeypot.is_empty()).then_some(honeypot.as_str())) {
             self.alerts.hit(h);
         }
+        self.guard_rules(bucket, agg, uploads);
         if let Err(e) = s.ingest(bucket, agg) {
             tracing::warn!("flow ingest: {e:#}");
         }
@@ -152,6 +161,7 @@ impl Net {
     }
 
     async fn poll_once(&self, seen_scanners: &mut std::collections::HashSet<String>, last_log_id: &mut String, first: bool) -> anyhow::Result<()> {
+        self.guard_poll().await;
         let leases = self.router.get("/ip/dhcp-server/lease").await.unwrap_or(Value::Null);
         let arp = self.router.get("/ip/arp").await?;
         if let Some(s) = &self.store {
@@ -207,21 +217,46 @@ impl Net {
     }
 }
 
-/// `kagentd mikrotik-setup <pc-ip>`: RouterOS commands for the owner to paste.
+/// The lines of `kagentd mikrotik-setup <pc-ip>`: RouterOS commands for the owner to paste (network-guard.md section 18). KAgent never
+/// pastes them. From documentation, not verified on the router; the lines marked (plan) are not in the documentation that was read.
+pub fn setup_lines(pc_ip: &str) -> Vec<String> {
+    let l = |s: &str| s.replace("<this-PC>", pc_ip);
+    [
+        "# Paste into the MikroTik terminal (review first). KAgent never logs into the router as admin and never pastes these itself.",
+        "# From documentation, not verified on the router. Lines marked (plan) are not in the documentation read: check them in the RouterOS manual first.",
+        "/export file=before-kagent                                   ;# back up the configuration first",
+        "/user group add name=kagent-ro policy=read,api,rest-api,!write,!policy,!sensitive,!reboot,!test,!sniff",
+        "/user add name=kagent-ro group=kagent-ro address=<this-PC>/32 password=<choose-a-strong-password>",
+        "/ip service set www-ssl disabled=no certificate=<your-certificate> tls-version=only-1.2 address=<this-PC>/32   ;# REST over HTTPS (create a certificate if none)",
+        "/ip traffic-flow set enabled=yes interfaces=all active-flow-timeout=1m",
+        "/ip traffic-flow target add dst-address=<this-PC> port=2055 version=ipfix",
+        "/ip firewall filter add chain=input protocol=tcp psd=21,3s,3,1 action=add-src-to-address-list address-list=scanners address-list-timeout=1d comment=kagent",
+        "",
+        "# Blocking (only when you switch the blocking switch on in the Network view):",
+        "/user group add name=kagent-rw policy=read,write,api,rest-api,!policy,!sensitive,!reboot,!test,!sniff",
+        "/user add name=kagent-rw group=kagent-rw address=<this-PC>/32 password=<another-strong-password>",
+        "/ip firewall raw add chain=prerouting src-address-list=kagent-block action=drop comment=kagent:block-in",
+        "/ip firewall raw add chain=prerouting dst-address-list=kagent-block action=drop comment=kagent:block-out   ;# (plan)",
+        "",
+        "# Quarantine: drop a quarantined device's traffic except to the router itself.",
+        "/ip firewall raw add chain=prerouting src-address-list=kagent-quarantine dst-address-type=!local action=drop comment=kagent:quarantine   ;# (plan)",
+        "",
+        "# Lockdown (a later stage): drop forwarded traffic of the LAN toward the internet while the entry lives.",
+        "/ip firewall filter add chain=forward src-address-list=kagent-lockdown out-interface-list=WAN action=drop comment=kagent:lockdown   ;# (plan)",
+        "",
+        "# Notes: FastTracked connections bypass filter rules, and whether raw rules see FastTracked traffic is not verified: test one block once.",
+        "",
+        "# Optional trap account: never use it; any login with it raises a high alert.",
+        "/user add name=admin2 group=read password=<a-tempting-but-unique-password>",
+        "# Then in KAgent: Settings -> Network: host, user, password, trap user = admin2.",
+    ]
+    .iter()
+    .map(|s| l(s))
+    .collect()
+}
+
 pub fn print_setup(pc_ip: &str) {
-    println!("# Paste into the MikroTik terminal (review first). KAgent never logs into the router as admin.");
-    println!("/user group add name=kagent-ro policy=read,api,rest-api,!write,!policy,!sensitive");
-    println!("/user add name=kagent-ro group=kagent-ro password=<choose-a-strong-password>");
-    println!("/ip service set www-ssl disabled=no   ;# REST over HTTPS (create a certificate if none)");
-    println!("/ip traffic-flow set enabled=yes interfaces=all");
-    println!("/ip traffic-flow target add dst-address={pc_ip} port=2055 version=ipfix");
-    println!("/ip firewall filter add chain=input protocol=tcp psd=21,3s,3,1 action=add-src-to-address-list address-list=scanners address-list-timeout=1d comment=kagent");
-    println!();
-    println!("# Optional containment (KAgent can then block IPs, always after your click):");
-    println!("/user group add name=kagent-rw policy=read,write,api,rest-api,!policy,!sensitive");
-    println!("/ip firewall raw add chain=prerouting src-address-list=kagent-block action=drop comment=kagent");
-    println!();
-    println!("# Optional trap account: never use it; any login with it raises a high alert.");
-    println!("/user add name=admin2 group=read password=<a-tempting-but-unique-password>");
-    println!("# Then in KAgent: Settings -> Network: host, user, password, trap user = admin2.");
+    for line in setup_lines(pc_ip) {
+        println!("{line}");
+    }
 }

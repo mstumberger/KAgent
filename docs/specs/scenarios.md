@@ -1810,6 +1810,68 @@ The owner's (back up `~/.local/share/kagent/net.sqlite` before the first start o
 5. Undo the block from Changes: the entry is gone; Changes shows the unblock too.
 6. Ask "what devices are on my network" and "show the router log": the answer starts with the untrusted-data line.
 
+### N2 Detection rules and DNS names
+
+Automatic (`cargo test -p kagentd net::`, fake router; fixtures from documentation, not recorded): `net/guard/tests_rules.rs` (each rule has
+a positive and a negative case: a mining port to a public address, not to a LAN address, not UDP, not an unlisted port; the pool rule on
+`xmr.pool.example` and a `stratum` label, never on `liverpool.example`, `coinbase.com`, `threadpool`; a large upload to a new /24, not at
+the limit, not to a known one; traffic to a blocked address after the block, not before; a disabled rule is silent; a trusted address,
+prefix or name raises nothing), `net/guard/dnsnames.rs` (only A and AAAA, names cleaned, text with spaces dropped, a cut name dropped,
+retention), `net/guard/tests_names.rs` (through the poll and a finished bucket: the DNS cache read once per poll, the containment
+check only with blocking on, `netguard.enabled` off silences everything), `net/guard/settings.rs` (a port over 65535 refused on load,
+limits of every key, unknown keys refused).
+
+The owner's: with Traffic Flow exporting, run a pool name lookup on one device (`nslookup` of a name under `nicehash.com`) and connect to
+its address on port 3333: a high alert names the device, with the "Block 1 h" and "Quarantine 1 h" proposals and no action taken.
+
+### N3 Live data, read routes and read-only tools
+
+Automatic (`net/guard/tests_live.rs`, `procs.rs`, `rates.rs`, `kagent-core/tests/declare.rs`): a fake router with 6000 connections gives
+5000 rows and `cut`; a router that answers after the limit gives "did not answer within ... nothing was shown" (an injected short limit;
+the real one is 20 s); every GET route answers 401 without the owner's token and 403 to an agent token, and no other method exists; the
+four tools start with the fence line, drop hidden characters, never write, and are read only; a tool of the `network` group is refused
+when the group is off; this PC's connection names its program from a fake `/proc`; an interface rate is the counter difference over time.
+
+The owner's: switch the `network` group on in Settings, then ask "what is on my network now" and "who is the laptop talking to": the
+answers start with the untrusted-data line; `GET /api/netguard/connections?device=<this PC>` names the programs of your own processes.
+
+### N6 The owner's actions on the network
+
+Automatic (`cargo test -p kagentd net::guard::tests_owner`, a fake router on loopback; `scripts/test-network-web.py` against a mock, dark and
+light, 1200 and 360 px): a block from an alert writes the registry row (with the alert), the journal and the audit record, and the fake
+router got exactly one PUT with `kagent: <cleaned reason>` and a timeout; undo deletes exactly that `.id` and leaves the other entries; an
+entry removed on the router shows `ended: gone` after one reconcile, one past its time `ended: expired`; an entry made by hand is listed as
+`not made by KAgent` and an unblock leaves it; Trust on an address with an active block is a 409 `unblock_first` until it is unblocked;
+a quarantine of this PC, the router, its gateway, a DNS server, a prefix, a public address or an address of the never-quarantine list is
+refused with the reason, also when two requests race (one PUT for two requests for the same device, none for this PC); with the switch off
+every action is refused before any request; a PUT that timed out after it was applied is recorded and a second block is refused; an
+unreachable router is said and nothing is recorded as done; an agent token, a run token and a wrong token are refused on every route; the
+tools ask in every mode and are refused when the switch is off; a hostile host name is text in the sheet, the rows and the answers; the
+setup prints the new lines. The page: the five buttons on an alert, Quarantine on a device and Block 1 h on a live connection, the sheet
+(what, to whom, until when, how to undo), Cancel writes nothing, the refusal and the unreachable router on the sheet, Undo, Release,
+the lists with their sheets, a device name, the switch with its sheet, the setup lines, Pause.
+
+The owner's (nothing of it was run by the builder; a real router is needed):
+1. Run `kagentd mikrotik-setup <this PC's address>` (or "Show the lines" on the Blocking card), read the lines, paste them on the router.
+2. Allow blocking on the Network view. The Blocking card shows both rules found.
+3. From a test alert (or the address `203.0.113.9`) press Block 1 hour: the sheet, Confirm; on the router `/ip firewall address-list print
+   where list=kagent-block` shows one entry with a timeout near 1h and `kagent:` in the comment. Press Undo: the entry is gone.
+4. Quarantine a spare phone for 1 hour: it loses the internet and cannot reach other devices but can still reach the router. Release it.
+5. Remove a KAgent entry on the router by hand: at the next poll (2 minutes) the Blocks card says `ended: gone`. Add one by hand in
+   `kagent-block`: it shows as not made by KAgent and Undo is not offered.
+6. Switch blocking off: every button's sheet refuses before anything reaches the router.
+
+### N4 The Network view
+
+Automated (`scripts/test-network-web.py`, headless Chrome against a mock, dark and light at 1200x820 and 360 px): a router not set up and one that
+does not answer each say so on every card and never read "no devices" or "no threats"; a host name, alert title and block reason with markdown,
+HTML and a link are plain text; 5000 connection rows draw about 22 nodes and a cut table says it was cut; no connection is read until the
+button; nothing is requested while the view is not shown or the page is hidden; the router form saves from Settings -> Network, the password is
+never in the page or an answer, and `/security/router`, `/security/network` and the legacy `#view=security&section=network` open it.
+
+The owner's: open Network with the router unreachable (the state you will see first), then with it reachable: press "Read connections" for this
+PC and check the programs are named; `ui show network` opens the view.
+
 ## The window appears in its mode, and only when ready (W1, W2; shell.md section 10.8)
 
 Automated: the script text per mode, the load and unload order with a fake KWin (also a window that maps after 20 s), the gate with an injected clock, the route with and

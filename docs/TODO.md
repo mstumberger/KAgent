@@ -392,11 +392,27 @@ router enforces. One branch and one PR for the feature, a commit per stage.
 - [x] N1 The guard core and the hardening of the router tools: never-block set, prefix limit, expiry, caps, kill switch (off by
   default), the client's write allowlist and encoding, unblock journaled and audited, router text fenced and cleaned.
   Built: on `v0.0.3`, against a fake router only. Not verified on the real router; `kagentd mikrotik-setup` still prints the old lines.
-- [ ] N2 Detection rules and DNS names.
-- [ ] N3 Live data, read routes and read-only tools (group `network`).
-- [ ] N4 The Network view, read-only; the router form to Settings -> Network.
+- [x] N2 Detection rules and DNS names.
+  Built: rules `guard-*` over each 5-minute bucket, the router's DNS cache every poll, the owner's trusted list first. Not verified: the rules
+  and the pool list on real traffic; the `/ip/dns/cache` and `/ip/firewall/raw` fields as the real router answers.
+- [x] N3 Live data, read routes and read-only tools (group `network`).
+  Built: a bounded connection read (5000 rows, 20 s), interface rates, this PC's programs from `/proc`, `GET /api/netguard...`, four
+  read-only tools. Not verified: a full connection table on the real router (time, field names); `network` is not in the default groups.
+- [x] N4 The Network view, read-only; the router form to Settings -> Network.
+  Built: view `network` (Status, Threats, Devices, Live connections on demand, Interfaces, Blocks, Lists, Top traffic), three router states
+  told apart (not set up, unreachable, reachable), fixed-row window for 5000 rows, refresh only while shown, `ui show network`, the router
+  form in Settings -> Network with a write-only password, old Security links redirect. Not verified: against the real router (the owner's is
+  unreachable now: only that state was seen, on a mock); no vendor, traffic now, quarantine or "ended today" (the N3 routes carry none).
 - [ ] N5 Voice, read-only: tools, the live context line, spoken alerts (wires `watchers.spoken` too).
-- [ ] N6 Owner actions: block, unblock, quarantine, lists, reconcile; the setup command prints the new lines.
+- [x] N6 Owner actions: block, unblock, quarantine, lists, reconcile; the setup command prints the new lines.
+  Built: routes `POST /api/netguard/blocks` and `/quarantine` (with a dry run for the sheet), `DELETE /blocks/:id` (undo of exactly that entry),
+  the lists (add, remove, replace; Trust on a blocked address asks to unblock first), device names, pause, the alert's targets and the setup
+  lines; the registry is compared with the router at each poll ("ended: gone", "ended: expired", "not made by KAgent" left alone); tools
+  `network_quarantine` and `network_release` (card, refused when the switch is off); the view has Block 1 hour, Block 1 day, Quarantine 1
+  hour, Trust and Ignore on an alert, Quarantine on a device and Block 1 h on a live connection, a confirm sheet, Undo, the blocking switch,
+  the containment check and the setup lines. Not verified: the real router (every write was a fake on loopback; the `kagent-quarantine`
+  and `kagent:block-out` lines are from the plan, not the documentation); `remove-all` and `guard_pause` (the tool) were not part of N6;
+  the pause is kept in memory only (a restart ends it).
 - [ ] N7 Voice actions with KAgent's read-back.
 - [ ] N8 Lockdown.
 - [ ] N9 Per-device DNS through the router's sniffer stream.

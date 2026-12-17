@@ -102,6 +102,14 @@ impl FlowStore {
         c.execute("INSERT OR IGNORE INTO dest_seen(src,dst,first_seen) VALUES(?1,?2,?3)", params![device, remote_net, now]).map(|n| n == 1).unwrap_or(false)
     }
 
+    /// When this device was first seen talking to this network: now when it is new (noted here). `guard-upload-new-dest` asks for
+    /// destinations first seen in the last 24 hours.
+    pub fn first_seen_dest(&self, device: &str, remote_net: &str, now: i64) -> i64 {
+        let c = self.conn.lock().unwrap();
+        let _ = c.execute("INSERT OR IGNORE INTO dest_seen(src,dst,first_seen) VALUES(?1,?2,?3)", params![device, remote_net, now]);
+        c.query_row("SELECT first_seen FROM dest_seen WHERE src=?1 AND dst=?2", params![device, remote_net], |r| r.get(0)).unwrap_or(now)
+    }
+
     /// Mean bytes per active bucket for a device over the last 7 days before `bucket`.
     pub fn baseline(&self, device: &str, bucket: i64) -> f64 {
         let c = self.conn.lock().unwrap();

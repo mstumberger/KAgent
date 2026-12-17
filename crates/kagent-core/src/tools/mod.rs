@@ -105,6 +105,8 @@ pub fn group_of(name: &str) -> &'static str {
         "security_report" | "list_alerts" => "security",
         "router_status" | "lan_devices" | "router_log" | "router_lists" | "traffic_top"
         | "router_block_ip" | "router_unblock_ip" => "router",
+        // The network guard's read-only tools (network-guard.md section 11), registered by the daemon like the router tools.
+        "network_now" | "network_threats" | "network_device" | "network_blocks" | "network_quarantine" | "network_release" => "network",
         "trace" => "trace",
         // Unmapped tools are hidden when groups are filtered: a new tool must be added
         // here explicitly instead of silently landing in an enabled group.

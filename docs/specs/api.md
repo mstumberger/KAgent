@@ -1055,12 +1055,14 @@ answered by a click; by voice only when `voiceOk`) and `voiceOk`.
 | POST `/api/net/unblock` | `{address, alsoUnknown?}` | `{removed, leftUnknown}`: removes the entries of `kagent-block` for that address that the registry holds; with `alsoUnknown` also those it does not know (blocks made before N1, or by hand); the `kagentd router-unblock` command never sends it. Journaled and audited. Refused over plain HTTP to the router. | N1 |
 | GET `/api/netguard` | | `{blocking: {enabled, caps, used}, router: {ok}, containmentReady, pauseUntil, counts}` | N3 |
 | GET `/api/netguard/devices`, `/connections?device=`, `/rates`, `/names?addr=`, `/blocks`, `/lists`, `/dns?device=&minutes=` | | cleaned rows | N3, N9 |
-| POST `/api/netguard/blocks` | `{target, minutes, reason, alertId?}` | the block, or `{error: {code: "refused", message}}` | N6 |
+| POST `/api/netguard/blocks` | `{target, minutes, reason?, alertId?, dryRun?}` | `{ok, blockId, until, containment}`, a dry run's plan, or `{error: {code: "refused" or "router", message}}` (400, 502) | N6 |
 | DELETE `/api/netguard/blocks/:id` | | unblock of exactly that entry | N6 |
-| POST `/api/netguard/quarantine` | `{mac, minutes}` | | N6 |
+| POST `/api/netguard/quarantine` | `{device, minutes, reason?, alertId?, dryRun?}` (IP or MAC) | as the block | N6 |
 | POST, DELETE `/api/netguard/lockdown` | `{minutes}` (5 to 60) | | N8 |
 | POST `/api/netguard/remove-all` | | | N6 |
-| PUT `/api/netguard/lists/:kind` | `{values: [{value, note}]}` | | N6 |
+| PUT `/api/netguard/lists/:kind` | `{values: [{value, note}]}` | `{ok, count}`; POST `{value, note}` adds one, DELETE `?value=` removes one; 409 `unblock_first` | N6 |
+| PUT `/api/netguard/devices/:mac/name` | `{name}` | the owner's name of a device | N6 |
+| GET `/api/netguard/alerts/:id/targets`, `/api/netguard/setup` | | `{device, remote, deviceName}`; `{pc, lines}` | N6 |
 | POST `/api/netguard/pause` | `{minutes}` (1 to 480) | | N6 |
 
 Every mutating route is the owner's (the session token); an agent token gets the read routes only, and only when the owner allows the

@@ -4132,6 +4132,63 @@ moves), and the API token leaves every command line.
   `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
+### 2026-12-16 - The network guard, N6: the owner's actions (`specs/network-guard.md` section 21; against a fake router and a mock only)
+
+- `net/guard/actions.rs` (`commit` shared by block and quarantine, `remove` for unblock, release and the owner's undo of one row),
+  `quarantine.rs`, `reconcile.rs`, `owner.rs` (lists, names, pause, the alert's targets, dry runs), `http_owner.rs` (the routes),
+  `qtools.rs` (the two tools), `registry.rs` (list and name editing, ended rows), `net/mod.rs` (`setup_lines`); web: `views/network/`
+  (`actions.ts`, `ActSheet.tsx`, `ActionCards.tsx`, `BlockCards.tsx`).
+- **Decisions**: one `commit` writes the PUT, the registry row, the journal and the audit record for both lists, so a quarantine has the
+  caps, the duplicate check and the unknown-outcome lookup of a block. A quarantine target is one LAN address; the never-QUARANTINE set is
+  the router, gateways, DNS, this PC and the configured router and honeypot plus the owner's `never_quarantine` list (the private ranges do
+  not apply). A missing drop rule does not refuse an action: the sheet and the Blocking card say nothing is cut until it is there.
+  Undo of a row deletes that row's router `.id` only and ends the row as `gone` when the entry is no longer there. The lists' 409 answers
+  when any value overlaps an ACTIVE block or quarantine. The switch is `PUT /api/settings` (the owner's token; `netguard` stays a protected
+  key for the agent). The pause is in memory. `network_quarantine` and `network_release` are in group `network`, which an agent token
+  cannot reach (not eligible) and which `always_ask` makes a card in every mode; no tool edits a list or removes all.
+- **Not done (outside the brief)**: `remove-all`, the `guard_pause` tool, lockdown, voice (N7, N8).
+- **Not verified**: the real router (the three owner-pasted rules, fast-track, the `kagent-quarantine` line from the plan), the page in the
+  owner's window, that the settings PUT merges `netguard.blocking.enabled` on the real daemon (the merge is a deep patch in `settings.rs`).
+
+### 2026-12-15 - The network guard, N4: the Network view (`specs/ui-settings.md` section 23; against a mock only)
+
+- `web/src/views/Network.tsx` and `views/network/` (api, Cards, Connections, routerApi, format, network.css); `settings/sections/Network.tsx`;
+  `ui.rs` VIEWS and SECTIONS; `router/route.ts` (old addresses of the form).
+- **Decisions**: the view reads `GET /api/net` once (and on "Check again") to tell not set up from unreachable, then the N3 routes every 15 s
+  while mounted and not hidden (`window.setInterval`, so the idle page stops it); with no router nothing else is requested. Threats come from
+  `GET /api/alerts` (rules `guard-`, `flow-`, `router-`, `lan-`, 7 days). Connections are read only on the button (the spec's 10 s refresh
+  is a tick, off by default). A fixed-row window (30 px rows, 22 nodes for 5000 rows). The old "Top traffic" of Security moved to Network.
+  Security keeps tripwires and a pointer. The blocking switch and caps in Settings -> Network wait for N6 (confirm sheet).
+  `test-sidebar-web.py` lists eleven views now.
+- **Not verified**: the real router (unreachable at build time); real connection tables; the page in the owner's window.
+
+### 2026-12-15 - The network guard, N2 and N3 (`specs/network-guard.md` sections 9 to 12; against a fake router only)
+
+- **N2**: `net/guard/rules.rs` (the pure rules), `dnsnames.rs` (the router's DNS cache: A and AAAA only, names cleaned, whole-label match
+  against the pool list, a `stratum` label always), `detect.rs` (the rules over each finished 5-minute bucket, the DNS cache with every
+  poll, the containment check), `contain.rs` (the owner's `kagent` raw and filter rules, read only). Rules: `guard-mining-port` (TCP to a
+  public address on a listed port; high when a pool name matches too), `guard-pool-dns`, `guard-upload-new-dest` (uploads counted per
+  device and /24, a destination first seen in the last 24 hours), `guard-block-leak`, `guard-containment-missing` (only with blocking on).
+  The trusted list (addresses, prefixes, names) is checked first and a flow rule only alerts (S-22). Settings keys with consumers:
+  `netguard.enabled`, `detection.miningPorts` (1 to 65535, at most 64: 70000 is refused on load), `poolDomains`, `uploadMiB`,
+  `disabled`, `retentionDays.names` (prunes `dns_names`). Review of the earlier draft: the misplaced doc comment of `set_detect` fixed;
+  the mining rule stays TCP only (stratum is TCP), a UDP flow on a mining port raises nothing.
+- **N3**: `guard/conns.rs` (one read of `/ip/firewall/connection`: at most 5000 rows, `cut` and `total` say so, its own 20 s limit
+  through `Router::get_within`, a slow router answers with a sentence), `rates.rs` (interface rates from two reads of the counters),
+  `procs.rs` (this PC's connections with their program, from `/proc/net/tcp*` and `/proc/<pid>/fd`: files only; the platform layer has no
+  socket reader, the system tools shell out to `ss` for text; a process of another user is not named), `view.rs` (the cleaned rows both
+  the routes and the tools use), `http.rs` (GET `/api/netguard`, `/devices`, `/connections`, `/rates`, `/names`, `/blocks`, `/lists`,
+  behind `guard_api`: no token, 401; an agent token, 403), `tools.rs` (`network_now`, `network_threats`, `network_device`,
+  `network_blocks`: read only, fenced, cleaned).
+- **Decisions**: the new group `network` is in `GROUP_PRIORITY` before `router` and not in the default groups (like `router`: the owner
+  switches it on); the five older router tools and the two block tools stay in `router` for now, so an owner's `toolGroups` that names
+  `router` keeps working (moving them is one line in `group_of` when the owner wants it). The group is enforced by the loop's
+  `tool_enabled`, tested for the four tools. `/netguard/dns` is N9, `pauseUntil` is always null until N6. A connection table over 5000
+  rows is cut at the first 5000 the router sent (no sort by bytes: the router's order is the only one the read has).
+- **Not verified**: the fields of `/ip/firewall/connection`, `/interface` and `/ip/dns/cache` as the owner's router answers them
+  (fixtures from documentation, not recorded); how long a full table takes to read; that the pool list does not raise false alerts on
+  real traffic; the process column against real sockets.
+
 ## F. Progress
 
 - [x] S0 compile drafts
@@ -4199,7 +4256,11 @@ Phase 6 (planned 2026-11-27; S40 and S41 done)
 v0.0.3, the network guard (`specs/network-guard.md`)
 - [x] N0 the spec and the amendments (section E, 2026-12-06)
 - [x] N1 the guard core and the hardened router tools (section E, 2026-12-06; against a fake router only)
-- [ ] N2 to N11 (N12 dropped; N13 and N14 get their own specs)
+- [x] N2 detection rules and DNS names (section E, 2026-12-15; against a fake router only)
+- [x] N3 live connections, interface rates, read routes and the read-only tools (section E, 2026-12-15; against a fake router only)
+- [x] N4 the Network view (section E, 2026-12-15; against a mock only)
+- [x] N6 owner actions: block, quarantine, undo, lists, reconcile, the switch (section E, 2026-12-16; against a fake router only)
+- [ ] N5 and N7 to N11 (N12 dropped; N13 and N14 get their own specs)
 
 ## G. Owner actions (things KAgent prints, you run)
 

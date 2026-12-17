@@ -78,6 +78,7 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
         }
         // The kill switch and the caps of blocking at the router (network-guard.md section 9) hold from the next block on.
         st.net.set_blocking(crate::net::guard::settings::blocking(s));
+        st.net.set_detect(crate::net::guard::settings::detect(s));
     })?;
     // The built-in weekly health check follows `health.weekly` (health.md section 9.1).
     crate::health_weekly::after_settings(st);
