@@ -681,4 +681,4 @@ folds them. Forks stay indented under their original, and the cut is made on the
 Other folders and This machine show every session as before. A closed row shows no sessions. A project row takes a dragged
 session like a folder section does (`PUT .../project`).
 
-**Hide** sets `hidden: true` in `projects.json`. Unhide comes with Settings -> Projects (Part 3).
+**Hide** sets `hidden: true` in `projects.json`. Unhide is on Settings -> Projects (`ui-settings.md` section 24).

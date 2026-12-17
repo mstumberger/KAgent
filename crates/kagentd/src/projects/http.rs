@@ -1,4 +1,4 @@
-//! The owner's routes of the registry (api.md): `POST /api/projects`, `PATCH /api/projects/{name}` (hide) and `DELETE /api/projects/{name}`; the list is
+//! The owner's routes of the registry (api.md): `POST /api/projects`, `PATCH /api/projects/{name}` (hide, name, coder profile, note) and `DELETE /api/projects/{name}`; the list is
 //! `GET /api/projects` of `project_api`, which answers `added` and `available` from here. They sit in the table of `server.rs`
 //! under `guard_api`: an agent token gets 403 there.
 
@@ -11,7 +11,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{Refused, Registry};
+use super::{Change, Refused, Registry};
 use crate::server::{bad_request, not_found, ApiResult, HttpError};
 use crate::AppState;
 
@@ -44,15 +44,24 @@ pub async fn post_project(State(st): State<Arc<AppState>>, Json(body): Json<Valu
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HiddenBody {
-    hidden: bool,
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PatchBody {
+    hidden: Option<bool>,
+    name: Option<String>,
+    coder_profile: Option<String>,
+    note: Option<String>,
 }
 
-/// `PATCH /api/projects/{name}` `{hidden}`: hide or show an entry.
+const PATCH_SHAPE: &str = "expected {hidden?: true or false, name?: 1 to 60 characters, coderProfile?: a profile name or empty, note?: text} with at least one";
+
+/// `PATCH /api/projects/{name}` `{hidden?, name?, coderProfile?, note?}`: change those fields of an entry and nothing else.
 pub fn patch(registry: &Registry, name: &str, body: &Value) -> Result<super::Entry, HttpError> {
-    let body: HiddenBody = serde_json::from_value(body.clone()).map_err(|_| bad_request("expected {hidden: true or false}"))?;
-    registry.set_hidden(name, body.hidden).map_err(refusal)
+    let body: PatchBody = serde_json::from_value(body.clone()).map_err(|_| bad_request(PATCH_SHAPE))?;
+    let change = Change { hidden: body.hidden, name: body.name, coder_profile: body.coder_profile, note: body.note };
+    if change == Change::default() {
+        return Err(bad_request(PATCH_SHAPE));
+    }
+    registry.update(name, &change).map_err(refusal)
 }
 
 pub async fn patch_project(State(st): State<Arc<AppState>>, Path(name): Path<String>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {

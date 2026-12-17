@@ -9,6 +9,7 @@ import VoiceSection from "./sections/Voice";
 import BrowserSection from "./sections/Browser";
 import Desktop from "./sections/Desktop";
 import ProjectRules from "./sections/ProjectRules";
+import Projects from "./sections/Projects";
 import Watchers from "./sections/Watchers";
 import TimeTracker from "./sections/TimeTracker";
 import MarketsSection from "./sections/Markets";
@@ -124,6 +125,15 @@ export const SECTIONS: Section[] = [
     keywords: ["editor", "VS Code", "projects", "folders", "apps"],
     icon: "monitor",
     component: Desktop,
+  },
+  {
+    id: "projects",
+    title: "Projects",
+    group: "Basics",
+    description: "The projects you added and the folders found under your project folders: name, coding agent profile, sessions and tickets.",
+    keywords: ["project", "folder", "added", "available", "hidden", "unhide", "archived sessions", "roots"],
+    icon: "folder",
+    component: Projects,
   },
   {
     id: "project-rules",

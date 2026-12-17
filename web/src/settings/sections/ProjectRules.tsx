@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getProjects } from "../../sessionApi";
 import { errorMessage } from "../../views/runs/api";
-import { useStore } from "../../store";
+import { getStore, patch, useStore } from "../../store";
 import type { SectionProps } from "../registry";
 import { Badge, GroupCard, SectionPage } from "../ui";
 import Select from "../Select";
@@ -38,13 +38,20 @@ export default function ProjectRules({ title, description }: SectionProps) {
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(0);
 
+  // Settings -> Projects links here with the folder to start on: read once, then forgotten.
+  useEffect(() => {
+    const start = getStore().ruleFolder;
+    if (!start) return;
+    setFolder(start);
+    patch({ ruleFolder: null });
+  }, []);
   useEffect(() => {
     getProjects().then((r) => setProjects(r.projects.map((p) => p.path)), (e) => setError(errorMessage(e)));
   }, []);
-  const folders = useMemo(() => [...new Set([...ruled, ...projects])].sort(), [ruled, projects]);
+  const folders = useMemo(() => [...new Set([...ruled, ...projects, ...(folder ? [folder] : [])])].sort(), [ruled, projects, folder]);
   useEffect(() => {
-    if (!folder && folders.length) setFolder(folders[0]);
-  }, [folder, folders]);
+    if (folders.length) setFolder((f) => f || folders[0]);
+  }, [folders]);
   useEffect(() => {
     if (!folder) return;
     ruleView(folder).then(
