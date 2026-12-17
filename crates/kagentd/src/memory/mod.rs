@@ -4,14 +4,20 @@
 //! `file.rs`, the secret guard `guard.rs`, recall `recall.rs`, the tools `tools.rs` and
 //! `session_search.rs`, the routes `http.rs`.
 
+mod embedder;
 mod file;
 mod guard;
 pub(crate) mod http;
 pub mod recall;
+mod semantic;
 mod session_search;
 mod store;
 mod tools;
 mod types;
+pub mod vectors;
+
+pub use embedder::ProviderEmbedder;
+pub use semantic::Embedder;
 
 pub use store::MemoryStore;
 pub use types::{MemoryError, MemorySource, MemoryType, MemoryView, NewMemory, SaveMode};
@@ -30,6 +36,8 @@ use crate::settings::Settings;
 
 #[cfg(test)]
 mod hub_tests;
+#[cfg(test)]
+mod semantic_tests;
 #[cfg(test)]
 mod tests;
 
@@ -57,7 +65,7 @@ pub const TYPE_NAMES: &str = "user, feedback, machine, project or reference";
 pub const OFF: &str = "memory is off";
 
 /// settings.memory (config.md section 11).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MemorySection {
     /// false: no memory block in the prompt, no recall, and the memory tools answer
@@ -67,11 +75,14 @@ pub struct MemorySection {
     pub recall_count: u8,
     /// 0..=8000: their size together, in characters.
     pub recall_chars: u32,
+    /// The model that makes the vectors of memory search (`<providerId>::<modelId>`); empty: none, search by words only
+    /// (memory.md section 9).
+    pub embedding_model: String,
 }
 
 impl Default for MemorySection {
     fn default() -> Self {
-        Self { enabled: true, recall_count: 3, recall_chars: 1500 }
+        Self { enabled: true, recall_count: 3, recall_chars: 1500, embedding_model: String::new() }
     }
 }
 
@@ -217,6 +228,8 @@ pub struct MemoryHub {
     /// then, and in tests, the defaults.
     settings: Arc<OnceLock<Arc<RwLock<Settings>>>>,
     events: broadcast::Sender<AgentEvent>,
+    vectors: Arc<vectors::VectorIndex>,
+    embedder: Arc<OnceLock<Arc<dyn Embedder>>>,
 }
 
 impl MemoryHub {
@@ -225,7 +238,7 @@ impl MemoryHub {
         if let Err(e) = store.secure() {
             tracing::warn!("memory folder {}: {e}", store.dir().display());
         }
-        Self { store: Arc::new(store), sessions: sessions.into(), settings, events }
+        Self { store: Arc::new(store), sessions: sessions.into(), settings, events, vectors: Arc::new(vectors::VectorIndex::new(None)), embedder: Default::default() }
     }
 
     pub fn store(&self) -> &Arc<MemoryStore> {
@@ -247,6 +260,7 @@ impl MemoryHub {
 
     fn changed(&self, name: &str, removed: bool) {
         let _ = self.events.send(AgentEvent::MemoryChanged { name: name.to_string(), removed });
+        self.sync_in_background();
     }
 
     /// Every memory file by name, the superseded ones included. The two core files
