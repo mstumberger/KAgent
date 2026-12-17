@@ -9,6 +9,7 @@ import VoiceSection from "./sections/Voice";
 import BrowserSection from "./sections/Browser";
 import Desktop from "./sections/Desktop";
 import Watchers from "./sections/Watchers";
+import TimeTracker from "./sections/TimeTracker";
 import WebSection from "./sections/Web";
 import Skills from "./sections/Skills";
 import Memory from "./sections/Memory";
@@ -126,6 +127,15 @@ export const SECTIONS: Section[] = [
     keywords: ["quiet hours", "notifications", "alerts", "night"],
     icon: "bell",
     component: Watchers,
+  },
+  {
+    id: "time-tracker",
+    title: "Time tracker",
+    group: "Basics",
+    description: "Optional: record which window you work in, only on this machine, inside your work hours.",
+    keywords: ["time", "tracking", "worklog", "hours", "timesheet", "work folders", "breaks", "idle", "privacy"],
+    icon: "calendar",
+    component: TimeTracker,
   },
   {
     id: "web",

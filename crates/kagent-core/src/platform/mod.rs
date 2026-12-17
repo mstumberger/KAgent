@@ -3,6 +3,7 @@
 //! hard-coding one distro or desktop. Detection is pure over its inputs so it is tested
 //! with real os-release samples.
 
+pub mod active;
 pub mod desktop;
 pub mod gpu;
 pub mod packages;

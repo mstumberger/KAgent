@@ -164,10 +164,17 @@ impl Tool for SettingsTool {
         match input.get("action").and_then(Value::as_str).unwrap_or("") {
             "get" => {
                 let settings = host.settings();
-                let view = full_view(&settings);
+                let mut view = full_view(&settings);
+                // time-tracker.md P2: what the tracker is set to to record is for the owner's screen only.
+                if let Value::Object(m) = &mut view {
+                    m.remove("tracker");
+                }
                 let Some(key) = input.get("key").and_then(Value::as_str).map(str::trim).filter(|k| !k.is_empty()) else {
                     return Ok(ToolOutput::json(&mask(&view, "")));
                 };
+                if key == "tracker" || key.starts_with("tracker.") {
+                    return Ok(ToolOutput::error("tracker: this setting is read on the screen only"));
+                }
                 match path_get(&view, key) {
                     Some(v) => Ok(ToolOutput::json(&mask(v, key))),
                     None => Ok(ToolOutput::error(format!("unknown setting '{key}'; the nearest are: {}", nearest(key, &leaves(&view), 3).join(", ")))),

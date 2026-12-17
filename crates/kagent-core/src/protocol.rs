@@ -296,6 +296,12 @@ pub enum AgentEvent {
         /// A button of the toast: a request the window makes when it is pressed (notices.md section 1).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         action: Option<NoticeAction>,
+        /// More buttons after `action` (a question with three answers, time-tracker.md section 6).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        actions: Vec<NoticeAction>,
+        /// How long the toast stays, in milliseconds, instead of the 6 s of an info toast.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ms: Option<u64>,
     },
     /// A command for the open web UI (from the `ui` tool or the tray).
     UiCommand { command: String, args: serde_json::Value },
@@ -345,6 +351,8 @@ pub enum AgentEvent {
     RunUpdated { run_id: String, project: String, state: String, done: usize, total: usize },
     /// A browser extension was paired or revoked, or its switch changed (extension.md section 5); a window reads `GET /api/extension` again.
     ExtensionChanged,
+    /// The time tracker started, stopped, paused or lost its session, or its current ticket or question changed (time-tracker.md): a window reads `GET /api/tracker` again.
+    TrackerChanged,
 }
 
 impl AgentEvent {
@@ -352,13 +360,13 @@ impl AgentEvent {
     /// follows the level: `error` and `warn` are `error`, `info` is `info`.
     pub fn notice(level: &str, text: impl Into<String>) -> Self {
         let kind = if level == "info" { "info" } else { "error" };
-        AgentEvent::Notice { level: level.into(), text: text.into(), key: None, session_id: None, kind: Some(kind.into()), action: None }
+        AgentEvent::Notice { level: level.into(), text: text.into(), key: None, session_id: None, kind: Some(kind.into()), action: None, actions: Vec::new(), ms: None }
     }
 
     /// The same notice, merged by `key` while its toast is open.
     pub fn keyed_notice(level: &str, text: impl Into<String>, key: impl Into<String>) -> Self {
         match Self::notice(level, text) {
-            AgentEvent::Notice { level, text, session_id, kind, action, .. } => AgentEvent::Notice { level, text, key: Some(key.into()), session_id, kind, action },
+            AgentEvent::Notice { level, text, session_id, kind, action, actions, ms, .. } => AgentEvent::Notice { level, text, key: Some(key.into()), session_id, kind, action, actions, ms },
             other => other,
         }
     }
@@ -367,6 +375,15 @@ impl AgentEvent {
     pub fn with_action(mut self, label: &str, path: &str, body: serde_json::Value) -> Self {
         if let AgentEvent::Notice { action, .. } = &mut self {
             *action = Some(NoticeAction { label: label.into(), path: path.into(), body });
+        }
+        self
+    }
+
+    /// The toast gets more buttons, each posting its body to its path when pressed, and stays `ms` milliseconds.
+    pub fn with_buttons(mut self, buttons: Vec<NoticeAction>, stay_ms: u64) -> Self {
+        if let AgentEvent::Notice { actions, ms, .. } = &mut self {
+            *actions = buttons;
+            *ms = Some(stay_ms);
         }
         self
     }
@@ -381,6 +398,6 @@ impl AgentEvent {
 
     /// The thing that went wrong works again: it closes the open error toast of the same `key`.
     pub fn recovery(text: impl Into<String>, key: impl Into<String>) -> Self {
-        AgentEvent::Notice { level: "info".into(), text: text.into(), key: Some(key.into()), session_id: None, kind: Some("recovery".into()), action: None }
+        AgentEvent::Notice { level: "info".into(), text: text.into(), key: Some(key.into()), session_id: None, kind: Some("recovery".into()), action: None, actions: Vec::new(), ms: None }
     }
 }

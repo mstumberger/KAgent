@@ -6,6 +6,7 @@ mod cli;
 mod bots;
 mod calendar;
 mod local_models;
+mod tracker;
 mod usage;
 mod speech;
 mod diff;
@@ -129,6 +130,8 @@ pub struct AppState {
     pub capture: Arc<capture::Capture>,
     /// The screen watch (screen-watch.md): the one watch, its tool and its routes.
     pub screen_watch: Arc<screen_watch::ScreenWatch>,
+    /// The time tracker (time-tracker.md): off until the owner switches it on, on the screen.
+    pub tracker: Arc<tracker::Tracker>,
     pub skills: Arc<skills::SkillHub>,
     /// The memory store, behind the routes and the memory tools (memory.md).
     pub memory: Arc<memory::MemoryHub>,
@@ -312,6 +315,8 @@ async fn run() -> anyhow::Result<()> {
     let local_models_cell: local_models::tool::LocalModelsCell = Default::default();
     registry.register(Arc::new(local_models::tool::LocalModelsTool::new(local_models_cell.clone())));
     // Usage and limits (usage.md): the tool finds the hub once it exists.
+    let time_cell: tracker::tool::TimeCell = Default::default();
+    registry.register(Arc::new(tracker::tool::TimeTool::new(time_cell.clone())));
     let usage_cell: usage::tool::UsageCell = Default::default();
     registry.register(Arc::new(usage::tool::UsageTool::new(usage_cell.clone())));
     // Tickets (tickets.md): the tool finds the store once it exists.
@@ -577,6 +582,17 @@ async fn run() -> anyhow::Result<()> {
     );
     let _ = screen_watch_cell.set(screen_watch.clone());
     screen_watch.start_up().await;
+    let tracker_redact: tracker::Redact = {
+        let services = services.clone();
+        Arc::new(move |text: &str| match services.redact.read().ok().and_then(|r| r.clone()) {
+            Some(f) => f(text),
+            None => text.to_string(),
+        })
+    };
+    let tracker_env = Arc::new(tracker::env::RealEnv { tickets: tickets.clone(), notifier: notifier.clone(), speech: speech.clone(), providers: providers.clone(), settings: settings_arc.clone() });
+    let tracker = tracker::Tracker::open(&paths.data, settings_arc.clone(), events.clone(), tracker_redact, tracker_env);
+    let _ = time_cell.set(tracker.clone());
+    tracker.start();
     let state = Arc::new(AppState {
         net,
         ui: ui_hub,
@@ -595,6 +611,7 @@ async fn run() -> anyhow::Result<()> {
         tickets,
         runs,
         screen_watch,
+        tracker,
         skills: skills.clone(),
         memory,
         skill_sources,

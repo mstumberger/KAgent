@@ -12,7 +12,7 @@ export type AgentEvent =
   | { type: "turnFinished"; sessionId: string; turnId: string; status: string; error?: string; usage: { inputTokens: number; outputTokens: number } }
   | { type: "sessionUpdated"; sessionId: string; title: string }
   | { type: "settingsChanged"; settings: unknown }
-  | { type: "notice"; level: string; text: string; key?: string; sessionId?: string; kind?: "error" | "recovery" | "info" }
+  | { type: "notice"; level: string; text: string; key?: string; sessionId?: string; kind?: "error" | "recovery" | "info"; action?: { label: string; path: string; body?: unknown }; actions?: { label: string; path: string; body?: unknown }[]; ms?: number }
   | { type: "hello"; version: string }
   | { type: "alertRaised"; alert: unknown }
   | { type: "alertUpdated"; alert: unknown }
@@ -40,6 +40,8 @@ export type AgentEvent =
   | { type: "calendarChanged"; state: string }
   /** The screen watch changed state, or (at most every 5 s) its looks and last note (screen-watch.md section 4); `watch.state` is `watching` while it runs. */
   | { type: "screenWatchChanged"; watch: import("./screenWatch").Watch }
+  /** The time tracker started, stopped, paused, or its current ticket or question changed (time-tracker.md). */
+  | { type: "trackerChanged" }
   /** The downloads of local models changed (local-models.md section 3). */
   | { type: "localModelsChanged"; pulls: import("./settings/local-models/api").Pull[] }
   /** The limits of a provider changed level, or its counters moved (usage.md section 4). */

@@ -1,0 +1,158 @@
+//! `time {action}` (time-tracker.md section 8): the owner asks the Brain about his own time. Read-only, and totals only: per project and
+//! per ticket, never a window title. It asks first when the Brain is a cloud model, because the totals would go to that provider.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
+
+use async_trait::async_trait;
+use chrono::{Datelike, Duration, NaiveDate};
+use kagent_core::tool::{CallAssessment, Tool, ToolContext, ToolContract, ToolOutput};
+use serde_json::{json, Value};
+
+use super::Tracker;
+
+pub type TimeCell = Arc<OnceLock<Arc<Tracker>>>;
+
+pub struct TimeTool {
+    contract: ToolContract,
+    cell: TimeCell,
+}
+
+impl TimeTool {
+    pub fn new(cell: TimeCell) -> Self {
+        let contract = ToolContract::read_only(
+            "time",
+            "The owner's own tracked time, as totals: for `today`, a `day` (give `date` as YYYY-MM-DD) or the `week` of a date (Monday to Sunday), the hours of work and of time outside work, and the hours per project and per ticket. Never a window title. Use it for 'how long did I work on KA-31 today?' or 'what did I do this week?'. The tracker records only when the owner switched it on and only inside his work hours; when it is off there is nothing to read.",
+            json!({"type":"object","required":["action"],"properties":{
+                "action":{"type":"string","enum":["today","day","week"]},
+                "date":{"type":"string","description":"YYYY-MM-DD, for day and week."}
+            }}),
+        );
+        Self { contract, cell }
+    }
+}
+
+/// `1 h 05 min`, `12 min`, `40 s`.
+pub fn dur(seconds: i64) -> String {
+    let m = seconds / 60;
+    if m >= 60 {
+        format!("{} h {:02} min", m / 60, m % 60)
+    } else if m > 0 {
+        format!("{m} min")
+    } else {
+        format!("{seconds} s")
+    }
+}
+
+#[derive(Default)]
+struct Totals {
+    work: i64,
+    outside: i64,
+    excluded: i64,
+    not_work: i64,
+    projects: BTreeMap<String, i64>,
+    tickets: BTreeMap<String, i64>,
+}
+
+impl Totals {
+    /// The totals of the blocks as `Tracker::day_blocks` gives them; nothing of their activities is read.
+    fn add(&mut self, blocks: &[Value]) {
+        for b in blocks {
+            let secs = b["seconds"].as_i64().unwrap_or(0);
+            match b["kind"].as_str() {
+                Some("outside") => self.outside += secs,
+                Some("excluded") => self.excluded += secs,
+                _ if b["notWork"] == true => self.not_work += secs,
+                _ => {
+                    self.work += secs;
+                    *self.projects.entry(b["project"].as_str().filter(|p| !p.is_empty()).unwrap_or("(no project)").to_string()).or_default() += secs;
+                    *self.tickets.entry(b["ticket"].as_str().unwrap_or("(no ticket)").to_string()).or_default() += secs;
+                }
+            }
+        }
+    }
+
+    fn lines(&self) -> Vec<String> {
+        let list = |m: &BTreeMap<String, i64>| {
+            let mut v: Vec<_> = m.iter().collect();
+            v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+            v.iter().map(|(k, s)| format!("{k} {}", dur(**s))).collect::<Vec<_>>().join("; ")
+        };
+        let mut out = vec![format!("Work {}, outside work {}, excluded {}{}.", dur(self.work), dur(self.outside), dur(self.excluded), if self.not_work > 0 { format!(", marked not work {}", dur(self.not_work)) } else { String::new() })];
+        if !self.projects.is_empty() {
+            out.push(format!("By project: {}.", list(&self.projects)));
+            out.push(format!("By ticket: {}.", list(&self.tickets)));
+        }
+        out
+    }
+}
+
+/// The text for `action` on `date` (none: today): what the tool answers. Errors say what to give.
+pub fn describe(t: &Tracker, action: &str, date: Option<&str>) -> Result<String, String> {
+    if !t.config().enabled {
+        return Ok("The time tracker is off: nothing is recorded, so there is no time to read. The owner switches it on in Settings -> Time tracker.".into());
+    }
+    let first = match (action, date) {
+        ("today", _) => None,
+        ("day", None) => return Err("day needs date as YYYY-MM-DD".into()),
+        (_, d) => d,
+    };
+    let (text, ..) = super::day_bounds(first)?;
+    if action != "week" {
+        let (_, from, to) = super::day_bounds(Some(&text))?;
+        let mut totals = Totals::default();
+        totals.add(&t.day_blocks(from, to)?);
+        let mut out = vec![format!("Tracked time on {text}:")];
+        out.extend(totals.lines());
+        return Ok(out.join("\n"));
+    }
+    let day = NaiveDate::parse_from_str(&text, "%Y-%m-%d").map_err(|e| e.to_string())?;
+    let monday = day - Duration::days(i64::from(day.weekday().num_days_from_monday()));
+    let (mut all, mut out) = (Totals::default(), Vec::new());
+    for i in 0..7 {
+        let d = (monday + Duration::days(i)).format("%Y-%m-%d").to_string();
+        let (_, from, to) = super::day_bounds(Some(&d))?;
+        let mut one = Totals::default();
+        one.add(&t.day_blocks(from, to)?);
+        if one.work + one.outside + one.excluded + one.not_work > 0 {
+            out.push(format!("{d}: work {}, outside work {}.", dur(one.work), dur(one.outside)));
+        }
+        all.add(&t.day_blocks(from, to)?);
+    }
+    let mut lines = vec![format!("Tracked time, the week of {}:", monday.format("%Y-%m-%d"))];
+    lines.extend(out);
+    lines.extend(all.lines());
+    Ok(lines.join("\n"))
+}
+
+#[async_trait]
+impl Tool for TimeTool {
+    fn contract(&self) -> &ToolContract {
+        &self.contract
+    }
+
+    fn assess(&self, input: &Value) -> CallAssessment {
+        let action = input.get("action").and_then(Value::as_str).unwrap_or("today");
+        let cloud = self.cell.get().and_then(|t| t.brain_cloud());
+        let summary = match &cloud {
+            Some(provider) => format!("read your tracked time ({action}): totals per project and ticket go to {provider}, a cloud model"),
+            None => format!("read your tracked time ({action}): totals only"),
+        };
+        let mut a = CallAssessment::from_contract(&self.contract, summary, format!("time {action}"));
+        // A cloud Brain would see the totals: the owner is asked first, and the card says which provider.
+        a.ask_first = cloud.is_some();
+        a
+    }
+
+    async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        let Some(t) = self.cell.get() else { return Ok(ToolOutput::error("the time tracker is not running")) };
+        let action = input.get("action").and_then(Value::as_str).unwrap_or("");
+        if !["today", "day", "week"].contains(&action) {
+            return Ok(ToolOutput::error("action: today, day or week"));
+        }
+        Ok(match describe(t, action, input.get("date").and_then(Value::as_str)) {
+            Ok(text) => ToolOutput::ok(text),
+            Err(why) => ToolOutput::not_done(&why, "give date as YYYY-MM-DD"),
+        })
+    }
+}

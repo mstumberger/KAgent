@@ -127,7 +127,7 @@ The sidebar gets an entry **Tickets** (icon `list`, between Tasks and Alerts; `n
   conversation opens in the chat), the history (newest first, "owner" or "agent", the time), Delete (asks "Delete KA-12?"),
   and a tab **Changes** (next to **Details**) with the diff view (`diff.md` section 6): with a `range` or `commit` link it
   shows its diff, without one it says so and has a field to link one. A refusal of the daemon is shown in the pane as an alert.
-  In a window narrower than 900 px the pane takes the whole view (the list is behind it) and Close goes back to the list.
+  In a window narrower than 900 px the pane takes the whole view (the list is behind it) and Close goes back to the list. While the time tracker is on, the pane has a line "Time today: 1 h 05 min" under the title: what the tracker put on this ticket today (`GET /api/tracker/ticket/:key`, `time-tracker.md` section 5); nothing is asked while it is off.
 - The view reads `GET /api/tickets` when it opens and on every `ticketChanged`. An empty project says "No tickets yet.
   Press c to add one."; a refusal of the daemon is shown as its message under the field.
 - Accessibility: every control is reachable by keyboard, icon buttons have labels, the board has a keyboard way to move a

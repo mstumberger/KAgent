@@ -259,6 +259,25 @@ export interface Settings {
   desktop?: { editor?: string; projectRoots?: string[] };
   /** settings.screenWatch (screen-watch.md): a missing field is the default. */
   screenWatch?: { enabled?: boolean; cloudConfirm?: boolean; telegram?: boolean; defaultMinutes?: number; everySec?: number };
+  /** settings.tracker (time-tracker.md): off until the owner switches it on, here. */
+  tracker?: {
+    enabled?: boolean;
+    keepDays?: number;
+    sampleSec?: number;
+    idleMin?: number;
+    titleMax?: number;
+    workDays?: number[];
+    workStart?: string;
+    workEnd?: string;
+    workFolders?: string[];
+    includeApps?: string[];
+    excludeApps?: string[];
+    excludeTitles?: string[];
+    blockGapMin?: number;
+    minBlockMin?: number;
+    switch?: { ask?: boolean; afterMin?: number; everyMin?: number; notificationOnly?: boolean; spoken?: boolean };
+    breaks?: { stretch?: { on: boolean; min: number }; eyes?: { on: boolean; min: number }; lunch?: boolean; lunchFrom?: string; endOfDay?: boolean; spoken?: boolean };
+  };
   watchers?: { quietHours?: string };
   /** Open the small widget when the daemon starts (default true). */
   startWidget?: boolean;

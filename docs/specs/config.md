@@ -585,3 +585,15 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 - A memory file may say `source: capture` (`memory.md` section 11): a candidate while `reviewed: false`.
 - The extension's own storage (`chrome.storage.local`): `paired` (`{key, extensionId, pairedAt}`), `queue` (up to 50 captures), `defaults`
   (`{action, project, lastProject}`); `chrome.storage.session`: the drafts of the panel.
+
+## 20. tracker.sqlite and settings.tracker (v0.0.3)
+
+- `settings.tracker` (`time-tracker.md`): `{enabled: false, keepDays: 90 (0 to 3650, 0 keeps), sampleSec: 5 (2 to 60), idleMin: 5 (1 to 120), titleMax: 120 (20 to 300), workDays: [1,2,3,4,5], workStart: "08:00", workEnd: "16:30", workFolders: [], includeApps: [], excludeApps: [...], excludeTitles: [...], blockGapMin: 10, minBlockMin: 2, switch: {ask: true, afterMin: 5, everyMin: 15, notificationOnly: true, spoken: false}, breaks: {stretch: {on, min: 50}, eyes: {on, min: 20}, lunch: true, lunchFrom: "12:00", endOfDay: true, spoken: false}}`.
+  `deny_unknown_fields`; a value outside its range makes the settings file invalid. The shipped `excludeApps` are password managers, the shipped `excludeTitles` private
+  browser windows, banking and health words (`tracker/settings.rs`; the page shows the same until the owner saves a list). The whole `tracker` section is a
+  **protected** key of the `settings` tool, and `get` does not show it: the agent cannot start, widen or read it.
+- `<data>/tracker.sqlite` (WAL): `activities(id, start, end, kind, app, title, project, folder, branch, url, client)` with times in unix seconds, `kind` one of
+  `work`, `outside`, `excluded` (the last two keep no `app`, no `title` and no detail), `url` and `client` always empty in this item; `decisions(id, at, project,
+  evidence, ticket)` (the owner's answers to the switching question: `ticket` empty is not work, `-` is no ticket); `meta(key, value)`: `pausedUntil`,
+  `manualUntil`, `currentTicket`, `currentSince`. Raw activities older than `keepDays` and the decisions about them are deleted daily and at the start. The agent's
+  file and shell tools refuse the file (and `-wal`, `-shm`): it is on the token guard's list of credential files.

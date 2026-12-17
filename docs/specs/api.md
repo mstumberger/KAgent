@@ -658,3 +658,27 @@ A capture key answers **401 on every other route**; a wrong or missing `Origin` 
 `X-KAgent-Extension: <id>` instead of an `Origin`, `extension.md` section 4.1). `OPTIONS` answers the preflight for a paired extension's origin
 only (`/pair`: any well-formed extension origin). The capture body limit is 12 MB (the image); 200 KB of text, 20 blocks, 30 captures a minute
 per key. Event: `{"type":"extensionChanged"}` after a pairing, a revoke or a change of the switch.
+
+
+## 17. The time tracker (v0.0.3)
+
+Spec: `time-tracker.md`. Every route needs the API token; a capture key gets 401. No route returns a window title but `today`, which is the owner's own list.
+
+| Method and path | Request | Response |
+|---|---|---|
+| GET `/api/tracker` | | `{enabled, state, reason, pausedUntil, byHand, support: {reader, note}, currentTicket: {key, since}\|null, question: {id, ticket, text}\|null}`; `state` is `off`, `paused`, `outsideHours`, `locked`, `idle`, `noWindow`, `recording` or `unavailable` (`reason` says why: "not available on this session"); no title, no detail of what is open |
+| POST `/api/tracker/pause` | `{minutes?}` (1 to 1440; none: until resumed) | the status |
+| POST `/api/tracker/resume` | | the status |
+| POST `/api/tracker/record-now` | | the status; records outside the work hours until midnight |
+| POST `/api/tracker/forget` | `{minutes}` (5 to 240) | `{deleted, cut}`: the activities that started inside the window go, one that began before it is cut to where it begins |
+| DELETE `/api/tracker/activities?confirm=true` | | `{deleted}`; 400 without `confirm=true` |
+| DELETE `/api/tracker/activities/:id` | | `{deleted: id}`; 404 |
+| GET `/api/tracker/today?date=YYYY-MM-DD` | | `{date, workSeconds, blocks: [{start, end, seconds, kind, project, folder, branch, ticket, source, notWork, projectKey, activities: [{id, start, end, kind, app, title, project, folder, branch, url}]}]}`; times are unix seconds; `source` is `branch`, `title`, `in progress` or `chosen` |
+| PUT `/api/tracker/current` | `{ticket: "KA-31"\|null}` | the status; 400 for what is not a key |
+| POST `/api/tracker/answer` | `{id, answer: "switch"\|"stay"\|"notwork"}` | `{answered}`; 400 when the question is not open |
+| POST `/api/tracker/reminder` | `{rule: "stretch"\|"lunch"\|"eyes"\|"endofday"\|"overtime", answer: "done"\|"snooze"\|"notnow"}` | `{rule, answered}` |
+| GET `/api/tracker/ticket/:key?date=` | | `{key, date, seconds, blocks: [{start, end, seconds, project, source}]}`; no title |
+
+Event: `{"type":"trackerChanged"}` after the state, the current ticket, the open question or the data changed. The `notice` event gets two optional fields,
+`actions: [{label, path, body}]` (more buttons after `action`) and `ms` (how long the toast stays): the switching question and the break reminders use them
+(`notices.md` section 1).
