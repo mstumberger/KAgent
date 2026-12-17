@@ -9,10 +9,10 @@
 use super::{resized, DragKind, Geom, Mode};
 
 /// The smallest size and the corner radius a drag of the window ends with (pure, tested): the widget's 240x280 and its rounded
-/// corners; the frameless main window's 560x400 (a sane stored size, `layout.rs`) and no shape (shell.md section 10.9).
+/// corners; the frameless main window's 560x400 (a sane stored size, `layout.rs`) and the same corners (shell.md section 10.10).
 pub fn limits(mode: Mode) -> ((u32, u32), u16) {
     match mode {
-        Mode::Full => ((560, 400), 0),
+        Mode::Full => ((560, 400), super::RADIUS),
         _ => (super::COMPACT_MIN, super::RADIUS),
     }
 }

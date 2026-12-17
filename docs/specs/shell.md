@@ -385,7 +385,7 @@ still hold. The rows "Maximize, double click to maximize, drag, corner grip, res
 - **The mask guard is paused** from the drag's start to its end (the window is square while it moves: the browser
   clears the shape, and nobody puts it back); at the end the rounded shape is put ONCE, for the final geometry. The
   guard's decision is pure: `wanted(mode, maximized, dragging)` is "hands off" while dragging, radius 14 in compact,
-  no shape otherwise.
+  no shape otherwise. (Since section 10.10 the main window has the same radius while it is not maximized.)
 - A failed request clears the cached window id. Wayland and desktops without XInput 2: the drag does nothing and says
   so once in the log (the widget stays where it is). `/api/ui/frame` answers before the drag opens its connection, so it
   says `{ok: true}` there too.
@@ -563,13 +563,31 @@ maximize body, the toggle and the refusal outside full mode; the maximize script
 drag, double click, Maximize/Restore and Close, the resize edges in the main layout and not while maximized. On the desktop: one check on a test window of
 a throwaway daemon (scenarios S-window).
 
+### 10.10 The main window is rounded like the widget (2026-12-06)
+
+Owner's words: "rounded corners on full window mode that is not full screen", with ZCode beside it as the example.
+
+- `rounded::wanted(mode, maximized, dragging)` answers the radius (14) for the widget AND the main window; no shape while
+  the window is maximized or hidden, hands off while it is dragged or resized (square while it moves, round at rest: the
+  drag puts the shape once at its end, `drag::limits` gives the main window the same radius).
+- The guard thread also wakes on a new size of the window (`ConfigureNotify`), and it reads "maximized" from the window
+  manager at that moment: the main window is not polled once a second as the widget is, so what the daemon last heard
+  could be old. A maximize clears the shape and a restore rounds the window again.
+- The view inside the window is an inset rounded panel in the System Interface skin (`brand.md`), so a maximized window
+  still shows round corners inside its frame.
+- Not changed: after a daemon restart a window opened from the launcher is found by the scan with its backoff, so it can
+  stay square for up to about half a minute (seen on the widget on 2026-12-06).
+- Tests: `the_widget_and_the_main_window_are_rounded_unless_maximized`; `drag::limits`; the guard against the real X
+  server (`x11_guard_...`, gated by `KAGENT_X11=1`) passes. Seen by the owner on his window.
+
 ### 10.5 The look
 
 - `backdrop-filter` is gone from the surfaces that span the window: the `header` rule (it applied to every
   `<header>`, including the settings page head) and the composer. They keep their translucent colour as tokens
   (`--bar-bg`, `--composer-bg`, dark and light); only the blur behind them is gone. The work panel and the toasts keep
   theirs (they are small and over content by design).
-- The full window is square-cornered with the system frame; the widget is rounded as before.
+- The full window is square-cornered with the system frame; the widget is rounded as before. (Replaced by section 10.10: the
+  main window is rounded too.)
 
 ### 10.6 Tests
 
