@@ -4,7 +4,7 @@ mod groups;
 mod row;
 mod store;
 
-pub use groups::{groups, table, workflows, Filter, Group, MIN_SAMPLES};
+pub use groups::{groups, table, workflows, Filter, Group, Mix, MIN_SAMPLES};
 pub use row::{rows_of, worker_word, ParkCount, Row};
 pub use store::{Scorecard, MAX_ROWS};
 

@@ -1,0 +1,31 @@
+/* The Compare page (workflows.md section 22): a form, and the facts of the candidates side by side. Colours come from the page's own tokens. */
+.runs.cmp-open { grid-template-columns: 270px minmax(0, 1fr); }
+.cmp-form fieldset { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; display: grid; gap: 8px; }
+.cmp-form legend { font-size: 12px; color: var(--dim); padding: 0 4px; }
+.cmp-limits { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cmp-worker { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) auto; gap: 6px; align-items: center; }
+.cmp-worker input { min-width: 0; }
+.cmp { display: grid; gap: 8px; min-width: 0; }
+.cmp-scroll { overflow-x: auto; max-width: 100%; border: 1px solid var(--rim); border-radius: 8px; }
+.cmp-table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 13px; }
+.cmp-table th, .cmp-table td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--rim); overflow-wrap: anywhere; }
+.cmp-table thead th { background: color-mix(in srgb, var(--ice) 6%, transparent); }
+.cmp-table tbody th { font-weight: 500; color: var(--dim); white-space: nowrap; width: 1%; }
+.cmp-table th[data-kept="true"], .cmp-table td[data-kept="true"] { box-shadow: inset 0 2px 0 var(--ok); }
+.cmp-label { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.cmp-who { color: var(--dim); font-size: 12px; font-weight: 400; font-family: ui-monospace, monospace; }
+.cmp-kept { font-size: 11px; font-weight: 500; color: var(--ok); border: 1px solid var(--ok); border-radius: 999px; padding: 0 7px; }
+.cmp-findings { margin: 4px 0 0; padding-left: 16px; }
+.cmp-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.cmp-pickrow { display: inline-flex; gap: 4px; margin-right: 8px; }
+.cmp-pick { flex-wrap: wrap; }
+.rn-compares { margin-top: 10px; border-top: 1px solid var(--rim); padding-top: 8px; }
+.rn-compares h3 { margin: 0 0 4px; font-size: 12px; color: var(--dim); font-weight: 500; }
+.rn-compares button { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 7px; padding: 5px 8px; color: var(--ink); }
+.rn-compares button:hover { background: color-mix(in srgb, var(--ice) 8%, transparent); }
+.rn-compares button:focus-visible { outline: 2px solid var(--ice); outline-offset: -2px; }
+.rn-compares .selected { background: color-mix(in srgb, var(--ice) 16%, transparent); }
+@media (max-width: 760px) {
+  .cmp-worker { grid-template-columns: minmax(0, 1fr); }
+  .cmp-limits { grid-template-columns: minmax(0, 1fr); }
+}

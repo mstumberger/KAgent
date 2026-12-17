@@ -7,6 +7,7 @@ pub mod budget_view;
 pub mod budget_warn;
 pub mod checks;
 pub mod class;
+pub mod compare;
 pub mod conflict;
 pub mod conflict_text;
 #[cfg(test)]
@@ -47,6 +48,7 @@ pub mod shipped;
 pub mod verdict;
 pub mod yaml;
 
+pub use compare::{CompareRequest, CompareState, Comparison, WorkerSpec};
 pub use definition::{Definition, Kind, Role};
 pub use model::{Run, RunState, Task, TaskState};
 pub use engine::{Clock, Decision, DefinitionLookup, Differ, Engine, EngineConfig, EngineError, ProfileLookup, StartRequest, TaskEdit};

@@ -115,11 +115,24 @@ pub struct Engine {
     pub(super) scorecard: Mutex<Option<Arc<super::scorecard::Scorecard>>>,
     /// Which workers run now, the requests in flight and what a budget stopped (workflows.md section 17).
     pub(super) gate: super::gate::GateState,
+    /// This engine, for work started from a change of a run (the next candidate of a comparison, section 22.7).
+    pub(super) me: std::sync::Weak<Engine>,
+    /// The comparisons (workflows.md section 22) and where they are kept (`<data>/comparisons`).
+    pub(super) comparisons: Mutex<HashMap<String, super::compare::Comparison>>,
+    pub(super) compare_store: super::compare::CompareStore,
+    /// One launch of candidates at a time.
+    pub(super) compare_lock: tokio::sync::Mutex<()>,
 }
 
 impl Engine {
     pub fn new(agent: Arc<Agent>, dir: impl Into<PathBuf>, profiles: ProfileLookup, definitions: DefinitionLookup) -> Arc<Self> {
-        let engine = Arc::new(Self {
+        let dir: PathBuf = dir.into();
+        let compare_dir = dir.parent().map_or_else(|| dir.join("comparisons"), |p| p.join("comparisons"));
+        let engine = Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            comparisons: Mutex::new(HashMap::new()),
+            compare_store: super::compare::CompareStore::new(compare_dir),
+            compare_lock: tokio::sync::Mutex::new(()),
             agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),
@@ -158,7 +171,7 @@ impl Engine {
     pub fn scorecard_text(&self, workflow: Option<String>, days: Option<u32>) -> String {
         let Some(sc) = self.scorecard() else { return "There is no scorecard on this daemon.\n".into() };
         let (rows, _) = sc.snapshot();
-        let filter = super::scorecard::Filter { workflow: workflow.filter(|w| !w.trim().is_empty()), days: days.filter(|d| (1..=3650).contains(d)), by_class: true };
+        let filter = super::scorecard::Filter { workflow: workflow.filter(|w| !w.trim().is_empty()), days: days.filter(|d| (1..=3650).contains(d)), by_class: true, comparison: super::scorecard::Mix::Exclude };
         super::scorecard::table(&super::scorecard::groups(&rows, &filter, self.now().timestamp()))
     }
 
@@ -231,6 +244,10 @@ impl Engine {
         };
         self.announce(&snapshot);
         self.send_warnings(&snapshot, warnings);
+        // A candidate that no longer holds a slot lets the next one of its comparison start (workflows.md section 22.7).
+        if snapshot.compare.is_some() && !snapshot.state.is_active() {
+            self.kick_comparisons();
+        }
         Ok(Some(out))
     }
 
@@ -249,6 +266,7 @@ impl Engine {
     pub fn recover(self: &Arc<Self>) -> usize {
         let (runs, _) = self.store.load_all();
         let n = runs.len();
+        self.recover_comparisons();
         for mut run in runs {
             if matches!(run.state, RunState::Planning | RunState::Working) {
                 run.state = RunState::Paused;
@@ -279,7 +297,15 @@ impl Engine {
 
     /// Start a run (workflows.md section 3).
     pub async fn start_run(self: &Arc<Self>, req: StartRequest) -> Result<Run, EngineError> {
-        let mut def = (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?;
+        self.start_inner(req, None).await
+    }
+
+    /// Start a run that is a candidate of a comparison (workflows.md section 22): its own copy of the definition, the comparison's base.
+    pub(super) async fn start_inner(self: &Arc<Self>, req: StartRequest, candidate: Option<super::compare::CandidateInit>) -> Result<Run, EngineError> {
+        let mut def = match &candidate {
+            Some(c) => c.definition.clone(),
+            None => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
+        };
         for (role, model) in &req.models {
             let step = def.steps.iter_mut().find(|s| s.role.word() == role).ok_or_else(|| EngineError::Invalid(format!("models.{role}: the workflow has no {role} step")))?;
             if step.worker.is_none() {
@@ -342,7 +368,7 @@ impl Engine {
             schedule: req.schedule.filter(|s| !s.is_empty()),
             report: String::new(),
             parked_until: None,
-            base: None,
+            base: candidate.as_ref().map(|c| c.base.clone()),
             stack: Vec::new(),
             conflicts: Default::default(),
             usage: Default::default(),
@@ -351,6 +377,7 @@ impl Engine {
             raised: Default::default(),
             over: Vec::new(),
             warned: Vec::new(),
+            compare: candidate.as_ref().map(|c| c.tag.clone()),
             created_at: now,
             updated_at: now,
         };

@@ -161,7 +161,7 @@ async fn a_session_a_worker_started_counts_toward_the_workers_task() {
     let mut meta = w.store.meta(&worker).await.unwrap();
     meta.origin = SessionOrigin::Chat;
     w.store.save_meta(&meta).await.unwrap();
-    let helper = w.agent.start_child(ChildRequest { parent: worker.clone(), description: "Helper H".into(), prompt: "look around".into(), profile: Profile::builtin("explore").unwrap(), model: None, worker: false }).await.unwrap();
+    let helper = w.agent.start_child(ChildRequest { parent: worker.clone(), description: "Helper H".into(), prompt: "look around".into(), profile: Profile::builtin("explore").unwrap(), model: None, worker: false, no_digest: false }).await.unwrap();
     until(10, "the helper answered", || w.run(&id).tasks[0].usage.requests == Some(1)).await;
     assert_eq!(w.agent.parent_of(&helper.id).as_deref(), Some(worker.as_str()));
     release.notify_one();

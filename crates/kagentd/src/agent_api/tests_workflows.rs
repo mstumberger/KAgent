@@ -128,3 +128,40 @@ async fn an_agent_token_cannot_raise_a_budget_or_pick_a_model_by_any_surface() {
     assert_eq!(res["isError"], true);
     assert_eq!(r.ran("write_file"), 0);
 }
+
+/// workflows.md section 22.2: nothing starts, stops, keeps or reads a comparison but the owner's own routes: no agent route, no tool (the
+/// Brain's, a worker's, an outside agent's), no MCP tool, no file an agent may write. (The only caller of the engine's start is tested in
+/// `runs/compare_tests.rs`: no schedule, bot or tool reaches it.)
+#[tokio::test]
+async fn an_agent_token_cannot_start_stop_keep_or_read_a_comparison_by_any_surface() {
+    let r = rig().await;
+    let t = r.token_with("w", json!({"read": ["files", "system"], "propose": ["files"]}));
+    for path in ["/api/agent/compare", "/api/agent/compare/cmp_12345678", "/api/agent/compare/cmp_12345678/stop", "/api/agent/compare/cmp_12345678/keep", "/api/agent/compare/cmp_12345678/cleanup", "/api/agent/compare/cmp_12345678/continue", "/api/agent/compare/cmp_12345678/checks/approve"] {
+        for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
+            let res = r.req(method.clone(), path, &t).json(&json!({"workflow": "implement-review", "workers": [], "label": "A"})).send().await.unwrap();
+            assert_eq!(res.status(), 404, "{method} {path}");
+        }
+    }
+    // The owner's routes do not take an agent token.
+    for (method, path) in [(reqwest::Method::GET, "/api/compare"), (reqwest::Method::POST, "/api/compare"), (reqwest::Method::GET, "/api/compare/cmp_12345678?reveal=1"), (reqwest::Method::POST, "/api/compare/cmp_12345678/keep"), (reqwest::Method::POST, "/api/compare/cmp_12345678/stop")] {
+        let res = r.req(method.clone(), path, &t).json(&json!({"label": "A"})).send().await.unwrap();
+        assert!(res.status() == 401 || res.status() == 403 || res.status() == 404, "{method} {path}: {}", res.status());
+    }
+    for tool in ["workflow_compare", "compare", "comparison", "workflow_keep", "workflow_run", "workflow_stop"] {
+        let (s, b) = r.post(&t, "/api/agent/call", json!({"tool": tool, "input": {"workflow": "implement-review", "workers": []}})).await;
+        assert!(s == 403 || s == 404, "{tool}: {s} {b}");
+        assert!(b["ok"] != true, "{tool}: {b}");
+    }
+    // The record of a comparison holds the mapping: KAgent's data folder is not an agent's to write or to read through a proposal.
+    let data = kagent_folders()[1].display().to_string();
+    let (_, b) = r.post(&t, "/api/agent/propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": format!("{data}/comparisons/cmp_12345678.json"), "content": "{\"kept\": \"A\"}"}}]})).await;
+    assert_eq!(b["error"]["code"], "refused", "{b}");
+    assert_eq!(r.ran("write_file"), 0);
+    let (d, (tx, _rx)) = (daemon(&r, &r.token("claude-code")), tokio::sync::mpsc::unbounded_channel());
+    let listed = crate::mcp::handle(&d, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &tx).await.unwrap();
+    let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+    assert!(names.iter().all(|n| !n.contains("compar") && !n.contains("candidate") && !n.contains("keep")), "{names:?}");
+    let res = call(&d, &tx, "kagent_propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": format!("{data}/comparisons/cmp_12345678.json"), "content": "x"}}]}), None).await;
+    assert_eq!(res["isError"], true);
+    assert_eq!(r.ran("write_file"), 0);
+}

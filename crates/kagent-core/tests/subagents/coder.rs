@@ -188,7 +188,7 @@ async fn deleting_the_parent_kills_the_run_and_deletes_its_session() {
 #[tokio::test]
 async fn a_subagent_cannot_start_a_coder_and_plan_mode_refuses_it() {
     let (r, _fake) = with_launcher(&[("parent", vec![say("x")])]).await;
-    let child = r.agent.start_child(ChildRequest { parent: r.session.clone(), description: "sub".into(), prompt: "p".into(), profile: Profile::general(), model: None, worker: false }).await.unwrap();
+    let child = r.agent.start_child(ChildRequest { parent: r.session.clone(), description: "sub".into(), prompt: "p".into(), profile: Profile::general(), model: None, worker: false, no_digest: false }).await.unwrap();
     let err = r.agent.start_coder(req(&child.id, "from a subagent")).await.unwrap_err().to_string();
     assert!(err.contains("a subagent cannot start a coder run"), "{err}");
     r.agent.set_planning(&r.session, true).await.unwrap();
@@ -308,7 +308,7 @@ async fn background_false_waits_for_the_report_and_a_subagent_and_plan_mode_have
     ender.await.unwrap();
     assert!(out.starts_with("[Agent \"wait for it\" done in ") && out.contains("claude sonnet in tmp, 5 turns, $0.12") && out.contains("the report"), "{out}");
     // A subagent is not offered the tool and its call is refused at execution (the depth limit).
-    let child = r.agent.start_child(ChildRequest { parent: r.session.clone(), description: "sub".into(), prompt: "p".into(), profile: Profile::general(), model: None, worker: false }).await.unwrap();
+    let child = r.agent.start_child(ChildRequest { parent: r.session.clone(), description: "sub".into(), prompt: "p".into(), profile: Profile::general(), model: None, worker: false, no_digest: false }).await.unwrap();
     let (refused, status) = run_tool(&r, &child.id, "coder_run", json!({"done_when": ["it is done"], "description": "x", "prompt": "y"})).await;
     assert!(status != kagent_core::protocol::ToolCallStatus::Ok && refused.contains("a subagent cannot start or manage subagents"), "{refused}");
     // Plan mode: the engine refuses it before the tool runs (it is not research).

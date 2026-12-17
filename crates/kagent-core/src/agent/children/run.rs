@@ -142,7 +142,7 @@ impl Agent {
             anyhow::bail!(why);
         }
         let state = self.state(&req.parent).await?;
-        let digest = if state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
+        let digest = if req.no_digest || state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
         let mut meta = self.store.create_with(description, SessionOrigin::Subagent, Some(req.parent.clone())).await?;
         // The child works in the folder of its parent (sidebar.md section 4.2), before its first turn.
         if folder.is_some() || parent.project.is_some() {

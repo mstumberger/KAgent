@@ -178,7 +178,7 @@ async fn a_subagent_a_compaction_and_a_memory_embedding_of_the_project_never_rea
     r.agent.store().save_meta(&meta).await.unwrap();
     let parent = meta.id.clone();
     // The subagent: refused when it starts, or when it asks (either way, nothing is sent).
-    let req = ChildRequest { parent: parent.clone(), description: "look".into(), prompt: "look at acme".into(), profile: Profile::general(), model: None, worker: false };
+    let req = ChildRequest { parent: parent.clone(), description: "look".into(), prompt: "look at acme".into(), profile: Profile::general(), model: None, worker: false, no_digest: false };
     match r.agent.start_child(req).await {
         Err(e) => assert!(format!("{e:#}").contains("not sent: project acme"), "{e:#}"),
         Ok(view) => {

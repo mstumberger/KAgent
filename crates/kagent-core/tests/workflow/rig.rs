@@ -137,7 +137,15 @@ impl ModelClient for RoleModel {
     async fn complete(&self, request: ModelRequest, deltas: mpsc::UnboundedSender<ModelDelta>, cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
         let tag = tag_of(&request);
         // The step is taken before the request is recorded: a request that was seen has taken its step.
-        let step = self.queue.lock().unwrap().get_mut(&tag).and_then(|s| s.pop_front());
+        // A script of `<tag>@<model ref>` is for the worker that runs that model, else the one of the tag (comparisons: one task, many models).
+        let step = {
+            let mut queue = self.queue.lock().unwrap();
+            let own = format!("{tag}@{}", request.model_ref);
+            match queue.get_mut(&own).and_then(|s| s.pop_front()) {
+                Some(step) => Some(step),
+                None => queue.get_mut(&tag).and_then(|s| s.pop_front()),
+            }
+        };
         self.seen.lock().unwrap().push(Seen {
             tag: tag.clone(),
             model: request.model_ref.clone(),
@@ -180,6 +188,10 @@ pub struct Wf {
 }
 
 pub fn lookup_profile(name: &str) -> Option<Profile> {
+    // A name that starts with `custom-` is an owner's profile (an implementer with a model of its own): a worker the owner configured.
+    if name.starts_with("custom-") {
+        return roles::profile("implementer").map(|p| Profile { name: name.into(), model: format!("ownprov::{name}-own"), ..p });
+    }
     roles::profile(name).or_else(|| Profile::builtin(name))
 }
 

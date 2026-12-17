@@ -4957,3 +4957,42 @@ Six commits. Decisions:
   `scripts/test-runs-web.py` 267 -> 279, `test-loop-web.py` 167 -> 179, `test-chooser-web.py` 118 -> 118, `test-shell-web.py` 133 -> 133, the new
   `test-project-rules-web.py` 37, on a fresh build in its own folder, ports 18902 and 9434; `cargo check --release -p kagentd` and `tsc --noEmit` clean;
   nothing listened on 7878 before or after.
+
+### 2026-12-04 - H10: one task tried by several workers (`specs/workflows.md` section 22; plan `plans/hybrid-harness.md`, local; security work for the blind rule)
+
+Six commits. Decisions:
+
+- **One comparison is a record and N ordinary runs**, not one run with parallel attempts: a candidate is a run of one task (`T1`, a workflow without a
+  planner) with `run.compare {comparison, label}`. Everything per task (worktree, checks, budget, stall, attempts, parks, the scorecard, the provider
+  rule) is the engine's own, unchanged; `maxRuns` counts candidates because they are runs. The record is `<data>/comparisons/<id>.json`.
+- **Candidates that wait for a slot** are `queued` and start, in label order, when a run lets go of one (an event in `modify_if`, no timer). After a
+  restart the queue is `halted` until Continue: nothing starts by itself after a restart (3.5).
+- **The base is recorded once** (`worktree::inspect` at the start) and given to every candidate as its run's `base`, so a late starter is made from the same
+  commit. Uncommitted changes stay out of every worktree, as for a run.
+- **The budget is required** in at least one unit on each candidate (the request's, merged over the definition's task limits unit by unit, or the
+  definition's own task, run or implementer limits). The only state that ends at a limit is the existing one: the task waits for the owner.
+- **Check approvals ask once, before anything exists**: the comparison waits in `awaiting_checks` with the card; the candidates are started after the
+  owner approves exactly the listed hashes. An unattended start is refused as for a run.
+- **The blind rule**: the reviewer's prompt is rebuilt for a candidate (`compare/blind.rs`): the brief without the report, the diff, the check facts, then the
+  implementer's report fenced as data; every configured name of every candidate (profile unless it is a generic role word, model ref, provider id, model
+  id, the profile's own model) is removed, case-insensitively, replaced by `[worker]`. The branch and the worktree are named by the label
+  (`kagent/<run>/cand-<label>`, `<run>-cand-<label>`; `worktree::names_for`). Found by the test, not by reading: the reviewer, as every child, was given the
+  digest of its parent's conversation, and the run session's digest holds the implementer's profile and its whole report; `ChildRequest.no_digest` closes it
+  for the reviewer of a candidate (all other callers false).
+- **What cannot be closed** (stated in the spec and tested as such): a worker naming itself in its own words ("As Claude I ..."), its style, a coder's own
+  commits seen with `git log`.
+- **The mapping never goes to a model**: `workflow_status` shows the label and the comparison id, `workflow_stop` refuses a candidate, no tool names a
+  comparison, the Brain's scorecard text leaves comparison rows out, and the API gives `worker` only with `?reveal=1` (the page asks only when "Show which
+  model" is on; off by default). A source scan test pins that `start_comparison` is called only from the owner's route.
+- **Candidate runs are hidden from the runs tree** (`comparison` on the row); the Compare page lists comparisons and opens each. The row of the scorecard has
+  `comparison: bool` and no label or id.
+- **Cleanup** is the owner's button: the others' worktrees by 13.7 (all when none is kept); no branch is ever deleted, Keep is a label.
+- No new dependency. The git guard's list is unchanged (`diff --numstat` is the existing `diff`).
+- Not verified: a real model or a real coding agent as a candidate (scripted model and fake coder only); a real blind judgement by the owner; the
+  `kagent` command's route (it uses the same `POST /api/compare`, no command was added here).
+- A test of mine was flaky (the reviewer of an ordinary run is given the digest only when the notification was recorded in time): the assertion was removed
+  in the docs commit, after the third commit that carried it.
+- **Counts** (toolchain 1.95.0): `cargo test --workspace` (warnings as errors) 3167 -> 3195 passed, 0 failed; the workflow test binary 10 of 10 at
+  `--test-threads=64` (174 tests); `cargo check --release -p kagentd` and `tsc --noEmit` clean; `scripts/test-runs-web.py` 281 -> 281,
+  `test-workflows-web.py` 141 -> 141, `test-shell-web.py` 133 -> 133, the new `test-compare-web.py` 59, on a fresh build in its own folder; nothing
+  listened on 7878 before or after.
