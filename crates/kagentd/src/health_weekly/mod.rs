@@ -36,6 +36,7 @@ pub fn sync_task(store: &TaskStore, cfg: &WeeklySection) -> bool {
 
 /// At the start of the daemon: the task from the settings, and the switch of the Tasks page written back to them.
 pub fn start(st: &Arc<AppState>) {
+    check::restore(st);
     sync_task(&st.tasks, &st.settings.read().unwrap().health_config().weekly);
     let state = st.clone();
     st.tasks.set_builtin_hook(Arc::new(move |name, on| {

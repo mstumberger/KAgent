@@ -170,6 +170,22 @@ impl Engine {
         self.scorecard.lock().unwrap().clone()
     }
 
+    /// Once per data folder: rows for the stored runs that ended before scorecards existed (workflows.md section 18.8). The marker file stays after
+    /// the owner's Reset, so a Reset is never undone by the next start. How many rows were added; nothing without a scorecard or after the first time.
+    pub fn backfill_scorecard(&self) -> usize {
+        let Some(sc) = self.scorecard() else { return 0 };
+        let marker = sc.path().with_extension("backfilled");
+        if marker.exists() {
+            return 0;
+        }
+        let (runs, _) = self.store.load_all();
+        let added = sc.backfill(&runs);
+        if let Err(e) = crate::atomic::write(&marker, format!("{} rows from {} runs\n", added, runs.len()).as_bytes()) {
+            tracing::warn!("the scorecard backfill could not be marked as done: {e}");
+        }
+        added
+    }
+
     /// The scorecard as the text of `workflow_status` (read only), for a workflow and a window of days.
     pub fn scorecard_text(&self, workflow: Option<String>, days: Option<u32>) -> String {
         self.scorecard_text_in(None, workflow, days)

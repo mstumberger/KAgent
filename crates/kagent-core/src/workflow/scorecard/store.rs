@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use super::row::{rows_of, Row};
+use super::row::{backfill_rows_of, rows_of, Row};
 use crate::workflow::model::Run;
 
 /// The most rows kept; past it the store drops the oldest (never the sweep).
@@ -107,6 +107,39 @@ impl Scorecard {
         if let Err(e) = result {
             tracing::warn!("the scorecard could not be written: {e}");
         }
+    }
+
+    /// Rows for the stored runs that ended and have no row yet (workflows.md section 18.8). A run that already has a row, of any role, is left as
+    /// it is, so running it again writes nothing. How many rows were added.
+    pub fn backfill(&self, runs: &[Run]) -> usize {
+        // Nothing that ended: the file is not even read, so the pass touches nothing and the first use still reads it.
+        if !runs.iter().any(|r| r.state.is_final()) {
+            return 0;
+        }
+        let mut g = self.inner.lock().unwrap();
+        let g = self.load(&mut g);
+        let mut added = Vec::new();
+        for run in runs {
+            if g.rows.iter().any(|r| r.run == run.id) {
+                continue;
+            }
+            added.extend(backfill_rows_of(run));
+        }
+        if added.is_empty() {
+            return 0;
+        }
+        g.rows.extend(added.iter().cloned());
+        // Old rows sort before the rows of today: the cap drops the oldest by `at`, so the backfill never pushes out a row that was counted live.
+        g.rows.sort_by_key(|r| (!r.backfilled, r.at));
+        let over = g.rows.len().saturating_sub(self.max);
+        if over > 0 {
+            g.rows.drain(..over);
+            g.dropped += over as u64;
+        }
+        if let Err(e) = self.rewrite(g) {
+            tracing::warn!("the scorecard could not be written: {e}");
+        }
+        added.len()
     }
 
     /// The owner's Reset: every row is gone. How many.

@@ -210,7 +210,7 @@ first three are done first.
   groups it by cause with the evidence, fixes what needs no root after approval with
   a backup and an undo, and shows the exact commands for what needs root. It never
   runs `sudo` and never deletes a folder a process still uses.
-  Built: C1 and C2 on `v0.0.3-b` (`docs/specs/health.md`: collectors, causes, the Health check tab of System, fixes without root with a backup and an undo); C3 (`specs/health.md` section 9): the weekly check as a built-in task (off by default, Sunday 10:00, set up on the Health tab with its card), no model, thresholds in `health.weekly`, ONE notice with a button when something is over a limit (held in the quiet hours, Telegram only with `telegram.notifyAlerts`), and it removes only KAgent's own old temp files (`health.weekly.cleanOwnTemp`). Not built: history of past runs and a trend, old kernels, flatpak and snap leftovers, browser caches, the last report across a daemon restart, a notice held across a restart in the quiet hours.
+  Built: C1 and C2 on `v0.0.3-b` (`docs/specs/health.md`: collectors, causes, the Health check tab of System, fixes without root with a backup and an undo); C3 (`specs/health.md` section 9): the weekly check as a built-in task (off by default, Sunday 10:00, set up on the Health tab with its card), no model, thresholds in `health.weekly`, ONE notice with a button when something is over a limit (held in the quiet hours, Telegram only with `telegram.notifyAlerts`), and it removes only KAgent's own old temp files (`health.weekly.cleanOwnTemp`). Not built: history of past runs and a trend, old kernels, flatpak and snap leftovers, browser caches. Built later: the last weekly report and a notice held in the quiet hours are kept across a daemon restart (`health.md` 9.3).
 - [x] A model library: every graphics card counted (one, several, or with part of a
   model in RAM), a list of models that fit this machine plus the owner's own list,
   search of Hugging Face with a dialog of the model's details and files, download
@@ -232,7 +232,7 @@ first three are done first.
 - [x] A chat is never silent: the end of a turn is part of the conversation (`lastTurn`, "No answer: ..." with Try again and Choose another model, "Stopped."), a turn that waits says so ("Waiting for <model>... <n> s", the status line of the turn, Stop after 20 s), also after a reload and a daemon restart (`docs/specs/api.md` section 21).
   Built: `lastTurn`, the retry route, the usage hub's one clock, `TurnEnd` and `WaitingLine`. Not verified: a real provider failing, a real daemon restart during a turn.
 - [ ] The main window: the system frame, the widget's drag in the daemon, the token on no command line.
-  Built: M1 (`docs/specs/shell.md` section 10). Not built: M2 (a resize sweep in `scripts/perf-web.py` and its budgets), M3 (a Qt WebEngine
+  Built: M1 (`docs/specs/shell.md` section 10), M2 (the resize sweep and its budget in `scripts/test-perf-web.py`). Not built: M3 (a Qt WebEngine
   host, only if decided), the Plasma widget's "Open" (`plasmoid/`, still `/#token=`, now refused by the page: it should ask
   `POST /api/ui/window` or a ticket), the stale Tauri shell `app/` (unused, opens `/#token=`; remove or keep for its icons).
   Not verified: everything on a real KWin and Brave (`scenarios.md` S-window item 6).
@@ -306,8 +306,8 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   the agent, kept when a run is deleted); filters by workflow and window, split by class;
   a row under 5 tasks is "too few to compare"; `workflow_status {scorecard: true}` reads it; Reset
   is the owner's, with a confirm. No score, no rank, no price.
-  Not built: runs that ended before this version are not read back; difficulty of a task is not
-  controlled for.
+  Built later: runs that ended before this version are read back once as marked rows (`workflows.md` section 18.8; unknown fields are never summed as zero).
+  Not built: difficulty of a task is not controlled for.
 - [x] H6 A task's class picks its worker: the planner marks a task `routine` or `hard`, the
   implementer step may name a second worker (`hard:`), the approval card shows the class and the
   worker per task and the owner can change the class before approving; nothing is chosen by a score.

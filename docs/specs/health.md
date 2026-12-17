@@ -174,7 +174,7 @@ Doctor card keeps its name; the tab is "Health check".)
   `no_root` a **Fix...** button (it runs the tool through `POST /api/ui/tools/health/call`; the approval card appears as for any call),
   for `owner_command` the commands in a code block each with **Copy**, for `not_fixable` the reason. The result of a fix replaces
   the card's text with the re-check.
-- Routes: `GET /api/health` (`{report, scanning}`; the report is `null` before the first scan of this daemon run), `POST /api/health/scan` (one scan at a time; returns `{report}`). The last report is kept in memory: a restart of the daemon forgets it. After a fix the re-checked causes replace those of the last report. `api.md` section 14.
+- Routes: `GET /api/health` (`{report, scanning}`; the report is `null` before the first scan of this daemon run), `POST /api/health/scan` (one scan at a time; returns `{report}`). The last report is kept in memory; the weekly check also writes its scan to `health-weekly-report.json` in the data folder and the daemon reads it back at start, unless a scan of this run is already there. After a fix the re-checked causes replace those of the last report. `api.md` section 14.
 
 ## 6. What is never touched (each enforced in `health/guard.rs`, each with a test)
 
@@ -419,8 +419,8 @@ listed, not `health`, so the other keys stay free.
    a look: <finding>; <finding>"** (at most 5 shown, "and M more"). The line is the run's `result`.
 5. **One notice for the run** when there are findings: `Notice{level: "warn", key: "health:weekly"}` with the text "Health check: 2 things need a look: <findings>"
    and a button **Open** (`POST /api/health/open`, which shows System -> Health check). Under every threshold: no notice. Delivery:
-   - **Quiet hours** (`watchers.quietHours`) hold it: it is kept (in memory and in the task's `lastResult`) and sent when the hours end, by the minute check of the
-     runner loop; a daemon restart inside the quiet hours forgets a held notice (the run history still has the line; the Health tab shows the last scan).
+   - **Quiet hours** (`watchers.quietHours`) hold it: it is kept (in memory, in the task's `lastResult` and in `health-weekly-held.txt` of the data folder, written whole; empty means nothing held) and sent
+     when the hours end, by the minute check of the runner loop; a daemon restart inside the quiet hours reads the held notice back and it goes once when the hours end.
    - The desktop notification goes with the toast; **Telegram** gets it only when `telegram.notifyAlerts` is on (the existing switch for what the bot pushes) and the
      bot is paired.
    - A run with the same findings as the previous run's notice is announced again (a weekly cadence: it is not noise).
