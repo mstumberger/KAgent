@@ -48,6 +48,11 @@ fn count(n: u64) -> String {
     }
 }
 
+/// Whole cents as dollars: `$9.40`.
+fn money(cents: u64) -> String {
+    format!("${}.{:02}", cents / 100, cents % 100)
+}
+
 fn level_words(level: &str) -> &'static str {
     match level {
         "fine" => "fine",
@@ -60,9 +65,12 @@ fn level_words(level: &str) -> &'static str {
 /// One limit as a line: "Requests per day 47 of 50 (94 %, nearly out), resets 09:00."
 fn limit_line(l: &Value, now: DateTime<Local>) -> String {
     let name = l["name"].as_str().unwrap_or("Limit");
-    let reset = l["resetsAt"].as_str().map(|r| time_text(r, now)).filter(|t| !t.is_empty()).map(|t| format!(", resets {t}")).unwrap_or_else(|| ", no reset time known".into());
+    let usd = l["unit"] == "usd";
+    let no_reset = if usd { ", a balance that does not reset" } else { ", no reset time known" };
+    let reset = l["resetsAt"].as_str().map(|r| time_text(r, now)).filter(|t| !t.is_empty()).map(|t| format!(", resets {t}")).unwrap_or_else(|| no_reset.into());
+    let amount = |n: u64| if usd { money(n) } else { count(n) };
     let mut line = match (l["used"].as_u64(), l["total"].as_u64()) {
-        (Some(u), Some(t)) if t > 0 => format!("{name} {} of {} ({} %, {}){reset}", count(u), count(t), (u * 100 / t).min(100), level_words(l["level"].as_str().unwrap_or(""))),
+        (Some(u), Some(t)) if t > 0 => format!("{name} {} of {} ({} %, {}){reset}", amount(u), amount(t), (u * 100 / t).min(100), level_words(l["level"].as_str().unwrap_or(""))),
         _ => format!("{name}: {}{reset}", level_words(l["level"].as_str().unwrap_or("out"))),
     };
     if l["source"] == "kagent" {

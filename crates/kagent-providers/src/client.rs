@@ -181,6 +181,10 @@ impl ProvidersClient {
                         // (and nothing here poses as that client).
                         anyhow::bail!("{}: this free model answers only from OpenCode's own client, other clients get HTTP 403 (it was not tried as another product)", crate::store::FREE_LOCKED);
                     }
+                    if status.as_u16() == 402 && crate::usage::credit::has_credit(&resolved.provider) {
+                        // OpenRouter answers 402 when the key's credit is spent (usage.md section 10): said so, and told to the fallback as a quota.
+                        anyhow::bail!("{} is out of credit (HTTP 402): {}", resolved.provider.name, util::short(&detail));
+                    }
                     if (status.as_u16() == 429 || status.is_server_error()) && attempt < 2 {
                         tracing::warn!(attempt, %status, "model request failed, retrying: {}", util::short(&detail));
                         tokio::time::sleep(Duration::from_millis(500 * (attempt as u64 + 1))).await;
