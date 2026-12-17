@@ -638,9 +638,14 @@ async fn run() -> anyhow::Result<()> {
             // A fast model that is not set, or cannot be used, is none.
             fast_model_ref: if providers_for_compaction.usable(&s.fast_model).is_some() { s.fast_model.clone() } else { String::new() },
             max_context_tokens: usize::try_from(section.max_context_tokens).unwrap_or(usize::MAX),
+            big_results_to_file: section.big_results_to_file,
+            unchanged_reads: section.unchanged_reads,
+            repeat_note: section.repeat_note,
         }
     }));
 
+    // Big tool results are saved here, one folder per session (context.md section 4.7).
+    agent.set_results_dir(paths.data.join("task-out"));
     // "Record for tests" (agent-loop.md G.2): where the recordings of the conversations that switched it on are written.
     agent.set_recorder(Arc::new(kagent_core::recording::Recorder::new(paths.data.join("recordings"))));
     // Which tools a chat model is shown (agent-loop.md section D).

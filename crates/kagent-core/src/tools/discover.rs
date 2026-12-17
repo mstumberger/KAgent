@@ -134,6 +134,7 @@ impl ToolSearch {
             }}),
         );
         contract.default_timeout_ms = 5_000;
+        contract.keep_whole = true;
         Self { contract, access }
     }
 }

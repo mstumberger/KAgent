@@ -148,6 +148,12 @@ pub struct CompactionSection {
     pub threshold_pct: u8,
     /// The soft line works on at most this many tokens of a window (context.md section 4.2): 0 (no cap) or 32768..=4000000.
     pub max_context_tokens: u64,
+    /// A tool result over 8,000 bytes is saved to a file and the model gets a preview and a pointer (context.md section 4.7).
+    pub big_results_to_file: bool,
+    /// A re-read of an unchanged file range answers "unchanged" (context.md section 4.8).
+    pub unchanged_reads: bool,
+    /// The third identical read-only call of a turn with the same answer twice is not run (context.md section 4.9).
+    pub repeat_note: bool,
 }
 
 impl CompactionSection {
@@ -166,7 +172,7 @@ impl CompactionSection {
 
 impl Default for CompactionSection {
     fn default() -> Self {
-        Self { enabled: true, threshold_pct: 80, max_context_tokens: kagent_core::compact::DEFAULT_MAX_CONTEXT_TOKENS as u64 }
+        Self { enabled: true, threshold_pct: 80, max_context_tokens: kagent_core::compact::DEFAULT_MAX_CONTEXT_TOKENS as u64, big_results_to_file: true, unchanged_reads: true, repeat_note: true }
     }
 }
 
@@ -349,6 +355,18 @@ mod tests {
     }
 
     #[test]
+    fn the_three_switches_of_the_results_are_on_by_default_and_can_be_switched_off() {
+        let mut s = Settings::defaults();
+        let c = s.compaction_config();
+        assert!(c.big_results_to_file && c.unchanged_reads && c.repeat_note, "context.md section 4.4: all three default on");
+        s.patch(serde_json::json!({"compaction": {"bigResultsToFile": false, "unchangedReads": false, "repeatNote": false}})).unwrap();
+        let c = s.compaction_config();
+        assert!(!c.big_results_to_file && !c.unchanged_reads && !c.repeat_note);
+        assert_eq!(c.threshold_pct, 80, "the other fields are as they were");
+        assert!(s.patch(serde_json::json!({"compaction": {"repeatNotes": true}})).unwrap_err().contains("did you mean \"repeatNote\"?"));
+    }
+
+    #[test]
     fn tools_declare_is_core_unless_all_is_set_and_a_wrong_value_is_refused() {
         use kagent_core::agent::declare::Declare;
         let mut s = Settings::defaults();
@@ -363,9 +381,9 @@ mod tests {
     #[test]
     fn compaction_section_has_defaults_and_a_threshold_range() {
         let mut s = Settings::defaults();
-        assert_eq!(s.compaction_config(), CompactionSection { enabled: true, threshold_pct: 80, max_context_tokens: 200_000 }, "a missing section has the defaults");
+        assert_eq!(s.compaction_config(), CompactionSection { enabled: true, threshold_pct: 80, max_context_tokens: 200_000, ..Default::default() }, "a missing section has the defaults");
         s.patch(serde_json::json!({"compaction": {"enabled": false}})).unwrap();
-        assert_eq!(s.compaction_config(), CompactionSection { enabled: false, threshold_pct: 80, max_context_tokens: 200_000 }, "a missing field takes the default");
+        assert_eq!(s.compaction_config(), CompactionSection { enabled: false, threshold_pct: 80, max_context_tokens: 200_000, ..Default::default() }, "a missing field takes the default");
         // The cap of the soft line (context.md section 4.2): 0 or 32768..=4000000.
         for ok in [0u64, 32_768, 4_000_000] {
             s.patch(serde_json::json!({"compaction": {"maxContextTokens": ok}})).unwrap();

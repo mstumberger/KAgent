@@ -142,6 +142,7 @@ impl Agent {
         }
         // What was found with `tool_search` may be found again (agent-loop.md D.2); the model gets the task file next (E.3).
         self.clear_found(session_id);
+        self.clear_reads(session_id);
         state.task_note_due.store(true, Ordering::Relaxed);
         // The next prompt is not the one the provider last counted, nor the one the context view shows.
         state.last_input_tokens.store(0, Ordering::Relaxed);
