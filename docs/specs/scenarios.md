@@ -2541,3 +2541,25 @@ PDF of his own read from the window.
 7. **[auto]** `tickets/signals/settings.rs`, `tests.rs`: an `off` for `/a/` holds for `/a`; a file that changes again is one signal; a link on the way is not followed; the looks stop at the time limit; a project with a rule has no file names in the notice and its files are not looked at; a damaged record counts the cap as used and is said on the page (`scripts/test-tickets-web.py`).
 8. **[auto]** `paths.rs`, `protect.rs`, `build_info.rs`: the release folder counts only with its marker and tight modes; the install folder is protected from the file tools; the version line names the commit.
 9. The owner (not verified here: the real home, systemd and service were never touched): `scripts/install.sh --dry-run`, read the steps, then `scripts/install.sh` (add `--restart` when KAgent is idle) and open KAgent from the menu.
+
+## Full mode: a plain spoken yes (voice.md section 12, amendment of 2026-12-16 night; priv-ops.md section 8)
+
+1. **[auto]** `live::full_yes`: in full yes, ok, sure, do it, go ahead, proceed, confirm and the Slovenian words answer; "go", "right",
+   "daj" only alone; a not or a no is a no; a question ("should we reboot?") is no answer; more than 8 words is a new request; outside
+   full `classify_in` is `classify_for`; a shell command that cannot be read out is said as its program and its number of words.
+2. **[auto]** `live::confirm::tests`: in full a plain yes confirms a root action and a reboot ("Say yes" in the question); "Allora." or
+   his name in the first utterance does not void the root question, nor "I said yes" after his yes; a new request after it still voids
+   it; a yes that counted only in full does not run once the mode left full; a guard change takes a plain yes only after the question.
+3. **[auto]** `live::card_voice`, `live::approve::tests`: in full every card takes a plain yes in both engines (root, destructive, guard,
+   an outside agent's, a project rule's); outside full the old columns.
+4. **[auto]** `permission::root::tests`, `tools::root_tests`, `tools::root_shell_tests`, `tools::net_capture_tests`,
+   `tools::guard_voice_tests`, `tests/rule_doors.rs`: in full from voice the root card is `voiceOk` also for an unsayable command, a
+   capture and a guard change; the broker takes the spoken yes only with the mode `full` at the answer; a typed turn's rule card is
+   never allowed by voice.
+5. **[auto]** `live::confirm::tests` (part 3): the repeated call that comes before the transcript of his yes waits for it and runs; with
+   no answer it is asked again after the wait.
+6. **[auto]** `scripts/live_network.py` (in `scripts/test-live.py`): in full a block is asked with "Say yes", a plain yes and the repeated
+   call run it once; an alert's address and a /24 are asked out loud with KAgent's words. `scripts/test-pipeline.py`: in full an outside
+   agent's privileged card is said with "Say yes to approve" and "Sure, go ahead." approves it.
+7. **[owner]** In full, in a live voice session: "update the system", then "yes": the upgrade runs with no click; switch to ask mode
+   while a question waits, then "yes": nothing runs and the question asks for "confirm".

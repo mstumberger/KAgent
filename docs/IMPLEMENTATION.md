@@ -4401,6 +4401,39 @@ compile there: their types did not exist).
   `announce.rs` tests moved to `announce/tests.rs` (the file passed 400 lines).
 - Not verified: the timing rule and the echo grace against a real speaker and room; `NameOwnerChanged` on the real session bus.
 
+### 2026-12-16 - In Full mode a plain spoken yes is enough (`voice.md` section 12, amendment of 2026-12-16 night; `priv-ops.md` section 8)
+
+- **Why**: the owner's words of 2026-12-16 ("in full access mode just verbally ask, and confirming means yes ok sure do it, not an
+  explicit I confirm"), and a read-only review of his real voice sessions (plans, part 1): the strong word demanded for every update,
+  upgrade, install and reboot, two plain yeses refused, a root question voided by his own name or a misheard word six times, a "confirm"
+  heard while the question came again four times.
+- **Built**: `live/full_yes.rs` (the words of `full`: YES, YES_PHRASES, STRONG and a few more, "go"/"right"/"daj" only alone; a not or a
+  no is a no; a question is no answer; a filler of one or two words; `spoken_summary`, KAgent's short summary of what cannot be read
+  out). `confirm.rs` reads the mode through `VoiceConfirm::with_full` at every answer and every repeated call (a yes that counted only in
+  `full` does not run once the mode left it), says "Say yes" in `full`, and a filler neither voids a root question nor his yes there.
+  `approve.rs` (`Card::of(request, full)`, `approve::full`), `card_voice.rs` (`Voice::Full` in both engines), `brain.rs`, the pipeline
+  (its own cards said with "Say yes" and KAgent's summary, the filler rule). `tool_call.rs`: in `full` every root action and guard change
+  is asked out loud (the root shell, capture and a guard change that would be a card only included), and a card that no spoken question
+  covered (a project's rule, a hook) is said when it appears. Core: `root_confirmation(full, voice)` is spoken whatever `unsayable` says;
+  `voiceOk` is set on a rule's card asked from voice in `full`; `PermissionBroker::resolve_spoken(id, decision, full)` takes the mode of
+  the moment, so a switch out of `full` counts at once (a plain `resolve(.., Voice)` never allows a root card or a rule's card now).
+- **Part 3** (`live/confirm.rs` `wait_answer`, every mode): the repeated call of the question still open that comes before any answer
+  waits up to 2 s for the input transcript (the Live API documents no order between the transcript and the model's call).
+- **Decisions**: the question rule and the extra yes words are for `full` only (the other modes keep their words exactly); a filler is at
+  most two words with no yes, no no and no `?`; KAgent's summary of a shell command names the program and the number of words, never
+  the arguments; a rule's card of a typed turn is not answered by voice in `full` (its `voiceOk` is false); `approve.rs` tests moved to
+  `approve_tests.rs` (the file passed 400 lines).
+- **Tests changed (pinned the old behaviour in `full`)**: `permission::root::tests::the_matrix` (unsayable is spoken in full),
+  `who_may_allow_a_root_card`, `the_broker_enforces_it`; `tools::root_tests::who_confirms_a_root_action`; `tools::root_shell_tests`
+  (`a_live_root_shell_card_is_click_only` became `a_live_root_shell_card_takes_a_spoken_yes_in_full_only`, and the unsayable command
+  in the test of the root shell); `tools::net_capture_tests` (`a_click_only_and_never_from_unattended_places` became
+  `a_click_or_in_full_a_spoken_yes_and_never_from_unattended_places`); `tools::guard_voice_tests` (c2, c3, c4 in full);
+  `tests/rule_doors.rs` (a spoken yes in full on a typed turn's rule card); `scripts/live_network.py` (a plain yes in full, the alert's
+  address and the /24 asked out loud).
+- **Not verified**: a real Gemini Live session (when its input transcripts arrive against its tool calls; the 2 s wait is tested with the
+  fake and unit tests only), a real microphone, speaker and provider in pipeline voice, the live model reading KAgent's summary word for
+  word.
+
 ## F. Progress
 
 - [x] S0 compile drafts
