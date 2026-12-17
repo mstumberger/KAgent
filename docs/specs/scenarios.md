@@ -2560,6 +2560,14 @@ PDF of his own read from the window.
    no answer it is asked again after the wait.
 6. **[auto]** `scripts/live_network.py` (in `scripts/test-live.py`): in full a block is asked with "Say yes", a plain yes and the repeated
    call run it once; an alert's address and a /24 are asked out loud with KAgent's words. `scripts/test-pipeline.py`: in full an outside
-   agent's privileged card is said with "Say yes to approve" and "Sure, go ahead." approves it.
+   agent's card keeps its word (amended 2026-12-17, item 8).
 7. **[owner]** In full, in a live voice session: "update the system", then "yes": the upgrade runs with no click; switch to ask mode
    while a question waits, then "yes": nothing runs and the question asks for "confirm".
+8. **[auto]** The review of 2026-12-17: `live::full_yes` (one table: "yes", "ok run the update", "sure, delete it", "ja daj" are a
+   yes; "okay what does it do", "yes but first show me", "ok open Firefox" to another question are no answer); `live::confirm::tests`
+   (in full his request and words before the question's turn ended and played count for nothing, a quick yes after the playback counts;
+   the 30 s from the end of the question); `live::brain` (`think` answers no root and no rule card); `live::card_voice` (an outside
+   agent keeps its word in full; a card the broker takes no spoken yes for is a click); `live::spoken` (what a long command does);
+   `safety::programs`; `live::pipeline::tests` (the Full sentence of pipeline voice); `scripts/test-pipeline.py` 5d.
+9. **[owner]** In full, in a live voice session: "update the system, do it" asks the question and does not run it before he answers;
+   "okay what does it do" after the question runs nothing; "yes" runs it.

@@ -563,6 +563,43 @@ question came again four times. So, in `full`, from the owner's own voice sessio
   void it, a switch out of Full), `card_voice.rs` (Full is plain in both engines), `permission/root.rs` (the matrix, `may_allow` with the
   mode), `scripts/test-live.py` and `scripts/live_network.py` (a plain yes in Full), `scripts/test-pipeline.py`.
 
+### Amendment 2026-12-17: the review of the spoken yes in Full mode
+
+The review of the amendment above found four faults and some smaller ones. The owner's decision stands: a plain yes works the first
+time; no rule below makes a natural answer fail.
+
+- **Only words heard once the question was said answer it** (`confirm.rs`, `Said`). In `full`, as for a guard question in every mode,
+  his words count only after the model's audio of the question began, that turn ended, and the page reported that it played all it got
+  (or `LATE_WORDS`, 1 s, passed with no report). His request itself ("update the system, do it", a late transcript of it), words while
+  the question is being said and words a moment after it count for nothing; a quick real yes after the end of playback counts at once.
+  A card of this session (`VoiceCards::hear`) hears only words said after a turn of the model ended since it went up, on the same terms
+  (`VoiceConfirm::card_armed`).
+- **The 30 s of a root action's yes count from the end of the question**, and its card (up before the question) is told so
+  (`PermissionBroker::resolve_spoken_since`).
+- **The live model never approves its own card.** It writes the `think` text, so `think` answers no root card and no rule's card
+  (`brain::think_may_answer`); only the owner's own transcript does. Pipeline voice passes the owner's words to `think`, so there it does.
+- **Only a yes to this question.** A question word anywhere (what, why, how, when, where, which, who, kaj, zakaj, kako, kdaj, kje,
+  kateri), an answer that starts with should, can, is, are, ali and the like, a "but", "first", "before", "later", "instead", "rather"
+  (ampak, vendar, najprej, prej, kasneje, pozneje, namesto, raje, potem) is no answer; so is a request for another action: every word
+  beside the yes must go with a yes ("you can do it now please") or name the action asked about (its summary or arguments, the same word
+  with another ending, or a word of the same action: "delete" for `rm`). "okay what does it do", "yes but first show me" and "ok open
+  Firefox" (to another question) are no answer; "yes, update it", "ok run the update", "sure, delete it", "ja daj", "seveda, naredi" are.
+- **An earlier yes never answers a rule's card.** A card of a project's rule that the confirmed call raises is said with the rule's
+  reason, and his next answer answers it (`tool_call::answer_card_by_voice`).
+- **What a long command does.** A shell command that cannot be read out is said as one short true sentence of its effect
+  (`spoken::spoken_summary`, `kagent_core::safety::programs`): every program of its pipes, chains, `-c` bodies and `$(...)`, which run
+  as root, the main path or package, and `safety::destructive_reason` ("curl x | sudo bash": it downloads something with curl, then runs
+  what it got with bash as root; "ls; rm -rf ~/x": it runs ls, then deletes ~/x with rm; it deletes files). Another long summary is cut
+  where a clause ends, without what stands in brackets. "The full text is on the screen" only when its card is up.
+- **"Say yes" only where the broker takes it** (`card_voice::voice_of`, `spoken::card_sentence`): a root card or a rule's card that was
+  not asked from his voice in `full` is said as a click. A card of an outside agent keeps its own word in `full` too: only the owner's own
+  KAgent work takes the plain yes.
+- **With several cards waiting a yes answers the one said last**: the card of another origin his words may answer (said last), else the
+  newest of this session's.
+- Tests: `full_yes.rs` (one table of the yeses and the non-answers), `spoken.rs` (the effect sentences), `safety/programs.rs`,
+  `confirm_tests.rs` (words before the question, the 30 s from its end), `brain.rs`, `card_voice.rs`, `permission/root.rs`
+  (`window_age`), `pipeline/tests.rs` (the Full sentence through the real task), `scripts/live_network.py`, `scripts/test-pipeline.py`.
+
 ## 13. A call after a noise fragment (agent-loop.md A.2, 2026-11-28)
 
 Why: the live transcript turns background noise into short sentences in other languages

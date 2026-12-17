@@ -4434,6 +4434,30 @@ compile there: their types did not exist).
   fake and unit tests only), a real microphone, speaker and provider in pipeline voice, the live model reading KAgent's summary word for
   word.
 
+### 2026-12-17 - The review of the spoken yes in Full mode (`voice.md` section 12, amendment of 2026-12-17)
+
+- **Why**: the review of the Full mode yes found that in `full` his request itself counted as the yes (a late transcript of "update
+  the system, do it"), that the live model could approve its own root or rule card through the `think` text, that "okay what does it
+  do", "yes but first show me" and "ok open Firefox" counted as a yes, and that an earlier yes allowed a rule's card that was never named.
+- **Built**: `confirm.rs` (`Said`: asked, saying, over; a question is answered only by words after its turn ended and was played, in
+  `full` and for a guard; the 30 s from the end of the question; `card_armed`, `yes_window_from`), `heard_last::all_played` and the live
+  loop's audio and playback reports to it; `approve.rs` (one card per answer, the one said last; `outside`, `about`; `resolve_asked`);
+  `brain::think_may_answer`; `full_yes::classify_full(text, about)`; `spoken.rs` (`spoken_summary` with `on_screen`, the effect
+  sentence, `card_sentence`); `card_voice::voice_of` (an outside agent keeps its word, a card the broker takes no spoken yes for is a
+  click; `answer_about`); `tool_call.rs` (no screen named in the ask branch, a rule's card said with its reason). Core:
+  `safety::programs` (the lexer keeps `$(...)` texts and marks pipes), `PermissionBroker::pending` oldest first, `pending_timed`,
+  `resolve_spoken_since` and `root::window_age`.
+- **Decisions**: the arming applies in `full` and to guard questions (the other modes keep their words); a card of this session in
+  `full` is armed by any turn of the model that ended after it went up (the turn that said it), not by an interrupted one; the 30 s of
+  the card count from the end of its question only on the path of the repeated call; "do" no longer starts a question ("do it"); the
+  same-action words are a short fixed list; `coders/tests_review.rs` got the third argument of `voice_of` it lost in the rebase.
+- **Tests changed**: `confirm_tests.rs` (the question is said before his words: `said()`), `card_voice.rs`
+  (`in_full_every_card_takes_a_plain_yes` without the outside agent and with `voiceOk` on root and rule cards; a live root card is a
+  click), `spoken.rs` (the old summary test with the effect sentences), `scripts/live_network.py` (he answers after the playback),
+  `scripts/test-pipeline.py` 5d (an outside agent's card keeps its word in full).
+- **Not verified**: a real Gemini Live session (when its audio, turn ends and transcripts arrive against each other), a real page's
+  playback report, a real microphone in pipeline voice.
+
 ## F. Progress
 
 - [x] S0 compile drafts
