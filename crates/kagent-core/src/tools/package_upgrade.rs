@@ -114,6 +114,39 @@ impl AfterUpgrade for Machine {
     }
 }
 
+/// The refusal of `update` and `upgrade` with a helper older than this KAgent (priv-ops.md section 6.7): what the owner
+/// does, and that the model neither calls it again nor asks him to confirm it.
+pub fn older_helper_refusal() -> String {
+    let pm = crate::platform::package_manager();
+    let by_hand = match pm {
+        PackageManager::Apt => "sudo apt update && sudo apt upgrade",
+        PackageManager::Dnf => "sudo dnf upgrade --refresh",
+        PackageManager::Pacman => "sudo pacman -Syu",
+        PackageManager::Unknown => "the package manager's own update",
+    };
+    format!("not done: the installed root helper is older than this KAgent and cannot update or upgrade packages. The owner reinstalls it (Settings -> General -> Root shows the commands), or runs `{by_hand}` in a terminal himself. Tell him that in one sentence; do not call it again and do not ask him to confirm it again: confirming cannot help.")
+}
+
+/// Before any card or spoken question: refused when the helper cannot do it (priv-ops.md section 6.7).
+pub async fn precheck(ctx: &ToolContext) -> Option<String> {
+    super::privinfo::helper_state(ctx).await.older().then(older_helper_refusal)
+}
+
+/// The sentence of a helper's refusal or failure, by its code.
+pub fn failure_text(code: &str, why: &str) -> String {
+    if code == "invalid_input" && why.starts_with("unknown variant `package_") {
+        return older_helper_refusal();
+    }
+    match code {
+        "locked" | "busy" => format!("not done ({code}): {why} Do not retry in a loop; tell the owner."),
+        "stopped" => format!("stopped by the owner before anything was installed: {why}"),
+        "would_remove" => format!("not done: {why}. KAgent never removes packages in an upgrade; tell the owner which, he decides by hand."),
+        "timeout" => format!("FAILED (timeout): {why}"),
+        "unsupported" | "invalid_input" | "not_allowed" => format!("refused by the root helper ({code}): {why}"),
+        _ => format!("FAILED ({code}): {why}"),
+    }
+}
+
 /// Run `update` or `upgrade` and say what changed.
 pub async fn run(action: &str, input: &Value, ctx: &ToolContext, after: &dyn AfterUpgrade) -> anyhow::Result<ToolOutput> {
     let pm = crate::platform::package_manager();
@@ -135,16 +168,7 @@ pub async fn run(action: &str, input: &Value, ctx: &ToolContext, after: &dyn Aft
     let r = stream_root(ctx, "package", &summary, op, slot).await?;
     let output = [r.stdout.trim(), r.stderr.trim()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("\n");
     if !r.ok {
-        let code = r.code.clone().unwrap_or_default();
-        let why = r.message.clone().unwrap_or_default();
-        let mut text = match code.as_str() {
-            "locked" | "busy" => format!("not done ({code}): {why} Do not retry in a loop; tell the owner."),
-            "stopped" => format!("stopped by the owner before anything was installed: {why}"),
-            "would_remove" => format!("not done: {why}. KAgent never removes packages in an upgrade; tell the owner which, he decides by hand."),
-            "timeout" => format!("FAILED (timeout): {why}"),
-            "unsupported" | "invalid_input" | "not_allowed" => format!("refused by the root helper ({code}): {why}"),
-            _ => format!("FAILED ({code}): {why}"),
-        };
+        let mut text = failure_text(r.code.as_deref().unwrap_or_default(), r.message.as_deref().unwrap_or_default());
         if !output.is_empty() {
             text.push('\n');
             text.push_str(&fenced(&output, 3000));

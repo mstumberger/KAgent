@@ -11,6 +11,7 @@ mod announce;
 pub mod approve;
 pub mod brain;
 mod confirm;
+mod root_runs;
 mod noise;
 mod pipeline;
 pub mod context;

@@ -87,8 +87,13 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                 // An update or upgrade in `full`: its card goes up FIRST, then the question; the owner's "confirm" answers
                 // that card, so the screen shows what the yes approves.
                 let k = super::confirm::key(&c.name, &c.args);
+                // Its run ended a moment ago with nobody waiting (the owner clicked the card): that result, not a new
+                // question, card and run (priv-ops.md section 8).
+                if let Some(response) = confirm.runs.ended(&k, Instant::now()) {
+                    return refuse("done", response);
+                }
                 match confirm.step_saying(&c.name, &c.args, &assessment, Instant::now(), None) {
-                    Step::Run => match confirm.take_root_run(&k) {
+                    Step::Run => match confirm.runs.take(&k) {
                         Some((first, run)) => {
                             answer_card_by_voice(st.clone(), session.clone(), first.id.clone(), out.clone());
                             match run.await {
@@ -98,20 +103,32 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                         }
                         None => {
                             // Nothing on the screen for this yes: start it, and ask again with the card up.
-                            start_root_run(&st, &session, &call, &confirm, &k, &cancel, privilege).await;
+                            start_root_run(&st, &session, &call, &confirm, (&assessment.summary, &tool_tx), &cancel, privilege).await;
                             if let Step::Ask(response) = confirm.step_saying(&c.name, &c.args, &assessment, Instant::now(), None) {
                                 return refuse("awaiting voice confirmation", response);
                             }
                         }
                     },
                     Step::Ask(response) => {
-                        if !confirm.has_root_run(&k) {
-                            start_root_run(&st, &session, &call, &confirm, &k, &cancel, privilege).await;
+                        // A waiting card of this tool that no spoken yes can answer any more (something else was said
+                        // after its question), or of an older call with other arguments: denied, and a fresh card goes
+                        // up before this question, so the owner's "confirm" answers what he sees (priv-ops.md section 8).
+                        let waiting = approve::pending(&st, &session);
+                        let stale = confirm.runs.take_where(&c.name, |key, call_id| {
+                            waiting.iter().find(|r| r.call_id == call_id).is_some_and(|r| key != k || approve::spent(&r.request_id))
+                        });
+                        for (first, _run) in stale {
+                            if let Some(card) = waiting.iter().find(|r| r.call_id == first.id) {
+                                approve::resolve(&st, card, Answer::No, "replaced by a new question", &out);
+                            }
+                        }
+                        if !confirm.runs.has(&k) {
+                            start_root_run(&st, &session, &call, &confirm, (&assessment.summary, &tool_tx), &cancel, privilege).await;
                         }
                         return refuse("awaiting voice confirmation", response);
                     }
                     Step::Refused(response) => {
-                        if let Some((first, _run)) = confirm.take_root_run(&k) {
+                        if let Some((first, _run)) = confirm.runs.take(&k) {
                             if let Some(card) = approve::pending(&st, &session).into_iter().find(|r| r.call_id == first.id) {
                                 approve::resolve(&st, &card, Answer::No, "refused by voice", &out);
                             }
@@ -160,11 +177,33 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
 /// What the live model is told to say for a root action only a click confirms.
 const ON_SCREEN: &str = "It is on the screen: click Allow to run it as root, or Deny. A spoken yes does not count for this one.";
 
-/// Start a root action so its card is on the screen before the question (at most 3 s for it to appear).
-async fn start_root_run(st: &Arc<AppState>, session: &str, call: &ToolCall, confirm: &Arc<VoiceConfirm>, key: &str, cancel: &CancellationToken, privilege: kagent_core::tool::PrivilegeMethod) {
+/// Start a root action so its card is on the screen before the question (at most 3 s for it to appear). When it ends
+/// and no repeated call took it (the owner clicked the card), its result is stored in the conversation, the model is
+/// told in KAgent's own words, and the repeated call gets the result (priv-ops.md section 8).
+/// `tell`: the call's summary and the way to the model, for that text.
+async fn start_root_run(st: &Arc<AppState>, session: &str, call: &ToolCall, confirm: &Arc<VoiceConfirm>, tell: (&str, &mpsc::UnboundedSender<Value>), cancel: &CancellationToken, privilege: kagent_core::tool::PrivilegeMethod) {
+    let key = super::confirm::key(&call.name, &call.input);
     let (st2, s2, c2, token) = (st.clone(), session.to_string(), call.clone(), cancel.child_token());
-    let run = tokio::spawn(async move { st2.agent.execute_call(&s2, "live", &c2, &token, privilege).await });
-    confirm.hold_root_run(key.to_string(), (call.clone(), run));
+    let (confirm2, k2, summary, tool_tx2) = (confirm.clone(), key.clone(), tell.0.to_string(), tell.1.clone());
+    // Held before it runs, so a run that ends at once is released, not lost.
+    let (go, held) = tokio::sync::oneshot::channel::<()>();
+    let run = tokio::spawn(async move {
+        let _ = held.await;
+        let (msg, status) = st2.agent.execute_call(&s2, "live", &c2, &token, privilege).await;
+        let state = serde_json::to_value(status).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+        let response = json!({"status": state, "output": kagent_core::util::cut_with_note(&msg.content, 6_000, "ask for less, or look at the chat")});
+        if confirm2.runs.release(&k2, &c2.id, response, Instant::now()) {
+            confirm2.forget_question(&k2);
+            let record = vec![Message::assistant(String::new(), vec![c2.clone()]).with_via(Via::Voice), msg.clone()];
+            if let Err(e) = st2.agent.append_external(&s2, record).await {
+                tracing::warn!("could not store voice tool call: {e:#}");
+            }
+            let _ = tool_tx2.send(protocol::text_input(&super::root_runs::ended_note(&summary, &state)));
+        }
+        (msg, status)
+    });
+    confirm.runs.hold(key, (call.clone(), run));
+    let _ = go.send(());
     for _ in 0..30 {
         if approve::pending(st, session).iter().any(|r| r.call_id == call.id) {
             return;

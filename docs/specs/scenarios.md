@@ -1609,6 +1609,17 @@ The owner's (not verified by the agent: no root was used and no package manager 
 6. By voice in mode `full`: "update the system" is asked out loud ("upgrade N packages, M of them security updates") and runs after
    "confirm"; a bare "yes", or "confirm" after another sentence, does not run it. In mode `ask` the card waits for a click.
 7. With another apt running (Software Updater): the answer says the lock is held and nothing is retried.
+8. **[auto]** `kagent-core` `tools/package_helper_tests.rs`: a helper older than this KAgent (no `info`): update and upgrade are refused
+   before any card and before the spoken question, with "older than this KAgent", Settings -> General -> Root and "do not call it
+   again"; nothing but questions reach the helper; its "unknown variant `package_update`" reads the same.
+9. **[auto]** `kagentd` `live/root_runs.rs`: a held root run answered by a click is released with its result, which the repeated call
+   gets once within 90 s; a run the repeated call took is not released; a void question says why ("only the word confirm does", "something
+   else was said"), once; stale held runs of the tool are taken. `live/approve.rs`: "Confirmed.", "Potrjujem.", "Da, potrdi." confirm a
+   root card; "Yes.", "Go ahead.", "da" do not.
+10. The owner (not verified by the agent: no real helper, model or voice was used): before reinstalling the helper, say "update the system":
+   KAgent says at once that the helper is older and where to reinstall it, and asks nothing. After reinstalling: say "update the system",
+   then "Allora" or "yes" before "confirm": KAgent says why and asks again with a fresh card; "confirm" runs it. Click Allow instead of
+   speaking: KAgent tells the result without asking again.
 
 ## U2 The root shell (priv-ops.md section 7)
 
