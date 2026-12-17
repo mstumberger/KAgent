@@ -1079,7 +1079,7 @@ workers, the coder stream), `workflow/hold.rs` (the park, Raise, Another model),
   so the line is not filled from this budget.
 - Budgets of a coder are enforced by the stream; Claude Code's tokens and Antigravity's counts cannot stop it in flight (17.4). The stream lines
   are from documentation and one recorded fixture, not from a live account.
-- A budget across runs (a global one), money, a notice at 70 % and 90 %, an automatic raise or an automatic change of model: not built, on purpose.
+- A budget across runs (a global one), money, an automatic raise or an automatic change of model: not built, on purpose.
 - The progress signals are those the engine has; a worker that edits a file and undoes it with new inputs is progress by definition.
 
 ### 17.11 Tests
@@ -1093,6 +1093,33 @@ minutes (the driver's timer, the stop path) and on streamed requests and tokens,
 progressing not parked; the repeated identical call; the stall by minutes and by requests; no timer without a limit; one notice for an unattended
 run; the definition's parser, emitter round trip and ranges. Daemon: the routes, the refusals per surface (no agent route, no tool, no MCP tool, the
 protected files, the owner's routes refuse an agent token). Web: the bars, the park card and its three choices, the board chip, dark, light and 700 px.
+
+### 17.12 Notices at 70 % and 90 % of a limit
+
+A holder (the run, a task) that has used 70 % and then 90 % of a limit it has is told once for each. A notice is **a fact and nothing else**: nothing
+slows, no model changes, nothing parks earlier; the limit and the park at it (17.5) are as before.
+
+- **What is watched.** Every unit with a limit, for the run and for each task, at the limit that applies now (17.2: the owner's raise, the step's, the
+  default). A unit with no limit has no notice. The planner's own step budget has none (the run's limit covers what the planner used).
+- **When.** The engine looks whenever the run is changed (`modify_if`: each answer counted, each worker that ended, each state change), under the run's
+  lock, from the same numbers as the gate: the totals, the minutes of the workers running now (the engine's clock) and what a coder's stream has counted
+  and its own report has not replaced yet (17.4). A coder's stream also makes the engine look at each event, and the driver's one timer wakes at the
+  moment 70 % and 90 % of a coder's minutes would be reached (no timer of its own). Minutes of a subagent are noticed at the next change, so the notice
+  can come a little after the minute that crossed it.
+- **A threshold is reached** when `used * 100 >= limit * percent` (minutes in seconds, as the gate reads them). **Once per limit**: what was announced
+  is `Run.warned` (`task` empty for the run, `unit`, the highest `level`, the `limit` it was said for), written in `run.json` with the state it was made
+  from, so a restart does not say it again. A different limit (a raise, 17.6) is a new key: the thresholds count again against it, so a raise that
+  leaves 75 % used says 70 % at once. One jump over both thresholds is one notice, the higher. At or past the limit no threshold notice is sent
+  (the park, 17.5, and the overshoot say it).
+- **The notice.** `info` at 70, `warn` at 90, key `run:<id>:budgetwarn:<task or run>:<unit>:<level>` (a toast; Telegram and the desktop
+  notification carry it as every notice, 13.5): "Run X: task T1 "title" has used 70% of its requests budget: 14 of 20, 6 left." (the run: "the run
+  has used ..."; minutes whole, rounded down used and up left). No line to the conversation that started the run (it would start a turn for a
+  fact that needs no action); an unattended run sends the same notice. **No setting**: the plan gives none, so they follow the notice path as the rest.
+- **Shown.** `budget.run.warned` and `budget.tasks.<id>.warned` of `GET /api/runs/:id` (`{requests?, tokens?, minutes?}`: the threshold announced at the
+  limit now); the run page marks that place on the bar; `workflow_status` and the report add "(notices sent: requests 70%, minutes 90%)" to the
+  budget line.
+- **Tests.** Scripted model, injected clock, fake coder: requests, tokens and minutes each cross both thresholds once (the text names what is used and
+  what is left); no repeat; a raise counts them again for the new limit; a coder's streamed counts; a restart keeps `warned`.
 
 ## 18. A scorecard per role and model (H5, v0.0.3)
 

@@ -3,12 +3,15 @@
 
 use serde_json::{json, Value};
 
-use super::budget::{run_limits, task_limits, Limits, Used};
+use super::budget::{run_limits, task_limits, Limits, Unit, Used};
+use super::budget_warn::level_of;
 use super::definition::Role;
 use super::model::{Run, TaskState};
 
-fn row(limits: &Limits, used: &Used) -> Value {
-    json!({"limits": limits, "used": {"requests": used.requests, "tokens": used.tokens, "seconds": used.seconds}})
+/// `warned`: the highest threshold (70 or 90) announced for each limited unit, at the limit it has now (section 17.12).
+fn row(run: &Run, task: &str, limits: &Limits, used: &Used) -> Value {
+    let warned: serde_json::Map<String, Value> = Unit::ALL.iter().filter_map(|u| level_of(run, task, *u, limits.get(*u)?).map(|l| (u.word().to_string(), json!(l)))).collect();
+    json!({"limits": limits, "used": {"requests": used.requests, "tokens": used.tokens, "seconds": used.seconds}, "warned": warned})
 }
 
 /// `null` when the definition sets nothing and nothing was raised.
@@ -21,14 +24,14 @@ pub fn view(run: &Run) -> Value {
             // The limits for the role the task works as now (the reviewer's while it is in review).
             let role = if t.state == TaskState::InReview { Role::Reviewer } else { Role::Implementer };
             let limits = task_limits(run, &t.id, role);
-            (!limits.is_none()).then(|| (t.id.clone(), row(&limits, &Used::of(&t.usage, 0))))
+            (!limits.is_none()).then(|| (t.id.clone(), row(run, &t.id, &limits, &Used::of(&t.usage, 0))))
         })
         .collect();
     let limits = run_limits(run);
     if limits.is_none() && tasks.is_empty() && stall.is_none() {
         return Value::Null;
     }
-    json!({"run": row(&limits, &Used::of(&run.usage, 0)), "tasks": tasks, "stall": if stall.is_none() { Value::Null } else { json!(stall) }})
+    json!({"run": row(run, "", &limits, &Used::of(&run.usage, 0)), "tasks": tasks, "stall": if stall.is_none() { Value::Null } else { json!(stall) }})
 }
 
 #[cfg(test)]

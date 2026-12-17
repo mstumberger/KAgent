@@ -293,7 +293,8 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   another model (a new attempt that records it) and Stop; progress read from a commit in the
   task's worktree, a new edit, a finished `report_progress` step and, for a reviewer, a new call;
   bars on the run page and the board, in `workflow_status` and the report.
-  Not built: a notice at 70 % and 90 %; the brief's `Budget:` line is not filled from it; Claude
+  A notice at 70 % and 90 % of each limit (section 17.12), once per limit, kept across a restart, a mark on the bar.
+  Not built: the brief's `Budget:` line is not filled from it; Claude
   Code's tokens and Antigravity's counts cannot stop a coder in flight; a shell command's change
   is not an edit (its commit is progress); a budget across runs; money.
 - [x] H5 A scorecard per role and model: facts counted from finished runs (tasks, first-round

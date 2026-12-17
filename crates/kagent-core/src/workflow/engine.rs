@@ -207,7 +207,7 @@ impl Engine {
     /// the run's lock, so a stop that came first is never overwritten by a worker that finished a moment later.
     pub(super) fn modify_if<R>(&self, id: &str, cancel: Option<&CancellationToken>, f: impl FnOnce(&mut Run) -> R) -> Result<Option<R>, EngineError> {
         let cell = self.cell(id)?;
-        let (out, snapshot) = {
+        let (out, snapshot, warnings) = {
             let mut run = cell.run.lock().unwrap();
             if cancel.is_some() && (cancel.is_some_and(|c| c.is_cancelled()) || run.state.is_final()) {
                 return Ok(None);
@@ -216,6 +216,8 @@ impl Engine {
             super::attempts::sync_attempts(&mut run, self.now());
             run.parked_until = run.earliest_park();
             run.updated_at = Utc::now();
+            // The thresholds the counts crossed (section 17.12) are recorded with the state they were made from.
+            let warnings = super::budget_warn::collect(&mut run, &|r, t| self.used_now(r, t));
             if let Err(e) = self.store.save(&run) {
                 tracing::warn!(run = %run.id, "the run could not be saved: {e}");
             }
@@ -225,9 +227,10 @@ impl Engine {
                     sc.record_run(&run);
                 }
             }
-            (out, run.clone())
+            (out, run.clone(), warnings)
         };
         self.announce(&snapshot);
+        self.send_warnings(&snapshot, warnings);
         Ok(Some(out))
     }
 
@@ -345,6 +348,7 @@ impl Engine {
             pending_checks: pending,
             raised: Default::default(),
             over: Vec::new(),
+            warned: Vec::new(),
             created_at: now,
             updated_at: now,
         };

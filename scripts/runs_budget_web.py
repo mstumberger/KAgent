@@ -36,8 +36,11 @@ def working(id, title):
             "error": "", "rounds": [], "workers": [], "progress": [], "changedFiles": [], "startedAt": None, "endedAt": None}
 
 
-def row(limits, requests, tokens, seconds):
-    return {"limits": limits, "used": {"requests": requests, "tokens": tokens, "seconds": seconds}}
+def row(limits, requests, tokens, seconds, warned=None):
+    r = {"limits": limits, "used": {"requests": requests, "tokens": tokens, "seconds": seconds}}
+    if warned is not None:
+        r["warned"] = warned
+    return r
 
 
 def run(id, title, state, tasks, budget, **kw):
@@ -50,7 +53,7 @@ def run(id, title, state, tasks, budget, **kw):
 
 T1H = hold("budget", "task", "requests", 40, 40)
 T2H = hold("stall", "task", "minutes", 15, 15)
-BUDGET = {"run": row({"requests": 400, "tokens": 2000000, "minutes": 120}, 112, 1800000, 4200),
+BUDGET = {"run": row({"requests": 400, "tokens": 2000000, "minutes": 120}, 112, 1800000, 4200, {"tokens": 90}),
           "tasks": {"T1": row({"requests": 40, "minutes": 30}, 40, 90000, 600), "T3": row({"requests": 40, "minutes": 30}, 3, 1000, 60)},
           "stall": {"minutes": 15, "requests": 25}}
 CAPPED = run("run_eeee1", "Capped run", "working", [
@@ -113,6 +116,8 @@ async def budget_checks(env, results, theme, cfg):
     await page.until("!!document.querySelector('.rn-table')", "the plan")
     bars = await page.js("""[...document.querySelectorAll('[data-budgets=run] .rn-bar')].map(b => b.dataset.unit + '|' + b.querySelector('.rn-bar-text').textContent + '|' + b.querySelector('[role=progressbar]').getAttribute('aria-valuenow') + '/' + b.querySelector('[role=progressbar]').getAttribute('aria-valuemax'))""")
     results[f"{t}: the run's bars say what is used of each limit, in minutes too"] = bars == ["requests|requests 112 of 400|112/400", "tokens|tokens 1800000 of 2000000|1800000/2000000", "minutes|minutes 70 of 120|70/120"]
+    marks = await page.js("""[...document.querySelectorAll('[data-budgets=run] .rn-bar')].map(b => b.dataset.unit + ':' + (b.dataset.warned || '') + ':' + [...b.querySelectorAll('.rn-bar-mark')].map(m => m.dataset.level + '@' + m.style.left + '/' + m.title).join(','))""")
+    results[f"{t}: a bar is marked where a notice was sent, and only that bar"] = marks == ["requests::", "tokens:90:90@90%/a notice was sent at 90%", "minutes::"]
     results[f"{t}: the stall limit is said"] = "Stall limit: 15 minutes without progress, 25 requests without progress" in await page.js(TXT("[data-stall]"))
     results[f"{t}: a limit that an answer went past is said as an overshoot"] = "Over its limit: task T9, tokens 312000 of 300000" in await page.js(TXT("[data-over=tokens]"))
     t1 = await page.js("[...document.querySelectorAll('[data-budget=task-T1] .rn-bar')].map(b => b.dataset.unit + ':' + b.dataset.full + ':' + b.querySelector('.rn-bar-text').textContent)")

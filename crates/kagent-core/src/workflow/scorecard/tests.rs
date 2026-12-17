@@ -19,7 +19,7 @@ fn def() -> crate::workflow::Definition {
 
 fn run(id: &str, state: RunState, tasks: Vec<Task>) -> Run {
     let at = Utc.timestamp_opt(NOW, 0).unwrap();
-    Run { id: id.into(), workflow: "plan-implement-review".into(), definition: def(), project: "/p".into(), goal: "g".into(), title: "g".into(), state, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: Some("p".into()), feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], created_at: at, updated_at: at }
+    Run { id: id.into(), workflow: "plan-implement-review".into(), definition: def(), project: "/p".into(), goal: "g".into(), title: "g".into(), state, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: Some("p".into()), feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], warned: vec![], created_at: at, updated_at: at }
 }
 
 fn worker(role: &str, round: u32, requests: Option<u64>, tokens: Option<(u64, u64)>, seconds: u64) -> WorkerRecord {
