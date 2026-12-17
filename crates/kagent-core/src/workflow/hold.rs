@@ -19,6 +19,11 @@ impl Engine {
                 return None;
             }
             // `parks` stays as it is: a hold is the owner's decision every time, so the cap of 13.2 has nothing to protect him from.
+            let count = t.parked.entry(super::choose::stage_role(t.state).word().to_string()).or_default();
+            match hold.kind {
+                super::budget::HoldKind::Budget => count.budget += 1,
+                super::budget::HoldKind::Stall => count.stall += 1,
+            }
             t.park = Some(Park { reason: hold.reason(), until: None, since: now, stage: t.state, auto: false, hold: Some(hold.clone()) });
             t.state = TaskState::Parked;
             Some(t.title.clone())

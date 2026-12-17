@@ -111,6 +111,8 @@ pub struct Engine {
     pub(super) approvals: Mutex<Option<Arc<super::checks::ApprovalStore>>>,
     /// The seam where a check starts (workflows.md section 16.4): the direct runner until the sandbox of H9.
     pub(super) check_runner: Mutex<Arc<dyn super::checks::CheckRunner>>,
+    /// The scorecard of facts per role and model (workflows.md section 18); none: nothing is recorded.
+    pub(super) scorecard: Mutex<Option<Arc<super::scorecard::Scorecard>>>,
     /// Which workers run now, the requests in flight and what a budget stopped (workflows.md section 17).
     pub(super) gate: super::gate::GateState,
 }
@@ -129,6 +131,7 @@ impl Engine {
             clock: Mutex::new(Arc::new(Utc::now)),
             approvals: Mutex::new(None),
             check_runner: Mutex::new(Arc::new(super::checks::DirectRunner)),
+            scorecard: Mutex::new(None),
             gate: Default::default(),
         });
         engine.install_gate();
@@ -140,6 +143,23 @@ impl Engine {
             }
         }));
         engine
+    }
+
+    /// Attach the scorecard: the rows of every run that ends from now on are recorded in it.
+    pub fn set_scorecard(&self, scorecard: Arc<super::scorecard::Scorecard>) {
+        *self.scorecard.lock().unwrap() = Some(scorecard);
+    }
+
+    pub fn scorecard(&self) -> Option<Arc<super::scorecard::Scorecard>> {
+        self.scorecard.lock().unwrap().clone()
+    }
+
+    /// The scorecard as the text of `workflow_status` (read only), for a workflow and a window of days.
+    pub fn scorecard_text(&self, workflow: Option<String>, days: Option<u32>) -> String {
+        let Some(sc) = self.scorecard() else { return "There is no scorecard on this daemon.\n".into() };
+        let (rows, _) = sc.snapshot();
+        let filter = super::scorecard::Filter { workflow: workflow.filter(|w| !w.trim().is_empty()), days: days.filter(|d| (1..=3650).contains(d)), by_class: true };
+        super::scorecard::table(&super::scorecard::groups(&rows, &filter, self.now().timestamp()))
     }
 
     pub fn set_config(&self, cfg: EngineConfig) {
@@ -198,6 +218,12 @@ impl Engine {
             run.updated_at = Utc::now();
             if let Err(e) = self.store.save(&run) {
                 tracing::warn!(run = %run.id, "the run could not be saved: {e}");
+            }
+            // A run that ended adds its facts to the scorecard (workflows.md section 18.1); the same rows again write nothing.
+            if run.state.is_final() {
+                if let Some(sc) = self.scorecard() {
+                    sc.record_run(&run);
+                }
             }
             (out, run.clone())
         };
@@ -354,6 +380,9 @@ pub struct TaskEdit {
     pub id: String,
     #[serde(default)]
     pub title: Option<String>,
+    /// The owner's class for the task: exactly `routine` or `hard` (workflows.md section 19.4).
+    #[serde(default)]
+    pub class: Option<String>,
 }
 
 pub fn state_word(state: RunState) -> String {

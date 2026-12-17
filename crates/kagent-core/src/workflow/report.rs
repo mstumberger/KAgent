@@ -20,6 +20,7 @@ pub fn summary(run: &Run) -> String {
         if !t.error.is_empty() {
             out.push_str(&format!("    {}\n", cut(&t.error, 300)));
         }
+        out.push_str(&class_lines(run, t));
         out.push_str(&task_usage(t));
         out.push_str(&task_budget(run, t));
         // The engine's own facts (workflows.md section 16.5): names and outcomes, never the output.
@@ -77,6 +78,31 @@ fn task_budget(run: &Run, t: &super::model::Task) -> String {
     out
 }
 
+/// A routine task that took this many rounds or more is said so in the report (a fact: nothing is promoted by it, workflows.md section 19.6).
+pub const MANY_ROUNDS: usize = 4;
+
+/// The class of a task and the worker it got (workflows.md section 19.5). Engine-made words; the note of an unreadable class holds a few characters
+/// of the planner's value, so it stands on a line that starts with `|` (data, section 13.8).
+fn class_lines(run: &Run, t: &super::model::Task) -> String {
+    use super::class::{ClassBy, TaskClass};
+    let Some(a) = run.definition.assigned(t.class) else { return String::new() };
+    let mut out = String::new();
+    if a.by_class {
+        let model = a.model.as_deref().map(|m| format!(" ({m})")).unwrap_or_default();
+        let by = if t.class_by == ClassBy::Owner { ", set by the owner" } else { "" };
+        out.push_str(&format!("    class: {}, implementer {}{model}{by}\n", t.class.word(), a.worker));
+    } else if t.class == TaskClass::Hard {
+        out.push_str("    class: hard (not used: this workflow has one implementer worker)\n");
+    }
+    if let Some(note) = &t.class_note {
+        out.push_str(&format!("|     {note}\n"));
+    }
+    if t.class == TaskClass::Routine && a.by_class && t.rounds.len() >= MANY_ROUNDS {
+        out.push_str(&format!("    this routine task needed {} rounds\n", t.rounds.len()));
+    }
+    out
+}
+
 /// The run's total, and the planner's share. Numbers made by the engine; empty when nothing was counted.
 fn usage_lines(run: &Run, title: &str) -> String {
     if run.usage.is_empty() {
@@ -117,6 +143,7 @@ pub fn status(run: &Run) -> String {
     for t in &run.tasks {
         let round = if t.round > 0 && matches!(t.state, TaskState::Implementing | TaskState::InReview | TaskState::Changes) { format!(", round {}", t.round) } else { String::new() };
         out.push_str(&format!("- {} {}: {}{round}\n", t.id, t.title, t.state.word()));
+        out.push_str(&class_lines(run, t));
         out.push_str(&task_usage(t));
         out.push_str(&task_budget(run, t));
         if let Some(p) = t.park.as_ref().filter(|_| t.state == TaskState::Parked && t.park.as_ref().is_some_and(|p| p.hold.is_none())) {
@@ -140,6 +167,15 @@ pub fn status(run: &Run) -> String {
 
 /// What `workflow_run` asks the owner: the workflow, the project and the workers.
 pub fn card(def: &super::Definition, project: &str, goal: &str) -> String {
-    let workers: Vec<String> = def.steps.iter().filter_map(|s| s.worker.as_ref().map(|w| format!("{} ({}{})", s.role.word(), w.profile, s.model.as_deref().map(|m| format!(", {m}")).unwrap_or_default()))).collect();
+    let workers: Vec<String> = def
+        .steps
+        .iter()
+        .filter_map(|s| {
+            s.worker.as_ref().map(|w| {
+                let hard = s.hard.as_ref().map(|h| format!("; hard tasks: {}{}", h.worker.profile, h.model.as_deref().map(|m| format!(", {m}")).unwrap_or_default())).unwrap_or_default();
+                format!("{} ({}{}{hard})", s.role.word(), w.profile, s.model.as_deref().map(|m| format!(", {m}")).unwrap_or_default())
+            })
+        })
+        .collect();
     format!("run the workflow {} in {} with {}: {}", def.name, project.rsplit('/').next().unwrap_or(project), workers.join(", "), cut(goal.trim(), 100))
 }

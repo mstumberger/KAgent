@@ -11,6 +11,7 @@ import picker_web_lib as lib
 from picker_web_lib import Env, calls, dd_values, report, set_run
 from runs_checks_web import engine_checks
 from runs_budget_web import budget_checks
+from runs_class_web import class_checks
 
 P1, P2 = "/home/me/code/kagent", "/home/me/code/web-ui"
 T0 = "2026-11-28T09:00:00Z"
@@ -503,6 +504,7 @@ async def main():
             await usage_checks(env, results, theme)
             await engine_checks(env, results, theme, CFG)
             await budget_checks(env, results, theme, CFG)
+            await class_checks(env, results, theme, CFG)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
         errors = [e for e in env.page.errors if not ("/api/runs" in e and ("status of 409" in e or "status of 404" in e))]
         results["no console errors"] = not errors

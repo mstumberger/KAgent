@@ -30,8 +30,12 @@ fn check_raise(run: &Run, task: &str, role: Role, scope: Scope, new: &Limits, li
     Ok(())
 }
 
+fn o_of(step: Option<&super::definition::Step>) -> Option<&super::definition::WorkerRef> {
+    step.and_then(|s| s.worker.as_ref())
+}
+
 /// The role whose worker a parked task goes back to.
-fn stage_role(stage: TaskState) -> Role {
+pub(super) fn stage_role(stage: TaskState) -> Role {
     if stage == TaskState::InReview { Role::Reviewer } else { Role::Implementer }
 }
 
@@ -97,14 +101,20 @@ impl Engine {
         let stage = t.park.as_ref().map_or(TaskState::Implementing, |p| p.stage);
         let role = stage_role(stage);
         let step = run.definition.step(role).ok_or_else(|| EngineError::Conflict(format!("the workflow has no {} step", role.word())))?;
-        if step.worker.as_ref().is_none_or(|w| w.kind != Kind::Subagent) {
+        // The implementer is the worker the task's class picks (workflows.md section 19.3).
+        let mine = if role == Role::Implementer { run.definition.implementer_for(t.class).map(|(w, _)| w) } else { step.worker.as_ref() };
+        if mine.is_none_or(|w| w.kind != Kind::Subagent) {
             return Err(EngineError::Conflict(format!("the {} is a coding agent: it uses the model of its profile, so there is no other model to continue with", role.word())));
         }
         // A review by the same model as the implementation is not a review (section 2).
         let (other_role, other) = if role == Role::Reviewer { (Role::Implementer, run.definition.step(Role::Implementer)) } else { (Role::Reviewer, run.definition.step(Role::Reviewer)) };
-        if let (Some(o), Some(me)) = (other, step.worker.as_ref()) {
-            let o_model = t.models.get(other_role.word()).cloned().or_else(|| o.model.clone());
-            if o.worker.as_ref().is_some_and(|w| w.kind == me.kind && w.profile == me.profile) && o_model.as_deref() == Some(model) {
+        let (o_worker, o_step_model) = match other_role {
+            Role::Implementer => run.definition.implementer_for(t.class).map_or((None, None), |(w, m)| (Some(w), m.map(str::to_string))),
+            _ => (o_of(other), other.and_then(|o| o.model.clone())),
+        };
+        if let (Some(_), Some(me)) = (other, mine) {
+            let o_model = t.models.get(other_role.word()).cloned().or(o_step_model);
+            if o_worker.is_some_and(|w| w.kind == me.kind && w.profile == me.profile) && o_model.as_deref() == Some(model) {
                 return Err(EngineError::Conflict("a review by the same model is not a review: pick a model other than the other role's".into()));
             }
         }
@@ -120,7 +130,7 @@ impl Engine {
             }
             check_raise(&run, task, role, Scope::Task, &raise, self.live_pair(id, task))?;
         }
-        let (worker, _) = label(&run.definition);
+        let (worker, _) = label(&run.definition, t.class);
         let (now, why, model_s) = (self.now(), hold.stopped_line(), model.to_string());
         self.modify(id, |run| {
             if !raise.is_none() {

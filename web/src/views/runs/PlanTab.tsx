@@ -2,12 +2,13 @@
 // about a task that needs him, and the questions of the workers.
 import { useState } from "react";
 import Icon from "../../components/Icon";
-import { errorMessage, runsApi, type Choice, type Run, type Task, type TaskEdit } from "./api";
+import { errorMessage, runsApi, type Choice, type Run, type Task, type TaskClass, type TaskEdit } from "./api";
 import { StatusDot } from "./Tree";
 import { noUsage, parkLine, taskDot, taskWord, usageLine, workerOfTask } from "./model";
 import { Attempts, UsageLine } from "./Usage";
 import { CheckResults } from "./Checks";
 import { HoldCard, RunBudget, TaskBudget } from "./Budget";
+import { ClassCell, ClassPicker } from "./Class";
 
 interface Props {
   run: Run;
@@ -20,6 +21,11 @@ interface Props {
 function Approval({ run, onError, onChanged }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void }) {
   const [edit, setEdit] = useState(false);
   const [tasks, setTasks] = useState<TaskEdit[]>(() => run.tasks.map((t) => ({ id: t.id, title: t.title })));
+  // The class of each task as the owner has it now; he can change it before he approves (workflows.md section 19.4).
+  const [classes, setClasses] = useState<Record<string, TaskClass>>(() => Object.fromEntries(run.tasks.map((t) => [t.id, t.class ?? "routine"])));
+  const withClass = (ts: TaskEdit[]) => (run.hasClasses ? ts.map((t) => ({ ...t, class: classes[t.id] })) : ts);
+  // Without edits and without classes the plan is approved as it is; with two workers the classes always go.
+  const payload = edit ? withClass(tasks) : run.hasClasses ? withClass(run.tasks.map((t) => ({ id: t.id }))) : undefined;
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const act = (f: () => Promise<Run>) => {
@@ -49,6 +55,7 @@ function Approval({ run, onError, onChanged }: { run: Run; onError: (m: string) 
             <li key={t.id}>
               <span className="rn-id">{t.id}</span>
               <input type="text" aria-label={`Title of ${t.id}`} value={t.title ?? ""} onChange={(e) => setTasks((ts) => ts.map((x, k) => (k === i ? { ...x, title: e.target.value } : x)))} />
+              {run.hasClasses && <ClassPicker run={run} task={run.tasks.find((x) => x.id === t.id) ?? run.tasks[0]} value={classes[t.id] ?? "routine"} onChange={(c) => setClasses((m) => ({ ...m, [t.id]: c }))} />}
               <button type="button" aria-label={`Move ${t.id} up`} disabled={i === 0} onClick={() => move(i, -1)}><Icon name="chevron" size={12} /></button>
               <button type="button" aria-label={`Move ${t.id} down`} disabled={i === tasks.length - 1} onClick={() => move(i, 1)}><Icon name="chevron" size={12} /></button>
               <button type="button" aria-label={`Remove ${t.id}`} onClick={() => setTasks((ts) => ts.filter((_, k) => k !== i))}><Icon name="close" size={12} /></button>
@@ -58,8 +65,21 @@ function Approval({ run, onError, onChanged }: { run: Run; onError: (m: string) 
       ) : (
         <p className="rn-none">{run.tasks.length} tasks. Edit them to rename, reorder or remove before you approve.</p>
       )}
+      {run.hasClasses && !edit && (
+        <ul className="rn-classes" aria-label="Class and worker of each task">
+          {run.tasks.map((t) => (
+            <li key={t.id} data-class-row={t.id}>
+              <span className="rn-id">{t.id}</span> <span className="rn-class-title">{t.title}</span>
+              <ClassPicker run={run} task={t} value={classes[t.id] ?? "routine"} onChange={(c) => setClasses((m) => ({ ...m, [t.id]: c }))} />
+              {t.classNote && <div className="rn-none rn-class-note" data-class-note={t.id}>{t.classNote}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {run.hasClasses && <p className="rn-none">The class picks the worker. It is fixed when you approve; a rejected plan comes back to this card.</p>}
+      {!run.hasClasses && run.tasks.some((t) => t.classNote) && <p className="rn-none">{run.tasks.filter((t) => t.classNote).length} task(s) have a class value that could not be read.</p>}
       <div className="rn-actions">
-        <button type="button" className="primary" disabled={busy || tasks.length === 0} onClick={() => act(() => runsApi.approve(run.id, edit ? tasks : undefined))}>Approve plan</button>
+        <button type="button" className="primary" disabled={busy || tasks.length === 0} onClick={() => act(() => runsApi.approve(run.id, payload))}>Approve plan</button>
         <button type="button" aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? "Stop editing" : "Edit tasks"}</button>
       </div>
       <div className="rn-reject">
@@ -197,6 +217,8 @@ function Retry({ run, task, onError, onChanged }: { run: Run; task: Task; onErro
 }
 
 export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, onError }: Props) {
+  // The class column shows when the definition has two workers, or a task is hard or has a class value that could not be read.
+  const showClass = !!run.hasClasses || run.tasks.some((t) => t.class === "hard" || t.classNote);
   return (
     <div className="rn-plan">
       {run.state === "awaiting_approval" && <Approval key={run.id + run.tasks.length} run={run} onError={onError} onChanged={onChanged} />}
@@ -209,7 +231,7 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
       ) : (
         <table className="rn-table">
           <thead>
-            <tr><th>Task</th><th>Status</th><th>Round</th><th>Worker</th><th>Ticket</th><th><span className="rn-sr">Actions</span></th></tr>
+            <tr><th>Task</th><th>Status</th><th>Round</th>{showClass && <th>Class</th>}<th>Worker</th><th>Ticket</th><th><span className="rn-sr">Actions</span></th></tr>
           </thead>
           <tbody>
             {run.tasks.map((t) => {
@@ -219,6 +241,7 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
                   <td><span className="rn-id">{t.id}</span> {t.title}</td>
                   <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{noUsage(t.usage) ? null : <div className="rn-used" data-task-usage={t.id}>{usageLine(t.usage!)}</div>}{t.state === "parked" && t.park?.hold ? <HoldCard run={run} task={t} onError={onError} onChanged={onChanged} /> : t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<TaskBudget run={run} task={t} />{t.models && Object.keys(t.models).length > 0 ? <div className="rn-none" data-models={t.id}>Model picked by you: {Object.entries(t.models).map(([r, m]) => `${r} ${m}`).join(", ")}</div> : null}{t.state === "failed" ? <Retry run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<Attempts task={t} /><CheckResults task={t} /></td>
                   <td>{t.round > 0 ? t.round : ""}</td>
+                  {showClass && <td><ClassCell run={run} task={t} /></td>}
                   <td>{worker ? <button type="button" className="rn-link" onClick={() => onOpenWorker(worker, `${t.id}`)}>Open worker</button> : ""}</td>
                   <td>{t.kaTicket ?? ""}{t.ticket ? ` ${t.ticket}` : ""}</td>
                   <td>{t.changedFiles.length > 0 || t.files.length > 0 ? <button type="button" className="rn-link" onClick={() => onOpenChanges(t.id)}>Changes</button> : null}</td>

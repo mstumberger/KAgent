@@ -25,6 +25,8 @@ export interface Step {
   isolation?: string | null;
   /** What the workers of this role are checked against in place of the task default (workflows.md section 17.2). */
   budget?: BudgetLimits | null;
+  /** The implementer's second worker, for tasks of the class hard (workflows.md section 19.2). */
+  hard?: { worker: WorkerRef; model?: string | null } | null;
 }
 
 /** At most so many requests, tokens and minutes; a unit that is not there is not limited. Set in the file: the form keeps it, it does not edit it. */
@@ -125,9 +127,70 @@ export interface ScheduleBody {
   enabled?: boolean;
 }
 
+/** One group of the scorecard: the rows of a role, worker, model (and class) summed. Counts only (workflows.md section 18.2). */
+export interface ScoreGroup {
+  role: "planner" | "implementer" | "reviewer";
+  worker: string;
+  model: string;
+  class: "routine" | "hard" | null;
+  tasks: number;
+  tooFew: boolean;
+  done: number;
+  accepted: number;
+  failed: number;
+  dropped: number;
+  stopped: number;
+  firstPass: number;
+  rounds: number;
+  changesReceived: number;
+  passesGiven: number;
+  checksRun: number;
+  checksFailed: number;
+  attempts: number;
+  retries: number;
+  autoRetries: number;
+  continuedOtherModel: number;
+  limitParks: number;
+  budgetParks: number;
+  stalls: number;
+  requests: number | null;
+  requestsRows: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  tokensRows: number;
+  seconds: number;
+  planned: number;
+  plannedDone: number;
+}
+
+export interface Scorecard {
+  minSamples: number;
+  rows: number;
+  /** Unix seconds of the oldest row. */
+  since: number | null;
+  dropped: number;
+  groups: ScoreGroup[];
+  workflows: string[];
+}
+
+export interface ScoreQuery {
+  workflow?: string;
+  days?: number;
+  byClass?: boolean;
+}
+
 const enc = encodeURIComponent;
 
 export const workflowsApi = {
+  scorecard: (q: ScoreQuery) => {
+    const p = new URLSearchParams();
+    if (q.workflow) p.set("workflow", q.workflow);
+    if (q.days) p.set("days", String(q.days));
+    if (q.byClass) p.set("byClass", "1");
+    const qs = p.toString();
+    return api.get<Scorecard>(`/api/scorecard${qs ? `?${qs}` : ""}`);
+  },
+  resetScorecard: () => api.post<{ ok: boolean; removed: number }>("/api/scorecard/reset", { confirm: true }),
   list: () => api.get<Listed>("/api/workflows"),
   create: (definition: Definition) => api.post<{ name: string }>("/api/workflows", { definition }),
   replace: (name: string, definition: Definition) => api.put<{ name: string }>(`/api/workflows/${enc(name)}`, { definition }),

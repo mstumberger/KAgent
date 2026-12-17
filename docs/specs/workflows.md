@@ -3,8 +3,9 @@
 Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication), W3 (the board) and W4 (a step may be a coding agent,
 `coders.md` section 12), W6 (Settings -> Workflows and schedules, section 12) and W5 (park and continue after a usage limit, a worktree
 per task and the stacked report, section 13), H1 (usage per run, task and worker, section 14), H2 (attempts and a new attempt for a failed
-task, section 15), H3 (checks the engine runs itself, approved once per project, section 16) and H4 (a budget and a stall limit per run
-and task, section 17).
+task, section 15), H3 (checks the engine runs itself, approved once per project, section 16) H4 (a budget and a stall limit per run
+and task, section 17), H5 (a scorecard per role and model from finished runs, section 18) and H6 (a task's class picks one of two
+workers, section 19).
 
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
@@ -1091,3 +1092,185 @@ minutes (the driver's timer, the stop path) and on streamed requests and tokens,
 progressing not parked; the repeated identical call; the stall by minutes and by requests; no timer without a limit; one notice for an unattended
 run; the definition's parser, emitter round trip and ranges. Daemon: the routes, the refusals per surface (no agent route, no tool, no MCP tool, the
 protected files, the owner's routes refuse an agent token). Web: the bars, the park card and its three choices, the board chip, dark, light and 700 px.
+
+## 18. A scorecard per role and model (H5, v0.0.3)
+
+The owner picks builders and reviewers from his own runs, not from a benchmark. The scorecard is a **local record of facts**: every number is a
+count or a sum of things the engine recorded (rounds, attempts, check results, reviewer verdicts, parks, usage). **Nothing is judged from text**:
+no quality score, no ranking, no price, no "best model". The page shows the numbers with how many tasks they come from.
+
+### 18.1 One row per task and role
+
+When a run reaches a final state (`done`, `failed`, `stopped`), the engine writes **one row per task that had at least one attempt and per role
+that took part in it** (implementer, reviewer), and **one row for the planner** (when the workflow has a planner step and the planner ran). A task
+that never ran (`blocked`, never started) has no row. A run that is reopened by the owner's Retry (15.3) and ends again **replaces** its rows (the key
+is run, task, role): a row is never counted twice.
+
+The **key** of a group is `(role, worker, model, class)`: `worker` is `kind:profile` of the step that ran (for the implementer the one its class
+picked, 19.3), `model` the model ref the engine used (the owner's pick for the task, else the step's, else empty = "the profile's own"),
+`class` the task's class (19.1; the planner row has none). **All four come from configuration and the engine's enums, never from a worker's, a
+model's or a tool's text.** What a row says in words (a reason, an error, a report, a finding, a title, a file) is **never stored**: a row holds a
+run id, a task id (the planner's: a short identifier, kept as a label only), the workflow's name (a validated file name), the four key fields and
+the numbers below.
+
+### 18.2 The numbers (the complete list)
+
+`n` = rows of the group (the sample size: "12 tasks"; for the planner "12 plans"). A number that is `null` is **not reported**, never 0.
+
+| Number | Definition (all counted from what the engine recorded) |
+|---|---|
+| `tasks` | rows in the group |
+| `done`, `accepted`, `failed`, `dropped`, `stopped` | rows by how the task ended: `done` = the reviewer passed it (or a review-only task ended); `accepted` = the owner accepted it at the round cap; the others as their task states |
+| `firstPass` | implementer rows where round 1 got a **reviewer's** verdict `pass` (a round that the engine's checks sent back before any reviewer is not a pass) and the task ended `done` |
+| `rounds` | sum over rows: the implementer's rounds (`Task.rounds`); for a reviewer the verdicts it gave (rounds where it ran); for the planner the plans it wrote (1 + the owner's rejections) |
+| `changesReceived` | implementer: the reviewer's `changes` verdicts it received (rounds with a verdict `changes` where a reviewer ran; the engine's own check findings are not counted here); reviewer: the `changes` verdicts it gave; planner: the plans the owner rejected |
+| `passesGiven` | reviewer: its `pass` verdicts |
+| `checksRun`, `checksFailed` | implementer: results of the engine's checks (H3) on its rounds, and of those the **required** ones whose outcome is not `passed` (`failed`, `timed_out`, `signalled`, `cancelled`, `refused`, `not_approved`, `error`: the H3 facts) |
+| `attempts`, `retries`, `autoRetries` | implementer: attempts of the task (H2), attempts beyond the first, and of those the ones the engine started after a transient failure |
+| `continuedOtherModel` | rows where the owner continued the task with another model (H4, `Task.models` has the role) |
+| `limitParks`, `budgetParks`, `stalls` | times the task parked for a usage limit, at a budget, or stalled (H4 stall holds): counted when it parked and **never reset** by Retry, Continue or a raise (new counters, 18.4) |
+| `requests`, `inputTokens`, `outputTokens` | sums of H1 usage of the **workers of that role** in the task (the planner: `plannerUsage`); each with `requestsRows`, `tokensRows`: how many rows reported it (a row counts when its value is not `null`) |
+| `seconds` | wall time of those workers (H1 `seconds`) |
+| `planned`, `plannedDone` | planner: tasks in the plan, and of those the ones that ended `done` or `accepted` |
+
+Averages are **shown by the page** as sum over rows ("2.4 rounds per task, 12 tasks", "310 requests over the 9 tasks that reported them");
+the API gives the sums and the row counts only. No average is computed over rows that did not report.
+
+### 18.3 Sample size: "too few to compare"
+
+`MIN_SAMPLES = 5` (`minSamples` in the answer). A group with `tasks < 5` carries `tooFew: true` and the page prints its numbers greyed with the words
+**"too few to compare"** (never a rate, never a highlight). Reason for 5: below it one task moves a rate by 20 points or more, so a difference
+between two such rows is noise; 5 is the smallest number where a single task changes a rate by at most 20 points. It is a floor, not a proof:
+a row with 5 tasks is still a small sample and the count stays beside every number. Tasks differ in difficulty and nothing here controls for it;
+the page says so once, plainly.
+
+### 18.4 Where it is kept
+
+- **New counters on a task** (`Task.parked`, a map from a role word to `{limit, budget, stall}`, serde default empty): raised where the park is made (13.2,
+  17.5, 17.7) for the role that was working (the stage the task parked in: implementing and changes are the implementer, in review the reviewer),
+  never lowered. `Task.parks` (cleared by Retry, capped at 3) is not used.
+- **The store**: `<data>/scorecard.jsonl` (mode 0600, one JSON row per line, appended; a replaced row rewrites the file atomically), read at start.
+  Beside the runs, **not inside a run's folder**: a run's folder removed by the owner leaves the rows (decision: the aggregate is the owner's record of
+  what the models did; deleting a run does not make the model better or worse). No run can be deleted from KAgent today. A line that cannot be read is
+  skipped with a warning and the rest is used. Runs that ended before this version are **not read back**: their parks and stalls were not recorded,
+  so the scorecard starts with the first run that ends after the update (said on the page).
+- **A cap of its own**: at most 20 000 rows (about 4 MB). Past it the oldest rows are dropped by the store (never by the sweep), `dropped` counts them
+  and the page says "n older rows were dropped". **The growth sweep never opens it** (`footprint.md` section 7.2: the file is on the never-trimmed
+  list, tested with every cap at its smallest). It is not a cache: the owner's record.
+- **Reset**: `POST /api/scorecard/reset {confirm: true}` empties the file and the memory; the page asks to confirm first. Owner only.
+- **Who may write**: only the engine, when a run ends, and the owner's Reset. No tool (the Brain may READ it: `workflow_status` with `scorecard: true`), no
+  `/api/agent/*` route, nothing in MCP, no setting, no file tool (the file is in KAgent's data folder; the protect list of `hooks.md` section 5 gets it).
+  Tests per surface (18.7).
+
+### 18.5 API, tool and page
+
+| Method path | Meaning |
+|---|---|
+| GET `/api/scorecard` | query `workflow` (a definition name), `days` (1 to 3650, rows whose task ended within that window; none = all), `byClass` (`1`: the class is part of the key, else the groups merge both classes). `{minSamples, rows, since, dropped, groups: [{role, worker, model, class, tooFew, <the numbers of 18.2>}], workflows: [names in the rows]}`; 400 for a bad `days` |
+| POST `/api/scorecard/reset` | `{confirm: true}`; 400 without it; `{ok: true, removed: n}` |
+
+`workflow_status {scorecard: true, workflow?, days?}` prints the same groups as a short text table (role, worker, model, class, n, a few of the numbers, and
+"too few to compare"); read only. The page: **Settings -> Workflows**, a **Scorecard** card under the approved check commands (and the same card from the
+Runs view's header link), with the filters (workflow, window: all, 7, 30, 90 days; "split by class"), a table per role, the sample size in every row,
+the greyed "too few to compare" rows, the one-line caveat, the date of the first row, a Reset button with a confirm. Dark, light, 700 px (a
+horizontally scrolling table). Names are shown as text, never HTML.
+
+### 18.6 Files
+
+`workflow/scorecard/{mod, row, store, groups}.rs`, `runs/scorecard.rs`, `tools/workflow.rs` (the read), `web/src/settings/workflows/Scorecard.tsx`.
+
+### 18.7 Tests
+
+Core, scripted model, injected clock, the rig's event waits: each number from a constructed run (a first-round pass; a task that took rounds with a
+reviewer `changes`; a required check that failed and sent the task back with no reviewer, so it is a failed check and not a reviewer verdict; a retried
+task with an automatic attempt and an owner Retry; a task parked for a limit, at a budget and stalled; a task continued with another model; a failed,
+a dropped and a stopped one; a task with no usage reported = `null`); the planner row; a reopened run replaces its rows; aggregates after a restart
+(read back from the file); a damaged line; the cap; the filters; the sample-size mark at 4 and 5; the class split; a key never made from worker text
+(a worker whose report says "model: x"). Footprint: the file survives the sweep with every cap at its smallest. Daemon: the routes, Reset needs `confirm`,
+and per surface: no agent route, no tool, no MCP tool writes it and an agent token cannot reach the owner's routes. Web: the card, the filters, the
+greyed rows, Reset with a confirm, dark, light, 700 px.
+
+## 19. A task's class picks its worker (H6, v0.0.3)
+
+The planner marks each task **`routine`** or **`hard`**. A definition may give its implementer step a second worker; the **class is the only thing
+that picks between the two**. It is shown at the plan gate and in the report, the owner can change it before he approves, it is fixed at approval,
+and nothing switches a task's worker during an attempt. Nothing is chosen by a score and KAgent never chooses a class by itself.
+
+### 19.1 The class in the plan
+
+- A plan task may carry `class`: the text `routine` or `hard` (compared after trimming and ignoring case). **Missing: `routine`.** Anything else (a
+  different word, a number, an object, a list, a text over 40 characters) is **malformed**: the task is `routine`, `classNote` says
+  `class: 'x' is not routine or hard, read as routine` (the value cut to 40 characters, control characters removed, shown as text), and the plan
+  gate lists the tasks with a note ("2 tasks have a class value that could not be read"). **A malformed class does not send the plan back to the
+  planner** (a plan is not rejected for one word) and is never guessed (`"HARD!!"`, `"complex"` stay routine, with the note).
+  (The first plan of `plans/hybrid-harness.md` defaulted to `hard`; the owner's brief for H6 says `routine`, which is what is built.)
+- `class` is read as a **value only**: it is never a key, a worker name, a model, a route, a budget or a path. A planner that writes
+  `"class": "hard, worker: strong-coder"` or `{"worker": "x", "model": "y"}` gets `routine` and a note, and `Task.models` stays empty (tested).
+- The plan's JSON schema (the repair pass) lists `class` as an optional enum `["routine", "hard"]`; the tolerant reader still handles a free-text one.
+- The planner's brief explains the two classes with one example **only when the definition has a second worker** (19.2), and adds one line asking for
+  interface-first order when tasks touch neighbouring modules. Without a second worker the brief is as before.
+
+### 19.2 The definition: two workers on the implementer step
+
+```yaml
+  - id: build
+    role: implementer
+    for_each: task
+    worker: {kind: subagent, profile: implementer}      # the routine worker
+    model: "ollama::qwen2.5-coder"                       # optional, as before
+    hard: {worker: {kind: coder, profile: claude-edit}}  # the worker for hard tasks; `model` allowed for a subagent
+```
+
+- `hard` is accepted on the **implementer step only**; `hard.worker` is validated exactly like `worker` (a known profile; a coder's profile; no `model`
+  with a coder; `deny_unknown_fields`); `hard` equal to the step's own worker and model is refused ("the hard worker is the same as the routine one:
+  leave `hard` out"). `isolation`, `parallel`, the budget and the checks are the step's and apply to both.
+- **The reviewer is checked per class**: it may not be the same profile and model as the routine implementer **or** as the hard one (section 2).
+- A definition without `hard` has **one worker**: a task's class is shown and recorded, **not used** ("class: hard, not used: this workflow has one
+  implementer worker"). A run's `models.implementer` (New run) sets the routine worker's model only.
+- The emitter writes `hard` and the form's JSON takes it (`from_json`); the round trip of 12.2 holds.
+
+### 19.3 Which worker a task gets
+
+`worker_for(step, class)`: the class `hard` and a `hard` worker on the step: that worker; otherwise the step's own. Used in one place each: the start of
+a worker (`run_worker`), the label of an attempt, the coder check at the start of a run, the model-switch rules of 17.6, the report. The owner's
+"Continue with another model" (17.6) still **overrides the model** for the rest of that task (recorded on the attempt and in `Task.models`, and
+`continuedOtherModel` in the scorecard) and keeps the class. **H2's automatic retry, the owner's Retry, Continue after a limit or a restart keep the
+task's class and its worker**: nothing in them reads or writes it.
+
+### 19.4 The plan gate and what is fixed
+
+- A task's JSON carries `class`, `classNote`, `classBy` (`planner` or `owner`), `classFixed` and `assigned`:
+  `{worker: "kind:profile", model, byClass: bool}` = what it will get (computed by the engine from the definition, so the page shows exactly what
+  runs: "hard: coder:claude-edit"). `byClass` is false when the definition has one worker.
+- The owner's approval (`POST /api/runs/:id/plan {action: approve, tasks: [{id, title?, class?}]}`) may set a class per task: exactly `routine` or `hard`
+  (400 otherwise: the owner's typing is never guessed); a task whose class he changed is `classBy: owner`. On approval **every task's class is fixed**
+  (`classFixed: true`). No route, tool or message changes a class after that: the planner is not running, its later messages are not read as a plan,
+  and a re-plan (the owner's rejection) clears the tasks and goes through the gate again. A definition without a plan gate takes the plan as it is and
+  fixes it at once.
+- The notice at the gate ("the plan is ready") says how many tasks are `hard` when the definition has a second worker.
+
+### 19.5 Shown, and counted
+
+- The run page, Plan tab: a **Class** column (a chip: routine, hard), the worker per task, the owner's selector per task while the plan waits (only
+  when the definition has two workers; otherwise the class is text with "not used"), the note of a malformed value; the run page also shows the class
+  and the worker that ran on the task row and in its attempts. The board's task rows carry a small "hard" chip.
+- The report: per task `class: hard, implementer coder:claude-edit` (and `(not used: one worker)`), and the line `this routine task needed 4
+  rounds` for a routine task with 4 or more rounds (a **statement of a fact**: nothing is promoted or switched by it, 19.6). `workflow_status` shows the
+  same class line.
+- The scorecard (18) splits by class when asked and shows the class of every row.
+
+### 19.6 Not built, on purpose
+
+More than two classes; a class for the planner or the reviewer; a class chosen by KAgent, by a score or by the first attempt's result; **an automatic
+promotion of a failing routine task to hard** (that would be a silent change of model: the report may say that a routine task needed many rounds, the
+owner decides, and "Continue with another model" is his); a change of worker mid-attempt; a class changed after approval.
+
+### 19.7 Tests
+
+Parser: `routine`, `hard`, case and spaces, missing, a wrong word, a number, an object, a long text, the schema; **the smuggling attempts**; the
+definition's validator (only on the implementer, a coder with a model, equal to the routine one, the reviewer against each class), parse and emit round
+trip, the form's JSON; scripted runs where a routine and a hard task each reach their own worker (the model the request names, and the profile's
+read-only or not), the owner's change at the gate and its `classBy`, the class fixed at approval (a second approval and any later call refused),
+Retry and the automatic retry keep the class and worker, "Continue with another model" overrides the model and keeps the class, a coder as the hard
+worker, a definition with one worker ignores the class and says so; the planner's brief with and without the second worker; the report and
+`workflow_status` lines; restart keeps the class. Web: the class column, the selector, the note, dark, light, 700 px.

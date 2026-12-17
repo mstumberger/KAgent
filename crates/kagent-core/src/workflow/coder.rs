@@ -34,6 +34,12 @@ impl Engine {
             let launcher = self.agent.coder_launcher().ok_or_else(|| EngineError::Invalid("coding agents are not available in this process".into()))?;
             launcher.available(&profile).map_err(|e| EngineError::Invalid(format!("the {} step needs {}: {e}", step.role.word(), profile.name)))?;
         }
+        // The implementer's second worker (workflows.md section 19.2) is checked the same way.
+        if let Some(h) = def.step(Role::Implementer).and_then(|s| s.hard.as_ref()).filter(|h| h.worker.kind == Kind::Coder) {
+            let profile = self.coder_profile_for(Role::Implementer, &h.worker).map_err(|e| EngineError::Invalid(format!("the implementer step's hard worker: {e}")))?;
+            let launcher = self.agent.coder_launcher().ok_or_else(|| EngineError::Invalid("coding agents are not available in this process".into()))?;
+            launcher.available(&profile).map_err(|e| EngineError::Invalid(format!("the implementer step's hard worker needs {}: {e}", profile.name)))?;
+        }
         Ok(())
     }
 

@@ -6,6 +6,7 @@ pub mod checks;
 pub mod defs;
 pub mod http;
 pub mod schedule;
+pub mod scorecard;
 pub mod settings;
 pub mod tickets;
 
@@ -14,11 +15,15 @@ mod budget_tests;
 #[cfg(test)]
 mod checks_tests;
 #[cfg(test)]
+mod class_tests;
+#[cfg(test)]
 mod gated;
 #[cfg(test)]
 mod defs_tests;
 #[cfg(test)]
 mod schedule_tests;
+#[cfg(test)]
+mod scorecard_tests;
 #[cfg(test)]
 mod tests;
 
@@ -99,6 +104,7 @@ pub fn approvals_path(workflows_dir: &Path) -> PathBuf {
 impl Runs {
     /// Once the agent exists: the engine over `<data>/runs`, the runs on disk read back, the tools attached.
     pub fn start(agent: Arc<Agent>, access: WorkflowAccess, profiles: Arc<ProfileHub>, coders: Arc<crate::coders::Coders>, data_runs: PathBuf, dir: PathBuf, max_runs: u32, continue_after_limit: bool, project_check: kagent_core::tools::workflow::ProjectCheck) -> Arc<Self> {
+        let data_runs_parent = data_runs.parent().map(Path::to_path_buf);
         let (lookup_hub, def_hub, def_dir, def_coders) = (profiles.clone(), profiles.clone(), dir.clone(), coders.clone());
         let engine = Engine::new(
             agent,
@@ -114,6 +120,10 @@ impl Runs {
         engine.set_config(EngineConfig { continue_after_limit: continue_after_limit, ..engine.config() });
         // The owner's approvals of check commands live in the config folder, never in a project (workflows.md section 16.3).
         engine.set_approvals(Arc::new(kagent_core::workflow::checks::ApprovalStore::new(approvals_path(&dir))));
+        // The scorecard of facts per role and model sits beside the runs, never inside a run's folder (workflows.md section 18.4).
+        if let Some(data) = data_runs_parent {
+            engine.set_scorecard(Arc::new(kagent_core::workflow::scorecard::Scorecard::new(data.join("scorecard.jsonl"))));
+        }
         let n = engine.recover();
         if n > 0 {
             tracing::info!("{n} workflow run(s) read back");

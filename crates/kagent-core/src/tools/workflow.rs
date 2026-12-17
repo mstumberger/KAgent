@@ -163,8 +163,8 @@ impl WorkflowStatus {
     pub fn new(access: WorkflowAccess) -> Self {
         let mut contract = ToolContract::read_only(
             "workflow_status",
-            "How workflow runs are doing: one run (its id from workflow_run) with its tasks and open questions, or without `run` the runs of this conversation's project.",
-            json!({"type":"object","properties":{"run":{"type":"string","description":"a run id, like run_1a2b3c4d"}}}),
+            "How workflow runs are doing: one run (its id from workflow_run) with its tasks and open questions, or without `run` the runs of this conversation's project. With `scorecard: true` instead: the owner's scorecard of facts per role, worker and model counted from finished runs (read only; `workflow` and `days` filter it).",
+            json!({"type":"object","properties":{"run":{"type":"string","description":"a run id, like run_1a2b3c4d"},"scorecard":{"type":"boolean","description":"show the scorecard instead of a run"},"workflow":{"type":"string","description":"scorecard only: one workflow's name"},"days":{"type":"integer","description":"scorecard only: tasks that ended within this many days"}}}),
         );
         contract.concurrency_safe = true;
         Self { contract, access }
@@ -176,6 +176,12 @@ impl WorkflowStatus {
 struct RunRef {
     #[serde(default)]
     run: Option<String>,
+    #[serde(default)]
+    scorecard: bool,
+    #[serde(default)]
+    workflow: Option<String>,
+    #[serde(default)]
+    days: Option<u32>,
 }
 
 #[async_trait]
@@ -193,6 +199,9 @@ impl Tool for WorkflowStatus {
             Ok(e) => e,
             Err(e) => return Ok(e),
         };
+        if a.scorecard {
+            return Ok(ToolOutput::ok(engine.scorecard_text(a.workflow, a.days)));
+        }
         if let Some(id) = a.run.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
             return Ok(match engine.get(id) {
                 Some(run) => ToolOutput::ok(report::status(&run)),
