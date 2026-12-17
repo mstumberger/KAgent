@@ -171,7 +171,8 @@ earlier session, from the answer that followed it.
   reviewed.
 - Core cards: "About me" (`user.md`) and "This machine" (`machine.md`), each an editor
   with Save.
-- List of topic memories: search box; type filter (All, Needs review, Feedback, User,
+- List of topic memories (v0.0.3, Part 7: shown as the folder tree of section 13 with counts and "Needs review (n)" on top, `ui-settings.md`
+  section 25; a project's memory folder is the same tree on Settings -> Projects): search box; type filter (All, Needs review, Feedback, User,
   Machine, Project, Reference); rows with name, description, type badge, updated time
   and an `agent` badge. Order: needs review first, then by updated time.
 - Detail: view or edit, Forget (`POST /api/memory/:name/forget`, with a confirmation),

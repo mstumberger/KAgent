@@ -3,7 +3,7 @@
 
 Added and Available lists with counts, Add, Add a folder (refused and accepted), the roots, the picked project's name / coder profile / note
 (a taken name is refused), Hide and Unhide, the provider-rule link, Sessions (open and archived, search, Open, Unarchive, Delete), the tickets
-link and the deferred Memory line. Dark and light at 1200x820. Screenshots go to /tmp/kagent-projects-settings-shots/. Run from the repo root
+link and the project's memory folder (the memory tree). Dark and light at 1200x820. Screenshots go to /tmp/kagent-projects-settings-shots/. Run from the repo root
 after `cargo build -p kagentd` and `npm run build` in web/ (KAGENT_DIST=<worktree>/web/dist)."""
 import asyncio, json, re, sys
 import picker_web_lib as lib
@@ -19,6 +19,12 @@ SESSIONS = {
 }
 ENTRY = lambda path, name, hidden=False: {"path": path, "name": name, "addedAt": "2026-12-01T10:00:00Z", "hidden": hidden, "coderProfile": "", "note": ""}
 STATE = {}
+MEMS = [
+    {"name": "kagent-build", "description": "how KAgent builds", "type": "project", "path": "/m/kagent-build.md", "bytes": 10, "createdAt": "2026-12-01", "updatedAt": "2026-12-03", "source": "user", "reviewed": True, "project": KA, "content": "cargo build, see [[kagent-tests]]"},
+    {"name": "kagent-tests", "description": "how KAgent tests", "type": "feedback", "path": "/m/kagent-tests.md", "bytes": 10, "createdAt": "2026-12-01", "updatedAt": "2026-12-02", "source": "agent", "reviewed": False, "project": KA, "content": "run the suite"},
+    {"name": "other-note", "description": "another project", "type": "project", "path": "/m/other-note.md", "bytes": 10, "createdAt": "2026-12-01", "updatedAt": "2026-12-02", "source": "user", "reviewed": True, "project": OT, "content": "x"},
+    {"name": "tabs", "description": "no project", "type": "feedback", "path": "/m/tabs.md", "bytes": 10, "createdAt": "2026-12-01", "updatedAt": "2026-12-02", "source": "user", "reviewed": True, "content": "x"},
+]
 
 
 def fresh():
@@ -58,6 +64,14 @@ def projects_route(method, path, body):
             lib.CALLS.append(f"DELETE {path}")
             STATE["added"].remove(entry)
             return 204, b""
+    if path == "/api/memory" and method == "GET":
+        return 200, {"enabled": True, "core": [], "memories": MEMS, "stats": {"files": 4, "bytes": 40, "unreviewed": 1}}
+    mm = re.fullmatch(r"/api/memory/([^/]+)", path)
+    if mm and method == "PUT":
+        lib.CALLS.append(f"PUT {path} {json.dumps(body)}")
+        m = next(x for x in MEMS if x["name"] == mm.group(1))
+        m.update(body)
+        return 200, m
     if path == "/api/coders" and method == "GET":
         return 200, {"tools": [], "profiles": [{"name": "claude-edit"}, {"name": "opencode-edit"}], "invalid": [], "tables": {}, "skipSentence": "", "running": [], "defaultProfile": "claude-edit", "timeoutMin": 60}
     if path == "/api/settings" and method == "PUT" and "desktop" in (body or {}):
@@ -102,7 +116,25 @@ async def main():
             results[f"{t}: the first project is picked and its card shows name, path and the three fields"] = await page.js("document.querySelector('.pj-detail').dataset.project") == "KAgent" and await page.js("document.querySelector('[aria-label=\"Project name\"]').value") == "KAgent"
             results[f"{t}: Available lists the folder found under the roots, with Add"] = await page.js("[...document.querySelectorAll('.pj-available li')].map(l => l.dataset.path)") == [EX]
             results[f"{t}: the roots field holds the setting and Save folders is off until it changes"] = await page.js("document.querySelector('[aria-label=\"Project folders\"]').tagName") == "TEXTAREA" and await page.js(f"{btn('Save folders')}.disabled")
-            results[f"{t}: the Memory section is one deferred line, nothing else"] = await TXT_js(page, "[data-testid=pj-memory]") == "Memory arrives with the memory tree."
+            results[f"{t}: the Memory section shows the project's folder as the memory tree: Needs review (1) and projects/KAgent (2), no other project's memory"] = await page.js("[...document.querySelectorAll('.pj-detail .mem-folder')].map(f => f.dataset.folder + ':' + f.querySelector('[data-testid^=mem-count]').textContent)") == ["review:1", "all:2", "projects/KAgent:2"] and sorted(await page.js("[...document.querySelectorAll('.pj-detail .mem-leaf[data-memory]')].map(r => r.dataset.memory)")) == ["kagent-build", "kagent-tests"]
+            results[f"{t}: the deferred 'arrives with the memory tree' line is gone"] = "arrives with the memory tree" not in await page.js("document.body.textContent")
+            await page.shot(f"project-memory-{theme}")
+            await page.js("document.querySelector('.pj-detail .mem-leaf[data-memory=kagent-tests]').click()")
+            await page.until("!!document.querySelector('.pj-detail .mem-detail')", "the memory detail")
+            await asyncio.sleep(0.4)
+            results[f"{t}: a click on a memory opens it under the tree and marks an agent's memory reviewed"] = await TXT_js(page, ".pj-detail .mem-detail h3") == "kagent-tests" and 'PUT /api/memory/kagent-tests {"reviewed": true}' in calls() and (await page.js("document.querySelector('.pj-detail [data-testid=mem-count-review]').textContent")) == "0"
+            await page.js("document.querySelector('.pj-detail .mem-leaf[data-memory=kagent-build]').click()")
+            await page.until("document.querySelector('.pj-detail .mem-detail h3')?.textContent === 'kagent-build'", "kagent-build")
+            await page.js("document.querySelector('.pj-detail .mem-link').click()")
+            await page.until("document.querySelector('.pj-detail .mem-detail h3')?.textContent === 'kagent-tests'", "link followed")
+            results[f"{t}: a [[name]] link in a project memory opens that memory"] = await TXT_js(page, ".pj-detail .mem-detail h3") == "kagent-tests"
+            await page.js("document.querySelector('.pj-row[data-project=other]').closest('button').click()")
+            await page.until("document.querySelector('.pj-detail').dataset.project === 'other'", "other picked")
+            await page.until("!!document.querySelector('.pj-detail .mem-leaf')", "other's memory")
+            results[f"{t}: another project shows only its own memory"] = await page.js("[...document.querySelectorAll('.pj-detail .mem-leaf[data-memory]')].map(r => r.dataset.memory)") == ["other-note"]
+            await page.js(f"[...document.querySelectorAll('.pv-nav-item')].find(b => b.textContent.includes('{KA}')).click()")
+            await page.until("document.querySelector('.pj-detail').dataset.project === 'KAgent'", "KAgent again")
+            MEMS[1]["reviewed"] = False
             results[f"{t}: the provider rule line says No rule and the tickets line says 2 tickets"] = await TXT_js(page, "[data-testid=pj-rule]") == "No rule: any provider." and await TXT_js(page, "[data-testid=pj-tickets]") == "2 tickets"
             # Add an available folder
             await page.js("document.querySelector('[aria-label=\"Add extra\"]').click()")

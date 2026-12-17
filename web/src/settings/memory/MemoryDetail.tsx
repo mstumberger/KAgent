@@ -1,11 +1,11 @@
 // One topic memory (memory.md section 7): what it says and where it lives, and what the
 // owner can do with it: change it (it becomes the owner's), forget it (it stays, marked,
 // and is no longer recalled), delete its file. Edit shows the form instead.
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { MemoryDraft, MemoryView } from "./client";
 import { memoryApi } from "./client";
 import MemoryEditor from "./MemoryEditor";
-import { TYPE_LABEL, isCandidate, projectName, state } from "./shared";
+import { LINK_RE, TYPE_LABEL, isCandidate, projectName, state } from "./shared";
 import { ago } from "../skills/shared";
 import { Badge, Confirm } from "../ui";
 
@@ -17,11 +17,41 @@ interface Props {
   /** A write answered with this memory: its row takes the answer at once. */
   onPatch: (memory: MemoryView) => void;
   report: (text: string, failed?: boolean) => void;
+  /** The names of the memories there are: a `[[name]]` in the body of one of them is a link, any other stays text. */
+  known?: string[];
+  /** A link was followed. */
+  onLink?: (name: string) => void;
+}
+
+/** The body with each `[[name]]` of a known memory as a link (memory.md section 13.2). The text is shown as text, never as markup. */
+function Body({ text, known, onLink }: { text: string; known: string[]; onLink?: (name: string) => void }) {
+  const parts: (string | { name: string })[] = [];
+  let last = 0;
+  for (const m of text.matchAll(LINK_RE)) {
+    const at = m.index ?? 0;
+    if (at > last) parts.push(text.slice(last, at));
+    parts.push(known.includes(m[1]) && onLink ? { name: m[1] } : m[0]);
+    last = at + m[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return (
+    <>
+      {parts.map((p, i) =>
+        typeof p === "string" ? (
+          <Fragment key={i}>{p}</Fragment>
+        ) : (
+          <button key={i} type="button" className="mem-link" data-link={p.name} onClick={() => onLink?.(p.name)}>
+            {`[[${p.name}]]`}
+          </button>
+        ),
+      )}
+    </>
+  );
 }
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export default function MemoryDetail({ memory, onChanged, onPatch, report }: Props) {
+export default function MemoryDetail({ memory, onChanged, onPatch, report, known = [], onLink }: Props) {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<"forget" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -151,7 +181,7 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report }: Pro
         )}
       </div>
 
-      {memory.content ? <div className="mem-text">{memory.content}</div> : <p className="hint">The file has no text.</p>}
+      {memory.content ? <div className="mem-text"><Body text={memory.content} known={known} onLink={onLink} /></div> : <p className="hint">The file has no text.</p>}
 
       <div className="mem-actions">
         {isCandidate(memory) && (

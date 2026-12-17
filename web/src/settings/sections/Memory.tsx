@@ -8,10 +8,11 @@ import { memoryApi, type EmbeddingView, type MemoryDraft, type MemoryOverview, t
 import MemoryDetail from "../memory/MemoryDetail";
 import MemoryEditor from "../memory/MemoryEditor";
 import "../memory/memory.css";
-import { FILTERS, MAX_FILES, TYPE_LABEL, count, inFilter, isCandidate, needsReview, projectName, sizeText, sortMemories, state } from "../memory/shared";
-import { ago } from "../skills/shared";
+import MemoryTree from "../memory/MemoryTree";
+import { markSeen } from "../memory/open";
+import { FILTERS, MAX_FILES, count, inFilter, sizeText, sortMemories } from "../memory/shared";
 import type { SectionProps } from "../registry";
-import { Badge, EmptyState, GroupCard, Row, SectionPage, Toggle } from "../ui";
+import { EmptyState, GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import Select from "../Select";
 import Dropdown from "../Dropdown";
@@ -31,6 +32,7 @@ export default function Memory({ title, description }: SectionProps) {
   const [round, setRound] = useState(0);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("All");
+  const [folder, setFolder] = useState("all");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -103,6 +105,7 @@ export default function Memory({ title, description }: SectionProps) {
   const rows = sortMemories(memories).filter((m) => inFilter(m, filter) && (!q || [m.name, m.description, m.content ?? ""].some((t) => t.toLowerCase().includes(q))));
   // Nothing is picked by itself: opening a memory the agent wrote marks it seen
   // (memory.md section 3), and that must be the owner's doing.
+  const coreShown = filter === "All" && !q ? (overview?.core ?? []) : [];
   const selected = creating ? null : (rows.find((m) => m.name === selectedKey) ?? null);
   const unreviewed = overview?.stats.unreviewed ?? 0;
 
@@ -154,10 +157,17 @@ export default function Memory({ title, description }: SectionProps) {
     setCreating(false);
     setSelectedKey(m.name);
     showDetail();
-    // Opening a memory the agent wrote marks it reviewed; an edit makes it the owner's.
-    if (needsReview(m) && m.source === "agent") {
-      memoryApi.update(m.name, { reviewed: true }).then(patch, (e: unknown) => report(`${m.name} could not be marked reviewed: ${why(e)}`, true));
-    }
+    markSeen(m, patch, report);
+  };
+
+  /** A `[[name]]` link of a body: show that memory, whatever was looked for, and open it. */
+  const follow = (name: string) => {
+    const m = memories.find((x) => x.name === name);
+    if (!m) return;
+    setFilter("All");
+    setQuery("");
+    setFolder("all");
+    open(m);
   };
 
   const stats = overview
@@ -223,13 +233,15 @@ export default function Memory({ title, description }: SectionProps) {
       {overview && (
         <div className="mem-core">
           {overview.core.map((m) => (
-            <CoreEditor key={m.name} title={CORE_TITLE[m.name] ?? m.name} hint={CORE_HINT[m.name] ?? ""} view={m} onSave={saveCore(m)} />
+            <div key={m.name} data-core={m.name}>
+              <CoreEditor title={CORE_TITLE[m.name] ?? m.name} hint={CORE_HINT[m.name] ?? ""} view={m} onSave={saveCore(m)} />
+            </div>
           ))}
         </div>
       )}
 
       <div className="pv-layout ld mem-layout">
-        <nav className="pv-nav" aria-label="Topic memories">
+        <nav className="pv-nav" aria-label="Topic memories tree">
           <div className="mem-toolbar">
             <input aria-label="Search memories" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
             <Select aria-label="Filter" value={filter} onChange={(e) => setFilter(e.target.value as (typeof FILTERS)[number])}>
@@ -240,40 +252,22 @@ export default function Memory({ title, description }: SectionProps) {
               ))}
             </Select>
           </div>
-          {rows.length === 0 && <div className="hint pv-nav-empty">{memories.length === 0 ? "No memories yet" : "Nothing matches"}</div>}
-          {rows.map((m) => {
-            const at = selected?.name === m.name;
-            const gone = state(m);
-            const updated = ago(m.updatedAt);
-            return (
-              <button
-                key={m.name}
-                className={`pv-nav-item mem-row${at ? " active" : ""}${gone ? " retired" : ""}`}
-                aria-current={at ? "page" : undefined}
-                title={m.description}
-                onClick={() => open(m)}
-              >
-                <span className="mem-name">
-                  <span className="mem-n">{m.name}</span>
-                  <Badge tone="neutral">{TYPE_LABEL[m.type]}</Badge>
-                  {m.source === "agent" && <Badge tone="accent">agent</Badge>}
-                  {m.source === "capture" && <Badge tone="accent">browser</Badge>}
-                  {isCandidate(m) ? <Badge tone="warn">not accepted</Badge> : needsReview(m) && <Badge tone="warn">not reviewed</Badge>}
-                  {gone && <Badge tone="neutral">{gone}</Badge>}
-                  {m.project && <Badge tone="neutral">{projectName(m.project)}</Badge>}
-                  {m.notEmbedded && <Badge tone="warn">not embedded</Badge>}
-                </span>
-                <span className="mem-desc">{m.description || "no description"}</span>
-                <span className="mem-meta">updated {updated || m.updatedAt}</span>
-              </button>
-            );
-          })}
+          <MemoryTree
+            memories={rows}
+            folder={folder}
+            onFolder={setFolder}
+            selected={selected?.name ?? null}
+            onOpen={open}
+            core={coreShown}
+            onCore={(m) => document.querySelector(`[data-core="${m.name}"]`)?.scrollIntoView({ block: "nearest" })}
+            empty={memories.length === 0 ? "No memories yet" : "Nothing matches"}
+          />
         </nav>
         <section className="pv-detail" ref={detailRef}>
           {creating ? (
             <MemoryEditor busy={busy} existing={memories.map((m) => m.name)} serverError={serverError} onSave={create} onCancel={() => setCreating(false)} />
           ) : selected ? (
-            <MemoryDetail key={selected.name} memory={selected} onChanged={reload} onPatch={patch} report={report} />
+            <MemoryDetail key={selected.name} memory={selected} known={memories.map((x) => x.name)} onLink={follow} onChanged={reload} onPatch={patch} report={report} />
           ) : (
             <EmptyState
               title={memories.length === 0 ? "No memories yet" : "No memory picked"}

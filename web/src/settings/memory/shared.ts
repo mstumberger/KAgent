@@ -95,3 +95,53 @@ export function draftErrors(d: MemoryDraft, existing: string[], editing: boolean
 export function projectName(folder: string): string {
   return folder.replace(/\/+$/, "").split("/").pop() || folder;
 }
+
+/** The folders of the tree below the two pinned rows, in order (memory.md section 13.1); `projects/<leaf>` folders follow them. */
+export const TYPE_FOLDERS = ["people", "feedback", "machine", "reference"] as const;
+
+/** The folder a memory sits in, derived as the store derives it: its project first, then its type; a `project` memory with no project is a `reference`. */
+export function folderOf(m: Pick<MemoryView, "type" | "project">): string {
+  if (m.project) return `projects/${projectName(m.project)}`;
+  switch (m.type) {
+    case "user":
+      return "people";
+    case "feedback":
+      return "feedback";
+    case "machine":
+      return "machine";
+    default:
+      return "reference";
+  }
+}
+
+/** What a folder row of the tree shows: its key (`review`, `all`, `core`, a type folder or `projects/<leaf>`), its label and how many memories it holds. */
+export interface FolderRow {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/** The tree's folders from the memories shown: Needs review and All pinned first, then the type folders and the projects' that hold something. */
+export function folderRows(list: MemoryView[], core = 0): FolderRow[] {
+  const by = new Map<string, number>();
+  for (const m of list) by.set(folderOf(m), (by.get(folderOf(m)) ?? 0) + 1);
+  const rows: FolderRow[] = [
+    { key: "review", label: "Needs review", count: list.filter((m) => needsReview(m)).length },
+    { key: "all", label: "All memories", count: list.length },
+  ];
+  if (core) rows.push({ key: "core", label: "core", count: core });
+  for (const f of TYPE_FOLDERS) if (by.has(f)) rows.push({ key: f, label: f, count: by.get(f) ?? 0 });
+  [...by.keys()]
+    .filter((k) => k.startsWith("projects/"))
+    .sort()
+    .forEach((k) => rows.push({ key: k, label: k, count: by.get(k) ?? 0 }));
+  return rows;
+}
+
+/** The memories a folder key shows. */
+export function inFolder(m: MemoryView, key: string): boolean {
+  return key === "all" ? true : key === "review" ? needsReview(m) : folderOf(m) === key;
+}
+
+/** The names a body links to with `[[name]]`, in order of appearance. */
+export const LINK_RE = /\[\[([a-z0-9][a-z0-9-]{0,63})\]\]/g;
