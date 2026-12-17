@@ -6,6 +6,7 @@ mod cli;
 mod bots;
 mod calendar;
 mod local_models;
+mod markets;
 mod tracker;
 mod usage;
 mod speech;
@@ -134,6 +135,8 @@ pub struct AppState {
     pub capture: Arc<capture::Capture>,
     /// The screen watch (screen-watch.md): the one watch, its tool and its routes.
     pub screen_watch: Arc<screen_watch::ScreenWatch>,
+    /// Market watch (markets.md): off until the owner switches it on, on the screen.
+    pub markets: Arc<markets::Markets>,
     /// The time tracker (time-tracker.md): off until the owner switches it on, on the screen.
     pub tracker: Arc<tracker::Tracker>,
     pub skills: Arc<skills::SkillHub>,
@@ -322,6 +325,8 @@ async fn run() -> anyhow::Result<()> {
     // Usage and limits (usage.md): the tool finds the hub once it exists.
     let time_cell: tracker::tool::TimeCell = Default::default();
     registry.register(Arc::new(tracker::tool::TimeTool::new(time_cell.clone())));
+    let market_cell: markets::tool::MarketCell = Default::default();
+    registry.register(Arc::new(markets::tool::MarketTool::new(market_cell.clone())));
     let usage_cell: usage::tool::UsageCell = Default::default();
     registry.register(Arc::new(usage::tool::UsageTool::new(usage_cell.clone())));
     // Tickets (tickets.md): the tool finds the store once it exists.
@@ -601,7 +606,25 @@ async fn run() -> anyhow::Result<()> {
     let tracker = tracker::Tracker::open(&paths.data, settings_arc.clone(), events.clone(), tracker_redact, tracker_env);
     let _ = time_cell.set(tracker.clone());
     tracker.start();
+    let markets = markets::Markets::daemon(markets::Daemon {
+        settings: settings_arc.clone(),
+        paths: &paths,
+        transport: web.transport.clone(),
+        providers: providers.clone(),
+        local_models: local_models.clone(),
+        bots: bots.clone(),
+        notifier: notifier.clone(),
+        speech: speech.clone(),
+    });
+    let _ = market_cell.set(markets.clone());
+    bots.bot.set_markets(markets.clone());
+    {
+        let m = markets.clone();
+        calendar.set_market_block(Arc::new(move || m.morning_block()));
+    }
+    markets.start();
     let state = Arc::new(AppState {
+        markets,
         net,
         ui: ui_hub,
         tasks: task_store,

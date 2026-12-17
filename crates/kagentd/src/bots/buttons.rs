@@ -18,6 +18,17 @@ pub enum Action {
     Menu(Menu),
     /// A button of a run (bots.md section 12).
     Run(super::runs_tg::RunAction),
+    /// A button of a market alert (bots.md section 11, markets.md section 8).
+    Market(MarketPress),
+}
+
+/// What the buttons of a market alert ask; the event is named by id, which is a public hash and no data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarketPress {
+    /// The full evidence of the event.
+    Details(String),
+    /// Mute the topics of the event for 4 hours.
+    Mute(String),
 }
 
 /// What the buttons of the menu ask.

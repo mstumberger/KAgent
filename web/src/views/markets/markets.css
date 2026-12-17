@@ -1,0 +1,43 @@
+/* The Markets view, a tab of Alerts (docs/specs/markets.md section 10), and the Settings -> Markets page. */
+.mk-tabs { display: flex; gap: 4px; margin: 4px 0 12px; border-bottom: 1px solid var(--border); }
+.mk-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); }
+.mk-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.mk { display: flex; flex-direction: column; gap: 14px; }
+.mk-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.mk-bar h3 { margin: 0; flex: 1 1 80px; }
+.mk-table { width: 100%; border-collapse: collapse; }
+.mk-table th, .mk-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.mk-table th[scope="row"] { font-weight: 400; overflow-wrap: anywhere; }
+.mk-price { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-change { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-change.up, .mk-spark.up { color: var(--ok); }
+.mk-change.down, .mk-spark.down { color: var(--danger); }
+.mk-spark { stroke: currentColor; vertical-align: middle; }
+.mk-spark.empty { color: var(--muted); }
+.mk-flag { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 11.5px; color: var(--muted); }
+.mk-flag.stale { color: var(--signal); }
+.mk-event { border-bottom: 1px solid var(--border); }
+.mk-event-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; width: 100%; text-align: left; background: none; border: 0; padding: 8px 2px; color: var(--text); }
+.mk-title { flex: 1 1 260px; overflow-wrap: anywhere; }
+.mk-urg { min-width: 52px; text-align: center; padding: 0 8px; border-radius: 999px; font-size: 11.5px; border: 1px solid var(--border); }
+.mk-urg-now { color: var(--danger); border-color: var(--danger); }
+.mk-urg-soon { color: var(--signal); border-color: var(--signal); }
+.mk-urg-digest, .mk-urg-drop { color: var(--muted); }
+.mk-asset { padding: 0 6px; border-radius: 4px; background: var(--border); font-size: 11.5px; }
+.mk-evidence { padding: 4px 4px 12px 8px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.mk-why { margin: 0; }
+.mk-numbers, .mk-sources { margin: 0; padding-left: 18px; font-size: 12.5px; }
+.mk .empty { padding: 12px 4px; color: var(--muted); }
+/* Settings -> Markets */
+.mkset-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.mkset-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.mkset-item input[type="text"], .mkset-item input:not([type]) { min-width: 0; flex: 1 1 120px; }
+.mkset-item .grow { flex: 1 1 200px; overflow-wrap: anywhere; }
+.mkset-num { width: 72px; }
+.mkset-test { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; overflow-wrap: anywhere; font-size: 12.5px; }
+.mkset-test.bad { color: var(--danger); }
+.mkset-rules { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.mkset-rules th, .mkset-rules td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.mkset-rules input:not([type="checkbox"]) { min-width: 0; width: 100%; }
+.mkset-scroll { overflow-x: auto; }
+.mkset-boundary { margin: 0; padding-left: 18px; }

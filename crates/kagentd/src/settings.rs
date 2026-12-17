@@ -348,6 +348,8 @@ impl Settings {
         self.section::<crate::capture::settings::ExtensionSection>("extension")?.validate()?;
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::tracker::settings::TrackerSection>("tracker")?.validate()?;
+        self.section::<crate::markets::MarketsSection>("markets")?.validate()?;
+        self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::routes::RoutingSection>("routing")?.validate()
     }
 
