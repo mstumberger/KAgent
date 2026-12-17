@@ -89,25 +89,41 @@ pub struct Card {
     /// Root or destructive: only an explicit approve/confirm counts as yes.
     pub strong: bool,
     pub summary: String,
-    /// The mode was `full` when the words came: any plain yes answers it (`full_yes.rs`).
+    /// The mode was `full` when the words came and the card is of the owner's own KAgent work: any plain yes to it answers it
+    /// (`full_yes.rs`); an outside agent's card keeps its word.
     pub full: bool,
+    /// What the card is about (its summary and arguments): in `full` a yes that names another action is no answer.
+    pub about: String,
 }
 
 impl Card {
     /// The card as the owner's words answer it now; `full`: the permission mode at this moment (`approve::full`).
     pub fn of(request: &ApprovalRequest, full: bool) -> Self {
-        Self { strong: strong(request), summary: action_of(request).to_string(), full }
+        Self { strong: strong(request), summary: action_of(request).to_string(), full: full && !outside(request), about: about(request) }
     }
 
     /// The owner's answer to this card in `text`, if any.
     pub fn answer(&self, text: &str) -> Option<Answer> {
-        super::full_yes::classify_in(text, self.strong, &self.summary, self.full)
+        if self.full {
+            return super::full_yes::classify_full(text, &self.about);
+        }
+        classify_for(text, self.strong, &self.summary)
     }
 
     /// Whether `text` answers this card.
     pub fn answers(&self, text: &str) -> bool {
         self.answer(text).is_some()
     }
+}
+
+/// A card of an outside agent (agent-integration.md section 5): it keeps its own word in `full` too.
+pub fn outside(request: &ApprovalRequest) -> bool {
+    request.agent.is_some() || request.session_id.starts_with("agent:")
+}
+
+/// What a card is about, for the words of an answer: its tool, summary and arguments.
+pub fn about(request: &ApprovalRequest) -> String {
+    format!("{} {} {}", request.tool, request.summary, request.input)
 }
 
 /// Whether the permission mode is `full` now: read when the owner's words arrive, so a switch out of `full` counts at once.
@@ -152,13 +168,18 @@ impl VoiceCards {
         heard.clear();
     }
 
-    /// Offer the user's latest words to the waiting cards; the first one they answer is resolved.
-    pub fn hear(&self, st: &AppState, session: &str, chunk: &str, out: &mpsc::UnboundedSender<Value>) {
-        let pending = self.pending(st, session);
+    /// Offer the user's latest words to the waiting cards; only the card said last that they answer is resolved (the review of
+    /// 2026-12-17): the card of another origin his words may answer (said last, `heard_last.rs`), else the newest of this session's.
+    /// In `full` a card of this session hears only words said once it was put to him (`armed`: given when the card went up, whether a
+    /// turn of the model ended since and was heard, `VoiceConfirm::card_armed`), so his request itself never answers it.
+    pub fn hear(&self, st: &AppState, session: &str, chunk: &str, out: &mpsc::UnboundedSender<Value>, armed: &dyn Fn(Instant) -> bool) {
+        let mut pending = pending_timed(st, session);
         let full = full(st);
         let mut heard = self.heard.lock().unwrap();
-        heard.retain(|id, _| pending.iter().any(|p| &p.request_id == id));
-        for p in pending.into_iter().filter(|p| !guard_card(p)) {
+        heard.retain(|id, _| pending.iter().any(|(p, _)| &p.request_id == id));
+        pending.sort_by_key(|(p, at)| (p.session_id == session, std::cmp::Reverse(*at)));
+        let said = pending.into_iter().filter(|(p, at)| !guard_card(p) && !(full && p.session_id == session && !armed(*at))).map(|(p, _)| p);
+        for p in said {
             let buf = heard.entry(p.request_id.clone()).or_default();
             buf.push_str(chunk);
             if p.kind == ApprovalKind::Question {
@@ -169,13 +190,14 @@ impl VoiceCards {
                         self.answered.lock().unwrap().push((Card::of(&p, full), Instant::now()));
                     }
                     heard.remove(&p.request_id);
-                    continue;
+                    break;
                 }
                 if let Some(label) = question_answer(&p, buf) {
                     if resolve_answer(st, &p, label, buf, out) {
                         self.answered.lock().unwrap().push((Card::of(&p, full), Instant::now()));
                     }
                     heard.remove(&p.request_id);
+                    break;
                 }
                 continue;
             }
@@ -185,6 +207,7 @@ impl VoiceCards {
                 self.answered.lock().unwrap().push((card, Instant::now()));
             }
             heard.remove(&p.request_id);
+            break;
         }
     }
 
@@ -236,6 +259,12 @@ pub fn pending(st: &AppState, session: &str) -> Vec<ApprovalRequest> {
     st.agent.broker().pending().into_iter().filter(|a| a.session_id == session || said.as_deref() == Some(a.request_id.as_str())).collect()
 }
 
+/// `pending` with when each card went up.
+pub fn pending_timed(st: &AppState, session: &str) -> Vec<(ApprovalRequest, Instant)> {
+    let said = super::announce::announced(session).filter(|(_, engine)| *engine == super::card_voice::Engine::Live).map(|(id, _)| id);
+    st.agent.broker().pending_timed().into_iter().filter(|(a, _)| a.session_id == session || said.as_deref() == Some(a.request_id.as_str())).collect()
+}
+
 /// Root cards that something else was said after (priv-ops.md section 8): no spoken yes answers them any more.
 static SPENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -260,6 +289,11 @@ pub fn spent(request_id: &str) -> bool {
 /// card: the broker's rules, and not after other words). The mode is read now: the broker takes a spoken yes on a root card or
 /// a rule's card only in `full` (`resolve_spoken`).
 pub(super) fn resolve(st: &AppState, request: &ApprovalRequest, answer: Answer, said: &str, out: &mpsc::UnboundedSender<Value>) -> bool {
+    resolve_asked(st, request, answer, said, out, None)
+}
+
+/// `resolve` for a card whose spoken question ended at `asked_end` (the card went up before it): its 30 s count from there.
+pub(super) fn resolve_asked(st: &AppState, request: &ApprovalRequest, answer: Answer, said: &str, out: &mpsc::UnboundedSender<Value>, asked_end: Option<Instant>) -> bool {
     if answer == Answer::Yes && request.root_action && spent(&request.request_id) {
         return false;
     }
@@ -267,7 +301,12 @@ pub(super) fn resolve(st: &AppState, request: &ApprovalRequest, answer: Answer, 
         Answer::Yes => ApprovalDecision::AllowOnce,
         Answer::No => ApprovalDecision::Deny { reason: Some("denied by voice".into()) },
     };
-    if !st.agent.broker().resolve_spoken(&request.request_id, decision, full(st)) {
+    let broker = st.agent.broker();
+    let taken = match asked_end {
+        Some(at) => broker.resolve_spoken_since(&request.request_id, decision, full(st), at),
+        None => broker.resolve_spoken(&request.request_id, decision, full(st)),
+    };
+    if !taken {
         return false;
     }
     tracing::info!("voice {} '{}' for {}: \"{}\"", if answer == Answer::Yes { "approved" } else { "denied" }, request.tool, request.summary, said.trim());

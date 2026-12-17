@@ -14,7 +14,7 @@ use super::asked::{Lost, Question};
 use super::voice::Ctl;
 use crate::live::announce::{self, sentence, Announce};
 use crate::live::approve;
-use crate::live::card_voice::{answer, voice_of, Engine};
+use crate::live::card_voice::{answer_about, voice_of, Engine};
 use crate::live::hand_off::subject::{self, Said};
 use crate::live::returns::{self, Gate, Returns, Step};
 use crate::tickets::outcome::{Outcome, Outcomes};
@@ -190,7 +190,7 @@ pub fn answer_card(st: &AppState, session: &str, text: &str, began: Option<Insta
     }
     let Some(card) = pending.iter().find(|a| a.request_id == id) else { return false };
     // The rule is read again on the card itself: one only a click answers is never answered here, whatever was said.
-    let Some(said) = answer(voice_of(Engine::Pipeline, card, approve::full(st)), text) else { return false };
+    let Some(said) = answer_about(voice_of(Engine::Pipeline, card, approve::full(st)), text, &approve::about(card)) else { return false };
     approve::resolve(st, card, said, text, out);
     ctl.answered();
     true

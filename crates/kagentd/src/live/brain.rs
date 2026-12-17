@@ -250,7 +250,7 @@ pub fn cancel_calls(st: &AppState, session: &str, ids: &[String], calls: &Calls)
 pub fn spawn_think(st: Arc<AppState>, session: String, c: FunctionCall, id: String, state: Arc<ThinkState>, out: mpsc::UnboundedSender<Value>, tool_tx: mpsc::UnboundedSender<Value>, voice_cards: Arc<VoiceCards>, calls: Arc<Calls>) {
     tokio::spawn(async move {
         let _ = out.send(json!({"type": "tool", "callId": id, "name": "think", "state": "started"}));
-        let (reply, status) = think(&st, &session, &id, &c, &out, &voice_cards, &calls).await;
+        let (reply, status) = think(&st, &session, &id, &c, &out, &voice_cards, &calls, false).await;
         calls.finish(&id);
         let shown = match status {
             FAILED => "error",
@@ -275,14 +275,21 @@ pub fn spawn_think(st: Arc<AppState>, session: String, c: FunctionCall, id: Stri
     });
 }
 
+/// Whether the live model's `think` text may answer this card (the review of 2026-12-17, fault 2): the live model writes that text, so
+/// it never answers a root card or a rule's card (it could approve its own action); the owner's own transcript does (`VoiceCards`).
+pub(super) fn think_may_answer(card: &kagent_core::permission::ApprovalRequest) -> bool {
+    !(card.root_action || card.click_only)
+}
+
 /// The steps of voice.md section 2, in order.
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCall, out: &mpsc::UnboundedSender<Value>, voice_cards: &VoiceCards, calls: &Calls) -> (String, &'static str) {
+/// `own_words`: the text is the owner's own transcript (pipeline voice), not the live model's `think` text.
+pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCall, out: &mpsc::UnboundedSender<Value>, voice_cards: &VoiceCards, calls: &Calls, own_words: bool) -> (String, &'static str) {
     let text = c.args.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
     if text.is_empty() {
         return (String::new(), CANCELLED);
     }
-    let pending = approve::pending(st, session);
+    let pending: Vec<_> = approve::pending(st, session).into_iter().filter(|p| own_words || think_may_answer(p)).collect();
     // The mode is read now, when his words arrive (voice.md section 12, 2026-12-16).
     let full = approve::full(st);
     let cards: Vec<Card> = pending.iter().map(|p| Card::of(p, full)).collect();
@@ -336,6 +343,35 @@ mod tests {
     use super::*;
     use kagent_core::protocol::Usage;
 
+    /// The review of 2026-12-17 (fault 2): the live model writes the `think` text, so it never answers a root or a rule's card with
+    /// it (it could approve its own action); the owner's own transcript does. Other cards it answers as before.
+    #[test]
+    fn think_never_answers_a_root_or_a_rule_card() {
+        let card = kagent_core::permission::ApprovalRequest {
+            request_id: "r".into(),
+            session_id: "s".into(),
+            call_id: "c".into(),
+            tool: "package".into(),
+            kind: Default::default(),
+            input: serde_json::json!({}),
+            summary: "upgrade 3 packages".into(),
+            reason: String::new(),
+            risk: kagent_core::tool::Risk::High,
+            privileged: false,
+            destructive: false,
+            can_remember: false,
+            rule_key: String::new(),
+            preview: None,
+            agent: None,
+            root_action: false,
+            voice_ok: true,
+            click_only: false,
+        };
+        assert!(think_may_answer(&card), "a plain card");
+        assert!(!think_may_answer(&kagent_core::permission::ApprovalRequest { root_action: true, ..card.clone() }), "a root card");
+        assert!(!think_may_answer(&kagent_core::permission::ApprovalRequest { click_only: true, ..card.clone() }), "a rule's card");
+    }
+
     /// agent-loop.md D.1: the live model keeps its own fixed set; `tool_search` is for the chat model.
     #[test]
     fn tool_search_is_not_offered_to_the_live_model() {
@@ -363,7 +399,7 @@ mod tests {
     }
 
     fn card(summary: &str, strong: bool) -> Card {
-        Card { strong, summary: summary.into(), full: false }
+        Card { strong, summary: summary.into(), full: false, about: String::new() }
     }
 
     /// voice.md section 10: the `classify_think` table.

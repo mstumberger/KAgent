@@ -305,7 +305,7 @@ fn handle(st: &Arc<AppState>, session: &str, text: &str, heard: Option<(Instant,
                 let _ = out.send(json!({"type": "tool", "callId": id, "name": "think", "state": "started"}));
                 let before = ctl.turns_started();
                 let call = FunctionCall { id: id.clone(), name: "think".into(), args: json!({"text": words}) };
-                let (reply, status) = brain::think(&st, &session, &id, &call, &out, &cards, &calls).await;
+                let (reply, status) = brain::think(&st, &session, &id, &call, &out, &cards, &calls, true).await;
                 calls.finish(&id);
                 let shown = match status {
                     FAILED => "error",

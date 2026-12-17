@@ -57,6 +57,12 @@ pub fn unattended_session(origin: SessionOrigin) -> Option<&'static str> {
     }
 }
 
+/// How long a card has waited for a spoken answer: from when it went up, or from the end of its spoken question when that came later
+/// (`asked_end`, never earlier than the card).
+pub(super) fn window_age(went_up: std::time::Instant, asked_end: Option<std::time::Instant>, now: std::time::Instant) -> Duration {
+    now.saturating_duration_since(asked_end.map_or(went_up, |e| e.max(went_up)))
+}
+
 /// May `decision` answer the card `request` when it came `via`, `age` after the card appeared, with `root_cards` root cards
 /// waiting? A denial always may; allowing a root action needs the click, or the voice where the card says so; allowing a card of a
 /// project's rule needs the click. `full_voice`: the daemon read the mode `full` at the moment of the owner's spoken answer
@@ -164,6 +170,17 @@ mod tests {
         assert!(may_allow(&ruled, &yes, ApprovalVia::Voice, s, 1, true), "his spoken yes in full");
         assert!(!may_allow(&ruled, &yes, ApprovalVia::Voice, s, 1, false), "the mode left full");
         assert!(!may_allow(&ruled, &yes, ApprovalVia::Telegram, s, 1, true), "never Telegram");
+    }
+
+    /// The review of 2026-12-17: the 30 s count from the END of the question, not from the card that went up before it.
+    #[test]
+    fn the_window_counts_from_the_end_of_the_question() {
+        let up = std::time::Instant::now();
+        let s = |n: u64| Duration::from_secs(n);
+        assert_eq!(window_age(up, None, up + s(40)), s(40), "no question: from the card");
+        assert_eq!(window_age(up, Some(up + s(15)), up + s(40)), s(25), "from the end of its question");
+        assert_eq!(window_age(up + s(15), Some(up), up + s(40)), s(25), "never from before the card");
+        assert_eq!(window_age(up, Some(up + s(50)), up + s(40)), s(0));
     }
 
     #[tokio::test]

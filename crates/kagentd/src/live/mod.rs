@@ -14,6 +14,7 @@ pub mod brain;
 pub(crate) mod card_voice;
 mod confirm;
 mod full_yes;
+mod spoken;
 pub mod hand_off;
 mod heard_last;
 mod returns;
@@ -298,7 +299,15 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                             // The page played what it got to its end (web/src/voice/live.ts): a quick answer after it is no late transcript.
                             Some("playback") if v.get("state").and_then(Value::as_str) == Some("end") => {
                                 if let Some(n) = v.get("chunk").and_then(Value::as_u64) {
-                                    asked.lock().unwrap().played(n);
+                                    let all = {
+                                        let mut a = asked.lock().unwrap();
+                                        a.played(n);
+                                        a.all_played()
+                                    };
+                                    // A spoken question or card is heard to its end: a quick yes after it is his answer (confirm.rs).
+                                    if all {
+                                        voice_confirm.played_all();
+                                    }
                                 }
                             }
                             Some("start") => {
@@ -396,6 +405,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 // it his subject only while it is still the question.
                                 let began = asked.lock().unwrap().audio();
                                 settle();
+                                voice_confirm.audio();
                                 if let (true, Some(r)) = (began.told, &returns_side) {
                                     let subject = r.audio();
                                     if let (Some(heard_last::Question::Outcome), Some(subject)) = (began.question, subject) {
@@ -428,7 +438,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 if st.screen_watch.hear(&t) {
                                     let _ = out.send(json!({"type": "status", "state": "live", "detail": "screen watch stopped"}));
                                 }
-                                voice_cards.hear(&st, &session, &t, &out);
+                                voice_cards.hear(&st, &session, &t, &out, &|went_up| voice_confirm.card_armed(went_up, std::time::Instant::now()));
                                 if let Some(answer) = voice_confirm.hear(&t) {
                                     let said = if answer == approve::Answer::Yes { "confirmed by voice" } else { "refused by voice" };
                                     let _ = out.send(json!({"type": "status", "state": "live", "detail": said}));

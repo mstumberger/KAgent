@@ -102,7 +102,7 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                 match confirm.step_once(&c.name, &c.args, &assessment, &say, Instant::now()) {
                     Step::Run => {
                         confirmed = true;
-                        answer_card_by_voice(st.clone(), session.clone(), call.id.clone(), out.clone());
+                        answer_card_by_voice(st.clone(), session.clone(), call.id.clone(), out.clone(), tool_tx.clone(), confirm.yes_window_from());
                     }
                     Step::Ask(response) => return refuse("awaiting voice confirmation", response),
                     Step::Refused(response) => return refuse("denied", response),
@@ -119,7 +119,8 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                 let frame = if guard { super::net_voice::on_screen(card_only.unwrap_or_else(|| verb_of(&c.name))) } else { ON_SCREEN.to_string() };
                 let _ = tool_tx.send(protocol::say_frame(&frame));
             } else if assessment.root_action || guard {
-                let asked_as = spoken_as(&c.name, &c.args, &assessment, full);
+                // Its card goes up before the question (`start_root_run`): the sentence may say the full text is on the screen.
+                let asked_as = spoken_as(&c.name, &c.args, &assessment, full, true);
                 // The repeated call may come before the transcript of his answer (part 1 of the review of 2026-12-16).
                 confirm.wait_answer(&k, super::confirm::LATE_ANSWER).await;
                 // An update or upgrade in `full`: its card goes up FIRST, then the question; the owner's "confirm" answers
@@ -135,7 +136,7 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                     Step::Run => match confirm.runs.take(&k) {
                         Some((first, run)) => {
                             confirmed = true;
-                            answer_card_by_voice(st.clone(), session.clone(), first.id.clone(), out.clone());
+                            answer_card_by_voice(st.clone(), session.clone(), first.id.clone(), out.clone(), tool_tx.clone(), confirm.yes_window_from());
                             match run.await {
                                 Ok(result) => ran = Some((first, result)),
                                 Err(_) => return refuse("error", json!({"status": "error", "output": "the confirmed run ended without a result"})),
@@ -180,10 +181,11 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
             } else if ask || noise_question.is_some() {
                 confirm.wait_answer(&k, super::confirm::LATE_ANSWER).await;
                 // A call that follows only a noise fragment is asked out loud in every mode (agent-loop.md A.2).
-                match confirm.step_saying(&c.name, &c.args, &spoken_as(&c.name, &c.args, &assessment, full), Instant::now(), noise_question.as_deref()) {
+                // No card is up while it is asked: the sentence names no screen (the review of 2026-12-17).
+                match confirm.step_saying(&c.name, &c.args, &spoken_as(&c.name, &c.args, &assessment, full, false), Instant::now(), noise_question.as_deref()) {
                     Step::Run if ask => {
                         confirmed = true;
-                        answer_card_by_voice(st.clone(), session.clone(), call.id.clone(), out.clone());
+                        answer_card_by_voice(st.clone(), session.clone(), call.id.clone(), out.clone(), tool_tx.clone(), confirm.yes_window_from());
                     }
                     Step::Run => {}
                     Step::Ask(response) => return refuse("awaiting voice confirmation", response),
@@ -278,22 +280,23 @@ async fn start_root_run(st: &Arc<AppState>, session: &str, call: &ToolCall, conf
 }
 
 /// The assessment as the question says it: in `full` its summary is KAgent's short summary when it cannot be read out as it is.
-fn spoken_as(tool: &str, args: &Value, a: &kagent_core::tool::CallAssessment, full: bool) -> kagent_core::tool::CallAssessment {
+/// `on_screen`: its card is up while the question is said.
+fn spoken_as(tool: &str, args: &Value, a: &kagent_core::tool::CallAssessment, full: bool, on_screen: bool) -> kagent_core::tool::CallAssessment {
     let mut a = a.clone();
     if full {
-        a.summary = super::full_yes::spoken_summary(tool, args, &a.summary, a.unsayable);
+        a.summary = super::spoken::spoken_summary(tool, args, &a.summary, a.unsayable, on_screen);
     }
     a
 }
 
-/// In `full`: a card of this call that appears with no spoken question before it is said out loud in one short sentence (KAgent's
-/// summary, the full text on the card), so the owner's plain yes can answer it (`approve::VoiceCards::hear`). At most 3 s.
+/// In `full`: a card of this call that appears with no spoken question before it is said out loud in one short sentence (what it
+/// does, a rule's card with its reason, `spoken::card_sentence`), so the owner's plain yes can answer it (`approve::VoiceCards::hear`).
+/// At most 3 s.
 fn say_card_when_up(st: Arc<AppState>, session: String, call_id: String, tool_tx: mpsc::UnboundedSender<Value>) {
     tokio::spawn(async move {
         for _ in 0..30 {
             if let Some(card) = approve::pending(&st, &session).into_iter().find(|r| r.call_id == call_id) {
-                let what = super::full_yes::spoken_summary(&card.tool, &card.input, &card.summary, false);
-                let _ = tool_tx.send(protocol::say_frame(&super::confirm::sentence(&what, false, card.destructive)));
+                let _ = tool_tx.send(protocol::say_frame(&super::spoken::card_sentence(&card)));
                 return;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -301,13 +304,19 @@ fn say_card_when_up(st: Arc<AppState>, session: String, call_id: String, tool_tx
     });
 }
 
-/// The confirmed call raises its card as every call does; the owner already said yes out
-/// loud, so the card is answered by that voice as soon as it appears (at most 5 s).
-fn answer_card_by_voice(st: Arc<AppState>, session: String, call_id: String, out: mpsc::UnboundedSender<Value>) {
+/// The confirmed call raises its card as every call does; the owner already said yes out loud, so the card is answered by that voice
+/// as soon as it appears (at most 5 s), its 30 s counted from the end of the question (`asked_end`). A rule's card is never answered by
+/// that earlier yes (the question did not name the rule, the review of 2026-12-17): it is said with its reason, and his next answer
+/// answers it.
+fn answer_card_by_voice(st: Arc<AppState>, session: String, call_id: String, out: mpsc::UnboundedSender<Value>, tool_tx: mpsc::UnboundedSender<Value>, asked_end: Option<Instant>) {
     tokio::spawn(async move {
         for _ in 0..50 {
             if let Some(card) = approve::pending(&st, &session).into_iter().find(|r| r.call_id == call_id) {
-                approve::resolve(&st, &card, Answer::Yes, "confirmed by voice before the call", &out);
+                if card.click_only {
+                    let _ = tool_tx.send(protocol::say_frame(&super::spoken::card_sentence(&card)));
+                } else {
+                    approve::resolve_asked(&st, &card, Answer::Yes, "confirmed by voice before the call", &out, asked_end);
+                }
                 return;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;

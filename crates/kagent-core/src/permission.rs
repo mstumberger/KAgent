@@ -415,8 +415,16 @@ impl PermissionBroker {
         Arc::new(Self { pending: Mutex::new(HashMap::new()), events, timeout })
     }
 
+    /// The waiting cards, oldest first.
     pub fn pending(&self) -> Vec<ApprovalRequest> {
-        self.pending.lock().unwrap().values().map(|(r, _, _)| r.clone()).collect()
+        self.pending_timed().into_iter().map(|(r, _)| r).collect()
+    }
+
+    /// The waiting cards with when each went up, oldest first (a spoken yes answers the one said last, voice.md section 12).
+    pub fn pending_timed(&self) -> Vec<(ApprovalRequest, std::time::Instant)> {
+        let mut all: Vec<_> = self.pending.lock().unwrap().values().map(|(r, _, at)| (r.clone(), *at)).collect();
+        all.sort_by_key(|(_, at)| *at);
+        all
     }
 
     pub async fn request(&self, request: ApprovalRequest, cancel: &CancellationToken) -> ApprovalDecision {
@@ -445,21 +453,28 @@ impl PermissionBroker {
     /// Answer a card, saying how (`via`). Returns false when the request is unknown
     /// (already resolved or expired).
     pub fn resolve(&self, request_id: &str, decision: ApprovalDecision, via: ApprovalVia) -> bool {
-        self.resolve_with(request_id, decision, via, false)
+        self.resolve_with(request_id, decision, via, false, None)
     }
 
     /// Answer a card with the owner's own spoken words. `full`: the permission mode is `full` at this moment (the daemon reads
     /// it when his words arrive): only then does his yes allow a root card or a rule's card marked `voiceOk` (voice.md section 12,
     /// the owner's decision of 2026-12-16), so a switch out of `full` counts at once.
     pub fn resolve_spoken(&self, request_id: &str, decision: ApprovalDecision, full: bool) -> bool {
-        self.resolve_with(request_id, decision, ApprovalVia::Voice, full)
+        self.resolve_with(request_id, decision, ApprovalVia::Voice, full, None)
     }
 
-    fn resolve_with(&self, request_id: &str, decision: ApprovalDecision, via: ApprovalVia, full_voice: bool) -> bool {
+    /// `resolve_spoken` for a card whose spoken question ended at `asked_end` (its card went up before the question was said): the
+    /// root card's 30 s count from the end of the question, never from before the card (voice.md section 12, the review of 2026-12-17).
+    pub fn resolve_spoken_since(&self, request_id: &str, decision: ApprovalDecision, full: bool, asked_end: std::time::Instant) -> bool {
+        self.resolve_with(request_id, decision, ApprovalVia::Voice, full, Some(asked_end))
+    }
+
+    fn resolve_with(&self, request_id: &str, decision: ApprovalDecision, via: ApprovalVia, full_voice: bool, asked_end: Option<std::time::Instant>) -> bool {
         let mut pending = self.pending.lock().unwrap();
         // A root action is allowed only by the owner's click, or by his voice where the card says so (priv-ops.md section 8).
         if let Some((request, _, at)) = pending.get(request_id) {
-            if !root::may_allow(request, &decision, via, at.elapsed(), pending.values().filter(|(r, _, _)| r.root_action).count(), full_voice) {
+            let age = root::window_age(*at, asked_end, std::time::Instant::now());
+            if !root::may_allow(request, &decision, via, age, pending.values().filter(|(r, _, _)| r.root_action).count(), full_voice) {
                 return false;
             }
         }

@@ -24,6 +24,8 @@ def make_script(h):
                     await h.call(ws, *arg)
                 elif kind == "done":
                     await h.send(ws, {"serverContent": {"turnComplete": True}})
+                elif kind == "pause":
+                    await asyncio.sleep(arg)  # he answers after the question's playback, as he would
                 else:
                     await {"hear": h.hear, "speak": h.speak}[kind](ws, arg)
         finally:
@@ -90,6 +92,7 @@ async def scenario(h):
             g1.get("status") == "needs_confirmation" and g1.get("say") == question
             and c1["summary"] == "block 203.0.113.9 at the router for 1 hour" and c1["rootAction"] and c1["voiceOk"])
         put(("speak", question))
+        put(("pause", 0.4))
         # A plain yes. A spoken card answer never comes from the transcript: the yes alone leaves the card waiting until the repeated call.
         put(("hear", "yes"))
         await asyncio.sleep(0.6)
@@ -108,6 +111,7 @@ async def scenario(h):
         put(("call", ("g5", "router_block_ip", other)))
         g5 = await got("g5", "the question of the second target")
         put(("speak", "Say yes."))
+        put(("pause", 0.4))
         put(("hear", "what is the weather tomorrow"))
         put(("done", None))
         put(("hear", "yes"))
@@ -144,6 +148,7 @@ async def scenario(h):
         put(("call", ("p1", "guard_pause", {"minutes": 60})))
         p1 = await got("p1", "the question of the pause")
         put(("speak", "Say yes."))
+        put(("pause", 0.4))
         put(("hear", "yes"))
         put(("call", ("p2", "guard_pause", {"minutes": 60})))
         p2 = await got("p2", "the pause")

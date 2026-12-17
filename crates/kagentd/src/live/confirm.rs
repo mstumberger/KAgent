@@ -41,12 +41,48 @@ struct Pending {
     answer: Option<Answer>,
     /// A root action's yes was heard and that utterance ended: any later words void it.
     closed: bool,
-    /// A change of the network guard (network-guard.md section 13.4): only an utterance the owner starts after the question answers
-    /// it, so words heard before `armed` (the request itself, a late transcript of it) count for nothing.
+    /// A change of the network guard (network-guard.md section 13.4): only words heard once the question was said answer it (`said`),
+    /// so the request itself, a late transcript of it, counts for nothing. In `full` the same for every question (the review of
+    /// 2026-12-17).
     guard: bool,
-    armed: bool,
+    said: Said,
     /// The yes counted only because the mode was `full` (a plain yes to a root or destructive question).
     full_yes: bool,
+}
+
+impl Pending {
+    /// Where its time counts from: the end of the turn that said it, or when it was asked while it was not said yet.
+    fn from(&self) -> Instant {
+        match self.said {
+            Said::Over(at) => at,
+            _ => self.asked_at,
+        }
+    }
+
+    /// Still in time at `now`: a root action's 30 s from the end of its question, other questions' 90 s.
+    fn in_time(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.from()) <= if self.root { kagent_core::permission::ROOT_VOICE_WINDOW } else { VALID_FOR }
+    }
+}
+
+/// How far the question is said (the rule of `heard_last.rs` for a spoken confirmation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Said {
+    /// Its sentence went to the model; no audio of it yet.
+    Asked,
+    /// Audio of the model came after it: the turn that says it goes on.
+    Saying,
+    /// That turn ended at this time: words heard from then on answer it, once the page played it all or `LATE_WORDS` passed.
+    Over(Instant),
+}
+
+/// The turns of the model as the session sees them, for whether a question or a card was said.
+#[derive(Debug, Default)]
+struct Turns {
+    /// The last end of a turn of the model.
+    end: Option<Instant>,
+    /// The page reported that it played all the audio it got (false again with new audio).
+    played: bool,
 }
 
 /// What the live session does with a call that would need approval.
@@ -72,6 +108,9 @@ pub struct VoiceConfirm {
     voided: Mutex<Option<(String, Void)>>,
     /// Whether the permission mode is `full` now (read at every answer and every repeated call); none: never `full`.
     full: Option<FullMode>,
+    turns: Mutex<Turns>,
+    /// Where the 30 s of the yes that ran the last call began (the end of its question).
+    ran_from: Mutex<Option<Instant>>,
 }
 
 /// Reads the permission mode at the moment it is asked.
@@ -189,13 +228,13 @@ impl VoiceConfirm {
         let key = key(tool, args);
         let full = self.full();
         let mut pending = self.pending.lock().unwrap();
-        // A root action's repeated call comes within 30 s of the question, not the 90 s of other calls.
-        let valid = |p: &Pending| if p.root { kagent_core::permission::ROOT_VOICE_WINDOW } else { VALID_FOR };
-        if let Some(p) = pending.as_ref().filter(|p| p.key == key && now.duration_since(p.asked_at) <= valid(p)) {
+        // A root action's repeated call comes within 30 s of the END of the question, not the 90 s of other calls.
+        if let Some(p) = pending.as_ref().filter(|p| p.key == key && p.in_time(now)) {
             match p.answer {
                 // The yes counted only in `full`, and the mode is no longer `full`: asked again with the words of this mode.
                 Some(Answer::Yes) if p.full_yes && !full => {}
                 Some(Answer::Yes) => {
+                    *self.ran_from.lock().unwrap() = Some(p.from());
                     *pending = None;
                     return Step::Run;
                 }
@@ -216,7 +255,7 @@ impl VoiceConfirm {
         }
         // A guard change is held to the root action's rules: 30 s, the first utterance, void after other words (S-27).
         let root = a.root_action || a.guard_action;
-        *pending = Some(Pending { key, summary: a.summary.clone(), strong, root, asked_at: now, heard: String::new(), answer: None, closed: false, guard: a.guard_action, armed: false, full_yes: false });
+        *pending = Some(Pending { key, summary: a.summary.clone(), strong, root, asked_at: now, heard: String::new(), answer: None, closed: false, guard: a.guard_action, said: Said::Asked, full_yes: false });
         Step::Ask(json!({
             "status": "needs_confirmation",
             "say": say,
@@ -234,7 +273,7 @@ impl VoiceConfirm {
         let full = self.full();
         let mut pending = self.pending.lock().unwrap();
         // In `full` a second yes, or a word or two that is no answer, after his yes is no "other words" (voice.md section 12, 2026-12-16).
-        if full && pending.as_ref().is_some_and(|p| p.root && p.closed) && (super::full_yes::classify_full(chunk) == Some(Answer::Yes) || super::full_yes::is_filler(chunk)) {
+        if full && pending.as_ref().is_some_and(|p| p.root && p.closed) && (super::full_yes::classify_full(chunk, "") == Some(Answer::Yes) || super::full_yes::is_filler(chunk)) {
             return None;
         }
         // A root action's yes is void once the owner says anything in a later utterance before the repeated call.
@@ -244,18 +283,21 @@ impl VoiceConfirm {
             return None;
         }
         let p = pending.as_mut().filter(|p| p.answer.is_none())?;
-        if p.root && now.duration_since(p.asked_at) > kagent_core::permission::ROOT_VOICE_WINDOW {
+        if p.root && !p.in_time(now) {
             *pending = None;
             return None;
         }
-        // A guard question: the words of the utterance in progress when it was asked are not his answer.
-        if p.guard && !p.armed {
+        // A guard question, and in `full` every question: words heard before it was said are not his answer (his request itself, a
+        // late transcript of it, words while it is being said or a moment after, before the page played it all).
+        if (p.guard || full) && !self.armed(p.said, now) {
             return None;
         }
         p.heard.push_str(chunk);
-        // Only "confirm" or "approve" answer a root action: never "yes" with the action's word. In `full` any plain yes.
+        // Only "confirm" or "approve" answer a root action: never "yes" with the action's word. In `full` any plain yes to this
+        // question (its summary and arguments: a yes that asks for another action is no answer).
         let action = if p.root { "" } else { p.summary.as_str() };
-        let answer = super::full_yes::classify_in(&p.heard, p.strong, action, full)?;
+        let about = format!("{} {}", p.summary, p.key);
+        let answer = super::full_yes::classify_in(&p.heard, p.strong, if full { &about } else { action }, full)?;
         p.full_yes = full && answer == Answer::Yes && classify_for(&p.heard, p.strong, action) != Some(Answer::Yes);
         p.answer = Some(answer);
         Some(answer)
@@ -264,11 +306,16 @@ impl VoiceConfirm {
     /// The owner finished an utterance (the live model's turn ended). A root action's question that it did not answer is
     /// void: something else was said in between, so a later "confirm" confirms nothing and the next call asks again.
     pub fn utterance_end(&self) {
+        self.utterance_end_at(Instant::now());
+    }
+
+    /// `utterance_end` at `now`. The turn that said the question ended: from now on his words answer it.
+    pub fn utterance_end_at(&self, now: Instant) {
+        self.turns.lock().unwrap().end = Some(now);
         let full = self.full();
         let mut pending = self.pending.lock().unwrap();
-        // The utterance that was going on when a guard question came is over: from now on his words answer it.
-        if let Some(p) = pending.as_mut().filter(|p| p.guard && !p.armed) {
-            p.armed = true;
+        if let Some(p) = pending.as_mut().filter(|p| p.said == Said::Saying) {
+            p.said = Said::Over(now);
             return;
         }
         // In `full` a word or two that is no answer (his name, a misheard word) does not make it void: the next utterance still answers.
@@ -285,6 +332,39 @@ impl VoiceConfirm {
         }
     }
 
+    /// Audio of the model arrived (one message): the turn that says the open question goes on.
+    pub fn audio(&self) {
+        self.turns.lock().unwrap().played = false;
+        if let Some(p) = self.pending.lock().unwrap().as_mut().filter(|p| p.said == Said::Asked) {
+            p.said = Said::Saying;
+        }
+    }
+
+    /// The page reported that it played all the audio it got (`{"type": "playback", "state": "end"}`, `HeardLast::all_played`).
+    pub fn played_all(&self) {
+        self.turns.lock().unwrap().played = true;
+    }
+
+    /// Whether words heard at `now` answer a question that is `said` so far.
+    fn armed(&self, said: Said, now: Instant) -> bool {
+        match said {
+            Said::Over(at) => self.turns.lock().unwrap().played || now.saturating_duration_since(at) >= super::heard_last::LATE_WORDS,
+            _ => false,
+        }
+    }
+
+    /// In `full`: whether a card that went up at `went_up` was put to the owner, so his words may answer it now: a turn of the model
+    /// ended after it, and the page played it all or `LATE_WORDS` passed since (his request itself never answers it).
+    pub fn card_armed(&self, went_up: Instant, now: Instant) -> bool {
+        let end = self.turns.lock().unwrap().end;
+        end.is_some_and(|end| end > went_up && self.armed(Said::Over(end), now))
+    }
+
+    /// Where the 30 s of the yes that ran the last call began: the end of its question (its card's count starts there too).
+    pub fn yes_window_from(&self) -> Option<Instant> {
+        *self.ran_from.lock().unwrap()
+    }
+
     /// The question about `key` is answered by the end of its run (priv-ops.md section 8): it waits no more.
     pub fn forget_question(&self, key: &str) {
         let mut pending = self.pending.lock().unwrap();
@@ -295,7 +375,7 @@ impl VoiceConfirm {
 
     /// A question about exactly this call (its key) is open and in time, answered or not: its repeated call is no new request.
     pub fn asked(&self, key: &str, now: Instant) -> bool {
-        self.pending.lock().unwrap().as_ref().is_some_and(|p| p.key == key && now.duration_since(p.asked_at) <= if p.root { kagent_core::permission::ROOT_VOICE_WINDOW } else { VALID_FOR })
+        self.pending.lock().unwrap().as_ref().is_some_and(|p| p.key == key && p.in_time(now))
     }
 
     /// The repeated call of the question about `key` came while no answer was heard: the input transcript of his answer may come after

@@ -73,9 +73,9 @@ fn stop_phrases() {
     upgrade.root_action = true;
     let c = Card::of(&upgrade, false);
     assert!(!c.answers("yes upgrade") && !c.answers("yes") && c.answers("confirm") && c.answers("approve"));
-    let root = Card { strong: true, summary: String::new(), full: false };
+    let root = Card { strong: true, summary: String::new(), full: false, about: String::new() };
     assert!(!root.answers("yes") && root.answers("approve") && root.answers("confirm") && root.answers("no"), "root needs approve");
-    let card = Card { strong: false, summary: "send the message".into(), full: false };
+    let card = Card { strong: false, summary: "send the message".into(), full: false, about: String::new() };
     assert!(card.answers("stop the music") && card.answers("stop"));
     // In full (the owner's decision of 2026-12-16): a plain yes answers a root card, a not is a no, a question is no answer.
     let c = Card::of(&upgrade, true);

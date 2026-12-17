@@ -335,9 +335,9 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                 // It is another question: the outcome told before is no longer what his answer is about.
                 crate::live::hand_off::subject::global().end(&session);
                 ctl.say(if full() {
-                    // Full mode: one short sentence, any plain yes answers it; what cannot be read out is KAgent's summary.
-                    let what = crate::live::full_yes::spoken_summary(&request.tool, &request.input, &request.summary, false);
-                    confirm::sentence(&what, false, request.destructive)
+                    // Full mode: one short true sentence of what it does (a rule's card with its reason), "say yes" only where the broker
+                    // takes a spoken yes (`spoken::card_sentence`).
+                    crate::live::spoken::card_sentence(&request)
                 } else if request.root_action && !request.voice_ok && !request.privileged {
                     // A change of the network guard from a Brain turn: the card and a click only (network-guard.md section 13.7).
                     confirm::sentence_click(&request.summary)
