@@ -89,6 +89,9 @@ pub struct SessionMeta {
     /// The owner chose the title: the automatic titles (the quick one and the model's) never replace it.
     #[serde(default)]
     pub renamed: bool,
+    /// The session of a coder run (coders.md section 2, config.md section 11); every other session has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coder: Option<crate::agent::children::CoderMeta>,
 }
 
 #[derive(Clone)]
@@ -130,6 +133,7 @@ impl SessionStore {
             todo: Vec::new(),
             planning: false,
             approved_plan: None,
+            coder: None,
             model: None,
             reasoning_level: None,
             project: None,

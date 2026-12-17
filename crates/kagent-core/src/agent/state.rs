@@ -160,9 +160,10 @@ impl Agent {
 
     /// Kill switch: cancel every running turn (a subagent's too); returns how many. The
     /// subagents waiting for a slot never start, and every background task is killed.
-    pub async fn stop_all(&self) -> usize {
+    pub async fn stop_all(self: &Arc<Self>) -> usize {
         // First the waiting ones, so none of them starts when a running subagent ends.
         self.cancel_queued_children();
+        self.cancel_running_coders().await;
         let _ = crate::tools::background::Background::shared().stop_all();
         let sessions: Vec<Arc<SessionState>> = self.sessions.lock().unwrap().values().cloned().collect();
         let mut n = 0;
@@ -346,6 +347,7 @@ mod tests {
                 todo: Vec::new(),
                 planning: false,
                 approved_plan: None,
+                coder: None,
                 model: None,
                 reasoning_level: None,
                 project: None,

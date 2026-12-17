@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::protocol::{Message, Via};
 use crate::session::{SessionMeta, SessionOrigin};
 
+mod coder;
+pub mod external;
 pub mod live;
 mod registry;
 mod run;
@@ -26,6 +28,7 @@ mod steer;
 pub(crate) use registry::{Children, Restriction};
 /// Tools only a worker of a run has: offered to it, and refused to every other session when they run.
 pub const WORKER_ONLY: [&str; 2] = ["report_progress", "ask"];
+pub use external::{coder_job_text, report_line, CoderEnd, CoderJob, CoderLauncher, CoderMeta, CoderMode, CoderProfile, CoderRequest, CoderTool, JOB_RULES};
 pub use steer::{TellError, MAX_MESSAGE_CHARS};
 
 /// The built-in profiles (agents.md section 1).
@@ -101,12 +104,18 @@ pub struct ChildView {
     /// The owner's messages to it, with receipts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steering: Vec<live::Steering>,
+    /// The coding tool of a coder run (`claude`, `agy`, `opencode`); none for a subagent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// The last lines a coder wrote, oldest first (at most `live::MAX_TAIL`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tail: Vec<String>,
 }
 
 impl ChildView {
     /// A child that has done nothing yet.
     pub fn new(id: String, title: String, profile: String, status: ChildStatus) -> Self {
-        Self { id, title, profile, status, started_at: None, ended_at: None, last_action: None, files: Vec::new(), steering: Vec::new() }
+        Self { id, title, profile, status, started_at: None, ended_at: None, last_action: None, files: Vec::new(), steering: Vec::new(), tool: None, tail: Vec::new() }
     }
 
     /// Seconds since the child's turn started (0 before and after).
@@ -129,6 +138,9 @@ pub struct End {
     pub output: String,
     /// Why a failed turn failed.
     pub error: Option<String>,
+    /// A coder run: the third line of its report (tool, model, folder, turns, cost); empty for a subagent.
+    #[serde(default)]
+    pub detail: String,
 }
 
 /// A profile (agents.md section 1): what a child may do and how it is prompted. The
@@ -258,6 +270,10 @@ pub fn render(child: &ChildView, end: Option<&End>, limit: usize) -> String {
     };
     out.push_str(&format!("agent {}, profile {}\n", child.id, child.profile));
     if let Some(end) = end {
+        if !end.detail.trim().is_empty() {
+            out.push_str(end.detail.trim());
+            out.push('\n');
+        }
         if let Some(error) = &end.error {
             out.push_str(&format!("error: {error}\n"));
         }

@@ -34,7 +34,7 @@ pub async fn tell(agent: &Arc<Agent>, id: &str, body: &Value) -> Result<Value, H
         }
         Err(TellError::Unknown(_)) => Err(not_found(format!("no subagent '{id}'"))),
         Err(TellError::Invalid(why)) => Err(bad_request(why)),
-        Err(e @ (TellError::NotStarted | TellError::Ended(_))) => Err(HttpError(StatusCode::CONFLICT, "conflict", e.to_string())),
+        Err(e @ (TellError::NotStarted | TellError::Ended(_) | TellError::Coder)) => Err(HttpError(StatusCode::CONFLICT, "conflict", e.to_string())),
     }
 }
 

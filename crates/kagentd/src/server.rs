@@ -239,6 +239,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/web/reader/sites/{host}", delete(crate::web::reader::http::forget))
         .route("/web/reader/profile", delete(crate::web::reader::http::clear))
         .route("/web/brave-key", get(crate::web::http::get_key).put(crate::web::http::put_key).delete(crate::web::http::delete_key))
+        .route("/coders", get(crate::coders::http::list))
+        .route("/coders/test", post(crate::coders::http::test))
         .route("/agents", get(crate::subagents::http::list))
         .route("/agents/{id}/message", post(crate::subagents::tell_http::post))
         .route("/agents/{name}", put(crate::subagents::http::put_profile).delete(crate::subagents::http::delete))

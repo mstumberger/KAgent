@@ -146,7 +146,7 @@ impl Agent {
             block: subagent_block(description, &req.profile),
             text: Some(job_text(&digest, prompt)),
         };
-        let (run_now, view) = self.children.insert(Child { parent: req.parent.clone(), view, job, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false });
+        let (run_now, view) = self.children.insert(Child { parent: req.parent.clone(), view, job, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: None });
         if run_now {
             self.launch_child(&id).await;
         } else {
@@ -183,7 +183,10 @@ impl Agent {
 
     /// Start the turn of a child that has a slot. One that cannot start ends as failed
     /// here; the queue goes on where the caller loops (`pump_children`).
-    async fn launch_child(self: &Arc<Self>, id: &str) {
+    pub(super) async fn launch_child(self: &Arc<Self>, id: &str) {
+        if self.children.is_coder(id) {
+            return self.launch_coder(id).await;
+        }
         let Some(text) = self.children.take_text(id) else { return };
         // Said running before the turn exists, so the end of a turn that fails at once
         // (no chat model) can never reach the UI before the state it ends.
@@ -247,7 +250,7 @@ impl Agent {
         messages.iter().rev().find(|m| m.role == Role::Assistant && !m.content.trim().is_empty()).map(|m| m.content.trim().to_string()).unwrap_or_default()
     }
 
-    async fn pump_children(self: &Arc<Self>) {
+    pub(super) async fn pump_children(self: &Arc<Self>) {
         while let Some(next) = self.children.next_queued() {
             self.launch_child(&next).await;
         }
@@ -297,11 +300,15 @@ impl Agent {
     }
 
     /// `agent_stop`: cancel the running turn of a child of `parent`; a queued child never starts.
-    pub async fn cancel_child(&self, parent: &str, id: &str) -> Result<ChildStatus, String> {
+    pub async fn cancel_child(self: &Arc<Self>, parent: &str, id: &str) -> Result<ChildStatus, String> {
         match self.child_of(parent, id) {
             None => Err(format!("no subagent '{id}' belongs to this session")),
             Some((view, _, _)) if view.status == ChildStatus::Queued => {
                 self.cancel_waiting(|other| other == id);
+                Ok(ChildStatus::Cancelled)
+            }
+            Some((view, _, _)) if view.status == ChildStatus::Running && self.children.is_coder(id) => {
+                self.stop_coder(id).await;
                 Ok(ChildStatus::Cancelled)
             }
             Some((view, _, _)) if view.status == ChildStatus::Running => {
@@ -313,7 +320,7 @@ impl Agent {
     }
 
     /// The queued children that `pick` names never start. How many.
-    fn cancel_waiting(&self, pick: impl Fn(&str) -> bool) -> usize {
+    pub(super) fn cancel_waiting(&self, pick: impl Fn(&str) -> bool) -> usize {
         let mut told = Vec::new();
         for id in self.children.queued().into_iter().filter(|id| pick(id)) {
             if let Some((parent, view, _)) = self.children.finish(&id, ChildStatus::Cancelled, None, String::new()) {
