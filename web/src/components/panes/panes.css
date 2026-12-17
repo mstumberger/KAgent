@@ -1,10 +1,11 @@
-/* Resizable panes (sidebar.md "Resizable panes"): the handle is 4 px wide and shows a thin line on hover, on focus and
-   while it is dragged (ZCode's handle). Each pane reads its width from a variable the handle writes. */
+/* Resizable panes (sidebar.md "Resizable panes"): the handle is 8 px wide on the pane's edge and takes no room (its margins take it back), with a knob in its middle that is always
+   visible and lights up on hover, on focus and while it is dragged (the grip of ReelGen's status bar, upright; its neon is our green).
+   Each pane reads its width from a variable the handle writes. */
 .pane-handle {
   display: none;
-  flex: 0 0 4px;
-  width: 4px;
-  margin: 0 -2px;
+  flex: 0 0 8px;
+  width: 8px;
+  margin: 0 -4px;
   position: relative;
   z-index: 6;
   cursor: ew-resize;
@@ -16,19 +17,21 @@
   content: "";
   position: absolute;
   top: 50%;
-  left: 1px;
-  width: 2px;
-  height: 44px;
+  left: 0;
+  box-sizing: border-box;
+  width: 8px;
+  height: 64px;
   transform: translateY(-50%);
-  border-radius: 999px;
-  background: var(--dim);
-  opacity: 0;
-  transition: opacity 0.15s;
-  pointer-events: none;
+  border-radius: 4px;
+  background: var(--glass-2);
+  border: 1px solid var(--rim-strong);
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
 }
 .pane-handle:hover::after,
 .pane-handle:focus-visible::after {
-  opacity: 0.6;
+  background: var(--ice);
+  border-color: var(--ice);
+  box-shadow: 0 0 8px rgba(var(--ice-rgb), 0.45);
 }
 :root[data-pane-resizing],
 :root[data-pane-resizing] * {
@@ -47,7 +50,9 @@ aside.sidebar.inline:not(.rail):not(.narrow) + .pane-handle.for-sidebar {
 :root[data-pane-resizing="sidebar"] .pane-handle.for-sidebar::after,
 :root[data-pane-resizing="side"] .pane-handle.for-side::after,
 :root[data-pane-resizing="work"] .pane-handle.for-work::after {
-  opacity: 0.9;
+  background: var(--ice);
+  border-color: var(--ice);
+  box-shadow: 0 0 8px rgba(var(--ice-rgb), 0.45);
 }
 
 /* The side pane beside the view (not as an overlay on a narrow window). */
