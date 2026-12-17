@@ -29,9 +29,10 @@ Checks (voice.md section 10):
                audio and never after it; the owner's go after the read-back starts the build; with no session the next one starts
                with "while you were away", once.
   network      (network-guard.md section 13, scripts/live_network.py) "what is on my network" runs network_now with no question and
-               no card; in full a block is asked with KAgent's sentence, its card up first; a bare yes runs nothing; confirm then the
-               repeated call runs it once; a second target asks again; other words between void it; an address from an alert and a /24
-               are card only with the [SAY] frame; guard_pause takes a plain yes; in ask mode only a click answers the card.
+               no card; in full a block is asked with KAgent's sentence, its card up first; a plain yes then the repeated call runs it
+               once (the owner's decision of 2026-12-16); a second target asks again; other words between void it; an address from an
+               alert and a /24 are asked out loud with KAgent's words, their cards up; guard_pause takes a plain yes; in ask mode only a
+               click answers the card.
   announce     (voice.md section 12, 2026-11-29) a card an outside coding agent raised is said once as a [SAY] turn, answered by
                voice by its id only (a yes approves the card said last, never the others), a no denies, two cards are said in
                order, a card answered on the screen is never said, the setting off says nothing and answers nothing, and a

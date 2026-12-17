@@ -43,7 +43,7 @@ impl Agent {
         if !root_action {
             return None;
         }
-        if let RootConfirm::Refused(why) = root_confirmation(self.permissions.mode(), origin, false) {
+        if let RootConfirm::Refused(why) = root_confirmation(self.permissions.mode(), origin) {
             return Some(why);
         }
         if self.callers.get(&call.id).is_some() || session_id.starts_with("agent:") {
@@ -69,11 +69,13 @@ impl Agent {
     }
 
     /// The card's `rootAction` and `voiceOk` for this call. A change of the network guard asked from voice is carded as a root
-    /// action (network-guard.md section 13.4): a click, or in `full` the owner's spoken confirm; from chat it is a plain card.
-    pub(crate) fn root_card(&self, assessment: &CallAssessment, origin: Origin) -> (bool, bool) {
+    /// action (network-guard.md section 13.4): a click, or in `full` the owner's spoken yes; from chat it is a plain card.
+    /// `voiceOk` is also set on a rule's card asked from voice in `full` (`ruled`, routes.md section 12.12.2).
+    pub(crate) fn root_card(&self, assessment: &CallAssessment, origin: Origin, ruled: bool) -> (bool, bool) {
+        let spoken = root_confirmation(self.permissions.mode(), origin) == RootConfirm::Spoken;
         if !assessment.root_action && !(assessment.guard_action && origin == Origin::Voice) {
-            return (false, false);
+            return (false, spoken && ruled);
         }
-        (true, root_confirmation(self.permissions.mode(), origin, assessment.unsayable) == RootConfirm::Spoken)
+        (true, spoken)
     }
 }

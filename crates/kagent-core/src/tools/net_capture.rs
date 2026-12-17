@@ -1,7 +1,8 @@
 //! net_capture (network-guard.md section 24, priv-ops.md section 9): this PC's own DNS questions or connections (and what it forwards) for a few seconds,
 //! captured by the root helper. The daemon never opens a packet socket (S-28); it asks the helper, reads the answer again as untrusted
-//! (`net_capture_read`) and fences it. A root action that is always `unsayable`: it asks in every mode, by voice only a click answers
-//! it, and from places nobody watches it is refused before any card.
+//! (`net_capture_read`) and fences it. A root action that is always `unsayable`: it asks in every mode, by voice a click answers it
+//! (in `full` the owner's plain spoken yes to KAgent's summary, voice.md section 12, 2026-12-16), and from places nobody watches it is
+//! refused before any card.
 
 use std::time::Duration;
 
