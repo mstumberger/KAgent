@@ -8,8 +8,9 @@ import Select from "../Select";
 import { EmptyState, GroupCard } from "../ui";
 import Chart from "./Chart";
 import Spend from "./Spend";
+import LiveNotReportedCard from "./LiveNotReported";
 import Table from "./Table";
-import { download, isoDay, monthOptions, rangeOf, rangeWords, tableOf, toCsv, toJson, totalsOf, type Metric, type RangeKind, type ReportRow } from "./report";
+import { download, isoDay, monthOptions, rangeOf, rangeWords, tableOf, toCsv, toJson, totalsOf, type Metric, type RangeKind, type LiveNotReported, type ReportRow } from "./report";
 import "./usage-page.css";
 
 const KINDS: { id: RangeKind; label: string }[] = [
@@ -20,7 +21,7 @@ const KINDS: { id: RangeKind; label: string }[] = [
 ];
 
 /** What the last read said, and for which range: an answer for another range is the loading line. */
-type Read = { key: string; state: "error"; message: string } | { key: string; state: "ready"; rows: ReportRow[] };
+type Read = { key: string; state: "error"; message: string } | { key: string; state: "ready"; rows: ReportRow[]; live: LiveNotReported[] };
 
 export default function UsagePage() {
   const [today] = useState(() => new Date());
@@ -37,8 +38,8 @@ export default function UsagePage() {
   const read = last?.key === key ? last : null;
   const load = useCallback(() => {
     let live = true;
-    api.get<{ rows: ReportRow[] }>(`/api/usage/report?from=${range.from}&to=${range.to}`).then(
-      (r) => live && setRead({ key, state: "ready", rows: r.rows }),
+    api.get<{ rows: ReportRow[]; liveNotReported?: LiveNotReported[] }>(`/api/usage/report?from=${range.from}&to=${range.to}`).then(
+      (r) => live && setRead({ key, state: "ready", rows: r.rows, live: r.liveNotReported ?? [] }),
       (e: unknown) => live && setRead({ key, state: "error", message: e instanceof Error ? e.message : String(e) }),
     );
     return () => {
@@ -100,7 +101,7 @@ export default function UsagePage() {
       )}
       {read?.state === "ready" && table.length === 0 && (
         <div data-state="empty">
-          <EmptyState title="Nothing used in this range yet." hint="Answers of your models show here as they are counted. Live voice is not counted." />
+          <EmptyState title="Nothing used in this range yet." hint="Answers of your models show here as they are counted." />
         </div>
       )}
       {read?.state === "ready" && table.length > 0 && (
@@ -133,6 +134,7 @@ export default function UsagePage() {
           </GroupCard>
         </>
       )}
+      {read?.state === "ready" && read.live.length > 0 && <LiveNotReportedCard sessions={read.live} />}
       <Spend from={range.from} to={range.to} moved={moved} />
       <GroupCard title="Limits now" description="What each provider says is left, and the limits you typed (counted by KAgent).">
         {limited.length === 0 ? (

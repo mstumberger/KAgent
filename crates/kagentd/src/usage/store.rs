@@ -154,6 +154,7 @@ impl Counters {
         }
         super::media_spend::init(&conn)?;
         super::spend_ledger::init(&conn)?;
+        super::live_sessions::init(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -279,6 +280,7 @@ impl Counters {
         let _ = c.execute("DELETE FROM media_spend WHERE day<?1", params![Window::Day.key(cutoff)]);
         let _ = c.execute("DELETE FROM media_made WHERE day<?1", params![Window::Day.key(cutoff)]);
         Self::prune_ledger(&c, &Window::Day.key(cutoff));
+        Self::prune_live(&c, &Window::Day.key(cutoff));
         [Window::Minute, Window::Day, Window::Month]
             .iter()
             .map(|w| c.execute("DELETE FROM usage WHERE win=?1 AND start<?2", params![w.name(), w.key(cutoff)]).unwrap_or(0))

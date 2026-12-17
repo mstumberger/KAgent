@@ -28,6 +28,22 @@ export interface ReportRow {
   unpriced?: number;
 }
 
+/** A live voice session of a day whose usage the live API did not report (usage.md section 14): it ran, its cost is unknown. */
+export interface LiveNotReported {
+  day: string;
+  session: string;
+  provider: string;
+  providerName: string;
+  model: string;
+  seconds: number;
+}
+
+/** `95` is "1 min 35 s". */
+export function duration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  return m === 0 ? `${seconds} s` : `${m} min ${seconds % 60} s`;
+}
+
 export type RangeKind = "today" | "7d" | "30d" | "month";
 
 export interface Range {

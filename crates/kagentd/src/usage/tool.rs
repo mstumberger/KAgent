@@ -22,7 +22,7 @@ impl UsageTool {
     pub fn new(cell: UsageCell) -> Self {
         let contract = ToolContract::read_only(
             "usage",
-            "How much of each provider's limits is used, and what went through KAgent: per provider its limits (a name, used of total, a percentage, when it resets, and where the number comes from: the provider, or 'counted by KAgent' which does not include other apps using the same key) and today's and this month's requests and tokens. Use it for 'how much do I have left on Gemini?'. A local provider has no limits. Live voice is not counted. Give `provider` (its id or name) for one, none for all. It reads what KAgent already holds (what the provider's own quota endpoint said, with its age) and never asks the provider.",
+            "How much of each provider's limits is used, and what went through KAgent: per provider its limits (a name, used of total, a percentage, when it resets, and where the number comes from: the provider, or 'counted by KAgent' which does not include other apps using the same key) and today's and this month's requests and tokens. Use it for 'how much do I have left on Gemini?'. A local provider has no limits. Live voice is counted only as far as the live API reports its usage. Give `provider` (its id or name) for one, none for all. It reads what KAgent already holds (what the provider's own quota endpoint said, with its age) and never asks the provider.",
             json!({"type":"object","properties":{"provider":{"type":"string","description":"The id or name of one provider; leave out for all."}}}),
         );
         Self { contract, cell }
@@ -165,7 +165,7 @@ pub fn describe(view: &Value, filter: Option<&str>, now: DateTime<Local>) -> Too
         return ToolOutput::ok("No providers are set up: nothing is used and no limit is known.");
     }
     let mut text = chosen.iter().map(|p| one(p, now)).collect::<Vec<_>>().join("\n");
-    text.push_str("\nCounts are what went through KAgent (live voice is not counted).");
+    text.push_str("\nCounts are what went through KAgent (live voice only as far as its model reports usage).");
     ToolOutput::ok(text)
 }
 

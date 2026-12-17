@@ -202,5 +202,8 @@ not 0; a reported cost wins; the `settings` tool refuses every `spend` key; the 
 - Requests made outside a turn (a summary, a title, the summary of "Summarize first" itself) are counted and add to the day, but are not
   held against the caps before they are sent.
 - Raising a cap from a card at the cap (the owner present) is not built: the stored message sends him to Settings -> Usage.
-- The live voice model is not counted (`usage.md` section 2): the guard cannot see it.
+- The live voice model is not stopped by the guard (KNOWN GAP): a live session cannot be paused in the middle of a sentence, so no cap holds
+  it back before a request or between its turns. What the live API reports is counted afterwards (`usage.md` section 17) and adds to the
+  day's total, so the next model request of the day sees it; a live session that reports nothing adds nothing and is listed as "not
+  reported". The live usage is not added to a conversation's own spend (the per-conversation cap does not see it).
 - The UI suites (`scripts/test-*-web.py`) were not run for these changes.

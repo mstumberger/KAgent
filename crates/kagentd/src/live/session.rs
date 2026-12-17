@@ -53,6 +53,8 @@ where
 
 /// Where the live session connects: the Gemini address (with the key) and the model.
 pub(super) struct Target {
+    /// The provider's id and the model's id: where the live model's usage is counted.
+    pub(super) provider: String,
     pub(super) url: String,
     pub(super) model: String,
 }
@@ -69,5 +71,5 @@ pub(super) fn resolve_target(st: &AppState) -> Result<Target, String> {
     // Tests point this at a fake server.
     let base = std::env::var("KAGENT_GEMINI_WS").unwrap_or_else(|_| protocol::GEMINI_WS.into());
     let sep = if base.contains('?') { '&' } else { '?' };
-    Ok(Target { url: format!("{base}{sep}key={}", r.provider.api_key), model: r.model.id.clone() })
+    Ok(Target { provider: r.provider.id.clone(), url: format!("{base}{sep}key={}", r.provider.api_key), model: r.model.id.clone() })
 }

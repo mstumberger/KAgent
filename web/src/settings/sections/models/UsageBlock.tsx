@@ -133,7 +133,7 @@ export default function UsageBlock({ p }: { p: ProviderView }) {
           This month: {usage.month.requests} requests, {tokens(usage.month)}
         </span>
         <Spent provider={usage} />
-        <span className="hint">Live voice is not counted.</span>
+        <span className="hint">Live voice is counted as far as its model reports usage.</span>
       </div>
       {usage.models.length > 0 && (
         <table className="ub-models">

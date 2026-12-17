@@ -40,6 +40,7 @@ use crate::sections::{VoiceBrain, VoiceEngine};
 use crate::server::token_eq;
 use crate::voice_levels::Who;
 use crate::AppState;
+use crate::usage::live_meter::{self, LiveMeter};
 use protocol::{ServerEvent, SetupParams};
 use session::{flush_transcripts, resolve_target, send_up, status, BusyGuard};
 
@@ -130,6 +131,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
     let mut handle: Option<String> = None;
     let (mut user_buf, mut asst_buf) = (String::new(), String::new());
     let mut rolls = 0u32;
+    let mut meter: Option<LiveMeter> = None;
     let mut ever_connected = false;
     // Set when a roll changes the voice: a server that refuses the handle with the new voice gets a fresh connection.
     let mut voice_rolled = false;
@@ -176,6 +178,11 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
             }
         };
         rolls += 1;
+        // What the connection before this one used is counted; the meter follows the live model of the session (usage.md section 14).
+        match meter.as_mut() {
+            Some(m) => m.end_connection(&st.usage),
+            None => meter = Some(LiveMeter::new(&target.provider, &target.model, &session, live_meter::COUNTING)),
+        }
         let (mut up_tx, mut up_rx) = up.split();
         let first = handle.is_none();
         let mut set_up = false;
@@ -304,6 +311,9 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 // sessions roll on every goAway).
                                 rolls = 0;
                                 ever_connected = true;
+                                if let Some(m) = meter.as_mut() {
+                                    m.connected();
+                                }
                                 set_up = true;
                                 voice_rolled = false;
                                 if paused.is_none() && st.settings.read().unwrap().voice_pauses_media() {
@@ -396,6 +406,11 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                             ServerEvent::ToolCallCancellation(ids) => brain::cancel_calls(&st, &session, &ids, &calls),
                             ServerEvent::ResumeHandle(h) => handle = Some(h),
                             ServerEvent::GoAway => continue 'conn,
+                            ServerEvent::Usage(i, o) => {
+                                if let Some(m) = meter.as_mut() {
+                                    m.report(i, o);
+                                }
+                            }
                             ServerEvent::Error(e) => status(&out, &st, &session, "error", &e),
                         }
                     }
@@ -412,6 +427,9 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
         }
     }
     cancel.cancel();
+    if let Some(mut m) = meter.take() {
+        m.finish(&st.usage);
+    }
     if let Some(buses) = paused {
         kagent_core::tools::media::resume(&media_ctx, &buses).await;
     }
