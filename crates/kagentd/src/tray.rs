@@ -381,9 +381,10 @@ async fn run_action(st: &Arc<AppState>, a: Action) {
 }
 
 /// Start the tray; returns false when there is no tray host (e.g. GNOME without the
-/// AppIndicator extension) or it is disabled (`KAGENT_NO_TRAY`, tests).
+/// AppIndicator extension) or it is disabled (`KAGENT_NO_TRAY`, or any daemon under `KAGENT_HOME`: a test's icon
+/// next to the owner's, with a Quit of its own, is one click away from the wrong one; `instance.rs`).
 pub async fn start(st: Arc<AppState>) -> bool {
-    if std::env::var_os("KAGENT_NO_TRAY").is_some() {
+    if !crate::instance::tray_wanted(crate::instance::second(), std::env::var_os("KAGENT_NO_TRAY").is_some()) {
         return false;
     }
     let (tx, mut rx) = mpsc::unbounded_channel();

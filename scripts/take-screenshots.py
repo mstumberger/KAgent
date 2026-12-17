@@ -8,7 +8,7 @@ Writes only to docs/images/. Run from the repo root with a build of the window s
     (cd web && npx vite build --outDir /tmp/kagent-dist)
     KAGENT_DIST=/tmp/kagent-dist python3 scripts/take-screenshots.py
 
-When port 7878 is in use (a daemon of your own) it is not touched: a stand-in answers the few routes the mock leaves out."""
+A test daemon on a free port and a temporary home answers the few routes the mock leaves out; the owner's daemon on 7878 is never touched."""
 import asyncio, base64, importlib.util, json, os, shutil, subprocess, sys
 from datetime import datetime, timedelta, timezone
 import picker_web_lib as lib

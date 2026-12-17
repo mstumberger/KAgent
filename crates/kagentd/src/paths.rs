@@ -28,9 +28,22 @@ impl Paths {
             let home = PathBuf::from(home);
             return Self { config: home.join("config"), data: home.join("data") };
         }
+        // A unit test never reads or writes the owner's folders (108 tests reach this through `Dirs::resolve` and the API helpers):
+        // without KAGENT_HOME the test binary gets a folder of its own process under the temporary folder, which nothing creates
+        // unless a test writes there.
+        #[cfg(test)]
+        return Self::unit_test_home();
+        #[allow(unreachable_code)]
         let config = dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("kagent");
         let data = dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("kagent");
         Self { config, data }
+    }
+
+    /// The folders of a unit test binary run without `KAGENT_HOME`: never `~/.config/kagent` or `~/.local/share/kagent`.
+    #[cfg(test)]
+    pub fn unit_test_home() -> Self {
+        let home = std::env::temp_dir().join(format!("kagent-unit-{}", std::process::id()));
+        Self { config: home.join("config"), data: home.join("data") }
     }
 
     pub fn settings(&self) -> PathBuf {
@@ -101,5 +114,18 @@ mod tests {
         assert_eq!(roots[1].path, PathBuf::from("/tmp/kagent-paths-test/config/skills-imported"));
         assert_eq!(roots[2].path, PathBuf::from("/tmp/kagent-paths-test/config/skills"));
         assert_eq!(paths.skill_usage(), PathBuf::from("/tmp/kagent-paths-test/data/skill-usage.json"));
+    }
+
+    #[test]
+    fn a_unit_test_never_resolves_the_owners_folders() {
+        if std::env::var_os("KAGENT_HOME").is_some() {
+            return; // the run chose a home of its own
+        }
+        let p = Paths::resolve();
+        let owner = [dirs::config_dir().map(|d| d.join("kagent")), dirs::data_dir().map(|d| d.join("kagent"))];
+        for d in [&p.config, &p.data] {
+            assert!(d.starts_with(std::env::temp_dir()), "{}", d.display());
+            assert!(owner.iter().flatten().all(|o| !d.starts_with(o)), "{}", d.display());
+        }
     }
 }
