@@ -428,6 +428,62 @@ def disk_route(method, path, body):
     return None
 
 
+def cleanup_route(method, path, body):
+    """The cleanup groups of the Disk page (health.md section 7.1 to 7.3). CFG["cleanup"] maps a group id to {"list": the listing a press gives,
+    "polls": polls it takes (default 1), "errors": {item id: error}, "name", "blurb"}. Every POST and DELETE is in CALLS; a removal checks the confirm."""
+    import re as _re
+    names = {"dev": "Developer caches", "docker": "Docker and Podman", "models": "Models", "vms": "Virtual machines", "old": "Old large files"}
+    blurbs = {"vms": "Disk images of virtual machines. Listed only: remove a machine in the program that made it."}
+    groups = CFG.setdefault("_cl", {g: {"phase": "idle", "list": None, "error": None, "_polls": 0} for g in names})
+    def status(g):
+        s = groups[g]
+        return {"id": g, "name": names[g], "blurb": blurbs.get(g, names[g] + "."), "phase": s["phase"], "error": s["error"], "list": s["list"]}
+    if path == "/api/disk/cleanup" and method == "GET":
+        return 200, {"groups": [status(g) for g in names], "removing": False}
+    m = _re.fullmatch(r"/api/disk/cleanup/([a-z]+)(/list|/remove)?", path)
+    if not m or m.group(1) not in names:
+        return None
+    g, tail = m.group(1), m.group(2)
+    s, conf = groups[g], (CFG.get("cleanup") or {}).get(g, {})
+    if tail is None and method == "GET":
+        if s["phase"] == "running":
+            s["_polls"] += 1
+            if s["_polls"] > conf.get("polls", 1):
+                s.update(phase="done", list=conf.get("list"))
+        return 200, status(g)
+    if tail == "/list" and method == "POST":
+        CALLS.append(f"POST /api/disk/cleanup/{g}/list {json.dumps(body)}")
+        if s["phase"] == "running":
+            return 409, {"error": {"code": "conflict", "message": "already being listed"}}
+        s.update(phase="running", _polls=0, error=None)
+        return 202, {"started": True}
+    if tail == "/list" and method == "DELETE":
+        CALLS.append(f"DELETE /api/disk/cleanup/{g}/list")
+        lst = dict(conf.get("list") or {}, partial=True, partialReason="cancelled")
+        s.update(phase="done", list=lst)
+        return 200, status(g)
+    if tail == "/remove" and method == "POST":
+        CALLS.append(f"POST /api/disk/cleanup/{g}/remove {json.dumps(body)}")
+        if g == "vms":
+            return 400, {"error": {"code": "list_only", "message": "the virtual machines are listed only"}}
+        items = {i["id"]: i for i in (s["list"] or {}).get("items", [])}
+        ids = body.get("ids", [])
+        total = sum(items[i]["bytes"] for i in ids if i in items)
+        if any(i not in items for i in ids) or body.get("confirm") != {"count": len(ids), "bytes": total}:
+            return 409, {"error": {"code": "conflict", "message": "the list changed: look again"}}
+        errors = conf.get("errors", {})
+        results = [{"id": i, "ok": i not in errors, "error": errors.get(i), "trashed": items[i]["how"] == "moved to the trash", "bytes": items[i]["bytes"]} for i in ids]
+        gone = {r["id"] for r in results if r["ok"]}
+        left = [i for i in s["list"]["items"] if i["id"] not in gone]
+        before = s["list"]["totalBytes"]
+        after = sum(i["bytes"] for i in left)
+        lst = dict(s["list"], items=left, totalBytes=after, shown=len(left), found=len(left))
+        s.update(phase="done", list=lst)
+        return 200, {"results": results, "removed": len(gone), "failed": len(results) - len(gone), "freedBytes": before - after if conf.get("measure", True) else 0,
+                     "trashedBytes": sum(r["bytes"] for r in results if r["ok"] and r["trashed"]), "before": before, "after": after, "list": lst}
+    return None
+
+
 def tickets_route(method, path, body):
     """The tickets routes of the mock: None when the path is not one, else (status, body). Every change is in CALLS."""
     err = lambda status, message: (status, {"error": {"code": "invalid_input" if status == 400 else "not_found", "message": message}})
@@ -833,6 +889,10 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if path.startswith(("/api/health", "/api/ui/tools/health/")):
             out = health_route(method, path, body)
+            if out:
+                return self.send(out[0], out[1], "application/json")
+        if path.startswith("/api/disk/cleanup"):
+            out = cleanup_route(method, path, body)
             if out:
                 return self.send(out[0], out[1], "application/json")
         if path.startswith(("/api/disk", "/api/footprint")):

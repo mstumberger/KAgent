@@ -2,6 +2,7 @@
 //! explain (findings grouped by cause), act (fixes that need no root, after approval, each with a
 //! backup and a journal entry). Nothing here runs root.
 
+pub mod cleanup;
 pub mod collect;
 pub mod disk;
 pub mod fix;
