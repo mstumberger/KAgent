@@ -7,6 +7,7 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use kagent_core::model::{current_source, CallSource};
+use kagent_core::protocol::AgentEvent;
 use kagent_core::session::SessionOrigin;
 use kagent_providers::price::{format_micro, money};
 use serde_json::{json, Value};
@@ -32,6 +33,12 @@ impl Refusal {
     }
 }
 
+/// A conversation limit that stopped a call (media.md section 8.8).
+enum Stop {
+    Count { limit: u32, made: u32 },
+    Cost(Over),
+}
+
 enum Kind {
     Held { id: i64, currency: String, estimate: i64 },
     Unpriced,
@@ -43,12 +50,15 @@ pub struct Ticket {
     hub: Arc<UsageHub>,
     meta: SpendMeta,
     kind: Option<Kind>,
+    /// The row of `media_made` this call holds until it is settled.
+    made: Option<i64>,
 }
 
 impl Ticket {
     /// The call gave what it should: `charged` is what the provider said it charged, as `(micro-units, currency)`; else the estimate stands
     /// and is marked as one. Returns the sentence for the result: `charged 0.038 USD` or `estimated 0.04 USD`.
     pub fn settle(mut self, charged: Option<(i64, &str)>) -> Option<String> {
+        self.made = None;
         match self.kind.take()? {
             Kind::Unpriced => {
                 self.hub.counters.spend_unpriced(self.hub.now_local(), &self.meta);
@@ -72,6 +82,9 @@ impl Ticket {
     }
 
     fn drop_hold(&mut self) {
+        if let Some(id) = self.made.take() {
+            self.hub.counters.made_release(id);
+        }
         if let Some(Kind::Held { id, .. }) = self.kind.take() {
             self.hub.counters.spend_release(id);
         }
@@ -109,10 +122,22 @@ impl Media {
     pub async fn authorize(&self, tool: &str, estimate: &Estimate, session: &str, provider: &str, model: &str, who: &str) -> Result<Ticket, Refusal> {
         let unattended = self.is_unattended(session).await;
         let meta = SpendMeta { kind: tool.into(), provider: provider.into(), model: model.into(), source: current_source().as_str().into(), session: session.into() };
-        let ticket = |kind: Option<Kind>| Ticket { hub: self.usage.clone(), meta: meta.clone(), kind };
+        // The calls of this conversation (media.md section 8.8): counted first; the row goes again when the money is refused.
+        let counted = matches!(tool, "create_image" | "create_audio");
+        let max = self.settings.read().unwrap().media_config().max_per_conversation;
+        let made = if counted {
+            match self.usage.counters.made_reserve(self.usage.now_local(), max, &meta) {
+                Ok(id) => Some(id),
+                Err((limit, made)) => return Err(self.stopped(session, Stop::Count { limit, made }, "", 0)),
+            }
+        } else {
+            None
+        };
+        // Dropped on every refusal below, so the count of this call goes again.
+        let mut hold = Ticket { hub: self.usage.clone(), meta: meta.clone(), kind: None, made };
         let next_owner = "tell the owner; the budget is his to change in Settings -> Models -> Media. Do not try another model or a smaller call to get around it";
         match estimate {
-            Estimate::Free => Ok(ticket(None)),
+            Estimate::Free => Ok(hold),
             Estimate::Unknown { .. } => {
                 if unattended {
                     return Err(Refusal { what: format!("the price of {who} is not known, so an unattended call cannot be allowed"), next: "ask the owner to type its price in the model's dialog (Settings -> Models); do not retry".into() });
@@ -120,19 +145,42 @@ impl Media {
                 if self.any_budget() {
                     return Err(Refusal { what: format!("the price of {who} is not known, so the media budget cannot be kept"), next: "ask the owner to type its price in the model's dialog (Settings -> Models)".into() });
                 }
-                Ok(ticket(Some(Kind::Unpriced)))
+                hold.kind = Some(Kind::Unpriced);
+                Ok(hold)
             }
             Estimate::Priced { micro, currency, .. } => {
                 let limits = self.limits_of(currency);
                 if unattended && !limits.is_set() {
                     return Err(Refusal { what: format!("an unattended call may only spend inside a media budget, and none is set for {currency}"), next: "tell the owner (Settings -> Models -> Media); do not retry".into() });
                 }
-                match self.usage.counters.spend_reserve(self.usage.now_local(), currency, *micro, limits.day_micro(), limits.month_micro(), &meta) {
-                    Ok(id) => Ok(ticket(Some(Kind::Held { id, currency: currency.clone(), estimate: *micro }))),
+                match self.usage.counters.spend_reserve(self.usage.now_local(), currency, *micro, limits.day_micro(), limits.month_micro(), limits.conversation_micro(), &meta) {
+                    Ok(id) => {
+                        hold.kind = Some(Kind::Held { id, currency: currency.clone(), estimate: *micro });
+                        Ok(hold)
+                    }
+                    Err(over) if over.which == Which::Conversation => Err(self.stopped(session, Stop::Cost(over), currency, *micro)),
                     Err(over) => Err(Refusal { what: over_sentence(&over, currency, *micro), next: next_owner.into() }),
                 }
             }
         }
+    }
+
+    /// A conversation limit stopped the call: the refusal, and one toast for the owner per conversation and limit (media.md section 8.8).
+    fn stopped(&self, session: &str, stop: Stop, currency: &str, micro: i64) -> Refusal {
+        let (what, which) = match &stop {
+            Stop::Count { limit, made } => (format!("this conversation has made {made} pictures and sounds, which is the limit of {limit} the owner set"), "count"),
+            Stop::Cost(o) => {
+                let est = if o.estimated > 0 { format!(" ({} of it estimated)", money(o.estimated, currency)) } else { String::new() };
+                (format!("the media budget of {} for this conversation would be passed: {} is spent in it{est}, {} is left and this call is estimated at {}", money(o.limit, currency), money(o.spent, currency), money((o.limit - o.spent).max(0), currency), money(micro, currency)), "cost")
+            }
+        };
+        if let Some(tx) = self.events.get() {
+            let text = format!("Media limit of this conversation reached: {what}. Raise it in Settings -> Models -> Media.");
+            if let AgentEvent::Notice { level, text, key, kind, action, actions, ms, .. } = AgentEvent::keyed_notice("warn", text, format!("media:conversation:{session}:{which}")) {
+                let _ = tx.send(AgentEvent::Notice { level, text, key, session_id: Some(session.to_string()), kind, action, actions, ms });
+            }
+        }
+        Refusal { what, next: "tell the owner; the limit is his to change in Settings -> Models -> Media. Do not try another model, a smaller call or a new conversation to get around it".into() }
     }
 
     /// The line the card shows under the estimate: `Budget left: 1.92 USD today, 17.92 USD this month`; none when no budget is set for it.
@@ -178,6 +226,7 @@ fn over_sentence(o: &Over, currency: &str, micro: i64) -> String {
     let (name, when) = match o.which {
         Which::Day => ("daily", "today"),
         Which::Month => ("monthly", "this month"),
+        Which::Conversation => ("conversation", "in this conversation"),
     };
     let est = if o.estimated > 0 { format!(" ({} of it estimated)", money(o.estimated, currency)) } else { String::new() };
     format!(

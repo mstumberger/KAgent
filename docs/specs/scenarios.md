@@ -1681,3 +1681,13 @@ The owner's:
 1. Settings -> Desktop and apps -> Footprint and window: change "Close a hidden window after" to 30 and Save; hide the window: it closes after 30 seconds. Put 5000 in "Logs may take": the card refuses it.
 2. Start a workflow run while the model's usage limit is reached: the board shows the run parked with the reset time; after the reset (or Continue) it plans and goes on.
 3. After a long worker session that compacted its history, the run's request count on the board includes the summary request.
+
+## S-small4 The health trend, browser caches, the media limit of a conversation (2026-12-05)
+
+Automated: `cargo test -p kagent-core --lib health::` (history and trend, the browsers group on trees shaped like Brave, Chrome, Chromium and Firefox with links and a running
+browser), `cargo test -p kagentd --bin kagentd health_weekly media usage` (a run records and says the trend; the count and cost limits, the toast, a raise),
+`scripts/test-health-web.py` (the trend list), `scripts/test-disk-web.py` (the Browser caches card), `scripts/test-media-web.py` (the two new fields).
+The owner's:
+1. System -> Health check: Run now twice a few minutes apart; the card lists each finding with better, worse or same and since when.
+2. System -> Disk -> Browser caches: List; close the browser first, tick one cache folder, Remove: it goes to the trash and cookies, history and logins are untouched.
+3. Settings -> Models -> Media: set "Calls per conversation" to 2; ask for three pictures in one conversation: the third is refused and a toast says how to raise the limit.

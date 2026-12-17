@@ -20,6 +20,8 @@ mod tests_audio;
 #[cfg(test)]
 mod tests_budget;
 #[cfg(test)]
+mod tests_conversation;
+#[cfg(test)]
 mod tests_recipe;
 
 use std::sync::{Arc, OnceLock, RwLock};
@@ -52,12 +54,14 @@ pub struct Media {
     pub http: reqwest::Client,
     /// The skills library: recipes are skills (media.md section 8.5). Set once by the daemon (and by a test that runs recipes).
     pub skills: OnceLock<Arc<crate::skills::SkillHub>>,
+    /// The daemon's events: the notice of a conversation limit (media.md section 8.8). Set once; a test without it sends none.
+    pub events: OnceLock<tokio::sync::broadcast::Sender<kagent_core::protocol::AgentEvent>>,
 }
 
 impl Media {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, sessions: SessionStore, usage: Arc<UsageHub>, speech: Arc<Speech>, transport: Transport) -> Arc<Self> {
         let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(std::time::Duration::from_secs(10)).build().expect("reqwest client");
-        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http, skills: OnceLock::new() })
+        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http, skills: OnceLock::new(), events: OnceLock::new() })
     }
 
     /// `imageModel` of the settings: a model ref, or empty.

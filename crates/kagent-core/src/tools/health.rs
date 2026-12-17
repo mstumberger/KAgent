@@ -206,7 +206,7 @@ mod tests {
     async fn the_agent_names_the_cleanup_groups_and_cannot_remove_from_any_of_them_in_any_mode() {
         let ctx = ToolContext::standalone(std::time::Duration::from_secs(5), 24_000);
         let t = Health::new();
-        for id in ["dev", "docker", "models", "vms", "old", "cleanup:dev", "dev:npm", "docker:volume:docker:pgdata", "old:/home/x/file", " DEV "] {
+        for id in ["dev", "docker", "models", "vms", "old", "browsers", "browsers:/home/x/.cache/chromium/Default/Cache", "cleanup:dev", "dev:npm", "docker:volume:docker:pgdata", "old:/home/x/file", " DEV "] {
             for input in [json!({"action": "fix", "id": id}), json!({"action": "fix", "id": id, "files": ["/home/x/file"]})] {
                 let a = t.assess(&input);
                 assert!(a.read_only && !a.needs_approval && !a.always_ask, "{id}: no card for a call that cannot do anything");
@@ -218,7 +218,7 @@ mod tests {
         }
         // the names of the groups come from memory: nothing is collected for the question
         let o = t.call(json!({"action": "cleanup"}), ctx.clone()).await.unwrap();
-        for g in ["dev", "docker", "models", "vms", "old"] {
+        for g in ["dev", "docker", "models", "vms", "old", "browsers"] {
             assert!(o.content.contains(&format!("- {g}: ")), "{}", o.content);
         }
         assert!(o.content.contains("removal is the owner's"));

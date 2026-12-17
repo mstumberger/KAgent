@@ -2,6 +2,7 @@
 //! and old large files. Collected only when the owner (or the agent, read-only) asks for one group; removed only when the owner ticks
 //! items and confirms. Nothing here runs by itself, nothing runs root, and the weekly check does not name this module.
 
+pub mod browsers;
 pub mod dev;
 pub mod docker;
 pub mod docker_parse;
@@ -23,6 +24,8 @@ mod tests;
 mod tests_remove;
 #[cfg(test)]
 mod tests_more;
+#[cfg(test)]
+mod tests_browsers;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -163,6 +166,7 @@ pub async fn list_group(group: Group, cx: &Cx) -> GroupList {
             tokio::task::spawn_blocking(move || match group {
                 Group::Dev => dev::list(&c),
                 Group::Vms => vms::list(&c),
+                Group::Browsers => browsers::list(&c),
                 _ => oldfiles::list(&c),
             })
             .await

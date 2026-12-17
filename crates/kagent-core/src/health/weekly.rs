@@ -28,6 +28,8 @@ pub struct Finding {
     /// `crash:<program>`, `units`, `disk:<mount>`, `journal`.
     pub id: String,
     pub text: String,
+    /// The number the threshold compares (higher is worse): crashes, failed units, error lines, used percent.
+    pub value: u64,
 }
 
 /// What the run could not read: "journalctl is not installed". Named in the result, never counted as zero.
@@ -62,7 +64,7 @@ fn crash_findings(crashes: &[CoreEntry], now: i64, limit: u32) -> Vec<Finding> {
     }
     let mut over: Vec<(String, u64)> = by.into_iter().filter(|(_, n)| *n >= u64::from(limit)).collect();
     over.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    over.into_iter().map(|(p, n)| Finding { id: format!("crash:{}", super::group::safe_id(&p)), text: format!("{} of {p} in 7 days", plural(n, "crash", "crashes")) }).collect()
+    over.into_iter().map(|(p, n)| Finding { id: format!("crash:{}", super::group::safe_id(&p)), text: format!("{} of {p} in 7 days", plural(n, "crash", "crashes")), value: n }).collect()
 }
 
 /// The findings of a run, and what could not be read. A probe that is not available gives no finding and a line in `NotRead`.
@@ -81,7 +83,7 @@ pub fn evaluate(facts: &Facts, filesystems: &Probe<Vec<FileSystem>>, journal_err
     } else {
         let n = counted.iter().sum::<usize>() as u64;
         if n >= u64::from(t.failed_units) {
-            findings.push(Finding { id: "units".into(), text: plural(n, "failed unit", "failed units") });
+            findings.push(Finding { id: "units".into(), text: plural(n, "failed unit", "failed units"), value: n });
         }
     }
     match filesystems.get() {
@@ -89,14 +91,14 @@ pub fn evaluate(facts: &Facts, filesystems: &Probe<Vec<FileSystem>>, journal_err
             for fs in list {
                 let free = 100u32.saturating_sub(fs.used_pct);
                 if free < t.disk_free_percent {
-                    findings.push(Finding { id: format!("disk:{}", fs.mount), text: format!("{} has {free} % free", fs.mount) });
+                    findings.push(Finding { id: format!("disk:{}", fs.mount), text: format!("{} has {free} % free", fs.mount), value: u64::from(fs.used_pct) });
                 }
             }
         }
         None => note("disks", &filesystems.unavailable),
     }
     match journal_errors.get() {
-        Some(n) if *n >= u64::from(t.journal_errors_per_day) => findings.push(Finding { id: "journal".into(), text: format!("{n} error lines in the journal in 24 hours") }),
+        Some(n) if *n >= u64::from(t.journal_errors_per_day) => findings.push(Finding { id: "journal".into(), text: format!("{n} error lines in the journal in 24 hours"), value: *n }),
         Some(_) => {}
         None => note("journal", &journal_errors.unavailable),
     }

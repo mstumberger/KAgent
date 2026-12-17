@@ -74,7 +74,7 @@ async fn check(root: &Path, runner: &Fake, cfg: &WeeklySection, now: i64) -> sup
     for d in ["home", "tmp", "proc"] {
         std::fs::create_dir_all(root.join(d)).unwrap();
     }
-    run_check(&Parts { runner, env: &env(root, now), cfg, ocr_tmp: Some(&root.join("data/ocr/tmp")), remember: false }).await
+    run_check(&Parts { runner, env: &env(root, now), cfg, ocr_tmp: Some(&root.join("data/ocr/tmp")), remember: false, history: None }).await
 }
 
 #[tokio::test]
@@ -130,7 +130,7 @@ async fn the_thresholds_of_the_settings_decide() {
 
 #[tokio::test]
 async fn quiet_hours_hold_the_notice_until_they_end_and_telegram_follows_its_switch() {
-    let findings = vec![kagent_core::health::weekly::Finding { id: "units".into(), text: "1 failed unit".into() }];
+    let findings = vec![kagent_core::health::weekly::Finding { id: "units".into(), text: "1 failed unit".into(), value: 1 }];
     let out = Rec::new(true, true);
     let held = Held::default();
     announce(&out, &held, &findings).await;
@@ -148,7 +148,7 @@ async fn quiet_hours_hold_the_notice_until_they_end_and_telegram_follows_its_swi
 async fn a_held_notice_survives_a_restart_and_goes_once_when_the_hours_end() {
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("held.txt");
-    let findings = vec![kagent_core::health::weekly::Finding { id: "units".into(), text: "1 failed unit".into() }];
+    let findings = vec![kagent_core::health::weekly::Finding { id: "units".into(), text: "1 failed unit".into(), value: 1 }];
     let out = Rec::new(true, false);
     let first = Held::default();
     first.bind(file.clone());
@@ -260,4 +260,28 @@ impl Out for Rec {
     fn telegram_goes(&self) -> bool {
         self.telegram
     }
+}
+
+#[tokio::test]
+async fn each_run_is_recorded_and_the_second_says_how_the_problem_moved() {
+    let d = tempfile::tempdir().unwrap();
+    for x in ["home", "tmp", "proc"] {
+        std::fs::create_dir_all(d.path().join(x)).unwrap();
+    }
+    let file = d.path().join("data/health-weekly-history.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let failed = |n: usize| (0..n).map(|i| format!("● u{i}.service loaded failed failed U\n")).collect::<String>();
+    let mut lines = Vec::new();
+    for (i, n) in [1usize, 2].into_iter().enumerate() {
+        let t = now() + (i as i64) * 7 * 86_400;
+        let m = machine(t, |m| {
+            m.insert("systemctl --failed --no-legend --plain --no-pager".into(), Ran::Out(failed(n)));
+        });
+        let cfg = WeeklySection::default();
+        let c = run_check(&Parts { runner: &m, env: &env(d.path(), t), cfg: &cfg, ocr_tmp: None, remember: false, history: Some(&file) }).await;
+        lines.push(c.line);
+    }
+    assert!(!lines[0].contains("Trend"), "the first run has nothing to compare: {}", lines[0]);
+    assert!(lines[1].starts_with("1 thing needs a look: 2 failed units. Trend: 2 failed units: worse since "), "{}", lines[1]);
+    assert_eq!(kagent_core::health::history::History::load(&file).runs.len(), 2);
 }

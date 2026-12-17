@@ -462,7 +462,7 @@ def cleanup_route(method, path, body):
     """The cleanup groups of the Disk page (health.md section 7.1 to 7.3). CFG["cleanup"] maps a group id to {"list": the listing a press gives,
     "polls": polls it takes (default 1), "errors": {item id: error}, "name", "blurb"}. Every POST and DELETE is in CALLS; a removal checks the confirm."""
     import re as _re
-    names = {"dev": "Developer caches", "docker": "Docker and Podman", "models": "Models", "vms": "Virtual machines", "old": "Old large files"}
+    names = {"dev": "Developer caches", "docker": "Docker and Podman", "models": "Models", "vms": "Virtual machines", "old": "Old large files", "browsers": "Browser caches"}
     blurbs = {"vms": "Disk images of virtual machines. Listed only: remove a machine in the program that made it."}
     groups = CFG.setdefault("_cl", {g: {"phase": "idle", "list": None, "error": None, "_polls": 0} for g in names})
     def status(g):
