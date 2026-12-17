@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kagent_core::agent::{Agent, AgentConfig, AgentDeps};
+use kagent_core::model::{ModelClient, ModelDelta, ModelRequest, ModelResponse};
 use kagent_core::permission::{PermissionBroker, PermissionEngine, PermissionMode};
 use kagent_core::session::SessionStore;
 use kagent_core::tool::ToolRegistry;
@@ -13,6 +14,26 @@ use kagent_core::workflow::{roles, shipped, Engine, RunState, StartRequest};
 use kagent_providers::client::ProvidersClient;
 use kagent_providers::config::{BuiltinCatalog, ModelConfigPatch, ModelEntry};
 use kagent_providers::store::ProviderStore;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+/// The real client, printing what each request was and what it cost: messages, declared tools, output limit, tokens, seconds.
+struct Traced(ProvidersClient);
+
+#[async_trait::async_trait]
+impl ModelClient for Traced {
+    async fn complete(&self, request: ModelRequest, deltas: mpsc::UnboundedSender<ModelDelta>, cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
+        let (messages, tools, limit) = (request.messages.len(), request.tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>(), request.options.max_output_tokens);
+        let started = Instant::now();
+        eprintln!("workflow gated: request starts: {messages} message(s), output limit {limit:?}");
+        let r = self.0.complete(request, deltas, cancel).await;
+        match &r {
+            Ok(r) => eprintln!("workflow gated: request: {messages} message(s), tools {tools:?}, output limit {limit:?}: {} prompt and {} output tokens in {:.1}s", r.usage.input_tokens, r.usage.output_tokens, started.elapsed().as_secs_f32()),
+            Err(e) => eprintln!("workflow gated: request: {messages} message(s), tools {tools:?}, output limit {limit:?}: failed after {:.1}s: {e:#}", started.elapsed().as_secs_f32()),
+        }
+        r
+    }
+}
 
 #[tokio::test]
 async fn plan_only_against_the_real_local_model() {
@@ -45,7 +66,7 @@ async fn plan_only_against_the_real_local_model() {
         services: None,
         hooks: None,
         audit: None,
-        model: Arc::new(ProvidersClient::new(store)),
+        model: Arc::new(Traced(ProvidersClient::new(store))),
         tools: Arc::new(tools),
         permissions: Arc::new(PermissionEngine::new(PermissionMode::Full, vec![])),
         broker: PermissionBroker::new(events.clone(), Duration::from_secs(60)),
@@ -78,6 +99,11 @@ async fn plan_only_against_the_real_local_model() {
             eprintln!("workflow gated: the plan after {:?}: {} task(s): {:?}", started.elapsed(), r.tasks.len(), r.tasks.iter().map(|t| t.title.clone()).collect::<Vec<_>>());
             engine.approve_plan(&run.id, None).unwrap();
         }
+        // The owner's part: a question of the planner is answered at once, so the test measures the model and not the wait.
+        for q in r.questions.iter().filter(|q| q.state != kagent_core::workflow::model::QuestionState::Answered) {
+            eprintln!("workflow gated: the planner asked after {:?}: {:?}", started.elapsed(), q.text);
+            let _ = engine.answer_question(&run.id, &q.id, "Decide yourself from what you read, and write the plan now.", kagent_core::workflow::Answerer::Owner);
+        }
         if r.state.is_final() {
             eprintln!("workflow gated: the run ended {:?} after {:?}: reason {:?}", r.state, started.elapsed(), r.reason);
             match r.state {
@@ -85,9 +111,10 @@ async fn plan_only_against_the_real_local_model() {
                 RunState::Failed => assert!(!r.reason.is_empty(), "a failed run says why"),
                 other => panic!("unexpected end {other:?}"),
             }
+            assert!(started.elapsed() < Duration::from_secs(180), "the run took {:?}: a planner must end within 180 s", started.elapsed());
             return;
         }
-        assert!(started.elapsed() < Duration::from_secs(420), "the run did not end in 7 minutes: {:?}", r.state);
+        assert!(started.elapsed() < Duration::from_secs(180), "the run did not end in 180 s: {:?}", r.state);
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }

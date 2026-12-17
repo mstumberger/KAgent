@@ -639,6 +639,9 @@ class Mock(BaseHTTPRequestHandler):
                 CALLS.append(f"POST {path} {json.dumps(body)}")
                 m["planning"] = bool(body["active"])
                 return self.send(200, {"planning": m["planning"]})
+        # The task file of a conversation (agent-loop.md E.5): none, unless a suite's own route says otherwise (ROUTES come first).
+        if method == "GET" and re.fullmatch(r"/api/sessions/[^/]+/task", path):
+            return self.send(200, {"text": "", "goal": "", "updatedAt": None})
         mb = re.fullmatch(r"/api/background/([^/]+)/(output|stop)", path)
         if mb:
             found = next((t for ts in TASKS.values() for t in ts if t["id"] == mb.group(1)), None)
@@ -723,7 +726,7 @@ class Mock(BaseHTTPRequestHandler):
             m["updatedAt"] = m["createdAt"] = CFG.get("now", m["createdAt"])
             SESSIONS[m["id"]] = m
             return self.send(201, m)
-        mm = re.fullmatch(r"/api/sessions/([^/]+)(/model|/project|/pin|/images-notice|/title|/archive)?", path)
+        mm = re.fullmatch(r"/api/sessions/([^/]+)(/model|/project|/pin|/images-notice|/title|/archive|/recording)?", path)
         if mm and mm.group(1) in SESSIONS:
             m = SESSIONS[mm.group(1)]
             if method == "DELETE" and not mm.group(2):
@@ -759,6 +762,16 @@ class Mock(BaseHTTPRequestHandler):
                 CALLS.append(f"PUT {path}")
                 m["imagesNoticeShown"] = True
                 return self.send(200, m)
+            if mm.group(2) == "/recording" and method == "PUT":
+                CALLS.append(f"PUT {path} {json.dumps(body)}")
+                m["recordForTests"] = bool(body["on"])
+                m["_recorded"] = True
+                return self.send(200, {k: v for k, v in m.items() if not k.startswith("_")})
+            if mm.group(2) == "/recording" and method == "GET":
+                CALLS.append(f"GET {self.path}")
+                if not m.get("_recorded"):
+                    return self.send(404, {"error": {"code": "not_found", "message": "nothing was recorded in this conversation: switch on \"Record for tests\" first"}})
+                return self.send(200, {"format": "kagent-recording", "version": 1, "title": m.get("title", ""), "origin": "chat", "turns": [], "tools": [], "steps": []})
             if mm.group(2) == "/pin" and method == "PUT":
                 CALLS.append(f"PUT {path} {json.dumps(body)}")
                 m["pinned"] = bool(body["pinned"])

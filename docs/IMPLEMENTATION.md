@@ -3863,3 +3863,24 @@ Stages W1, W2 and W3 of `plans/workers-and-workflows.md` (local). Eight commits 
 - **Tests that changed on purpose**: `test-sidebar-web.py` lists nine views (count 168 unchanged) and `test-tickets-web.py` expects Tickets
   before Runs (count 89 unchanged). With the owner's daemon on port 7878 a stand-in answers the routes the mock does not: chooser (111/112),
   screen-watch (61/62) and calendar (59/60) show one "no console errors" failure from its 404s, the same as before this item.
+
+### Session 2026-11-29 (the agent loop, second part: D to G of `specs/agent-loop.md`)
+
+- **Planner regression** (`runs::gated`): before the brief template one planner request was 979 prompt and 207 output tokens, 6.8 s; after it the model called `report_progress` (refused for a planner) and one answer ran on to 15060 output tokens (324 s, 1368 prompt tokens), because a worker had no output limit. The declared tools (4) and the window (16384) were the same.
+- **Fix**: the planner is not declared `report_progress` and it is refused; a worker's answer is limited (2048 tokens read-only, 8192 implementer) and its request to 300 s. After: 2 to 3 requests of 950 to 1290 prompt and 30 to 290 output tokens, 1 to 20 s each, runs of 7 to 30 s.
+- The gated test asserts 180 s, prints each request, and answers a planner's `ask` at once (an unanswered ask waits for the owner and looked like a hang).
+
+- **Measured** (`tool_catalog` tests): 88 built-in tools are 18064 tokens of declarations (19329 with 12 MCP tools); `core` declares 13
+  tools (2555 tokens) for a request with no hint word. The window cut of `all` drops 55 of 88 tools at 16k by group order.
+- **Gated run** (`qwen2.5:7b-instruct`, 16k, nine requests): `all` 7 of 9 right, 20 requests, 112189 prompt tokens; `core` 8 of 9, 22
+  requests, 85834 tokens. **Decision: the default is `core`** (`tools.declare`). The 7B model never called `tool_search`: the gain
+  is the small set and the hint words (services, web, kernel, system, hardware, memory, files, skills, tickets were added). A tool
+  named in the prompt is called at once and the server drops it when undeclared, so the prompt names topics, not tools.
+- **E**: the task file is made at 12 calls of a turn or before a compaction, given back as a note after a compaction and at the start of
+  a continued turn, removed when a turn completes with nothing open. Notes go through `todo_write note`, not a new tool. The secret
+  rules moved to `kagent_core::secrets` (the memory guard uses them). `GET .../task` answers an empty text instead of 404.
+- **F**: `Brief`/`Returned`; `done_when` is needed for `agent_run` and `coder_run`. The gated brief check: the model delegated in 1 of 4
+  asks with the old and the new description alike.
+- **G**: recorder, replayer (`kagent_core::replay`), three hand-written fixtures, `kagentd replay`, the menu entry "Record for tests".
+- **Tests that changed on purpose**: `compaction.rs` (a compaction adds the task-file note: 65 and 3), the sidebar and shell menu lists
+  gained "Record for tests" (counts unchanged), the subagent tests carry `done_when`.

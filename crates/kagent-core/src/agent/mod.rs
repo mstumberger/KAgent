@@ -21,6 +21,7 @@ use crate::tool::ToolRegistry;
 mod calls;
 pub mod children;
 mod config;
+pub mod declare;
 pub mod hooks;
 pub mod title;
 pub(crate) mod state;
@@ -28,8 +29,10 @@ pub mod notes;
 pub mod notice;
 mod picker;
 pub mod project;
+mod recording;
 pub mod routes;
 mod spawn;
+pub mod task_file;
 mod turn;
 pub mod vision;
 
@@ -75,6 +78,11 @@ pub struct Agent {
     pub(crate) failing: notice::Failing,
     /// Notes of the daemon into running turns (`notes.rs`).
     pub(crate) notes: notes::Notes,
+    /// `tools.declare` and the tools found with `tool_search`, by session (`declare.rs`).
+    declare: Mutex<Option<declare::DeclareSource>>,
+    found: Mutex<std::collections::HashMap<String, Vec<String>>>,
+    /// Where the conversations that switched on "Record for tests" are written (`recording.rs`).
+    recorder: Mutex<Option<Arc<crate::recording::Recorder>>>,
     /// Who reads images for a Brain (`vision.rs`).
     vision: Mutex<Option<vision::VisionSource>>,
     /// The daemon's routes (`routes.rs`).
@@ -104,6 +112,9 @@ impl Agent {
             hooks: hooks::HookState::new(deps.hooks),
             failing: Default::default(),
             notes: Default::default(),
+            declare: Mutex::new(None),
+            found: Mutex::new(std::collections::HashMap::new()),
+            recorder: Mutex::new(None),
             vision: Mutex::new(None),
             routes: Mutex::new(None),
             described: Mutex::new(std::collections::HashMap::new()),
@@ -211,6 +222,12 @@ impl Agent {
             self.notes.push(session_id, notes::NoteKind::File, &path, notes::file_changed(&path));
         }
         self.notes.brain_check(session_id, model_ref);
+        // The task file, after a compaction and at the start of a continued turn (agent-loop.md E.3).
+        if state.task_note_due.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            if let Some(file) = self.task_text(session_id).await {
+                self.notes.push(session_id, notes::NoteKind::Task, "", task_file::note_text(&file));
+            }
+        }
         let open: Vec<String> = state.meta.lock().await.todo.iter().filter(|t| t.status != crate::todo::TodoStatus::Completed).map(|t| t.content.clone()).collect();
         self.notes.todo_check(session_id, &open);
         // The owner's messages to a worker come first, as their own message (steering.md section 3).
@@ -259,8 +276,16 @@ impl Agent {
         self.turn_hooks(session_id, state, &input.text, input.via).await;
         let mut hook_budget = hooks::CONTEXT_CHARS_PER_TURN;
         let images = self.describe_for_brain(session_id, &config.model_ref, input.images, cancel).await?;
+        if let Some(recorder) = self.recording_on(state).await {
+            recorder.turn(session_id, &input.text, input.via);
+        }
         self.push_messages(session_id, state, vec![Message::user(input.text).with_via(input.via).with_images(images)]).await?;
         let mut iteration = 0usize;
+        // A turn that went on from a task file (a restart, a cancel, open items) is given the file at its first request.
+        if state.meta.lock().await.task.is_some() {
+            state.task_note_due.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let mut turn_calls = 0usize;
         loop {
             if cancel.is_cancelled() {
                 return Ok(());
@@ -278,6 +303,7 @@ impl Agent {
             self.push_messages(session_id, state, steering).await?;
             config.system_prompt.push_str(&late);
             self.push_messages(session_id, state, self.hook_messages(session_id, &mut hook_budget)).await?;
+            self.keep_task(session_id, state, turn_calls, false).await;
             self.push_notes(session_id, state, &config.model_ref).await?;
 
             iteration += 1;
@@ -286,13 +312,12 @@ impl Agent {
             }
 
             // The tools of this session: a subagent is offered only those of its profile.
-            let all_tools = self.tools_for(session_id);
-            let n_all = all_tools.len();
-            // The latest user message decides which groups win when not all fit.
+            // The latest user message decides which groups win when not all fit, and which are declared in `core` mode.
             let hint = state.messages.lock().await.iter().rev().find(|m| m.is_user_turn()).map(|m| m.content.clone()).unwrap_or_default();
-            let tools = crate::context::budget_tools(all_tools, config.context_tokens, 0.35, &hint);
-            if tools.len() < n_all && iteration == 1 {
-                tracing::info!(session_id, kept = tools.len(), of = n_all, "small context window: advertising a reduced tool set");
+            let n_declared = self.declared(session_id, self.tools_for(session_id), &hint).len();
+            let tools = self.request_tools(session_id, &hint, config.context_tokens);
+            if tools.len() < n_declared && iteration == 1 {
+                tracing::info!(session_id, kept = tools.len(), of = n_declared, "small context window: advertising a reduced tool set");
             }
             let tools_chars: usize = tools.iter().map(|t| t.description.len() + t.input_schema.to_string().len()).sum();
             // Plan mode (plan-todo.md section 2), read before every request: the session
@@ -316,6 +341,8 @@ impl Agent {
             let (mut messages, _dropped) = self.request_history(session_id, state, &config, budget, cancel).await?;
             // The images of the last 6 messages as pixels, the rest as their descriptions (vision.md section 2).
             self.images_for_request(session_id, &mut messages, &config.model_ref, cancel).await;
+            // "Record for tests" (agent-loop.md G.2): what the model is shown, kept for the step.
+            let recording = self.recording_on(state).await.map(|recorder| (recorder, tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>(), messages.clone()));
             let request = ModelRequest {
                 model_ref: config.model_ref.clone(),
                 system,
@@ -342,7 +369,11 @@ impl Agent {
                     let _ = events.send(ev);
                 }
             });
-            let response = self.model.complete(request, tx, cancel.clone()).await;
+            let limit = self.restriction(session_id).is_some_and(|r| r.worker).then_some(children::WORKER_REQUEST_LIMIT);
+            let response = match limit {
+                Some(limit) => tokio::time::timeout(limit, self.model.complete(request, tx, cancel.clone())).await.unwrap_or_else(|_| Err(anyhow::anyhow!("the model did not answer in {} s (a worker's request is limited)", limit.as_secs()))),
+                None => self.model.complete(request, tx, cancel.clone()).await,
+            };
             let _ = forward.await;
             // A full or overloaded model (compaction.md section 1): compacted once and retried, then the fallback.
             if let Err(e) = &response {
@@ -391,6 +422,9 @@ impl Agent {
                 iteration -= 1;
                 continue;
             }
+            if let Some((recorder, declared, shown)) = recording.as_ref() {
+                recorder.step(session_id, declared.clone(), shown.clone(), crate::recording::RecResponse { text: response.text.clone(), tool_calls: calls.clone() });
+            }
             let mut assistant = Message::assistant(response.text, calls.clone()).with_via(input.via);
             assistant.provider_state = response.provider_state;
             self.push_messages(session_id, state, vec![assistant]).await?;
@@ -402,8 +436,13 @@ impl Agent {
                 continue;
             }
             let results = self.execute_calls_from(session_id, turn_id, &calls, cancel, config.privilege, crate::permission::Origin::of_via(input.via)).await;
+            if let Some((recorder, _, _)) = recording.as_ref() {
+                self.record_results(recorder, session_id, &calls, &results);
+            }
             self.push_messages(session_id, state, results).await?;
+            turn_calls += calls.len();
             self.notes.count_calls(session_id, &calls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());
+            self.found_by_call(session_id, &calls);
         }
     }
 }

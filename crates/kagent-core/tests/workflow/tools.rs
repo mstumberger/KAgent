@@ -42,18 +42,18 @@ async fn only_a_worker_is_offered_and_allowed_report_progress_and_ask() {
         until(10, "the planner runs", || w.running_workers(&run.id) == 1).await;
         (run.id.clone(), w.workers(&run.id)[0].id.clone())
     };
-    // The worker is offered both and none of the orchestrator's tools.
+    // The planner is offered `ask` but not `report_progress` (it has no task), and none of the orchestrator's tools.
     until(10, "the planner's request", || !w.model.of("Plan: g").is_empty()).await;
     let tools = w.model.of("Plan: g")[0].tools.clone();
-    assert!(tools.iter().any(|t| t == "report_progress") && tools.iter().any(|t| t == "ask"), "{tools:?}");
+    assert!(!tools.iter().any(|t| t == "report_progress") && tools.iter().any(|t| t == "ask"), "{tools:?}");
     for t in ["workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "agent_run"] {
         assert!(!tools.iter().any(|x| x == t), "a worker has no {t}");
         let (msg, status) = run_tool(&w, &worker, t, json!({})).await;
         assert!(status == ToolCallStatus::Denied && msg.contains("subagent"), "{t}: {msg}");
     }
-    // The planner has no task to report on.
-    let (msg, _) = run_tool(&w, &worker, "report_progress", json!({"steps": [{"title": "a", "status": "pending"}]})).await;
-    assert!(msg.contains("the planner has no task to report progress on"), "{msg}");
+    // The planner has no task to report on: hidden, and refused when called.
+    let (msg, status) = run_tool(&w, &worker, "report_progress", json!({"steps": [{"title": "a", "status": "pending"}]})).await;
+    assert!(status == ToolCallStatus::Denied && msg.contains("the planner has no task to report progress on"), "{msg}");
     w.engine.stop_run(&id).await.unwrap();
 }
 

@@ -264,26 +264,28 @@ async fn full_rig(scripts: &[(&str, Vec<Step>)]) -> (Rig, Arc<Fake>) {
 async fn the_tool_starts_a_run_through_the_launcher_and_answers_its_id() {
     let (r, fake) = full_rig(&[("parent", vec![])]).await;
     r.agent.set_project(&r.session, Some("/tmp".into())).await.unwrap();
-    let (out, status) = run_tool(&r, &r.session, "coder_run", json!({"description": "add a test", "prompt": ["write", "it"]})).await;
+    let (out, status) = run_tool(&r, &r.session, "coder_run", json!({"done_when": ["it is done"], "description": "add a test", "prompt": ["write", "it"]})).await;
     assert_eq!(status, kagent_core::protocol::ToolCallStatus::Ok, "{out}");
     let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!((answer["status"].as_str(), answer["profile"].as_str(), answer["title"].as_str()), (Some("running"), Some("claude-edit"), Some("add a test")));
     assert_eq!(*fake.asked.lock().unwrap(), vec![(String::new(), Some(PathBuf::from("/tmp")))], "without a project the folder of the conversation is asked for");
     let job = fake.started.lock().unwrap().remove(0);
-    assert!(job.text.contains("Your job:\nwrite\nit"), "the prompt's lines joined: {}", job.text);
+    // The coder's job is the same brief (agent-loop.md F.2), then the rules of a coder.
+    assert!(job.text.contains("Your job:\nGoal: write\nit\n\nWhat is already known: nothing stated.\n\nWhat done means (each line is checkable):\n- it is done\n"), "the prompt's lines joined: {}", job.text);
+    assert!(job.text.contains("What to return:\nEnd your final answer with these four parts") && job.text.ends_with(kagent_core::agent::children::JOB_RULES), "{}", job.text);
     assert_eq!(children(&r).len(), 1);
 }
 
 #[tokio::test]
 async fn the_tool_refuses_what_the_model_can_fix_and_starts_nothing() {
     let (r, fake) = full_rig(&[("parent", vec![])]).await;
-    let (out, status) = run_tool(&r, &r.session, "coder_run", json!({"description": "x", "prompt": "y", "profile": "claude-full"})).await;
+    let (out, status) = run_tool(&r, &r.session, "coder_run", json!({"done_when": ["it is done"], "description": "x", "prompt": "y", "profile": "claude-full"})).await;
     assert!(status != kagent_core::protocol::ToolCallStatus::Ok && out.contains("unknown profile 'claude-full': claude-edit"), "{out}");
     *fake.project_error.lock().unwrap() = Some("no project 'nope': the projects are app".into());
-    let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"description": "x", "prompt": "y", "project": "nope"})).await;
+    let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"done_when": ["it is done"], "description": "x", "prompt": "y", "project": "nope"})).await;
     assert!(out.contains("no project 'nope': the projects are app"), "{out}");
     *fake.project_error.lock().unwrap() = None;
-    let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"description": "", "prompt": "y"})).await;
+    let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"done_when": ["it is done"], "description": "", "prompt": "y"})).await;
     assert!(out.contains("description"), "{out}");
     let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"prompt": "y"})).await;
     assert!(out.contains("description: required"), "{out}");
@@ -302,15 +304,26 @@ async fn background_false_waits_for_the_report_and_a_subagent_and_plan_mode_have
             agent.coder_ended(&id, done("the report")).await;
         }
     });
-    let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"description": "wait for it", "prompt": "p", "background": false})).await;
+    let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"done_when": ["it is done"], "description": "wait for it", "prompt": "p", "background": false})).await;
     ender.await.unwrap();
     assert!(out.starts_with("[Agent \"wait for it\" done in ") && out.contains("claude sonnet in tmp, 5 turns, $0.12") && out.contains("the report"), "{out}");
     // A subagent is not offered the tool and its call is refused at execution (the depth limit).
     let child = r.agent.start_child(ChildRequest { parent: r.session.clone(), description: "sub".into(), prompt: "p".into(), profile: Profile::general(), model: None, worker: false }).await.unwrap();
-    let (refused, status) = run_tool(&r, &child.id, "coder_run", json!({"description": "x", "prompt": "y"})).await;
+    let (refused, status) = run_tool(&r, &child.id, "coder_run", json!({"done_when": ["it is done"], "description": "x", "prompt": "y"})).await;
     assert!(status != kagent_core::protocol::ToolCallStatus::Ok && refused.contains("a subagent cannot start or manage subagents"), "{refused}");
     // Plan mode: the engine refuses it before the tool runs (it is not research).
     r.agent.set_planning(&r.session, true).await.unwrap();
-    let (denied, status) = run_tool(&r, &r.session, "coder_run", json!({"description": "x", "prompt": "y"})).await;
+    let (denied, status) = run_tool(&r, &r.session, "coder_run", json!({"done_when": ["it is done"], "description": "x", "prompt": "y"})).await;
     assert_eq!(status, kagent_core::protocol::ToolCallStatus::Denied, "{denied}");
+}
+
+/// agent-loop.md F.1: a coder run is briefed like a subagent, and a brief without what done means starts nothing.
+#[tokio::test]
+async fn a_coder_run_without_what_done_means_is_refused_before_it_starts() {
+    let (r, fake) = full_rig(&[("parent", vec![])]).await;
+    r.agent.set_project(&r.session, Some("/tmp".into())).await.unwrap();
+    let (out, status) = run_tool(&r, &r.session, "coder_run", json!({"description": "add a test", "prompt": "write it"})).await;
+    assert_eq!(status, kagent_core::protocol::ToolCallStatus::NotDone, "{out}");
+    assert!(out.starts_with("not done: the brief lacks what done means (`done_when`)."), "{out}");
+    assert!(fake.started.lock().unwrap().is_empty() && children(&r).is_empty(), "nothing started");
 }

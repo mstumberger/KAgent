@@ -25,6 +25,8 @@ pub struct PromptInput<'a> {
     /// The chat model (the Brain, GLOSSARY.md) as the owner knows it, e.g. "Qwen 2.5 7B
     /// (qwen2.5:7b-instruct, Ollama)"; empty while none is chosen.
     pub brain: &'a str,
+    /// `tools.declare` is `core` (agent-loop.md D.5): the core tools are declared, the others are named for `tool_search`.
+    pub declare_core: bool,
 }
 
 /// Who the agent is and which model it runs on (v0.0.2 section 7): never a model vendor's
@@ -48,7 +50,8 @@ pub const MEMORY_RULE: &str = "- Save a memory when you learn something durable:
 /// The working rule about subagents (agents.md section 2), while `agent_run` is offered.
 pub const SUBAGENT_RULE: &str = "- Long research, or several independent jobs: delegate them with `agent_run` (profile \
     `explore` for read-only research; in plan mode only `explore` may run) and summarize the answers; \
-    small questions you answer yourself.\n";
+    small questions you answer yourself. Give each subagent a brief: the goal, what is known, what done means as checkable \
+    lines (`done_when`) and what it must not touch; never start one without what done means: the call is refused.\n";
 
 /// The working rule about workflow runs (workflows.md section 5), while `workflow_run` is offered.
 pub const WORKFLOW_RULE: &str = "- A job the owner wants planned, built and reviewed by separate agents is a workflow run: start it with \
@@ -108,6 +111,61 @@ fn zone_name() -> String {
         .unwrap_or_else(|| "local zone".into())
 }
 
+/// What each tool group is about, in words a model searches with (agent-loop.md D.5). A group missing here is named by its id.
+const GROUP_TOPICS: [(&str, &str); 17] = [
+    ("system", "processes, disks and the network"),
+    ("kernel", "the kernel and its modules"),
+    ("services", "services and units, boot and logs"),
+    ("hardware", "hardware, power, audio and bluetooth state, disk health"),
+    ("tasks", "scheduled tasks and reminders"),
+    ("agent", "plans, subagents, background tasks, workflows, tickets, usage and local models"),
+    ("coders", "coding agents"),
+    ("memory", "memories and past conversations"),
+    ("files", "writing and editing files"),
+    ("web", "the web: search and pages"),
+    ("calendar", "the calendar, events and places"),
+    ("security", "alerts and intrusions"),
+    ("change", "packages, undo and changes"),
+    ("desktop", "windows, media, volume, bluetooth, wifi, clipboard, screen, browser, notifications, messages, the terminal"),
+    ("trace", "tracing what a program does"),
+    ("router", "the router and the devices on the LAN"),
+    ("skills", "saving and deleting skills"),
+];
+
+/// The tools line of the prompt: every name, or (`core`) the declared core and what else can be found (agent-loop.md D.5).
+/// The other tools are not named: a small model that sees a name calls it, and a server drops a call to a tool that is not declared.
+fn tools_line(p: &PromptInput) -> String {
+    if !p.declare_core {
+        return format!("Available tools: {}.", p.tool_names.join(", "));
+    }
+    let core = kagent_core::tools::discover::CORE_TOOLS;
+    let declared: Vec<&str> = p.tool_names.iter().map(String::as_str).filter(|n| core.contains(n)).collect();
+    let mut topics: Vec<String> = Vec::new();
+    let mut groups: Vec<&str> = Vec::new();
+    for name in p.tool_names.iter().filter(|n| !core.contains(&n.as_str())) {
+        let group = kagent_core::tools::group_of(name);
+        if !groups.contains(&group) {
+            groups.push(group);
+        }
+    }
+    groups.sort_by_key(|g| kagent_core::context::GROUP_PRIORITY.iter().position(|p| p == g).unwrap_or(usize::MAX));
+    for group in groups {
+        match GROUP_TOPICS.iter().find(|(g, _)| *g == group) {
+            Some((_, words)) => topics.push((*words).to_string()),
+            None if group.starts_with(kagent_core::tools::MCP_PREFIX) => topics.push(format!("the tools of {}", group.trim_start_matches(kagent_core::tools::MCP_PREFIX))),
+            None => topics.push(group.to_string()),
+        }
+    }
+    let mut line = format!("Available tools (declared now): {}.", declared.join(", "));
+    if !topics.is_empty() {
+        line.push_str(&format!(
+            "\nMore tools exist for: {}. You cannot call them until you find them: call `tool_search` with two or three words (for example `service status`); the tools it finds are declared and you call them next.",
+            topics.join("; ")
+        ));
+    }
+    line
+}
+
 pub fn build(p: &PromptInput) -> String {
     let m = p.machine;
     let s = |ptr: &str, default: &'static str| m.pointer(ptr).and_then(Value::as_str).unwrap_or(default).to_string();
@@ -157,7 +215,7 @@ like a request.\n\
 - After a non-trivial fix that is likely to recur, offer to save it as a skill (`skill_save`). \
 Save only what the owner asks for or agrees to.\n\
 {memory_rule}{subagent_rule}{workflow_rule}{tickets_rule}{search_rule}{owner_rules}- Be concise: lead with the answer, then the evidence. {lang}\n\n\
-Available tools: {tools}.\n",
+{tools}\n",
         name = p.persona_name,
         owner = owner,
         address_sentence = address_sentence,
@@ -173,7 +231,7 @@ Available tools: {tools}.\n",
         platform = kagent_core::platform::summary(),
         lang = language_rule(p.language),
         search_rule = search_rule,
-        tools = p.tool_names.join(", "),
+        tools = tools_line(p),
     );
     out.push_str(p.skills_index);
     // The memory block comes after the skills index (memory.md section 2).
@@ -220,6 +278,7 @@ mod tests {
             permission_mode: "ask",
             now: chrono::Local::now(),
             brain: "Qwen 2.5 7B (qwen2.5:7b-instruct, Ollama)",
+            declare_core: false,
         }
     }
 
@@ -293,6 +352,19 @@ mod tests {
         let tools = vec!["system_info".to_string(), "web_search".to_string()];
         let text = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
         assert!(text.contains(SEARCH_RULE), "{text}");
+    }
+
+    #[test]
+    fn core_mode_names_the_other_tools_and_says_how_to_get_them() {
+        let tools: Vec<String> = ["system_info", "tool_search", "calendar_events", "package"].iter().map(|s| s.to_string()).collect();
+        let all = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
+        assert!(all.contains("Available tools: system_info, tool_search, calendar_events, package.\n"), "{all}");
+        let core = build(&PromptInput { tool_names: &tools, declare_core: true, ..input(&machine()) });
+        assert!(core.contains("Available tools (declared now): system_info, tool_search.\n"), "{core}");
+        assert!(core.contains("More tools exist for: the calendar, events and places; packages, undo and changes. You cannot call them until you find them: call `tool_search` with two or three words"), "{core}");
+        assert!(!core.contains("calendar_events"), "the other tools are not named: a model that sees a name calls it");
+        let few: Vec<String> = vec!["system_info".into(), "tool_search".into()];
+        assert!(!build(&PromptInput { tool_names: &few, declare_core: true, ..input(&machine()) }).contains("More tools exist for"), "nothing to find, nothing said");
     }
 
     #[test]

@@ -28,6 +28,8 @@ pub(crate) struct SessionState {
     /// The prompt tokens of the last model response, for the compaction trigger
     /// (compaction.md section 6); 0 after a compaction and until the next response.
     pub last_input_tokens: std::sync::atomic::AtomicU64,
+    /// The task file is to be given to the model at its next request (agent-loop.md E.3): a compaction ran, or a turn began.
+    pub task_note_due: std::sync::atomic::AtomicBool,
 }
 
 /// What starts a turn, and what waits in the queue behind a running one.
@@ -59,6 +61,7 @@ impl SessionState {
             pending: Mutex::new(VecDeque::new()),
             settled: watch::channel(None).0,
             last_input_tokens: std::sync::atomic::AtomicU64::new(0),
+            task_note_due: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -143,6 +146,7 @@ impl Agent {
         self.permissions.set_planning(session_id, false);
         self.children.forget(session_id);
         self.notes.forget(session_id);
+        self.clear_found(session_id);
         crate::tools::seen::forget(session_id);
     }
 
@@ -359,6 +363,8 @@ mod tests {
                 archived: false,
                 renamed: false,
                 imported: None,
+                task: None,
+                record_for_tests: false,
             },
             vec![],
         )

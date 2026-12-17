@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""agent-loop.md B.1 and C.1: the tool card labels the five result kinds, and a note of the daemon is dimmed.
+"""agent-loop.md B.1 and C.1: the tool card labels the five result kinds, and a note of the daemon is dimmed. Also E.5:
+the block "Where it is" of the work panel (the task file of a running long turn, read-only), and G.2: the entry "Record for tests"
+of a conversation's menu, its dialog (what is stored, the switch, the export with and without the owner's own words).
 
 The mock and the page driver are picker_web_lib.py. A session of stored messages holds a tool result of each kind
 (ok, error, `not done`, `shown`, `partly done`) and a note message (`via: "note"`); the checks read the card labels and
@@ -11,6 +13,18 @@ import picker_web_lib as lib
 from picker_web_lib import Env, report
 
 CFG = dict(sessions={"s1": {"title": "Results", "updatedAt": "2026-11-28T09:00:00Z"}})
+TASK = {"text": ""}
+TASK_TEXT = "# Where it is\nGoal: clear the old logs\n## Done\n1. read_file /var/log/a: ok - 3 lines\n2. read_file /var/log/b: ok - 9 lines\n3. shell df -h: ok - 12G free\n## In progress\n- delete the oldest log\n## Left\n- report what was freed\n- tell the owner\n## Decisions and notes\n- kept the logs of this week because the owner may need them\n## Files touched\n- (none)\n"
+
+
+def task_route(method, path, body):
+    """`GET /api/sessions/:id/task`: the task file of s1; an empty text while it has none."""
+    if method == "GET" and path == "/api/sessions/s1/task":
+        return 200, {"text": TASK["text"], "goal": "clear the old logs" if TASK["text"] else "", "updatedAt": None}
+    return None
+
+
+lib.ROUTES.append(task_route)
 CALL = lambda i, name: {"id": f"c{i}", "name": name, "input": {}}
 HISTORY = [
     {"role": "user", "content": "show me the settings"},
@@ -41,11 +55,87 @@ async def checks(env, results, theme, label):
     await page.shot(f"results-{t.replace(' ', '-')}")
     await streaming(page, results, t)
     await new_build(page, results, t)
+    await where_it_is(env, results, theme, label)
+    if label.startswith("1200"):
+        await record_for_tests(env, results, theme, label)
 
 
 EMIT = "window.__emit(%s)"
 USER = "[...document.querySelectorAll('.bubble.user')].map(b => b.textContent.trim())"
 ANSWERS = "[...document.querySelectorAll('.bubble.assistant')].map(b => b.textContent.trim())"
+
+
+WHERE = "document.querySelector('[data-testid=where-it-is]')"
+SECTIONS = "[...document.querySelectorAll('.work-section')].map(x => x.dataset.section)"
+
+
+async def where_it_is(env, results, theme, label):
+    """The task file of a running long turn is a read-only block of the work panel; nothing shows while no turn runs."""
+    page, t = env.page, f"{label} {theme}"
+    TASK["text"] = TASK_TEXT
+    await env.open(theme, messages={"s1": HISTORY}, **CFG)
+    await page.until("document.querySelectorAll('.tool-card').length === 5", "the session")
+    await asyncio.sleep(0.3)
+    results[f"{t}: a task file with no running turn shows nothing of it"] = await page.js("!document.querySelector('.work-capsule') && !" + WHERE)
+    emit = lambda ev: page.js(EMIT % json.dumps(dict(ev, sessionId="s1")))
+    await emit({"type": "turnStarted", "turnId": "t7"})
+    await page.until("!!document.querySelector('.work-capsule')", "the capsule of a running turn with a task file")
+    results[f"{t}: the capsule counts the steps done and says where it is"] = await page.js("document.querySelector('.cap-where b').textContent") == "3" and "where it is: 3 steps done" in await page.js("document.querySelector('.work-capsule').getAttribute('aria-label')")
+    await page.click(".work-capsule")
+    await page.until(f"!!{WHERE}", "the block Where it is")
+    results[f"{t}: the panel has the block 'Where it is' with the goal, the open items, the last steps and the notes"] = await page.js(f"(() => {{ const x = {WHERE}.textContent; return x.includes('clear the old logs') && x.includes('delete the oldest log') && x.includes('report what was freed') && x.includes('shell df -h') && x.includes('kept the logs of this week'); }})()")
+    results[f"{t}: its header counts what is done and what is open"] = await page.js("document.querySelector('[data-section=where] .work-section-count').textContent") == "3 done, 3 open"
+    results[f"{t}: the block is read-only: no button, no input, no link in it"] = await page.js(f"{WHERE}.querySelectorAll('button, input, textarea, a, [contenteditable]').length") == 0
+    await page.shot(f"where-{t.replace(' ', '-')}")
+    await emit({"type": "taskUpdated", "text": "# Where it is\nGoal: clear the old logs\n## Done\n1. shell df -h: ok - 40G free\n## In progress\n- (nothing open)\n## Left\n- (nothing open)\n## Decisions and notes\n- (none)\n## Files touched\n- (none)\n"})
+    await page.until("document.querySelector('[data-section=where] .work-section-count').textContent === '1 done, 0 open'", "the block follows the event")
+    results[f"{t}: a task update rewrites the block"] = "40G free" in await page.js(f"{WHERE}.textContent")
+    await emit({"type": "turnFinished", "turnId": "t7", "status": "completed", "usage": {"inputTokens": 0, "outputTokens": 0}})
+    await asyncio.sleep(0.4)
+    results[f"{t}: the block is gone when the turn is over"] = await page.js("!" + WHERE + " && !document.querySelector('.cap-where')")
+    TASK["text"] = ""
+
+
+ROW = "[...document.querySelectorAll('.sb-item')].find(r => r.querySelector('.sb-title').textContent === 'Results')"
+DIALOG = "document.querySelector('[data-testid=record-for-tests]')"
+
+
+async def record_for_tests(env, results, theme, label):
+    """G.2: the menu of a conversation has "Record for tests"; its dialog says what is stored and switches the recording."""
+    page, t = env.page, f"{label} {theme}"
+    await env.open(theme, **CFG)
+    await page.until(f"!!({ROW})", "the row of the conversation")
+    await page.js(f"({ROW}).querySelector('.sb-more').click()")
+    await page.until("!!document.querySelector('.menu')", "the menu of the conversation")
+    items = await page.js("[...document.querySelectorAll('.menu [role=menuitem]')].map(e => e.textContent.trim().replace(/(F2|Del)$/, ''))")
+    results[f"{t}: the menu of a conversation has 'Record for tests' before Archive"] = "Record for tests" in items and items.index("Record for tests") == items.index("Archive") - 1
+    results[f"{t}: it is not checked while the recording is off"] = await page.js("(() => { const e = [...document.querySelectorAll('.menu [role=menuitem]')].find(e => e.textContent.includes('Record for tests')); return !!e && !e.querySelector('.pop-check'); })()")
+    await page.js("[...document.querySelectorAll('.menu [role=menuitem]')].find(e => e.textContent.includes('Record for tests')).click()")
+    await page.until(f"!!{DIALOG}", "the dialog Record for tests")
+    text = await page.js(f"{DIALOG}.textContent")
+    results[f"{t}: the dialog says what is stored, on this computer, with the owner's words withheld, and that nothing is sent"] = all(x in text for x in ("model request of this conversation", "kept in a file on this computer", "Your own words are withheld from an export unless you confirm it", "Nothing is sent anywhere", "Recording is off"))
+    await page.shot(f"record-{t.replace(' ', '-')}")
+    results[f"{t}: the export asks again for the owner's own words (a box, off)"] = await page.js(f"{DIALOG}.querySelector('input[type=checkbox]').checked") is False
+    # Export before anything was recorded: the daemon says so, in the dialog.
+    await page.js(f"[...{DIALOG}.querySelectorAll('button')].find(b => b.textContent === 'Export').click()")
+    await page.until(f"!!{DIALOG}.querySelector('.record-error')", "the refusal of an empty export")
+    results[f"{t}: an export of nothing says to switch the recording on"] = "Record for tests" in await page.js(f"{DIALOG}.querySelector('.record-error').textContent")
+    await page.js(f"[...{DIALOG}.querySelectorAll('button')].find(b => b.textContent === 'Start recording').click()")
+    await page.until(f"{DIALOG}.textContent.includes('Recording is on')", "the recording switched on")
+    calls = lib.calls()
+    results[f"{t}: Start recording sends one PUT with on: true"] = [c for c in calls if "/recording" in c and c.startswith("PUT")][-1:] == ['PUT /api/sessions/s1/recording {"on": true}']
+    results[f"{t}: the button now stops the recording"] = await page.js(f"[...{DIALOG}.querySelectorAll('button')].some(b => b.textContent === 'Stop recording')")
+    await page.js(f"{DIALOG}.querySelector('input[type=checkbox]').click()")
+    await page.js(f"[...{DIALOG}.querySelectorAll('button')].find(b => b.textContent === 'Export').click()")
+    await page.until(f"{DIALOG}.textContent.includes('Saved as recording-')", "the saved export")
+    calls = lib.calls()
+    results[f"{t}: the export with the box ticked asks for the owner's words, the one without does not"] = [c for c in calls if c.startswith("GET /api/sessions/s1/recording")][-1:] == ["GET /api/sessions/s1/recording?confirm=owner-text"] and "GET /api/sessions/s1/recording" in calls
+    await page.js("document.querySelector('.ui-dialog-head button').click()")
+    await page.until(f"!{DIALOG}", "the dialog closed")
+    await page.js(f"({ROW}).querySelector('.sb-more').click()")
+    await page.until("!!document.querySelector('.menu')", "the menu again")
+    results[f"{t}: with the recording on the menu entry is checked"] = await page.js("(() => { const e = [...document.querySelectorAll('.menu [role=menuitem]')].find(e => e.textContent.includes('Record for tests')); return !!e && !!e.querySelector('.pop-check'); })()")
+    await page.key("Escape", "Escape", 27)
 
 
 async def new_build(page, results, t):
@@ -88,7 +178,8 @@ async def main():
             await env.size(w, h)
             for theme in ("dark", "light"):
                 await checks(env, results, theme, label)
-        errors = list(env.page.errors)
+        # The export of nothing is refused on purpose (404): the browser logs it.
+        errors = [e for e in env.page.errors if not e.endswith('/api/sessions/s1/recording')]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

@@ -567,3 +567,10 @@ A route name is 1 to 32 characters of `A-Za-z0-9._-`; `job` is `chat` or `vision
 cannot hold a route) and the name of a credential of that provider; at most 20 routes; the same entry twice is refused; unknown keys and values are refused
 (`deny_unknown_fields`). A model setting holds a route as `route::<name>` (`chatModel`, `fallbackModel`, `fastModel`, `visionModel`; not `liveModel`). In a
 patch, `null` for a route name removes it. The cool-down of an entry (60 s doubling to 30 minutes) and the record of 500 steps are not settings.
+
+## 19. The task file, recordings and settings.tools (v0.0.3)
+
+- `<data>/sessions/<id>.task.md`: the task file of a conversation (`agent-loop.md` E.1); `SessionMeta.task` (`goal`, `since`, `notes`)
+  and `SessionMeta.recordForTests` (default false, left out when false).
+- `<data>/recordings/<session>.jsonl`: the recording of a conversation that switched "Record for tests" on (G.2); removed with it.
+- `settings.tools.declare`: `all` or `core` (default `core`); free for the `settings` tool.

@@ -103,6 +103,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("tasks", section::<crate::sections::TasksSection>(s, "tasks")),
         ("skills", section::<crate::sections::SkillsSection>(s, "skills")),
         ("compaction", section::<crate::sections::CompactionSection>(s, "compaction")),
+        ("tools", section::<crate::sections::ToolsSection>(s, "tools")),
         ("memory", section::<crate::memory::MemorySection>(s, "memory")),
         ("search", section::<crate::web::settings::SearchSection>(s, "search")),
         ("web", section::<crate::web::reader::config::WebSection>(s, "web")),

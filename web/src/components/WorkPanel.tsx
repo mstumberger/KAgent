@@ -9,6 +9,7 @@ import AgentsSection from "./work/AgentsSection";
 import BackgroundSection from "./work/BackgroundSection";
 import PlanSection from "./work/PlanSection";
 import ProgressSection from "./work/ProgressSection";
+import WhereSection from "./work/WhereSection";
 import { describe, hasWork, useCounts, type Counts } from "./work/counts";
 import { loadTasks } from "./work/state";
 import "./work.css";
@@ -50,6 +51,12 @@ export function Capsule({ counts: c, notices = 0, open, controls, onClick, class
         </span>
       )}
       {c.plan && <span className={`cap-item cap-plan ${c.plan}`}>{c.plan}</span>}
+      {c.where !== null && (
+        <span className="cap-item cap-where" title="Where it is">
+          <Icon name="pin" size={13} />
+          <b>{c.where}</b>
+        </span>
+      )}
       {c.total > 0 && (
         <span className="cap-item cap-todo">
           <Icon name="list" size={13} />
@@ -74,6 +81,7 @@ export function WorkSections({ sessionId, pane }: { sessionId: string; pane: boo
       <AgentsSection sessionId={sessionId} pane={pane} />
       <BackgroundSection sessionId={sessionId} pane={pane} />
       <PlanSection sessionId={sessionId} pane={pane} />
+      <WhereSection sessionId={sessionId} />
       <ProgressSection sessionId={sessionId} />
       <ActivitySection sessionId={sessionId} />
     </>

@@ -108,3 +108,10 @@ with a summary that is kept with the session.
   capacity error compacts before the fallback model is used.
 - `kagentd/src/compact_api.rs`: manual compact returns the summary; under 4 messages
   -> 400.
+
+## 8. The task file (v0.0.3)
+
+A compaction first writes the conversation's task file (`<sessions>/<id>.task.md`: goal, steps done, open items, notes, files touched),
+and the first request after it carries the file as a note of the daemon (`NoteKind::Task`), so the model re-reads where it is and does
+not redo a step. Notes are dropped from what a summary is made of, as before; the file is the memory of the work. Found tools
+(`tool_search`) are forgotten at a compaction. See `agent-loop.md` sections D.2 and E.

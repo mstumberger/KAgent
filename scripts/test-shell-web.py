@@ -234,7 +234,7 @@ async def conversations(env, results, theme):
     # The menu: what was there, and what is new.
     await open_menu(page, "Why is the fan loud and what can be done about it in the long run")
     items = await page.js(MENU)
-    results[f"{t}: the row menu has Rename, Pin, Move to project, Attach folder, Archive and Delete"] = items == ["Rename", "Pin", "Move to project...", "Attach folder...", "Archive", "Delete"]
+    results[f"{t}: the row menu has Rename, Pin, Move to project, Attach folder, Archive and Delete"] = items == ["Rename", "Pin", "Move to project...", "Attach folder...", "Record for tests", "Archive", "Delete"]
     await page.key("Escape", "Escape", 27)
     long_title = "Why is the fan loud and what can be done about it in the long run"
 
@@ -315,7 +315,7 @@ async def conversations(env, results, theme):
     await page.js("document.querySelector('.sb-archived .sb-section').click()")
     await page.until("document.querySelectorAll('.sb-archived .sb-item').length === 1", "the archived group open")
     await open_menu(page, "The loud fan")
-    results[f"{t}: an archived row's menu has Unarchive and no Pin or Move"] = await page.js(MENU) == ["Rename", "Unarchive", "Delete"]
+    results[f"{t}: an archived row's menu has Unarchive and no Pin or Move"] = await page.js(MENU) == ["Rename", "Record for tests", "Unarchive", "Delete"]
     await pick(page, "Unarchive")
     await page.until(f"{group_of('The loud fan')} === 'This machine'", "unarchived")
     results[f"{t}: Unarchive brings the row back to its place"] = 'PUT /api/sessions/s3/archive {"archived": false}' in calls() and await page.js("!document.querySelector('.sb-archived')")

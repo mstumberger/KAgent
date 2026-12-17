@@ -21,6 +21,8 @@ export type AgentEvent =
   | { type: "uiCommand"; command: string; args: unknown }
   | { type: "skillsChanged"; count: number }
   | { type: "todoUpdated"; sessionId: string; items: import("./api").TodoItem[] }
+  /** The task file of a conversation was written (agent-loop.md E.5); empty text: it was removed. */
+  | { type: "taskUpdated"; sessionId: string; text: string }
   | { type: "planUpdated"; sessionId: string; active: boolean }
   /** The whole meta of a session whose model or effort changed (picker.md section 3). */
   | { type: "sessionMetaChanged"; sessionId: string; meta: import("./api").SessionMeta }

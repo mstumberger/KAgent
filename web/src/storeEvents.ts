@@ -77,6 +77,9 @@ export function handleEvent(ev: AgentEvent) {
       // The agent wrote the list, or the daemon stored what the panel sent.
       set({ todos: { ...getStore().todos, [ev.sessionId]: ev.items } });
       break;
+    case "taskUpdated":
+      set({ taskText: { ...getStore().taskText, [ev.sessionId]: ev.text } });
+      break;
     case "planUpdated":
       // The session entered or left plan mode (the agent, an approval, "Cancel plan").
       set({ planning: { ...getStore().planning, [ev.sessionId]: ev.active } });

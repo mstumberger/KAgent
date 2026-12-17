@@ -91,6 +91,11 @@ impl Agent {
                 }
             }
         }
+        // A worker of a run cannot run on for minutes: its answer is capped (a small model once wrote 15000 tokens of calls).
+        if let Some(r) = self.restriction(session_id).filter(|r| r.worker) {
+            let cap = if r.read_only { WORKER_READ_ONLY_MAX_OUTPUT } else { WORKER_MAX_OUTPUT };
+            config.options.max_output_tokens = Some(config.options.max_output_tokens.map_or(cap, |n| n.min(cap)));
+        }
         config.max_iterations = job.max_iterations.max(1);
         config.system_prompt.push_str(&job.block);
     }
@@ -137,7 +142,7 @@ impl Agent {
         // the engine's flag for its own session id, without the prompt block of plan mode.
         self.state(&id).await?;
         self.permissions.set_planning(&id, parent.planning);
-        let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker };
+        let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker, planner: req.worker && req.profile.name == crate::workflow::roles::PLANNER };
         self.children.restrict(&id, restriction);
         let view = ChildView::new(id.clone(), description.into(), req.profile.name.clone(), ChildStatus::Queued);
         let job = Job {
@@ -145,6 +150,7 @@ impl Agent {
             max_iterations: req.profile.max_iterations,
             block: subagent_block(description, &req.profile),
             text: Some(job_text(&digest, prompt)),
+            fixed_return: super::brief::wants_report(prompt),
         };
         let (run_now, view) = self.children.insert(Child { parent: req.parent.clone(), view, job, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: None });
         if run_now {
@@ -350,6 +356,7 @@ impl Agent {
             let _ = tokio::time::timeout(END_GRACE, self.wait_idle(sid)).await;
             self.forget(sid);
             self.store.delete(sid).await?;
+            self.recording_removed(sid);
         }
         Ok(())
     }
