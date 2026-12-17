@@ -373,3 +373,148 @@ Scenarios: `scenarios.md` S40.
 section 2 (`fallbackModel`, `visionModel`, and the note on `options.maxOutputTokens`)
 and section 4 (the entry fields), `ui-settings.md` section 3 (the `models` and `tools`
 rows).
+
+## 11. One API type per model (v0.0.3, 2026-11-28)
+
+Plans: `plans/providers-and-quota.md` section 1a and `plans/copilot-provider.md` stage 2 (local, not committed). A provider
+may serve models over different APIs: OpenCode answers GPT on `responses`, Claude on `messages`, Gemini on `generateContent`
+and most others on `chat-completions`, all behind one key.
+
+- `ModelEntry.apiType?`: one of the five formats (`anthropic-messages`, `openai-chat-completions`, `openai-responses`,
+  `ollama-native`, `gemini-generate-content`). Absent: the provider's own. A file written before this loads unchanged
+  (the field is optional and not written when absent).
+- The client takes the adapter, the path and the auth of a request from the model's effective API type (`ResolvedModel::api_type()`):
+  the model's, else the provider's. So do the built-in rules (`match.apiType`) and the default reasoning patch, which read the
+  effective type, not the provider's.
+- `PUT /api/providers/:id`, `models[]` gains `apiType`: a format, or `null` to go back to the provider's. 400 for another value;
+  any of the five is accepted, and a wrong one fails at the first request with the server's own error, as a wrong provider
+  format does today.
+  `GET /api/providers` rows gain `apiType` (null when absent) and `effectiveApiType`.
+- The model dialog (7.5) gains "API type" in the advanced block: a `Dropdown` whose first option is "Provider's default (<type>)", then the
+  five formats. "Provider's default" saves `null`.
+
+## 12. The Gemini `generateContent` adapter
+
+`kagent_providers::adapters::gemini`, the format `gemini-generate-content`. Fixtures are written from Google's documented
+formats and marked "from documentation, not recorded".
+
+- Path: `<base>/models/<model>:streamGenerateContent?alt=sse`, the base being `https://generativelanguage.googleapis.com/v1beta`
+  (a trailing `/openai` of the OpenAI-compatible base is dropped; a model id keeps or drops its `models/` prefix as given).
+  For OpenCode the base is `https://opencode.ai/inference/google/v1beta`.
+- Request: `systemInstruction`, `contents` (roles `user` and `model`; a tool result is a `functionResponse` part of a `user` content;
+  several calls in one answer are several `functionCall` parts of one `model` content, and their results are the parts of one
+  `user` content), `tools: [{functionDeclarations}]`, `generationConfig` (`maxOutputTokens`, `temperature`, `thinkingConfig` for a
+  reasoning level), images as `inlineData {mimeType, data}`. Schemas are sent as they are, minus the keys Google rejects
+  (`$schema`, `additionalProperties`).
+- Stream: each event is a whole `GenerateContentResponse`; `candidates[0].content.parts[]`: `text` (and `thought: true` is
+  reasoning), `functionCall {name, args}` (a call is complete in one event; its id is made, `call_<n>`). `usageMetadata`:
+  `promptTokenCount`, `candidatesTokenCount` (plus `thoughtsTokenCount`) into `Usage`.
+- Errors take the same path as every adapter: the client turns a non-success status into `provider error <status>: <body>`,
+  which the loop classifies (429 or `RESOURCE_EXHAUSTED` rate limit, 401 and 403 key, 400 `INVALID_ARGUMENT` with "token count" context
+  too long, a refused connection unreachable). A stream event with `error` ends the answer with that text.
+- Auth: `ApiConfig.auth` (`bearer`, `x-api-key`, `x-goog-api-key`). When absent: `x-goog-api-key` for `generativelanguage.googleapis.com`,
+  `x-api-key` for the Anthropic format, `bearer` for everything else (a gateway). It is a provider setting; the card shows it
+  for custom providers only.
+- The `gemini` template keeps `openai-chat-completions`: the owner's provider is not switched. A Gemini model may take the format
+  per model (11) when the owner chooses it; it is the default only for OpenCode's Gemini models.
+
+## 13. Embeddings
+
+`kagent_providers::embeddings::embed(provider, model, inputs)`: `POST <base>/embeddings` `{model, input: [..]}` in the OpenAI format,
+answer `data[].embedding` in the order of the inputs. For OpenCode the path is `<base>/openai/v1/embeddings`. Auth as the chat
+requests. A model is an embedding model when its fetched kind is `embedding` (12). Errors as above. No batching over 64 inputs
+(split by the caller). Used by memory (`memory.md` section 9); nothing else calls it yet.
+
+## 14. Fetched model details
+
+A fetch (3) may bring more than ids. `ModelEntry.details?` (written by the fetch, never typed):
+
+```json
+{"kind": "chat", "recommendedApi": "responses", "contextWindow": 400000, "maxOutputTokens": 128000, "image": true, "tools": true,
+ "reasoning": true, "inputPrice": 1.07, "outputPrice": 8.5, "free": false, "gated": false, "freeAnswered": null}
+```
+
+`kind` is `chat`, `embedding` or another type of the provider's list (`decision`, `image`, `video`, `realtime`, `transcription`);
+prices are USD per million tokens, absent when the list gives none (never guessed). The fetch updates it on every refresh and
+keeps `freeAnswered`. In `smart` mode the details are a layer between the built-in rules and the owner's patch for the six editable
+fields (context window, output limit, images, tools, reasoning levels `["disabled","enabled"]` when the list says reasoning is
+supported and no rule says otherwise), so the owner's patch still wins and the dialog's "inherited" shows them. Manual models ignore them.
+
+A row whose `kind` is not `chat` has no roles (`[]`); an `embedding` row is listed by `GET /api/models` under `embedding`; every other kind is
+listed under "not used by KAgent" in the card (14.1) and offered for no job.
+
+### 14.1 The card
+
+The provider card lists a row's badges as before plus its price (`$1.07 / $8.50 per 1M`, nothing when unknown), a `free` badge when
+`details.free`, and, for kinds other than `chat` and `embedding`, a group "Not used by KAgent" (collapsed) that holds those rows
+without a toggle. The model chooser shows `free` from the details (price 0) as well as from the id, and a model that `gated` and not
+`freeAnswered` is shown dim with "free only inside OpenCode" and cannot be picked.
+
+## 15. OpenCode as one provider
+
+Template `opencode` ("OpenCode"): one key (`https://opencode.ai/auth`), base `https://opencode.ai/inference`, API type
+`openai-chat-completions`, `api.routing: "opencode"`. The six templates `opencode-zen-*` and `opencode-go-*` and their rules are
+removed from the catalog; a second template `opencode-go` ("OpenCode Go", base `https://opencode.ai/inference/go`, same routing) exists
+for the owner's Go subscription. Their model rules (typed limits) go: limits come from the list.
+
+- **Models** are fetched from `<base>/v1/models` (public; the key is sent when there is one). Each entry: `id`, `name`, `type`, `recommended_api`,
+  `api` (the families it supports), `limit {context, input, output}`, `modalities.input` (an `image/...` entry means images),
+  `capabilities {tools.supported, reasoning.supported}`, `cost.text {input.price, output.price}` (USD per million tokens).
+- **Routing by family** (`api.routing = "opencode"`): the request path follows the model's `apiType`, set at the fetch from `recommended_api`:
+
+| `recommended_api` | `apiType` | Path under the base |
+|---|---|---|
+| `chat-completions` | `openai-chat-completions` | `/openai/v1/chat/completions` |
+| `responses` | `openai-responses` | `/openai/v1/responses` |
+| `messages` | `anthropic-messages` | `/anthropic/v1/messages` (`max_tokens` is required: the Anthropic adapter always sends it) |
+| `interactions`, `generate-content` | `gemini-generate-content` | `/google/v1beta/models/<model>:streamGenerateContent?alt=sse` |
+| `embeddings` | (embedding model) | `/openai/v1/embeddings` |
+| anything else (`systemone`, `images`, `videos`, `live`, `transcriptions`) | none | not used by KAgent |
+
+  A list that names no `recommended_api` but whose `api` holds `chat-completions`, `responses`, `messages` or `generate-content` (in that
+  order of preference) takes that one. `type: chat` with none of those is not used.
+- **Free models.** OpenCode's documentation says its free-tier chat models answer only from within OpenCode's own client, and other
+  clients get HTTP 403 even with a key. KAgent does not pose as that client: it sends no header, user agent or other
+  identification of another product, ever. A model with both prices 0 is `free` and, on this provider, `gated`. A gated model is
+  shown with the `free` badge and "free only inside OpenCode", and is not selectable (`usable` is none, `unusable` says
+  "free only inside OpenCode") unless its `freeAnswered` is `true`. "Test" on a gated model sends one real request with the owner's
+  key: 200 sets `freeAnswered: true` (remembered for that model, so it becomes selectable); 403 sets `false` and the result says
+  "free only inside OpenCode (HTTP 403)"; the key is never blamed. At a turn, a 403 of a gated model is reported the same way
+  (the text does not say "API key"). Any other status does not change `freeAnswered`.
+- Models arrive disabled, as in 3. Chat models with a known `recommended_api` get role `chat`; embedding models get none and are listed
+  as embedding models (14).
+
+### 15.1 Migration (`providers.json` schema version 3)
+
+At the first load of a file with `schemaVersion` below 3 (the file is first copied to `providers.json.v2.bak`, mode 0600, unless the
+copy exists; the v2 migration made no copy, this one does):
+
+1. The providers made from `opencode-zen-chat`, `-messages`, `-responses` become ONE provider `opencode` when every one of them that has
+   a key has the same key (the key moves to the new provider; a provider without a key does not count). They keep their models: a
+   row is merged into the new provider's rows with the `apiType` of its old provider, enabled and config kept. Providers with
+   different keys are left as they are (and reported in the log).
+2. The `opencode-go-*` providers become one provider `opencode-go` ("OpenCode Go", base `https://opencode.ai/inference/go`) by the same rule.
+3. A model reference `<oldId>::<model>` in `chatModel`, `fastModel`, `fallbackModel`, `visionModel`, a subagent profile's `model` and a task's
+   `model` is rewritten to `opencode::<model>` (or `opencode-go::<model>`). A reference whose model has no row in the new provider
+   after the merge is kept as it is and named in the log ("opencode migration: kept chatModel x::y, no such model"). Nothing is deleted.
+4. The order list gets the new provider where the first old one was.
+5. `schemaVersion` becomes 3 at the next save. The migration is a function of the file and returns the map of old to new
+   provider ids, which the daemon applies to the settings and the tasks (a file the daemon cannot write is reported, not hidden).
+
+## 16. OpenRouter
+
+OpenRouter's own list, `GET https://openrouter.ai/api/v1/models` (public), gives each model `context_length`, `architecture.input_modalities`
+and `output_modalities`, `pricing.prompt` and `pricing.completion` (USD per token, as strings), `top_provider.max_completion_tokens`,
+`supported_parameters` (`tools`, `reasoning`) and `endpoints` (the paths the model answers on). The fetch fills the details (14) from it:
+prices in USD per million tokens; `free` when both prices are 0 (the ids end in `:free`); `kind: chat` when the model answers on a chat
+path (`/api/v1/chat/completions`, `/api/v1/messages` or `/api/v1/responses`) and its output is text; `kind: other` otherwise (a
+batch-only model, an image or video generator). Fixtures are recorded 2026-11-28 (a trimmed list).
+
+The existing template uses `anthropic-messages` at `https://openrouter.ai/api`, which reaches `https://openrouter.ai/api/v1/messages`, a path
+the list names for every chat model. It stays. The paths of each API type at OpenRouter: `openai-chat-completions`
+`/api/v1/chat/completions`, `anthropic-messages` `/api/v1/messages`, `openai-responses` `/api/v1/responses` (documented as beta). The
+template gets `auth: "bearer"` (its documentation uses a bearer token for the Anthropic-style path too); a provider added before keeps
+what it had (`x-api-key`, no `auth`). OpenRouter's free models are not gated.
+
+Its key: `GET https://openrouter.ai/api/v1/key` (with the key) answers `data {label, limit, limit_remaining, usage, is_free_tier, ...}`
+(USD). It becomes a Limit with unit `usd`, source `provider` (`usage.md` section 10).
