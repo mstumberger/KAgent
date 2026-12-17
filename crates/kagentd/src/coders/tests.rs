@@ -23,6 +23,8 @@ use crate::settings::Settings;
 
 #[path = "tests_scope.rs"]
 mod scope;
+#[path = "tests_claude.rs"]
+mod claude_run;
 
 /// A model that says one word: a parent whose notification starts a turn must not fail.
 struct Quiet;
