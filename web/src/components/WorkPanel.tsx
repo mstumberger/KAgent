@@ -2,6 +2,7 @@
 // on in the open session (agents, commands, the plan, the todo list) and expands into sections.
 // The widget draws the same capsule and, behind it, the sections in a sheet.
 import { useEffect, useId, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import Icon from "./Icon";
 import { countRender } from "../perfCount";
 import ActivitySection from "./work/ActivitySection";
@@ -89,11 +90,29 @@ export function WorkSections({ sessionId, pane }: { sessionId: string; pane: boo
   );
 }
 
-/** Above the composer of Chat. */
-export default function WorkPanel({ sessionId }: { sessionId: string | null }) {
+const OPEN_KEY = "kagent.work.open";
+const wasOpen = () => {
+  try {
+    return localStorage.getItem(OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+/** The capsule above the composer of Chat. Its panel opens under it, or, when Chat gives a `slot` (a wide window), in the
+ *  column on the right of the conversation; whether it is open is kept in this browser. */
+export default function WorkPanel({ sessionId, slot = null }: { sessionId: string | null; slot?: HTMLElement | null }) {
   countRender("WorkPanel");
   const counts = useCounts(sessionId);
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(wasOpen);
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    try {
+      localStorage.setItem(OPEN_KEY, v ? "1" : "0");
+    } catch {
+      // A private window: the choice lasts for this page only.
+    }
+  };
   const id = useId();
   // The tasks of a session are read when it opens and when the panel opens (section 5.3).
   useEffect(() => {
@@ -105,14 +124,24 @@ export default function WorkPanel({ sessionId }: { sessionId: string | null }) {
   const notices = useActivityCount(sessionId);
   const visible = useMemo(() => hasWork(counts) || notices > 0, [counts, notices]);
   if (!sessionId || !visible) return null;
+  const panel = (
+    <div className="work-panel" id={id} role="region" aria-label="Work">
+      <WorkSections sessionId={sessionId} pane />
+    </div>
+  );
   return (
     <div className="work-panel-wrap">
       <Capsule counts={counts} notices={notices} open={open} controls={id} onClick={() => setOpen(!open)} />
-      {open && (
-        <div className="work-panel" id={id} role="region" aria-label="Work">
-          <WorkSections sessionId={sessionId} pane />
-        </div>
-      )}
+      {open &&
+        (slot
+          ? createPortal(
+              <>
+                <div className="chat-work-head">{describe(counts) || "Work"}</div>
+                {panel}
+              </>,
+              slot,
+            )
+          : panel)}
     </div>
   );
 }

@@ -1,0 +1,101 @@
+/* Resizable panes (sidebar.md "Resizable panes"): the handle is 4 px wide and shows a thin line on hover, on focus and
+   while it is dragged (ZCode's handle). Each pane reads its width from a variable the handle writes. */
+.pane-handle {
+  display: none;
+  flex: 0 0 4px;
+  width: 4px;
+  margin: 0 -2px;
+  position: relative;
+  z-index: 6;
+  cursor: ew-resize;
+  touch-action: none;
+  outline: none;
+  background: transparent;
+}
+.pane-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 1px;
+  width: 2px;
+  height: 44px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--dim);
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+.pane-handle:hover::after,
+.pane-handle:focus-visible::after {
+  opacity: 0.6;
+}
+:root[data-pane-resizing],
+:root[data-pane-resizing] * {
+  cursor: ew-resize !important;
+  user-select: none;
+}
+
+/* The side menu: only as the wide inline menu (not the rail, not the drawer of a narrow window). */
+aside.sidebar.inline:not(.rail):not(.narrow) {
+  flex-basis: var(--sb-w, 240px);
+  width: var(--sb-w, 240px);
+}
+aside.sidebar.inline:not(.rail):not(.narrow) + .pane-handle.for-sidebar {
+  display: block;
+}
+:root[data-pane-resizing="sidebar"] .pane-handle.for-sidebar::after,
+:root[data-pane-resizing="side"] .pane-handle.for-side::after,
+:root[data-pane-resizing="work"] .pane-handle.for-work::after {
+  opacity: 0.9;
+}
+
+/* The side pane beside the view (not as an overlay on a narrow window). */
+aside.side-pane:not(.overlay) {
+  flex-basis: var(--pane-w, 380px);
+  width: var(--pane-w, 380px);
+}
+.pane-handle.for-side:has(+ aside.side-pane:not(.overlay)) {
+  display: block;
+}
+
+/* The work column on the right of the conversation (wide windows only: Chat.tsx). */
+.chat-layout > .chat-main {
+  min-width: 35%;
+}
+.pane-handle.for-work:has(+ aside.chat-work:not(:empty)) {
+  display: block;
+}
+aside.chat-work:empty {
+  display: none;
+}
+aside.chat-work {
+  flex: 0 0 var(--work-w, 340px);
+  width: var(--work-w, 340px);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--rim);
+}
+.chat-work-head {
+  flex: 0 0 auto;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rim);
+  color: var(--dim);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+aside.chat-work .work-panel {
+  flex: 1;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
