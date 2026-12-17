@@ -80,7 +80,15 @@ async fn unreachable_provider_errors_clearly() {
 
 /// A server on a free local port that answers every request with `response` (a whole HTTP response) and counts them.
 pub(crate) async fn serve(response: String) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    let (base, hits, _) = serve_seen(response).await;
+    (base, hits)
+}
+
+/// `serve`, and the requests it got (the head and the body of each, as text).
+pub(crate) async fn serve_seen(response: String) -> (String, Arc<std::sync::atomic::AtomicUsize>, Arc<std::sync::Mutex<Vec<String>>>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let seen: Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let record = seen.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v1", listener.local_addr().unwrap());
     let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -90,6 +98,7 @@ pub(crate) async fn serve(response: String) -> (String, Arc<std::sync::atomic::A
             let Ok((mut sock, _)) = listener.accept().await else { return };
             counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let response = response.clone();
+            let record = record.clone();
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 65536];
                 let mut got = 0;
@@ -108,12 +117,13 @@ pub(crate) async fn serve(response: String) -> (String, Arc<std::sync::atomic::A
                         }
                     }
                 }
+                record.lock().unwrap().push(String::from_utf8_lossy(&buf[..got]).to_string());
                 let _ = sock.write_all(response.as_bytes()).await;
                 let _ = sock.shutdown().await;
             });
         }
     });
-    (base, hits)
+    (base, hits, seen)
 }
 
 pub(crate) fn request_for(model_ref: &str) -> ModelRequest {
@@ -232,4 +242,48 @@ fn the_adapter_and_the_path_follow_the_model_not_the_provider() {
         assert_eq!(body.get("max_tokens").is_some(), api == ApiType::AnthropicMessages);
     }
     assert_eq!(store.provider("ollama").unwrap().api.api_type, ApiType::OpenaiChatCompletions, "the provider keeps its own");
+}
+
+/// FIXTURE: from documentation, not recorded: a streamed `generateContent` answer.
+fn gemini_answer() -> String {
+    let body = "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"hel\"}]}}]}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"lo\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":7,\"candidatesTokenCount\":2}}\r\n\r\n";
+    format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+}
+
+#[tokio::test]
+async fn a_gemini_model_is_called_on_its_path_with_the_key_the_provider_says() {
+    let (base, _, seen) = serve_seen(gemini_answer()).await;
+    for (auth, header) in [(None, "authorization: bearer sekret-key"), (Some(Auth::XGoogApiKey), "x-goog-api-key: sekret-key")] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_at(dir.path(), &base);
+        store.update("ollama", |p| {
+            p.api_key = "sekret-key".into();
+            p.api.auth = auth;
+            p.models[0].api_type = Some(ApiType::GeminiGenerateContent);
+        })
+        .unwrap();
+        let client = ProvidersClient::new(store);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let r = client.complete(request_for("ollama::m"), tx, CancellationToken::new()).await.unwrap();
+        assert_eq!((r.text.as_str(), r.usage.input_tokens, r.usage.output_tokens), ("hello", 7, 2));
+        let req = seen.lock().unwrap().last().unwrap().to_lowercase();
+        assert!(req.starts_with("post /v1/models/m:streamgeneratecontent?alt=sse "), "{req}");
+        assert!(req.contains(header), "{header}: {req}");
+        assert_eq!(req.contains("x-goog-api-key"), auth.is_some() && header.starts_with("x-goog"), "only the chosen header carries the key");
+    }
+}
+
+#[test]
+fn the_default_auth_follows_the_api_and_the_address() {
+    let api = |t, url: &str, auth| (crate::config::ApiConfig { api_type: t, base_url: url.into(), headers: Default::default(), auth }, t);
+    for (t, url, auth, want) in [
+        (ApiType::GeminiGenerateContent, "https://generativelanguage.googleapis.com/v1beta", None, Auth::XGoogApiKey),
+        (ApiType::GeminiGenerateContent, "https://opencode.ai/inference/google/v1beta", None, Auth::Bearer),
+        (ApiType::GeminiGenerateContent, "https://gw.example/v1beta", Some(Auth::XGoogApiKey), Auth::XGoogApiKey),
+        (ApiType::AnthropicMessages, "https://api.anthropic.com", None, Auth::XApiKey),
+        (ApiType::OpenaiChatCompletions, "https://generativelanguage.googleapis.com/v1beta/openai", None, Auth::Bearer),
+    ] {
+        let (a, t) = api(t, url, auth);
+        assert_eq!(Auth::of(&a, t), want, "{url}");
+    }
 }
