@@ -32,6 +32,11 @@ pub fn build(vars: impl IntoIterator<Item = (String, String)>, extra: &[(String,
 /// The command as the process list shows it: with `login_shell`, `$SHELL -l -c 'exec "$0" "$@"' <binary> <args...>` (the
 /// environment of the owner's terminal); then in a scope of its own when KAgent runs under systemd.
 pub fn command(binary: &str, args: &[String], login_shell: bool, shell: &str, scope: Option<(&Path, &str)>) -> Vec<String> {
+    command_wrapped(binary, args, login_shell, shell, scope, |a| a)
+}
+
+/// As `command`, with `wrap` around the command inside the scope (the files-only box, workflows.md section 29.7).
+pub fn command_wrapped(binary: &str, args: &[String], login_shell: bool, shell: &str, scope: Option<(&Path, &str)>, wrap: impl FnOnce(Vec<String>) -> Vec<String>) -> Vec<String> {
     let mut argv = vec![binary.to_string()];
     argv.extend(args.iter().cloned());
     if login_shell {
@@ -39,6 +44,7 @@ pub fn command(binary: &str, args: &[String], login_shell: bool, shell: &str, sc
         wrapped.extend(argv);
         argv = wrapped;
     }
+    let argv = wrap(argv);
     match scope {
         Some((systemd_run, description)) => crate::appwin::scope::in_scope_named(argv, true, Some(systemd_run), description),
         None => argv,

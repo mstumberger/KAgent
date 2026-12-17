@@ -100,6 +100,8 @@ impl ModelClient for ScriptedModel {
 #[derive(Default)]
 pub struct Spans {
     pub entries: Vec<(&'static str, Instant, Instant)>,
+    /// The worker's box each call ran with (workflows.md section 29): the tool, the task's folder, sandboxed.
+    pub boxes: Vec<(&'static str, std::path::PathBuf, bool)>,
 }
 
 pub struct ProbeTool {
@@ -137,7 +139,12 @@ impl Tool for ProbeTool {
     async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let start = Instant::now();
         tokio::time::sleep(self.sleep).await;
-        self.spans.lock().unwrap().entries.push((self.name, start, Instant::now()));
+        let mut spans = self.spans.lock().unwrap();
+        spans.entries.push((self.name, start, Instant::now()));
+        if let Some(b) = kagent_core::sandbox::worker::WorkerBox::current() {
+            spans.boxes.push((self.name, b.root.clone(), b.sandboxed()));
+        }
+        drop(spans);
         Ok(ToolOutput::ok(format!("{} done", self.name)))
     }
 }

@@ -273,3 +273,7 @@
 .rn-rungs li[data-failed="yes"] .rn-rung-detail { color: var(--bad); }
 .rn-rung-name { font-weight: 600; }
 .rn-rung-state, .rn-rung-detail { color: var(--dim); overflow-wrap: anywhere; }
+/* What the workers' commands run in (workflows.md section 29.8). */
+.rn-worker-sandbox { margin: 2px 0 8px; overflow-wrap: anywhere; }
+.rn-worker-sandbox[data-mode="unsandboxed"] { color: var(--warn, var(--bad)); }
+.rn-worker-sandbox-missing { color: var(--warn, var(--bad)); margin: 2px 0 8px; overflow-wrap: anywhere; }

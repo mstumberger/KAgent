@@ -1,0 +1,63 @@
+use std::path::{Path, PathBuf};
+
+use super::*;
+
+/// The ways a source file starts git itself.
+const PATTERNS: [&str; 9] = ["Command::new(\"git\")", "\"git\".to_string()", "\"git\".into()", "\"git\".to_owned()", "[\"git\"", "vec![\"git\"", "run(\"git\"", "PathBuf::from(\"git\")", "OsString::from(\"git\")"];
+
+fn is_test_file(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    rel.contains("/tests/") || name.starts_with("tests") || name.ends_with("tests.rs") || name.ends_with("_test.rs")
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() && !p.ends_with("target") && !p.ends_with("node_modules") {
+            walk(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}
+
+#[test]
+fn every_file_that_starts_git_is_on_the_list() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = std::fs::canonicalize(root).unwrap();
+    let mut files = Vec::new();
+    walk(&root.join("crates"), &mut files);
+    walk(&root.join("app/src"), &mut files);
+    assert!(files.len() > 200, "the sources were found");
+    let mut found: Vec<String> = files
+        .iter()
+        .filter_map(|p| {
+            let rel = p.strip_prefix(&root).ok()?.to_string_lossy().to_string();
+            if is_test_file(&rel) {
+                return None;
+            }
+            let text = std::fs::read_to_string(p).ok()?;
+            PATTERNS.iter().any(|pat| text.contains(pat)).then_some(rel)
+        })
+        .collect();
+    found.sort();
+    let mut listed: Vec<String> = STARTERS.iter().map(|(f, _)| f.to_string()).collect();
+    listed.sort();
+    assert_eq!(found, listed, "a file that starts git goes through kagent_core::gitsafe, or is put on gitsafe::STARTERS with its verdict (workflows.md section 29.9)");
+}
+
+#[test]
+fn every_call_is_checked_and_hardened() {
+    let dir = tempfile::tempdir().unwrap();
+    let v = argv(dir.path(), &[], "diff", &["HEAD"]).unwrap();
+    let at = |s: &str| v.iter().position(|a| a == s).unwrap();
+    for c in ["core.hooksPath=/dev/null", "core.fsmonitor=false", "submodule.recurse=false", "diff.ignoreSubmodules=all", "diff.external="] {
+        assert!(at(c) < at("diff"), "{c}");
+    }
+    assert!(at("--ignore-submodules=all") > at("diff") && at("--no-textconv") < at("HEAD"));
+    assert_eq!(sub_flags("status"), ["--ignore-submodules=all"]);
+    std::fs::write(dir.path().join(".git"), "gitdir: /nowhere\n").unwrap();
+    assert!(argv(dir.path(), &[], "status", &[]).unwrap_err().contains("not the one KAgent made"));
+    assert!(command(dir.path(), "status", &[]).is_err());
+}

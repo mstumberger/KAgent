@@ -43,11 +43,29 @@ pub(crate) struct Restriction {
     pub answer_schema: Option<serde_json::Value>,
     /// The write-set and actions of a workflow worker's task (workflows.md section 25.6).
     pub write_guard: Option<super::write_guard::WriteGuard>,
+    /// The sandbox box of a workflow worker (workflows.md section 29): its commands, its file tools, a coder's files-only box.
+    pub worker_box: Option<crate::sandbox::worker::WorkerBox>,
 }
 
 impl Restriction {
+    /// Why the box of a workflow worker refuses `tool` (workflows.md section 29.12): a worker of a sandboxed project has only the tools
+    /// of the list, the web only with the owner's tick; a worker without its box has nothing that reads or changes the machine.
+    pub(crate) fn worker_refusal(&self, tool: &str) -> Option<String> {
+        use crate::sandbox::worker::Commands;
+        use crate::sandbox::worker_tools::{refusal, refusal_without_box};
+        if !self.worker {
+            return None;
+        }
+        match self.worker_box.as_ref().map(|b| &b.commands) {
+            None => refusal_without_box(tool),
+            Some(Commands::Sandboxed { network, .. }) => refusal(tool, *network),
+            Some(Commands::Unsandboxed) => None,
+        }
+    }
+
     pub(crate) fn allows(&self, tool: &str) -> bool {
-        !(self.child && ORCHESTRATION.contains(&tool))
+        self.worker_refusal(tool).is_none()
+            && !(self.child && ORCHESTRATION.contains(&tool))
             && !(self.child && MEMORY_WRITE.contains(&tool))
             && (self.worker || !WORKER_ONLY.contains(&tool))
             && !(self.planner && tool == "report_progress")
@@ -207,6 +225,9 @@ impl Children {
         };
         if WORKER_ONLY.contains(&tool) && !r.worker {
             return Some(format!("{tool} is for a worker of a workflow run"));
+        }
+        if let Some(why) = r.worker_refusal(tool) {
+            return Some(why.trim_start_matches("not executed: ").to_string());
         }
         if r.planner && tool == "report_progress" {
             return Some("the planner has no task to report progress on: write the plan".into());

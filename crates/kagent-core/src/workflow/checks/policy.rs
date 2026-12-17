@@ -52,6 +52,12 @@ pub struct ProjectPolicy {
     /// The hashes of the commands that may reach the network.
     #[serde(default)]
     pub network: Vec<String>,
+    /// The commands of this project's workers may reach the network (workflows.md section 29.3).
+    #[serde(default)]
+    pub worker_network: bool,
+    /// This project's coding agents run in the files-only box (section 29.7).
+    #[serde(default)]
+    pub coder_sandbox: bool,
     #[serde(default)]
     pub set_at: Option<DateTime<Utc>>,
 }
@@ -75,7 +81,7 @@ pub(super) fn effective_of(project: &str, approvals: &[Approval], policies: &[Pr
     }
     let legacy = approvals.iter().any(|a| a.project == project && a.sandbox.is_none());
     let mode = if legacy { SandboxMode::Unsandboxed } else { SandboxMode::Sandboxed };
-    Effective { policy: ProjectPolicy { project: project.to_string(), mode, grants: Vec::new(), network: Vec::new(), set_at: None }, set: false, legacy }
+    Effective { policy: ProjectPolicy { project: project.to_string(), mode, grants: Vec::new(), network: Vec::new(), worker_network: false, coder_sandbox: false, set_at: None }, set: false, legacy }
 }
 
 /// The terms of `check` under `policy`.
@@ -92,8 +98,14 @@ pub fn terms_of(policy: &ProjectPolicy, check: &CheckCommand) -> Terms {
 }
 
 /// The key of a card: the command's hash and its terms, so a card shown under other terms cannot approve.
-pub fn key_of(hash: &str, terms: &Terms) -> String {
-    let form = serde_json::json!({"v": 1, "hash": hash, "terms": terms});
+/// The files the approval would cover are part of the key when there are any (workflows.md section 29.10): a card shown before one of
+/// them changed cannot approve the changed file.
+pub fn key_of(hash: &str, terms: &Terms, files: &[super::NamedFile]) -> String {
+    let form = if files.is_empty() {
+        serde_json::json!({"v": 1, "hash": hash, "terms": terms})
+    } else {
+        serde_json::json!({"v": 1, "hash": hash, "terms": terms, "files": files})
+    };
     super::hex(&Sha256::digest(form.to_string().as_bytes()))
 }
 
@@ -127,7 +139,7 @@ impl ApprovalStore {
 
     /// The card's key of `check` in `project` now.
     pub fn key(&self, project: &str, check: &CheckCommand) -> String {
-        key_of(&check.hash(), &self.terms(project, check))
+        key_of(&check.hash(), &self.terms(project, check), &check.covered_hashed(Path::new(project)))
     }
 
     /// Every project with approvals or a policy, sorted, with its effective policy.
@@ -160,9 +172,26 @@ impl ApprovalStore {
         }
         ticks.sort();
         ticks.dedup();
-        let policy = ProjectPolicy { project: project.to_string(), mode, grants: real, network: ticks, set_at: Some(now) };
         let _guard = self.lock.lock().unwrap();
         let mut f = self.load_unlocked();
+        // The workers' fields are set by `set_workers` and kept here.
+        let (worker_network, coder_sandbox) = f.sandbox.iter().find(|p| p.project == project).map_or((false, false), |p| (p.worker_network, p.coder_sandbox));
+        let policy = ProjectPolicy { project: project.to_string(), mode, grants: real, network: ticks, worker_network, coder_sandbox, set_at: Some(now) };
+        f.sandbox.retain(|p| p.project != project);
+        f.sandbox.push(policy.clone());
+        self.save(&f)?;
+        Ok(policy)
+    }
+
+    /// The owner sets what a project's workers may do (section 29.3): their commands' network and the coders' files-only box. Neither
+    /// is part of a check's terms, so no approval becomes pending. A project with no record gets one with its effective policy.
+    pub fn set_workers(&self, project: &str, worker_network: bool, coder_sandbox: bool, now: DateTime<Utc>) -> Result<ProjectPolicy, String> {
+        let _guard = self.lock.lock().unwrap();
+        let mut f = self.load_unlocked();
+        let mut policy = effective_of(project, &f.approvals, &f.sandbox).policy;
+        policy.worker_network = worker_network;
+        policy.coder_sandbox = coder_sandbox;
+        policy.set_at = Some(now);
         f.sandbox.retain(|p| p.project != project);
         f.sandbox.push(policy.clone());
         self.save(&f)?;

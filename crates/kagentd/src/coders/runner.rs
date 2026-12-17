@@ -49,6 +49,11 @@ pub fn write_record(data: &Path, record: &Record) {
 
 /// The command line and environment of a run of `profile` on `project` (nothing is started).
 pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>) -> Result<Prepared, String> {
+    prepare_wrapped(coders, profile, model, run_id, mcp_config, |a| a)
+}
+
+/// As `prepare`, with `wrap` around the agent's command inside its scope (the files-only box, workflows.md section 29.7).
+pub fn prepare_wrapped(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>, wrap: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<Prepared, String> {
     let cfg = coders.settings();
     let adapter = coders.adapter(profile.tool).ok_or_else(|| format!("no adapter for {}", profile.tool.label()))?;
     let research = profile.mode == CoderMode::Research;
@@ -67,7 +72,7 @@ pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let systemd_run = crate::appwin::scope::under_systemd().then(|| kagent_core::tools::xdg::which("systemd-run")).flatten();
     let description = format!("KAgent coder {}", run_id.chars().take(8).collect::<String>());
-    let argv = env::command(&binary.display().to_string(), &launch.args, cfg.login_shell, &shell, systemd_run.as_deref().map(|p| (p, description.as_str())));
+    let argv = env::command_wrapped(&binary.display().to_string(), &launch.args, cfg.login_shell, &shell, systemd_run.as_deref().map(|p| (p, description.as_str())), wrap);
     Ok((argv, env::build(std::env::vars(), &launch.env), binary))
 }
 
@@ -153,7 +158,19 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         None
     };
     let folder = research.as_ref().map_or_else(|| job.project.clone(), |r| r.folder.clone());
-    let (argv, env, binary) = match prepare(&coders, &job.profile, job.model.as_deref(), &job.id, research.as_ref().map(|r| r.mcp_config.as_path())) {
+    // A workflow worker's coding agent in the files-only box of its project (workflows.md section 29.7); no sandbox: it does not start.
+    let boxed = match job.sandbox.as_ref() {
+        Some(b) => match b.coder_wrap(job.profile.tool, &folder, vec![coders.config.clone(), coders.data.clone()]).await {
+            Ok(w) => Some(w),
+            Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
+        },
+        None => None,
+    };
+    let wrap = move |a: Vec<String>| match boxed {
+        Some(w) => w(a),
+        None => a,
+    };
+    let (argv, env, binary) = match prepare_wrapped(&coders, &job.profile, job.model.as_deref(), &job.id, research.as_ref().map(|r| r.mcp_config.as_path()), wrap) {
         Ok(p) => p,
         Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
     };

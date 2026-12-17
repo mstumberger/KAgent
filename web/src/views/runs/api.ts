@@ -436,6 +436,10 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   providerRule?: ProviderRule | null;
   /** What the run ran with; null for a run of before they were recorded. */
   pins?: Pins | null;
+  /** What the workers' commands run in (workflows.md section 29.8); `missing`: a command was refused, no sandbox here. */
+  workerSandbox?: { mode: "sandboxed" | "unsandboxed"; network?: boolean; coders?: boolean; legacy?: boolean; missing?: string | null } | null;
+  /** The same in the page's words, from the daemon. */
+  workerSandboxWords?: string;
   rerun?: RerunView;
   /** The team at the gate: the members and what holds the approval (workflows.md section 26.3); null without a team. */
   teamView?: { members: MemberView[]; problems: string[] } | null;

@@ -6,7 +6,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 /// Every subcommand the engine may run. Nothing else is started.
@@ -127,14 +127,15 @@ impl Git {
         self
     }
 
+    /// A test's fake git, or none: `git` from `PATH`.
     #[cfg(test)]
-    fn program(&self) -> std::ffi::OsString {
-        self.program.clone().map_or_else(|| "git".into(), |p| p.into_os_string())
+    fn program(&self) -> Option<&Path> {
+        self.program.as_deref()
     }
 
     #[cfg(not(test))]
-    fn program(&self) -> std::ffi::OsString {
-        "git".into()
+    fn program(&self) -> Option<&Path> {
+        None
     }
 
     /// A commit of this handle is made as `KAgent <kagent@localhost>` (the repository has no identity of its own).
@@ -153,31 +154,17 @@ impl Git {
         if let Some(why) = refusal(sub, args) {
             return Err(why);
         }
-        crate::footprint::note_spawn("git");
-        let mut cmd = Command::new(self.program());
-        cmd.arg("-C")
-            .arg(&self.dir)
-            .args(["--no-pager", "--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "commit.gpgsign=false", "-c", "core.editor=true"])
-            .args(if self.identity { vec!["-c", "user.name=KAgent", "-c", "user.email=kagent@localhost"] } else { vec![] })
-            // A merge in memory runs no clean filter (renormalize off wins over the configuration) and fetches nothing (section 20.2).
-            .args(if sub == "merge-tree" { vec!["-c", "merge.renormalize=false"] } else { vec![] })
-            .arg(sub)
-            .args(args)
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        // The one hardened way (crate::gitsafe): the worktree's git folder checked before each call, hooks, fsmonitor, submodules,
+        // external diff and text conversion off, the variables that move git elsewhere removed (workflows.md section 29.9).
+        let mut pre: Vec<&str> = if self.identity { vec!["-c", "user.name=KAgent", "-c", "user.email=kagent@localhost"] } else { vec![] };
+        // A merge in memory runs no clean filter (renormalize off wins over the configuration) and fetches nothing (section 20.2).
+        if sub == "merge-tree" {
+            pre.extend(["-c", "merge.renormalize=false"]);
+        }
+        let mut cmd = crate::gitsafe::command_with(self.program(), &self.dir, &pre, sub, args)?;
+        cmd.env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if sub == "merge-tree" {
             cmd.env("GIT_NO_LAZY_FETCH", "1");
-        }
-        // A variable of the environment that moves git to another repository or index.
-        for (k, _) in std::env::vars_os() {
-            let k = k.to_string_lossy().to_string();
-            if matches!(k.as_str(), "GIT_DIR" | "GIT_WORK_TREE" | "GIT_INDEX_FILE" | "GIT_COMMON_DIR" | "GIT_OBJECT_DIRECTORY" | "GIT_NAMESPACE" | "GIT_PREFIX") || k.starts_with("GIT_CONFIG") {
-                cmd.env_remove(k);
-            }
         }
         let mut child = cmd.spawn().map_err(|e| format!("git could not run: {e}"))?;
         let (mut so, mut se) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
@@ -359,11 +346,11 @@ mod tests {
 
     #[test]
     fn no_other_place_of_the_workflow_folder_starts_git() {
-        // The diff of the reviewer (git.rs) reads only; everything that writes goes through `Git::run`.
+        // Everything goes through `Git::run` or crate::gitsafe (the reviewer's diff); the workspace-wide list is gitsafe::STARTERS.
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workflow");
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if !name.ends_with(".rs") || matches!(name.as_str(), "gitrun.rs" | "git.rs" | "worktree_tests.rs" | "conflict_tests.rs") {
+            if !name.ends_with(".rs") || matches!(name.as_str(), "worktree_tests.rs" | "conflict_tests.rs" | "gitdir_tests.rs") {
                 continue;
             }
             let text = std::fs::read_to_string(entry.path()).unwrap();

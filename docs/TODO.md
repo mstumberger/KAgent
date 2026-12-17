@@ -277,8 +277,11 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   scrubbed environment, a time limit, Stop and Stop all, head and tail of the output; a required
   failure goes back as a finding within the round cap; facts for the reviewer (fenced), the
   attempt, the report and the stack; approvals listed and revoked on Settings -> Workflows.
-  The sandbox came with H9 (below). Not built: a check cannot stop a worker from changing what
-  an approved command does (it is reported, not refused).
+  The sandbox came with H9 (below). Built (2026-12-16, `workflows.md` section 29.10): the
+  approval covers the named files and the scripts they name (depth 3, 16 files); a worker that
+  changes one makes the check not approved in its task, a changed file in the project asks the
+  owner again. Not covered: what a command reads without naming it (the project's code,
+  `package.json`, a `Makefile`, imports, a computed path).
 - [x] H4 A budget per run and task, and a stall limit: at most N requests, tokens and minutes,
   checked before each request outside the model; at the limit, or after N minutes, N requests
   or K repeats of one call without progress, the task waits for the owner (raise, another
@@ -371,9 +374,29 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   valid as not sandboxed; no sandbox on the machine: a sandboxed project's checks do not run
   and the task fails with the reason; Settings -> Workflows has the Sandbox card, the run page
   the terms and how each check ran; ten escape tests through the real `bwrap` here.
-  Not built: workers' own commands (a subagent's `shell`, a coder) are not sandboxed (the next
-  task, section 23.10); a network allow-list by host; the fork bomb and memory hog tests are
-  described, not run on this machine.
+  Built (2026-12-16, `workflows.md` section 29): a workflow worker's `shell` runs in the same
+  sandbox (its task's folder writable, git read-only, the deny list hidden, network only by the
+  owner's tick per project, the limits, ended with its command or its run; sudo and background
+  refused); its file tools write only in its task's folder and never read the deny list, checked
+  on what was opened; no sandbox on the machine: the command is refused and the run page says it
+  once; coders in an optional files-only box per project, off by default. Not verified: the
+  coders' box with the real `claude`, `codex`, `opencode` and `agy` (only a fake coder ran) and
+  their logins.
+  Built (2026-12-16, the review, `workflows.md` 29.2 to 29.12): no worker runs without its box,
+  from its first call; a worker of a sandboxed project has only the listed tools (web only with the
+  network tick), checked by a walk of every registered tool; FIFOs, devices, `/proc` and files
+  over 16 MiB refused by the file tools; other runs' `.kagent` read-only and KAgent's git checks
+  each worktree's gitdir; the coder box has an empty `/run`, no X authority, `--disable-userns`
+  and read-only command files; a file a check names that is absent must stay absent; the gate
+  runs the sandbox tests for real. Not verified: `--disable-userns` and the read-only command
+  files with the real coding agents.
+  Built (2026-12-16, the second review): one hardened way into a worker's tree
+  (`kagent_core::gitsafe`) for every git call that can touch it, listed with a test; the gitdir
+  check works for linked-worktree projects and relative paths; build outputs do not end an
+  approval; the page names what still leaves the box (memory, skills, the report) and the grant
+  that helps a read-only toolchain folder. Not verified: the hint with real cargo and npm builds.
+  Not built: a network allow-list by host; the fork bomb and memory hog tests are described, not
+  run on this machine.
 - [x] H10 One task on several models: the owner runs one task once per worker, each in its own
   worktree from one base, with the engine's checks and a reviewer that does not see the worker
   names; the results side by side. Built: `specs/workflows.md` section 22; a comparison is a

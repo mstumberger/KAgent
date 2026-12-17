@@ -148,3 +148,26 @@ async fn a_repositorys_own_configuration_runs_nothing() {
     diff(&p, "HEAD", None).await.unwrap();
     assert!(!marker.exists(), "no external diff and no fsmonitor hook");
 }
+
+/// A tracked submodule whose folder a worker made a repository of its own, with a clean filter that leaves a mark and a `.gitmodules`
+/// that asks git to look inside it (workflows.md section 29.9): the diff view runs no filter of it.
+#[tokio::test]
+async fn a_repository_a_worker_made_in_the_tree_runs_no_filter_of_the_diff() {
+    let (_d, p) = repo();
+    let mark = p.join("filter-ran");
+    let head = git(&p, &["rev-parse", "HEAD"]).trim().to_string();
+    git(&p, &["update-index", "--add", "--cacheinfo", &format!("160000,{head},sub")]);
+    git(&p, &["commit", "-q", "-m", "a submodule"]);
+    let sub = p.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    git(&sub, &["init", "-q"]);
+    std::fs::write(sub.join(".gitattributes"), "* filter=x\n").unwrap();
+    std::fs::write(sub.join("a.txt"), "a\n").unwrap();
+    git(&sub, &["add", "."]);
+    git(&sub, &["commit", "-q", "-m", "s"]);
+    git(&sub, &["config", "filter.x.clean", &format!("sh -c 'touch {}; cat'", mark.display())]);
+    std::fs::write(sub.join("a.txt"), "changed by the worker\n").unwrap();
+    std::fs::write(p.join(".gitmodules"), "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = none\n").unwrap();
+    let _ = diff(&p, "HEAD", None).await;
+    assert!(!mark.exists(), "the diff view entered the worker's repository");
+}

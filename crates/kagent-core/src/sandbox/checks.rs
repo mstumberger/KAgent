@@ -176,6 +176,14 @@ pub fn bwrap_line(program: &Path, job: &CheckJob) -> Result<Vec<String>, String>
         }
     }
     a.extend(["--bind".into(), s(&job.root), s(&job.root)]);
+    // KAgent's own folder in the task's folder (the worktrees of other runs, when the task works in the project itself) is read-only:
+    // nothing in the box can point another worktree at a git folder of its own (workflows.md section 29.4).
+    let own = job.root.join(".kagent");
+    if own.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(format!("{} is a symlink: KAgent's own folder in a project is never one", own.display()));
+    }
+    std::fs::create_dir_all(&own).map_err(|e| format!("{}: {e}", own.display()))?;
+    a.extend(["--ro-bind".into(), s(&own), s(&own)]);
     if let Some(git) = git_layout(&job.root) {
         // The worktree's `.git` file (or the project's `.git`) and the common git folder are read-only; the config is a stripped copy.
         a.extend(["--ro-bind".into(), s(&git.dotgit), s(&git.dotgit)]);
@@ -205,11 +213,16 @@ pub fn bwrap_line(program: &Path, job: &CheckJob) -> Result<Vec<String>, String>
 
 /// The whole command to start: `bwrap_line` inside a systemd user scope when the state has one (its unit name is `unit`).
 pub fn outer_line(state: &State, job: &CheckJob, unit: &str) -> Result<Vec<String>, String> {
+    outer_line_as(state, job, unit, "KAgent workflow check")
+}
+
+/// The same with the scope's own description (a worker's command, workflows.md section 29.4).
+pub fn outer_line_as(state: &State, job: &CheckJob, unit: &str, description: &str) -> Result<Vec<String>, String> {
     if !state.available {
         return Err(state.reason.clone());
     }
     let line = bwrap_line(&state.program, job)?;
-    Ok(if state.scope { scoped_as(line, unit, "KAgent workflow check", job.memory_mb, job.tasks_max) } else { line })
+    Ok(if state.scope { scoped_as(line, unit, description, job.memory_mb, job.tasks_max) } else { line })
 }
 
 /// A unit name for one check's scope.

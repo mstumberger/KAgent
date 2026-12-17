@@ -599,7 +599,8 @@ Spec: `workflows.md`.
   Written only by the owner's route `POST /api/runs/:id/checks/approve`; revoked by `DELETE /api/checks/approvals/:id`. Protected like `settings.json` (a card in every
   mode for a file tool or a shell line, `hooks/protect.rs`). Never read from a project; a file that cannot be read counts as no approval.
   H9 (`workflows.md` sections 23.4 and 23.5): each approval may carry `sandbox: {mode: "sandboxed" | "unsandboxed", grants?, network?}`, the terms it was given
-  under (none: from before H9, valid as unsandboxed), and the file holds `sandbox: [{project, mode, grants: [canonical folders], network: [command hashes], setAt}]`,
+  under (none: from before H9, valid as unsandboxed), and the file holds `sandbox: [{project, mode, grants: [canonical folders], network: [command hashes], workerNetwork, coderSandbox, setAt}]` (the last two
+  default false, `workflows.md` section 29.3),
   the owner's policy per project, written only by `PUT /api/checks/sandbox`. A project with no record is `sandboxed` unless it has approvals from before H9. A
   file that cannot be read counts as no approval and no policy (every project then counts as sandboxed and asks again).
 - `<data>/runs/<runId>/`: `run.json` (mode 0600, atomic write, the whole run with a copy of its definition), `plan.json`, `plan.md`,

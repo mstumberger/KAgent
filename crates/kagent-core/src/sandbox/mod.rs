@@ -6,7 +6,11 @@
 //! passes there is no sandbox, and nothing runs.
 
 pub mod checks;
+pub mod coder;
+pub mod confine;
 pub mod grants;
+pub mod worker;
+pub mod worker_tools;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -215,6 +219,11 @@ pub async fn run(probe: &Probe, job: &Job) -> Output {
 }
 
 pub(crate) async fn run_argv(argv: &[String], timeout: Duration, unit: Option<&str>) -> Output {
+    run_argv_until(argv, timeout, unit, None).await
+}
+
+/// `run_argv` that also ends when `cancel` fires (a worker's call whose run was stopped): the group is killed, the scope stopped.
+pub(crate) async fn run_argv_until(argv: &[String], timeout: Duration, unit: Option<&str>, cancel: Option<&tokio_util::sync::CancellationToken>) -> Output {
     crate::footprint::note_spawn(&argv[0]);
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).env_clear().envs(outer_env()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true);
@@ -225,13 +234,18 @@ pub(crate) async fn run_argv(argv: &[String], timeout: Duration, unit: Option<&s
     let pid = child.id().unwrap_or(0);
     let out = tokio::spawn(read_capped(child.stdout.take().expect("piped")));
     let err = tokio::spawn(read_capped(child.stderr.take().expect("piped")));
-    let (code, timed_out) = match tokio::time::timeout(timeout, child.wait()).await {
-        Ok(Ok(status)) => (status.code(), false),
-        Ok(Err(_)) => (None, false),
-        Err(_) => (None, true),
+    let never = tokio_util::sync::CancellationToken::new();
+    let cancel = cancel.unwrap_or(&never);
+    let (code, timed_out, cancelled) = tokio::select! {
+        r = tokio::time::timeout(timeout, child.wait()) => match r {
+            Ok(Ok(status)) => (status.code(), false, false),
+            Ok(Err(_)) => (None, false, false),
+            Err(_) => (None, true, false),
+        },
+        _ = cancel.cancelled() => (None, false, true),
     };
     // Whatever is left of the group goes: the pid namespace dies with its first process, the group and the scope are ended too.
-    if pid != 0 && (timed_out || crate::tools::exec::group_alive(pid)) {
+    if pid != 0 && (timed_out || cancelled || crate::tools::exec::group_alive(pid)) {
         crate::tools::exec::kill_group(pid, "KILL");
     }
     if let Some(u) = unit {

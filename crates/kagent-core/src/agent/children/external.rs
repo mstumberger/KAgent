@@ -130,6 +130,8 @@ pub struct CoderJob {
     /// The text on the tool's stdin.
     pub text: String,
     pub model: Option<String>,
+    /// A workflow worker's box when its project puts coding agents in the files-only sandbox (workflows.md section 29.7).
+    pub sandbox: Option<crate::sandbox::worker::WorkerBox>,
 }
 
 /// How the process ended, as the adapter judged it.

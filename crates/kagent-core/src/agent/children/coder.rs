@@ -85,7 +85,7 @@ impl Agent {
         let project = req.project.to_string_lossy();
         let memory = self.child_memory().map(|m| m.coder_block((!research).then_some(project.as_ref()), &req.profile.name)).unwrap_or_default();
         let text = coder_job_text(&digest, prompt, &memory);
-        let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: req.project, text, model: req.model.filter(|m| !m.trim().is_empty()) };
+        let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: req.project, text, model: req.model.filter(|m| !m.trim().is_empty()), sandbox: None };
         let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt), decisions: false, watched: false }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job), watch: Default::default() };
         let (run_now, view) = self.children.insert(child);
         if run_now {
@@ -100,7 +100,9 @@ impl Agent {
     /// The process of a child that has its slot starts; one that cannot start ends as failed (the queue goes on where the
     /// caller loops).
     pub(super) async fn launch_coder(self: &Arc<Self>, id: &str) {
-        let Some(job) = self.children.take_coder(id) else { return };
+        let Some(mut job) = self.children.take_coder(id) else { return };
+        // The box was set when the worker's session was made, before this (workflows.md section 29.7).
+        job.sandbox = self.worker_box(id).filter(|b| b.coder_files);
         if let Some(view) = self.children.started(id) {
             if let Some((parent, _, _, _)) = self.children.get(id) {
                 self.child_event(&parent, &view);
