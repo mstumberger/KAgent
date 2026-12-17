@@ -79,6 +79,7 @@ impl Markets {
         let now = self.clock.now();
         let watch = self.watchlist();
         let mut raised = Vec::new();
+        let mut saved: Vec<String> = Vec::new();
         for src in &self.sources {
             let assets: Vec<Asset> = watch.assets.iter().filter(|a| a.class == src.class()).cloned().collect();
             if assets.is_empty() || !src.ready().await {
@@ -101,6 +102,7 @@ impl Markets {
                         let _ = self.store.set_meta(&key, &now.to_string());
                         for q in quotes {
                             let _ = self.store.save_quote(&q);
+                            saved.push(q.ticker.clone());
                             if let Some(id) = self.threshold_event(&q.ticker, src.name(), q.ts.max(if src.delayed() { 0 } else { now }), &group, now) {
                                 raised.push(id);
                             }
@@ -115,6 +117,7 @@ impl Markets {
             }
             self.fill_history(src.as_ref(), &assets, now).await;
         }
+        raised.extend(self.evaluate_rules(&saved));
         raised
     }
 

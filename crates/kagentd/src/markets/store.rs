@@ -97,6 +97,11 @@ impl Store {
         Ok(())
     }
 
+    pub fn del_meta(&self, key: &str) -> anyhow::Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM meta WHERE key=?1", params![key])?;
+        Ok(())
+    }
+
     /// Old items and events go.
     pub fn prune(&self, now: i64) -> anyhow::Result<()> {
         let c = self.conn.lock().unwrap();

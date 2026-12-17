@@ -3,10 +3,13 @@
 
 pub mod alert;
 pub mod alphavantage;
+pub mod backtest;
 pub mod announce;
 pub mod classify;
 pub mod cluster;
+pub mod context;
 pub mod enrich;
+pub mod evaluate;
 pub mod env;
 pub mod feed_parse;
 pub mod feeds;
@@ -15,11 +18,14 @@ pub mod guard;
 pub mod http;
 pub mod kraken;
 pub mod matching;
+pub mod measure;
 pub mod model;
 pub mod pipeline;
 pub mod poll;
 pub mod port;
 pub mod prices;
+pub mod rules;
+pub mod rules_http;
 pub mod run;
 pub mod settings;
 pub mod store;

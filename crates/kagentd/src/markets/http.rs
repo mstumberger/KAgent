@@ -90,8 +90,8 @@ impl Markets {
         let asset = asset.map(|a| a.trim().to_uppercase()).filter(|a| !a.is_empty());
         let kind = kind.filter(|k| !k.is_empty());
         if let Some(k) = kind {
-            if !all_types().contains(&k) && k != "price" {
-                return Err(format!("type: one of {}, or price", all_types().join(", ")));
+            if !all_types().contains(&k) && k != "price" && k != "rule" {
+                return Err(format!("type: one of {}, or price or rule", all_types().join(", ")));
             }
         }
         let mut list = self.store.events_since(self.clock.now() - 30 * 86_400, 500);

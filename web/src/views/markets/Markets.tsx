@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { fmtPct, fmtPrice, getState, getWatchlist, type MarketAsset, type MarketState } from "../../markets";
 import { showView } from "../../store";
 import Events from "./Events";
+import Rules from "./Rules";
 import Spark from "./Spark";
 import "./markets.css";
 
@@ -86,6 +87,7 @@ export default function Markets() {
         )}
         <div className="hint">Prices come from public sources and may be late: a delayed quote says so. Not advice.</div>
       </section>
+      <Rules tickers={assets.map((a) => a.ticker)} tick={tick} />
       <Events types={state.types} assets={assets.map((a) => a.ticker)} tick={tick} />
     </div>
   );
