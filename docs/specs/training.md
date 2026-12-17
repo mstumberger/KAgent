@@ -170,7 +170,11 @@ into the sandbox (one per slot, so builds do not wait for each other and the sec
 A sample that needs a crate (a `use` or `extern crate` of a name that is not std, core, alloc, a local module, or the compiler says "unresolved
 import" for a root) is rejected as `needs a dependency`. **Toolchain**: setting `training.cargo` (empty: `cargo` on `PATH`,
 then `~/.cargo/bin/cargo`, then the newest `~/.rustup/toolchains/*/bin/cargo`); its sysroot (`rustc --print sysroot`) is what the sandbox
-mounts. No cargo: `skipped`. No clippy and `requireClippy` (default on): `skipped` (`no clippy`), never accepted. A residual risk, stated:
+mounts. **The lint rule** is "no warning of the clippy of the discovered toolchain" (`-D warnings`), stated as a choice: the set of lints is not
+fixed, so a newer clippy can reject a sample that an older one accepted (an empty `loop {}` is one such). A sample's verdict is therefore
+a verdict under that toolchain; the page shows the toolchain's path and whether it has clippy. Whether the clippy phase runs is only
+`Toolchain.has_clippy`, never read from the machine inside a check; an accepted sample's reason says `cargo check, clippy and test` or,
+without clippy, `cargo check and test`. Tests set the flag themselves, and the lint step is tested with a toolchain that is only a script. No cargo: `skipped`. No clippy and `requireClippy` (default on): `skipped` (`no clippy`), never accepted. A residual risk, stated:
 the target directory is writable from the sandbox, so a sample could damage the build products of the next one in its slot; a
 verdict of a later sample would then be wrong, not unsafe. `cargo clean -p sample` is run between samples of a slot.
 
