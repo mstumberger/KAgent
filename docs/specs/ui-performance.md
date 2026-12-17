@@ -111,6 +111,7 @@ a burst of 2000 pieces, frames that never come), then runs the scenario 3 times.
 | heap growth after the stream and a GC | 15 MB (the owner's floor) | 0.4 MB | 37x | every run |
 | DOM elements, 400 messages | 600 | 248 (4616 before) | 2.4x: the window holds about 20 messages, more when taller ones are on the screen | every run |
 | renders per piece: App, Chat, Sidebar, WorkPanel, Toasts | 0 | 0 | none (exact) | every run |
+| renders of the waiting line per piece | 0 (it is gone with the first piece; its own timer ticks once a second and renders nothing else) | 0 | none (exact) | every run |
 | renders per piece: StreamBubble, Bubble, Markdown | 1.05 | 1.00 | the frame of a turn start | every run |
 | renders per piece: MarkdownBlock | 1.25 | 1.02 | a new block starting | every run |
 | markdown by blocks equals markdown whole | every prefix of the samples and 3000 random texts | equal | none (exact) | `scripts/test-markdown.sh` |

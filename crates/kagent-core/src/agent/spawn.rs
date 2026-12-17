@@ -62,6 +62,7 @@ impl Agent {
             via: input.via,
         });
         let mut usage = Usage::default();
+        self.turn_began(session_id, turn_id, state).await;
         let run = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(
             self.turn_loop(session_id, turn_id, input, state, cancel, &mut usage, cell.text.clone()),
         ));
@@ -92,6 +93,7 @@ impl Agent {
             tracing::warn!(session_id, turn_id, ?status, "turn ended without an answer: {}", error.as_deref().unwrap_or("stopped"));
         }
         self.finish_task(session_id, state, status == TurnStatus::Completed).await;
+        self.turn_ended(session_id, turn_id, state, status, error.as_deref()).await;
         let _ = self.events.send(AgentEvent::TurnFinished {
             session_id: session_id.into(),
             turn_id: turn_id.into(),

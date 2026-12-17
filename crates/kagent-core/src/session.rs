@@ -13,6 +13,7 @@ use crate::util::truncate_str;
 pub mod artifacts;
 pub mod images;
 pub mod imported;
+pub mod last_turn;
 
 pub use imported::ImportedFrom;
 
@@ -105,6 +106,9 @@ pub struct SessionMeta {
     /// The owner switched on "Record for tests" for this conversation (agent-loop.md G.2).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_for_tests: bool,
+    /// How the last turn ended (api.md section 21); `None` until a turn has run. Not a message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_turn: Option<last_turn::LastTurn>,
 }
 
 /// The state of a task file that is not in the messages: the goal in the owner's words, where the work began, and the notes the
@@ -146,6 +150,7 @@ impl SessionMeta {
             renamed: false,
             task: None,
             record_for_tests: false,
+            last_turn: None,
         }
     }
 }

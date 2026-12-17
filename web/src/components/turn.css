@@ -1,0 +1,23 @@
+.waiting-line, .turn-end {
+  align-self: flex-start;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  color: var(--dim, var(--muted));
+  font-size: 13px;
+  line-height: 1.45;
+}
+.waiting-line { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.waiting-secs { font-variant-numeric: tabular-nums; }
+.waiting-status { flex-basis: 100%; }
+.turn-end.failed { border-color: color-mix(in srgb, var(--danger, #d55) 50%, var(--border)); }
+.turn-end-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.turn-end-model { opacity: 0.8; }
+.turn-end-actions { display: flex; gap: 14px; }
+.turn-link { background: none; border: none; padding: 0; font-size: inherit; color: var(--ice, var(--accent)); cursor: pointer; }
+.turn-link:hover { text-decoration: underline; }
+.turn-link:disabled { opacity: 0.5; cursor: default; text-decoration: none; }

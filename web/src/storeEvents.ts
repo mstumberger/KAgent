@@ -1,10 +1,11 @@
 // The events of the daemon, applied to the store, and the start of the window. Split from
 // getStore().ts, which holds the state and its actions.
-import { api, type StateView } from "./api";
+import { api, type LastTurn, type StateView } from "./api";
 import { quiet } from "./router/quiet";
 import { events, type AgentEvent } from "./events";
 import { appendReasoning, appendText, clearStream, clearText } from "./stream";
-import { notify, pushNotice } from "./components/toasts";
+import { pushNotice } from "./components/toasts";
+import { setWaitingStatus, startWaiting, stopWaiting } from "./waiting";
 import { refreshWatch } from "./screenWatch";
 import { refreshTracker } from "./tracker";
 import { readUsage } from "./usageLine";
@@ -22,6 +23,7 @@ export function handleEvent(ev: AgentEvent) {
       break;
     }
     case "reasoningDelta": {
+      stopWaiting(ev.sessionId);
       appendReasoning(ev.sessionId, ev.text);
       break;
     }
@@ -39,23 +41,36 @@ export function handleEvent(ev: AgentEvent) {
     case "changeRecorded":
       set({ changesTick: getStore().changesTick + 1 });
       break;
+    case "toolCallStarted":
+      stopWaiting(ev.sessionId);
+      break;
     case "textDelta": {
+      stopWaiting(ev.sessionId);
       appendText(ev.sessionId, ev.text);
       break;
     }
     case "turnStarted": {
       const running = new Set(getStore().running);
       running.add(ev.sessionId);
-      set({ running });
+      // The end of the turn before is gone, and the chat says what it waits for (api.md section 21).
+      const st = getStore();
+      const meta = st.metas[ev.sessionId];
+      const chosen = meta?.model && st.models?.some((m) => m.ref === meta.model) ? meta.model : "";
+      const asked = chosen || String(st.state?.settings.chatModel ?? "");
+      startWaiting(ev.sessionId, ev.turnId, asked);
+      // `running` is never drawn; it keeps the model for the end of the turn.
+      set({ running, ...(meta ? { metas: { ...st.metas, [ev.sessionId]: { ...meta, lastTurn: { turnId: ev.turnId, status: "running" as const, model: asked, at: new Date().toISOString() } } } } : {}) });
       break;
     }
     case "turnFinished": {
       const running = new Set(getStore().running);
       running.delete(ev.sessionId);
       clearStream(ev.sessionId);
-      set({ running });
-      // A failed turn otherwise leaves the chat silent.
-      if (ev.status === "failed" && ev.error) notify(`Turn failed: ${ev.error.slice(0, 300)}`, "error", ev.sessionId);
+      stopWaiting(ev.sessionId);
+      // The chat draws the end under the last message at once; the reload below brings the daemon's own `lastTurn` (api.md section 21).
+      const meta = getStore().metas[ev.sessionId];
+      const lastTurn = { turnId: ev.turnId, status: ev.status as LastTurn["status"], error: ev.error?.slice(0, 300), model: meta?.lastTurn?.model ?? "", at: new Date().toISOString() };
+      set({ running, ...(meta ? { metas: { ...getStore().metas, [ev.sessionId]: { ...meta, lastTurn } } } : {}) });
       // Reload the finished history of the open chat. Another session's turn (a subagent's,
       // a task's) ends without opening that session here.
       if (ev.sessionId === getStore().activeSession) void openSession(ev.sessionId);
@@ -112,9 +127,13 @@ export function handleEvent(ev: AgentEvent) {
     case "trackerChanged":
       void refreshTracker();
       break;
-    case "notice":
-      pushNotice(ev);
+    case "notice": {
+      // The status line of a turn is drawn in the chat, where the answer will appear (notices.md section 6).
+      const status = /^turn:(.+):status$/.exec(ev.key ?? "");
+      if (status && ev.sessionId) setWaitingStatus(ev.sessionId, status[1], ev.text);
+      else pushNotice(ev);
       break;
+    }
     case "tasksChanged":
     case "taskRun":
       // A task was added, changed, claimed or finished (automations.md section 3): Tasks reads the list again.
