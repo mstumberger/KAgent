@@ -71,7 +71,7 @@ impl Coders {
             Err(e) => return out.error = Some(format!("no temporary folder: {e}")),
         };
         let run_id = uuid::Uuid::new_v4().to_string();
-        let (argv, env, _) = match runner::prepare(self, &profile, None, &run_id) {
+        let (argv, env, _) = match runner::prepare(self, &profile, None, &run_id, None) {
             Ok(p) => p,
             Err(e) => return out.error = Some(e),
         };

@@ -52,11 +52,16 @@ impl Agent {
             anyhow::bail!("a subagent cannot start a coder run: do the work with your own tools and end with a complete answer");
         }
         // Plan mode (plan-todo.md section 2): a plan profile reads and answers, so it is research; any other is refused.
-        if parent.planning && (req.profile.mode != CoderMode::Plan || req.profile.skip_permissions) {
+        if parent.planning && (!req.profile.mode.reads_only() || req.profile.skip_permissions) {
             anyhow::bail!(PLAN_CODER_DENIED);
         }
+        // A research run has no project (coders.md section 14.1): the launcher makes its empty folder.
+        let research = req.profile.mode == CoderMode::Research;
+        if research && !req.project.as_os_str().is_empty() {
+            anyhow::bail!("a research run has no project; use claude-plan for a project");
+        }
         // A coding agent talks to its own provider (routes.md section 12.1): under a project's rule only an explicit allow lets it start.
-        if let Some(why) = self.rule_refuses_coder(&req.project.to_string_lossy(), &req.profile.name) {
+        if let Some(why) = (!research).then(|| self.rule_refuses_coder(&req.project.to_string_lossy(), &req.profile.name)).flatten() {
             anyhow::bail!(why);
         }
         // The tool is installed and supported, and the rate cap: nothing exists yet when this fails.
@@ -65,7 +70,7 @@ impl Agent {
         let digest = if state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
         let mut meta = self.store.create_with(description, SessionOrigin::Subagent, Some(req.parent.clone())).await?;
         // The run works in this folder (sidebar.md section 4.2: the card shows it), before anything is written.
-        meta.project = Some(req.project.to_string_lossy().to_string());
+        meta.project = (!research).then(|| req.project.to_string_lossy().to_string());
         meta.coder = Some(CoderMeta { tool: req.profile.tool, session_id: None, profile: req.profile.name.clone(), project: req.project.to_string_lossy().to_string(), resume: None });
         self.store.save_meta(&meta).await?;
         let id = meta.id;
@@ -78,7 +83,7 @@ impl Agent {
         // The owner's memory for the job (memory.md section 12.7): the feedback memories and, where this profile's rule allows them,
         // the project's own memories. The daemon gates it by the coder rule, the same decision made just above (`rule_refuses_coder`).
         let project = req.project.to_string_lossy();
-        let memory = self.child_memory().map(|m| m.coder_block(Some(project.as_ref()), &req.profile.name)).unwrap_or_default();
+        let memory = self.child_memory().map(|m| m.coder_block((!research).then_some(project.as_ref()), &req.profile.name)).unwrap_or_default();
         let text = coder_job_text(&digest, prompt, &memory);
         let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: req.project, text, model: req.model.filter(|m| !m.trim().is_empty()) };
         let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt), decisions: false, watched: false }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job), watch: Default::default() };

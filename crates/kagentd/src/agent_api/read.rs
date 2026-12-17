@@ -57,16 +57,16 @@ pub async fn status(Extension(api): Extension<Arc<AgentApi>>, Extension(caller):
     let readable = contracts.iter().filter(|c| c.read_only && p.may_read(&c.name) && api.agent.tool_enabled(&c.name)).count();
     let offered_n = contracts.iter().filter(|c| offered(&api, &p, &c.name)).count();
     let mode = api.agent.permissions().mode();
+    let can_do: Vec<&str> = if p.is_research() {
+        vec!["diagnose this machine (read-only)", "call the read-only tools of the research list; nothing can be proposed or changed by this token"]
+    } else {
+        vec!["diagnose this machine (read-only)", "call read-only tools of the groups the owner allowed", "propose a change: only the owner approves it, in KAgent", "undo a change this token made, by a proposal"]
+    };
     wrap::ok(json!({
         "version": api.version,
         "token": {"id": caller.0.id, "name": caller.0.name, "expiresAt": caller.0.expires_at},
         "permissionMode": {"mode": mode, "words": mode_words(mode)},
-        "canDo": [
-            "diagnose this machine (read-only)",
-            "call read-only tools of the groups the owner allowed",
-            "propose a change: only the owner approves it, in KAgent",
-            "undo a change this token made, by a proposal",
-        ],
+        "canDo": can_do,
         "allow": {"read": p.read, "propose": p.propose},
         "tools": {"readable": readable, "offered": offered_n},
         "limits": {"requestsPerMinute": api.limits.per_minute, "concurrentCalls": api.limits.concurrent, "answerBytes": ANSWER_BYTES, "bytesPerMinute": api.limits.bytes_per_minute},
@@ -183,6 +183,10 @@ pub async fn call(Extension(api): Extension<Arc<AgentApi>>, Extension(caller): E
     if !p.may_read(&input.tool) {
         return Err(AgentError::refused(format!("this token may not read with '{}'", input.tool)));
     }
+    // A research run's token (coders.md section 14.4): the project rule, and no call that would raise a card.
+    if p.is_research() {
+        super::research::check_call(&api, &session_of(&caller.0.id), &tool_call, &a.input, x)?;
+    }
     if let Err(secs) = api.limits.output_room(&caller.0.id, Instant::now()) {
         return Ok(AgentError::rate_limited(secs, &format!("{} bytes of output a minute", api.limits.bytes_per_minute)));
     }
@@ -191,7 +195,7 @@ pub async fn call(Extension(api): Extension<Arc<AgentApi>>, Extension(caller): E
     };
     let privilege = api.settings.read().unwrap().privilege_method();
     let started = Instant::now();
-    let who = AgentCaller { name: caller.0.name.clone(), ..Default::default() };
+    let who = AgentCaller { name: caller.0.name.clone(), no_card: p.is_research(), ..Default::default() };
     let (msg, status) = api.agent.execute_agent_call_as(&session_of(&caller.0.id), &tool_call, &CancellationToken::new(), privilege, who).await;
     let (text, cut) = wrap::cut(&msg.content, ANSWER_BYTES);
     api.limits.charge(&caller.0.id, text.len(), Instant::now());

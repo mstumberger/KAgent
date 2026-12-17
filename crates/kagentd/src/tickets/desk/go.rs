@@ -67,7 +67,7 @@ impl Desk {
             let mut e = self.entry(key);
             match t.kind {
                 Some(Kind::Project | Kind::SelfWork) => {}
-                Some(Kind::Machine) => return Err(DeskError::Conflict("a ticket for this computer is built by a later feature".into())),
+                Some(Kind::Machine) => return Err(DeskError::Conflict("a ticket for this computer is not built: a change its research recommends is made in chat with KAgent's own tools, each with its card".into())),
                 _ => return Err(DeskError::Invalid("the desk builds tickets of kind project or self only".into())),
             }
             if e.phase != Phase::Planned {

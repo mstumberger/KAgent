@@ -21,6 +21,9 @@ pub struct AgentCaller {
     pub name: String,
     pub reason: String,
     pub preapproved: bool,
+    /// A research run of Claude Code (coders.md section 14.4): a call of it that would ask the owner is refused instead, so no card can
+    /// ever come from it. Set by the daemon only, never from a request.
+    pub no_card: bool,
 }
 
 /// The callers of the calls that run, by call id.

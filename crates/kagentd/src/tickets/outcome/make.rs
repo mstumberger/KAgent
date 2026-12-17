@@ -6,7 +6,7 @@ use kagent_core::workflow::model::{QuestionState, Verdict};
 use kagent_core::workflow::{Run, RunState, TaskState};
 
 use super::{Event, Outcome};
-use crate::tickets::desk::{Entry, Phase, RESTARTED};
+use crate::tickets::desk::{Entry, Phase, RESEARCH_STOPPED, RESTARTED};
 use crate::tickets::Ticket;
 
 /// The title as data inside a sentence.
@@ -45,8 +45,40 @@ fn base(t: &Ticket, id: String, event: Event, sentences: [String; 3]) -> Outcome
     }
 }
 
-/// The outcome of the desk's state after a plan run ended: `plan_ready` or `plan_failed`. `None` for any other phase.
+/// The outcome of a `machine` ticket's research run (factory.md section 5.12): `research_ready` or `research_failed`.
+fn of_research(t: &Ticket, e: &Entry) -> Option<Outcome> {
+    match e.phase {
+        Phase::Planned => Some(base(t, format!("{}:research_ready:{}", t.key, e.round), Event::ResearchReady, [
+            format!("Claude Code researched {} through KAgent's read-only tools.", named(t)),
+            "It changed nothing; its report is on the ticket.".into(),
+            "A change it recommends is made by KAgent's own tools, each with your card: ask in chat.".into(),
+        ])),
+        Phase::Failed => {
+            let how = if e.reason.contains("usage limit") {
+                "hit Claude Code's usage limit"
+            } else if e.reason == RESEARCH_STOPPED {
+                "was stopped"
+            } else if e.reason == RESTARTED {
+                "was cut off by a restart"
+            } else {
+                "failed"
+            };
+            Some(base(t, format!("{}:research_failed:{}", t.key, e.round), Event::ResearchFailed, [
+                format!("The research run of {} {how}.", named(t)),
+                "No report came back; nothing was changed.".into(),
+                "Research again on the ticket when you want.".into(),
+            ]))
+        }
+        _ => None,
+    }
+}
+
+/// The outcome of the desk's state after a plan run ended: `plan_ready` or `plan_failed` (a `machine` ticket: its research). `None` for
+/// any other phase.
 pub fn of_plan(t: &Ticket, e: &Entry) -> Option<Outcome> {
+    if t.kind == Some(crate::tickets::Kind::Machine) {
+        return of_research(t, e);
+    }
     match e.phase {
         Phase::Planned => {
             let security = e.security || t.labels.iter().any(|l| l == crate::tickets::desk::brief::SECURITY_LABEL);
@@ -157,7 +189,7 @@ impl Outcome {
     pub fn bare(&self) -> String {
         match self.event {
             Event::SelfPlans => "Self-improvement plans are ready, look at them in the window.".to_string(),
-            Event::PlanReady | Event::BuildDone => format!("{} is ready, look at it in the window.", self.key),
+            Event::PlanReady | Event::BuildDone | Event::ResearchReady => format!("{} is ready, look at it in the window.", self.key),
             Event::Question => format!("{} needs you, look at it in the window.", self.key),
             _ => format!("{} stopped, look at it in the window.", self.key),
         }

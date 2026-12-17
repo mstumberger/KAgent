@@ -10,9 +10,14 @@ pub fn builtin(tools: &[CoderTool]) -> Vec<CoderProfile> {
         for mode in [CoderMode::Plan, CoderMode::Edit] {
             let what = match mode {
                 CoderMode::Plan => "reads the project and answers; changes nothing",
-                CoderMode::Edit => "edits files in the project folder and runs its tests and builds",
+                _ => "edits files in the project folder and runs its tests and builds",
             };
             out.push(CoderProfile { name: format!("{}-{}", tool.id(), mode.id()), description: format!("{}: {what}.", tool.label()), tool, mode, model: String::new(), skip_permissions: false });
+        }
+        // Machine research (coders.md section 14): Claude Code only, after its plan and edit profiles.
+        if tool == CoderTool::Claude {
+            let description = "Claude Code: reads this machine through KAgent's read-only tools and answers; changes nothing, has no project. What it reads goes to Anthropic.".to_string();
+            out.push(CoderProfile { name: super::research::PROFILE.into(), description, tool, mode: CoderMode::Research, model: String::new(), skip_permissions: false });
         }
     }
     out
@@ -26,7 +31,8 @@ mod tests {
     fn each_tool_has_a_plan_and_an_edit_profile_and_none_skips_the_checks() {
         let all = builtin(&CoderTool::ALL);
         let names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["claude-plan", "claude-edit", "agy-plan", "agy-edit", "opencode-plan", "opencode-edit", "codex-plan", "codex-edit"]);
+        assert_eq!(names, ["claude-plan", "claude-edit", "claude-research", "agy-plan", "agy-edit", "opencode-plan", "opencode-edit", "codex-plan", "codex-edit"]);
+        assert_eq!(all.iter().filter(|p| p.mode == CoderMode::Research).map(|p| p.tool).collect::<Vec<_>>(), [CoderTool::Claude], "only Claude Code researches the machine");
         assert!(all.iter().all(|p| !p.skip_permissions && p.model.is_empty()));
     }
 }

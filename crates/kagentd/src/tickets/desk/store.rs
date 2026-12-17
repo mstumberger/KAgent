@@ -149,10 +149,15 @@ impl Files {
 
     /// Write the plan of a round; the path.
     pub fn save_plan(&self, key: &str, round: u32, text: &str) -> Result<PathBuf, String> {
+        self.save_round(key, "plan", round, text)
+    }
+
+    /// Write the plan (`plan`) or the research report (`research`) of a round; the path.
+    pub fn save_round(&self, key: &str, what: &str, round: u32, text: &str) -> Result<PathBuf, String> {
         if !valid_key(key) {
             return Err(format!("'{key}' is not a ticket key"));
         }
-        let path = self.dir.join(key).join(format!("plan-{round}.md"));
+        let path = self.dir.join(key).join(format!("{what}-{round}.md"));
         write(&path, text.as_bytes())?;
         Ok(path)
     }

@@ -89,7 +89,7 @@ fn the_coder_rule_comes_with_coder_run_and_names_both_steps() {
     let tools = vec!["system_info".to_string(), "agent_run".to_string(), "coder_run".to_string()];
     let text = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
     assert!(text.contains(CODER_RULE), "{text}");
-    for part in ["not to `agent_run`", "not to your own shell or file tools", "`claude-plan` researches and plans", "`claude-edit` carries it out with the plan in `known`"] {
+    for part in ["not to `agent_run`", "not to your own shell or file tools", "`claude-plan` researches and plans", "`claude-edit` carries it out with the plan in `known`", "about this computer", "`claude-research` and no", "you answer yourself"] {
         assert!(CODER_RULE.contains(part), "{part}");
     }
 }

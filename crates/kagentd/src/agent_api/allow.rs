@@ -26,6 +26,13 @@ pub const NEVER: &[&str] = &[
     "focus_context",
 ];
 
+/// The only tools a research run's token may call (coders.md section 14.4), each a read of this machine; a call still runs only when it
+/// is a plain read for its input. No `change`, `security`, `router`, `memory` or `agent` tool, and no NEVER tool, is or can be here.
+pub const RESEARCH_TOOLS: [&str; 22] = [
+    "system_info", "process_list", "disk_info", "network_info", "what_changed", "doctor", "health", "kernel_info", "kernel_module", "sysctl", "systemd",
+    "journal", "boot_analysis", "read_file", "list_dir", "search_files", "hardware", "audio", "bluetooth", "crashes", "drivers", "disk_health",
+];
+
 /// Whether the tool is one that an outside agent may never have.
 pub fn never(tool: &str) -> bool {
     kagent_core::tools::is_mcp(tool) || NEVER.contains(&tool)
@@ -74,17 +81,32 @@ fn default_lists(settings: &Settings) -> (Vec<String>, Vec<String>) {
 pub struct Policy {
     pub read: Vec<String>,
     pub propose: Vec<String>,
+    /// A research run's token: only these tools, whatever the groups say, and nothing to propose (coders.md section 14.4).
+    pub only: Option<&'static [&'static str]>,
 }
 
 impl Policy {
-    /// The token's own list where it has one, else the default.
+    /// The token's own list where it has one, else the default. A run token's policy is fixed in code and reads no setting.
     pub fn of(settings: &Settings, token: &TokenView) -> Self {
+        if token.run.is_some() {
+            return Self::research();
+        }
         let (read, propose) = default_lists(settings);
-        Self { read: token.allow.read.as_deref().map(groups).unwrap_or(read), propose: token.allow.propose.as_deref().map(groups).unwrap_or(propose) }
+        Self { read: token.allow.read.as_deref().map(groups).unwrap_or(read), propose: token.allow.propose.as_deref().map(groups).unwrap_or(propose), only: None }
+    }
+
+    /// The policy of a research run's token.
+    pub fn research() -> Self {
+        Self { read: builtin(&DEFAULT_READ), propose: Vec::new(), only: Some(&RESEARCH_TOOLS) }
+    }
+
+    /// Whether this is a research run's policy.
+    pub fn is_research(&self) -> bool {
+        self.only.is_some()
     }
 
     fn lists(&self, tool: &str, list: &[String]) -> bool {
-        !never(tool) && list.iter().any(|g| g == kagent_core::tools::group_of(tool))
+        !never(tool) && self.only.is_none_or(|only| only.contains(&tool)) && list.iter().any(|g| g == kagent_core::tools::group_of(tool))
     }
 
     /// Whether the tool may be called (read-only calls).
@@ -99,6 +121,10 @@ impl Policy {
 }
 
 /// A path as written, with `~` and `$HOME` read and `.` and `..` taken out, without touching the disk.
+pub fn lexical_path(text: &str) -> Option<PathBuf> {
+    lexical(text)
+}
+
 fn lexical(text: &str) -> Option<PathBuf> {
     let home = dirs::home_dir()?;
     let expanded = if text == "~" || text == "$HOME" || text == "${HOME}" {
@@ -153,7 +179,7 @@ mod tests {
     use serde_json::json;
 
     fn token(allow: TokenAllow) -> TokenView {
-        TokenView { id: "a_1".into(), name: "t".into(), created_at: chrono::Utc::now(), expires_at: None, last_used_at: None, allow }
+        TokenView { id: "a_1".into(), name: "t".into(), created_at: chrono::Utc::now(), expires_at: None, last_used_at: None, allow, run: None }
     }
 
     #[test]

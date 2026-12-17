@@ -227,6 +227,7 @@ impl Subjects {
                 let more = match (s.o.ruled, s.o.event) {
                     (true, _) => String::new(),
                     (_, Event::PlanReady | Event::PlanFailed) => format!(" The whole plan is on {key} in the window."),
+                    (_, Event::ResearchReady | Event::ResearchFailed) => format!(" The whole report is on {key} in the window."),
                     (_, Event::SelfPlans) => " Each plan is on its ticket in the window.".to_string(),
                     _ => " The diff is on the run's board.".to_string(),
                 };

@@ -56,6 +56,8 @@ pub enum CoderMode {
     Plan,
     /// Edit files in the project folder and run the commands of an allowlist.
     Edit,
+    /// Read THIS MACHINE through KAgent's read-only tools only (coders.md section 14): no project, an empty folder of its own.
+    Research,
 }
 
 impl CoderMode {
@@ -63,7 +65,13 @@ impl CoderMode {
         match self {
             Self::Plan => "plan",
             Self::Edit => "edit",
+            Self::Research => "research",
         }
+    }
+
+    /// Whether a run of this mode only reads (plan mode allows it, its card is research).
+    pub fn reads_only(self) -> bool {
+        matches!(self, Self::Plan | Self::Research)
     }
 }
 

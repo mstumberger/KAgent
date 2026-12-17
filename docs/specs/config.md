@@ -438,6 +438,8 @@ Settings section `coders`, typed like the others:
 | `coders.timeoutMin` | 1..1440 |
 | `coders.launchesPerMinute` | 1..30 |
 | `coders.loginShell` | boolean: the tool runs through a login shell (`coders.md` section 1) |
+| `coders.research` | boolean, default `true`: machine research by Claude Code (`coders.md` section 14); off, a research run is refused before its card |
+| `coders.researchPerDay` | 1..100, default 10: research runs a local day, counted in `<data>/coders/research-count.json` (`{"day", "count"}`) over restarts |
 | `coders.claudeBinary`, `coders.agyBinary`, `coders.opencodeBinary`, `coders.codexBinary` | empty (the name on `PATH`) or an absolute path (else 400, and refused on load); `codexBinary` from S36 |
 
 Every `coders.*` key is protected in the `settings` tool (`settings_tool/keys.rs`). There is no key

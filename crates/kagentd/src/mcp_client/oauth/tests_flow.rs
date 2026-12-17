@@ -37,7 +37,15 @@ pub(crate) async fn signed_in(t: &Two) {
 
 async fn port_closed(redirect: &str) -> bool {
     let port = Url::parse(redirect).unwrap().port().unwrap();
-    tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err()
+    // The end of an attempt is told before its task has let go of the socket: on a busy machine that is some milliseconds. A listener
+    // that stays open is still found.
+    for _ in 0..100 {
+        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
 }
 
 fn challenge(verifier: &str) -> String {

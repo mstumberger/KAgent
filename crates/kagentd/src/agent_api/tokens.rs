@@ -58,11 +58,14 @@ pub struct TokenView {
     pub expires_at: Option<DateTime<Utc>>,
     pub last_used_at: Option<DateTime<Utc>>,
     pub allow: TokenAllow,
+    /// The research run a run token belongs to (agent-integration.md section 2.1); `None` for a token the owner made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 impl From<&Record> for TokenView {
     fn from(r: &Record) -> Self {
-        Self { id: r.id.clone(), name: r.name.clone(), created_at: r.created_at, expires_at: r.expires_at, last_used_at: r.last_used_at, allow: r.allow.clone() }
+        Self { id: r.id.clone(), name: r.name.clone(), created_at: r.created_at, expires_at: r.expires_at, last_used_at: r.last_used_at, allow: r.allow.clone(), run: None }
     }
 }
 
@@ -86,6 +89,8 @@ struct Inner {
 pub struct Tokens {
     path: PathBuf,
     inner: Mutex<Inner>,
+    /// The tokens of research runs, in memory only (`run_tokens.rs`): not in the file, not in `list`, not counted in `MAX_TOKENS`.
+    pub runs: super::run_tokens::RunTokens,
 }
 
 fn random_hex(n: usize) -> String {
@@ -110,7 +115,7 @@ impl Tokens {
             },
             Err(_) => Vec::new(),
         };
-        Self { path, inner: Mutex::new(Inner { records, ..Default::default() }) }
+        Self { path, inner: Mutex::new(Inner { records, ..Default::default() }), runs: Default::default() }
     }
 
     fn save(&self, records: &[Record]) -> Result<(), String> {
@@ -167,8 +172,13 @@ impl Tokens {
         Ok((token, view))
     }
 
-    /// The token a bearer value is, or `None` (unknown, revoked or expired). Every hash is compared, in constant time each.
+    /// The token a bearer value is, or `None` (unknown, revoked or expired): one the owner made, else the token of a live research run.
     pub fn authenticate(&self, presented: &str, now: SystemTime) -> Option<TokenView> {
+        self.authenticate_file(presented, now).or_else(|| self.runs.authenticate(presented))
+    }
+
+    /// A token of the file. Every hash is compared, in constant time each.
+    fn authenticate_file(&self, presented: &str, now: SystemTime) -> Option<TokenView> {
         let hash = hash_of(presented);
         let mut inner = self.inner.lock().unwrap();
         let mut found = None;

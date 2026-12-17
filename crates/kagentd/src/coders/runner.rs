@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use kagent_core::agent::children::{CoderEnd, CoderJob, CoderProfile, ChildStatus};
+use kagent_core::agent::children::{ChildStatus, CoderEnd, CoderJob, CoderMode, CoderProfile, CoderTool};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -48,14 +48,19 @@ pub fn write_record(data: &Path, record: &Record) {
 }
 
 /// The command line and environment of a run of `profile` on `project` (nothing is started).
-pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str) -> Result<Prepared, String> {
+pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>) -> Result<Prepared, String> {
     let cfg = coders.settings();
     let adapter = coders.adapter(profile.tool).ok_or_else(|| format!("no adapter for {}", profile.tool.label()))?;
+    let research = profile.mode == CoderMode::Research;
+    if research && (profile.tool != CoderTool::Claude || mcp_config.is_none()) {
+        return Err("only Claude Code researches this machine, with KAgent's MCP configuration".into());
+    }
     let binary = super::probe::find(cfg.binary(profile.tool), adapter.command()).unwrap_or_else(|| PathBuf::from(adapter.command()));
     let deny = [coders.config.clone(), coders.data.clone()];
-    let mut launch = adapter.launch(&RunSpec { profile, model, run_id,  deny: &deny });
-    // A profile of the owner: the flags of the tool's fixed table, and the daemon's own value of each name the table allows.
-    if let Some(own) = coders.owner_profile(&profile.name).filter(|o| o.tool == profile.tool) {
+    let mut launch = adapter.launch(&RunSpec { profile, model, run_id, deny: &deny, mcp_config });
+    // A profile of the owner: the flags of the tool's fixed table, and the daemon's own value of each name the table allows. Never for
+    // a research run (coders.md section 14.2): its command is fixed.
+    if let Some(own) = coders.owner_profile(&profile.name).filter(|o| o.tool == profile.tool && !research) {
         launch.args = adapter.with_flags(launch.args, own.argv());
         launch.env.extend(own.env_pairs(|n| std::env::var(n).ok()));
     }
@@ -137,7 +142,18 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
             agent.coder_ended(&id, end).await;
         }
     };
-    let (argv, env, binary) = match prepare(&coders, &job.profile, job.model.as_deref(), &job.id) {
+    // A research run (coders.md section 14): its empty folder, its run token and the files; all of it ends when `research` is dropped,
+    // on every way out of this function.
+    let research = if job.profile.mode == CoderMode::Research {
+        match super::research::begin(&coders, &job.id) {
+            Ok(r) => Some(r),
+            Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
+        }
+    } else {
+        None
+    };
+    let folder = research.as_ref().map_or_else(|| job.project.clone(), |r| r.folder.clone());
+    let (argv, env, binary) = match prepare(&coders, &job.profile, job.model.as_deref(), &job.id, research.as_ref().map(|r| r.mcp_config.as_path())) {
         Ok(p) => p,
         Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
     };
@@ -151,11 +167,11 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         parent: job.parent.clone(),
         title: job.title.clone(),
         profile: job.profile.name.clone(),
-        project: job.project.display().to_string(),
+        project: folder.display().to_string(),
         command: binary.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
     };
     write_record(&coders.data, &record);
-    let mut child = match spawn(&argv, &env, &job.project) {
+    let mut child = match spawn(&argv, &env, &folder) {
         Ok(c) => c,
         Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(format!("{} could not be started: {e}", job.profile.tool.label())), usage: Default::default() }).await,
     };
@@ -165,7 +181,15 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     write_record(&coders.data, &record);
     send_job(&mut child, job.text.clone());
     let stderr = keep_stderr(&mut child);
-    let mut feed = Feed::new(agent.clone(), job.id.clone(), coders.redact.clone(), adapter, job.model.clone().unwrap_or_else(|| job.profile.model.clone()));
+    // The redactor of a research run also knows its token (coders.md section 14.3).
+    let redact: super::Redact = match research.as_ref().map(|r| r.token.clone()) {
+        Some(token) => {
+            let base = coders.redact.clone();
+            Arc::new(move |text: &str| base(text).replace(&token, "<redacted: research run token>"))
+        }
+        None => coders.redact.clone(),
+    };
+    let mut feed = Feed::new(agent.clone(), job.id.clone(), redact, adapter, job.model.clone().unwrap_or_else(|| job.profile.model.clone()));
     feed.job(&job.text).await;
     let mut lines = BoundedLines::new(BufReader::new(child.stdout.take().expect("stdout is piped")));
     let limit = coders.timeout();
@@ -199,12 +223,15 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     match stop {
         // Stop, the kill switch and the delete of the parent ended the child already: kill, and drop what is left.
         Stop::Cancelled => {
+            // A research run's token is dead before the process is (Stop, the kill switch).
+            drop(research);
             kill(pid).await;
             let _ = child.wait().await;
             coders.runs.lock().unwrap().remove(&job.id);
             let _ = std::fs::remove_file(record_path(&coders.data, &job.id));
         }
         Stop::TimedOut => {
+            drop(research);
             kill(pid).await;
             let _ = child.wait().await;
             let end = CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(format!("timed out after {} min", cfg.timeout_min)), usage: Default::default() };
@@ -219,7 +246,13 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
                 }
             };
             let tail = tokio::time::timeout(Duration::from_secs(2), stderr).await.ok().and_then(Result::ok).unwrap_or_default();
-            let end = feed.conclude(exit, &tail, job.profile.tool, &job.project).await;
+            let mut end = feed.conclude(exit, &tail, job.profile.tool, &folder).await;
+            // A research run that hit Claude Code's limit (the plan's decision 3): the chat model answers with the reset time and falls back.
+            if research.is_some() && end.error.as_deref().is_some_and(|e| e.starts_with("usage limit reached")) {
+                end.error = end.error.map(|e| format!("{e}. {}", super::research::LIMIT_ADVICE));
+            }
+            // The run has ended: its token dies now, before the report is handed on.
+            drop(research);
             tracing::info!(run = %job.id, "coder run ended after {} s: {:?}", started.elapsed().as_secs(), end.status);
             finish(end).await;
         }

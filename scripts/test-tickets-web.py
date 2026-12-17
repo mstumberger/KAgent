@@ -260,12 +260,15 @@ async def narrow(env, results, theme):
 PLAN = "## Plan\n1. Add `tests/parser.rs` with **three** cases.\n2. Run `cargo test parser`.\n\n<img src=x onerror=\"window.__owned=1\"><script>window.__owned=2</script>\n\n- risk: none"
 
 
+REPORT = "## Found\nThe journal holds **40 GB** in `/var/log/journal` (disk_info, journal).\n\n## Recommended\nVacuum the journal to 1 GB.\n\n<img src=x onerror=\"window.__owned=3\">"
+
+
 def desk_views():
     """Fresh views each time: the mock changes them on Plan, Go, Ask for changes and Drop."""
     base = {"round": 1, "reason": "", "planRun": "s1", "buildRun": None, "security": False, "securityPaths": [], "plan": None, "planHash": None, "stale": False, "autoPlan": True, "canPlan": False, "canGo": False, "planBlocked": None, "build": "single", "teamWorkflow": "team-ticket"}
     return {
         "KA-7": dict(base, key="KA-7", kind="project", phase="planned", plan=PLAN, planHash="h7", canGo=True, canPlan=True),
-        "KA-8": dict(base, key="KA-8", kind="machine", phase="waiting", round=0, planRun=None, reason="A ticket for this computer is planned by a later feature (the research run of the machine): it waits. Nothing was started.", planBlocked="A ticket for this computer is planned by a later feature (the research run of the machine): it waits. Nothing was started."),
+        "KA-8": dict(base, key="KA-8", kind="machine", phase="planned", research=True, canPlan=True, planRun="s8", plan=REPORT, planHash="h8"),
         "KA-9": dict(base, key="KA-9", kind="self", phase="planned", plan="Change `crates/kagentd/src/agent_api/door.rs`.", planHash="h9", stale=True, canPlan=True, security=True, securityPaths=["crates/kagentd/src/agent_api/door.rs"]),
         "KA-10": dict(base, key="KA-10", kind="project", phase="failed", reason="The plan run stopped: Claude Code's usage limit is reached (usage limit reached: resets at 5pm).", canPlan=True),
         "KA-12": dict(base, key="KA-12", kind="self", phase="planned", plan="Change `crates/kagentd/src/tickets/desk/go.rs`.", planHash="h12", canGo=True, security=True, securityPaths=["crates/kagentd/src/tickets/desk/go.rs"], build="team", ticketBuild="team"),
@@ -304,7 +307,7 @@ async def self_desk(env, results, theme, w, h):
     await page.js(f"{trigger}.dispatchEvent(new MouseEvent('click', {{bubbles: true, detail: 1}}))")
     await page.until("document.querySelectorAll('[role=option]').length === 2", "the options")
     await page.js("document.querySelectorAll('[role=option]')[0].click()")
-    await page.until("""(window.__calls || true) && document.querySelector('.tk-desk-build .dd-value').textContent === 'Claude Code alone'""", "the new choice")
+    await page.until("""document.querySelector('.tk-desk-build .dd-value').textContent === 'Claude Code alone'""", "the new choice")
     await asyncio.sleep(0.3)
     results[f"{t}: a change of who builds it is posted to the ticket's desk"] = 'POST /api/tickets/KA-14/desk/build {"build": "single"}' in calls()
     await page.shot(f"self-choice-{theme}-{w}")
@@ -402,13 +405,19 @@ async def desk(env, results, theme, w, h):
     await page.js("[...document.querySelectorAll('.tk-desk-actions button.danger')].find(b => b.textContent === 'Drop').click()")
     await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Dropped'", "dropped")
     results[f"{t}: Drop posts the drop route"] = "POST /api/tickets/KA-10/desk/drop {}" in calls()
-    # A machine ticket waits and says so; a note has no block.
+    # A machine ticket gets its research back (factory.md section 5.12): the report, no Go, no Ask for changes; a note has no block.
     await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
     await page.until("!!document.querySelector('.tk-item[data-key=KA-8]')", "the list")
     await page.js("document.querySelector('.tk-item[data-key=KA-8]').click()")
-    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-8' && document.querySelector('.tk-desk .tk-phase')?.textContent === 'Waiting'", "the waiting block")
-    m = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {reason: d.querySelector('.tk-desk-reason').textContent, buttons: [...d.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent)}; })()")
-    results[f"{t}: a machine ticket says it waits, with no Plan or Go"] = m["reason"].startswith("A ticket for this computer is planned by a later feature") and "Plan" not in m["buttons"] and "Go" not in m["buttons"]
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-8' && document.querySelector('.tk-desk .tk-phase')?.textContent === 'Report ready'", "the research block")
+    m = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {label: d.getAttribute('aria-label'), head: d.querySelector(':scope > span').textContent, note: d.querySelector('.tk-desk-note')?.textContent || '', report: d.querySelector('.tk-plan[aria-label=\"The report\"] strong')?.textContent, link: d.querySelector('.tk-desk-link')?.textContent, buttons: [...d.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent), wide: d.scrollWidth <= d.clientWidth + 1}; })()")
+    results[f"{t}: a machine ticket shows its research report with Research again and Drop, and no Go or Ask for changes"] = m["label"] == "Research" and m["head"] == "Research" and m["report"] == "40 GB" and m["link"] == "research run" and m["buttons"] == ["Research again", "Drop"] and m["wide"]
+    results[f"{t}: the research block says it only read the machine, where its reads went, and who makes a change"] = "read-only tools" in m["note"] and "goes to Anthropic" in m["note"] and "each with your card" in m["note"]
+    results[f"{t}: the report is markdown without its raw HTML"] = await page.js("!window.__owned && !document.querySelector('.tk-desk img')")
+    await page.shot(f"desk-research-{theme}-{w}")
+    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Research again').click()")
+    await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Researching'", "researching again")
+    results[f"{t}: Research again posts the plan route of the desk"] = "POST /api/tickets/KA-8/desk/plan {}" in calls()
     await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
     await page.js("[...document.querySelectorAll('.tk-section[data-state=todo] .tk-item')].find(r => r.dataset.key === 'KA-11')?.click()")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-11'", "the note")

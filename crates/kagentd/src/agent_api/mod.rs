@@ -8,14 +8,16 @@ pub mod limits;
 pub mod owner;
 pub mod proposals;
 pub mod read;
+pub mod research;
 pub mod routes;
+pub mod run_tokens;
 pub mod settings;
 pub mod tokens;
 pub mod wrap;
 pub mod write;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod tests_cli;
 #[cfg(test)]
@@ -30,6 +32,8 @@ mod tests_propose;
 mod tests_read;
 #[cfg(test)]
 mod tests_walk;
+#[cfg(test)]
+mod tests_research;
 #[cfg(test)]
 mod tests_scorecard;
 #[cfg(test)]

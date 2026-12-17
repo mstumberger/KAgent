@@ -5913,3 +5913,34 @@ Three items, one commit each (the first two with their spec first).
   and a browser: only fake scripts ran); the gate on a clone on another machine and without the wrapper; `format`. In a shared `/tmp` a name another program
   makes meanwhile counts as a leak unless it is named in `KAGENT_GATE_SWEEP_IGNORE` (the final run named the other checkouts' `kagent-*` screenshot folders and
   the `.tmp*` folders of their tests).
+
+### Machine research by Claude Code (2026-12-16; `specs/coders.md` section 14, `agent-integration.md` section 2.1, `factory.md` section 5.12; plan `plans/claude-code-machine-research.md` parts 1 to 4, corrected by `plans/facts-claude-code-mcp.md`)
+
+Security work: a second agent, on its own provider, reads this machine.
+- A third coder mode `research` and the shipped profile `claude-research` (Claude Code only; an owner's profile cannot be one; a workflow
+  step and a team member refuse it; plan mode allows it). No project: the run works in an empty 0700 folder under
+  `$XDG_RUNTIME_DIR/kagent/research/<run id>`, gone at every end and at daemon start.
+- The command line is the facts file's: `--no-session-persistence --restricted --tools "" --strict-mcp-config --mcp-config <folder>/mcp.json
+  --permission-mode dontAsk --permission-prompts none --allowedTools <four reading MCP tools> --disallowedTools <the four writing ones>`;
+  never plan mode, never `--bare`; no flag of an owner's profile; `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0` in its environment.
+- The run token (`agent_api/run_tokens.rs`): minted when the process starts, in memory only, never listed, bound to its run and dead when
+  it ends, at Stop (revoked before the kill) and with the daemon; it reaches `kagentd mcp` through a 0600 file under `<data>/research/` that
+  the MCP configuration names. Its policy is fixed in code (`allow::RESEARCH_TOOLS`, nothing to propose); the writing routes refuse it
+  (`research::refuse_run_tokens`); a call runs only if the engine would allow it without a card, and the core refuses a call of such a
+  caller where its card would be raised (`AgentCaller.no_card`); a path inside a project whose rule restricts it is refused. The run's
+  output passes the redactor, which knows the token. `kagentd mcp` keeps each result under 48,000 characters.
+- `coders.research` (default on) and `coders.researchPerDay` (default 10, counted in `<data>/coders/research-count.json`), protected; a
+  usage limit says its reset time and tells the chat model to fall back to `agent_run` (explore).
+- The chat: `CODER_RULE` and the description of `coder_run` send a long why question about this computer to `claude-research`; the card says
+  what it reads goes to Anthropic; the result's `next` says a change is made with KAgent's own tools. The desk: a ready `machine` ticket gets
+  one research run, its report on the ticket (`research-<round>.md`), no Go, the outcomes `research_ready` and `research_failed`.
+- Decisions: the plan's section 7 recommended answers (no alerts or security tools for the run token; machine data may go to Anthropic with
+  the card's line and a switch; a limit falls back to `explore`; 10 a day); the research cap is the coders', not the desk's `plansPerDay`.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3676 passed, 1 failed (3658 before): the one failure is
+  `mcp_client::oauth::tests_flow::the_listener_is_closed_after_the_time_limit_and_by_cancel_and_by_a_new_attempt` ("closed by Cancel", a
+  timing check under the load of the full run; this work does not touch it, and it passed alone, 37/37 in `mcp_client::oauth::`).
+  `test-coders-web.py` 111/111 (87 before), `test-tickets-web.py` 213/213 (201 before), `test-shell-web.py` 167/167, on a fresh `web/dist`.
+- Not verified: the real `claude` (part 5 of the plan, the owner's go): whether `--restricted` keeps the subscription's login, the real
+  print-mode line of a usage limit (the parser reads the documented text and an SDK-shaped `rate_limit_event`, both from documentation),
+  whether `--restricted` skips `~/.claude/CLAUDE.md`, whether an older Claude Code without `--restricted` or `--tools` fails at once (its own
+  error is what the run reports); a real chat model choosing `claude-research` (only the rule's text is tested); the gated Ollama scenario.

@@ -34,6 +34,26 @@ change the permission mode, answer its own approval cards. Now an outside agent 
 - The daemon never hands out the owner's token to an agent route: `AgentApi` is built without it, and every answer passes the
   daemon's redactor (`ToolServices.redact`) again.
 
+### 2.1 Run tokens (machine research, `coders.md` section 14)
+
+A research run of Claude Code gets a token of its own, minted by the daemon when its process is about to start (security work):
+
+- `at_` and 32 random bytes in hex like every agent token, kept in MEMORY only as its SHA-256 (never in `agent-tokens.json`, not counted
+  among the 10, not in `GET /api/agent-tokens`, never shown). Id `r_` and 8 hex; name `research <run id>`. The door
+  (`door.rs`) checks the owner's file tokens, then the run tokens, every hash in constant time.
+- It is bound to its run: `revoke(run id)` drops it the moment the run ends, is stopped, times out or is cancelled by the kill switch;
+  a daemon restart forgets all of them. A token of a run that ended, of a run of an earlier daemon, or a guessed value is 401.
+- Its policy is fixed in code, not in settings: read = the fixed list `RESEARCH_TOOLS` (no `change`, `security`, `router`, `memory`
+  or `agent` tool, no NEVER tool), propose = nothing. `POST /propose`, `/apply`, `/undo` and `GET /changes` answer 403 `refused` to it
+  before anything is stored, so no card can come from it. `/call` runs a call only when the permission engine would allow it without a
+  card, and the core refuses a call of such a caller where it would ask (`AgentCaller.no_card`).
+- A path inside a project folder whose rule (`routes.md` section 12) restricts anything is refused to it: what it reads goes to Anthropic.
+- The token reaches `kagentd mcp` only through a 0600 file `<data>/research/<run id>.token` named by `KAGENT_AGENT_TOKEN_FILE` in the
+  run's MCP configuration; it is deleted with the run, and every leftover is deleted at daemon start. Its requests are in the audit log
+  under its name, like every agent token's.
+A search (`search_files`) that starts in a folder ABOVE such a project, or with no path (the home folder), is refused too: it would read the
+project on its way down.
+
 ## 3. The agent routes (`/api/agent/*`, agent token only)
 
 | Route | Answer |
@@ -155,7 +175,8 @@ path cannot, which is the token guard.
 The same routes, over stdio. It starts only with an agent token (`KAGENT_AGENT_TOKEN` or the file); without one it prints how to make one
 (Settings -> Agents) and exits 1. It never reads `<config>/token` and has no `--as-owner`. The old route `POST /api/tools/:name/call` and
 the process's use of the owner's API are removed. Tools (not a mirror of the registry): `kagent_status`, `kagent_diagnose`, `kagent_tools`,
-`kagent_call`, `kagent_propose`, `kagent_apply`, `kagent_undo`, `kagent_changes`. `kagent_apply` and `kagent_undo` send `notifications/progress`
+`kagent_call`, `kagent_propose`, `kagent_apply`, `kagent_undo`, `kagent_changes`. Each result's text is kept under 48,000 characters (a longer one is cut and ends with "[cut by KAgent: ...]"), below the 50,000 at
+which Claude Code writes a result to a file of its own (`coders.md` section 14.4). `kagent_apply` and `kagent_undo` send `notifications/progress`
 (when the request has a `progressToken`) every 5 seconds while the owner has not answered. A denied or expired proposal is a result with
 `isError: true`. The snippet for Claude Code: `claude mcp add kagent -e KAGENT_AGENT_TOKEN_FILE=$HOME/.config/kagent-agent/token -- kagentd mcp`.
 
