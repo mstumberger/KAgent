@@ -22,6 +22,7 @@ fn shell(read_only: bool) -> CallAssessment {
         root_action: false,
         unsayable: false,
         kagent_says: false,
+        guard_action: false,
         timeout_ms: None,
     }
 }

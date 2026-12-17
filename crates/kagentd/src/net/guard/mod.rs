@@ -15,6 +15,7 @@ pub mod limits;
 pub mod owner;
 pub mod procs;
 pub mod quarantine;
+pub mod readback;
 pub mod rates;
 pub mod reconcile;
 pub mod registry;

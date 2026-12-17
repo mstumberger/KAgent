@@ -198,6 +198,9 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                 // An outside agent's request is asked in whatever voice session is open, and needs the strong word.
                 ctl.say(if request.agent.is_some() {
                     confirm::sentence_agent(&request.summary)
+                } else if request.root_action && !request.voice_ok && !request.privileged {
+                    // A change of the network guard from a Brain turn: the card and a click only (network-guard.md section 13.7).
+                    confirm::sentence_click(&request.summary)
                 } else if request.root_action && !request.voice_ok {
                     // Outside `full` a root action is confirmed on the screen only (priv-ops.md section 8).
                     confirm::sentence_screen(&request.summary)

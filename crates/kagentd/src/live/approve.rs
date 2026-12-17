@@ -33,6 +33,9 @@ const YES_PHRASES: [&str; 6] = ["do it", "go ahead", "send it", "run it", "go on
 /// The closed list of words that confirm a root or destructive action (priv-ops.md section 8): an explicit word of
 /// confirming, never a plain yes.
 const STRONG: [&str; 9] = ["approve", "approved", "confirm", "confirmed", "potrdi", "potrjujem", "potrjeno", "odobri", "dovoli"];
+/// Words that turn a strong answer into a no wherever they stand ("please do not block it", "do not confirm"; network-guard.md
+/// section 13.4, the list of `hand_off/subject.rs`): a root or a guard action is never confirmed by a sentence that holds one.
+const NOT: [&str; 11] = ["not", "never", "without", "hold", "until", "ni", "nikoli", "nikdar", "brez", "počakaj", "pocakaj"];
 
 /// The user's answer in this utterance, if any. "No" wins over "yes" ("no, don't send it").
 /// `privileged`: only explicit approve/confirm words count as yes.
@@ -50,7 +53,7 @@ pub fn classify_for(text: &str, strong: bool, action: &str) -> Option<Answer> {
     if w.is_empty() {
         return None;
     }
-    if w.iter().any(|x| NO.contains(&x.as_str())) {
+    if w.iter().any(|x| NO.contains(&x.as_str())) || (privileged && w.iter().any(|x| NOT.contains(&x.as_str()))) {
         return Some(Answer::No);
     }
     let lower = format!(" {} ", w.join(" "));
@@ -136,7 +139,7 @@ impl VoiceCards {
         let pending = self.pending(st, session);
         let mut heard = self.heard.lock().unwrap();
         heard.retain(|id, _| pending.iter().any(|p| &p.request_id == id));
-        for p in pending {
+        for p in pending.into_iter().filter(|p| !guard_card(p)) {
             let buf = heard.entry(p.request_id.clone()).or_default();
             buf.push_str(chunk);
             if p.kind == ApprovalKind::Question {
@@ -182,9 +185,15 @@ impl VoiceCards {
     }
 }
 
-/// Whether only an explicit approve/confirm word answers the card: a root or destructive action.
+/// Whether only an explicit approve/confirm word answers the card: a root or destructive action, or a guard change from voice.
 pub fn strong(request: &ApprovalRequest) -> bool {
-    request.privileged || request.destructive
+    request.privileged || request.destructive || request.root_action
+}
+
+/// A change of the network guard carded from voice: only the live model's repeated call answers it after the owner's confirm,
+/// never his words directly (network-guard.md section 13.4), so the order question, confirm, repeated call is the only way.
+pub fn guard_card(request: &ApprovalRequest) -> bool {
+    request.root_action && kagent_core::permission::is_guard(&request.tool)
 }
 
 /// The action word that counts with a yes for a strong card: its summary, but never for a card of another origin (only "approve" or
@@ -373,6 +382,36 @@ mod tests {
         assert!(!root.answers("yes") && root.answers("approve") && root.answers("confirm") && root.answers("no"), "root needs approve");
         let card = Card { strong: false, summary: "send the message".into() };
         assert!(card.answers("stop the music") && card.answers("stop"));
+    }
+
+    /// network-guard.md section 13.4: a "not" anywhere makes a strong answer a no; a plain card keeps today's rules.
+    #[test]
+    fn a_not_in_a_strong_answer_is_a_no() {
+        for said in ["please do not block it", "do not confirm", "confirm, no wait", "never confirm that", "hold on, confirm later", "ne potrdi", "nikar ne potrdi", "brez tega, potrdi"] {
+            assert_ne!(classify_for(said, true, ""), Some(Answer::Yes), "{said}");
+        }
+        assert_eq!(classify_for("do not confirm", true, ""), Some(Answer::No));
+        for said in ["confirm", "Confirm.", "approve", "potrdi", "confirm please", "yes, confirm"] {
+            assert_eq!(classify_for(said, true, ""), Some(Answer::Yes), "{said}");
+        }
+        for said in ["yes", "ok", "go ahead", "yes, block it", "sure, do it"] {
+            assert_eq!(classify_for(said, true, ""), None, "{said} is not a strong yes");
+        }
+        assert_eq!(classify_for("why not, yes", false, ""), Some(Answer::Yes), "a plain card is unchanged");
+    }
+
+    /// A guard card carded from voice is strong, and the transcript never answers it (only the repeated call does).
+    #[test]
+    fn a_guard_card_is_strong_and_not_answered_by_the_transcript() {
+        let mut card = question_card(json!({}));
+        card.kind = ApprovalKind::Tool;
+        card.tool = "router_block_ip".into();
+        card.summary = "block 203.0.113.9 at the router for 1 hour".into();
+        card.root_action = true;
+        card.voice_ok = true;
+        assert!(strong(&card) && guard_card(&card) && action_of(&card).is_empty());
+        card.root_action = false;
+        assert!(!guard_card(&card), "from chat it is a plain card");
     }
 
     fn question_card(input: Value) -> ApprovalRequest {

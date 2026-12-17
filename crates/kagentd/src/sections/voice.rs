@@ -62,7 +62,7 @@ impl Default for VoiceSection {
     fn default() -> Self {
         Self {
             brain: VoiceBrain::Live,
-            tool_groups: ["desktop", "tasks", "system"].iter().map(|g| g.to_string()).collect(),
+            tool_groups: ["desktop", "tasks", "system", "network"].iter().map(|g| g.to_string()).collect(),
             context: true,
             vocabulary: true,
             pause_media: true,

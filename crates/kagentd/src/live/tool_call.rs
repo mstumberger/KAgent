@@ -20,7 +20,9 @@ use crate::AppState;
 /// A tool call of the live model, off the audio loop: an approval can take a minute.
 /// `own` is the call's token (registered under `id` by the audio loop): the server can cancel this one call.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::FunctionCall, id: String, own: CancellationToken, out: mpsc::UnboundedSender<Value>, tool_tx: mpsc::UnboundedSender<Value>, cancel: CancellationToken, calls: Arc<brain::Calls>, confirm: Arc<VoiceConfirm>, repeats: Arc<Repeats>, heard: String) {
+pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::FunctionCall, id: String, own: CancellationToken, out: mpsc::UnboundedSender<Value>, tool_tx: mpsc::UnboundedSender<Value>, cancel: CancellationToken, calls: Arc<brain::Calls>, confirm: Arc<VoiceConfirm>, repeats: Arc<Repeats>, heard: (String, String)) {
+    // The owner's words of this turn, and of the last minutes (who named a network target, network-guard.md section 13.5).
+    let (heard, said) = heard;
     tokio::spawn(async move {
         let _ = out.send(json!({"type": "tool", "callId": id, "name": c.name, "state": "started"}));
         // The live model starts no worker, plan or work ticket (factory.md section 4.1): refused with the way, `hand_off`, before the
@@ -73,6 +75,18 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                 let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, response)]));
             };
             let noise_question = if is_screen { None } else { noise::question(&heard, &assessment) };
+            // A change of the network guard (network-guard.md section 13.4): refused before asking when a click would be refused
+            // before any request; a card only when it cannot be read back exactly or the owner did not name the target himself.
+            let guard = assessment.guard_action;
+            let k = super::confirm::key(&c.name, &c.args);
+            let mut card_only: Option<&'static str> = None;
+            if guard && !confirm.asked(&k, Instant::now()) {
+                match super::net_voice::check(&st.net, &c.name, &c.args, &said) {
+                    super::net_voice::Check::Refused(why) => return refuse("denied", json!({"status": "denied", "output": why})),
+                    super::net_voice::Check::CardOnly(verb) => card_only = Some(verb),
+                    super::net_voice::Check::Ask => {}
+                }
+            }
             if is_screen {
                 // Refused before it is asked: a locked screen, and an approval card of this session that waits.
                 if let Some(why) = look::refusal(look::is_locked().await, look::open_cards(st.agent.broker().pending().iter().map(|a| a.session_id.as_str()), &session)) {
@@ -85,16 +99,22 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                     Step::Ask(response) => return refuse("awaiting voice confirmation", response),
                     Step::Refused(response) => return refuse("denied", response),
                 }
-            } else if assessment.root_action && (assessment.kagent_says || kagent_core::permission::root_confirmation(st.agent.permissions().mode(), kagent_core::permission::Origin::Voice, assessment.unsayable) != kagent_core::permission::RootConfirm::Spoken) {
+            } else if (assessment.root_action || guard) && (assessment.kagent_says || card_only.is_some() || kagent_core::permission::root_confirmation(st.agent.permissions().mode(), kagent_core::permission::Origin::Voice, assessment.unsayable) != kagent_core::permission::RootConfirm::Spoken) {
                 // A root action outside `full`, a command that cannot be said word for word, and any root shell command
                 // here (the live model would speak its question, and could say something else than what runs): the card
-                // on the screen, answered by a click; nothing is asked out loud (priv-ops.md section 8).
+                // on the screen, answered by a click; nothing is asked out loud (priv-ops.md section 8). A guard change the same
+                // (network-guard.md section 13.4), its card marked so that the broker refuses every spoken yes.
+                if guard {
+                    st.agent.click_only(&call.id);
+                }
                 let _ = out.send(json!({"type": "tool", "callId": call.id, "name": c.name, "state": "awaiting the card on the screen"}));
-                let _ = tool_tx.send(protocol::say_frame(ON_SCREEN));
-            } else if assessment.root_action {
+                let frame = if guard { super::net_voice::on_screen(card_only.unwrap_or_else(|| verb_of(&c.name))) } else { ON_SCREEN.to_string() };
+                let _ = tool_tx.send(protocol::say_frame(&frame));
+            } else if assessment.root_action || guard {
                 // An update or upgrade in `full`: its card goes up FIRST, then the question; the owner's "confirm" answers
-                // that card, so the screen shows what the yes approves.
-                let k = super::confirm::key(&c.name, &c.args);
+                // that card, so the screen shows what the yes approves. A guard change the same, its card answered only by the
+                // repeated call after his confirm (`approve::guard_card`).
+                let had_question = confirm.asked(&k, Instant::now());
                 // Its run ended a moment ago with nobody waiting (the owner clicked the card): that result, not a new
                 // question, card and run (priv-ops.md section 8).
                 if let Some(response) = confirm.runs.ended(&k, Instant::now()) {
@@ -123,7 +143,8 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                         // up before this question, so the owner's "confirm" answers what he sees (priv-ops.md section 8).
                         let waiting = approve::pending(&st, &session);
                         let stale = confirm.runs.take_where(&c.name, |key, call_id| {
-                            waiting.iter().find(|r| r.call_id == call_id).is_some_and(|r| key != k || approve::spent(&r.request_id))
+                            // A guard question asked anew (the last went void, or another target): its old card goes.
+                            (guard && (key != k || !had_question)) || waiting.iter().find(|r| r.call_id == call_id).is_some_and(|r| key != k || approve::spent(&r.request_id))
                         });
                         for (first, _run) in stale {
                             if let Some(card) = waiting.iter().find(|r| r.call_id == first.id) {
@@ -186,6 +207,16 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
 pub(super) fn live_refusal(tickets: &crate::tickets::Tickets, name: &str, args: &Value) -> Option<&'static str> {
     use kagent_core::permission::voice_work::{refusal, LIVE_REFUSAL};
     refusal(name, kagent_core::permission::Origin::Voice, true).or_else(|| (name == "tickets" && crate::tickets::voice::is_work(tickets, args)).then_some(LIVE_REFUSAL))
+}
+
+/// The verb of a guard tool, for its on-screen sentence.
+fn verb_of(tool: &str) -> &'static str {
+    match tool {
+        "router_block_ip" => "block",
+        "router_unblock_ip" => "unblock",
+        "network_quarantine" => "quarantine",
+        _ => "release",
+    }
 }
 
 /// What the live model is told to say for a root action only a click confirms.

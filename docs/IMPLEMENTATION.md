@@ -4132,6 +4132,37 @@ moves), and the API token leaves every command line.
   `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
+### 2026-12-16 - The network guard, N5 and N7: the network by voice (`specs/network-guard.md` section 13; fakes only)
+
+- N5: `live/alert_voice.rs` (the queue, the caps and the fold, the policy of `netguard.spoken` and `watchers.spoken`, the fixed sentences),
+  said at the pause of `live/returns.rs::at_pause`; `live/context.rs` (`Network guard: N open alerts, M high`); `net/guard/settings.rs`
+  (`spoken`, `spokenPer10Min`); `sections/voice.rs` (`network` in the default voice groups); web: Settings -> Network "Spoken network
+  alerts", Settings -> Watchers "Spoken alerts", the Voice default groups.
+- N7: `net/guard/readback.rs` (KAgent's sentence, sayable or card only, the refusals before asking; it is the card's summary),
+  `live/net_voice.rs` (the owner named the target in his own words of the last 5 minutes, `noise::Heard::recent`), `live/confirm.rs`
+  (a guard question: strong, 30 s, armed only after the utterance it came in, void after other words), `live/approve.rs` (a "not" makes a
+  strong answer a no; a guard card is never answered by the transcript), `live/tool_call.rs` (the root-action flow for `guard_action`),
+  `kagent-core` (`CallAssessment::guard_action`, `Agent::click_only`, the card of a guard call from voice is `rootAction`, click only from
+  a Brain turn), `guard/qtools.rs` (`guard_pause`); web: the card's banner says "changes the router" for a guard card.
+- **Decisions**: the guard reuses the root-action flow (the card first, the question, the repeated call takes the run) instead of a new
+  one; it is not refused where root actions are (Telegram, chat keep the plain card). The transcript does not answer a guard card in a
+  live session, so "speech between the question and the repeated call voids it" holds (a root card is still answered at once). A guard
+  question takes an answer only from the utterance the owner starts after it (a late transcript of the request is not a confirm). The
+  words are the closed STRONG list ("confirm", "approve", "potrdi", ...); a NOT word in a strong answer is a no, for root actions too.
+  "Named himself" looks at his words of the last 5 minutes, so "unblock it" after saying the address counts and the question asked again
+  after a void stays sayable. The read-back says the expiry that will run (`defaultMinutes`, 60 by default). `network` is in the voice
+  default but, as every voice group, only while on for chat; the chat default is unchanged. `watchers.spoken` says review and high
+  alerts; quiet hours keep review off the voice. Pipeline and `routed`: guard cards are click only.
+- **Checks**: 18 new unit tests (`live/alert_voice_tests.rs`, `live/net_voice.rs`, `live/confirm_tests.rs`, `live/approve.rs`,
+  `net/guard/readback_tests.rs`, `net/guard/settings.rs`, `kagent-core` `tools/guard_voice_tests.rs`); `scripts/test-live.py` 63 -> 72
+  checks, passed alone three times in a row; `scripts/test-network-web.py` 235 -> 237; the gate (`--fast`) passed. Two clippy findings
+  of N2 and N6 that the gate refused were fixed at their cause (`guard/rules.rs` `hit` takes the rule, key and severity as one value;
+  `guard/http_owner.rs` `request` boxes its error). Once, beside another builder's compile, the `return` group of `test-live.py` missed
+  its outcome frame (a timing check); it passed in every later run.
+- **Not verified**: the real Gemini Live (that it calls the network tools, says `[SAY]` word for word, and that its input transcription
+  of an address keeps the digits); the real router (a confirmed block in `scripts/test-live.py` runs and is refused at the router step);
+  Slovenian by voice; spoken alerts in a real session (the queue is unit-tested; no live test raises an alert).
+
 ### 2026-12-16 - The network guard, N6: the owner's actions (`specs/network-guard.md` section 21; against a fake router and a mock only)
 
 - `net/guard/actions.rs` (`commit` shared by block and quarantine, `remove` for unblock, release and the owner's undo of one row),
@@ -4260,7 +4291,9 @@ v0.0.3, the network guard (`specs/network-guard.md`)
 - [x] N3 live connections, interface rates, read routes and the read-only tools (section E, 2026-12-15; against a fake router only)
 - [x] N4 the Network view (section E, 2026-12-15; against a mock only)
 - [x] N6 owner actions: block, quarantine, undo, lists, reconcile, the switch (section E, 2026-12-16; against a fake router only)
-- [ ] N5 and N7 to N11 (N12 dropped; N13 and N14 get their own specs)
+- [x] N5 voice, read-only: the tools, the context line, spoken alerts, `watchers.spoken` (section E, 2026-12-16; fakes only)
+- [x] N7 voice actions with KAgent's read-back, `guard_pause` (section E, 2026-12-16; fakes only)
+- [ ] N8 to N11 (N12 dropped; N13 and N14 get their own specs)
 
 ## G. Owner actions (things KAgent prints, you run)
 

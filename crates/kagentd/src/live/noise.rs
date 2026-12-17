@@ -7,19 +7,36 @@ use std::sync::Mutex;
 
 use kagent_core::tool::CallAssessment;
 
-/// The owner's words of the turn in progress (the input transcript), cleared when the turn completes.
+/// The owner's words of the turn in progress (the input transcript), cleared when the turn completes; the turns before are kept
+/// for `RECENT` (network-guard.md section 13.5: a target he named a moment ago is his).
 #[derive(Default)]
-pub struct Heard(Mutex<String>);
+pub struct Heard(Mutex<String>, Mutex<std::collections::VecDeque<(std::time::Instant, String)>>);
+
+/// How long the owner's earlier turns count as his words for naming a target.
+pub const RECENT: std::time::Duration = std::time::Duration::from_secs(300);
 
 impl Heard {
     pub fn push(&self, chunk: &str) {
         self.0.lock().unwrap().push_str(chunk);
     }
     pub fn clear(&self) {
-        self.0.lock().unwrap().clear();
+        let text = std::mem::take(&mut *self.0.lock().unwrap());
+        let mut recent = self.1.lock().unwrap();
+        let now = std::time::Instant::now();
+        recent.retain(|(at, _)| now.duration_since(*at) <= RECENT);
+        if !text.trim().is_empty() {
+            recent.push_back((now, text));
+        }
     }
     pub fn text(&self) -> String {
         self.0.lock().unwrap().clone()
+    }
+    /// His words of the last `RECENT`, this turn's included, oldest first.
+    pub fn recent(&self) -> String {
+        let now = std::time::Instant::now();
+        let mut out: Vec<String> = self.1.lock().unwrap().iter().filter(|(at, _)| now.duration_since(*at) <= RECENT).map(|(_, t)| t.clone()).collect();
+        out.push(self.text());
+        out.join(" ")
     }
 }
 

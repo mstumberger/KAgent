@@ -404,7 +404,11 @@ router enforces. One branch and one PR for the feature, a commit per stage.
   told apart (not set up, unreachable, reachable), fixed-row window for 5000 rows, refresh only while shown, `ui show network`, the router
   form in Settings -> Network with a write-only password, old Security links redirect. Not verified: against the real router (the owner's is
   unreachable now: only that state was seen, on a mock); no vendor, traffic now, quarantine or "ended today" (the N3 routes carry none).
-- [ ] N5 Voice, read-only: tools, the live context line, spoken alerts (wires `watchers.spoken` too).
+- [x] N5 Voice, read-only: tools, the live context line, spoken alerts (wires `watchers.spoken` too).
+  Built: `network` in the default voice groups (it gives tools while the group is on for chat), the line `Network guard: N open alerts, M
+  high`, high network alerts said at a pause as a fixed `[SAY]` sentence (3 in 10 minutes, then "and N more"; quiet hours keep review
+  silent), `netguard.spoken` and `spokenPer10Min` in Settings -> Network, `watchers.spoken` in Settings -> Watchers. Not verified: a real
+  voice session (no live test raises an alert; the queue is unit-tested), the real Gemini reading `[SAY]` word for word.
 - [x] N6 Owner actions: block, unblock, quarantine, lists, reconcile; the setup command prints the new lines.
   Built: routes `POST /api/netguard/blocks` and `/quarantine` (with a dry run for the sheet), `DELETE /blocks/:id` (undo of exactly that entry),
   the lists (add, remove, replace; Trust on a blocked address asks to unblock first), device names, pause, the alert's targets and the setup
@@ -414,7 +418,12 @@ router enforces. One branch and one PR for the feature, a commit per stage.
   the containment check and the setup lines. Not verified: the real router (every write was a fake on loopback; the `kagent-quarantine`
   and `kagent:block-out` lines are from the plan, not the documentation); `remove-all` and `guard_pause` (the tool) were not part of N6;
   the pause is kept in memory only (a restart ends it).
-- [ ] N7 Voice actions with KAgent's read-back.
+- [x] N7 Voice actions with KAgent's read-back.
+  Built: block, unblock, quarantine and release by voice with KAgent's sentence, the card first, only the owner's own "confirm" (or
+  "approve", "potrdi") in his next utterance and the repeated call within 30 s; a "not" is a no; other words void it; a second target asks
+  again; card only outside `full`, for a range, an unknown or ambiguous device, a name that is not plain and a target he did not say in
+  the last 5 minutes; pipeline and `routed` click only; `guard_pause` with a plain yes. Not verified: the real Gemini (that its transcript
+  of an address keeps the digits), the real router (the confirmed block in the live test is refused at the router step), Slovenian.
 - [ ] N8 Lockdown.
 - [ ] N9 Per-device DNS through the router's sniffer stream.
 - [ ] N10 Capture on this PC through the root helper (`priv-ops.md` section 9); class I of the allow list in code.

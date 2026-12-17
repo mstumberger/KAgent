@@ -6,6 +6,7 @@ import { ApiError } from "../../api";
 import { EMPTY_CFG, readRouter, saveRouter, type NetState, type RouterCfg } from "../../views/network/routerApi";
 import type { SectionProps } from "../registry";
 import { Field, GroupCard, SectionPage, Toggle } from "../ui";
+import NetworkSpoken from "./NetworkSpoken";
 
 export default function NetworkSection({ title, description }: SectionProps) {
   const [net, setNet] = useState<NetState | null>(null);
@@ -94,6 +95,7 @@ export default function NetworkSection({ title, description }: SectionProps) {
           </p>
         )}
       </GroupCard>
+      <NetworkSpoken />
     </SectionPage>
   );
 }

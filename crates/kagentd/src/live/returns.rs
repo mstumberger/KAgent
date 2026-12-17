@@ -124,8 +124,15 @@ impl Returns {
         if let Step::GiveUp(ids) = &step {
             tracing::info!(session = %self.session, "an outcome got no audio: given up for the voice, toasted");
             self.hub.give_up(ids);
+            // He never heard it, so nothing he says now answers it, and the next outcome does not wait for that answer.
+            super::hand_off::subject::global().end(&self.session);
         }
         step
+    }
+
+    /// An outcome was sent and its audio has not begun yet.
+    pub fn on_its_way(&self) -> bool {
+        self.teller.lock().unwrap().flight.is_some()
     }
 
     pub fn audio(&self) {
@@ -164,6 +171,8 @@ pub(super) struct Pause<'a> {
     pub confirm: &'a super::confirm::VoiceConfirm,
     /// The owner's words of the turn in progress.
     pub heard: String,
+    /// The alerts said in this session (network-guard.md section 13.3); none in `routed`.
+    pub alerts: Option<&'a super::alert_voice::AlertVoice>,
 }
 
 /// The frames of one tick: a card of another origin said at the pause (voice.md section 12), then an outcome when nothing holds it.
@@ -176,7 +185,17 @@ pub(super) async fn at_pause(p: Pause<'_>, r: Option<&Returns>) -> Vec<Value> {
         out.push(super::protocol::say_frame(text));
     }
     let question_open = card.is_some() || p.announce.waiting() || p.confirm.asking() || super::hand_off::waits(p.session);
-    let gate = Gate { quiet: p.quiet, call_open: p.calls.open(), question_open };
+    let mut gate = Gate { quiet: p.quiet, call_open: p.calls.open(), question_open };
+    // An alert at the same pause as an outcome (network-guard.md section 13.3): never over a question, its own card or an outcome
+    // on its way; said, it is the speech of this tick, and the outcome waits for the next pause.
+    if let Some(alerts) = p.alerts {
+        let own_card = p.st.agent.broker().pending().iter().any(|a| a.session_id == p.session);
+        let open = gate.quiet && !gate.call_open && !gate.question_open && !own_card && !r.is_some_and(Returns::on_its_way);
+        if let Some(text) = alerts.next_say(p.st, open) {
+            out.push(super::protocol::say_frame(&text));
+            gate.quiet = false;
+        }
+    }
     out.extend(step(r, p.st, p.session, p.conn, gate, &p.heard).await);
     out
 }
@@ -267,5 +286,49 @@ mod tests {
         let ask = serde_json::json!({"toolResponse": {"functionResponses": [{"id": "c", "name": "x", "response": {"result": {"status": "needs_confirmation", "say": "..."}}}]}});
         let ok = serde_json::json!({"toolResponse": {"functionResponses": [{"id": "c", "name": "x", "response": {"result": {"status": "ok"}}}]}});
         assert!(asks_owner(&ask) && !asks_owner(&ok) && !asks_owner(&serde_json::json!({"clientContent": {}})));
+    }
+
+    /// An outcome nobody heard asks nothing: given up, it no longer holds the next one back for its answer (it did, for a minute).
+    #[test]
+    fn an_outcome_given_up_does_not_hold_the_next_one() {
+        use crate::live::hand_off::{subject, waits};
+        use crate::tickets::outcome::{Event, Outcome};
+        let dir = tempfile::tempdir().unwrap();
+        let outcome = |key: &str| Outcome {
+            id: format!("{key}:plan_ready:1"),
+            key: key.into(),
+            event: Event::PlanReady,
+            kind: None,
+            project: None,
+            ruled: false,
+            sentences: ["Done.".into(), "Not checked.".into(), "It waits.".into()],
+            plan_hash: None,
+            security: false,
+            run: None,
+            at: chrono::Utc::now(),
+            told: false,
+            toasted: false,
+        };
+        let file = dir.path().join("outcomes.json");
+        std::fs::write(&file, serde_json::to_vec(&[outcome("KA-1"), outcome("KA-2")]).unwrap()).unwrap();
+        let (events, _seen) = tokio::sync::broadcast::channel(16);
+        let hub = Outcomes::new(crate::tickets::Tickets::new(dir.path().join("tickets"), events.clone()), events, file);
+        let session = "returns-given-up";
+        let r = Returns::start(hub, session.into());
+        let Step::Send { text, subject: Some(first) } = r.tick(1, Gate::open()) else { panic!("the first outcome is sent") };
+        assert!(text.starts_with("[result of KA-1,"), "{text}");
+        subject::global().set(session, *first, subject::Mark::default());
+        assert!(waits(session), "it waits for his answer");
+        // The model stays silent, twice.
+        {
+            let mut teller = r.teller.lock().unwrap();
+            let flight = teller.flight.as_mut().unwrap();
+            flight.fixed_sent = true;
+            flight.sent = Instant::now().checked_sub(FALLBACK_AFTER).unwrap();
+        }
+        assert!(matches!(r.tick(1, Gate::open()), Step::GiveUp(ids) if ids == ["KA-1:plan_ready:1"]));
+        assert!(!waits(session), "he never heard it: nothing waits for an answer");
+        let next = r.tick(1, Gate { question_open: waits(session), ..Gate::open() });
+        assert!(sent(&next).is_some_and(|t| t.starts_with("[result of KA-2,")), "{next:?}");
     }
 }

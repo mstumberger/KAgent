@@ -7,6 +7,7 @@
 //! session resumption handles. Who thinks is `voice.brain` (voice.md): `brain.rs` has
 //! the `think` call, `context.rs` what the live model is told, `instruction.rs` its text.
 
+mod alert_voice;
 mod announce;
 pub mod approve;
 pub mod brain;
@@ -14,6 +15,7 @@ mod confirm;
 pub mod hand_off;
 mod returns;
 mod root_runs;
+mod net_voice;
 mod noise;
 mod pipeline;
 pub mod context;
@@ -131,6 +133,8 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
     let mut announce_tick = tokio::time::interval(Duration::from_millis(300));
     // What the owner waits for is told here at a pause (factory.md section 6); `routed` has the toast.
     let returns_side = (!routed).then(|| returns::Returns::start(st.outcomes.clone(), session.clone()));
+    // Alerts are said at a pause too (network-guard.md section 13.3): in `live` and `auto`, never `routed`.
+    let alert_side = (!routed).then(|| alert_voice::AlertVoice::start(st.clone()));
     let mut conn = 0u32;
     let mut last_audio = std::time::Instant::now() - announce::QUIET_FOR;
     // Calls the engine would ask about are asked out loud first (voice.md section 12).
@@ -238,7 +242,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                 }
                 _ = announce_tick.tick(), if set_up => {
                     let quiet = last_speech.elapsed() >= announce::QUIET_FOR && last_audio.elapsed() >= announce::QUIET_FOR;
-                    let pause = returns::Pause { st: &st, session: &session, quiet, conn, announce: &announce, calls: &calls, confirm: &voice_confirm, heard: heard.text() };
+                    let pause = returns::Pause { st: &st, session: &session, quiet, conn, announce: &announce, calls: &calls, confirm: &voice_confirm, heard: heard.text(), alerts: alert_side.as_deref() };
                     for frame in returns::at_pause(pause, returns_side.as_ref()).await {
                         if !send_up(&mut up_tx, UpMsg::Text(frame.to_string().into())).await {
                             continue 'conn;
@@ -432,7 +436,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                     } else {
                                         let own = cancel.child_token();
                                         calls.start_tool(id.clone(), own.clone());
-                                        tool_call::spawn_tool(st.clone(), session.clone(), c, id, own, out.clone(), tool_tx.clone(), cancel.clone(), calls.clone(), voice_confirm.clone(), repeats.clone(), heard.text());
+                                        tool_call::spawn_tool(st.clone(), session.clone(), c, id, own, out.clone(), tool_tx.clone(), cancel.clone(), calls.clone(), voice_confirm.clone(), repeats.clone(), (heard.text(), heard.recent()));
                                     }
                                 }
                             }

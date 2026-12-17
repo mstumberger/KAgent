@@ -79,7 +79,7 @@ replies.
 ## 3. Live and auto modes: the voice tool set
 
 - The live setup declares the tools of `voice.toolGroups` (default `desktop`, `tasks`,
-  `system`), in registry order, instead of every tool.
+  `system`, `network`; `network` since N5 of the network guard), in registry order, instead of every tool.
 - `voice.toolGroups: []` is no tools (decided 2026-11-27: unlike chat, where an empty
   list is every group, a voice session with no groups chosen gets none). A group that is off for chat gives none (its chip
   says so in Settings). Unknown group names are refused with 400 on `PUT` and on load.
@@ -393,6 +393,19 @@ A destructive or root command is never matched, and a call that matches nothing 
   card appears and only a click answers it. A target that cannot be read back exactly (a prefix, an ambiguous host name, a name with
   hidden characters) is card only, with the `[SAY]` frame "It is on the screen: click Allow to block, or Deny." Lockdown, remove-all and
   the lists have no tool and are never voice. `guard_pause` takes a plain yes.
+
+### Amendment 2026-12-16: the network by voice, built (`network-guard.md` sections 13.1 to 13.8)
+
+This makes the amendment above exact; where they differ, `network-guard.md` section 13 wins.
+- `network` is in the default `voice.toolGroups`; reading runs with no question and no card.
+- Spoken alerts go through `live/alert_voice.rs` at the pause of `returns::at_pause` (the same gate as an outcome: quiet, no call open,
+  no question waiting), network alerts by `netguard.spoken`, the others by `watchers.spoken`.
+- A guard change by voice is a root-action-like call (`guard_action`): the card first, KAgent's read-back as the question, the owner's
+  own STRONG word ("confirm", "approve", "potrdi") in the first utterance he starts after the question, a "not" makes it a no, the
+  repeated call within 30 s runs it once; any utterance between the question and the repeated call voids it. The transcript never
+  answers a guard card directly in a live session (`VoiceCards::hear` skips it). Card only (the `[SAY]` frame "It is on the screen:
+  click Allow to block it, or Deny."): outside `full`, a prefix, an unknown or ambiguous device, a name that is not plain, a target the
+  owner did not name himself in the last 5 minutes. Pipeline and `routed`: card only, read from the card. `guard_pause` takes a plain yes.
 
 ### Amendment 2026-12-15: the outcome of the owner's work (`factory.md` section 6)
 

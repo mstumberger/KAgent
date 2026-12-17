@@ -23,6 +23,20 @@ impl Agent {
         }
     }
 
+    /// This call's card is answered by a click only, whatever the mode (a live guard call the owner did not name himself,
+    /// network-guard.md section 13.5): set by the live voice path before the call runs, taken when its card is made.
+    pub fn click_only(&self, call_id: &str) {
+        let mut set = self.click_only.lock().unwrap();
+        if set.len() > 64 {
+            set.clear();
+        }
+        set.insert(call_id.to_string());
+    }
+
+    pub(crate) fn take_click_only(&self, call_id: &str) -> bool {
+        self.click_only.lock().unwrap().remove(call_id)
+    }
+
     /// Why a root action may not even be asked here: Telegram, an outside agent, read-only mode, or a session nobody
     /// watches (a task, a workflow, a subagent). `None` for every other call.
     pub(crate) async fn root_refusal(&self, session_id: &str, call: &ToolCall, root_action: bool, origin: Origin) -> Option<String> {
@@ -54,9 +68,10 @@ impl Agent {
         tokio::time::timeout(Duration::from_secs(20), tool.precheck(&input, &ctx)).await.ok().flatten()
     }
 
-    /// The card's `rootAction` and `voiceOk` for this call.
+    /// The card's `rootAction` and `voiceOk` for this call. A change of the network guard asked from voice is carded as a root
+    /// action (network-guard.md section 13.4): a click, or in `full` the owner's spoken confirm; from chat it is a plain card.
     pub(crate) fn root_card(&self, assessment: &CallAssessment, origin: Origin) -> (bool, bool) {
-        if !assessment.root_action {
+        if !assessment.root_action && !(assessment.guard_action && origin == Origin::Voice) {
             return (false, false);
         }
         (true, root_confirmation(self.permissions.mode(), origin, assessment.unsayable) == RootConfirm::Spoken)

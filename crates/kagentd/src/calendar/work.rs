@@ -100,7 +100,8 @@ pub fn gather(runs: &[Run], cards: &[ApprovalRequest], since: DateTime<Utc>) -> 
     waiting.extend(ended.into_iter().map(|(_, l)| l));
     let mut c = Cards::default();
     for card in cards {
-        if card.root_action {
+        // A guard change carded from voice is a root-like card, but runs nothing as root (network-guard.md section 13.4).
+        if card.root_action && card.privileged {
             c.root += 1;
         } else if card.agent.is_some() {
             c.agent += 1;
