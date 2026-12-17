@@ -122,6 +122,17 @@ impl Registry {
         Ok(entry)
     }
 
+    /// Set `hidden` of the entry called `name`; nothing else changes.
+    pub fn set_hidden(&self, name: &str, hidden: bool) -> Result<Entry, Refused> {
+        let _guard = self.lock.lock().unwrap();
+        let mut file = self.read()?;
+        let entry = file.projects.iter_mut().find(|p| same_name(&p.name, name)).ok_or_else(|| Refused::Unknown(format!("no project called {name}")))?;
+        entry.hidden = hidden;
+        let entry = entry.clone();
+        self.write(&file)?;
+        Ok(entry)
+    }
+
     /// Remove the entry called `name` from the file. Nothing else is touched.
     pub fn remove(&self, name: &str) -> Result<Entry, Refused> {
         let _guard = self.lock.lock().unwrap();

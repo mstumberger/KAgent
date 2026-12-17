@@ -388,6 +388,9 @@ The folder and the pin (S42, `sidebar.md` section 3):
   path or name; 409 "already added" for a path that is in the file, 409 "the name is taken" for a name used (ignoring case).
 - `DELETE /api/projects/{name}`: removes the entry, by its name (URL-encoded); 204; 404 for an unknown name. Nothing else changes:
   sessions, tickets and memories of that folder stay and resolve by the folder's path.
+- `PATCH /api/projects/{name}` `{hidden: true|false}`: sets `hidden` of the entry (by name, ignoring case); the answer is the entry (200).
+  400 for a body that is not `{hidden: boolean}`; 404 for an unknown name. Nothing else changes: a hidden project keeps its sessions,
+  tickets and memories, and is only not listed in the side menu (`sidebar.md` section 12.1).
 - Owner routes only: an agent token gets 403 like on the rest of `/api` (the walk of `agent-integration.md` section 11).
 
 ### Events

@@ -2,7 +2,7 @@
 // It is read again whenever the daemon says a ticket changed (`ticketChanged`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
-import { setPlace, useStore } from "../../store";
+import { patch, setPlace, useStore } from "../../store";
 import { errorMessage, ticketsApi, type Change, type Listing, type Ticket, type TState } from "./api";
 import Board from "./Board";
 import Detail from "./Detail";
@@ -31,7 +31,13 @@ export default function Tickets() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<Mode>(readMode);
-  const [filters, setFilters] = useState<Filters>({ project: "", label: "", text: "" });
+  const [filters, setFilters] = useState<Filters>({ project: s.ticketsProject ?? "", label: "", text: "" });
+  // The side menu's "Tickets" names a project: select it once, also when this view is already open.
+  useEffect(() => {
+    if (s.ticketsProject === null) return;
+    setFilters((f) => ({ ...f, project: s.ticketsProject ?? "" }));
+    patch({ ticketsProject: null });
+  }, [s.ticketsProject]);
   // The open ticket is the address (`/tickets/<KEY>`, shell.md section 2).
   const selected = s.placeId;
   const setSelected = (key: string | null) => setPlace(key);
@@ -89,13 +95,13 @@ export default function Tickets() {
   const projects = useMemo(() => {
     const out: { value: string; label: string }[] = [{ value: "", label: "All projects" }, { value: "inbox", label: "Inbox" }];
     const seen = new Set<string>();
-    for (const p of [...data.projects.filter((p) => p.path).map((p) => ({ path: p.path as string, name: p.name })), ...known]) {
+    for (const p of [...data.projects.filter((p) => p.path).map((p) => ({ path: p.path as string, name: p.name })), ...(s.addedProjects ?? []).map((p) => ({ path: p.path, name: p.name })), ...known]) {
       if (seen.has(p.path)) continue;
       seen.add(p.path);
       out.push({ value: p.path, label: p.name });
     }
     return out;
-  }, [data.projects, known]);
+  }, [data.projects, known, s.addedProjects]);
   const nameOf = useCallback((t: Ticket) => (filters.project ? undefined : data.projects.find((p) => p.path === t.project)?.name ?? "Inbox"), [data.projects, filters.project]);
   const labels = useMemo(() => [...new Set(data.tickets.flatMap((t) => t.labels))].sort(), [data.tickets]);
   const shown = useMemo(() => data.tickets.filter((t) => matches(t, filters) && (mode !== "mine" || isMine(t))), [data.tickets, filters, mode]);

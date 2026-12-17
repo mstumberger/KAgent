@@ -182,3 +182,24 @@ fn the_settings_tool_has_no_key_for_the_registry() {
         assert!(!key.to_lowercase().contains("projects.json") && !key.starts_with("projects"), "{key}");
     }
 }
+
+#[tokio::test]
+async fn the_patch_route_hides_and_shows_an_entry_and_changes_nothing_else() {
+    let (r, work, _) = registry();
+    let (a, b) = (folder(&work, "alpha"), folder(&work, "beta"));
+    r.add(&a, Some("Alpha")).unwrap();
+    r.add(&b, None).unwrap();
+    let before = r.list().unwrap();
+    let hidden = super::http::patch(&r, "alpha", &json!({"hidden": true})).unwrap();
+    assert!(hidden.hidden);
+    let now = r.list().unwrap();
+    assert!(now[0].hidden && !now[1].hidden, "only the named entry changes");
+    assert_eq!((&now[0].path, &now[0].name, &now[0].added_at), (&before[0].path, &before[0].name, &before[0].added_at));
+    assert_eq!(now[1], before[1]);
+    assert!(!super::http::patch(&r, "ALPHA", &json!({"hidden": false})).unwrap().hidden, "names match ignoring case, and it can be shown again");
+    for body in [json!({}), json!({"hidden": "yes"}), json!({"hidden": true, "name": "x"}), json!(null)] {
+        assert_eq!(super::http::patch(&r, "Alpha", &body).unwrap_err().0, axum::http::StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert_eq!(super::http::patch(&r, "nobody", &json!({"hidden": true})).unwrap_err().0, axum::http::StatusCode::NOT_FOUND);
+    assert!(std::path::Path::new(&a).is_dir(), "the folder stays");
+}
