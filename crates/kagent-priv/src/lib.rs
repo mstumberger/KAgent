@@ -3,7 +3,10 @@
 //! response. Spec: docs/specs/priv-ops.md.
 
 pub mod bpf;
+pub mod capture;
+pub mod frames;
 pub mod ops;
+pub mod packet;
 pub mod pkg;
 pub mod stream;
 pub mod system;

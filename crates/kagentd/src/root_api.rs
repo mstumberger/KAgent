@@ -43,7 +43,7 @@ pub async fn get_root(State(st): State<Arc<AppState>>) -> Response {
         s if s.older() => "the installed helper is older than this KAgent: reinstall it".into(),
         _ => String::new(),
     };
-    let repo = repo_dir();
+    let repo = kagent_core::tools::privinfo::source_dir();
     Json(json!({
         "helper": helper,
         "privilege": ctx.privilege,
@@ -56,15 +56,4 @@ pub async fn get_root(State(st): State<Arc<AppState>>) -> Response {
         "commands": kagent_core::tools::privinfo::owner_commands(&repo),
     }))
     .into_response()
-}
-
-/// The source tree the commands start in: the folder two levels above the daemon's binary (`target/release/kagentd`),
-/// when it is one; otherwise a placeholder the owner replaces.
-fn repo_dir() -> String {
-    let exe = std::env::current_exe().ok();
-    exe.as_deref()
-        .and_then(|p| p.parent()?.parent()?.parent())
-        .filter(|d| d.join("Cargo.toml").is_file() && d.join("crates/kagent-priv").is_dir())
-        .map(|d| d.display().to_string())
-        .unwrap_or_else(|| "<the KAgent source folder>".into())
 }

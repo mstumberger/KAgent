@@ -30,7 +30,7 @@ pub enum RootConfirm {
 
 /// The sentence for a root action asked from a place nobody watches.
 pub fn unattended(place: &str) -> String {
-    format!("not executed: a root action (system update, upgrade or the root shell) is never started from {place}: nobody is there to confirm it. Tell the owner what you would run; he starts it from the chat or by voice.")
+    format!("not executed: a root action (system update, upgrade, the root shell or a capture on this PC) is never started from {place}: nobody is there to confirm it. Tell the owner what you would run; he starts it from the chat or by voice.")
 }
 
 /// The decision for a root action asked in `mode` from `origin` (the table of priv-ops.md section 8).

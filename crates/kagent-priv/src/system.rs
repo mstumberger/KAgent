@@ -86,6 +86,16 @@ pub trait System {
     fn pid(&self) -> u32 {
         std::process::id()
     }
+    /// The interface names `/sys/class/net` lists (`net_capture`, priv-ops.md section 9). `None`: they cannot be read.
+    fn net_ifaces(&self) -> Option<Vec<String>> {
+        None
+    }
+    /// A packet socket on `iface`, root already dropped (section 9.1). Only the real system has one.
+    fn open_capture(&mut self, _iface: &str) -> Result<Box<dyn crate::capture::Frames>, String> {
+        Err("packet capture is not available here".into())
+    }
+    /// End the whole process after `seconds` if it is still running (`alarm(2)`).
+    fn alarm(&mut self, _seconds: u64) {}
 }
 
 pub(crate) const OUTPUT_CAP: usize = 64 * 1024;
@@ -203,6 +213,25 @@ impl System for RealSystem {
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{line}");
         let _ = out.flush();
+    }
+    fn net_ifaces(&self) -> Option<Vec<String>> {
+        crate::capture::list_ifaces(Path::new("/sys/class/net"))
+    }
+    fn open_capture(&mut self, iface: &str) -> Result<Box<dyn crate::capture::Frames>, String> {
+        crate::packet::open(iface).map(|s| Box::new(s) as Box<dyn crate::capture::Frames>)
+    }
+    fn alarm(&mut self, seconds: u64) {
+        // An ignored or blocked SIGALRM is inherited across exec (sudo, pkexec, the daemon): set it back to its default action, which
+        // ends the process, and unblock it before the alarm is set.
+        // SAFETY: `signal` with SIG_DFL, a sigset initialised by `sigemptyset`, and `alarm` have no other preconditions.
+        unsafe {
+            libc::signal(libc::SIGALRM, libc::SIG_DFL);
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGALRM);
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &set, std::ptr::null_mut());
+            libc::alarm(seconds.min(3600) as libc::c_uint);
+        }
     }
     fn now_stamp(&self) -> String {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);

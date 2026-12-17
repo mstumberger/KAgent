@@ -23,7 +23,7 @@ pub const NEVER: &[&str] = &[
     "memory_get", "memory_forget", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "task_output", "task_stop", "tasks",
     "todo_write", "todo_read", "plan_enter", "plan_exit", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message", "report_progress",
     "ask", "coder_run", "trace", "screen", "screen_watch", "widget_show", "clipboard", "windows", "open", "open_in_editor", "notify", "projects",
-    "focus_context",
+    "focus_context", "net_capture",
 ];
 
 /// The only tools a research run's token may call (coders.md section 14.4), each a read of this machine; a call still runs only when it

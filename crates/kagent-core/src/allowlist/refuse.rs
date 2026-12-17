@@ -1,4 +1,4 @@
-//! What is never allow-listable (allow-list.md section 4): the programs of classes A to D2 by name, the options of
+//! What is never allow-listable (allow-list.md section 4): the programs of classes A to D2 and I by name, the options of
 //! class E, and the sensitive places of class G. Checked when an entry is added, loaded and matched.
 
 use std::path::{Path, PathBuf};
@@ -36,6 +36,16 @@ const BUILDERS: &[&str] = &[
 /// Class D2, any ending (`pip3`, `pip3.12`).
 const BUILDER_FAMILIES: &[&str] = &["pip"];
 
+/// Class I: capture and firewall programs (network-guard.md S-28): they read other people's traffic or cut the network, and `dumpcap`
+/// may capture without root through its file capabilities. The multi-call programs are what `iptables`, `ip6tables`, `ebtables` and
+/// their links end at, so a link of another name to them is refused by the file it ends at.
+const CAPTURE: &[&str] = &[
+    "tcpdump", "tshark", "dumpcap", "tcpflow", "ngrep", "nft", "ebtables", "arptables", "ufw", "firewall-cmd", "firewall-offline-cmd",
+    "xtables-nft-multi", "xtables-legacy-multi", "xtables-multi",
+];
+/// Class I, any ending (`iptables-save`, `ip6tables-nft`).
+const CAPTURE_FAMILIES: &[&str] = &["iptables", "ip6tables"];
+
 /// Class F by name: programs the destructive detector names (`safety::destructive_reason`), so that the same file under
 /// another name (`/usr/bin/gnurm`) is refused too.
 const DESTRUCTIVE: &[&str] = &[
@@ -68,6 +78,8 @@ pub fn program_refusal(base: &str) -> Option<String> {
         "starts another program, which would not be the entry's (class D)"
     } else if BUILDERS.contains(&base) || family(BUILDER_FAMILIES) {
         "runs the code of the working folder, which the agent can write (class D2)"
+    } else if CAPTURE.contains(&base) || family(CAPTURE_FAMILIES) {
+        "captures traffic or changes the firewall (class I)"
     } else {
         return None;
     };
@@ -75,15 +87,20 @@ pub fn program_refusal(base: &str) -> Option<String> {
 }
 
 /// Why the resolved program file is refused because it IS one of the refused or destructive programs under another name
-/// (`/usr/bin/gnurm` is `rm`): its path is the resolved path of such a name in the fixed path.
+/// (`/usr/bin/gnurm` is `rm`): its own name is refused, or its path is the resolved path of such a name in the fixed path.
 pub fn file_refusal(real: &Path) -> Option<String> {
-    let lists: [(&[&str], &str); 6] = [
+    // A link is judged by the file it ends at as well as by the name typed: `fw -> xtables-nft-multi` is that program.
+    if let Some(why) = real.file_name().and_then(|n| program_refusal(n.to_str()?)) {
+        return Some(format!("{}: {why}", real.display()));
+    }
+    let lists: [(&[&str], &str); 7] = [
         (ROOT, "class A"),
         (SHELLS, "class B"),
         (INTERPRETERS, "class C"),
         (STARTERS, "class D"),
         (BUILDERS, "class D2"),
         (DESTRUCTIVE, "class F: destructive asks every time"),
+        (CAPTURE, "class I: capture and firewall programs"),
     ];
     for (names, class) in lists {
         for name in names {

@@ -477,6 +477,11 @@ Since N9: `dns_queries {device, minutes?}` (group `network`, RO, fenced; `minute
 asked in a session of the router's sniffer the owner started (`network-guard.md` section 23); with `netguard.dns.enabled` off it says how
 the owner switches it on. No tool starts or stops a session, and no tool starts or ends a lockdown (N8, section 22.3).
 
+Since N10: `net_capture {kind, seconds?, iface?}` (group `network`; RO for the model, privileged, a root action that is always
+`unsayable`) captures this PC's own DNS questions or connections for 1 to 30 seconds through the root helper (`priv-ops.md` section 9),
+metadata only, fenced. It asks in every mode, a click only by voice, and is refused from Telegram, outside agents, tasks, workflows and
+subagents (`network-guard.md` section 24.4).
+
 ## 12. Group `trace` (S16)
 
 ### trace (RO for the model, PRIV execution, always asks)

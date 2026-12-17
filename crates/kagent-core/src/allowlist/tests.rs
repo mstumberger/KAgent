@@ -62,6 +62,31 @@ fn classes_b_c_d_shells_interpreters_starters_and_builders_are_refused() {
     }
 }
 
+/// Class I (network-guard.md S-28): capture and firewall programs, by name and by any ending, from N10 on.
+#[test]
+fn class_i_capture_and_firewall_programs_are_refused() {
+    for p in ["tcpdump", "tshark", "dumpcap", "tcpflow", "ngrep", "nft", "iptables", "iptables-save", "ip6tables", "ip6tables-nft", "ebtables", "arptables", "ufw", "firewall-cmd", "/usr/bin/tcpdump"] {
+        let why = refused(p, vec![lit("-i"), lit("any")]);
+        assert!(why.contains("class I"), "{p}: {why}");
+    }
+}
+
+#[test]
+fn a_firewall_program_by_another_name_is_refused_too() {
+    // The multi-call programs behind iptables, ip6tables and their links, and firewalld's offline tool.
+    for p in ["xtables-nft-multi", "xtables-legacy-multi", "xtables-multi", "firewall-offline-cmd"] {
+        let why = super::refuse::program_refusal(p).unwrap_or_else(|| panic!("{p} must be refused"));
+        assert!(why.contains("class I"), "{p}: {why}");
+    }
+    // A link is judged by the file it ends at as well: any name that resolves to the multi-call program is refused by that file's name,
+    // without the file having to be found in the fixed path.
+    for real in ["/opt/elsewhere/xtables-nft-multi", "/opt/elsewhere/iptables-legacy", "/opt/elsewhere/firewall-offline-cmd"] {
+        let why = super::refuse::file_refusal(std::path::Path::new(real)).unwrap_or_else(|| panic!("{real} must be refused"));
+        assert!(why.contains("class I"), "{real}: {why}");
+    }
+    assert_eq!(super::refuse::file_refusal(std::path::Path::new("/opt/elsewhere/ls-like-tool")), None);
+}
+
 #[test]
 fn class_e_options_that_run_code_are_refused_in_every_form() {
     let cases: &[(&str, &[&str])] = &[

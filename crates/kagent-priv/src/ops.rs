@@ -37,6 +37,8 @@ pub enum Op {
     PackageUpgrade { #[serde(default)] security_only: bool },
     PackageStop {},
     Info {},
+    /// This PC's own DNS questions or connections for 1-30 s, metadata only (section 9).
+    NetCapture { iface: String, seconds: u64, kind: String },
 }
 
 fn yes() -> bool {
@@ -74,6 +76,9 @@ pub struct Response {
     /// The answer of `info` (section 6.7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub info: Option<Value>,
+    /// The answer of `net_capture` (section 9): records of metadata, never payload.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture: Option<Value>,
 }
 
 #[derive(Debug)]
@@ -361,6 +366,7 @@ fn run(op: Op, sys: &mut dyn System, dry: bool, r: &mut Response) -> Result<(), 
         Op::PackageUpgrade { security_only } => crate::upgrade::upgrade(sys, security_only, dry, r)?,
         Op::PackageStop {} => crate::upgrade::stop(sys, r)?,
         Op::Info {} => crate::upgrade::info(sys, r),
+        Op::NetCapture { iface, seconds, kind } => crate::capture::run(sys, &iface, seconds, &kind, dry, r)?,
         Op::WriteFile { path, content, mode, delete } => {
             if !re_mode().is_match(&mode) || content.len() > 256 * 1024 {
                 return fail("invalid_input", "bad mode or content over 256 KiB");

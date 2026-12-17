@@ -3,6 +3,7 @@
 //! the enforcement.
 
 pub mod actions;
+pub mod capture_http;
 pub mod clean;
 pub mod conns;
 pub mod contain;

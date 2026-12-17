@@ -4132,6 +4132,63 @@ moves), and the API token leaves every command line.
   `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
+### 2026-12-16 - The network guard: the review of the capture (`specs/network-guard.md` sections 24.2, 24.3 and 24.6a, `specs/priv-ops.md` section 9, `specs/allow-list.md` class I; fakes only)
+
+A security review of N10 found nothing that had to be fixed and five points to improve; each got a test that failed on the old code first
+where one could (the capability check's parser did not exist before).
+- DNS questions only from frames this PC sends (`capture.rs`): a PC that answers DNS for others (libvirt, a hotspot) listed their names as
+  its own. On loopback (`/sys/class/net/<iface>/type` 772) each frame counts once (the kernel hands it over outgoing and again for the host)
+  and a flow shows once, keyed by its lower end, not twice with the ends swapped.
+- A PC that forwards (Docker, libvirt, a hotspot) also sees what it forwards: the helper's answer has `forwards` (true when the IPv4 or the
+  IPv6 forwarding switch is on, false when both are read and off, null when not known); the tool's head line, its description, the card
+  (a warning line unless it is false), its sheet and the spec say "this PC's own traffic and what it forwards".
+- `RealSystem::alarm` sets SIGALRM back to its default and unblocks it before `alarm`: an ignored or blocked signal is inherited across
+  exec. `tests/alarm.rs` runs the test binary again as a child with the signal ignored, and blocked before an `execve` (Rust's `Command`
+  resets the mask of a child), and the child must die of SIGALRM.
+- After the drop the helper checks that `CapInh`, `CapPrm`, `CapEff` and `CapAmb` of `/proc/self/status` are listed and zero, and fails
+  closed otherwise. The shared `nobody` is kept (a uid of its own needs another install step); the spec says a process of `nobody` could
+  signal the helper and stop a capture early, and that the daemon then ends at its timeout or with the helper's error and shows no result.
+- Class I adds `xtables-nft-multi`, `xtables-legacy-multi`, `xtables-multi` and `firewall-offline-cmd`, and `file_refusal` judges the file a
+  link ends at by its own name too, so `fw -> xtables-nft-multi` is refused whatever the link is called.
+- **Checks**: `cargo test -p kagent-priv` 35 -> 40; `cargo test -p kagent-core` `tools::net_capture`, `allowlist` and `permission::root`
+  29 of 29; `cargo test -p kagentd` `net::guard::capture_http`, `skills::tests_incident`, `allow_list`; `scripts/test-network-web.py`
+  481 -> 489 checks (dark and light, 1200 and 360 px, screenshots looked at); the gate's `--only` steps `clippy`, `silenced` and `hygiene`
+  with `--base v003/282-network-lockdown`.
+- **Not verified**: as before, nothing ran as root: the capability check and the signal reset on a real helper, the loopback double copy as
+  a real kernel hands it over, the forwarding switches on a machine with Docker.
+
+### 2026-12-16 - The network guard, N10 and N11: a short capture on this PC, and the incident skill (`specs/network-guard.md` section 24, `specs/priv-ops.md` section 9; fakes only)
+
+- N10, the helper: `kagent-priv` `capture.rs` (the op: every field checked again in the helper, the interface compared with each name of
+  `/sys/class/net`, the loop on the helper's own clock, at most 5000 records), `frames.rs` (IPv4, IPv6, TCP and UDP ports, the DNS
+  question: bounds-checked, no recursion, its own copy of the N9 rules), `packet.rs` (the only packet socket: `AF_PACKET` `SOCK_DGRAM`
+  with protocol 0, bound to the interface, never promiscuous, then root dropped to `nobody` with `PR_SET_NO_NEW_PRIVS`, fail closed;
+  only `PACKET_HOST` and `PACKET_OUTGOING` frames count); `system.rs` (the socket, the interface list and `alarm` behind the `System`
+  trait, so tests use fakes); `info` says `api: 3` and lists `net_capture`.
+- N10, the daemon: `kagent-core/src/tools/net_capture.rs` (the tool, a root action that is always `unsayable`: a click only by voice,
+  refused from unattended places; the old helper's sentence with the reinstall lines, before the card and after the call),
+  `net_capture_read.rs` (the answer read again: typed fields only, addresses parsed, names in the helper's characters, fenced),
+  `kagentd/src/net/guard/capture_http.rs` (GET and POST `/api/netguard/capture`, the owner's token only, one at a time; the grep test that
+  the daemon has no packet socket), `web/src/views/network/CaptureCard.tsx`; class I of the allow list in `allowlist/refuse.rs`;
+  `net_capture` on the agent API's never list; `privinfo::source_dir` (moved from `root_api.rs`).
+- N11: `skills/network-incident/SKILL.md` (look first, tell the owner, contain with his yes, the lockdown his button, check it comes back,
+  keep the evidence, what is not known), with a test over the daemon's real registry.
+- **Decisions**: `libc` is now a dependency of the helper (already in Cargo.lock; nothing new downloaded) and `packet.rs` holds the
+  workspace's first `unsafe` blocks, each with its SAFETY line; the helper had no pattern for dropping privileges, so a small one was
+  added (fail closed, checked by `setuid(0)` failing). The N9 parser is not shared: it uses the daemon's `clean`, and the helper takes no
+  daemon code. Records are aggregated (DNS by name, type and server with a count; connections by 5-tuple with bytes and packets each way).
+  The tool's default is 10 seconds on the default route's interface. A capture is not journalled (it changes nothing, as `trace`); the
+  owner's route logs only the counts. The helper's API is 3; the daemon still needs 2 for update and upgrade and looks for the op's name.
+  Commit dates 07:43 onwards (after the base's 07:42) to keep the order.
+- **Checks**: `cargo test -p kagent-priv` 27 -> 35 (6 in `tests/capture.rs`, frames units); `cargo test -p kagent-core -p kagentd
+  --no-fail-fast` 3919 -> 3928 passed, 0 failed; `scripts/test-network-web.py` 409 -> 481 checks (the capture card in
+  `scripts/network_capture_web.py`: the sheet, DNS names, connections, an old helper; dark and light, 1200 and 360 px, screenshots looked
+  at), `scripts/test-root-web.py` 89 of 89; the gate's `--only` steps `clippy`, `silenced` and `hygiene` with `--base
+  v003/282-network-lockdown` (two findings fixed in their own commits).
+- **Not verified**: anything as root: the socket, the bind, the drop to `nobody`, `alarm`, the frames a real kernel hands over (that
+  `PACKET_OUTGOING` frames come with the protocol, that `MSG_TRUNC` gives the real length), no `PROMISC` flag while it runs, the helper's
+  answer size with 5000 records through sudo; the card and the tool with the real helper and pkexec; the skill with a real model.
+
 ### 2026-12-16 - The network guard: the second review of the lockdown (`specs/network-guard.md` sections 22 and 23; fakes only)
 
 The second review left four points; each got a test that failed on the old code first (the undo ones failed to compile there).
@@ -4392,7 +4449,9 @@ v0.0.3, the network guard (`specs/network-guard.md`)
 - [x] N7 voice actions with KAgent's read-back, `guard_pause` (section E, 2026-12-16; fakes only)
 - [x] N8 lockdown: a click, an end, the router's own timeout (section E, 2026-12-16; against a fake router and a mock only)
 - [x] N9 DNS per device through the router's sniffer stream (section E, 2026-12-16; against a fake router, loopback and a mock only)
-- [ ] N10, N11 (N12 dropped; N13 and N14 get their own specs)
+- [x] N10 capture on this PC through the root helper, class I of the allow list (section E, 2026-12-16; fakes and a mock only, nothing as root)
+- [x] N11 the incident skill `network-incident`, scenarios, docs (section E, 2026-12-16)
+- [ ] N13 and N14 get their own specs (N12 dropped)
 
 ## G. Owner actions (things KAgent prints, you run)
 

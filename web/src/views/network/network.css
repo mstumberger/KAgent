@@ -81,3 +81,13 @@
 @media (max-width: 700px) {
   .net-grid.dns .net-grid-row { grid-template-columns: minmax(5.2em, .9fr) minmax(0, 2.2fr) minmax(3.6em, .6fr); }
 }
+/* A captured name or remote end is the point of the row: it wraps instead of being cut, also on a phone. */
+.net-grid-row > span.net-wrap { white-space: normal; overflow-wrap: anywhere; }
+.net-grid.capture-dns .net-grid-row { grid-template-columns: minmax(0, 3fr) minmax(3.6em, .5fr) minmax(0, 1.2fr) minmax(3em, .5fr); }
+.net-grid.capture-conns .net-grid-row { grid-template-columns: minmax(3.6em, .5fr) minmax(0, 1.6fr) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 700px) {
+  .net-grid.capture-dns .net-grid-row { grid-template-columns: minmax(0, 2.4fr) minmax(3.4em, .6fr) minmax(3.4em, .5fr); }
+  /* On a phone the remote end takes a line of its own above protocol, out and in (packet counts hidden). */
+  .net-grid.capture-conns .net-grid-row { grid-template-columns: minmax(3em, .6fr) minmax(0, 1fr) minmax(0, 1fr); row-gap: 2px; }
+  .net-grid.capture-conns .net-grid-row > span.net-wrap { grid-column: 1 / -1; order: -1; }
+}

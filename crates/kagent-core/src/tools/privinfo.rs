@@ -80,6 +80,17 @@ pub async fn helper_state(ctx: &ToolContext) -> HelperState {
     state
 }
 
+/// The source tree the commands start in: the folder two levels above the daemon's binary (`target/release/kagentd`),
+/// when it is one; otherwise a placeholder the owner replaces.
+pub fn source_dir() -> String {
+    let exe = std::env::current_exe().ok();
+    exe.as_deref()
+        .and_then(|p| p.parent()?.parent()?.parent())
+        .filter(|d| d.join("Cargo.toml").is_file() && d.join("crates/kagent-priv").is_dir())
+        .map(|d| d.display().to_string())
+        .unwrap_or_else(|| "<the KAgent source folder>".into())
+}
+
 /// The commands the owner runs as root (printed, never run by KAgent): reinstall the helper, switch the root shell on
 /// or off (priv-ops.md sections 6.8 and 7).
 pub fn owner_commands(repo: &str) -> Value {

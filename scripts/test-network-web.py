@@ -4,13 +4,14 @@
 The mock and the page driver are picker_web_lib.py; this suite adds the `/api/net` and `/api/netguard` routes (its `ROUTES` hook) and runs with the
 stand-in for the daemon (KAGENT_TEST_STUB=1), so no daemon, no router and no network are touched. Three states of the router (not set up, unreachable,
 reachable), plain text, a cut table, 5000 rows, refresh that stops, the router form and its old links. Dark and light at 1200x820 and 360x740;
-the owner's buttons, the confirm sheet, undo and the switch (N6) are in `actions`, the Lockdown and DNS cards (N8, N9) in network_guard_web.py; screenshots go to /tmp/kagent-n6-shots/ (or $KAGENT_SHOTS). Run from the repo root with KAGENT_DIST set to a build of web/ and the port variables:
+the owner's buttons, the confirm sheet, undo and the switch (N6) are in `actions`, the Lockdown and DNS cards (N8, N9) in network_guard_web.py, the capture card (N10) in network_capture_web.py; screenshots go to /tmp/kagent-n6-shots/ (or $KAGENT_SHOTS). Run from the repo root with KAGENT_DIST set to a build of web/ and the port variables:
   KAGENT_TEST_STUB=1 KAGENT_TEST_PORT=18861 KAGENT_TEST_CDP=9361 python3 scripts/test-network-web.py"""
 import asyncio, json, os, sys, time, urllib.parse
 os.environ.setdefault("KAGENT_TEST_STUB", "1")
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 import network_guard_web as ng  # the Lockdown and DNS cards (N8, N9)
+import network_capture_web as nc  # the capture card (N10)
 
 HASH = "&view=network"
 SECRET = "hunter2-very-secret"
@@ -106,6 +107,9 @@ def route(method, path, body):
         return 200, [] if not S["configured"] else [{"device": "192.168.88.5", "remote": "203.0.113.9", "port": 443, "proto": 6, "bytes": 5_000_000}]
     if path == "/api/alerts" and method == "GET":
         return 200, S["alerts"]
+    captured = nc.route(method, path, body)
+    if captured is not None:
+        return captured
     guarded = ng.route(method, path, body, S["ok"])
     if guarded is not None:
         return guarded
@@ -177,7 +181,10 @@ async def states(env, results, theme):
         await open_net(env, theme, w, h, configured=False, ok=False, cfg={**CFG, "host": ""}, devices=[], alerts=[])
         results[f"{t} not set up: Status says so, with a way to Settings"] = await page.js("(() => { const s = document.querySelector('[data-card=status] [data-state=not-set-up]'); return !!s && s.innerText.includes('not set up') && !!s.querySelector('button'); })()")
         results[f"{t} not set up: no card reads like 'no devices' or 'no threats'; each says the router is not set up"] = await page.js("""(() => { const body = document.querySelector('.network').innerText; return !/No devices?|No threats|No active block/i.test(body) && ['threats','devices','connections','interfaces','blocks','lockdown','lists','dns'].every(c => document.querySelector(`[data-card=${c}] [data-state=not-set-up]`)); })()""")
-        results[f"{t} not set up: nothing is asked of the guard routes, Read connections is disabled"] = not [c for c in calls() if "/api/netguard" in c] and await page.js("document.querySelector('[data-card=connections] .primary').disabled")
+        await page.until("!!document.querySelector('[data-card=capture] [aria-label=\"Capture kind\"]')", "the capture card")
+        results[f"{t} not set up: the capture card works without the router"] = await page.js("!document.querySelector('[data-card=capture] [data-state=not-set-up]')")
+        # The capture card is about this PC, not the router (network-guard.md section 24.6): its route is the only one asked.
+        results[f"{t} not set up: nothing is asked of the router's guard routes, Read connections is disabled"] = not [c for c in calls() if "/api/netguard" in c and "/api/netguard/capture" not in c] and await page.js("document.querySelector('[data-card=connections] .primary').disabled")
         results[f"{t} not set up: no horizontal overflow"] = await no_overflow(page)
         await page.shot(f"unset-{theme}-{w}")
         # --- unreachable
@@ -194,7 +201,7 @@ async def reachable(env, results, theme, w, h):
     t = f"{theme} {w}x{h} reachable"
     await open_net(env, theme, w, h, devices=DEVICES, alerts=ALERTS, rates=RATES, blocks=BLOCKS, lists=LISTS, conns=conns(5000, cut=True))
     await page.until("document.querySelectorAll('[data-card=interfaces] [role=row]').length === 3", "the interfaces")
-    results[f"{t}: every card is there in order"] = await page.js("[...document.querySelectorAll('.network [data-card]')].map(c => c.dataset.card).join() === 'status,blocking,threats,devices,connections,interfaces,blocks,lockdown,lists,dns,top'")
+    results[f"{t}: every card is there in order"] = await page.js("[...document.querySelectorAll('.network [data-card]')].map(c => c.dataset.card).join() === 'status,blocking,threats,devices,connections,interfaces,blocks,lockdown,lists,dns,capture,top'")
     results[f"{t}: Status shows router, blocking, containment, caps, pause"] = await page.js("""(() => { const s = document.querySelector('[data-card=status]').innerText; return s.includes('reachable') && s.includes('RB5009') && s.includes('kill switch') && s.includes('ready') && s.includes('1 of 200') && s.includes('Pause'); })()""")
     results[f"{t}: Threats lists the network rules only, with their evidence"] = await page.js("""(() => { const c = document.querySelector('[data-card=threats]'); return c.querySelectorAll('li').length === 2 && c.innerText.includes('Big upload') && !c.innerText.includes('Not a network rule') && c.innerText.includes('203.0.113.9:3333'); })()""")
     results[f"{t}: a host name, an alert title and a block reason with markdown, HTML and a link are plain text"] = await page.js("""(() => { const ok = (card) => { const c = document.querySelector(`[data-card=${card}]`); return !c.querySelector('a, b, strong, em, img, code') && c.innerText.includes('**bold** <b>x</b> [click](http://evil.example/x)'); }; return ok('devices') && ok('threats') && ok('blocks') && !window.__xss; })()""")
@@ -473,6 +480,7 @@ async def main():
             for w, h in ((1200, 820), (360, 740)):
                 await ng.cards(env, results, theme, w, h, open_net, no_overflow, DEVICES)
                 ng.reset()
+                await nc.cards(env, results, theme, w, h, open_net, no_overflow)
             await refresh_and_errors(env, results, theme)
             await settings(env, results, theme)
         errors = [e for e in env.page.errors if "502" not in e and not ("/api/netguard/" in e and ("400 (Bad" in e or "409" in e))]

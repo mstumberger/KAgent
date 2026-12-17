@@ -18,6 +18,10 @@ pub mod health;
 pub mod kernel;
 pub mod media;
 pub mod message;
+pub mod net_capture;
+pub mod net_capture_read;
+#[cfg(test)]
+mod net_capture_tests;
 pub mod power_actions;
 pub mod privop;
 pub mod privinfo;
@@ -108,7 +112,7 @@ pub fn group_of(name: &str) -> &'static str {
         "router_status" | "lan_devices" | "router_log" | "router_lists" | "traffic_top"
         | "router_block_ip" | "router_unblock_ip" => "router",
         // The network guard's read-only tools (network-guard.md section 11), registered by the daemon like the router tools.
-        "network_now" | "network_threats" | "network_device" | "network_blocks" | "network_quarantine" | "network_release" | "guard_pause" | "dns_queries" => "network",
+        "network_now" | "network_threats" | "network_device" | "network_blocks" | "network_quarantine" | "network_release" | "guard_pause" | "dns_queries" | "net_capture" => "network",
         "trace" => "trace",
         // Unmapped tools are hidden when groups are filtered: a new tool must be added
         // here explicitly instead of silently landing in an enabled group.
