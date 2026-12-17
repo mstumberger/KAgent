@@ -3,7 +3,7 @@
 // again whenever the daemon says it changed (`tasksChanged`, `taskRun`).
 import { useEffect, useState } from "react";
 import Markdown from "../components/Markdown";
-import { openSession, setView, useStore } from "../store";
+import { openSession, setSection, setView, useStore } from "../store";
 import { errorMessage, rel, tasksApi, type Task, type TaskTemplate } from "./tasks/api";
 import TaskForm from "./tasks/TaskForm";
 import TaskHistory from "./tasks/TaskHistory";
@@ -21,6 +21,7 @@ function stateOf(t: Task): { label: string; cls: string } {
 
 /** The policy of an agent task in a line. */
 function policy(t: Task): string {
+  if (t.workflow) return `Starts a run of the workflow ${t.workflow.name} in ${t.workflow.project}, with no model turn. Change its time, goal and folder on Settings -> Workflows; here it can be switched off, run now or deleted.`;
   if (t.builtin) return "Built in: it runs the health check with no model. Set its day, hour and limits on System -> Health check.";
   const parts = [`Deliver: ${t.deliver.length > 0 ? t.deliver.join(", ") : "nothing shown"}`];
   if (t.kind === "agent") {
@@ -102,6 +103,7 @@ export default function Tasks() {
           <span className="task-title">
             {t.kind === "remind" && <span className="task-kind">Reminder</span>}
             {t.builtin && <span className="task-kind">Built in</span>}
+            {t.workflow && <span className="task-kind">Workflow</span>}
             {t.title}
             {t.lastStatus && t.lastStatus !== "running" && <span className={`run-pill ${t.lastStatus}`}>{t.lastStatus}</span>}
           </span>
@@ -128,7 +130,17 @@ export default function Tasks() {
               {!t.done && t.schedule && (
                 <button onClick={() => void act(() => tasksApi.update(t.id, { enabled: !t.enabled }))}>{t.enabled ? "Pause" : "Resume"}</button>
               )}
-              {!t.done && !t.builtin && <button onClick={() => void act(() => tasksApi.update(t.id, { done: true }))}>Mark done</button>}
+              {!t.done && !t.builtin && !t.workflow && <button onClick={() => void act(() => tasksApi.update(t.id, { done: true }))}>Mark done</button>}
+              {t.workflow && (
+                <button
+                  onClick={() => {
+                    setSection("workflows");
+                    setView("settings");
+                  }}
+                >
+                  Open Workflows
+                </button>
+              )}
               {t.lastSession && (
                 <button
                   onClick={() => {

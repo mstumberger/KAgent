@@ -120,6 +120,17 @@ pub struct Task {
     /// A task KAgent keeps itself (`weekly_health`, health.md section 9.1): it cannot be deleted, and only `enabled` changes through the routes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin: Option<String>,
+    /// What a task of kind `workflow` starts (workflows.md section 12.4); `what` is its goal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<WorkflowJob>,
+}
+
+/// The workflow a scheduled task starts and in which folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowJob {
+    pub name: String,
+    pub project: String,
 }
 
 fn default_deliver() -> Vec<String> {
@@ -241,6 +252,7 @@ impl TaskInput {
             runs_before: 0,
             done: self.done == Some(true),
             builtin: None,
+            workflow: None,
         })
     }
 

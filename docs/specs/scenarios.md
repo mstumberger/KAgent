@@ -1152,3 +1152,33 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 4. **[auto]** `scripts/test-telegram-web.py`: the Voice card: the two "not set" lines, the link to the Speech card, the limits and the privacy line, `voiceReplies` saved.
 5. The owner (not verified here: no real Telegram, provider or audio): set a speech-to-text and a text-to-speech provider in Settings -> Voice, send the bot a voice note, then an MP3 from the phone's player: the transcript
    `heard: ...` comes first, then the answer, then a playable voice note; send an `.aac` file and read the sentence that names it.
+
+## W6 Settings -> Workflows and schedules (workflows.md section 12)
+
+1. **[auto]** The emitter writes the YAML subset from the engine's own types: every shipped definition round-trips, a hostile text (quotes,
+   colons, hashes, brackets, leading dashes, `true`, numbers, anchors, multi-line, Unicode) is read back as written, a control character is
+   refused with its field (`workflow::emit`).
+2. **[auto]** The definitions API functions over a temporary folder (`runs/defs_tests.rs`): create, read back, replace, delete; the file is 0600
+   and no temporary file is left; the validator's own sentences come back as 400 and nothing is written; names `../escape`, `a/b`, `.`, `..`,
+   `a.b`, empty, a leading hyphen, capitals, spaces, a backslash, `%2e%2e` and 65 characters never reach the disk, 64 does; a shipped one is
+   read-only (409 with its sentence) and a duplicate is an own copy (`-copy`, `-copy-2`, a long name still fits); a file edited invalid on disk
+   is listed under `invalid`, never started and can still be deleted.
+3. **[auto]** Security: the folder `<config>/workflows` is protected from the file tools and the shell like `agents/` (`hooks/protect`); an
+   agent token has no route for definitions or schedules (the walk over `server.rs` refuses every route of the table, the new ones included),
+   `kagent_call` and `kagent_propose` refuse `workflow_run`, `tasks`, `settings` and a write into the folder, and the MCP server lists no
+   workflow tool (`agent_api/tests_workflows.rs`); the `tasks` tool cannot make a task of kind `workflow` and, of one that exists, only
+   lists, reads its history, pauses and cancels (`runs/schedule_tests.rs`); the Tasks routes change only its switch.
+4. **[auto]** Schedules (`runs/schedule_tests.rs`, a model that never answers): `PUT` makes then changes one task `task_wf_<name>`; the text
+   the page shows is accepted back; a time that does not parse, no time, a goal over 8000, a folder that is not one are refused and nothing is
+   stored; a due task starts a run tagged with its id and no conversation (`started run_x`); while that run is not final the next time is
+   `skipped: run_x of this schedule is still going`; after the run is stopped the next time starts a new one; a definition deleted or invalid
+   on disk, or a folder that is gone, records `failed` with the reason and starts nothing; `workflows.maxRuns` applies; deleting the definition
+   deletes the schedule.
+5. **[auto]** `scripts/test-workflows-web.py` (mocked API; dark and light, 1200x820 and 700x500): the list with badges, the dot and the banner of
+   the file that is not valid; the steps table; Duplicate opens the copy in the form; the move buttons are off and say why; Remove and Add;
+   the daemon's sentence under the step it names, one that names none above the form; Save puts the whole definition; a name that is not a
+   file name is refused before anything is sent; Delete and the schedule's Remove ask first; the schedule card (runs with links, the switch is
+   the task's switch, Make schedule needs three fields, the reason a schedule does not run); no horizontal scroll; the Tasks page shows the
+   kind with Open Workflows and no Mark done.
+6. The owner (not verified by the stage agent): duplicate `plan-implement-review`, change the review rounds, save, schedule it for a minute
+   ahead on a small repository, watch the run start on the Runs view, and see the next time skip while it still goes.

@@ -55,7 +55,27 @@ fn the_catalog_has_the_shipped_workflows_the_valid_files_and_the_reasons_for_the
     assert_eq!(none.0.len(), 5, "a folder that does not exist has only the shipped ones");
 }
 
-async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::TempDir) {
+pub(super) async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::TempDir) {
+    let (runs, dir) = rig().await;
+    (runs.engine.clone(), dir)
+}
+
+pub(super) async fn rig() -> (Arc<super::Runs>, tempfile::TempDir) {
+    rig_with(Arc::new(NoModel)).await
+}
+
+/// A model that never answers until the turn is cancelled: a run that stays `planning`.
+pub(super) struct Hang;
+
+#[async_trait]
+impl ModelClient for Hang {
+    async fn complete(&self, _r: ModelRequest, _d: mpsc::UnboundedSender<ModelDelta>, cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
+        cancel.cancelled().await;
+        anyhow::bail!("cancelled")
+    }
+}
+
+pub(super) async fn rig_with(model: Arc<dyn ModelClient>) -> (Arc<super::Runs>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let (events, _rx) = tokio::sync::broadcast::channel(256);
@@ -64,7 +84,7 @@ async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::TempDir) {
         services: None,
         hooks: None,
         audit: None,
-        model: Arc::new(NoModel),
+        model,
         tools: Arc::new(ToolRegistry::new()),
         permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
         broker: PermissionBroker::new(events.clone(), Duration::from_secs(5)),
@@ -77,7 +97,7 @@ async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::TempDir) {
     hub.reload();
     let coders = crate::coders::Coders::new(Arc::new(std::sync::RwLock::new(crate::settings::Settings::defaults())), dir.path().join("config"), dir.path().join("data"), Arc::new(|t: &str| t.to_string()));
     let runs = super::Runs::start(agent, Default::default(), hub, coders, dir.path().join("runs"), dir.path().join("workflows"), 2, Arc::new(|p: &str| Some(p.to_string())));
-    (runs.engine.clone(), dir)
+    (runs, dir)
 }
 
 fn refused(r: Result<impl std::fmt::Debug, HttpError>) -> (StatusCode, &'static str, String) {
@@ -166,6 +186,7 @@ fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         planner_session: None,
         feedback: None,
         rejections: 0,
+        schedule: None,
         report: String::new(),
         created_at: now,
         updated_at: now,

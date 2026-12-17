@@ -332,6 +332,9 @@ pub struct Run {
     /// Plans the owner rejected.
     #[serde(default)]
     pub rejections: u32,
+    /// The scheduled task that started the run (workflows.md section 12.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
     #[serde(default)]
     pub report: String,
     pub created_at: DateTime<Utc>,

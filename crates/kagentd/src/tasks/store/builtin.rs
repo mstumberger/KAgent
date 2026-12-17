@@ -60,6 +60,7 @@ impl TaskStore {
                     runs_before: 0,
                     done: false,
                     builtin: Some(b.key.into()),
+                    workflow: None,
                 });
                 true
             }

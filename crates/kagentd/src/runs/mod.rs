@@ -1,12 +1,18 @@
 //! Workflow runs in the daemon (workflows.md): the definitions of `<config>/workflows` with the shipped ones, the engine of
 //! `kagent_core::workflow` wired to the agent, the profiles and the settings, and the routes (`http.rs`).
 
+pub mod defs;
 pub mod http;
+pub mod schedule;
 pub mod settings;
 pub mod tickets;
 
 #[cfg(test)]
 mod gated;
+#[cfg(test)]
+mod defs_tests;
+#[cfg(test)]
+mod schedule_tests;
 #[cfg(test)]
 mod tests;
 
@@ -22,6 +28,7 @@ use serde::Serialize;
 
 use crate::subagents::ProfileHub;
 
+pub use schedule::Starter;
 pub use settings::WorkflowsSection;
 
 /// A file of `<config>/workflows` that is not a valid definition, with the reason.
@@ -37,6 +44,8 @@ pub struct Runs {
     dir: PathBuf,
     profiles: Arc<ProfileHub>,
     coders: Arc<crate::coders::Coders>,
+    /// Writes of the definitions go one at a time (check, then write).
+    lock: std::sync::Mutex<()>,
 }
 
 /// Whether a name is a profile of the kind: the owner's subagent profiles and the three roles, or a coding agent's.
@@ -97,7 +106,7 @@ impl Runs {
         }
         access.attach(&engine);
         access.set_project_check(project_check);
-        Arc::new(Self { engine, dir, profiles, coders })
+        Arc::new(Self { engine, dir, profiles, coders, lock: std::sync::Mutex::new(()) })
     }
 
     pub fn set_max_runs(&self, max: u32) {

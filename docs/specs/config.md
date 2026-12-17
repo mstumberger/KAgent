@@ -536,8 +536,8 @@ Spec: `workflows.md`.
 
 - `<config>/workflows/<name>.yaml`: a definition (`workflows.md` section 2), read when a workflow is listed or started, so a file
   edited by hand counts at once. The name is the file's. A file with a shipped name, a profile that does not
-  exist or any other error is not used and is listed with its reason by `GET /api/workflows`. The agent has no tool that writes here.
-  The shipped definitions are built into the daemon (`workflows/*.yaml` in the source tree).
+  exist or any other error is not used and is listed with its reason by `GET /api/workflows`. The agent has no tool that writes here, and the folder is protected like `agents/`
+  (a card in every mode: `workflows.md` section 12.1); the owner's page writes it (section 12.2). The shipped definitions are built into the daemon (`workflows/*.yaml` in the source tree).
 - `<data>/runs/<runId>/`: `run.json` (mode 0600, atomic write, the whole run with a copy of its definition), `plan.json`, `plan.md`,
   `messages/<id>.txt` for a long message to a worker. A file that cannot be read is skipped with a warning and left on disk. A run that
   was planning or working comes back `paused` ("the daemon restarted") when the daemon starts.

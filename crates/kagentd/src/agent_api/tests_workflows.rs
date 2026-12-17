@@ -1,0 +1,58 @@
+//! Security (workflows.md section 12.1): an outside agent cannot write, duplicate or schedule a workflow definition, and cannot
+//! start, stop or answer a run either: no route, no tool, no file.
+
+use serde_json::json;
+
+use super::allow::kagent_folders;
+use super::tests::rig;
+use super::tests_mcp::{body, call, daemon};
+
+#[tokio::test]
+async fn an_agent_token_has_no_way_to_write_or_schedule_a_definition() {
+    let r = rig().await;
+    let t = r.token_with("w", json!({"read": ["files", "system"], "propose": ["files"]}));
+    // The tools of workflows and of the tasks module are never reachable, whatever the token lists.
+    for tool in ["workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "report_progress", "ask", "tasks", "settings", "workflows"] {
+        let (s, b) = r.post(&t, "/api/agent/call", json!({"tool": tool, "input": {"action": "add", "kind": "workflow"}})).await;
+        assert!(s == 403 || s == 404, "{tool}: {s} {b}");
+        let (s, b) = r.post(&t, "/api/agent/propose", json!({"reason": "r", "calls": [{"tool": tool, "input": {}}]})).await;
+        assert!(s == 403 || s == 404 || s == 400, "{tool}: {s} {b}");
+        assert!(b["ok"] != true, "{tool}: {b}");
+    }
+    // The folder of the definitions is KAgent's own: a file tool is refused there even when the token may propose files, and in a
+    // `workflows` folder of any depth.
+    let home = kagent_folders()[0].display().to_string();
+    for path in [format!("{home}/workflows/mine.yaml"), format!("{home}/workflows/../workflows/x.yaml"), format!("{home}/workflows")] {
+        let (_, b) = r.post(&t, "/api/agent/propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": path, "content": "name: x"}}]})).await;
+        assert_eq!(b["error"]["code"], "refused", "{path}: {b}");
+    }
+    let (_, b) = r.post(&t, "/api/agent/call", json!({"tool": "read_file", "input": {"path": format!("{home}/workflows/mine.yaml")}})).await;
+    assert_eq!(b["error"]["code"], "refused", "{b}");
+    assert_eq!(r.ran("write_file"), 0);
+    // The routes of the owner are not the agent's: there is none for a definition or a schedule under /api/agent.
+    for path in ["/api/agent/workflows", "/api/agent/workflows/mine", "/api/agent/workflows/mine/schedule", "/api/agent/tasks"] {
+        for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
+            let res = r.req(method.clone(), path, &t).json(&json!({"definition": {}})).send().await.unwrap();
+            assert_eq!(res.status(), 404, "{method} {path}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_mcp_server_offers_nothing_about_workflows_and_refuses_the_tools() {
+    let r = rig().await;
+    let (d, (tx, _rx)) = (daemon(&r, &r.token("claude-code")), tokio::sync::mpsc::unbounded_channel());
+    let listed = crate::mcp::handle(&d, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &tx).await.unwrap();
+    let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+    assert!(names.iter().all(|n| n.starts_with("kagent_") && !n.contains("workflow") && !n.contains("task")), "{names:?}");
+    for tool in ["workflow_run", "tasks", "settings"] {
+        let res = call(&d, &tx, "kagent_call", json!({"tool": tool, "input": {"action": "add", "kind": "workflow", "schedule": "every day"}}), None).await;
+        assert_eq!(res["isError"], true, "{tool}");
+        // The rig has no `workflow_run` in its registry (not_found); the real one has it and refuses it (the never list).
+        assert!(matches!(body(&res)["error"]["code"].as_str(), Some("refused" | "not_found")), "{tool}");
+    }
+    let home = kagent_folders()[0].display().to_string();
+    let res = call(&d, &tx, "kagent_propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": format!("{home}/workflows/x.yaml"), "content": "x"}}]}), None).await;
+    assert_eq!(res["isError"], true);
+    assert_eq!(r.ran("write_file"), 0);
+}

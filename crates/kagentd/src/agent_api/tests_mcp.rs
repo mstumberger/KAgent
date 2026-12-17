@@ -12,11 +12,11 @@ use super::tests::{rig, Rig};
 use crate::agent_cli::client::Client;
 use crate::mcp::{handle, Daemon};
 
-fn daemon(r: &Rig, token: &str) -> Daemon {
+pub(super) fn daemon(r: &Rig, token: &str) -> Daemon {
     Daemon { client: Client::at(r.base.clone(), token.to_string()), slice: 1 }
 }
 
-async fn call(d: &Daemon, out: &mpsc::UnboundedSender<Value>, name: &str, args: Value, progress: Option<&str>) -> Value {
+pub(super) async fn call(d: &Daemon, out: &mpsc::UnboundedSender<Value>, name: &str, args: Value, progress: Option<&str>) -> Value {
     let mut params = json!({"name": name, "arguments": args});
     if let Some(t) = progress {
         params["_meta"] = json!({"progressToken": t});
@@ -25,7 +25,7 @@ async fn call(d: &Daemon, out: &mpsc::UnboundedSender<Value>, name: &str, args: 
     r["result"].clone()
 }
 
-fn body(result: &Value) -> Value {
+pub(super) fn body(result: &Value) -> Value {
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 

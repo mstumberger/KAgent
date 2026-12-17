@@ -21,11 +21,13 @@ mod tests;
 mod builtin;
 mod claim;
 mod record;
+mod workflow;
+
 
 pub use builtin::Builtin;
 
 use record::from_stored;
-pub use record::{RunStatus, SessionPolicy, Task, TaskError, TaskInput, TaskRun, What};
+pub use record::{RunStatus, SessionPolicy, Task, TaskError, TaskInput, TaskRun, What, WorkflowJob};
 pub(crate) use record::chars;
 
 /// How many runs a task remembers.
@@ -73,9 +75,14 @@ pub const WEEKLY_HEALTH: &str = "weekly_health";
 /// Its id and its kind.
 pub const WEEKLY_HEALTH_ID: &str = "task_health_weekly";
 pub const KIND_HEALTH: &str = "health";
+/// The kind of a scheduled workflow (workflows.md section 12.4); only the owner's workflow routes make one.
+pub const KIND_WORKFLOW: &str = "workflow";
 
 /// What a change of a built-in task other than its switch is refused with.
 const BUILTIN_FIXED: &str = "a built-in task changes only its switch here: set its day and hour on System -> Health check";
+
+/// What a change of a scheduled workflow other than its switch is refused with.
+pub const WORKFLOW_FIXED: &str = "a workflow schedule is changed by the owner on Settings -> Workflows: here only its switch changes";
 
 /// The records of the file as they are stored since S28. A file from before (schedules
 /// `At`, `Every`, `Daily`; `runs` a count; no policy fields) is converted. A record that
@@ -163,6 +170,9 @@ impl TaskStore {
         let i = Self::find(&inner.tasks, id)?;
         if inner.tasks[i].builtin.is_some() && !patch.only_enabled() {
             return Err(TaskError::Invalid(BUILTIN_FIXED.into()));
+        }
+        if inner.tasks[i].workflow.is_some() && !patch.only_enabled() {
+            return Err(TaskError::Invalid(WORKFLOW_FIXED.into()));
         }
         let switched = inner.tasks[i].builtin.clone().zip(patch.enabled);
         // Changed on a copy: a field that is refused leaves the task as it was, whole.
