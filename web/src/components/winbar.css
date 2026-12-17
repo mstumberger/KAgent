@@ -1,0 +1,27 @@
+/* The strip with the close button at the top right of the main window's page (WinBar.tsx). */
+.view > .winbar {
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px 0;
+}
+.winbar-close {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+}
+.winbar-close:hover {
+  color: var(--bad);
+  border-color: var(--rim-strong);
+}
+.winbar-close:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}

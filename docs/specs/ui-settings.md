@@ -421,3 +421,25 @@ not a `Field` (a `<label>` would forward a click inside the chooser to its butto
 the counts and the reasons, the loss curve (SVG), the before and after table, the files, and "Use this model for..." for an offered model. Verified by `scripts/test-training-web.py`
 (95 checks, dark and light, 1200x820 and 700x500, a mocked API on `picker_web_lib.py`).
 
+
+## 22. Settings take over the sidebar, pages fit every size, the close button (v0.0.3, 2026-12-05)
+
+The owner's four requests of 2026-12-05.
+
+1. **The settings menu replaces the sidebar.** Pressing Settings in the sidebar replaces the sidebar's content (not a second column) with a **Back** button at the top, under the
+   sidebar's top bar and status row, and the menu of the sections (`settings/SettingsMenu.tsx`, the same groups and items as before; there is no search). The page no longer draws its own
+   menu column. Back, and Escape when nothing else is open (no dialog, menu or Dropdown list, no focus in a field, the drawer shut), return to the normal sidebar and to the view the owner
+   was on before Settings (`components/sidebar/settingsMode.ts` records the last view that is not Settings; a window opened on a Settings address goes back to the chat). A section is
+   still a deep link (`#view=settings&section=...`) and a reload keeps the place. A collapsed sidebar (the rail) is opened to the menu while Settings is shown, from 900 px of width. Below
+   900 px the inline sidebar stays the rail and the drawer (the toggle) shows the settings menu with Back; the page's own select (`.settings-jump`) stays at the top of the page.
+2. **Every page fits.** At 2560x1440, 1920x1080, 1200x820, 800x600 and 360x640, dark and light: no horizontal scroll of the page, no control outside the window that cannot be scrolled to, the
+   body of a page scrolls when it is taller than the window, long text wraps or is cut with a title. The causes are fixed in the shared layout (`settings-shell.css`, `shell.css`, `controls.css`), not in a page.
+   The header of a page is bounded (it scrolls inside itself in a short window) so a long description never takes the window. Checked by `scripts/test-settings-layout-web.py`.
+3. **A warning never takes the window.** Cause found by reproducing at 360x640, 500x400 and 800x300: the amber notices (`toasts.css`, an `error` toast has the amber `--signal` edge) are
+   `position: fixed` with no height limit and at 360 px as wide as the window, so one long warning covered the sidebar's toggle and New session and several covered everything. Now the stack has
+   a bounded height (45 % of the window, it scrolls inside itself, "Dismiss all" stays at its top), leaves the 48 px rail free, and a toast's text is 2 lines in a short window. The amber bars in
+   the flow (`.ul` the usage line, `.mcp-warning`, `.banner`, `.imported-banner`, `.agent-readonly`, `.root-banner`, `.hc-error`) share one rule: at most 30 % of the window high, they scroll inside
+   themselves and wrap long words. The suite shows one, several and a very long warning at 360x640, 500x400 and 800x300 and checks the sidebar's controls stay reachable.
+4. **The close button** (main window only, `?app` and not the widget): a button at the top right of the page (`.winbar`, `aria-label` "Close window", title "Close the window; KAgent keeps running
+   in the tray"). It posts `{mode: "hidden"}` to `/api/ui/window`, the call "Hide to tray" makes: the daemon's own path (`footprint.md` section 8.1), which ends the window's browser at once with the
+   default `windowKeepWarm` off and `windowCloseAfterSecs` 0, and leaves it minimized when the owner chose to keep it warm. A plain browser tab and the widget do not show it.

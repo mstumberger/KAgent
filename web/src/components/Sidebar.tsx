@@ -13,6 +13,8 @@ import Icon from "./Icon";
 import { PermissionRow } from "./PermissionPicker";
 import ThemeSwitch from "./ThemeSwitch";
 import SidebarBar, { type WindowActions } from "./sidebar/SidebarBar";
+import SettingsMenu from "../settings/SettingsMenu";
+import { leaveSettings, useSettingsEscape } from "./sidebar/settingsMode";
 import "./sidebar.css";
 import "./sidebar-foot.css";
 import { useOverlay } from "../router/overlays";
@@ -30,10 +32,12 @@ interface BodyProps {
   /** The top bar and the status row (the sidebar of the full layout, not the drawer or the widget's sheet). */
   bar?: boolean;
   win?: WindowActions;
+  /** The sidebar of the window (inline or drawer): while Settings is open it shows the settings menu with Back (ui-settings.md section 22). */
+  takeOver?: boolean;
 }
 
 /** The content of the sidebar: the frame below and the widget's sheet both draw it. */
-export function SidebarBody({ rail = false, onView = showFromSidebar, foot = false, bar = false, win }: BodyProps) {
+export function SidebarBody({ rail = false, onView = showFromSidebar, foot = false, bar = false, win, takeOver = false }: BodyProps) {
   const s = useStore();
   const [query, setQuery] = useState("");
   // The search leaves archived conversations out unless this filter is pressed (shell.md section 5).
@@ -47,6 +51,21 @@ export function SidebarBody({ rail = false, onView = showFromSidebar, foot = fal
       {v === "alerts" && alerts > 0 && <span className="sb-badge">{alerts}</span>}
     </button>
   );
+
+  if (takeOver && !rail && s.view === "settings") {
+    return (
+      <>
+        {bar && <SidebarBar rail={rail} win={win} />}
+        <div className="sb-top">
+          <button type="button" className="sb-back" aria-label="Back from settings" title="Back (Escape)" onClick={leaveSettings}>
+            <Icon name="back" size={14} />
+            Back
+          </button>
+        </div>
+        <SettingsMenu />
+      </>
+    );
+  }
 
   return (
     <>
@@ -131,7 +150,7 @@ function Drawer() {
     <>
       <div className="sidebar-scrim" onClick={closeDrawer} />
       <aside ref={box} id="sidebar-drawer" className="sidebar drawer" aria-label="Sidebar">
-        <SidebarBody foot />
+        <SidebarBody foot takeOver />
       </aside>
     </>
   );
@@ -145,11 +164,13 @@ export default function Sidebar({ win }: { win?: WindowActions }) {
     // A window that grew past 900 px has no drawer to leave open.
     if (!narrow && s.sidebarDrawer) closeDrawer();
   }, [narrow, s.sidebarDrawer]);
-  const rail = narrow || s.sidebarCollapsed;
+  useSettingsEscape();
+  // Settings open the menu: a collapsed sidebar is shown open while they are shown (from 900 px; below it the rail and the drawer stay).
+  const rail = narrow || (s.sidebarCollapsed && s.view !== "settings");
   return (
     <>
       <aside id="sidebar" className={`sidebar inline${rail ? " rail" : ""}${narrow ? " narrow" : ""}`} aria-label="Sidebar">
-        <SidebarBody rail={rail} foot bar win={win} />
+        <SidebarBody rail={rail} foot bar win={win} takeOver />
       </aside>
       {narrow && s.sidebarDrawer && <Drawer />}
     </>

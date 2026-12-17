@@ -5275,3 +5275,21 @@ Security work. Eight commits on `v0.0.3` (the first fixes a test that failed whi
   layout, by voice on a real session, the UI against the owner's daemon. The working folder of a matched call is free; a
   program that reads its own configuration from it (git) can be made to run something by a file the agent wrote (spec section
   11).
+
+### Session 2026-12-05, night (v0.0.3: settings take over the sidebar, pages fit, warnings, the close button; `specs/ui-settings.md` section 22)
+
+Seven commits on `v0.0.3`, web only, no daemon change.
+
+- **The swap**: `Sidebar.tsx` draws `SettingsMenu` (the old menu column of `SettingsPage`) with a Back button in the sidebar while the view is Settings; `settingsMode.ts`
+  remembers the last other view (Back goes there, the chat for a window opened on a Settings address) and handles Escape. From 900 px a collapsed sidebar is shown open
+  while Settings are shown; below it the rail stays, the drawer carries the menu and Back, and the page keeps its select.
+- **The yellow warning, the cause**: an `error` toast has the amber `--signal` edge; the stack was `position: fixed`, as wide as the window up to 360 px and without a
+  height limit. At 360 px one long notice covered the sidebar's toggle and New session, several covered everything (found by reproducing at 360x640, 500x400, 800x300).
+  Now: at most 45 % of the window high and scrolling inside itself, the 48 px rail free, two lines per notice in a window under 520 px high; the amber bars in the flow
+  (`.ul`, `.mcp-warning`, `.banner` and the like) share one bounded rule in `shell.css`.
+- **The pages**: three pages did not fit at 360 px, with three shared causes: a `1fr` grid column (`.pv-field`, models) with no `minmax(0, ...)`, long `code` in a hint
+  with no wrap, and the tools table's fixed column widths (296 px of 312). Fixed in `windows.css`, `shell.css` and `settings-shell.css`. The page header is bounded (35 % of the window).
+- **The close button** is the call "Hide to tray" makes (`POST /api/ui/window {mode: "hidden"}`), in a strip at the top right of the page, `?app` only. Decision: no new
+  route; with the default settings the browser ends at once (the same result as the system frame's cross), with `windowKeepWarm` the window is only minimized.
+- **Tests**: new `scripts/test-settings-layout-web.py`; `test-shell-web.py` leaves Settings through Back (`click_nav`) and, in the drawer case, through the rail's button.
+  Not verified: the owner's real main window, KWin, a real long warning, the button's effect on a real browser process.

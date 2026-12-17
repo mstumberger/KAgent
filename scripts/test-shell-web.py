@@ -35,7 +35,11 @@ async def go_to(page, path):
 
 
 async def click_nav(page, label):
-    """A real click (the browser skips the history entries a page makes without a user gesture, so a test needs one)."""
+    """A real click (the browser skips the history entries a page makes without a user gesture, so a test needs one).
+    While Settings are open the sidebar shows their menu: Back (a real click too, the view before Settings opens) comes first."""
+    if await page.js("!!document.querySelector('.sb-back')"):
+        await real_click(page, ".sb-back")
+        await page.until("!!document.querySelector('.sb-nav-item')", "the sidebar after Back")
     await page.js(f"window.__nav = [...document.querySelectorAll('.sb-nav-item')].find(b => b.textContent.trim().startsWith({json.dumps(label)})); 0")
     r = await page.js("(() => { const r = window.__nav.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()")
     await page.send("Input.dispatchMouseEvent", type="mousePressed", x=r[0], y=r[1], button="left", clickCount=1)
@@ -101,11 +105,13 @@ async def router(env, results, theme):
     results[f"{t}: a reload opens the same place"] = await where(page) == "/settings/tools" and await page.js("document.querySelector('.settings-nav-item.active').textContent.trim().startsWith('Tools')")
     await click_nav(page, "Alerts")
     await page.until(f"{PATH} === '/alerts'", "alerts before a reload")
+    # Alerts was reached through Back from Settings (the sidebar shows the menu while they are open), so the place before it is the chat.
+    before = await back_forward_state(page)
     await page.send("Page.reload")
     await page.until("!!document.querySelector('#nav-back')", "the page after the reload")
     await asyncio.sleep(0.3)
     st = await back_forward_state(page)
-    results[f"{t}: a reload keeps the Back button's stack"] = st["back"] and st["backTitle"] == "Back to Settings: Tools"
+    results[f"{t}: a reload keeps the Back button's stack"] = st["back"] and before["back"] and st["backTitle"] == before["backTitle"] and st["backTitle"].startswith("Back to ")
     # Old links: the fragment is read once, turned into a path, and the token leaves the address.
     await env.open(theme, hash="&view=settings&section=desktop", **DATA)
     await page.until("!!document.querySelector('.settings-nav-item.active')", "the settings page")
@@ -197,9 +203,8 @@ async def router(env, results, theme):
     await page.js("document.querySelector('[data-scroll-root=page]').scrollTop = 300")
     await page.until("document.querySelector('[data-scroll-root=page]').scrollTop === 300", "scrolled")
     await asyncio.sleep(0.3)
-    await page.js("document.querySelector('#sidebar-toggle').click()")
-    await page.until("!!document.querySelector('aside.drawer')", "the drawer")
-    await click_nav(page, "Tasks")
+    # The drawer carries the settings menu while Settings are open (ui-settings.md section 22): the rail's own button leaves them.
+    await real_click(page, "aside#sidebar.rail .sb-nav-item[aria-label=Tasks]")
     await page.until(f"{PATH} === '/tasks'", "tasks")
     await page.click("#nav-back")
     await page.until(f"{PATH} === '/settings/general'", "back to the page")
