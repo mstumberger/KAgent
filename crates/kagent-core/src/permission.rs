@@ -129,6 +129,11 @@ impl PermissionEngine {
         }
     }
 
+    /// Whether an allowance of this conversation covers the call.
+    fn session_covers(&self, session_id: &str, tool: &str, call: &CallAssessment) -> bool {
+        !session_id.is_empty() && self.session_rules.read().unwrap().get(session_id).is_some_and(|rules| rules.iter().any(|r| r.tool == tool && call.rule_key.starts_with(&r.prefix)))
+    }
+
     /// Put `session_id` in or out of plan mode for `evaluate`: the agent does this with
     /// the session's `planning` flag.
     pub fn set_planning(&self, session_id: &str, planning: bool) {
@@ -201,8 +206,10 @@ impl PermissionEngine {
             return Decision::Ask { reason: "a call from an outside agent (MCP) always asks".into() };
         }
         let voice_asks = origin.is_remote() && call.always_ask;
-        // A call that asks the first time asks every time from voice, whatever was allowed in the chat.
-        if origin.is_remote() && call.ask_first && !call.always_ask {
+        // A call that asks the first time asks every time from voice, whatever was allowed in the chat. One that only reads
+        // (`research`) asks once by voice: this conversation's allowance covers the later ones (never a remembered rule, never Telegram).
+        let covered = origin == Origin::Voice && call.research && self.session_covers(session_id, tool, call);
+        if origin.is_remote() && call.ask_first && !call.always_ask && !covered {
             return Decision::Ask { reason: if origin == Origin::Telegram { "from Telegram this call always asks" } else { "from voice this call always asks" }.into() };
         }
         if let Some(id) = listed.filter(|_| tool == "shell" && matches!(origin, Origin::Chat | Origin::Voice)) {

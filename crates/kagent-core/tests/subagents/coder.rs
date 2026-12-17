@@ -193,6 +193,10 @@ async fn a_subagent_cannot_start_a_coder_and_plan_mode_refuses_it() {
     assert!(err.contains("a subagent cannot start a coder run"), "{err}");
     r.agent.set_planning(&r.session, true).await.unwrap();
     assert!(r.agent.start_coder(req(&r.session, "in plan mode")).await.unwrap_err().to_string().contains("plan mode researches only"));
+    // A plan profile reads and answers: it is research, so plan mode starts it; one that skips the tool's checks is not.
+    let plan = CoderProfile { name: "claude-plan".into(), mode: CoderMode::Plan, ..profile() };
+    assert!(r.agent.start_coder(CoderRequest { profile: CoderProfile { skip_permissions: true, ..plan.clone() }, ..req(&r.session, "a plan that skips") }).await.is_err());
+    assert!(r.agent.start_coder(CoderRequest { profile: plan, ..req(&r.session, "a plan run in plan mode") }).await.is_ok(), "a plan profile is research");
     // Every other limit of a job, as agent_run has it.
     r.agent.set_planning(&r.session, false).await.unwrap();
     assert!(r.agent.start_coder(req(&r.session, "")).await.is_err());
@@ -268,7 +272,8 @@ async fn the_tool_starts_a_run_through_the_launcher_and_answers_its_id() {
     assert_eq!(status, kagent_core::protocol::ToolCallStatus::Ok, "{out}");
     let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!((answer["status"].as_str(), answer["profile"].as_str(), answer["title"].as_str()), (Some("running"), Some("claude-edit"), Some("add a test")));
-    assert_eq!(*fake.asked.lock().unwrap(), vec![(String::new(), Some(PathBuf::from("/tmp")))], "without a project the folder of the conversation is asked for");
+    // Asked twice: before the card (a dead end costs no approval) and again when the run starts.
+    assert_eq!(*fake.asked.lock().unwrap(), vec![(String::new(), Some(PathBuf::from("/tmp"))); 2], "without a project the folder of the conversation is asked for");
     let job = fake.started.lock().unwrap().remove(0);
     // The coder's job is the same brief (agent-loop.md F.2), then the rules of a coder.
     assert!(job.text.contains("Your job:\nGoal: write\nit\n\nWhat is already known: nothing stated.\n\nWhat done means (each line is checkable):\n- it is done\n"), "the prompt's lines joined: {}", job.text);
@@ -315,6 +320,16 @@ async fn background_false_waits_for_the_report_and_a_subagent_and_plan_mode_have
     r.agent.set_planning(&r.session, true).await.unwrap();
     let (denied, status) = run_tool(&r, &r.session, "coder_run", json!({"done_when": ["it is done"], "description": "x", "prompt": "y"})).await;
     assert_eq!(status, kagent_core::protocol::ToolCallStatus::Denied, "{denied}");
+}
+
+/// coders.md section 4: a profile that does not exist is answered before anyone is asked, so a dead end costs no approval.
+#[tokio::test]
+async fn a_call_with_an_unknown_profile_is_refused_before_the_card() {
+    let (r, fake) = full_rig(&[("parent", vec![])]).await;
+    let (out, status) = run_tool(&r, &r.session, "coder_run", json!({"done_when": ["it is done"], "description": "x", "prompt": "y", "profile": "claudeplan"})).await;
+    assert_eq!(status, kagent_core::protocol::ToolCallStatus::Denied, "{out}");
+    assert!(out.contains("unknown profile 'claudeplan'") && out.contains("claude-edit"), "{out}");
+    assert!(fake.started.lock().unwrap().is_empty());
 }
 
 /// agent-loop.md F.1: a coder run is briefed like a subagent, and a brief without what done means starts nothing.

@@ -390,7 +390,7 @@ section 23). `coder_run` is among the tools a subagent does not have (`ORCHESTRA
   voice needs the explicit phrase. Read-only mode refuses every profile, and plan mode
   refuses the call (it is not research; the open question of `agents.md` section 2
   stands for coders too).
-- Result: `{agentId, status, title, profile}`. With `background: false` the call waits
+- Result: `{agentId, status, title, profile}`, and `next` for a plan profile (below). With `background: false` the call waits
   up to 120 seconds and then answers the report, or the same object with a `note` (as
   `agent_run` answers).
 - Errors the model can fix (no child is made): the description or the prompt is missing
@@ -408,6 +408,36 @@ section 23). `coder_run` is among the tools a subagent does not have (`ORCHESTRA
   system prompt, or a pointer in the description of `agent_run`, is added only if the
   replays show that the description alone is not enough, and only if `agent_run` keeps
   its 12 of 12.
+- **Plan with a coder, build with a coder** (2026-12-06, from the owner's session of that day: "research the
+  new features and write a changelog" went to a local `explore` subagent because the description sent research
+  to `agent_run`; it ended at its 25 requests with nothing. After the owner's "I said use Claude Code" a
+  `claude-plan` run answered in 61 s, and the chat model then entered its own plan mode and began to carry the
+  plan out with `shell`). What changed:
+  - The description: a job about the code, the history or the docs of a project is a coder's (finding out
+    how it works or what was built, a plan, a change, a review, the project's docs), not the model's own
+    with `shell` or the file tools and not `agent_run`'s; `-plan` first, the owner hears the plan, then
+    `-edit` with the plan in `known`. Only research outside a project stays with `agent_run`.
+  - The system prompt has one working rule while `coder_run` is offered (`kagentd/src/prompt.rs`,
+    `CODER_RULE`): the same two steps, Claude Code unless the owner names another tool, the project named
+    in the call. It is guidance (which tool gets a job cannot be checked by code); every run still asks
+    its card. The description of `agent_run` is not touched.
+  - The result of a call with a plan profile has a `next` line (`tools/coders.rs`, `next_step`): the run
+    changes nothing, the owner hears the plan, and the `<tool>-edit` profile carries it out, not the caller.
+  - Hint words added: `codebase`, `source code`, `repository`, `changelog`.
+  - Not verified: no raw replay with the local model was run for the new wording (the bar above).
+- **A plan profile is research** (owner's decisions of 2026-12-06; they replace the sentences above where they
+  differ). The assessment of a call with a plan profile that does not skip the tool's checks carries `research`
+  (`CallAssessment`); every other profile does not.
+  - Plan mode lets such a call through to its card (`plan::plan_denial`), and `start_coder` starts it in a
+    planning session. An edit profile, an unknown one and one that skips the checks stay refused there.
+  - By voice it asks once: the owner's spoken yes to a `research` call is this conversation's allowance for
+    that profile and project (`Agent` in `calls.rs`), and the engine lets the next one through when that
+    allowance covers it. A remembered rule never covers it, another project or profile asks again, and
+    Telegram, an outside agent, an edit profile and a destructive job ask every time as before.
+  - A profile that is not known, or a project that does not resolve (no name given and the conversation has no
+    folder, an unknown name, a never-allowed folder), is answered in `precheck`, before any card: the owner is
+    not asked to approve a call that cannot start.
+  - Not verified: the spoken yes that becomes the allowance has no test of its own (the engine's side has).
 
 ## 5. Settings and the page
 

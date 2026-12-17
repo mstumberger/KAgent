@@ -54,7 +54,7 @@ pub const PLAN_PROMPT: &str = "\nPLAN MODE is on for this conversation: nothing 
 /// step: the denial for a call that is not research in a planning session, `None` when the
 /// call goes on to the other steps. A read-only call is always research.
 pub fn plan_denial(planning: bool, tool: &str, call: &CallAssessment) -> Option<&'static str> {
-    (planning && !call.read_only && !PLAN_ALLOWED.contains(&tool)).then_some(PLAN_DENIED)
+    (planning && !call.read_only && !call.research && !PLAN_ALLOWED.contains(&tool)).then_some(PLAN_DENIED)
 }
 
 /// The block of an approved plan (plan-todo.md section 2), in every later request of the
