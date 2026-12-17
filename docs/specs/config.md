@@ -704,6 +704,12 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 - Audit: kind `agent` (a request to `/api/agent/*`: `{token, tokenId, route, status}`, session `agent:<token id>`); the `toolCall` record of a call of an outside agent has
   `origin: "agent"` and `originDetail: <the token's name>`; the answer to a proposal's card is an `approval` record with `proposalId`, `token` and `via`.
 - The change journal: a change made through a token has `sessionId: "agent:<token id>"`; `GET /api/agent/changes` filters by it.
+- `settings.agents` also holds the rules of KAgent's own subagents (`agents.md` section 2a, plan T8), protected like `allow` (the
+  whole key is protected: the agent can never move its own children to another model or silence the report of a quiet one):
+  `workerModel` (a model ref, empty by default: a child then runs on its conversation's model; when set it must be a model the
+  providers know, a chat model, not locked and not a live voice model, checked as `PUT /api/settings` arrives) and
+  `silentMinutes` (1 to 120, default 10: a running subagent that made no model request and no tool call for that long is reported
+  to its parent once).
 
 ## 22. The model library (v0.0.3, `local-models.md` sections 8 to 14)
 

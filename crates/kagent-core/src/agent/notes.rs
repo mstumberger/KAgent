@@ -44,6 +44,8 @@ pub enum NoteKind {
     Clock,
     /// The files the work still names, read again right after a summary (compaction.md section 9).
     Restore,
+    /// A running subagent of this session did nothing for `agents.silentMinutes` (agents.md section 2a); keyed by the child's id.
+    Silent,
 }
 
 impl NoteKind {
@@ -91,7 +93,7 @@ impl Notes {
     pub fn push(&self, session: &str, kind: NoteKind, key: &str, text: String) {
         let mut all = self.sessions.lock().unwrap();
         let s = all.entry(session.to_string()).or_default();
-        if matches!(kind, NoteKind::File | NoteKind::Todo | NoteKind::Brain | NoteKind::Task | NoteKind::Clash | NoteKind::Clock | NoteKind::Restore) {
+        if matches!(kind, NoteKind::File | NoteKind::Todo | NoteKind::Brain | NoteKind::Task | NoteKind::Clash | NoteKind::Clock | NoteKind::Restore | NoteKind::Silent) {
             s.pending.retain(|n| !(n.kind == kind && n.key == key));
         }
         let queued_at = s.request;
@@ -236,6 +238,11 @@ pub fn file_changed(path: &str) -> String {
 /// five times by three writers, and the earlier versions were lost.
 pub fn clash(title: &str, id: &str, path: &str) -> String {
     format!("A running subagent \"{title}\" (agent {id}) touched {path} too: its version may replace yours, or yours its. Wait for it with agent_wait, or stop it with agent_stop, before you read or change that file again.")
+}
+
+/// The note of a silent subagent (agents.md section 2a): it informs, and names the three things the parent can do.
+pub fn silent(title: &str, id: &str, minutes: i64) -> String {
+    format!("Subagent \"{title}\" (agent {id}) has done nothing for {minutes} minutes: wait for it with agent_wait, tell it something with agent_tell, or stop it with agent_stop.")
 }
 
 #[cfg(test)]

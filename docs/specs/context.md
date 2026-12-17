@@ -233,8 +233,9 @@ Switch: `compaction.repeatNote` (default on).
   tool call in it is dropped); the turn then ends failed with "stopped after N model requests (max iterations)". A subagent's report
   is that answer, with the error. Before, the parent got the last half-sentence ("Now creating the KickEngine...") and the owner of a
   chat turn got no answer at all.
-- **A child works with the conversation's model.** A job whose call and profile name no model runs on the model the parent
-  conversation chose (`SessionMeta.model`), else the chat model, as before. The child's session still has no choice of its own
+- **A child works with the worker model** (replaced 2026-12-12, `agents.md` section 2a, plan T8): the conversation's model plans and
+  briefs; a job whose call and profile name no model runs on `agents.workerModel` when it is set, and on the conversation's model
+  only while that setting is empty or when the job is marked `strong`. The child's session still has no choice of its own
   (`picker.md` section 4.2). A workflow worker keeps its role's model.
 - **The shell says how long it may wait.** `shell`'s schema has `timeout_ms` (default 30,000, at most 120,000; the loop always read
   it), and its description sends a wait for a background task to `task_output` with `wait_sec` instead of `sleep`: every `sleep 30`

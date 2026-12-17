@@ -236,7 +236,7 @@ async def profile(env, results, theme, w, h):
     await page.until("[...document.querySelectorAll('button')].some(b => b.textContent.includes('New profile'))", "the profiles list")
     await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.includes('New profile')).click()")
     await page.until("!!document.querySelector('.mc-trigger[aria-label=\"Profile model\"]')", "the profile form")
-    results[f"{t}: the profile form's model is a chooser field with 'The chat model' as the empty value"] = await page.js("document.querySelector('.mc-trigger[aria-label=\"Profile model\"]').textContent.includes('The chat model')")
+    results[f"{t}: the profile form's model is a chooser field with 'The worker model' as the empty value"] = await page.js("document.querySelector('.mc-trigger[aria-label=\"Profile model\"]').textContent.includes('The worker model')")
     await page.js("document.querySelector('.mc-trigger[aria-label=\"Profile model\"]').click()")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the profile chooser")
     await page.js("document.querySelector('.mc-provider[data-provider=ollama]').click()")

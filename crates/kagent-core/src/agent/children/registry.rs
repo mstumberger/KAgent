@@ -12,6 +12,13 @@ use tokio::sync::watch;
 use super::*;
 use crate::tool::CallAssessment;
 
+mod external;
+#[cfg(test)]
+mod tests;
+mod watch_state;
+
+pub(super) use watch_state::Watch;
+
 /// Tools a subagent does not have: it cannot start or manage subagents (the depth limit).
 const ORCHESTRATION: [&str; 10] = ["coder_run", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer"];
 
@@ -52,6 +59,10 @@ pub(super) struct Job {
     pub(super) text: Option<String>,
     /// The job's text asks for the fixed shape of "What to return": its answer is parsed (agent-loop.md F.3).
     pub(super) fixed_return: bool,
+    /// The shape is a subagent's: the answer has "Decisions taken" (plan T8).
+    pub(super) decisions: bool,
+    /// A subagent of `agent_run`: its silence is reported to its parent (agents.md section 2a). Not a workflow worker, not a coder.
+    pub(super) watched: bool,
 }
 
 pub(super) struct Child {
@@ -67,6 +78,7 @@ pub(super) struct Child {
     pub(super) interrupted: bool,
     /// A coder run waiting for its slot, or ready to start: what the launcher gets.
     pub(super) coder: Option<CoderJob>,
+    pub(super) watch: Watch,
 }
 
 /// The summary of a call without the name of the job `named` put in front of it.
@@ -94,13 +106,14 @@ pub(crate) struct Children {
     model_window: Mutex<Option<ModelWindow>>,
     usable_models: Mutex<Option<UsableModels>>,
     launcher: Mutex<Option<Arc<dyn CoderLauncher>>>,
+    rules: Mutex<WorkerRules>,
 }
 
 impl Default for Children {
     /// Four slots, as `subagents.maxConcurrent` defaults (config.md section 11): the
     /// daemon sets what the owner chose.
     fn default() -> Self {
-        Self { inner: Mutex::new(Inner { max: DEFAULT_MAX_CHILDREN, ..Default::default() }), model_window: Mutex::new(None), usable_models: Mutex::new(None), launcher: Mutex::new(None) }
+        Self { inner: Mutex::new(Inner { max: DEFAULT_MAX_CHILDREN, ..Default::default() }), model_window: Mutex::new(None), usable_models: Mutex::new(None), launcher: Mutex::new(None), rules: Mutex::new(WorkerRules::default()) }
     }
 }
 
@@ -134,6 +147,15 @@ impl Children {
 
     pub(crate) fn usable_models(&self) -> Option<UsableModels> {
         self.usable_models.lock().unwrap().clone()
+    }
+
+    /// The owner's rules of `settings.agents` (agents.md section 2a).
+    pub(super) fn set_rules(&self, rules: WorkerRules) {
+        *self.rules.lock().unwrap() = rules;
+    }
+
+    pub(super) fn rules(&self) -> WorkerRules {
+        self.rules.lock().unwrap().clone()
     }
 
     pub(super) fn set_launcher(&self, launcher: Arc<dyn CoderLauncher>) {
@@ -231,6 +253,7 @@ impl Children {
         child.view.started_at = None;
         child.view.ended_at = None;
         child.job.text = Some(text);
+        child.watch = Watch::default();
         child.end = watch::channel(None).0;
         child.interrupted = false;
         if run_now {
@@ -271,6 +294,7 @@ impl Children {
         let mut inner = self.lock();
         let child = inner.children.get_mut(id)?;
         child.view.started_at = Some(Utc::now());
+        child.watch.active_at = child.view.started_at;
         child.started = Some(Instant::now());
         Some(child.view.clone())
     }
@@ -289,7 +313,8 @@ impl Children {
             }
             let was_running = child.view.status == ChildStatus::Running;
             let seconds = child.started.map_or(0, |started| started.elapsed().as_secs());
-            let returned = (child.job.fixed_return && !output.trim().is_empty()).then(|| super::brief::Returned::parse(&output));
+            let parse = if child.job.decisions { super::brief::Returned::parse_subagent } else { super::brief::Returned::parse };
+            let returned = (child.job.fixed_return && !output.trim().is_empty()).then(|| parse(&output));
             let end = End { status, seconds, output, error, detail, returned };
             child.view.status = status;
             child.view.ended_at = Some(Utc::now());
@@ -365,6 +390,7 @@ impl Children {
         let child = inner.children.get_mut(session)?;
         let summary = plain(&child.view.title, summary);
         child.view.last_action = Some(live::LastAction { tool: name.into(), summary, status: live::ActionStatus::Running, at: Utc::now() });
+        child.watch = Watch { active_at: Some(Utc::now()), noted: false, ran_on: child.watch.ran_on.take() };
         if let Some((path, changed)) = live::touched(name, input) {
             live::add_touch(&mut child.view.files, path, changed);
         }
@@ -426,111 +452,12 @@ impl Children {
         let child = inner.children.get_mut(session)?;
         let summary = plain(&child.view.title, summary);
         let now = live::ActionStatus::of(status);
+        child.watch = Watch { active_at: Some(Utc::now()), noted: false, ran_on: child.watch.ran_on.take() };
         match child.view.last_action.as_mut() {
             Some(a) if a.tool == name && a.status == live::ActionStatus::Running => a.status = now,
             _ => child.view.last_action = Some(live::LastAction { tool: name.into(), summary, status: now, at: Utc::now() }),
         }
         child.last_emit = Some(Instant::now());
         Some((child.parent.clone(), child.view.clone()))
-    }
-}
-
-/// What a coder's stream tells the card (`Agent::coder_call`, `coder_said`): the call it started or ended, and what it wrote.
-impl Children {
-    /// A call of the coder started (`status` `None`) or ended (`Some`): its last action and files. The child to announce, at
-    /// most every `PROGRESS_EVERY`, and always at the end of a call.
-    pub(crate) fn note_external(&self, id: &str, tool: &str, summary: &str, touched: Option<(String, bool)>, status: Option<live::ActionStatus>) -> Option<(String, ChildView)> {
-        let mut inner = self.lock();
-        let child = inner.children.get_mut(id)?;
-        if child.view.status != ChildStatus::Running {
-            return None;
-        }
-        child.view.last_action = Some(live::LastAction { tool: tool.into(), summary: summary.into(), status: status.unwrap_or(live::ActionStatus::Running), at: Utc::now() });
-        if let Some((path, changed)) = touched {
-            live::add_touch(&mut child.view.files, path, changed);
-        }
-        if status.is_none() && child.last_emit.is_some_and(|at| at.elapsed() < PROGRESS_EVERY) {
-            return None;
-        }
-        child.last_emit = Some(Instant::now());
-        Some((child.parent.clone(), child.view.clone()))
-    }
-
-    /// A line the coder wrote: the tail of its card.
-    pub(crate) fn push_tail(&self, id: &str, text: &str) -> Option<(String, ChildView)> {
-        let mut inner = self.lock();
-        let child = inner.children.get_mut(id)?;
-        if child.view.status != ChildStatus::Running {
-            return None;
-        }
-        let line = cut(text.trim(), live::MAX_TAIL_LINE).replace('\n', " ");
-        if line.is_empty() {
-            return None;
-        }
-        child.view.tail.push(line);
-        let extra = child.view.tail.len().saturating_sub(live::MAX_TAIL);
-        child.view.tail.drain(..extra);
-        child.last_emit = Some(Instant::now());
-        Some((child.parent.clone(), child.view.clone()))
-    }
-}
-
-#[cfg(test)]
-mod clash_tests {
-    use super::*;
-
-    fn child(parent: &str, id: &str, title: &str, status: ChildStatus) -> Child {
-        Child {
-            parent: parent.into(),
-            view: ChildView::new(id.into(), title.into(), "general".into(), status),
-            job: Job { model_ref: String::new(), max_iterations: 3, block: String::new(), text: None, fixed_return: false },
-            started: None,
-            end: watch::channel(None).0,
-            last_emit: None,
-            interrupted: false,
-            coder: None,
-        }
-    }
-
-    #[test]
-    fn a_running_child_that_touched_a_file_is_a_clash_for_its_parent() {
-        let c = Children::default();
-        let mut one = child("p", "c1", "job-a", ChildStatus::Running);
-        one.view.files.push(live::TouchedFile { path: "/w/a.cpp".into(), changed: true });
-        c.insert(one);
-        c.insert(child("p", "c2", "job-b", ChildStatus::Queued));
-        assert_eq!(c.clash("p", "/w/a.cpp"), Some(("job-a".into(), "c1".into())), "context.md section 5: the parent is told before it writes over the child");
-        assert_eq!(c.clash("p", "/w/b.cpp"), None);
-        assert_eq!(c.clash("q", "/w/a.cpp"), None, "only a child of that session");
-        c.finish("c1", ChildStatus::Done, None, "done".into());
-        assert_eq!(c.clash("p", "/w/a.cpp"), None, "a child that ended is no writer anymore");
-    }
-}
-
-#[cfg(test)]
-mod mcp_tests {
-    use super::Restriction;
-
-    #[test]
-    fn a_subagent_has_the_tools_of_an_mcp_server_only_when_its_groups_name_the_server() {
-        let free = Restriction { groups: None, read_only: false, child: true, worker: false, planner: false, answer_schema: None };
-        assert!(free.allows("system_info") && !free.allows("mcp__files__read"), "no group list: every enabled built-in group, no server");
-        let named = Restriction { groups: Some(vec!["mcp__files".into()]), ..free };
-        assert!(named.allows("mcp__files__read") && !named.allows("mcp__other__read") && !named.allows("system_info"));
-    }
-
-    #[test]
-    fn the_code_graph_is_in_a_profile_without_groups_and_in_one_that_names_it() {
-        let free = Restriction { groups: None, read_only: true, child: true, worker: false, planner: false, answer_schema: None };
-        assert!(free.allows("mcp__code-graph__query_graph"), "explore and general have it (the session's project decides the rest)");
-        assert!(!free.allows("mcp__code-graphs__query_graph") && !free.allows("mcp__code-graph"), "only the group itself");
-        let named = Restriction { groups: Some(vec!["files".into()]), ..free.clone() };
-        assert!(!named.allows("mcp__code-graph__query_graph"), "a group list without it");
-        let with = Restriction { groups: Some(vec![kagent_core_group()]), ..free };
-        assert!(with.allows("mcp__code-graph__get_minimal_context"));
-    }
-
-    fn kagent_core_group() -> String {
-        crate::tools::CODE_GRAPH_GROUP.to_string()
     }
 }

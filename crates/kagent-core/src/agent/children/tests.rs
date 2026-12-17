@@ -17,22 +17,41 @@ fn the_block_names_the_job_the_limits_and_the_profile_prompt() {
     // agents.md section 2: the sentence, then the profile `prompt`.
     let mut profile = Profile::general();
     profile.prompt = "  Extra system prompt text.\n".into();
-    let block = subagent_block("Check what uses the disk.", &profile);
+    let block = subagent_block("Check what uses the disk.", &profile, false);
     assert!(block.starts_with("\nYou are a subagent. Check what uses the disk. End with a complete final answer: it is returned to the agent that started you.\n"), "{block}");
     assert!(block.ends_with("\nExtra system prompt text.\n"), "the profile prompt is the last part: {block}");
     assert!(!block.contains("tool groups"), "every group: nothing to say");
 
     // A profile with groups is told them; `explore` is told it is read-only.
     profile.tool_groups = vec!["files".into(), "system".into()];
-    let block = subagent_block("Look around", &profile);
+    let block = subagent_block("Look around", &profile, false);
     assert!(block.contains("Your tool groups are only: files, system. Tools outside them are refused.\n"), "{block}");
-    let block = subagent_block("Look around", &Profile::explore());
+    let block = subagent_block("Look around", &Profile::explore(), false);
     assert!(block.contains("You are read-only: every call that would change something is refused."), "{block}");
     assert_eq!(
-        subagent_block("one-line job", &Profile::general()),
+        subagent_block("one-line job", &Profile::general(), false),
         format!("\nYou are a subagent. one-line job. End with a complete final answer: it is returned to the agent that started you.\n{STEER_RULE}\nYou can make at most 25 model requests for this job: write your final answer before you run out.\n"),
         "the line about the owner's corrections is in every block (steering.md section 3), and the job's real limit (context.md section 5)"
     );
+}
+
+#[test]
+fn a_building_job_has_the_owners_paragraph_and_a_read_only_one_does_not() {
+    // plan T8 (agent-loop.md F.4a): the paragraph stands before the profile's own prompt.
+    let mut profile = Profile::general();
+    profile.prompt = "Be brief.".into();
+    let block = subagent_block("Fix it", &profile, true);
+    assert!(block.contains(&format!("{BUILD_RULES}\n\nBe brief.\n")), "{block}");
+    for part in ["write the 3 to 8 questions you need answered and answer each from the files", "fixed at most 3 times, then reported with the exact error and 2 or 3 options", "never silenced: no skipped or loosened test", "Run only the checks of your brief", "End with the report of the brief"] {
+        assert!(BUILD_RULES.contains(part), "{part}");
+    }
+    assert!(!subagent_block("Fix it", &profile, false).contains(BUILD_RULES));
+    // Which profiles build: may change files.
+    assert!(Profile::general().builds() && !Profile::explore().builds());
+    let with = |groups: &[&str]| Profile { tool_groups: groups.iter().map(|g| g.to_string()).collect(), ..Profile::general() };
+    assert!(with(&["files"]).builds() && with(&["system", "shell"]).builds(), "files or shell can change files");
+    assert!(!with(&["system", "web"]).builds(), "groups that cannot change files");
+    assert!(!Profile { read_only: true, ..with(&["files"]) }.builds(), "read-only never builds");
 }
 
 #[test]

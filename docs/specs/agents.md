@@ -49,9 +49,9 @@ prompt: |
   `parent` = the calling session, title = `description`. It answers an error and makes
   no session when `model` is not a ref (`<providerId>::<modelId>`) or is unknown to
   the providers.
-- The model: the one the call names, else the profile's, else the model the parent conversation chose when it can answer (else the
-  chat model; context.md section 5). The child session still has no choice of its own (`picker.md` section 4.2). A workflow worker
-  keeps its role's model.
+- The model (section 2a): the one the call names, else the profile's, else `agents.workerModel` when it is set, else the model the
+  parent conversation chose when it can answer (else the chat model; context.md section 5). The child session still has no choice of
+  its own (`picker.md` section 4.2). A workflow worker keeps its role's model.
 - `budget_calls` of the brief is the job's request limit: `budget_calls + 1`, within 1..=80; without it the profile's
   `maxIterations`. The subagent block states the limit, and at it the loop makes one more request with no tools that writes the
   answer (context.md section 5): a child stopped at its limit reports that answer plus the limit's error, not half a sentence.
@@ -80,7 +80,37 @@ prompt: |
   also gets the plan restriction (`plan-todo.md` section 2).
 - The system prompt has one working rule about subagents while `agent_run` is offered
   (`kagentd/src/prompt.rs`, `SUBAGENT_RULE`): delegate long research or several
-  independent jobs, `explore` for read-only research, only `explore` in plan mode.
+  independent jobs, `explore` for read-only research, only `explore` in plan mode; you plan and brief, subagents do the
+  work; `strong` only for security, a migration or a protocol, with why; a building job gets its checks (section 2a).
+
+## 2a. The owner's orchestration rules (v0.0.3, plan T8)
+
+Why: a week of subagents on a weak model that were stopped with nothing, after which the parent redid their work on an expensive
+model. The owner works with coding agents by a fixed set of rules (`~/.claude/ORCHESTRATION.md`); KAgent's own subagents follow the
+parts of them that fit a daemon.
+
+- **The worker model.** `agents.workerModel` (config.md section 24a, a model ref, empty by default) is the model a child runs on when
+  neither the call nor the profile names one. The order is: the call's `model` > the profile's `model` > `agents.workerModel` when set >
+  the conversation's model (else the chat model). While the setting is empty a child takes the conversation's model as before, and
+  Settings -> Subagents says so in one line. A worker model the providers no longer know refuses the job before the child exists
+  ("the worker model ... (Settings -> Subagents) is not a model the providers know"); the job is never moved to the conversation's
+  model behind the owner's back. A workflow worker keeps its role's model; a coder run is not a KAgent loop and has no model here.
+- **Marked for the strong model.** `agent_run {strong: true, why}` (`why` 1 to 200 characters; missing, empty or longer is `not_done`
+  with what is missing, and nothing starts). Such a child skips the worker model: it runs on the call's `model` or the profile's
+  when one is named, else on the conversation's model. The summary of the call (its card and its row) ends with
+  `(strong model: <why>)`. The spend guard covers it like any child (spend.md section 2.3).
+- **Building profiles.** A profile *builds* when it is not read-only and its tool groups are absent (every enabled group) or name
+  `files` or `shell` (`Profile::builds`). `general` builds, `explore` does not. A building job's brief must have `checks` (agent-loop.md
+  F.1); its subagent block has the fixed paragraph of agent-loop.md F.4a.
+- **A silent child.** When a running subagent has made no model request and no tool call for `agents.silentMinutes` (default 10,
+  1 to 120), its parent gets ONE daemon note (`NoteKind::Silent`, agent-loop.md C.2): "Subagent \"<title>\" (agent <id>) has done
+  nothing for N minutes: wait for it with agent_wait, tell it something with agent_tell, or stop it with agent_stop." One per child
+  per silence: a model request or a tool call of the child ends the silence, and a new silence gets a new note. It informs; it never
+  stops the child. The daemon checks every 30 s (`Agent::check_silent_children(now)`, the time passed in, so the tests never sleep).
+  A coder run and a workflow worker are not checked (the run engine has its own stall rule, workflows.md section 13).
+- **The report's end.** The note that reports a child's end gains one line when the spend guard has a cap and the child's model has a
+  price: `Spend left today: <x> of <cap> in this conversation, <y> of <cap> in all.` (only the caps that are set). Nothing when the
+  model has no price or is local.
 
 ## 3. Results
 
@@ -142,7 +172,9 @@ tool group, `maxIterations` outside 1..80 or a model the providers do not know),
   three of its subagents run or wait for a slot (a finished one is the card of the
   transcript, not the count).
 - Settings -> Subagents: the list (built-ins marked), an editor (name, description,
-  model, tool groups as chips, max iterations, prompt), max concurrent, Delete.
+  model, tool groups as chips, max iterations, prompt), max concurrent, Delete. Above the list (section 2a): the worker model
+  (the project's model chooser, with "none"), one line that says what a child runs on while it is empty ("Empty: a subagent runs on
+  the model of its conversation."), and the minutes after which a silent child is reported (1 to 120).
 
 ## 6a. Steering (v0.0.3, `steering.md`)
 
@@ -188,7 +220,8 @@ read-only whatever their profile says, and the read-only refusal does not apply 
 
 ## 11. The brief and the answer (v0.0.3)
 
-`agent_run` builds the job through `Brief` (goal, what is known with sources, what done means, constraints, what to return, budget;
-`agent-loop.md` F). `done_when` is needed: a call without it is `not_done` and starts nothing. The subagent ends with Result,
-Verified, Not verified and Open questions; the parent reads them as the parts of `End.returned` (`not stated` where a part is missing),
-and the raw text stays in `End.output`.
+`agent_run` builds the job through `Brief` (goal, out of scope, read first, what is known with sources, what done means, checks,
+constraints, what to return, budget; `agent-loop.md` F). `done_when` is needed: a call without it is `not_done` and starts nothing; a
+building profile's job also needs `checks` (section 2a). The subagent ends with Result, Verified, Not verified, Decisions taken and Open
+questions; the parent reads them as the parts of `End.returned` (`not stated` where a part is missing), and the raw text stays in
+`End.output`.
