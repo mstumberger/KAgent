@@ -177,6 +177,10 @@ impl PermissionEngine {
             return Decision::Ask { reason: "a call from an outside agent (MCP) always asks".into() };
         }
         let voice_asks = origin == Origin::Voice && call.always_ask;
+        // A call that asks the first time asks every time from voice, whatever was allowed in the chat.
+        if origin == Origin::Voice && call.ask_first && !call.always_ask {
+            return Decision::Ask { reason: "from voice this call always asks".into() };
+        }
         if mode == PermissionMode::Full && !call.privileged && ovr != Some(ToolOverride::Ask) && !voice_asks {
             return Decision::Allow { reason: "full control".into() };
         }
@@ -204,6 +208,9 @@ impl PermissionEngine {
                     .is_some_and(|rules| rules.iter().any(|r| r.tool == tool && call.rule_key.starts_with(&r.prefix))));
         if matched {
             return Decision::Allow { reason: "matched an always-allow rule".into() };
+        }
+        if call.ask_first && mode != PermissionMode::Full {
+            return Decision::Ask { reason: "asks the first time in a conversation".into() };
         }
         if mode == PermissionMode::Trusted {
             return Decision::Allow { reason: "trusted mode".into() };

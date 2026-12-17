@@ -14,6 +14,8 @@ use super::rig::*;
 
 #[derive(Default)]
 struct Fake {
+    asked: Mutex<Vec<(String, Option<PathBuf>)>>,
+    project_error: Mutex<Option<String>>,
     started: Mutex<Vec<CoderJob>>,
     stopped: Mutex<Vec<String>>,
     refuse_start: AtomicBool,
@@ -26,8 +28,12 @@ impl CoderLauncher for Fake {
     fn default_profile(&self) -> String {
         "claude-edit".into()
     }
-    fn resolve_project(&self, _: &str, _: Option<&std::path::Path>) -> Result<PathBuf, String> {
-        Ok("/tmp".into())
+    fn resolve_project(&self, wanted: &str, session: Option<&std::path::Path>) -> Result<PathBuf, String> {
+        self.asked.lock().unwrap().push((wanted.to_string(), session.map(PathBuf::from)));
+        match self.project_error.lock().unwrap().clone() {
+            Some(e) => Err(e),
+            None => Ok("/tmp".into()),
+        }
     }
     fn outside_projects(&self, _: &str) -> bool {
         false
@@ -243,4 +249,68 @@ async fn a_coder_run_can_be_seen_and_stopped_but_not_told_or_interrupted() {
         assert!(err.to_string().contains("a coding agent cannot be told something while it works"));
     }
     assert_eq!(r.agent.cancel_child(&r.session, &a.id).await, Ok(ChildStatus::Cancelled), "Stop works");
+}
+
+// ------------------------------------------------------------------ the tool `coder_run`
+
+async fn full_rig(scripts: &[(&str, Vec<Step>)]) -> (Rig, Arc<Fake>) {
+    let r = rig(scripts, PermissionMode::Full).await;
+    let fake = Arc::new(Fake::default());
+    r.agent.set_coder_launcher(fake.clone());
+    (r, fake)
+}
+
+#[tokio::test]
+async fn the_tool_starts_a_run_through_the_launcher_and_answers_its_id() {
+    let (r, fake) = full_rig(&[("parent", vec![])]).await;
+    r.agent.set_project(&r.session, Some("/tmp".into())).await.unwrap();
+    let (out, status) = run_tool(&r, &r.session, "coder_run", json!({"description": "add a test", "prompt": ["write", "it"]})).await;
+    assert_eq!(status, kagent_core::protocol::ToolCallStatus::Ok, "{out}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((answer["status"].as_str(), answer["profile"].as_str(), answer["title"].as_str()), (Some("running"), Some("claude-edit"), Some("add a test")));
+    assert_eq!(*fake.asked.lock().unwrap(), vec![(String::new(), Some(PathBuf::from("/tmp")))], "without a project the folder of the conversation is asked for");
+    let job = fake.started.lock().unwrap().remove(0);
+    assert!(job.text.contains("Your job:\nwrite\nit"), "the prompt's lines joined: {}", job.text);
+    assert_eq!(children(&r).len(), 1);
+}
+
+#[tokio::test]
+async fn the_tool_refuses_what_the_model_can_fix_and_starts_nothing() {
+    let (r, fake) = full_rig(&[("parent", vec![])]).await;
+    let (out, status) = run_tool(&r, &r.session, "coder_run", json!({"description": "x", "prompt": "y", "profile": "claude-full"})).await;
+    assert!(status != kagent_core::protocol::ToolCallStatus::Ok && out.contains("unknown profile 'claude-full': claude-edit"), "{out}");
+    *fake.project_error.lock().unwrap() = Some("no project 'nope': the projects are app".into());
+    let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"description": "x", "prompt": "y", "project": "nope"})).await;
+    assert!(out.contains("no project 'nope': the projects are app"), "{out}");
+    *fake.project_error.lock().unwrap() = None;
+    let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"description": "", "prompt": "y"})).await;
+    assert!(out.contains("description"), "{out}");
+    let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"prompt": "y"})).await;
+    assert!(out.contains("description: required"), "{out}");
+    assert!(children(&r).is_empty() && fake.started.lock().unwrap().is_empty(), "no child, no process");
+}
+
+#[tokio::test]
+async fn background_false_waits_for_the_report_and_a_subagent_and_plan_mode_have_no_such_call() {
+    let (r, fake) = full_rig(&[("parent", vec![say("noted")])]).await;
+    let agent = r.agent.clone();
+    let ender = tokio::spawn({
+        let fake = fake.clone();
+        async move {
+            until(10, "the process starts", || !fake.started.lock().unwrap().is_empty()).await;
+            let id = fake.started.lock().unwrap()[0].id.clone();
+            agent.coder_ended(&id, done("the report")).await;
+        }
+    });
+    let (out, _) = run_tool(&r, &r.session, "coder_run", json!({"description": "wait for it", "prompt": "p", "background": false})).await;
+    ender.await.unwrap();
+    assert!(out.starts_with("[Agent \"wait for it\" done in ") && out.contains("claude sonnet in tmp, 5 turns, $0.12") && out.contains("the report"), "{out}");
+    // A subagent is not offered the tool and its call is refused at execution (the depth limit).
+    let child = r.agent.start_child(ChildRequest { parent: r.session.clone(), description: "sub".into(), prompt: "p".into(), profile: Profile::general(), model: None, worker: false }).await.unwrap();
+    let (refused, status) = run_tool(&r, &child.id, "coder_run", json!({"description": "x", "prompt": "y"})).await;
+    assert!(status != kagent_core::protocol::ToolCallStatus::Ok && refused.contains("a subagent cannot start or manage subagents"), "{refused}");
+    // Plan mode: the engine refuses it before the tool runs (it is not research).
+    r.agent.set_planning(&r.session, true).await.unwrap();
+    let (denied, status) = run_tool(&r, &r.session, "coder_run", json!({"description": "x", "prompt": "y"})).await;
+    assert_eq!(status, kagent_core::protocol::ToolCallStatus::Denied, "{denied}");
 }

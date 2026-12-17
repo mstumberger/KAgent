@@ -38,7 +38,7 @@ async fn a_voice_turn_asks_for_an_always_ask_call_in_full_and_chat_does_not() {
 #[test]
 fn the_engine_asks_by_origin_and_a_via_voice_turn_is_voice() {
     let e = PermissionEngine::new(PermissionMode::Full, vec![]);
-    let mut a = crate::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: true, privileged: false, concurrency_safe: false, risk: crate::tool::Risk::Medium, summary: String::new(), rule_key: "x".into(), destructive: false };
+    let mut a = crate::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: true, privileged: false, concurrency_safe: false, risk: crate::tool::Risk::Medium, summary: String::new(), rule_key: "x".into(), destructive: false, ask_first: false };
     assert!(matches!(e.evaluate_from("s", "t", &a, Origin::Voice), Decision::Ask { .. }));
     assert!(matches!(e.evaluate_from("s", "t", &a, Origin::Chat), Decision::Allow { .. }));
     a.always_ask = false;
