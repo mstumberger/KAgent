@@ -23,6 +23,9 @@ The allow list of commands (`allow-list.md`, U3) never allows a command that rea
 KAgent's own API, nor one whose path argument resolves into `<config>` or `<data>`; `<config>/allow-list.json` and
 `<config>/allow-list-rules-backup.json` are protected files of KAgent's own configuration.
 
+`<data>/net.sqlite` and its `-wal` and `-shm` are protected files too (`network-guard.md` section 5.3, 2026-12-06): the registry of the
+router blocks, whose rows the caps count and the unblock trusts. `sqlite3` with a protected file as an operand counts as a change.
+
 ## 2. Shell rules (each asks in every mode)
 
 A shell command is marked destructive (the engine's gate that asks in `full` too, as

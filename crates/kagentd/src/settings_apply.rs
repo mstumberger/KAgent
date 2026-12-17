@@ -74,6 +74,8 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
         if let Some(q) = s.extra.get("watchers").and_then(|w| w.get("quietHours")).and_then(Value::as_str) {
             st.alerts.set_quiet_hours(q);
         }
+        // The kill switch and the caps of blocking at the router (network-guard.md section 9) hold from the next block on.
+        st.net.set_blocking(crate::net::guard::settings::blocking(s));
     })?;
     // The built-in weekly health check follows `health.weekly` (health.md section 9.1).
     crate::health_weekly::after_settings(st);

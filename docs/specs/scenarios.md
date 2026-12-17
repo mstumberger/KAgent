@@ -1713,3 +1713,36 @@ The owner's:
    and shows no command.
 4. Runs -> a task that needs you -> Changes: Comment on two lines, Send to worker: the worker's next reply mentions the comments; Approve asks first when comments wait.
 
+
+## Network guard (network-guard.md)
+
+### N1 The guard core and the hardened router tools
+
+Automatic (`cargo test -p kagentd net::`, against a fake router on loopback; fixtures from documentation, not recorded):
+`net/guard/targets/tests.rs` (parsing and normalising, `1.2.3.4&list=x` and other text refused, /24 and /48 limits, the built-in
+ranges, the router's addresses, gateway, DNS servers, this PC, its resolvers, the honeypot and the owner's list refused with the
+reason; `/proc` and resolv.conf parsing), `net/guard/limits.rs` (`""`, `0s`, `40d` refused, `90m` sent as `1h30m`, the caps with their
+numbers, the kill switch's text, the comment), `net/guard/settings.rs` (off by default, `mikrotik.containment` as the old default,
+caps past the hard caps refused), `net/guard/tests.rs` (through `router_block_ip`: kill switch off sends nothing; every never-block
+target refused and nothing written; the 6th block in a minute and the 201st entry refused; a duplicate refused),
+`net/guard/tests_actions.rs` (unblock journaled and audited, an entry the registry does not know left, the owner's `alsoUnknown`;
+`undo_change` of a block; writes over plain HTTP refused before any request; the write allowlist enumerated; a fake password and its
+Basic credential in no output, journal, audit or log line), `net/guard/tests_text.rs` (a DHCP host name with a newline, a bidi
+override and "ignore previous instructions" comes out of `lan_devices` fenced on one line; log lines, list comments and status
+cleaned; router text inside alerts cleaned), `settings_tool/tests.rs` (`netguard` is changed on the screen only). Review fixes:
+`net/guard/tests_tls.rs` (a self-signed fake over real TLS: a wrong certificate gets no request and no credential; the pinned one
+does; nothing pinned: reads pin, writes wait), `net/guard/tests_closed.rs` (6 blocks at once with a limit of 5 let exactly 5 through;
+two identical at once let one; odd or non-JSON router answers refuse; the DoH server; IPv6 and a number as timeout refused; a PUT
+that failed after applying is recorded and failures count), `tests_actions.rs` (unblock deletes only KAgent's entry for that address
+whatever the router returns), `kagent-core` `protect/tests.rs` (`net.sqlite` protected), `watch/investigate.rs` and `watch/mod.rs`
+(alert text fenced), `net/mikrotik.rs` (a forged login source).
+
+The owner's (back up `~/.local/share/kagent/net.sqlite` before the first start of a build with N1):
+1. Ask the chat to block `203.0.113.9`: refused, "blocking at the router is switched off", nothing changes on the router.
+2. Make sure the router answers over HTTPS (`www-ssl`, Settings -> Network with https on), then set
+   `"netguard": {"blocking": {"enabled": true}}` with `PUT /api/settings` (at once) or in settings.json (at the next start).
+3. Ask to block `203.0.113.9` for 90 minutes: the card, then on the router `/ip firewall address-list print where list=kagent-block`
+   shows it with a timeout near `1h30m` and the comment `kagent: ...`; Changes shows the block with an undo.
+4. Ask to block the router's address, the gateway, `10.0.0.0/8` and this PC: each is refused with its reason.
+5. Undo the block from Changes: the entry is gone; Changes shows the unblock too.
+6. Ask "what devices are on my network" and "show the router log": the answer starts with the untrusted-data line.

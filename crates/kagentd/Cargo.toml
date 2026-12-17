@@ -21,6 +21,9 @@ dirs.workspace = true
 futures.workspace = true
 rand.workspace = true
 reqwest.workspace = true
+# The router's certificate pin checked inside the TLS handshake (network-guard.md section 6.3). The same rustls that reqwest already
+# uses (ring, no aws-lc): no new crate is downloaded.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
