@@ -162,3 +162,28 @@ async fn a_file_edited_on_disk_into_something_invalid_is_reported_and_never_star
     runs.remove("mine").unwrap();
     runs.create(&def("mine")).unwrap();
 }
+
+#[tokio::test]
+async fn a_budget_is_written_read_back_and_kept_when_the_form_saves_it_again() {
+    let (runs, dir) = rig().await;
+    let mut body = def("capped");
+    body["definition"]["budget"] = json!({"run": {"requests": 400}, "task": {"requests": 60, "minutes": 30}, "stall": {"minutes": 15}});
+    body["definition"]["steps"][1]["budget"] = json!({"tokens": 300000});
+    runs.create(&body).unwrap();
+    let text = std::fs::read_to_string(dir.path().join("workflows/capped.yaml")).unwrap();
+    assert!(text.contains("budget:\n  run: {requests: 400}\n  task: {requests: 60, minutes: 30}\n  stall: {minutes: 15}\n") && text.contains("budget: {tokens: 300000}"), "{text}");
+    // The detail carries it for the form; what the form sends back is what was read.
+    let one = super::http::workflow_json(&runs, &tasks(), "capped").unwrap();
+    assert_eq!((one["definition"]["budget"]["task"]["minutes"].clone(), one["definition"]["steps"][1]["budget"]["tokens"].clone()), (json!(30), json!(300000)));
+    runs.replace("capped", &json!({"definition": one["definition"].clone()})).unwrap();
+    assert_eq!(runs.definition("capped").unwrap().0.budget.run.requests, Some(400));
+    // The ranges are the validator's sentences; nothing is written.
+    let mut bad = def("bad");
+    bad["definition"]["budget"] = json!({"task": {"requests": 0}});
+    let (status, msg) = refused(runs.create(&bad));
+    assert!(status == StatusCode::BAD_REQUEST && msg == "budget.task.requests: 1 to 1000000, not 0", "{msg}");
+    assert!(!dir.path().join("workflows/bad.yaml").exists());
+    let mut money = def("money");
+    money["definition"]["budget"] = json!({"task": {"cost": 5}});
+    assert!(refused(runs.create(&money)).1.contains("unknown field `cost`"));
+}

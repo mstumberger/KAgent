@@ -23,6 +23,21 @@ export interface Step {
   do?: "summary" | null;
   output?: string | null;
   isolation?: string | null;
+  /** What the workers of this role are checked against in place of the task default (workflows.md section 17.2). */
+  budget?: BudgetLimits | null;
+}
+
+/** At most so many requests, tokens and minutes; a unit that is not there is not limited. Set in the file: the form keeps it, it does not edit it. */
+export interface BudgetLimits {
+  requests?: number;
+  tokens?: number;
+  minutes?: number;
+}
+
+export interface Budget {
+  run?: BudgetLimits;
+  task?: BudgetLimits;
+  stall?: { minutes?: number; requests?: number; repeats?: number };
 }
 
 /** A check command the engine runs after each implementer round (workflows.md section 16.2), as the daemon writes it. */
@@ -40,6 +55,7 @@ export interface Definition {
   description: string;
   steps: Step[];
   checks?: CheckCommand[];
+  budget?: Budget;
 }
 
 /** The owner's approval of one exact command for one project (workflows.md section 16.3). */
@@ -82,6 +98,7 @@ export interface Row {
   shipped: boolean;
   steps: Step[];
   checks?: CheckCommand[];
+  budget?: Budget;
   schedule: Schedule | null;
 }
 

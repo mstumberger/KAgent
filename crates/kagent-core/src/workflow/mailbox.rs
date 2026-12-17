@@ -64,6 +64,7 @@ impl Engine {
         }
         let n = steps.len();
         let done = steps.iter().filter(|s| s.status == StepStatus::Completed).count();
+        self.stall_steps(&run, &task, done);
         self.modify(&run, |r| {
             if let Some(t) = r.task_mut(&task) {
                 t.progress = steps;

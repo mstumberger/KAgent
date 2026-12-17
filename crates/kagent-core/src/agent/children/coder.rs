@@ -32,6 +32,11 @@ impl Agent {
 
     /// Start a coder run of `req.parent` (coders.md section 2): a child session whose "turn" is a process of the launcher.
     pub async fn start_coder(self: &Arc<Self>, req: CoderRequest) -> anyhow::Result<ChildView> {
+        self.start_coder_tagged(req, None).await
+    }
+
+    /// As `start_coder`; `created` is called with the new session's id before the process can start (see `start_child_in`).
+    pub async fn start_coder_tagged(self: &Arc<Self>, req: CoderRequest, created: Option<Box<dyn FnOnce(&str) + Send>>) -> anyhow::Result<ChildView> {
         let description = req.description.trim();
         let prompt = req.prompt.trim();
         if description.is_empty() || description.chars().count() > MAX_DESCRIPTION_CHARS {
@@ -59,6 +64,9 @@ impl Agent {
         meta.coder = Some(CoderMeta { tool: req.profile.tool, session_id: None, profile: req.profile.name.clone(), project: req.project.to_string_lossy().to_string(), resume: None });
         self.store.save_meta(&meta).await?;
         let id = meta.id;
+        if let Some(created) = created {
+            created(&id);
+        }
         self.state(&id).await?;
         let mut view = ChildView::new(id.clone(), description.into(), req.profile.name.clone(), ChildStatus::Queued);
         view.tool = Some(req.profile.tool.id().to_string());
@@ -135,6 +143,9 @@ impl Agent {
     /// The coder started a call (`ended` is `None`) or finished one: the card's last action and files. `touched` is the file
     /// the call names, with whether it changes it.
     pub fn coder_call(&self, id: &str, tool: &str, summary: &str, touched: Option<(String, bool)>, ended: Option<live::ActionStatus>) {
+        if ended.is_none() {
+            self.tap_call(id, tool, summary, touched.clone());
+        }
         if let Some((parent, view)) = self.children.note_external(id, tool, summary, touched, ended) {
             self.child_event(&parent, &view);
         }

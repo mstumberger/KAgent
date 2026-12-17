@@ -7,6 +7,7 @@ import { StatusDot } from "./Tree";
 import { noUsage, parkLine, taskDot, taskWord, usageLine, workerOfTask } from "./model";
 import { Attempts, UsageLine } from "./Usage";
 import { CheckResults } from "./Checks";
+import { HoldCard, RunBudget, TaskBudget } from "./Budget";
 
 interface Props {
   run: Run;
@@ -202,6 +203,7 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
       <Questions run={run} onError={onError} onChanged={onChanged} />
       <UsageLine usage={run.usage} label="Run total" kind="run" />
       <UsageLine usage={run.plannerUsage} label="of which the planner" kind="planner" />
+      <RunBudget run={run} />
       {run.tasks.length === 0 ? (
         <p className="rn-none">No plan yet.</p>
       ) : (
@@ -215,7 +217,7 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
               return (
                 <tr key={t.id} data-task={t.id}>
                   <td><span className="rn-id">{t.id}</span> {t.title}</td>
-                  <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{noUsage(t.usage) ? null : <div className="rn-used" data-task-usage={t.id}>{usageLine(t.usage!)}</div>}{t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}{t.state === "failed" ? <Retry run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<Attempts task={t} /><CheckResults task={t} /></td>
+                  <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{noUsage(t.usage) ? null : <div className="rn-used" data-task-usage={t.id}>{usageLine(t.usage!)}</div>}{t.state === "parked" && t.park?.hold ? <HoldCard run={run} task={t} onError={onError} onChanged={onChanged} /> : t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<TaskBudget run={run} task={t} />{t.models && Object.keys(t.models).length > 0 ? <div className="rn-none" data-models={t.id}>Model picked by you: {Object.entries(t.models).map(([r, m]) => `${r} ${m}`).join(", ")}</div> : null}{t.state === "failed" ? <Retry run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<Attempts task={t} /><CheckResults task={t} /></td>
                   <td>{t.round > 0 ? t.round : ""}</td>
                   <td>{worker ? <button type="button" className="rn-link" onClick={() => onOpenWorker(worker, `${t.id}`)}>Open worker</button> : ""}</td>
                   <td>{t.kaTicket ?? ""}{t.ticket ? ` ${t.ticket}` : ""}</td>

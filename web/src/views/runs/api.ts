@@ -17,6 +17,8 @@ export interface RunRow {
   done: number;
   total: number;
   needsOwner: boolean;
+  /** A task waits at a budget or a stall for the owner. */
+  waiting?: boolean;
   ticket: string | null;
   createdAt: string;
   updatedAt: string;
@@ -115,13 +117,43 @@ export interface Attempt {
   checks?: { round: number; name: string; outcome: CheckOutcome }[];
 }
 
-/** Why a task waits for a usage limit to reset (workflows.md section 13.2). */
+/** Why a task waits for the owner at a budget or a stall (workflows.md section 17.5): numbers in the unit (minutes whole). */
+export interface Hold {
+  kind: "budget" | "stall";
+  scope: "task" | "run";
+  unit: "requests" | "tokens" | "minutes" | "repeats";
+  used: number;
+  limit: number;
+  over: number;
+}
+
+/** Why a task waits for a usage limit to reset (workflows.md section 13.2), or for the owner (`hold`). */
 export interface Park {
   reason: string;
   until: string | null;
   since: string;
   stage: TaskState;
   auto: boolean;
+  hold?: Hold | null;
+}
+
+/** At most so many requests, tokens and minutes; a unit that is not there is not limited (workflows.md section 17). */
+export interface Limits {
+  requests?: number;
+  tokens?: number;
+  minutes?: number;
+}
+
+export interface BudgetRow {
+  limits: Limits;
+  used: { requests: number; tokens: number; seconds: number };
+}
+
+/** What the engine enforces and what is used, computed by the daemon (workflows.md section 17.8). `null`: nothing is limited. */
+export interface BudgetView {
+  run: BudgetRow;
+  tasks: Record<string, BudgetRow>;
+  stall: { minutes?: number; requests?: number; repeats?: number } | null;
 }
 
 /** The task's own git worktree and branch (workflows.md section 13.6). */
@@ -180,6 +212,8 @@ export interface Task {
   usage?: Totals;
   attempts?: Attempt[];
   autoRetries?: number;
+  /** The model the owner picked for a role of this task, by role word (workflows.md section 17.6). */
+  models?: Record<string, string>;
   startedAt: string | null;
   endedAt: string | null;
 }
@@ -232,6 +266,11 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   usage?: Totals;
   plannerUsage?: Totals;
   pendingChecks?: PendingCheck[];
+  /** The limits that apply and what is used (workflows.md section 17.8); the owner's raises are stored on the run. */
+  budget?: BudgetView | null;
+  raised?: { run?: Limits; tasks?: Record<string, Limits> };
+  /** Limits an answer or a stream went past: the overshoot is said, never hidden. */
+  over?: { task: string; scope: "task" | "run"; unit: "requests" | "tokens" | "minutes"; used: number; limit: number }[];
 }
 
 export interface WorkflowInfo {
@@ -270,6 +309,10 @@ export const runsApi = {
   continueTask: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/continue`, {}),
   cleanup: (id: string) => api.post<{ removed: { task: string; path: string }[]; kept: { task: string; path: string; why: string }[] }>(`/api/runs/${enc(id)}/worktrees/cleanup`, {}),
   approveChecks: (id: string, hashes: string[]) => api.post<Run>(`/api/runs/${enc(id)}/checks/approve`, { hashes }),
+  /** Raise (workflows.md section 17.6): the new limits, for the task or the whole run. */
+  raise: (id: string, task: string, body: { scope: "task" | "run" } & Limits) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/budget`, body),
+  /** Continue with another model: a new attempt that uses it (and the raise it needs, for a task at its budget). */
+  switchModel: (id: string, task: string, body: { model: string } & Limits) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/model`, body),
   decide: (id: string, task: string, choice: Choice) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/decision`, { choice }),
   answer: (id: string, qid: string, text: string) => api.post<Run>(`/api/runs/${enc(id)}/questions/${enc(qid)}/answer`, { text }),
   diff: (id: string, task: string) => api.get<{ project: string; from: string; files: string[]; diff: Diff }>(`/api/runs/${enc(id)}/tasks/${enc(task)}/diff`),

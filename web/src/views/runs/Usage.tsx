@@ -13,7 +13,7 @@ export function UsageLine({ usage, label, kind }: { usage: Totals | undefined | 
   );
 }
 
-const OUTCOME: Record<string, string> = { done: "done", accepted: "accepted by you", failed: "failed", dropped: "dropped", stopped: "stopped", paused: "cut off by Pause", restarted: "cut off by a restart" };
+const OUTCOME: Record<string, string> = { done: "done", accepted: "accepted by you", failed: "failed", dropped: "dropped", stopped: "stopped", budget: "stopped at its budget, continued with another model", paused: "cut off by Pause", restarted: "cut off by a restart" };
 
 function Row({ a }: { a: Attempt }) {
   return (

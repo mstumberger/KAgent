@@ -1,6 +1,7 @@
 //! Workflow runs in the daemon (workflows.md): the definitions of `<config>/workflows` with the shipped ones, the engine of
 //! `kagent_core::workflow` wired to the agent, the profiles and the settings, and the routes (`http.rs`).
 
+pub mod budget;
 pub mod checks;
 pub mod defs;
 pub mod http;
@@ -8,6 +9,8 @@ pub mod schedule;
 pub mod settings;
 pub mod tickets;
 
+#[cfg(test)]
+mod budget_tests;
 #[cfg(test)]
 mod checks_tests;
 #[cfg(test)]

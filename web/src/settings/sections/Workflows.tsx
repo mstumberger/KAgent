@@ -13,13 +13,15 @@ import DefinitionForm from "../workflows/DefinitionForm";
 import ScheduleCard from "../workflows/ScheduleCard";
 import StepsTable from "../workflows/StepsTable";
 import { Approvals, ChecksTable } from "../workflows/Checks";
+import { BudgetTable } from "../workflows/Budget";
 import "../workflows/workflows.css";
 
 type Item = { key: string; workflow?: Row; broken?: Invalid };
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const blank = (): Definition => ({ name: "", description: "", steps: [{ id: "plan", role: "planner", worker: { kind: "subagent", profile: "planner" }, gate: "owner" }, { id: "build", role: "implementer", for_each: "task", parallel: 1, worker: { kind: "subagent", profile: "implementer" } }, { id: "review", role: "reviewer", for_each: "task", worker: { kind: "subagent", profile: "reviewer" }, on_changes: { back_to: "build", max_rounds: 3, then: "owner" } }, { id: "wrap", role: "orchestrator", do: "summary" }] });
-const definitionOf = (r: Row): Definition => ({ name: r.name, description: r.description, steps: r.steps, checks: r.checks ?? [] });
+// What the form edits. The budget is set in the file and the form keeps it: a definition that is saved without it would lose its limits.
+const definitionOf = (r: Row): Definition => ({ name: r.name, description: r.description, steps: r.steps, checks: r.checks ?? [], ...(r.budget && Object.keys(r.budget).length > 0 ? { budget: r.budget } : {}) });
 
 export default function Workflows({ title, description }: SectionProps) {
   const { report } = useSettingPatch();
@@ -160,6 +162,7 @@ export default function Workflows({ title, description }: SectionProps) {
         {w.shipped && <p className="hint">A shipped workflow is read-only. Duplicate it to make your own and change that.</p>}
         <StepsTable steps={w.steps} />
         <ChecksTable checks={w.checks ?? []} />
+        <BudgetTable budget={w.budget} steps={w.steps} />
         <div className="row">
           <button disabled={working} onClick={() => void duplicate(w.name)}>
             Duplicate

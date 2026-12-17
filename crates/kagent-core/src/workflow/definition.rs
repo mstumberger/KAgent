@@ -100,6 +100,9 @@ pub struct Step {
     pub output: Option<String>,
     #[serde(default)]
     pub isolation: Option<String>,
+    /// What the workers of this role are checked against in place of the task default (workflows.md section 17.2).
+    #[serde(default, skip_serializing_if = "super::budget::Limits::is_none")]
+    pub budget: super::budget::Limits,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +114,9 @@ pub struct Definition {
     /// The project's check commands the engine runs after each implementer round (workflows.md section 16). Owner-only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<CheckCommand>,
+    /// What a run and a task may use, and the stall limit (workflows.md section 17). Owner-only.
+    #[serde(default, skip_serializing_if = "super::budget::Budget::is_empty")]
+    pub budget: super::budget::Budget,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +127,8 @@ struct Raw {
     steps: Vec<Value>,
     #[serde(default)]
     checks: Option<Vec<Value>>,
+    #[serde(default)]
+    budget: Option<Value>,
 }
 
 /// `^[a-z0-9][a-z0-9-]{0,63}$`
@@ -144,7 +152,8 @@ impl Definition {
             steps.push(serde_json::from_value::<Step>(step).map_err(|e| format!("steps[{i}]: {e}"))?);
         }
         let checks = parse_checks(raw.checks.unwrap_or_default())?;
-        let def = Self { name: raw.name, description: raw.description, steps, checks };
+        let budget = parse_budget(raw.budget)?;
+        let def = Self { name: raw.name, description: raw.description, steps, checks, budget };
         if def.name != stem {
             return Err(format!("name: `{}` must equal the file name `{stem}`", def.name));
         }
@@ -192,6 +201,7 @@ impl Definition {
                 return Err(format!("steps[{}].on_changes: a reviewer after an implementer says where findings go back to", self.index(&r.id)));
             }
         }
+        self.check_budget()?;
         super::checks::check_all(&self.checks)
     }
 
@@ -303,6 +313,14 @@ impl Definition {
 /// The `checks` of a file or of the form's JSON, each with its index in a serde error (`checks[1]: unknown field ...`).
 pub(super) fn parse_checks(raw: Vec<Value>) -> Result<Vec<CheckCommand>, String> {
     raw.into_iter().enumerate().map(|(i, c)| serde_json::from_value::<CheckCommand>(c).map_err(|e| format!("checks[{i}]: {e}"))).collect()
+}
+
+/// The `budget` of a file or of the form's JSON (`budget: unknown field ...`).
+pub(super) fn parse_budget(raw: Option<Value>) -> Result<super::budget::Budget, String> {
+    match raw {
+        None | Some(Value::Null) => Ok(Default::default()),
+        Some(v) => serde_json::from_value(v).map_err(|e| format!("budget: {e}")),
+    }
 }
 
 fn rank(role: Role) -> u8 {

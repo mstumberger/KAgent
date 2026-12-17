@@ -226,6 +226,9 @@ pub struct Park {
     /// The task goes on by itself at the reset (`workflows.continueAfterLimit` when it parked).
     #[serde(default)]
     pub auto: bool,
+    /// Set when the task waits for the owner because of a budget or a stall (workflows.md section 17.5): no wake time, no timer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<super::budget::Hold>,
 }
 
 /// The worktree and branch of a task (workflows.md section 13.6). Names are made from the run id and `n` only.
@@ -350,6 +353,12 @@ pub struct Task {
     /// The tries at the task (section 15.1).
     #[serde(default)]
     pub attempts: Vec<Attempt>,
+    /// The model the owner picked for the role of a worker of this task, by role word (workflows.md section 17.6).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub models: std::collections::BTreeMap<String, String>,
+    /// What to tell the worker that goes on after the owner raised a budget or continued a stalled task (section 17.6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_line: Option<String>,
     /// New attempts the engine started by itself since the owner last decided (at most one, section 15.2).
     #[serde(default)]
     pub auto_retries: u32,
@@ -383,6 +392,8 @@ impl Task {
             ended_at: None,
             usage: Totals::default(),
             attempts: Vec::new(),
+            models: Default::default(),
+            resume_line: None,
             auto_retries: 0,
         }
     }
@@ -528,6 +539,12 @@ pub struct Run {
     /// While `awaiting_checks`: the commands the owner is asked to approve (workflows.md section 16.3).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_checks: Vec<PendingCheck>,
+    /// The limits the owner raised (workflows.md section 17.6), not written into the definition.
+    #[serde(default, skip_serializing_if = "super::budget::Raised::is_empty")]
+    pub raised: super::budget::Raised,
+    /// Limits an answer or a stream went past (section 17.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub over: Vec<super::budget::Over>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
