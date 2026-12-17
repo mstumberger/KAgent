@@ -78,6 +78,7 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
     // The built-in weekly health check follows `health.weekly` (health.md section 9.1).
     crate::health_weekly::after_settings(st);
     crate::footprint_growth::after_settings(st);
+    st.windows.set_policy(st.settings.read().unwrap().footprint_config().window_policy());
     crate::power_loop::after_settings(st);
     // At most `subagents.maxConcurrent` subagents run at once (agents.md section 2).
     let max_children = st.settings.read().unwrap().subagents_config().max_concurrent;

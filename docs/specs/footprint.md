@@ -2,8 +2,8 @@
 
 Source: the measurement of 2026-11-27 (a release daemon, 3.6 hours up: 42 MB and 8 s of CPU for the daemon, but 92 s of CPU in the
 programs it starts, and 5 GB of page cache charged to its unit by one scan). Goal: KAgent is something the owner never notices
-running: near zero CPU when idle, a small and bounded memory, no burst at login. R4 (the window) and R6 (voice audio in the daemon) are not in this spec: `TODO.md`. R5 (growth limits, model keep-alive, battery) is
-section 7.
+running: near zero CPU when idle, a small and bounded memory, no burst at login. R6 (voice audio in the daemon) is not in this spec: `TODO.md`. R5 (growth limits, model keep-alive, battery) is
+section 7, R4 (the window) section 8.
 
 Code: `kagent_core::footprint` (`crates/kagent-core/src/footprint/`: the spawn counter, `/proc` readers, the budgets),
 `kagent_core::idle`, `kagentd/src/footprint_api.rs`, `kagentd/src/sentinel/scan_gate.rs`, `kagentd/src/startup_order.rs`,
@@ -308,3 +308,111 @@ is left; a model KAgent never used is left; `unloadIdle` off; nothing unloaded w
 across files, a tampered sealed file, a deleted one. Settings: every key is protected (the `settings` tool refuses each and leaves the
 file unchanged), the ranges, each key has a consumer. Daemon: the routes, the loop's postponement on battery. Web: the card (power on
 battery and on mains, the slowed list, the stores, the report, Sweep now posts once).
+
+## 8. R4: the window (v0.0.3)
+
+Source: `plans/resources.md` section 3.1 (the window costs 1.2 GB, 11 processes) and the owner's decision 1 of 2026-11-27: a hidden window is
+closed at once, no wait, no keep-warm default. Code: `appwin/lifecycle.rs` (the loop and its pure `decide`), `appwin/closing.rs` (the
+count, the close), `appwin/profile.rs`, `appwin/card_notice.rs`, `appwin/layout.rs` (`MEMORY_FLAGS`), `web/src/idle.ts`, `web/src/draft.ts`,
+the router's remembered place.
+
+### 8.1 The lifecycle
+
+| State | How it is entered | What runs |
+|---|---|---|
+| open (compact or full) | the tray, a shortcut, `POST /api/ui/window`, KRunner, "Listen" with no window | the browser: the app profile, the page |
+| hidden | "Hide to tray", the tray's toggle, `{mode: "hidden"}`: the daemon stores the window's place in `window.json` first (as before), minimizes it and starts the count (`AppWindows::hidden_since`) | the browser, minimized, until the delay is over |
+| closed | the delay is over and no voice session lives in the page: the window manager is asked to close the window (KWin `closeWindow()`, else `wmctrl -i -c`); the browser has 5 s to end, is sent SIGTERM, then killed (3 s later). Its scope ends with it | no browser process at all |
+| open again | the same entries as the first row: a new browser in the same profile, with a new ticket, in the mode and place of `window.json` | |
+
+- **Who decides.** "Hidden" is the daemon's mode (`AppWindows::mode`), set by `set_mode_with` for every way of hiding. Nothing else hides a
+  window; the page's Hide button posts `/api/ui/window`. The loop sleeps until the deadline (`hidden_since + windowCloseAfterSecs`) or until
+  the daemon notifies a change of the window; it polls nothing. A window hidden for good (`windowKeepWarm`) is left alone.
+- **Not while a voice session lives in the page.** The audio (microphone, playback, echo cancellation) is the page's until R6, so a
+  hidden window with a voice session (`ui.voice().status` not `idle` or `error`, reported by the page) is asked again every 30 s and closed when the session ends.
+- **A reopen** restores: the mode and the place of the window (`window.json`: `compact`, `full`, `mode`, as when it was hidden), the
+  view and the conversation (the address; below), and the unsent composer text. The address the daemon opens has `?resume`: a page that
+  opens at the bare address with `resume` goes to the path stored in the profile's `localStorage` (`kagent.place`, written by the router
+  at every place), else to the chat. A link with a place (`#session=`, `#view=`) wins; a page without `resume` (a launcher, a test) opens the chat as before. The scroll
+  of the chat follows its end as always; the plan names the view only, so the scroll of other pages is not stored.
+- **Nothing is lost.** A running turn, a task, a download and a pending approval are the daemon's. The composer text is written to
+  `localStorage` (`kagent.draft`) 300 ms after the last key and when the page is hidden or ends (`draft.ts`); it is put back when the
+  composer opens and cleared by a send. The token is in the same storage as before.
+- **A pending approval** (section 8.6) is never answered by the closing of a window.
+- Not closed: the widget or the main window while shown; a window of an older daemon that this daemon adopts is closed by the same
+  rule once it is hidden (the count starts at the adoption).
+
+### 8.2 Settings (`settings.footprint`, protected keys of the `settings` tool)
+
+| Key | Default | Range | Meaning |
+|---|---|---|---|
+| `windowKeepWarm` | false | | true: a hidden window's browser lives on (the behaviour before R4; the plan's `window.keepWarm`) |
+| `windowCloseAfterSecs` | 0 | 0..3600 | seconds a window stays hidden before its browser is closed; 0 is the owner's decision (the plan's 3.1 said 5 minutes; decision 1 of section 6 of the plan replaced it) |
+| `windowFlags` | true | | the memory flags of section 8.4 on the browser's command line; off if one breaks the microphone or the orb |
+
+Consumers: `AppWindows::set_policy` (at the start and after every change of the settings) feeds `lifecycle::decide` and `command_line`.
+
+### 8.3 One profile
+
+There is one profile for the main window and the widget: `<data>/app-profile` (one browser, class `kagent-app`, one window that
+changes mode; the widget is not a second browser). An older installation also has `<data>/widget-profile` (147 MB and 133 MB in the
+plan's measurement); no code reads it. The first start of the window (and the daemon's start) runs `profile::migrate`, once and idempotent:
+
+- **Retired:** `widget-profile` is renamed to `widget-profile.retired` and its cache folders (`Cache`, `Code Cache`, `GPUCache`,
+  `GrShaderCache`, `ShaderCache`, `DawnCache`, `Service Worker/CacheStorage`; rebuilt data) are removed. The rest (cookies, local storage,
+  preferences) is **not deleted**, as the growth sweep never deletes those: the owner may remove the folder (the Disk page lists it).
+- **Not merged:** nothing of it goes into `app-profile` (a Chromium store is not safe to merge; the widget's page keeps no state of its own in the profile).
+- **Left alone:** `app-profile`, `browser-profile` (the agent's browser), `reader-profile` (the reader's own, as `web.md` section 8 says) and the owner's browsers, which are never read.
+- **Failure:** a profile with a live `SingletonLock` (a browser has it open), an existing `widget-profile.retired` or a failed rename leave everything where it was, working; the next start tries again.
+- The sweep keeps trimming `app-profile` caches and, while it exists, `widget-profile` (it never enters `widget-profile.retired`).
+
+### 8.4 The launch flags
+
+From the plan's list of section 3.1 ("Chromium flags for the app window") and nothing else; each is measured by the owner before and after
+(`scenarios.md`); one that breaks the microphone or the orb is dropped (`windowFlags` off turns them all off at once).
+
+| Flag | What it does |
+|---|---|
+| `--renderer-process-limit=1` | at most one renderer process for the window's pages |
+| `--disable-extensions` | no extensions load in the window's profile |
+| `--disable-background-networking` | no background requests of the browser itself (update, safe browsing, and the like) |
+| `--disable-component-update` | no download of browser components |
+| `--disable-features=Translate,MediaRouter` | no translate service, no casting service |
+| `--disk-cache-size=20000000` | the disk cache of the profile is at most 20 MB (bytes) |
+
+Not added: "no GPU process" (the plan names the idea for a machine without a compositor, not a flag, and a wrong guess would
+break the orb). The flags that were there stay: `--app=<url>`, `--class`, `--user-data-dir`, `--no-first-run`,
+`--no-default-browser-check`, `--autoplay-policy=no-user-gesture-required`, `--window-size`. The line holds no token and no ticket beyond the one-time `#ticket=`
+fragment of `shell.md` section 10.4, no `--remote-debugging-*`, no `--no-sandbox`.
+
+### 8.5 An idle page (`web/src/idle.ts`)
+
+The plan: "stop timers and the orb animation when `document.hidden`". Idle is: the page's `visibilityState` is `hidden` (minimized, covered,
+on another desktop, or the window manager says so) and no voice session is live in it (`voice.status` is not `idle` or `error`). An unfocused but visible
+window is not idle (the owner is looking at it); the plan names no focus delay, so none is added.
+
+- Every `setInterval` of the page stops (one patch, `installIdle`: it covers the 25 polls and clocks and every future one); the orb draws no frame; the
+  WebSocket stays open and its events are applied (they are the daemon's, nothing is dropped, and the plan does not ask to stop the per-token events).
+- On return every interval runs once and is started again, and after an idle of 5 seconds or more the store reads `/api/state`, the sessions, the watch,
+  the tracker, the usage and the open conversation (`storeEvents.catchUp`), the same routes the page reads at its start. A blink under 5 s reads nothing.
+- Nothing is dropped from memory: the plan's list for the page has no "drop" item (windowing of long conversations is `ui-performance.md`).
+
+### 8.6 An approval with no window
+
+The broker keeps a card and its turn waits whether or not a window exists (`GET /api/state` `pendingApprovals` fills the reopened page).
+While the window is hidden or closed the daemon sends one desktop notification per card (`appwin/card_notice.rs`: critical urgency,
+"KAgent is waiting for you", the tool's name or "a plan", never the command, the path or the summary) and does not open the window by itself. The
+approval timeout (`approvalTimeoutSec`) is as before: a card nobody answers in time is denied, with or without a window; closing a window answers nothing.
+
+### 8.7 Tests and numbers
+
+- Rust: `decide` with an injected clock (before, at, after the delay; voice; `windowKeepWarm`; 0 s); the loop on a fake browser with a paused clock
+  (closed once after the delay, not again while closed, closed again after the next hide, a show cancels it, voice keeps it, keep-warm keeps it);
+  the migration in a temporary folder (retired once, idempotent, in use, a failed step, nothing else touched); the command line (the plan's flags
+  exactly, no other flag, no token, one `#ticket=`, one profile for both modes, `windowFlags` off); the card notice (no command in it, critical, a
+  card raised while closed waits an hour and is answered afterwards); the settings (ranges, protected).
+- Web, `scripts/test-footprint-web.py`: timers stop when hidden and run again, no request of its own while hidden, the catch-up routes on return, a
+  blink reads nothing, the place and the draft survive a reload.
+- `KAGENT_FOOTPRINT=1`, second test: with a stand-in browser (`exec sleep`), no display, no desktop: the window is opened and hidden, and the
+  browser process is gone within 20 s (processes after the hide: 0); no program is started in the next 20 s (no lookup of a window that does not exist).
+- Not measured here (the owner, `scenarios.md`): the memory before and after hiding, the reopen time, that the flags leave the microphone and the orb working.

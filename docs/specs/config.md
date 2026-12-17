@@ -699,3 +699,6 @@ default `23:00` and `07:00`), `cargo` (a path, empty: discovered), `requireClipp
 | `keepAliveMinutes` | 10 | 0..240 | keep-alive of a conversation's requests to a local Ollama model (0: unload when the answer is done) |
 | `unloadIdle` | true | | unload a local model KAgent loaded when nobody used it for its keep-alive |
 | `batterySaver` | true | | slow the background work on battery (`footprint.md` section 7.3) |
+| `windowKeepWarm` | false | | keep a hidden window's browser alive (before R4 it always was; `footprint.md` section 8.2) |
+| `windowCloseAfterSecs` | 0 | 0..3600 | seconds a window stays hidden before its browser is closed (0 = at once) |
+| `windowFlags` | true | | the plan's memory flags on the window's browser (`footprint.md` section 8.4) |

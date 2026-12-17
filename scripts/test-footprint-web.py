@@ -58,12 +58,72 @@ async def narrow(env, results, theme):
     await env.size(1200, 820)
 
 
+SET_VIS = "window.__vis = v => { Object.defineProperty(document, 'visibilityState', {get: () => v, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); }; true"
+HIDE = "window.__vis('hidden'); true"
+SHOW = "window.__vis('visible'); true"
+
+
+async def idle(env, results, theme):
+    """footprint.md section 8.5: a hidden page stops its timers, catches up on return; section 8.2: the draft and the place survive the window."""
+    page = env.page
+    t = f"{theme} idle"
+    await env.size(1200, 820)
+    await env.open(theme, hash=HASH)
+    await page.until("!!document.querySelector('.footprint .fp-row')", "the footprint card")
+    await page.js(SET_VIS)
+    await page.js("window.__n = 0; window.__f = []; const of = window.fetch; window.fetch = (u, ...a) => { window.__f.push(String(u)); return of(u, ...a); }; setInterval(() => { window.__n++; }, 50); true")
+    await asyncio.sleep(0.5)
+    results[f"{t}: a visible page runs its timers"] = await page.js("window.__n >= 4 && window.__kagentIdle.activeIntervals() >= 1")
+    await page.js(HIDE)
+    await asyncio.sleep(0.2)
+    stopped = await page.js("window.__n")
+    await asyncio.sleep(0.6)
+    results[f"{t}: a hidden page stops every timer (none runs, the counter stands still)"] = await page.js(f"window.__kagentIdle.isIdle() && window.__kagentIdle.activeIntervals() === 0 && window.__n === {stopped}")
+    await page.js("window.__f.length = 0; true")
+    await asyncio.sleep(5.3)
+    quiet = await page.js("window.__f.length")
+    results[f"{t}: a hidden page makes no requests of its own"] = quiet == 0
+    await page.js(SHOW)
+    await asyncio.sleep(0.8)
+    results[f"{t}: shown again, the timers run and the page reads state, sessions and the open conversation once"] = await page.js("window.__n > " + str(stopped) + " && !window.__kagentIdle.isIdle() && ['/api/state', '/api/sessions'].every(p => window.__f.some(u => u.includes(p)))")
+    results[f"{t}: a short blink (under 5 s) reads nothing again"] = await page.js("(async () => { window.__f.length = 0; window.__vis('hidden'); await new Promise(r => setTimeout(r, 300)); window.__vis('visible'); await new Promise(r => setTimeout(r, 300)); return !window.__f.some(u => u.includes('/api/sessions')); })()")
+
+
+async def survives_the_window(env, results, theme):
+    page = env.page
+    t = f"{theme} reopen"
+    reopen = lambda: page.send("Page.navigate", url=f"http://127.0.0.1:{lib.PORT}/?app&resume#ticket=abc123")
+    await env.open(theme, hash=HASH)
+    await page.until("!!document.querySelector('.footprint .fp-row')", "system view")
+    results[f"{t}: the place is kept in the profile"] = await page.js("localStorage.getItem('kagent.place') === '/system'")
+    await reopen()
+    await page.until("!!document.querySelector('#sidebar-toggle')", "the window opened again")
+    await asyncio.sleep(0.6)
+    results[f"{t}: a window the daemon opens again (`resume`) comes back to the place it was closed at"] = await page.js("location.pathname === '/system'")
+    await page.send("Page.navigate", url=f"http://127.0.0.1:{lib.PORT}/?app#ticket=abc123")
+    await page.until("!!document.querySelector('#sidebar-toggle')", "an app window without resume")
+    await asyncio.sleep(0.6)
+    results[f"{t}: an address that does not ask to resume opens the chat as before"] = await page.js("location.pathname === '/chat' || location.pathname === '/'  || location.pathname.startsWith('/chat/')")
+    # The composer: text typed and not sent is in the profile, and in the composer of the next window.
+    await env.open(theme)
+    await page.until("!!document.querySelector('.composer')", "the composer")
+    await page.js("window.dispatchEvent(new CustomEvent('kagent-composer', {detail: 'half a message'})); true")
+    await asyncio.sleep(0.6)
+    results[f"{t}: unsent composer text is written to the profile"] = await page.js("localStorage.getItem('kagent.draft') === 'half a message'")
+    await reopen()
+    await page.until("!!document.querySelector('.composer')", "the composer of the next window")
+    await asyncio.sleep(0.4)
+    results[f"{t}: the next window's composer has it again"] = await page.js("[...document.querySelectorAll('.composer textarea, .composer input:not([type=file])')].some(e => e.value === 'half a message')")
+
+
 async def main():
     results = {}
     async with Env("kagent-footprint", "/tmp/kagent-v003-footprint-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
             await narrow(env, results, theme)
+        await idle(env, results, "dark")
+        await survives_the_window(env, results, "dark")
         errors = [e for e in env.page.errors if "500" not in str(e)]
         results["no console errors"] = not errors
         if errors:

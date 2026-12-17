@@ -1260,3 +1260,23 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 7. The owner (not verified by the agent: no real battery, no real Ollama, no sweep of a real folder): unplug the laptop and see "On battery" on System within a minute and the quota poll and the screen watch
    slow down; plug it in and see them come back; use a local model, wait its keep-alive, and see it leave `ollama ps` (and check that a model another program used is still there); press Sweep now
    and read what it trimmed; set `footprint.screenshotDays` to 1 in `settings.json` on a copy first.
+
+## R4 The window: closed when hidden, one profile, flags, an idle page (footprint.md section 8)
+
+1. **[auto]** `appwin::lifecycle` (a paused clock, a fake browser): the browser is closed once after `windowCloseAfterSecs` of hiding and not again while closed, closed again after the next hide, a show before the delay cancels it,
+   a live voice session keeps it until the session ends, `windowKeepWarm` keeps it for good, 0 closes at once. `appwin::profile` (a temporary data folder): the second profile is retired once with its caches removed and the rest kept, a
+   second run does nothing, a profile in use or an existing target or a failed rename leaves the old one working, `app-profile`, `browser-profile` and `reader-profile` are never touched. The command line: exactly the plan's six
+   flags (and none else), no token, one `#ticket=`, one profile for the widget and the main window, `windowFlags` off gives the old line. The corner guard (`rounded::guard_loop`, a paused clock): with no window a minute makes
+   no lookup, a widget that is not found is looked for five times with a backoff and then the loop waits, a change wakes it, the main window is checked once per change.
+2. **[auto]** `appwin::card_notice`: a card raised while the window is hidden or closed is notified on the desktop (critical, no command in the text), waits an hour in the broker and is answered afterwards; closing the window answers nothing.
+3. **[auto]** `scripts/test-footprint-web.py` (9 more rows): a hidden page stops every timer and makes no request of its own, a shown page runs them again and reads the state, the sessions and the open conversation once, a blink under 5 s reads nothing,
+   the place and the unsent composer text are in the profile and come back in the next window (`?resume`).
+4. **[auto]** `KAGENT_FOOTPRINT=1` (second test): a stand-in browser (`exec sleep`), no display, no desktop: the window is shown then hidden and the browser process is gone (0 processes after the hide); the daemon starts no program in the next 20 s;
+   the idle CPU row of the first test passes (2.4 % before the corner guard was fixed, 0.05 % after, against 1.5 %).
+5. The owner (not verified by the agent: no real browser, desktop or memory number): on the real desktop, after rebuilding KAgent (release build and web build) and restarting its service, first note the window's processes and memory (`systemd-cgls` of the `KAgent window` scope or `ps`)
+   shown; hide it from the tray and see them gone at once (and `ls <data>` shows `widget-profile.retired` instead of `widget-profile`, if you had one); click the tray again and time the reopen (about a second), then check that it is the same
+   mode and place, the same view and conversation, and that text typed in the composer and not sent is still there. Start a task, hide the window, see the turn finish and the notification of a card that waits (ask the agent for something that needs
+   approval, hide the window before answering): a critical notification, no window opened by itself, the card in the reopened window. Start a voice session, hide the window: it stays open until the session ends. Check the microphone and the orb
+   after the first launch with the flags (if either breaks, set `footprint.windowFlags` to false in `settings.json` and tell the agent which flag it was). Minimize the window with a task running, restore it after a minute: the page is current. With
+   the window hidden for an hour, `kagentd doctor --self` shows no app window and the daemon under 0.5 % CPU.
+

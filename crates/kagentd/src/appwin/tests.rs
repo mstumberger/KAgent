@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn argv_scripts_and_geometry() {
-    let a = argv("/usr/bin/brave-browser", Path::new("/d/app-profile"), "http://127.0.0.1:7878/?app&compact#ticket=t", true);
+    let a = argv("/usr/bin/brave-browser", Path::new("/d/app-profile"), "http://127.0.0.1:7878/?app&compact#ticket=t", true, false);
     assert!(a.contains(&"--class=kagent-app".to_string()) && a.contains(&"--window-size=340,460".to_string()));
     let s = kwin_mode_script(Mode::Compact, Place::At(Geom { x: 10, y: 20, w: 340, h: 460 }));
     assert!(kwin_mode_script(Mode::Compact, Place::Default).contains("workspace.clientArea(KWin.PlacementArea"));
@@ -111,4 +111,71 @@ fn the_daemon_moves_the_widget_only() {
     assert_eq!(frame_refusal(Mode::Full, "move"), Some("the main window is moved and resized by the window manager"));
     assert!(frame_refusal(Mode::Full, "resize:se").is_some() && frame_refusal(Mode::Hidden, "move").is_some());
     assert!(frame_refusal(Mode::Compact, "maximize").is_some(), "no maximize from the page any more");
+}
+
+/// The flags of footprint.md section 8.4: exactly the plan's list, none else, and no secret in any of them.
+const ALLOWED_FLAGS: [&str; 14] = [
+    "--app=", "--class=", "--user-data-dir=", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "--window-size=",
+    "--renderer-process-limit=1", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-features=Translate,MediaRouter", "--disk-cache-size=20000000",
+    "--user-data-dir=",
+];
+
+#[test]
+fn the_browser_gets_the_plans_memory_flags_and_no_others_and_no_secret() {
+    let d = tempfile::tempdir().unwrap();
+    let w = AppWindows::new(d.path(), 7878);
+    let line = |flags: bool| {
+        w.set_policy(lifecycle::Policy { flags, ..Default::default() });
+        w.command_line("/usr/bin/brave-browser", "compact", "", false, None)
+    };
+    let with = line(true);
+    for flag in MEMORY_FLAGS {
+        assert!(with.iter().any(|a| a == flag), "{flag}");
+    }
+    for a in &with[1..] {
+        assert!(ALLOWED_FLAGS.iter().any(|f| a.starts_with(f)), "a flag the plan does not name: {a}");
+        assert!(a.starts_with("--"), "{a}");
+    }
+    let joined = with.join(" ");
+    assert!(!joined.contains(TOKEN) && !joined.contains("token=") && !joined.contains("--remote-debugging") && !joined.contains("--no-sandbox"), "{joined}");
+    assert_eq!(joined.matches("#ticket=").count(), 1, "the one-time ticket is the only credential");
+    assert!(with.contains(&format!("--user-data-dir={}", d.path().join("app-profile").display())), "one profile for the window and the widget");
+    let without = line(false);
+    assert!(MEMORY_FLAGS.iter().all(|f| !without.contains(&f.to_string())), "windowFlags off: the old command line");
+    let compact = w.command_line("/usr/bin/brave-browser", "", "", false, None);
+    let profile = |a: &Vec<String>| a.iter().find(|x| x.starts_with("--user-data-dir=")).cloned();
+    assert_eq!(profile(&compact), profile(&without), "the main window and the widget share the profile");
+}
+
+#[test]
+fn the_window_is_closed_with_the_close_request_of_its_window_manager() {
+    let s = kwin_close_script();
+    assert!(s.contains(r#"String(w.resourceClass) !== "kagent-app""#) && s.contains("w.closeWindow()"), "{s}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_count_of_a_hidden_window_starts_when_it_is_hidden_and_ends_when_it_is_shown() {
+    let d = tempfile::tempdir().unwrap();
+    let w = AppWindows::new(d.path(), 7878);
+    assert!(w.hidden_since().is_none());
+    w.note_hidden(Mode::Compact, Mode::Hidden);
+    let first = w.hidden_since().expect("hidden: the count starts");
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    w.note_hidden(Mode::Hidden, Mode::Hidden);
+    assert_eq!(w.hidden_since(), Some(first), "hiding again does not restart it");
+    w.note_hidden(Mode::Hidden, Mode::Full);
+    assert!(w.hidden_since().is_none(), "shown: no count");
+    assert_eq!(w.current_mode(), Mode::Hidden, "the mode is the daemon's, the count is only the clock");
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_change_of_the_window_wakes_the_corner_guard_and_the_lifecycle() {
+    // A `Notify` wakes one waiter: the two loops that sleep on the window each have their own (the first test of the
+    // lifecycle against a real daemon found the guard taking the only wake-up).
+    let d = tempfile::tempdir().unwrap();
+    let w = AppWindows::new(d.path(), 7878);
+    w.bump();
+    let guard = tokio::time::timeout(Duration::from_millis(1), w.changed().notified()).await;
+    let lifecycle = tokio::time::timeout(Duration::from_millis(1), w.lifecycle_changed.notified()).await;
+    assert!(guard.is_ok() && lifecycle.is_ok(), "both were told");
 }
