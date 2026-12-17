@@ -26,7 +26,16 @@ pub struct ProvidersClient {
     http: reqwest::Client,
     /// The daemon's usage module (usage.md): told about every answer. None in tests that do not count.
     usage: Option<Arc<dyn UsageSink>>,
+    /// A test's own limit for the start of an answer; None is the rule of `start_limit`.
+    start_limit: Option<Duration>,
 }
+
+/// How long a hosted provider may take to START answering (its response headers). A provider that holds a request longer is
+/// treated as not reachable: the turn goes on with the next model of its route or fails with that sentence, instead of
+/// leaving the owner in front of a silent chat. A local server may be loading a model and keeps the long limit.
+const START_LIMIT: Duration = Duration::from_secs(75);
+/// A busy provider (429, 5xx) is asked again only while this much time has not gone by since the first request.
+const RETRY_WINDOW: Duration = Duration::from_secs(30);
 
 impl ProvidersClient {
     pub fn new(store: Arc<ProviderStore>) -> Self {
@@ -38,7 +47,19 @@ impl ProvidersClient {
                 .build()
                 .expect("reqwest client"),
             usage: None,
+            start_limit: None,
         }
+    }
+
+    /// A test's limit for the start of an answer, whatever the provider's address.
+    pub fn with_start_limit(mut self, limit: Duration) -> Self {
+        self.start_limit = Some(limit);
+        self
+    }
+
+    /// The limit for the start of an answer: `START_LIMIT` for a hosted provider, none (the request's own 600 s) for a local one.
+    fn start_limit(&self, resolved: &ResolvedModel) -> Option<Duration> {
+        self.start_limit.or_else(|| (!crate::local::is_local_url(&resolved.provider.api.base_url)).then_some(START_LIMIT))
     }
 
     /// The usage module counts every answer that ends well (usage.md section 2).
@@ -160,11 +181,26 @@ impl ProvidersClient {
 
         // Retries only before the first byte (429/5xx), twice with backoff.
         let mut response = None;
+        let started = std::time::Instant::now();
+        let start_limit = self.start_limit(&resolved);
         for attempt in 0..3 {
             if cancel.is_cancelled() {
                 anyhow::bail!("cancelled");
             }
-            match self.request(&resolved, &body).send().await {
+            // The wait for the first byte ends at the owner's Stop and at the start limit, not only at the request's own 600 s.
+            let sent = tokio::select! {
+                r = async {
+                    match start_limit {
+                        Some(limit) => tokio::time::timeout(limit, self.request(&resolved, &body).send()).await.ok(),
+                        None => Some(self.request(&resolved, &body).send().await),
+                    }
+                } => r,
+                _ = cancel.cancelled() => anyhow::bail!("cancelled"),
+            };
+            let Some(sent) = sent else {
+                anyhow::bail!("{} did not start answering within {} s (timed out)", resolved.provider.name, start_limit.unwrap_or_default().as_secs());
+            };
+            match sent {
                 Ok(r) => {
                     let status = r.status();
                     let headers = crate::usage::pick_headers(r.headers());
@@ -190,9 +226,14 @@ impl ProvidersClient {
                         // OpenRouter answers 402 when the key's credit is spent (usage.md section 10): said so, and told to the fallback as a quota.
                         anyhow::bail!("{} is out of credit (HTTP 402): {}", resolved.provider.name, util::short(&detail));
                     }
-                    if (status.as_u16() == 429 || status.is_server_error()) && attempt < 2 {
+                    if (status.as_u16() == 429 || status.is_server_error()) && attempt < 2 && started.elapsed() < RETRY_WINDOW {
                         tracing::warn!(attempt, %status, "model request failed, retrying: {}", util::short(&detail));
-                        tokio::time::sleep(Duration::from_millis(500 * (attempt as u64 + 1))).await;
+                        // The owner is told: a retry is otherwise a chat that says nothing.
+                        let _ = deltas.send(ModelDelta::Status(format!("{} answered {}: asking again ({} of 3)", resolved.provider.name, status.as_u16(), attempt + 2)));
+                        tokio::select! {
+                            _ = tokio::time::sleep(Duration::from_millis(500 * (attempt as u64 + 1))) => {}
+                            _ = cancel.cancelled() => anyhow::bail!("cancelled"),
+                        }
                     } else {
                         anyhow::bail!("provider error {status}: {}", util::short(&detail));
                     }
@@ -258,3 +299,5 @@ mod util {
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod tests_start;

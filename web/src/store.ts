@@ -2,7 +2,7 @@
 // wholesale by the reducer; views subscribe via useStore().
 
 import { useSyncExternalStore } from "react";
-import { api, postPlan, putImagesNotice, putProject, putTodo, requestCompaction, type ProjectView, type SessionMeta, type Message, type ApprovalRequest, type StateView, type TodoItem } from "./api";
+import { api, ApiError, postPlan, putImagesNotice, putProject, putTodo, requestCompaction, type ProjectView, type SessionMeta, type Message, type ApprovalRequest, type StateView, type TodoItem } from "./api";
 import { skillsApi, type SkillView } from "./skillsApi";
 import { builtinOf, projectArg } from "./commands";
 import { readPrefs, type SidebarView } from "./components/sidebar/prefs";
@@ -148,6 +148,13 @@ export function applySettings(settings: StateView["settings"]) {
 export async function refreshSessions() {
   const { sessions } = await api.get<{ sessions: SessionRow[] }>("/api/sessions");
   patch({ sessions });
+  // The open conversation was deleted elsewhere (another window, Telegram, the API): this window leaves it, or every action
+  // in it answers "session not found". A conversation the list leaves out (a subagent's, an archived one) is asked for first.
+  const open = store.activeSession;
+  if (open && !sessions.some((x) => x.id === open)) {
+    const gone = await api.get(`/api/sessions/${open}`).then(() => false, (e: unknown) => e instanceof ApiError && e.status === 404);
+    if (gone && store.activeSession === open) patch({ activeSession: null });
+  }
   if (!store.activeSession && sessions.length > 0) {
     quiet(() => void openSession(sessions[0].id));
   }

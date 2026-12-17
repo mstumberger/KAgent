@@ -87,6 +87,10 @@ impl Agent {
             }
         };
         let text = std::mem::take(&mut *cell.text.lock().unwrap());
+        // A turn that did not complete leaves a line in the log: the conversation itself keeps no trace of it.
+        if status != TurnStatus::Completed {
+            tracing::warn!(session_id, turn_id, ?status, "turn ended without an answer: {}", error.as_deref().unwrap_or("stopped"));
+        }
         self.finish_task(session_id, state, status == TurnStatus::Completed).await;
         let _ = self.events.send(AgentEvent::TurnFinished {
             session_id: session_id.into(),
