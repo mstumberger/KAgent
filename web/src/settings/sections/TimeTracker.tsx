@@ -9,6 +9,7 @@ import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
 import { Hours, Scope } from "../tracker/Scope";
 import Breaks from "../tracker/Breaks";
+import Evidence from "../tracker/Evidence";
 import { Current, Switching } from "../tracker/Tickets";
 import Today from "../tracker/Today";
 import "../tracker/tracker.css";
@@ -68,7 +69,7 @@ function FirstRun() {
     <GroupCard title="What is recorded, and where" description="Read this before you switch it on.">
       <ul className="hint">
         <li>Recorded: the application and the title of the window you are working in, its project and git branch when it is a terminal or an IDE, and when.</li>
-        <li>Never recorded: what is on the screen, what you type, a browser's address or history, other tools' files. Locked, idle, paused or outside your hours: nothing at all.</li>
+        <li>Never recorded: what is on the screen, what you type. Other tools' files (git, shell history, browser history and so on) are read only for the Evidence sources you switch on, each one by itself. Locked, idle, paused or outside your hours: nothing at all.</li>
         <li>It stays in a file on this machine (tracker.sqlite). No route sends it anywhere. No model sees it unless you ask one about your time, and then only totals: a cloud model is asked about first.</li>
         <li>You can pause it with one click, forget the last minutes, delete an activity, or delete everything. Raw activities older than the days below are deleted every day.</li>
       </ul>
@@ -135,6 +136,7 @@ export default function TimeTracker({ title, description }: SectionProps) {
       <Current />
       <Switching />
       <Breaks />
+      <Evidence />
       <Data />
       <Today />
     </SectionPage>

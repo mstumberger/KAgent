@@ -127,7 +127,8 @@ first three are done first.
   local store, summarised by a local model only). A "Time" view with the day
   editor and the month report. Raw activity stays on the machine.
   Built: K1 and K2 (v0.0.3): live recording of the focused window with idle, lock, pause, work hours, folders, exclusions and retention, the chip, Today, blocks, the
-  current ticket, the switching question and the breaks, and the read-only `time` tool (`specs/time-tracker.md`); K3 to K6 (evidence from other tools, Jira, the Time view, the 16:00 review, Slack and M365) are not built.
+  current ticket, the switching question and the breaks, and the read-only `time` tool (`specs/time-tracker.md`).
+  Built: K3 (v0.0.3): read-only evidence collectors for a day, each off until its own switch (git, shell history, JetBrains logs, browser history, Copilot and Claude Code sessions, Slack huddles, `gh`, calls by microphone), joined to the day's blocks by time and folder, the Evidence card, `/api/time/evidence`, and `evidence` in the `time` tool (`specs/time-tracker.md` section 11); K4 to K6 (Jira, the Time view, the 16:00 review, Slack messages and M365) are not built.
 - [ ] Market watch (optional): a watchlist of stocks and coins with prices and news
   from feeds; each news item is clustered, matched to the watchlist, classified and
   given an urgency by editable rules (tell the owner now, soon, or in a digest), with

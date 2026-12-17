@@ -759,6 +759,9 @@ Spec: `time-tracker.md`. Every route needs the API token; a capture key gets 401
 | POST `/api/tracker/answer` | `{id, answer: "switch"\|"stay"\|"notwork"}` | `{answered}`; 400 when the question is not open |
 | POST `/api/tracker/reminder` | `{rule: "stretch"\|"lunch"\|"eyes"\|"endofday"\|"overtime", answer: "done"\|"snooze"\|"notnow"}` | `{rule, answered}` |
 | GET `/api/tracker/ticket/:key?date=` | | `{key, date, seconds, blocks: [{start, end, seconds, project, source}]}`; no title |
+| GET `/api/time/evidence?date=` | | `{date, collectors: [{name, reads, on, status, note, at, count, truncated}], blocks: [{start, end, project, folder, ticket, items}], unplaced: [item]}`; `status` is `off`, `ok`, `notAvailable`, `error` or `notRun`; `count` is null unless `ok`; an item is `{id, source, kind, start, end, title, detail, folder}` (time-tracker.md section 11) |
+| POST `/api/time/evidence/collect` | `{date?}` | the same body after running the collectors that are on; 400 for a bad date, 409 while the tracker is off or paused |
+| DELETE `/api/time/evidence?date=` | | `{date, deleted}` |
 
 Event: `{"type":"trackerChanged"}` after the state, the current ticket, the open question or the data changed. The `notice` event gets two optional fields,
 `actions: [{label, path, body}]` (more buttons after `action`) and `ms` (how long the toast stays): the switching question and the break reminders use them

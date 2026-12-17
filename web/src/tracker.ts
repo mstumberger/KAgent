@@ -123,3 +123,36 @@ export function duration(seconds: number): string {
 }
 
 export const clock = (unix: number) => new Date(unix * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** One source of evidence (time-tracker.md section 11): its switch, and how its last run ended. `count` is null unless the run read its source. */
+export interface EvidenceCollector {
+  name: "git" | "shell" | "ide" | "browser" | "agents" | "huddles" | "gh" | "microphone";
+  reads: string;
+  on: boolean;
+  status: "off" | "ok" | "notAvailable" | "error" | "notRun";
+  note: string;
+  at: number | null;
+  count: number | null;
+  truncated: boolean;
+}
+
+export interface EvidenceItem {
+  id: number;
+  source: string;
+  kind: string;
+  start: number;
+  end: number;
+  title: string;
+  detail: string;
+  folder: string;
+}
+
+export interface EvidenceDay {
+  date: string;
+  collectors: EvidenceCollector[];
+  blocks: { start: number; end: number; project: string; folder: string; ticket: string | null; items: EvidenceItem[] }[];
+  unplaced: EvidenceItem[];
+}
+
+export const readEvidence = (date?: string) => api.get<EvidenceDay>(`/api/time/evidence${date ? `?date=${date}` : ""}`);
+export const collectEvidence = (date?: string) => api.post<EvidenceDay>("/api/time/evidence/collect", date ? { date } : {});
