@@ -115,3 +115,31 @@ async fn the_built_in_profiles_of_every_tool_never_skip_a_tools_checks() {
         assert!(!p.skip_permissions);
     }
 }
+
+#[tokio::test]
+async fn an_opencode_run_reports_the_tokens_and_cost_of_its_steps_summed_and_antigravity_reports_nothing() {
+    let help = super::super::opencode::OpenCode.required_options().join(" ");
+    let steps = r#"{"type":"step_finish","sessionID":"s","part":{"type":"step-finish","cost":0.01,"tokens":{"input":100,"output":10}}}
+{"type":"step_finish","sessionID":"s","part":{"type":"step-finish","cost":0.02,"tokens":{"input":200,"output":20}}}
+{"type":"text","sessionID":"s","part":{"type":"text","text":"All done."}}"#;
+    let r = tool_rig(CoderTool::Opencode, Arc::new(super::super::opencode::OpenCode), &help, &print_of(steps)).await;
+    let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = log.clone();
+    r.agent.set_usage_tap(Arc::new(move |_, reported| sink.lock().unwrap().push(reported)));
+    let child = r.agent.start_coder(CoderRequest { profile: profile_of(CoderTool::Opencode, CoderMode::Edit), ..r.request("job-oc-usage") }).await.unwrap();
+    r.wait(&child.id, ChildStatus::Done).await;
+    let said: Vec<_> = log.lock().unwrap().iter().filter(|x| x.model.is_none()).cloned().collect();
+    assert_eq!((said[0].requests, said[0].input_tokens, said[0].output_tokens), (Some(2), Some(300), Some(30)));
+    assert!((said[0].cost.unwrap() - 0.03).abs() < 1e-9, "{:?}", said[0].cost);
+
+    // Antigravity's output has no counts: everything is "not reported".
+    let help = super::super::agy::Agy.required_options().join(" ");
+    let r = tool_rig(CoderTool::Agy, Arc::new(super::super::agy::Agy), &help, &print_of(include_str!("fixtures/agy-print.jsonl"))).await;
+    let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = log.clone();
+    r.agent.set_usage_tap(Arc::new(move |_, reported| sink.lock().unwrap().push(reported)));
+    let child = r.agent.start_coder(CoderRequest { profile: profile_of(CoderTool::Agy, CoderMode::Edit), ..r.request("job-agy-usage") }).await.unwrap();
+    r.wait(&child.id, ChildStatus::Done).await;
+    let said: Vec<_> = log.lock().unwrap().iter().filter(|x| x.model.is_none()).cloned().collect();
+    assert_eq!((said[0].input_tokens, said[0].output_tokens, said[0].cost), (None, None, None));
+}

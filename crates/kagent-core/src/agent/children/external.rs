@@ -122,7 +122,7 @@ pub struct CoderJob {
 }
 
 /// How the process ended, as the adapter judged it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CoderEnd {
     /// `Done` or `Failed`.
     pub status: ChildStatus,
@@ -131,6 +131,8 @@ pub struct CoderEnd {
     /// The third line of the report (coders.md section 2): the tool, model, folder, turns and cost.
     pub detail: String,
     pub error: Option<String>,
+    /// What the tool said about its requests, tokens and cost: untrusted data, range-checked when counted (workflows.md section 14.3).
+    pub usage: crate::workflow::usage::Reported,
 }
 
 /// The daemon's side of a coder run. `start` returns at once: the process runs on its own tasks and ends the child with

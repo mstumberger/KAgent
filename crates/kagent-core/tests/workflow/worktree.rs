@@ -11,17 +11,17 @@ use tokio::sync::Notify;
 use super::coder::{FakeCoder, Play};
 use super::rig::*;
 
-const ISO: &str = "name: iso\ndescription: d\nsteps:\n  - id: plan\n    role: planner\n    worker: {kind: subagent, profile: planner}\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: subagent, profile: implementer}\n    parallel: 2\n    isolation: worktree\n  - id: review\n    role: reviewer\n    for_each: task\n    worker: {kind: subagent, profile: reviewer}\n    on_changes: {back_to: build, max_rounds: 3, then: owner}\n  - id: wrap\n    role: orchestrator\n    do: summary\n";
-const REPORT: &str = "Result: made the file\nVerified: cargo test passes, 12 tests\nNot verified: the UI\nOpen questions: none";
+pub const ISO: &str = "name: iso\ndescription: d\nsteps:\n  - id: plan\n    role: planner\n    worker: {kind: subagent, profile: planner}\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: subagent, profile: implementer}\n    parallel: 2\n    isolation: worktree\n  - id: review\n    role: reviewer\n    for_each: task\n    worker: {kind: subagent, profile: reviewer}\n    on_changes: {back_to: build, max_rounds: 3, then: owner}\n  - id: wrap\n    role: orchestrator\n    do: summary\n";
+pub const REPORT: &str = "Result: made the file\nVerified: cargo test passes, 12 tests\nNot verified: the UI\nOpen questions: none";
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub fn git(dir: &Path, args: &[&str]) -> String {
     let o = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
 
 /// The rig's project folder becomes a repository with one commit.
-fn gitify(w: &Wf) -> String {
+pub fn gitify(w: &Wf) -> String {
     for args in [vec!["init", "-q"], vec!["config", "user.email", "o@example.test"], vec!["config", "user.name", "Owner"]] {
         git(&w.project, &args);
     }
@@ -31,7 +31,7 @@ fn gitify(w: &Wf) -> String {
     git(&w.project, &["rev-parse", "HEAD"])
 }
 
-async fn iso() -> Wf {
+pub async fn iso() -> Wf {
     let w = wf().await;
     w.defs.lock().unwrap().insert("iso".into(), ISO.into());
     w

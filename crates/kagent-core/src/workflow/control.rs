@@ -51,9 +51,11 @@ impl Engine {
             return Err(EngineError::Conflict(format!("a run that is {} cannot be paused{hint}", state.word())));
         }
         cell.cancel.lock().unwrap().cancel();
+        let now = self.now();
         self.modify(id, |run| {
             run.state = RunState::Paused;
             run.reason = "paused by the owner".into();
+            Engine::cut_attempts(run, "paused", "paused by the owner", false, now);
         })?;
         self.cancel_workers(id).await;
         cell.wake.notify_one();

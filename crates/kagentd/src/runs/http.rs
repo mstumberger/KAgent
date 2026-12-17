@@ -204,6 +204,12 @@ pub async fn task_continue(State(st): State<Arc<AppState>>, Path((id, task)): Pa
     Ok(redacted(&st, StatusCode::OK, run_json(&run)))
 }
 
+/// The owner starts a failed task again (workflows.md section 15.3). No tool of the Brain and no route of `/api/agent/*` does this.
+pub async fn task_retry(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>) -> ApiResult<Response> {
+    let run = st.runs.engine.retry_task(&id, &task).await?;
+    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+}
+
 pub async fn post_answer(State(st): State<Arc<AppState>>, Path((id, qid)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = answer(&st.runs.engine, &id, &qid, &body)?;
     Ok(redacted(&st, StatusCode::OK, run_json(&run)))

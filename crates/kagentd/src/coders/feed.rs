@@ -10,6 +10,7 @@ use kagent_core::agent::children::live::ActionStatus;
 use kagent_core::agent::children::{cut, report_line, ChildStatus, CoderEnd, CoderTool};
 use kagent_core::agent::Agent;
 use kagent_core::protocol::{Message, ToolCall, Via};
+use kagent_core::workflow::usage::Reported;
 
 use super::adapter::{summary, touched, Adapter, Event, Verdict};
 
@@ -29,6 +30,9 @@ pub struct Feed {
     errors: Vec<String>,
     turns: u64,
     cost: Option<f64>,
+    /// Tokens the steps reported; a step that said a value out of range makes the sum one that the totals refuse (u64::MAX / NaN).
+    tokens_in: Option<u64>,
+    tokens_out: Option<u64>,
     model: String,
     /// Lines of the stream that were understood, and the rest of stdout (plain text).
     pub recognised: usize,
@@ -39,7 +43,7 @@ pub struct Feed {
 
 impl Feed {
     pub fn new(agent: Arc<Agent>, id: String, redact: Redact, adapter: Arc<dyn Adapter>, model: String) -> Self {
-        Self { agent, id, redact, adapter, pending: HashMap::new(), final_verdict: None, last_text: String::new(), errors: Vec::new(), turns: 0, cost: None, model, recognised: 0, plain: String::new(), ignored: 0 }
+        Self { agent, id, redact, adapter, pending: HashMap::new(), final_verdict: None, last_text: String::new(), errors: Vec::new(), turns: 0, cost: None, tokens_in: None, tokens_out: None, model, recognised: 0, plain: String::new(), ignored: 0 }
     }
 
     /// One line of stdout.
@@ -93,7 +97,15 @@ impl Feed {
             Event::Turn(cost) => {
                 self.turns += 1;
                 if let Some(c) = cost {
-                    *self.cost.get_or_insert(0.0) += c;
+                    // A cost that is negative or not finite is data to refuse: the sum becomes NaN, which the totals do not take.
+                    *self.cost.get_or_insert(0.0) += if c.is_finite() && c >= 0.0 { c } else { f64::NAN };
+                }
+            }
+            Event::Tokens { input, output } => {
+                for (sum, n) in [(&mut self.tokens_in, input), (&mut self.tokens_out, output)] {
+                    if let Some(n) = n {
+                        *sum = Some(sum.unwrap_or(0).saturating_add(n));
+                    }
                 }
             }
             Event::Final(v) => self.final_verdict = Some(v),
@@ -148,12 +160,13 @@ impl Feed {
             v.cost = self.cost;
         }
         v.text = (self.redact)(&v.text);
-        let detail = report_line(tool, &self.model, folder, v.turns, v.cost, &v.denied);
+        let usage = Reported { model: None, requests: v.turns, input_tokens: v.input_tokens.or(self.tokens_in), output_tokens: v.output_tokens.or(self.tokens_out), cost: v.cost };
+        let detail = report_line(tool, &self.model, folder, v.turns, v.cost.filter(|c| c.is_finite() && *c >= 0.0), &v.denied);
         let error = match (&v.limit, &v.error) {
             (Some(said), _) => Some(format!("usage limit reached: {said}")),
             (None, e) => e.clone(),
         };
-        CoderEnd { status: if v.ok { ChildStatus::Done } else { ChildStatus::Failed }, text: v.text, detail, error }
+        CoderEnd { status: if v.ok { ChildStatus::Done } else { ChildStatus::Failed }, text: v.text, detail, error, usage }
     }
 }
 

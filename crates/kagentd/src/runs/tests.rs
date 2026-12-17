@@ -150,6 +150,12 @@ async fn the_routes_check_their_bodies_and_answer_with_a_status_that_says_why() 
     // Continue of a task that is not parked, and of a run that is not there (workflows.md section 13.10).
     assert_eq!(refused(engine.continue_parked(&run.id, Some("T1")).map_err(HttpError::from)).0, StatusCode::CONFLICT);
     assert_eq!(refused(engine.continue_parked("run_nope", None).map_err(HttpError::from)).0, StatusCode::NOT_FOUND);
+    // Retry (workflows.md section 15.3): a task that is not failed, a task that is not there, a run that is not there.
+    assert_eq!(refused(engine.retry_task(&run.id, "T1").await.map_err(HttpError::from)).0, StatusCode::NOT_FOUND, "a run that failed in planning has no task to retry");
+    assert_eq!(refused(engine.retry_task("run_nope", "T1").await.map_err(HttpError::from)).0, StatusCode::NOT_FOUND);
+    // The run, as the page reads it, has the usage and the attempts (null for what nobody reported).
+    let json = serde_json::to_value(engine.get(&run.id).unwrap()).unwrap();
+    assert!(json["usage"]["requests"].is_null() && json["usage"]["seconds"].is_number() && json["plannerUsage"].is_object(), "{json}");
     // Cleanup of a run that has no worktree removes nothing; of a run that is not there it is 404.
     assert!(engine.cleanup_worktrees(&run.id).await.unwrap().is_empty());
     assert_eq!(refused(engine.cleanup_worktrees("run_nope").await.map_err(HttpError::from)).0, StatusCode::NOT_FOUND);
@@ -197,6 +203,8 @@ fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         parked_until: None,
         base: None,
         stack: vec![],
+        usage: Default::default(),
+        planner_usage: Default::default(),
         created_at: now,
         updated_at: now,
     }

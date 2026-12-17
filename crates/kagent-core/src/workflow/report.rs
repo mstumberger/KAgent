@@ -6,6 +6,7 @@ use crate::agent::children::cut;
 pub fn summary(run: &Run) -> String {
     let (done, total) = run.counts();
     let mut out = format!("Run {} of {}: {done} of {total} tasks done.\n", run.id, run.workflow);
+    out.push_str(&usage_lines(run, "Usage"));
     if !run.plan_summary.is_empty() {
         out.push_str(&format!("\nPlan: {}\n", run.plan_summary));
     }
@@ -17,6 +18,7 @@ pub fn summary(run: &Run) -> String {
         if !t.error.is_empty() {
             out.push_str(&format!("    {}\n", cut(&t.error, 300)));
         }
+        out.push_str(&task_usage(t));
         if t.state == TaskState::Done || t.state == TaskState::NeedsOwner {
             let report = t.last_report().trim();
             if !report.is_empty() {
@@ -40,6 +42,35 @@ pub fn summary(run: &Run) -> String {
     out
 }
 
+/// The run's total, and the planner's share. Numbers made by the engine; empty when nothing was counted.
+fn usage_lines(run: &Run, title: &str) -> String {
+    if run.usage.is_empty() {
+        return String::new();
+    }
+    let planner = if run.planner_usage.is_empty() { String::new() } else { format!("\n  of which the planner: {}", run.planner_usage.line()) };
+    format!("{title}: {}{planner}\n", run.usage.line())
+}
+
+/// A task's usage and, when it had more than one attempt, each of them. The reasons are words of workers or tools (data): their lines
+/// start with `|` (workflows.md section 13.8).
+fn task_usage(t: &super::model::Task) -> String {
+    let mut out = String::new();
+    if !t.usage.is_empty() {
+        out.push_str(&format!("    usage: {}\n", t.usage.line()));
+    }
+    if t.attempts.len() > 1 {
+        out.push_str(&format!("    attempts: {}\n", t.attempts.len()));
+        for a in &t.attempts {
+            let how = a.outcome.as_deref().unwrap_or("open");
+            let transient = if a.transient { " (transient)" } else { "" };
+            let reason = if a.reason.is_empty() { String::new() } else { format!(": {}", a.reason) };
+            let auto = if a.auto { ", started by itself" } else { "" };
+            out.push_str(&format!("|     attempt {}{auto}: {how}{transient}{reason}\n", a.n));
+        }
+    }
+    out
+}
+
 /// What `workflow_status` says about one run, for the Brain.
 pub fn status(run: &Run) -> String {
     let (done, total) = run.counts();
@@ -51,11 +82,13 @@ pub fn status(run: &Run) -> String {
     for t in &run.tasks {
         let round = if t.round > 0 && matches!(t.state, TaskState::Implementing | TaskState::InReview | TaskState::Changes) { format!(", round {}", t.round) } else { String::new() };
         out.push_str(&format!("- {} {}: {}{round}\n", t.id, t.title, t.state.word()));
+        out.push_str(&task_usage(t));
         if let Some(p) = t.park.as_ref().filter(|_| t.state == TaskState::Parked) {
             let until = p.until.map_or("no reset time known; parked until the owner continues it".to_string(), |u| format!("until {}", super::park::when(u, chrono::Utc::now())));
             out.push_str(&format!("    parked {until}: {}\n", cut(&p.reason, 200)));
         }
     }
+    out.push_str(&usage_lines(run, "Usage so far"));
     for q in run.questions.iter().filter(|q| q.answer.is_none()) {
         out.push_str(&format!("Open question {} from task {}: {}\n", q.id, q.task, cut(&q.text, 300)));
     }

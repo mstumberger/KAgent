@@ -108,8 +108,8 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(agent: Arc<Agent>, dir: impl Into<PathBuf>, profiles: ProfileLookup, definitions: DefinitionLookup) -> Arc<Self> {
-        Arc::new(Self {
-            agent,
+        let engine = Arc::new(Self {
+            agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),
             workers: Mutex::new(HashMap::new()),
@@ -118,7 +118,15 @@ impl Engine {
             differ: Mutex::new(Arc::new(super::git::diff)),
             cfg: Mutex::new(EngineConfig::default()),
             clock: Mutex::new(Arc::new(Utc::now)),
-        })
+        });
+        // What the workers' answers said is counted against their run and task (workflows.md section 14).
+        let weak = Arc::downgrade(&engine);
+        agent.set_usage_tap(Arc::new(move |session, reported| {
+            if let Some(engine) = weak.upgrade() {
+                engine.count(session, reported);
+            }
+        }));
+        engine
     }
 
     pub fn set_config(&self, cfg: EngineConfig) {
@@ -172,6 +180,7 @@ impl Engine {
                 return Ok(None);
             }
             let out = f(&mut run);
+            super::attempts::sync_attempts(&mut run, self.now());
             run.parked_until = run.earliest_park();
             run.updated_at = Utc::now();
             if let Err(e) = self.store.save(&run) {
@@ -203,6 +212,8 @@ impl Engine {
                 run.state = RunState::Paused;
                 run.reason = "the daemon restarted".into();
                 run.updated_at = Utc::now();
+                // The workers died with the daemon: their attempts were cut off (workflows.md section 15.2); Continue opens the next.
+                Engine::cut_attempts(&mut run, "restarted", "the daemon restarted", true, Utc::now());
                 if let Err(e) = self.store.save(&run) {
                     tracing::warn!(run = %run.id, "the run could not be saved: {e}");
                 }
@@ -286,6 +297,8 @@ impl Engine {
             parked_until: None,
             base: None,
             stack: Vec::new(),
+            usage: Default::default(),
+            planner_usage: Default::default(),
             created_at: now,
             updated_at: now,
         };

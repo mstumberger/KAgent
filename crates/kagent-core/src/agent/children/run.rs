@@ -310,6 +310,11 @@ impl Agent {
         self.children.views(parent)
     }
 
+    /// The session that started `session_id` as a subagent or a coder run, when it is one (workflows.md section 14.1).
+    pub fn parent_of(&self, session_id: &str) -> Option<String> {
+        self.children.get(session_id).map(|(parent, ..)| parent)
+    }
+
     /// A child of `parent` by id: how it is now, how it ended, and a receiver that sees the end.
     pub fn child_of(&self, parent: &str, id: &str) -> Option<(ChildView, Option<End>, watch::Receiver<Option<End>>)> {
         let (owner, view, end, rx) = self.children.get(id)?;

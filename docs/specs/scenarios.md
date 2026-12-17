@@ -1312,3 +1312,23 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 3. **[auto]** `tools/sessions_edit.rs` tests: `archive` and `move` on another conversation of origin chat or voice change it and send one `sessionMetaChanged`; the refusals (no `session`, none or two that match, origin task, alert, Telegram, subagent or run, a turn running in it or in one of its subagents, already archived, archived on `move`, a folder that is not absolute, not a directory, KAgent's own folders, already there, no `path`) each give a sentence and change nothing and announce nothing; both are assessed as `export` is (not read-only, no approval, not destructive); the action list has no delete and no unarchive; a tool with no agent attached refuses.
 4. **[auto]** `sessions` is in `NEVER` of `agent_api/allow.rs` (the registry walk of `tests::the_registry_walk` passes): an outside agent and the MCP server do not get the two actions.
 5. The owner (not verified by the agent: only the mock and a temporary daemon were used): in the real window select six conversations with Ctrl and Shift, move three to a project by drag, delete the rest and press Undo; ask the agent to archive an old conversation and to move another to a folder, and see that it is refused for the one that is running.
+
+## HH1 Usage per run and task, and a new attempt for a failed task (workflows.md sections 14 and 15)
+
+1. **[auto]** `tests/workflow/usage.rs` (scripted model with usage per answer, a fake coder): every answer of a worker is counted against its run, task, worker and attempt (planner in the run only, the sums, wall
+   time); an answer with no usage is "not reported" and never 0, a partial one says how many requests had none; a coder says what its stream said and a silent one says "not reported"; made-up numbers (max,
+   negative, NaN, infinite, absurd) are refused and shown as not reported; the numbers survive a restart and a finished run keeps them; the report and `workflow_status` carry them; a session a worker
+   started counts toward the worker's task.
+2. **[auto]** `workflow::usage` and `coders/tests_{claude,others}.rs`: the range check at every edge, the result line's `usage` object, a stream without counts, hostile values, OpenCode's summed steps,
+   Antigravity's nothing (all from documentation, not recorded).
+3. **[auto]** `tests/workflow/attempts.rs` (injected clock, scripted model): unreachable, a request timeout, a DNS error and a 502 each get one new attempt (a new worker, told files may be changed); a reviewer that
+   cannot be reached is tried again and the implementer does not run twice; a second transient failure fails the task and a task makes at most two attempts by itself; a key, no answer, an overloaded provider, a
+   refusal in words, a tool's error, a malformed verdict twice, a reviewer's rejection, a coder's failure with "connection refused" in its text, a usage limit (parks) and a stop never get a new one.
+4. **[auto]** the same file: the owner's Retry from a failed run (reopens, unblocks a chain, the owner's attempt is not automatic), in a working run, the 404 and 409 refusals, a paused or stopped run, a dropped
+   or still failed dependency stays blocked; a restart in the middle of an attempt cuts it (`restarted`) and Continue opens the next; a retry in a temporary git repository continues on the same branch and
+   folder with the earlier commit intact; the route is refused to an agent token (`agent_api/tests_walk.rs` over every owner route, `tests_workflows.rs`).
+5. **[auto]** `scripts/test-runs-web.py` (mock API, dark and light, 1200x820 and 700x500): the run header, the tree row, the Overview and Plan lines, "not reported", the attempts collapsed and opened, a reason
+   with markup shown as text, one Retry button on the failed task only, Retry posts and the task and its dependent move on, the narrow width.
+6. The owner (not verified by the agent: no real coding agent, provider outage or repository): run a workflow with Claude Code or OpenCode and see the numbers its tool reports; unplug the network during
+   a worker's turn and see attempt 2 start once; press Retry on a failed task and see its dependents go on.
+
