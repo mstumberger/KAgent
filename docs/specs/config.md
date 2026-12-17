@@ -884,3 +884,18 @@ The section is typed (`deny_unknown_fields`) and PROTECTED: `desk` is in `PROTEC
 `<data>/desk/count.json` (`{day, count}`: the plan runs of the local day, kept over restarts). `<data>/outcomes.json` (`factory.md`
 section 6): the last 200 outcomes (`{id, key, event, sentences, told, toasted, ...}`, 0600, atomic), so an outcome is made and told once
 over restarts.
+
+## 32. settings.review and `<data>/review/` (v0.0.3, `factory.md` section 9)
+
+```json
+"review": {"enabled": true, "sessionsPerDay": 10}
+```
+
+| Key | Rule |
+|---|---|
+| `review.enabled` | boolean, default true: the session review may be started (by the owner's button or word); off: every start is refused |
+| `review.sessionsPerDay` | 1..100, default 10: sessions sent to Claude Code in one local day (a clean session costs no run and is not counted) |
+
+The section is typed (`deny_unknown_fields`) and PROTECTED: `review` is in `PROTECTED_KEYS` of the `settings` tool. Files (0600, atomic):
+`<data>/review/findings.json` (the last 500 findings with their state), `<data>/review/reviewed.json` (the sessions reviewed, by id, with
+the time), `<data>/review/count.json` (`{day, count}`, kept over restarts) and `<data>/review/last.json` (the report of the last review).

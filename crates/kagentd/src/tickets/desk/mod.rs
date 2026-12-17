@@ -121,9 +121,10 @@ pub fn is_work(kind: Option<Kind>) -> bool {
 }
 
 /// The seam (factory.md section 4.7): called by the store when a ready ticket of a work kind is made. The plan starts on its own task;
-/// without a desk (a test of the store, a tool test) nothing happens.
+/// without a desk (a test of the store, a tool test) nothing happens. A ticket made in `backlog` is "not now" (an accepted finding of
+/// the session review, section 9.5): it is left alone until the owner clicks Plan.
 pub fn ticket_ready(hub: &Tickets, ticket: &Ticket) {
-    if !is_work(ticket.kind) || !ticket.ready {
+    if !is_work(ticket.kind) || !ticket.ready || ticket.state == super::State::Backlog {
         return;
     }
     let Some(desk) = hub.desk() else {

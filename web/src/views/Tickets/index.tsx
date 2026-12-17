@@ -8,6 +8,7 @@ import Board from "./Board";
 import Detail from "./Detail";
 import List from "./List";
 import NewTicket from "./NewTicket";
+import Review from "./Review";
 import { MODES, STATE_LABEL, addTarget, inProject, isMine, matches, readMode, storeMode, type Filters, type Mode } from "./model";
 import "./tickets.css";
 import Select from "../../settings/Select";
@@ -146,12 +147,17 @@ export default function Tickets() {
     setData((d) => ({ ...d, tickets: d.tickets.filter((t) => t.key !== key) }));
     setSelected(null);
   };
+  function projectNameOf(t: Ticket): string {
+    return data.projects.find((p) => p.path === t.project)?.name ?? "Inbox";
+  }
   const choose = (m: Mode) => {
     setMode(m);
     storeMode(m);
   };
+  // A finding of the session review may be the same as a ticket of KAgent's own that is still open (factory.md section 9.5).
+  const joinable = data.tickets.filter((t) => t.state !== "done" && t.state !== "dropped" && (t.kind === "self" || /^kagent$/i.test(projectNameOf(t))));
   const siblings = open ? data.tickets.filter((t) => t.project === open.project) : [];
-  const projectLabel = (t: Ticket) => data.projects.find((p) => p.path === t.project)?.name ?? "Inbox";
+  const projectLabel = (t: Ticket) => projectNameOf(t);
 
   return (
     <div className={`tickets${open ? " with-detail" : ""}`}>
@@ -170,7 +176,7 @@ export default function Tickets() {
             New ticket
           </button>
         </div>
-        <div className="tk-filters">
+        {mode !== "review" && <div className="tk-filters">
           <Select aria-label="Project" value={filters.project} onChange={(e) => setFilters({ ...filters, project: e.target.value })}>
             {projects.map((p) => (
               <option key={p.value} value={p.value}>{p.label}</option>
@@ -183,11 +189,13 @@ export default function Tickets() {
             ))}
           </Select>
           <input type="search" placeholder="Filter tickets" aria-label="Filter tickets" value={filters.text} onChange={(e) => setFilters({ ...filters, text: e.target.value })} />
-        </div>
+        </div>}
         {adding && <NewTicket projects={projects.filter((p) => p.value !== "" && p.value !== "inbox")} project={addTarget(filters.project) ?? ""} onCreate={make} onClose={() => setAdding(false)} />}
         {error && <div className="tk-error" role="alert">{error}</div>}
-        {loaded && data.tickets.filter((t) => inProject(t, filters.project)).length === 0 && <div className="tk-none">No tickets yet. Press c to add one.</div>}
-        {mode === "board" ? (
+        {mode !== "review" && loaded && data.tickets.filter((t) => inProject(t, filters.project)).length === 0 && <div className="tk-none">No tickets yet. Press c to add one.</div>}
+        {mode === "review" ? (
+          <Review joinable={joinable} onOpenTicket={setSelected} onTickets={() => patch({ ticketsTick: s.ticketsTick + 1 })} />
+        ) : mode === "board" ? (
           <Board tickets={shown} selected={selected} projectName={nameOf} onOpen={setSelected} onMove={move} onAdd={add} />
         ) : (
           <List tickets={shown} only={mode === "mine" ? ["in_progress", "in_review"] : undefined} selected={selected} projectName={nameOf} onOpen={setSelected} onMove={move} onAdd={add} />

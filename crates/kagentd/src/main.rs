@@ -20,6 +20,7 @@ mod speech;
 mod diff;
 mod gitref;
 mod tickets;
+mod review;
 #[cfg(test)]
 mod tool_catalog;
 mod background_api;
@@ -160,6 +161,8 @@ pub struct AppState {
     pub tickets: Arc<tickets::Tickets>,
     /// The desk (factory.md section 5): the plan of a ready ticket by Claude Code, and the owner's go.
     pub desk: Arc<tickets::desk::Desk>,
+    /// The session review (factory.md section 9): findings of finished sessions, the owner decides.
+    pub review: Arc<review::Review>,
     /// What the owner waits for and how he hears it (factory.md section 6): notes, toasts, the live voice.
     pub outcomes: Arc<tickets::outcome::Outcomes>,
     /// The browser extension's capture keys and routes (extension.md).
@@ -678,6 +681,15 @@ async fn run() -> anyhow::Result<()> {
     let outcomes = tickets::outcome::Outcomes::new(tickets.clone(), events.clone(), paths.data.join("outcomes.json"));
     desk.attach_outcomes(outcomes.clone());
     outcomes.follow(runs.engine.clone(), events.subscribe());
+    // The session review (factory.md section 9): reads finished sessions and their audit lines; Claude Code proposes, the owner decides.
+    let review = {
+        let services = services.clone();
+        let redact: coders::Redact = Arc::new(move |text: &str| match services.redact.read().ok().and_then(|r| r.clone()) {
+            Some(f) => f(text),
+            None => text.to_string(),
+        });
+        review::Review::new(agent.clone(), tickets.clone(), settings_arc.clone(), paths.data.join("review"), paths.data.join("audit.jsonl"), redact)
+    };
     let left = desk.recover().await;
     if left > 0 {
         tracing::info!("{left} plan run(s) of the desk were cut off by the restart");
@@ -848,6 +860,7 @@ async fn run() -> anyhow::Result<()> {
         agent_api,
         tickets,
         desk,
+        review,
         outcomes,
         runs,
         screen_watch,

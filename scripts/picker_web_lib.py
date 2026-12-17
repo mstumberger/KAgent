@@ -544,6 +544,65 @@ def ticket_out(t):
     return out
 
 
+def review_finding(id, title, kind="looping_subagent", session="s1", **extra):
+    """A finding of the session review as GET /api/review lists it (factory.md section 9.4)."""
+    f = {"id": id, "session": session, "sessionTitle": "Voice 2026-12-06", "kind": kind, "subject": "coder_run", "cause": f"{kind}:{id}", "title": title,
+         "happened": "coder_run was started 4 times in one session.", "evidence": [{"message": 10, "quote": "Starting Claude Code."}, {"message": 15, "quote": "a run of claude-plan in KAgent is going on already"}],
+         "ticket": {"title": "Do not start a coder run twice", "doneWhen": ["a replay of the session starts coder_run once"]}, "sure": "high", "by": "claude", "state": "proposed",
+         "ticketKey": None, "createdAt": "2026-12-16T09:00:00Z", "decidedAt": None}
+    f.update(extra)
+    return f
+
+
+def review_route(method, path, body):
+    """The session review routes of the mock (factory.md section 9): CFG["review"] is the view; start, accept, drop and join change it like the
+    daemon (accept makes a self ticket in the backlog with label from-review). Every POST is in CALLS."""
+    view = CFG.setdefault("review", {"enabled": True, "sessionsPerDay": 10, "today": 0, "running": False, "last": None, "findings": []})
+    err = lambda status, code, message: (status, {"error": {"code": code, "message": message}})
+    if path == "/api/review" and method == "GET":
+        if view["running"]:
+            CFG["review_polls"] = CFG.get("review_polls", 1) - 1
+            if CFG["review_polls"] < 0:
+                view["running"] = False
+                if view.get("last"):
+                    view["last"]["endedAt"] = "2026-12-16T10:00:05Z"
+        return 200, view
+    if method != "POST":
+        return None
+    CALLS.append(f"POST {path} {json.dumps(body)}")
+    if path == "/api/review/start":
+        if not view["enabled"]:
+            return err(409, "conflict", "the session review is off (review.enabled)")
+        if view["running"]:
+            return err(409, "conflict", "a review is going on")
+        view["running"] = True
+        view["last"] = {"startedAt": "2026-12-16T10:00:00Z", "endedAt": None, "sessions": [{"id": "s9", "title": "Today's chat", "outcome": "clean", "findings": 0, "dropped": 0, "reason": ""}]}
+        CFG["review_polls"] = CFG.get("review_polls", 1)
+        return 200, {"started": True, "sessions": 1}
+    m = re.fullmatch(r"/api/review/findings/([a-z0-9-]+)/(accept|drop|join)", path)
+    if not m:
+        return None
+    f = next((x for x in view["findings"] if x["id"] == m.group(1)), None)
+    if not f:
+        return err(404, "not_found", f"no finding {m.group(1)}")
+    if f["state"] != "proposed":
+        return err(409, "conflict", f"finding {f['id']} was decided already ({f['state']})")
+    act = m.group(2)
+    if act == "drop":
+        f.update(state="dropped", decidedAt="2026-12-16T10:00:00Z")
+        return 200, f
+    if act == "join":
+        if not any(t["key"] == body.get("key") for t in TICKETS["tickets"]):
+            return err(404, "not_found", f"no ticket {body.get('key')}")
+        f.update(state="joined", ticketKey=body["key"], decidedAt="2026-12-16T10:00:00Z")
+        return 200, f
+    n = max([int(t["key"].rsplit("-", 1)[1]) for t in TICKETS["tickets"] if t["key"].startswith("KA-")] + [0]) + 1
+    t = ticket(f"KA-{n}", f["ticket"]["title"], "backlog", labels=["from-review", "self"], doneWhen=f["ticket"]["doneWhen"], kind="self")
+    TICKETS["tickets"].append(t)
+    f.update(state="accepted", ticketKey=t["key"], decidedAt="2026-12-16T10:00:00Z")
+    return 200, {"finding": f, "ticket": ticket_out(t)}
+
+
 def tickets_route(method, path, body):
     """The tickets routes of the mock: None when the path is not one, else (status, body). Every change is in CALLS."""
     err = lambda status, message: (status, {"error": {"code": "invalid_input" if status == 400 else "not_found", "message": message}})
@@ -1101,6 +1160,10 @@ class Mock(BaseHTTPRequestHandler):
                 return self.send(out[0], out[1], "application/json")
         if path.startswith(("/api/disk", "/api/footprint")):
             out = disk_route(method, path, body)
+            if out:
+                return self.send(out[0], out[1], "application/json")
+        if path.startswith("/api/review"):
+            out = review_route(method, path, body)
             if out:
                 return self.send(out[0], out[1], "application/json")
         if path.startswith("/api/tickets"):

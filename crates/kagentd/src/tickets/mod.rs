@@ -289,11 +289,13 @@ pub struct Tickets {
     rules: OnceLock<Arc<kagent_core::content_rule::ContentRules>>,
     /// The desk a ready ticket of a work kind is handed to (factory.md section 5.1); none in a test of the store.
     desk: OnceLock<std::sync::Weak<desk::Desk>>,
+    /// The session review the tool's `review` starts (factory.md section 9.6); none in a test of the store.
+    review: OnceLock<std::sync::Weak<crate::review::Review>>,
 }
 
 impl Tickets {
     pub fn new(dir: impl Into<PathBuf>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new() })
+        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new() })
     }
 
     /// The agent whose sessions' folders and messages the tool reads.
@@ -318,6 +320,15 @@ impl Tickets {
 
     pub(crate) fn projects(&self) -> Option<&Arc<crate::projects::Registry>> {
         self.projects.get()
+    }
+
+    /// The session review the tool's `review` action starts.
+    pub fn attach_review(&self, review: &Arc<crate::review::Review>) {
+        let _ = self.review.set(Arc::downgrade(review));
+    }
+
+    pub(crate) fn review(&self) -> Option<Arc<crate::review::Review>> {
+        self.review.get().and_then(std::sync::Weak::upgrade)
     }
 
     /// The project rules the voice interview applies to the piece of the conversation it copies (factory.md section 4.5).
