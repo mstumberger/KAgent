@@ -3,6 +3,7 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod coder;
 mod mailbox;
 mod rig;
 mod restart;
@@ -289,7 +290,7 @@ async fn at_most_the_limit_of_runs_is_active_and_a_coder_is_refused() {
     assert!(err.to_string().contains("2 runs are active already"), "{err}");
     w.engine.stop_run(&a.id).await.unwrap();
     w.start("plan-only", "four").await;
-    // A coder in a definition is refused when it is read.
+    // A coder profile that does not exist (Codex comes with S36) is refused when the definition is read.
     let yaml = "name: coded\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: coder, profile: codex-edit}\n";
     w.defs.lock().unwrap().insert("coded".into(), yaml.into());
     let err = w
@@ -297,7 +298,7 @@ async fn at_most_the_limit_of_runs_is_active_and_a_coder_is_refused() {
         .start_run(kagent_core::workflow::StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default() })
         .await
         .unwrap_err();
-    assert!(err.to_string().contains("coding agents as workers are not built yet (kind: coder)"), "{err}");
+    assert!(err.to_string().contains("no coding agent profile 'codex-edit'"), "{err}");
 }
 
 #[tokio::test]

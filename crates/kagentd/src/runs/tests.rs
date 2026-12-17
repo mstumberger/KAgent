@@ -26,8 +26,11 @@ impl ModelClient for NoModel {
     }
 }
 
-fn known(p: &str) -> bool {
-    matches!(p, "planner" | "implementer" | "reviewer" | "general" | "explore")
+fn known(kind: kagent_core::workflow::Kind, p: &str) -> bool {
+    match kind {
+        kagent_core::workflow::Kind::Subagent => matches!(p, "planner" | "implementer" | "reviewer" | "general" | "explore"),
+        kagent_core::workflow::Kind::Coder => matches!(p, "claude-plan" | "claude-edit" | "agy-plan" | "agy-edit" | "opencode-plan" | "opencode-edit"),
+    }
 }
 
 #[test]
@@ -37,18 +40,19 @@ fn the_catalog_has_the_shipped_workflows_the_valid_files_and_the_reasons_for_the
     std::fs::write(dir.path().join("mine.yaml"), ok).unwrap();
     std::fs::write(dir.path().join("plan-only.yaml"), ok.replace("mine", "plan-only")).unwrap();
     std::fs::write(dir.path().join("coded.yaml"), "name: coded\ndescription: d\nsteps:\n  - id: b\n    role: implementer\n    for_each: task\n    worker: {kind: coder, profile: codex-edit}\n").unwrap();
+    std::fs::write(dir.path().join("coded-ok.yaml"), "name: coded-ok\ndescription: d\nsteps:\n  - id: b\n    role: implementer\n    for_each: task\n    worker: {kind: coder, profile: claude-edit}\n").unwrap();
     std::fs::write(dir.path().join("broken.yaml"), "name: broken\nsteps: [").unwrap();
     std::fs::write(dir.path().join("notes.txt"), "not a workflow").unwrap();
     let (defs, invalid) = catalog(dir.path(), &known);
     let names: Vec<(&str, bool)> = defs.iter().map(|(d, s)| (d.name.as_str(), *s)).collect();
-    assert_eq!(names, [("plan-implement-review", true), ("implement-review", true), ("plan-only", true), ("review-only", true), ("mine", false)]);
+    assert_eq!(names, [("plan-implement-review", true), ("implement-review", true), ("implement-review-coder", true), ("plan-only", true), ("review-only", true), ("coded-ok", false), ("mine", false)]);
     let why = |f: &str| invalid.iter().find(|i| i.file == f).map(|i| i.reason.clone()).unwrap_or_default();
     assert!(why("plan-only.yaml").contains("a shipped workflow has this name"));
-    assert!(why("coded.yaml").contains("coding agents as workers are not built yet (kind: coder)"));
+    assert!(why("coded.yaml").contains("no coding agent profile 'codex-edit'"), "Codex comes with S36: {}", why("coded.yaml"));
     assert!(why("broken.yaml").starts_with("line 2:") || why("broken.yaml").contains("not closed"), "{}", why("broken.yaml"));
     assert_eq!(invalid.len(), 3, "a file that is not .yaml is not read");
     let none = catalog(&dir.path().join("missing"), &known);
-    assert_eq!(none.0.len(), 4, "a folder that does not exist has only the shipped ones");
+    assert_eq!(none.0.len(), 5, "a folder that does not exist has only the shipped ones");
 }
 
 async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::TempDir) {
@@ -71,7 +75,8 @@ async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::TempDir) {
     });
     let hub = ProfileHub::new(dir.path().join("agents"));
     hub.reload();
-    let runs = super::Runs::start(agent, Default::default(), hub, dir.path().join("runs"), dir.path().join("workflows"), 2, Arc::new(|p: &str| Some(p.to_string())));
+    let coders = crate::coders::Coders::new(Arc::new(std::sync::RwLock::new(crate::settings::Settings::defaults())), dir.path().join("config"), dir.path().join("data"), Arc::new(|t: &str| t.to_string()));
+    let runs = super::Runs::start(agent, Default::default(), hub, coders, dir.path().join("runs"), dir.path().join("workflows"), 2, Arc::new(|p: &str| Some(p.to_string())));
     (runs.engine.clone(), dir)
 }
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
-use super::definition::Role;
+use super::definition::{Kind, Role};
 use super::engine::Engine;
 use super::model::WorkerRecord;
 use crate::agent::children::{cut, ChildRequest, ChildStatus, MAX_DESCRIPTION_CHARS};
@@ -39,10 +39,13 @@ impl Engine {
         let run = self.get(run_id).ok_or_else(|| Stop::Failed("the run is gone".into()))?;
         let step = run.definition.step(role).ok_or_else(|| Stop::Failed(format!("the workflow has no {} step", role.word())))?;
         let worker = step.worker.as_ref().ok_or_else(|| Stop::Failed(format!("the {} step has no worker", role.word())))?;
-        let mut profile = (self.profiles)(&worker.profile).ok_or_else(|| Stop::Failed(format!("no profile '{}'", worker.profile)))?;
+        let coder = worker.kind == Kind::Coder;
+        let mut profile = if coder { None } else { Some((self.profiles)(&worker.profile).ok_or_else(|| Stop::Failed(format!("no profile '{}'", worker.profile)))?) };
         // A planner and a reviewer cannot change anything, whatever their profile says (workflows.md section 3.1).
         if matches!(role, Role::Planner | Role::Reviewer) {
-            profile.read_only = true;
+            if let Some(p) = profile.as_mut() {
+                p.read_only = true;
+            }
         }
         let model = step.model.clone();
         if cancel.is_cancelled() {
@@ -50,14 +53,16 @@ impl Engine {
         }
         let description = cut(what, MAX_DESCRIPTION_CHARS).to_string();
         let mut resumed = None;
-        if let Some((session, text)) = &prompt.resume {
+        // A coding agent cannot go on with a second message (coders.md section 12): a new run with the first one's text.
+        if let Some((session, text)) = prompt.resume.as_ref().filter(|_| !coder) {
             if self.agent.resume_child(&run.run_session, session, text).await.is_ok() {
                 resumed = Some(session.clone());
             }
         }
-        let session = match resumed {
-            Some(s) => s,
-            None => {
+        let session = match (resumed, profile) {
+            (Some(s), _) => s,
+            (None, None) => self.start_coder_worker(role, worker, &run.run_session, &run.project, description, prompt.fresh.clone()).await?,
+            (None, Some(profile)) => {
                 let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true };
                 match self.agent.start_child(req).await {
                     Ok(view) => view.id,
@@ -82,8 +87,10 @@ impl Engine {
             let _ = self.agent.cancel_child(&run.run_session, &session).await;
             return Err(Stop::Interrupted);
         }
-        // Messages that waited for this worker go in now.
-        self.flush_messages(run_id, task);
+        // Messages that waited for this worker go in now (a coding agent takes none: they expire).
+        if !coder {
+            self.flush_messages(run_id, task);
+        }
         let Some((_, _, mut rx)) = self.agent.child_of(&run.run_session, &session) else { return Err(Stop::Failed("the worker is gone".into())) };
         let end = tokio::select! {
             r = wait_end(&mut rx) => match r {
