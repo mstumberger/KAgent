@@ -23,6 +23,9 @@ use super::approve::{classify_for, Answer};
 /// How long a spoken answer stays good for the repeated call.
 pub const VALID_FOR: Duration = Duration::from_secs(90);
 
+/// How long the repeated call of an open question waits for the transcript of his answer when it came first (`wait_answer`).
+pub const LATE_ANSWER: Duration = Duration::from_secs(2);
+
 #[derive(Debug, Clone)]
 struct Pending {
     key: String,
@@ -293,6 +296,21 @@ impl VoiceConfirm {
     /// A question about exactly this call (its key) is open and in time, answered or not: its repeated call is no new request.
     pub fn asked(&self, key: &str, now: Instant) -> bool {
         self.pending.lock().unwrap().as_ref().is_some_and(|p| p.key == key && now.duration_since(p.asked_at) <= if p.root { kagent_core::permission::ROOT_VOICE_WINDOW } else { VALID_FOR })
+    }
+
+    /// The repeated call of the question about `key` came while no answer was heard: the input transcript of his answer may come after
+    /// the model's call (the Live API documents no order between them; the session of 2026-12-06 had "confirm" heard and the question
+    /// asked again four times). Wait up to `max` for an answer, then go on. Returns at once when no such question waits.
+    pub async fn wait_answer(&self, key: &str, max: Duration) {
+        let until = Instant::now() + max;
+        while Instant::now() < until && self.unanswered(key) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    fn unanswered(&self, key: &str) -> bool {
+        let now = Instant::now();
+        self.asked(key, now) && self.pending.lock().unwrap().as_ref().is_some_and(|p| p.key == key && p.answer.is_none())
     }
 
     /// A question waits for the owner's answer (an outcome is held back meanwhile, factory.md section 6.4).

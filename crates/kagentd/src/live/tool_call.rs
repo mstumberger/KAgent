@@ -120,6 +120,8 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                 let _ = tool_tx.send(protocol::say_frame(&frame));
             } else if assessment.root_action || guard {
                 let asked_as = spoken_as(&c.name, &c.args, &assessment, full);
+                // The repeated call may come before the transcript of his answer (part 1 of the review of 2026-12-16).
+                confirm.wait_answer(&k, super::confirm::LATE_ANSWER).await;
                 // An update or upgrade in `full`: its card goes up FIRST, then the question; the owner's "confirm" answers
                 // that card, so the screen shows what the yes approves. A guard change the same, its card answered only by the
                 // repeated call after his confirm (`approve::guard_card`).
@@ -176,6 +178,7 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                     }
                 }
             } else if ask || noise_question.is_some() {
+                confirm.wait_answer(&k, super::confirm::LATE_ANSWER).await;
                 // A call that follows only a noise fragment is asked out loud in every mode (agent-loop.md A.2).
                 match confirm.step_saying(&c.name, &c.args, &spoken_as(&c.name, &c.args, &assessment, full), Instant::now(), noise_question.as_deref()) {
                     Step::Run if ask => {

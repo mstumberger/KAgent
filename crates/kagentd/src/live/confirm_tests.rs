@@ -385,3 +385,36 @@ fn in_full_a_guard_change_takes_a_plain_yes_after_the_question_only() {
     assert_eq!(c.hear_at("sure, block it", t0 + Duration::from_secs(2)), Some(Answer::Yes));
     assert_eq!(c.step("router_block_ip", &args, &guard(BLOCK), t0 + Duration::from_secs(3)), Step::Run);
 }
+
+/// Part 3 (the session of 2026-12-06): the repeated call came before the transcript of his answer. It waits for the late "yes" and
+/// runs, instead of asking again; with no answer it is asked again after the wait; with no open question it does not wait.
+#[tokio::test]
+async fn the_repeated_call_waits_for_a_late_transcript_of_his_answer() {
+    let c = Arc::new(VoiceConfirm::default());
+    let args = json!({"action": "reboot", "minutes": 0});
+    let a = assessment("reboot now", true);
+    let k = key("system_power", &args);
+    assert!(matches!(c.step("system_power", &args, &a, Instant::now()), Step::Ask(_)));
+    let late = c.clone();
+    let hearing = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        late.hear("confirm")
+    });
+    let started = Instant::now();
+    c.wait_answer(&k, LATE_ANSWER).await;
+    assert!(started.elapsed() < LATE_ANSWER, "it went on when the answer came");
+    assert_eq!(c.step("system_power", &args, &a, Instant::now()), Step::Run, "the late confirm runs it, no second question");
+    assert_eq!(hearing.await.unwrap(), Some(Answer::Yes));
+    // No answer: it waits the time, then the question is asked again.
+    c.step("system_power", &args, &a, Instant::now());
+    let started = Instant::now();
+    c.wait_answer(&k, Duration::from_millis(200)).await;
+    assert!(started.elapsed() >= Duration::from_millis(200));
+    assert!(matches!(c.step("system_power", &args, &a, Instant::now()), Step::Ask(_)));
+    // Another call, or an answered question: no wait.
+    let started = Instant::now();
+    c.wait_answer(&key("system_power", &json!({"action": "poweroff"})), LATE_ANSWER).await;
+    c.hear(" no");
+    c.wait_answer(&k, LATE_ANSWER).await;
+    assert!(started.elapsed() < Duration::from_millis(100));
+}
