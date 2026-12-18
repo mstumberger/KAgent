@@ -205,6 +205,8 @@ mod tests {
         assert_eq!((c.keep_days, c.sample_sec, c.idle_min), (90, 5, 5));
         assert!(c.switch.notification_only && !c.switch.spoken && !c.breaks.spoken, "nothing is spoken until the owner says so");
         assert!(c.exclude_apps.iter().any(|a| a == "keepassxc") && c.exclude_titles.iter().any(|t| t == "incognito"));
+        assert!(!c.jira.logging, "logging to Jira is off until the owner switches it on");
+        assert_eq!((c.jira.day_cap_min, c.worklog.review_at.as_str()), (960, "16:00"));
     }
 
     #[test]
@@ -221,6 +223,10 @@ mod tests {
             json!({"tracker": {"switch": {"afterMin": 0}}}),
             json!({"tracker": {"breaks": {"stretch": {"on": true, "min": 1}}}}),
             json!({"tracker": {"breaks": {"lunchFrom": "noon"}}}),
+            json!({"tracker": {"jira": {"dayCapMin": 30}}}),
+            json!({"tracker": {"jira": {"logging": "yes"}}}),
+            json!({"tracker": {"jira": {"loging": true}}}),
+            json!({"tracker": {"worklog": {"reviewAt": "4 pm"}}}),
             json!({"tracker": 5}),
         ] {
             assert!(s.patch(patch.clone()).is_err(), "{patch}");
@@ -229,5 +235,8 @@ mod tests {
         s.patch(json!({"tracker": {"enabled": true, "keepDays": 0, "workFolders": ["~/CyberGrid", "/srv/work"]}})).unwrap();
         let c = s.tracker_config();
         assert!(c.enabled && c.keep_days == 0 && c.work_folders.len() == 2);
+        s.patch(json!({"tracker": {"jira": {"logging": true, "dayCapMin": 600}, "worklog": {"reviewAt": ""}}})).unwrap();
+        let c = s.tracker_config();
+        assert!(c.jira.logging && c.jira.day_cap_min == 600 && c.worklog.review_at.is_empty(), "the owner's screen sets them; empty is no notice");
     }
 }
