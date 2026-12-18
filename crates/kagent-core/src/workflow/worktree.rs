@@ -135,18 +135,35 @@ const LFS: [(&str, &str); 3] = [("filter.lfs.clean", "git-lfs clean -- %f"), ("f
 /// seen from that folder (its `config.worktree` too): a filter or an LFS extension that is not exactly Git LFS's, an include by
 /// branch, `core.worktree`, `core.bare = true`. `Ok(true)` when Git LFS is configured, `Ok(false)` for nothing, else why not.
 pub fn guard(git: &Git) -> Result<bool, String> {
-    if let Some(v) = git.ok("config", &["--get", "core.worktree"]).ok().filter(|v| !v.is_empty()) {
-        return Err(format!("core.worktree is set ({}): git would work on another folder, so KAgent runs no git there", clean_line(&v, 120)));
-    }
-    if git.ok("config", &["--get", "core.bare"]).is_ok_and(|v| v == "true") {
-        return Err("core.bare is true: KAgent runs no git there".into());
-    }
+    layout(git)?;
     let inc = git.run("config", &["--get-regexp", super::gitrun::INCLUDE_PATTERN])?;
     if inc.success {
         let key = inc.stdout.lines().next().unwrap_or("").split(' ').next().unwrap_or("");
         return Err(format!("the repository includes configuration by branch ({}): it would switch on in the run's branch, so KAgent runs no git there", clean_line(key, 120)));
     }
     filters(git)
+}
+
+/// What git does in the folder of the call, not a configuration key (a bare clone's linked worktree and a submodule set `core.bare`
+/// and `core.worktree` and are fine): git must not see a bare repository there, and the work tree it uses must be the one git finds
+/// from that folder (the nearest folder above it, or itself, that holds `.git`), never another one a `core.worktree` names.
+fn layout(git: &Git) -> Result<(), String> {
+    if git.ok("rev-parse", &["--is-bare-repository"]).is_ok_and(|v| v == "true") {
+        return Err("git sees a bare repository here (core.bare): KAgent runs no git there".into());
+    }
+    let top = git.ok("rev-parse", &["--show-toplevel"]).map_err(|e| format!("git could not name the work tree: {}", clean_line(&e, 160)))?;
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let here = real(git.dir());
+    let found = here.ancestors().find(|a| std::fs::symlink_metadata(a.join(".git")).is_ok()).map(Path::to_path_buf);
+    if found.as_deref() != Some(real(Path::new(&top)).as_path()) {
+        return Err(format!("git would work on {} (core.worktree), not on this folder: KAgent runs no git there", clean_line(&top, 160)));
+    }
+    Ok(())
+}
+
+/// The guard for the folder `dir` (callers outside the engine's own git).
+pub fn guard_dir(dir: &Path) -> Result<bool, String> {
+    guard(&Git::new(dir))
 }
 
 /// The filter programs and LFS extensions the configuration names: `Ok(true)` when the only ones are Git LFS's exact commands.
@@ -236,6 +253,10 @@ pub fn commit_round(path: &str, run: &str, n: u32, round: u32) -> Result<Option<
 pub fn diff_against(path: &str, base: &str, files: &[String]) -> String {
     const MAX: usize = 40_000;
     let git = Git::new(path);
+    // A diff of the working tree runs the clean filters: the guard first, in that folder.
+    if let Err(why) = guard(&git) {
+        return format!("no git diff: not read: {why}; read the files");
+    }
     let rel = super::git::relative(path, files);
     let mut args = vec!["--no-ext-diff", "--no-textconv", "--no-color", "-M", base, "--"];
     args.extend(rel.iter().map(String::as_str));

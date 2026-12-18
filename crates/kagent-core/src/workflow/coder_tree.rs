@@ -375,3 +375,6 @@ mod tests;
 #[cfg(test)]
 #[path = "coder_tree_guard_tests.rs"]
 mod guard_tests;
+#[cfg(test)]
+#[path = "coder_tree_layout_tests.rs"]
+mod layout_tests;

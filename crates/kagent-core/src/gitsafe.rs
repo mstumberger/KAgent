@@ -130,6 +130,10 @@ pub fn gitdir_problem(dir: &Path) -> Option<String> {
     if gitdir.starts_with(&here) {
         return bad("the git folder lies inside the worktree");
     }
+    // A submodule's checkout: its git folder is `<superproject>/.git/modules/...` and names this folder back as its work tree.
+    if submodule_of(&here, &gitdir) {
+        return None;
+    }
     let Some(common) = gitdir.parent().filter(|p| p.file_name().is_some_and(|n| n == "worktrees")).and_then(Path::parent) else { return bad("it is not under a repository's worktrees folder") };
     let back = std::fs::read_to_string(gitdir.join("gitdir")).ok().and_then(|b| resolve(&gitdir, &b));
     if back != std::fs::canonicalize(&dotgit).ok() {
@@ -144,6 +148,30 @@ pub fn gitdir_problem(dir: &Path) -> Option<String> {
         }
     }
     None
+}
+
+/// Whether `gitdir` is the git folder of the submodule checked out at `here`: under `<A>/.git/modules/` of a folder `A` above `here`
+/// whose `.git` is a folder, without a `commondir` (not a linked worktree), and its `core.worktree` names `here` back.
+fn submodule_of(here: &Path, gitdir: &Path) -> bool {
+    let under_modules = here.ancestors().skip(1).any(|a| {
+        let g = a.join(".git");
+        std::fs::symlink_metadata(&g).is_ok_and(|m| m.is_dir()) && std::fs::canonicalize(g.join("modules")).is_ok_and(|m| gitdir.starts_with(m))
+    });
+    if !under_modules || gitdir.join("commondir").exists() {
+        return false;
+    }
+    let config = std::fs::read_to_string(gitdir.join("config")).unwrap_or_default();
+    let mut core = false;
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            core = line.trim_start_matches('[').trim_end_matches(']').trim().eq_ignore_ascii_case("core");
+        } else if let Some((k, v)) = line.split_once('=').filter(|_| core) {
+            if k.trim().eq_ignore_ascii_case("worktree") {
+                return resolve(gitdir, v.trim().trim_matches('"')).as_deref() == Some(here);
+            }
+        }
+    }
+    false
 }
 
 /// Every source file of the workspace that starts git itself, with its verdict (workflows.md section 29.9). A test walks the sources

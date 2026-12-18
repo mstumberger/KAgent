@@ -174,7 +174,8 @@ impl Engine {
             tokio::task::spawn_blocking(move || {
                 let git = Git::new(&f);
                 let commit = git.ok("rev-parse", &["HEAD"]).ok().filter(|c| c.len() >= 7 && c.chars().all(|c| c.is_ascii_hexdigit()));
-                let dirty = !worktree && commit.is_some() && git.ok("status", &["--porcelain"]).is_ok_and(|s| !s.trim().is_empty());
+                // `status` can run a filter of the repository: the guard first; a folder it refuses is not called clean.
+                let dirty = !worktree && commit.is_some() && (crate::workflow::worktree::guard(&git).is_err() || git.ok("status", &["--porcelain"]).is_ok_and(|s| !s.trim().is_empty()));
                 (commit, dirty)
             })
             .await
@@ -268,13 +269,28 @@ impl Engine {
     pub(in crate::workflow) async fn checks_for_reviewer(self: &Arc<Self>, run: &Run, task: &Task) -> String {
         let Some(results) = task.rounds.last().map(|r| r.checks.clone()).filter(|c| !c.is_empty()) else { return String::new() };
         let named: Vec<String> = self.approvals().map(|s| s.list().into_iter().filter(|a| a.project == run.project).flat_map(|a| a.files.into_iter().map(|f| f.path)).collect()).unwrap_or_default();
-        let changed: Vec<String> = match task.worktree.clone() {
-            Some(tree) => tokio::task::spawn_blocking(move || Git::new(&tree.path).ok("diff", &["--name-only", "--no-renames", &tree.base_sha]).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default()).await.unwrap_or_default(),
-            None => crate::workflow::relative_files(&run.project, &task.changed_files),
+        let (changed, note): (Vec<String>, Option<String>) = match task.worktree.clone() {
+            Some(tree) => match tokio::task::spawn_blocking(move || changed_in_tree(&tree.path, &tree.base_sha)).await.unwrap_or_else(|_| Ok(Vec::new())) {
+                Ok(c) => (c, None),
+                Err(why) => (Vec::new(), Some(format!("The changed files of the worktree were not read: {why}"))),
+            },
+            None => (crate::workflow::relative_files(&run.project, &task.changed_files), None),
         };
         let related: Vec<String> = changed.into_iter().filter(|p| super::facts::related(p, &named)).take(40).collect();
-        super::facts::for_reviewer(&results, &related)
+        let facts = super::facts::for_reviewer(&results, &related);
+        match note {
+            Some(n) => format!("{facts}\n{n}"),
+            None => facts,
+        }
     }
+}
+
+/// The files the working tree of `path` changed against `base`. A diff of the working tree runs the clean filters: the guard first,
+/// in that folder, and its refusal is the error (coders.md section 8.2).
+pub(crate) fn changed_in_tree(path: &str, base: &str) -> Result<Vec<String>, String> {
+    let git = Git::new(path);
+    crate::workflow::worktree::guard(&git)?;
+    Ok(git.ok("diff", &["--name-only", "--no-renames", base]).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default())
 }
 
 /// The sandbox of a check under `terms` (section 23.3): none when unsandboxed; the grants checked again now (a grant that moved refuses

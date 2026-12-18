@@ -99,7 +99,8 @@ pub fn snapshot(project: &str) -> Guard {
         .collect();
     let branch = git(project, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
     let sha = git(project, &["rev-parse", "HEAD"]).unwrap_or_default();
-    let status = git(project, &["status", "--porcelain"]).unwrap_or_default();
+    // `status` can run a filter of the repository: the guard first; refused, the bar shows nothing of it.
+    let status = if kagent_core::workflow::worktree::guard_dir(std::path::Path::new(project)).is_ok() { git(project, &["status", "--porcelain"]).unwrap_or_default() } else { String::new() };
     Guard { project: project.to_string(), refs, head: format!("{branch} {sha}"), status }
 }
 
