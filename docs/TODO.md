@@ -524,8 +524,6 @@ router enforces. One branch and one PR for the feature, a commit per stage.
 - [x] N11 The incident skill, scenarios, docs.
   Built: the bundled skill `network-incident` (look first, contain only with the owner's yes, the lockdown his own button, check it comes
   back, keep the evidence, say what is not known); the owner's scenarios in `scenarios.md`. Not verified: the skill with a real model.
-- [ ] N13 npm supply-chain scanner (own spec). N14 process guard (own spec).
-- [ ] The router password in Secret Service instead of `<config>/router.secret` (G7).
 
 ## System updates, the root shell and an allow list (`plans/root-updates-allow-list.md`)
 
@@ -662,3 +660,13 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 - [x] `scripts/gate.sh` has a `window` step for the Tauri host crate (tests and clippy), left out with the reason when the GTK and WebKit headers are missing (`factory.md` section 11.2). Not verified: a machine without the headers (a stand-in `pkg-config` that finds none was used).
 
   Review: the step is left out only when it wrote its own reason (`scripts/test-gate.sh` 8c); any other exit code is a failure.
+
+## v0.0.4
+
+Owner's decision of 2026-12-17: these security items are not built in v0.0.3.
+
+- [ ] N13 npm supply-chain scanner (own spec). N14 process guard (own spec).
+- [ ] The router password in Secret Service instead of `<config>/router.secret` (G7).
+- [ ] Persistence watch: process attribution of honeytoken hits through eBPF (needs a
+  streaming op in the root helper; today a best-effort `/proc` fd scan).
+- [ ] Decoy SSH keys, tripwires and a hardening check (plan `plans/compromise-hardening.md`, local); needs the owner's yes.
