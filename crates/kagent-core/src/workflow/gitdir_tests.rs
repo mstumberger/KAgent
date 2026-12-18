@@ -89,6 +89,23 @@ fn relative_worktree_paths_are_accepted_and_the_attack_still_refused() {
     assert!(gitdir_problem(&w).is_some_and(|m| m.contains("not the one KAgent made")));
 }
 
+/// A worker that can write the project's `.git/modules` makes its run's worktree look like a submodule checkout: refused, the
+/// submodule layout is accepted for a project, never for a folder under `.kagent`.
+#[test]
+fn a_runs_worktree_dressed_as_a_submodule_is_refused() {
+    let (_d, root) = tmp();
+    let p = root.join("p");
+    repo(&p);
+    let w = run_tree(&p, &[]);
+    assert_eq!(gitdir_problem(&w), None);
+    let planted = p.join(".git/modules/x");
+    std::fs::create_dir_all(&planted).unwrap();
+    git(&planted, &["init", "-q", "--bare"]);
+    std::fs::write(planted.join("config"), format!("[core]\n\tbare = false\n\tworktree = {}\n", w.display())).unwrap();
+    std::fs::write(w.join(".git"), format!("gitdir: {}\n", planted.display())).unwrap();
+    assert!(gitdir_problem(&w).is_some_and(|m| m.contains("not the one KAgent made")), "{:?}", gitdir_problem(&w));
+}
+
 /// A tracked submodule whose folder a worker turned into a repository of its own, with a clean filter that leaves a mark, and a
 /// `.gitmodules` that asks git to look inside it.
 pub(crate) fn plant_submodule(tree: &Path, mark: &Path) {

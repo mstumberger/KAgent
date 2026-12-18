@@ -131,7 +131,9 @@ pub fn gitdir_problem(dir: &Path) -> Option<String> {
         return bad("the git folder lies inside the worktree");
     }
     // A submodule's checkout: its git folder is `<superproject>/.git/modules/...` and names this folder back as its work tree.
-    if submodule_of(&here, &gitdir) {
+    // Never for a folder under `.kagent`: KAgent makes worktrees there, no submodules, and a worker can write `.git/modules`.
+    let kagents = here.components().any(|c| c.as_os_str() == ".kagent");
+    if !kagents && submodule_of(&here, &gitdir) {
         return None;
     }
     let Some(common) = gitdir.parent().filter(|p| p.file_name().is_some_and(|n| n == "worktrees")).and_then(Path::parent) else { return bad("it is not under a repository's worktrees folder") };
