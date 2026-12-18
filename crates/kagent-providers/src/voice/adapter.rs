@@ -248,4 +248,3 @@ mod tests {
         assert_eq!(a.speak(tts(AudioFormat::Mp3)).await.unwrap().bytes.len(), 2 * 1024 * 1024);
     }
 }
-
