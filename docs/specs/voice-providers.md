@@ -98,7 +98,7 @@ output: `speech::tests` has a test for each. `PUT /api/voice/providers/:id/key {
 
 | Route | Body | Answer |
 |---|---|---|
-| GET `/api/voice/providers` | | `{providers: [catalog entry + hasKey], stt: {provider, model, url, missing}, tts: {provider, model, voice, url, missing}, engine, usage}`; `missing` is the sentence of what is not set, or empty |
+| GET `/api/voice/providers` | | `{providers: [catalog entry + hasKey], stt: {provider, model, url, missing}, tts: {provider, model, voice, url, missing}, engine, usage, elevenlabs: {region, regions: [{id, host}]}}`; `missing` is the sentence of what is not set, or empty; `regions` are the documented hosts of section 10.3 |
 | PUT `/api/voice/providers/:id/key` | `{key}` | `{id, hasKey: true}`; 404 for an id outside the catalog, 400 for a key that is not one token |
 | DELETE `/api/voice/providers/:id/key` | | `{id, hasKey: false}` |
 | POST `/api/voice/test/stt` | `{audio: base64 PCM16 mono, rate?: 16000}` | `{text, language, seconds, lowConfidence, tookMs, provider, model}`; at most 15 s of audio; 400 when nothing is set (the sentence says where), 502 with the provider's plain sentence otherwise |
@@ -125,7 +125,8 @@ no tokens. A failed request is not counted. `GET /api/usage` has `speech: [{id, 
   a text input for the local entry, whose models are the server's own) and, for text to speech, the voice: the themed dropdown of the
   entry's voices, a text input for the local entry and for an entry with `voiceTyped` (ElevenLabs: "the voice id from your ElevenLabs
   voice library"), and no voice row for an entry with neither (Deepgram: "the voice is part of the model"). ElevenLabs has a Region row
-  (the five hosts of section 10.3, the default first).
+  (the five hosts of section 10.3, the default first). Picking another provider clears the model and, for text to speech, the voice:
+  the last provider's names mean nothing to the next (an OpenAI voice is no ElevenLabs id).
 - The **Test** row of each block: speech to text records 3 seconds from the microphone (a 3-2-1 countdown, the level meter) and shows
   the transcript, the language and the time; text to speech plays the fixed sentence and shows the time to the audio. An error is
   shown as the provider's plain sentence. A Test never runs by itself and the button says it makes one request.

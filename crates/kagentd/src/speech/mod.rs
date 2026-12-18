@@ -8,6 +8,8 @@ pub mod keys;
 mod fake;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_hosted;
 
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};

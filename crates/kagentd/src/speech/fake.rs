@@ -1,18 +1,23 @@
-//! A fake OpenAI-compatible speech server on loopback for the tests: it records each request and answers what the test scripted.
-//! No network and no key of any provider is used. The shapes are from documentation, not recorded.
+//! A fake speech server on loopback for the tests: OpenAI-compatible, and the paths of Deepgram and ElevenLabs (voice-providers.md section
+//! 10). It records each request and answers what the test scripted. No network and no key of any provider is used. The shapes are from
+//! documentation, not recorded.
 
 use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 
 #[derive(Debug, Clone)]
 pub struct Seen {
+    pub method: String,
     pub path: String,
+    /// The query as sent, empty when there is none.
+    pub query: String,
     pub authorization: Option<String>,
+    pub xi_api_key: Option<String>,
     pub content_type: String,
     pub body: Vec<u8>,
 }
@@ -38,10 +43,28 @@ pub struct Fake {
     pub script: Arc<Mutex<Script>>,
 }
 
-async fn answer(State(f): State<Fake>, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+async fn answer(State(f): State<Fake>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
     let header = |n: &str| headers.get(n).and_then(|v| v.to_str().ok()).map(String::from);
-    f.seen.lock().unwrap().push(Seen { path: uri.path().to_string(), authorization: header("authorization"), content_type: header("content-type").unwrap_or_default(), body: body.to_vec() });
+    let seen = Seen {
+        method: method.to_string(),
+        path: uri.path().to_string(),
+        query: uri.query().unwrap_or("").to_string(),
+        authorization: header("authorization"),
+        xi_api_key: header("xi-api-key"),
+        content_type: header("content-type").unwrap_or_default(),
+        body: body.to_vec(),
+    };
+    f.seen.lock().unwrap().push(seen);
     let script = f.script.lock().unwrap();
+    // Deepgram's and ElevenLabs' paths answer what the test scripted for the kind.
+    if uri.path() == "/v1/listen" || uri.path() == "/v1/speech-to-text" {
+        let (status, text) = script.stt.clone();
+        return (StatusCode::from_u16(status).unwrap(), text).into_response();
+    }
+    if uri.path() == "/v1/speak" || uri.path().starts_with("/v1/text-to-speech/") {
+        let (status, audio) = script.tts.clone();
+        return (StatusCode::from_u16(status).unwrap(), audio).into_response();
+    }
     if uri.path().ends_with("/audio/transcriptions") {
         let (status, text) = script.stt.clone();
         return (StatusCode::from_u16(status).unwrap(), text).into_response();
