@@ -4458,6 +4458,23 @@ compile there: their types did not exist).
 - **Not verified**: a real Gemini Live session (when its audio, turn ends and transcripts arrive against each other), a real page's
   playback report, a real microphone in pipeline voice.
 
+### A-push: the push step and the pull request step (2026-12-18, `workflows.md` section 30, security work)
+
+- **Built**: `gitsafe/push.rs` (the one transport: the exact argv, the lease, https and ssh for that call only, the output cleaned and cut,
+  a `cfg(test)` seam for a test home and the file protocol that is an empty enum in the daemon's build); `gitsafe::argv` refuses every
+  transport; `workflow/push_names.rs` (the setting, reference-name rules, the destination from ids, protected patterns, remote names, URLs),
+  `push_config.rs` (the effective config with scopes from the worktree and the project), `push.rs` (the facts and the push bound to the
+  fingerprint), `push_step.rs` (cards, answers, audit lines), `push_run.rs`, `forge.rs`, `pull_run.rs`; the owner's routes
+  `POST /api/runs/:id/pushes/:task` and `/pulls/:task`; the run page's Push section and Settings -> Workflows -> Push.
+- **Decisions**: the approval is the owner's route only, never the permission engine (`full_asks` was the brief's idea): the engine's
+  answer could come from a remembered rule, Full mode or a voice yes, and a push must not; voice is not built for it. The push step runs
+  after the run ended `done`, so it holds no run slot and no worker of the run can change the config meanwhile. The first push carries a
+  lease too (`<branch>:` = must not exist), stricter than none. A new commit that is not a fast-forward of what KAgent pushed is refused
+  before git runs. The push runs in the project's root; the config is checked from the root and the worktree, and any transport key of
+  the `local` or `worktree` scope refuses (the owner's global and system config decide). The built-in protected list is fixed and the
+  owner's list adds to it. No forge is built: the engine's forge is `None`.
+- **Not verified**: a real remote over ssh or https, a real forge, a real credential helper or ssh agent.
+
 ## F. Progress
 
 - [x] S0 compile drafts

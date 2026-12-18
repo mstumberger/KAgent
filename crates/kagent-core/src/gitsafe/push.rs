@@ -117,7 +117,7 @@ pub fn clean(text: &str, max: usize) -> String {
             match chars.peek() {
                 Some('[') => {
                     chars.next();
-                    while let Some(n) = chars.next() {
+                    for n in chars.by_ref() {
                         if ('\u{40}'..='\u{7e}').contains(&n) {
                             break;
                         }

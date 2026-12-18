@@ -2986,7 +2986,7 @@ When a run with a push step ends `done`, `run.pushes` gets one entry per task th
 `{task, n, remote, host, path, branch, sha, previous, commits: [{sha, subject}] (at most 20), commitCount, files, state, fingerprint,
 reason, pushedAt, pullRequest}`
 
-`state` is `asking`, `pushing`, `pushed`, `denied`, `failed` or `refused`. The **card** (the run page and a notice "Run X wants to push
+`state` is `asking`, `pushed`, `denied`, `failed` (the remote refused it) or `refused` (a rule of this section refused it before anything started). An answer to an entry that is `failed` or `refused` reads the facts again: the same facts push (a `failed` one with the same lease), changed ones renew the card (409). Pushes go one at a time. The **card** (the run page and a notice "Run X wants to push
 t1 to github.com/o/r: kagent/run_1/t1") shows the remote's name, `host/path`, the destination branch, the commits (count and subjects, as
 text), how many files changed, and "new branch" or "replaces <previous> with <sha>". `fingerprint` is a hash of remote name, URL,
 destination, sha and previous.
@@ -3014,7 +3014,9 @@ printed, never run.
   it may be the default branch: a pull request is a request to merge, not a write. KAgent never merges.
 - The title is `KAgent: <run title>, task t<N>` and the body the task's title, its Verified and Not verified parts and the commits, each cut
   (title 120, body 4000 characters) and cleaned; it is the run's own data, sent as text.
-- `pullRequest` on the entry: `{state: asking | opened | failed | denied, number, url, reason}`. The URL the forge returned is shown as text
+- `pullRequest` on the entry, made when the entry is pushed: `{state: asking | opened | failed | denied | no_forge, request {base, head, title, body}, fingerprint, number, url, reason}`;
+  without a forge it is `no_forge` with the command in `reason`, an approval answers 409 with it, a no is kept. An open pull request stays with
+  the entry when a later commit is pushed (it follows its branch). The URL the forge returned is shown as text
   and only as a link when it is `https://`.
 
 ### 30.10 Audit
