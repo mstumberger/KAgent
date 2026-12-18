@@ -167,6 +167,10 @@ pub(super) async fn say(media: &Media, input: SpeakInput, ctx: &ToolContext) -> 
         if !picked.entry.local && !picked.entry.voices.is_empty() && !picked.entry.voices.iter().any(|v| v.eq_ignore_ascii_case(voice.trim())) {
             return ToolOutput::not_done(&format!("{} has no voice '{voice}'", picked.entry.name), &format!("use one of {}, or leave voice out", picked.entry.voices.join(", ")));
         }
+        // A provider with no voice list and no typed voice (Deepgram: the voice is part of the model) cannot use it: said, not dropped.
+        if !picked.entry.local && picked.entry.voices.is_empty() && !picked.entry.voice_typed {
+            return ToolOutput::not_done(&format!("{} has no separate voices: the voice is part of the model ({})", picked.entry.name, picked.model), "leave voice out, or ask the owner to pick another model in Settings -> Voice");
+        }
     }
     let voice = input.voice.as_deref();
     let ticket = match media.authorize("create_audio", &tts_estimate(media, &picked, text.chars().count()), &ctx.session_id, &format!("voice:{}", picked.entry.id), &picked.model, &format!("{} ({})", picked.model, picked.entry.name)).await {
@@ -176,8 +180,9 @@ pub(super) async fn say(media: &Media, input: SpeakInput, ctx: &ToolContext) -> 
     let spoken = tokio::select! {
         r = async {
             match media.speech.speak_as(text, AudioFormat::Mp3, voice).await {
-                // A server that cannot make MP3 refuses the format: raw PCM, kept as WAV, which every one of them has.
-                Err(SpeechError::Failed(_, VoiceError::Other(why))) if why.starts_with("400") || why.starts_with("422") => media.speech.speak_as(text, AudioFormat::Pcm, voice).await,
+                // An OpenAI-compatible server that cannot make MP3 refuses the format: raw PCM, kept as WAV, which every one of them has.
+                // Only there: a 400 or 422 of Deepgram or ElevenLabs is a refused request (a model, a voice), and asking again costs.
+                Err(SpeechError::Failed(_, VoiceError::Other(why))) if picked.entry.api == "openai" && (why.starts_with("400") || why.starts_with("422")) => media.speech.speak_as(text, AudioFormat::Pcm, voice).await,
                 other => other,
             }
         } => r,
