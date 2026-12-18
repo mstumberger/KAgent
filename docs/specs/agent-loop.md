@@ -953,13 +953,20 @@ Every writer of a `cancelled` turn, and whether it pauses (2026-12-18, review of
 
 | Who cancels | Where | Pauses |
 |---|---|---|
-| the owner's Stop of a conversation, `POST /api/sessions/:id/cancel` | `Agent::stop_by_owner` (kagentd `api.rs`) | yes |
-| the kill switch, stop-all (the API and the Telegram menu) | `Agent::stop_all` | yes |
+| the owner's Stop of a conversation, `POST /api/sessions/:id/cancel` (the web page's Stop button) | `Agent::stop_by_owner` (kagentd `api.rs`) | yes |
+| the owner's spoken stop phrase ("stop", "cancel", "never mind", ...; "wait" alone in pipeline voice), in live and pipeline voice | `Agent::stop_by_owner` (kagentd `live/brain.rs` `spoken_stop`) | yes |
+| the kill switch, stop-all: `POST /api/stop-all` (the web sidebar's Stop all, the Plasma widget), Telegram `/stop` and its menu button, the tray's "Stop all tasks", KRunner "stop" | `Agent::stop_all` | yes |
 | the voice brain's own time limit | kagentd `live/brain.rs` | no |
 | a task run's time limit, or a cancel of the run | kagentd `tasks/runner.rs` | no |
 | the owner's message that interrupts a subagent (its next turn holds that message) | `children/steer.rs` | no |
 | a parent's `agent_stop`, the deletion of a session | `children/run.rs` | no |
 | the gated tool-catalog measurement's timeout | kagentd `tool_catalog/gated.rs` | no |
+
+The mark is set only where a running turn is cancelled: `stop_all` sets it on a conversation whose running turn it cancels (before the
+cancel, so the turn's end sees it), and `stop_by_owner` takes it back when nothing was running. It is cleared by the end of the turn
+(every end, so none is left for the next turn), never by the turn's start: a Stop that comes after the turn took its token and before
+its start record is written still pauses (review of 2026-12-18). There is no keyboard shortcut that stops a turn (the desktop shortcuts
+start push-to-talk only).
 
 Turns that ended `failed` (a provider error, the request limit, the spend guard, a restart while running) or `completed` start no pause;
 they keep what they do today (a failed turn shows its error and "Try again" or "Continue", api.md section 21; the task note goes on at the

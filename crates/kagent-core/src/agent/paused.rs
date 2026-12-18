@@ -131,13 +131,18 @@ pub(super) fn pausable(origin: &SessionOrigin) -> bool {
 
 impl super::Agent {
     /// The owner's Stop of a conversation (`POST /api/sessions/:id/cancel`): the turn is cancelled and its work is paused.
+    /// A Stop that cancelled nothing leaves no mark, so a later cancel that is not the owner's pauses nothing.
     pub async fn stop_by_owner(&self, session_id: &str) -> bool {
-        if let Ok(state) = self.state(session_id).await {
-            if pausable(&state.meta.lock().await.origin) {
-                state.owner_stop.store(true, Ordering::Relaxed);
-            }
+        let Ok(state) = self.state(session_id).await else { return false };
+        let marked = pausable(&state.meta.lock().await.origin);
+        if marked {
+            state.owner_stop.store(true, Ordering::Relaxed);
         }
-        self.cancel(session_id).await
+        let cancelled = self.cancel(session_id).await;
+        if marked && !cancelled {
+            state.owner_stop.store(false, Ordering::Relaxed);
+        }
+        cancelled
     }
 }
 

@@ -196,12 +196,14 @@ impl Agent {
         for s in sessions {
             // Cancel but leave the token in place: the turn task clears it once it has
             // actually unwound, so no new turn can start on top of a dying one.
-            // The owner's kill switch: the work of their conversations is paused (agent-loop.md H.2a).
-            if super::paused::pausable(&s.meta.lock().await.origin) {
-                s.owner_stop.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
+            // The owner's kill switch: the work of their conversations is paused (agent-loop.md H.2a), and only where a running
+            // turn is cancelled here; the mark goes on before the cancel, so the turn's end sees it.
+            let pausable = super::paused::pausable(&s.meta.lock().await.origin);
             if let Some(t) = s.running.lock().unwrap().as_ref() {
                 if !t.is_cancelled() {
+                    if pausable {
+                        s.owner_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                     t.cancel();
                     n += 1;
                 }

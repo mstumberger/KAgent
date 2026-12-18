@@ -312,8 +312,8 @@ pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCa
             (String::new(), HANDLED)
         }
         Think::Stop => {
-            // Only a stop phrase: the turn is cancelled; its cards are denied by the agent.
-            st.agent.cancel(session).await;
+            // Only a stop phrase: the owner's Stop; the turn is cancelled, its cards are denied by the agent.
+            spoken_stop(&st.agent, session).await;
             (String::new(), CANCELLED)
         }
         Think::Brain => {
@@ -342,6 +342,15 @@ pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCa
         }
     }
 }
+
+/// The owner's stop phrase, spoken to live or pipeline voice: the same Stop as the button (agent-loop.md H.2a).
+pub(super) async fn spoken_stop(agent: &kagent_core::agent::Agent, session: &str) -> bool {
+    agent.stop_by_owner(session).await
+}
+
+#[cfg(test)]
+#[path = "brain_stop_tests.rs"]
+mod stop_tests;
 
 #[cfg(test)]
 mod tests {

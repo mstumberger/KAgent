@@ -166,3 +166,47 @@ async fn retry_is_refused_while_a_turn_runs() {
     handle.wait().await;
     assert_eq!(r.agent.messages(&r.session).await.unwrap().iter().filter(|m| m.role == Role::User).count(), 1);
 }
+
+/// The review of 2026-12-18 (finding 3): the owner's Stop that comes after the turn took its token but before `turn_began` ran
+/// still pauses; `turn_began` no longer clears the mark.
+#[tokio::test]
+async fn a_stop_before_the_turn_began_still_pauses() {
+    let r = rig(vec![]).await;
+    let state = r.agent.state(&r.session).await.unwrap();
+    let input = super::state::TurnInput { text: "q".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false };
+    let super::state::Taken::Turn(_token) = state.take(&input) else { panic!("idle") };
+    assert!(r.agent.stop_by_owner(&r.session).await, "the turn holds its token");
+    r.agent.turn_began(&r.session, "t1", &state).await;
+    r.agent.turn_ended(&r.session, "t1", &state, TurnStatus::Cancelled, None).await;
+    assert!(last(&r).await.paused, "the owner's Stop is not lost to the turn's start");
+}
+
+/// The review of 2026-12-18 (finding 3): the kill switch marks only a conversation whose running turn it cancelled, and a Stop of an
+/// idle conversation leaves no mark behind, so a later cancel that is not the owner's pauses nothing.
+#[tokio::test]
+async fn stop_all_pauses_only_the_conversation_it_stopped() {
+    let r = rig(vec![Step::Say("hi"), Step::Hold, Step::Hold]).await;
+    let idle = r.session.clone();
+    assert_eq!(run(&r, "q1").await.status, TurnStatus::Completed);
+    let busy = r.agent.store().create("t2").await.unwrap().id;
+    let SendOutcome::Started { handle, .. } = r.agent.send(&busy, "q2".into(), Via::Text).await.unwrap() else { panic!("idle") };
+    while r.asked.1.lock().unwrap().len() < 2 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(r.agent.stop_all().await, 1, "one turn ran");
+    assert_eq!(handle.wait().await.status, TurnStatus::Cancelled);
+    assert!(r.agent.store().meta(&busy).await.unwrap().last_turn.unwrap().paused, "the stopped conversation is paused");
+    let flag = |s: &super::state::SessionState| s.owner_stop.load(std::sync::atomic::Ordering::Relaxed);
+    let idle_state = r.agent.state(&idle).await.unwrap();
+    assert!(!flag(&idle_state), "the idle conversation carries no mark");
+    assert!(!r.agent.stop_by_owner(&idle).await, "nothing runs");
+    assert!(!flag(&idle_state), "a Stop that cancelled nothing leaves no mark");
+    // A later turn there, cancelled by something that is not the owner: no pause.
+    let SendOutcome::Started { handle, .. } = r.agent.send(&idle, "q3".into(), Via::Text).await.unwrap() else { panic!("idle") };
+    while r.asked.1.lock().unwrap().len() < 3 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(r.agent.cancel(&idle).await);
+    assert_eq!(handle.wait().await.status, TurnStatus::Cancelled);
+    assert!(!last(&r).await.paused, "the time limit's cancel pauses nothing");
+}
