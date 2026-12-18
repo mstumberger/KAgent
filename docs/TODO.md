@@ -35,6 +35,14 @@ first three are done first.
 - [x] Voice checks from that session (D5): a Latin-script noise fragment, a line that is half noise, the window named before typing, the vocabulary with `KAgent`, `kagentd` and `Claude Code`, the root helper
   command with the daemon's full path.
   Not built: a check with a live voice session.
+- [x] The 40 request stop (#297): a chat turn of a weak model searched for 40 requests (no identical call, nothing changed) and ended with
+  narration and "stopped after 40 model requests (max iterations)". The model is now told at three quarters of the limit how many
+  requests are left; an empty answer at the limit is asked again once with why (its own retry, not the turn's); the daemon adds its
+  account (what ran, what failed, what is open) as the turn's last answer, also after two empty answers (`specs/context.md` section 5).
+  Built: `agent/limit.rs`, `tests/limit_loop.rs` (scripted model).
+  Not verified: the real model (nemotron over NVIDIA) on a long turn; the web still draws "No answer:" under a failed turn even when the
+  account is there (`TurnEnd.tsx`, the web's part); a greeting after a cancelled turn still starts work (agent-loop.md H.2 refuses only
+  status tools).
 - [ ] D4 Interface elements with positions (a measurement first): how many buttons and fields of the owner's programs the accessibility tree names; decided after the numbers.
 - [x] A list of tickets per project (key, state, priority, notes), beside the
   conversation's working todo list; "add to the todo" goes there; the board shows it
