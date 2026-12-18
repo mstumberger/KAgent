@@ -28,6 +28,26 @@ impl Engine {
         self.agent.emit(AgentEvent::keyed_notice("warn", text, format!("run:{}:push:{}", run.id, entry.task)));
     }
 
+    /// The cards that wait for the owner's click, as the own-window guard's ids (`push:<run>:<task>`, `pull:<run>:<task>`): while one is
+    /// there, an input of a model whose window cannot be placed is refused (section 30.8, `platform/own_window.rs`). Read from the runs'
+    /// state at each check, so an answer, a restart or a deleted run needs no timer.
+    pub fn waiting_cards(&self) -> Vec<String> {
+        let waits = |s: PushState| matches!(s, PushState::Asking | PushState::Failed);
+        let pull_waits = |s: super::forge::PullState| matches!(s, super::forge::PullState::Asking | super::forge::PullState::Failed);
+        let mut out = Vec::new();
+        for run in self.list(None) {
+            for e in &run.pushes {
+                if waits(e.state) && e.facts.is_some() {
+                    out.push(format!("push:{}:{}", run.id, e.task));
+                }
+                if e.pull_request.as_ref().is_some_and(|p| pull_waits(p.state)) {
+                    out.push(format!("pull:{}:{}", run.id, e.task));
+                }
+            }
+        }
+        out
+    }
+
     /// The cards of a run that ended `done` with a push step (section 30.8). Nothing is pushed here.
     pub(super) async fn prepare_pushes(self: &Arc<Self>, id: &str) {
         let Some(run) = self.get(id) else { return };

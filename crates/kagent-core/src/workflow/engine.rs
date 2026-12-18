@@ -130,6 +130,8 @@ pub struct Engine {
     pub(super) join_lock: tokio::sync::Mutex<()>,
     /// One push at a time (workflows.md section 30.8).
     pub(super) push_lock: tokio::sync::Mutex<()>,
+    /// The own-window guard's source of this engine's waiting push and pull request cards (`push_run.rs`).
+    pub(super) waiting_guard: Arc<crate::platform::own_window::Standing>,
     /// The key the pins of the runs are signed with (rerun.rs).
     pub(super) pin_key: Mutex<Option<Vec<u8>>>,
 }
@@ -146,6 +148,10 @@ impl Engine {
             content: Mutex::new(None),
             join_lock: tokio::sync::Mutex::new(()),
             push_lock: tokio::sync::Mutex::new(()),
+            waiting_guard: {
+                let me = me.clone();
+                Arc::new(move || me.upgrade().map(|e: Arc<Engine>| e.waiting_cards()).unwrap_or_default())
+            },
             pin_key: Mutex::new(None),
             agent: agent.clone(),
             store: RunStore::new(dir),
@@ -162,6 +168,7 @@ impl Engine {
             gate: Default::default(),
         });
         engine.install_gate();
+        crate::platform::own_window::add_standing(&engine.waiting_guard);
         // What the workers' answers said is counted against their run and task (workflows.md section 14).
         let weak = Arc::downgrade(&engine);
         agent.set_usage_tap(Arc::new(move |session, reported| {

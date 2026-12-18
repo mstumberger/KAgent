@@ -161,3 +161,23 @@ fn only_the_owners_route_answers_a_push() {
     assert!(callers.iter().all(|(f, _)| allowed.contains(&f.as_str())), "{callers:?}");
     assert!(callers.iter().any(|(f, w)| f == "crates/kagentd/src/runs/push.rs" && *w == ".answer_push("), "{callers:?}");
 }
+
+/// Security review 5: the remote's words stay on the card; the audit holds a fixed code.
+#[test]
+fn the_audit_holds_a_fixed_code_never_the_remotes_words() {
+    let rig = Rig::new();
+    let one = rig.round(1);
+    let hook = std::path::Path::new(&rig.remote).join("hooks/pre-receive");
+    std::fs::write(&hook, "#!/bin/sh\necho 'SECRET-WORDS from the remote' >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut run = run_of(&rig, &[&one]);
+    run.pushes = prepare(&run, &on(), seam(&rig).as_ref()).0;
+    let fp = run.pushes[0].fingerprint.clone();
+    let (a, lines) = answer(&run, "T1", &fp, true, &on(), seam(&rig).as_ref()).unwrap();
+    let e = done(a);
+    assert_eq!(e.state, PushState::Failed);
+    let last = &lines.last().unwrap().1["push"];
+    assert_eq!((last["state"].as_str(), last["code"].as_str()), (Some("failed"), Some("rejected")), "{last}");
+    let text = serde_json::to_string(&lines.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>()).unwrap();
+    assert!(!text.contains("reason") && !text.contains("declined") && !text.contains("SECRET"), "{text}");
+}

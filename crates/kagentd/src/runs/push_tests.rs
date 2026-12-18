@@ -119,3 +119,20 @@ async fn a_push_waits_while_another_run_of_the_project_works() {
     let (s, m) = status(push::answer(&runs.engine, "run_beef0004", "T1", &json!({"fingerprint": "f".repeat(64), "approve": true})).await);
     assert_eq!((s, m.as_str()), (StatusCode::CONFLICT, "another run is working in this project: answer when it ended"));
 }
+
+/// Security review 3: while a push card waits for the owner's click, KAgent's own-window guard holds `push:<run>:<task>` (a model's input
+/// that cannot be placed is refused, `tools/input_tests.rs`); the answer removes it, read from the run's state.
+#[tokio::test]
+async fn a_waiting_push_card_guards_kagents_window_until_it_is_answered() {
+    use kagent_core::platform::own_window::standing;
+    let dir = tempfile::tempdir().unwrap();
+    let mut run = waiting(&dir.path().to_string_lossy());
+    run.id = "run_beef0006".into();
+    run.pushes[0].facts = Some(kagent_core::workflow::push::Facts { remote: "origin".into(), host: "github.com".into(), path: "o/r.git".into(), branch: "kagent/run_beef0006/t1".into(), sha: "1".repeat(40), previous: None, commits: vec![], commit_count: 1, files: 1, url_hash: "h".into() });
+    let (runs, _d) = rig_seeded(Arc::new(NoModel), &[run]).await;
+    assert!(standing().contains(&"push:run_beef0006:T1".to_string()), "{:?}", standing());
+    let after = push::answer(&runs.engine, "run_beef0006", "T1", &json!({"fingerprint": "", "approve": false})).await.unwrap();
+    assert_eq!(after.pushes[0].state, PushState::Denied);
+    assert!(!standing().iter().any(|s| s.contains("run_beef0006")), "{:?}", standing());
+    drop(runs);
+}

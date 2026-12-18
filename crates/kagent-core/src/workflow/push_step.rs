@@ -66,9 +66,37 @@ pub fn target_of(run: &Run, task: &Task, previous: Option<String>) -> Result<Tar
     Ok(Target { project: run.project.clone(), worktree: tree.path.clone(), run: run.id.clone(), n: tree.n, base, task_base: tree.base_sha.clone(), local_branch: tree.branch.clone(), sha: sha.to_string(), previous, remote, address: run.push_address.clone() })
 }
 
-fn audit(run: &Run, e: &PushEntry, what: &str) -> Value {
+/// The fixed code of an audit line (section 30.10): the words, a remote's above all, stay on the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Code {
+    None,
+    Denied,
+    /// A rule of section 30 refused it before anything started.
+    Refused,
+    /// The lease: the remote branch moved.
+    Stale,
+    /// The remote refused it.
+    Rejected,
+    /// git could not run or did not end in time.
+    Error,
+}
+
+impl Code {
+    fn word(self) -> Option<&'static str> {
+        match self {
+            Code::None => None,
+            Code::Denied => Some("denied"),
+            Code::Refused => Some("refused"),
+            Code::Stale => Some("stale"),
+            Code::Rejected => Some("rejected"),
+            Code::Error => Some("error"),
+        }
+    }
+}
+
+fn audit(run: &Run, e: &PushEntry, what: &str, code: Code) -> Value {
     let f = e.facts.as_ref();
-    json!({"push": {"run": run.id, "task": e.task, "remote": f.map(|f| f.remote.as_str()), "host": f.map(|f| f.host.as_str()), "branch": f.map(|f| f.branch.as_str()), "previous": f.and_then(|f| f.previous.as_deref()), "sha": f.map(|f| f.sha.as_str()), "state": what, "reason": e.reason}})
+    json!({"push": {"run": run.id, "task": e.task, "remote": f.map(|f| f.remote.as_str()), "host": f.map(|f| f.host.as_str()), "branch": f.map(|f| f.branch.as_str()), "previous": f.and_then(|f| f.previous.as_deref()), "sha": f.map(|f| f.sha.as_str()), "state": what, "code": code.word()}})
 }
 
 /// A fresh card for `task` (its facts and fingerprint), or the refusal.
@@ -108,7 +136,7 @@ pub fn prepare(run: &Run, policy: &PushPolicy, seam: Option<&Seam>) -> (Vec<Push
         let mut e = ask(run, task, n, old.and_then(|e| e.pushed.clone()), policy, seam);
         // A pull request that is open follows its branch: it stays with the entry.
         e.pull_request = old.and_then(|o| o.pull_request.clone());
-        lines.push((if e.state == PushState::Asking { AuditKind::Approval } else { AuditKind::Change }, audit(run, &e, if e.state == PushState::Asking { "asked" } else { "refused" })));
+        lines.push((if e.state == PushState::Asking { AuditKind::Approval } else { AuditKind::Change }, audit(run, &e, if e.state == PushState::Asking { "asked" } else { "refused" }, if e.state == PushState::Asking { Code::None } else { Code::Refused })));
         out.push(e);
     }
     (out, lines)
@@ -134,7 +162,7 @@ pub fn answer(run: &Run, task_id: &str, approved: &str, approve: bool, policy: &
     if !approve {
         e.state = PushState::Denied;
         e.reason = "you said no".into();
-        let line = (AuditKind::Approval, audit(run, &e, "denied"));
+        let line = (AuditKind::Approval, audit(run, &e, "denied", Code::Denied));
         return Ok((Answer::Done(e), vec![line]));
     }
     if !policy.enabled {
@@ -142,26 +170,26 @@ pub fn answer(run: &Run, task_id: &str, approved: &str, approve: bool, policy: &
         return Ok((Answer::Again(e, "pushing is off: switch it on in Settings -> Workflows -> Push".into()), Vec::new()));
     }
     let target = target_of(run, task, e.pushed.clone())?;
-    let mut lines = vec![(AuditKind::Approval, audit(run, &e, "approved"))];
+    let mut lines = vec![(AuditKind::Approval, audit(run, &e, "approved", Code::None))];
     match push(&target, policy, approved, seam) {
         Err(NotPushed::Changed(now)) => {
             e.fingerprint = fingerprint(&now);
             e.facts = Some(*now);
             e.state = PushState::Asking;
             e.reason = "the push changed since you were asked: look at it again".into();
-            lines = vec![(AuditKind::Approval, audit(run, &e, "asked"))];
+            lines = vec![(AuditKind::Approval, audit(run, &e, "asked", Code::None))];
             Ok((Answer::Again(e.clone(), e.reason), lines))
         }
         Err(NotPushed::Refused(why)) => {
             e.state = PushState::Refused;
             e.reason = why;
-            lines.push((AuditKind::Change, audit(run, &e, "refused")));
+            lines.push((AuditKind::Change, audit(run, &e, "refused", Code::Refused)));
             Ok((Answer::Done(e), lines))
         }
         Err(NotPushed::Error(why)) => {
             e.state = PushState::Failed;
             e.reason = why;
-            lines.push((AuditKind::Change, audit(run, &e, "failed")));
+            lines.push((AuditKind::Change, audit(run, &e, "failed", Code::Error)));
             Ok((Answer::Done(e), lines))
         }
         Ok((f, out)) => {
@@ -171,11 +199,12 @@ pub fn answer(run: &Run, task_id: &str, approved: &str, approve: bool, policy: &
                 e.pushed = Some(f.sha.clone());
                 e.pushed_at = Some(Utc::now());
                 e.reason = out.summary.clone();
-                lines.push((AuditKind::Change, audit(run, &e, "done")));
+                lines.push((AuditKind::Change, audit(run, &e, "done", Code::None)));
             } else {
                 e.state = PushState::Failed;
                 e.reason = refused_words(&out);
-                lines.push((AuditKind::Change, audit(run, &e, "failed")));
+                let code = if out.summary.contains("stale info") { Code::Stale } else { Code::Rejected };
+                lines.push((AuditKind::Change, audit(run, &e, "failed", code)));
             }
             Ok((Answer::Done(e), lines))
         }

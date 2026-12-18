@@ -99,8 +99,27 @@ pub fn set_confirm_open(id: &str, open: bool) {
     OPENERS.lock().unwrap_or_else(|e| e.into_inner()).set(id, open, now_ms());
 }
 
+/// A source of confirmations that stand as long as a state says so (a run's push card that waits for the owner's click, workflows.md
+/// section 30.8): asked at each check, so nothing lapses or needs a timer. Each id is one open card.
+pub type Standing = dyn Fn() -> Vec<String> + Send + Sync;
+
+static STANDING: std::sync::LazyLock<std::sync::Mutex<Vec<std::sync::Weak<Standing>>>> = std::sync::LazyLock::new(Default::default);
+
+/// Add a source; it is asked while its owner keeps the `Arc` (an engine), and dropped after.
+pub fn add_standing(source: &std::sync::Arc<Standing>) {
+    let mut all = STANDING.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|w| w.strong_count() > 0);
+    all.push(std::sync::Arc::downgrade(source));
+}
+
+/// The ids of every standing confirmation now.
+pub fn standing() -> Vec<String> {
+    let sources: Vec<_> = STANDING.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(std::sync::Weak::upgrade).collect();
+    sources.iter().flat_map(|s| s()).collect()
+}
+
 pub fn confirm_open() -> bool {
-    OPENERS.lock().unwrap_or_else(|e| e.into_inner()).open(now_ms())
+    OPENERS.lock().unwrap_or_else(|e| e.into_inner()).open(now_ms()) || !standing().is_empty()
 }
 
 /// How this session takes synthetic input.
