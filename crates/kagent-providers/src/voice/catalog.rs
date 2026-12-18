@@ -12,7 +12,7 @@ const FILE: &str = include_str!("catalog.json");
 pub struct Entry {
     pub id: String,
     pub name: String,
-    /// The adapter: `openai` (absent), `deepgram` (voice-providers.md section 2).
+    /// The adapter: `openai` (absent), `deepgram`, `elevenlabs` (voice-providers.md section 2).
     #[serde(default = "openai_api")]
     pub api: String,
     pub kinds: Vec<Kind>,
@@ -87,7 +87,7 @@ mod tests {
     fn the_catalog_is_valid_and_ordered_free_and_local_first() {
         let list = all();
         let ids: Vec<&str> = list.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, ["local", "groq", "openai", "deepgram"]);
+        assert_eq!(ids, ["local", "groq", "openai", "deepgram", "elevenlabs"]);
         for e in &list {
             assert!(!e.kinds.is_empty() && !e.name.is_empty() && e.key_url.starts_with("https://"), "{}", e.id);
             assert!(["yes", "partly", "no", "unknown"].contains(&e.slovenian.as_str()), "{}", e.id);
@@ -97,8 +97,8 @@ mod tests {
                 assert_eq!(e.does(kind), !e.models(kind).is_empty(), "{} lists models for the kinds it does: {kind:?}", e.id);
             }
         }
-        assert_eq!(of_kind(Kind::Stt).len(), 4);
-        assert_eq!(of_kind(Kind::Tts).iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["local", "openai", "deepgram"], "Groq is speech to text only here");
+        assert_eq!(of_kind(Kind::Stt).len(), 5);
+        assert_eq!(of_kind(Kind::Tts).iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["local", "openai", "deepgram", "elevenlabs"], "Groq is speech to text only here");
         assert!(find("groq").is_some_and(|g| g.base.as_deref() == Some("https://api.groq.com/openai/v1") && g.api == "openai"));
         for e in &list {
             assert!(["openai", "deepgram", "elevenlabs"].contains(&e.api.as_str()), "{}", e.id);
@@ -108,9 +108,13 @@ mod tests {
     }
 
     #[test]
-    fn deepgram_has_its_documented_host_and_defaults() {
+    fn deepgram_and_elevenlabs_have_their_documented_hosts_and_defaults() {
         let d = find("deepgram").unwrap();
         assert_eq!((d.api.as_str(), d.base.as_deref(), d.stt_models[0].as_str(), d.tts_models[0].as_str()), ("deepgram", Some("https://api.deepgram.com"), "nova-3", "aura-2-thalia-en"));
         assert!(d.voices.is_empty() && !d.voice_typed, "the voice is part of the model");
+        let e = find("elevenlabs").unwrap();
+        assert_eq!((e.api.as_str(), e.base.as_deref(), e.stt_models[0].as_str(), e.tts_models[0].as_str()), ("elevenlabs", Some(crate::voice::elevenlabs::REGIONS[0].1), "scribe_v3", "eleven_multilingual_v2"));
+        assert!(e.voice_typed && !e.stt_models.iter().any(|m| m == "scribe_v1"), "never the deprecated scribe_v1");
+        assert!(e.tts_models.iter().all(|m| crate::voice::elevenlabs::CHAR_LIMITS.iter().any(|(x, _)| x == m)), "every offered model has its documented limit");
     }
 }

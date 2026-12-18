@@ -1,11 +1,12 @@
 //! Voice providers (voice-providers.md): speech to text and text to speech behind two traits. `catalog.rs` lists the providers,
-//! `openai.rs` is the adapter of the OpenAI-compatible endpoints (OpenAI, Groq, a local server), `deepgram.rs` the adapter of
-//! Deepgram (section 10), `adapter.rs` picks one by the catalog's `api`; `multipart.rs` and `wav.rs` are the two small
+//! `openai.rs` is the adapter of the OpenAI-compatible endpoints (OpenAI, Groq, a local server), `deepgram.rs` and `elevenlabs.rs` the
+//! adapters of those two (section 10), `adapter.rs` picks one by the catalog's `api`; `multipart.rs` and `wav.rs` are the two small
 //! formats the requests need. Nothing here reads a setting or a key store: the daemon passes a base address and a key.
 
 pub mod adapter;
 pub mod catalog;
 pub mod deepgram;
+pub mod elevenlabs;
 pub mod multipart;
 pub mod openai;
 pub mod wav;

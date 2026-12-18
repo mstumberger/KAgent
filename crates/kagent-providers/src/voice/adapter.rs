@@ -1,10 +1,11 @@
-//! The adapter a catalog entry's `api` names (voice-providers.md section 3): OpenAI-compatible or Deepgram, behind the two
+//! The adapter a catalog entry's `api` names (voice-providers.md section 3): OpenAI-compatible, Deepgram or ElevenLabs, behind the two
 //! traits. Also what the three share: sending a request and reading its answer, the reason of a transport error without its URL, and
 //! the file name ending of an audio type.
 
 use async_trait::async_trait;
 
 use super::deepgram::DeepgramSpeech;
+use super::elevenlabs::ElevenLabsSpeech;
 use super::openai::OpenAiSpeech;
 use super::{SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, TtsRequest, VoiceError};
 
@@ -13,14 +14,16 @@ use super::{SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, Tts
 pub enum Adapter {
     OpenAi(OpenAiSpeech),
     Deepgram(DeepgramSpeech),
+    ElevenLabs(ElevenLabsSpeech),
 }
 
 impl Adapter {
-    /// `api` is the catalog field (`openai`, `deepgram`); anything else is the OpenAI-compatible adapter, the default.
+    /// `api` is the catalog field (`openai`, `deepgram`, `elevenlabs`); anything else is the OpenAI-compatible adapter, the default.
     /// `http` should not follow redirects: a key in a header must not travel to another host.
     pub fn new(api: &str, http: reqwest::Client, base: &str, key: &str) -> Self {
         match api {
             "deepgram" => Self::Deepgram(DeepgramSpeech::new(http, base, key)),
+            "elevenlabs" => Self::ElevenLabs(ElevenLabsSpeech::new(http, base, key)),
             _ => Self::OpenAi(OpenAiSpeech::new(http, base, key)),
         }
     }
@@ -32,6 +35,7 @@ impl SpeechToText for Adapter {
         match self {
             Self::OpenAi(a) => a.transcribe(request).await,
             Self::Deepgram(a) => a.transcribe(request).await,
+            Self::ElevenLabs(a) => a.transcribe(request).await,
         }
     }
 }
@@ -42,6 +46,7 @@ impl TextToSpeech for Adapter {
         match self {
             Self::OpenAi(a) => a.speak(request).await,
             Self::Deepgram(a) => a.speak(request).await,
+            Self::ElevenLabs(a) => a.speak(request).await,
         }
     }
 }
@@ -137,6 +142,7 @@ mod tests {
     fn the_api_field_names_the_adapter_and_openai_is_the_default() {
         let http = reqwest::Client::new();
         assert!(matches!(Adapter::new("deepgram", http.clone(), "https://api.deepgram.com", "k"), Adapter::Deepgram(_)));
+        assert!(matches!(Adapter::new("elevenlabs", http.clone(), "https://api.elevenlabs.io", "k"), Adapter::ElevenLabs(_)));
         assert!(matches!(Adapter::new("", http.clone(), "https://api.openai.com/v1", "k"), Adapter::OpenAi(_)));
         assert!(matches!(Adapter::new("openai", http, "https://api.openai.com/v1", "k"), Adapter::OpenAi(_)));
     }

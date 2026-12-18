@@ -68,6 +68,25 @@
       "ttsModels": ["aura-2-thalia-en", "aura-asteria-en"],
       "voices": [],
       "note": "The voice is part of the model (Aura). Models from Deepgram's documentation (read 2026-12-15), not checked against an account."
+    },
+    {
+      "id": "elevenlabs",
+      "name": "ElevenLabs",
+      "api": "elevenlabs",
+      "kinds": ["stt", "tts"],
+      "free": false,
+      "freeNote": "Paid per use; the pages read for KAgent give no prices.",
+      "local": false,
+      "slovenian": "unknown",
+      "pricingUrl": "",
+      "keyUrl": "https://elevenlabs.io/docs/api-reference/text-to-speech/convert",
+      "base": "https://api.elevenlabs.io",
+      "keyOptional": false,
+      "sttModels": ["scribe_v3", "scribe_v2"],
+      "ttsModels": ["eleven_multilingual_v2", "eleven_flash_v2_5", "eleven_flash_v2", "eleven_v3", "eleven_v4"],
+      "voices": [],
+      "voiceTyped": true,
+      "note": "Type the voice id from your ElevenLabs voice library: KAgent ships no voice list. Models from ElevenLabs' documentation (read 2026-12-15), not checked against an account."
     }
   ]
 }
