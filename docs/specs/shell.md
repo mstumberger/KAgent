@@ -887,7 +887,7 @@ at the end of the sidebar's top bar and the real window buttons were a separate 
 - **One group** (`WindowButtons`, `.winbtns`, `role="group"`, `aria-label` "Window"), in KAgent's own window only (`?app`, not the widget). Order, left
   to right: **Shrink to widget** (`aria-label` "Shrink to widget", title "Shrink to the small always-on-top widget"), a small separator gap, **Minimize**
   (Tauri host only, section 10.12), **Maximize** or **Restore**, **Close window** (title "Close the window; KAgent keeps running in the tray"). The group is
-  always the far right of its row. Buttons are equal 28 x 24 px with 16 px icons and a 2 px gap; hover gives a background to Shrink, Minimize and
+  always the far right of its row. The strip has 3 px of padding above and 4 px at the right, so the group ends about 9 px from the window's edge (the shell's own inset is 5 px). Buttons are equal 28 x 24 px with 16 px icons and a 2 px gap; hover gives a background to Shrink, Minimize and
   Maximize; Close hovers in `--bad`.
 - **Exactly one group in the DOM.** With the side pane open and beside the view (chat view, not the overlay of a window under 900 px) the group is the
   last item of the pane's header (`.side-head`, one tab or the tab bar), so it is at the window's top right corner. Otherwise (no pane, another view,
