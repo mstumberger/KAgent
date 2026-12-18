@@ -14,6 +14,7 @@ import OutOfLine from "./OutOfLine";
 import Related from "./Related";
 import Desk from "./Desk";
 import TimeToday from "./TimeToday";
+import JiraMirror from "./JiraMirror";
 
 interface Props {
   ticket: Ticket;
@@ -147,6 +148,8 @@ export default function Detail({ ticket: t, siblings, projectName, onChange, onD
         <>
       <OutOfLine marks={t.outOfLine ?? []} onAlign={(mark, action) => onAlign(t.key, mark, action)} onOpenTicket={onOpenTicket} />
       <Text id="tk-title" label="Title" value={t.title} onSave={(title) => void save({ title })} />
+      {/* Keyed: another ticket starts with a closed confirmation and nothing read from Jira. */}
+      <JiraMirror key={t.key} ticket={t} />
       {lack.length > 0 && <Needs key={`${t.key}:${heading}`} heading={heading} missing={lack} extra={{ ...(asked?.kind ? { kind: asked.kind } : {}), ...(asked?.state ? { state: asked.state } : {}) }} onAnswer={save} />}
       <Desk ticket={t} />
       <TimeToday ticketKey={t.key} />

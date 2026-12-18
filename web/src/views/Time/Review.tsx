@@ -3,12 +3,11 @@
 // writes on its own: no button logs without the confirmation, and there is no "log all days".
 import { useEffect, useRef, useState } from "react";
 import { duration } from "../../tracker";
-import { confirmOpen, errorText, logDay, readJiraView, type DayBody, type JiraRead, type LogAction, type LogResult, type LogRow } from "./api";
+import { errorText, logDay, readJiraView, type DayBody, type JiraRead, type LogAction, type LogResult, type LogRow } from "./api";
+import { useConfirmArmed } from "./armed";
 import { dayName, elapsed, idOf, rowSeconds, rowState, type Row, type RowState } from "./model";
 
 const WORDS: Record<RowState, string> = { proposed: "proposed", logged: "logged", changed: "changed since logged", missing: "not in Jira" };
-/** How long the daemon's last answer arms Confirm: under its 120 s, so the page never trusts a word the daemon may have dropped. */
-const ARMED_MS = 110_000;
 const VERB: Record<LogAction, string> = { log: "Log to Jira", update: "Update in Jira", delete: "Delete from Jira" };
 const FITS: Record<LogAction, RowState[]> = { log: ["proposed"], update: ["changed"], delete: ["logged", "changed", "missing"] };
 const RESULT: Record<LogResult["state"], string> = { logged: "logged", found: "was already in Jira", updated: "updated", deleted: "deleted", failed: "failed", notTried: "not tried" };
@@ -31,37 +30,9 @@ export default function Review({ date, day, dirty, jira, focus, onDone }: Props)
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Map<number, LogResult>>(new Map());
   const [site, setSite] = useState<string | null>(null);
-  // The daemon took the word that the confirmation is open (section 13.7.1): only then is Confirm enabled, so a click on it always happens
-  // while the desktop tools refuse clicks they cannot place. Each confirmation has its own id (closing it takes back only its own word).
-  // Said again every 60 s; the daemon holds a word 120 s, so `armed` lapses 110 s after the last answer (a restarted daemon forgot it) and
-  // Confirm waits again until the next one.
-  const [armed, setArmed] = useState(false);
+  // Confirm is enabled only once the daemon took the word that this confirmation is open (section 13.7.1; `armed.ts`).
+  const armed = useConfirmArmed(ask !== null, "review");
   const top = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ask) return;
-    let live = true;
-    let lapse: number | undefined;
-    const id = `review-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    const say = () =>
-      confirmOpen(id, true).then(
-        () => {
-          if (!live) return;
-          setArmed(true);
-          window.clearTimeout(lapse);
-          lapse = window.setTimeout(() => { if (live) setArmed(false); }, ARMED_MS);
-        },
-        () => { if (live) setArmed(false); },
-      );
-    void say();
-    const every = window.setInterval(() => { void say(); }, 60_000);
-    return () => {
-      live = false;
-      window.clearInterval(every);
-      window.clearTimeout(lapse);
-      setArmed(false);
-      confirmOpen(id, false).catch(() => undefined);
-    };
-  }, [ask]);
   useEffect(() => {
     readJiraView().then((v) => setSite(v.site), () => setSite(""));
   }, [date]);

@@ -359,6 +359,8 @@ export interface Settings {
   };
   /** settings.screenWatch (screen-watch.md): a missing field is the default. */
   screenWatch?: { enabled?: boolean; cloudConfirm?: boolean; telegram?: boolean; defaultMinutes?: number; everySec?: number };
+  /** settings.tickets (tickets.md section 16.1): the Jira mirror, off until the owner switches it on, here. */
+  tickets?: { jiraMirror?: { enabled?: boolean; project?: string; issueType?: string } };
   /** settings.tracker (time-tracker.md): off until the owner switches it on, here. */
   tracker?: {
     enabled?: boolean;
