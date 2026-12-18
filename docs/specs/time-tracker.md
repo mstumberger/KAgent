@@ -416,7 +416,7 @@ review time; `PUT /api/settings` is the owner's route (owner token only).
 ### 13.2 The writes have one caller
 
 - `tracker/jira/logbook.rs` is the only code that calls `add_worklog`, `update_worklog` and `delete_worklog` outside the backends. The hub makes a
-  `Logbook` (`Hub::logbook`) from the backend in use; the logbook's three entries (`owner_add`, `owner_update`, `owner_delete`) are called from
+  `Logbook` (`Hub::logbook`) from the backend in use; the logbook's three entries (`confirmed_add`, `confirmed_update`, `confirmed_delete`) are called from
   `tracker/worklog/log.rs` only, and `Tracker::time_log` (that module's entry) from the route `tracker/worklog/log_http.rs` only. The test
   `no_route_or_tool_can_write_a_worklog` reads every source of the daemon for these names and fails on any other file; the router test lists the
   `/time/` routes and allows exactly one that writes to Jira.

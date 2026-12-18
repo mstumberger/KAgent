@@ -243,7 +243,9 @@ them, they are in the message line.
  "data": {"callId": "...", "tool": "sysctl", "input": {...redacted}, "status": "ok", "summary": "...", "durationMs": 42, "outputSha256": "..."},
  "prev": "<hash of seq 11>", "hash": "<sha256 hex>"}
 ```
-- `kind`: `toolCall | approval | change | undo | alert | containment | start | stop | hook | telegram`.
+- `kind`: `toolCall | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog`.
+- A `worklog` record (v0.0.3, `time-tracker.md` section 13.8), session `owner`: `{via: "owner window", action, issue, date, start, seconds,
+  worklogId, result, commentChars}`; never the comment's text, never the credential.
 - A `telegram` record (v0.0.3, bots.md section 10) is `{event: stranger | paired | pairing refused | approval, ...}` with the sender's id, the chat
   and the type of the update; never the text of a message.
 - A `toolCall` record's `data` carries `origin` (v0.0.3): `chat`, `voice`, `telegram` (a turn started by the owner's message there) or `agent` (a call

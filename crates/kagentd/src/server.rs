@@ -383,6 +383,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/time/evidence", get(crate::tracker::evidence::http::get).delete(crate::tracker::evidence::http::delete))
         .route("/time/evidence/collect", post(crate::tracker::evidence::http::collect))
         .route("/time/day", get(crate::tracker::worklog::http::get_day).put(crate::tracker::worklog::http::put_day))
+        // The one route that writes to Jira: the owner's click on the Time view (time-tracker.md section 13).
+        .route("/time/day/{date}/log", post(crate::tracker::worklog::log_http::post))
         .route("/time/month", get(crate::tracker::worklog::http::get_month))
         .route("/time/jira", get(crate::tracker::worklog::http::get_jira))
         .route("/time/jira/credential", put(crate::tracker::worklog::http::put_credential).delete(crate::tracker::worklog::http::delete_credential))

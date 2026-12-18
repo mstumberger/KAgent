@@ -49,13 +49,15 @@ pub struct Model {
     pub page: usize,
     pub requests: Vec<String>,
     pub zone: Arc<dyn Zone>,
+    /// The next this many adds are written and then their answer is lost (a timeout, a 504): the client cannot know it was written.
+    pub lose_answers: u32,
 }
 
 pub type Shared = Arc<Mutex<Model>>;
 
 impl Model {
     pub fn shared(zone: Arc<dyn Zone>, page: usize) -> Shared {
-        Arc::new(Mutex::new(Self { issues: Vec::new(), worklogs: Vec::new(), next: 10_000, fault: None, page, requests: Vec::new(), zone }))
+        Arc::new(Mutex::new(Self { issues: Vec::new(), worklogs: Vec::new(), next: 10_000, fault: None, page, requests: Vec::new(), zone, lose_answers: 0 }))
     }
 
     pub fn add_issue(&mut self, key: &str, title: &str) {
@@ -159,6 +161,13 @@ impl Model {
                 Some(w.clone())
             }
         }
+    }
+
+    /// True when the answer of the add just written is to be lost.
+    pub fn lost(&mut self) -> bool {
+        let lose = self.lose_answers > 0;
+        self.lose_answers = self.lose_answers.saturating_sub(1);
+        lose
     }
 
     pub fn remove(&mut self, issue: &str, id: u64) -> bool {

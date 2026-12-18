@@ -26,6 +26,8 @@ pub enum AuditKind {
     Telegram,
     /// A request of an outside agent to `/api/agent/*`, with the token's name (agent-integration.md section 4).
     Agent,
+    /// A write to the owner's Jira worklogs by his click on the Time view (time-tracker.md section 13.8). Never the comment's text.
+    Worklog,
 }
 
 impl AuditKind {
@@ -34,6 +36,7 @@ impl AuditKind {
             Self::Hook => "hook",
             Self::Telegram => "telegram",
             Self::Agent => "agent",
+            Self::Worklog => "worklog",
             Self::ToolCall => "toolCall",
             Self::Approval => "approval",
             Self::Change => "change",

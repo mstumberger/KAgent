@@ -69,10 +69,13 @@ impl Acli {
         serde_json::from_str(out.trim()).map_err(|_| JiraError::Malformed("acli did not print JSON".into()))
     }
 
+    /// The values of a write go as one argument each, `--name=value` (time-tracker.md section 13.9): a comment that starts with `-` is never
+    /// read as an option. The key and the id were checked before (`key_ok`, `id_ok`), so neither can start with `-`.
     fn write_args(&self, mut head: Vec<String>, w: &NewWorklog) -> Vec<String> {
-        head.extend(strings(&["--started", &super::time::format_started(self.zone.as_ref(), w.start), "--time-spent-seconds", &w.seconds.to_string()]));
+        head.push(format!("--started={}", super::time::format_started(self.zone.as_ref(), w.start)));
+        head.push(format!("--time-spent-seconds={}", w.seconds));
         if !w.comment.is_empty() {
-            head.extend(strings(&["--comment", &w.comment]));
+            head.push(format!("--comment={}", w.comment));
         }
         head.push("--json".into());
         head

@@ -114,14 +114,16 @@ pub struct Tracker {
     /// The machine the evidence collectors read (time-tracker.md section 11).
     sys: RwLock<evidence::sys::Sys>,
     mic: Mutex<evidence::mic::MicState>,
-    /// The Jira backend in use (time-tracker.md section 12): reads only.
+    /// The Jira backend in use (time-tracker.md section 12): reads, and the owner's log route (section 13).
     jira: RwLock<Arc<jira::hub::Hub>>,
+    /// One log of a day at a time: a second click while one runs is refused, so it writes once (section 13.3).
+    log_lock: tokio::sync::Mutex<()>,
 }
 
 impl Tracker {
     pub fn new(store: Arc<Store>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, source: Arc<dyn Source>, redact: Redact, env: Arc<dyn Env>) -> Arc<Self> {
         let engine = Engine::new(store.clone());
-        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact, env, attend: Mutex::new(Attend::default()), hint: Mutex::new(None), sys: RwLock::new(evidence::sys::Sys::real()), mic: Mutex::new(Default::default()), jira: RwLock::new(Arc::new(jira::hub::Hub::new(crate::secrets::TokenStore::File("/nonexistent-kagent/jira.secret".into())))) })
+        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact, env, attend: Mutex::new(Attend::default()), hint: Mutex::new(None), sys: RwLock::new(evidence::sys::Sys::real()), mic: Mutex::new(Default::default()), jira: RwLock::new(Arc::new(jira::hub::Hub::new(crate::secrets::TokenStore::File("/nonexistent-kagent/jira.secret".into())))), log_lock: tokio::sync::Mutex::new(()) })
     }
 
     /// `<data>/tracker.sqlite`; in memory (and a warning) when it cannot be opened.

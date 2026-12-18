@@ -70,6 +70,11 @@ impl Actions {
     /// One action in the tab `t` (all but status, launch, tabs, open, activate and close).
     pub async fn act(&self, action: &str, input: &Value, t: &mut dyn TabTarget) -> Result<ToolOutput> {
         let s = |k: &str| super::s(input, k);
+        // KAgent's own pages hold the owner's token: no action in one, and no way into one (time-tracker.md section 13.7).
+        let port = crate::paths::port();
+        if super::kagent_page(&t.info().url, port) || (action == "navigate" && super::kagent_page(s("url"), port)) {
+            return Ok(ToolOutput::error(super::OWN_PAGE));
+        }
         let out = match action {
             "navigate" => {
                 t.call("Page.navigate", json!({"url": s("url").trim()})).await?;
@@ -137,3 +142,54 @@ impl Actions {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::browser::target::TabInfo;
+
+    /// A tab that records what was asked of it and answers nothing useful.
+    struct Tab(String, Vec<String>);
+
+    #[async_trait]
+    impl TabTarget for Tab {
+        async fn call(&mut self, method: &str, _: Value) -> Result<Value> {
+            self.1.push(method.to_string());
+            Ok(json!({}))
+        }
+        async fn events(&mut self, _: Duration) -> Vec<Value> {
+            Vec::new()
+        }
+        fn info(&self) -> TabInfo {
+            TabInfo { id: "T1".into(), title: "t".into(), url: self.0.clone() }
+        }
+    }
+
+    /// time-tracker.md section 13.7: the page of KAgent holds the owner's token, so the agent can press none of its buttons (a log to Jira).
+    #[tokio::test]
+    async fn the_browser_tool_does_not_drive_or_open_kagents_own_pages() {
+        let port = crate::paths::port();
+        let dir = tempfile::tempdir().unwrap();
+        let a = Actions::new(dir.path());
+        for own in [format!("http://127.0.0.1:{port}/time"), format!("http://localhost:{port}/"), format!("http://[::1]:{port}/settings"), format!("http://LOCALHOST:{port}/time")] {
+            assert!(crate::browser::kagent_page(&own, port), "{own}");
+            for (action, input) in [("click", json!({"text": "Confirm"})), ("read", json!({})), ("eval", json!({"script": "localStorage.getItem('kagent.token')"})), ("type", json!({"selector": "input", "text": "x"})), ("key", json!({"key": "Enter"}))] {
+                let mut tab = Tab(own.clone(), Vec::new());
+                let out = a.act(action, &input, &mut tab).await.unwrap();
+                assert!(out.is_error && out.content.contains("KAgent's own pages"), "{action} in {own}: {}", out.content);
+                assert!(tab.1.is_empty(), "{action}: nothing was sent to the tab");
+            }
+            let mut other = Tab("https://example.com/".into(), Vec::new());
+            let out = a.act("navigate", &json!({"url": own}), &mut other).await.unwrap();
+            assert!(out.is_error && other.1.is_empty(), "no navigation into it: {}", out.content);
+        }
+        for not_own in ["https://example.com/", "http://127.0.0.1:1/x", "https://127.0.0.1.example.com/", "about:blank", "not a url"] {
+            assert!(!crate::browser::kagent_page(not_own, port), "{not_own}");
+        }
+        let mut other = Tab("https://example.com/".into(), Vec::new());
+        assert!(!a.act("scroll", &json!({"pixels": 10}), &mut other).await.unwrap().is_error);
+        assert_eq!(other.1, ["Runtime.evaluate"], "another page is driven as before");
+    }
+}

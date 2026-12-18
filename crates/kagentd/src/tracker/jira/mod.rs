@@ -1,11 +1,12 @@
 //! The Jira backends (time-tracker.md section 12): one contract (`Backend`, the primitives, and `Reader`, what KAgent uses), three
-//! implementations (`mcp`, `acli`, `rest`), the one place where local time is handled (`time`). Reads only are reachable from the daemon:
-//! `Reader` has no write; the write primitives of `Backend` are for K5 and the contract tests (a test reads the sources to prove it).
+//! implementations (`mcp`, `acli`, `rest`), the one place where local time is handled (`time`). `Reader` has no write; the write primitives
+//! of `Backend` have one caller, the `logbook` of the owner's log route (K5, time-tracker.md section 13; a test reads the sources to prove it).
 //! Nothing here logs: an error carries words for the owner and never a credential, a header or a response body.
 
 pub mod acli;
 pub mod config;
 pub mod hub;
+pub mod logbook;
 pub mod mcp;
 pub mod reader;
 pub mod rest;
@@ -19,11 +20,13 @@ mod contract_more;
 #[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]
-mod fake_fronts;
+pub(crate) mod fake_fronts;
 #[cfg(test)]
 pub(crate) mod fake_http;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_logbook;
 
 use std::time::Duration;
 
@@ -71,7 +74,7 @@ pub struct Worklog {
     pub comment: String,
 }
 
-/// What a worklog is made of when it is written (K5 and the contract tests only).
+/// What a worklog is made of when it is written (the logbook and the contract tests only).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewWorklog {
     pub start: i64,
@@ -138,7 +141,7 @@ pub trait Backend: Send + Sync {
     async fn issue(&self, key: &str) -> Result<Issue, JiraError>;
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>, JiraError>;
     async fn issue_worklogs(&self, key: &str) -> Result<Vec<Raw>, JiraError>;
-    // Writes: K5 and the contract tests. Not reachable from a route, a tool or a view.
+    // Writes: called by `logbook.rs` (the owner's log route) and the contract tests only.
     async fn add_worklog(&self, issue: &str, w: &NewWorklog) -> Result<Raw, JiraError>;
     async fn update_worklog(&self, issue: &str, id: &str, w: &NewWorklog) -> Result<Raw, JiraError>;
     async fn delete_worklog(&self, issue: &str, id: &str) -> Result<(), JiraError>;

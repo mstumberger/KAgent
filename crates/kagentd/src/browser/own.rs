@@ -64,6 +64,9 @@ impl Browser {
         if matches!(action, "open" | "navigate") && !valid_url(url) {
             return Ok(ToolOutput::error("url must be an http(s) address"));
         }
+        if matches!(action, "open" | "navigate" | "launch") && super::kagent_page(url, crate::paths::port()) {
+            return Ok(ToolOutput::error(super::OWN_PAGE));
+        }
         if action == "launch" || (matches!(action, "open" | "navigate") && !self.running().await) {
             let msg = self.launch(url).await?;
             if url.is_empty() || action == "launch" {
