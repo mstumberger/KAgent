@@ -57,6 +57,9 @@ pub fn origin_of(address: &str) -> String {
     reqwest::Url::parse(address).map(|u| u.origin().ascii_serialization()).unwrap_or_default()
 }
 
+/// The backend built for one configuration (its key), and the reader over it. Private: the backend never leaves the hub.
+type Cached = (String, Arc<dyn Backend>, Arc<Reader>);
+
 pub struct Hub {
     store: TokenStore,
     dir: RwLock<Option<Arc<dyn McpDir>>>,
@@ -65,7 +68,7 @@ pub struct Hub {
     zone: Arc<dyn Zone>,
     /// The stored secret (origin and token) once read, `Some(None)` when there is none.
     secret: Mutex<Option<Option<(String, String)>>>,
-    cached: Mutex<Option<(String, Arc<dyn Backend>, Arc<Reader>)>>,
+    cached: Mutex<Option<Cached>>,
     last: Mutex<Option<Value>>,
 }
 

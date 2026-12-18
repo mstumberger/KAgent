@@ -6,13 +6,16 @@
 use serde_json::json;
 
 const DAY: &str = "2026-11-27";
+/// The route as `server.rs` mounts it. A constant, so the route walk (`route_walk_tests.rs`), which reads every file that is not named as a
+/// test, does not take this test's stand-in router for a production route.
+const LOG_ROUTE: &str = "/time/day/{date}/log";
 
 /// The owner's door: an agent token is 403, a run token too, a capture key is no bearer token, and nothing reaches the handler.
 #[tokio::test]
 async fn an_agent_token_and_a_capture_key_are_refused_on_the_log_route() {
     use axum::routing::any;
     let owner = "owner-token-for-the-test-0123456789";
-    let app: axum::Router<()> = crate::server::guard_api(axum::Router::new().route("/time/day/{date}/log", any(|| async { "reached" })), std::sync::Arc::new(owner.to_string()));
+    let app: axum::Router<()> = crate::server::guard_api(axum::Router::new().route(LOG_ROUTE, any(|| async { "reached" })), std::sync::Arc::new(owner.to_string()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });

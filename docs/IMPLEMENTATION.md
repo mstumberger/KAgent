@@ -6661,3 +6661,41 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - `in_repo` is three-way; `Record.ended` is set when a run ends, so a stop during the end commit is told as "ended while KAgent was
   stopping".
 - A partial clone is detected by `extensions.partialclone` or git's "promisor remote" words after `worktree add` fails; the flags stay.
+
+### 2026-12-18 - K5: the day review and logging to Jira by the owner's click (`specs/time-tracker.md` section 13; security work)
+- **The rule, in code**: the assistant never writes the owner's worklogs. The three write primitives are reached only through
+  `jira::logbook::Logbook` (`confirmed_add`, `confirmed_update`, `confirmed_delete`), which `Hub::logbook` builds, which only
+  `Tracker::time_log` (`tracker/worklog/log.rs`) calls, which only the route `POST /api/time/day/{date}/log` (`log_http.rs`) calls. A
+  source walk (`no_route_or_tool_can_write_a_worklog`) pins every link of that chain to its file and the route to one line of `server.rs`.
+- **The route** takes the owner's token only (`guard_api`: an agent token and a capture key are refused before it), an `Origin` of KAgent's
+  own page (a bar against scripts and other pages, not a proof of the owner: a program with the owner's token can send any header), the
+  setting `tracker.jira.logging` (off by default, protected: the `settings` tool cannot read or change it), the day file's `version`, and
+  rows whose issue, start, end, comment and id are exactly the file's. Then the limits (a row at most 24 h, inside its day, a key like
+  `KA-31`, a comment of at most 2000 characters without control characters), the day cap (`tracker.jira.dayCapMin`, 16 h) unless the
+  confirmation's extra tick says so, and the Jira target the confirmation showed. One request at a time; rows one by one.
+- **Once per row**: an add looks for the owner's own worklog with the same start and length first, and after an answer that may have been
+  written (a timeout, a 5xx, an answer it cannot read) looks again before it says failed. The id goes into the day file right after each
+  success (atomic write); a failure stops the rest, which say `notTried`. A delete that Jira no longer knows counts as deleted.
+- **The browser tool** refuses to open, drive or navigate to KAgent's own pages (`browser::kagent_page`): the one door by which a model
+  could have clicked Confirm in the owner's window.
+- **The review notice** at `tracker.worklog.reviewAt` (16:00) on a work day, once a day, while the tracker is on: "Shall we go through
+  today's hours?" with one button whose path is a view (`/time`, notices.md section 8), never a route; never spoken.
+- **Audit**: every write is one `worklog` record (action, issue, date, start, seconds, worklog id, result, backend, the comment's length,
+  never its text or a credential). The jira module still has no logging.
+- **acli** gets every value as its own `--name=value` argument, so a value that starts with `-` is never an option; keys that start with
+  `-` never pass `clean_key`.
+- Decisions (defaults taken): the setting names; one route with an `action` field; the `Origin` check; the browser refusal; the
+  `worklogId` written as text; "changed since logged" compared in the page against Jira's worklog of that id (no new file field); a delete
+  that is not found is deleted; look-first on every add; a logged row's start, end and comment are editable (Edit, logging on) and its
+  ticket and id are not; logging by voice is not built (out of scope).
+- Not verified: a real Jira (Cloud or Server), a real Atlassian MCP server and a real `acli` (all writes run against the fake only; the
+  MCP write tool names and the `acli` flags are from documentation, not recorded); the notice on the real desktop.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4292 passed and 2 failed on the first full run (the route walk read the
+  stand-in router of `tracker/tests/log_doors.rs` as a production route; the path is now a constant), then the route walk and `tracker::`
+  190 passed, 0 failed; clippy the gate's way: 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist`: `scripts/test-time-log-web.py`
+  new, 47 of 47; `test-time-web.py` 87 of 87; `test-tracker-web.py` 137 of 137; `test-health-web.py` 93 of 93. Red then green: with the guards
+  taken out in one run (the setting, the version, one log at a time, look-first, look-after, `Origin`, the browser refusal) six tests
+  failed (`with_logging_off_the_route_refuses_and_the_day_says_so`, `a_stale_version_is_a_conflict_and_nothing_is_written`,
+  `a_double_click_and_a_retry_after_a_lost_answer_make_one_worklog`, `a_lost_answer_and_a_retry_make_one_worklog_on_every_front`,
+  `only_a_request_from_kagents_own_page_is_taken`, `the_browser_tool_does_not_drive_or_open_kagents_own_pages`); the lock alone has no
+  test of its own (the double click is caught by look-first as well).
