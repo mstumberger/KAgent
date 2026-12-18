@@ -385,6 +385,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/time/day", get(crate::tracker::worklog::http::get_day).put(crate::tracker::worklog::http::put_day))
         // The one route that writes to Jira: the owner's click on the Time view (time-tracker.md section 13).
         .route("/time/day/{date}/log", post(crate::tracker::worklog::log_http::post))
+        // The page's confirmation of the review is open: the desktop tools refuse a click they cannot place (section 13.7.1).
+        .route("/time/review/confirm", post(crate::tracker::worklog::review_http::confirm))
         .route("/time/month", get(crate::tracker::worklog::http::get_month))
         .route("/time/jira", get(crate::tracker::worklog::http::get_jira))
         .route("/time/jira/credential", put(crate::tracker::worklog::http::put_credential).delete(crate::tracker::worklog::http::delete_credential))

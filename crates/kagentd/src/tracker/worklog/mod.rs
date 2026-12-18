@@ -5,6 +5,7 @@
 pub mod http;
 pub mod log;
 pub mod log_http;
+pub mod review_http;
 pub mod text;
 pub mod view;
 

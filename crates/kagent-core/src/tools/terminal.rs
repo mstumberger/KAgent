@@ -115,6 +115,8 @@ pub fn is_sudo(text: &str) -> bool {
 
 pub struct Terminal {
     contract: ToolContract,
+    /// The desktop of the xdotool way (a fake in tests): KAgent's own window is never typed into (time-tracker.md section 13.7.1).
+    desk: std::sync::Arc<dyn crate::platform::own_window::Desk>,
     /// The tab the target resolved to (found by `prime`), named in the question.
     pub(super) named: super::named_target::Named,
 }
@@ -133,8 +135,13 @@ impl Terminal {
                 }}),
             )
             .mutating(SideEffect::System, Risk::Medium),
+            desk: std::sync::Arc::new(crate::platform::own_window::RealDesk),
             named: Default::default(),
         }
+    }
+
+    pub fn with_desk(desk: std::sync::Arc<dyn crate::platform::own_window::Desk>) -> Self {
+        Self { desk, ..Self::new() }
     }
 }
 
@@ -206,26 +213,10 @@ impl Tool for Terminal {
             let first = exec(&ctx, &["qdbus6", svc, path, "org.kde.konsole.Session.sendText", if text.is_empty() { "\r" } else { text }]).run().await?;
             if !first.success() {
                 if first.render().contains("Security sensitive DBus API is disabled") {
-                    // Fallback: focus that Konsole window and type with xdotool.
+                    // Fallback: focus that Konsole window and type with xdotool (never into KAgent's own window).
                     let pid = svc.trim_start_matches("org.kde.konsole-");
-                    if super::xdg::which("xdotool").is_some() && pid.chars().all(|c| c.is_ascii_digit()) {
-                        let win = exec(&ctx, &["xdotool", "search", "--pid", pid]).run().await?.stdout.lines().last().unwrap_or("").to_string();
-                        if !win.is_empty() {
-                            let mut argv = vec!["xdotool".to_string(), "windowactivate".into(), "--sync".into(), win];
-                            if !text.is_empty() {
-                                argv.extend(["type".into(), "--delay".into(), "8".into(), "--".into(), text.to_string()]);
-                            }
-                            let mut r = exec(&ctx, &argv).run().await?;
-                            if r.success() && enter {
-                                // Separate command: `type` would type "key Return" as text.
-                                r = exec(&ctx, &super::focus::enter_cmd()).run().await?;
-                            }
-                            return Ok(if r.success() {
-                                ToolOutput::ok(format!("typed into the Konsole window of {} (its current tab) with xdotool{}", t.cwd, if enter { " and pressed Enter" } else { "" }))
-                            } else {
-                                ToolOutput::error(r.render())
-                            });
-                        }
+                    if let Some(out) = super::terminal_x11::type_into_konsole(self.desk.as_ref(), &ctx, pid, text, enter, &t.cwd).await? {
+                        return Ok(out);
                     }
                     return Ok(ToolOutput::error(
                         "Konsole blocks typing over D-Bus. The owner enables it once: Konsole -> Settings -> Configure Konsole -> General -> 'Enable the security sensitive parts of the DBus API' (then restart Konsole). Alternative: install xdotool, then KAgent types into the focused Konsole window.",

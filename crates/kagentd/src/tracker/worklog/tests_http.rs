@@ -113,7 +113,7 @@ fn the_router_has_no_time_route_that_could_write_to_jira() {
     let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/server.rs")).unwrap();
     let mut routes: Vec<String> = src.lines().filter_map(|l| l.split("\"/time/").nth(1)).filter_map(|r| r.split('"').next()).map(str::to_string).collect();
     routes.sort();
-    let expected = ["day", "day/{date}/log", "evidence", "evidence/collect", "jira", "jira/credential", "jira/issue", "jira/search", "jira/test", "jira/worklogs", "month"];
+    let expected = ["day", "day/{date}/log", "evidence", "evidence/collect", "jira", "jira/credential", "jira/issue", "jira/search", "jira/test", "jira/worklogs", "month", "review/confirm"];
     assert_eq!(routes, expected, "a new /time route is a decision: the one write to Jira is the owner's log route (K5, section 13)");
     let log: Vec<&str> = src.lines().filter(|l| l.contains("\"/time/day/{date}/log\"")).collect();
     assert_eq!(log, [r#"        .route("/time/day/{date}/log", post(crate::tracker::worklog::log_http::post))"#], "POST only, to the log module");

@@ -3,7 +3,7 @@
 // writes on its own: no button logs without the confirmation, and there is no "log all days".
 import { useEffect, useRef, useState } from "react";
 import { duration } from "../../tracker";
-import { errorText, logDay, readJiraView, type DayBody, type JiraRead, type LogAction, type LogResult, type LogRow } from "./api";
+import { confirmOpen, errorText, logDay, readJiraView, type DayBody, type JiraRead, type LogAction, type LogResult, type LogRow } from "./api";
 import { dayName, idOf, rowSeconds, rowState, type Row, type RowState } from "./model";
 
 const WORDS: Record<RowState, string> = { proposed: "proposed", logged: "logged", changed: "changed since logged", missing: "not in Jira" };
@@ -29,7 +29,23 @@ export default function Review({ date, day, dirty, jira, focus, onDone }: Props)
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Map<number, LogResult>>(new Map());
   const [site, setSite] = useState<string | null>(null);
+  // The daemon took the word that the confirmation is open (section 13.7.1): only then is Confirm enabled, so a click on it always happens
+  // while the desktop tools refuse clicks they cannot place. Said again every 60 s; taken back when the confirmation closes.
+  const [armed, setArmed] = useState(false);
   const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ask) return;
+    let live = true;
+    const say = () => confirmOpen(true).then(() => { if (live) setArmed(true); }, () => { if (live) setArmed(false); });
+    void say();
+    const every = window.setInterval(() => { void say(); }, 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(every);
+      setArmed(false);
+      confirmOpen(false).catch(() => undefined);
+    };
+  }, [ask]);
   useEffect(() => {
     readJiraView().then((v) => setSite(v.site), () => setSite(""));
   }, [date]);
@@ -161,8 +177,8 @@ export default function Review({ date, day, dirty, jira, focus, onDone }: Props)
           )}
           {error && <p className="time-error" role="alert" data-testid="confirm-error">{error}</p>}
           <div className="row">
-            <button className={ask === "delete" ? "danger" : "primary"} data-testid="confirm-go" disabled={busy || (over && !overCap)} onClick={confirm}>
-              {busy ? "Sending..." : `Confirm: ${VERB[ask].toLowerCase()}`}
+            <button className={ask === "delete" ? "danger" : "primary"} data-testid="confirm-go" disabled={busy || !armed || (over && !overCap)} onClick={confirm}>
+              {busy ? "Sending..." : armed ? `Confirm: ${VERB[ask].toLowerCase()}` : "Waiting for KAgent..."}
             </button>
             <button data-testid="confirm-cancel" disabled={busy} onClick={() => { setAsk(null); setError(null); setOverCap(false); }}>
               Cancel
