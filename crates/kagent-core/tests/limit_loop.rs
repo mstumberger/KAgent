@@ -64,12 +64,13 @@ async fn a_turn_that_searches_to_the_limit_is_told_what_is_left_and_ends_with_th
     assert_eq!(requests.len(), 10, "8 requests, the last one, and its one retry");
 
     // The requests-left note: once, before the 7th request (6 of 8 used).
-    let left: Vec<usize> = requests.iter().enumerate().filter(|(_, q)| notes_of(q).iter().any(|n| n.contains("model requests of this turn;"))).map(|(i, _)| i).collect();
+    let left: Vec<usize> = requests.iter().enumerate().filter(|(_, q)| notes_of(q).iter().any(|n| n.contains("model requests of this turn:"))).map(|(i, _)| i).collect();
     assert_eq!(left.first(), Some(&6), "first told at the 7th request: {left:?}");
-    let note = notes_of(&requests[6]).into_iter().find(|n| n.contains("are left")).unwrap();
-    assert!(note.contains("You have used 6 of the 8 model requests of this turn; 2 are left, and the last one has no tools."), "{note}");
+    let note = notes_of(&requests[6]).into_iter().find(|n| n.contains("more with tools")).unwrap();
+    assert!(note.contains("You have used 6 of the 8 model requests of this turn: 2 more with tools, counting this one, then one last answer without tools."), "{note}");
+    assert!(!declared[6].is_empty() && !declared[7].is_empty() && declared[8].is_empty(), "requests 7 and 8 have tools, the 9th does not");
     let stored = r.store.load_messages(&r.session).await.unwrap();
-    assert_eq!(stored.iter().filter(|m| m.via == Via::Note && m.content.contains("are left")).count(), 1, "stored once");
+    assert_eq!(stored.iter().filter(|m| m.via == Via::Note && m.content.contains("more with tools")).count(), 1, "stored once");
 
     // The last request has no tools; its empty answer is asked again once, with why.
     assert!(declared[8].is_empty() && declared[9].is_empty(), "no tools at the limit: {:?}", &declared[8..]);
@@ -112,4 +113,44 @@ async fn empty_answers_at_the_limit_and_before_it_still_end_with_the_account() {
     assert!(account.contains("- The model gave no answer at the limit."), "{account}");
     assert_eq!(stored.last().unwrap().role, Role::Assistant);
     assert!(streamed.ends_with(account.as_str()), "{streamed}");
+}
+
+#[tokio::test]
+async fn a_cancel_during_the_last_request_stores_no_account() {
+    use kagent_core::agent::{Agent, AgentDeps};
+    use kagent_core::permission::{PermissionBroker, PermissionEngine, PermissionMode};
+    use kagent_core::session::SessionStore;
+    use kagent_core::tool::ToolRegistry;
+    let mut script: Vec<Result<ModelResponse, String>> = (0..8).map(|i| Ok(search(i, "probe_a"))).collect();
+    script.push(Ok(say("Here is where it stands.")));
+    let model = Held::new(script);
+    *model.hold.lock().unwrap() = Some(8);
+    let dir = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(dir.path()).unwrap();
+    let session = store.create("t").await.unwrap().id;
+    let (etx, mut events) = tokio::sync::broadcast::channel(256);
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(ProbeTool::ro("probe_a", &Arc::new(Mutex::new(Spans::default())))));
+    let cfg = AgentConfig { max_iterations: 8, ..config() };
+    let agent = Agent::new(AgentDeps {
+        services: None,
+        hooks: None,
+        audit: None,
+        model: Arc::new(model.clone()),
+        tools: Arc::new(tools),
+        permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
+        broker: PermissionBroker::new(etx.clone(), std::time::Duration::from_secs(120)),
+        store: store.clone(),
+        events: etx,
+        config: Arc::new(move |_| cfg.clone()),
+        on_rules_changed: None,
+    });
+    let _ = agent.send(&session, "go".into(), Via::Text).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(30), model.reached.notified()).await.expect("the last request");
+    assert!(agent.cancel(&session).await);
+    model.gate.notify_one();
+    let AgentEvent::TurnFinished { status, .. } = wait_event(&mut events, 30, |e| matches!(e, AgentEvent::TurnFinished { .. })).await else { unreachable!() };
+    assert_eq!(status, TurnStatus::Cancelled);
+    let stored = store.load_messages(&session).await.unwrap();
+    assert!(stored.iter().all(|m| !m.content.contains("Stopped at the limit")), "no account after a cancel");
 }

@@ -383,7 +383,7 @@ impl Agent {
         // The request after the limit has no tools and writes the answer (context.md section 5); its note is stored once.
         let mut wrapping = false;
         // What ran, for the daemon's account at the limit; the limit's own retry of an empty answer; the requests-left note, once.
-        let (mut tally, mut wrap_retried, mut told_left) = (limit::Tally::new(config.max_iterations), false, false);
+        let (mut tally, mut wrap_retried, mut told_left, mut told_pause) = (limit::Tally::new(config.max_iterations), false, false, false);
         // The spend guard (spend.md): who the turn spends for, and what this turn's answers to its card cover.
         let spend_ctx = self.spend_context(session_id, input.via).await;
         let mut turn_spend = spend::TurnSpend::default();
@@ -424,7 +424,9 @@ impl Agent {
                     self.push_messages(session_id, state, vec![limit::note(limit)]).await?;
                 }
             }
-            if let Some(note) = pause.note().filter(|_| iteration == 1) {
+            // Once a turn: a retry of the first request (iteration -= 1) does not store it again.
+            if let Some(note) = pause.note().filter(|_| iteration == 1 && !told_pause) {
+                told_pause = true;
                 self.push_messages(session_id, state, vec![note]).await?;
             }
             if let Some(left) = limit::left_note(iteration, limit).filter(|_| !last && !told_left) {
@@ -611,7 +613,8 @@ impl Agent {
             let mut assistant = Message::assistant(response.text, calls.clone()).with_via(input.via);
             assistant.provider_state = response.provider_state;
             // The answer at the limit is stored with the daemon's account (context.md section 5).
-            if last && turn_spend.ending.is_none() {
+            // A cancel during the last request stores no account: the turn ends cancelled.
+            if last && turn_spend.ending.is_none() && !cancel.is_cancelled() {
                 return Err(self.limit_end((session_id, turn_id), state, input.via, Some(assistant), &tally, &text).await);
             }
             self.push_messages(session_id, state, vec![assistant]).await?;

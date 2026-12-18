@@ -29,7 +29,7 @@ pub(super) fn left_note(iteration: usize, limit: usize) -> Option<Message> {
     let used = limit * 3 / 4;
     (limit >= LEFT_FROM && iteration == used + 1).then(|| {
         Message::user(format!(
-            "{HEADER}\n- You have used {used} of the {limit} model requests of this turn; {} are left, and the last one has no tools. If the work will not be finished in them, stop looking further: finish the step you are on, then answer with what you found, what is not done and what is needed next.",
+            "{HEADER}\n- You have used {used} of the {limit} model requests of this turn: {} more with tools, counting this one, then one last answer without tools. If the work will not be finished in them, stop looking further: finish the step you are on, then answer with what you found, what is not done and what is needed next.",
             limit - used
         ))
         .with_via(Via::Note)
@@ -51,7 +51,8 @@ pub(super) fn error(limit: usize) -> anyhow::Error {
 /// untrusted data and never becomes the assistant's words.
 pub(super) struct Tally {
     limit: usize,
-    ran: BTreeMap<String, (usize, usize)>,
+    /// Per tool: the calls, the failures, the refusals ("not executed": a rule, a permission, the owner).
+    ran: BTreeMap<String, (usize, usize, usize)>,
 }
 
 impl Tally {
@@ -62,8 +63,10 @@ impl Tally {
     pub(super) fn add(&mut self, results: &[Message]) {
         for r in results.iter().filter(|m| m.role == Role::Tool) {
             let entry = self.ran.entry(r.tool_name.clone().unwrap_or_default()).or_default();
+            let refused = r.content.starts_with("not executed");
             entry.0 += 1;
-            entry.1 += usize::from(r.is_error);
+            entry.1 += usize::from(r.is_error && !refused);
+            entry.2 += usize::from(refused);
         }
     }
 }
@@ -74,10 +77,11 @@ pub(super) fn account(tally: &Tally, open: &[String], answered: bool) -> String 
     let ran: Vec<String> = tally
         .ran
         .iter()
-        .map(|(name, &(n, failed))| {
+        .map(|(name, &(n, failed, refused))| {
             let times = if n == 1 { "once".to_string() } else { format!("{n} times") };
-            let failed = if failed > 0 { format!(" ({failed} failed)") } else { String::new() };
-            format!("{name} {times}{failed}")
+            let why: Vec<String> = [(failed, "failed"), (refused, "refused")].iter().filter(|(k, _)| *k > 0).map(|(k, w)| format!("{k} {w}")).collect();
+            let why = if why.is_empty() { String::new() } else { format!(" ({})", why.join(", ")) };
+            format!("{name} {times}{why}")
         })
         .collect();
     let mut out = format!("Stopped at the limit of {limit} model requests of this turn, before the work was finished (this account is KAgent's, not the model's).\n");
@@ -134,9 +138,13 @@ mod tests {
     fn the_requests_left_note_comes_once_at_three_quarters_and_not_for_a_small_limit() {
         let at: Vec<usize> = (1..=41).filter(|&i| left_note(i, 40).is_some()).collect();
         assert_eq!(at, [31], "before the 31st request: 30 of 40 used");
-        assert!(left_note(31, 40).unwrap().content.contains("You have used 30 of the 40 model requests of this turn; 10 are left"));
+        // Requests 31 to 40 have tools (10, this one counted), request 41 is the answer.
+        assert!(left_note(31, 40).unwrap().content.contains("You have used 30 of the 40 model requests of this turn: 10 more with tools, counting this one, then one last answer without tools."));
         assert!((1..=8).all(|i| left_note(i, 7).is_none()), "a limit under 8 gets none");
         assert_eq!((1..=9).filter(|&i| left_note(i, 8).is_some()).collect::<Vec<_>>(), [7]);
+        assert!(left_note(7, 8).unwrap().content.contains("used 6 of the 8 model requests of this turn: 2 more with tools"), "requests 7 and 8");
+        assert_eq!((1..=10).filter(|&i| left_note(i, 9).is_some()).collect::<Vec<_>>(), [7]);
+        assert!(left_note(7, 9).unwrap().content.contains("used 6 of the 9 model requests of this turn: 3 more with tools"), "requests 7, 8 and 9");
     }
 
     #[test]
@@ -144,10 +152,12 @@ mod tests {
         let result = |name: &str, err: bool| Message::tool_result(&crate::protocol::ToolCall { id: "id".into(), name: name.into(), input: serde_json::json!({}) }, "output that must not show", err);
         let mut t = Tally::new(40);
         t.add(&[result("shell", false), result("shell", true), result("todo_write", false)]);
+        let refused = |name: &str| Message::tool_result(&crate::protocol::ToolCall { id: "id".into(), name: name.into(), input: serde_json::json!({}) }, "not executed: the owner only acknowledged what you said", true);
+        t.add(&[refused("shell"), refused("web_fetch")]);
         t.add(&[Message::assistant("not a result", vec![])]);
         let open: Vec<String> = (1..=7).map(|i| format!("item {i}")).collect();
         let a = account(&t, &open, false);
-        assert!(a.contains("- Ran: shell 2 times (1 failed), todo_write once.\n"), "{a}");
+        assert!(a.contains("- Ran: shell 3 times (1 failed, 1 refused), todo_write once, web_fetch once (1 refused).\n"), "{a}");
         assert!(a.contains("- Still open: item 1; item 2; item 3; item 4; item 5 and 2 more.\n"), "{a}");
         assert!(a.contains("- The model gave no answer at the limit.\n") && !a.contains("must not show"), "{a}");
         let b = account(&Tally::new(40), &[], true);

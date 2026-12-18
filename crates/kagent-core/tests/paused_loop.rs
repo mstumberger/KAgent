@@ -10,11 +10,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use tokio::sync::{mpsc, Notify};
-use tokio_util::sync::CancellationToken;
 
 use kagent_core::agent::{Agent, AgentConfig, AgentDeps};
-use kagent_core::model::{ModelClient, ModelDelta, ModelRequest, ModelResponse};
+use kagent_core::model::ModelResponse;
 use kagent_core::permission::{PermissionBroker, PermissionEngine, PermissionMode};
 use kagent_core::protocol::{AgentEvent, Message, Role, ToolCall, TurnStatus, Via};
 use kagent_core::session::last_turn::LastTurn;
@@ -46,27 +44,6 @@ impl Tool for UntilCancelled {
     async fn call(&self, _input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         ctx.cancel.cancelled().await;
         Ok(ToolOutput::ok("stopped"))
-    }
-}
-
-/// The scripted model; the request with the number in `hold` (from 0) says it arrived (`reached`) and waits until `gate` is notified.
-#[derive(Clone)]
-struct Held {
-    inner: ScriptedModel,
-    hold: Arc<Mutex<Option<usize>>>,
-    reached: Arc<Notify>,
-    gate: Arc<Notify>,
-}
-
-#[async_trait]
-impl ModelClient for Held {
-    async fn complete(&self, request: ModelRequest, deltas: mpsc::UnboundedSender<ModelDelta>, cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
-        let n = self.inner.requests.lock().unwrap().len();
-        if *self.hold.lock().unwrap() == Some(n) {
-            self.reached.notify_one();
-            self.gate.notified().await;
-        }
-        self.inner.complete(request, deltas, cancel).await
     }
 }
 
@@ -115,7 +92,7 @@ async fn rig(script: Vec<Result<ModelResponse, String>>) -> Paused {
     let mut tools = ToolRegistry::new();
     tools.register(Arc::new(ProbeTool::ro("probe_b", &spans)));
     tools.register(Arc::new(UntilCancelled(ToolContract::read_only("probe_wait", "works until the turn is cancelled", json!({"type": "object"})))));
-    let model = Held { inner: ScriptedModel::scripted(script), hold: Arc::new(Mutex::new(None)), reached: Arc::new(Notify::new()), gate: Arc::new(Notify::new()) };
+    let model = Held::new(script);
     let cfg = AgentConfig { max_iterations: 40, ..config() };
     let agent = Agent::new(AgentDeps {
         services: None,
@@ -165,6 +142,15 @@ async fn a_greeting_after_the_owner_stopped_the_work_is_answered_in_words_in_one
     assert_eq!((last.role, last.tool_calls.is_empty()), (Role::Assistant, true));
     assert!(last.content.starts_with("Hi."));
     assert!(r.last_turn().await.paused, "small talk keeps the pause");
+}
+
+#[tokio::test]
+async fn the_pause_note_is_stored_once_when_the_first_request_is_asked_again() {
+    // The first answer is empty: the request is made again (the turn's retry), and the note is not stored a second time.
+    let mut r = stopped_mid_work(vec![say(""), say("Hi.")]).await;
+    assert_eq!(r.turn("sup", Via::Text).await, (TurnStatus::Completed, 2));
+    let stored = r.store.load_messages(&r.session).await.unwrap();
+    assert_eq!(stored.iter().filter(|m| m.via == Via::Note && m.content.contains(PAUSED)).count(), 1, "stored once");
 }
 
 #[tokio::test]
