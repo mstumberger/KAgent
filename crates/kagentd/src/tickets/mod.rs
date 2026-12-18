@@ -301,7 +301,7 @@ pub struct Tickets {
     /// The one look at the files of the signals that may run (tickets.md section 15).
     files_look: std::sync::atomic::AtomicBool,
     /// The tickets a Jira mirror request runs for now (tickets.md section 16.3 step 5).
-    jira_busy: jira::ops::Busy,
+    jira_busy: jira::Busy,
 }
 
 impl Tickets {

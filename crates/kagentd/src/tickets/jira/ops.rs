@@ -18,34 +18,34 @@ use crate::tracker::jira::hub::Hub;
 use crate::tracker::jira::{IssueText, JiraError, NewIssue};
 
 /// What a mirror route works with, read when the request came: the hub, the two settings, the token redactor and the audit log.
-pub struct Env {
-    pub hub: Arc<Hub>,
-    pub jira: JiraSection,
-    pub mirror: JiraMirror,
-    pub redact: Box<dyn Fn(&str) -> String + Send + Sync>,
-    pub audit: Option<Arc<AuditLog>>,
+pub(super) struct Env {
+    pub(super) hub: Arc<Hub>,
+    pub(super) jira: JiraSection,
+    pub(super) mirror: JiraMirror,
+    pub(super) redact: Box<dyn Fn(&str) -> String + Send + Sync>,
+    pub(super) audit: Option<Arc<AuditLog>>,
 }
 
 /// `POST /api/tickets/:key/jira/create`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CreateReq {
-    pub digest: String,
-    pub site: String,
+pub(super) struct CreateReq {
+    pub(super) digest: String,
+    pub(super) site: String,
 }
 
 /// `POST /api/tickets/:key/jira/update`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct UpdateReq {
-    pub digest: String,
-    pub site: String,
-    pub remote_digest: String,
+pub(super) struct UpdateReq {
+    pub(super) digest: String,
+    pub(super) site: String,
+    pub(super) remote_digest: String,
 }
 
 /// Why nothing (more) was sent; each has its status and code in `http.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MirrorError {
+pub(super) enum MirrorError {
     Off,
     Busy,
     Already(String),
@@ -81,9 +81,9 @@ fn ours(issue: &IssueText, r: &Record, project: &str) -> bool {
 
 /// The tickets a mirror request runs for now: a second request for one of them is `Busy`.
 #[derive(Default)]
-pub struct Busy(Mutex<HashSet<String>>);
+pub(in crate::tickets) struct Busy(Mutex<HashSet<String>>);
 
-pub struct Held<'a>(&'a Busy, String);
+pub(super) struct Held<'a>(&'a Busy, String);
 
 impl Drop for Held<'_> {
     fn drop(&mut self) {
@@ -125,7 +125,7 @@ impl Tickets {
     }
 
     /// `GET /api/tickets/:key/jira`: the setting, the target, what would be sent and the stored record. No request to Jira.
-    pub async fn jira_view(&self, key: &str, env: &Env) -> Result<Value, MirrorError> {
+    pub(super) async fn jira_view(&self, key: &str, env: &Env) -> Result<Value, MirrorError> {
         let t = self.get(key)?;
         let (chosen, _, _) = env.hub.choice(&env.jira).await;
         let why = match chosen {
@@ -142,7 +142,7 @@ impl Tickets {
     }
 
     /// `GET /api/tickets/:key/jira/remote`: the issue now, as untrusted text. Changes nothing: no field, no note, no history, no event.
-    pub async fn jira_remote(&self, key: &str, env: &Env) -> Result<Value, MirrorError> {
+    pub(super) async fn jira_remote(&self, key: &str, env: &Env) -> Result<Value, MirrorError> {
         if !env.mirror.enabled {
             return Err(MirrorError::Off);
         }
@@ -151,7 +151,7 @@ impl Tickets {
         if env.hub.site(&env.jira).await != r.site {
             return Err(MirrorError::SiteChanged);
         }
-        let issue = env.hub.mirror(&env.jira).await?.read(r.mirrored_key().unwrap_or("")).await?;
+        let issue = env.hub.mirror(&env.jira, &super::Pass::new()).await?.read(r.mirrored_key().unwrap_or("")).await?;
         let ours = ours(&issue, r, &env.mirror.project);
         Ok(json!({"key": issue.key, "summary": issue.summary, "status": issue.status, "description": issue.description, "digest": remote_digest(&issue.summary, &issue.description), "ours": ours}))
     }
@@ -162,7 +162,7 @@ impl Tickets {
             return Err(MirrorError::Off);
         }
         self.get(key)?;
-        let m = env.hub.mirror(&env.jira).await?;
+        let m = env.hub.mirror(&env.jira, &super::Pass::new()).await?;
         if !m.writes() {
             return Err(MirrorError::Unsupported);
         }
@@ -174,7 +174,7 @@ impl Tickets {
     }
 
     /// `POST /api/tickets/:key/jira/create`: one issue per ticket, ever (section 16.4).
-    pub async fn jira_create(&self, key: &str, req: &CreateReq, env: &Env) -> Result<Ticket, MirrorError> {
+    pub(super) async fn jira_create(&self, key: &str, req: &CreateReq, env: &Env) -> Result<Ticket, MirrorError> {
         let (m, site) = self.jira_ready(key, &req.site, env).await?;
         let _held = self.jira_busy.hold(key)?;
         let t = self.get(key)?;
@@ -214,7 +214,7 @@ impl Tickets {
     }
 
     /// `POST /api/tickets/:key/jira/update`: the summary and the description again, when both sides are what the owner saw (section 16.5).
-    pub async fn jira_update(&self, key: &str, req: &UpdateReq, env: &Env) -> Result<Ticket, MirrorError> {
+    pub(super) async fn jira_update(&self, key: &str, req: &UpdateReq, env: &Env) -> Result<Ticket, MirrorError> {
         let (m, site) = self.jira_ready(key, &req.site, env).await?;
         let _held = self.jira_busy.hold(key)?;
         let t = self.get(key)?;

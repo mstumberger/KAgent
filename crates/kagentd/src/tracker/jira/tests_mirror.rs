@@ -174,9 +174,11 @@ fn no_backend_deletes_or_transitions_an_issue_and_only_the_mirror_writes_one() {
         }
     }
     let tests = |r: &str| r.starts_with("tracker/jira/fake") || r.starts_with("tracker/jira/contract") || r.starts_with("tracker/jira/tests") || r.starts_with("tickets/jira/tests");
-    let rules: [(&[&str], &[&str]); 2] = [
+    // Method calls and the receiver-less paths (`Hub::mirror(&hub, ..)`, `Mirror::create_once(&m, ..)`, `Backend::create_issue(..)`).
+    let rules: [(&[&str], &[&str]); 3] = [
         (&["create_issue(", "update_issue("], &["tracker/jira/mod.rs", "tracker/jira/acli.rs", "tracker/jira/mcp.rs", "tracker/jira/rest.rs", "tracker/jira/mirror.rs"]),
-        (&["create_once(", "push_issue_text(", ".mirror(", "Mirror::new("], &["tracker/jira/mirror.rs", "tracker/jira/hub.rs", "tickets/jira/ops.rs"]),
+        (&["create_once(", "push_issue_text(", ".mirror(", "::mirror(", "Mirror::new("], &["tracker/jira/mirror.rs", "tracker/jira/hub.rs", "tickets/jira/ops.rs"]),
+        (&["Pass::new(", "jira::Pass", "Pass(())"], &["tickets/jira/mod.rs", "tickets/jira/ops.rs", "tracker/jira/hub.rs"]),
     ];
     for (path, text) in &all {
         let r = rel(path);

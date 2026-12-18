@@ -154,6 +154,16 @@ async def checks(env, results, theme, w, h):
     marks = await page.js(f"[{q('jira-diff-summary')}.innerText, {q('jira-diff-description')}.innerText, [...{q('jira-diff-new')}.querySelectorAll('[data-changed]')].map(e => e.innerText.trim()), [...{q('jira-diff-old')}.querySelectorAll('[data-changed]')].map(e => e.innerText.trim())]")
     results[f"{t}: Update shows what changes, line by line"] = marks == ["Summary: changes", "Description: changes", ["", "Done when:", "- focus stays after a click"], ["an old line"]]
     await page.shot(f"update-{theme}-{w}")
+    await page.js(f"{q('jira-confirm-cancel')}.click()")
+    STATE["remote"] = dict(STATE["remote"], description="Done when:\nIt loses focus.", digest="r3")
+    await page.js(f"{q('jira-update')}.click()")
+    await page.until(f"!!{q('jira-diff-old')} && {q('jira-diff-old')}.innerText.includes('Done when:')", "the moved lines")
+    moved = await page.js(f"[...{q('jira-diff-old')}.querySelectorAll('[data-changed]')].map(e => e.innerText.trim())")
+    results[f"{t}: a line that only moved is a change: the difference compares in order"] = len(moved) == 1
+    await page.js(f"{q('jira-confirm-cancel')}.click()")
+    STATE["remote"] = dict(STATE["remote"], description="It loses focus.\nan old line", digest="r1")
+    await page.js(f"{q('jira-update')}.click()")
+    await page.until(f"!!{q('jira-diff-new')} && !{q('jira-confirm-go')}.disabled", "the difference again")
     await page.js(f"{q('jira-confirm-go')}.click()")
     await asyncio.sleep(0.4)
     results[f"{t}: Confirm sends the update with the digest of both sides"] = [c for c in writes() if c.startswith("UPDATE")] == ['UPDATE {"digest": "d1", "remoteDigest": "r1", "site": "' + SITE + '"}']

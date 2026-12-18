@@ -44,10 +44,31 @@ export const mirrorApi = {
   update: (key: string, digest: string, site: string, remoteDigest: string) => api.post<Ticket>(`${base(key)}/update`, { digest, site, remoteDigest }),
 };
 
-/** One side of the difference: each line, and whether the other side has it. */
+/** One side of the difference: each line, and whether it is in the longest run of lines both sides share in the same order (a line that
+ *  only moved is a change). The texts are cut by the daemon (4000 characters), so the table stays small. */
 export function marked(lines: string[], other: string[]): { text: string; same: boolean }[] {
-  const there = new Set(other);
-  return lines.map((text) => ({ text, same: there.has(text) }));
+  const n = lines.length;
+  const m = other.length;
+  // lcs[i][j]: the longest common run of lines[i..] and other[j..].
+  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i][j] = lines[i] === other[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const same = new Array<boolean>(n).fill(false);
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    if (lines[i] === other[j]) {
+      same[i] = true;
+      i++;
+      j++;
+    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return lines.map((text, i) => ({ text, same: same[i] }));
 }
 
 /** A link only for an address KAgent built (http or https); anything else is not a link. */

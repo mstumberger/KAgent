@@ -58,6 +58,15 @@ pub fn origin_of(address: &str) -> String {
     reqwest::Url::parse(address).map(|u| u.origin().ascii_serialization()).unwrap_or_default()
 }
 
+/// The REST target in words: the origin and the context path (a Server at `https://h/jira` is not the one at `https://h/other`), no
+/// trailing slash, no query, no fragment, no user.
+pub fn site_of(address: &str) -> String {
+    match reqwest::Url::parse(address) {
+        Ok(u) if u.has_host() => format!("{}{}", u.origin().ascii_serialization(), u.path().trim_end_matches('/')),
+        _ => String::new(),
+    }
+}
+
 /// The backend built for one configuration (its key), and the reader over it. Private: the backend never leaves the hub.
 type Cached = (String, Arc<dyn Backend>, Arc<Reader>);
 
@@ -207,7 +216,8 @@ impl Hub {
     }
 
     /// The issue writes, for the owner's ticket mirror routes only (tickets.md section 16.6; a test reads the sources for every caller).
-    pub async fn mirror(&self, cfg: &JiraSection) -> Result<Mirror, JiraError> {
+    /// Only the ticket mirror can make a `Pass` (`tickets::jira`), so only it gets the issue writes.
+    pub async fn mirror(&self, cfg: &JiraSection, _pass: &crate::tickets::jira::Pass) -> Result<Mirror, JiraError> {
         Ok(Mirror::new(self.built(cfg).await?.0))
     }
 
@@ -234,7 +244,7 @@ impl Hub {
         match self.choice(cfg).await.0 {
             Some("mcp") => format!("MCP server {}", cfg.mcp_server),
             Some("acli") => "acli (its own login)".into(),
-            Some(_) => origin_of(&cfg.address),
+            Some(_) => site_of(&cfg.address),
             None => String::new(),
         }
     }

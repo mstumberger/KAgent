@@ -66,7 +66,7 @@ impl Rig {
     }
 
     pub fn site(&self) -> String {
-        crate::tracker::jira::hub::origin_of(&self.env.jira.address)
+        crate::tracker::jira::hub::site_of(&self.env.jira.address)
     }
 
     pub fn creates(&self) -> usize {
@@ -282,7 +282,8 @@ fn only_the_owners_routes_mirror_a_ticket() {
         if r.starts_with("tickets/jira/tests") {
             continue;
         }
-        for word in ["jira_create(", "jira_update(", "jira_remote("] {
+        // Also the receiver-less paths (`Tickets::jira_create(&t, ..)` holds `jira_create(`).
+        for word in ["jira_create(", "jira_update(", "jira_remote(", "jira_view("] {
             assert!(!text.contains(word) || ["tickets/jira/ops.rs", "tickets/jira/http.rs"].contains(&r.as_str()), "{r} mentions {word}");
         }
         for word in ["tickets::jira::http", "/jira/create", "/jira/update"] {
@@ -290,6 +291,19 @@ fn only_the_owners_routes_mirror_a_ticket() {
             assert!(!text.contains(word) || ["server.rs", "tickets/jira/http.rs", "tickets/jira/ops.rs"].contains(&r.as_str()), "{r} mentions {word}");
         }
     }
+    // The structure that makes it so (the walk above is the second line): the pass of `Hub::mirror` is made only in this module tree, the
+    // work and its types are private to it, and only `http.rs` is public.
+    let src = |r: &str| all.iter().find(|(p, _)| p.ends_with(&format!("/src/{r}"))).map(|(_, t)| t.clone()).unwrap();
+    let module = src("tickets/jira/mod.rs");
+    assert!(module.contains("pub struct Pass(());") && module.contains("\n    fn new() -> Self {") && module.contains("\nmod ops;"), "{module}");
+    let ops = src("tickets/jira/ops.rs");
+    for f in ["jira_view", "jira_remote", "jira_create", "jira_update"] {
+        assert!(ops.contains(&format!("pub(super) async fn {f}(")) && !ops.contains(&format!("pub async fn {f}(")), "{f} is private to tickets::jira");
+    }
+    for t in ["struct Env", "struct CreateReq", "struct UpdateReq", "enum MirrorError"] {
+        assert!(ops.contains(&format!("pub(super) {t}")), "{t} is private to tickets::jira");
+    }
+    assert!(src("tracker/jira/hub.rs").contains("pub async fn mirror(&self, cfg: &JiraSection, _pass: &crate::tickets::jira::Pass)"));
     let router = all.iter().find(|(p, _)| p.ends_with("/src/server.rs")).unwrap();
     let mine: Vec<&str> = router.1.lines().filter(|l| l.contains("tickets::jira::http")).map(str::trim).collect();
     assert_eq!(

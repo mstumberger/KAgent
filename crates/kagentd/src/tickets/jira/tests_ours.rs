@@ -86,3 +86,24 @@ async fn a_changed_project_setting_is_not_the_tickets_project() {
     let up = update_req(&r, &t.key).await.unwrap();
     assert_eq!(r.tickets.jira_update(&t.key, &up, &r.env).await.unwrap_err(), MirrorError::NotOurs("KA-301".into()));
 }
+
+#[test]
+fn the_site_is_the_origin_and_the_context_path() {
+    use crate::tracker::jira::hub::site_of;
+    assert_eq!(site_of("https://h.example/jira/"), "https://h.example/jira");
+    assert_eq!(site_of("https://h.example"), "https://h.example");
+    assert_eq!(site_of("https://u:p@h.example/jira?x=1#f"), "https://h.example/jira", "no user, query or fragment");
+    assert_ne!(site_of("https://h.example/jira"), site_of("https://h.example/other"));
+    assert_eq!(site_of("not an address"), "");
+}
+
+#[tokio::test]
+async fn another_context_path_on_the_same_host_is_another_site() {
+    let mut r = rig(true).await;
+    let t = r.add("Fix the overlay focus", "It loses focus.");
+    r.tickets.jira_create(&t.key, &r.create_req(&t.key), &r.env).await.unwrap();
+    let before = r.requests();
+    r.env.jira.address = format!("{}/other", r.env.jira.address.trim_end_matches('/'));
+    assert_eq!(r.tickets.jira_remote(&t.key, &r.env).await.unwrap_err(), MirrorError::SiteChanged);
+    assert_eq!(r.requests(), before, "nothing asked of the other Jira");
+}

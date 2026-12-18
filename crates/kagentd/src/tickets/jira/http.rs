@@ -15,7 +15,7 @@ use super::ops::{Env, MirrorError};
 use crate::server::{ApiResult, HttpError};
 use crate::AppState;
 
-pub fn status_of(e: MirrorError) -> HttpError {
+pub(super) fn status_of(e: MirrorError) -> HttpError {
     let conflict = |code: &'static str, m: String| HttpError(StatusCode::CONFLICT, code, m);
     match e {
         MirrorError::Off => HttpError(StatusCode::FORBIDDEN, "mirror_off", "mirroring to Jira is off: Settings -> Time tracker -> Mirror tickets to Jira".into()),
