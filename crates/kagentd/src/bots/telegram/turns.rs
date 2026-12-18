@@ -17,9 +17,11 @@ pub fn final_text(result: &TurnEnd) -> String {
         TurnStatus::Completed if text.is_empty() => NO_ANSWER.to_string(),
         TurnStatus::Completed => text.to_string(),
         TurnStatus::Cancelled => format!("Stopped.{}", if text.is_empty() { String::new() } else { format!("\n\n{text}") }),
-        // The request limit (context.md section 5): one short line; the account is in the conversation.
+        // The request limit (context.md section 5): the model's own words (a Telegram turn's text holds no account), then one short
+        // line; the account is in the conversation.
         TurnStatus::Failed => match result.error.as_deref().map(str::trim).and_then(kagent_core::agent::short_ending) {
-            Some(line) => line,
+            Some(line) if text.is_empty() => line,
+            Some(line) => format!("{text}\n\n{line}"),
             None => format!("The turn failed: {}", result.error.as_deref().map(str::trim).filter(|e| !e.is_empty()).unwrap_or("see the session in KAgent")),
         },
     }

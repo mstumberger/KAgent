@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use super::notes::HEADER;
 use super::state::SessionState;
 use super::Agent;
-use crate::protocol::{AgentEvent, Message, Role, Via};
+use crate::protocol::{AgentEvent, Message, Role, ToolCallStatus, Via};
 
 /// The smallest limit that gets the requests-left note: a job of a few requests knows its limit from its block.
 const LEFT_FROM: usize = 8;
@@ -76,16 +76,27 @@ impl Tally {
         Self { limit, ran: BTreeMap::new() }
     }
 
-    pub(super) fn add(&mut self, results: &[Message]) {
-        for r in results.iter().filter(|m| m.role == Role::Tool) {
+    /// `statuses` are the calls' own, in the order of `results`: a refusal is counted by its status (denied, not done), never by its words.
+    pub(super) fn add(&mut self, results: &[Message], statuses: &[ToolCallStatus]) {
+        for (r, status) in results.iter().zip(statuses).filter(|(m, _)| m.role == Role::Tool) {
             let entry = self.ran.entry(r.tool_name.clone().unwrap_or_default()).or_default();
-            let refused = r.content.starts_with("not executed");
+            let refused = matches!(status, ToolCallStatus::Denied | ToolCallStatus::NotDone);
             entry.0 += 1;
             entry.1 += usize::from(r.is_error && !refused);
             entry.2 += usize::from(refused);
         }
     }
 }
+
+/// Whether a streamed piece of text is the daemon's account at the request limit (its first line, as `account` writes it): pipeline
+/// voice does not speak it (it says `short_ending`), the page shows it.
+pub fn is_limit_account(delta: &str) -> bool {
+    let first = delta.trim_start().lines().next().unwrap_or_default();
+    first.starts_with("Stopped at the limit of ") && first.ends_with(ACCOUNT_IS_OURS)
+}
+
+/// The end of the account's first line: whose account it is.
+const ACCOUNT_IS_OURS: &str = "before the work was finished (this account is KAgent's, not the model's).";
 
 /// The daemon's account of a turn stopped at its limit (context.md section 5).
 pub(super) fn account(tally: &Tally, open: &[String], answered: bool) -> String {
@@ -100,7 +111,7 @@ pub(super) fn account(tally: &Tally, open: &[String], answered: bool) -> String 
             format!("{name} {times}{why}")
         })
         .collect();
-    let mut out = format!("Stopped at the limit of {limit} model requests of this turn, before the work was finished (this account is KAgent's, not the model's).\n");
+    let mut out = format!("Stopped at the limit of {limit} model requests of this turn, {ACCOUNT_IS_OURS}\n");
     out.push_str(&if ran.is_empty() { "- Ran: no tool calls.\n".to_string() } else { format!("- Ran: {}.\n", ran.join(", ")) });
     if !open.is_empty() {
         let more = if open.len() > OPEN_SHOWN { format!(" and {} more", open.len() - OPEN_SHOWN) } else { String::new() };
@@ -170,13 +181,13 @@ impl Agent {
         if let Err(e) = self.push_messages(session_id, state, vec![message]).await {
             tracing::warn!(session_id, "the account at the limit was not stored: {e:#}");
         }
-        // Pipeline voice speaks what streams: the account is not spoken, the speech says `short_ending` (kagentd).
-        if via == Via::Voice {
-            return error(tally.limit);
-        }
         // The model's words, if any, are already in the cell and on the screen: the account follows them after a blank line.
         let delta = if cell.lock().unwrap().is_empty() { text } else { format!("\n\n{text}") };
-        cell.lock().unwrap().push_str(&delta);
+        // Voice and Telegram say the model's words and then one short line in place of the account (`short_ending`, kagentd): their
+        // turn's text keeps the words only. The page gets the account live in every case; pipeline voice skips it (`is_limit_account`).
+        if !matches!(via, Via::Voice | Via::Telegram) {
+            cell.lock().unwrap().push_str(&delta);
+        }
         let _ = self.events.send(AgentEvent::TextDelta { session_id: session_id.into(), turn_id: turn_id.into(), text: delta });
         error(tally.limit)
     }
@@ -209,15 +220,19 @@ mod tests {
 
     #[test]
     fn the_account_names_counts_failures_and_open_items_and_says_when_there_was_no_answer() {
-        let result = |name: &str, err: bool| Message::tool_result(&crate::protocol::ToolCall { id: "id".into(), name: name.into(), input: serde_json::json!({}) }, "output that must not show", err);
+        use ToolCallStatus::{Denied, Error, NotDone, Ok};
+        let said = |name: &str, text: &str, err: bool| Message::tool_result(&crate::protocol::ToolCall { id: "id".into(), name: name.into(), input: serde_json::json!({}) }, text, err);
+        let result = |name: &str, err: bool| said(name, "output that must not show", err);
         let mut t = Tally::new(40);
-        t.add(&[result("shell", false), result("shell", true), result("todo_write", false)]);
-        let refused = |name: &str| Message::tool_result(&crate::protocol::ToolCall { id: "id".into(), name: name.into(), input: serde_json::json!({}) }, "not executed: the owner only acknowledged what you said", true);
-        t.add(&[refused("shell"), refused("web_fetch")]);
-        t.add(&[Message::assistant("not a result", vec![])]);
+        t.add(&[result("shell", false), result("shell", true), result("todo_write", false)], &[Ok, Error, Ok]);
+        // Refused by the call's status, whatever its words: a project rule's refusal has its own words (review of 2026-12-18, finding 4).
+        t.add(&[said("shell", "The rule of this project refuses this command.", true), said("web_fetch", "not executed: the owner only acknowledged what you said", true)], &[Denied, NotDone]);
+        // A tool whose own output begins with those words ran.
+        t.add(&[said("read_file", "not executed yet: the build has not run (a line of the file)", false)], &[Ok]);
+        t.add(&[Message::assistant("not a result", vec![])], &[Ok]);
         let open: Vec<String> = (1..=7).map(|i| format!("item {i}")).collect();
         let a = account(&t, &open, false);
-        assert!(a.contains("- Ran: shell 3 times (1 failed, 1 refused), todo_write once, web_fetch once (1 refused).\n"), "{a}");
+        assert!(a.contains("- Ran: read_file once, shell 3 times (1 failed, 1 refused), todo_write once, web_fetch once (1 refused).\n"), "{a}");
         assert!(a.contains("- Still open: item 1; item 2; item 3; item 4; item 5 and 2 more.\n"), "{a}");
         assert!(a.contains("- The model gave no answer at the limit.\n") && !a.contains("must not show"), "{a}");
         let b = account(&Tally::new(40), &[], true);

@@ -180,19 +180,35 @@ async fn continue_after_the_limit_starts_a_turn_with_a_fresh_budget_and_a_note()
 }
 
 #[tokio::test]
-async fn a_voice_turn_does_not_stream_the_account() {
-    // Pipeline voice speaks what streams: the account stays in the conversation, the speech says one short line (kagentd).
-    let mut script: Vec<ModelResponse> = (0..8).map(|i| search(i, "probe_a")).collect();
-    script.push(say("Searched."));
-    let mut cfg: AgentConfig = config();
-    cfg.max_iterations = 8;
-    let mut r = rig_with(ScriptedModel::new(script), Arc::new(Mutex::new(Spans::default())), cfg).await;
-    let _ = r.agent.send(&r.session, "find it".into(), Via::Voice).await.unwrap();
-    let (status, _, streamed) = finished(&mut r).await;
-    assert_eq!(status, TurnStatus::Failed);
-    assert!(!streamed.contains("Stopped at the limit"), "{streamed}");
-    let stored = r.store.load_messages(&r.session).await.unwrap();
-    assert!(stored.last().unwrap().content.contains("Stopped at the limit of 8 model requests"), "the account is in the conversation");
+async fn a_voice_or_telegram_turn_streams_the_account_to_the_page_and_keeps_it_out_of_its_result() {
+    // The page shows the account live (review of 2026-12-18, finding 5); pipeline voice skips that one delta (`is_limit_account`), and
+    // the turn's text, which live voice and Telegram say, holds the model's words only: they add one short line in place of the account.
+    for via in [Via::Voice, Via::Telegram] {
+        let mut script: Vec<ModelResponse> = (0..8).map(|i| search(i, "probe_a")).collect();
+        script.push(say("Searched."));
+        let mut cfg: AgentConfig = config();
+        cfg.max_iterations = 8;
+        let mut r = rig_with(ScriptedModel::new(script), Arc::new(Mutex::new(Spans::default())), cfg).await;
+        let _ = r.agent.send(&r.session, "find it".into(), via).await.unwrap();
+        let mut deltas = Vec::new();
+        let status = loop {
+            match tokio::time::timeout(std::time::Duration::from_secs(30), r.events.recv()).await.expect("the turn ends").unwrap() {
+                AgentEvent::TextDelta { text, .. } => deltas.push(text),
+                AgentEvent::TurnFinished { status, .. } => break status,
+                _ => {}
+            }
+        };
+        assert_eq!(status, TurnStatus::Failed, "{via:?}");
+        let account: Vec<&String> = deltas.iter().filter(|d| d.contains("Stopped at the limit of 8 model requests")).collect();
+        assert_eq!(account.len(), 1, "{via:?}: the account streams once, live on the page: {deltas:?}");
+        assert!(kagent_core::agent::is_limit_account(account[0]), "{via:?}: the speech path knows it: {:?}", account[0]);
+        assert!(deltas.iter().filter(|d| !d.contains("Stopped at the limit")).all(|d| !kagent_core::agent::is_limit_account(d)), "{via:?}: only that delta");
+        let result = r.agent.wait_idle(&r.session).await;
+        assert!(!result.text.contains("Stopped at the limit"), "{via:?}: the result holds the model's words only: {:?}", result.text);
+        let stored = r.store.load_messages(&r.session).await.unwrap();
+        assert!(stored.last().unwrap().content.contains("Stopped at the limit of 8 model requests"), "{via:?}: the account is in the conversation");
+    }
     assert_eq!(kagent_core::agent::short_ending("stopped after 8 model requests (max iterations)").as_deref(), Some("Stopped at the request limit of 8 model requests; what was done and what is open is in the conversation."));
     assert_eq!(kagent_core::agent::short_ending("provider error 401"), None);
+    assert!(!kagent_core::agent::is_limit_account("Stopped at the limit of my patience."), "a model's own words are not the account");
 }

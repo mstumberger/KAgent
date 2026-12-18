@@ -258,11 +258,16 @@ Switch: `compaction.repeatNote` (default on).
       - The model gave no answer at the limit.          (only when both answers were empty)
       What was done is kept: a new message goes on from here; a narrower request or another model may finish sooner.
 
-  A call answered "not executed" (refused by a rule, a permission or the owner; agent-loop.md B.1) counts as refused, not failed.
+  A call refused by a rule, a permission, a project's rule or the owner (its status `denied` or `notDone`; agent-loop.md B.1) counts as
+  refused, not failed: by the call's status, never by the words of its result (a tool whose own output begins with "not executed"
+  ran).
   "Ran: no tool calls." when none ran; no "Still open" line without open items. A turn cancelled during the last request stores no
-  account (it ends cancelled, as any cancelled turn). Pipeline voice does not speak the account and Telegram does not send it: both say
-  one short line, "Stopped at the request limit of N model requests; what was done and what is open is in the conversation."
-  (`kagent_core::agent::short_ending`); the account is in the conversation. "Continue" goes on after the limit (api.md section 21). The turn still ends failed with the same error, and a
+  account (it ends cancelled, as any cancelled turn). The account streams to the page in every turn (`textDelta`, so an open page
+  shows it without a reload). Voice and Telegram do not say or send it: the turn's text (what live voice and Telegram use) holds the
+  model's own words at the limit and not the account, pipeline voice skips the account's one delta (`kagent_core::agent::
+  is_limit_account`, its first line), and all three say the model's words, if any, and then one short line, "Stopped at the request
+  limit of N model requests; what was done and what is open is in the conversation." (`kagent_core::agent::short_ending`); the
+  account is in the conversation. "Continue" goes on after the limit (api.md section 21). The turn still ends failed with the same error, and a
   subagent's report is the model's answer followed by the account. Not added when the spend guard ended the turn (its ending is the
   answer, spend.md section 3.3).
 - **A child works with the worker model** (replaced 2026-12-12, `agents.md` section 2a, plan T8): the conversation's model plans and
@@ -426,7 +431,12 @@ never answers) the requests-left note comes once at three quarters, an empty las
 the second note, the daemon's account (counts, failures, open items, no tool output) follows the model's words in the last message and
 is streamed, and
 the error stays "stopped after N model requests (max iterations)"; two empty last answers, and an empty answer earlier in the turn,
-still end with the account and never with "the model gave no answer"; a job without a model gets the parent's choice; a running child that touched a file is a clash for its parent, and one
+still end with the account and never with "the model gave no answer"; a cancel during the last request stores no account; "Continue"
+starts a turn with a fresh budget whose first request has the go-on note, stored by that turn (a retry that starts no turn stores none,
+`agent/tests_last_turn.rs`); a voice and a Telegram turn stream the account to the page once and keep it out of the turn's text, and
+only that delta is `is_limit_account`; refusals are counted by the call's status (`agent/limit.rs` unit test: a project rule's
+refusal with its own words is refused, a tool's output that begins with "not executed" ran); kagentd: live voice and Telegram say the
+model's words and then the short line (`live/brain.rs`, `bots/telegram/tests.rs`); a job without a model gets the parent's choice; a running child that touched a file is a clash for its parent, and one
 that ended is not; the clash note comes once per path after its cooldown. kagentd: `GET /api/sessions/:id/context` (an estimate for
 a session that never ran, the kept view after a turn, 404). Web (`scripts/test-context-web.py`, mocked API): the ring's fill and
 colours, the card's rows, the legend's percentages and "<1 %", the number format, the event updating it, "Compact conversation",
