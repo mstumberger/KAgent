@@ -258,7 +258,7 @@ Switch: `compaction.repeatNote` (default on).
       - The model gave no answer at the limit.          (only when both answers were empty)
       What was done is kept: a new message goes on from here; a narrower request or another model may finish sooner.
 
-  A call answered "not executed" (refused by a rule, a permission or the owner; tools.md B.1) counts as refused, not failed.
+  A call answered "not executed" (refused by a rule, a permission or the owner; agent-loop.md B.1) counts as refused, not failed.
   "Ran: no tool calls." when none ran; no "Still open" line without open items. A turn cancelled during the last request stores no
   account (it ends cancelled, as any cancelled turn). Pipeline voice does not speak the account and Telegram does not send it: both say
   one short line, "Stopped at the request limit of N model requests; what was done and what is open is in the conversation."
