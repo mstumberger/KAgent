@@ -70,8 +70,14 @@ pub const OWN_PAGE: &str = "KAgent's own pages are the owner's; the agent does n
 /// model that drove it could press the owner's buttons (Confirm of a log to Jira, an approval).
 pub fn kagent_page(url: &str, port: u16) -> bool {
     let Ok(u) = reqwest::Url::parse(url.trim()) else { return false };
-    let host = u.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
-    let local = host == "localhost" || host.ends_with(".localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
+    // `localhost.` is `localhost`; `[::ffff:127.0.0.1]` is 127.0.0.1.
+    let host = u.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
+    let near = |ip: std::net::IpAddr| ip.is_loopback() || ip.is_unspecified();
+    let ip_local = |ip: std::net::IpAddr| match ip {
+        std::net::IpAddr::V6(v6) => near(ip) || v6.to_ipv4_mapped().is_some_and(|v4| near(v4.into())),
+        v4 => near(v4),
+    };
+    let local = host == "localhost" || host.ends_with(".localhost") || host.parse::<std::net::IpAddr>().is_ok_and(ip_local);
     local && u.port_or_known_default() == Some(port)
 }
 
@@ -191,7 +197,10 @@ impl Browser {
                 let mut target = session.attach(&tab).await?;
                 let out = self.actions.after_load(&mut target, input).await;
                 target.detach().await;
-                return Ok(ToolOutput::ok(format!("opened in tab {} (yours: it can be closed)\n{}", tab.target_id, out?)));
+                return Ok(match out? {
+                    Some(page) => ToolOutput::ok(format!("opened in tab {} (yours: it can be closed)\n{page}", tab.target_id)),
+                    None => ToolOutput::error(OWN_PAGE),
+                });
             }
             "activate" => {
                 let (tab, _) = session.resolve(needle).await?;

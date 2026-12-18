@@ -76,7 +76,10 @@ impl Browser {
                 // The launch already opened the URL in the first tab.
                 let tab = self.tab("").await?;
                 let mut target = cdp::Session::connect(&tab).await?;
-                return Ok(ToolOutput::ok(format!("{msg}\n{}", self.actions.after_load(&mut target, input).await?)));
+                return Ok(match self.actions.after_load(&mut target, input).await? {
+                    Some(page) => ToolOutput::ok(format!("{msg}\n{page}")),
+                    None => ToolOutput::error(super::OWN_PAGE),
+                });
             }
         }
         if !self.running().await {
@@ -92,7 +95,10 @@ impl Browser {
                 let t = cdp::new_tab(self.port, url).await?;
                 let _ = cdp::activate(self.port, &t.id).await;
                 let mut target = cdp::Session::connect(&t).await?;
-                return Ok(ToolOutput::ok(format!("opened in tab {}\n{}", t.id, self.actions.after_load(&mut target, input).await?)));
+                return Ok(match self.actions.after_load(&mut target, input).await? {
+                    Some(page) => ToolOutput::ok(format!("opened in tab {}\n{page}", t.id)),
+                    None => ToolOutput::error(super::OWN_PAGE),
+                });
             }
             "activate" => {
                 let t = self.tab(needle).await?;
