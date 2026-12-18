@@ -247,7 +247,7 @@ impl Agent {
         let this = self.clone();
         let sid = session_id.to_string();
         let plan = opts.plan;
-        let input = TurnInput { text: input, via, system_suffix: opts.system_suffix, images: opts.images, resume: false };
+        let input = TurnInput { text: input, via, system_suffix: opts.system_suffix, images: opts.images, resume: false, after_limit: false };
         Box::pin(async move {
             // Before the turn starts (plan-todo.md section 2), so its first call is restricted too.
             if plan {
@@ -360,6 +360,8 @@ impl Agent {
         let mut hook_budget = hooks::CONTEXT_CHARS_PER_TURN;
         // Work the owner stopped (agent-loop.md H.2a): who sent the turn, then the owner's words, decide what it does with it.
         let mut pause = paused::TurnPause::begin(state, &input);
+        // "Continue" after the request limit: the go-on note, stored by this turn at its first request (context.md section 5).
+        let mut go_on = input.after_limit.then(limit::continue_note);
         // A retry goes on from the stored history: the owner's message is already there.
         if !input.resume {
             let images = self.describe_for_brain(session_id, &config.model_ref, input.images, cancel).await?;
@@ -417,7 +419,7 @@ impl Agent {
                     self.push_messages(session_id, state, vec![limit::note(limit)]).await?;
                 }
             }
-            let notes: Vec<Message> = pause.note_due(iteration).into_iter().chain(wrap.left_due(iteration, limit, last)).collect();
+            let notes: Vec<Message> = go_on.take().into_iter().chain(pause.note_due(iteration)).chain(wrap.left_due(iteration, limit, last)).collect();
             self.push_messages(session_id, state, notes).await?;
             // A budget of a workflow run (workflows.md section 17.3): asked before the request is built, outside the model. A refusal ends the
             // turn and the provider is never called; the permit stays until the answer is counted.

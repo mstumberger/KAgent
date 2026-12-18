@@ -152,7 +152,7 @@ mod tests {
     use crate::session::last_turn::LastStatus;
 
     fn input(text: &str, via: Via) -> TurnInput {
-        TurnInput { text: text.into(), via, system_suffix: None, images: Vec::new(), resume: false }
+        TurnInput { text: text.into(), via, system_suffix: None, images: Vec::new(), resume: false, after_limit: false }
     }
 
     fn last(status: LastStatus, paused: bool) -> LastTurn {

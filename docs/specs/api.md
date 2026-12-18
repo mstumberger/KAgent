@@ -1028,9 +1028,10 @@ A turn that ended without an answer must leave a trace in the conversation, also
   daemon's account at the request limit, context.md section 5) is not "No answer": it reads "Stopped: <error>", and the limit's error
   "stopped after N model requests (max iterations)" reads "Stopped: N model requests (the limit)"; the same buttons (2026-12-18, #297),
   except that after the limit the first button reads "Continue": a turn that failed at the request limit can be continued although
-  the conversation ends with an answer (the account). `retry` then stores a note of the daemon, "The owner asked to go on after the
-  request limit of the last turn: go on with the work from where it stopped. This turn has a new budget of requests.", and starts a
-  turn on the stored history with a fresh budget. After any other answer `retry` stays 400 "the last message is an answer". `turnFinished` makes the page set the
+  the conversation ends with an answer (the account). `retry` then starts a turn on the stored history with a fresh budget, and that
+  turn stores a note of the daemon at its first request, "The owner asked to go on after the request limit of the last turn: go on
+  with the work from where it stopped. This turn has a new budget of requests." A retry that starts no turn (409, another turn took the
+  conversation first) stores no note (review of 2026-12-18). After any other answer `retry` stays 400 "the last message is an answer". `turnFinished` makes the page set the
   same value at once; `turnStarted` clears it.
 - Waiting (`ui-performance.md` section 5): from `turnStarted` to the first `textDelta`, `reasoningDelta` or tool call the stream place shows
   "Waiting for <model>... <n> s" and the latest notice with the key `turn:<turnId>:status`, and "Stop" after 20 s.

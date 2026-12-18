@@ -173,7 +173,7 @@ async fn retry_is_refused_while_a_turn_runs() {
 async fn a_stop_before_the_turn_began_still_pauses() {
     let r = rig(vec![]).await;
     let state = r.agent.state(&r.session).await.unwrap();
-    let input = super::state::TurnInput { text: "q".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false };
+    let input = super::state::TurnInput { text: "q".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false };
     let super::state::Taken::Turn(_token) = state.take(&input) else { panic!("idle") };
     assert!(r.agent.stop_by_owner(&r.session).await, "the turn holds its token");
     r.agent.turn_began(&r.session, "t1", &state).await;
@@ -209,4 +209,59 @@ async fn stop_all_pauses_only_the_conversation_it_stopped() {
     assert!(r.agent.cancel(&idle).await);
     assert_eq!(handle.wait().await.status, TurnStatus::Cancelled);
     assert!(!last(&r).await.paused, "the time limit's cancel pauses nothing");
+}
+
+/// Marks the last turn as stopped at its request limit, after an answer (the account), so "Continue" is offered.
+async fn at_the_limit(r: &Rig) {
+    let state = r.agent.state(&r.session).await.unwrap();
+    let mut meta = state.meta.lock().await;
+    meta.last_turn = Some(crate::session::last_turn::LastTurn {
+        turn_id: "t0".into(),
+        status: LastStatus::Failed,
+        error: Some("stopped after 8 model requests (max iterations)".into()),
+        class: None,
+        model: "fake::test".into(),
+        at: chrono::Utc::now(),
+        paused: false,
+    });
+}
+
+fn go_on_notes(messages: &[crate::protocol::Message]) -> usize {
+    messages.iter().filter(|m| m.content.contains("The owner asked to go on after the request limit")).count()
+}
+
+/// The review of 2026-12-18 (finding 2): "Continue" that does not start a turn (another turn took the conversation between its check
+/// and its start) stores no go-on note; the note belongs to the turn that starts.
+#[tokio::test]
+async fn a_continue_that_starts_no_turn_stores_no_note() {
+    let r = rig(vec![Step::Say("the account"), Step::Hold]).await;
+    assert_eq!(run(&r, "q1").await.status, TurnStatus::Completed);
+    at_the_limit(&r).await;
+    let state = r.agent.state(&r.session).await.unwrap();
+    // The retry passes its idle check and waits for the history; meanwhile the owner's message starts a turn.
+    let held = state.messages.lock().await;
+    let agent = r.agent.clone();
+    let session = r.session.clone();
+    let retry = tokio::spawn(async move { agent.retry(&session).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let SendOutcome::Started { handle, .. } = r.agent.send(&r.session, "q2".into(), Via::Text).await.unwrap() else { panic!("idle") };
+    drop(held);
+    assert!(matches!(retry.await.unwrap(), Err(RetryRefused::Running)), "the retry meets the running turn");
+    while r.asked.1.lock().unwrap().len() < 2 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(r.agent.cancel(&r.session).await);
+    handle.wait().await;
+    assert_eq!(go_on_notes(&r.agent.messages(&r.session).await.unwrap()), 0, "no note for a turn that never started");
+}
+
+/// The review of 2026-12-18 (finding 2): the note is stored by the turn that goes on, once, at its first request.
+#[tokio::test]
+async fn continue_stores_the_note_in_the_turn_once() {
+    let r = rig(vec![Step::Say("the account"), Step::Fail("provider error 503: busy".into()), Step::Say("went on")]).await;
+    assert_eq!(run(&r, "q1").await.status, TurnStatus::Completed);
+    at_the_limit(&r).await;
+    let SendOutcome::Started { handle, .. } = r.agent.retry(&r.session).await.unwrap() else { panic!("started") };
+    assert_eq!(handle.wait().await.status, TurnStatus::Failed, "the provider failed the turn that went on");
+    assert_eq!(go_on_notes(&r.agent.messages(&r.session).await.unwrap()), 1, "stored by the turn that started");
 }

@@ -109,10 +109,8 @@ impl Agent {
         }
         let text = messages.iter().rev().find(|m| m.is_user_turn()).map(|m| m.content.clone()).unwrap_or_default();
         drop(messages);
-        if at_limit {
-            self.push_messages(session_id, &state, vec![super::limit::continue_note()]).await.map_err(RetryRefused::Other)?;
-        }
-        let input = TurnInput { text, via: Via::Text, system_suffix: None, images: Vec::new(), resume: true };
+        // The go-on note is stored by the turn that starts (at its first request), so a retry that starts none stores nothing.
+        let input = TurnInput { text, via: Via::Text, system_suffix: None, images: Vec::new(), resume: true, after_limit: at_limit };
         self.clone().start(session_id, input).await.map_err(|e| match e.downcast_ref::<RetryRefused>() {
             Some(RetryRefused::Running) => RetryRefused::Running,
             _ => RetryRefused::Other(e),

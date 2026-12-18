@@ -52,6 +52,8 @@ pub(crate) struct TurnInput {
     pub images: Vec<crate::protocol::ImageRef>,
     /// A turn on the stored history: the owner's message is already there and is not appended again (`Agent::retry`).
     pub resume: bool,
+    /// "Continue" after the request limit (`Agent::retry`): the turn stores the go-on note at its first request (context.md section 5).
+    pub after_limit: bool,
 }
 
 /// What `take` did with a sent input.
@@ -408,6 +410,7 @@ mod tests {
             system_suffix: suffix.map(str::to_string),
             images: Vec::new(),
             resume: false,
+            after_limit: false,
         };
         let s = state();
         assert!(s.is_idle());
@@ -435,7 +438,7 @@ mod tests {
     #[test]
     fn an_idle_session_starts_a_new_turn() {
         let s = state();
-        let one = TurnInput { text: "one".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false };
+        let one = TurnInput { text: "one".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false };
         let Taken::Turn(_) = s.take(&one) else { panic!() };
         assert!(s.settle(TurnResult::failed("done")).is_none());
         assert!(s.is_idle());
