@@ -1,8 +1,8 @@
-# Spec: the time tracker (K1 to K4)
+# Spec: the time tracker (K1 to K5)
 
 Milestone: v0.0.3. Item "Time tracker (optional)" of `docs/TODO.md`. Built here: K1 (live recording), K2 (attribution, the switching
-question, breaks) and K3 (evidence from other tools, section 11) and K4 (the Jira backends, read only, and the Time view, section 12). Not built here: K5 (the 16:00 review and logging), K6 (Slack,
-M365). Nothing in K1 or K2 writes to Jira or to any outside service, and nothing reads a browser's history or another tool's files:
+question, breaks) and K3 (evidence from other tools, section 11) and K4 (the Jira backends, read only, and the Time view, section 12) and K5 (the
+day review and logging to Jira by the owner's own click, section 13). Not built here: logging by voice, K6 (Slack, M365). Nothing in K1 or K2 writes to Jira or to any outside service, and nothing reads a browser's history or another tool's files:
 only what the desktop reports about the focused window, and, for a terminal, the folder and git branch of its own foreground process.
 
 The words (`GLOSSARY.md`): **Activity**, **Block**, **Current ticket**, **Work folder**, **Time tracker**.
@@ -248,9 +248,9 @@ the fence; protected keys; the routes' bodies and the tool; `scripts/test-tracke
 ## 12. The Jira backends and the Time view (K4)
 
 K4 lets KAgent talk to Jira and shows the owner a day and a month. **Nothing in K4 writes a worklog to Jira.** The backend trait has the write
-operations (add, update, delete) because K5 needs them and because the contract tests pin them against the fake; no route, tool, view or
-settings action calls them (test `no_route_or_tool_can_write_a_worklog` reads the sources and the router). The owner's rule stands: an
-assistant never writes his Jira worklogs; in K5 it is his own click.
+operations (add, update, delete) because K5 needs them and because the contract tests pin them against the fake. The owner's rule stands: an
+assistant never writes his Jira worklogs. Since K5 the writes have exactly one caller, the logbook behind the owner's one route (section 13);
+no tool, view, task or other route reaches them (test `no_route_or_tool_can_write_a_worklog` reads the sources and the router).
 
 ### 12.1 The contract (`tracker/jira/`)
 
@@ -263,7 +263,7 @@ One trait, `Jira`, and these types (all pure data, no credential in any of them)
 | `search_mine` | text (may be empty), limit (1 to 50, default 20) | `Vec<Issue>`: issues the owner worked on or is assigned, newest first, `text` matched on key or title |
 | `worklogs_day` | a local date | the owner's worklogs whose start is on that LOCAL day, by start |
 | `worklogs_month` | year, month | the same for every day of the month |
-| `add_worklog`, `update_worklog`, `delete_worklog` | issue, id, `NewWorklog {start (unix), seconds, comment}` | `Worklog` / nothing (trait and fake only, not reachable) |
+| `add_worklog`, `update_worklog`, `delete_worklog` | issue, id, `NewWorklog {start (unix), seconds, comment}` | `Worklog` / nothing (called by the logbook of section 13 only) |
 
 `Worklog {id, issue, title, start (unix seconds), seconds, comment}`. `title` is filled when the backend knows it (an issue read). Errors, one
 type `JiraError`, each with the words the owner sees (never the credential, a header or a response body):
@@ -339,8 +339,10 @@ month name (`November`). The format is the plan's: `{"date", "rows": [{"start", 
 - Unknown fields of the file and of a row are kept as they are (flattened and written back), so the owner's present tools keep working.
 - Atomic: a temporary file next to it, then a rename; the mode of an existing file is kept. A save carries the `version` (a hash of the bytes read);
   a file that changed since answers 409 "the file changed on disk; reload".
-- A row with a `worklogId` is logged: the save refuses any change to it or its removal (400). Logging is K5; deleting a logged worklog turns it into a
-  proposal again in K5, not here.
+- A row with a `worklogId` is logged. K4: the save refused any change to it. Since K5 (section 13.5) the save lets the owner change its `start`, `end`,
+  `comment` and `estimated` (the row is then "changed since logged" until he updates it in Jira), and still refuses a change of its `issue` or its
+  `worklogId`, its removal, and a `worklogId` the file did not have (400). Only the log route writes a `worklogId`; deleting the worklog in Jira
+  turns the row into a proposal again (the id is taken out).
 - A row: `issue` a ticket key, `start` before `end` on the same day, `comment` at most 2000 characters, at most 100 rows. Overlaps and gaps are shown
   by the view, not refused.
 - A day with no rows and no file is not written; saving no rows to an existing file writes `"rows": []`.
@@ -358,7 +360,8 @@ and the date are kept in the window only (the address is `/time`).
 - **Month**: per day a row: recorded, planned, logged in Jira (with a mark when a day has planned rows not logged), against the target; weekends
   and non-work days dimmed; a click opens the day. Totals for the month.
 - States: loading, empty ("nothing recorded"), error (the words of the error), "no folder set", "no backend connected", tracker off.
-- The planned entries are saved only by the Save button (`PUT /api/time/day`). Nothing else writes to the files.
+- The planned entries are saved only by the Save button (`PUT /api/time/day`). Nothing else writes to the files, except the log route of section 13,
+  which writes or takes out a row's `worklogId` and nothing else.
 
 ### 12.6 API and tool
 
@@ -390,3 +393,136 @@ a daylight saving day (23 hours) and its end (25 hours); seconds to hours roundi
 other origin reached; the fake token in no response or log. Fixtures written from documentation are "from documentation, not recorded": every
 answer body of the fake, the acli output and the MCP tool names. Files: round trip with unknown fields, atomic save, 409, logged rows kept,
 bad rows. Routes; the tool; `scripts/test-time-web.py` for the view and the Jira card.
+
+## 13. The day review and logging to Jira by the owner's click (K5)
+
+**The rule, enforced in code and tests: the assistant never writes the owner's Jira worklogs.** No model, tool, subagent, task, workflow, hook,
+Telegram message, voice command, agent token (`/api/agent/*`), MCP route, capture key or imported text can cause a worklog write, confirm one,
+or switch on the setting that allows it. One path writes: the owner, on the Time view of KAgent's own window, selects rows of one day, reads
+the confirmation that lists exactly what will be sent and where, and clicks Confirm. Logging by voice (the plan's "log the day") is not built.
+
+### 13.1 Settings (inside the protected `tracker` section, P2)
+
+| Key | Default | Range | What |
+|---|---|---|---|
+| `tracker.jira.logging` | `false` | | The Time view offers Log, Update and Delete in Jira, and the route accepts them. Off: the route answers 403 `logging_off` and the page shows no such button. |
+| `tracker.jira.dayCapMin` | 960 | 60 to 1440 | A day whose logged total would pass this many minutes needs the owner's extra tick ("more than 16 h on one day") in the confirmation. |
+| `tracker.worklog.reviewAt` | `"16:00"` | `HH:MM` or `""` | The review notice (13.6); empty: none. |
+
+The whole `tracker` section is a protected key of the `settings` tool (P2), so the agent can neither switch logging on nor read it; the test
+`the_agent_cannot_switch_logging_on` names the new keys. Settings -> Time tracker has a card **Logging to Jira** with the switch, the cap and the
+review time; `PUT /api/settings` is the owner's route (owner token only).
+
+### 13.2 The writes have one caller
+
+- `tracker/jira/logbook.rs` is the only code that calls `add_worklog`, `update_worklog` and `delete_worklog` outside the backends. The hub makes a
+  `Logbook` (`Hub::logbook`) from the backend in use; the logbook's three entries (`owner_add`, `owner_update`, `owner_delete`) are called from
+  `tracker/worklog/log.rs` only, and `Tracker::time_log` (that module's entry) from the route `tracker/worklog/log_http.rs` only. The test
+  `no_route_or_tool_can_write_a_worklog` reads every source of the daemon for these names and fails on any other file; the router test lists the
+  `/time/` routes and allows exactly one that writes to Jira.
+- The `Reader` still has no write; the hub still hands out no `Backend`.
+
+### 13.3 The route: `POST /api/time/day/{date}/log`
+
+Owner token (`server::guard_api`: an agent token is 403, a capture key never reaches `/api`). The body (unknown fields refused):
+
+```json
+{"action": "log" | "update" | "delete", "version": "<the day file's version>", "site": "<the target the confirmation showed>",
+ "overCap": false, "rows": [{"index": 0, "issue": "KA-31", "start": "09:00", "end": "09:45", "comment": "...", "worklogId": "10001"}]}
+```
+
+Checked in this order; the first failure answers and nothing is written:
+
+1. The `Origin` header is KAgent's own page (`http://127.0.0.1:<port>` or `http://localhost:<port>`, as the sockets check it); none or another:
+   403 `not_the_window`. A browser sets `Origin` itself and a page script cannot change it; a program that holds the owner's token can send any
+   header, so this keeps scripts and other pages out and is not a proof of the owner (the owner's token stays the proof, as for every owner route).
+2. `tracker.jira.logging` is on: else 403 `logging_off`.
+3. The date is `YYYY-MM-DD`, the work log folder is set, 1 to 100 rows, no index twice: else 400.
+4. One log at a time: a second request while one runs is 409 `busy` (a double click writes once).
+5. The file's version equals `version`: else 409 `conflict` ("the file changed on disk; reload").
+6. Every row: the file has a row at `index`, and its `issue`, `start`, `end` and `comment` are exactly the values sent (the server writes what the
+   owner confirmed, and refuses when the stored row differs: 409 `changed`). `log`: the row has no `worklogId`. `update` and `delete`: the row's
+   `worklogId` is the one sent.
+7. Limits (`log` and `update`), 400 `invalid` with the row's number:
+   - the issue is a key (`clean_key`: `[A-Z][A-Z0-9]{1,9}-<number>`, so never a text that starts with `-`);
+   - a row is more than 0 and at most 24 h, and it starts and ends inside its local day: the start is the local wall time on that date through the
+     `Zone` (a time in the spring gap becomes the instant after it, a time that happens twice the earlier one), and start plus length is not after
+     the next local midnight;
+   - the comment has at most 2000 characters (`COMMENT_MAX`, the backends' limit) and no control character but a line break;
+   - the day's total in Jira after the call (the file's logged rows, the updated rows with their new length, the new rows) is at most `dayCapMin`
+     unless `overCap` is true: else 400 `over_cap`.
+8. `site` equals the target in use now (13.4): else 409 `site_changed` (the settings changed between the confirmation and the click).
+
+Then the rows are done one by one, in the order sent:
+
+- **log**: the logbook first looks for the worklog the owner may already have (one of the owner's own on that issue with the same start and
+  seconds, through the backend's read): found, its id is taken and nothing is added. Else it adds. When the add fails in a way that may have
+  written it (no answer, a timeout, a 5xx, an answer it cannot read) it looks once more; found: its id is taken. So a retry after a lost answer,
+  and a double click, make ONE worklog.
+- **update**: the worklog is updated with the row's start, seconds and comment (Jira keeps a worklog on its issue: a logged row's issue cannot be
+  changed, 13.5).
+- **delete**: the worklog is deleted; "no such worklog" counts as deleted.
+- After each success the day file gets the row's `worklogId` (log) or loses it (delete), atomically, before the next write. A failure stops the
+  rest: the answer is 200 with each row's result `{index, state: "logged" | "found" | "updated" | "deleted" | "failed" | "notTried", worklogId?,
+  message?}` and the day body (12.6). A write that succeeded while the file could not be updated is `failed` with the words "in Jira as #id, but
+  the day file was not updated"; the next Log finds it.
+- Never "log all days", never a write in the background: one day per request, one request per click.
+
+### 13.4 The target and the confirmation
+
+`GET /api/time/jira` gains `site`: where a write goes, in words: `https://<host>` for REST (the origin of the address), `MCP server <name>`,
+`acli (its own login)`; empty when no backend is connected. The confirmation shows it, and the route compares it (13.3 step 8).
+
+### 13.5 The review on the Time view (Day)
+
+With logging on and a folder set, the Day mode has a **Review and log** table under the planned rows: each row with a tick, the ticket, start,
+length, comment and its state:
+
+| State | When |
+|---|---|
+| proposed | no `worklogId` |
+| logged #id | a `worklogId`, and Jira (when it could be read) has that worklog with the same start, seconds and comment |
+| changed since logged | a `worklogId`, and Jira's worklog of that id differs (the owner edited the row and saved it) |
+| not in Jira | a `worklogId` that Jira's list of the day does not have |
+| failed: words | the last request's result for the row |
+
+Buttons: **Log to Jira** (ticked proposed rows), **Update in Jira** (ticked changed rows), **Delete from Jira** (ticked logged rows). With unsaved
+edits they are off ("save first"). Each opens the **confirmation**: the action, the Jira target, one line per row with the issue key, the date, the
+start, the length and the comment exactly as they will be sent, and the total; the over-cap tick when the day would pass `dayCapMin`; Confirm and
+Cancel. Confirm sends one request; the page then shows the results per row and reads the day and Jira again. A logged row has an **Edit** button
+in the planned rows (logging on only): start, end and comment become editable, the issue stays. With logging off there is no review table and no
+such button; a line says where to switch it on.
+
+### 13.6 The review notice
+
+At `reviewAt` on a work day (`workDays`), while the tracker is on, once a day: a notice "Shall we go through today's hours?" (key `tracker:review`)
+with one button **Review the day**, and a desktop notification. The button only opens the Time view on that day (a button whose path is not
+under `/api/` opens a view of the window and posts nothing: `notices.md` section 8). It never logs, and nothing is spoken.
+
+### 13.7 The browser tool and KAgent's own pages
+
+The page holds the owner's token, so a model that drives a browser tab of KAgent could click Confirm. The `browser` tool refuses KAgent's own pages:
+`open` and `navigate` to `http://127.0.0.1:<port>`, `http://localhost:<port>` or `http://[::1]:<port>` (the daemon's port), and every action in a
+tab that shows one ("KAgent's own pages are the owner's; the agent does not open or drive them").
+
+### 13.8 Audit
+
+Every write goes to the audit log (`audit.jsonl`, kind `worklog`, session `owner`): `{via: "owner window", action, issue, date, start, seconds,
+worklogId, result, commentChars}`; never the credential and never the comment's text (only its length). The jira module still logs nothing of its
+own (`the_jira_module_logs_nothing`).
+
+### 13.9 The backends and untrusted text
+
+All three backends through the `Backend` trait. `acli` is run with an argument list (never a shell); the comment and the start go as one argument
+each in the form `--comment=<text>`, `--started=<text>`, so a comment that starts with `-` is never read as an option; the key is checked before it
+is used (it cannot start with `-`). Issue keys and comments are untrusted text: shown as text, sent as data.
+
+### 13.10 Tests
+
+Fake Jira only (the contract's fake with its three fronts), no network, the test keyring file. Rust: the setting off refuses and the day body says
+so; one test per door (agent token, capture key, bot, task, tool, the `settings` tool, the browser tool, a request without the window's `Origin`);
+the source walk; a stale version; values that differ from the stored row; a double click and a retry after a lost answer make one worklog (the fake
+writes and then loses the answer); a partial failure stops the rest and reports per row; update and delete (a deleted worklog makes the row a
+proposal); the caps (24 h, the day cap with and without the tick, a start outside the day); hostile keys and comments on every front; a day with a
+daylight saving change; the review notice only opens the view; the audit records hold no comment text. Web: `scripts/test-time-log-web.py`: the
+review states, the confirmation lists exactly what is sent, the results per row, no button with logging off, the notice's button opens the day.
