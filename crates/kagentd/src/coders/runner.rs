@@ -153,7 +153,6 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         let tool = job.profile.tool;
         async move {
             coders.runs.lock().unwrap().remove(&id);
-            let _ = std::fs::remove_file(record_path(&coders.data, &id));
             // KAgent's commit in the run's own worktree, and the review the report and the page carry (coders.md section 8.3).
             if let Some(review) = super::review::at_end(&agent, &id, &parent).await {
                 let lines = super::review::report_lines(&review);
@@ -161,6 +160,8 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
                     end.detail = if end.detail.trim().is_empty() { lines } else { format!("{}\n{lines}", end.detail.trim_end()) };
                 }
             }
+            // Only now: a daemon that stopped before the end commit leaves the record, and the next start commits (section 8.5).
+            let _ = std::fs::remove_file(record_path(&coders.data, &id));
             // The tool's own conversation id, once it said it: the index names this run beside it (coders.md section 7.1). Only what the run
             // made (a new conversation, a copy): a resumed id is never noted again, so a conversation of the owner never becomes KAgent's.
             if let Some(tool_session) = agent.store().meta(&id).await.ok().and_then(|m| m.coder).and_then(|c| c.session_id).filter(|s| resumed.as_deref() != Some(s.as_str())) {

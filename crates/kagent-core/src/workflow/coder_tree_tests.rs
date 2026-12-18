@@ -259,3 +259,16 @@ fn the_size_of_a_folder_is_counted_within_a_bound_and_follows_no_symlink() {
     assert_eq!(folder_bytes(d.path(), 1000, std::time::Duration::from_secs(2)), Some(5005));
     assert_eq!(folder_bytes(d.path(), 2, std::time::Duration::from_secs(2)), None, "past the bound: not measured");
 }
+
+#[test]
+fn a_new_worktree_outside_the_project_is_refused() {
+    // Section 8.2: the real path of the new folder is read again after `worktree add` (the folders could be swapped in between).
+    let (d, project) = repo();
+    let t = create(&project, 10, tags(&["00000025"])).unwrap();
+    assert!(super::inside(Path::new(&project), Path::new(&t.path)).is_ok());
+    let away = d.path().join("away");
+    std::fs::create_dir_all(&away).unwrap();
+    let link = Path::new(&project).join(".kagent/worktrees/coder-00000026");
+    std::os::unix::fs::symlink(&away, &link).unwrap();
+    assert!(super::inside(Path::new(&project), &link).unwrap_err().contains("not inside the project"));
+}

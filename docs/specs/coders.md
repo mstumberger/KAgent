@@ -750,7 +750,8 @@ Every rule below that refuses or skips a git call exists for this; where a rule 
   KAgent does it only when he asks, as any change, through a card of the permission engine.
 - `coder_sessions {action: worktrees, project?}` lists the coder worktrees of a project (`git worktree list --porcelain`, only folders
   under `.kagent/worktrees/coder-*`): folder, branch, `clean` or `dirty` (`status --porcelain`), last activity (the folder's last
-  change), at most 50.
+  change), at most 50. `status` runs only after the guard (8.2) in that worktree; when the guard refuses, the row is not `clean` and
+  carries `note: "not read: <why>"`.
 
 ### 8.3 The review block
 
@@ -769,7 +770,7 @@ When a run ends (not after Stop) the runner records `coder.review` (config.md se
 - `linesAdded` and `linesRemoved`: the totals over every changed file (not only the 200 listed);
 - `removed`: the worktree and its branch were removed because the run left nothing (8.2); then `diff` is null;
 - `worktreeBytes`: the size of the kept worktree folder, null when not measured;
-- `notes`: KAgent's sentences about the run's tree ("no worktree: ...", "files of Git LFS are pointers in this worktree",
+- `notes`: KAgent's sentences about the run's tree ("the worktree's state was not read: ...", "files of Git LFS are pointers in this worktree",
   "the build output in the worktree is not removed (N MB)").
 
 `GET /api/coders/:id/review` returns it (404 for a session that is not a coder run, or one with no review yet). In the report to the

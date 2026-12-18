@@ -6631,3 +6631,19 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - The fake git of the tests is started as `/bin/sh <script>`: a script written and executed directly could be held open for writing by
   a fork of a parallel test (ETXTBSY, "Text file busy"). No retry loop.
 
+### 2026-12-18 - S38 after the second security review
+
+- One guard (`workflow::worktree::guard`) is read from the folder of the call, so a worktree's own `config.worktree` counts; it runs
+  before every git call that can start a filter in a worktree and on a refusal the step is skipped with a note (review, list, cleanup,
+  end commit, empty-run cleanup). The guard's reads (`config --get`, `--get-regexp` of three fixed patterns) run no filter.
+- LFS passes only with its exact three values: git runs a filter's value through a shell, so a prefix match is not a check.
+- In a git repository a run never falls back to the owner's checkout: every reason is an error naming `worktree: false`, whose call
+  is the in-place card. The in-place call sets `full_asks`, so a stored rule for its key no longer answers it either; the key stays
+  distinct from the ordinary one so an old "Always" never covers it. `CoderMeta.noWorktree` is gone (nothing sets it any more; an
+  old stored value is ignored on read).
+- `in-place` is reserved as a profile name (the owner's profiles, `RESERVED` beside `test` and `terminal`) and as `defaultProfile`.
+- The failure bursts take the time as an argument and `notice::flush` is the timer's body, so the test calls the window's end itself;
+  the window is a constant minute.
+- The record of a run is removed after the end commit and the review, not before.
+- `conflict_tests`: the slow fake git blocks until killed (`exec sleep 3600`) and the pass limit is an hour, so the outcome can only
+  come from the call limit; no stopwatch assertion (it failed once under load).
