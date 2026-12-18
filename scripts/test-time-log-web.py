@@ -93,6 +93,7 @@ def route(method, path, body):
         return log(path.split("/")[4], body)
     if path == "/api/time/review/confirm" and method == "POST":
         lib.CALLS.append(f"CONFIRM {json.dumps(body['open'])}")
+        STATE.setdefault("confirm_ids", []).append((body.get("id"), body["open"]))
         if not STATE["armed"]:
             return 500, {"error": {"code": "internal", "message": "the daemon is not reachable"}}
         return 200, {"open": body["open"], "seconds": 120 if body["open"] else 0}
@@ -161,6 +162,8 @@ async def checks(env, results, theme):
     await asyncio.sleep(0.2)
     results[f"{t}: Cancel closes it and sends nothing"] = not logs() and await page.js(f"!{q('review-confirm')}")
     results[f"{t}: the open confirmation is told to the daemon and cleared when it closes"] = flags()[:1] == ["CONFIRM true"] and flags()[-1] == "CONFIRM false"
+    ids = STATE.get("confirm_ids", [])
+    results[f"{t}: the close takes back only its own word (the same id as the open)"] = len(ids) >= 2 and bool(ids[0][0]) and ids[-1] == (ids[0][0], False)
     await page.js(f"{q('review-log')}.click()")
     await asyncio.sleep(0.1)
     await page.js(f"{q('confirm-go')}.click()")

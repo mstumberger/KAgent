@@ -106,7 +106,8 @@ fn checked(zone: &dyn Zone, date: NaiveDate, n: usize, r: &LogRow) -> Result<Ent
 fn same(stored: &Row, r: &LogRow, action: Action) -> bool {
     let id = stored.worklog_id.as_ref().filter(|_| stored.logged()).map(id_text);
     let ids = match action {
-        Action::Log => id.is_none(),
+        // A row to log carries no worklog id: one would be taken off the day's sum of the cap (section 13.3 step 3).
+        Action::Log => id.is_none() && r.worklog_id.is_none(),
         Action::Update | Action::Delete => id.is_some() && id == r.worklog_id,
     };
     ids && stored.issue == r.issue && stored.start == r.start && stored.end == r.end && stored.comment == r.comment
@@ -172,7 +173,7 @@ impl Tracker {
             // The cap, checked here (section 13.3 step 7): what Jira holds for the day now, without the worklogs this request updates, plus
             // every row of the request, all as elapsed time.
             let reader = hub.reader(&cfg.jira).await.map_err(LogError::Jira)?;
-            let held = reader.worklogs_day(day).await.map_err(LogError::Jira)?;
+            let held = reader.worklogs_day_whole(day).await.map_err(LogError::Jira)?;
             let replaced: Vec<&str> = req.rows.iter().filter_map(|r| r.worklog_id.as_deref()).collect();
             let total = held.iter().filter(|w| !replaced.contains(&w.id.as_str())).map(|w| w.seconds).sum::<i64>() + plan.iter().map(|(_, e)| e.seconds).sum::<i64>();
             let cap = i64::from(cfg.jira.day_cap_min) * 60;

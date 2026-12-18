@@ -491,7 +491,8 @@ Checked in this order; the first failure answers and nothing is written:
 4. One log at a time: a second request while one runs is 409 `busy` (a double click writes once).
 5. The file's version equals `version`: else 409 `conflict` ("the file changed on disk; reload").
 6. Every row: the file has a row at `index`, and its `issue`, `start`, `end` and `comment` are exactly the values sent (the server writes what the
-   owner confirmed, and refuses when the stored row differs: 409 `changed`). `log`: the row has no `worklogId`. `update` and `delete`: the row's
+   owner confirmed, and refuses when the stored row differs: 409 `changed`). `log`: neither the stored row nor the row sent has a `worklogId`
+   (one would be taken off the cap's sum). `update` and `delete`: the row's
    `worklogId` is the one sent.
 7. Limits (`log` and `update`), 400 `invalid` with the row's number:
    - the issue is a key (`clean_key`: `[A-Z][A-Z0-9]{1,9}-<number>`, so never a text that starts with `-`);
@@ -502,7 +503,10 @@ Checked in this order; the first failure answers and nothing is written:
    - the day cap, checked by the daemon: the total = the seconds of the owner's worklogs that Jira holds for that local day (read now, the
      `Reader`), without the worklogs the request updates, plus the length of every row of the request. Over `dayCapMin`: the request must carry
      `overCap: true` AND `seenTotalSeconds` equal to that total (the total the confirmation showed the owner); else 400 `over_cap` with the
-     total in words. Jira that cannot be read answers 502 and nothing is written. `delete` has no cap.
+     total in words. Jira that cannot be read answers 502 and nothing is written; a read of the day that came back with as many issues as it
+     may hold (1000) is not summed short: 400 "the day has worklogs on 1000 issues or more ... log this day in Jira". `delete` has no cap.
+   The owner's id (`accountId`, or the name on Server) is never empty: an answer with an empty one is refused, so an empty author (a removed
+   user) matches nobody.
 8. `site` equals the target in use now (13.4): else 409 `site_changed` (the settings changed between the confirmation and the click).
 
 Then the rows are done one by one, in the order sent:
@@ -583,9 +587,11 @@ the input is made (`kagent_core::platform::own_window`), not in the card:
   (`xdotool getmouselocation`, then that window's class, title and process). A move alone is allowed.
 - **When that window cannot be known** (Wayland, where a click lands under a pointer nobody can read; a KDE Wayland session that does not tell
   the active window; a window without class and title): refused while KAgent's window is the active one, and refused while the review's
-  confirmation is open. The page tells the daemon (`POST /api/time/review/confirm {open}`, the owner's route) when the confirmation opens and
-  closes, and again every 60 s while it is open; the flag lapses 120 s after the last word. The page's Confirm is enabled only after the daemon
-  took the flag, so a click on Confirm always happens while it is set.
+  confirmation is open. The page tells the daemon (`POST /api/time/review/confirm {id, open}`, the owner's token and KAgent's own `Origin`, as
+  the log route) when the confirmation opens and closes, and again every 60 s while it is open. Each confirmation has its own `id` (letters,
+  digits and `-`, at most 64): the daemon keeps a set of open ids, each lapsing 120 s after its last word, and `open: false` removes only its
+  own id (another page's open confirmation stays). The page's Confirm is enabled only after the daemon took the word, and only for 110 s after
+  its last answer (a restarted daemon forgot it): then it waits again for the next. The flag only ever blocks input.
 - **Every key where it lands**: a `key` call with several combos (`alt+Tab Return`) runs one command per combo, and the active window is checked
   right before each one, on X11 and on Wayland: a combo that switched to KAgent's window stops the next. `type` text is one command; text
   alone cannot switch windows (xdotool and ydotool type characters, never a modifier combo). The other actions take no list.

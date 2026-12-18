@@ -129,4 +129,4 @@ export const logDay = (date: string, body: { action: LogAction; version: string;
   api.post<{ results: LogResult[]; day: DayBody }>(`/api/time/day/${date}/log`, body);
 
 /** The confirmation of the review is open (or closed): the desktop tools refuse a click they cannot place while it is (section 13.7.1). */
-export const confirmOpen = (open: boolean) => api.post<{ open: boolean; seconds: number }>("/api/time/review/confirm", { open });
+export const confirmOpen = (id: string, open: boolean) => api.post<{ open: boolean; seconds: number }>("/api/time/review/confirm", { id, open });

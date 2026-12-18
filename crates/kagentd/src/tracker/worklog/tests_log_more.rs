@@ -120,3 +120,31 @@ async fn the_day_tells_the_page_the_cap_and_whether_logging_is_on() {
     let v = l.r.t.jira().view(&l.r.t.config().jira).await;
     assert_eq!(v["site"], "MCP server atlassian", "{v}");
 }
+
+/// Second security review, nit: a row to log carries no worklog id (one would be taken off the day's sum of the cap).
+#[tokio::test]
+async fn a_row_to_log_with_a_worklog_id_is_refused() {
+    let l = lrig(true);
+    let mut ask = l.ask("log", DAY, &[0]);
+    ask["rows"][0]["worklogId"] = json!("777");
+    assert!(l.send(DAY, ask).await.is_err());
+    assert!(l.jira().is_empty() && l.m.lock().unwrap().requests.is_empty(), "nothing was asked of Jira");
+}
+
+/// Second security review, nit: a day whose read hit the limit of issues is not summed short: the log fails closed and says why.
+#[tokio::test]
+async fn a_day_read_that_hit_the_issue_limit_logs_nothing() {
+    let l = lrig(true);
+    {
+        let mut m = l.m.lock().unwrap();
+        let start = crate::tracker::jira::contract::at(&crate::tracker::jira::contract::eu(), "2026-11-27 07:00");
+        for i in 0..1000 {
+            let key = format!("KB-{i}");
+            m.add_issue(&key, "many");
+            m.log(&key, true, start, 1, "");
+        }
+    }
+    let out = l.send(DAY, l.ask("log", DAY, &[0])).await;
+    assert!(matches!(&out, Err(LogError::Jira(e)) if e.to_string().contains("cannot count")), "{out:?}");
+    assert_eq!(l.jira().len(), 1000, "nothing was written");
+}

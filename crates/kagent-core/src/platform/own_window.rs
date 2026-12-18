@@ -7,8 +7,6 @@
 //! title), the input is refused while KAgent's window is the active one, and while the page's confirmation of the review is open (the page
 //! says so, `set_confirm_open`).
 
-use std::sync::atomic::{AtomicI64, Ordering};
-
 use async_trait::async_trait;
 
 use super::active::{focused_window, parse_xprop_props, Focused};
@@ -60,22 +58,49 @@ pub fn refusal(target: &Target, active: &Target, confirm_open: bool) -> Option<&
     }
 }
 
-/// The page's confirmation of the review is open until this instant (unix milliseconds); 0: closed.
-static CONFIRM_UNTIL: AtomicI64 = AtomicI64::new(0);
-/// How long the page's word holds: it says it again every 60 s while the confirmation is open.
+/// How long a page's word holds: it says it again every 60 s while its confirmation is open.
 pub const CONFIRM_SECS: i64 = 120;
+/// At most this many open confirmations are kept (one per page that has one open; more is a page gone wrong, and the oldest goes).
+const MAX_OPENERS: usize = 32;
+
+/// The open confirmations of the review, by the id the page gave each (time-tracker.md section 13.7.1), with the instant each lapses (unix
+/// milliseconds). Closing one removes only its own id: another page's open confirmation stays. The flag only ever blocks input.
+#[derive(Debug, Default)]
+pub struct Openers(std::collections::HashMap<String, i64>);
+
+impl Openers {
+    pub fn set(&mut self, id: &str, open: bool, now_ms: i64) {
+        self.0.retain(|_, until| *until > now_ms);
+        if open {
+            if self.0.len() >= MAX_OPENERS && !self.0.contains_key(id) {
+                if let Some(oldest) = self.0.iter().min_by_key(|(_, u)| **u).map(|(k, _)| k.clone()) {
+                    self.0.remove(&oldest);
+                }
+            }
+            self.0.insert(id.to_string(), now_ms + CONFIRM_SECS * 1000);
+        } else {
+            self.0.remove(id);
+        }
+    }
+
+    pub fn open(&self, now_ms: i64) -> bool {
+        self.0.values().any(|until| *until > now_ms)
+    }
+}
+
+static OPENERS: std::sync::LazyLock<std::sync::Mutex<Openers>> = std::sync::LazyLock::new(Default::default);
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-/// The page opened (or closed) the confirmation of the review (`POST /api/time/review/confirm`, the owner's route).
-pub fn set_confirm_open(open: bool) {
-    CONFIRM_UNTIL.store(if open { now_ms() + CONFIRM_SECS * 1000 } else { 0 }, Ordering::SeqCst);
+/// The page `id` opened (or closed) its confirmation of the review (`POST /api/time/review/confirm`, the owner's route).
+pub fn set_confirm_open(id: &str, open: bool) {
+    OPENERS.lock().unwrap_or_else(|e| e.into_inner()).set(id, open, now_ms());
 }
 
 pub fn confirm_open() -> bool {
-    now_ms() < CONFIRM_UNTIL.load(Ordering::SeqCst)
+    OPENERS.lock().unwrap_or_else(|e| e.into_inner()).open(now_ms())
 }
 
 /// How this session takes synthetic input.
@@ -212,5 +237,20 @@ mod tests {
         assert_eq!(parse_pointer_window("X=10\nY=20\nSCREEN=0\nWINDOW=88080391\n").as_deref(), Some("88080391"));
         assert_eq!(parse_pointer_window("X=10\nY=20\nSCREEN=0\nWINDOW=0\n"), None);
         assert_eq!(parse_pointer_window("nonsense"), None);
+    }
+
+    /// Second security review, 7: two pages each with a confirmation open; closing one keeps the other; each lapses on its own.
+    #[test]
+    fn each_open_confirmation_is_its_own_and_closing_one_keeps_the_other() {
+        let mut o = Openers::default();
+        o.set("page-a", true, 0);
+        o.set("page-b", true, 50_000);
+        o.set("page-a", false, 60_000);
+        assert!(o.open(60_000), "page b is still open");
+        assert!(o.open(169_999) && !o.open(170_000), "page b lapses 120 s after its last word");
+        o.set("page-b", false, 1_000);
+        assert!(!o.open(1_000));
+        o.set("page-c", false, 0);
+        assert!(!o.open(0), "a close of an id that was never open opens nothing");
     }
 }

@@ -20,14 +20,19 @@ fn text(v: &Value, what: &str) -> Result<String, JiraError> {
     v.as_str().map(str::to_string).ok_or_else(|| bad(what))
 }
 
+/// A text that is not empty: who the owner is and who wrote a worklog are compared, and two empty ids must never match.
+fn id_of(v: &Value, what: &str) -> Result<String, JiraError> {
+    text(v, what).and_then(|t| if t.trim().is_empty() { Err(bad(what)) } else { Ok(t) })
+}
+
 fn cut(s: String, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
 pub fn me(kind: Kind, v: &Value) -> Result<Me, JiraError> {
     let id = match kind {
-        Kind::Cloud => text(&v["accountId"], "no accountId")?,
-        Kind::Server => text(&v["name"], "no name").or_else(|_| text(&v["key"], "no name"))?,
+        Kind::Cloud => id_of(&v["accountId"], "no accountId")?,
+        Kind::Server => id_of(&v["name"], "no name").or_else(|_| id_of(&v["key"], "no name"))?,
     };
     Ok(Me { id, name: v["displayName"].as_str().unwrap_or("").to_string(), email: v["emailAddress"].as_str().unwrap_or("").to_string() })
 }
@@ -76,6 +81,7 @@ pub fn adf(text: &str) -> Value {
 
 pub fn raw(kind: Kind, v: &Value) -> Result<Raw, JiraError> {
     let author = match kind {
+        // May be empty (a removed user): it never matches the owner, whose id is never empty (`me`).
         Kind::Cloud => text(&v["author"]["accountId"], "no worklog author")?,
         Kind::Server => text(&v["author"]["name"], "no worklog author").or_else(|_| text(&v["author"]["key"], "no worklog author"))?,
     };

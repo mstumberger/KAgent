@@ -7,6 +7,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -22,7 +23,10 @@ struct Daemon {
 }
 
 impl Drop for Daemon {
+    /// The daemon runs in a process group of its own (`process_group(0)`): the group is stopped by its id, the daemon and every child it
+    /// started with it. Never a process by its name.
     fn drop(&mut self) {
+        let _ = Command::new("kill").args(["-KILL", "--", &format!("-{}", self.child.id())]).stdout(Stdio::null()).stderr(Stdio::null()).status();
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.home);
@@ -107,6 +111,7 @@ fn start(home: &PathBuf) -> Daemon {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+        .process_group(0)
         .spawn()
         .expect("the debug binary of this build starts");
     Daemon { child, home: home.clone(), port }
@@ -205,6 +210,15 @@ async fn only_the_owners_click_through_the_real_router_writes_and_every_other_do
     let (status, _) = api.send(reqwest::Method::POST, &format!("/api/agent/time/day/{DAY}/log"), Some(&agent_token), Some(&page), ask.clone()).await;
     assert!(status == 404 || status == 403, "no such route on the agent API: {status}");
     assert_eq!(seen(), before, "not one request reached Jira through a refused door");
+
+    // The review's confirmation flag (section 13.7.1): from KAgent's page only, with an id; it writes nothing.
+    let flag = |id: &str, open: bool| json!({"id": id, "open": open});
+    assert_eq!(api.send(reqwest::Method::POST, "/api/time/review/confirm", Some(&api.token), None, flag("page-a", false)).await.0, 403, "no Origin");
+    assert_eq!(api.send(reqwest::Method::POST, "/api/time/review/confirm", Some(&api.token), Some("https://evil.example"), flag("page-a", false)).await.0, 403);
+    assert_eq!(api.send(reqwest::Method::POST, "/api/time/review/confirm", Some(&api.token), Some(&page), flag("a b", true)).await.0, 400, "a bad id");
+    let (status, out) = api.send(reqwest::Method::POST, "/api/time/review/confirm", Some(&api.token), Some(&page), flag("page-a", true)).await;
+    assert_eq!((status, out["open"].as_bool()), (200, Some(true)), "{out}");
+    assert_eq!(api.send(reqwest::Method::POST, "/api/time/review/confirm", Some(&api.token), Some(&page), flag("page-a", false)).await.0, 200);
 
     // The owner's click: one worklog.
     let (status, out) = api.send(reqwest::Method::POST, &path, Some(&api.token), Some(&page), ask.clone()).await;
