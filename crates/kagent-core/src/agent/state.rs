@@ -34,6 +34,8 @@ pub(crate) struct SessionState {
     pub asked: Mutex<String>,
     /// What the last answered model request carried (context.md section 2); a compaction drops it.
     pub context: Mutex<Option<super::context_view::ContextUsage>>,
+    /// Work the owner stopped (agent-loop.md H.2a), for the running turn: set when it begins, decided by the owner's words.
+    pub pause: Mutex<super::paused::Pause>,
 }
 
 /// What starts a turn, and what waits in the queue behind a running one.
@@ -70,6 +72,7 @@ impl SessionState {
             task_note_due: std::sync::atomic::AtomicBool::new(false),
             asked: Mutex::new(String::new()),
             context: Mutex::new(None),
+            pause: Mutex::new(Default::default()),
         }
     }
 

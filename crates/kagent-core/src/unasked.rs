@@ -2,7 +2,11 @@
 //! a bare acknowledgement is not a request, and a vague question right after a failure is about that failure.
 //! Pure functions over words and the stored history; the loop and the live voice bridge call them.
 
+mod small_talk;
+
 use serde_json::Value;
+
+pub use small_talk::{asks_to_go_on, is_small_talk, STOPPED_REFUSAL};
 
 use crate::protocol::{Message, Role};
 
@@ -20,12 +24,12 @@ const VAGUE: &[&str] = &[
 ];
 
 /// Words in front of a vague question that add nothing.
-const FILLER: &[&str] = &["so", "well", "and", "ok", "okay", "now", "then", "hey", "uh", "um", "but", "tell", "me", "also", "torej", "no"];
+pub(crate) const FILLER: &[&str] = &["so", "well", "and", "ok", "okay", "now", "then", "hey", "uh", "um", "but", "tell", "me", "also", "torej", "no"];
 
 /// Words after a vague question that add nothing ("what happened now?").
 const TRAILING: &[&str] = &["now", "then", "here", "again", "anyway", "exactly"];
 
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     text.replace(['\u{2019}', '\u{2018}'], "'")
         .to_lowercase()
         .split(|c: char| !(c.is_alphanumeric() || c == '\''))
@@ -84,6 +88,8 @@ pub enum Unasked {
     VagueAfterFailure { tool: String, line: String },
     /// A vague question when a status summary was given a moment ago: status summaries are refused.
     VagueRepeat,
+    /// Small talk after the owner stopped the work (agent-loop.md H.2a): every call is refused.
+    Stopped,
 }
 
 const REPEAT_WINDOW: usize = 14;
@@ -114,6 +120,7 @@ impl Unasked {
     /// Why this call is refused, in the words the model reads; `None`: the call may run.
     pub fn refuses(&self, tool: &str, input: &Value) -> Option<String> {
         match self {
+            Unasked::Stopped => Some(STOPPED_REFUSAL.into()),
             Unasked::Acknowledgement => Some("not executed: the owner only acknowledged what you said; that is not a request. Answer in a few words, or ask what they want. If you meant to propose an action, ask it as a question and wait for their answer.".into()),
             Unasked::VagueAfterFailure { tool: failed, line } if is_status_summary(tool, input) => Some(format!("not executed: the owner is asking about the failure just before ('{failed}' failed: {line}). Explain what failed and why, from its result, and say what could be done. Run a machine status check only when the owner asks for one.")),
             Unasked::VagueRepeat if is_status_summary(tool, input) => Some("not executed: the machine summary was given a moment ago and nothing was asked about it since. Ask the owner what they mean, or answer from the summary you have.".into()),

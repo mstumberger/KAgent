@@ -13,6 +13,10 @@ use crate::unasked::{judge, Unasked};
 impl Agent {
     /// What the owner's latest words are, judged against what came before them. `None` when nothing is enforced.
     async fn unasked_of_turn(&self, state: &SessionState) -> Option<Unasked> {
+        // Small talk after the owner stopped the work (agent-loop.md H.2a): no call runs.
+        if *state.pause.lock().unwrap() == super::paused::Pause::WordsOnly {
+            return Some(Unasked::Stopped);
+        }
         let messages = state.messages.lock().await;
         let at = messages.iter().rposition(|m| m.is_user_turn())?;
         judge(&messages[at].content, &messages[..at])

@@ -25,7 +25,7 @@ pub async fn write(store: &SessionStore, id: &str, title: &str, origin: SessionO
     let now = chrono::Utc::now();
     let mut meta = SessionMeta::new(id.into(), title, origin, None, now);
     meta.message_count = messages.len();
-    meta.last_turn = Some(LastTurn { turn_id: "t1".into(), status: LastStatus::Completed, error: None, class: None, model: "fake::test".into(), at: now });
+    meta.last_turn = Some(LastTurn { turn_id: "t1".into(), status: LastStatus::Completed, error: None, class: None, model: "fake::test".into(), at: now, paused: false });
     store.save_meta(&meta).await.unwrap();
     store.append(id, messages).await.unwrap();
     meta

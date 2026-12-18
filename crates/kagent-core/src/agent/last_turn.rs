@@ -36,7 +36,10 @@ impl Agent {
     /// Written at the start of a turn: the old end is gone, and a restart can tell this turn was cut off.
     pub(super) async fn turn_began(&self, session_id: &str, turn_id: &str, state: &SessionState) {
         state.asked.lock().unwrap().clear();
-        let last = LastTurn { turn_id: turn_id.into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: Utc::now() };
+        // Work the owner stopped stays paused (agent-loop.md H.2a): read before the new record replaces the old one, and kept in it.
+        let pause = super::paused::Pause::at_start(state.meta.lock().await.last_turn.as_ref());
+        *state.pause.lock().unwrap() = pause;
+        let last = LastTurn { turn_id: turn_id.into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: Utc::now(), paused: pause.carries() };
         self.keep_last(session_id, state, last).await;
     }
 
@@ -51,7 +54,8 @@ impl Agent {
         let error = error.map(|e| self.redacted(truncate_str(e.trim(), ERROR_CHARS)));
         let class = error.as_deref().filter(|_| status == LastStatus::Failed).map(|e| ErrorClass::of(e).name().to_string());
         let model = state.asked.lock().unwrap().clone();
-        self.keep_last(session_id, state, LastTurn { turn_id: turn_id.into(), status, error, class, model, at: Utc::now() }).await;
+        let paused = state.pause.lock().unwrap().carries();
+        self.keep_last(session_id, state, LastTurn { turn_id: turn_id.into(), status, error, class, model, at: Utc::now(), paused }).await;
     }
 
     async fn keep_last(&self, session_id: &str, state: &SessionState, last: LastTurn) {
