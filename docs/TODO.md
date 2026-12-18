@@ -686,3 +686,5 @@ Owner's decision of 2026-12-17: these security items are not built in v0.0.3.
 - [ ] Persistence watch: process attribution of honeytoken hits through eBPF (needs a
   streaming op in the root helper; today a best-effort `/proc` fd scan).
 - [ ] Decoy SSH keys, tripwires and a hardening check (plan `plans/compromise-hardening.md`, local); needs the owner's yes.
+- [ ] Owner-only actions signed by a key held by the native window, outside the page's storage (Jira logging, approvals): today whoever holds
+  the owner's API token can send them (`specs/token-guard.md` section 5, `specs/time-tracker.md` section 13).
