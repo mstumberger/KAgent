@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 pub const ALLOWED: [&str; 14] = ["rev-parse", "status", "worktree", "add", "commit", "diff", "log", "rev-list", "merge-base", "config", "check-ignore", "merge-tree", "commit-tree", "update-ref"];
 /// The one pattern `config --get-regexp` may read: a configured merge driver is a program (workflows.md section 20.2).
 pub const DRIVER_PATTERN: &str = r"^merge\..*\.driver$";
+/// The other pattern `config --get-regexp` may read: a filter is a program that `add` and a checkout run (coders.md section 8.2).
+pub const FILTER_PATTERN: &str = r"^filter\..*\.(clean|smudge|process)$";
 /// The fixed flags of the one `merge-tree` form, in this order (section 20.1).
 pub const MERGE_TREE_FLAGS: [&str; 4] = ["--write-tree", "--name-only", "-z", "--no-messages"];
 /// Flags that are refused in any call, whatever the subcommand: they discard or overwrite.
@@ -54,8 +56,8 @@ pub fn refusal(sub: &str, args: &[&str]) -> Option<String> {
         ("worktree", Some("add" | "list" | "remove")) => None,
         ("worktree", other) => Some(format!("git worktree {} is not one of the commands KAgent runs (add, list, remove)", other.unwrap_or(""))),
         ("config", Some("--get")) => None,
-        ("config", Some("--get-regexp")) if args == [ "--get-regexp", DRIVER_PATTERN ] => None,
-        ("config", _) => Some("git config is only read (--get, or --get-regexp of the merge drivers)".into()),
+        ("config", Some("--get-regexp")) if args == ["--get-regexp", DRIVER_PATTERN] || args == ["--get-regexp", FILTER_PATTERN] => None,
+        ("config", _) => Some("git config is only read (--get, or --get-regexp of the merge drivers or of the filters)".into()),
         ("merge-tree", _) if merge_tree_ok(args) => None,
         ("merge-tree", _) => Some("git merge-tree is run only as `--write-tree --name-only -z --no-messages [--merge-base=<id>] <id> <id>` with full commit ids".into()),
         // The join of a team (workflows.md section 26.8): one form each, full ids, the run's own branch and KAgent's own message.
@@ -172,6 +174,10 @@ impl Git {
         cmd.env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if sub == "merge-tree" {
             cmd.env("GIT_NO_LAZY_FETCH", "1");
+        }
+        // A new worktree of a repository with Git LFS gets pointers: no download, no program of LFS's smudge (section 13.8).
+        if sub == "worktree" {
+            cmd.env("GIT_LFS_SKIP_SMUDGE", "1");
         }
         let mut child = cmd.spawn().map_err(|e| format!("git could not run: {e}"))?;
         let (mut so, mut se) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));

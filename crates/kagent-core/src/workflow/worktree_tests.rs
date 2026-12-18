@@ -7,6 +7,13 @@ use std::process::Command;
 use super::gitrun::Git;
 use super::worktree::*;
 
+/// The owner's git in a test: the developer's own configuration (signing, hooks, LFS, an identity) never changes it.
+pub(crate) fn owner_git(dir: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(dir).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+    cmd
+}
+
 /// A repository with one commit and its own identity; the folder is canonical.
 pub(crate) fn repo() -> (tempfile::TempDir, String) {
     let dir = tempfile::tempdir().unwrap();
@@ -14,17 +21,17 @@ pub(crate) fn repo() -> (tempfile::TempDir, String) {
     std::fs::create_dir_all(&p).unwrap();
     let ps = p.to_string_lossy().to_string();
     for args in [vec!["init", "-q"], vec!["config", "user.email", "o@example.test"], vec!["config", "user.name", "Owner"]] {
-        assert!(Command::new("git").arg("-C").arg(&p).args(&args).status().unwrap().success());
+        assert!(owner_git(&p).args(&args).status().unwrap().success());
     }
     std::fs::write(p.join("README.md"), "hello\n").unwrap();
-    assert!(Command::new("git").arg("-C").arg(&p).args(["add", "README.md"]).status().unwrap().success());
-    assert!(Command::new("git").arg("-C").arg(&p).args(["commit", "-q", "-m", "first"]).status().unwrap().success());
+    assert!(owner_git(&p).args(["add", "README.md"]).status().unwrap().success());
+    assert!(owner_git(&p).args(["commit", "-q", "-m", "first"]).status().unwrap().success());
     (dir, ps)
 }
 
 /// Git as the owner would run it in a test: not through KAgent's guard.
 pub(crate) fn raw(dir: &str, args: &[&str]) -> String {
-    let o = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+    let o = owner_git(Path::new(dir)).args(args).output().unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
@@ -41,7 +48,7 @@ fn a_folder_that_is_no_repository_or_has_no_commit_or_is_a_subfolder_is_refused_
     let e = inspect(plain.path().to_str().unwrap()).unwrap_err();
     assert!(e.contains("not a git repository"), "{e}");
     let empty = tempfile::tempdir().unwrap();
-    assert!(Command::new("git").arg("-C").arg(empty.path()).args(["init", "-q"]).status().unwrap().success());
+    assert!(owner_git(empty.path()).args(["init", "-q"]).status().unwrap().success());
     assert!(inspect(empty.path().to_str().unwrap()).unwrap_err().contains("no commit yet"));
     let (_d, project) = repo();
     std::fs::create_dir_all(Path::new(&project).join("sub")).unwrap();

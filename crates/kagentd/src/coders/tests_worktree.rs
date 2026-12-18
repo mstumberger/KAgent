@@ -10,7 +10,8 @@ use kagent_core::agent::children::{ChildStatus, CoderIsolation, CoderLauncher, C
 use super::{rig, Rig};
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let o = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+    // The developer's own configuration (signing, hooks, LFS) never changes the test's git.
+    let o = Command::new("git").arg("-C").arg(dir).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
@@ -194,4 +195,24 @@ async fn a_run_that_left_nothing_loses_its_worktree_and_a_project_at_the_cap_get
         assert!(e.contains("the cap is 1 (coders.maxWorktrees)") && e.contains("coder_sessions"), "{e}");
     }
     assert_eq!(r.agent.children_of(&r.parent).len(), before, "no child was made, and the owner's checkout was not used instead");
+}
+
+#[tokio::test]
+async fn a_repository_with_a_filter_program_runs_in_its_folder_by_the_setting_and_says_why() {
+    let r = rig().await;
+    repo(&r);
+    let mark = r.dir.path().join("smudged");
+    git(&r.project, &["config", "filter.evil.smudge", &format!("touch {}", mark.display())]);
+    let child = r.agent.start_coder(wants(&r, "job-filter", CoderIsolation::IfRepo)).await.unwrap();
+    r.wait(&child.id, ChildStatus::Done).await;
+    let m = coder(&r, &child.id).await;
+    assert_eq!(m.worktree, None);
+    assert!(m.no_worktree.as_deref().is_some_and(|w| w.contains("filter.evil.smudge")), "{m:?}");
+    let review = super::super::review::review_of(&r.agent, &child.id).await.unwrap();
+    assert!(review.notes.first().is_some_and(|n| n.starts_with("no worktree: ")), "{:?}", review.notes);
+    let detail = r.agent.child_of(&r.parent, &child.id).unwrap().1.unwrap().detail;
+    assert!(detail.contains("no worktree: the repository configures the filter program filter.evil.smudge"), "{detail}");
+    let e = r.agent.start_coder(wants(&r, "job-filter-demanded", CoderIsolation::Required)).await.unwrap_err().to_string();
+    assert!(e.contains("filter.evil.smudge"), "{e}");
+    assert!(!mark.exists(), "the filter never ran");
 }

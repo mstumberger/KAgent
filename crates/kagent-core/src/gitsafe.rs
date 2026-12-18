@@ -9,7 +9,7 @@ use std::process::Command;
 use crate::sandbox::checks::git_layout;
 
 /// The flags before the subcommand: no pager, no optional locks, no hook, no fsmonitor, no submodule entered, no signing or editor.
-pub const FLAGS: [&str; 20] = [
+pub const FLAGS: [&str; 24] = [
     "--no-pager",
     "--no-optional-locks",
     "-c",
@@ -30,6 +30,11 @@ pub const FLAGS: [&str; 20] = [
     "core.editor=true",
     "-c",
     "diff.external=",
+    // No detached `git gc` or maintenance started by an end commit in the owner's repository (coders.md section 8.2).
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "maintenance.auto=false",
 ];
 
 /// The flags right after the subcommand. `--ignore-submodules=all` on the command line wins over a `.gitmodules` the worker wrote

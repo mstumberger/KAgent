@@ -9,7 +9,7 @@ use super::gitrun::Git;
 use crate::gitsafe::gitdir_problem;
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let o = Command::new("git").arg("-C").arg(dir).args(["-c", "user.email=t@example.test", "-c", "user.name=T", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+    let o = Command::new("git").arg("-C").arg(dir).args(["-c", "user.email=t@example.test", "-c", "user.name=T", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     String::from_utf8_lossy(&o.stdout).trim().to_string()
 }

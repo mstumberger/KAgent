@@ -11,7 +11,7 @@ use chrono::Utc;
 use super::conflict::*;
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let o = Command::new("git").arg("-C").arg(dir).args(["-c", "user.email=t@example.test", "-c", "user.name=T", "-c", "core.hooksPath=/dev/null"]).args(args).output().unwrap();
+    let o = Command::new("git").arg("-C").arg(dir).args(["-c", "user.email=t@example.test", "-c", "user.name=T", "-c", "core.hooksPath=/dev/null"]).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
@@ -158,7 +158,7 @@ fn a_configured_merge_driver_refuses_the_check_and_never_runs() {
     assert!(!mark.exists());
     // The proof that the refusal matters: git itself, called without KAgent's check, runs the driver in this merge.
     let (t1, t2) = (git(&dir, &["rev-parse", "kagent/run_0000000a/t1"]), git(&dir, &["rev-parse", "kagent/run_0000000a/t2"]));
-    let _ = Command::new("git").arg("-C").arg(&dir).args(["merge-tree", "--write-tree", "--name-only", &t1, &t2]).output().unwrap();
+    let _ = Command::new("git").arg("-C").arg(&dir).args(["merge-tree", "--write-tree", "--name-only", &t1, &t2]).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert!(mark.exists(), "the driver is a program that a merge runs");
 }
 
@@ -174,7 +174,7 @@ fn a_clean_filter_does_not_run_even_when_the_repository_asks_for_renormalize() {
     assert_eq!(pair(&c, "T1", "T2").map(|p| p.outcome), Some(Outcome::Conflicts));
     assert!(!mark.exists(), "renormalize is off for KAgent's call");
     let (t1, t2) = (git(&dir, &["rev-parse", "kagent/run_0000000a/t1"]), git(&dir, &["rev-parse", "kagent/run_0000000a/t2"]));
-    let _ = Command::new("git").arg("-C").arg(&dir).args(["merge-tree", "--write-tree", "--name-only", &t1, &t2]).output().unwrap();
+    let _ = Command::new("git").arg("-C").arg(&dir).args(["merge-tree", "--write-tree", "--name-only", &t1, &t2]).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert!(mark.exists(), "with the repository's own setting the filter would have run");
 }
 

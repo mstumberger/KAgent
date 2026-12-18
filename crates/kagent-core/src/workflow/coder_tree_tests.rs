@@ -154,7 +154,7 @@ fn the_list_has_only_coder_worktrees_with_their_state_and_end_commit_refuses_a_f
     assert_eq!(state.get("kagent/coder/00000001"), Some(&true));
     assert_eq!(state.get("kagent/coder/00000002"), Some(&false));
     assert!(rows.iter().all(|r| r.last_activity.is_some()));
-    let foreign = CoderTree { path: format!("{project}/elsewhere"), branch: "kagent/coder/00000001".into(), base: a.base.clone(), dirty_project: false };
+    let foreign = CoderTree { path: format!("{project}/elsewhere"), branch: "kagent/coder/00000001".into(), base: a.base.clone(), dirty_project: false, lfs: false };
     assert!(commit_end(&foreign).is_err());
     let wrong = CoderTree { branch: "main".into(), ..a.clone() };
     assert!(commit_end(&wrong).unwrap_err().contains("not the one KAgent made"));

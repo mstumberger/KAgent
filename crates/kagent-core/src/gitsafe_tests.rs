@@ -61,3 +61,15 @@ fn every_call_is_checked_and_hardened() {
     assert!(argv(dir.path(), &[], "status", &[]).unwrap_err().contains("not the one KAgent made"));
     assert!(command(dir.path(), "status", &[]).is_err());
 }
+
+#[test]
+fn every_call_carries_no_background_maintenance() {
+    // An end commit must never start a detached `git gc` in the owner's repository (coders.md section 8.2).
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["rev-parse", "status", "worktree", "add", "commit", "diff", "log", "rev-list", "merge-base", "config", "check-ignore", "merge-tree", "commit-tree", "update-ref"] {
+        let v = argv(dir.path(), &[], sub, &[]).unwrap();
+        let at = v.iter().position(|a| a == sub).unwrap();
+        let before = &v[..at];
+        assert!(before.windows(2).any(|w| w == ["-c", "gc.auto=0"]) && before.windows(2).any(|w| w == ["-c", "maintenance.auto=false"]), "{sub}: {v:?}");
+    }
+}

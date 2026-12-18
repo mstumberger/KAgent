@@ -28,7 +28,10 @@ pub async fn at_end(agent: &Arc<Agent>, id: &str, parent: &str) -> Option<CoderR
         .unwrap_or_default();
     let tree = coder.tree();
     let project = coder.project.clone();
-    let read = tokio::task::spawn_blocking(move || read_tree(&folder, &project, tree.as_ref())).await.ok()?;
+    let mut read = tokio::task::spawn_blocking(move || read_tree(&folder, &project, tree.as_ref())).await.ok()?;
+    if let Some(why) = coder.no_worktree.as_deref() {
+        read.notes.insert(0, format!("no worktree: {why}"));
+    }
     let review = CoderReview { tool: coder.tool.id().to_string(), profile: coder.profile.clone(), edited, ..read };
     agent.coder_review(id, review.clone()).await;
     Some(review)
@@ -46,6 +49,9 @@ pub fn read_tree(folder: &str, project: &str, tree: Option<&coder_tree::CoderTre
     }
     let mut r = coder_tree::review(folder, project, tree);
     let Some(t) = tree else { return r };
+    if t.lfs {
+        r.notes.push("files of Git LFS are pointers in this worktree (not downloaded)".into());
+    }
     if committed.is_none() && r.commit_count == 0 && r.changed_count == 0 && coder_tree::drop_if_empty(project, t).unwrap_or(false) {
         r.removed = true;
         r.diff = None;

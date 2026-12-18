@@ -26,6 +26,9 @@ pub struct CoderTree {
     pub base: String,
     /// The project had uncommitted changes: the run started without them.
     pub dirty_project: bool,
+    /// The repository uses Git LFS: its files are pointers in this worktree (not downloaded).
+    #[serde(default)]
+    pub lfs: bool,
 }
 
 /// `<8 lowercase hex>`: the only tag a name is made from.
@@ -57,6 +60,11 @@ pub fn ready(project: &str) -> Result<super::worktree::RepoInfo, String> {
     super::worktree::inspect(project)
 }
 
+/// Why `folder` gets no worktree for its filter programs (section 8.2), or `Ok` (none, or Git LFS's only).
+pub fn filter_check(folder: &str) -> Result<(), String> {
+    super::worktree::filters(&Git::new(folder)).map(|_| ())
+}
+
 /// Make a new worktree for a run of `project` from its HEAD, with tags from `draw` (tests give their own). A tag whose folder or
 /// branch exists is skipped; after `TRIES` the call fails. The checkout's HEAD, index and files are not touched.
 pub fn create(project: &str, max: usize, mut draw: impl FnMut() -> String) -> Result<CoderTree, String> {
@@ -68,6 +76,8 @@ pub fn create(project: &str, max: usize, mut draw: impl FnMut() -> String) -> Re
         return Err(format!("this project has {have} coder worktrees, the cap is {max} (coders.maxWorktrees): list them with coder_sessions {{action: worktrees}}, remove the ones you no longer need with `git worktree remove <folder>`, or raise the cap in Settings -> Coding agents"));
     }
     let git = Git::new(&root);
+    super::worktree::home(&repo.root)?;
+    let lfs = super::worktree::filters(&git)?;
     super::worktree::exclude_kagent(&git)?;
     for _ in 0..TRIES {
         let tag = draw();
@@ -75,10 +85,9 @@ pub fn create(project: &str, max: usize, mut draw: impl FnMut() -> String) -> Re
         if path.exists() || git.yes("rev-parse", &["--verify", "--quiet", &format!("refs/heads/{branch}")]) {
             continue;
         }
-        std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
         let path_s = path.to_string_lossy().to_string();
         git.ok("worktree", &["add", "-b", &branch, "--", &path_s, &repo.sha])?;
-        return Ok(CoderTree { path: path_s, branch, base: repo.sha, dirty_project: repo.dirty });
+        return Ok(CoderTree { path: path_s, branch, base: repo.sha, dirty_project: repo.dirty, lfs });
     }
     Err(format!("no free name for a worktree after {TRIES} tries"))
 }
@@ -91,6 +100,8 @@ pub fn commit_end(tree: &CoderTree) -> Result<Option<String>, String> {
         return Err("the branch is not the one KAgent made for it".into());
     }
     let git = Git::new(&tree.path);
+    // `add` runs a clean filter: one the coder configured meanwhile is refused (section 8.2).
+    super::worktree::filters(&git)?;
     git.ok("add", &["--all"])?;
     if git.yes("diff", &["--cached", "--quiet"]) {
         return Ok(None);
@@ -251,6 +262,11 @@ pub fn review(folder: &str, project: &str, tree: Option<&CoderTree>) -> CoderRev
             if !git.yes("rev-parse", &["--is-inside-work-tree"]) || !git.yes("rev-parse", &["--verify", "--quiet", "HEAD^{commit}"]) {
                 return r;
             }
+            // `diff` and `status` of a working tree run a clean filter: with a filter program (not LFS's) nothing is read.
+            if super::worktree::filters(&git).is_err() {
+                r.notes.push("the changes in the folder were not read: the repository configures a filter program that git would run".into());
+                return r;
+            }
             let numstat = git.ok("diff", &["--numstat", "--no-renames", "-z", "HEAD"]).unwrap_or_default();
             fill_changed(&mut r, &numstat);
             r.stat = data_block(&git.ok("diff", &["--stat", "--no-color", "HEAD"]).unwrap_or_default());
@@ -306,3 +322,6 @@ pub fn list(project: &str) -> Result<Vec<Listed>, String> {
 #[cfg(test)]
 #[path = "coder_tree_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "coder_tree_guard_tests.rs"]
+mod guard_tests;

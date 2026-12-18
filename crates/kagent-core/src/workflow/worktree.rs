@@ -29,6 +29,8 @@ pub fn inspect(project: &str) -> Result<RepoInfo, String> {
     }
     let sha = git.ok("rev-parse", &["--verify", "HEAD^{commit}"]).map_err(|_| "the project has no commit yet: make one first, a worktree is made from a commit".to_string())?;
     let branch = git.ok("rev-parse", &["--abbrev-ref", "HEAD"]).unwrap_or_else(|_| "HEAD".into());
+    // `status` can run a clean filter (a file whose time stamps changed is read again): the filters are read first.
+    filters(&git)?;
     let dirty = !git.ok("status", &["--porcelain"])?.is_empty();
     Ok(RepoInfo { root: top, sha, branch, dirty })
 }
@@ -94,12 +96,57 @@ pub(super) fn exclude_kagent(git: &Git) -> Result<(), String> {
     let common = if Path::new(&common).is_absolute() { PathBuf::from(common) } else { git.dir().join(common) };
     let file = common.join("info").join("exclude");
     std::fs::create_dir_all(common.join("info")).map_err(|e| e.to_string())?;
+    if std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("info/exclude is a symlink: KAgent writes no file it points to".into());
+    }
     let old = std::fs::read_to_string(&file).unwrap_or_default();
     if !old.lines().any(|l| l.trim() == ".kagent/") {
+        // Appended, never rewritten: a line the owner adds meanwhile is not lost.
         let sep = if old.is_empty() || old.ends_with('\n') { "" } else { "\n" };
-        std::fs::write(&file, format!("{old}{sep}.kagent/\n")).map_err(|e| format!("info/exclude could not be written: {e}"))?;
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().append(true).create(true).open(&file).map_err(|e| format!("info/exclude could not be written: {e}"))?;
+        f.write_all(format!("{sep}.kagent/\n").as_bytes()).map_err(|e| format!("info/exclude could not be written: {e}"))?;
     }
     Ok(())
+}
+
+/// `<root>/.kagent/worktrees`, made when missing. Refused when `.kagent` or `.kagent/worktrees` is a symlink, or its real path is
+/// not under the root's: a worktree is never made outside the project (coders.md section 8.2).
+pub(super) fn home(root: &Path) -> Result<PathBuf, String> {
+    let kagent = root.join(".kagent");
+    let home = kagent.join("worktrees");
+    for p in [&kagent, &home] {
+        if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!("{} is a symlink: KAgent makes worktrees only inside the project", p.display()));
+        }
+    }
+    std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
+    let (real_root, real_home) = (std::fs::canonicalize(root).map_err(|e| e.to_string())?, std::fs::canonicalize(&home).map_err(|e| e.to_string())?);
+    if !real_home.starts_with(&real_root) {
+        return Err(format!("{} is not inside the project: KAgent makes worktrees only there", home.display()));
+    }
+    Ok(home)
+}
+
+/// The filter programs the repository configures (`clean`, `smudge`, `process`): `Ok(true)` when the only one is Git LFS's, `Ok(false)`
+/// for none, else why no worktree is made (`add` and a checkout would run the program as KAgent).
+pub fn filters(git: &Git) -> Result<bool, String> {
+    let out = git.run("config", &["--get-regexp", super::gitrun::FILTER_PATTERN])?;
+    if !out.success {
+        // Exit 1: no such key.
+        return if out.code == Some(1) { Ok(false) } else { Err(format!("the filters could not be read: {}", clean_line(&out.stderr, 200))) };
+    }
+    let mut lfs = false;
+    for line in out.stdout.lines().filter(|l| !l.trim().is_empty()) {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        let name = key.strip_prefix("filter.").and_then(|k| k.rsplit_once('.')).map_or("", |(n, _)| n);
+        if name == "lfs" && value.trim_start().starts_with("git-lfs ") {
+            lfs = true;
+            continue;
+        }
+        return Err(format!("the repository configures the filter program {}: a checkout and a commit would run it, so KAgent makes no worktree", clean_line(key, 120)));
+    }
+    Ok(lfs)
 }
 
 /// Make the worktree of task `n` on a new branch from `base` (a commit id). An existing one of the same names (the daemon stopped
@@ -120,12 +167,13 @@ pub fn create_in(project: &str, run: &str, n: u32, base: &str, label: Option<&st
         return Err("the base is not a commit id".into());
     }
     let git = Git::new(project);
+    home(Path::new(project))?;
+    filters(&git)?;
     exclude_kagent(&git)?;
     let path_s = path.to_string_lossy().to_string();
     if path.join(".git").exists() && git.yes("rev-parse", &["--verify", &format!("refs/heads/{branch}")]) {
         return Ok((path_s, branch));
     }
-    std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
     git.ok("worktree", &["add", "-b", &branch, "--", &path_s, base])?;
     Ok((path_s, branch))
 }
@@ -145,6 +193,8 @@ pub fn clean_line(text: &str, max: usize) -> String {
 /// when nothing changed. The subject has no task text.
 pub fn commit_round(path: &str, run: &str, n: u32, round: u32) -> Result<Option<String>, String> {
     let git = Git::new(path);
+    // `add` runs a clean filter: one a worker configured meanwhile is refused here too.
+    filters(&git)?;
     git.ok("add", &["--all"])?;
     if git.yes("diff", &["--cached", "--quiet"]) {
         return Ok(None);
