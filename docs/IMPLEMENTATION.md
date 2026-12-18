@@ -6734,3 +6734,29 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
   green, each with its guard taken out: the desktop checks (8 tests in `input_tests.rs`, `message.rs`, `terminal_x11.rs`), the worklog
   rules (3: names, shell lines, the shell tool), the MCP refusal, the owner check on every front, the server cap with the total seen, the
   elapsed cap on the long day, overlapping rows, the ids other rows hold, the browser redirect: each failed, then passed.
+
+### 2026-12-18 - K5 second security review (`specs/time-tracker.md` sections 13.2, 13.3, 13.7)
+- **Every key where it lands**: `input` runs one command per key combo and checks the active window right before each (X11 and Wayland), so
+  `alt+Tab Return` cannot switch to KAgent's window and press there; typed text is one command and cannot switch windows by itself.
+- **No input program through the shell**: `xdotool`, `ydotool`, `kdotool` with a click or key word, and `wtype`, `dotool`, `dotoolc`, are refused
+  by the `shell` tool on the parsed line (`safety::desk_input`); text typed by `terminal send` and `input type` is held to the same rules and to
+  the worklog rules. Not seen: a script, another program.
+- **Worklog writes**: the MCP rule is inverted (anything about worklogs or time entries that is not a read: `jira_log_time`, `add_time_entry`,
+  a generic `jira_worklog`) and checks the arguments too (a `worklog` key, a `/worklog` path); the tracker's own backend still writes. curl's
+  clustered short flags (`-sd`, `-sSd`, `-sXPOST`) are read letter by letter.
+- **Browser and page**: the page's real address is read before every action, not only after a load; every page answer carries
+  `Content-Security-Policy: frame-ancestors 'none'`.
+- **The confirm flag** is a set of open confirmations by the page's id, each lapsing on its own, closed only by its own id, taken from KAgent's
+  own `Origin` only; the page's Confirm lapses 110 s after the daemon's last answer. A row to log carries no worklog id; a day read that hit
+  the 1000-issue limit logs nothing; the owner's Jira id is never empty; the real-daemon test stops its daemon by process group.
+- Decisions (defaults taken): a read MCP tool is one whose first word, or the word after `jira`/`atlassian`/`tempo`/`confluence`, is get, list,
+  search, read or fetch; `terminal send` and `input type` also refuse input programs (the same bypass as the shell); an empty worklog author is
+  read and matches nobody (a removed user must not break the day's read); the frame header is checked by the server's own page test (the
+  real-daemon test has no `web/dist` in a clean checkout).
+- Not verified: a real X11 or Wayland session, a real browser framing or redirect, a real Jira, MCP server or `acli`; the page's 110 s lapse
+  is not run in a UI suite (it would wait two minutes).
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4397 passed, 0 failed; clippy the gate's way 14 findings, 14 known; `tsc -b`
+  clean; on a fresh `web/dist`: `test-time-log-web.py` 55 of 55, `test-time-web.py` 87 of 87, `test-tracker-web.py` 137 of 137,
+  `test-health-web.py` 93 of 93, `test-shell-web.py` 173 of 173, `test-window-web.py` 81 of 81. Red then green with each new guard taken out:
+  the combo check, the shell and typed-text rules (5 tests), the inverted MCP name rule and clustered curl flags (2), the MCP argument rule,
+  the browser pre-check (2), the frame header, the log row id, the issue limit, the empty owner id.
