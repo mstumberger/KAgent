@@ -72,11 +72,20 @@ pub fn argv(dir: &Path, pre: &[&str], sub: &str, args: &[&str]) -> Result<Vec<St
     Ok(v)
 }
 
-/// A `Command` for the call: `argv` with `program` in place of `git` (a test's fake), the environment cleaned.
-pub fn command_with(program: Option<&Path>, dir: &Path, pre: &[&str], sub: &str, args: &[&str]) -> Result<Command, String> {
+/// A `Command` for the call, the environment cleaned. `fake` is a test's stand-in for `git`: a shell script started as
+/// `/bin/sh <script>`, never executed itself (a script a parallel test's fork still holds open for writing cannot be executed:
+/// "Text file busy").
+pub fn command_with(fake: Option<&Path>, dir: &Path, pre: &[&str], sub: &str, args: &[&str]) -> Result<Command, String> {
     let argv = argv(dir, pre, sub, args)?;
     crate::footprint::note_spawn("git");
-    let mut cmd = Command::new(program.map_or_else(|| PathBuf::from(&argv[0]), Path::to_path_buf));
+    let mut cmd = match fake {
+        Some(script) => {
+            let mut c = Command::new("/bin/sh");
+            c.arg(script);
+            c
+        }
+        None => Command::new(PathBuf::from(&argv[0])),
+    };
     cmd.args(&argv[1..]).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
     for k in env_to_remove() {
         cmd.env_remove(k);

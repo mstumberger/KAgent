@@ -1,7 +1,6 @@
 //! The merge check (workflows.md section 20) in temporary repositories made here: clean and conflicting pairs, ancestors, the
 //! project's head, hostile file names, a merge driver and a filter that must not run, nothing changed, the limits, the cache.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -59,10 +58,10 @@ fn snapshot(dir: &Path) -> (String, String, String, Vec<u8>) {
     (git(dir, &["status", "--porcelain", "--untracked-files=all"]), git(dir, &["for-each-ref", "--format=%(objectname) %(refname)"]), std::fs::read_to_string(dir.join(".git/HEAD")).unwrap(), std::fs::read(dir.join(".git/index")).unwrap())
 }
 
+/// A fake git: a shell script KAgent's git function starts as `/bin/sh <script>`, never executed itself (no "Text file busy").
 fn fake(dir: &Path, body: &str) -> PathBuf {
     let path = dir.join("fake-git");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(&path, format!("{body}\n")).unwrap();
     path
 }
 

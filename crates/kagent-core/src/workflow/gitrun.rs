@@ -26,7 +26,8 @@ pub struct Git {
     dir: PathBuf,
     identity: bool,
     timeout: Duration,
-    /// A fake git (a script) in tests of the time limit and of an old git; never `PATH`, which other tests share.
+    /// A fake git (a shell script, started as `/bin/sh <script>`) in tests of the time limit and of an old git; never `PATH`, which
+    /// other tests share.
     #[cfg(test)]
     program: Option<PathBuf>,
 }
@@ -346,15 +347,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let fake = dir.path().join("git");
         let mark = dir.path().join("ran");
-        std::fs::write(&fake, format!("#!/bin/sh\ntouch '{}'\n", mark.display())).unwrap();
-        let mut perm = std::fs::metadata(&fake).unwrap().permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
-        std::fs::set_permissions(&fake, perm).unwrap();
+        std::fs::write(&fake, format!("touch '{}'\n", mark.display())).unwrap();
         let git = Git::new(dir.path()).with_program(&fake);
         assert!(git.run("merge-tree", &["--write-tree", "main", "other"]).is_err());
         assert!(!mark.exists());
         assert!(git.run("merge-tree", &["--write-tree", "--name-only", "-z", "--no-messages", A, B]).is_ok_and(|o| o.success));
         assert!(mark.exists(), "the allowed form reaches the program");
+    }
+
+    #[test]
+    fn a_fake_git_is_read_by_the_shell_and_never_executed_itself() {
+        // Executing a script a parallel test's fork may still hold open for writing fails with "Text file busy" (ETXTBSY): the fake
+        // is started as `/bin/sh <script>`, so it needs no execute bit and is never executed.
+        let dir = tempfile::tempdir().unwrap();
+        let (fake, mark) = (dir.path().join("git"), dir.path().join("ran"));
+        std::fs::write(&fake, format!("echo \"$*\" > '{}'\n", mark.display())).unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+        let out = Git::new(dir.path()).with_program(&fake).run("status", &[]).unwrap();
+        assert!(out.success, "{out:?}");
+        assert!(std::fs::read_to_string(&mark).unwrap().contains(" status"), "the arguments reach the script");
     }
 
     #[test]
