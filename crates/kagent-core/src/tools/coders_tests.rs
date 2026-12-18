@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use super::*;
 use crate::agent::children::{CoderJob, CoderLauncher, CoderProfile, CoderTool};
 
-struct Launcher;
+/// The launcher of the tests; `.0` is `coders.worktree`.
+struct Launcher(bool);
 
 impl CoderLauncher for Launcher {
     fn profiles(&self) -> Vec<CoderProfile> {
@@ -14,6 +15,9 @@ impl CoderLauncher for Launcher {
     }
     fn default_profile(&self) -> String {
         "claude-edit".into()
+    }
+    fn worktree_default(&self) -> bool {
+        self.0
     }
     fn resolve_project(&self, _: &str, _: Option<&Path>) -> Result<PathBuf, String> {
         Err("not used".into())
@@ -32,7 +36,7 @@ impl CoderLauncher for Launcher {
 
 fn assess(input: Value) -> CallAssessment {
     let tool = CoderRun::new(AgentAccess::default());
-    assess_call(tool.contract(), Some(&Launcher), &input, None)
+    assess_call(tool.contract(), Some(&Launcher(false)), &input, None)
 }
 
 #[test]
@@ -64,7 +68,7 @@ fn a_folder_outside_the_projects_and_a_destructive_job_ask_in_every_mode() {
 
 #[test]
 fn a_plan_run_says_that_the_edit_profile_of_the_same_tool_carries_the_plan_out() {
-    let profiles = Launcher.profiles();
+    let profiles = Launcher(false).profiles();
     let next = next_step(&profiles[0]).expect("a plan profile");
     assert!(next.contains("changes nothing") && next.contains("claude-edit") && next.contains("`known`") && next.contains("not you"), "{next}");
     assert!(next_step(&profiles[1]).is_none(), "an edit run has no next step");
@@ -76,7 +80,7 @@ fn a_research_run_reads_this_machine_asks_first_and_says_where_its_reads_go() {
     assert!((a.ask_first, a.research, a.always_ask, a.destructive) == (true, true, false, false), "{a:?}");
     assert_eq!((a.risk, a.rule_key.as_str()), (Risk::Low, "coder_run claude-research this machine"));
     assert!(a.summary.contains("this machine") && a.summary.ends_with(RESEARCH_CARD) && RESEARCH_CARD.contains("goes to Anthropic"), "{}", a.summary);
-    let next = next_step(&Launcher.profiles()[3]).unwrap();
+    let next = next_step(&Launcher(false).profiles()[3]).unwrap();
     assert!(next.contains("changes nothing") && next.contains("your own tools") && next.contains("never by Claude Code"), "{next}");
     assert!(DESCRIPTION.contains("claude-research") && DESCRIPTION.contains("this computer"), "{DESCRIPTION}");
 }
@@ -102,4 +106,52 @@ fn without_a_launcher_the_call_still_assesses_as_the_highest_bar() {
     let tool = CoderRun::new(AgentAccess::default());
     let a = assess_call(tool.contract(), None, &json!({"description": "d", "prompt": "p"}), None);
     assert!(a.always_ask && a.ask_first && a.risk == Risk::High);
+}
+
+#[test]
+fn the_worktree_of_the_call_and_the_setting_decide_the_isolation() {
+    // coders.md section 8.1: the call decides, else the owner's setting (the core keeps plan, research and resume in the folder).
+    for (call, setting, want) in [
+        (Some(true), true, CoderIsolation::Required),
+        (Some(true), false, CoderIsolation::Required),
+        (Some(false), true, CoderIsolation::None),
+        (Some(false), false, CoderIsolation::None),
+        (None, true, CoderIsolation::IfRepo),
+        (None, false, CoderIsolation::None),
+    ] {
+        assert_eq!(isolation_for(call, setting), want, "{call:?} {setting}");
+    }
+}
+
+#[test]
+fn a_run_outside_a_worktree_while_the_setting_is_on_is_asked_for_by_name() {
+    // Security review 2026-12-18: the model turning the worktree off is said on the card and is not covered by the ordinary rule.
+    let tool = CoderRun::new(AgentAccess::default());
+    let rule = crate::permission::AllowRule { tool: "coder_run".into(), prefix: "coder_run claude-edit app".into() };
+    let engine = crate::permission::PermissionEngine::new(crate::permission::PermissionMode::Ask, vec![rule]);
+    let decide = |a: &CallAssessment| engine.evaluate_from("s", "coder_run", a, crate::permission::Origin::Chat);
+    let call = |worktree: Option<bool>, setting: bool, extra: Value| {
+        let mut input = json!({"description": "d", "prompt": "add a test", "project": "app", "profile": "claude-edit"});
+        if let Some(w) = worktree {
+            input["worktree"] = json!(w);
+        }
+        for (k, v) in extra.as_object().unwrap() {
+            input[k] = v.clone();
+        }
+        assess_call(tool.contract(), Some(&Launcher(setting)), &input, None)
+    };
+    let in_place = call(Some(false), true, json!({}));
+    assert!(in_place.summary.contains("in your own checkout, no worktree"), "{}", in_place.summary);
+    assert_eq!(in_place.rule_key, "coder_run in-place claude-edit app");
+    assert!(matches!(decide(&in_place), crate::permission::Decision::Ask { .. }), "the ordinary Always does not cover it");
+    for (worktree, setting) in [(None, true), (Some(true), true), (None, false), (Some(false), false), (Some(true), false)] {
+        let a = call(worktree, setting, json!({}));
+        assert!(!a.summary.contains("own checkout") && a.rule_key == "coder_run claude-edit app", "{worktree:?} {setting}: {a:?}");
+        assert!(matches!(decide(&a), crate::permission::Decision::Allow { .. }), "{worktree:?} {setting}");
+    }
+    // A plan run, a research run and a resume are in their folder whatever the call says: nothing to name.
+    for extra in [json!({"profile": "claude-plan"}), json!({"profile": "claude-research", "project": null}), json!({"resume": "0199a213-81c0-7800-8aa1-bbab2a035a53"})] {
+        let a = call(Some(false), true, extra.clone());
+        assert!(!a.summary.contains("own checkout") && !a.rule_key.contains("in-place"), "{extra}: {a:?}");
+    }
 }

@@ -102,6 +102,9 @@ struct RunArgs {
     worktree: Option<bool>,
 }
 
+/// The card of an edit run that leaves the worktree out while the setting is on.
+const IN_PLACE_CARD: &str = " - in your own checkout, no worktree";
+
 /// The assessment of a call (coders.md section 4). Every run asks the first time in a conversation (the tool sees the folder),
 /// and always from voice and from an outside agent; one that skips the tool's own checks, or whose profile is not known, always
 /// asks with a high risk; a folder that is not a project, or a job that reads like a destructive command, needs the explicit
@@ -139,7 +142,15 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
         (Some(wanted), None) => summary.push_str(&format!(" - resumes {} in folder unknown", if is_session_prefix(wanted) { wanted } else { "an id that is not valid" })),
         _ => {}
     }
-    let mut a = CallAssessment::from_contract(contract, summary, format!("coder_run {name} {project}"));
+    // `worktree: false` on an edit run while `coders.worktree` is on turns the owner's protection off (coders.md section 8.1): said on
+    // the card, and a key of its own that the ordinary rule (a prefix) does not cover.
+    let writes = profile.as_ref().is_some_and(|p| p.mode == CoderMode::Edit);
+    let in_place = writes && resume.is_none() && input.get("worktree").and_then(Value::as_bool) == Some(false) && launcher.is_some_and(|l| l.worktree_default());
+    if in_place {
+        summary.push_str(IN_PLACE_CARD);
+    }
+    let key = if in_place { format!("coder_run in-place {name} {project}") } else { format!("coder_run {name} {project}") };
+    let mut a = CallAssessment::from_contract(contract, summary, key);
     a.ask_first = true;
     match profile {
         Some(p) if !p.skip_permissions => {
@@ -282,12 +293,7 @@ impl Tool for CoderRun {
             }
         };
         // coders.md section 8.1: the call decides, else the owner's setting; the core keeps a plan, research or resumed run in its folder.
-        let isolation = match args.worktree {
-            Some(true) => CoderIsolation::Required,
-            Some(false) => CoderIsolation::None,
-            None if launcher.worktree_default() => CoderIsolation::IfRepo,
-            None => CoderIsolation::None,
-        };
+        let isolation = isolation_for(args.worktree, launcher.worktree_default());
         let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile: profile.clone(), project, model: None, resume, isolation };
         let started = match agent.start_coder(request).await {
             Ok(view) => view,
@@ -313,6 +319,16 @@ impl Tool for CoderRun {
             out["next"] = Value::String(next);
         }
         Ok(ToolOutput::json(&out))
+    }
+}
+
+/// The isolation a call asks for: `worktree` on the call, else `coders.worktree` (coders.md section 8.1).
+pub fn isolation_for(worktree: Option<bool>, setting: bool) -> CoderIsolation {
+    match worktree {
+        Some(true) => CoderIsolation::Required,
+        Some(false) => CoderIsolation::None,
+        None if setting => CoderIsolation::IfRepo,
+        None => CoderIsolation::None,
     }
 }
 
