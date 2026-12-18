@@ -86,7 +86,8 @@ fn check(messages: &[Message]) -> Counts {
                 c.vague_repeat += 1;
                 c.vague_then_status_tool += usize::from(tools.iter().any(|t| is_status_summary(&t.name, &t.input)));
             }
-            None => {}
+            // `judge` reads words only; `Stopped` comes from a pause after the owner's Stop (agent-loop.md H.2a), never from it.
+            Some(Unasked::Stopped) | None => {}
         }
         c.acknowledgements += usize::from(ack);
         c.vague += usize::from(vague);
