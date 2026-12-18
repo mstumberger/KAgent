@@ -581,7 +581,7 @@ The main window has the system frame (KWin), so the page's own title bar is gone
 amendments above where they differ.
 
 - The sidebar starts with a top bar (`.sb-bar`): the sidebar toggle (`#sidebar-toggle`), Back and Forward
-  (`#nav-back`, `#nav-forward`), and in the app window Shrink to widget and Hide to tray at its end (`.sb-win`).
+  (`#nav-back`, `#nav-forward`), and and nothing else (since 2026-12-18 the window buttons are at the window's top right, `shell.md` section 10.13).
   Under it a status row (`.sb-status`) shows Stop all, the screen watch chip, the time tracker chip and the voice chip
   while they have something to show. In the rail both are a column of icon buttons with an `aria-label` and a `title`.
 - Below 900 px the sidebar is the rail (it was nothing): the toggle opens the drawer beside it (`left: 48px`, over the
@@ -682,3 +682,8 @@ Other folders and This machine show every session as before. A closed row shows 
 session like a folder section does (`PUT .../project`).
 
 **Hide** sets `hidden: true` in `projects.json`. Unhide is on Settings -> Projects (`ui-settings.md` section 24).
+
+### Amendment 2026-12-18: no window buttons in the sidebar
+
+`.sb-win` (Shrink to widget, Hide to tray) is removed from the sidebar's top bar, expanded and rail. The buttons are the window buttons group at the
+top right of the window (`shell.md` section 10.13); Hide to tray is Close window. The top bar keeps the toggle, Back and Forward.
