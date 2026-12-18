@@ -12,12 +12,16 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-use super::exec::exec;
-use super::focus::activate_chain;
+use std::sync::Arc;
+
+use super::focus::{activate_chain, regex_escape};
+use crate::platform::own_window::{self, Desk, Landing, RealDesk, Session};
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
 pub struct MessageTool {
     contract: ToolContract,
+    /// The desktop it types into (a fake in tests); KAgent's own window is never typed into (time-tracker.md section 13.7.1).
+    desk: Arc<dyn Desk>,
 }
 
 impl MessageTool {
@@ -33,7 +37,12 @@ impl MessageTool {
                 }}),
             )
             .mutating(SideEffect::System, Risk::Medium),
+            desk: Arc::new(RealDesk),
         }
+    }
+
+    pub fn with_desk(desk: Arc<dyn Desk>) -> Self {
+        Self { desk, ..Self::new() }
     }
 }
 
@@ -143,10 +152,11 @@ impl Tool for MessageTool {
         CallAssessment::from_contract(&self.contract, summary, format!("message {app}"))
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
-        if crate::platform::wayland() {
+        let desk = self.desk.as_ref();
+        if desk.session() == Session::Wayland {
             return Ok(ToolOutput::error("message needs X11 (xdotool); on Wayland use windows activate + input"));
         }
-        if super::xdg::which("xdotool").is_none() {
+        if !desk.has("xdotool") {
             return Ok(ToolOutput::error(format!("xdotool is not installed: {}", crate::platform::install_cmd("xdotool"))));
         }
         let app = input.get("app").and_then(Value::as_str).unwrap_or("");
@@ -161,19 +171,8 @@ impl Tool for MessageTool {
                 return Ok(refused);
             }
         }
-        let mut r = exec(&ctx, &argv[0]).run().await?;
-        for cmd in argv.iter().skip(1) {
-            if !r.success() {
-                break;
-            }
-            r = exec(&ctx, cmd).run().await?;
-        }
-        if !r.success() {
-            return Ok(ToolOutput::error(if r.stdout.trim().is_empty() && r.stderr.trim().is_empty() {
-                format!("no window titled like '{app}' (is the chat open? windows list shows titles)")
-            } else {
-                r.render()
-            }));
+        if let Some(out) = type_checked(desk, &ctx, app, &argv).await? {
+            return Ok(out);
         }
         if send {
             forget_typed(&ctx.session_id);
@@ -186,6 +185,38 @@ impl Tool for MessageTool {
             (false, true) => format!("sent to {app}: \"{text}\""),
         }))
     }
+}
+
+/// Runs the commands of `message_argv`: the chat's window is found first and checked, activated by its id, the active window checked again,
+/// then the text is typed and Enter pressed (checked once more). `Some`: what to answer instead of the success.
+async fn type_checked(desk: &dyn Desk, ctx: &ToolContext, app: &str, argv: &[Vec<String>]) -> anyhow::Result<Option<ToolOutput>> {
+    let not_found = || ToolOutput::error(format!("no window titled like '{app}' (is the chat open? windows list shows titles)"));
+    let id = match desk.search(ctx, &["--name".into(), regex_escape(app.trim())], false).await {
+        Ok(Some(id)) => id,
+        Ok(None) => return Ok(Some(not_found())),
+        Err(e) => return Ok(Some(ToolOutput::error(e))),
+    };
+    if let Some(why) = own_window::check(desk, ctx, Landing::Window(id.clone())).await {
+        return Ok(Some(ToolOutput::error(why)));
+    }
+    // The first command is `xdotool <the search chain> sleep 0.3 [type ...]`: the chain is replaced by the activation of the id.
+    let chain = activate_chain(app).len();
+    let steps: Vec<Vec<String>> = std::iter::once(vec!["xdotool".to_string(), "windowactivate".into(), "--sync".into(), id])
+        .chain(std::iter::once(std::iter::once("xdotool".to_string()).chain(argv[0][1 + chain..].iter().cloned()).collect()))
+        .chain(argv[1..].iter().cloned())
+        .collect();
+    for (i, cmd) in steps.iter().enumerate() {
+        if i > 0 {
+            if let Some(why) = own_window::check(desk, ctx, Landing::Active).await {
+                return Ok(Some(ToolOutput::error(why)));
+            }
+        }
+        let r = desk.run(ctx, cmd).await?;
+        if !r.success() {
+            return Ok(Some(if r.stdout.trim().is_empty() && r.stderr.trim().is_empty() { not_found() } else { ToolOutput::error(r.render()) }));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -206,6 +237,30 @@ mod tests {
         let t = MessageTool::new();
         assert!(t.assess(&json!({"app":"Signal","text":"hi","send":true})).summary.contains("SEND \"hi\""));
         assert_eq!(t.assess(&json!({"app":"Signal","text":"x"})).rule_key, "message Signal");
+    }
+
+    /// time-tracker.md section 13.7.1: the message tool never types into KAgent's own window.
+    #[tokio::test]
+    async fn no_message_is_typed_into_kagents_own_window() {
+        use crate::platform::own_window::fake::{FakeDesk, OTHER, OWN};
+        use crate::platform::own_window::REFUSED;
+        let ctx = || ToolContext::standalone(std::time::Duration::from_secs(5), 16_000);
+        let d = Arc::new(FakeDesk::x11().find(&["--name", "KAgent"], &[OWN]));
+        let out = MessageTool::with_desk(d.clone()).call(json!({"app": "KAgent", "text": "y"}), ctx()).await.unwrap();
+        assert!(out.is_error && out.content.contains(REFUSED), "{}", out.content);
+        assert!(d.ran().is_empty(), "{:?}", d.ran());
+        // The chat's window was activated, but KAgent's stayed active: nothing is typed.
+        let mut d = FakeDesk::x11().find(&["--name", "Signal"], &[OTHER]);
+        d.active = Some(OWN.into());
+        let d = Arc::new(d);
+        let out = MessageTool::with_desk(d.clone()).call(json!({"app": "Signal", "text": "hi"}), ctx()).await.unwrap();
+        assert!(out.is_error && out.content.contains(REFUSED), "{}", out.content);
+        assert!(d.inputs().is_empty(), "{:?}", d.ran());
+        // Another window: activated by its id, then typed.
+        let d = Arc::new(FakeDesk::x11().find(&["--name", "Signal"], &[OTHER]));
+        let out = MessageTool::with_desk(d.clone()).call(json!({"app": "Signal", "text": "hi"}), ctx()).await.unwrap();
+        assert!(!out.is_error, "{}", out.content);
+        assert_eq!(d.ran(), vec![vec!["xdotool", "windowactivate", "--sync", OTHER], vec!["xdotool", "sleep", "0.3", "type", "--delay", "8", "--", "hi"]]);
     }
 
     /// agent-loop.md A.3: `send` needs an owner turn between the typing and the send.

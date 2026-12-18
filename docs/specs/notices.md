@@ -124,3 +124,9 @@ summary.
   without; Deny denies that card once through the card route and only it; a Deny for another id, a repeated Deny and a Deny after the card
   was answered do nothing; Open opens the window and answers nothing; no button is "allow"; the notice is closed when the card is answered;
   a signal of another sender presses nothing and a new owner's ids are forgotten; a server that never answers gets the plain notice.
+
+## 8. A button that opens a view (v0.0.3, 2026-12-18; the time tracker's review, `time-tracker.md` section 13.6)
+
+A button (`action` or one of `actions`) whose `path` is not under `/api/` is a place of the window, not a request: pressing it opens that view
+(`/time` opens the Time view) and, when `body.open` is text, the item of the view it names (the Time view opens that day, `YYYY-MM-DD`). Nothing is
+posted, and the toast closes. A path that names no view does nothing.

@@ -82,6 +82,8 @@ for line in sys.stdin:
             text = "slept"
         elif name == "big":
             text = "y" * 300000
+        elif name == "addWorklogToJiraIssue":
+            text = "worklog 10001 added to " + str(args.get("issueIdOrKey"))
         elif name == "err":
             send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": "it failed"}], "isError": True}})
             continue

@@ -1,5 +1,5 @@
-//! Which backend is in use, and the credential (time-tracker.md sections 12.2 and 12.3). The hub gives out a `Reader` (reads only); the
-//! write primitives never leave the backend it builds. The credential is held in memory as long as it is used and kept in the keyring slot
+//! Which backend is in use, and the credential (time-tracker.md sections 12.2 and 12.3). The hub gives out a `Reader` (reads only) and, for
+//! the owner's log route alone, a `Logbook` (section 13.2); the backend it builds never leaves it. The credential is held in memory as long as it is used and kept in the keyring slot
 //! `jira` with the origin it was entered for: an address of another origin finds no credential and nothing is sent.
 
 use std::sync::{Arc, Mutex, RwLock};
@@ -13,7 +13,8 @@ use super::mcp::{Call, Fail, McpJira};
 use super::rest::Rest;
 use super::shape::Kind;
 use super::time::{LocalZone, Zone};
-use super::{Clock, JiraError, RealClock, Reader};
+use super::logbook::Logbook;
+use super::{Backend, Clock, JiraError, RealClock, Reader};
 use crate::secrets::TokenStore;
 use crate::tracker::evidence::sys::Sys;
 
@@ -56,6 +57,9 @@ pub fn origin_of(address: &str) -> String {
     reqwest::Url::parse(address).map(|u| u.origin().ascii_serialization()).unwrap_or_default()
 }
 
+/// The backend built for one configuration (its key), and the reader over it. Private: the backend never leaves the hub.
+type Cached = (String, Arc<dyn Backend>, Arc<Reader>);
+
 pub struct Hub {
     store: TokenStore,
     dir: RwLock<Option<Arc<dyn McpDir>>>,
@@ -64,7 +68,7 @@ pub struct Hub {
     zone: Arc<dyn Zone>,
     /// The stored secret (origin and token) once read, `Some(None)` when there is none.
     secret: Mutex<Option<Option<(String, String)>>>,
-    cached: Mutex<Option<(String, Arc<Reader>)>>,
+    cached: Mutex<Option<Cached>>,
     last: Mutex<Option<Value>>,
 }
 
@@ -166,17 +170,17 @@ impl Hub {
         }
     }
 
-    /// The reader of the backend in use; `NotConfigured` when there is none (nothing is asked of anyone then).
-    pub async fn reader(&self, cfg: &JiraSection) -> Result<Arc<Reader>, JiraError> {
+    /// The backend in use and its reader, built once per settings; `NotConfigured` when there is none (nothing is asked of anyone then).
+    async fn built(&self, cfg: &JiraSection) -> Result<(Arc<dyn Backend>, Arc<Reader>), JiraError> {
         let (chosen, _, _) = self.choice(cfg).await;
         let Some(name) = chosen else { return Err(JiraError::NotConfigured) };
         let key = format!("{name}|{}|{}|{}|{}|{}", cfg.kind, cfg.address, cfg.email, cfg.mcp_server, cfg.allow_local);
-        if let Some((k, r)) = self.cached.lock().unwrap().clone() {
+        if let Some((k, b, r)) = self.cached.lock().unwrap().clone() {
             if k == key {
-                return Ok(r);
+                return Ok((b, r));
             }
         }
-        let backend: Arc<dyn super::Backend> = match name {
+        let backend: Arc<dyn Backend> = match name {
             "mcp" => Arc::new(McpJira::new(self.dir.read().unwrap().as_ref().ok_or(JiraError::NotConfigured)?.caller(&cfg.mcp_server), self.clock.clone(), self.zone.clone())),
             "acli" => Arc::new(Acli::new(Arc::new(SysRunner(self.sys.read().unwrap().clone())), self.clock.clone(), self.zone.clone())),
             _ => {
@@ -186,9 +190,34 @@ impl Hub {
                 Arc::new(Rest::new(kind, url, &cfg.email, &token, self.clock.clone(), self.zone.clone())?)
             }
         };
-        let reader = Arc::new(Reader::new(backend, self.zone.clone()));
-        *self.cached.lock().unwrap() = Some((key, reader.clone()));
-        Ok(reader)
+        let reader = Arc::new(Reader::new(backend.clone(), self.zone.clone()));
+        *self.cached.lock().unwrap() = Some((key, backend.clone(), reader.clone()));
+        Ok((backend, reader))
+    }
+
+    /// The reader of the backend in use.
+    pub async fn reader(&self, cfg: &JiraSection) -> Result<Arc<Reader>, JiraError> {
+        Ok(self.built(cfg).await?.1)
+    }
+
+    /// The writes, for the owner's log route only (time-tracker.md section 13.2; a test reads the sources for every caller).
+    pub async fn logbook(&self, cfg: &JiraSection) -> Result<Logbook, JiraError> {
+        Ok(Logbook::new(self.built(cfg).await?.0))
+    }
+
+    /// Where a write goes, in words (section 13.4): the origin of the REST address, the MCP server, acli; empty when nothing is connected.
+    pub async fn site(&self, cfg: &JiraSection) -> String {
+        match self.choice(cfg).await.0 {
+            Some("mcp") => format!("MCP server {}", cfg.mcp_server),
+            Some("acli") => "acli (its own login)".into(),
+            Some(_) => origin_of(&cfg.address),
+            None => String::new(),
+        }
+    }
+
+    /// The zone the backends write starts in.
+    pub fn zone(&self) -> Arc<dyn Zone> {
+        self.zone.clone()
     }
 
     /// The Test button: who am I, and nothing else.
@@ -213,6 +242,7 @@ impl Hub {
             (Some(_), Some(l)) if l["ok"] == false => l["state"].as_str().unwrap_or("unavailable").to_string(),
             _ => "ready".to_string(),
         };
-        json!({"backend": {"chosen": chosen, "why": why, "available": available, "setting": cfg.backend}, "kind": cfg.kind, "address": cfg.address, "email": cfg.email, "mcpServer": cfg.mcp_server, "hasCredential": has, "state": state, "lastTest": last})
+        let site = self.site(cfg).await;
+        json!({"backend": {"chosen": chosen, "why": why, "available": available, "setting": cfg.backend}, "site": site, "kind": cfg.kind, "address": cfg.address, "email": cfg.email, "mcpServer": cfg.mcp_server, "hasCredential": has, "state": state, "lastTest": last})
     }
 }

@@ -110,7 +110,7 @@ async fn a_wrong_token_is_refused_and_the_words_never_hold_a_credential() {
 }
 
 fn section(address: &str, kind: &str) -> JiraSection {
-    JiraSection { backend: "auto".into(), kind: kind.into(), address: address.into(), email: EMAIL.into(), mcp_server: String::new(), allow_local: true }
+    JiraSection { backend: "auto".into(), kind: kind.into(), address: address.into(), email: EMAIL.into(), mcp_server: String::new(), allow_local: true, ..Default::default() }
 }
 
 fn hub(dir: &tempfile::TempDir, mcp: Option<Arc<dyn McpDir>>, acli: bool) -> Hub {

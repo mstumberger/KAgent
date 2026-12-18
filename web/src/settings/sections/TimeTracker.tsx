@@ -11,6 +11,7 @@ import { Hours, Scope } from "../tracker/Scope";
 import Breaks from "../tracker/Breaks";
 import Evidence from "../tracker/Evidence";
 import Jira from "../tracker/Jira";
+import Logging from "../tracker/Logging";
 import { Current, Switching } from "../tracker/Tickets";
 import Today from "../tracker/Today";
 import "../tracker/tracker.css";
@@ -139,6 +140,7 @@ export default function TimeTracker({ title, description }: SectionProps) {
       <Breaks />
       <Evidence />
       <Jira />
+      <Logging />
       <Data />
       <Today />
     </SectionPage>

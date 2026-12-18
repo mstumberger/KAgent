@@ -51,6 +51,17 @@ impl TRig {
         }
     }
 
+    /// The notices sent since the last look, whole.
+    pub fn notice_events(&mut self) -> Vec<AgentEvent> {
+        let mut out = Vec::new();
+        while let Ok(ev) = self.rx.try_recv() {
+            if matches!(ev, AgentEvent::Notice { .. }) {
+                out.push(ev);
+            }
+        }
+        out
+    }
+
     pub fn notices(&mut self) -> Vec<(String, Vec<String>, Option<u64>)> {
         let mut out = Vec::new();
         while let Ok(ev) = self.rx.try_recv() {

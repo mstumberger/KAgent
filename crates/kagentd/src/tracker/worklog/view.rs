@@ -55,6 +55,8 @@ impl Tracker {
             "slotMin": cfg.worklog.slot_min,
             "workDay": cfg.work_days.contains(&weekday),
             "trackerOn": cfg.enabled,
+            "logging": cfg.jira.logging,
+            "dayCapSeconds": i64::from(cfg.jira.day_cap_min) * 60,
         }))
     }
 

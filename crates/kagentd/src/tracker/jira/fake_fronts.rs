@@ -44,6 +44,9 @@ impl Call for FakeMcp {
             "addWorklogToJiraIssue" | "updateJiraWorklog" if m.has_issue(key) => {
                 let id = args["worklogId"].as_str().and_then(|i| i.parse().ok());
                 let w = m.write(key, id, args["started"].as_str().unwrap_or(""), args["timeSpentSeconds"].as_i64().unwrap_or(0), args["commentBody"].as_str().unwrap_or("")).ok_or_else(nf)?;
+                if id.is_none() && m.lost() {
+                    return Err(Fail::Down("the request timed out".into()));
+                }
                 m.worklog_json(&w, Kind::Cloud)
             }
             "deleteJiraWorklog" if m.has_issue(key) => {
@@ -57,7 +60,12 @@ impl Call for FakeMcp {
 
 pub struct FakeAcli(pub Shared);
 
+/// A flag's value, written `--name value` or `--name=value`.
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    let eq = format!("{name}=");
+    if let Some(v) = args.iter().find_map(|a| a.strip_prefix(eq.as_str())) {
+        return Some(v);
+    }
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
 }
 
@@ -87,6 +95,9 @@ impl Runner for FakeAcli {
             }
             ["jira", "workitem", "worklog", "add", key, ..] => {
                 let w = m.write(key, None, flag(args, "--started").unwrap_or(""), flag(args, "--time-spent-seconds").and_then(|s| s.parse().ok()).unwrap_or(0), flag(args, "--comment").unwrap_or("")).ok_or_else(nf)?;
+                if m.lost() {
+                    return Err(RunFail::Timeout);
+                }
                 m.worklog_json(&w, Kind::Cloud)
             }
             ["jira", "workitem", "worklog", "update", key, id, ..] => {

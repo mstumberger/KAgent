@@ -78,12 +78,18 @@ pub(crate) fn page_cache_control(path: &str) -> Option<&'static str> {
     Some(if path.starts_with("/assets/") { "public, max-age=31536000, immutable" } else { "no-cache" })
 }
 
+/// KAgent's pages are never inside another page's frame: a page that frames KAgent's could lay its own content over a button of it
+/// (time-tracker.md section 13.7). The window, the widget and the browser show it as the top page; a widget of the page is a `srcdoc` frame,
+/// which `frame-ancestors` does not govern.
+pub(crate) const NO_FRAMING: &str = "frame-ancestors 'none'";
+
 async fn page_cache(req: Request, next: Next) -> Response {
     let rule = page_cache_control(req.uri().path());
     let mut res = next.run(req).await;
     if let Some(rule) = rule {
         res.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static(rule));
     }
+    res.headers_mut().insert(axum::http::header::CONTENT_SECURITY_POLICY, axum::http::HeaderValue::from_static(NO_FRAMING));
     res
 }
 
@@ -383,6 +389,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/time/evidence", get(crate::tracker::evidence::http::get).delete(crate::tracker::evidence::http::delete))
         .route("/time/evidence/collect", post(crate::tracker::evidence::http::collect))
         .route("/time/day", get(crate::tracker::worklog::http::get_day).put(crate::tracker::worklog::http::put_day))
+        // The one route that writes to Jira: the owner's click on the Time view (time-tracker.md section 13).
+        .route("/time/day/{date}/log", post(crate::tracker::worklog::log_http::post))
+        // The page's confirmation of the review is open: the desktop tools refuse a click they cannot place (section 13.7.1).
+        .route("/time/review/confirm", post(crate::tracker::worklog::review_http::confirm))
         .route("/time/month", get(crate::tracker::worklog::http::get_month))
         .route("/time/jira", get(crate::tracker::worklog::http::get_jira))
         .route("/time/jira/credential", put(crate::tracker::worklog::http::put_credential).delete(crate::tracker::worklog::http::delete_credential))
@@ -569,6 +579,7 @@ mod web_tests {
             let res = reqwest::get(format!("{url}{path}")).await.unwrap();
             assert_eq!(res.status(), 200, "{path}");
             assert_eq!(res.headers()["cache-control"], "no-cache", "{path}");
+            assert_eq!(res.headers()["content-security-policy"], "frame-ancestors 'none'", "{path}: no other page frames KAgent's");
             assert!(res.text().await.unwrap().contains("<title>KAgent</title>"), "{path}");
         }
         let ok = reqwest::get(format!("{url}/api/state")).await.unwrap();

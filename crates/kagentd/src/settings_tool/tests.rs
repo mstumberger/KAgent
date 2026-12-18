@@ -415,6 +415,30 @@ async fn the_agent_cannot_switch_the_tracker_on_or_read_it() {
     }
 }
 
+/// time-tracker.md section 13.1: the switch that lets the Time view write worklogs, its cap and the review time are the owner's alone.
+#[tokio::test]
+async fn the_agent_cannot_switch_logging_on() {
+    let h = host();
+    let t = tool(&h);
+    let changes = [
+        json!({"tracker.jira.logging": true}),
+        json!({"tracker.jira.dayCapMin": 1440}),
+        json!({"tracker.worklog.reviewAt": "09:00"}),
+        json!({"tracker.jira": {"logging": true}}),
+        json!({"tracker": {"jira": {"logging": true}}}),
+    ];
+    for change in changes {
+        let out = run(&t, json!({"action": "set", "changes": change})).await;
+        assert!(out.is_error && out.content.contains("screen only"), "{change}: {}", out.content);
+    }
+    for key in ["tracker.jira.logging", "tracker.jira.dayCapMin", "tracker.worklog.reviewAt"] {
+        assert!(keys::is_protected(key), "{key}");
+        let one = run(&t, json!({"action": "get", "key": key})).await;
+        assert!(one.is_error && one.content.contains("screen only"), "{key}: {}", one.content);
+    }
+    assert!(!h.settings().tracker_config().jira.logging, "it stayed off");
+}
+
 #[tokio::test]
 async fn the_agent_cannot_choose_the_folder_models_are_written_to() {
     let h = host();
