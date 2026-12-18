@@ -89,12 +89,13 @@ async def push_checks(env, results, theme, cfg):
     results[f"{t}: a commit subject is text, never markup"] = HOSTILE in card and await page.js("window.__pwned === undefined && document.querySelectorAll('.rn-pushes img').length === 0")
     results[f"{t}: a pushed entry has no buttons"] = await page.js("document.querySelector('.rn-push[data-push=T2]').dataset.state === 'pushed' && document.querySelectorAll('.rn-push[data-push=T2] button').length === 0")
     pr = await page.js("""(() => { const two = document.querySelector('.rn-push[data-push=T2] .rn-pull'), three = document.querySelector('.rn-push[data-push=T3] .rn-pull');
-        return {two: two.textContent, links: document.querySelectorAll('.rn-pushes a').length, three: three.textContent, cmd: (three.querySelector('pre') || {textContent: ''}).textContent, buttons: three.querySelectorAll('button').length}; })()""")
+        return {two: two.textContent, links: document.querySelectorAll('.rn-pushes a').length, three: three.textContent, cmd: (three.querySelector('.rn-stack-cmds') || {textContent: ''}).textContent, buttons: three.querySelectorAll('button').length}; })()""")
     results[f"{t}: an opened pull request shows its number, and a link that is not https stays text"] = "#7" in pr["two"] and "javascript:window.__pwned=1" in pr["two"] and pr["links"] == 0
     results[f"{t}: without a forge the pull request is the owner's command, quoted, with no button"] = pr["cmd"] == "gh pr create --base 'master' --head 'kagent/run_ffff1/t3'" and pr["buttons"] == 0 and "no forge is set up" in pr["three"]
     body = await page.js("(() => { const b = document.querySelector('.rn-push[data-push=T3] .rn-pull-body'); return b ? {text: b.textContent, imgs: b.querySelectorAll('img').length, scrolls: b.scrollHeight > b.clientHeight} : null; })()")
     results[f"{t}: the card shows the whole text that is sent, as text, scrollable"] = bool(body) and body["text"] == BODY and body["imgs"] == 0 and body["scrolls"]
     url = await page.js("(() => { const u = document.querySelector('.rn-push[data-push=T3] .rn-push-url'); return {text: u.textContent, title: u.title}; })()")
+    results[f"{t}: the push cards stay inside their column"] = await page.js("(() => { const s = document.querySelector('.rn-pushes'); return [...s.querySelectorAll('.rn-push-url, .rn-pull-body, .rn-stack-cmds')].every(el => el.getBoundingClientRect().right <= s.getBoundingClientRect().right + 1); })()")
     results[f"{t}: a long host and path is cut on the card, the whole one in its title"] = url["title"] == "github.com/" + LONG_PATH and len(url["text"]) <= 123 and url["text"].endswith("...")
     await page.shot(f"push-{theme}")
     await page.js("[...document.querySelectorAll('.rn-push[data-push=T1] button')].find(b => b.textContent === 'Push').click()")

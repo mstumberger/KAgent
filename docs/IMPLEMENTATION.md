@@ -4475,6 +4475,20 @@ compile there: their types did not exist).
   owner's list adds to it. No forge is built: the engine's forge is `None`.
 - **Not verified**: a real remote over ssh or https, a real forge, a real credential helper or ssh agent.
 
+### A-push security review (2026-12-18, `workflows.md` sections 30.6 to 30.10)
+
+- **Fixed**: (1, 2) a worker could add a hidden second address through `remotes/<name>` or `branches/<name>`, or point the remote to a
+  lookalike host: the run records `pushAddress` when it starts, the push goes to that literal URL, and the config must hold exactly one
+  `remote.<name>.url` with no old remote file and no remote section named like an address; (3) a waiting card is a standing confirmation
+  of the own-window guard (`own_window::add_standing`, asked from the runs' state); (4) an approval waits while another run of the project is
+  active; (5) the audit has `code`, never the reason's words; (6) the pull request card shows the body; (7) the command is quoted, a base
+  or head that is not a plain branch name is `refused`. Nits: more transports refused, `GIT_TRACE*` and `GIT_CURL_VERBOSE` removed from the
+  push, an ssh login that is not a plain name refused, `host/path` cut at 120 on the card.
+- **Decisions**: a `failed` card counts as waiting for the guard too (it has the Push button). The other-run check uses `is_active` (a
+  paused or parked run has no worker running). The remaining window between the check and the push (a program that rewrites how git runs
+  in that moment) is stated in 30.6 as narrowed, not closed.
+- **Not verified**: the guard on a real Wayland session, a real remote over ssh or https.
+
 ## F. Progress
 
 - [x] S0 compile drafts

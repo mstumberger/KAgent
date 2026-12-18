@@ -621,7 +621,8 @@ Spec: `workflows.md`.
   reference name; `protected` at most 20 patterns (`*` within one path component) added to the fixed `main`, `master`, `develop`,
   `release/*`, `trunk`. Unknown keys fail.
 - `run.json` has `pushes` (A-push, `workflows.md` section 30.8): one entry per task branch of a push step, with the card's facts, its state
-  and the sha KAgent last pushed (the lease of the next push). Never a URL's user part.
+  and the sha KAgent last pushed (the lease of the next push). Never a URL's user part. And `pushAddress` `{remote, url, urlHash}`: the push
+  address recorded when the run started (section 30.6), the one place it is kept; a URL with credentials never gets this far.
 - Session meta: the session of a run has `origin: "run"` (the workers are its children).
 
 ## 18. MCP servers, imported conversations (v0.0.3)

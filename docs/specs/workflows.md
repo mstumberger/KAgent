@@ -2929,9 +2929,12 @@ the owner's own page and `PUT /api/settings` refuse (`settings_tool/keys.rs`).
 - **A protected destination** is refused: equal to the remote's default branch (`rev-parse --abbrev-ref refs/remotes/<remote>/HEAD`,
   read locally; nothing is fetched to learn it), or matching a pattern of 30.3 (the whole name, or `*` patterns as said).
 - **The remote** is a name: 1 to 64 characters of letters, digits, `.`, `_`, `-`, not starting with `-` or `.`; never a URL or a path. It
-  must exist in the project (`remote get-url --push <name>` succeeds).
+  must exist in the project with exactly one `remote.<name>.url` in the config (and at most one `pushurl`, which only the owner's global or
+  system config may set), and the common git folder must have no `remotes/<name>` and no `branches/<name>` file (git reads addresses from
+  those too and pushes to every one).
 - **The URL** (`remote get-url --push <name>`, which applies the owner's rewrites) must be `https://host/path`, `ssh://[user@]host[:port]/path`
-  or `user@host:path` (scp form); `http`, `git`, `file`, `ext`, a local path and `<helper>::<address>` are refused. A URL with a password,
+  or `user@host:path` (scp form); `http`, `git`, `file`, `ext`, a local path and `<helper>::<address>` are refused. An ssh login must be a
+  plain name (letters, digits, `.`, `_`, `-`, not starting with `-`), and the host may not start with `-`. A URL with a password,
   or with a user in an https URL, is refused ("the remote URL holds credentials: KAgent does not push there") and its user part is never
   printed, stored or logged: everything shown is `host/path`, cleaned of control characters.
 
@@ -2944,11 +2947,24 @@ include, which a worker can write) refuses the push when its key is one of:
 `core.sshcommand`, `core.gitproxy`, `core.askpass`, `credential.*`, `url.*` (`insteadof`, `pushinsteadof`), `http.*`, `https.*`, `ssh.*`,
 `include.*`, `includeif.*`, `push.*`, `protocol.*`, `gpg.*`, `transfer.*`, `sendpack.*`, `submodule.*`, `remote.<name>.pushurl`,
 `remote.<name>.receivepack`, `remote.<name>.uploadpack`, `remote.<name>.vcs`, `remote.<name>.proxy`, `remote.<name>.mirror`,
-`remote.pushdefault`.
+`remote.pushdefault`, and any `remote.<x>.*` whose `<x>` is not a remote name (a section named like an address would apply to a push to that
+address).
 
 The refusal names the key and the scope ("the repository's own config sets core.sshcommand (local): a worker could have written it, so
-KAgent does not push; remove it or push yourself"); the value is never shown. `remote.<name>.url` itself lives in the repository: it is the
-destination, shown on the card and bound to the approval (30.8). More than one URL for the remote refuses (git would push to each).
+KAgent does not push; remove it or push yourself"); the value is never shown.
+
+**The address is recorded when the run starts.** `remote.<name>.url` lives in the repository, which a worker can write: it could point
+`origin` to a lookalike host, and the owner's eye would be the only defence. So when a run with a push step starts, before any worker runs,
+the engine makes every check of this section and 30.5 on the project and records `{remote, url, urlHash}` as `pushAddress` in the run's
+own record (`run.json` in KAgent's data folder, never in the project). A run whose checks fail does not start ("the push step: ..."). Before
+every push the checks run again and the URL `remote get-url --push` prints now must be the recorded one, else "the remote changed during
+the run: <remote> points to another address than when the run started; nothing is pushed". A run without a recorded address (one of
+before) is not pushed.
+
+**The push names the address itself**, the recorded URL, not the remote's name (30.7). No `remote.<name>.*` of any config applies to it
+(no second URL, no `pushurl`, no `receivepack`, no `remotes/` or `branches/` file). `url.<x>.insteadOf` and `pushInsteadOf` still apply to
+a URL: from the repository's own files they are refused above; the owner's global rewrites are his own and apply as they would to his push.
+The lease names its expected value explicitly, so it needs no remote-tracking branch.
 
 The push call itself has, besides everything of 29.9 (hooks off through `core.hooksPath=/dev/null`, no fsmonitor, the variables that move
 git removed): `--no-verify` (no pre-push hook), `-c protocol.allow=never -c protocol.https.allow=always -c protocol.ssh.allow=always`
@@ -2956,9 +2972,11 @@ git removed): `--no-verify` (no pre-push hook), `-c protocol.allow=never -c prot
 push.gpgSign=false -c submodule.recurse=false`, `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS` and `SSH_ASKPASS` removed, stdin closed, a time
 limit of 120 s, stdout and stderr cut at 64 KB each. It runs in the project's root, never in the worktree.
 
-**Left open, and said so**: a process of a worker that is still running when the owner approves could change the config between the
-check and the push. The push step starts only after every task of the run is settled (no worker of the run runs), which closes it for
-the run's own workers; another program of the owner's user is not something KAgent can stop.
+**Left open, and said so**: a process that runs while the owner approves could change the config between the check and the push. The
+push step starts only after every task of the run is settled, so no worker of this run runs; while another run of the same project is
+active the route refuses an approval ("another run is working in this project: answer when it ended"). The address is fixed (above), so
+what is left is the config that changes how git runs (a `core.sshCommand` written in the moment between the check and the push), by a
+coder session or another program of the owner's user, which KAgent cannot stop. This narrows the window; it does not close it.
 
 ### 30.7 The one push
 
@@ -2966,7 +2984,7 @@ the run's own workers; another program of the owner's user is not something KAge
 or if `push` appears with another flag. Exactly:
 
 `git <29.9 flags> -c protocol.https.allow=always -c protocol.ssh.allow=always <push flags> push --porcelain --no-verify --atomic
---force-with-lease=refs/heads/<branch>:<expected> <remote> <full sha>:refs/heads/<branch>`
+--force-with-lease=refs/heads/<branch>:<expected> <recorded url> <full sha>:refs/heads/<branch>`
 
 - `<expected>` is the sha KAgent itself last pushed for this task (in the run's record), or empty on the first push, which git reads as
   "the branch must not exist": a branch someone else made with that name is never overwritten. Never `--force`, `-f`, `+<refspec>`,
@@ -2975,6 +2993,11 @@ or if `push` appears with another flag. Exactly:
   from the task's branch, and the run's base is its ancestor. When KAgent pushed before, that commit must be an ancestor of the new one
   (a fast-forward), else the push is refused.
 - The worktree guard (`worktree::guard`, 13.8) runs in the task's worktree and in the project first.
+- The URL is checked again in the argv (https or ssh, 30.5); a path only through the tests' seam. Besides the variables of 29.9 the push
+  removes `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_CURL_VERBOSE` and every `GIT_TRACE*` (a trace would write the transport and an https
+  credential header somewhere). `gitsafe::argv` refuses every other transport: `push`, `fetch`, `pull`, `clone`, `ls-remote`, `archive`,
+  `submodule`, `bundle`, `send-pack`, `fetch-pack`, `http-push`, `remote-ext`, `remote-fd`, `upload-pack`, `receive-pack`,
+  `request-pull`, and `remote` but `get-url --push <name>`.
 - The output is data: the porcelain line of the ref decides done (`*`, ` `, `=`) or refused (`!` with git's reason, e.g. `[rejected]
   (stale info)`, said as "the remote branch moved: someone else pushed to it; nothing was overwritten"). Every other line is shown cleaned
   (no control characters, escape sequences or bidirectional characters), one line each, at most 20 lines of 200 characters.
@@ -2998,6 +3021,11 @@ destination, sha and previous.
   entry gets the new facts and fingerprint and the route answers 409 "the push changed since you were asked: look at it again"; nothing is
   pushed. A fingerprint that is not the current one is never accepted.
 - `approve: false` marks it `denied`; nothing is pushed. An `asking` entry stays until the owner answers; a restart keeps it.
+- **KAgent's own window is guarded while a card waits.** A model's click or key on Wayland, where nobody can say which window it lands
+  in, is refused while KAgent is active or a confirmation is open (`time-tracker.md` section 13.7.1). Every push or pull request card that
+  waits for a click (`asking` or `failed`) is such a confirmation, with the id `push:<run>:<task>` or `pull:<run>:<task>`: the engine is a
+  source of standing confirmations (`own_window::add_standing`), asked at each check from the runs' state, so an answer, a restart or a
+  removed run needs no timer.
 - With `workflows.push.enabled` off the route answers 409 "pushing is off" and the entry says so.
 - After a push the entry is `pushed` with `previous` = the pushed sha. When the owner retries a task (section 15) and it ends `done` again
   with a new commit, the entry goes back to `asking` with the new facts; its lease is the sha KAgent pushed.
@@ -3013,8 +3041,12 @@ printed, never run.
   `POST /api/runs/:id/pulls/:task {fingerprint, approve}` (fingerprint over base, head and sha). The base is the task's base branch (13.9);
   it may be the default branch: a pull request is a request to merge, not a write. KAgent never merges.
 - The title is `KAgent: <run title>, task t<N>` and the body the task's title, its Verified and Not verified parts and the commits, each cut
-  (title 120, body 4000 characters) and cleaned; it is the run's own data, sent as text.
-- `pullRequest` on the entry, made when the entry is pushed: `{state: asking | opened | failed | denied | no_forge, request {base, head, title, body}, fingerprint, number, url, reason}`;
+  (title 120, body 4000 characters) and cleaned; it is the run's own data, sent as text. The card shows the title and the whole body that
+  is sent (the fingerprint covers both), as text in a scrolling box.
+- The base and the head must be plain branch names (letters, digits, `.`, `_`, `/`, `-`, not starting with `-`), else the entry is
+  `refused` with no command and no button. The printed command quotes each value for a POSIX shell (`'...'`, a quote written `'\''`):
+  `gh pr create --base '<base>' --head '<branch>'`.
+- `pullRequest` on the entry, made when the entry is pushed: `{state: asking | opened | failed | denied | no_forge | refused, request {base, head, title, body}, fingerprint, number, url, reason}`;
   without a forge it is `no_forge` with the command in `reason`, an approval answers 409 with it, a no is kept. An open pull request stays with
   the entry when a later commit is pushed (it follows its branch). The URL the forge returned is shown as text
   and only as a link when it is `https://`.
@@ -3022,14 +3054,16 @@ printed, never run.
 ### 30.10 Audit
 
 Every push asked, approved, denied, done, failed or refused writes the audit log (`AuditKind::Approval` for asked/approved/denied,
-`Change` for done/failed/refused): `{push: {run, task, remote, host, branch, previous, sha, state, reason}}`. Never the URL's user part, never a
-credential, never the remote's output. The same for a pull request with `{pullRequest: {run, task, base, head, number, state}}`.
+`Change` for done/failed/refused): `{push: {run, task, remote, host, branch, previous, sha, state, code}}`, `code` one of `denied`,
+`refused`, `stale` (the lease: the branch moved), `rejected` (the remote refused it), `error` (git could not run or did not end), or none.
+Never the URL's user part, never a credential, never the remote's words: they stay on the card. The same for a pull request with `{pullRequest: {run, task, base, head, number, state}}`.
 
 ### 30.11 The pages
 
 Settings -> Workflows has a **Push** card: the switch "Workflows may push a task's branch (each push asks you)", the prefix, the protected
 list (the built-in ones shown fixed, the owner's added ones editable). The run page shows, under the stack, the pushes: each entry's
-state, branch, `host/path`, the commits and the card's buttons **Push** and **Don't push** (and **Open pull request** after it is pushed),
+state, branch, `host/path` (cut at 120 characters on the card, the whole value in its title; the fingerprint covers the full URL's hash),
+the commits and the card's buttons **Push** and **Don't push** (and **Open pull request** after it is pushed),
 the pull request's number and link when there is one.
 
 ### 30.12 Tests
