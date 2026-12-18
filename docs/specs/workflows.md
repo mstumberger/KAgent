@@ -518,6 +518,8 @@ files stay as they are.
 - **Definition**: `isolation: worktree` on the implementer step (the other steps accept `none` only). Shipped definitions keep `none`, except `implement-review-ticket` (`factory.md` section 5.6).
   With it, every task of the run that has an implementer works in its own git worktree on its own branch; a run without it is as before
   (one folder, the project's).
+- A coder run outside a workflow (`coder_run`, `coders.md` section 8) uses the same module, place and git function:
+  `<project>/.kagent/worktrees/coder-<tag>` on `kagent/coder/<tag>` (`workflow/coder_tree.rs`).
 - **Where**: `<project>/.kagent/worktrees/<run id>-t<N>` (the plan's place, `plans/workers-and-workflows.md` section 7), on the branch
   `kagent/<run id>/t<N>`, `N` = the task's position in the approved plan, counted from 1 (a `self` build of the desk: `self/<key>-<slug>`
   for task 1 and `self/<key>-<slug>-t<N>` after it, the run's `selfBranch`, checked by the core's pattern, `factory.md` section 10.7).
@@ -570,8 +572,13 @@ locked. The command is `worktree remove` **without** `--force`. Each refusal is 
 - **Hooks of the project's repository are not run** by KAgent's own calls: `-c core.hooksPath=/dev/null`, `--no-verify` on commit, and
   `-c commit.gpgsign=false`; `core.fsmonitor=false`, `core.quotepath=false`, `--no-pager`, `--no-ext-diff`, `--no-textconv`,
   `GIT_OPTIONAL_LOCKS=0`; the environment's `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` and `GIT_CONFIG*` are removed.
-  **Not avoidable**: a repository's own `filter.<name>.clean|smudge` drivers run on `add` and on checkout (an attribute decides, not a flag
-  of ours), and a worker's own commits (a coding agent runs git itself) run the project's hooks as the worker's tool decides.
+  `-c gc.auto=0 -c maintenance.auto=false -c protocol.allow=never -c log.showSignature=false` and `GIT_NO_LAZY_FETCH=1` on every call
+  (no detached `git gc`, no transport, no signature program). A repository's own filters and LFS extensions would run on `status`,
+  `add` and a checkout (an attribute decides, not a flag of ours): the configuration as seen from the folder of the call is read before
+  each such call (`coders.md` section 8.2, the guard), and a filter other than Git LFS's exact commands, an LFS extension, an
+  `includeIf "onbranch:..."`, `core.worktree` or `core.bare` refuses or skips it; with LFS, `worktree add` runs with `GIT_LFS_SKIP_SMUDGE=1` (pointers, no download). A `.kagent` or
+  `.kagent/worktrees` that is a symlink, or whose real path leaves the project, is refused. **Not avoidable**: a worker's own git
+  calls and commits (a coding agent runs git itself) run the project's hooks and filters as the worker's tool decides.
 - The git calls count in the spawn counter (`footprint::note_spawn("git")`) and run on blocking threads with a timeout of 120 s.
 - **Text from a worker** (its report, the commit subjects it made, a file name) reaches the owner and the Brain only as data: the page
   shows it as text (React escapes it, never `dangerouslySetInnerHTML`), the report's worker-written parts are on lines that start

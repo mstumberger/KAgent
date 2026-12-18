@@ -117,7 +117,8 @@ fn desktop_argv(n: &Notification) -> Vec<String> {
     ["notify-send", "-a", "KAgent", "--urgency", n.urgency.as_str()]
         .iter()
         .map(|s| s.to_string())
-        .chain([n.title.clone(), n.body.clone()])
+        // `--`: a title that starts with `-` is text, not an option (coders.md section 8.4).
+        .chain(["--".to_string(), n.title.clone(), n.body.clone()])
         .collect()
 }
 
@@ -140,7 +141,7 @@ mod tests {
         let both = note(&[Channel::Desktop, Channel::Telegram]);
         assert_eq!(
             desktop_argv(&both),
-            ["notify-send", "-a", "KAgent", "--urgency", "normal", "Reminder: Stand up", "It is 10:00"]
+            ["notify-send", "-a", "KAgent", "--urgency", "normal", "--", "Reminder: Stand up", "It is 10:00"]
         );
         assert_eq!(notifier.plan(&both).len(), 1, "one desktop command");
         assert!(notifier.plan(&note(&[Channel::Telegram])).is_empty(), "Telegram is not a desktop command: it goes through its sink");

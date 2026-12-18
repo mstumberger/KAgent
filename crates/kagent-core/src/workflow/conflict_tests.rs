@@ -1,7 +1,6 @@
 //! The merge check (workflows.md section 20) in temporary repositories made here: clean and conflicting pairs, ancestors, the
 //! project's head, hostile file names, a merge driver and a filter that must not run, nothing changed, the limits, the cache.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -11,7 +10,7 @@ use chrono::Utc;
 use super::conflict::*;
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let o = Command::new("git").arg("-C").arg(dir).args(["-c", "user.email=t@example.test", "-c", "user.name=T", "-c", "core.hooksPath=/dev/null"]).args(args).output().unwrap();
+    let o = Command::new("git").arg("-C").arg(dir).args(["-c", "user.email=t@example.test", "-c", "user.name=T", "-c", "core.hooksPath=/dev/null"]).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
@@ -59,10 +58,10 @@ fn snapshot(dir: &Path) -> (String, String, String, Vec<u8>) {
     (git(dir, &["status", "--porcelain", "--untracked-files=all"]), git(dir, &["for-each-ref", "--format=%(objectname) %(refname)"]), std::fs::read_to_string(dir.join(".git/HEAD")).unwrap(), std::fs::read(dir.join(".git/index")).unwrap())
 }
 
+/// A fake git: a shell script KAgent's git function starts as `/bin/sh <script>`, never executed itself (no "Text file busy").
 fn fake(dir: &Path, body: &str) -> PathBuf {
     let path = dir.join("fake-git");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(&path, format!("{body}\n")).unwrap();
     path
 }
 
@@ -158,7 +157,7 @@ fn a_configured_merge_driver_refuses_the_check_and_never_runs() {
     assert!(!mark.exists());
     // The proof that the refusal matters: git itself, called without KAgent's check, runs the driver in this merge.
     let (t1, t2) = (git(&dir, &["rev-parse", "kagent/run_0000000a/t1"]), git(&dir, &["rev-parse", "kagent/run_0000000a/t2"]));
-    let _ = Command::new("git").arg("-C").arg(&dir).args(["merge-tree", "--write-tree", "--name-only", &t1, &t2]).output().unwrap();
+    let _ = Command::new("git").arg("-C").arg(&dir).args(["merge-tree", "--write-tree", "--name-only", &t1, &t2]).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert!(mark.exists(), "the driver is a program that a merge runs");
 }
 
@@ -174,7 +173,7 @@ fn a_clean_filter_does_not_run_even_when_the_repository_asks_for_renormalize() {
     assert_eq!(pair(&c, "T1", "T2").map(|p| p.outcome), Some(Outcome::Conflicts));
     assert!(!mark.exists(), "renormalize is off for KAgent's call");
     let (t1, t2) = (git(&dir, &["rev-parse", "kagent/run_0000000a/t1"]), git(&dir, &["rev-parse", "kagent/run_0000000a/t2"]));
-    let _ = Command::new("git").arg("-C").arg(&dir).args(["merge-tree", "--write-tree", "--name-only", &t1, &t2]).output().unwrap();
+    let _ = Command::new("git").arg("-C").arg(&dir).args(["merge-tree", "--write-tree", "--name-only", &t1, &t2]).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert!(mark.exists(), "with the repository's own setting the filter would have run");
 }
 
@@ -192,18 +191,40 @@ fn more_pairs_than_the_limit_are_said_not_checked() {
     assert!(c.pairs[2..].iter().all(|p| p.outcome == Outcome::NotChecked && p.why == "more than 2 pairs"), "{c:?}");
 }
 
+/// The sleeper the slow fake git becomes. Dropped (also when an assertion fails), it kills that one process if it still runs: the pid
+/// from the fake's own file, and only when `/proc/<pid>/cmdline` is still exactly the sleep this test started (a pid is reused).
+struct Sleeper(std::path::PathBuf);
+
+const SLEEP: &str = "31";
+
+impl Drop for Sleeper {
+    fn drop(&mut self) {
+        let Some(pid) = std::fs::read_to_string(&self.0).ok().map(|p| p.trim().to_string()).filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())) else { return };
+        if std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c == format!("sleep\0{SLEEP}\0").as_bytes()) {
+            let _ = crate::footprint::std_command("kill").args(["-KILL", &pid]).status();
+        }
+    }
+}
+
 #[test]
 fn a_slow_git_is_stopped_at_the_time_limit_and_a_pass_stops_starting_calls() {
     let (tmp, dir) = repo();
     siblings(&dir);
-    // The fake answers every read through the real git and hangs on merge-tree; `exec` so the stopped process is the sleeper.
-    let slow = fake(tmp.path(), "case \" $* \" in *\" merge-tree \"*) exec sleep 5;; esac\nexec git \"$@\"");
-    let lim = Limits { call: Duration::from_millis(300), program: Some(slow), ..Limits::default() };
-    let started = std::time::Instant::now();
+    // The fake answers every read through the real git and on merge-tree writes its pid and blocks (`exec`, so the stopped process is
+    // the sleeper). Nothing depends on how fast the machine is: the call can only end by its limit (300 ms), far below the sleep
+    // (31 s) and the pass limit (10 min); the proof is the outcome and the gone process, not a stopwatch. A broken limit cannot hang
+    // the run or leave the sleep behind: the guard kills it.
+    let pid_file = tmp.path().join("sleeper");
+    let _sleeper = Sleeper(pid_file.clone());
+    let slow = fake(tmp.path(), &format!("case \" $* \" in *\" merge-tree \"*) echo $$ > '{}'; exec sleep {SLEEP};; esac\nexec git \"$@\"", pid_file.display()));
+    let lim = Limits { call: Duration::from_millis(300), pass: Duration::from_secs(600), program: Some(slow), ..Limits::default() };
     let c = check(dir.to_str().unwrap(), &[b("T1", true), b("T2", true)], None, &Conflicts::default(), &lim, Utc::now());
-    assert!(started.elapsed() < Duration::from_secs(4), "stopped, not waited for");
     let p = pair(&c, "T1", "T2").unwrap();
     assert_eq!((p.outcome, p.why.as_str()), (Outcome::NotChecked, "git took longer than 1 s"));
+    // Under load the limit can end the shell before it wrote its pid: then there is no sleeper to look for.
+    if let Ok(pid) = std::fs::read_to_string(&pid_file) {
+        assert!(!Path::new(&format!("/proc/{}", pid.trim())).exists(), "the sleeper was killed and reaped, not left running");
+    }
     let lim = Limits { pass: Duration::ZERO, ..Limits::default() };
     let c = check(dir.to_str().unwrap(), &[b("T1", true), b("T2", true)], None, &Conflicts::default(), &lim, Utc::now());
     assert_eq!(pair(&c, "T1", "T2").map(|p| p.why.as_str()), Some("the check ran out of time"));

@@ -29,6 +29,8 @@ pub fn inspect(project: &str) -> Result<RepoInfo, String> {
     }
     let sha = git.ok("rev-parse", &["--verify", "HEAD^{commit}"]).map_err(|_| "the project has no commit yet: make one first, a worktree is made from a commit".to_string())?;
     let branch = git.ok("rev-parse", &["--abbrev-ref", "HEAD"]).unwrap_or_else(|_| "HEAD".into());
+    // `status` can run a clean filter (a file whose time stamps changed is read again): the filters are read first.
+    guard(&git)?;
     let dirty = !git.ok("status", &["--porcelain"])?.is_empty();
     Ok(RepoInfo { root: top, sha, branch, dirty })
 }
@@ -86,7 +88,7 @@ fn names_plain(project: &str, run: &str, n: u32, label: Option<&str>) -> Result<
 }
 
 /// `.kagent/` goes into the repository's `info/exclude` unless it is ignored already; `.gitignore` is never touched.
-fn exclude_kagent(git: &Git) -> Result<(), String> {
+pub(super) fn exclude_kagent(git: &Git) -> Result<(), String> {
     if git.yes("check-ignore", &["-q", ".kagent/worktrees/x"]) {
         return Ok(());
     }
@@ -94,12 +96,109 @@ fn exclude_kagent(git: &Git) -> Result<(), String> {
     let common = if Path::new(&common).is_absolute() { PathBuf::from(common) } else { git.dir().join(common) };
     let file = common.join("info").join("exclude");
     std::fs::create_dir_all(common.join("info")).map_err(|e| e.to_string())?;
+    if std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("info/exclude is a symlink: KAgent writes no file it points to".into());
+    }
     let old = std::fs::read_to_string(&file).unwrap_or_default();
     if !old.lines().any(|l| l.trim() == ".kagent/") {
+        // Appended, never rewritten: a line the owner adds meanwhile is not lost.
         let sep = if old.is_empty() || old.ends_with('\n') { "" } else { "\n" };
-        std::fs::write(&file, format!("{old}{sep}.kagent/\n")).map_err(|e| format!("info/exclude could not be written: {e}"))?;
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().append(true).create(true).open(&file).map_err(|e| format!("info/exclude could not be written: {e}"))?;
+        f.write_all(format!("{sep}.kagent/\n").as_bytes()).map_err(|e| format!("info/exclude could not be written: {e}"))?;
     }
     Ok(())
+}
+
+/// `<root>/.kagent/worktrees`, made when missing. Refused when `.kagent` or `.kagent/worktrees` is a symlink, or its real path is
+/// not under the root's: a worktree is never made outside the project (coders.md section 8.2).
+pub(super) fn home(root: &Path) -> Result<PathBuf, String> {
+    let kagent = root.join(".kagent");
+    let home = kagent.join("worktrees");
+    for p in [&kagent, &home] {
+        if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!("{} is a symlink: KAgent makes worktrees only inside the project", p.display()));
+        }
+    }
+    std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
+    let (real_root, real_home) = (std::fs::canonicalize(root).map_err(|e| e.to_string())?, std::fs::canonicalize(&home).map_err(|e| e.to_string())?);
+    if !real_home.starts_with(&real_root) {
+        return Err(format!("{} is not inside the project: KAgent makes worktrees only there", home.display()));
+    }
+    Ok(home)
+}
+
+/// The exact commands of Git LFS, as `git lfs install` writes them, with and without `--skip-smudge` (git runs a filter's value
+/// through a shell: nothing else passes).
+const LFS: [(&str, &str); 5] = [
+    ("filter.lfs.clean", "git-lfs clean -- %f"),
+    ("filter.lfs.smudge", "git-lfs smudge -- %f"),
+    ("filter.lfs.smudge", "git-lfs smudge --skip -- %f"),
+    ("filter.lfs.process", "git-lfs filter-process"),
+    ("filter.lfs.process", "git-lfs filter-process --skip"),
+];
+
+/// The guard before every git call that can run a program of the repository in `git`'s folder (coders.md section 8.2), read as
+/// seen from that folder (its `config.worktree` too): a filter or an LFS extension that is not exactly Git LFS's, an include by
+/// branch, `core.worktree`, `core.bare = true`. `Ok(true)` when Git LFS is configured, `Ok(false)` for nothing, else why not.
+pub fn guard(git: &Git) -> Result<bool, String> {
+    layout(git)?;
+    let inc = git.run("config", &["--get-regexp", super::gitrun::INCLUDE_PATTERN])?;
+    if inc.success {
+        let key = inc.stdout.lines().next().unwrap_or("").split(' ').next().unwrap_or("");
+        return Err(format!("the repository includes configuration by branch ({}): it would switch on in the run's branch, so KAgent runs no git there", clean_line(key, 120)));
+    }
+    filters(git)
+}
+
+/// What git does in the folder of the call, not a configuration key (a bare clone's linked worktree and a submodule set `core.bare`
+/// and `core.worktree` and are fine): git must not see a bare repository there, and the work tree it uses must be the one git finds
+/// from that folder (the nearest folder above it, or itself, that holds `.git`), never another one a `core.worktree` names.
+fn layout(git: &Git) -> Result<(), String> {
+    if git.ok("rev-parse", &["--is-bare-repository"]).is_ok_and(|v| v == "true") {
+        return Err("git sees a bare repository here (core.bare): KAgent runs no git there".into());
+    }
+    let top = git.ok("rev-parse", &["--show-toplevel"]).map_err(|e| format!("git could not name the work tree: {}", clean_line(&e, 160)))?;
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let here = real(git.dir());
+    let found = here.ancestors().find(|a| std::fs::symlink_metadata(a.join(".git")).is_ok()).map(Path::to_path_buf);
+    if found.as_deref() != Some(real(Path::new(&top)).as_path()) {
+        return Err(format!("git would work on {} (core.worktree), not on this folder: KAgent runs no git there", clean_line(&top, 160)));
+    }
+    Ok(())
+}
+
+/// The guard for the folder `dir` (callers outside the engine's own git).
+pub fn guard_dir(dir: &Path) -> Result<bool, String> {
+    guard(&Git::new(dir))
+}
+
+/// Why `worktree add` failed, in words the caller can act on: a partial clone cannot fetch the files it lacks (KAgent starts no
+/// transport, section 8.2).
+pub fn add_failed(git: &Git, error: String) -> String {
+    if git.ok("config", &["--get", "extensions.partialclone"]).is_ok_and(|v| !v.is_empty()) || error.contains("promisor remote") {
+        return "the project is a partial clone and KAgent fetches nothing: fetch the missing objects first (git fetch), or call again with `worktree: false`".into();
+    }
+    error
+}
+
+/// The filter programs and LFS extensions the configuration names: `Ok(true)` when the only ones are Git LFS's exact commands.
+fn filters(git: &Git) -> Result<bool, String> {
+    let out = git.run("config", &["--get-regexp", super::gitrun::FILTER_PATTERN])?;
+    if !out.success {
+        // Exit 1: no such key.
+        return if out.code == Some(1) { Ok(false) } else { Err(format!("the filters could not be read: {}", clean_line(&out.stderr, 200))) };
+    }
+    let mut lfs = false;
+    for line in out.stdout.lines().filter(|l| !l.trim().is_empty()) {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        if LFS.iter().any(|(k, v)| *k == key && *v == value) {
+            lfs = true;
+            continue;
+        }
+        return Err(format!("the repository configures the filter program {}: a checkout and a commit would run it, so KAgent makes no worktree", clean_line(key, 120)));
+    }
+    Ok(lfs)
 }
 
 /// Make the worktree of task `n` on a new branch from `base` (a commit id). An existing one of the same names (the daemon stopped
@@ -120,13 +219,14 @@ pub fn create_in(project: &str, run: &str, n: u32, base: &str, label: Option<&st
         return Err("the base is not a commit id".into());
     }
     let git = Git::new(project);
+    home(Path::new(project))?;
+    guard(&git)?;
     exclude_kagent(&git)?;
     let path_s = path.to_string_lossy().to_string();
     if path.join(".git").exists() && git.yes("rev-parse", &["--verify", &format!("refs/heads/{branch}")]) {
         return Ok((path_s, branch));
     }
-    std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
-    git.ok("worktree", &["add", "-b", &branch, "--", &path_s, base])?;
+    git.ok("worktree", &["add", "-b", &branch, "--", &path_s, base]).map_err(|e| add_failed(&git, e))?;
     Ok((path_s, branch))
 }
 
@@ -135,9 +235,15 @@ pub fn tip(project: &str, branch: &str) -> Option<String> {
     Git::new(project).ok("rev-parse", &["--verify", &format!("refs/heads/{branch}^{{commit}}")]).ok()
 }
 
-/// A line from a worker or a commit is data: one line, no control characters, cut.
+/// A character a line of data loses: a control character, or one that reorders or hides text (bidirectional controls and
+/// isolates, zero-width characters, the byte order mark, the Arabic letter mark).
+pub fn hides(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}' | '\u{061C}')
+}
+
+/// A line from a worker or a commit is data: one line, nothing that hides or reorders text, cut.
 pub fn clean_line(text: &str, max: usize) -> String {
-    let one: String = text.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).collect();
+    let one: String = text.lines().next().unwrap_or("").chars().filter(|c| !hides(*c)).collect();
     crate::agent::children::cut(one.trim(), max).to_string()
 }
 
@@ -145,6 +251,8 @@ pub fn clean_line(text: &str, max: usize) -> String {
 /// when nothing changed. The subject has no task text.
 pub fn commit_round(path: &str, run: &str, n: u32, round: u32) -> Result<Option<String>, String> {
     let git = Git::new(path);
+    // `add` runs a clean filter: one a worker configured meanwhile is refused here too.
+    guard(&git)?;
     git.ok("add", &["--all"])?;
     if git.yes("diff", &["--cached", "--quiet"]) {
         return Ok(None);
@@ -161,6 +269,10 @@ pub fn commit_round(path: &str, run: &str, n: u32, round: u32) -> Result<Option<
 pub fn diff_against(path: &str, base: &str, files: &[String]) -> String {
     const MAX: usize = 40_000;
     let git = Git::new(path);
+    // A diff of the working tree runs the clean filters: the guard first, in that folder.
+    if let Err(why) = guard(&git) {
+        return format!("no git diff: not read: {why}; read the files");
+    }
     let rel = super::git::relative(path, files);
     let mut args = vec!["--no-ext-diff", "--no-textconv", "--no-color", "-M", base, "--"];
     args.extend(rel.iter().map(String::as_str));
@@ -208,13 +320,23 @@ pub fn cleanup_in(project: &str, run: &str, n: u32, branch: &str, label: Option<
     if expected != branch {
         return keep("the branch is not the one KAgent made for it");
     }
+    cleanup_path(project, &path, branch)
+}
+
+/// The rules of `cleanup_in` for a folder and a branch whose names were checked by the caller (W5's tasks, a coder run's tree).
+pub(super) fn cleanup_path(project: &str, path: &Path, branch: &str) -> Cleanup {
+    let keep = |why: &str| Cleanup::Kept(why.to_string());
     let path_s = path.to_string_lossy().to_string();
     let main = Git::new(project);
     let Ok(list) = main.ok("worktree", &["list", "--porcelain"]) else { return keep("the worktree list could not be read") };
-    let mut block = list.split("\n\n").filter(|b| b.lines().next().is_some_and(|l| l.strip_prefix("worktree ").is_some_and(|p| Path::new(p) == path || std::fs::canonicalize(p).ok() == std::fs::canonicalize(&path).ok())));
+    let mut block = list.split("\n\n").filter(|b| b.lines().next().is_some_and(|l| l.strip_prefix("worktree ").is_some_and(|p| Path::new(p) == path || std::fs::canonicalize(p).ok() == std::fs::canonicalize(path).ok())));
     let Some(block) = block.next() else { return keep("it is not a worktree of this project (already removed?)") };
     if block.lines().any(|l| l.starts_with("locked")) {
         return keep("it is locked");
+    }
+    // `status` and `worktree remove` (which runs one) can run a filter planted in the worktree: the guard first, in that folder.
+    if let Err(why) = guard(&Git::new(path)) {
+        return Cleanup::Kept(format!("not read: {why}"));
     }
     let wt = Git::new(&path_s);
     match wt.ok("status", &["--porcelain"]) {

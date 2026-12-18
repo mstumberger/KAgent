@@ -152,3 +152,23 @@ fn a_folder_is_confined_to_the_task() {
     assert!(step::confined(&f, Some("out")).unwrap_err().contains("leads outside"));
     assert!(step::confined(&f, Some("missing")).unwrap_err().contains("not there"));
 }
+
+#[test]
+fn the_changed_files_for_the_reviewer_never_run_a_filter_of_the_worktree() {
+    // coders.md section 8.2: `diff --name-only <base>` against a working tree stands behind the guard.
+    let (d, project) = crate::workflow::worktree_tests::repo();
+    let raw = crate::workflow::worktree_tests::raw;
+    let p = std::path::Path::new(&project);
+    std::fs::write(p.join(".gitattributes"), "*.txt filter=evil\n").unwrap();
+    std::fs::write(p.join("a.txt"), "x\n").unwrap();
+    raw(&project, &["add", "."]);
+    raw(&project, &["commit", "-q", "-m", "attributes"]);
+    let base = raw(&project, &["rev-parse", "HEAD"]);
+    assert_eq!(super::step::changed_in_tree(&project, &base), Ok(Vec::new()), "nothing planted: read");
+    let mark = d.path().join("ran");
+    raw(&project, &["config", "filter.evil.clean", &format!("touch '{}'; cat", mark.display())]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::fs::write(p.join("a.txt"), "y\n").unwrap();
+    assert!(super::step::changed_in_tree(&project, &base).unwrap_err().contains("filter.evil.clean"));
+    assert!(!mark.exists(), "the planted filter never ran");
+}

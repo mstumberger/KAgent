@@ -9,7 +9,7 @@ use std::process::Command;
 use crate::sandbox::checks::git_layout;
 
 /// The flags before the subcommand: no pager, no optional locks, no hook, no fsmonitor, no submodule entered, no signing or editor.
-pub const FLAGS: [&str; 20] = [
+pub const FLAGS: [&str; 28] = [
     "--no-pager",
     "--no-optional-locks",
     "-c",
@@ -30,6 +30,16 @@ pub const FLAGS: [&str; 20] = [
     "core.editor=true",
     "-c",
     "diff.external=",
+    // No detached `git gc` or maintenance started by an end commit in the owner's repository (coders.md section 8.2).
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "maintenance.auto=false",
+    // No transport (a lazy fetch of a partial clone), no gpg or ssh program to check a signature (coders.md section 8.2).
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "log.showSignature=false",
 ];
 
 /// The flags right after the subcommand. `--ignore-submodules=all` on the command line wins over a `.gitmodules` the worker wrote
@@ -37,7 +47,7 @@ pub const FLAGS: [&str; 20] = [
 pub fn sub_flags(sub: &str) -> &'static [&'static str] {
     match sub {
         "diff" => &["--no-ext-diff", "--no-textconv", "--ignore-submodules=all"],
-        "log" | "show" => &["--no-ext-diff", "--no-textconv"],
+        "log" | "show" => &["--no-ext-diff", "--no-textconv", "--no-show-signature"],
         "status" => &["--ignore-submodules=all"],
         _ => &[],
     }
@@ -67,12 +77,21 @@ pub fn argv(dir: &Path, pre: &[&str], sub: &str, args: &[&str]) -> Result<Vec<St
     Ok(v)
 }
 
-/// A `Command` for the call: `argv` with `program` in place of `git` (a test's fake), the environment cleaned.
-pub fn command_with(program: Option<&Path>, dir: &Path, pre: &[&str], sub: &str, args: &[&str]) -> Result<Command, String> {
+/// A `Command` for the call, the environment cleaned. `fake` is a test's stand-in for `git`: a shell script started as
+/// `/bin/sh <script>`, never executed itself (a script a parallel test's fork still holds open for writing cannot be executed:
+/// "Text file busy").
+pub fn command_with(fake: Option<&Path>, dir: &Path, pre: &[&str], sub: &str, args: &[&str]) -> Result<Command, String> {
     let argv = argv(dir, pre, sub, args)?;
     crate::footprint::note_spawn("git");
-    let mut cmd = Command::new(program.map_or_else(|| PathBuf::from(&argv[0]), Path::to_path_buf));
-    cmd.args(&argv[1..]).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
+    let mut cmd = match fake {
+        Some(script) => {
+            let mut c = Command::new("/bin/sh");
+            c.arg(script);
+            c
+        }
+        None => Command::new(PathBuf::from(&argv[0])),
+    };
+    cmd.args(&argv[1..]).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").env("GIT_NO_LAZY_FETCH", "1");
     for k in env_to_remove() {
         cmd.env_remove(k);
     }
@@ -111,6 +130,12 @@ pub fn gitdir_problem(dir: &Path) -> Option<String> {
     if gitdir.starts_with(&here) {
         return bad("the git folder lies inside the worktree");
     }
+    // A submodule's checkout: its git folder is `<superproject>/.git/modules/...` and names this folder back as its work tree.
+    // Never for a folder under `.kagent`: KAgent makes worktrees there, no submodules, and a worker can write `.git/modules`.
+    let kagents = here.components().any(|c| c.as_os_str() == ".kagent");
+    if !kagents && submodule_of(&here, &gitdir) {
+        return None;
+    }
     let Some(common) = gitdir.parent().filter(|p| p.file_name().is_some_and(|n| n == "worktrees")).and_then(Path::parent) else { return bad("it is not under a repository's worktrees folder") };
     let back = std::fs::read_to_string(gitdir.join("gitdir")).ok().and_then(|b| resolve(&gitdir, &b));
     if back != std::fs::canonicalize(&dotgit).ok() {
@@ -125,6 +150,30 @@ pub fn gitdir_problem(dir: &Path) -> Option<String> {
         }
     }
     None
+}
+
+/// Whether `gitdir` is the git folder of the submodule checked out at `here`: under `<A>/.git/modules/` of a folder `A` above `here`
+/// whose `.git` is a folder, without a `commondir` (not a linked worktree), and its `core.worktree` names `here` back.
+fn submodule_of(here: &Path, gitdir: &Path) -> bool {
+    let under_modules = here.ancestors().skip(1).any(|a| {
+        let g = a.join(".git");
+        std::fs::symlink_metadata(&g).is_ok_and(|m| m.is_dir()) && std::fs::canonicalize(g.join("modules")).is_ok_and(|m| gitdir.starts_with(m))
+    });
+    if !under_modules || gitdir.join("commondir").exists() {
+        return false;
+    }
+    let config = std::fs::read_to_string(gitdir.join("config")).unwrap_or_default();
+    let mut core = false;
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            core = line.trim_start_matches('[').trim_end_matches(']').trim().eq_ignore_ascii_case("core");
+        } else if let Some((k, v)) = line.split_once('=').filter(|_| core) {
+            if k.trim().eq_ignore_ascii_case("worktree") {
+                return resolve(gitdir, v.trim().trim_matches('"')).as_deref() == Some(here);
+            }
+        }
+    }
+    false
 }
 
 /// Every source file of the workspace that starts git itself, with its verdict (workflows.md section 29.9). A test walks the sources

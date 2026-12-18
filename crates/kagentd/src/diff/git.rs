@@ -65,6 +65,14 @@ pub async fn diff(project: &Path, from: &str, to: Option<&str>) -> Result<Diff, 
     if let Some(to) = to {
         resolve(project, "to", to).await?;
     }
+    // A diff of the working tree runs the clean filters of the repository: the guard first, in that folder (coders.md section 8.2).
+    if to.is_none() {
+        let dir = project.to_path_buf();
+        let refused = tokio::task::spawn_blocking(move || kagent_core::workflow::worktree::guard_dir(&dir).err()).await.unwrap_or_else(|e| Some(e.to_string()));
+        if let Some(why) = refused {
+            return Err(GitError::NotARepo(format!("not read: {why}")));
+        }
+    }
     let mut args = vec!["diff", "--no-color", "-U3"];
     args.push("-M");
     args.push(from);

@@ -36,6 +36,10 @@ pub fn diff(project: &str, files: &[String]) -> String {
         Ok(o) if !o.as_ref().is_ok_and(|o| o.status.success()) => return "no git diff: the project is not a git repository; read the files".into(),
         Ok(_) => {}
     }
+    // A diff of the working tree runs the clean filters of the repository: the guard first (coders.md section 8.2).
+    if let Err(why) = super::worktree::guard_dir(Path::new(project)) {
+        return format!("no git diff: not read: {why}; read the files");
+    }
     let rel = relative(project, files);
     let mut args = vec!["--no-color", "-M", "HEAD", "--"];
     args.extend(rel.iter().map(String::as_str));

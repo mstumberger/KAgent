@@ -10,6 +10,7 @@ import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 import coders_history_web as history
+import coders_review_web as review
 from picker_web_lib import Env, calls, report
 
 HASH = "&view=settings&section=coders"
@@ -358,6 +359,8 @@ async def main():
             await research_checks(env, results, theme)
             await history.history_checks(env, results, theme, HASH, STATE)
             await history.header_checks(env, results, theme, STATE, SESSIONS, MESSAGES, DETAIL)
+            await review.header_checks(env, results, theme, SESSIONS, MESSAGES, DETAIL)
+            await review.settings_checks(env, results, theme, HASH, STATE)
             await card_checks(env, results, theme)
             await pane_checks(env, results, theme)
             await board_checks(env, results, theme)

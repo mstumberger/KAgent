@@ -131,7 +131,7 @@ async fn rig(calls: Value, final_text: &str, end: Value) -> Rig {
 
 impl Rig {
     async fn start(&self) -> String {
-        let req = CoderRequest { parent: self.parent.clone(), description: "Why is the machine slow".into(), prompt: "find out why this computer is slow since yesterday".into(), profile: research_profile(), project: PathBuf::new(), model: None, resume: None };
+        let req = CoderRequest { parent: self.parent.clone(), description: "Why is the machine slow".into(), prompt: "find out why this computer is slow since yesterday".into(), profile: research_profile(), project: PathBuf::new(), model: None, resume: None, isolation: Default::default() };
         self.api.agent.start_coder(req).await.unwrap().id
     }
 
@@ -270,7 +270,7 @@ async fn the_switch_the_cap_over_a_restart_a_project_and_a_workflow_are_refused_
     again.attach_run_tokens(r.api.api.clone());
     assert!(again.available(&p).unwrap_err().contains("research runs today"), "the count holds over a restart");
     // A project named for a research run is refused before anything exists.
-    let req = CoderRequest { parent: r.parent.clone(), description: "d".into(), prompt: "p".into(), profile: p.clone(), project: r.api.dir.path().to_path_buf(), model: None, resume: None };
+    let req = CoderRequest { parent: r.parent.clone(), description: "d".into(), prompt: "p".into(), profile: p.clone(), project: r.api.dir.path().to_path_buf(), model: None, resume: None, isolation: Default::default() };
     assert!(r.api.agent.start_coder(req).await.unwrap_err().to_string().contains("a research run has no project"));
     // Without the agent routes there is no research run at all.
     let lone = Coders::new(r.api.settings.clone(), r.api.dir.path().join("config"), r.api.dir.path().join("other"), Arc::new(|t: &str| t.to_string()));

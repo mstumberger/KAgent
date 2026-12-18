@@ -58,6 +58,7 @@ fn only_values_of_the_fixed_tables_are_accepted() {
         (CoderTool::Codex, json!({"env": ["RUST_LOG", "RUST_LOG"]}), "there twice"),
         (CoderTool::Codex, json!({"name": "Mine"}), "lower case letters"),
         (CoderTool::Codex, json!({"name": "claude-edit"}), "taken by a shipped profile"),
+        (CoderTool::Codex, json!({"name": "in-place"}), "reserved"),
         (CoderTool::Codex, json!({"name": "test"}), "taken by a shipped profile or a route"),
         (CoderTool::Codex, json!({"description": "  "}), "description"),
         (CoderTool::Codex, json!({"description": "x\u{7}y"}), "description"),

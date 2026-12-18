@@ -95,9 +95,12 @@ fn head(dir: &Path) -> Option<String> {
     Git::new(dir).ok("rev-parse", &["--verify", "HEAD^{commit}"]).ok()
 }
 
-/// The paths `git status` lists (untracked files one by one, both sides of a rename), `.kagent` left out.
-fn status_paths(dir: &Path) -> Vec<String> {
-    let Ok(out) = Git::new(dir).run("status", &["--porcelain=v1", "-z", "--untracked-files=all"]) else { return Vec::new() };
+/// The paths `git status` lists (untracked files one by one, both sides of a rename), `.kagent` left out. `status` can run a filter of
+/// the repository: the guard first, in that folder; a refusal is the error (coders.md section 8.2).
+fn status_paths(dir: &Path) -> Result<Vec<String>, String> {
+    let git = Git::new(dir);
+    super::worktree::guard(&git)?;
+    let Ok(out) = git.run("status", &["--porcelain=v1", "-z", "--untracked-files=all"]) else { return Ok(Vec::new()) };
     let mut paths = Vec::new();
     let mut fields = out.stdout.split('\0').filter(|f| !f.is_empty());
     while let Some(f) = fields.next() {
@@ -113,7 +116,7 @@ fn status_paths(dir: &Path) -> Vec<String> {
         }
     }
     paths.retain(|p| !p.starts_with(".kagent/"));
-    paths
+    Ok(paths)
 }
 
 fn names(dir: &Path, from: &str, to: &str) -> Vec<String> {
@@ -128,14 +131,15 @@ fn digest(path: &Path) -> String {
     }
 }
 
-/// The shared folder now.
+/// The shared folder now (nothing listed when the guard refuses: the diff check says so later).
 pub fn snapshot(dir: &Path) -> Baseline {
-    let entries = status_paths(dir).into_iter().take(MAX_BASELINE).map(|p| (digest(&dir.join(&p)), p)).map(|(d, p)| (p, d)).collect();
+    let entries = status_paths(dir).unwrap_or_default().into_iter().take(MAX_BASELINE).map(|p| (digest(&dir.join(&p)), p)).map(|(d, p)| (p, d)).collect();
     Baseline { head: head(dir), entries }
 }
 
 /// The paths of a shared folder that differ from `base`: an entry that changed, came or went, and what the commits since it touched.
-pub fn changed_since(dir: &Path, base: &Baseline) -> Vec<String> {
+pub fn changed_since(dir: &Path, base: &Baseline) -> Result<Vec<String>, String> {
+    status_paths(dir)?;
     let now = snapshot(dir);
     let mut out: BTreeSet<String> = BTreeSet::new();
     for p in base.entries.keys().chain(now.entries.keys()) {
@@ -151,7 +155,7 @@ pub fn changed_since(dir: &Path, base: &Baseline) -> Vec<String> {
             out.extend(names(dir, a, b));
         }
     }
-    out.into_iter().filter(|p| !p.starts_with(".kagent/")).collect()
+    Ok(out.into_iter().filter(|p| !p.starts_with(".kagent/")).collect())
 }
 
 /// What a round left outside its write-set.
@@ -160,11 +164,13 @@ pub struct Outside {
     pub paths: Vec<String>,
     /// HEAD moved during the round and the task may not commit: (from, to).
     pub committed: Option<(String, String)>,
+    /// The folder was not read: the guard refused `status` there ("not read: <why>").
+    pub not_read: Option<String>,
 }
 
 impl Outside {
     pub fn is_empty(&self) -> bool {
-        self.paths.is_empty() && self.committed.is_none()
+        self.paths.is_empty() && self.committed.is_none() && self.not_read.is_none()
     }
 }
 
@@ -255,21 +261,20 @@ impl Engine {
         let (tree, baseline, start) = (task.worktree.clone(), task.baseline.clone(), head_at_start.map(str::to_string));
         let found = blocking(move || {
             if !in_git(&dir) {
-                return (Vec::new(), None);
+                return (Ok(Vec::new()), None);
             }
             let now = head(&dir);
-            let changed: Vec<String> = match (&tree, &baseline) {
-                (Some(w), _) => {
-                    let mut c = status_paths(&dir);
+            let changed: Result<Vec<String>, String> = match (&tree, &baseline) {
+                (Some(w), _) => status_paths(&dir).map(|mut c| {
                     if let Some(h) = &now {
                         c.extend(names(&dir, &w.base_sha, h));
                     }
                     c.sort();
                     c.dedup();
                     c
-                }
+                }),
                 (None, Some(b)) => changed_since(&dir, b),
-                (None, None) => Vec::new(),
+                (None, None) => Ok(Vec::new()),
             };
             let moved = match (start, now) {
                 (Some(a), Some(b)) if a != b => Some((a, b)),
@@ -278,10 +283,14 @@ impl Engine {
             (changed, moved)
         })
         .await
-        .unwrap_or_default();
-        let paths = outside_paths(&found.0, &patterns, &actions, &others);
+        .unwrap_or_else(|| (Ok(Vec::new()), None));
+        let (changed, not_read) = match found.0 {
+            Ok(c) => (c, None),
+            Err(why) => (Vec::new(), Some(format!("not read: {why}"))),
+        };
+        let paths = outside_paths(&changed, &patterns, &actions, &others);
         let committed = found.1.filter(|_| !actions.contains(&Action::Commit));
-        Outside { paths, committed }
+        Outside { paths, committed, not_read }
     }
 }
 
@@ -296,5 +305,25 @@ mod tests {
         assert_eq!(outside_paths(&changed, &set, &writeset::default_actions(), &[]), ["README.md", "docs/x.md"]);
         assert_eq!(outside_paths(&changed, &set, &writeset::default_actions(), &["docs/**".to_string()]), ["README.md"], "another task's path is its own");
         assert_eq!(outside_paths(&changed, &set, &[Action::Test], &[]).len(), 3, "without edit every change is outside");
+    }
+
+    #[test]
+    fn the_diff_check_never_runs_a_filter_of_the_repository() {
+        // coders.md section 8.2: `status` in a task's folder stands behind the guard; a refusal is said, nothing runs.
+        let (d, project) = crate::workflow::worktree_tests::repo();
+        let raw = crate::workflow::worktree_tests::raw;
+        let p = Path::new(&project);
+        std::fs::write(p.join(".gitattributes"), "*.txt filter=evil\n").unwrap();
+        std::fs::write(p.join("a.txt"), "x\n").unwrap();
+        raw(&project, &["add", "."]);
+        raw(&project, &["commit", "-q", "-m", "attributes"]);
+        let mark = d.path().join("ran");
+        raw(&project, &["config", "filter.evil.clean", &format!("touch '{}'; cat", mark.display())]);
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(p.join("a.txt"), "y\n").unwrap();
+        let _ = snapshot(p);
+        let _ = changed_since(p, &Baseline::default());
+        assert!(!mark.exists(), "the planted filter never ran");
+        assert!(status_paths(p).unwrap_err().contains("filter.evil.clean"));
     }
 }

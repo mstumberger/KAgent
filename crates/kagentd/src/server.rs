@@ -440,6 +440,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/coders/test", post(crate::coders::http::test))
         .route("/coders/sessions", get(crate::coders::history::sessions))
         .route("/coders/terminal", post(crate::coders::terminal::open))
+        .route("/coders/{id}/review", get(crate::coders::review::route))
         .route("/coders/{name}", put(crate::coders::owner_http::put).delete(crate::coders::owner_http::delete))
         .route("/agents", get(crate::subagents::http::list))
         .route("/agents/{id}/message", post(crate::subagents::tell_http::post))

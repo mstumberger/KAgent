@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 pub const ALLOWED: [&str; 14] = ["rev-parse", "status", "worktree", "add", "commit", "diff", "log", "rev-list", "merge-base", "config", "check-ignore", "merge-tree", "commit-tree", "update-ref"];
 /// The one pattern `config --get-regexp` may read: a configured merge driver is a program (workflows.md section 20.2).
 pub const DRIVER_PATTERN: &str = r"^merge\..*\.driver$";
+/// The other pattern `config --get-regexp` may read: a filter is a program that `add` and a checkout run (coders.md section 8.2).
+pub const FILTER_PATTERN: &str = r"^(filter\..*\.(clean|smudge|process)|lfs\.extension\..*\.(clean|smudge))$";
+/// The third: an include that switches on by branch would apply on a run's branch and not where KAgent checked (section 8.2).
+pub const INCLUDE_PATTERN: &str = r"^includeif\.onbranch:";
 /// The fixed flags of the one `merge-tree` form, in this order (section 20.1).
 pub const MERGE_TREE_FLAGS: [&str; 4] = ["--write-tree", "--name-only", "-z", "--no-messages"];
 /// Flags that are refused in any call, whatever the subcommand: they discard or overwrite.
@@ -24,7 +28,8 @@ pub struct Git {
     dir: PathBuf,
     identity: bool,
     timeout: Duration,
-    /// A fake git (a script) in tests of the time limit and of an old git; never `PATH`, which other tests share.
+    /// A fake git (a shell script, started as `/bin/sh <script>`) in tests of the time limit and of an old git; never `PATH`, which
+    /// other tests share.
     #[cfg(test)]
     program: Option<PathBuf>,
 }
@@ -54,15 +59,15 @@ pub fn refusal(sub: &str, args: &[&str]) -> Option<String> {
         ("worktree", Some("add" | "list" | "remove")) => None,
         ("worktree", other) => Some(format!("git worktree {} is not one of the commands KAgent runs (add, list, remove)", other.unwrap_or(""))),
         ("config", Some("--get")) => None,
-        ("config", Some("--get-regexp")) if args == [ "--get-regexp", DRIVER_PATTERN ] => None,
-        ("config", _) => Some("git config is only read (--get, or --get-regexp of the merge drivers)".into()),
+        ("config", Some("--get-regexp")) if [DRIVER_PATTERN, FILTER_PATTERN, INCLUDE_PATTERN].iter().any(|p| args == ["--get-regexp", p]) => None,
+        ("config", _) => Some("git config is only read (--get, or --get-regexp of the merge drivers, the filters or the includes by branch)".into()),
         ("merge-tree", _) if merge_tree_ok(args) => None,
         ("merge-tree", _) => Some("git merge-tree is run only as `--write-tree --name-only -z --no-messages [--merge-base=<id>] <id> <id>` with full commit ids".into()),
         // The join of a team (workflows.md section 26.8): one form each, full ids, the run's own branch and KAgent's own message.
         ("commit-tree", _) if commit_tree_ok(args) => None,
         ("commit-tree", _) => Some("git commit-tree is run only as `<tree id> -p <id> -p <id> -m \"KAgent: run <run> joins t<N>\"`".into()),
-        ("update-ref", _) if update_ref_ok(args) => None,
-        ("update-ref", _) => Some("git update-ref is run only as `--no-deref refs/heads/kagent/<run>/joined <new id> <old id>`".into()),
+        ("update-ref", _) if update_ref_ok(args) || coder_drop_ok(args) => None,
+        ("update-ref", _) => Some("git update-ref is run only as `--no-deref refs/heads/kagent/<run>/joined <new id> <old id>` or `-d refs/heads/kagent/coder/<tag> <id>`".into()),
         _ => None,
     }
 }
@@ -90,6 +95,13 @@ fn update_ref_ok(args: &[&str]) -> bool {
     let ours = name.strip_prefix("refs/heads/kagent/").and_then(|r| r.strip_suffix("/joined")).is_some_and(is_run_id);
     let zero = matches!(old.len(), 40 | 64) && old.bytes().all(|b| b == b'0');
     ours && is_commit_id(new) && !new.bytes().all(|b| b == b'0') && (is_commit_id(old) || zero) && (old.len() == new.len())
+}
+
+/// `update-ref -d refs/heads/kagent/coder/<tag> <full id>`: the branch of a coder run that left nothing, deleted only while it is
+/// still at that id (coders.md section 8.2).
+fn coder_drop_ok(args: &[&str]) -> bool {
+    let ["-d", name, old] = args else { return false };
+    name.strip_prefix("refs/heads/kagent/coder/").is_some_and(super::coder_tree::valid_tag) && is_commit_id(old)
 }
 
 /// The one `merge-tree` form of section 20.1, exactly: the fixed flags in order, an optional `--merge-base=<id>`, two ids.
@@ -163,8 +175,9 @@ impl Git {
         }
         let mut cmd = crate::gitsafe::command_with(self.program(), &self.dir, &pre, sub, args)?;
         cmd.env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        if sub == "merge-tree" {
-            cmd.env("GIT_NO_LAZY_FETCH", "1");
+        // A new worktree of a repository with Git LFS gets pointers: no download, no program of LFS's smudge (section 13.8).
+        if sub == "worktree" {
+            cmd.env("GIT_LFS_SKIP_SMUDGE", "1");
         }
         let mut child = cmd.spawn().map_err(|e| format!("git could not run: {e}"))?;
         let (mut so, mut se) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
@@ -333,15 +346,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let fake = dir.path().join("git");
         let mark = dir.path().join("ran");
-        std::fs::write(&fake, format!("#!/bin/sh\ntouch '{}'\n", mark.display())).unwrap();
-        let mut perm = std::fs::metadata(&fake).unwrap().permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
-        std::fs::set_permissions(&fake, perm).unwrap();
+        std::fs::write(&fake, format!("touch '{}'\n", mark.display())).unwrap();
         let git = Git::new(dir.path()).with_program(&fake);
         assert!(git.run("merge-tree", &["--write-tree", "main", "other"]).is_err());
         assert!(!mark.exists());
         assert!(git.run("merge-tree", &["--write-tree", "--name-only", "-z", "--no-messages", A, B]).is_ok_and(|o| o.success));
         assert!(mark.exists(), "the allowed form reaches the program");
+    }
+
+    #[test]
+    fn a_fake_git_is_read_by_the_shell_and_never_executed_itself() {
+        // Executing a script a parallel test's fork may still hold open for writing fails with "Text file busy" (ETXTBSY): the fake
+        // is started as `/bin/sh <script>`, so it needs no execute bit and is never executed.
+        let dir = tempfile::tempdir().unwrap();
+        let (fake, mark) = (dir.path().join("git"), dir.path().join("ran"));
+        std::fs::write(&fake, format!("echo \"$*\" > '{}'\n", mark.display())).unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+        let out = Git::new(dir.path()).with_program(&fake).run("status", &[]).unwrap();
+        assert!(out.success, "{out:?}");
+        assert!(std::fs::read_to_string(&mark).unwrap().contains(" status"), "the arguments reach the script");
     }
 
     #[test]

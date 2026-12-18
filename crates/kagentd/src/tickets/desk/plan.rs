@@ -155,7 +155,7 @@ impl Desk {
         store.save_meta(&meta).await.map_err(|e| e.to_string())?;
         let folder = folder.unwrap_or_default();
         let description = cut(&format!("{} {}: {}", if machine { "Research" } else { "Plan" }, t.key, t.title), kagent_core::agent::children::MAX_DESCRIPTION_CHARS);
-        let req = CoderRequest { parent: meta.id.clone(), description, prompt, profile, project: folder, model: None, resume: None };
+        let req = CoderRequest { parent: meta.id.clone(), description, prompt, profile, project: folder, model: None, resume: None, isolation: Default::default() };
         match self.agent.start_coder(req).await {
             Ok(view) => Ok((meta.id, view.id)),
             Err(e) => {

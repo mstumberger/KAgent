@@ -4505,7 +4505,7 @@ Phase 5 (planned 2026-11-27; S35 built on v0.0.3 with Antigravity and OpenCode a
 - [x] S35 coding agents: runs and Claude Code, with Antigravity and OpenCode on the same runner (`specs/coders.md` sections 0 to 6, 10 to 13; items 0 to 4 and 8 checked, items 5, 6 and 9 are the owner's, with the real tools; section E, 2026-11-28)
 - [x] S36 Codex and the profiles of the owner (the adapter on fixtures from the facts file, not recorded; the owner's profiles as JSON files made from fixed tables; items 0 to 3 automatic, items 4 and 5 are the owner's: no real run of Codex; section E, 2026-12-05)
 - [x] S37 history, resume and the terminal (the index, `coder_sessions`, `resume` on `coder_run` and the terminal route on temporary homes, fake tools and a fake terminal; fixtures from documentation, not recorded; items 1 to 3 automatic, items 4 and 5 are the owner's, the handover skill is not built; section E, 2026-12-16)
-- [ ] S38 worktree, review and notifications
+- [x] S38 worktree, review and notifications (`workflow/coder_tree.rs` on W5's git module, `coders/review.rs`, `coders/notice.rs`, the review block and the card Worktrees and notices; items 1 to 3 automatic on temporary repositories and fake tools, item 4 is the owner's; section E, 2026-12-18)
 - [ ] S39 automation: scheduled coder runs
 
 v0.0.2
@@ -6589,3 +6589,75 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - The runner checks again before the start: not in use, the file unchanged since the approval, the same folder (device and inode).
   Only what a run made enters `made.jsonl`. A resume passes today's model and books no cost (`cost unknown`).
 - Not verified: `--fork-session` and `--model default` with a real Claude Code, Codex's `writable_roots` field, `-C` before `resume`.
+
+### 2026-12-18 - S38: a coder run's worktree, its review block and a notice at its end (`specs/coders.md` section 8, `workflows.md` 13.6, `config.md`, `api.md`, `tools.md`; A-s38; security work)
+- **Re-scope**: W5 had built the worktree module for workflow tasks (`workflow/worktree.rs` over `gitrun::Git`); #292 built history,
+  resume and the terminal. Nothing of S38 existed for `coder_run`. Built on W5's module, no second git path: `workflow/coder_tree.rs`
+  (names, create, the end commit, the review, the list) calls `gitrun::Git` and W5's `inspect`, `exclude_kagent`, `commits`, `clean_line`.
+- **Worktree** (`coders.worktree`, default true; `coder_run {worktree}`): an `edit` run in a project that is the root of a git repository
+  with a commit works in `<project>/.kagent/worktrees/coder-<tag>` on `kagent/coder/<tag>` (tag: 8 random hex, a taken one never reused,
+  3 tries); `true` demands it (an error and no child for a folder that is no repository), `false` and plan, research and resumed runs
+  work in the folder; `true` with `resume` is refused. The checkout is only read (`rev-parse`, `status`, `check-ignore`, `worktree add`
+  of a new branch from HEAD's sha). `coder` gains `worktree`, `branch`, `base`, `dirtyProject`, `review`; the session's `project` is the
+  worktree. At the end (not after Stop) KAgent commits what was left on the run's branch (`KAgent: coder run <tag>`, hooks and signing off).
+  Nothing is removed or merged by KAgent. `coder_sessions {action: worktrees}` lists a project's coder worktrees.
+- **Review** (`coders/review.rs`, `GET /api/coders/:id/review`): the edited files from the stream, the commits above the base, the changed
+  files with counts (`diff --numstat --no-renames -z`), status, stat, the range for `POST /api/diff`; recorded on `coder.review` and as a
+  few lines after the report's third line (names quoted, "Nothing was merged or pushed"). Web: the review block over the header of the
+  ended run's session (`RunReview.tsx`) with "Show the diff".
+- **Notices** (`coders/notice.rs`): `done` after `coders.notifyAfterMin` (0..120, default 2; 0 always), a failure always, never after Stop
+  or for a workflow's worker; one toast `coder:<id>:ended` with the parent session, and `notify.rs` on `notifyDesktop` (default true) and
+  `notifyTelegram` (default false). The text: "<Tool> finished|failed: <job title>", "<folder>, <result> after N min"; no output or error
+  text of the run; control characters and `<`, `>`, `&` dropped. Web: the card Worktrees and notices on Settings -> Coding agents.
+- Decisions: the worktree is on by default for edit runs (the spec had only the call's parameter); KAgent commits at a run's end in its
+  own worktree (as W5 after a round) so the diff range holds the work; the notice carries no report (the spec said the first 200
+  characters: the tool's words are untrusted and may hold a secret); a usage-limit end is a failure (a coder run never waits for the owner).
+- Not verified: a real coding agent in a worktree (fake tools only), a real desktop notification and the Telegram chat (a fake sink), a
+  repository with submodules, LFS or a `filter` attribute (W5's known limit: the clean filter runs on `add`), a project that is itself a
+  linked worktree.
+
+### 2026-12-18 - S38 after the security review
+
+- `worktree: false` on an edit run while `coders.worktree` is on gets the card text "in your own checkout, no worktree" and the rule key
+  `coder_run in-place <profile> <project>`: rules match by prefix, so the marker goes before the profile, never after the project (a
+  suffix would still match the ordinary rule). It stays rememberable under its own key rather than always asking.
+- The cap (`coders.maxWorktrees`, 1..50, default 10) is an error with or without `worktree: true`: falling back to the owner's checkout
+  would be the surprise the worktree exists to avoid. An empty run's branch is deleted with the one form `update-ref -d
+  refs/heads/kagent/coder/<tag> <base>` (git checks the old value), after W5's non-forced cleanup removed the folder.
+- Filters are read before the first `status` (a racily clean file makes `status` run the clean filter), inside W5's `inspect`, so W5's
+  tasks and coder runs share the refusal. The review of a run in a folder with a filter program reads nothing with git.
+- Failures are combined per parent conversation: the first is noticed at once, the rest of the minute in one more notice at its end
+  (no delay for a single failure). A run under a scheduled task (origin `task`) is not noticed: the task delivers its own result.
+- The fake git of the tests is started as `/bin/sh <script>`: a script written and executed directly could be held open for writing by
+  a fork of a parallel test (ETXTBSY, "Text file busy"). No retry loop.
+
+### 2026-12-18 - S38 after the second security review
+
+- One guard (`workflow::worktree::guard`) is read from the folder of the call, so a worktree's own `config.worktree` counts; it runs
+  before every git call that can start a filter in a worktree and on a refusal the step is skipped with a note (review, list, cleanup,
+  end commit, empty-run cleanup). The guard's reads (`config --get`, `--get-regexp` of three fixed patterns) run no filter.
+- LFS passes only with its exact three values: git runs a filter's value through a shell, so a prefix match is not a check.
+- In a git repository a run never falls back to the owner's checkout: every reason is an error naming `worktree: false`, whose call
+  is the in-place card. The in-place call sets `full_asks`, so a stored rule for its key no longer answers it either; the key stays
+  distinct from the ordinary one so an old "Always" never covers it. `CoderMeta.noWorktree` is gone (nothing sets it any more; an
+  old stored value is ignored on read).
+- `in-place` is reserved as a profile name (the owner's profiles, `RESERVED` beside `test` and `terminal`) and as `defaultProfile`.
+- The failure bursts take the time as an argument and `notice::flush` is the timer's body, so the test calls the window's end itself;
+  the window is a constant minute.
+- The record of a run is removed after the end commit and the review, not before.
+- `conflict_tests`: the slow fake git blocks until killed (`exec sleep 3600`) and the pass limit is an hour, so the outcome can only
+  come from the call limit; no stopwatch assertion (it failed once under load).
+
+### 2026-12-18 - S38 after the third review
+
+- The guard no longer reads `core.bare` and `core.worktree`: a plain `config --get` shows the shared value from every linked worktree,
+  while git applies it to the main worktree only. It asks git: `rev-parse --is-bare-repository` must not be true, and the real path of
+  `rev-parse --show-toplevel` must be the folder git finds from the folder of the call (itself or the nearest folder above it with a
+  `.git`). That works for a subfolder of a project too, and refuses a `core.worktree` planted in a worktree's `config.worktree`.
+- gitsafe accepts a submodule's checkout: its `.git` names a folder under `<A>/.git/modules/` of a folder `A` above it, with no
+  `commondir`, whose `core.worktree` names the checkout back. Anything else stays refused (security work, marked for review).
+- A guard refusal in W5's write-set check fails the round ("the diff check of the round did not run"): the round is neither accepted
+  nor committed, and a worker cannot fix a planted filter by another round.
+- `in_repo` is three-way; `Record.ended` is set when a run ends, so a stop during the end commit is told as "ended while KAgent was
+  stopping".
+- A partial clone is detected by `extensions.partialclone` or git's "promisor remote" words after `worktree add` fails; the flags stay.

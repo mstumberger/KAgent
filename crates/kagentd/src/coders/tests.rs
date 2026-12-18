@@ -39,6 +39,10 @@ pub(crate) mod resume;
 mod review;
 #[path = "tests_terminal.rs"]
 mod terminal;
+#[path = "tests_worktree.rs"]
+pub(crate) mod worktree;
+#[path = "tests_notice.rs"]
+mod notice;
 
 /// A model that says one word: a parent whose notification starts a turn must not fail.
 struct Quiet;
@@ -58,6 +62,8 @@ pub struct Rig {
     pub settings: Arc<RwLock<Settings>>,
     pub parent: String,
     pub project: PathBuf,
+    /// The agent's events (a test of the notices reads the toasts).
+    pub events: tokio::sync::broadcast::Sender<kagent_core::protocol::AgentEvent>,
 }
 
 pub fn config() -> AgentConfig {
@@ -91,7 +97,7 @@ impl Rig {
     }
 
     pub fn request(&self, description: &str) -> CoderRequest {
-        CoderRequest { parent: self.parent.clone(), description: description.into(), prompt: "do the job".into(), profile: profile(), project: self.project.clone(), model: None, resume: None }
+        CoderRequest { parent: self.parent.clone(), description: description.into(), prompt: "do the job".into(), profile: profile(), project: self.project.clone(), model: None, resume: None, isolation: Default::default() }
     }
 
     pub async fn start(&self, description: &str) -> kagent_core::agent::children::ChildView {
@@ -137,7 +143,7 @@ pub async fn rig() -> Rig {
         permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
         broker: PermissionBroker::new(events.clone(), Duration::from_secs(60)),
         store: store.clone(),
-        events,
+        events: events.clone(),
         config: Arc::new(move |_| cfg.clone()),
         on_rules_changed: None,
     });
@@ -151,7 +157,7 @@ pub async fn rig() -> Rig {
     coders.attach(&agent);
     let parent = store.create("parent").await.unwrap().id;
     let project = std::fs::canonicalize(dir.path().join("project")).unwrap();
-    let rig = Rig { dir, agent, coders, settings, parent, project };
+    let rig = Rig { dir, agent, coders, settings, parent, project, events };
     rig.tool("echo '{\"k\":\"final\",\"ok\":true,\"text\":\"done\"}'");
     rig
 }
@@ -373,7 +379,7 @@ async fn a_record_left_by_a_daemon_that_is_gone_is_settled_and_its_group_killed(
     let mut orphan = std::process::Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
     let pid = orphan.id();
     let child_meta = r.agent.store().create_with("job-orphan", SessionOrigin::Subagent, Some(r.parent.clone())).await.unwrap();
-    let record = super::runner::Record { id: child_meta.id.clone(), pid: Some(pid), started_at: chrono::Utc::now() - chrono::Duration::seconds(30), daemon_pid: 1, parent: r.parent.clone(), title: "job-orphan".into(), profile: "claude-edit".into(), project: r.project.display().to_string(), command: "sleep".into() };
+    let record = super::runner::Record { id: child_meta.id.clone(), pid: Some(pid), started_at: chrono::Utc::now() - chrono::Duration::seconds(30), daemon_pid: 1, parent: r.parent.clone(), title: "job-orphan".into(), profile: "claude-edit".into(), project: r.project.display().to_string(), command: "sleep".into(), ended: false };
     super::runner::write_record(&r.dir.path().join("data"), &record);
     assert_eq!(r.coders.recover().await, 1);
     let _ = orphan.wait();

@@ -171,3 +171,29 @@ async fn a_repository_a_worker_made_in_the_tree_runs_no_filter_of_the_diff() {
     let _ = diff(&p, "HEAD", None).await;
     assert!(!mark.exists(), "the diff view entered the worker's repository");
 }
+
+/// A repository whose clean filter, planted after the commit, leaves `mark` behind if it ever runs; `a.txt` written again so a
+/// working-tree read has to run it.
+fn planted(p: &Path, mark: &Path) {
+    git(p, &["init", "-q", "-b", "main"]);
+    std::fs::write(p.join(".gitattributes"), "*.txt filter=evil\n").unwrap();
+    std::fs::write(p.join("a.txt"), "x\n").unwrap();
+    git(p, &["add", "."]);
+    git(p, &["commit", "-q", "-m", "first"]);
+    git(p, &["config", "filter.evil.clean", &format!("touch '{}'; cat", mark.display())]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::fs::write(p.join("a.txt"), "y\n").unwrap();
+}
+
+#[tokio::test]
+async fn a_working_tree_diff_never_runs_a_filter_of_the_repository() {
+    // coders.md section 8.2: the task diff route (and every working-tree diff) stands behind the guard.
+    let dir = tempfile::tempdir().unwrap();
+    let p = std::fs::canonicalize(dir.path()).unwrap().join("r");
+    std::fs::create_dir_all(&p).unwrap();
+    let mark = dir.path().join("ran");
+    planted(&p, &mark);
+    let e = diff(&p, "HEAD", None).await.unwrap_err();
+    assert!(format!("{e:?}").contains("filter.evil.clean"), "{e:?}");
+    assert!(!mark.exists(), "the planted filter never ran");
+}

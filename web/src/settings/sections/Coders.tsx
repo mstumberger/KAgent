@@ -14,6 +14,7 @@ import DeskCard from "../coders/DeskCard";
 import HistoryCard from "../coders/HistoryCard";
 import ResearchCard from "../coders/ResearchCard";
 import ReviewCard from "../coders/ReviewCard";
+import RunsCard from "../coders/RunsCard";
 import SelfQueueCard from "../coders/SelfQueueCard";
 import Select from "../Select";
 import "../coders/coders.css";
@@ -274,6 +275,7 @@ export default function Coders({ title, description }: SectionProps) {
           <Toggle checked={section?.loginShell ?? false} label="Login shell" disabled={!settings || busy} onChange={(on) => void save("coders", { loginShell: on })} />
         </Row>
       </GroupCard>
+      <RunsCard />
       <HistoryCard />
       <ResearchCard />
       <DeskCard />
