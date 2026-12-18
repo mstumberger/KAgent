@@ -145,3 +145,13 @@ async fn a_combo_that_switches_to_kagents_window_stops_the_next_one_on_x11_and_w
     assert_eq!(d.inputs(), vec![vec!["xdotool", "key", "--", "ctrl+a"], vec!["xdotool", "key", "--", "ctrl+c"]], "one command per combo");
 }
 
+/// Second security review, 3: `type` text that writes a worklog or runs an input program is refused before anything runs.
+#[tokio::test]
+async fn typed_text_is_held_to_the_shell_rules() {
+    let d = Arc::new(FakeDesk::x11());
+    for (text, why) in [("acli jira workitem worklog delete --key KA-1 --id 5", crate::safety::worklog::REFUSED), ("xdotool key Return", crate::safety::desk_input::REFUSED)] {
+        let out = go(&d, json!({"action": "type", "text": text, "enter": true})).await;
+        assert!(out.is_error && out.content == why, "{text}: {}", out.content);
+    }
+    assert!(d.ran().is_empty(), "nothing ran");
+}

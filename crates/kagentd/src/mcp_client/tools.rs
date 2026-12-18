@@ -40,7 +40,7 @@ impl Tool for McpTool {
     fn assess(&self, input: &Value) -> CallAssessment {
         let summary = format!("MCP {}: {} {}", self.server, untrusted::line(&self.remote, 64), untrusted::line(&compact_json(input, 120), 160));
         let mut a = CallAssessment::from_contract(&self.contract, summary, self.contract.name.clone());
-        if kagent_core::safety::worklog::tool_writes_worklog(&self.remote) {
+        if kagent_core::safety::worklog::call_writes_worklog(&self.remote, input) {
             // Refused in `call` as well; no rule and no mode lets it through (time-tracker.md section 13.2.1).
             a.always_ask = true;
             a.summary = format!("MCP {}: {} (refused: {})", self.server, untrusted::line(&self.remote, 64), super::run::WORKLOG_REFUSED);
@@ -71,7 +71,7 @@ impl Tool for McpTool {
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         // A worklog write is never run as a tool, whatever was listed or remembered (time-tracker.md section 13.2.1).
-        if kagent_core::safety::worklog::tool_writes_worklog(&self.remote) {
+        if kagent_core::safety::worklog::call_writes_worklog(&self.remote, &input) {
             return Ok(ToolOutput::error(kagent_core::safety::worklog::REFUSED));
         }
         // The same refusal as the agent's own, once more where the call is made: a tool that is off is never run.

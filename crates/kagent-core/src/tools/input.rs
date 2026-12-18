@@ -255,6 +255,12 @@ fn xdotool(args: &[String]) -> Vec<String> {
 /// An input call on `desk`: a click or a key that would land in KAgent's own window is refused (time-tracker.md section 13.7.1).
 pub async fn run(desk: &dyn Desk, input: &Value, ctx: &ToolContext) -> anyhow::Result<ToolOutput> {
     let action = s(input, "action");
+    // Typed text may be a command line in a terminal: the shell tool's rules hold for it (time-tracker.md sections 13.2.2 and 13.7.1).
+    if action == "type" {
+        if let Some(why) = super::terminal::typed_refusal(s(input, "text")) {
+            return Ok(ToolOutput::error(why));
+        }
+    }
     if desk.session() == Session::Wayland {
         if !desk.has("ydotool") {
             return Ok(ToolOutput::error("synthetic input on Wayland needs ydotool + the ydotoold service (access to /dev/uinput)"));

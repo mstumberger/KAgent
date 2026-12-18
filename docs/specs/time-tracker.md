@@ -440,11 +440,18 @@ review time; `PUT /api/settings` is the owner's route (owner token only).
 #### 13.2.1 MCP servers
 
 The Jira backend `mcp` calls the server named by `tracker.jira.mcpServer` directly (not as a tool). The same server's tools, and every other
-server's, are also tools of the model (`mcp-client.md` section 4). A tool whose name, lower case with `_` and `-` taken out, holds `worklog` and,
-outside that word, `add`, `create`, `update`, `edit`, `delete`, `remove` or `log` (`addWorklogToJiraIssue`, `jira_update_worklog`,
-`deleteJiraWorklog`), and a tool named `logwork`, is refused at its listing (`refused`: "a worklog write is the owner's own: the Time view"): it is
-never offered, `Source::get` gives nothing for it, `tool_enabled` is false, and `McpTool::assess` and `McpTool::call` refuse it once more. A read
-(`getJiraIssueWorklogs`) stays a tool.
+server's, are also tools of the model (`mcp-client.md` section 4). They are refused by name and by argument:
+
+- **By name**: a tool whose name, lower case with `_`, `-`, `.` and spaces taken out, holds `worklog`, `logwork`, `logtime`, `timeentr` or
+  `timetracking` (`addWorklogToJiraIssue`, `jira_log_time`, `tempo_log_time`, `add_time_entry`, `time_tracking_create`, a generic
+  `jira_worklog`) is refused unless it is a read: its first word, or the word after a product word (`jira`, `atlassian`, `tempo`,
+  `confluence`), is `get`, `list`, `search`, `read` or `fetch` (`getJiraIssueWorklogs`, `jira_get_worklog`). Refused at its listing
+  (`refused`: "a worklog write is the owner's own: the Time view"): never offered, `Source::get` gives nothing for it, `tool_enabled` is false.
+- **By argument**: a call of any tool that is not such a read, whose JSON arguments hold a key containing `worklog` or a text containing
+  `/worklog` (at any depth), is refused in `McpTool::assess` and `McpTool::call`. A generic request tool that hides the path (built from parts,
+  encoded) is not covered.
+
+The tracker's own backend calls `Mcp::call` directly and is not a tool of the model: it still writes, on the owner's click only.
 
 #### 13.2.2 The shell
 
@@ -453,12 +460,16 @@ never offered, `Source::get` gives nothing for it, `tool_enabled` is false, and 
 
 - `acli` with an argument that holds `worklog` and one of `add`, `create`, `update`, `edit`, `delete`, `remove`;
 - `curl`, `wget`, `http`, `https` or `xh` with an address whose path holds `/rest/api/<v>/issue/<key>/worklog` and a write: `curl` with `-X`/
-  `--request` other than `GET`, or a body option (`-d`, `--data*`, `--json`, `-F`, `--form*`, `-T`, `--upload-file`); `wget` with `--method`
+  `--request` other than `GET`, or a body option (`-d`, `--data*`, `--json`, `-F`, `--form*`, `-T`, `--upload-file`), also inside a cluster of
+  short options (`-sd @b.json`, `-sSd x`, `-sXPOST`: each letter is read until one that takes a value); `wget` with `--method`
   other than `GET`, `--post-data`, `--post-file` or `--body-data`/`--body-file`; `http`, `https` or `xh` with a method word `POST`, `PUT`,
   `PATCH` or `DELETE`, or a request item (`name=value`, `name:=value`).
 
 The answer: "a worklog write is the owner's own: he logs on the Time view (KAgent does not write worklogs)". Not covered: a program the line builds
 at run time, a script (`python3 x.py`), another HTTP client.
+
+The same rules hold for text typed as a command: `terminal send` and `input type` refuse it before anything is typed. Coder sessions
+(`coders.md`) run their own shell, outside these tools: a known limit.
 
 ### 13.3 The route: `POST /api/time/day/{date}/log`
 
