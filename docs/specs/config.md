@@ -441,11 +441,12 @@ Settings section `coders`, typed like the others:
 | `coders.research` | boolean, default `true`: machine research by Claude Code (`coders.md` section 14); off, a research run is refused before its card |
 | `coders.researchPerDay` | 1..100, default 10: research runs a local day, counted in `<data>/coders/research-count.json` (`{"day", "count"}`) over restarts |
 | `coders.claudeBinary`, `coders.agyBinary`, `coders.opencodeBinary`, `coders.codexBinary` | empty (the name on `PATH`) or an absolute path (else 400, and refused on load); `codexBinary` from S36 |
+| `coders.worktree` | boolean (S38; default true): an `edit` run in a project that is the root of a git repository with a commit works in its own worktree (`coders.md` section 8.1) |
+| `coders.notifyDesktop`, `coders.notifyTelegram` | boolean (S38; default true and false): the channels of the notice at a run's end (`coders.md` section 8.4) |
+| `coders.notifyAfterMin` | 0..120 (S38; default 2): a run that ended `done` is noticed after at least this many minutes, 0 always; a failure always; else 400, and refused on load |
 
 Every `coders.*` key is protected in the `settings` tool (`settings_tool/keys.rs`). There is no key
 that skips a tool's own permission checks; that flag belongs to a profile file the owner makes (S36).
-| `coders.notifyDesktop`, `coders.notifyTelegram` | boolean (S38; default true and false) |
-| `coders.notifyAfterMin` | 0..120 (S38; default 2) |
 
 Paths: a run record `<data>/coders/<childId>.json` for each running coder run (`id`, `pid`, `startedAt`,
 `daemonPid`, `parent`, `title`, `profile`, `project`, `command`), removed when it ended (`coders.md`
@@ -461,8 +462,9 @@ Session meta: the session of a coder run carries `coder`; every other session ha
 ```
 `resume` (S37): the whole id of the conversation the run continues (`coders.md` section 7.3), else null; a resumed run has that id as
 `sessionId` from its start.
-S38 adds `branch` (string or null), `worktree` (the folder, or null) and `files` (the
-files the tool edited).
+S38 adds `worktree` (the run's folder `<project>/.kagent/worktrees/coder-<tag>`, or null), `branch` (`kagent/coder/<tag>`, or null),
+`base` (the commit it started from, or null), `dirtyProject` (boolean) and `review` (the `CoderReview` of api.md section 6, or null until
+the run ended; `coders.md` section 8.3). All optional: a meta file from before loads.
 
 ## 12. Phase 6 session fields (S41-S43)
 

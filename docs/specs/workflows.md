@@ -518,6 +518,8 @@ files stay as they are.
 - **Definition**: `isolation: worktree` on the implementer step (the other steps accept `none` only). Shipped definitions keep `none`, except `implement-review-ticket` (`factory.md` section 5.6).
   With it, every task of the run that has an implementer works in its own git worktree on its own branch; a run without it is as before
   (one folder, the project's).
+- A coder run outside a workflow (`coder_run`, `coders.md` section 8) uses the same module, place and git function:
+  `<project>/.kagent/worktrees/coder-<tag>` on `kagent/coder/<tag>` (`workflow/coder_tree.rs`).
 - **Where**: `<project>/.kagent/worktrees/<run id>-t<N>` (the plan's place, `plans/workers-and-workflows.md` section 7), on the branch
   `kagent/<run id>/t<N>`, `N` = the task's position in the approved plan, counted from 1 (a `self` build of the desk: `self/<key>-<slug>`
   for task 1 and `self/<key>-<slug>-t<N>` after it, the run's `selfBranch`, checked by the core's pattern, `factory.md` section 10.7).

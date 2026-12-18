@@ -276,7 +276,7 @@ for a plan, `preview` holds the plan text.
 | | DELETE `/api/coders/:name` (S36) | | 200 `{deleted}`; a shipped profile -> 409; a profile that is used -> 409 with `usedBy`; an unknown one -> 404 |
 | | GET `/api/coders/sessions` (S37) | `?project=&tool=&limit=` (at most 200) | `{sessions: [{tool, id, title, folder, project, updated, kagent, state}], cut, skipped: [{file, reason}]}`: the index of `coders.md` section 7.1, titles redacted; `state` is `running`, `in use`, `folder gone` or `idle`; 400 for an unknown tool |
 | | POST `/api/coders/terminal` (S37) | `{tool, sessionId, project?}` | `{ok: true, terminal}`: the owner's terminal opens in the conversation's folder with `claude --resume <id>` or `codex resume <id>`, an argument list, never a shell string (`coders.md` section 7.4). Owner only (an agent token is 403). 400 for an unknown tool, a malformed id, a `project` that is not its folder, or no terminal found; 404 for an id the index does not have; 409 while a run of KAgent uses it, another program has it open, or its folder is gone |
-| | GET `/api/coders/:id/review` (S38) | | `CoderReview`; 404 for a session that is not a coder run |
+| | GET `/api/coders/:id/review` (S38) | | `CoderReview` (`coders.md` section 8.3); 404 for a session that is not a coder run or has no review yet (it is running) |
 
 ```ts
 type SkillView = { name: string; description: string; whenToUse?: string;
@@ -302,8 +302,11 @@ type CoderProfileView = { name: string; description: string; builtIn: boolean; s
   args: string[]; env: Record<string, string>; prompt: string };
 type CoderRunView = { id: string; parent: string; title: string; profile: string; tool: string;
   status: "queued" | "running" | "done" | "failed" | "cancelled"; startedAt?: string; endedAt?: string; project: string };
-type CoderReview = { tool: string; profile: string; project: string; branch: string | null; worktree: string | null;
-  files: string[]; status: string; stat: string };
+type CoderReview = { tool: string; profile: string; project: string; branch: string | null; worktree: string | null; base: string | null;
+  edited: string[]; commits: { sha: string; subject: string }[]; commitCount: number;
+  changed: { path: string; added: number | null; removed: number | null }[]; changedCount: number;
+  status: string; stat: string; diff: { project: string; from: string; to?: string } | null; dirtyProject: boolean };
+  // coders.md section 8.3: every name and subject is the run's data, shown as text.
 ```
 
 `SkillView`: `path` is the skill's folder as found and `realPath` the same with links
