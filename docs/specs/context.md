@@ -233,6 +233,32 @@ Switch: `compaction.repeatNote` (default on).
   tool call in it is dropped); the turn then ends failed with "stopped after N model requests (max iterations)". A subagent's report
   is that answer, with the error. Before, the parent got the last half-sentence ("Now creating the KickEngine...") and the owner of a
   chat turn got no answer at all.
+- **The model is told what is left** (2026-12-18, #297). A turn whose limit is 8 or more gets one note before the request after
+  three quarters of the limit were used (request 31 of 40): "You have used U of the N model requests of this turn; L are left, and
+  the last one has no tools. If the work will not be finished in them, stop looking further: finish the step you are on, then answer
+  with what you found, what is not done and what is needed next." (U = N * 3 / 4, L = N - U.) It is a stored note (`via: note`),
+  once a turn. Before, a chat turn learned its limit only at the limit: a weak model spent 40 requests searching the same few
+  names and was stopped mid-search.
+- **An empty answer at the limit is asked again once, with why.** The last request's answer has no text (a tool call in it was
+  dropped, or nothing): the loop stores a second note, "That answer had no text (tool calls are off for this request; the call in
+  it was not run). Write the answer in words now." (the part in brackets only when a call was dropped), and asks once more. This
+  retry is the limit's own: an empty answer earlier in the turn does not use it up. A second empty answer is not the end of the
+  turn with "the model gave no answer": the account below is the answer.
+- **The daemon's account ends a turn at the limit.** After the last request (with or without the model's words) the daemon adds
+  its own account as an assistant message of the turn, streamed like an answer, so the owner never sees only an error. It does not
+  depend on the model obeying the note (the session of #297: the model answered the note with "Let me continue ... let me check").
+  Its text, from what the loop counted in this turn (tool names, counts and failures; never a tool's output, which is untrusted
+  data and must not become the assistant's words) and the conversation's open todo items:
+
+      Stopped at the limit of 40 model requests of this turn, before the work was finished (this account is KAgent's, not the model's).
+      - Ran: shell 35 times (2 failed), terminal 2 times (1 failed), todo_write once.
+      - Still open: <item>; <item> (at most 5, then "and N more").
+      - The model gave no answer at the limit.          (only when both answers were empty)
+      What was done is kept: a new message goes on from here; a narrower request or another model may finish sooner.
+
+  "Ran: no tool calls." when none ran; no "Still open" line without open items. The turn still ends failed with the same error, and a
+  subagent's report is the model's answer followed by the account. Not added when the spend guard ended the turn (its ending is the
+  answer, spend.md section 3.3).
 - **A child works with the worker model** (replaced 2026-12-12, `agents.md` section 2a, plan T8): the conversation's model plans and
   briefs; a job whose call and profile name no model runs on `agents.workerModel` when it is set, and on the conversation's model
   only while that setting is empty or when the job is marked `strong`. The child's session still has no choice of its own
@@ -389,7 +415,11 @@ reasoning; the parts of a request and the split of a measured count (the parts a
 an error result left alone, the stored session unchanged); the hint skips a report; the task file's order, the note rendered for its
 size, a path kept and a key removed, a near-duplicate note replaced, no second copy while one is visible; `agent_wait` with no ids
 skips a delivered report; `budget_calls` sets the limit; the last request at the limit has no tools and its answer is the child's
-report; a job without a model gets the parent's choice; a running child that touched a file is a clash for its parent, and one
+report; at the limit of a chat turn (`tests/limit_loop.rs`, a scripted model that searches with a new argument every request and
+never answers) the requests-left note comes once at three quarters, an empty last answer with a dropped call is asked again once with
+the second note, the daemon's account (counts, failures, open items, no tool output) is the last message and the streamed text, and
+the error stays "stopped after N model requests (max iterations)"; two empty last answers, and an empty answer earlier in the turn,
+still end with the account and never with "the model gave no answer"; a job without a model gets the parent's choice; a running child that touched a file is a clash for its parent, and one
 that ended is not; the clash note comes once per path after its cooldown. kagentd: `GET /api/sessions/:id/context` (an estimate for
 a session that never ran, the kept view after a turn, 404). Web (`scripts/test-context-web.py`, mocked API): the ring's fill and
 colours, the card's rows, the legend's percentages and "<1 %", the number format, the event updating it, "Compact conversation",
