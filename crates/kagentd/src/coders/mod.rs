@@ -284,6 +284,10 @@ impl CoderLauncher for Coders {
         self.settings().default_profile
     }
 
+    fn worktree_default(&self) -> bool {
+        self.settings().worktree
+    }
+
     fn resolve_project(&self, wanted: &str, session: Option<&Path>) -> Result<PathBuf, String> {
         let (projects, wanted) = (self.projects(), wanted.trim());
         let own = [self.config.clone(), self.data.clone()];

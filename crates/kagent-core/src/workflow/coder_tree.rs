@@ -1,0 +1,251 @@
+//! A coder run's own worktree and its review (coders.md section 8; security work). W5's module and git function
+//! (`worktree.rs`, `gitrun.rs`) with one more place: `<project>/.kagent/worktrees/coder-<tag>` on `kagent/coder/<tag>`, the tag drawn
+//! by KAgent and never reused. The owner's checkout is only read; nothing here merges, switches, resets, removes or deletes.
+//! Every name and subject read back from git is the run's data: one line, no control characters, cut.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::gitrun::Git;
+
+/// How many tags are drawn before a start gives up (a taken branch or folder is never reused).
+const TRIES: usize = 3;
+const MAX_TEXT: usize = 4_000;
+const MAX_CHANGED: usize = 200;
+const MAX_COMMITS: usize = 20;
+const MAX_LISTED: usize = 50;
+
+/// The worktree a run got.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoderTree {
+    pub path: String,
+    pub branch: String,
+    /// The commit it was made from.
+    pub base: String,
+    /// The project had uncommitted changes: the run started without them.
+    pub dirty_project: bool,
+}
+
+/// `<8 lowercase hex>`: the only tag a name is made from.
+pub fn valid_tag(tag: &str) -> bool {
+    tag.len() == 8 && tag.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// A fresh tag (random).
+pub fn new_tag() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..8].to_string()
+}
+
+/// The folder and the branch of tag `tag` in `project`.
+pub fn names(project: &str, tag: &str) -> Result<(PathBuf, String), String> {
+    if !valid_tag(tag) {
+        return Err(format!("'{tag}' is not a tag of a coder worktree"));
+    }
+    Ok((Path::new(project).join(".kagent").join("worktrees").join(format!("coder-{tag}")), format!("kagent/coder/{tag}")))
+}
+
+/// The tag of a folder KAgent made for a coder run, from its last component.
+fn tag_of(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    name.strip_prefix("coder-").filter(|t| valid_tag(t)).map(str::to_string)
+}
+
+/// Whether `project` can have a worktree (W5's `inspect`: the root of a repository with a commit). The reason when not.
+pub fn ready(project: &str) -> Result<super::worktree::RepoInfo, String> {
+    super::worktree::inspect(project)
+}
+
+/// Make a new worktree for a run of `project` from its HEAD, with tags from `draw` (tests give their own). A tag whose folder or
+/// branch exists is skipped; after `TRIES` the call fails. The checkout's HEAD, index and files are not touched.
+pub fn create(project: &str, mut draw: impl FnMut() -> String) -> Result<CoderTree, String> {
+    let repo = ready(project)?;
+    let root = repo.root.to_string_lossy().to_string();
+    let git = Git::new(&root);
+    super::worktree::exclude_kagent(&git)?;
+    for _ in 0..TRIES {
+        let tag = draw();
+        let (path, branch) = names(&root, &tag)?;
+        if path.exists() || git.yes("rev-parse", &["--verify", "--quiet", &format!("refs/heads/{branch}")]) {
+            continue;
+        }
+        std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+        let path_s = path.to_string_lossy().to_string();
+        git.ok("worktree", &["add", "-b", &branch, "--", &path_s, &repo.sha])?;
+        return Ok(CoderTree { path: path_s, branch, base: repo.sha, dirty_project: repo.dirty });
+    }
+    Err(format!("no free name for a worktree after {TRIES} tries"))
+}
+
+/// KAgent's commit of what an ended run left in its worktree, on the run's own branch (W5's round commit). The id, or `None` when
+/// nothing changed. Refused for a folder KAgent did not make.
+pub fn commit_end(tree: &CoderTree) -> Result<Option<String>, String> {
+    let tag = tag_of(Path::new(&tree.path)).ok_or("not a worktree KAgent made")?;
+    if tree.branch != format!("kagent/coder/{tag}") {
+        return Err("the branch is not the one KAgent made for it".into());
+    }
+    let git = Git::new(&tree.path);
+    git.ok("add", &["--all"])?;
+    if git.yes("diff", &["--cached", "--quiet"]) {
+        return Ok(None);
+    }
+    let subject = format!("KAgent: coder run {tag}");
+    let has_identity = git.ok("config", &["--get", "user.email"]).is_ok_and(|e| !e.is_empty());
+    let committer = if has_identity { Git::new(&tree.path) } else { Git::new(&tree.path).with_identity() };
+    committer.ok("commit", &["--no-verify", "--no-gpg-sign", "-m", &subject])?;
+    Ok(Some(git.ok("rev-parse", &["HEAD"])?))
+}
+
+/// One changed file: lines added and removed (none for a binary file).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Changed {
+    pub path: String,
+    pub added: Option<u32>,
+    pub removed: Option<u32>,
+}
+
+/// One commit of the run's branch: a short id and its subject (data).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Commit {
+    pub sha: String,
+    pub subject: String,
+}
+
+/// The range `POST /api/diff` shows (diff.md section 4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffRange {
+    pub project: String,
+    pub from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+/// The review of an ended run (coders.md section 8.3, api.md `CoderReview`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CoderReview {
+    pub tool: String,
+    pub profile: String,
+    pub project: String,
+    pub branch: Option<String>,
+    pub worktree: Option<String>,
+    pub base: Option<String>,
+    pub edited: Vec<String>,
+    pub commits: Vec<Commit>,
+    pub commit_count: u32,
+    pub changed: Vec<Changed>,
+    pub changed_count: u32,
+    pub status: String,
+    pub stat: String,
+    pub diff: Option<DiffRange>,
+    pub dirty_project: bool,
+}
+
+/// A name or subject from the run: one line, no control characters, cut.
+pub fn data_line(text: &str, max: usize) -> String {
+    super::worktree::clean_line(text, max)
+}
+
+/// Text of several lines from git (status, stat): control characters but the newline removed, cut.
+fn data_block(text: &str) -> String {
+    let kept: String = text.chars().filter(|c| *c == '\n' || !c.is_control()).collect();
+    let kept = kept.trim_end();
+    if kept.chars().count() > MAX_TEXT { format!("{}\n(cut)", crate::agent::children::cut(kept, MAX_TEXT)) } else { kept.to_string() }
+}
+
+/// `diff --numstat --no-renames -z` output: `added\tremoved\tpath\0` per file, `-` for a binary file.
+pub fn parse_numstat(out: &str) -> Vec<Changed> {
+    out.split('\0')
+        .filter(|r| !r.is_empty())
+        .filter_map(|r| {
+            let mut parts = r.trim_start_matches('\n').splitn(3, '\t');
+            let (a, d, p) = (parts.next()?, parts.next()?, parts.next()?);
+            Some(Changed { path: data_line(p, 300), added: a.parse().ok(), removed: d.parse().ok() })
+        })
+        .filter(|c| !c.path.is_empty())
+        .collect()
+}
+
+/// What git says of a run: with a worktree the branch against its base, else the folder's working tree against HEAD. A folder that
+/// is no repository gives an empty review with no diff range.
+pub fn review(folder: &str, project: &str, tree: Option<&CoderTree>) -> CoderReview {
+    let mut r = CoderReview { project: project.to_string(), ..Default::default() };
+    match tree {
+        Some(t) => {
+            let main = Git::new(project);
+            let branch_ref = format!("refs/heads/{}", t.branch);
+            let (commits, count) = super::worktree::commits(project, &t.base, &t.branch);
+            r.commits = commits.into_iter().take(MAX_COMMITS).map(|(sha, s)| Commit { sha: sha.chars().take(12).collect(), subject: data_line(&s, 120) }).collect();
+            r.commit_count = count;
+            let numstat = main.ok("diff", &["--numstat", "--no-renames", "-z", &t.base, &branch_ref]).unwrap_or_default();
+            fill_changed(&mut r, &numstat);
+            r.stat = data_block(&main.ok("diff", &["--stat", "--no-color", &t.base, &branch_ref]).unwrap_or_default());
+            r.status = data_block(&Git::new(&t.path).ok("status", &["--short"]).unwrap_or_default());
+            r.branch = Some(t.branch.clone());
+            r.worktree = Some(t.path.clone());
+            r.base = Some(t.base.clone());
+            r.dirty_project = t.dirty_project;
+            r.diff = Some(DiffRange { project: project.to_string(), from: t.base.clone(), to: Some(t.branch.clone()) });
+        }
+        None => {
+            let git = Git::new(folder);
+            if !git.yes("rev-parse", &["--is-inside-work-tree"]) || !git.yes("rev-parse", &["--verify", "--quiet", "HEAD^{commit}"]) {
+                return r;
+            }
+            let numstat = git.ok("diff", &["--numstat", "--no-renames", "-z", "HEAD"]).unwrap_or_default();
+            fill_changed(&mut r, &numstat);
+            r.stat = data_block(&git.ok("diff", &["--stat", "--no-color", "HEAD"]).unwrap_or_default());
+            r.status = data_block(&git.ok("status", &["--short"]).unwrap_or_default());
+            r.diff = Some(DiffRange { project: folder.to_string(), from: "HEAD".into(), to: None });
+        }
+    }
+    r
+}
+
+fn fill_changed(r: &mut CoderReview, numstat: &str) {
+    let all = parse_numstat(numstat);
+    r.changed_count = all.len() as u32;
+    r.changed = all.into_iter().take(MAX_CHANGED).collect();
+}
+
+/// One coder worktree of a project, for `coder_sessions {action: worktrees}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listed {
+    pub path: String,
+    pub branch: String,
+    pub clean: bool,
+    /// The folder's last change (RFC 3339), when it can be read.
+    pub last_activity: Option<String>,
+}
+
+/// The coder worktrees of `project` (only folders under `.kagent/worktrees/coder-<tag>`), at most 50.
+pub fn list(project: &str) -> Result<Vec<Listed>, String> {
+    let git = Git::new(project);
+    let out = git.ok("worktree", &["list", "--porcelain"])?;
+    let home = Path::new(project).join(".kagent").join("worktrees");
+    let home = std::fs::canonicalize(&home).unwrap_or(home);
+    let mut rows = Vec::new();
+    for block in out.split("\n\n") {
+        let Some(path) = block.lines().find_map(|l| l.strip_prefix("worktree ")) else { continue };
+        let path = PathBuf::from(path);
+        let at_home = path.parent().is_some_and(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()) == home);
+        if tag_of(&path).is_none() || !at_home {
+            continue;
+        }
+        let branch = block.lines().find_map(|l| l.strip_prefix("branch refs/heads/")).map(|b| data_line(b, 120)).unwrap_or_else(|| "(detached)".into());
+        let clean = Git::new(&path).ok("status", &["--porcelain"]).is_ok_and(|s| s.is_empty());
+        let last_activity = std::fs::metadata(&path).and_then(|m| m.modified()).ok().map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
+        rows.push(Listed { path: path.to_string_lossy().to_string(), branch, clean, last_activity });
+        if rows.len() >= MAX_LISTED {
+            break;
+        }
+    }
+    Ok(rows)
+}
+
+#[cfg(test)]
+#[path = "coder_tree_tests.rs"]
+mod tests;

@@ -152,6 +152,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         async move {
             coders.runs.lock().unwrap().remove(&id);
             let _ = std::fs::remove_file(record_path(&coders.data, &id));
+            end_commit(&agent, &id).await;
             // The tool's own conversation id, once it said it: the index names this run beside it (coders.md section 7.1). Only what the run
             // made (a new conversation, a copy): a resumed id is never noted again, so a conversation of the owner never becomes KAgent's.
             if let Some(tool_session) = agent.store().meta(&id).await.ok().and_then(|m| m.coder).and_then(|c| c.session_id).filter(|s| resumed.as_deref() != Some(s.as_str())) {
@@ -302,6 +303,15 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
             tracing::info!(run = %job.id, "coder run ended after {} s: {:?}", started.elapsed().as_secs(), end.status);
             finish(end).await;
         }
+    }
+}
+
+/// KAgent's commit of what an ended run left in its own worktree, on the run's branch (coders.md section 8.2).
+async fn end_commit(agent: &Arc<kagent_core::agent::Agent>, id: &str) {
+    let Some(tree) = agent.store().meta(id).await.ok().and_then(|m| m.coder).and_then(|c| c.tree()) else { return };
+    let done = tokio::task::spawn_blocking(move || kagent_core::workflow::coder_tree::commit_end(&tree).map_err(|e| (tree.path, e))).await;
+    if let Ok(Err((path, e))) = done {
+        tracing::warn!("the end commit of a coder run in {path} failed: {e}");
     }
 }
 

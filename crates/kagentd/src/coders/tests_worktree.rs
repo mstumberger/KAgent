@@ -1,0 +1,138 @@
+//! A coder run in its own worktree (coders.md section 8; security work): fake tools in temporary git repositories, never a real coder.
+//! Two runs at once, the owner's checkout byte for byte, a folder that is no repository, plan and resumed runs. Part of `tests.rs`.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Command;
+
+use kagent_core::agent::children::{ChildStatus, CoderIsolation, CoderLauncher, CoderMode, CoderProfile, CoderRequest};
+
+use super::{rig, Rig};
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let o = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+    assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+/// The rig's project as a repository with one commit, its own identity, and the owner's work in progress in it.
+pub fn repo(r: &Rig) {
+    let p = r.project.as_path();
+    git(p, &["init", "-q"]);
+    git(p, &["config", "user.email", "o@example.test"]);
+    git(p, &["config", "user.name", "Owner"]);
+    std::fs::write(p.join("README.md"), "hello\n").unwrap();
+    git(p, &["add", "README.md"]);
+    git(p, &["commit", "-q", "-m", "first"]);
+    std::fs::write(p.join("README.md"), "hello\nmine\n").unwrap();
+    std::fs::write(p.join("staged.txt"), "s\n").unwrap();
+    git(p, &["add", "staged.txt"]);
+    std::fs::write(p.join("untracked.txt"), "u\n").unwrap();
+}
+
+/// HEAD, the index file, `git status` and every file of the checkout outside `.git` and `.kagent`.
+pub fn snapshot(project: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut all = BTreeMap::new();
+    all.insert(".git/HEAD".into(), std::fs::read(project.join(".git/HEAD")).unwrap());
+    all.insert(".git/index".into(), std::fs::read(project.join(".git/index")).unwrap());
+    all.insert("status".into(), git(project, &["status", "--porcelain"]).into_bytes());
+    fn walk(dir: &Path, root: &Path, all: &mut BTreeMap<String, Vec<u8>>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let rel = e.path().strip_prefix(root).unwrap().to_string_lossy().to_string();
+            if rel == ".git" || rel == ".kagent" {
+                continue;
+            }
+            if e.path().is_dir() {
+                walk(&e.path(), root, all);
+            } else {
+                all.insert(rel, std::fs::read(e.path()).unwrap());
+            }
+        }
+    }
+    walk(project, project, &mut all);
+    all
+}
+
+fn wants(r: &Rig, description: &str, isolation: CoderIsolation) -> CoderRequest {
+    CoderRequest { isolation, ..r.request(description) }
+}
+
+async fn coder(r: &Rig, id: &str) -> kagent_core::agent::children::CoderMeta {
+    r.agent.store().meta(id).await.unwrap().coder.unwrap()
+}
+
+/// The fake tool writes a file named after its process into its working folder, once the test says go.
+fn writer(r: &Rig) {
+    r.tool("while [ ! -f $OUT/go ]; do sleep 0.05; done\npwd > $OUT/cwd-$$\necho \"from $$\" > ran-$$.txt\necho 'more' >> README.md\necho '{\"k\":\"final\",\"ok\":true,\"text\":\"wrote it\"}'");
+}
+
+#[tokio::test]
+async fn two_runs_at_once_get_two_worktrees_and_the_owners_checkout_stays_byte_for_byte() {
+    let r = rig().await;
+    repo(&r);
+    writer(&r);
+    let before = snapshot(&r.project);
+    let a = r.agent.start_coder(wants(&r, "job-wt-a", CoderIsolation::Required)).await.unwrap();
+    let b = r.agent.start_coder(wants(&r, "job-wt-b", CoderIsolation::IfRepo)).await.unwrap();
+    let (ma, mb) = (coder(&r, &a.id).await, coder(&r, &b.id).await);
+    let (wa, wb) = (ma.worktree.clone().unwrap(), mb.worktree.clone().unwrap());
+    assert_ne!(wa, wb);
+    assert!(wa.starts_with(&format!("{}/.kagent/worktrees/coder-", r.project.display())), "{wa}");
+    assert!(ma.branch.as_deref().unwrap().starts_with("kagent/coder/") && ma.branch != mb.branch);
+    assert_eq!(ma.project, r.project.display().to_string(), "the project stays the project");
+    assert!(ma.dirty_project, "the owner's work in progress is named");
+    assert_eq!(r.agent.store().meta(&a.id).await.unwrap().project.as_deref(), Some(wa.as_str()), "the run's folder is its worktree");
+    // Both branches exist while the runs go on.
+    for m in [&ma, &mb] {
+        git(&r.project, &["rev-parse", "--verify", &format!("refs/heads/{}", m.branch.as_deref().unwrap())]);
+    }
+    std::fs::write(r.out("go"), "").unwrap();
+    r.wait(&a.id, ChildStatus::Done).await;
+    r.wait(&b.id, ChildStatus::Done).await;
+    let cwds: Vec<String> = std::fs::read_dir(r.dir.path().join("out")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("cwd-")).map(|e| std::fs::read_to_string(e.path()).unwrap().trim().to_string()).collect();
+    assert_eq!(cwds.len(), 2);
+    assert!(cwds.contains(&wa) && cwds.contains(&wb), "each tool ran in its own worktree: {cwds:?}");
+    assert_eq!(snapshot(&r.project), before, "HEAD, the index, the status and every file of the checkout are as they were");
+    assert!(Path::new(&wa).is_dir() && Path::new(&wb).is_dir(), "nothing is removed after the run");
+    assert_eq!(git(&r.project, &["log", "-1", "--format=%s", ma.branch.as_deref().unwrap()]), format!("KAgent: coder run {}", &wa[wa.len() - 8..]), "what it left is committed on its own branch");
+    assert_eq!(std::fs::read_to_string(Path::new(&wa).join("README.md")).unwrap(), "hello\nmore\n", "the run started from the commit, without the owner's change");
+}
+
+#[tokio::test]
+async fn a_folder_that_is_no_repository_runs_there_by_the_setting_and_is_refused_when_a_worktree_is_demanded() {
+    let r = rig().await;
+    let child = r.agent.start_coder(wants(&r, "job-plain-dir", CoderIsolation::IfRepo)).await.unwrap();
+    r.wait(&child.id, ChildStatus::Done).await;
+    let m = coder(&r, &child.id).await;
+    assert_eq!((m.worktree, m.branch), (None, None));
+    assert_eq!(r.agent.store().meta(&child.id).await.unwrap().project.as_deref(), Some(r.project.display().to_string().as_str()));
+    let before = r.agent.children_of(&r.parent).len();
+    let e = r.agent.start_coder(wants(&r, "job-demanded", CoderIsolation::Required)).await.unwrap_err().to_string();
+    assert!(e.contains("not a git repository"), "{e}");
+    assert_eq!(r.agent.children_of(&r.parent).len(), before, "no child was made");
+    assert!(!r.project.join(".kagent").exists());
+}
+
+#[tokio::test]
+async fn a_plan_run_and_a_run_told_no_work_in_the_folder_and_a_resume_cannot_demand_a_worktree() {
+    let r = rig().await;
+    repo(&r);
+    let plan = CoderProfile { name: "claude-plan".into(), mode: CoderMode::Plan, ..super::profile() };
+    let p = r.agent.start_coder(CoderRequest { profile: plan, ..wants(&r, "job-plan", CoderIsolation::Required) }).await.unwrap();
+    let n = r.agent.start_coder(wants(&r, "job-none", CoderIsolation::None)).await.unwrap();
+    for id in [&p.id, &n.id] {
+        r.wait(id, ChildStatus::Done).await;
+        assert_eq!(coder(&r, id).await.worktree, None);
+    }
+    assert!(!r.project.join(".kagent").exists(), "no worktree was made");
+    let e = r.agent.start_coder(CoderRequest { resume: Some("0199a213-81c0-7800-8aa1-bbab2a035a53".into()), ..wants(&r, "job-resume", CoderIsolation::Required) }).await.unwrap_err().to_string();
+    assert!(e.contains("cannot have a worktree"), "{e}");
+}
+
+#[tokio::test]
+async fn the_owners_setting_is_the_launchers_default_and_is_on_unless_he_turns_it_off() {
+    let r = rig().await;
+    assert!(r.coders.worktree_default());
+    r.settings.write().unwrap().patch(serde_json::json!({"coders": {"worktree": false}})).unwrap();
+    assert!(!r.coders.worktree_default());
+}

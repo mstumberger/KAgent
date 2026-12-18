@@ -102,6 +102,38 @@ pub struct CoderMeta {
     pub project: String,
     #[serde(default)]
     pub resume: Option<String>,
+    /// The run's own worktree (coders.md section 8.2): its folder, or none when it works in the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The commit the worktree was made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dirty_project: bool,
+    /// What the run left, once it ended (coders.md section 8.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<crate::workflow::coder_tree::CoderReview>,
+}
+
+impl CoderMeta {
+    /// The worktree as the git module knows it, when the run has one.
+    pub fn tree(&self) -> Option<crate::workflow::coder_tree::CoderTree> {
+        Some(crate::workflow::coder_tree::CoderTree { path: self.worktree.clone()?, branch: self.branch.clone()?, base: self.base.clone()?, dirty_project: self.dirty_project })
+    }
+}
+
+/// Whether a coder run gets its own worktree (coders.md section 8.1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CoderIsolation {
+    /// In the folder as given (a workflow's worker, the desk, the session review, `worktree: false`).
+    #[default]
+    None,
+    /// A worktree when the folder is the root of a git repository with a commit, else the folder (`coders.worktree`).
+    IfRepo,
+    /// A worktree, or the call fails (`worktree: true`).
+    Required,
 }
 
 /// One job for a coder (the call of `coder_run`, or a step of a workflow).
@@ -119,6 +151,8 @@ pub struct CoderRequest {
     /// The tool's conversation this run continues (coders.md section 7.3): a whole id, checked by the caller against the index, and
     /// what the owner approved it on.
     pub resume: Option<super::history::Resume>,
+    /// Whether it works in its own worktree; only for a run that may write and resumes nothing.
+    pub isolation: CoderIsolation,
 }
 
 /// What the launcher gets: everything it needs to start the process.
@@ -160,6 +194,10 @@ pub trait CoderLauncher: Send + Sync {
     fn profiles(&self) -> Vec<CoderProfile>;
     /// The profile a call without one takes.
     fn default_profile(&self) -> String;
+    /// `coders.worktree`: an edit run that does not say gets its own worktree in a git repository (coders.md section 8.1).
+    fn worktree_default(&self) -> bool {
+        false
+    }
     /// A folder for `wanted` (a project name, or a folder the owner approves in the card; `session` is the folder of the
     /// calling conversation, used when `wanted` is empty). The reason when it is not allowed.
     fn resolve_project(&self, wanted: &str, session: Option<&Path>) -> Result<PathBuf, String>;

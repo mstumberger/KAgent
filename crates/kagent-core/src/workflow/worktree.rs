@@ -86,7 +86,7 @@ fn names_plain(project: &str, run: &str, n: u32, label: Option<&str>) -> Result<
 }
 
 /// `.kagent/` goes into the repository's `info/exclude` unless it is ignored already; `.gitignore` is never touched.
-fn exclude_kagent(git: &Git) -> Result<(), String> {
+pub(super) fn exclude_kagent(git: &Git) -> Result<(), String> {
     if git.yes("check-ignore", &["-q", ".kagent/worktrees/x"]) {
         return Ok(());
     }
