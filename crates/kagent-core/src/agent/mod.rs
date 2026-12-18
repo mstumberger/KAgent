@@ -30,6 +30,7 @@ mod listed;
 pub mod hooks;
 pub mod last_turn;
 mod limit;
+pub use limit::short_ending;
 mod paused;
 #[cfg(test)]
 mod tests_last_turn;

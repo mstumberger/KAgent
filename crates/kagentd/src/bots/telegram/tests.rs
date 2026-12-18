@@ -110,6 +110,9 @@ fn what_the_chat_gets_for_a_turn_that_ended() {
     assert_eq!(final_text(&failed), "The turn failed: no model");
     failed.error = None;
     assert_eq!(final_text(&failed), "The turn failed: see the session in KAgent");
+    // The request limit (context.md section 5): one short line, not the account.
+    let limit = TurnEnd { status: TurnStatus::Failed, error: Some("stopped after 40 model requests (max iterations)".into()), text: "Let me check.\n\nStopped at the limit of 40 model requests of this turn ...".into() };
+    assert_eq!(final_text(&limit), "Stopped at the request limit of 40 model requests; what was done and what is open is in the conversation.");
 }
 
 /// Scenario S29 item 1: the pairing table. Nothing but the pairing itself is ever answered (bots.md section 2).

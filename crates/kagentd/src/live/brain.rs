@@ -82,8 +82,13 @@ pub fn outcome(result: &TurnResult) -> (String, &'static str) {
             if reply.is_empty() { (sorry("the brain gave no answer"), FAILED) } else { (reply, OK) }
         }
         TurnStatus::Cancelled => (String::new(), CANCELLED),
-        TurnStatus::Failed => (sorry(result.error.as_deref().filter(|e| !e.is_empty()).unwrap_or("the turn failed")), FAILED),
+        TurnStatus::Failed => (failed_line(result.error.as_deref().filter(|e| !e.is_empty()).unwrap_or("the turn failed")), FAILED),
     }
+}
+
+/// What is said for a failed turn: one short line at the request limit (context.md section 5), else "Sorry, I could not think".
+pub fn failed_line(why: &str) -> String {
+    kagent_core::agent::short_ending(why).unwrap_or_else(|| sorry(why))
 }
 
 /// "Sorry, I could not think: <why>".
@@ -438,6 +443,11 @@ mod tests {
         assert_eq!(outcome(&result(TurnStatus::Failed, "", Some("provider error 401"))), ("Sorry, I could not think: provider error 401".to_string(), FAILED));
         assert_eq!(outcome(&result(TurnStatus::Completed, "", None)), ("Sorry, I could not think: the brain gave no answer".to_string(), FAILED), "a turn with no text is not silence");
         assert_eq!(outcome(&result(TurnStatus::Failed, "", None)).1, FAILED);
+        // The request limit (context.md section 5): one short line is spoken, not the account and not "could not think".
+        let limit = result(TurnStatus::Failed, "Stopped at the limit of 40 model requests of this turn ...", Some("stopped after 40 model requests (max iterations)"));
+        assert_eq!(outcome(&limit), ("Stopped at the request limit of 40 model requests; what was done and what is open is in the conversation.".to_string(), FAILED));
+        assert_eq!(failed_line("stopped after 40 model requests (max iterations)"), "Stopped at the request limit of 40 model requests; what was done and what is open is in the conversation.");
+        assert_eq!(failed_line("provider error 401"), "Sorry, I could not think: provider error 401");
     }
 
     #[test]

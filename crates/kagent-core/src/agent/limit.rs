@@ -44,12 +44,18 @@ pub(super) fn empty_note(dropped: bool) -> Message {
 
 /// The error of a turn that stopped at its request limit (`error`), as `lastTurn.error` keeps it.
 pub(super) fn is_limit_error(e: &str) -> bool {
-    e.starts_with("stopped after ") && e.ends_with(" model requests (max iterations)")
+    short_ending(e).is_some()
 }
 
 /// The note before a turn that goes on after the limit ("Continue", api.md section 21).
 pub(super) fn continue_note() -> Message {
     Message::user(format!("{HEADER}\n- The owner asked to go on after the request limit of the last turn: go on with the work from where it stopped. This turn has a new budget of requests.")).with_via(Via::Note)
+}
+
+/// What pipeline voice and Telegram say for a turn that stopped at its request limit, instead of the account (context.md section 5).
+pub fn short_ending(error: &str) -> Option<String> {
+    let n = error.strip_prefix("stopped after ")?.strip_suffix(" model requests (max iterations)")?;
+    Some(format!("Stopped at the request limit of {n} model requests; what was done and what is open is in the conversation."))
 }
 
 /// How the turn ends after the last request.
@@ -123,6 +129,10 @@ impl Agent {
         };
         if let Err(e) = self.push_messages(session_id, state, vec![message]).await {
             tracing::warn!(session_id, "the account at the limit was not stored: {e:#}");
+        }
+        // Pipeline voice speaks what streams: the account is not spoken, the speech says `short_ending` (kagentd).
+        if via == Via::Voice {
+            return error(tally.limit);
         }
         // The model's words, if any, are already in the cell and on the screen: the account follows them after a blank line.
         let delta = if cell.lock().unwrap().is_empty() { text } else { format!("\n\n{text}") };

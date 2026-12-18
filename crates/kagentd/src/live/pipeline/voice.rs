@@ -366,7 +366,7 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                     }
                     TurnStatus::Failed if !muted => {
                         let why = error.as_deref().filter(|e| !e.is_empty()).unwrap_or("the turn failed");
-                        ctl.say(brain::sorry(why));
+                        ctl.say(brain::failed_line(why));
                         ctl.done();
                     }
                     _ if muted => {}
