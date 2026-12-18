@@ -198,6 +198,10 @@ impl Tool for Shell {
         let Some(command) = args.command.as_deref().filter(|c| !c.trim().is_empty()) else {
             return Ok(ToolOutput::error("command is required"));
         };
+        // A worklog write is the owner's own (time-tracker.md section 13.2.2): refused here too, whatever the card said.
+        if let Some(why) = crate::safety::worklog::shell_writes_worklog(command) {
+            return Ok(ToolOutput::error(why));
+        }
         // A worker of a sandboxed project (workflows.md section 29.4): the command runs in the check sandbox, never as the owner.
         if let Some(wbox) = crate::sandbox::worker::WorkerBox::current().filter(|b| b.sandboxed()) {
             return Ok(wbox.shell(command, args.sudo == Some(true), args.background == Some(true), args.cwd.clone().map(expand_tilde), &ctx).await);
@@ -243,6 +247,10 @@ impl Tool for Shell {
         Ok(if r.success() { ToolOutput::ok(out) } else { ToolOutput::error(out) })
     }
     async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
+        // No card for a worklog write: it is the owner's own (time-tracker.md section 13.2.2).
+        if let Some(why) = input.get("command").and_then(Value::as_str).and_then(crate::safety::worklog::shell_writes_worklog) {
+            return Some(why.to_string());
+        }
         if input.get("sudo").and_then(Value::as_bool) != Some(true) {
             return None;
         }
@@ -417,5 +425,19 @@ mod tests {
         assert!(a.read_only && !a.destructive, "reading the settings is still read-only");
         let a = t.assess(&json!({"command": "cat /proc/cpuinfo"}));
         assert!(a.read_only && !a.destructive);
+    }
+
+    /// time-tracker.md section 13.2.2: a worklog write gets no card and does not run.
+    #[tokio::test]
+    async fn a_worklog_write_is_refused_before_the_card_and_when_it_runs() {
+        let t = Shell::new();
+        let ctx = ToolContext::standalone(std::time::Duration::from_secs(5), 16_000);
+        let line = "curl -X POST -d '{}' https://x.atlassian.net/rest/api/3/issue/KA-1/worklog";
+        let input = json!({"command": line});
+        assert_eq!(t.precheck(&input, &ctx).await.as_deref(), Some(crate::safety::worklog::REFUSED));
+        let out = t.call(input, ctx.clone()).await.unwrap();
+        assert!(out.is_error && out.content == crate::safety::worklog::REFUSED, "{}", out.content);
+        assert_eq!(t.precheck(&json!({"command": "acli jira workitem worklog add --key KA-1"}), &ctx).await.as_deref(), Some(crate::safety::worklog::REFUSED));
+        assert_eq!(t.precheck(&json!({"command": "ls -la"}), &ctx).await, None);
     }
 }

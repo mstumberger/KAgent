@@ -14,6 +14,9 @@ use super::{process, tool_hash, Mcp, Server, State, ToolEntry};
 use crate::coders::runner;
 
 /// A tool name that may be offered: `[A-Za-z0-9_-]`, and `mcp__<server>__<tool>` at most 64 characters.
+/// Why a worklog tool of an MCP server is not a tool (time-tracker.md section 13.2.1).
+pub const WORKLOG_REFUSED: &str = "a worklog write is the owner's own: the Time view";
+
 pub fn full_name(server: &str, tool: &str) -> Result<String, String> {
     if tool.is_empty() || !tool.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
         return Err("the name has characters other than letters, digits, _ and -".into());
@@ -295,6 +298,8 @@ impl Mcp {
             let hash = tool_hash(&remote);
             let (full, refused) = match full_name(name, &remote.name) {
                 Err(e) => (String::new(), Some(e)),
+                // A worklog write is the owner's own, on every server (time-tracker.md section 13.2.1): never a tool of the model.
+                Ok(full) if kagent_core::safety::worklog::tool_writes_worklog(&remote.name) => (full, Some(WORKLOG_REFUSED.into())),
                 Ok(full) if entries.iter().any(|e| e.full == full) => (full, Some("a tool of this name was listed before".into())),
                 Ok(full) => (full, None),
             };

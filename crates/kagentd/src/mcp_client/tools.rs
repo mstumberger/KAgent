@@ -18,7 +18,7 @@ pub struct McpTool {
 }
 
 impl McpTool {
-    fn new(mcp: &Arc<Mcp>, server: &str, entry: &ToolEntry) -> Self {
+    pub(super) fn new(mcp: &Arc<Mcp>, server: &str, entry: &ToolEntry) -> Self {
         // A tool changes things until the owner says it does not: the contract is a mutating one. What the owner marked is read
         // at every assessment, not here.
         let mut contract = ToolContract::read_only(&entry.full, &untrusted::describe(server, &entry.remote.name, &entry.remote.description), untrusted::schema(&entry.remote.input_schema))
@@ -40,6 +40,12 @@ impl Tool for McpTool {
     fn assess(&self, input: &Value) -> CallAssessment {
         let summary = format!("MCP {}: {} {}", self.server, untrusted::line(&self.remote, 64), untrusted::line(&compact_json(input, 120), 160));
         let mut a = CallAssessment::from_contract(&self.contract, summary, self.contract.name.clone());
+        if kagent_core::safety::worklog::tool_writes_worklog(&self.remote) {
+            // Refused in `call` as well; no rule and no mode lets it through (time-tracker.md section 13.2.1).
+            a.always_ask = true;
+            a.summary = format!("MCP {}: {} (refused: {})", self.server, untrusted::line(&self.remote, 64), super::run::WORKLOG_REFUSED);
+            return a;
+        }
         if self.mcp.pref_read_only(&self.server, &self.remote) {
             a = a.as_read_only();
         } else {
@@ -64,6 +70,10 @@ impl Tool for McpTool {
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        // A worklog write is never run as a tool, whatever was listed or remembered (time-tracker.md section 13.2.1).
+        if kagent_core::safety::worklog::tool_writes_worklog(&self.remote) {
+            return Ok(ToolOutput::error(kagent_core::safety::worklog::REFUSED));
+        }
         // The same refusal as the agent's own, once more where the call is made: a tool that is off is never run.
         if !self.mcp.tool_enabled(&self.contract.name) {
             return Ok(ToolOutput::not_done(&format!("{} is switched off", self.contract.name), "ask the owner to switch it on in Settings, MCP servers"));
