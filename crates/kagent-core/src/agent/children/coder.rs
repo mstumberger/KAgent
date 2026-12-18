@@ -83,7 +83,7 @@ impl Agent {
         let isolation = if resume_id.is_some() { CoderIsolation::None } else { isolation };
         // The tool is installed and supported, and the rate cap: nothing exists yet when this fails.
         launcher.admit(&req.profile).map_err(anyhow::Error::msg)?;
-        let (tree, no_worktree) = make_tree(&req.project, isolation, launcher.max_worktrees()).await?;
+        let tree = make_tree(&req.project, isolation, launcher.max_worktrees()).await?;
         let folder = tree.as_ref().map_or_else(|| req.project.clone(), |t| std::path::PathBuf::from(&t.path));
         let state = self.state(&req.parent).await?;
         let digest = if state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
@@ -102,7 +102,6 @@ impl Agent {
             base: tree.as_ref().map(|t| t.base.clone()),
             dirty_project: tree.as_ref().is_some_and(|t| t.dirty_project),
             lfs: tree.as_ref().is_some_and(|t| t.lfs),
-            no_worktree,
             review: None,
         });
         self.store.save_meta(&meta).await?;
@@ -240,24 +239,21 @@ impl Agent {
 /// The worktree of a run (coders.md sections 8.1 and 8.2), made off the async threads, and why a run the setting meant for one has
 /// none: none for `None`, none for `IfRepo` in a folder that cannot have one (with the reason when it is a filter program of the
 /// repository), an error for `Required` there.
-async fn make_tree(project: &std::path::Path, isolation: CoderIsolation, max: usize) -> anyhow::Result<(Option<crate::workflow::coder_tree::CoderTree>, Option<String>)> {
+async fn make_tree(project: &std::path::Path, isolation: CoderIsolation, max: usize) -> anyhow::Result<Option<crate::workflow::coder_tree::CoderTree>> {
     use crate::workflow::coder_tree;
     if isolation == CoderIsolation::None {
-        return Ok((None, None));
+        return Ok(None);
     }
     let folder = project.to_string_lossy().to_string();
     let made = tokio::task::spawn_blocking(move || {
-        if isolation == CoderIsolation::IfRepo {
-            if let Err(why) = coder_tree::filter_check(&folder) {
-                return Ok((None, Some(why)));
-            }
-            if coder_tree::ready(&folder).is_err() {
-                return Ok((None, None));
-            }
+        // Only a folder that is no git repository at all runs in place by the setting. In a repository every reason for no worktree
+        // is an error of the call (coders.md section 8.1): the run never goes to the owner's checkout without the in-place card.
+        if isolation == CoderIsolation::IfRepo && !coder_tree::in_repo(&folder) {
+            return Ok(None);
         }
-        coder_tree::create(&folder, max, coder_tree::new_tag).map(|t| (Some(t), None))
+        coder_tree::create(&folder, max, coder_tree::new_tag).map(Some)
     })
     .await
     .map_err(|e| anyhow::anyhow!("the worktree could not be made: {e}"))?;
-    made.map_err(|e| anyhow::anyhow!("no worktree: {e}"))
+    made.map_err(|e: String| anyhow::anyhow!("no worktree: {e}; call again with `worktree: false` to run in your own checkout"))
 }

@@ -152,6 +152,8 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
     let key = if in_place { format!("coder_run in-place {name} {project}") } else { format!("coder_run {name} {project}") };
     let mut a = CallAssessment::from_contract(contract, summary, key);
     a.ask_first = true;
+    // A run in the owner's own checkout asks in every mode, full control and an override `allow` too (coders.md section 8.1).
+    a.full_asks = in_place;
     match profile {
         Some(p) if !p.skip_permissions => {
             a.risk = if p.mode == CoderMode::Edit { Risk::Medium } else { Risk::Low };

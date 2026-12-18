@@ -29,10 +29,7 @@ pub async fn at_end(agent: &Arc<Agent>, id: &str, parent: &str) -> Option<CoderR
         .unwrap_or_default();
     let tree = coder.tree();
     let project = coder.project.clone();
-    let mut read = tokio::task::spawn_blocking(move || read_tree(&folder, &project, tree.as_ref(), true)).await.ok()?;
-    if let Some(why) = coder.no_worktree.as_deref() {
-        read.notes.insert(0, format!("no worktree: {why}"));
-    }
+    let read = tokio::task::spawn_blocking(move || read_tree(&folder, &project, tree.as_ref(), true)).await.ok()?;
     let review = CoderReview { tool: coder.tool.id().to_string(), profile: coder.profile.clone(), edited, ..read };
     agent.coder_review(id, review.clone()).await;
     Some(review)

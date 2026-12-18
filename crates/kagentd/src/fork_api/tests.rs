@@ -198,7 +198,7 @@ async fn the_session_of_a_subagent_a_run_or_a_coder_cannot_be_forked() {
         assert_eq!((e.0, e.1), (StatusCode::CONFLICT, "conflict"), "{id}");
     }
     let mut coder = r.agent.store().create_with("coder", SessionOrigin::Chat, None).await.unwrap();
-    coder.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "p".into(), project: "/x".into(), resume: None, worktree: None, branch: None, base: None, dirty_project: false, lfs: false, no_worktree: None, review: None });
+    coder.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "p".into(), project: "/x".into(), resume: None, worktree: None, branch: None, base: None, dirty_project: false, lfs: false, review: None });
     r.agent.store().save_meta(&coder).await.unwrap();
     r.agent.store().append(&coder.id, &[Message::user("a")]).await.unwrap();
     assert_eq!(refusal(fork(&r.agent, &coder.id, &json!({"messageIndex": 0, "name": "x"})).await).0, StatusCode::CONFLICT);

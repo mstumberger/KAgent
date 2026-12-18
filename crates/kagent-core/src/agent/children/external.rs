@@ -115,9 +115,6 @@ pub struct CoderMeta {
     /// The repository uses Git LFS: the worktree holds pointers (coders.md section 8.2).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lfs: bool,
-    /// Why a run that would have had a worktree by the setting has none (a filter program of the repository, section 8.1).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub no_worktree: Option<String>,
     /// What the run left, once it ended (coders.md section 8.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<crate::workflow::coder_tree::CoderReview>,

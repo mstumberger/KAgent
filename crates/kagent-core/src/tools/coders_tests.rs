@@ -144,6 +144,11 @@ fn a_run_outside_a_worktree_while_the_setting_is_on_is_asked_for_by_name() {
     assert!(in_place.summary.contains("in your own checkout, no worktree"), "{}", in_place.summary);
     assert_eq!(in_place.rule_key, "coder_run in-place claude-edit app");
     assert!(matches!(decide(&in_place), crate::permission::Decision::Ask { .. }), "the ordinary Always does not cover it");
+    // It asks in every mode: full control and a tool override `allow` too (second review 2026-12-18).
+    assert!(in_place.full_asks, "{in_place:?}");
+    let full = crate::permission::PermissionEngine::new(crate::permission::PermissionMode::Full, vec![crate::permission::AllowRule { tool: "coder_run".into(), prefix: String::new() }]);
+    assert!(matches!(full.evaluate_from("s", "coder_run", &in_place, crate::permission::Origin::Chat), crate::permission::Decision::Ask { .. }));
+    assert!(matches!(full.evaluate_from("s", "coder_run", &call(None, true, json!({})), crate::permission::Origin::Chat), crate::permission::Decision::Allow { .. }), "an ordinary run in full control is not asked");
     for (worktree, setting) in [(None, true), (Some(true), true), (None, false), (Some(false), false), (Some(true), false)] {
         let a = call(worktree, setting, json!({}));
         assert!(!a.summary.contains("own checkout") && a.rule_key == "coder_run claude-edit app", "{worktree:?} {setting}: {a:?}");

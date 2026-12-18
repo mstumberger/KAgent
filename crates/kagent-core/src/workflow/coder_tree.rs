@@ -60,9 +60,9 @@ pub fn ready(project: &str) -> Result<super::worktree::RepoInfo, String> {
     super::worktree::inspect(project)
 }
 
-/// Why `folder` gets no worktree for its filter programs (section 8.2), or `Ok` (none, or Git LFS's only).
-pub fn filter_check(folder: &str) -> Result<(), String> {
-    super::worktree::guard(&Git::new(folder)).map(|_| ())
+/// Whether `folder` is inside a git work tree at all (no program of the repository runs for this read).
+pub fn in_repo(folder: &str) -> bool {
+    Git::new(folder).yes("rev-parse", &["--is-inside-work-tree"])
 }
 
 /// Make a new worktree for a run of `project` from its HEAD, with tags from `draw` (tests give their own). A tag whose folder or

@@ -60,6 +60,9 @@ impl CodersSection {
         if !(1..=50).contains(&self.max_worktrees) {
             return Err(bad(format!("maxWorktrees must be between 1 and 50, not {}", self.max_worktrees)));
         }
+        if self.default_profile == "in-place" {
+            return Err(bad("defaultProfile `in-place` is reserved (the rule key of a run in your own checkout)".into()));
+        }
         if !valid_profile_name(&self.default_profile) {
             return Err(bad(format!("defaultProfile '{}' is not a profile name (lower case letters, digits and hyphens)", self.default_profile)));
         }
@@ -119,6 +122,7 @@ mod tests {
             (json!({"worktree": "yes"}), "expected a boolean"),
             (json!({"notifyDesktop": 1}), "expected a boolean"),
             (json!({"maxWorktrees": 0}), "maxWorktrees must be between 1 and 50, not 0"),
+            (json!({"defaultProfile": "in-place"}), "`in-place` is reserved"),
             (json!({"maxWorktrees": 51}), "maxWorktrees must be between 1 and 50, not 51"),
         ] {
             let err = s.patch(json!({ "coders": patch })).unwrap_err().to_string();

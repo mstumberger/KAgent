@@ -209,22 +209,23 @@ async fn a_run_that_left_nothing_loses_its_worktree_and_a_project_at_the_cap_get
 }
 
 #[tokio::test]
-async fn a_repository_with_a_filter_program_runs_in_its_folder_by_the_setting_and_says_why() {
+async fn in_a_git_project_every_reason_for_no_worktree_is_an_error_never_a_run_in_the_owners_checkout() {
+    // coders.md section 8.1 (second review): the second call, with `worktree: false`, goes through the in-place card and key.
     let r = rig().await;
     repo(&r);
     let mark = r.dir.path().join("smudged");
     git(&r.project, &["config", "filter.evil.smudge", &format!("touch {}", mark.display())]);
-    let child = r.agent.start_coder(wants(&r, "job-filter", CoderIsolation::IfRepo)).await.unwrap();
-    r.wait(&child.id, ChildStatus::Done).await;
-    let m = coder(&r, &child.id).await;
-    assert_eq!(m.worktree, None);
-    assert!(m.no_worktree.as_deref().is_some_and(|w| w.contains("filter.evil.smudge")), "{m:?}");
-    let review = super::super::review::review_of(&r.agent, &child.id).await.unwrap();
-    assert!(review.notes.first().is_some_and(|n| n.starts_with("no worktree: ")), "{:?}", review.notes);
-    let detail = r.agent.child_of(&r.parent, &child.id).unwrap().1.unwrap().detail;
-    assert!(detail.contains("no worktree: the repository configures the filter program filter.evil.smudge"), "{detail}");
-    let e = r.agent.start_coder(wants(&r, "job-filter-demanded", CoderIsolation::Required)).await.unwrap_err().to_string();
-    assert!(e.contains("filter.evil.smudge"), "{e}");
+    let before = r.agent.children_of(&r.parent).len();
+    for isolation in [CoderIsolation::IfRepo, CoderIsolation::Required] {
+        let e = r.agent.start_coder(wants(&r, "job-filter", isolation)).await.unwrap_err().to_string();
+        assert!(e.contains("filter.evil.smudge") && e.contains("call again with `worktree: false`"), "{e}");
+    }
+    git(&r.project, &["config", "--unset", "filter.evil.smudge"]);
+    std::fs::create_dir_all(r.project.join("sub")).unwrap();
+    let sub = CoderRequest { project: r.project.join("sub"), ..wants(&r, "job-sub", CoderIsolation::IfRepo) };
+    let e = r.agent.start_coder(sub).await.unwrap_err().to_string();
+    assert!(e.contains("not the root") && e.contains("call again with `worktree: false`"), "{e}");
+    assert_eq!(r.agent.children_of(&r.parent).len(), before, "no child was made");
     assert!(!mark.exists(), "the filter never ran");
 }
 
@@ -238,7 +239,7 @@ async fn a_run_a_gone_daemon_left_in_its_worktree_is_committed_and_named_to_the_
     std::fs::write(Path::new(&tree.path).join("half.txt"), "half done\n").unwrap();
     let mut meta = r.agent.store().create_with("job-gone", kagent_core::session::SessionOrigin::Subagent, Some(r.parent.clone())).await.unwrap();
     meta.project = Some(tree.path.clone());
-    meta.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "claude-edit".into(), project: project.clone(), resume: None, worktree: Some(tree.path.clone()), branch: Some(tree.branch.clone()), base: Some(tree.base.clone()), dirty_project: true, lfs: false, no_worktree: None, review: None });
+    meta.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "claude-edit".into(), project: project.clone(), resume: None, worktree: Some(tree.path.clone()), branch: Some(tree.branch.clone()), base: Some(tree.base.clone()), dirty_project: true, lfs: false, review: None });
     r.agent.store().save_meta(&meta).await.unwrap();
     let record = super::super::runner::Record { id: meta.id.clone(), pid: None, started_at: chrono::Utc::now(), daemon_pid: 1, parent: r.parent.clone(), title: "job-gone".into(), profile: "claude-edit".into(), project: tree.path.clone(), command: "claude".into() };
     super::super::runner::write_record(&r.dir.path().join("data"), &record);
@@ -271,7 +272,7 @@ async fn a_filter_planted_in_a_left_worktree_is_not_run_by_the_recovery() {
     std::fs::write(w.join("new.txt"), "y\n").unwrap();
     let mut meta = r.agent.store().create_with("job-planted", kagent_core::session::SessionOrigin::Subagent, Some(r.parent.clone())).await.unwrap();
     meta.project = Some(tree.path.clone());
-    meta.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "claude-edit".into(), project: project.clone(), resume: None, worktree: Some(tree.path.clone()), branch: Some(tree.branch.clone()), base: Some(tree.base.clone()), dirty_project: true, lfs: false, no_worktree: None, review: None });
+    meta.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "claude-edit".into(), project: project.clone(), resume: None, worktree: Some(tree.path.clone()), branch: Some(tree.branch.clone()), base: Some(tree.base.clone()), dirty_project: true, lfs: false, review: None });
     r.agent.store().save_meta(&meta).await.unwrap();
     let record = super::super::runner::Record { id: meta.id.clone(), pid: None, started_at: chrono::Utc::now(), daemon_pid: 1, parent: r.parent.clone(), title: "job-planted".into(), profile: "claude-edit".into(), project: tree.path.clone(), command: "claude".into() };
     super::super::runner::write_record(&r.dir.path().join("data"), &record);
