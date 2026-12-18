@@ -5,6 +5,7 @@ mod breaks;
 mod engine;
 mod evidence;
 mod log_doors;
+mod review;
 mod scope;
 mod tool;
 mod tool_rule;

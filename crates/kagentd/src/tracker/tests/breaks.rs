@@ -19,8 +19,9 @@ fn quiet(patch: serde_json::Value) -> TRig {
     r
 }
 
+/// The break reminders: not the switching question and not the review notice (section 13.6), which have their own tests.
 fn breaks_only(r: &mut TRig) -> Vec<(String, Vec<String>, Option<u64>)> {
-    r.notices().into_iter().filter(|n| !n.0.contains("seem to be")).collect()
+    r.notices().into_iter().filter(|n| !n.0.contains("seem to be") && !n.0.contains("go through today's hours")).collect()
 }
 
 #[tokio::test]

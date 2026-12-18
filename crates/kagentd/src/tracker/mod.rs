@@ -12,6 +12,7 @@ pub mod env;
 pub mod evidence;
 pub mod http;
 pub mod jira;
+pub mod review;
 pub mod scope;
 pub mod settings;
 pub mod source;

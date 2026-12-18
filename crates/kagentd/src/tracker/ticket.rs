@@ -61,6 +61,10 @@ impl Tracker {
                     self.remind(r, tick, &cfg).await;
                     continue;
                 }
+                Out::Review(day) => {
+                    self.review_notice(day).await;
+                    continue;
+                }
             };
             let button = |label: &str, answer: &str| NoticeAction { label: label.into(), path: "/api/tracker/answer".into(), body: json!({"id": q.id, "answer": answer}) };
             let event = AgentEvent::keyed_notice("info", q.text.clone(), "tracker:switch").with_buttons(vec![button("Switch", "switch"), button("Stay", "stay"), button("Not work", "notwork")], OPEN_SECS as u64 * 1000);
@@ -90,6 +94,15 @@ impl Tracker {
         if cfg.breaks.spoken && !tick.call {
             self.env.say(&r.text).await;
         }
+    }
+
+    /// "Shall we go through today's hours?": one button that opens the Time view on the day (its path is a view, not a route: notices.md
+    /// section 8), and a desktop notification. It never logs and is never spoken.
+    async fn review_notice(&self, day: chrono::NaiveDate) {
+        let text = "Shall we go through today's hours?";
+        let open = NoticeAction { label: "Review the day".into(), path: "/time".into(), body: json!({"open": day.format("%Y-%m-%d").to_string()}) };
+        let _ = self.events.send(AgentEvent::keyed_notice("info", text, "tracker:review").with_buttons(vec![open], 30 * 60 * 1000));
+        self.env.notify("KAgent", &format!("{text} The Time view in KAgent has the day."), Urgency::Normal).await;
     }
 
     /// The owner answered a reminder.
