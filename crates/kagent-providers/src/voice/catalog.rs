@@ -1,5 +1,5 @@
 //! The catalog of voice providers (voice-providers.md section 2): `catalog.json`, shipped inside the binary. Names, kinds, where a key
-//! is made, default models and voices. No price is kept (the fields `sttPrice` and `ttsPrice` are empty), only the pricing page.
+//! is made, default models and voices, and which adapter speaks to it (`api`). No price is kept (the fields `sttPrice` and `ttsPrice` are empty), only the pricing page.
 
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +12,9 @@ const FILE: &str = include_str!("catalog.json");
 pub struct Entry {
     pub id: String,
     pub name: String,
+    /// The adapter: `openai` (absent), `deepgram` (voice-providers.md section 2).
+    #[serde(default = "openai_api")]
+    pub api: String,
     pub kinds: Vec<Kind>,
     pub free: bool,
     pub free_note: String,
@@ -27,12 +30,19 @@ pub struct Entry {
     pub stt_models: Vec<String>,
     pub tts_models: Vec<String>,
     pub voices: Vec<String>,
+    /// The voice is an id the owner types: no list is shipped, and text to speech is not set until one is typed.
+    #[serde(default)]
+    pub voice_typed: bool,
     pub note: String,
     /// What a request costs (media.md section 8.1): a field of the entry; no shipped entry has a value.
     #[serde(default)]
     pub stt_price: Option<crate::price::Price>,
     #[serde(default)]
     pub tts_price: Option<crate::price::Price>,
+}
+
+fn openai_api() -> String {
+    "openai".into()
 }
 
 #[derive(Deserialize)]
@@ -77,7 +87,7 @@ mod tests {
     fn the_catalog_is_valid_and_ordered_free_and_local_first() {
         let list = all();
         let ids: Vec<&str> = list.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, ["local", "groq", "openai"]);
+        assert_eq!(ids, ["local", "groq", "openai", "deepgram"]);
         for e in &list {
             assert!(!e.kinds.is_empty() && !e.name.is_empty() && e.key_url.starts_with("https://"), "{}", e.id);
             assert!(["yes", "partly", "no", "unknown"].contains(&e.slovenian.as_str()), "{}", e.id);
@@ -87,8 +97,20 @@ mod tests {
                 assert_eq!(e.does(kind), !e.models(kind).is_empty(), "{} lists models for the kinds it does: {kind:?}", e.id);
             }
         }
-        assert_eq!(of_kind(Kind::Stt).len(), 3);
-        assert_eq!(of_kind(Kind::Tts).iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["local", "openai"], "Groq is speech to text only here");
-        assert!(find("groq").is_some_and(|g| g.base.as_deref() == Some("https://api.groq.com/openai/v1")));
+        assert_eq!(of_kind(Kind::Stt).len(), 4);
+        assert_eq!(of_kind(Kind::Tts).iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["local", "openai", "deepgram"], "Groq is speech to text only here");
+        assert!(find("groq").is_some_and(|g| g.base.as_deref() == Some("https://api.groq.com/openai/v1") && g.api == "openai"));
+        for e in &list {
+            assert!(["openai", "deepgram", "elevenlabs"].contains(&e.api.as_str()), "{}", e.id);
+            assert!(!e.voice_typed || e.voices.is_empty(), "a typed voice has no list: {}", e.id);
+            assert!(e.stt_price.is_none() && e.tts_price.is_none(), "no price is shipped: {}", e.id);
+        }
+    }
+
+    #[test]
+    fn deepgram_has_its_documented_host_and_defaults() {
+        let d = find("deepgram").unwrap();
+        assert_eq!((d.api.as_str(), d.base.as_deref(), d.stt_models[0].as_str(), d.tts_models[0].as_str()), ("deepgram", Some("https://api.deepgram.com"), "nova-3", "aura-2-thalia-en"));
+        assert!(d.voices.is_empty() && !d.voice_typed, "the voice is part of the model");
     }
 }

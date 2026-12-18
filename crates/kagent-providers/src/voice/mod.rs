@@ -1,8 +1,11 @@
 //! Voice providers (voice-providers.md): speech to text and text to speech behind two traits. `catalog.rs` lists the providers,
-//! `openai.rs` is the adapter of the OpenAI-compatible endpoints (OpenAI, Groq, a local server), `multipart.rs` and `wav.rs` the two
-//! small formats the requests need. Nothing here reads a setting or a key store: the daemon passes a base address and a key.
+//! `openai.rs` is the adapter of the OpenAI-compatible endpoints (OpenAI, Groq, a local server), `deepgram.rs` the adapter of
+//! Deepgram (section 10), `adapter.rs` picks one by the catalog's `api`; `multipart.rs` and `wav.rs` are the two small
+//! formats the requests need. Nothing here reads a setting or a key store: the daemon passes a base address and a key.
 
+pub mod adapter;
 pub mod catalog;
+pub mod deepgram;
 pub mod multipart;
 pub mod openai;
 pub mod wav;
@@ -74,13 +77,20 @@ impl VoiceError {
             401 | 403 => Self::WrongKey,
             402 | 429 => Self::Quota,
             413 => Self::TooLong("the provider refused the size".into()),
-            _ => {
-                let said = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v| v.pointer("/error/message").or_else(|| v.get("error")).or_else(|| v.get("detail")).and_then(|m| m.as_str().map(String::from)));
-                let said = said.unwrap_or_else(|| body.to_string());
-                Self::Other(format!("{status}: {}", kagent_core::util::truncate_str(said.replace('\n', " ").trim(), 200)))
-            }
+            _ => Self::Other(format!("{status}: {}", said(body))),
         }
     }
+}
+
+/// The message of an error body, one line and at most 200 characters: `error.message`, `error`, `detail` (a string, or the first `msg`
+/// of a list: ElevenLabs' 422), `err_msg` or `message` (Deepgram's two shapes), else the body as text. Never interpreted further.
+pub fn said(body: &str) -> String {
+    let v = serde_json::from_str::<serde_json::Value>(body).ok();
+    let found = v.as_ref().and_then(|v| {
+        ["/error/message", "/error", "/detail", "/detail/0/msg", "/err_msg", "/message"].iter().find_map(|p| v.pointer(p).and_then(|m| m.as_str()).filter(|m| !m.trim().is_empty()))
+    });
+    let text = found.unwrap_or(body).replace(['\n', '\r'], " ");
+    kagent_core::util::truncate_str(text.trim(), 200).to_string()
 }
 
 impl std::fmt::Display for VoiceError {
@@ -187,6 +197,18 @@ mod tests {
         assert!(VoiceError::Unreachable("connection refused".into()).plain("A local server").contains("not reachable: connection refused"));
         let other = VoiceError::from_status(400, r#"{"error":{"message":"invalid model\nwhisper-9","type":"x"}}"#);
         assert_eq!(other, VoiceError::Other("400: invalid model whisper-9".into()));
+    }
+
+    // FIXTURES: from documentation, not recorded (Deepgram's legacy and modern error bodies, ElevenLabs' 422).
+    #[test]
+    fn the_message_of_each_documented_error_shape_is_read_and_cut() {
+        assert_eq!(said(r#"{"err_code":"Bad Request","err_msg":"Bad Request: failed to process audio","request_id":"r1"}"#), "Bad Request: failed to process audio");
+        assert_eq!(said(r#"{"category":"INVALID_QUERY_PARAMETER","message":"No such model","details":"x","request_id":"r2"}"#), "No such model");
+        assert_eq!(said(r#"{"detail":[{"loc":["body","text"],"msg":"field required","type":"value_error.missing"}]}"#), "field required");
+        assert_eq!(said("plain text\nerror"), "plain text error");
+        assert_eq!(said(&"x".repeat(500)).chars().count(), 200);
+        assert_eq!(VoiceError::from_status(422, r#"{"detail":[{"msg":"bad voice"}]}"#), VoiceError::Other("422: bad voice".into()));
+        assert_eq!(VoiceError::from_status(503, "").plain("Deepgram"), "Deepgram said: 503: ");
     }
 
     #[test]

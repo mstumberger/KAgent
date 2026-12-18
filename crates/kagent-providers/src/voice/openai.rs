@@ -7,9 +7,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use super::adapter::{check_audio, check_text, extension};
 use super::multipart::Multipart;
 use super::{language_code, wav, AudioFormat, SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, TtsRequest, VoiceError};
-use super::{MAX_AUDIO_BYTES, MAX_AUDIO_SECS, MAX_SPEECH_CHARS, PCM_RATE, STT_TIMEOUT_SECS, TTS_TIMEOUT_SECS};
+use super::{MAX_SPEECH_CHARS, PCM_RATE, STT_TIMEOUT_SECS, TTS_TIMEOUT_SECS};
 
 /// One endpoint pair: a base address (`https://api.groq.com/openai/v1`) and a key (empty for a local server that wants none).
 #[derive(Clone)]
@@ -53,21 +54,7 @@ impl OpenAiSpeech {
 
     async fn send(&self, request: reqwest::RequestBuilder) -> Result<(u16, Vec<u8>), VoiceError> {
         // A transport error is shown without its URL, and the key is not in the URL anyway.
-        let response = request.send().await.map_err(|e| VoiceError::Unreachable(reason(e)))?;
-        let status = response.status().as_u16();
-        let bytes = response.bytes().await.map_err(|e| VoiceError::Unreachable(reason(e)))?;
-        Ok((status, bytes.to_vec()))
-    }
-}
-
-fn reason(e: reqwest::Error) -> String {
-    let e = e.without_url();
-    if e.is_timeout() {
-        "no answer in time".into()
-    } else if e.is_connect() {
-        "the connection was refused or failed".into()
-    } else {
-        kagent_core::util::truncate_str(&e.to_string(), 120).to_string()
+        super::adapter::send(request).await
     }
 }
 
@@ -89,30 +76,10 @@ pub fn parse_transcript(body: &str) -> Result<Transcript, VoiceError> {
     Ok(Transcript { text, language, seconds, low_confidence })
 }
 
-fn extension(mime: &str) -> &'static str {
-    match mime.split(';').next().unwrap_or("").trim() {
-        "audio/wav" | "audio/x-wav" => "wav",
-        "audio/ogg" | "audio/opus" => "ogg",
-        "audio/webm" => "webm",
-        "audio/mpeg" | "audio/mp3" => "mp3",
-        "audio/mp4" | "audio/m4a" | "audio/x-m4a" => "m4a",
-        "audio/flac" => "flac",
-        _ => "wav",
-    }
-}
-
 #[async_trait]
 impl SpeechToText for OpenAiSpeech {
     async fn transcribe(&self, request: SttRequest) -> Result<Transcript, VoiceError> {
-        if request.audio.is_empty() {
-            return Err(VoiceError::Other("there is no audio".into()));
-        }
-        if request.audio.len() > MAX_AUDIO_BYTES {
-            return Err(VoiceError::TooLong(format!("{} MB is over the {} MB limit", request.audio.len() / (1024 * 1024), MAX_AUDIO_BYTES / (1024 * 1024))));
-        }
-        if request.seconds.is_some_and(|s| s > MAX_AUDIO_SECS) {
-            return Err(VoiceError::TooLong(format!("over {} minutes", MAX_AUDIO_SECS as u32 / 60)));
-        }
+        check_audio(&request)?;
         // The gpt-4o transcribe models take only `json` or `text`: no language and no segments.
         let format = if request.model.starts_with("gpt-4o") { "json" } else { "verbose_json" };
         let mut form = Multipart::default().text("model", &request.model).text("response_format", format).text("temperature", "0");
@@ -137,14 +104,8 @@ pub fn speech_body(request: &TtsRequest, format: &str) -> Value {
 #[async_trait]
 impl TextToSpeech for OpenAiSpeech {
     async fn speak(&self, request: TtsRequest) -> Result<SpeechAudio, VoiceError> {
-        let text = request.text.trim();
-        if text.is_empty() {
-            return Err(VoiceError::Other("there is no text to say".into()));
-        }
-        if text.chars().count() > MAX_SPEECH_CHARS {
-            return Err(VoiceError::TooLong(format!("over {MAX_SPEECH_CHARS} characters")));
-        }
-        let request = TtsRequest { text: text.to_string(), ..request };
+        let text = check_text(&request.text, MAX_SPEECH_CHARS)?;
+        let request = TtsRequest { text, ..request };
         let (mut status, mut bytes) = self.send(self.post("/audio/speech", TTS_TIMEOUT_SECS).json(&speech_body(&request, request.format.api_name()))).await?;
         // A server that cannot answer raw PCM refuses the format: ask for WAV, which every one of them has.
         if request.format == AudioFormat::Pcm && (status == 400 || status == 422) {
@@ -170,6 +131,7 @@ impl TextToSpeech for OpenAiSpeech {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::voice::MAX_AUDIO_BYTES;
 
     // FIXTURE: from documentation, not recorded (OpenAI's verbose_json of a transcription; the duration is a string there).
     const OPENAI_VERBOSE: &str = r#"{"task":"transcribe","language":"english","duration":"8.470000267028809","text":"The beach was a popular spot on a hot summer day.","segments":[{"id":0,"seek":0,"start":0.0,"end":3.2,"text":" The beach was a popular spot","tokens":[1],"temperature":0.0,"avg_logprob":-0.2860,"compression_ratio":1.2,"no_speech_prob":0.0105}]}"#;

@@ -16,7 +16,8 @@ use kagent_core::model::CallSource;
 use kagent_core::protocol::Usage;
 use kagent_providers::usage::UsageSink;
 use kagent_providers::voice::catalog::{self, Entry};
-use kagent_providers::voice::openai::{check_base, OpenAiSpeech};
+use kagent_providers::voice::adapter::Adapter;
+use kagent_providers::voice::openai::check_base;
 use kagent_providers::voice::{AudioFormat, Kind, SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, TtsRequest, VoiceError};
 
 use crate::settings::Settings;
@@ -55,7 +56,7 @@ pub struct Picked {
     pub entry: Entry,
     pub model: String,
     pub voice: String,
-    adapter: OpenAiSpeech,
+    adapter: Adapter,
     key: String,
 }
 
@@ -118,7 +119,7 @@ impl Speech {
         }
         let model = if model.trim().is_empty() { entry.models(kind).first().cloned().unwrap_or_default() } else { model.trim().to_string() };
         let voice = if voice.trim().is_empty() { entry.voices.first().cloned().unwrap_or_default() } else { voice.trim().to_string() };
-        let adapter = OpenAiSpeech::new(self.http.clone(), &base, &key);
+        let adapter = Adapter::new(&entry.api, self.http.clone(), &base, &key);
         Ok(Picked { entry, model, voice, adapter, key })
     }
 
