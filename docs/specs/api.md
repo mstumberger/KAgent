@@ -1009,7 +1009,9 @@ reason}]`; `POST /api/agent-tokens/:id/unlock` (`wrong` for the wrong-token coun
 A turn that ended without an answer must leave a trace in the conversation, also after a reload (2026-11-29: two messages of the owner and nothing else).
 
 - `SessionMeta.lastTurn` (in the meta file, written atomically like every other meta field; returned by `GET /api/sessions/:id` and in the list):
-  `{turnId, status: "running"|"completed"|"failed"|"cancelled", error?, class?: "quota"|"key"|"busy"|"down"|"other", model, at}`.
+  `{turnId, status: "running"|"completed"|"failed"|"cancelled", error?, class?: "quota"|"key"|"busy"|"down"|"other", model, at, paused?}`.
+  `paused: true` (left out when false): the work the owner stopped (a `cancelled` turn before) is still paused after this turn, which only
+  answered small talk (agent-loop.md H.2a); it is carried into the `running` record of the next turn, so a restart keeps it.
   `model` is the reference of the model that was asked last, `at` the time of the end (of the start, while `running`).
   `error` is plain text: redacted with the daemon's redactor and cut at 300 characters. `class` is `ErrorClass::of(error)` and only on `failed`.
 - It is NOT a message: it never goes to a model, is not counted in `messageCount` and compaction ignores it. A new turn replaces it at its start
@@ -1021,7 +1023,15 @@ A turn that ended without an answer must leave a trace in the conversation, also
   or with tool calls and their results of a turn that was cut off; it is 400 for an empty history and when the last message is an answer; 404
   unknown session; 409 for the session of a subagent. The messages stay as they are (the owner's message is not copied).
 - The chat draws `lastTurn` under the last message when its status is `failed` ("No answer: <error>", the model's name, "Try again" and
-  "Choose another model") or `cancelled` ("Stopped." and "Try again"). Text only, never Markdown or HTML. `turnFinished` makes the page set the
+  "Choose another model") or `cancelled` ("Stopped." and "Try again"). Text only, never Markdown or HTML. A failed turn whose conversation
+  ends with an answer in words (the last stored message that is not a note is the assistant's and has text: the model's words or the
+  daemon's account at the request limit, context.md section 5) is not "No answer": it reads "Stopped: <error>", and the limit's error
+  "stopped after N model requests (max iterations)" reads "Stopped: N model requests (the limit)"; the same buttons (2026-12-18, #297),
+  except that after the limit the first button reads "Continue": a turn that failed at the request limit can be continued although
+  the conversation ends with an answer (the account). `retry` then starts a turn on the stored history with a fresh budget, and that
+  turn stores a note of the daemon at its first request, "The owner asked to go on after the request limit of the last turn: go on
+  with the work from where it stopped. This turn has a new budget of requests." A retry that starts no turn (409, another turn took the
+  conversation first) stores no note (review of 2026-12-18). After any other answer `retry` stays 400 "the last message is an answer". `turnFinished` makes the page set the
   same value at once; `turnStarted` clears it.
 - Waiting (`ui-performance.md` section 5): from `turnStarted` to the first `textDelta`, `reasoningDelta` or tool call the stream place shows
   "Waiting for <model>... <n> s" and the latest notice with the key `turn:<turnId>:status`, and "Stop" after 20 s.

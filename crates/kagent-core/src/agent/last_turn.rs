@@ -36,7 +36,11 @@ impl Agent {
     /// Written at the start of a turn: the old end is gone, and a restart can tell this turn was cut off.
     pub(super) async fn turn_began(&self, session_id: &str, turn_id: &str, state: &SessionState) {
         state.asked.lock().unwrap().clear();
-        let last = LastTurn { turn_id: turn_id.into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: Utc::now() };
+        // Work the owner stopped stays paused (agent-loop.md H.2a): read before the new record replaces the old one, and kept in it.
+        let pause = super::paused::Pause::at_start(state.meta.lock().await.last_turn.as_ref());
+        *state.pause.lock().unwrap() = pause;
+        // The owner's Stop mark is not cleared here: a Stop between the turn's token and this line still pauses; `turn_ended` takes it.
+        let last = LastTurn { turn_id: turn_id.into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: Utc::now(), paused: pause.carries() };
         self.keep_last(session_id, state, last).await;
     }
 
@@ -51,7 +55,12 @@ impl Agent {
         let error = error.map(|e| self.redacted(truncate_str(e.trim(), ERROR_CHARS)));
         let class = error.as_deref().filter(|_| status == LastStatus::Failed).map(|e| ErrorClass::of(e).name().to_string());
         let model = state.asked.lock().unwrap().clone();
-        self.keep_last(session_id, state, LastTurn { turn_id: turn_id.into(), status, error, class, model, at: Utc::now() }).await;
+        // The owner's own Stop pauses; a cancel by a time limit, a parent or a deletion does not.
+        // The mark is taken at every end (not only a cancelled one), so none is left for the next turn.
+        let owner_stopped = state.owner_stop.swap(false, std::sync::atomic::Ordering::Relaxed);
+        let stopped = status == LastStatus::Cancelled && owner_stopped;
+        let paused = state.pause.lock().unwrap().carries() || stopped;
+        self.keep_last(session_id, state, LastTurn { turn_id: turn_id.into(), status, error, class, model, at: Utc::now(), paused }).await;
     }
 
     async fn keep_last(&self, session_id: &str, state: &SessionState, last: LastTurn) {
@@ -86,18 +95,22 @@ impl Agent {
         if !state.is_idle() {
             return Err(RetryRefused::Running);
         }
+        let limit_ended = state.meta.lock().await.last_turn.as_ref().is_some_and(|l| l.status == LastStatus::Failed && l.error.as_deref().is_some_and(super::limit::is_limit_error));
         let messages = state.messages.lock().await;
         let Some(last) = messages.last() else { return Err(RetryRefused::Nothing("there is nothing to try again: the conversation is empty".into())) };
         let goes_on = match last.role {
             Role::User | Role::Tool => true,
             Role::Assistant => !last.tool_calls.is_empty(),
         };
-        if !goes_on {
+        // A turn that stopped at its request limit ends with an answer (the account) and can still go on (api.md section 21).
+        let at_limit = !goes_on && limit_ended;
+        if !goes_on && !at_limit {
             return Err(RetryRefused::Nothing("there is nothing to try again: the last message is an answer".into()));
         }
         let text = messages.iter().rev().find(|m| m.is_user_turn()).map(|m| m.content.clone()).unwrap_or_default();
         drop(messages);
-        let input = TurnInput { text, via: Via::Text, system_suffix: None, images: Vec::new(), resume: true };
+        // The go-on note is stored by the turn that starts (at its first request), so a retry that starts none stores nothing.
+        let input = TurnInput { text, via: Via::Text, system_suffix: None, images: Vec::new(), resume: true, after_limit: at_limit };
         self.clone().start(session_id, input).await.map_err(|e| match e.downcast_ref::<RetryRefused>() {
             Some(RetryRefused::Running) => RetryRefused::Running,
             _ => RetryRefused::Other(e),

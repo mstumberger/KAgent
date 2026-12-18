@@ -82,8 +82,19 @@ pub fn outcome(result: &TurnResult) -> (String, &'static str) {
             if reply.is_empty() { (sorry("the brain gave no answer"), FAILED) } else { (reply, OK) }
         }
         TurnStatus::Cancelled => (String::new(), CANCELLED),
-        TurnStatus::Failed => (sorry(result.error.as_deref().filter(|e| !e.is_empty()).unwrap_or("the turn failed")), FAILED),
+        TurnStatus::Failed => {
+            let why = result.error.as_deref().filter(|e| !e.is_empty()).unwrap_or("the turn failed");
+            // At the request limit the model's own words come first (the turn's text holds no account), then the short line.
+            let words = if kagent_core::agent::short_ending(why).is_some() { util::speakable(&result.text, util::SPEAK_CHARS) } else { String::new() };
+            let line = failed_line(why);
+            (if words.is_empty() { line } else { format!("{words} {line}") }, FAILED)
+        }
     }
+}
+
+/// What is said for a failed turn: one short line at the request limit (context.md section 5), else "Sorry, I could not think".
+pub fn failed_line(why: &str) -> String {
+    kagent_core::agent::short_ending(why).unwrap_or_else(|| sorry(why))
 }
 
 /// "Sorry, I could not think: <why>".
@@ -307,8 +318,8 @@ pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCa
             (String::new(), HANDLED)
         }
         Think::Stop => {
-            // Only a stop phrase: the turn is cancelled; its cards are denied by the agent.
-            st.agent.cancel(session).await;
+            // Only a stop phrase: the owner's Stop; the turn is cancelled, its cards are denied by the agent.
+            spoken_stop(&st.agent, session).await;
             (String::new(), CANCELLED)
         }
         Think::Brain => {
@@ -337,6 +348,15 @@ pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCa
         }
     }
 }
+
+/// The owner's stop phrase, spoken to live or pipeline voice: the same Stop as the button (agent-loop.md H.2a).
+pub(super) async fn spoken_stop(agent: &kagent_core::agent::Agent, session: &str) -> bool {
+    agent.stop_by_owner(session).await
+}
+
+#[cfg(test)]
+#[path = "brain_stop_tests.rs"]
+mod stop_tests;
 
 #[cfg(test)]
 mod tests {
@@ -438,6 +458,14 @@ mod tests {
         assert_eq!(outcome(&result(TurnStatus::Failed, "", Some("provider error 401"))), ("Sorry, I could not think: provider error 401".to_string(), FAILED));
         assert_eq!(outcome(&result(TurnStatus::Completed, "", None)), ("Sorry, I could not think: the brain gave no answer".to_string(), FAILED), "a turn with no text is not silence");
         assert_eq!(outcome(&result(TurnStatus::Failed, "", None)).1, FAILED);
+        // The request limit (context.md section 5): the model's own words at the limit (a voice turn's text holds no account), then one
+        // short line, not the account and not "could not think"; only the line when the model said nothing.
+        let limit = result(TurnStatus::Failed, "**Let me** check one more file.", Some("stopped after 40 model requests (max iterations)"));
+        assert_eq!(outcome(&limit), ("Let me check one more file. Stopped at the request limit of 40 model requests; what was done and what is open is in the conversation.".to_string(), FAILED));
+        let limit = result(TurnStatus::Failed, "", Some("stopped after 40 model requests (max iterations)"));
+        assert_eq!(outcome(&limit), ("Stopped at the request limit of 40 model requests; what was done and what is open is in the conversation.".to_string(), FAILED));
+        assert_eq!(failed_line("stopped after 40 model requests (max iterations)"), "Stopped at the request limit of 40 model requests; what was done and what is open is in the conversation.");
+        assert_eq!(failed_line("provider error 401"), "Sorry, I could not think: provider error 401");
     }
 
     #[test]

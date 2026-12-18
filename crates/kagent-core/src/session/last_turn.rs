@@ -35,4 +35,8 @@ pub struct LastTurn {
     #[serde(default)]
     pub model: String,
     pub at: DateTime<Utc>,
+    /// The work the owner stopped (a `cancelled` turn before) is still paused after this turn, which only answered small talk
+    /// (agent-loop.md H.2a); carried into the `running` record of the next turn, so a restart keeps it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
 }

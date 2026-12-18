@@ -35,6 +35,22 @@ first three are done first.
 - [x] Voice checks from that session (D5): a Latin-script noise fragment, a line that is half noise, the window named before typing, the vocabulary with `KAgent`, `kagentd` and `Claude Code`, the root helper
   command with the daemon's full path.
   Not built: a check with a live voice session.
+- [x] The 40 request stop (#297): a chat turn of a weak model searched for 40 requests (no identical call, nothing changed) and ended with
+  narration and "stopped after 40 model requests (max iterations)". The model is now told at three quarters of the limit how many
+  requests are left; an empty answer at the limit is asked again once with why (its own retry, not the turn's); the daemon adds its
+  account (what ran, what failed, what is open) as the turn's last answer, also after two empty answers (`specs/context.md` section 5).
+  Built: `agent/limit.rs`, `tests/limit_loop.rs` (scripted model).
+  Built: work the owner stopped stays stopped: only the owner's Stop or stop-all pauses (a time limit, a parent, a deletion do not), kept
+  in `lastTurn.paused` (survives a restart); after it the owner's small talk ("sup", "hey", "zivjo") and every turn that is not the
+  owner's (a report, a task prompt) are words only with the pause note; anything else the owner says gets tools and the note and ends it;
+  a queued owner message is judged again (`specs/agent-loop.md` H.2a; `unasked/small_talk.rs`, `agent/paused.rs`, `tests/paused_loop.rs`).
+  The chat no longer says "No answer" over an answer: a turn stopped at the limit reads "Stopped: 40 model requests (the limit)" with
+  "Continue", which goes on with a fresh budget (`api.md` section 21, `scripts/test-loop-web.py`). Pipeline voice and Telegram say one
+  short line at the limit instead of the account. Refused calls count as refused in the account.
+  Not verified: the real model (nemotron over NVIDIA) on a long turn and on a greeting after a Stop; pipeline voice and Telegram at the
+  limit on the real channels (unit tests only); the live voice bridge has no pause (only H.1/H.2 there); the greeting list is small and
+  explicit, so other greetings get tools with the paused note; a Stop leaves the conversation's subagents and background tasks running
+  (their reports are now words only).
 - [ ] D4 Interface elements with positions (a measurement first): how many buttons and fields of the owner's programs the accessibility tree names; decided after the numbers.
 - [x] A list of tickets per project (key, state, priority, notes), beside the
   conversation's working todo list; "add to the todo" goes there; the board shows it

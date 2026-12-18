@@ -110,6 +110,12 @@ fn what_the_chat_gets_for_a_turn_that_ended() {
     assert_eq!(final_text(&failed), "The turn failed: no model");
     failed.error = None;
     assert_eq!(final_text(&failed), "The turn failed: see the session in KAgent");
+    // The request limit (context.md section 5): the model's own words at the limit (a Telegram turn's text holds no account), then one
+    // short line in place of the account; only the line when the model said nothing.
+    let mut limit = TurnEnd { status: TurnStatus::Failed, error: Some("stopped after 40 model requests (max iterations)".into()), text: " Let me check. ".into() };
+    assert_eq!(final_text(&limit), "Let me check.\n\nStopped at the request limit of 40 model requests; what was done and what is open is in the conversation.");
+    limit.text = String::new();
+    assert_eq!(final_text(&limit), "Stopped at the request limit of 40 model requests; what was done and what is open is in the conversation.");
 }
 
 /// Scenario S29 item 1: the pairing table. Nothing but the pairing itself is ever answered (bots.md section 2).
