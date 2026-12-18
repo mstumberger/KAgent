@@ -6615,3 +6615,19 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - Not verified: a real coding agent in a worktree (fake tools only), a real desktop notification and the Telegram chat (a fake sink), a
   repository with submodules, LFS or a `filter` attribute (W5's known limit: the clean filter runs on `add`), a project that is itself a
   linked worktree.
+
+### 2026-12-18 - S38 after the security review
+
+- `worktree: false` on an edit run while `coders.worktree` is on gets the card text "in your own checkout, no worktree" and the rule key
+  `coder_run in-place <profile> <project>`: rules match by prefix, so the marker goes before the profile, never after the project (a
+  suffix would still match the ordinary rule). It stays rememberable under its own key rather than always asking.
+- The cap (`coders.maxWorktrees`, 1..50, default 10) is an error with or without `worktree: true`: falling back to the owner's checkout
+  would be the surprise the worktree exists to avoid. An empty run's branch is deleted with the one form `update-ref -d
+  refs/heads/kagent/coder/<tag> <base>` (git checks the old value), after W5's non-forced cleanup removed the folder.
+- Filters are read before the first `status` (a racily clean file makes `status` run the clean filter), inside W5's `inspect`, so W5's
+  tasks and coder runs share the refusal. The review of a run in a folder with a filter program reads nothing with git.
+- Failures are combined per parent conversation: the first is noticed at once, the rest of the minute in one more notice at its end
+  (no delay for a single failure). A run under a scheduled task (origin `task`) is not noticed: the task delivers its own result.
+- The fake git of the tests is started as `/bin/sh <script>`: a script written and executed directly could be held open for writing by
+  a fork of a parallel test (ETXTBSY, "Text file busy"). No retry loop.
+
