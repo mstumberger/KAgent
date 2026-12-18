@@ -4,6 +4,7 @@ import { events } from "../../events";
 import { clock, duration } from "../../tracker";
 import { errorText, isConflict, jiraWorklogs, readDay, saveDay, type DayBody, type DayBlock, type JiraRead } from "./api";
 import JiraDay from "./JiraDay";
+import Review from "./Review";
 import Rows from "./Rows";
 import { blockToRow, isLogged, overlapping, problem, rowSeconds, type Row } from "./model";
 
@@ -66,7 +67,7 @@ function Blocks({ blocks, unplaced, slotMin, onPlan }: { blocks: DayBlock[]; unp
   );
 }
 
-export default function Day({ date }: { date: string }) {
+export default function Day({ date, review = false }: { date: string; review?: boolean }) {
   const [day, setDay] = useState<DayBody | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -154,7 +155,7 @@ export default function Day({ date }: { date: string }) {
         <p className="hint" data-testid="time-no-folder">No work log folder is set. Choose one in Settings, Time tracker, Work log files: the planned rows are kept there, one file a day.</p>
       ) : (
         <>
-          <Rows rows={rows} slotMin={day.slotMin} onChange={edit} jiraConnected={jira !== "loading" && jira.ok} />
+          <Rows rows={rows} slotMin={day.slotMin} onChange={edit} jiraConnected={jira !== "loading" && jira.ok} editLogged={day.logging} />
           {overlaps.length > 0 && <p className="hint" data-testid="time-overlap">Rows {overlaps.join(", ")} overlap the row before them in time.</p>}
           {bad && dirty && <p className="time-error" data-testid="time-problem">{bad}</p>}
           {conflict && (
@@ -171,8 +172,28 @@ export default function Day({ date }: { date: string }) {
               Add a row
             </button>
             {dirty && <button onClick={() => load()}>Discard changes</button>}
-            {rows.some(isLogged) && <span className="hint">Rows with a Jira id are logged: they are not edited here.</span>}
+            {rows.some(isLogged) && <span className="hint">{day.logging ? "Rows with a Jira id are logged: Edit one, save, then update it in Jira below." : "Rows with a Jira id are logged: they are not edited here."}</span>}
           </div>
+          <h3>Review and log</h3>
+          {day.logging ? (
+            <Review
+              key={date}
+              date={date}
+              day={day}
+              dirty={dirty}
+              jira={jira}
+              focus={review}
+              onDone={(d) => {
+                setDay(d);
+                setRows(d.rows);
+                setDirty(false);
+                setJira("loading");
+                void jiraWorklogs(`date=${date}`).then(setJira);
+              }}
+            />
+          ) : (
+            <p className="hint" data-testid="time-logging-off">Logging to Jira is off. Switch it on in Settings, Time tracker, Logging to Jira.</p>
+          )}
         </>
       )}
       <h3>In Jira</h3>

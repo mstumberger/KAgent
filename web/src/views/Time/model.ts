@@ -115,3 +115,19 @@ export function overlapping(rows: Row[]): number[] {
   for (let k = 1; k < spans.length; k++) if (spans[k].s < spans[k - 1].e) out.push(spans[k].i + 1);
   return out.sort((a, b) => a - b);
 }
+
+/** Where a row stands against Jira (time-tracker.md section 13.5). `jira` is what Jira has for the day, null when it could not be read. */
+export type RowState = "proposed" | "logged" | "changed" | "missing";
+
+export function rowState(r: Row, jira: { id: string; issue: string; start: number; seconds: number; comment: string }[] | null): RowState {
+  if (!isLogged(r)) return "proposed";
+  if (!jira) return "logged";
+  const w = jira.find((x) => String(x.id) === String(r.worklogId));
+  if (!w) return "missing";
+  const d = new Date(w.start * 1000);
+  const same = w.issue === r.issue && d.getHours() * 60 + d.getMinutes() === toMin(r.start) && w.seconds === rowSeconds(r) && w.comment.trim() === r.comment.trim();
+  return same ? "logged" : "changed";
+}
+
+/** The worklog id of a row as text. */
+export const idOf = (r: Row) => (isLogged(r) ? String(r.worklogId) : undefined);

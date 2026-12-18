@@ -31,6 +31,9 @@ export interface DayBody {
   slotMin: number;
   workDay: boolean;
   trackerOn: boolean;
+  /** Logging to Jira by the owner's click is on (time-tracker.md section 13.1). */
+  logging: boolean;
+  dayCapSeconds: number;
 }
 
 export interface MonthDay {
@@ -74,6 +77,8 @@ export interface JiraView {
   email: string;
   mcpServer: string;
   hasCredential: boolean;
+  /** Where a write goes, in words; empty when nothing is connected (section 13.4). */
+  site: string;
   state: string;
   lastTest: { ok: boolean; state: string; message: string; at: number } | null;
 }
@@ -99,3 +104,26 @@ export async function jiraWorklogs(query: string): Promise<JiraRead> {
 
 export const isConflict = (e: unknown) => e instanceof ApiError && e.status === 409;
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** One confirmed row of a log, update or delete (time-tracker.md section 13.3): its place in the file and the values the owner read. */
+export interface LogRow {
+  index: number;
+  issue: string;
+  start: string;
+  end: string;
+  comment: string;
+  worklogId?: string;
+}
+
+export type LogAction = "log" | "update" | "delete";
+
+export interface LogResult {
+  index: number;
+  state: "logged" | "found" | "updated" | "deleted" | "failed" | "notTried";
+  worklogId?: string;
+  message?: string;
+}
+
+/** The owner's click: one request for one day. */
+export const logDay = (date: string, body: { action: LogAction; version: string; site: string; overCap: boolean; rows: LogRow[] }) =>
+  api.post<{ results: LogResult[]; day: DayBody }>(`/api/time/day/${date}/log`, body);
