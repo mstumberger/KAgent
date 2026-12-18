@@ -78,12 +78,18 @@ pub(crate) fn page_cache_control(path: &str) -> Option<&'static str> {
     Some(if path.starts_with("/assets/") { "public, max-age=31536000, immutable" } else { "no-cache" })
 }
 
+/// KAgent's pages are never inside another page's frame: a page that frames KAgent's could lay its own content over a button of it
+/// (time-tracker.md section 13.7). The window, the widget and the browser show it as the top page; a widget of the page is a `srcdoc` frame,
+/// which `frame-ancestors` does not govern.
+pub(crate) const NO_FRAMING: &str = "frame-ancestors 'none'";
+
 async fn page_cache(req: Request, next: Next) -> Response {
     let rule = page_cache_control(req.uri().path());
     let mut res = next.run(req).await;
     if let Some(rule) = rule {
         res.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static(rule));
     }
+    res.headers_mut().insert(axum::http::header::CONTENT_SECURITY_POLICY, axum::http::HeaderValue::from_static(NO_FRAMING));
     res
 }
 
@@ -573,6 +579,7 @@ mod web_tests {
             let res = reqwest::get(format!("{url}{path}")).await.unwrap();
             assert_eq!(res.status(), 200, "{path}");
             assert_eq!(res.headers()["cache-control"], "no-cache", "{path}");
+            assert_eq!(res.headers()["content-security-policy"], "frame-ancestors 'none'", "{path}: no other page frames KAgent's");
             assert!(res.text().await.unwrap().contains("<title>KAgent</title>"), "{path}");
         }
         let ok = reqwest::get(format!("{url}/api/state")).await.unwrap();

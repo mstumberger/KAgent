@@ -90,6 +90,10 @@ impl Actions {
         if super::kagent_page(&t.info().url, port) || (action == "navigate" && super::kagent_page(s("url"), port)) {
             return Ok(ToolOutput::error(super::OWN_PAGE));
         }
+        // The tab's listed address is the last load's; a page can change its own location since. The real one is read before every action.
+        if self.on_kagent(t).await {
+            return Ok(ToolOutput::error(super::OWN_PAGE));
+        }
         let out = match action {
             "navigate" => {
                 t.call("Page.navigate", json!({"url": s("url").trim()})).await?;
@@ -208,17 +212,21 @@ mod tests {
         }
         let mut other = Tab("https://example.com/".into(), Vec::new());
         assert!(!a.act("scroll", &json!({"pixels": 10}), &mut other).await.unwrap().is_error);
-        assert_eq!(other.1, ["Runtime.evaluate"], "another page is driven as before");
+        assert_eq!(other.1, ["Runtime.evaluate", "Runtime.evaluate"], "another page is driven as before, after its address was read");
     }
 
-    /// A tab whose page a redirect took to KAgent's: its address in the list is still the one asked for, the page says where it is.
-    struct Redirected(String, Vec<String>);
+    /// A tab whose page a redirect takes to KAgent's (`.2`: it is there now; a navigation takes it there): its address in the list is still
+    /// the one asked for, the page says where it is.
+    struct Redirected(String, Vec<String>, bool);
 
     #[async_trait]
     impl TabTarget for Redirected {
         async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
             self.1.push(format!("{method} {}", params.get("expression").and_then(Value::as_str).unwrap_or("")));
-            Ok(json!({"result": {"value": self.0}}))
+            if method == "Page.navigate" {
+                self.2 = true;
+            }
+            Ok(json!({"result": {"value": if self.2 { self.0.as_str() } else { "https://example.com/r" }}}))
         }
         async fn events(&mut self, _: Duration) -> Vec<Value> {
             Vec::new()
@@ -238,14 +246,30 @@ mod tests {
         for own in [format!("http://127.0.0.1:{port}/time"), format!("http://localhost.:{port}/"), format!("http://[::ffff:127.0.0.1]:{port}/time")] {
             assert!(crate::browser::kagent_page(&own, port), "{own}");
             for input in [json!({"url": "https://example.com/r"}), json!({"url": "https://example.com/r", "search": "Confirm"})] {
-                let mut tab = Redirected(own.clone(), Vec::new());
+                let mut tab = Redirected(own.clone(), Vec::new(), false);
                 let out = a.act("navigate", &input, &mut tab).await.unwrap();
                 assert!(out.is_error && out.content.contains("KAgent's own pages"), "{own}: {}", out.content);
-                assert_eq!(tab.1, ["Page.navigate ", "Runtime.evaluate location.href"], "{own}: only its address was read");
+                assert_eq!(tab.1, ["Runtime.evaluate location.href", "Page.navigate ", "Runtime.evaluate location.href"], "{own}: only its address was read");
             }
-            let mut tab = Redirected(own.clone(), Vec::new());
+            let mut tab = Redirected(own.clone(), Vec::new(), true);
             let brief = a.brief(&mut tab).await;
             assert!(brief.contains("KAgent's own pages"), "a click that landed there is not read either: {brief}");
+        }
+    }
+
+    /// Second security review, 6: a page that moved itself to KAgent's address after its load (its listed address is still the old one) is
+    /// refused before any action; only its address was read.
+    #[tokio::test]
+    async fn the_real_address_is_read_before_every_action() {
+        let port = crate::paths::port();
+        let dir = tempfile::tempdir().unwrap();
+        let a = Actions::new(dir.path());
+        let own = format!("http://127.0.0.1:{port}/time");
+        for (action, input) in [("click", json!({"text": "Confirm"})), ("read", json!({})), ("eval", json!({"script": "1"})), ("type", json!({"selector": "input", "text": "x"})), ("key", json!({"key": "Enter"})), ("scroll", json!({})), ("back", json!({}))] {
+            let mut tab = Redirected(own.clone(), Vec::new(), true);
+            let out = a.act(action, &input, &mut tab).await.unwrap();
+            assert!(out.is_error && out.content.contains("KAgent's own pages"), "{action}: {}", out.content);
+            assert_eq!(tab.1, ["Runtime.evaluate location.href"], "{action}: only its address was read");
         }
     }
 }

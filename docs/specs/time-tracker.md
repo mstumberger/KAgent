@@ -563,7 +563,12 @@ The page holds the owner's token, so a model that drives a browser tab of KAgent
 `open` and `navigate` to the daemon's port on `127.0.0.1` (and every loopback address), `localhost`, `localhost.`, `*.localhost`, `[::1]`,
 `[::ffff:127.0.0.1]` or `0.0.0.0`, every action in a tab that shows one, and a page that a redirect brought there: after every load the tab's
 address is read again, and a KAgent page answers the refusal before anything of the page is read, searched, clicked or typed ("KAgent's own pages
-are the owner's; the agent does not open or drive them").
+are the owner's; the agent does not open or drive them"). Before every action in a tab the page's real address (`location.href`) is read as
+well, not only the address the tab list shows: a page can move itself after its load.
+
+KAgent's pages are never framed: every answer of the daemon's page carries `Content-Security-Policy: frame-ancestors 'none'`, so no other page
+lays its own content over a button of KAgent's. The window (Tauri), the Plasma widget and a browser show the page as the top page; the inline
+widgets of the page are `srcdoc` frames, which `frame-ancestors` does not govern.
 
 #### 13.7.1 The desktop tools and KAgent's own window
 
