@@ -6,7 +6,7 @@ mod small_talk;
 
 use serde_json::Value;
 
-pub use small_talk::{asks_to_go_on, is_small_talk, STOPPED_REFUSAL};
+pub use small_talk::{is_small_talk, STOPPED_REFUSAL};
 
 use crate::protocol::{Message, Role};
 

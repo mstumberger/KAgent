@@ -39,6 +39,7 @@ impl Agent {
         // Work the owner stopped stays paused (agent-loop.md H.2a): read before the new record replaces the old one, and kept in it.
         let pause = super::paused::Pause::at_start(state.meta.lock().await.last_turn.as_ref());
         *state.pause.lock().unwrap() = pause;
+        state.owner_stop.store(false, std::sync::atomic::Ordering::Relaxed);
         let last = LastTurn { turn_id: turn_id.into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: Utc::now(), paused: pause.carries() };
         self.keep_last(session_id, state, last).await;
     }
@@ -54,7 +55,9 @@ impl Agent {
         let error = error.map(|e| self.redacted(truncate_str(e.trim(), ERROR_CHARS)));
         let class = error.as_deref().filter(|_| status == LastStatus::Failed).map(|e| ErrorClass::of(e).name().to_string());
         let model = state.asked.lock().unwrap().clone();
-        let paused = state.pause.lock().unwrap().carries();
+        // The owner's own Stop pauses; a cancel by a time limit, a parent or a deletion does not.
+        let stopped = status == LastStatus::Cancelled && state.owner_stop.swap(false, std::sync::atomic::Ordering::Relaxed);
+        let paused = state.pause.lock().unwrap().carries() || stopped;
         self.keep_last(session_id, state, LastTurn { turn_id: turn_id.into(), status, error, class, model, at: Utc::now(), paused }).await;
     }
 

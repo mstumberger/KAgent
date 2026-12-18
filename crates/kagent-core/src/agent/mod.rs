@@ -358,12 +358,12 @@ impl Agent {
         self.turn_hooks(session_id, state, &input.text, input.via).await;
         let mut hook_budget = hooks::CONTEXT_CHARS_PER_TURN;
         // Work the owner stopped (agent-loop.md H.2a): the owner's words decide what this turn does with it.
-        let pause = {
+        let mut pause = {
             let mut p = state.pause.lock().unwrap();
             *p = p.of_turn(&input);
             *p
         };
-        let words_only = pause == paused::Pause::WordsOnly;
+        let mut words_only = pause.words_only();
         // A retry goes on from the stored history: the owner's message is already there.
         if !input.resume {
             let images = self.describe_for_brain(session_id, &config.model_ref, input.images, cancel).await?;
@@ -396,6 +396,10 @@ impl Agent {
             let queued: Vec<TurnInput> = state.pending.lock().unwrap().drain(..).collect();
             let mut steering: Vec<Message> = Vec::new();
             for queued in queued {
+                // The owner's message read into a words-only turn is judged again (agent-loop.md H.2a): a task turns the tools on.
+                pause = pause.on_queued(&queued);
+                *state.pause.lock().unwrap() = pause;
+                words_only = pause.words_only();
                 // A queued message that names a skill adds its block from this request on.
                 late.push_str(queued.system_suffix.as_deref().unwrap_or_default());
                 let images = self.describe_for_brain(session_id, &config.model_ref, queued.images, cancel).await?;

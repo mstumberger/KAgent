@@ -1,6 +1,6 @@
 //! Work the owner stopped stays stopped (agent-loop.md H.2a): which words of the owner's next message are small talk (answered in words
-//! only, the pause stays), which ask to go on (the pause ends), and the refusal of a call in a words-only turn. When in doubt a message is
-//! NOT small talk.
+//! only, the pause stays), and the refusal of a call in a words-only turn. When in doubt a message is NOT small talk. There is no list of
+//! words that go on: an instruction to go on and a doubtful message get the same turn (tools and the pause note).
 
 use super::{is_acknowledgement, is_vague_question, words, FILLER};
 
@@ -12,9 +12,6 @@ const GREETING: &[&str] = &[
 
 /// Words behind a greeting that only address someone ("hey there", "sup bro").
 const ADDRESS: &[&str] = &["there", "bro", "man", "kagent"];
-
-/// Words that ask to go on with the stopped work.
-const GO_ON: &[&str] = &["continue", "resume", "go on", "keep going", "carry on", "proceed", "nadaljuj", "naprej"];
 
 /// The refusal of a call in a words-only turn.
 pub const STOPPED_REFUSAL: &str = "not executed: the owner stopped the earlier work and this message does not ask for anything. Answer in words; say in one line that the stopped work can be resumed when they ask.";
@@ -36,16 +33,6 @@ pub fn is_small_talk(text: &str) -> bool {
     })
 }
 
-/// Does the message, of at most eight words, ask to go on with the stopped work?
-pub fn asks_to_go_on(text: &str) -> bool {
-    let w = words(text);
-    if w.is_empty() || w.len() > 8 {
-        return false;
-    }
-    let joined = format!(" {} ", w.join(" "));
-    GO_ON.iter().any(|p| joined.contains(&format!(" {p} ")))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,18 +42,8 @@ mod tests {
         for talk in ["sup", "Sup?", "yo", "hey", "Hey there!", "hi", "hello KAgent", "zivjo", "Živjo!", "kaj dogaja?", "whats up", "what's up", "how's it going?", "good morning", "Ok.", "So, what happened?", "sup bro"] {
             assert!(is_small_talk(talk), "{talk}");
         }
-        for task in ["hey, fix the build", "sup with the tests?", "hi, what is using swap?", "build it", "continue", "zivjo, poženi teste", "", "hello hello hello hello hello hello"] {
+        for task in ["hey, fix the build", "sup with the tests?", "hi, what is using swap?", "build it", "continue", "zivjo, poženi teste", "", "hello hello hello hello hello hello", "do not continue that, just tell me what happened", "should we continue?", "how should I proceed?", "kaj je naprej?"] {
             assert!(!is_small_talk(task), "{task}");
-        }
-    }
-
-    #[test]
-    fn words_that_go_on_are_told_from_others() {
-        for go in ["continue", "continue with the task", "yes... continue... why did you stop?", "go on", "Keep going!", "nadaljuj", "resume the work please"] {
-            assert!(asks_to_go_on(go), "{go}");
-        }
-        for not in ["sup", "fix the build", "continued fractions are a topic I want explained to me in detail now", "going on a trip"] {
-            assert!(!asks_to_go_on(not), "{not}");
         }
     }
 }

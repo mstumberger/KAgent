@@ -36,6 +36,8 @@ pub(crate) struct SessionState {
     pub context: Mutex<Option<super::context_view::ContextUsage>>,
     /// Work the owner stopped (agent-loop.md H.2a), for the running turn: set when it begins, decided by the owner's words.
     pub pause: Mutex<super::paused::Pause>,
+    /// The owner stopped the running turn (`Agent::stop_by_owner`, stop-all): its end pauses the work (agent-loop.md H.2a).
+    pub owner_stop: std::sync::atomic::AtomicBool,
 }
 
 /// What starts a turn, and what waits in the queue behind a running one.
@@ -73,6 +75,7 @@ impl SessionState {
             asked: Mutex::new(String::new()),
             context: Mutex::new(None),
             pause: Mutex::new(Default::default()),
+            owner_stop: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -193,6 +196,10 @@ impl Agent {
         for s in sessions {
             // Cancel but leave the token in place: the turn task clears it once it has
             // actually unwound, so no new turn can start on top of a dying one.
+            // The owner's kill switch: the work of their conversations is paused (agent-loop.md H.2a).
+            if super::paused::pausable(&s.meta.lock().await.origin) {
+                s.owner_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             if let Some(t) = s.running.lock().unwrap().as_ref() {
                 if !t.is_cancelled() {
                     t.cancel();

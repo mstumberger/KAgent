@@ -234,7 +234,7 @@ pub async fn retry_session(State(st): State<Arc<AppState>>, Path(id): Path<Strin
 }
 
 pub async fn cancel_session(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
-    let cancelled = st.agent.cancel(&id).await;
+    let cancelled = st.agent.stop_by_owner(&id).await;
     Ok(ok_json(json!({"cancelled": cancelled})))
 }
 
