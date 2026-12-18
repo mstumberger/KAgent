@@ -189,6 +189,8 @@ fn a_commit_subject_is_one_clean_line() {
     assert_eq!(clean_line("first\nsecond", 50), "first");
     assert_eq!(clean_line("a\u{1b}[31mb\u{7}c", 50), "a[31mbc");
     assert_eq!(clean_line(&"x".repeat(300), 120).len(), 120);
+    // Characters that reorder or hide text go too (security review 2026-12-18).
+    assert_eq!(clean_line("fix\u{202E}txt.exe\u{2066}a\u{2069}\u{200B}b\u{200F}\u{FEFF}\u{061C}c\u{202A}", 50), "fixtxt.exeabc");
 }
 
 #[test]

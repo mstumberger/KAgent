@@ -15,6 +15,7 @@ use crate::AppState;
 /// How many edited files the review keeps from the stream, and how many changed files the report names.
 const MAX_EDITED: usize = 100;
 const REPORT_FILES: usize = 20;
+const NAME_CHARS: usize = 100;
 
 /// Commit what the run left in its worktree, read the review and record it on the run's session. None for a run with no project
 /// (research) or no coder meta.
@@ -96,9 +97,10 @@ pub async fn after_restart(agent: &Arc<Agent>, id: &str) -> Option<String> {
     Some(lines)
 }
 
-/// A name for the report: quoted, its quotes and backticks made plain, so it cannot close the quote it stands in.
+/// A name for the report: quoted, its quotes and backticks made plain, so it cannot close the quote it stands in, cut to about 100
+/// characters (the parent's model reads it).
 fn quoted(name: &str) -> String {
-    format!("\"{}\"", coder_tree::data_line(name, 200).replace(['"', '`'], "'"))
+    format!("\"{}\"", coder_tree::data_line(name, NAME_CHARS).replace(['"', '`'], "'"))
 }
 
 /// The lines after the third line of the report (coders.md section 8.3); none for a folder that is no git repository.
@@ -109,7 +111,7 @@ pub fn report_lines(r: &CoderReview) -> String {
     if r.diff.is_none() {
         return r.notes.join("\n");
     }
-    let (added, removed) = r.changed.iter().fold((0u64, 0u64), |(a, d), c| (a + u64::from(c.added.unwrap_or(0)), d + u64::from(c.removed.unwrap_or(0))));
+    let (added, removed) = (r.lines_added, r.lines_removed);
     let mut out = match (&r.branch, &r.base) {
         (Some(branch), Some(base)) => format!("review: branch {branch} from {}, {} commit{}, {} file{} changed (+{added} -{removed})", base.chars().take(12).collect::<String>(), r.commit_count, if r.commit_count == 1 { "" } else { "s" }, r.changed_count, if r.changed_count == 1 { "" } else { "s" }),
         _ => format!("review: in the project folder (no worktree), {} file{} changed against HEAD (+{added} -{removed})", r.changed_count, if r.changed_count == 1 { "" } else { "s" }),
@@ -119,8 +121,9 @@ pub fn report_lines(r: &CoderReview) -> String {
             (Some(a), Some(d)) => format!("{} +{a} -{d}", quoted(&c.path)),
             _ => format!("{} binary", quoted(&c.path)),
         }).collect();
-        let more = r.changed.len().saturating_sub(REPORT_FILES);
-        out.push_str(&format!("\nfiles (names from git, data): {}{}", names.join(", "), if more > 0 { format!(", and {more} more") } else { String::new() }));
+        // The run's names are data: on a line marked `| ` as a worker's lines (workflows.md section 13.8). The rest is counted.
+        let more = (r.changed_count as usize).saturating_sub(names.len());
+        out.push_str(&format!("\n| files (names from git, data): {}{}", names.join(", "), if more > 0 { format!(", and {more} more") } else { String::new() }));
     }
     if r.dirty_project {
         out.push_str("\nthe project had uncommitted changes: the run started without them");

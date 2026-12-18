@@ -161,6 +161,17 @@ fn the_list_has_only_coder_worktrees_with_their_state_and_end_commit_refuses_a_f
 }
 
 #[test]
+fn a_name_from_the_run_shows_its_line_breaks_and_loses_what_hides_or_reorders_text() {
+    assert_eq!(data_line("README.md\nx", 100), "README.md\\nx", "a break is shown, never cut there");
+    assert_eq!(data_line("a\r\nb", 100), "a\\r\\nb");
+    assert_eq!(data_line("invoice\u{202E}fdp.exe", 100), "invoicefdp.exe");
+    assert_eq!(data_line("x\u{200B}\u{200D}y\u{2067}z\u{FEFF}", 100), "xyz");
+    assert_eq!(data_line(&"n".repeat(300), 100).chars().count(), 100);
+    let block = data_block("M  a\u{202E}b.rs\n?? c\u{200B}.rs\n");
+    assert_eq!(block, "M  ab.rs\n?? c.rs");
+}
+
+#[test]
 fn numstat_records_are_parsed_and_a_name_is_one_line() {
     let got = parse_numstat("3\t1\tsrc/a.rs\0-\t-\timg.png\0\n2\t0\tx\u{7}y\0");
     assert_eq!(got, vec![
@@ -168,6 +179,14 @@ fn numstat_records_are_parsed_and_a_name_is_one_line() {
         Changed { path: "img.png".into(), added: None, removed: None },
         Changed { path: "xy".into(), added: Some(2), removed: Some(0) },
     ]);
+}
+
+#[test]
+fn the_totals_count_every_changed_file_not_only_the_listed_ones() {
+    let mut r = CoderReview::default();
+    let rows: String = (0..250).map(|i| format!("2\t1\tf{i}.rs\0")).collect();
+    fill_changed(&mut r, &rows);
+    assert_eq!((r.changed.len(), r.changed_count, r.lines_added, r.lines_removed), (200, 250, 500, 250));
 }
 
 #[test]

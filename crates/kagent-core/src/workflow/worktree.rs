@@ -183,9 +183,15 @@ pub fn tip(project: &str, branch: &str) -> Option<String> {
     Git::new(project).ok("rev-parse", &["--verify", &format!("refs/heads/{branch}^{{commit}}")]).ok()
 }
 
-/// A line from a worker or a commit is data: one line, no control characters, cut.
+/// A character a line of data loses: a control character, or one that reorders or hides text (bidirectional controls and
+/// isolates, zero-width characters, the byte order mark, the Arabic letter mark).
+pub fn hides(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}' | '\u{061C}')
+}
+
+/// A line from a worker or a commit is data: one line, nothing that hides or reorders text, cut.
 pub fn clean_line(text: &str, max: usize) -> String {
-    let one: String = text.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).collect();
+    let one: String = text.lines().next().unwrap_or("").chars().filter(|c| !hides(*c)).collect();
     crate::agent::children::cut(one.trim(), max).to_string()
 }
 

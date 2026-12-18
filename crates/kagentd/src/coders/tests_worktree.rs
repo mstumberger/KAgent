@@ -117,9 +117,20 @@ fn the_reports_lines_quote_names_as_data_and_a_plain_folder_adds_none() {
     use kagent_core::workflow::coder_tree::{Changed, CoderReview, DiffRange};
     let mut r = CoderReview { branch: Some("kagent/coder/0a1b2c3d".into()), base: Some("0123456789abcdef".into()), commit_count: 1, changed_count: 2, diff: Some(DiffRange { project: "/p".into(), from: "0123".into(), to: None }), ..Default::default() };
     r.changed = vec![Changed { path: "a\"b`c.rs".into(), added: Some(2), removed: Some(1) }, Changed { path: "img.png".into(), added: None, removed: None }];
+    r.lines_added = 2;
+    r.lines_removed = 1;
     let lines = super::super::review::report_lines(&r);
     assert!(lines.starts_with("review: branch kagent/coder/0a1b2c3d from 0123456789ab, 1 commit, 2 files changed (+2 -1)"), "{lines}");
-    assert!(lines.contains("files (names from git, data): \"a'b'c.rs\" +2 -1, \"img.png\" binary"), "{lines}");
+    assert!(lines.contains("\n| files (names from git, data): \"a'b'c.rs\" +2 -1, \"img.png\" binary"), "{lines}");
+    // The counts are the review's, not the cut list's; a long name is cut to about 100 characters (security review 2026-12-18).
+    let mut big = r.clone();
+    big.changed = (0..200).map(|i| Changed { path: format!("{i}-{}", "n".repeat(300)), added: Some(1), removed: Some(0) }).collect();
+    (big.changed_count, big.lines_added, big.lines_removed) = (250, 900, 40);
+    let lines = super::super::review::report_lines(&big);
+    assert!(lines.contains("250 files changed (+900 -40)") && lines.contains(", and 230 more"), "{lines}");
+    let files = lines.lines().find(|l| l.contains("files (names from git")).unwrap();
+    assert!(files.starts_with("| ") && files.len() < 20 * 120 + 200, "{} chars", files.len());
+    assert!(lines.lines().filter(|l| l.contains("nnnn")).all(|l| l.starts_with("| ")), "every line with names from the run is marked");
     r.diff = None;
     assert_eq!(super::super::review::report_lines(&r), "", "no repository: nothing to add");
 }

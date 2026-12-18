@@ -203,6 +203,9 @@ pub struct CoderReview {
     pub stat: String,
     pub diff: Option<DiffRange>,
     pub dirty_project: bool,
+    /// The lines added and removed over every changed file (not only the listed ones).
+    pub lines_added: u64,
+    pub lines_removed: u64,
     /// The run left nothing: its worktree and its branch were removed (section 8.2).
     pub removed: bool,
     /// The size of the kept worktree folder, when it was measured.
@@ -211,14 +214,24 @@ pub struct CoderReview {
     pub notes: Vec<String>,
 }
 
-/// A name or subject from the run: one line, no control characters, cut.
+/// A name or subject from the run: one line, a line break shown as `\n` (never cut there: `README.md\nx` is not `README.md`),
+/// nothing that hides or reorders text, cut.
 pub fn data_line(text: &str, max: usize) -> String {
-    super::worktree::clean_line(text, max)
+    let mut shown = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\n' => shown.push_str("\\n"),
+            '\r' => shown.push_str("\\r"),
+            c if super::worktree::hides(c) => {}
+            c => shown.push(c),
+        }
+    }
+    crate::agent::children::cut(shown.trim(), max).to_string()
 }
 
-/// Text of several lines from git (status, stat): control characters but the newline removed, cut.
+/// Text of several lines from git (status, stat): what hides or reorders text removed, the newlines kept, cut.
 fn data_block(text: &str) -> String {
-    let kept: String = text.chars().filter(|c| *c == '\n' || !c.is_control()).collect();
+    let kept: String = text.chars().filter(|c| *c == '\n' || !super::worktree::hides(*c)).collect();
     let kept = kept.trim_end();
     if kept.chars().count() > MAX_TEXT { format!("{}\n(cut)", crate::agent::children::cut(kept, MAX_TEXT)) } else { kept.to_string() }
 }
@@ -280,6 +293,8 @@ pub fn review(folder: &str, project: &str, tree: Option<&CoderTree>) -> CoderRev
 fn fill_changed(r: &mut CoderReview, numstat: &str) {
     let all = parse_numstat(numstat);
     r.changed_count = all.len() as u32;
+    r.lines_added = all.iter().map(|c| u64::from(c.added.unwrap_or(0))).sum();
+    r.lines_removed = all.iter().map(|c| u64::from(c.removed.unwrap_or(0))).sum();
     r.changed = all.into_iter().take(MAX_CHANGED).collect();
 }
 
