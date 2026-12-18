@@ -19,7 +19,7 @@ use crate::tools::exec::{exec, ExecResult};
 pub const REFUSED: &str = "not done: KAgent's own window is the owner's, the agent does not click or type into it";
 /// The answer when where it lands cannot be read and KAgent's window is active, or its confirmation is open.
 pub const REFUSED_UNKNOWN: &str =
-    "not done: where this input lands cannot be read here, and KAgent's own window is the active one or its confirmation is open; the agent does not click or type into KAgent's window";
+    "not done: where this input lands cannot be read here, and KAgent's own window is the active one or its confirmation is open; the agent does not click or type into KAgent's window. To go on, activate the target window first (`windows activate`), then send the input again";
 
 /// Classes of the browsers a page of KAgent may be open in (lower case, a part of the class).
 const BROWSERS: [&str; 6] = ["brave", "chrom", "edge", "vivaldi", "opera", "firefox"];

@@ -23,6 +23,9 @@ pub struct FakeDesk {
     /// What `xdotool search` finds: the words after `search`, joined by a space, and the ids.
     pub found: HashMap<String, Vec<String>>,
     pub ran: Mutex<Vec<Vec<String>>>,
+    /// The window a key press makes active (an `alt+Tab`): after the first command that presses a key, this one is active.
+    pub key_switches_to: Option<String>,
+    switched: Mutex<bool>,
 }
 
 pub const OWN: &str = "101";
@@ -34,7 +37,7 @@ impl FakeDesk {
         let mut windows = HashMap::new();
         windows.insert(OWN.to_string(), Focused { class: "kagent-app".into(), title: "KAgent".into(), pid: 11 });
         windows.insert(OTHER.to_string(), Focused { class: "konsole".into(), title: "bash".into(), pid: 22 });
-        Self { session: Session::X11, windows, active: Some(OTHER.into()), active_known: true, pointer: Some(OTHER.into()), confirm: false, found: HashMap::new(), ran: Mutex::new(Vec::new()) }
+        Self { session: Session::X11, windows, active: Some(OTHER.into()), active_known: true, pointer: Some(OTHER.into()), confirm: false, found: HashMap::new(), ran: Mutex::new(Vec::new()), key_switches_to: None, switched: Mutex::new(false) }
     }
 
     pub fn find(mut self, by: &[&str], ids: &[&str]) -> Self {
@@ -67,7 +70,8 @@ impl Desk for FakeDesk {
         if !self.active_known {
             return Err("this session does not tell which window has the focus".into());
         }
-        Ok(self.active.as_ref().and_then(|id| self.windows.get(id).cloned()))
+        let active = if *self.switched.lock().unwrap() { self.key_switches_to.as_ref() } else { self.active.as_ref() };
+        Ok(active.and_then(|id| self.windows.get(id).cloned()))
     }
     async fn window(&self, _ctx: &ToolContext, id: &str) -> Result<Option<Focused>, String> {
         Ok(self.windows.get(id).cloned())
@@ -81,6 +85,9 @@ impl Desk for FakeDesk {
     }
     async fn run(&self, _ctx: &ToolContext, argv: &[String]) -> anyhow::Result<ExecResult> {
         self.ran.lock().unwrap().push(argv.to_vec());
+        if self.key_switches_to.is_some() && argv.iter().any(|w| w == "key") {
+            *self.switched.lock().unwrap() = true;
+        }
         Ok(ExecResult { code: Some(0), stdout: String::new(), stderr: String::new(), ..Default::default() })
     }
 }

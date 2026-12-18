@@ -7,6 +7,7 @@ mod lex;
 mod programs;
 mod root;
 mod scan;
+pub mod desk_input;
 pub mod worklog;
 
 pub use programs::{programs, Program};

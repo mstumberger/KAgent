@@ -86,6 +86,7 @@ async fn where_a_click_lands_cannot_be_read_and_the_confirmation_is_open_refused
     let d = Arc::new(d);
     let out = go(&d, json!({"action": "click", "x": 1, "y": 2})).await;
     assert!(out.is_error && out.content.contains(REFUSED_UNKNOWN), "{}", out.content);
+    assert!(out.content.contains("windows activate"), "the refusal says how to go on: {}", out.content);
     assert!(d.inputs().is_empty());
 }
 
@@ -124,3 +125,23 @@ fn the_steps_activate_by_id_move_then_act() {
     let st = input_steps(&json!({"action": "move", "x": 3, "y": 4}), None).unwrap();
     assert_eq!((st.lands, st.act.len()), (Lands::Nowhere, 0));
 }
+
+/// Second security review, 1: `alt+Tab Return` switches to KAgent's window with its first combo; the second is checked where it lands and
+/// never pressed. Each combo is its own command.
+#[tokio::test]
+async fn a_combo_that_switches_to_kagents_window_stops_the_next_one_on_x11_and_wayland() {
+    for session in [Session::X11, Session::Wayland] {
+        let mut d = FakeDesk::x11();
+        d.session = session;
+        d.key_switches_to = Some(OWN.into());
+        let d = Arc::new(d);
+        let out = go(&d, json!({"action": "key", "keys": "alt+Tab Return"})).await;
+        assert!(out.is_error && out.content.contains(REFUSED), "{session:?}: {}", out.content);
+        assert_eq!(d.inputs().len(), 1, "{session:?}: only the first combo was pressed: {:?}", d.inputs());
+        assert!(d.inputs()[0].iter().all(|w| w != "Return" && w != "28:1"), "{session:?}: {:?}", d.inputs());
+    }
+    let d = Arc::new(FakeDesk::x11());
+    assert!(!go(&d, json!({"action": "key", "keys": "ctrl+a ctrl+c"})).await.is_error);
+    assert_eq!(d.inputs(), vec![vec!["xdotool", "key", "--", "ctrl+a"], vec!["xdotool", "key", "--", "ctrl+c"]], "one command per combo");
+}
+

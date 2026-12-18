@@ -243,6 +243,11 @@ pub fn input_steps(input: &Value, window_id: Option<&str>) -> Result<Steps, Stri
     Ok(Steps { before, lands, act })
 }
 
+/// The key combos of a `key` call, in order (validated by `input_argv`).
+fn combos(input: &Value) -> Vec<String> {
+    s(input, "keys").split_whitespace().map(String::from).collect()
+}
+
 fn xdotool(args: &[String]) -> Vec<String> {
     std::iter::once("xdotool".to_string()).chain(args.iter().cloned()).collect()
 }
@@ -270,8 +275,27 @@ pub async fn run(desk: &dyn Desk, input: &Value, ctx: &ToolContext) -> anyhow::R
         } {
             return Ok(ToolOutput::error(why));
         }
-        let r = desk.run(ctx, &argv).await?;
-        return Ok(if r.success() { ToolOutput::ok(format!("{action} done")) } else { ToolOutput::error(format!("{} (is ydotoold running?)", r.render())) });
+        // Keys: one command per combo, each checked against the active window right before it (a combo may switch windows).
+        let runs: Vec<Vec<String>> = if action == "key" {
+            match combos(input).into_iter().map(|c| ydotool_argv(&serde_json::json!({"action": "key", "keys": c}))).collect::<Result<Vec<_>, _>>() {
+                Ok(v) => v,
+                Err(e) => return Ok(ToolOutput::error(e)),
+            }
+        } else {
+            vec![argv]
+        };
+        for (i, one) in runs.iter().enumerate() {
+            if i > 0 {
+                if let Some(why) = own_window::check(desk, ctx, Landing::Active).await {
+                    return Ok(ToolOutput::error(why));
+                }
+            }
+            let r = desk.run(ctx, one).await?;
+            if !r.success() {
+                return Ok(ToolOutput::error(format!("{} (is ydotoold running?)", r.render())));
+            }
+        }
+        return Ok(ToolOutput::ok(format!("{action} done")));
     }
     if !desk.has("xdotool") {
         return Ok(ToolOutput::error(format!("xdotool is not installed; the owner can run: {}", crate::platform::install_cmd("xdotool"))));
@@ -313,7 +337,26 @@ pub async fn run(desk: &dyn Desk, input: &Value, ctx: &ToolContext) -> anyhow::R
     if let Some(why) = after {
         return Ok(ToolOutput::error(why));
     }
-    let mut r = if steps.act.is_empty() { None } else { Some(desk.run(ctx, &xdotool(&steps.act)).await?) };
+    let mut r = None;
+    if action == "key" {
+        // One command per combo, each checked right before it: `alt+Tab Return` must not switch to KAgent's window and press there.
+        for (i, combo) in combos(input).into_iter().enumerate() {
+            if i > 0 {
+                if let Some(why) = own_window::check(desk, ctx, Landing::Active).await {
+                    return Ok(ToolOutput::error(why));
+                }
+            }
+            let one = desk.run(ctx, &xdotool(&["key".into(), "--".into(), combo])).await?;
+            let failed = !one.success();
+            r = Some(one);
+            if failed {
+                break;
+            }
+        }
+    } else if !steps.act.is_empty() {
+        // `type`: the text is one command; text alone cannot switch windows (xdotool types characters, never a modifier combo).
+        r = Some(desk.run(ctx, &xdotool(&steps.act)).await?);
+    }
     if r.as_ref().is_none_or(|r| r.success()) && action == "type" && input.get("enter").and_then(Value::as_bool).unwrap_or(false) {
         if let Some(why) = own_window::check(desk, ctx, Landing::Active).await {
             return Ok(ToolOutput::error(why));

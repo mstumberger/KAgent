@@ -202,6 +202,10 @@ impl Tool for Shell {
         if let Some(why) = crate::safety::worklog::shell_writes_worklog(command) {
             return Ok(ToolOutput::error(why));
         }
+        // A click or a key on the desktop goes through `input`, which checks where it lands (time-tracker.md section 13.7.1).
+        if let Some(why) = crate::safety::desk_input::shell_sends_input(command) {
+            return Ok(ToolOutput::error(why));
+        }
         // A worker of a sandboxed project (workflows.md section 29.4): the command runs in the check sandbox, never as the owner.
         if let Some(wbox) = crate::sandbox::worker::WorkerBox::current().filter(|b| b.sandboxed()) {
             return Ok(wbox.shell(command, args.sudo == Some(true), args.background == Some(true), args.cwd.clone().map(expand_tilde), &ctx).await);
@@ -249,6 +253,9 @@ impl Tool for Shell {
     async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         // No card for a worklog write: it is the owner's own (time-tracker.md section 13.2.2).
         if let Some(why) = input.get("command").and_then(Value::as_str).and_then(crate::safety::worklog::shell_writes_worklog) {
+            return Some(why.to_string());
+        }
+        if let Some(why) = input.get("command").and_then(Value::as_str).and_then(crate::safety::desk_input::shell_sends_input) {
             return Some(why.to_string());
         }
         if input.get("sudo").and_then(Value::as_bool) != Some(true) {
@@ -439,5 +446,17 @@ mod tests {
         assert!(out.is_error && out.content == crate::safety::worklog::REFUSED, "{}", out.content);
         assert_eq!(t.precheck(&json!({"command": "acli jira workitem worklog add --key KA-1"}), &ctx).await.as_deref(), Some(crate::safety::worklog::REFUSED));
         assert_eq!(t.precheck(&json!({"command": "ls -la"}), &ctx).await, None);
+    }
+
+    /// Second security review, 2: an input program through the shell is refused before the card and when it runs; `input` is the way.
+    #[tokio::test]
+    async fn an_input_program_is_refused_before_the_card_and_when_it_runs() {
+        let t = Shell::new();
+        let ctx = ToolContext::standalone(std::time::Duration::from_secs(5), 16_000);
+        let input = json!({"command": "xdotool search --name KAgent windowactivate --sync key Return"});
+        assert_eq!(t.precheck(&input, &ctx).await.as_deref(), Some(crate::safety::desk_input::REFUSED));
+        let out = t.call(input, ctx.clone()).await.unwrap();
+        assert!(out.is_error && out.content == crate::safety::desk_input::REFUSED, "{}", out.content);
+        assert_eq!(t.precheck(&json!({"command": "xdotool getactivewindow getwindowname"}), &ctx).await, None);
     }
 }

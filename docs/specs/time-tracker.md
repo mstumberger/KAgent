@@ -570,8 +570,16 @@ the input is made (`kagent_core::platform::own_window`), not in the card:
   confirmation is open. The page tells the daemon (`POST /api/time/review/confirm {open}`, the owner's route) when the confirmation opens and
   closes, and again every 60 s while it is open; the flag lapses 120 s after the last word. The page's Confirm is enabled only after the daemon
   took the flag, so a click on Confirm always happens while it is set.
+- **Every key where it lands**: a `key` call with several combos (`alt+Tab Return`) runs one command per combo, and the active window is checked
+  right before each one, on X11 and on Wayland: a combo that switched to KAgent's window stops the next. `type` text is one command; text
+  alone cannot switch windows (xdotool and ydotool type characters, never a modifier combo). The other actions take no list.
+- **No input program through the shell**: the `shell` tool refuses, on the parsed command line (pipes, chains, `sh -c` bodies, `sudo`),
+  `xdotool`, `ydotool` and `kdotool` with any of `click`, `key`, `keydown`, `keyup`, `type`, `mousedown`, `mouseup`, and `wtype`, `dotool`
+  and `dotoolc` (which only make input), before the card and when it runs: "use the `input` tool, which checks where the input lands". Not
+  seen: a script that runs one of them, another program that makes input (a guard against the obvious path, not a proof).
 - The `windows activate` and `ui show` actions stay allowed (looking is fine), and `screen` may read KAgent's window.
-- The answer: "KAgent's own window is the owner's: the agent does not click or type into it".
+- The answer: "KAgent's own window is the owner's: the agent does not click or type into it"; when the landing cannot be read it adds how to go
+  on: "activate the target window first (`windows activate`), then send the input again".
 
 ### 13.8 Audit
 
