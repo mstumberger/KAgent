@@ -191,16 +191,33 @@ fn more_pairs_than_the_limit_are_said_not_checked() {
     assert!(c.pairs[2..].iter().all(|p| p.outcome == Outcome::NotChecked && p.why == "more than 2 pairs"), "{c:?}");
 }
 
+/// The sleeper the slow fake git becomes. Dropped (also when an assertion fails), it kills that one process if it still runs: the pid
+/// from the fake's own file, and only when `/proc/<pid>/cmdline` is still exactly the sleep this test started (a pid is reused).
+struct Sleeper(std::path::PathBuf);
+
+const SLEEP: &str = "31";
+
+impl Drop for Sleeper {
+    fn drop(&mut self) {
+        let Some(pid) = std::fs::read_to_string(&self.0).ok().map(|p| p.trim().to_string()).filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())) else { return };
+        if std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c == format!("sleep\0{SLEEP}\0").as_bytes()) {
+            let _ = crate::footprint::std_command("kill").args(["-KILL", &pid]).status();
+        }
+    }
+}
+
 #[test]
 fn a_slow_git_is_stopped_at_the_time_limit_and_a_pass_stops_starting_calls() {
     let (tmp, dir) = repo();
     siblings(&dir);
-    // The fake answers every read through the real git and on merge-tree writes its pid and blocks until it is killed (`exec`, so the
-    // stopped process is the sleeper). Nothing here depends on how fast the machine is: the merge-tree call can only end by the
-    // limit, the pass has all the time it needs, and the proof is the outcome and the gone process, not a stopwatch.
+    // The fake answers every read through the real git and on merge-tree writes its pid and blocks (`exec`, so the stopped process is
+    // the sleeper). Nothing depends on how fast the machine is: the call can only end by its limit (300 ms), far below the sleep
+    // (31 s) and the pass limit (10 min); the proof is the outcome and the gone process, not a stopwatch. A broken limit cannot hang
+    // the run or leave the sleep behind: the guard kills it.
     let pid_file = tmp.path().join("sleeper");
-    let slow = fake(tmp.path(), &format!("case \" $* \" in *\" merge-tree \"*) echo $$ > '{}'; exec sleep 3600;; esac\nexec git \"$@\"", pid_file.display()));
-    let lim = Limits { call: Duration::from_millis(300), pass: Duration::from_secs(3600), program: Some(slow), ..Limits::default() };
+    let _sleeper = Sleeper(pid_file.clone());
+    let slow = fake(tmp.path(), &format!("case \" $* \" in *\" merge-tree \"*) echo $$ > '{}'; exec sleep {SLEEP};; esac\nexec git \"$@\"", pid_file.display()));
+    let lim = Limits { call: Duration::from_millis(300), pass: Duration::from_secs(600), program: Some(slow), ..Limits::default() };
     let c = check(dir.to_str().unwrap(), &[b("T1", true), b("T2", true)], None, &Conflicts::default(), &lim, Utc::now());
     let p = pair(&c, "T1", "T2").unwrap();
     assert_eq!((p.outcome, p.why.as_str()), (Outcome::NotChecked, "git took longer than 1 s"));
