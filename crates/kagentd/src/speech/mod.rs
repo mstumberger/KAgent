@@ -64,9 +64,10 @@ pub struct Picked {
 }
 
 impl Picked {
-    /// A provider's own words with the key cut out, should it echo it.
+    /// A provider's own words with the key cut out, should it echo it. The adapters already cut it out before any message is cut short;
+    /// this is the second line: the whole key, and a leading part of it of 8 or more characters left at the end of a cut message.
     fn failed(&self, e: VoiceError) -> SpeechError {
-        let hide = |s: String| if self.key.is_empty() { s } else { s.replace(&self.key, "<key>") };
+        let hide = |s: String| kagent_providers::voice::hide_key(&s, &self.key);
         let e = match e {
             VoiceError::Other(s) => VoiceError::Other(hide(s)),
             VoiceError::Unreachable(s) => VoiceError::Unreachable(hide(s)),

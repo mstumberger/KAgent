@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-use super::adapter::{check_audio, check_text, extension};
+use super::adapter::{check_audio, check_text, extension, MAX_AUDIO_ANSWER, MAX_TEXT_ANSWER};
 use super::multipart::Multipart;
 use super::{language_code, wav, AudioFormat, SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, TtsRequest, VoiceError};
 use super::{MAX_SPEECH_CHARS, PCM_RATE, STT_TIMEOUT_SECS, TTS_TIMEOUT_SECS};
@@ -52,9 +52,9 @@ impl OpenAiSpeech {
         if self.key.is_empty() { r } else { r.bearer_auth(&self.key) }
     }
 
-    async fn send(&self, request: reqwest::RequestBuilder) -> Result<(u16, Vec<u8>), VoiceError> {
+    async fn send(&self, request: reqwest::RequestBuilder, ok_cap: usize) -> Result<(u16, Vec<u8>), VoiceError> {
         // A transport error is shown without its URL, and the key is not in the URL anyway.
-        super::adapter::send(request).await
+        super::adapter::send(request, ok_cap).await
     }
 }
 
@@ -87,10 +87,11 @@ impl SpeechToText for OpenAiSpeech {
             form = form.text("language", language);
         }
         let (content_type, body) = form.file("file", &format!("audio.{}", extension(&request.mime)), &request.mime, &request.audio).finish();
-        let (status, bytes) = self.send(self.post("/audio/transcriptions", STT_TIMEOUT_SECS).header("content-type", content_type).body(body)).await?;
-        let text = String::from_utf8_lossy(&bytes);
+        let (status, bytes) = self.send(self.post("/audio/transcriptions", STT_TIMEOUT_SECS).header("content-type", content_type).body(body), MAX_TEXT_ANSWER).await?;
+        // The key is cut out before any part of the answer can be shown (cut short).
+        let text = super::hide_key(&String::from_utf8_lossy(&bytes), &self.key);
         if !(200..300).contains(&status) {
-            return Err(VoiceError::from_status(status, &text));
+            return Err(VoiceError::from_status(status, &text, &self.key));
         }
         parse_transcript(&text)
     }
@@ -106,13 +107,13 @@ impl TextToSpeech for OpenAiSpeech {
     async fn speak(&self, request: TtsRequest) -> Result<SpeechAudio, VoiceError> {
         let text = check_text(&request.text, MAX_SPEECH_CHARS)?;
         let request = TtsRequest { text, ..request };
-        let (mut status, mut bytes) = self.send(self.post("/audio/speech", TTS_TIMEOUT_SECS).json(&speech_body(&request, request.format.api_name()))).await?;
+        let (mut status, mut bytes) = self.send(self.post("/audio/speech", TTS_TIMEOUT_SECS).json(&speech_body(&request, request.format.api_name())), MAX_AUDIO_ANSWER).await?;
         // A server that cannot answer raw PCM refuses the format: ask for WAV, which every one of them has.
         if request.format == AudioFormat::Pcm && (status == 400 || status == 422) {
-            (status, bytes) = self.send(self.post("/audio/speech", TTS_TIMEOUT_SECS).json(&speech_body(&request, "wav"))).await?;
+            (status, bytes) = self.send(self.post("/audio/speech", TTS_TIMEOUT_SECS).json(&speech_body(&request, "wav")), MAX_AUDIO_ANSWER).await?;
         }
         if !(200..300).contains(&status) {
-            return Err(VoiceError::from_status(status, &String::from_utf8_lossy(&bytes)));
+            return Err(VoiceError::from_status(status, &String::from_utf8_lossy(&bytes), &self.key));
         }
         if bytes.is_empty() {
             return Err(VoiceError::Other("the answer has no audio".into()));
@@ -169,7 +170,7 @@ mod tests {
     fn the_key_is_never_in_what_the_debug_line_or_an_error_says() {
         let a = OpenAiSpeech::new(reqwest::Client::new(), "http://127.0.0.1:1/v1", "sk-secret-key-123");
         assert!(!format!("{a:?}").contains("sk-secret"));
-        assert!(!VoiceError::from_status(401, "invalid key sk-secret-key-123").plain("OpenAI").contains("sk-secret"), "a 401 says nothing of the body");
+        assert!(!VoiceError::from_status(401, "invalid key sk-secret-key-123", "").plain("OpenAI").contains("sk-secret"), "a 401 says nothing of the body");
     }
 
     #[tokio::test]

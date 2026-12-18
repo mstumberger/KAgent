@@ -72,25 +72,44 @@ impl VoiceError {
         }
     }
 
-    /// The error of an HTTP status and the start of its body.
-    pub fn from_status(status: u16, body: &str) -> Self {
+    /// The error of an HTTP status and the start of its body. `key` is cut out of the body before anything else is done with it.
+    pub fn from_status(status: u16, body: &str, key: &str) -> Self {
         match status {
             401 | 403 => Self::WrongKey,
             402 | 429 => Self::Quota,
             413 => Self::TooLong("the provider refused the size".into()),
-            _ => Self::Other(format!("{status}: {}", said(body))),
+            _ => Self::Other(format!("{status}: {}", said(body, key))),
         }
     }
 }
 
+/// `text` with `key` replaced by `<key>`, and a leading part of the key of 8 or more characters at its very end too (what a cut left of
+/// it). An empty key changes nothing.
+pub fn hide_key(text: &str, key: &str) -> String {
+    if key.is_empty() {
+        return text.to_string();
+    }
+    let mut out = text.replace(key, "<key>");
+    for n in (8..key.len()).rev() {
+        if key.is_char_boundary(n) && out.ends_with(&key[..n]) {
+            out.truncate(out.len() - n);
+            out.push_str("<key>");
+            break;
+        }
+    }
+    out
+}
+
 /// The message of an error body, one line and at most 200 characters: `error.message`, `error`, `detail` (a string, or the first `msg`
-/// of a list: ElevenLabs' 422), `err_msg` or `message` (Deepgram's two shapes), else the body as text. Never interpreted further.
-pub fn said(body: &str) -> String {
+/// of a list: ElevenLabs' 422), `err_msg` or `message` (Deepgram's two shapes), else the body as text. Never interpreted further. The key
+/// is cut out of the body and of the message found in it BEFORE the message is cut short, so no part of it survives the cut.
+pub fn said(body: &str, key: &str) -> String {
+    let body = &hide_key(body, key);
     let v = serde_json::from_str::<serde_json::Value>(body).ok();
     let found = v.as_ref().and_then(|v| {
         ["/error/message", "/error", "/detail", "/detail/0/msg", "/err_msg", "/message"].iter().find_map(|p| v.pointer(p).and_then(|m| m.as_str()).filter(|m| !m.trim().is_empty()))
     });
-    let text = found.unwrap_or(body).replace(['\n', '\r'], " ");
+    let text = hide_key(found.unwrap_or(body), key).replace(['\n', '\r'], " ");
     kagent_core::util::truncate_str(text.trim(), 200).to_string()
 }
 
@@ -191,25 +210,40 @@ mod tests {
     #[test]
     fn statuses_become_plain_sentences_that_name_the_provider() {
         for (status, has) in [(401, "did not accept the key"), (403, "did not accept the key"), (429, "used up"), (402, "used up"), (413, "too long")] {
-            let said = VoiceError::from_status(status, "{}").plain("Groq");
+            let said = VoiceError::from_status(status, "{}", "").plain("Groq");
             assert!(said.starts_with("Groq") && said.contains(has), "{status}: {said}");
         }
         assert_eq!(VoiceError::NoKey.plain("OpenAI"), "OpenAI needs an API key: add it in Settings -> Voice.");
         assert!(VoiceError::Unreachable("connection refused".into()).plain("A local server").contains("not reachable: connection refused"));
-        let other = VoiceError::from_status(400, r#"{"error":{"message":"invalid model\nwhisper-9","type":"x"}}"#);
+        let other = VoiceError::from_status(400, r#"{"error":{"message":"invalid model\nwhisper-9","type":"x"}}"#, "");
         assert_eq!(other, VoiceError::Other("400: invalid model whisper-9".into()));
     }
 
     // FIXTURES: from documentation, not recorded (Deepgram's legacy and modern error bodies, ElevenLabs' 422).
     #[test]
     fn the_message_of_each_documented_error_shape_is_read_and_cut() {
-        assert_eq!(said(r#"{"err_code":"Bad Request","err_msg":"Bad Request: failed to process audio","request_id":"r1"}"#), "Bad Request: failed to process audio");
-        assert_eq!(said(r#"{"category":"INVALID_QUERY_PARAMETER","message":"No such model","details":"x","request_id":"r2"}"#), "No such model");
-        assert_eq!(said(r#"{"detail":[{"loc":["body","text"],"msg":"field required","type":"value_error.missing"}]}"#), "field required");
-        assert_eq!(said("plain text\nerror"), "plain text error");
-        assert_eq!(said(&"x".repeat(500)).chars().count(), 200);
-        assert_eq!(VoiceError::from_status(422, r#"{"detail":[{"msg":"bad voice"}]}"#), VoiceError::Other("422: bad voice".into()));
-        assert_eq!(VoiceError::from_status(503, "").plain("Deepgram"), "Deepgram said: 503: ");
+        assert_eq!(said(r#"{"err_code":"Bad Request","err_msg":"Bad Request: failed to process audio","request_id":"r1"}"#, ""), "Bad Request: failed to process audio");
+        assert_eq!(said(r#"{"category":"INVALID_QUERY_PARAMETER","message":"No such model","details":"x","request_id":"r2"}"#, ""), "No such model");
+        assert_eq!(said(r#"{"detail":[{"loc":["body","text"],"msg":"field required","type":"value_error.missing"}]}"#, ""), "field required");
+        assert_eq!(said("plain text\nerror", ""), "plain text error");
+        assert_eq!(said(&"x".repeat(500), "").chars().count(), 200);
+        assert_eq!(VoiceError::from_status(422, r#"{"detail":[{"msg":"bad voice"}]}"#, ""), VoiceError::Other("422: bad voice".into()));
+        assert_eq!(VoiceError::from_status(503, "", "").plain("Deepgram"), "Deepgram said: 503: ");
+    }
+
+    #[test]
+    fn the_key_is_cut_out_before_the_message_is_cut_short() {
+        let key = "FAKE-NOT-A-REAL-KEY-for-tests-only-000";
+        let leaks = |s: &str| (8..=key.len()).any(|n| s.contains(&key[..n]));
+        let msg = format!("{}{key} and more", "x".repeat(190));
+        for body in [serde_json::json!({"error": {"message": msg}}).to_string(), serde_json::json!({"err_msg": msg}).to_string(), msg.clone()] {
+            let s = said(&body, key);
+            assert!(!leaks(&s) && s.contains("<key>"), "{s}");
+            assert!(!leaks(&VoiceError::from_status(500, &body, key).plain("X")));
+        }
+        assert_eq!(hide_key(&format!("closed {}", &key[..9]), key), "closed <key>", "a leading part at the end");
+        assert_eq!(hide_key(&format!("closed {}", &key[..7]), key), format!("closed {}", &key[..7]), "seven characters are not taken for the key");
+        assert_eq!(hide_key("nothing here", ""), "nothing here");
     }
 
     #[test]

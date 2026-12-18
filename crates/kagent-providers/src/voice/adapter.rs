@@ -51,12 +51,28 @@ impl TextToSpeech for Adapter {
     }
 }
 
-/// Send a request and read the whole answer: its status and its bytes. A transport error is said without its URL.
-pub async fn send(request: reqwest::RequestBuilder) -> Result<(u16, Vec<u8>), VoiceError> {
-    let response = request.send().await.map_err(|e| VoiceError::Unreachable(reason(e)))?;
+/// The most bytes of audio a speech answer may have: 1500 characters of speech as a 24 kHz WAV are about 5 MB.
+pub const MAX_AUDIO_ANSWER: usize = 32 * 1024 * 1024;
+/// The most bytes of a JSON answer (a transcript) or of any error body.
+pub const MAX_TEXT_ANSWER: usize = 1024 * 1024;
+
+/// Send a request and read its answer, its status and its bytes, a piece at a time: a successful answer up to `ok_cap` bytes, an error
+/// body up to `MAX_TEXT_ANSWER`. Past that it stops reading: "the answer is too large". A transport error is said without its URL.
+pub async fn send(request: reqwest::RequestBuilder, ok_cap: usize) -> Result<(u16, Vec<u8>), VoiceError> {
+    let mut response = request.send().await.map_err(|e| VoiceError::Unreachable(reason(e)))?;
     let status = response.status().as_u16();
-    let bytes = response.bytes().await.map_err(|e| VoiceError::Unreachable(reason(e)))?;
-    Ok((status, bytes.to_vec()))
+    let cap = if (200..300).contains(&status) { ok_cap } else { MAX_TEXT_ANSWER };
+    if response.content_length().is_some_and(|n| n > cap as u64) {
+        return Err(VoiceError::Other("the answer is too large".into()));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| VoiceError::Unreachable(reason(e)))? {
+        if body.len() + chunk.len() > cap {
+            return Err(VoiceError::Other("the answer is too large".into()));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok((status, body))
 }
 
 /// Why a request got no answer, without its URL.
@@ -136,7 +152,7 @@ pub fn pcm_of(bytes: Vec<u8>, rate: u32) -> Result<SpeechAudio, VoiceError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::voice::AudioFormat;
+    use crate::voice::{AudioFormat, TtsRequest};
 
     #[test]
     fn the_api_field_names_the_adapter_and_openai_is_the_default() {
@@ -162,4 +178,74 @@ mod tests {
         assert_eq!(pcm_of(pcm.clone(), 24_000).unwrap().rate, 24_000);
         assert!(pcm_of(Vec::new(), 24_000).is_err());
     }
+
+    /// A server on loopback that reads a request and answers `status` with `total` bytes, written 1 MB at a time, then closes.
+    async fn streaming(status: &'static str, total: usize) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    // The request: its head, then as many bytes as its Content-Length says.
+                    let mut got = Vec::new();
+                    let mut buf = [0u8; 8192];
+                    loop {
+                        let Ok(n) = s.read(&mut buf).await else { return };
+                        if n == 0 {
+                            return;
+                        }
+                        got.extend_from_slice(&buf[..n]);
+                        let text = String::from_utf8_lossy(&got).to_ascii_lowercase();
+                        if let Some(end) = text.find("\r\n\r\n") {
+                            let len = text.lines().find_map(|l| l.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())).unwrap_or(0);
+                            if got.len() >= end + 4 + len {
+                                break;
+                            }
+                        }
+                    }
+                    let head = format!("HTTP/1.1 {status}\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n");
+                    if s.write_all(head.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    let chunk = vec![b'a'; 1024 * 1024];
+                    let mut sent = 0;
+                    while sent < total {
+                        let n = chunk.len().min(total - sent);
+                        if s.write_all(&chunk[..n]).await.is_err() {
+                            return;
+                        }
+                        sent += n;
+                    }
+                    let _ = s.shutdown().await;
+                });
+            }
+        });
+        format!("http://{addr}/v1")
+    }
+
+    fn tts(format: AudioFormat) -> TtsRequest {
+        TtsRequest { text: "Hello.".into(), model: "tts-1".into(), voice: "alloy".into(), format }
+    }
+
+    fn stt() -> SttRequest {
+        SttRequest { audio: vec![1, 2, 3], mime: "audio/wav".into(), language: None, model: "whisper-1".into(), seconds: None }
+    }
+
+    #[tokio::test]
+    async fn an_answer_past_its_cap_is_not_read_to_the_end() {
+        let too_large = VoiceError::Other("the answer is too large".into());
+        // Audio: 40 MB is past the cap of an audio answer.
+        let a = OpenAiSpeech::new(reqwest::Client::new(), &streaming("200 OK", 40 * 1024 * 1024).await, "k");
+        assert_eq!(a.speak(tts(AudioFormat::Mp3)).await.unwrap_err(), too_large);
+        // A transcript (JSON) or an error body: 3 MB is past the cap of a text answer.
+        let a = OpenAiSpeech::new(reqwest::Client::new(), &streaming("200 OK", 3 * 1024 * 1024).await, "k");
+        assert_eq!(a.transcribe(stt()).await.unwrap_err(), too_large);
+        let a = OpenAiSpeech::new(reqwest::Client::new(), &streaming("500 Internal Server Error", 3 * 1024 * 1024).await, "k");
+        assert_eq!(a.speak(tts(AudioFormat::Mp3)).await.unwrap_err(), too_large);
+        // Under the cap an answer is read whole: 2 MB of audio (far more than 1500 characters of speech make).
+        let a = OpenAiSpeech::new(reqwest::Client::new(), &streaming("200 OK", 2 * 1024 * 1024).await, "k");
+        assert_eq!(a.speak(tts(AudioFormat::Mp3)).await.unwrap().bytes.len(), 2 * 1024 * 1024);
+    }
 }
+

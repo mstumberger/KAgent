@@ -8,7 +8,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-use super::adapter::{check_audio, check_text, extension, pcm_of, send};
+use super::adapter::{check_audio, check_text, extension, pcm_of, send, MAX_AUDIO_ANSWER, MAX_TEXT_ANSWER};
 use super::multipart::Multipart;
 use super::{language_code, AudioFormat, SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, TtsRequest, VoiceError};
 use super::{MAX_SPEECH_CHARS, PCM_RATE, STT_TIMEOUT_SECS, TTS_TIMEOUT_SECS};
@@ -107,11 +107,12 @@ impl SpeechToText for ElevenLabsSpeech {
             form = form.text("language_code", language);
         }
         let (content_type, body) = form.file("file", &format!("audio.{}", extension(&request.mime)), &request.mime, &request.audio).finish();
-        let (status, bytes) = send(self.post("/v1/speech-to-text", STT_TIMEOUT_SECS).header("content-type", content_type).body(body)).await?;
-        let text = String::from_utf8_lossy(&bytes);
+        let (status, bytes) = send(self.post("/v1/speech-to-text", STT_TIMEOUT_SECS).header("content-type", content_type).body(body), MAX_TEXT_ANSWER).await?;
+        // The key is cut out before any part of the answer can be shown (cut short).
+        let text = super::hide_key(&String::from_utf8_lossy(&bytes), &self.key);
         // 202 is the answer of a webhook request, which KAgent never makes.
         if status != 200 {
-            return Err(VoiceError::from_status(status, &text));
+            return Err(VoiceError::from_status(status, &text, &self.key));
         }
         parse_scribe(&text)
     }
@@ -124,9 +125,9 @@ impl TextToSpeech for ElevenLabsSpeech {
         let voice = check_voice_id(&request.voice).map_err(VoiceError::Other)?;
         let text = check_text(&request.text, char_limit(&request.model))?;
         let call = self.post(&format!("/v1/text-to-speech/{voice}"), TTS_TIMEOUT_SECS).query(&[("output_format", format)]).json(&json!({"text": text, "model_id": request.model}));
-        let (status, bytes) = send(call).await?;
+        let (status, bytes) = send(call, MAX_AUDIO_ANSWER).await?;
         if !(200..300).contains(&status) {
-            return Err(VoiceError::from_status(status, &String::from_utf8_lossy(&bytes)));
+            return Err(VoiceError::from_status(status, &String::from_utf8_lossy(&bytes), &self.key));
         }
         match request.format {
             AudioFormat::Pcm => pcm_of(bytes, PCM_RATE),

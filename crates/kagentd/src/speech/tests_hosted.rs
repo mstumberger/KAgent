@@ -189,3 +189,45 @@ async fn the_api_answer_has_the_regions_and_never_a_key() {
     assert_eq!(hosts, ["api.elevenlabs.io", "api.us.elevenlabs.io", "api.eu.residency.elevenlabs.io", "api.in.residency.elevenlabs.io", "api.sg.residency.elevenlabs.io"]);
     assert_eq!(answer["providers"][4]["voiceTyped"], true);
 }
+
+/// An obviously fake key, long enough to be cut in the middle.
+const FAKE_KEY: &str = "FAKE-NOT-A-REAL-KEY-for-tests-only-000";
+
+/// Whether any leading part of 8 or more characters of `key` is in `said`.
+fn leaks(said: &str, key: &str) -> bool {
+    (8..=key.len()).any(|n| said.contains(&key[..n]))
+}
+
+#[tokio::test]
+async fn a_key_at_the_cut_of_an_error_never_leaks_in_part_for_any_provider() {
+    for provider in ["local", "deepgram", "elevenlabs"] {
+        let r = if provider == "local" { rig().await } else { hosted(provider).await };
+        r.speech.keys.cache_for_test(provider, FAKE_KEY);
+        // The key starts at character 190 of the provider's message: a cut at 200 keeps its first 10 characters.
+        let msg = format!("{}{FAKE_KEY} and more", "x".repeat(190));
+        for body in [json!({"error": {"message": msg}}).to_string(), json!({"message": msg}).to_string(), json!({"detail": [{"msg": msg}]}).to_string(), msg.clone()] {
+            script(&r, (500, &body), (500, body.as_bytes().to_vec()));
+            for said in [r.speech.transcribe(vec![1, 2], "audio/wav", None, None).await.unwrap_err().plain(), r.speech.speak("Hi.", AudioFormat::Mp3).await.unwrap_err().plain()] {
+                assert!(!leaks(&said, FAKE_KEY), "{provider}: {said}");
+            }
+        }
+        // An answer that is not JSON is shown cut at 80 characters: the key at character 70.
+        let plain = format!("{}{FAKE_KEY}", "y".repeat(70));
+        script(&r, (200, &plain), (200, Vec::new()));
+        let said = r.speech.transcribe(vec![1, 2], "audio/wav", None, None).await.unwrap_err().plain();
+        assert!(said.contains("not JSON") && !leaks(&said, FAKE_KEY), "{provider}: {said}");
+    }
+}
+
+#[tokio::test]
+async fn a_leading_part_of_the_key_at_the_end_of_a_message_is_cut_out() {
+    let r = hosted("deepgram").await;
+    r.speech.keys.cache_for_test("deepgram", FAKE_KEY);
+    let picked = r.speech.pick(Kind::Stt).unwrap();
+    for e in [VoiceError::Other(format!("500: rejected {}", &FAKE_KEY[..12])), VoiceError::Unreachable(format!("closed {}", &FAKE_KEY[..8])), VoiceError::TooLong(format!("x {FAKE_KEY}"))] {
+        let said = picked.failed(e).plain();
+        assert!(!leaks(&said, FAKE_KEY) && said.contains("<key>"), "{said}");
+    }
+    // Seven characters are too few to be taken for the key: an ordinary word that happens to match stays.
+    assert!(picked.failed(VoiceError::Other(format!("500: {}", &FAKE_KEY[..7]))).plain().ends_with(&FAKE_KEY[..7]));
+}

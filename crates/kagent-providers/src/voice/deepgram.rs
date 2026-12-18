@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-use super::adapter::{bare_mime, check_audio, check_text, pcm_of, send};
+use super::adapter::{bare_mime, check_audio, check_text, pcm_of, send, MAX_AUDIO_ANSWER, MAX_TEXT_ANSWER};
 use super::{language_code, AudioFormat, SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, TtsRequest, VoiceError};
 use super::{MAX_SPEECH_CHARS, PCM_RATE, STT_TIMEOUT_SECS, TTS_TIMEOUT_SECS};
 
@@ -63,11 +63,11 @@ pub fn parse_listen(body: &str, language: Option<&str>) -> Result<Transcript, Vo
 }
 
 /// The error of a status: Deepgram's 504 is the 10 minute limit; the rest as every provider's.
-fn error_of(status: u16, body: &[u8]) -> VoiceError {
+fn error_of(status: u16, body: &[u8], key: &str) -> VoiceError {
     if status == 504 {
         return VoiceError::TooLong(TOO_LONG_504.into());
     }
-    VoiceError::from_status(status, &String::from_utf8_lossy(body))
+    VoiceError::from_status(status, &String::from_utf8_lossy(body), key)
 }
 
 impl DeepgramSpeech {
@@ -92,11 +92,12 @@ impl SpeechToText for DeepgramSpeech {
         check_audio(&request)?;
         let query = listen_query(&request.model, request.language.as_deref());
         let call = self.post("/v1/listen", &query, STT_TIMEOUT_SECS).header("content-type", bare_mime(&request.mime)).body(request.audio);
-        let (status, bytes) = send(call).await?;
+        let (status, bytes) = send(call, MAX_TEXT_ANSWER).await?;
         if !(200..300).contains(&status) {
-            return Err(error_of(status, &bytes));
+            return Err(error_of(status, &bytes, &self.key));
         }
-        parse_listen(&String::from_utf8_lossy(&bytes), request.language.as_deref())
+        // The key is cut out before any part of the answer can be shown (cut short).
+        parse_listen(&super::hide_key(&String::from_utf8_lossy(&bytes), &self.key), request.language.as_deref())
     }
 }
 
@@ -106,9 +107,9 @@ impl TextToSpeech for DeepgramSpeech {
         let text = check_text(&request.text, self.max_chars)?;
         // The voice is part of the model (Aura): `request.voice` is not sent.
         let call = self.post("/v1/speak", &speak_query(&request.model, request.format), TTS_TIMEOUT_SECS).json(&json!({"text": text}));
-        let (status, bytes) = send(call).await?;
+        let (status, bytes) = send(call, MAX_AUDIO_ANSWER).await?;
         if !(200..300).contains(&status) {
-            return Err(error_of(status, &bytes));
+            return Err(error_of(status, &bytes, &self.key));
         }
         match request.format {
             AudioFormat::Pcm => pcm_of(bytes, PCM_RATE),
@@ -150,10 +151,10 @@ mod tests {
 
     #[test]
     fn a_504_is_the_ten_minute_limit_and_the_key_is_in_no_message() {
-        assert_eq!(error_of(504, b"Gateway Timeout"), VoiceError::TooLong(TOO_LONG_504.into()));
-        assert!(error_of(504, b"").plain("Deepgram").contains("over 10 minutes"));
-        assert_eq!(error_of(401, b"{\"err_msg\":\"bad key dg-secret\"}"), VoiceError::WrongKey);
-        assert_eq!(error_of(400, br#"{"err_code":"Bad Request","err_msg":"Invalid Request"}"#), VoiceError::Other("400: Invalid Request".into()));
+        assert_eq!(error_of(504, b"Gateway Timeout", ""), VoiceError::TooLong(TOO_LONG_504.into()));
+        assert!(error_of(504, b"", "").plain("Deepgram").contains("over 10 minutes"));
+        assert_eq!(error_of(401, b"{\"err_msg\":\"bad key dg-secret\"}", ""), VoiceError::WrongKey);
+        assert_eq!(error_of(400, br#"{"err_code":"Bad Request","err_msg":"Invalid Request"}"#, ""), VoiceError::Other("400: Invalid Request".into()));
         let a = DeepgramSpeech::new(reqwest::Client::new(), "http://127.0.0.1:1", "dg-secret-123");
         assert!(!format!("{a:?}").contains("dg-secret"));
     }
