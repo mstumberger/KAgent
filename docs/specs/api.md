@@ -1026,7 +1026,11 @@ A turn that ended without an answer must leave a trace in the conversation, also
   "Choose another model") or `cancelled` ("Stopped." and "Try again"). Text only, never Markdown or HTML. A failed turn whose conversation
   ends with an answer in words (the last stored message that is not a note is the assistant's and has text: the model's words or the
   daemon's account at the request limit, context.md section 5) is not "No answer": it reads "Stopped: <error>", and the limit's error
-  "stopped after N model requests (max iterations)" reads "Stopped: N model requests (the limit)"; the same buttons (2026-12-18, #297). `turnFinished` makes the page set the
+  "stopped after N model requests (max iterations)" reads "Stopped: N model requests (the limit)"; the same buttons (2026-12-18, #297),
+  except that after the limit the first button reads "Continue": a turn that failed at the request limit can be continued although
+  the conversation ends with an answer (the account). `retry` then stores a note of the daemon, "The owner asked to go on after the
+  request limit of the last turn: go on with the work from where it stopped. This turn has a new budget of requests.", and starts a
+  turn on the stored history with a fresh budget. After any other answer `retry` stays 400 "the last message is an answer". `turnFinished` makes the page set the
   same value at once; `turnStarted` clears it.
 - Waiting (`ui-performance.md` section 5): from `turnStarted` to the first `textDelta`, `reasoningDelta` or tool call the stream place shows
   "Waiting for <model>... <n> s" and the latest notice with the key `turn:<turnId>:status`, and "Stop" after 20 s.

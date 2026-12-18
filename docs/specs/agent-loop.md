@@ -944,24 +944,50 @@ Source: the session of #297 (counts only, `plans/turn-limit-PROGRESS.md`, local)
 later they wrote one word of greeting. The request carried the task file (E.3) and five open todo items, nothing said the work had been
 stopped, and the model took the greeting for "go on": 40 requests of tool calls and no answer (context.md section 5).
 
-**Paused.** A conversation's work is paused when its `lastTurn` (api.md section 21, kept in the meta, so it survives a restart) is
-`cancelled`, or has `paused: true`. `cancelled` is written only by a cancel: the owner's Stop (`POST /api/sessions/:id/cancel`), stop-all,
-the owner's message that interrupts a subagent (steering.md section 4), a parent's `agent_stop` of its child, and the deletion of the
-session. No new store: the pause is that field. Turns that ended `failed` (a provider error, the request limit, the spend guard, a
-restart while running) or `completed` do not pause anything; they keep what they do today (a failed turn shows its error and "Try
-again"; the task note goes on at the next turn, E.3).
+**Paused.** A conversation's work is paused when the OWNER stopped it. The mark is `lastTurn.paused` (api.md section 21, kept in the
+meta, so it survives a restart; no new store): set by the end of a turn the owner stopped, carried into the `running` record of the next
+turn, and kept by the end of every turn that does not end the pause (below). Only conversations of the owner (origin `chat`, `voice`,
+`telegram`) are paused; a task's, an alert's, a subagent's or a workflow's session never is.
 
-The owner's next turn (`via` text, voice through the pipeline, Telegram; not a task, an agent's message, a note or a retry, which is
-the owner going on) is judged by its words, `kagent_core::unasked`:
+Every writer of a `cancelled` turn, and whether it pauses (2026-12-18, review of #297):
 
-| The words | The turn | The pause after it |
+| Who cancels | Where | Pauses |
 |---|---|---|
-| ask to go on: the whole message is at most 8 words and holds `continue`, `resume`, `go on`, `keep going`, `carry on`, `proceed`, `nadaljuj` or `naprej` | as any turn, no note | ends |
-| small talk: `is_small_talk` (below) | **words only**: the note below, the request offers NO tools, a call that comes anyway is refused at execution ("not executed: the owner stopped the earlier work and this message does not ask for anything. Answer in words; say in one line that the stopped work can be resumed when they ask.") | stays (`paused: true` in the new `lastTurn`) |
-| anything else (when in doubt, a message is NOT small talk) | as any turn, tools offered, with the note | ends |
+| the owner's Stop of a conversation, `POST /api/sessions/:id/cancel` | `Agent::stop_by_owner` (kagentd `api.rs`) | yes |
+| the kill switch, stop-all (the API and the Telegram menu) | `Agent::stop_all` | yes |
+| the voice brain's own time limit | kagentd `live/brain.rs` | no |
+| a task run's time limit, or a cancel of the run | kagentd `tasks/runner.rs` | no |
+| the owner's message that interrupts a subagent (its next turn holds that message) | `children/steer.rs` | no |
+| a parent's `agent_stop`, the deletion of a session | `children/run.rs` | no |
+| the gated tool-catalog measurement's timeout | kagentd `tool_catalog/gated.rs` | no |
 
-The note, stored once at the turn's first request, after the task note (E.3) and before the todo note, so it stands where the model
-reads the stopped work:
+Turns that ended `failed` (a provider error, the request limit, the spend guard, a restart while running) or `completed` start no pause;
+they keep what they do today (a failed turn shows its error and "Try again" or "Continue", api.md section 21; the task note goes on at the
+next turn, E.3).
+
+**What the owner's Stop does to the rest of that conversation** (the code today, unchanged here): `stop_by_owner` cancels that session's
+running turn only. Its running subagents and its background shell tasks go on; when one ends, its report is stored in the conversation
+and starts a turn with `via: agent` (`Agent::notify`, `children/run.rs`). Stop-all cancels every running turn, every subagent and every
+background task.
+
+The next turn of a paused conversation is judged by WHO sent it first, then by the owner's words (`kagent_core::unasked`):
+
+| The turn | What it does | The pause after it |
+|---|---|---|
+| not the owner's (`via` task, agent, watch, note: a scheduled prompt, a subagent's or background task's report, a workflow mailbox message) | **words only** with the note: the report is answered or noted, the stopped work is not resumed. Text that is not the owner's never ends or changes the pause | stays |
+| the owner's retry ("Try again" / "Continue", `resume`) | as any turn, no note | ends |
+| the owner's (`via` text, voice, telegram) small talk: `is_small_talk` (below) | **words only**: the note below, the request offers NO tools, a call that comes anyway is refused at execution ("not executed: the owner stopped the earlier work and this message does not ask for anything. Answer in words; say in one line that the stopped work can be resumed when they ask.") | stays |
+| the owner's, anything else: a task, "continue with the task", "do not continue that, just tell me what happened", "should we continue?" | as any turn, tools offered, with the note (it says "unless this message asks for it": the model reads whether the message asks for the stopped work) | ends |
+
+There is no list of words that go on: an instruction to go on and a doubtful message get the same turn (tools and the note), so "don't
+continue" or a question about continuing can never pass as a go-ahead without the note.
+
+A message the owner sends while a words-only turn runs (queued, read at the next request) is judged again when it is read: small talk
+keeps the turn words only; anything else makes it a turn with tools from that request on, and the pause ends with it. A queued message
+that is not the owner's changes nothing.
+
+The note, stored once a turn at its first request (a retry of that request does not store it again), after the task note (E.3) and
+before the todo note, so it stands where the model reads the stopped work:
 
 > `The owner stopped the previous turn of this conversation. That work is paused: do not continue it, and do not act on the task file
 > or the todo list, unless this message asks for it. If this message is a greeting or does not ask for anything, answer it in words
@@ -976,9 +1002,13 @@ not small talk.
 
 Not covered: the live voice bridge (a live model's own turn has no `lastTurn`); it keeps H.1 and H.2.
 
-Tests: `unasked.rs` (greetings, slang, the doubt cases, the words that go on), `tests/paused_loop.rs` (scripted model: a turn stopped in
-the middle of work with a task file and open items, then "sup": one request, the note, no tools, a worded answer, `paused` kept; then
-"continue with the task": tools and no note, the pause gone; a failed turn pauses nothing; the pause read back after a restart).
+Tests: `unasked/small_talk.rs` (greetings, slang, the doubt cases), `agent/paused.rs` (who and which words decide),
+`tests/paused_loop.rs` (scripted model, a tool that waits for the cancel: a turn the owner stopped in the middle of work with a task file
+and open items, then "sup": one request, the note, no tools, a worded answer, the pause kept; "continue with the task" and "do not
+continue that, just tell me what happened": tools and the note, the pause gone; a subagent's report and a task prompt "Continue ..."
+in a paused conversation: words only, the pause kept; a queued owner message with a task in a words-only turn: tools from the next
+request; a cancel that is not the owner's (a time limit) pauses nothing; a failed turn pauses nothing; the note once when the first
+request is retried; the pause read back after a restart).
 
 ### H.3 Success before the effect
 

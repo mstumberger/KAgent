@@ -234,9 +234,10 @@ Switch: `compaction.repeatNote` (default on).
   is that answer, with the error. Before, the parent got the last half-sentence ("Now creating the KickEngine...") and the owner of a
   chat turn got no answer at all.
 - **The model is told what is left** (2026-12-18, #297). A turn whose limit is 8 or more gets one note before the request after
-  three quarters of the limit were used (request 31 of 40): "You have used U of the N model requests of this turn; L are left, and
-  the last one has no tools. If the work will not be finished in them, stop looking further: finish the step you are on, then answer
-  with what you found, what is not done and what is needed next." (U = N * 3 / 4, L = N - U.) It is a stored note (`via: note`),
+  three quarters of the limit were used (request 31 of 40): "You have used U of the N model requests of this turn: L more with tools,
+  counting this one, then one last answer without tools. If the work will not be finished in them, stop looking further: finish the
+  step you are on, then answer with what you found, what is not done and what is needed next." (U = N * 3 / 4, L = N - U: requests
+  U+1 to N have tools, request N+1 is the answer; 40: 30 and 10; 9: 6 and 3; 8: 6 and 2.) It is a stored note (`via: note`),
   once a turn. Before, a chat turn learned its limit only at the limit: a weak model spent 40 requests searching the same few
   names and was stopped mid-search.
 - **An empty answer at the limit is asked again once, with why.** The last request's answer has no text (a tool call in it was
@@ -252,12 +253,16 @@ Switch: `compaction.repeatNote` (default on).
   data and must not become the assistant's words) and the conversation's open todo items:
 
       Stopped at the limit of 40 model requests of this turn, before the work was finished (this account is KAgent's, not the model's).
-      - Ran: shell 35 times (2 failed), terminal 2 times (1 failed), todo_write once.
+      - Ran: shell 35 times (2 failed, 1 refused), terminal 2 times (1 failed), todo_write once.
       - Still open: <item>; <item> (at most 5, then "and N more").
       - The model gave no answer at the limit.          (only when both answers were empty)
       What was done is kept: a new message goes on from here; a narrower request or another model may finish sooner.
 
-  "Ran: no tool calls." when none ran; no "Still open" line without open items. The turn still ends failed with the same error, and a
+  A call answered "not executed" (refused by a rule, a permission or the owner; tools.md B.1) counts as refused, not failed.
+  "Ran: no tool calls." when none ran; no "Still open" line without open items. A turn cancelled during the last request stores no
+  account (it ends cancelled, as any cancelled turn). Pipeline voice does not speak the account and Telegram does not send it: both say
+  one short line, "Stopped at the request limit of N model requests; what was done and what is open is in the conversation."
+  (`kagent_core::agent::short_ending`); the account is in the conversation. "Continue" goes on after the limit (api.md section 21). The turn still ends failed with the same error, and a
   subagent's report is the model's answer followed by the account. Not added when the spend guard ended the turn (its ending is the
   answer, spend.md section 3.3).
 - **A child works with the worker model** (replaced 2026-12-12, `agents.md` section 2a, plan T8): the conversation's model plans and
