@@ -150,6 +150,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         let (agent, id, coders, parent) = (agent.clone(), job.id.clone(), coders.clone(), job.parent.clone());
         let resumed = job.resume.as_ref().map(|r| r.id.clone());
         let title = job.title.clone();
+        let tool = job.profile.tool;
         async move {
             coders.runs.lock().unwrap().remove(&id);
             let _ = std::fs::remove_file(record_path(&coders.data, &id));
@@ -165,6 +166,9 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
             if let Some(tool_session) = agent.store().meta(&id).await.ok().and_then(|m| m.coder).and_then(|c| c.session_id).filter(|s| resumed.as_deref() != Some(s.as_str())) {
                 super::history::note_made(&coders.data, &tool_session, &id, &title);
             }
+            // A long run that ended, or one that failed, tells the owner once (coders.md section 8.4).
+            let run = super::notice::RunEnd { id: &id, parent: &parent, tool, title: &title, ran: started.elapsed() };
+            super::notice::at_end(coders.notifier.get().cloned(), &coders.settings(), &agent, &run, &end).await;
             agent.coder_ended(&id, end).await;
         }
     };

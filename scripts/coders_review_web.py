@@ -24,8 +24,8 @@ async def header_checks(env, results, theme, SESSIONS, MESSAGES, DETAIL):
         await env.size(w, h)
         sessions = json.loads(json.dumps(SESSIONS))
         sessions["c1"]["coder"].update({"worktree": REVIEW["worktree"], "branch": REVIEW["branch"], "review": REVIEW})
-        lib.CFG["repo_diff"] = DIFF
         await env.open(theme, sessions=sessions, messages=MESSAGES, details=json.loads(json.dumps(DETAIL)), path="chat/c1")
+        lib.CFG["repo_diff"] = DIFF  # after open: opening resets the mock's settings
         await page.until("!!document.querySelector('.cd-review')", "the review block")
         head = await page.js("[...document.querySelectorAll('.cd-review-head [data-fact]')].map(e => e.textContent)")
         results[f"{t}: the block names the branch, the base, the worktree and the counts"] = head == ["branch kagent/coder/0a1b2c3d from 0123456789ab", REVIEW["worktree"], "2 commits, 3 files changed"]

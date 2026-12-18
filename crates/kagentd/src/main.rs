@@ -782,6 +782,16 @@ async fn run() -> anyhow::Result<()> {
     net.start();
 
     let notifier = notify::Notifier::new();
+    {
+        // The notice at a coder run's end goes out on the channels its keys switch on (coders.md section 8.4).
+        let out = notifier.clone();
+        coders.attach_notifier(Arc::new(move |n| {
+            let out = out.clone();
+            tokio::spawn(async move {
+                let _ = out.send(n).await;
+            });
+        }));
+    }
     let bots_redact: bots::outgoing::Redact = {
         let services = services.clone();
         Arc::new(move |text: &str| match services.redact.read().ok().and_then(|r| r.clone()) {

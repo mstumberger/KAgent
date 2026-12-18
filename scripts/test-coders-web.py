@@ -360,6 +360,7 @@ async def main():
             await history.history_checks(env, results, theme, HASH, STATE)
             await history.header_checks(env, results, theme, STATE, SESSIONS, MESSAGES, DETAIL)
             await review.header_checks(env, results, theme, SESSIONS, MESSAGES, DETAIL)
+            await review.settings_checks(env, results, theme, HASH, STATE)
             await card_checks(env, results, theme)
             await pane_checks(env, results, theme)
             await board_checks(env, results, theme)
