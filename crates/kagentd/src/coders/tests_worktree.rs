@@ -96,6 +96,31 @@ async fn two_runs_at_once_get_two_worktrees_and_the_owners_checkout_stays_byte_f
     assert!(Path::new(&wa).is_dir() && Path::new(&wb).is_dir(), "nothing is removed after the run");
     assert_eq!(git(&r.project, &["log", "-1", "--format=%s", ma.branch.as_deref().unwrap()]), format!("KAgent: coder run {}", &wa[wa.len() - 8..]), "what it left is committed on its own branch");
     assert_eq!(std::fs::read_to_string(Path::new(&wa).join("README.md")).unwrap(), "hello\nmore\n", "the run started from the commit, without the owner's change");
+    // The review (coders.md section 8.3): on `coder.review`, through the route's reader, and in the report to the parent.
+    let review = super::super::review::review_of(&r.agent, &a.id).await.expect("a review");
+    assert_eq!((review.branch.as_deref(), review.worktree.as_deref(), review.base.as_deref()), (ma.branch.as_deref(), Some(wa.as_str()), ma.base.as_deref()));
+    assert_eq!((review.tool.as_str(), review.profile.as_str(), review.commit_count, review.changed_count), ("claude", "claude-edit", 1, 2));
+    assert!(review.changed.iter().any(|c| c.path == "README.md" && c.added == Some(1) && c.removed == Some(0)), "{:?}", review.changed);
+    assert!(review.changed.iter().any(|c| c.path.starts_with("ran-") && c.added == Some(1)), "{:?}", review.changed);
+    assert!(review.dirty_project && review.status.is_empty());
+    assert_eq!(review.diff.as_ref().map(|d| (d.from.as_str(), d.to.as_deref())), Some((ma.base.as_deref().unwrap(), ma.branch.as_deref())));
+    let (_, end, _) = r.agent.child_of(&r.parent, &a.id).unwrap();
+    let detail = end.unwrap().detail;
+    assert!(detail.starts_with("claude in coder-") && detail.contains(&format!("\nreview: branch {} from ", ma.branch.as_deref().unwrap())), "{detail}");
+    assert!(detail.contains("1 commit, 2 files changed (+2 -0)") && detail.contains("\"README.md\" +1 -0") && detail.ends_with("Nothing was merged or pushed: taking it over is the owner's decision."), "{detail}");
+    assert!(super::super::review::review_of(&r.agent, &r.parent).await.is_none(), "a session that is not a coder run has none");
+}
+
+#[test]
+fn the_reports_lines_quote_names_as_data_and_a_plain_folder_adds_none() {
+    use kagent_core::workflow::coder_tree::{Changed, CoderReview, DiffRange};
+    let mut r = CoderReview { branch: Some("kagent/coder/0a1b2c3d".into()), base: Some("0123456789abcdef".into()), commit_count: 1, changed_count: 2, diff: Some(DiffRange { project: "/p".into(), from: "0123".into(), to: None }), ..Default::default() };
+    r.changed = vec![Changed { path: "a\"b`c.rs".into(), added: Some(2), removed: Some(1) }, Changed { path: "img.png".into(), added: None, removed: None }];
+    let lines = super::super::review::report_lines(&r);
+    assert!(lines.starts_with("review: branch kagent/coder/0a1b2c3d from 0123456789ab, 1 commit, 2 files changed (+2 -1)"), "{lines}");
+    assert!(lines.contains("files (names from git, data): \"a'b'c.rs\" +2 -1, \"img.png\" binary"), "{lines}");
+    r.diff = None;
+    assert_eq!(super::super::review::report_lines(&r), "", "no repository: nothing to add");
 }
 
 #[tokio::test]
@@ -106,6 +131,9 @@ async fn a_folder_that_is_no_repository_runs_there_by_the_setting_and_is_refused
     let m = coder(&r, &child.id).await;
     assert_eq!((m.worktree, m.branch), (None, None));
     assert_eq!(r.agent.store().meta(&child.id).await.unwrap().project.as_deref(), Some(r.project.display().to_string().as_str()));
+    let review = super::super::review::review_of(&r.agent, &child.id).await.expect("a review of a plain folder");
+    assert!(review.diff.is_none() && review.changed.is_empty() && review.branch.is_none());
+    assert_eq!(r.agent.child_of(&r.parent, &child.id).unwrap().1.unwrap().detail, "claude in project", "nothing to compare, nothing added to the report");
     let before = r.agent.children_of(&r.parent).len();
     let e = r.agent.start_coder(wants(&r, "job-demanded", CoderIsolation::Required)).await.unwrap_err().to_string();
     assert!(e.contains("not a git repository"), "{e}");

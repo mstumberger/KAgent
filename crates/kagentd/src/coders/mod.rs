@@ -23,6 +23,7 @@ mod recheck;
 mod profiles;
 mod recovery;
 pub mod research;
+pub mod review;
 pub mod runner;
 pub mod settings;
 pub mod terminal;

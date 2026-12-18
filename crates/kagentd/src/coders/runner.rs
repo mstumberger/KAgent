@@ -145,14 +145,21 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     let live = Arc::new(Live::default());
     coders.runs.lock().unwrap().insert(job.id.clone(), live.clone());
     let started = Instant::now();
-    let finish = |end: CoderEnd| {
-        let (agent, id, coders) = (agent.clone(), job.id.clone(), coders.clone());
+    let edits = job.profile.mode == CoderMode::Edit;
+    let finish = |mut end: CoderEnd| {
+        let (agent, id, coders, parent) = (agent.clone(), job.id.clone(), coders.clone(), job.parent.clone());
         let resumed = job.resume.as_ref().map(|r| r.id.clone());
         let title = job.title.clone();
         async move {
             coders.runs.lock().unwrap().remove(&id);
             let _ = std::fs::remove_file(record_path(&coders.data, &id));
-            end_commit(&agent, &id).await;
+            // KAgent's commit in the run's own worktree, and the review the report and the page carry (coders.md section 8.3).
+            if let Some(review) = super::review::at_end(&agent, &id, &parent).await {
+                let lines = super::review::report_lines(&review);
+                if edits && !lines.is_empty() {
+                    end.detail = if end.detail.trim().is_empty() { lines } else { format!("{}\n{lines}", end.detail.trim_end()) };
+                }
+            }
             // The tool's own conversation id, once it said it: the index names this run beside it (coders.md section 7.1). Only what the run
             // made (a new conversation, a copy): a resumed id is never noted again, so a conversation of the owner never becomes KAgent's.
             if let Some(tool_session) = agent.store().meta(&id).await.ok().and_then(|m| m.coder).and_then(|c| c.session_id).filter(|s| resumed.as_deref() != Some(s.as_str())) {
@@ -303,15 +310,6 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
             tracing::info!(run = %job.id, "coder run ended after {} s: {:?}", started.elapsed().as_secs(), end.status);
             finish(end).await;
         }
-    }
-}
-
-/// KAgent's commit of what an ended run left in its own worktree, on the run's branch (coders.md section 8.2).
-async fn end_commit(agent: &Arc<kagent_core::agent::Agent>, id: &str) {
-    let Some(tree) = agent.store().meta(id).await.ok().and_then(|m| m.coder).and_then(|c| c.tree()) else { return };
-    let done = tokio::task::spawn_blocking(move || kagent_core::workflow::coder_tree::commit_end(&tree).map_err(|e| (tree.path, e))).await;
-    if let Ok(Err((path, e))) = done {
-        tracing::warn!("the end commit of a coder run in {path} failed: {e}");
     }
 }
 
