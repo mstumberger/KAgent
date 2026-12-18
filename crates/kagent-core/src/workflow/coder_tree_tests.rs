@@ -3,16 +3,10 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 
 use super::*;
-use crate::workflow::worktree_tests::repo;
-
-fn raw(dir: &str, args: &[&str]) -> String {
-    let o = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
-    assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
-    String::from_utf8_lossy(&o.stdout).trim().to_string()
-}
+// Git as the owner would run it, from W5's tests: the workflow folder starts git in one test file of its own (gitrun.rs).
+use crate::workflow::worktree_tests::{raw, repo};
 
 /// Everything the owner would see of his checkout: HEAD, the index file, `git status`, every file outside `.git` and `.kagent`.
 fn snapshot(project: &str) -> BTreeMap<String, Vec<u8>> {

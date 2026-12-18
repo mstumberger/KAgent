@@ -23,7 +23,7 @@ pub(crate) fn repo() -> (tempfile::TempDir, String) {
 }
 
 /// Git as the owner would run it in a test: not through KAgent's guard.
-fn raw(dir: &str, args: &[&str]) -> String {
+pub(crate) fn raw(dir: &str, args: &[&str]) -> String {
     let o = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     String::from_utf8_lossy(&o.stdout).trim().to_string()
