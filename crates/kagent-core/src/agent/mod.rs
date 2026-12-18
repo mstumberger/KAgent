@@ -358,13 +358,8 @@ impl Agent {
         // user message in the next model request: at most `hook_budget` characters a turn.
         self.turn_hooks(session_id, state, &input.text, input.via).await;
         let mut hook_budget = hooks::CONTEXT_CHARS_PER_TURN;
-        // Work the owner stopped (agent-loop.md H.2a): the owner's words decide what this turn does with it.
-        let mut pause = {
-            let mut p = state.pause.lock().unwrap();
-            *p = p.of_turn(&input);
-            *p
-        };
-        let mut words_only = pause.words_only();
+        // Work the owner stopped (agent-loop.md H.2a): who sent the turn, then the owner's words, decide what it does with it.
+        let mut pause = paused::TurnPause::begin(state, &input);
         // A retry goes on from the stored history: the owner's message is already there.
         if !input.resume {
             let images = self.describe_for_brain(session_id, &config.model_ref, input.images, cancel).await?;
@@ -383,8 +378,8 @@ impl Agent {
         let mut turn_calls = 0usize;
         // The request after the limit has no tools and writes the answer (context.md section 5); its note is stored once.
         let mut wrapping = false;
-        // What ran, for the daemon's account at the limit; the limit's own retry of an empty answer; the requests-left note, once.
-        let (mut tally, mut wrap_retried, mut told_left, mut told_pause) = (limit::Tally::new(config.max_iterations), false, false, false);
+        // The end at the request limit (context.md section 5): what ran, the limit's own retry, the requests-left note.
+        let mut wrap = limit::Wrap::new(config.max_iterations);
         // The spend guard (spend.md): who the turn spends for, and what this turn's answers to its card cover.
         let spend_ctx = self.spend_context(session_id, input.via).await;
         let mut turn_spend = spend::TurnSpend::default();
@@ -397,10 +392,7 @@ impl Agent {
             let queued: Vec<TurnInput> = state.pending.lock().unwrap().drain(..).collect();
             let mut steering: Vec<Message> = Vec::new();
             for queued in queued {
-                // The owner's message read into a words-only turn is judged again (agent-loop.md H.2a): a task turns the tools on.
-                pause = pause.on_queued(&queued);
-                *state.pause.lock().unwrap() = pause;
-                words_only = pause.words_only();
+                pause.queued(state, &queued);
                 // A queued message that names a skill adds its block from this request on.
                 late.push_str(queued.system_suffix.as_deref().unwrap_or_default());
                 let images = self.describe_for_brain(session_id, &config.model_ref, queued.images, cancel).await?;
@@ -425,15 +417,8 @@ impl Agent {
                     self.push_messages(session_id, state, vec![limit::note(limit)]).await?;
                 }
             }
-            // Once a turn: a retry of the first request (iteration -= 1) does not store it again.
-            if let Some(note) = pause.note().filter(|_| iteration == 1 && !told_pause) {
-                told_pause = true;
-                self.push_messages(session_id, state, vec![note]).await?;
-            }
-            if let Some(left) = limit::left_note(iteration, limit).filter(|_| !last && !told_left) {
-                told_left = true;
-                self.push_messages(session_id, state, vec![left]).await?;
-            }
+            let notes: Vec<Message> = pause.note_due(iteration).into_iter().chain(wrap.left_due(iteration, limit, last)).collect();
+            self.push_messages(session_id, state, notes).await?;
             // A budget of a workflow run (workflows.md section 17.3): asked before the request is built, outside the model. A refusal ends the
             // turn and the provider is never called; the permit stays until the answer is counted.
             let permit = self.request_permit(session_id).map_err(anyhow::Error::msg)?;
@@ -443,7 +428,7 @@ impl Agent {
             let hint = declare::hint_of(&state.messages.lock().await);
             let n_declared = self.declared(session_id, self.tools_for(session_id), &hint).len();
             let answer_schema = self.restriction(session_id).and_then(|r| r.answer_schema);
-            let tools = if answer_schema.is_some() || last || words_only { Vec::new() } else { self.request_tools(session_id, &hint, config.context_tokens) };
+            let tools = if answer_schema.is_some() || last || pause.words_only() { Vec::new() } else { self.request_tools(session_id, &hint, config.context_tokens) };
             // A declared tool stays declared until the next compaction (agent-loop.md D.1): kept now, not for the empty set of the last request.
             if !tools.is_empty() {
                 self.keep_declared(session_id, &tools, config.context_tokens);
@@ -592,14 +577,9 @@ impl Agent {
                 .collect();
             // Neither text nor a call: asked once more, then the turn fails with NO_ANSWER.
             if calls.is_empty() && response.text.trim().is_empty() && !cancel.is_cancelled() {
-                tracing::warn!(session_id, turn_id, retry = !(asked_again || last && wrap_retried), "the model gave no answer");
-                // At the limit the retry is the limit's own, with why; a second empty answer ends with the account (context.md section 5).
+                tracing::warn!(session_id, turn_id, retry = !(asked_again || last && wrap.retried()), "the model gave no answer");
                 if last && turn_spend.ending.is_none() {
-                    if wrap_retried {
-                        return Err(self.limit_end((session_id, turn_id), state, input.via, None, &tally, &text).await);
-                    }
-                    wrap_retried = true;
-                    self.push_messages(session_id, state, vec![limit::empty_note(dropped)]).await?;
+                    self.limit_empty((session_id, turn_id), state, input.via, &mut wrap, dropped, &text).await?;
                     iteration -= 1;
                     continue;
                 }
@@ -613,10 +593,8 @@ impl Agent {
             }
             let mut assistant = Message::assistant(response.text, calls.clone()).with_via(input.via);
             assistant.provider_state = response.provider_state;
-            // The answer at the limit is stored with the daemon's account (context.md section 5).
-            // A cancel during the last request stores no account: the turn ends cancelled.
             if last && turn_spend.ending.is_none() && !cancel.is_cancelled() {
-                return Err(self.limit_end((session_id, turn_id), state, input.via, Some(assistant), &tally, &text).await);
+                return Err(self.limit_answer((session_id, turn_id), state, input.via, assistant, &wrap, &text).await);
             }
             self.push_messages(session_id, state, vec![assistant]).await?;
 
@@ -633,7 +611,7 @@ impl Agent {
             if let Some((recorder, _, _)) = recording.as_ref() {
                 self.record_results(recorder, session_id, &calls, &results);
             }
-            tally.add(&results);
+            wrap.tally.add(&results);
             self.push_messages(session_id, state, results).await?;
             turn_calls += calls.len();
             self.notes.count_calls(session_id, &calls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());

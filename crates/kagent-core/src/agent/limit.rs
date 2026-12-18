@@ -113,10 +113,50 @@ pub(super) fn account(tally: &Tally, open: &[String], answered: bool) -> String 
     out
 }
 
+/// The end of a turn at its limit, kept by the loop: what ran, the limit's own retry of an empty answer, the requests-left note once.
+pub(super) struct Wrap {
+    pub(super) tally: Tally,
+    retried: bool,
+    told_left: bool,
+}
+
+impl Wrap {
+    pub(super) fn new(limit: usize) -> Self {
+        Self { tally: Tally::new(limit), retried: false, told_left: false }
+    }
+
+    /// The limit's retry was used.
+    pub(super) fn retried(&self) -> bool {
+        self.retried
+    }
+
+    /// The requests-left note before request `iteration`, once a turn, never with the last request.
+    pub(super) fn left_due(&mut self, iteration: usize, limit: usize, last: bool) -> Option<Message> {
+        let note = left_note(iteration, limit).filter(|_| !last && !self.told_left)?;
+        self.told_left = true;
+        Some(note)
+    }
+}
+
 impl Agent {
+    /// An empty answer at the last request: asked again once with why (`Ok`: the loop makes the request again); a second one ends the
+    /// turn with the account and the limit's error.
+    pub(super) async fn limit_empty(&self, ids: (&str, &str), state: &SessionState, via: Via, wrap: &mut Wrap, dropped: bool, cell: &Arc<Mutex<String>>) -> anyhow::Result<()> {
+        if wrap.retried {
+            return Err(self.limit_end(ids, state, via, None, &wrap.tally, cell).await);
+        }
+        wrap.retried = true;
+        self.push_messages(ids.0, state, vec![empty_note(dropped)]).await
+    }
+
+    /// The answer at the last request, stored with the daemon's account; the limit's error.
+    pub(super) async fn limit_answer(&self, ids: (&str, &str), state: &SessionState, via: Via, answer: Message, wrap: &Wrap, cell: &Arc<Mutex<String>>) -> anyhow::Error {
+        self.limit_end(ids, state, via, Some(answer), &wrap.tally, cell).await
+    }
+
     /// The turn stopped at its limit: the account is added to the model's answer at the limit (one message, so a subagent's report,
     /// its last answer, holds both), or is the answer when there was none; it is stored and streamed, and the limit's error is returned.
-    pub(super) async fn limit_end(&self, ids: (&str, &str), state: &SessionState, via: Via, answer: Option<Message>, tally: &Tally, cell: &Arc<Mutex<String>>) -> anyhow::Error {
+    async fn limit_end(&self, ids: (&str, &str), state: &SessionState, via: Via, answer: Option<Message>, tally: &Tally, cell: &Arc<Mutex<String>>) -> anyhow::Error {
         let (session_id, turn_id) = ids;
         let open: Vec<String> = state.meta.lock().await.todo.iter().filter(|t| t.status != crate::todo::TodoStatus::Completed).map(|t| t.content.clone()).collect();
         let text = account(tally, &open, answer.is_some());

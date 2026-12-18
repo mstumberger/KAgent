@@ -6,7 +6,7 @@
 use std::sync::atomic::Ordering;
 
 use super::notes::HEADER;
-use super::state::TurnInput;
+use super::state::{SessionState, TurnInput};
 use crate::protocol::{Message, Via};
 use crate::session::last_turn::LastTurn;
 use crate::session::SessionOrigin;
@@ -88,6 +88,39 @@ impl Pause {
         matches!(self, Pause::Told | Pause::WordsOnly | Pause::Kept).then(|| {
             Message::user(format!("{HEADER}\n- The owner stopped the previous turn of this conversation. That work is paused: do not continue it, and do not act on the task file or the todo list, unless this message asks for it. If this message is a greeting or does not ask for anything, answer it in words and add one line that the stopped work can be resumed when the owner asks.")).with_via(Via::Note)
         })
+    }
+}
+
+/// The pause of a running turn and its note, stored once a turn.
+pub(super) struct TurnPause {
+    pause: Pause,
+    told: bool,
+}
+
+impl TurnPause {
+    /// At the turn's start: the pause `turn_began` read, judged by who sent the turn and the owner's words.
+    pub(super) fn begin(state: &SessionState, input: &TurnInput) -> Self {
+        let mut p = state.pause.lock().unwrap();
+        *p = p.of_turn(input);
+        Self { pause: *p, told: false }
+    }
+
+    /// The owner's message read into a words-only turn is judged again: a task turns the tools on from this request.
+    pub(super) fn queued(&mut self, state: &SessionState, input: &TurnInput) {
+        self.pause = self.pause.on_queued(input);
+        *state.pause.lock().unwrap() = self.pause;
+    }
+
+    /// No tools are offered and every call is refused.
+    pub(super) fn words_only(&self) -> bool {
+        self.pause.words_only()
+    }
+
+    /// The note before the first request, once: a retry of that request (`iteration -= 1`) does not store it again.
+    pub(super) fn note_due(&mut self, iteration: usize) -> Option<Message> {
+        let note = self.pause.note().filter(|_| iteration == 1 && !self.told)?;
+        self.told = true;
+        Some(note)
     }
 }
 
