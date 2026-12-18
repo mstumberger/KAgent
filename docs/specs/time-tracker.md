@@ -264,6 +264,7 @@ One trait, `Jira`, and these types (all pure data, no credential in any of them)
 | `worklogs_day` | a local date | the owner's worklogs whose start is on that LOCAL day, by start |
 | `worklogs_month` | year, month | the same for every day of the month |
 | `add_worklog`, `update_worklog`, `delete_worklog` | issue, id, `NewWorklog {start (unix), seconds, comment}` | `Worklog` / nothing (called by the logbook of section 13 only) |
+| `get_issue`, `create_issue`, `update_issue`, `find_label` | (I7) the Jira mirror of a ticket, `tickets.md` section 16.6 | called by the `Mirror` of the owner's mirror routes only; create and update are REST only |
 
 `Worklog {id, issue, title, start (unix seconds), seconds, comment}`. `title` is filled when the backend knows it (an issue read). Errors, one
 type `JiraError`, each with the words the owner sees (never the credential, a header or a response body):
