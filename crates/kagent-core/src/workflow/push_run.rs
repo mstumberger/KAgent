@@ -56,10 +56,15 @@ impl Engine {
             .map_err(|e| EngineError::Failed(format!("the push stopped: {e}")))?
             .map_err(EngineError::Conflict)?;
         self.write_audit(&run, lines);
-        let (entry, conflict) = match answer {
+        let (mut entry, conflict) = match answer {
             Answer::Done(e) => (e, None),
             Answer::Again(e, why) => (e, Some(why)),
         };
+        // After a push, the pull request step's card (section 30.9), unless one is open already for this branch.
+        let open = entry.pull_request.as_ref().is_some_and(|p| p.state == super::forge::PullState::Opened);
+        if entry.state == PushState::Pushed && !open && run.definition.doing(super::definition::Do::PullRequest).is_some() {
+            entry.pull_request = super::forge::after_push(&run, &entry, &self.config().push.prefix, self.forge().is_some());
+        }
         self.modify(id, |r| {
             if let Some(slot) = r.pushes.iter_mut().find(|e| e.task == entry.task) {
                 *slot = entry.clone();

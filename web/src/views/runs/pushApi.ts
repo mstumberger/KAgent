@@ -16,6 +16,18 @@ export interface PushFacts {
   files: number;
 }
 
+export type PullState = "asking" | "opened" | "denied" | "failed" | "no_forge";
+
+/** The pull request step's card (workflows.md section 30.9). */
+export interface PullEntry {
+  state: PullState;
+  request: { base: string; head: string; title: string; body: string };
+  fingerprint: string;
+  number?: number;
+  url?: string;
+  reason: string;
+}
+
 export interface PushEntry {
   task: string;
   n: number;
@@ -25,10 +37,12 @@ export interface PushEntry {
   reason: string;
   pushed?: string;
   pushedAt?: string;
+  pullRequest?: PullEntry;
 }
 
 const enc = encodeURIComponent;
 
 export const pushApi = {
   answer: (id: string, task: string, fingerprint: string, approve: boolean) => api.post<Run>(`/api/runs/${enc(id)}/pushes/${enc(task)}`, { fingerprint, approve }),
+  answerPull: (id: string, task: string, fingerprint: string, approve: boolean) => api.post<Run>(`/api/runs/${enc(id)}/pulls/${enc(task)}`, { fingerprint, approve }),
 };

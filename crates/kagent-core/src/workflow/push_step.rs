@@ -44,6 +44,9 @@ pub struct PushEntry {
     pub pushed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pushed_at: Option<DateTime<Utc>>,
+    /// The pull request step's card for this branch (section 30.9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<super::forge::PullEntry>,
 }
 
 /// An audit line to write: its kind and data (never a URL, a credential or the remote's words).
@@ -70,7 +73,7 @@ fn audit(run: &Run, e: &PushEntry, what: &str) -> Value {
 
 /// A fresh card for `task` (its facts and fingerprint), or the refusal.
 fn ask(run: &Run, task: &Task, n: u32, pushed: Option<String>, policy: &PushPolicy, seam: Option<&Seam>) -> PushEntry {
-    let mut e = PushEntry { task: task.id.clone(), n, state: PushState::Refused, facts: None, fingerprint: String::new(), reason: String::new(), pushed: pushed.clone(), pushed_at: None };
+    let mut e = PushEntry { task: task.id.clone(), n, state: PushState::Refused, facts: None, fingerprint: String::new(), reason: String::new(), pushed: pushed.clone(), pushed_at: None, pull_request: None };
     if !policy.enabled {
         e.reason = "pushing is off (workflows.push.enabled)".into();
         return e;
@@ -102,7 +105,9 @@ pub fn prepare(run: &Run, policy: &PushPolicy, seam: Option<&Seam>) -> (Vec<Push
             out.push(e.clone());
             continue;
         }
-        let e = ask(run, task, n, old.and_then(|e| e.pushed.clone()), policy, seam);
+        let mut e = ask(run, task, n, old.and_then(|e| e.pushed.clone()), policy, seam);
+        // A pull request that is open follows its branch: it stays with the entry.
+        e.pull_request = old.and_then(|o| o.pull_request.clone());
         lines.push((if e.state == PushState::Asking { AuditKind::Approval } else { AuditKind::Change }, audit(run, &e, if e.state == PushState::Asking { "asked" } else { "refused" })));
         out.push(e);
     }

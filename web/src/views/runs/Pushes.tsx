@@ -2,17 +2,42 @@
 // those values. Commit subjects are shown as text.
 import { useState } from "react";
 import { errorMessage, runsApi, type Run } from "./api";
-import { pushApi, type PushEntry } from "./pushApi";
+import { pushApi, type PullEntry, type PushEntry } from "./pushApi";
 
 const short = (sha?: string) => (sha ?? "").slice(0, 8);
 const WORDS: Record<PushEntry["state"], string> = { asking: "asks you", pushed: "pushed", denied: "not pushed: you said no", failed: "not pushed", refused: "refused" };
 
+const PULL_WORDS: Record<PullEntry["state"], string> = { asking: "asks you", opened: "opened", denied: "not opened: you said no", failed: "not opened", no_forge: "no forge is set up" };
+
+/** The pull request of a pushed branch: KAgent never merges. The forge's link is a link only when it is https. */
+function Pull({ p, busy, onAnswer }: { p: PullEntry; busy: boolean; onAnswer: (approve: boolean) => void }) {
+  const safe = p.url && p.url.startsWith("https://") ? p.url : null;
+  return (
+    <div className="rn-pull" data-pull-state={p.state}>
+      <div>
+        Pull request <code>{p.request.head}</code> into <code>{p.request.base}</code>: <span className="rn-push-state">{PULL_WORDS[p.state]}</span>
+        {p.number !== undefined && <> #{p.number}</>}
+        {safe ? <> <a href={safe} target="_blank" rel="noreferrer noopener">{safe}</a></> : p.url ? <> <code>{p.url}</code></> : null}
+      </div>
+      <div className="rn-none">{p.request.title}</div>
+      {p.state === "no_forge" && <pre className="rn-stack-cmds">{`gh pr create --base ${p.request.base} --head ${p.request.head}`}</pre>}
+      {p.reason && p.state !== "no_forge" && <div className="rn-none">{p.reason}</div>}
+      {(p.state === "asking" || p.state === "failed") && (
+        <div className="row">
+          <button className="primary" disabled={busy} onClick={() => onAnswer(true)}>Open pull request</button>
+          <button disabled={busy} onClick={() => onAnswer(false)}>Don't open</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Card({ run, e, onError, onChanged }: { run: Run; e: PushEntry; onError: (m: string) => void; onChanged: (r: Run) => void }) {
   const [busy, setBusy] = useState(false);
   const f = e.facts;
-  const answer = (approve: boolean) => {
+  const answer = (approve: boolean, pull = false) => {
     setBusy(true);
-    pushApi.answer(run.id, e.task, e.fingerprint, approve).then(
+    (pull ? pushApi.answerPull(run.id, e.task, e.pullRequest?.fingerprint ?? "", approve) : pushApi.answer(run.id, e.task, e.fingerprint, approve)).then(
       (r) => {
         onError("");
         onChanged(r);
@@ -45,6 +70,7 @@ function Card({ run, e, onError, onChanged }: { run: Run; e: PushEntry; onError:
           )}
         </>
       )}
+      {e.pullRequest && <Pull p={e.pullRequest} busy={busy} onAnswer={(approve) => answer(approve, true)} />}
       {(e.state === "asking" || e.state === "failed") && f && (
         <div className="row">
           <button className="primary" disabled={busy} onClick={() => answer(true)}>Push</button>

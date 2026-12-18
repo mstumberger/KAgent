@@ -57,7 +57,7 @@ fn waiting(project: &str) -> kagent_core::workflow::Run {
     t.rounds.push(r);
     let mut run = sample(project, RunState::Done, vec![t]);
     run.definition = kagent_core::workflow::Definition::parse(PUSHES, "ship", &|_, _| true).unwrap();
-    run.pushes = vec![PushEntry { task: "T1".into(), n: 1, state: PushState::Asking, facts: None, fingerprint: "f".repeat(64), reason: String::new(), pushed: None, pushed_at: None }];
+    run.pushes = vec![PushEntry { task: "T1".into(), n: 1, state: PushState::Asking, facts: None, fingerprint: "f".repeat(64), reason: String::new(), pushed: None, pushed_at: None, pull_request: None }];
     run
 }
 
@@ -84,4 +84,21 @@ async fn the_owners_route_answers_a_card_and_refuses_what_is_not_one() {
     assert_eq!(run.pushes[0].state, PushState::Denied);
     assert_eq!(status(push::answer(e, "run_abcd1234", "T1", &json!({"fingerprint": "", "approve": true})).await).0, StatusCode::CONFLICT);
     assert_eq!(http::run_json(&run)["pushes"][0]["state"], "denied");
+}
+
+#[tokio::test]
+async fn without_a_forge_a_pull_request_is_the_owners_command_and_no_is_kept() {
+    use kagent_core::workflow::forge::{PullEntry, PullRequest, PullState};
+    let dir = tempfile::tempdir().unwrap();
+    let mut run = waiting(&dir.path().to_string_lossy());
+    let request = PullRequest { base: "main".into(), head: "kagent/run_abcd1234/t1".into(), title: "t".into(), body: "b".into() };
+    run.pushes[0].state = PushState::Pushed;
+    run.pushes[0].pull_request = Some(PullEntry { state: PullState::NoForge, request, fingerprint: "p".into(), number: None, url: None, reason: String::new() });
+    let (runs, _d) = rig_seeded(Arc::new(NoModel), &[run]).await;
+    let e = &runs.engine;
+    let (s, m) = status(push::answer_pull(e, "run_abcd1234", "T1", &json!({"fingerprint": "p", "approve": true})).await);
+    assert_eq!((s, m.as_str()), (StatusCode::CONFLICT, "no forge is set up: open it yourself: gh pr create --base main --head kagent/run_abcd1234/t1"));
+    assert_eq!(status(push::answer_pull(e, "run_nope", "T1", &json!({"fingerprint": "p", "approve": true})).await).0, StatusCode::NOT_FOUND);
+    let run = push::answer_pull(e, "run_abcd1234", "T1", &json!({"fingerprint": "", "approve": false})).await.unwrap();
+    assert_eq!(run.pushes[0].pull_request.as_ref().unwrap().state, PullState::Denied);
 }

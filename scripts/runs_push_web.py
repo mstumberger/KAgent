@@ -28,13 +28,18 @@ def facts(sha, previous=None):
 
 
 ASK = {"task": "T1", "n": 1, "state": "asking", "facts": facts(SHA), "fingerprint": "fp-one", "reason": ""}
-DONE = {"task": "T2", "n": 2, "state": "pushed", "facts": dict(facts(SHA), branch="kagent/run_ffff1/t2"), "fingerprint": "fp-two", "reason": "[new branch]", "pushed": SHA}
+REQ = lambda n: {"base": "master", "head": f"kagent/run_ffff1/t{n}", "title": f"KAgent: Ship it, task t{n}", "body": "b"}
+# An opened pull request whose link is not https: shown as text, never a link.
+DONE = {"task": "T2", "n": 2, "state": "pushed", "facts": dict(facts(SHA), branch="kagent/run_ffff1/t2"), "fingerprint": "fp-two", "reason": "[new branch]", "pushed": SHA,
+        "pullRequest": {"state": "opened", "request": REQ(2), "fingerprint": "p2", "number": 7, "url": "javascript:window.__pwned=1", "reason": ""}}
+NOFORGE = {"task": "T3", "n": 3, "state": "pushed", "facts": dict(facts(SHA), branch="kagent/run_ffff1/t3"), "fingerprint": "fp-3", "reason": "[new branch]", "pushed": SHA,
+           "pullRequest": {"state": "no_forge", "request": REQ(3), "fingerprint": "p3", "reason": "no forge is set up: open it yourself: gh pr create --base master --head kagent/run_ffff1/t3"}}
 
 
 def run():
     return {"id": "run_ffff1", "title": "Ship it", "workflow": "ship", "project": P1, "state": "done", "reason": "", "ticket": None, "goal": "Ship it", "definition": {"name": "ship", "description": "d", "steps": STEPS},
-            "originSession": None, "runSession": "rsf", "planSummary": "", "tasks": [task("T1"), task("T2")], "questions": [], "messages": [], "plannerSession": None, "rejections": 0, "report": "",
-            "createdAt": "2026-12-18T07:00:00Z", "updatedAt": "2026-12-18T07:30:00Z", "pushes": [dict(ASK), dict(DONE)]}
+            "originSession": None, "runSession": "rsf", "planSummary": "", "tasks": [task("T1"), task("T2"), task("T3")], "questions": [], "messages": [], "plannerSession": None, "rejections": 0, "report": "",
+            "createdAt": "2026-12-18T07:00:00Z", "updatedAt": "2026-12-18T07:30:00Z", "pushes": [dict(ASK), dict(DONE), dict(NOFORGE)]}
 
 
 STATE = {"answers": 0}
@@ -80,6 +85,10 @@ async def push_checks(env, results, theme, cfg):
     results[f"{t}: the card shows the remote, host and path, the branch and that it is a new branch"] = all(w in card for w in ("origin", "github.com/owner/repo.git", "kagent/run_ffff1/t1", "A new branch on the remote", "1 commit", "3 files changed", "asks you"))
     results[f"{t}: a commit subject is text, never markup"] = HOSTILE in card and await page.js("window.__pwned === undefined && document.querySelectorAll('.rn-pushes img').length === 0")
     results[f"{t}: a pushed entry has no buttons"] = await page.js("document.querySelector('.rn-push[data-push=T2]').dataset.state === 'pushed' && document.querySelectorAll('.rn-push[data-push=T2] button').length === 0")
+    pr = await page.js("""(() => { const two = document.querySelector('.rn-push[data-push=T2] .rn-pull'), three = document.querySelector('.rn-push[data-push=T3] .rn-pull');
+        return {two: two.textContent, links: document.querySelectorAll('.rn-pushes a').length, three: three.textContent, cmd: (three.querySelector('pre') || {textContent: ''}).textContent, buttons: three.querySelectorAll('button').length}; })()""")
+    results[f"{t}: an opened pull request shows its number, and a link that is not https stays text"] = "#7" in pr["two"] and "javascript:window.__pwned=1" in pr["two"] and pr["links"] == 0
+    results[f"{t}: without a forge the pull request is the owner's command, with no button"] = pr["cmd"] == "gh pr create --base master --head kagent/run_ffff1/t3" and pr["buttons"] == 0 and "no forge is set up" in pr["three"]
     await page.shot(f"push-{theme}")
     await page.js("[...document.querySelectorAll('.rn-push[data-push=T1] button')].find(b => b.textContent === 'Push').click()")
     await page.until("document.querySelector('.rn-push[data-push=T1]').textContent.includes('changed since you were asked')", "the renewed card")

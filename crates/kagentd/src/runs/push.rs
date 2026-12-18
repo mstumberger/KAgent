@@ -28,6 +28,17 @@ pub async fn answer(engine: &Arc<Engine>, id: &str, task: &str, body: &Value) ->
     Ok(engine.answer_push(id, task, &b.fingerprint, b.approve).await?)
 }
 
+/// The owner's answer to a pull request card (section 30.9). Without a forge: 409 with the command to run himself.
+pub async fn answer_pull(engine: &Arc<Engine>, id: &str, task: &str, body: &Value) -> Result<Run, HttpError> {
+    let b: AnswerBody = serde_json::from_value(body.clone()).map_err(|e| bad_request(format!("expected {{fingerprint: the card's, approve: true | false}}: {e}")))?;
+    Ok(engine.answer_pull(id, task, &b.fingerprint, b.approve).await?)
+}
+
+pub async fn post_pull(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let run = answer_pull(&st.runs.engine, &id, &task, &body).await?;
+    Ok(super::http::redacted(&st, StatusCode::OK, super::http::run_json(&run)))
+}
+
 pub async fn post(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = answer(&st.runs.engine, &id, &task, &body).await?;
     Ok(super::http::redacted(&st, StatusCode::OK, super::http::run_json(&run)))
