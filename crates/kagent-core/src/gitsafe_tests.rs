@@ -5,12 +5,12 @@ use super::*;
 /// The ways a source file starts git itself.
 const PATTERNS: [&str; 9] = ["Command::new(\"git\")", "\"git\".to_string()", "\"git\".into()", "\"git\".to_owned()", "[\"git\"", "vec![\"git\"", "run(\"git\"", "PathBuf::from(\"git\")", "OsString::from(\"git\")"];
 
-fn is_test_file(rel: &str) -> bool {
+pub(super) fn is_test_file(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     rel.contains("/tests/") || name.starts_with("tests") || name.ends_with("tests.rs") || name.ends_with("_test.rs")
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(super) fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let p = e.path();

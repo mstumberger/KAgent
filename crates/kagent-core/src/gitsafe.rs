@@ -8,6 +8,12 @@ use std::process::Command;
 
 use crate::sandbox::checks::git_layout;
 
+pub mod push;
+
+/// The subcommands that reach another machine (or another repository): the hardened way refuses each; the only transport is
+/// `push::run`, the one push of workflows.md section 30.7.
+const TRANSPORTS: [&str; 9] = ["push", "fetch", "pull", "clone", "ls-remote", "archive", "submodule", "bundle", "send-pack"];
+
 /// The flags before the subcommand: no pager, no optional locks, no hook, no fsmonitor, no submodule entered, no signing or editor.
 pub const FLAGS: [&str; 28] = [
     "--no-pager",
@@ -65,8 +71,17 @@ pub fn env_to_remove() -> Vec<String> {
     out
 }
 
-/// The full argv of a call (`git -C <dir> FLAGS [pre] <sub> <sub_flags> <args>`), after the check of the folder's git folder.
+/// The full argv of a call (`git -C <dir> FLAGS [pre] <sub> <sub_flags> <args>`), after the check of the folder's git folder. A
+/// transport is refused here (`remote` only as `get-url --push <name>`): the one push builds its argv in `push`.
 pub fn argv(dir: &Path, pre: &[&str], sub: &str, args: &[&str]) -> Result<Vec<String>, String> {
+    if TRANSPORTS.contains(&sub) || (sub == "remote" && !matches!(args, ["get-url", "--push", _])) {
+        return Err(format!("git {sub} is a transport: KAgent starts none (the one push is workflows.md section 30.7)"));
+    }
+    argv_any(dir, pre, sub, args)
+}
+
+/// `argv` without the refusal of a transport: for `push` only.
+fn argv_any(dir: &Path, pre: &[&str], sub: &str, args: &[&str]) -> Result<Vec<String>, String> {
     if let Some(why) = gitdir_problem(dir) {
         return Err(why);
     }
@@ -83,19 +98,30 @@ pub fn argv(dir: &Path, pre: &[&str], sub: &str, args: &[&str]) -> Result<Vec<St
 pub fn command_with(fake: Option<&Path>, dir: &Path, pre: &[&str], sub: &str, args: &[&str]) -> Result<Command, String> {
     let argv = argv(dir, pre, sub, args)?;
     crate::footprint::note_spawn("git");
-    let mut cmd = match fake {
+    Ok(match fake {
         Some(script) => {
             let mut c = Command::new("/bin/sh");
-            c.arg(script);
+            c.arg(script).args(&argv[1..]);
+            clean_env(&mut c);
             c
         }
-        None => Command::new(PathBuf::from(&argv[0])),
-    };
-    cmd.args(&argv[1..]).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").env("GIT_NO_LAZY_FETCH", "1");
+        None => bare_command(&argv),
+    })
+}
+
+/// A `Command` for a full argv (`argv[0]` is `git`), the environment cleaned.
+fn bare_command(argv: &[String]) -> Command {
+    let mut cmd = Command::new(PathBuf::from(&argv[0]));
+    cmd.args(&argv[1..]);
+    clean_env(&mut cmd);
+    cmd
+}
+
+fn clean_env(cmd: &mut Command) {
+    cmd.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").env("GIT_NO_LAZY_FETCH", "1");
     for k in env_to_remove() {
         cmd.env_remove(k);
     }
-    Ok(cmd)
 }
 
 /// A `Command` for `git <sub> <args>` in `dir`, the one way.
