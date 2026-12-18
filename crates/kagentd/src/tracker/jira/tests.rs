@@ -91,7 +91,10 @@ fn the_jira_module_logs_nothing() {
 }
 
 /// time-tracker.md section 13.2: the write primitives are called by the logbook only, the logbook is made by the hub for the owner's log
-/// route only, and that route is the one `/time/` route that writes to Jira.
+/// route only, and that route is the one `/time/` route that writes to Jira. A walk of names: it cannot see a function pointer, a wrapper
+/// inside an allowed file, or a tool that calls the route over HTTP. Those are covered by the door tests through the real daemon
+/// (`crates/kagentd/tests/log_route.rs`), the desktop tools' refusal of KAgent's window (section 13.7.1) and the MCP and shell refusals
+/// (sections 13.2.1 and 13.2.2).
 #[test]
 fn no_route_or_tool_can_write_a_worklog() {
     let all = sources();

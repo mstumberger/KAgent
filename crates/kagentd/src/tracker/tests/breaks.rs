@@ -13,15 +13,16 @@ fn code() -> Scene {
 }
 
 /// A rig on a Monday at 08:00 with the switching question out of the way.
-fn quiet(patch: serde_json::Value) -> TRig {
+fn quiet(mut patch: serde_json::Value) -> TRig {
+    // No review notice in the break tests: it has its own (tests/review.rs).
+    patch["tracker"]["worklog"]["reviewAt"] = serde_json::json!("");
     let mut r = rig(patch);
     r.local = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap().and_hms_opt(8, 0, 0).unwrap();
     r
 }
 
-/// The break reminders: not the switching question and not the review notice (section 13.6), which have their own tests.
 fn breaks_only(r: &mut TRig) -> Vec<(String, Vec<String>, Option<u64>)> {
-    r.notices().into_iter().filter(|n| !n.0.contains("seem to be") && !n.0.contains("go through today's hours")).collect()
+    r.notices().into_iter().filter(|n| !n.0.contains("seem to be")).collect()
 }
 
 #[tokio::test]

@@ -220,3 +220,21 @@ async fn a_logged_row_is_updated_and_deleted_by_the_owner_and_becomes_a_proposal
     assert!(del["day"]["rows"][0].get("worklogId").is_none(), "a proposal again: {}", del["day"]["rows"][0]);
     assert_eq!(l.audit_text().matches("\"kind\":\"worklog\"").count(), 3);
 }
+
+/// Two requests at the same time (security review, 7): while one log runs, another is `busy` and writes nothing; one after the other, the
+/// second finds the file changed. Either way one worklog.
+#[tokio::test]
+async fn two_requests_at_the_same_time_make_one_worklog() {
+    let l = lrig(true);
+    let ask = l.ask("log", DAY, &[0]);
+    {
+        let running = l.r.t.log_lock.try_lock().expect("no log runs yet");
+        assert_eq!(l.send(DAY, ask.clone()).await, Err(LogError::Busy), "a second click while the first one runs");
+        drop(running);
+    }
+    assert!(l.m.lock().unwrap().requests.is_empty(), "the busy one asked Jira nothing");
+    let (a, b) = tokio::join!(l.send(DAY, ask.clone()), l.send(DAY, ask));
+    assert_eq!([&a, &b].iter().filter(|r| r.is_ok()).count(), 1, "{a:?} {b:?}");
+    assert!(matches!(a.as_ref().err().or(b.as_ref().err()), Some(LogError::Busy) | Some(LogError::Conflict)), "{a:?} {b:?}");
+    assert_eq!(l.jira().len(), 1);
+}

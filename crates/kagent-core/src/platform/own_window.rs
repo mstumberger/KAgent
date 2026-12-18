@@ -145,7 +145,7 @@ impl Desk for RealDesk {
         argv.extend(by.iter().cloned());
         let r = exec(ctx, &argv).run().await.map_err(|e| e.to_string())?;
         let mut ids = r.stdout.lines().map(str::trim).filter(|l| !l.is_empty());
-        Ok(if last { ids.last() } else { ids.next() }.map(String::from))
+        Ok(if last { ids.next_back() } else { ids.next() }.map(String::from))
     }
     async fn pointer(&self, ctx: &ToolContext) -> Result<Option<String>, String> {
         let r = exec(ctx, &["xdotool", "getmouselocation", "--shell"]).run().await.map_err(|e| e.to_string())?;
