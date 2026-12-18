@@ -1009,7 +1009,9 @@ reason}]`; `POST /api/agent-tokens/:id/unlock` (`wrong` for the wrong-token coun
 A turn that ended without an answer must leave a trace in the conversation, also after a reload (2026-11-29: two messages of the owner and nothing else).
 
 - `SessionMeta.lastTurn` (in the meta file, written atomically like every other meta field; returned by `GET /api/sessions/:id` and in the list):
-  `{turnId, status: "running"|"completed"|"failed"|"cancelled", error?, class?: "quota"|"key"|"busy"|"down"|"other", model, at}`.
+  `{turnId, status: "running"|"completed"|"failed"|"cancelled", error?, class?: "quota"|"key"|"busy"|"down"|"other", model, at, paused?}`.
+  `paused: true` (left out when false): the work the owner stopped (a `cancelled` turn before) is still paused after this turn, which only
+  answered small talk (agent-loop.md H.2a); it is carried into the `running` record of the next turn, so a restart keeps it.
   `model` is the reference of the model that was asked last, `at` the time of the end (of the start, while `running`).
   `error` is plain text: redacted with the daemon's redactor and cut at 300 characters. `class` is `ErrorClass::of(error)` and only on `failed`.
 - It is NOT a message: it never goes to a model, is not counted in `messageCount` and compaction ignores it. A new turn replaces it at its start

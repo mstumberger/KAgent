@@ -673,6 +673,7 @@ replaces a waiting one):
 
 - at the **first request after a compaction** (the summary changed), and
 - at the **first request of a turn** in a session that has a file (a continued turn, after a restart too).
+  When the owner stopped the work before, the note of H.2a follows it in the same request.
 
 It is not repeated at every request, **nor while a copy of it is in the stored messages the next request carries** (those after
 the summary; context.md section 4.5: the VST session carried 13 copies). Compaction drops notes as before (the file has the
@@ -936,6 +937,48 @@ Two cases, and only the status summaries are refused (`health` scan, `doctor`, `
 - **A repeat**: no failure, but a status summary result is among the last 14 messages. Refused with: "not executed: the machine
   summary was given a moment ago and nothing was asked about it since. Ask the owner what they mean, or answer from the summary you
   have." The FIRST vague question with no failure and no summary before it gets its summary.
+
+### H.2a Work the owner stopped stays stopped (2026-12-18, #297)
+
+Source: the session of #297 (counts only, `plans/turn-limit-PROGRESS.md`, local). The owner stopped a turn in the middle of work; two days
+later they wrote one word of greeting. The request carried the task file (E.3) and five open todo items, nothing said the work had been
+stopped, and the model took the greeting for "go on": 40 requests of tool calls and no answer (context.md section 5).
+
+**Paused.** A conversation's work is paused when its `lastTurn` (api.md section 21, kept in the meta, so it survives a restart) is
+`cancelled`, or has `paused: true`. `cancelled` is written only by a cancel: the owner's Stop (`POST /api/sessions/:id/cancel`), stop-all,
+the owner's message that interrupts a subagent (steering.md section 4), a parent's `agent_stop` of its child, and the deletion of the
+session. No new store: the pause is that field. Turns that ended `failed` (a provider error, the request limit, the spend guard, a
+restart while running) or `completed` do not pause anything; they keep what they do today (a failed turn shows its error and "Try
+again"; the task note goes on at the next turn, E.3).
+
+The owner's next turn (`via` text, voice through the pipeline, Telegram; not a task, an agent's message, a note or a retry, which is
+the owner going on) is judged by its words, `kagent_core::unasked`:
+
+| The words | The turn | The pause after it |
+|---|---|---|
+| ask to go on: the whole message is at most 8 words and holds `continue`, `resume`, `go on`, `keep going`, `carry on`, `proceed`, `nadaljuj` or `naprej` | as any turn, no note | ends |
+| small talk: `is_small_talk` (below) | **words only**: the note below, the request offers NO tools, a call that comes anyway is refused at execution ("not executed: the owner stopped the earlier work and this message does not ask for anything. Answer in words; say in one line that the stopped work can be resumed when they ask.") | stays (`paused: true` in the new `lastTurn`) |
+| anything else (when in doubt, a message is NOT small talk) | as any turn, tools offered, with the note | ends |
+
+The note, stored once at the turn's first request, after the task note (E.3) and before the todo note, so it stands where the model
+reads the stopped work:
+
+> `The owner stopped the previous turn of this conversation. That work is paused: do not continue it, and do not act on the task file
+> or the todo list, unless this message asks for it. If this message is a greeting or does not ask for anything, answer it in words
+> and add one line that the stopped work can be resumed when the owner asks.`
+
+A words-only turn ends after its answer, normally after ONE model request. `is_small_talk(text)`: the whole message is an acknowledgement
+(H.1), a vague question (H.2), or, after fillers in front (H.2's list) and a trailing address (`there`, `bro`, `man`, `kagent`) are
+dropped, one of the greetings `hi`, `hello`, `hey`, `hej`, `yo`, `sup`, `wassup`, `whats up`, `hiya`, `howdy`, `morning`, `good
+morning`, `good evening`, `how are you`, `how is it going`, `how's it going`, `zivjo`, `živjo`, `zdravo`, `pozdravljen`, `pozdrav`,
+`kaj dogaja`, `kako si`, `kako gre`, `dober dan`, `dobro jutro`. Five words at most. "hey, fix the build" and "sup with the tests?" are
+not small talk.
+
+Not covered: the live voice bridge (a live model's own turn has no `lastTurn`); it keeps H.1 and H.2.
+
+Tests: `unasked.rs` (greetings, slang, the doubt cases, the words that go on), `tests/paused_loop.rs` (scripted model: a turn stopped in
+the middle of work with a task file and open items, then "sup": one request, the note, no tools, a worded answer, `paused` kept; then
+"continue with the task": tools and no note, the pause gone; a failed turn pauses nothing; the pause read back after a restart).
 
 ### H.3 Success before the effect
 
