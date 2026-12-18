@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 
-use super::{time, Issue, JiraError, Me, NewWorklog, Raw, COMMENT_MAX};
+use super::{time, Issue, IssueText, JiraError, Me, NewIssue, NewWorklog, Raw, COMMENT_MAX, DESCRIPTION_MAX, STATUS_MAX, SUMMARY_MAX};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -47,6 +47,11 @@ pub fn issues(list: &Value) -> Result<Vec<Issue>, JiraError> {
 
 /// Plain text of an Atlassian document (paragraphs on their own lines), or the text itself.
 pub fn comment_text(v: &Value) -> String {
+    doc_text(v, COMMENT_MAX)
+}
+
+/// Plain text of an Atlassian document or of a text, at most `max` characters.
+pub fn doc_text(v: &Value, max: usize) -> String {
     fn walk(v: &Value, out: &mut String) {
         match v["type"].as_str() {
             Some("text") => out.push_str(v["text"].as_str().unwrap_or("")),
@@ -64,14 +69,48 @@ pub fn comment_text(v: &Value) -> String {
         }
     }
     match v {
-        Value::String(s) => cut(s.clone(), COMMENT_MAX),
+        Value::String(s) => cut(s.clone(), max),
         Value::Object(_) => {
             let mut out = String::new();
             walk(v, &mut out);
-            cut(out.trim_end().to_string(), COMMENT_MAX)
+            cut(out.trim_end().to_string(), max)
         }
         _ => String::new(),
     }
+}
+
+/// An issue for the ticket mirror (tickets.md section 16.7): every text cut, a description that is not there is empty.
+pub fn issue_text(v: &Value) -> Result<IssueText, JiraError> {
+    let key = text(&v["key"], "no issue key")?;
+    if super::key_ok(&key).ok().as_deref() != Some(key.as_str()) {
+        return Err(bad("the issue key is not a key"));
+    }
+    let summary = cut(text(&v["fields"]["summary"], "no summary")?, SUMMARY_MAX);
+    let status = cut(v["fields"]["status"]["name"].as_str().unwrap_or("").to_string(), STATUS_MAX);
+    Ok(IssueText { key, summary, status, description: doc_text(&v["fields"]["description"], DESCRIPTION_MAX) })
+}
+
+/// The body of an issue's create (tickets.md section 16.6): Cloud takes the description as an Atlassian document, Server as text.
+pub fn issue_body(kind: Kind, i: &NewIssue) -> Value {
+    json!({"fields": {"project": {"key": i.project}, "issuetype": {"name": i.issue_type}, "summary": i.summary, "description": description(kind, &i.description), "labels": [i.label]}})
+}
+
+/// The body of an issue's update: its summary and description, nothing else.
+pub fn update_body(kind: Kind, summary: &str, text: &str) -> Value {
+    json!({"fields": {"summary": summary, "description": description(kind, text)}})
+}
+
+fn description(kind: Kind, text: &str) -> Value {
+    match kind {
+        Kind::Cloud => adf(text),
+        Kind::Server => Value::String(text.to_string()),
+    }
+}
+
+/// The key of a created issue, checked: an answer is untrusted, and the key goes into a path and a link.
+pub fn created_key(v: &Value) -> Result<String, JiraError> {
+    let key = text(&v["key"], "no key of the new issue")?;
+    super::key_ok(&key).ok().filter(|k| *k == key).ok_or_else(|| bad("the new issue's key is not a key"))
 }
 
 pub fn adf(text: &str) -> Value {

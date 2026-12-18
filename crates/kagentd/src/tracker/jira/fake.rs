@@ -26,6 +26,9 @@ pub struct FIssue {
     pub key: String,
     pub title: String,
     pub assigned_me: bool,
+    pub description: String,
+    pub labels: Vec<String>,
+    pub status: String,
 }
 
 #[derive(Clone, Debug)]
@@ -61,7 +64,7 @@ impl Model {
     }
 
     pub fn add_issue(&mut self, key: &str, title: &str) {
-        self.issues.push(FIssue { key: key.into(), title: title.into(), assigned_me: false });
+        self.issues.push(FIssue { key: key.into(), title: title.into(), assigned_me: false, description: String::new(), labels: Vec::new(), status: "In Progress".into() });
     }
 
     pub fn log(&mut self, issue: &str, mine: bool, start: i64, seconds: i64, comment: &str) -> u64 {
@@ -76,7 +79,42 @@ impl Model {
     }
 
     pub fn issue_json(&self, key: &str) -> Option<Value> {
-        self.issues.iter().find(|i| i.key == key).map(|i| json!({"key": i.key, "fields": {"summary": i.title, "status": {"name": "In Progress"}}}))
+        self.issue_json_of(key, shape::Kind::Cloud)
+    }
+
+    /// An issue with its description in the shape of `kind` (an Atlassian document for Cloud, text for Server).
+    pub fn issue_json_of(&self, key: &str, kind: shape::Kind) -> Option<Value> {
+        self.issues.iter().find(|i| i.key == key).map(|i| {
+            let description = match kind {
+                shape::Kind::Cloud => shape::adf(&i.description),
+                shape::Kind::Server => Value::String(i.description.clone()),
+            };
+            json!({"key": i.key, "fields": {"summary": i.title, "status": {"name": i.status}, "description": description, "labels": i.labels}})
+        })
+    }
+
+    /// A create of an issue from a client's body (`fields`): the next key of the project; `None` for a body that is not one.
+    pub fn create_issue(&mut self, fields: &Value) -> Option<String> {
+        let project = fields["project"]["key"].as_str()?.to_string();
+        let summary = fields["summary"].as_str()?.to_string();
+        fields["issuetype"]["name"].as_str()?;
+        let labels = fields["labels"].as_array().map(|a| a.iter().filter_map(|l| l.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let n = self.issues.iter().filter_map(|i| i.key.strip_prefix(&format!("{project}-")).and_then(|n| n.parse::<u64>().ok())).fold(300, u64::max) + 1;
+        let key = format!("{project}-{n}");
+        self.issues.push(FIssue { key: key.clone(), title: summary, assigned_me: false, description: shape::doc_text(&fields["description"], 1 << 20), labels, status: "To Do".into() });
+        Some(key)
+    }
+
+    /// An update of an issue's summary and description from a client's body (`fields`).
+    pub fn update_issue(&mut self, key: &str, fields: &Value) -> bool {
+        let Some(i) = self.issues.iter_mut().find(|i| i.key == key) else { return false };
+        if let Some(s) = fields["summary"].as_str() {
+            i.title = s.to_string();
+        }
+        if !fields["description"].is_null() {
+            i.description = shape::doc_text(&fields["description"], 1 << 20);
+        }
+        true
     }
 
     /// The issues a JQL of the Reader finds: newest first.
@@ -84,6 +122,11 @@ impl Model {
         let quoted = |after: &str| jql.split(after).nth(1).and_then(|r| r.trim_start().strip_prefix('"')).and_then(|r| r.split('"').next()).map(str::to_string);
         let range = quoted("worklogDate >=").zip(quoted("worklogDate <="));
         let (summary, key) = (quoted("summary ~"), quoted("key ="));
+        if let Some(label) = quoted("labels =") {
+            let mut out: Vec<&FIssue> = self.issues.iter().filter(|i| i.labels.contains(&label)).collect();
+            out.sort_by(|a, b| a.key.cmp(&b.key));
+            return out;
+        }
         let mut out: Vec<&FIssue> = self
             .issues
             .iter()

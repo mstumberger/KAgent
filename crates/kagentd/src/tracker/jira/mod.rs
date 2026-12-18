@@ -8,6 +8,7 @@ pub mod config;
 pub mod hub;
 pub mod logbook;
 pub mod mcp;
+pub mod mirror;
 pub mod reader;
 pub mod rest;
 pub mod shape;
@@ -27,6 +28,8 @@ pub(crate) mod fake_http;
 mod tests;
 #[cfg(test)]
 mod tests_logbook;
+#[cfg(test)]
+mod tests_mirror;
 
 use std::time::Duration;
 
@@ -80,6 +83,36 @@ pub struct NewWorklog {
     pub start: i64,
     pub seconds: i64,
     pub comment: String,
+}
+
+/// An issue as the ticket mirror reads it (tickets.md section 16.6): untrusted text, cut to [`SUMMARY_MAX`], [`STATUS_MAX`] and
+/// [`DESCRIPTION_MAX`] characters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueText {
+    pub key: String,
+    pub summary: String,
+    pub status: String,
+    pub description: String,
+}
+
+/// What a new issue is made of (the ticket mirror and the contract tests only). `label` is the marker that finds it again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewIssue {
+    pub project: String,
+    pub issue_type: String,
+    pub summary: String,
+    pub description: String,
+    pub label: String,
+}
+
+pub const SUMMARY_MAX: usize = 300;
+pub const STATUS_MAX: usize = 60;
+pub const DESCRIPTION_MAX: usize = 4000;
+
+/// What the MCP and acli backends answer for an issue write: their tool and command names for it are not known (tickets.md 16.6).
+pub fn no_issue_writes() -> JiraError {
+    JiraError::Unsupported("create or edit an issue (use REST)".into())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,6 +178,12 @@ pub trait Backend: Send + Sync {
     async fn add_worklog(&self, issue: &str, w: &NewWorklog) -> Result<Raw, JiraError>;
     async fn update_worklog(&self, issue: &str, id: &str, w: &NewWorklog) -> Result<Raw, JiraError>;
     async fn delete_worklog(&self, issue: &str, id: &str) -> Result<(), JiraError>;
+    /// An issue's summary, status and description (tickets.md section 16.6).
+    async fn get_issue(&self, key: &str) -> Result<IssueText, JiraError>;
+    // Issue writes: called by `mirror.rs` (the owner's mirror routes) and the contract tests only. There is no delete and no transition.
+    /// Makes an issue; the answer is its key.
+    async fn create_issue(&self, issue: &NewIssue) -> Result<String, JiraError>;
+    async fn update_issue(&self, key: &str, summary: &str, description: &str) -> Result<(), JiraError>;
 }
 
 /// Time that can be waited for without waiting (a test gives one that records).
@@ -199,6 +238,25 @@ pub fn id_ok(id: &str) -> Result<&str, JiraError> {
         Ok(id)
     } else {
         Err(JiraError::Invalid("a worklog id is a number".into()))
+    }
+}
+
+/// A Jira project key: an upper-case letter, then 1 to 9 upper-case letters or digits.
+pub fn project_ok(p: &str) -> Result<&str, JiraError> {
+    let b = p.as_bytes();
+    if (2..=10).contains(&b.len()) && b[0].is_ascii_uppercase() && b[1..].iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()) {
+        Ok(p)
+    } else {
+        Err(JiraError::Invalid("a project is a Jira project key like KA".into()))
+    }
+}
+
+/// A mirror's label: `kagent-`, then lower-case letters, digits and `-` (at most 60): the only text of a label that goes into a JQL.
+pub fn label_ok(label: &str) -> Result<&str, JiraError> {
+    if label.starts_with("kagent-") && label.len() <= 60 && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+        Ok(label)
+    } else {
+        Err(JiraError::Invalid("a mirror label is kagent- and lower-case letters, digits and -".into()))
     }
 }
 

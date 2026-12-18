@@ -14,6 +14,7 @@ use super::rest::Rest;
 use super::shape::Kind;
 use super::time::{LocalZone, Zone};
 use super::logbook::Logbook;
+use super::mirror::Mirror;
 use super::{Backend, Clock, JiraError, RealClock, Reader};
 use crate::secrets::TokenStore;
 use crate::tracker::evidence::sys::Sys;
@@ -203,6 +204,29 @@ impl Hub {
     /// The writes, for the owner's log route only (time-tracker.md section 13.2; a test reads the sources for every caller).
     pub async fn logbook(&self, cfg: &JiraSection) -> Result<Logbook, JiraError> {
         Ok(Logbook::new(self.built(cfg).await?.0))
+    }
+
+    /// The issue writes, for the owner's ticket mirror routes only (tickets.md section 16.6; a test reads the sources for every caller).
+    pub async fn mirror(&self, cfg: &JiraSection) -> Result<Mirror, JiraError> {
+        Ok(Mirror::new(self.built(cfg).await?.0))
+    }
+
+    /// The address of an issue in the browser: `<the REST address>/browse/<key>`, built from the setting and a checked key, never taken
+    /// from an answer; empty for the other backends (their site's address is not known).
+    pub async fn issue_url(&self, cfg: &JiraSection, key: &str) -> String {
+        match (self.choice(cfg).await.0, super::key_ok(key)) {
+            (Some("rest"), Ok(k)) if k == key => match reqwest::Url::parse(&cfg.address) {
+                Ok(mut u) => {
+                    let path = format!("{}/browse/{k}", u.path().trim_end_matches('/'));
+                    u.set_path(&path);
+                    u.set_query(None);
+                    u.set_fragment(None);
+                    u.to_string()
+                }
+                Err(_) => String::new(),
+            },
+            _ => String::new(),
+        }
     }
 
     /// Where a write goes, in words (section 13.4): the origin of the REST address, the MCP server, acli; empty when nothing is connected.
