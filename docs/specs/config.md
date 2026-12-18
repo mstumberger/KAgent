@@ -616,6 +616,12 @@ Spec: `workflows.md`.
 - `settings.workflows` (a typed section; protected from the `settings` tool, which decides how much runs unattended): `maxRuns`, 1 to 4,
   default 2, how many runs are `planning`, `awaiting_approval`, `awaiting_checks` or `working` at once (a `parked` run holds no worker and does not count); `continueAfterLimit`, default true: a task parked for a usage limit goes on by itself a minute after the reset (not when the wake is more than 30 minutes late). A value outside the range makes the file invalid;
   an unknown key is refused with the suggestion.
+  `push` (A-push, `workflows.md` section 30.3): `{enabled: false, prefix: "kagent/", protected: []}`; `enabled` lets a definition have
+  `do: push` and `do: pull_request` (each push and pull request still asks the owner); `prefix` 1 to 40 characters ending in `/`, a valid
+  reference name; `protected` at most 20 patterns (`*` within one path component) added to the fixed `main`, `master`, `develop`,
+  `release/*`, `trunk`. Unknown keys fail.
+- `run.json` has `pushes` (A-push, `workflows.md` section 30.8): one entry per task branch of a push step, with the card's facts, its state
+  and the sha KAgent last pushed (the lease of the next push). Never a URL's user part.
 - Session meta: the session of a run has `origin: "run"` (the workers are its children).
 
 ## 18. MCP servers, imported conversations (v0.0.3)

@@ -62,10 +62,10 @@ Types are `deny_unknown_fields`; an error names the field and the step ("steps[1
   for `orchestrator`), `model` (a ref
   `<providerId>::<modelId>`), `gate` (`owner`; planner only), `for_each` (`task`; implementer and reviewer only), `parallel`
   (1..8, implementer only, default 1), `on_changes` (reviewer only: `back_to` an earlier implementer step, `max_rounds` 1..5,
-  `then: owner`), `do` (`summary`; orchestrator only). `output` and `isolation` are accepted for the plan's sake as `plan` and
+  `then: owner`), `do` (`summary`, and from A-push `push` and `pull_request`, section 30; orchestrator only). `output` and `isolation` are accepted for the plan's sake as `plan` and
   `none` only on every step but the implementer; on the implementer `isolation: worktree` is accepted from W5 (section 13.6), and
   `write_set: required` and `commit: true` from OH-3 (section 25.6).
-- The shapes that make sense: at most one step per role; the order is planner, implementer, reviewer, orchestrator. A
+- The shapes that make sense: at most one step per role (the orchestrator: one per `do`, section 30.4); the order is planner, implementer, reviewer, orchestrator. A
   reviewer needs `on_changes` when an implementer exists; a reviewer without an implementer reviews the working tree once
   (`review-only`). An implementer without `for_each` is refused. A planner without an implementer is `plan-only`.
 - A reviewer equal to the implementer (same profile and same model) is refused: "a review by the same model is not a review".
@@ -550,7 +550,7 @@ files stay as they are.
 
 ### 13.7 Cleanup
 
-KAgent never deletes a branch and never merges, rebases, pushes, resets or cleans (13.8). It may **remove a task's worktree
+KAgent never deletes a branch and never merges, rebases, resets or cleans (13.8); it pushes only in the push step, on the owner's approval (section 30). It may **remove a task's worktree
 directory** (`POST /api/runs/:id/worktrees/cleanup`, the owner's; never by itself) for a task whose state is final, and only when all
 hold: the directory is a linked worktree of the project at the path KAgent made; `git status --porcelain` is empty (no changes, no
 untracked file); HEAD is a commit reachable from the task's branch and the branch exists (so every commit of the worktree is on the
@@ -594,7 +594,7 @@ in **stack order** (a task after the tasks it depends on; plan order otherwise):
 checks, state, alsoDepends, engineChecks}`. `checks` is the implementer's last report's **Verified** and **Not verified** parts as the worker wrote
 them ("as reported by the worker"); `Verified: not stated` is shown as is. `engineChecks` are the checks KAgent ran itself (H3, section 16.6),
 kept apart from what the worker said. The
-text report gets a section "Stack (merge in this order; KAgent never pushes or merges)" with the same data and, per task, the
+text report gets a section "Stack (merge in this order; KAgent never pushes or merges)" (the push step of section 30 is apart from it) with the same data and, per task, the
 commands for the owner to run: `git push -u origin <branch>` and `gh pr create --base <base branch> --head <branch>`, printed, not run.
 The base of the first task of a chain is the project's branch (`run.base.branch`), the base of a dependent one is its parent's branch.
 `GET /api/runs/:id` has `stack`; `report` has the text.
@@ -648,7 +648,7 @@ this run). `reason` of the run says "a usage limit: continues at 15:00" (or "no 
 
 ### 13.12 Not built
 
-A `fallback` on a step; the board's push step (`do: push`) and pull requests; merging a task with two branch parents;
+A `fallback` on a step; merging a task with two branch parents;
 cleaning up by itself; a real usage limit of a real coding agent (the words and reset formats come from documentation and one recorded
 fixture, not from a live account).
 
@@ -2856,3 +2856,194 @@ its **report reaches the agent that runs the workflow outside the box** (the orc
 | media and calendar (`create_image`, `transcribe`, `read_text`, `calendar_*`, ...) | refused | providers and accounts of the owner |
 | MCP servers (`mcp__*`, the code graph included) | refused | programs outside the box |
 | anything else, a new tool included | refused | not on the list |
+
+## 30. The push step and the pull request step (A-push, v0.0.3, security work)
+
+Until now nothing of a run left the machine: every git call of KAgent refuses a transport (13.8, 29.9). This section adds **one** narrow
+way out: a step `do: push` that sends a task's branch to a remote, and a step `do: pull_request` that asks a forge to open a pull request
+for it. Each one waits for the owner's approval of **that** push or pull request, every time.
+
+### 30.1 What can never happen (the owner's standing rules)
+
+These are enforced by code, not by a prompt, and a test pins each one:
+
+- nothing is pushed to `main`, `master`, the remote's default branch or any protected branch;
+- never a force push that can overwrite someone else's work: every push carries a lease, and a push that is not a fast-forward of what
+  KAgent pushed before is refused before it starts;
+- never a merge, a tag, a release or a deleted remote branch;
+- never a push without the owner's approval of that push, with the values he saw;
+- a model, a worker, a definition's free text, a tool, a task, a bot or an agent token never decides the destination, the remote or
+  the approval.
+
+### 30.2 Threat model, in plain words
+
+A worker runs as the owner's user and may write anything in its worktree and in the repository's `.git` folder (`coders.md` section
+8.0): local config, hooks, `config.worktree`, include files. Git reads that config when it pushes: a `core.sshCommand`, a
+`credential.helper`, a `url.<x>.insteadOf`, a `remote.<name>.pushurl` or `receivepack`, an `http.proxy` or a pre-push hook planted there
+would run a program of the worker's or send the branch (and the owner's credentials) somewhere else. The remote's own messages come back
+on the push's output: they are text of a stranger. The owner's own global and system config (his ssh, his credential helper) is trusted:
+the push uses his credentials, and KAgent never reads, stores or logs them.
+
+### 30.3 The setting (`workflows.push`, `config.md` section 17)
+
+`{enabled: false, prefix: "kagent/", protected: []}`, off by default. Under `workflows`, which the `settings` tool and every writer but
+the owner's own page and `PUT /api/settings` refuse (`settings_tool/keys.rs`).
+
+- `enabled`: with it off a definition with `do: push` or `do: pull_request` is not valid ("steps[N].do: push needs Settings ->
+  Workflows -> Push (workflows.push.enabled), which is off") when it is saved and when a run starts, and the engine refuses the step at
+  execution too (a run that started before the owner switched it off, or a file read before): the step's entry says "refused: pushing is
+  off (workflows.push.enabled)" and nothing is pushed.
+- `prefix`: the start of every branch KAgent pushes. 1 to 40 characters, ends with `/`, and passes the reference-name rules of 30.5.
+- `protected`: patterns added to the built-in list `main`, `master`, `develop`, `release/*`, `trunk`. The built-in ones always apply: the
+  list can be extended, never emptied. A pattern is a branch name where `*` matches any run of characters but `/`, at most 20 patterns, each
+  at most 100 characters, passing 30.5 with `*` allowed.
+
+### 30.4 The definition
+
+```yaml
+  - id: push
+    role: orchestrator
+    do: push
+    remote: origin            # optional, a remote NAME of the project; default origin
+  - id: open-pr
+    role: orchestrator
+    do: pull_request
+  - id: wrap
+    role: orchestrator
+    do: summary
+```
+
+- The orchestrator role may have up to three steps, one per `do`, in the order `push`, `pull_request`, `summary`; every other role still
+  has one step. `do: push` and `do: pull_request` need an implementer step with `isolation: worktree` (a branch to push);
+  `pull_request` needs a `push` step before it. `remote` is accepted only on `do: push` and is checked as a name (30.5).
+- Nothing in the definition names a branch, a URL or a ref: there is no field for one.
+
+### 30.5 Names KAgent makes and checks
+
+- **The destination branch** is `<prefix><run id>/t<N>`, `N` the task's position (13.6): made by KAgent from ids only, never from a task
+  title, a worker's output or the definition. It is checked again before every push.
+- **A reference name** (the checks of `git check-ref-format`, implemented in code): not empty, at most 200 bytes, no `..`, no `@{`, no
+  component that starts with `.` or ends with `.lock`, no `//`, does not start or end with `/` (the prefix ends with one, the whole name
+  does not), does not end with `.`, no leading `-`, no ASCII control character, space, `~ ^ : ? * [ \` or DEL, no character outside
+  printable ASCII (that refuses the bidirectional and invisible ones), not `HEAD` and not starting with `refs/`.
+- **A protected destination** is refused: equal to the remote's default branch (`rev-parse --abbrev-ref refs/remotes/<remote>/HEAD`,
+  read locally; nothing is fetched to learn it), or matching a pattern of 30.3 (the whole name, or `*` patterns as said).
+- **The remote** is a name: 1 to 64 characters of letters, digits, `.`, `_`, `-`, not starting with `-` or `.`; never a URL or a path. It
+  must exist in the project (`remote get-url --push <name>` succeeds).
+- **The URL** (`remote get-url --push <name>`, which applies the owner's rewrites) must be `https://host/path`, `ssh://[user@]host[:port]/path`
+  or `user@host:path` (scp form); `http`, `git`, `file`, `ext`, a local path and `<helper>::<address>` are refused. A URL with a password,
+  or with a user in an https URL, is refused ("the remote URL holds credentials: KAgent does not push there") and its user part is never
+  printed, stored or logged: everything shown is `host/path`, cleaned of control characters.
+
+### 30.6 The config a worker could have planted
+
+Before every push KAgent reads the effective configuration with `config --list --show-scope --show-origin -z`, once from the task's
+worktree and once from the project's root. An entry whose scope is `local` or `worktree` (the repository's own files and what they
+include, which a worker can write) refuses the push when its key is one of:
+
+`core.sshcommand`, `core.gitproxy`, `core.askpass`, `credential.*`, `url.*` (`insteadof`, `pushinsteadof`), `http.*`, `https.*`, `ssh.*`,
+`include.*`, `includeif.*`, `push.*`, `protocol.*`, `gpg.*`, `transfer.*`, `sendpack.*`, `submodule.*`, `remote.<name>.pushurl`,
+`remote.<name>.receivepack`, `remote.<name>.uploadpack`, `remote.<name>.vcs`, `remote.<name>.proxy`, `remote.<name>.mirror`,
+`remote.pushdefault`.
+
+The refusal names the key and the scope ("the repository's own config sets core.sshcommand (local): a worker could have written it, so
+KAgent does not push; remove it or push yourself"); the value is never shown. `remote.<name>.url` itself lives in the repository: it is the
+destination, shown on the card and bound to the approval (30.8). More than one URL for the remote refuses (git would push to each).
+
+The push call itself has, besides everything of 29.9 (hooks off through `core.hooksPath=/dev/null`, no fsmonitor, the variables that move
+git removed): `--no-verify` (no pre-push hook), `-c protocol.allow=never -c protocol.https.allow=always -c protocol.ssh.allow=always`
+(for this call only; every other call keeps `protocol.allow=never`), `-c push.followTags=false -c push.recurseSubmodules=no -c
+push.gpgSign=false -c submodule.recurse=false`, `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS` and `SSH_ASKPASS` removed, stdin closed, a time
+limit of 120 s, stdout and stderr cut at 64 KB each. It runs in the project's root, never in the worktree.
+
+**Left open, and said so**: a process of a worker that is still running when the owner approves could change the config between the
+check and the push. The push step starts only after every task of the run is settled (no worker of the run runs), which closes it for
+the run's own workers; another program of the owner's user is not something KAgent can stop.
+
+### 30.7 The one push
+
+`gitsafe::push` is the only function in the workspace that starts a transport; a source test fails if another file or another form does,
+or if `push` appears with another flag. Exactly:
+
+`git <29.9 flags> -c protocol.https.allow=always -c protocol.ssh.allow=always <push flags> push --porcelain --no-verify --atomic
+--force-with-lease=refs/heads/<branch>:<expected> <remote> <full sha>:refs/heads/<branch>`
+
+- `<expected>` is the sha KAgent itself last pushed for this task (in the run's record), or empty on the first push, which git reads as
+  "the branch must not exist": a branch someone else made with that name is never overwritten. Never `--force`, `-f`, `+<refspec>`,
+  `--mirror`, `--all`, `--tags`, `--delete`, `--follow-tags`, never a ref outside `refs/heads/`.
+- `<sha>` is the commit KAgent made for the task (the last `Round.commit`), checked before: `cat-file -t` says `commit`, it is reachable
+  from the task's branch, and the run's base is its ancestor. When KAgent pushed before, that commit must be an ancestor of the new one
+  (a fast-forward), else the push is refused.
+- The worktree guard (`worktree::guard`, 13.8) runs in the task's worktree and in the project first.
+- The output is data: the porcelain line of the ref decides done (`*`, ` `, `=`) or refused (`!` with git's reason, e.g. `[rejected]
+  (stale info)`, said as "the remote branch moved: someone else pushed to it; nothing was overwritten"). Every other line is shown cleaned
+  (no control characters, escape sequences or bidirectional characters), one line each, at most 20 lines of 200 characters.
+
+### 30.8 The owner's approval, every time
+
+When a run with a push step ends `done`, `run.pushes` gets one entry per task that is `done` and has a KAgent commit:
+
+`{task, n, remote, host, path, branch, sha, previous, commits: [{sha, subject}] (at most 20), commitCount, files, state, fingerprint,
+reason, pushedAt, pullRequest}`
+
+`state` is `asking`, `pushing`, `pushed`, `denied`, `failed` or `refused`. The **card** (the run page and a notice "Run X wants to push
+t1 to github.com/o/r: kagent/run_1/t1") shows the remote's name, `host/path`, the destination branch, the commits (count and subjects, as
+text), how many files changed, and "new branch" or "replaces <previous> with <sha>". `fingerprint` is a hash of remote name, URL,
+destination, sha and previous.
+
+- **Only the owner's route answers**: `POST /api/runs/:id/pushes/:task {fingerprint, approve: true | false}`. No `/api/agent/*` route, no
+  tool (the Brain's, a worker's, an outside agent's), nothing in MCP, no remembered rule, no Full mode, no schedule, no bot. The
+  permission engine is never asked, so nothing that answers it (a rule, Full mode, a voice yes) can approve a push. Voice is not built.
+- The route computes the facts again first. If the tip, the destination, the URL or the previous sha changed since the card was made, the
+  entry gets the new facts and fingerprint and the route answers 409 "the push changed since you were asked: look at it again"; nothing is
+  pushed. A fingerprint that is not the current one is never accepted.
+- `approve: false` marks it `denied`; nothing is pushed. An `asking` entry stays until the owner answers; a restart keeps it.
+- With `workflows.push.enabled` off the route answers 409 "pushing is off" and the entry says so.
+- After a push the entry is `pushed` with `previous` = the pushed sha. When the owner retries a task (section 15) and it ends `done` again
+  with a new commit, the entry goes back to `asking` with the new facts; its lease is the sha KAgent pushed.
+
+### 30.9 The pull request step and the forge
+
+A `Forge` (`workflow/forge.rs`) opens a pull request: `{base, head, title, body}` -> `{number, url}`. In this version there is **one**
+implementation, the fake forge of the tests; no GitHub or GitLab adapter is built (there is no facts file for creating a pull request),
+so outside tests the step says "no forge is set up: open it yourself" with the command (`gh pr create --base <base> --head <branch>`),
+printed, never run.
+
+- It runs only for an entry that is `pushed`, and only on the owner's approval of that pull request:
+  `POST /api/runs/:id/pulls/:task {fingerprint, approve}` (fingerprint over base, head and sha). The base is the task's base branch (13.9);
+  it may be the default branch: a pull request is a request to merge, not a write. KAgent never merges.
+- The title is `KAgent: <run title>, task t<N>` and the body the task's title, its Verified and Not verified parts and the commits, each cut
+  (title 120, body 4000 characters) and cleaned; it is the run's own data, sent as text.
+- `pullRequest` on the entry: `{state: asking | opened | failed | denied, number, url, reason}`. The URL the forge returned is shown as text
+  and only as a link when it is `https://`.
+
+### 30.10 Audit
+
+Every push asked, approved, denied, done, failed or refused writes the audit log (`AuditKind::Approval` for asked/approved/denied,
+`Change` for done/failed/refused): `{push: {run, task, remote, host, branch, previous, sha, state, reason}}`. Never the URL's user part, never a
+credential, never the remote's output. The same for a pull request with `{pullRequest: {run, task, base, head, number, state}}`.
+
+### 30.11 The pages
+
+Settings -> Workflows has a **Push** card: the switch "Workflows may push a task's branch (each push asks you)", the prefix, the protected
+list (the built-in ones shown fixed, the owner's added ones editable). The run page shows, under the stack, the pushes: each entry's
+state, branch, `host/path`, the commits and the card's buttons **Push** and **Don't push** (and **Open pull request** after it is pushed),
+the pull request's number and link when there is one.
+
+### 30.12 Tests
+
+Core, in temporary repositories and bare remotes made by the test (no network; the test HOME and global config are temporary; the file
+protocol is reachable only through a `cfg(test)` seam that does not exist in the daemon's build, and a test shows that without it a remote
+that is a path is refused): off by default (the definition and the engine); the destination `main`, `master`, the default branch and a
+protected pattern refused; hostile names (leading `-`, `..`, `refs/tags/x`, `+branch`, control and bidirectional characters, a remote
+named `--receive-pack=evil`, a remote that is a URL); the lease (the remote branch moved by someone else: refused, the remote keeps the
+other commit); the first push of a new branch; a second push after a new round; a planted local `core.sshCommand`, `credential.helper`,
+`url.insteadOf`, `pushurl`, `receivepack` and pre-push hook, each with a marker file that stays absent; a URL with credentials refused and
+never echoed; the approval bound to its values (the tip changes after asking: 409, asked again); the remote's output with escape sequences
+cleaned; the source walk (one transport). Daemon: the setting (default, validation, protected from the settings tool), the routes, an agent
+token gets no route. Web: the Push card and the run page's entries.
+
+### 30.13 Not built
+
+A real forge adapter (GitHub, GitLab), pushing from a coder run outside a workflow, a push in voice, deleting a remote branch, pushing
+anything but a run's own task branches. **Not verified**: a real remote over ssh or https, a real forge, a real credential helper.
