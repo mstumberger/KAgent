@@ -117,11 +117,12 @@ async fn a_run_stopped_before_its_end_is_recorded_sends_no_notice() {
 
 #[tokio::test]
 async fn failures_of_one_conversation_within_the_window_make_one_more_notice_not_one_each() {
+    // No sleeping: the window is a minute, held failures wait, and the test calls the window's end itself.
     let r = rig().await;
     let sent: Arc<Mutex<Vec<Notification>>> = Arc::default();
     let into = sent.clone();
-    r.coders.attach_notifier(Arc::new(move |n| into.lock().unwrap().push(n)));
-    r.coders.bursts.set_window(Duration::from_millis(600));
+    let sink: super::super::notice::Sink = Arc::new(move |n| into.lock().unwrap().push(n));
+    r.coders.attach_notifier(sink.clone());
     r.tool("exit 3");
     for job in ["job-f1", "job-f2", "job-f3"] {
         let c = r.start(job).await;
@@ -129,15 +130,30 @@ async fn failures_of_one_conversation_within_the_window_make_one_more_notice_not
     }
     let titles = |s: &Arc<Mutex<Vec<Notification>>>| s.lock().unwrap().iter().map(|n| n.title.clone()).collect::<Vec<_>>();
     assert_eq!(titles(&sent), vec!["Claude Code failed: job-f1".to_string()], "the first at once, the others held");
-    let until = std::time::Instant::now() + Duration::from_secs(5);
-    while titles(&sent).len() < 2 && std::time::Instant::now() < until {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    super::super::notice::flush(Some(sink), vec![Channel::Desktop], &r.coders.bursts, &r.agent, &r.parent).await;
     let got = sent.lock().unwrap().clone();
     assert_eq!(got.len(), 2, "{got:?}");
-    assert_eq!((got[1].title.as_str(), got[1].body.as_str()), ("2 more coder runs failed", "project, within a minute"));
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    let title = r.agent.store().meta(&r.parent).await.unwrap().title;
+    assert_eq!((got[1].title.clone(), got[1].body.clone()), ("2 more coder runs failed".to_string(), format!("in \"{}\"", plain(&title, 80))));
+    assert!(!got[1].body.contains("project"), "no folder: the runs may be in different folders");
     let c = r.start("job-f4").await;
     r.wait(&c.id, ChildStatus::Failed).await;
-    assert_eq!(titles(&sent).last().map(String::as_str), Some("Claude Code failed: job-f4"), "after the window a failure is noticed at once again");
+    assert_eq!(titles(&sent).last().map(String::as_str), Some("Claude Code failed: job-f4"), "after the window's notice a failure is noticed at once again");
+}
+
+#[test]
+fn a_failure_after_the_window_but_before_its_notice_joins_it_and_old_entries_are_dropped() {
+    use super::super::notice::{Bursts, Step, WINDOW};
+    let b = Bursts::default();
+    let t0 = std::time::Instant::now();
+    assert_eq!(b.step("p", t0), Step::Now);
+    assert_eq!(b.step("p", t0 + Duration::from_secs(10)), Step::Held { timer: Some(t0 + WINDOW) });
+    // The window ended, its timer has not fired yet: the failure joins the held ones and starts no second timer.
+    assert_eq!(b.step("p", t0 + WINDOW + Duration::from_millis(5)), Step::Held { timer: None });
+    assert_eq!(b.take("p"), 2, "both held failures are in the one notice");
+    // A conversation whose window is over and that holds nothing is dropped at the next step of any conversation.
+    assert_eq!(b.step("q", t0), Step::Now);
+    assert_eq!(b.step("r", t0 + WINDOW + Duration::from_secs(1)), Step::Now);
+    assert_eq!(b.len(), 1, "only r is kept");
+    assert_eq!(b.step("q", t0 + WINDOW + Duration::from_secs(2)), Step::Now, "q starts a new window");
 }

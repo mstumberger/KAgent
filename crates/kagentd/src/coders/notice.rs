@@ -84,52 +84,58 @@ pub struct RunEnd<'a> {
     pub ran: Duration,
 }
 
+/// How long the failures of one conversation are gathered into one notice (coders.md section 8.4).
+pub const WINDOW: Duration = Duration::from_secs(60);
+
 /// The failures of each conversation's runs within a window (a minute): the first is noticed at once, the others together when the
-/// window ends (coders.md section 8.4).
+/// window ends (coders.md section 8.4). The time is given by the caller, so a test decides it and never sleeps.
+#[derive(Default)]
 pub struct Bursts {
-    window: Mutex<Duration>,
+    /// Per conversation: when its window opened and how many failures wait for the notice at its end.
     open: Mutex<HashMap<String, (Instant, u32)>>,
 }
 
-impl Default for Bursts {
-    fn default() -> Self {
-        Self { window: Mutex::new(Duration::from_secs(60)), open: Mutex::default() }
-    }
-}
-
 /// What a failure does now.
-enum Step {
+#[derive(Debug, PartialEq, Eq)]
+pub enum Step {
     Now,
-    /// Held for the window's end; the first held one starts the timer.
+    /// Held for the notice at the window's end; the first held one gets the time the timer fires.
     Held { timer: Option<Instant> },
 }
 
 impl Bursts {
-    /// A test's shorter window.
-    #[cfg(test)]
-    pub fn set_window(&self, window: Duration) {
-        *self.window.lock().unwrap() = window;
-    }
-
-    fn step(&self, parent: &str) -> Step {
-        let (now, window) = (Instant::now(), *self.window.lock().unwrap());
+    /// A failure of `parent`'s run at `now`. A failure after the window ended but before its notice went (`held` > 0) joins that
+    /// notice: it is never lost. Entries whose window is over and that hold nothing are dropped here.
+    pub fn step(&self, parent: &str, now: Instant) -> Step {
         let mut open = self.open.lock().unwrap();
+        open.retain(|_, (since, held)| *held > 0 || now < *since + WINDOW);
         match open.get_mut(parent) {
-            Some((since, held)) if now < *since + window => {
+            Some((since, held)) => {
                 *held += 1;
-                Step::Held { timer: (*held == 1).then_some(*since + window) }
+                Step::Held { timer: (*held == 1).then_some(*since + WINDOW) }
             }
-            _ => {
+            None => {
                 open.insert(parent.to_string(), (now, 0));
                 Step::Now
             }
         }
     }
 
-    /// How many were held for `parent`; the window is closed.
-    fn take(&self, parent: &str) -> u32 {
+    /// How many were held for `parent`; its window is closed.
+    pub fn take(&self, parent: &str) -> u32 {
         self.open.lock().unwrap().remove(parent).map_or(0, |(_, held)| held)
     }
+
+    /// How many conversations have an entry (tests).
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.open.lock().unwrap().len()
+    }
+}
+
+/// The notice of the failures held in a window: the count and the conversation, no folder (they may be in different folders).
+pub fn combined(n: u32, conversation: &str) -> (String, String) {
+    (format!("{n} more coder run{} failed", if n == 1 { "" } else { "s" }), format!("in \"{}\"", plain(conversation, 80)))
 }
 
 /// The channels its keys switch on.
@@ -155,9 +161,9 @@ pub async fn at_end(sink: Option<Sink>, cfg: &CodersSection, bursts: &Arc<Bursts
     let Some(outcome) = decide(cfg, end, run.ran, origin) else { return };
     let project = agent.store().meta(id).await.ok().and_then(|m| m.coder).map(|c| c.project).unwrap_or_default();
     if outcome != Outcome::Done {
-        if let Step::Held { timer } = bursts.step(parent) {
+        if let Step::Held { timer } = bursts.step(parent, Instant::now()) {
             if let Some(at) = timer {
-                held_later(sink, channels(cfg), bursts.clone(), agent.clone(), parent.to_string(), project, at);
+                held_later(sink, channels(cfg), bursts.clone(), agent.clone(), parent.to_string(), at);
             }
             return;
         }
@@ -172,19 +178,23 @@ pub async fn at_end(sink: Option<Sink>, cfg: &CodersSection, bursts: &Arc<Bursts
 }
 
 /// When the window ends: one notice for the failures held in it ("2 more coder runs failed").
-fn held_later(sink: Option<Sink>, channels: Vec<Channel>, bursts: Arc<Bursts>, agent: Arc<Agent>, parent: String, project: String, at: Instant) {
+fn held_later(sink: Option<Sink>, channels: Vec<Channel>, bursts: Arc<Bursts>, agent: Arc<Agent>, parent: String, at: Instant) {
     tokio::spawn(async move {
         tokio::time::sleep_until(at.into()).await;
-        let n = bursts.take(&parent);
-        if n == 0 {
-            return;
-        }
-        let folder = std::path::Path::new(&project).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or(project);
-        let head = format!("{n} more coder run{} failed", if n == 1 { "" } else { "s" });
-        let body = format!("{}, within a minute", plain(&folder, 80));
-        agent.emit(AgentEvent::keyed_notice("warn", format!("{head} ({body})"), format!("coder:{parent}:failed")).in_session(&parent));
-        if let (Some(sink), false) = (sink, channels.is_empty()) {
-            sink(Notification { title: head, body, urgency: Urgency::Normal, channels });
-        }
+        flush(sink, channels, &bursts, &agent, &parent).await;
     });
+}
+
+/// The notice at the end of `parent`'s window, if anything was held (the timer calls it; a test calls it at once).
+pub async fn flush(sink: Option<Sink>, channels: Vec<Channel>, bursts: &Bursts, agent: &Arc<Agent>, parent: &str) {
+    let n = bursts.take(parent);
+    if n == 0 {
+        return;
+    }
+    let title = agent.store().meta(parent).await.map(|m| m.title).unwrap_or_default();
+    let (head, body) = combined(n, &title);
+    agent.emit(AgentEvent::keyed_notice("warn", format!("{head} ({body})"), format!("coder:{parent}:failed")).in_session(parent));
+    if let (Some(sink), false) = (sink, channels.is_empty()) {
+        sink(Notification { title: head, body, urgency: Urgency::Normal, channels });
+    }
 }
