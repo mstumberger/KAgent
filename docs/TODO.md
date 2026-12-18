@@ -239,6 +239,11 @@ first three are done first.
   with the provider's own words; a mark on the model's row; "Test all" for a provider.
 - [x] A chat is never silent: the end of a turn is part of the conversation (`lastTurn`, "No answer: ..." with Try again and Choose another model, "Stopped."), a turn that waits says so ("Waiting for <model>... <n> s", the status line of the turn, Stop after 20 s), also after a reload and a daemon restart (`docs/specs/api.md` section 21).
   Built: `lastTurn`, the retry route, the usage hub's one clock, `TurnEnd` and `WaitingLine`. Not verified: a real provider failing, a real daemon restart during a turn.
+- [x] Window buttons in one row at the top right (2026-12-18; shell.md section 10.13): Shrink to widget, Minimize (Tauri host), Maximize/Restore, Close as one group
+  (`.winbtns`), in the view's strip or, with the side pane open, the last item of the pane's header; `.sb-win` and the "Hide to tray" button are gone from the sidebar (Close makes that call).
+  Built: `WinBar.tsx` (context, `WindowButtons`, drag hook), `SidePane.tsx`, spec and suites `test-window-web.py` (81 checks, 16 new), `test-sidebar-web.py` (184).
+  Not verified: the real Tauri window and the real Brave app window on KDE (only the fake host and headless Chrome against the mock; `test-shell-web.py` and
+  `test-settings-layout-web.py` had 2 and 1 failures that need the real daemon or its media routes, run here with the stand-in).
 - [ ] The main window: the system frame, the widget's drag in the daemon, the token on no command line.
   Built: M1 (`docs/specs/shell.md` section 10), M2 (the resize sweep and its budget in `scripts/test-perf-web.py`). Not built: M3 (a Qt WebEngine
   host, only if decided), (since built, T4: the Plasma widget's "Open" asks `POST /api/ui/window`, the stale Tauri shell `app/` is removed, its icons are in `assets/icons/`).

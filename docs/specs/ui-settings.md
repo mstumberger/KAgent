@@ -462,7 +462,7 @@ The owner's four requests of 2026-12-05.
    a bounded height (45 % of the window, it scrolls inside itself, "Dismiss all" stays at its top), leaves the 48 px rail free, and a toast's text is 2 lines in a short window. The amber bars in
    the flow (`.ul` the usage line, `.mcp-warning`, `.banner`, `.imported-banner`, `.agent-readonly`, `.root-banner`, `.hc-error`) share one rule: at most 30 % of the window high, they scroll inside
    themselves and wrap long words. The suite shows one, several and a very long warning at 360x640, 500x400 and 800x300 and checks the sidebar's controls stay reachable.
-4. **The close button** (main window only, `?app` and not the widget): a button at the top right of the page (`.winbar`, `aria-label` "Close window", title "Close the window; KAgent keeps running
+4. **The close button** (main window only, `?app` and not the widget): a button at the top right of the page (the window buttons group `.winbtns`, `shell.md` section 10.13: in the strip `.winbar`, or in the side pane's header while it is open; `aria-label` "Close window", title "Close the window; KAgent keeps running
    in the tray"). It posts `{mode: "hidden"}` to `/api/ui/window`, the call "Hide to tray" makes: the daemon's own path (`footprint.md` section 8.1), which ends the window's browser at once with the
    default `windowKeepWarm` off and `windowCloseAfterSecs` 0, and leaves it minimized when the owner chose to keep it warm. A plain browser tab and the widget do not show it.
    Since `shell.md` section 10.9 the main window has no system frame: the same strip is its bar. A drag on it moves the window, a double click maximizes or restores it, and a **Maximize**

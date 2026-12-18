@@ -1,12 +1,21 @@
-/* The main window's own bar at the top of the page (WinBar.tsx): the window has no system frame, the empty part of the strip drags it. */
+/* The main window's buttons (WinBar.tsx, shell.md section 10.13): the strip at the top of the view, or the group in the side pane's header. */
 .view > .winbar {
   flex: 0 0 auto;
   min-height: 0;
   display: flex;
   justify-content: flex-end;
-  gap: 2px;
-  padding: 4px 8px 0;
+  padding: 3px 4px 0;
   user-select: none;
+}
+.winbtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.winbtns > .winbar-shrink {
+  margin-right: 6px;
 }
 .winbar-btn {
   width: 28px;
@@ -18,16 +27,34 @@
   border-color: transparent;
   background: transparent;
   color: var(--dim);
+  border-radius: var(--radius-s);
 }
+.winbar-shrink:hover,
+.winbar-min:hover,
 .winbar-max:hover {
   color: var(--ink);
-  border-color: var(--rim-strong);
+  background: rgba(255, 255, 255, 0.08);
+}
+:root[data-theme="light"] .winbar-shrink:hover,
+:root[data-theme="light"] .winbar-min:hover,
+:root[data-theme="light"] .winbar-max:hover {
+  background: rgba(0, 0, 0, 0.07);
 }
 .winbar-close:hover {
   color: var(--bad);
-  border-color: var(--rim-strong);
+  background: rgba(255, 255, 255, 0.08);
 }
 .winbar-btn:focus-visible {
   outline: 2px solid var(--ice);
   outline-offset: 1px;
+}
+/* in the pane's header the group ends at the window's right edge */
+.side-head > .winbtns {
+  margin-right: -2px;
+}
+.side-tabs > .winbtns {
+  position: sticky;
+  right: 0;
+  padding-left: 6px;
+  background: var(--bg, transparent);
 }

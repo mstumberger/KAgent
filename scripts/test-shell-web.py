@@ -524,7 +524,7 @@ async def window_ready(env, results, theme):
     await env.open(theme, query="?app", **DATA)
     await asyncio.sleep(0.6)
     results[f"{t}: the window's page posts ready once after its first paint"] = calls().count(READY) == 1
-    await page.click(".sb-win [aria-label='Shrink to widget']")
+    await page.click(".winbtns [aria-label='Shrink to widget']")
     await page.until("!!document.querySelector('.widget-status')", "the widget")
     await asyncio.sleep(0.6)
     results[f"{t}: after a switch of layout it posts ready again naming the layout, after the daemon was asked for the window"] = calls().count(READY) == 1 and calls().count(READY_COMPACT) == 1 and calls().index('POST /api/ui/window {"mode": "compact"}') < len(calls()) - 1 and calls()[-1] == READY_COMPACT
@@ -550,7 +550,7 @@ async def main_bar(env, results, theme):
     await env.open(theme, query="?app", **DATA)
     await page.until("!!document.querySelector('.winbar')", "the main window's bar")
     results[f"{t}: the bar runs across the top of the view"] = await page.js("(() => { const b = document.querySelector('.winbar').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect(); return b.top < 8 && b.width >= v.width - 2 && b.height >= 24; })()")
-    results[f"{t}: the bar holds Maximize, then Close window"] = await page.js("[...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join()") == "Maximize,Close window"
+    results[f"{t}: the bar holds Shrink to widget, Maximize, then Close window"] = await page.js("[...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join()") == "Shrink to widget,Maximize,Close window"
     results[f"{t}: Maximize says what it does"] = await page.js("document.querySelector('.winbar-max').title === 'Maximize the window'")
     results[f"{t}: the eight resize edges are there (the window has no frame)"] = await page.js("document.querySelectorAll('.rz').length") == 8
     results[f"{t}: the buttons are reachable (no edge covers them)"] = all([await page.js(f"(() => {{ const b = document.querySelector('{sel}'), r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === b; }})()") for sel in (".winbar-max", ".winbar-close")])

@@ -357,8 +357,9 @@ still hold. The rows "Maximize, double click to maximize, drag, corner grip, res
   | "KAgent" (the logo) | the system title bar (the page's title) |
   | Stop all (only while something runs) | the sidebar's status row (`.sb-status`), first |
   | Screen watch chip, time tracker chip, voice chip | the sidebar's status row, in that order, the same chips and menus |
-  | Shrink to widget, Hide to tray (app window only) | the sidebar's top bar, at its end (`.sb-win`) |
-  | Close window (app window only; the same call as Hide to tray, `ui-settings.md` section 22) | the top right of the page (`.winbar`) |
+  | Shrink to widget (app window only) | the window buttons at the top right (`.winbtns`, section 10.13); it was the sidebar's `.sb-win` until 2026-12-18 |
+  | Hide to tray (app window only) | no sidebar button any more: Close window makes the same call (`ui-settings.md` section 22); the tray menu keeps its own "Hide to tray" |
+  | Close window (app window only) | the window buttons at the top right (`.winbtns`, section 10.13) |
   | Maximize, double click to maximize, drag, corner grip, resize edges | the system frame (KWin) |
 
 - **The sidebar is always there**: expanded (240 px) or the rail (48 px) from 900 px of width as before; below 900 px it
@@ -540,7 +541,7 @@ the main window frameless too, like ZCode (no system title bar in any mode, the 
   daemon's flag when that cannot be read). On KDE a one-shot KWin script calls `w.setMaximize(on, on)` on KAgent's window. Elsewhere it runs `wmctrl -b
   add|remove,maximized_vert,maximized_horz`. The answer is `{ok: true, maximized: <bool>}` and the page shows Maximize or Restore from it. "toggle" reads
   the real state, so a maximize from the keyboard or the desktop does not make the next one go the wrong way (the page's label may lag until its next call).
-- The sidebar keeps Shrink to widget and Hide to tray (`.sb-win`).
+- The sidebar has no window buttons (`.sb-win` is gone, section 10.13): Shrink to widget is in the window buttons next to Minimize, Maximize and Close.
 
 **A switch without a flash.**
 - A switch of a running window no longer makes it invisible. The daemon runs ONE KWin script that sets the mode's properties and the frame geometry in one
@@ -673,8 +674,8 @@ the address has `?app`. `web/src/host.ts` (`isTauriHost`). `index.html` sets `da
 the first paint, so there is no opaque frame at start. A tab, the browser's window, or an object with no `invoke`: no host, no change.
 
 **What the page draws.**
-- The bar (`.winbar`, top of the view): **Minimize** (new, `aria-label` "Minimize", title "Minimize the window"), **Maximize** or
-  **Restore** and **Close window**, in that order. Close is what it is today: "Hide to tray" through the daemon (`POST /api/ui/window
+- The window buttons (`.winbtns`, section 10.13; in the bar `.winbar` or the side pane's header): **Shrink to widget**, **Minimize** (new, `aria-label` "Minimize", title "Minimize the window"), **Maximize** or
+  **Restore** and **Close window**, in that order (Minimize only with the host). Close is what it is today: "Hide to tray" through the daemon (`POST /api/ui/window
   {mode: "hidden"}`; the window goes away and KAgent runs in the tray). The empty part of the bar drags the window: pointer down calls the
   host's `start_dragging` and the window manager moves it. A native drag swallows the second click of a double click, so the second press
   within 400 ms on the bar is the double click: it calls `toggle_maximize` and starts no second drag. The widget's top (`.widget-top`)
@@ -876,3 +877,23 @@ yet (flicker on his graphics card, three monitors, echo); he switches it on hims
 - On the owner's KWin only (`scenarios.md`): drag and resize the main window by its frame across the monitors, snap
   and maximize it; drag and resize the widget (square while it moves, round at rest); the window after a daemon
   restart.
+
+### 10.13 The window buttons: one group at the top right (2026-12-18)
+
+The owner asked for the window buttons in one row with the other icons, at the window's top right corner, like ZCode (`DesktopWindowControls`: the
+last item of the header's action row; with its side pane open, the last item of the pane's header). Before, Shrink to widget and Hide to tray stood
+at the end of the sidebar's top bar and the real window buttons were a separate strip left of an open side pane.
+
+- **One group** (`WindowButtons`, `.winbtns`, `role="group"`, `aria-label` "Window"), in KAgent's own window only (`?app`, not the widget). Order, left
+  to right: **Shrink to widget** (`aria-label` "Shrink to widget", title "Shrink to the small always-on-top widget"), a small separator gap, **Minimize**
+  (Tauri host only, section 10.12), **Maximize** or **Restore**, **Close window** (title "Close the window; KAgent keeps running in the tray"). The group is
+  always the far right of its row. The strip has 3 px of padding above and 4 px at the right, so the group ends about 9 px from the window's edge (the shell's own inset is 5 px). Buttons are equal 28 x 24 px with 16 px icons and a 2 px gap; hover gives a background to Shrink, Minimize and
+  Maximize; Close hovers in `--bad`.
+- **Exactly one group in the DOM.** With the side pane open and beside the view (chat view, not the overlay of a window under 900 px) the group is the
+  last item of the pane's header (`.side-head`, one tab or the tab bar), so it is at the window's top right corner. Otherwise (no pane, another view,
+  Settings, the pane as an overlay) it is in the view's strip `.winbar`. The strip holds only the group; a view may later put its own icons before it.
+- **Dragging.** The empty part of the strip, and of the pane's header, drags the window and a double click there maximizes (`startDrag`, `frame.ts`);
+  a press on a button never starts a drag. The resize edges are unchanged.
+- **The sidebar has none of it**, expanded or rail; the keyboard order is the toggle, Back, Forward, Stop all, the chips, ... then the window buttons come
+  last (they stand after the view in the DOM, or in the pane). "Hide to tray" has no button of its own: Close posts `{mode: "hidden"}`, the same call.
+- A browser tab and the widget draw no window buttons. Settings takes over the sidebar and the view's strip stays at the top right.
