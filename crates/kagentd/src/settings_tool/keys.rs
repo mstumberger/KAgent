@@ -53,6 +53,7 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "voice.sttUrl",
     "voice.ttsProvider",
     "voice.ttsUrl",
+    "voice.elevenlabsRegion",
     "watchers.enabled",
     "watchers.disabled",
     // workflows.md section 3.4: how many runs of agents that change files go on unattended.

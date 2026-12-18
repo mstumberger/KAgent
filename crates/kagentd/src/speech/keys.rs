@@ -14,6 +14,8 @@ pub fn slot(id: &str) -> Option<Slot> {
         "local" => Slot { kind: "voice", id: "local", label: "KAgent voice: local server", file: "voice-local.secret" },
         "groq" => Slot { kind: "voice", id: "groq", label: "KAgent voice: Groq", file: "voice-groq.secret" },
         "openai" => Slot { kind: "voice", id: "openai", label: "KAgent voice: OpenAI", file: "voice-openai.secret" },
+        "deepgram" => Slot { kind: "voice", id: "deepgram", label: "KAgent voice: Deepgram", file: "voice-deepgram.secret" },
+        "elevenlabs" => Slot { kind: "voice", id: "elevenlabs", label: "KAgent voice: ElevenLabs", file: "voice-elevenlabs.secret" },
         _ => return None,
     })
 }
@@ -97,8 +99,11 @@ mod tests {
         for e in kagent_providers::voice::catalog::all() {
             let s = slot(&e.id).unwrap_or_else(|| panic!("{} has no slot", e.id));
             assert_eq!((s.kind, s.id), ("voice", e.id.as_str()));
+            assert_eq!(s.file, format!("voice-{}.secret", e.id));
         }
-        assert!(slot("deepgram").is_none());
+        assert_eq!(slot("deepgram").map(|s| s.label), Some("KAgent voice: Deepgram"));
+        assert_eq!(slot("elevenlabs").map(|s| s.label), Some("KAgent voice: ElevenLabs"));
+        assert!(slot("azure").is_none() && slot("../openai").is_none(), "a provider outside the catalog has no slot");
         assert_eq!(check("  gsk_abc123  "), Ok("gsk_abc123"));
         for bad in ["", "   ", "two words", "a\nb", &"x".repeat(513)] {
             assert!(check(bad).is_err(), "{bad:?}");

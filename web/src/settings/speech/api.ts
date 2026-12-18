@@ -6,6 +6,8 @@ export type SpeechKind = "stt" | "tts";
 export interface VoiceProvider {
   id: string;
   name: string;
+  /** The adapter: `openai`, `deepgram` or `elevenlabs`. */
+  api: string;
   kinds: SpeechKind[];
   free: boolean;
   freeNote: string;
@@ -19,6 +21,8 @@ export interface VoiceProvider {
   sttModels: string[];
   ttsModels: string[];
   voices: string[];
+  /** The voice is an id the owner types (ElevenLabs): no list is shipped. */
+  voiceTyped?: boolean;
   note: string;
   hasKey: boolean;
 }
@@ -45,6 +49,8 @@ export interface VoiceProviders {
   tts: SpeechPick;
   engine: "live" | "pipeline";
   usage: SpeechUsage[];
+  /** The documented hosts of ElevenLabs and the one set (`voice.elevenlabsRegion`, empty is the default host). */
+  elevenlabs?: { region: string; regions: { id: string; host: string }[] };
 }
 
 export interface SttTest {

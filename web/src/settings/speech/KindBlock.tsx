@@ -1,10 +1,10 @@
 // One kind of speech (voice-providers.md section 8): the providers of the catalog, the form of the picked one and its Test row.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { recordPcm16, playPcm16 } from "../../voice/testAudio";
 import Select from "../Select";
 import { Badge, Row } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
-import { modelsOf, speechApi, type SpeechKind, type SpeechPick, type SpeechUsage, type VoiceProvider } from "./api";
+import { modelsOf, speechApi, type SpeechKind, type SpeechPick, type SpeechUsage, type VoiceProvider, type VoiceProviders } from "./api";
 
 const KINDS = {
   stt: { title: "Speech to text", noun: "speech-to-text", provider: "sttProvider", model: "sttModel", url: "sttUrl" },
@@ -116,13 +116,24 @@ function TestRow({ kind, missing, reload }: { kind: SpeechKind; missing: string;
   );
 }
 
-export default function KindBlock({ kind, providers, pick, usage, reload }: { kind: SpeechKind; providers: VoiceProvider[]; pick: SpeechPick; usage: SpeechUsage[]; reload: () => void }) {
+export default function KindBlock({ kind, providers, pick, usage, elevenlabs, reload }: { kind: SpeechKind; providers: VoiceProvider[]; pick: SpeechPick; usage: SpeechUsage[]; elevenlabs?: VoiceProviders["elevenlabs"]; reload: () => void }) {
   const { save } = useSettingPatch();
   const k = KINDS[kind];
   const list = providers.filter((p) => p.kinds.includes(kind));
   const picked = list.find((p) => p.id === pick.provider);
   const set = (field: string, value: string) => void save("voice", { [field]: value });
   const used = usage.find((u) => u.id === pick.provider);
+  // The last provider that was picked (not "None"): coming back to it through None keeps its model and voice.
+  const [last, setLast] = useState(pick.provider);
+  useEffect(() => {
+    if (pick.provider) setLast(pick.provider);
+  }, [pick.provider]);
+  // Another provider starts from its own defaults: a model or a voice of the last one means nothing to it (an OpenAI voice is no ElevenLabs id).
+  const switchTo = (id: string) => {
+    if (id === pick.provider) return;
+    const other = !!last && id !== last;
+    void save("voice", other ? { [k.provider]: id, [k.model]: "", ...(kind === "tts" ? { ttsVoice: "" } : {}) } : { [k.provider]: id });
+  };
   return (
     <section className="sp-block" aria-label={k.title}>
       <h4>{k.title}</h4>
@@ -138,7 +149,7 @@ export default function KindBlock({ kind, providers, pick, usage, reload }: { ki
         {list.map((p) => (
           <div key={p.id} className={`sp-provider${p.id === pick.provider ? " picked" : ""}`} data-provider={p.id}>
             <div className="sp-head">
-              <button type="button" role="radio" aria-checked={p.id === pick.provider} onClick={() => set(k.provider, p.id)}>
+              <button type="button" role="radio" aria-checked={p.id === pick.provider} onClick={() => switchTo(p.id)}>
                 {p.name}
               </button>
               {p.local && <Badge tone="accent">Local</Badge>}
@@ -176,9 +187,23 @@ export default function KindBlock({ kind, providers, pick, usage, reload }: { ki
                     </Select>
                   )}
                 </Row>
-                {kind === "tts" && (
-                  <Row label="Voice">
-                    {p.local ? (
+                {p.api === "elevenlabs" && elevenlabs && (
+                  <Row label="Region" hint="The ElevenLabs host your account uses; only the hosts of its documentation can be picked.">
+                    <Select aria-label={`${k.title} ElevenLabs region`} value={elevenlabs.region} onChange={(e) => set("elevenlabsRegion", e.target.value)}>
+                      {elevenlabs.regions.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.id ? `${r.id.toUpperCase()}: ${r.host}` : `Default: ${r.host}`}
+                        </option>
+                      ))}
+                    </Select>
+                  </Row>
+                )}
+                {kind === "tts" && !p.local && !p.voiceTyped && p.voices.length === 0 && <span className="hint">The voice is part of the model.</span>}
+                {kind === "tts" && (p.local || p.voiceTyped || p.voices.length > 0) && (
+                  <Row label="Voice" hint={p.voiceTyped ? "The voice id from your voice library at the provider (letters, digits, _ and -)." : undefined}>
+                    {p.voiceTyped ? (
+                      <Typed key={pick.voice ?? ""} label="Voice" value={pick.voice ?? ""} placeholder="voice id" onSave={(v) => set("ttsVoice", v)} />
+                    ) : p.local ? (
                       <Typed key={pick.voice ?? ""} label="Voice" value={pick.voice ?? ""} placeholder={p.voices[0]} onSave={(v) => set("ttsVoice", v)} />
                     ) : (
                       <Select aria-label="Voice" value={pick.voice || p.voices[0]} onChange={(e) => set("ttsVoice", e.target.value)}>

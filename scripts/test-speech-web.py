@@ -17,6 +17,9 @@ SHOTS = tempfile.gettempdir() + "/kagent-speech-shots"
 CATALOG = json.load(open("crates/kagent-providers/src/voice/catalog.json"))["providers"]
 ORDER = sorted(CATALOG, key=lambda e: (not e["local"], not e["free"]))
 STATE = {"keys": set(), "fail": None}
+# The documented hosts of ElevenLabs (voice-providers.md section 10.3), as the daemon answers them.
+REGIONS = [{"id": "", "host": "api.elevenlabs.io"}, {"id": "us", "host": "api.us.elevenlabs.io"}, {"id": "eu", "host": "api.eu.residency.elevenlabs.io"},
+           {"id": "in", "host": "api.in.residency.elevenlabs.io"}, {"id": "sg", "host": "api.sg.residency.elevenlabs.io"}]
 SET = {"stt": "No speech-to-text provider is set: pick one in Settings -> Voice (Speech).", "tts": "No text-to-speech provider is set: pick one in Settings -> Voice (Speech)."}
 
 
@@ -35,6 +38,8 @@ def pick(kind, v):
             missing = f"{entry['name']} needs its address: type it in Settings -> Voice (Speech)."
         elif p not in STATE["keys"] and not entry["keyOptional"]:
             missing = f"{entry['name']} needs an API key: add it in Settings -> Voice."
+        elif kind == "tts" and entry.get("voiceTyped") and not v.get("ttsVoice"):
+            missing = f"{entry['name']} needs a voice id: type it in Settings -> Voice (Speech)."
     out = {"provider": p, "model": v.get(f"{kind}Model", ""), "url": v.get(f"{kind}Url", ""), "missing": missing}
     if kind == "tts":
         out["voice"] = v.get("ttsVoice", "")
@@ -55,7 +60,8 @@ def route(method, path, body):
     if path == "/api/voice/providers" and method == "GET":
         providers = [dict(e, hasKey=e["id"] in STATE["keys"]) for e in ORDER]
         return 200, {"providers": providers, "stt": pick("stt", v), "tts": pick("tts", v), "engine": v.get("engine", "live"),
-                     "usage": [{"id": "local", "name": "x", "today": 3, "month": 9, "models": []}, {"id": "groq", "name": "Groq", "today": 2, "month": 7, "models": []}]}
+                     "usage": [{"id": "local", "name": "x", "today": 3, "month": 9, "models": []}, {"id": "groq", "name": "Groq", "today": 2, "month": 7, "models": []}],
+                     "elevenlabs": {"region": v.get("elevenlabsRegion", ""), "regions": REGIONS}}
     if path.startswith("/api/voice/providers/") and path.endswith("/key"):
         pid = path.split("/")[4]
         lib.CALLS.append(f"{method} {path} len={len((body or {}).get('key', ''))}")
@@ -103,14 +109,14 @@ async def card(env, results, theme, w, h):
     await env.size(w, h)
     STATE.update(keys=set(), fail=None)
     # With a real test daemon behind the mock the settings persist between passes, and with the stand-in too: put the defaults back.
-    reset = {"engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": ""}
+    reset = {"engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": "", "elevenlabsRegion": ""}
     lib.daemon("PUT", "/api/settings", {"voice": reset})
     await env.open(theme, ready=".ui-section-scroll", hash=HASH)
     await page.until(f"!!{BLOCK('stt')} && !!{BLOCK('tts')}", "the Speech card")
     results[f"{t}: the privacy line is on the card"] = await page.js("document.body.textContent.includes('With a hosted provider, what you say goes to that provider.')")
     ids = lambda kind: page.js(f"[...{BLOCK(kind)}.querySelectorAll('[data-provider]')].map(e => e.dataset.provider)")
-    results[f"{t}: speech to text lists local, Groq, OpenAI in that order"] = await ids("stt") == ["local", "groq", "openai"]
-    results[f"{t}: text to speech lists local and OpenAI (Groq does no speech here)"] = await ids("tts") == ["local", "openai"]
+    results[f"{t}: speech to text lists local, Groq, OpenAI, Deepgram, ElevenLabs in that order"] = await ids("stt") == ["local", "groq", "openai", "deepgram", "elevenlabs"]
+    results[f"{t}: text to speech lists all but Groq (Groq does no speech here)"] = await ids("tts") == ["local", "openai", "deepgram", "elevenlabs"]
     results[f"{t}: each provider has its pricing page and key page as real links"] = await page.js(
         f"(() => {{ const a = [...{PROV('stt', 'groq')}.querySelectorAll('a')]; return a.length === 2 && a[0].href === 'https://groq.com/pricing' && a[1].href === 'https://console.groq.com/keys' && a.every(x => x.target === '_blank' && x.rel.includes('noreferrer')); }})()")
     results[f"{t}: a provider says free or paid, local, and Slovenian: unknown"] = await page.js(f"(() => {{ const t = {PROV('stt', 'local')}.textContent; const o = {PROV('stt', 'openai')}.textContent; return t.includes('Free') && t.includes('Local') && t.includes('Slovenian: unknown') && o.includes('Paid') && !o.includes('Local'); }})()")
@@ -167,6 +173,22 @@ async def card(env, results, theme, w, h):
     results[f"{t}: a failed Test shows the provider's plain sentence"] = True
     STATE["fail"] = None
 
+    # Back to the same provider through None keeps its model; another provider starts from its own defaults.
+    none = f"[...{BLOCK('stt')}.querySelectorAll('[role=radio]')].find(b => b.textContent === 'None')"
+    await pick_radio(page, none, "None for stt")
+    await pick_radio(page, RADIO('stt', 'groq'), "Groq again")
+    for _ in range(20):
+        if saved().get("sttProvider") == "groq":
+            break
+        await asyncio.sleep(0.1)
+    results[f"{t}: the same provider through None keeps its model"] = saved().get("sttProvider") == "groq" and saved().get("sttModel") == "whisper-large-v3"
+    await pick_radio(page, RADIO('stt', 'openai'), "OpenAI for stt")
+    for _ in range(20):
+        if saved().get("sttProvider") == "openai":
+            break
+        await asyncio.sleep(0.1)
+    results[f"{t}: another provider clears the model of the last one"] = saved().get("sttProvider") == "openai" and saved().get("sttModel") == ""
+
     # Local server for text to speech: its address and its free-text model and voice.
     await pick_radio(page, RADIO('tts', 'local'), "the local server for tts")
     results[f"{t}: a local server with no address says it needs one"] = await page.js(f"{BLOCK('tts')}.textContent.includes('needs its address')")
@@ -184,6 +206,45 @@ async def card(env, results, theme, w, h):
     results[f"{t}: the text-to-speech Test plays a sentence and says the time"] = len([c for c in calls() if c == "POST /api/voice/test/tts"]) == 1 and await page.js(f"{BLOCK('tts')}.textContent.includes('This is KAgent. Can you hear me?')")
     results[f"{t}: a hosted provider has no address field"] = await page.js(f"!{PROV('stt', 'groq')}.querySelector('input[aria-label=\"Speech to text address\"]')")
     await page.shot(f"tts-test-{theme}-{w}")
+    await hosted_forms(env, results, t, theme, w)
+
+
+async def hosted_forms(env, results, t, theme, w):
+    """Deepgram and ElevenLabs for text to speech (voice-providers.md section 10): Deepgram's voice is its model, ElevenLabs takes a typed
+    voice id and a region of the documented hosts only."""
+    page = env.page
+    dg = next(e for e in CATALOG if e["id"] == "deepgram")
+    el = next(e for e in CATALOG if e["id"] == "elevenlabs")
+    await pick_radio(page, RADIO('tts', 'deepgram'), "Deepgram for tts")
+    await page.until(f"!!{PROV('tts', 'deepgram')}.querySelector('input[type=password]')", "Deepgram picked, its key form open")
+    results[f"{t}: Deepgram is saved and asks for its key"] = saved().get("ttsProvider") == "deepgram" and await page.js(f"{BLOCK('tts')}.textContent.includes('Deepgram needs an API key')")
+    results[f"{t}: Deepgram has no voice row: the voice is part of the model"] = await page.js(f"!{PROV('tts', 'deepgram')}.querySelector('[aria-label=\"Voice\"]') && {PROV('tts', 'deepgram')}.textContent.includes('The voice is part of the model.')")
+    results[f"{t}: Deepgram's models are the catalog's, from documentation"] = await lib.dd_values(page, "section[aria-label='Text to speech'] [data-provider=deepgram] .dd-trigger") == dg["ttsModels"] and await page.js(f"{PROV('tts', 'deepgram')}.textContent.includes('from Deepgram\\'s documentation')")
+    results[f"{t}: Deepgram has no address, no region and only its key link"] = await page.js(
+        f"(() => {{ const p = {PROV('tts', 'deepgram')}; const a = [...p.querySelectorAll('a')]; return !p.querySelector('input[aria-label=\"Text to speech address\"]') && !p.querySelector('[aria-label*=\"region\"]') && a.length === 1 && a[0].href === {json.dumps(dg['keyUrl'])}; }})()")
+
+    STATE["keys"].add("elevenlabs")
+    await pick_radio(page, RADIO('tts', 'elevenlabs'), "ElevenLabs for tts")
+    voice = f"{PROV('tts', 'elevenlabs')}.querySelector('input[aria-label=\"Voice\"]')"
+    await page.until(f"!!{voice}", "ElevenLabs picked, its voice field open")
+    results[f"{t}: ElevenLabs without a voice id says it needs one"] = await page.js(f"{BLOCK('tts')}.textContent.includes('ElevenLabs needs a voice id') && {voice}.placeholder === 'voice id'")
+    await page.js(f"(() => {{ const i = {voice}; i.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '21m00Tcm4TlvDq8ikWAM'); i.dispatchEvent(new Event('input', {{bubbles: true}})); i.blur(); }})()")
+    for _ in range(50):
+        if saved().get("ttsVoice") == "21m00Tcm4TlvDq8ikWAM":
+            break
+        await asyncio.sleep(0.1)
+    results[f"{t}: the typed voice id is saved"] = saved().get("ttsVoice") == "21m00Tcm4TlvDq8ikWAM"
+    await page.until(f"{BLOCK('tts')}.textContent.includes('text-to-speech is set: ElevenLabs')", "ElevenLabs set")
+    region = "section[aria-label='Text to speech'] [data-provider=elevenlabs] .dd-trigger[aria-label='Text to speech ElevenLabs region']"
+    results[f"{t}: the region offers only the documented hosts, the default first"] = await lib.dd_values(page, region) == ["", "us", "eu", "in", "sg"]
+    await lib.dd_set(page, region, "eu")
+    for _ in range(50):
+        if saved().get("elevenlabsRegion") == "eu":
+            break
+        await asyncio.sleep(0.1)
+    results[f"{t}: a region is saved"] = saved().get("elevenlabsRegion") == "eu"
+    results[f"{t}: ElevenLabs' models are the catalog's and never scribe_v1"] = await lib.dd_values(page, "section[aria-label='Text to speech'] [data-provider=elevenlabs] .dd-trigger[aria-label='Text to speech model']") == el["ttsModels"] and "scribe_v1" not in el["sttModels"]
+    await page.shot(f"tts-elevenlabs-{theme}-{w}")
 
 
 # The voice socket the page opens (`/live`), driven by the test: `window.__emit_live(event)` is what the daemon would send; what the page sends is in `window.__sent`.
