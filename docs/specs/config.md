@@ -443,6 +443,7 @@ Settings section `coders`, typed like the others:
 | `coders.claudeBinary`, `coders.agyBinary`, `coders.opencodeBinary`, `coders.codexBinary` | empty (the name on `PATH`) or an absolute path (else 400, and refused on load); `codexBinary` from S36 |
 | `coders.worktree` | boolean (S38; default true): an `edit` run in a project that is the root of a git repository with a commit works in its own worktree (`coders.md` section 8.1) |
 | `coders.notifyDesktop`, `coders.notifyTelegram` | boolean (S38; default true and false): the channels of the notice at a run's end (`coders.md` section 8.4) |
+| `coders.maxWorktrees` | 1..50 (security review 2026-12-18; default 10): a project with this many coder worktrees gets no new one, the call is an error that says how to list and remove them (`coders.md` section 8.1); else 400, and refused on load |
 | `coders.notifyAfterMin` | 0..120 (S38; default 2): a run that ended `done` is noticed after at least this many minutes, 0 always; a failure always; else 400, and refused on load |
 
 Every `coders.*` key is protected in the `settings` tool (`settings_tool/keys.rs`). There is no key

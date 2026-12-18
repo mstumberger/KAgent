@@ -305,7 +305,8 @@ type CoderRunView = { id: string; parent: string; title: string; profile: string
 type CoderReview = { tool: string; profile: string; project: string; branch: string | null; worktree: string | null; base: string | null;
   edited: string[]; commits: { sha: string; subject: string }[]; commitCount: number;
   changed: { path: string; added: number | null; removed: number | null }[]; changedCount: number;
-  status: string; stat: string; diff: { project: string; from: string; to?: string } | null; dirtyProject: boolean };
+  status: string; stat: string; diff: { project: string; from: string; to?: string } | null; dirtyProject: boolean;
+  linesAdded: number; linesRemoved: number; removed: boolean; worktreeBytes: number | null; notes: string[] };
   // coders.md section 8.3: every name and subject is the run's data, shown as text.
 ```
 

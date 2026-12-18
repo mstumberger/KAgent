@@ -59,7 +59,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Agent capabilities | `skills` | Skills | `skills.md` section 9 | S20 |
 | Agent capabilities | `memory` | Memory | `memory.md` section 7 | S25 |
 | Agent capabilities | `agents` | Subagents | Profiles and concurrency (`agents.md`); the worker model with the model chooser and the line "Empty: a subagent runs on the model of its conversation.", and the minutes after which a silent subagent is reported (`agents.md` section 2a, T8) | S31 |
-| Agent capabilities | `coders` | Coding agents | Each tool with its state, the shipped profiles, the time limit (`coders.md` section 5); from S38 the card Worktrees and notices | S35 |
+| Agent capabilities | `coders` | Coding agents | Each tool with its state, the shipped profiles, the time limit (`coders.md` section 5); from S38 the card Worktrees and notices (with the cap `maxWorktrees`) | S35 |
 | Agent capabilities | `workflows` | Workflows | `workflows.md` section 12: the definitions (shipped and own) with a detail and the steps, Duplicate, the step form for own ones (worker, model, review rounds, approval), Delete, and the Schedule card with the last runs | W6 |
 | Agent capabilities | `tools` | Tools and permissions | Permission mode, the allowed commands of the shell tool (`allow-list.md` section 8), always-allow rules of the other tools, per-tool overrides, tool groups for chat and for MCP, the contracts table (today's Tools view) | S19 |
 | Agent capabilities | `tasks` | Automations | The defaults of `settings.tasks`: approval policy, delivery, time limit (`timeoutMin`), runs at once (`maxConcurrent`) | v0.0.2 |

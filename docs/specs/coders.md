@@ -667,6 +667,17 @@ module (`workflows.md` sections 13.6 to 13.8): the same place, the same git func
   error and no child is made ("the project is not a git repository: worktrees need one ..."; W5's words). **`worktree: false`** works
   in the folder as before. On a `plan` or `research` run the parameter changes nothing (it writes nothing); with `resume`, `true` is
   an error ("a resumed conversation works in its own folder").
+- **Asked for by name** (security review 2026-12-18): `worktree: false` on an edit run while `coders.worktree` is on is the model
+  turning the owner's protection off. The card says "in your own checkout, no worktree" and the rule key is
+  `coder_run in-place <profile> <project>` instead of `coder_run <profile> <project>`: an "Always" given for the ordinary key is a prefix
+  of the ordinary key only, so it does not cover this call, and it asks. With the setting off, or on a plan, research or resumed run,
+  nothing changes (the run is in the folder either way).
+- **A repository that runs programs on checkout** (8.2, filters): with the setting (no `worktree` on the call) the run works in the
+  folder as before and its review says why ("no worktree: ..."); with `worktree: true` the call is an error.
+- **A cap**: `coders.maxWorktrees` (1..50, default 10). A project that already has that many coder worktrees (8.2's list) gets no new
+  one: the call is an error, with or without `worktree: true`, and says how to list them (`coder_sessions {action: worktrees}`), how to
+  remove one (`git worktree remove <folder>`, the owner's) and that the cap is a setting. Falling back to the owner's checkout here
+  would be the surprise the worktree exists to avoid.
 - A workflow's coder worker, the desk's plan run and the session review start their runs with no worktree of this section: a workflow
   task has its own (W5), the others only read.
 
@@ -674,13 +685,25 @@ module (`workflows.md` sections 13.6 to 13.8): the same place, the same git func
 
 - **Place**: `<project>/.kagent/worktrees/coder-<tag>` on the new branch `kagent/coder/<tag>`, `<tag>` 8 lowercase hex characters drawn
   at random by KAgent (`workflow/coder_tree.rs`). A tag whose branch or folder exists already is never reused: another is drawn, and
-  after 3 tries the call fails. `.kagent/` goes into the repository's `info/exclude` as for W5; `.gitignore` is never edited.
+  after 3 tries the call fails. `.kagent/` goes into the repository's `info/exclude` as for W5 (appended, never rewritten; a symlinked
+  `info/exclude` is refused); `.gitignore` is never edited.
+- **The folder stays in the project**: `<project>/.kagent` or `.kagent/worktrees` that is a symlink is refused, and so is a
+  `.kagent/worktrees` whose real path is not under the project's real path (W5's tasks the same). The call is an error that names it.
+- **No program of the repository runs** (filters): before a worktree is made KAgent reads `config --get-regexp
+  '^filter\..*\.(clean|smudge|process)$'` (read only, the one form beside the merge drivers). A filter other than Git LFS's
+  (`filter.lfs.*` whose command starts with `git-lfs `) means `worktree add` (smudge) and the end commit's `add` (clean) would run a
+  program the repository names: no worktree (8.1). With LFS, `worktree add` runs with `GIT_LFS_SKIP_SMUDGE=1`: the run's files of LFS
+  are pointers, and the review says so. W5's tasks are refused the same way.
+- **No background maintenance**: every git call of KAgent carries `-c gc.auto=0 -c maintenance.auto=false`, so the end commit never
+  starts a detached `git gc` in the owner's repository.
 - **Base**: the commit the project's HEAD is at when the run starts (`git rev-parse HEAD`), the branch made with
   `worktree add -b <branch> -- <path> <sha>`. Uncommitted changes of the project stay where they are and are not in the run's tree; the
   result says so ("the project had uncommitted changes: the run started without them").
-- **The owner's checkout is only read**: `rev-parse`, `status`, `check-ignore`, `worktree add` (which makes the new folder and the new
-  branch and touches neither HEAD, the index nor the working tree of the checkout). KAgent never switches, resets, stashes, cleans,
-  merges, rebases or pushes. A test compares HEAD, the index file, `git status` and every file of the checkout outside `.kagent/` (where the worktrees live,
+- **The owner's checkout is only read** by KAgent's own git calls: `rev-parse`, `status`, `check-ignore`, `worktree add` (which makes the
+  new folder and the new branch and touches neither HEAD, the index nor the working tree of the checkout). KAgent never switches, resets,
+  stashes, cleans, merges, rebases or pushes. **The coder itself is not held to this**: a worktree shares the repository's git folder,
+  so the tool can still run git there (change the config, stash, move a branch with `branch -f`, delete a branch) as any program the
+  owner starts. This is why a coder run is approved on a card (section 4) and why an edit profile is not a read-only one. A test compares HEAD, the index file, `git status` and every file of the checkout outside `.kagent/` (where the worktrees live,
   ignored through `info/exclude`) before and after a run.
 - **The run's folder** is the worktree: the session's `project`, the process's working folder, the third line of the report. `coder`
   keeps the project as `project` and adds `worktree`, `branch` and `base`.
@@ -688,8 +711,12 @@ module (`workflows.md` sections 13.6 to 13.8): the same place, the same git func
   `add --all`, then `commit --no-verify` when something is staged, subject `KAgent: coder run <tag>` (no job text), the repository's
   identity or `KAgent <kagent@localhost>`, hooks and signing off (W5's commit). The job still tells the tool not to commit (section 3);
   a commit it makes anyway stays on the run's branch.
-- **Never removed by KAgent by itself**: the branch stays; the folder is removed only by W5's cleanup rules (13.7, never forced, never
-  with changes or commits that are not on the branch) when the owner asks. Taking the work over (a merge, a cherry-pick) is the owner's:
+- **Removed by KAgent only when empty**: at the end, a run whose end commit had nothing to commit and whose branch has no commit above
+  its base had no result: its worktree is removed through W5's cleanup (13.7, never forced, never with changes or untracked files) and
+  then its branch, with `update-ref -d refs/heads/kagent/coder/<tag> <base>` (git deletes it only while it is still at the base; the
+  one delete form, nothing else). Any other worktree and branch stay; the folder is removed only by W5's cleanup rules when the owner
+  asks. The build output a run left in a kept worktree (ignored files: `target/`, `node_modules/`) is not removed either: the review
+  names its size (`worktreeBytes`, a walk of at most 200 000 entries and 2 s that follows no symlink; past that "not measured"). Taking the work over (a merge, a cherry-pick) is the owner's:
   KAgent does it only when he asks, as any change, through a card of the permission engine.
 - `coder_sessions {action: worktrees, project?}` lists the coder worktrees of a project (`git worktree list --porcelain`, only folders
   under `.kagent/worktrees/coder-*`): folder, branch, `clean` or `dirty` (`status --porcelain`), last activity (the folder's last
@@ -708,16 +735,25 @@ When a run ends (not after Stop) the runner records `coder.review` (config.md se
 - `status` (`status --short`) and `stat` (`diff --stat`), each at most 4000 characters; without a worktree they are the project's;
 - `diff`: `{project, from, to}` for `POST /api/diff` (`diff.md` section 4): with a worktree `from` = the base, `to` = the branch; without
   one `from` = `HEAD` and no `to` (the working tree); null when the folder is not a git repository;
-- `dirtyProject`: the project had uncommitted changes when the worktree was made.
+- `dirtyProject`: the project had uncommitted changes when the worktree was made;
+- `linesAdded` and `linesRemoved`: the totals over every changed file (not only the 200 listed);
+- `removed`: the worktree and its branch were removed because the run left nothing (8.2); then `diff` is null;
+- `worktreeBytes`: the size of the kept worktree folder, null when not measured;
+- `notes`: KAgent's sentences about the run's tree ("no worktree: ...", "files of Git LFS are pointers in this worktree",
+  "the build output in the worktree is not removed (N MB)").
 
 `GET /api/coders/:id/review` returns it (404 for a session that is not a coder run, or one with no review yet). In the report to the
 parent it is a few lines after the third line: `review: branch <b> from <short base>, N commits, M files changed (+a -r)`, the files
-as quoted names with their counts (at most 20), and "Nothing was merged or pushed: taking it over is the owner's decision." The header
+as quoted names with their counts (at most 20, each cut to 100 characters, on lines that start with `| ` as a worker's lines in
+`workflows.md` section 13.8), KAgent's notes, and "Nothing was merged or pushed: taking it over is the owner's decision." The counts
+and the totals are `changedCount`, `linesAdded` and `linesRemoved`, never the length of the cut list. The header
 of the ended session shows it as the review block: branch, worktree, base, the commits, the changed files with their counts, "Show the
 diff" (the diff view of `diff.md` over `POST /api/diff`), and the buttons of S37.
 
 **Untrusted data (security work)**: file names, commit subjects and branch names come from the run (a coder can commit and name files
-as it likes): they are shown as text (React escapes them, never `dangerouslySetInnerHTML`), stripped of control characters and cut,
+as it likes): they are shown as text (React escapes them, never `dangerouslySetInnerHTML`), stripped of control characters and of the
+characters that reorder or hide text (U+200B to U+200F, U+202A to U+202E, U+2066 to U+2069, U+FEFF, U+061C), a line break inside a
+name shown as `\n` (never cut there, so `README.md\nx` does not pass for `README.md`), and cut,
 quoted in the report as data, never run and never read as instructions. A branch or a path never reaches git from the run's output:
 KAgent's git calls take only the names it made (8.2) and ids it read with `rev-parse`; `/api/diff` validates refs (`gitref.rs`: no
 leading `-`, no `..`).
@@ -736,6 +772,18 @@ leading `-`, no `..`).
   `done`, `failed`, `timed out` or `stopped at its usage limit`. The job title and the folder name lose control characters and `<`, `>`
   and `&` (the desktop and Telegram read markup), cut to 80 characters.
 - The parent is told as before; a run nobody watches is still noticed.
+- **After the end, not before**: the notice is sent after the run's end is recorded (`coder_ended`), from the status the run really
+  ended with. A Stop that lands while KAgent commits and reads the review ends the run as stopped, and no notice goes.
+- **Failures together**: the first failure in a conversation is noticed at once; more failures of runs of the same conversation within
+  the next minute make one more notice when that minute ends ("2 more coder runs failed", body "<folder>, within a minute"), not one
+  each. A run whose parent is a scheduled task (origin `task`) is not noticed here: the task delivers its own result (section 9).
+- `notify-send` gets `--` before the title and the body, so a title that starts with `-` is text, not an option.
+
+### 8.5 After a restart
+
+A run that a daemon before this one left (section 2, recovery) with a worktree: KAgent makes its end commit and reads its review as at a
+normal end (off the async threads), records `coder.review`, and the message to the parent names the work: the review's lines (8.3), at
+least the branch and the folder. The worktree is never removed at a restart.
 
 ## 9. Automation (S39)
 

@@ -572,8 +572,12 @@ locked. The command is `worktree remove` **without** `--force`. Each refusal is 
 - **Hooks of the project's repository are not run** by KAgent's own calls: `-c core.hooksPath=/dev/null`, `--no-verify` on commit, and
   `-c commit.gpgsign=false`; `core.fsmonitor=false`, `core.quotepath=false`, `--no-pager`, `--no-ext-diff`, `--no-textconv`,
   `GIT_OPTIONAL_LOCKS=0`; the environment's `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` and `GIT_CONFIG*` are removed.
-  **Not avoidable**: a repository's own `filter.<name>.clean|smudge` drivers run on `add` and on checkout (an attribute decides, not a flag
-  of ours), and a worker's own commits (a coding agent runs git itself) run the project's hooks as the worker's tool decides.
+  `-c gc.auto=0 -c maintenance.auto=false` on every call (no detached `git gc` in the owner's repository). A repository's own
+  `filter.<name>.clean|smudge|process` drivers would run on `add` and on checkout (an attribute decides, not a flag of ours): the
+  configuration is read first (`config --get-regexp '^filter\..*\.(clean|smudge|process)$'`, read only) and a filter other than Git
+  LFS's refuses the worktree; with LFS, `worktree add` runs with `GIT_LFS_SKIP_SMUDGE=1` (pointers, no download). A `.kagent` or
+  `.kagent/worktrees` that is a symlink, or whose real path leaves the project, is refused. **Not avoidable**: a worker's own git
+  calls and commits (a coding agent runs git itself) run the project's hooks and filters as the worker's tool decides.
 - The git calls count in the spawn counter (`footprint::note_spawn("git")`) and run on blocking threads with a timeout of 120 s.
 - **Text from a worker** (its report, the commit subjects it made, a file name) reaches the owner and the Brain only as data: the page
   shows it as text (React escapes it, never `dangerouslySetInnerHTML`), the report's worker-written parts are on lines that start
