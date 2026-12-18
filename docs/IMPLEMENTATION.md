@@ -6647,3 +6647,17 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - The record of a run is removed after the end commit and the review, not before.
 - `conflict_tests`: the slow fake git blocks until killed (`exec sleep 3600`) and the pass limit is an hour, so the outcome can only
   come from the call limit; no stopwatch assertion (it failed once under load).
+
+### 2026-12-18 - S38 after the third review
+
+- The guard no longer reads `core.bare` and `core.worktree`: a plain `config --get` shows the shared value from every linked worktree,
+  while git applies it to the main worktree only. It asks git: `rev-parse --is-bare-repository` must not be true, and the real path of
+  `rev-parse --show-toplevel` must be the folder git finds from the folder of the call (itself or the nearest folder above it with a
+  `.git`). That works for a subfolder of a project too, and refuses a `core.worktree` planted in a worktree's `config.worktree`.
+- gitsafe accepts a submodule's checkout: its `.git` names a folder under `<A>/.git/modules/` of a folder `A` above it, with no
+  `commondir`, whose `core.worktree` names the checkout back. Anything else stays refused (security work, marked for review).
+- A guard refusal in W5's write-set check fails the round ("the diff check of the round did not run"): the round is neither accepted
+  nor committed, and a worker cannot fix a planted filter by another round.
+- `in_repo` is three-way; `Record.ended` is set when a run ends, so a stop during the end commit is told as "ended while KAgent was
+  stopping".
+- A partial clone is detected by `extensions.partialclone` or git's "promisor remote" words after `worktree add` fails; the flags stay.

@@ -263,7 +263,10 @@ JSON is kept as plain text for the log (the stderr tail and the plain output of 
   on)`; the parent gets a stored message (no turn) whose first two lines are those of a
   failed report and whose third line is the same sentence in brackets; `N` is the time
   from the start of the run to the start of this daemon, at most the timeout. Then the
-  record is deleted. A run never goes on unseen.
+  record is deleted. A run never goes on unseen. A run whose record says it had ended (KAgent
+  marks it when the run ends, before its end commit and review) is not "interrupted": the
+  child gets `(ended while KAgent was stopping)` and the parent's first line is `[Agent
+  "<title>" ended while KAgent was stopping]`, followed by where its work is (8.5).
 - **A coder child runs no KAgent turn.** Its session is read-only (a message into it is
   409, as into any subagent's), it has no KAgent tools, and the hooks of S32 do not fire
   for its steps: they fire for the `coder_run` call, as for any tool call.
@@ -673,6 +676,8 @@ Every rule below that refuses or skips a git call exists for this; where a rule 
 - **`coders.worktree`** (boolean, default true) decides for a call that does not say: a run of an `edit` profile (not `plan`, not
   `research`, not a `resume`) in a project that is the root of a git repository with at least one commit gets its own worktree. A
   folder that is not a git repository at all: the run works in the folder as before (S35), and its result says so (`worktree: null`).
+  "Not a repository" is only git's own answer "not a git repository" (third review): any other failure of `rev-parse` (a git folder
+  KAgent does not accept, dubious ownership, the time limit) is an error with the wording below, never a run in place.
 - **Never a silent run in the owner's checkout** (second review 2026-12-18): in a folder that IS a git repository (or inside one),
   every reason a worktree cannot be made (not the root, no commit, a filter program, a symlinked folder, the cap, ...) is an error of
   the call, no child is made: "no worktree: <why>; call again with `worktree: false` to run in your own checkout". The second call
@@ -704,26 +709,38 @@ Every rule below that refuses or skips a git call exists for this; where a rule 
   `info/exclude` is refused); `.gitignore` is never edited.
 - **The folder stays in the project**: `<project>/.kagent` or `.kagent/worktrees` that is a symlink is refused, and so is a
   `.kagent/worktrees` whose real path is not under the project's real path (W5's tasks the same). After `worktree add` the new folder's
-  real path is checked again (the folders could be swapped between the check and the add): outside the project it is removed
+  real path is checked again against the project's real path joined with `.kagent/worktrees` (never by resolving that folder itself,
+  which a swapped symlink would resolve on both sides): outside the project it is removed
   (`worktree remove`, never forced) and the call is an error. The call is an error that names it.
 - **The guard before every call that can run a program** (filters; second review 2026-12-18): immediately before each git call that
   can run a filter in a worktree (`status`, `add`, `diff` of the working tree, `worktree add`, `worktree remove`, which runs a status
   itself), KAgent reads the configuration AS SEEN FROM THAT FOLDER (so a worktree's own `config.worktree` counts), read only:
   - `config --get-regexp '^(filter\..*\.(clean|smudge|process)|lfs\.extension\..*\.(clean|smudge))$'`: a filter is refused unless it is
-    exactly Git LFS's (`filter.lfs.clean` = `git-lfs clean -- %f`, `filter.lfs.smudge` = `git-lfs smudge -- %f`, `filter.lfs.process` =
-    `git-lfs filter-process`; git runs these values through a shell, so a prefix match would let `git-lfs clean -- %f; evil` through).
+    exactly Git LFS's (`filter.lfs.clean` = `git-lfs clean -- %f`, `filter.lfs.smudge` = `git-lfs smudge -- %f` or, after `git lfs
+    install --skip-smudge`, `git-lfs smudge --skip -- %f`, `filter.lfs.process` = `git-lfs filter-process` or `git-lfs filter-process
+    --skip`; git runs these values through a shell, so a prefix match would let `git-lfs clean -- %f; evil` through).
     Any LFS extension is refused;
   - `config --get-regexp '^includeif\.onbranch:'`: an include that switches on by branch would apply on the run's branch and not at the
     root where the first check ran: refused;
-  - `config --get core.worktree` (any value) and `config --get core.bare` (`true`): `add --all` would stage another folder (the owner's
-    home) into the run's branch: refused.
-  These are the only `config` reads beside `--get` and the merge drivers. On a refusal the step is skipped and the review, the list or
+  - what git does there, not a key (third review: a linked worktree of a bare clone shows `core.bare = true` and a submodule shows
+    `core.worktree`, and both are fine): `rev-parse --is-bare-repository` must not be `true`, and the real path of `rev-parse
+    --show-toplevel` must be the folder git finds from the folder of the call (itself or the nearest folder above it that holds
+    `.git`). A `core.worktree` planted in a worktree's `config.worktree` points elsewhere: `add --all` would stage another folder (the
+    owner's home) into the run's branch: refused.
+  These are the only `config` reads beside `--get` and the merge drivers. The guard also stands before the working-tree calls of W5
+  and of the views: the write-set check's `status` (a refusal fails the round: "the diff check of the round did not run: not read:
+  ..."), the task's diff route and every working-tree diff of the diff view (an error with the reason), the checks' `status` and the
+  reviewer's list of changed files (said in the reviewer's facts), the reviewer's `git diff HEAD` and a task's diff against its base
+  ("no git diff: not read: ..."), the self queue's bar (shows no status). A submodule's checkout is accepted as a git folder (its
+  `.git` names `<superproject>/.git/modules/...`, whose `core.worktree` names the checkout back). On a refusal the step is skipped and the review, the list or
   the cleanup says so ("not read: ..."); a worktree is not made (8.1: an error). With LFS, `worktree add` runs with
   `GIT_LFS_SKIP_SMUDGE=1`: the run's files of LFS are pointers, and the review says so. W5's tasks are refused the same way.
 - **No background maintenance, no fetch, no signature program**: every git call of KAgent carries `-c gc.auto=0 -c
   maintenance.auto=false` (no detached `git gc` in the owner's repository), `-c protocol.allow=never` and `GIT_NO_LAZY_FETCH=1` (no
-  transport is started for a missing object of a partial clone; no call of KAgent needs one), and `-c log.showSignature=false` with
-  `--no-show-signature` on `log` and `show` (no gpg or ssh program to check a signature).
+  transport is started for a missing object of a partial clone), and `-c log.showSignature=false` with
+  `--no-show-signature` on `log` and `show` (no gpg or ssh program to check a signature). A partial clone is the one case that would
+  need a transport: `worktree add` cannot check out blobs it lacks, and the call fails with "the project is a partial clone and KAgent
+  fetches nothing: fetch the missing objects first (git fetch), or call again with `worktree: false`".
 - **Base**: the commit the project's HEAD is at when the run starts (`git rev-parse HEAD`), the branch made with
   `worktree add -b <branch> -- <path> <sha>`. Uncommitted changes of the project stay where they are and are not in the run's tree; the
   result says so ("the project had uncommitted changes: the run started without them").
