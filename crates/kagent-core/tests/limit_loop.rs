@@ -1,0 +1,115 @@
+//! context.md section 5 in the loop, with the scripted model: a turn at its request limit. The script has the SHAPE of the session of
+//! #297 (invented, nothing copied): the model searches with a new argument at every request, never answers, ignores the limit's note
+//! and answers it with nothing and then with a line of narration. The owner still gets the daemon's account of the turn.
+
+mod common;
+use common::*;
+
+use std::sync::{Arc, Mutex};
+
+use kagent_core::agent::AgentConfig;
+use kagent_core::model::ModelResponse;
+use kagent_core::protocol::{AgentEvent, Message, Role, ToolCall, TurnStatus, Via};
+use serde_json::json;
+
+const LIMIT_ERROR: &str = "stopped after 8 model requests (max iterations)";
+
+/// One call of `name` with an argument no other call of the script has (no identical call, so context.md section 4.9 never fires).
+fn search(i: usize, name: &str) -> ModelResponse {
+    ModelResponse { tool_calls: vec![ToolCall { id: format!("c{i}"), name: name.into(), input: json!({"q": i}) }], ..Default::default() }
+}
+
+fn say(text: &str) -> ModelResponse {
+    ModelResponse { text: text.into(), ..Default::default() }
+}
+
+fn notes_of(request: &[Message]) -> Vec<&str> {
+    request.iter().filter(|m| m.via == Via::Note).map(|m| m.content.as_str()).collect()
+}
+
+/// How the turn ended, and the text it streamed to the screen.
+async fn finished(r: &mut Rig) -> (TurnStatus, Option<String>, String) {
+    let mut streamed = String::new();
+    loop {
+        match tokio::time::timeout(std::time::Duration::from_secs(30), r.events.recv()).await.expect("the turn ends").unwrap() {
+            AgentEvent::TextDelta { text, .. } => streamed.push_str(&text),
+            AgentEvent::TurnFinished { status, error, .. } => return (status, error, streamed),
+            _ => {}
+        }
+    }
+}
+
+async fn run(script: Vec<ModelResponse>) -> (Rig, TurnStatus, Option<String>, String) {
+    let mut cfg: AgentConfig = config();
+    cfg.max_iterations = 8;
+    let mut r = rig_with(ScriptedModel::new(script), Arc::new(Mutex::new(Spans::default())), cfg).await;
+    r.agent.set_todo(&r.session, vec![serde_json::from_value(json!({"content": "check the fix"})).unwrap(), serde_json::from_value(json!({"content": "run the tests"})).unwrap()]).await.unwrap();
+    let _ = r.agent.send(&r.session, "sup".into(), Default::default()).await.unwrap();
+    let (status, error, streamed) = finished(&mut r).await;
+    (r, status, error, streamed)
+}
+
+#[tokio::test]
+async fn a_turn_that_searches_to_the_limit_is_told_what_is_left_and_ends_with_the_daemons_account() {
+    // 8 requests of calls (one of a tool that does not exist, so it fails), then the last request: a call only (dropped), then words
+    // that only announce more work.
+    let mut script: Vec<ModelResponse> = (0..8).map(|i| search(i, if i == 2 { "probe_nope" } else { "probe_a" })).collect();
+    script.push(search(99, "probe_a"));
+    script.push(say("Let me continue. First, let me check one more file:"));
+    let (r, status, error, streamed) = run(script).await;
+
+    assert_eq!((status, error.as_deref()), (TurnStatus::Failed, Some(LIMIT_ERROR)), "the error keeps its words");
+    let requests = r.model.requests.lock().unwrap().clone();
+    let declared = r.model.declared.lock().unwrap().clone();
+    assert_eq!(requests.len(), 10, "8 requests, the last one, and its one retry");
+
+    // The requests-left note: once, before the 7th request (6 of 8 used).
+    let left: Vec<usize> = requests.iter().enumerate().filter(|(_, q)| notes_of(q).iter().any(|n| n.contains("model requests of this turn;"))).map(|(i, _)| i).collect();
+    assert_eq!(left.first(), Some(&6), "first told at the 7th request: {left:?}");
+    let note = notes_of(&requests[6]).into_iter().find(|n| n.contains("are left")).unwrap();
+    assert!(note.contains("You have used 6 of the 8 model requests of this turn; 2 are left, and the last one has no tools."), "{note}");
+    let stored = r.store.load_messages(&r.session).await.unwrap();
+    assert_eq!(stored.iter().filter(|m| m.via == Via::Note && m.content.contains("are left")).count(), 1, "stored once");
+
+    // The last request has no tools; its empty answer is asked again once, with why.
+    assert!(declared[8].is_empty() && declared[9].is_empty(), "no tools at the limit: {:?}", &declared[8..]);
+    assert!(notes_of(&requests[8]).iter().any(|n| n.contains("You reached the limit of 8 model requests")));
+    let again = notes_of(&requests[9]);
+    assert!(again.iter().any(|n| n.contains("That answer had no text (tool calls are off for this request; the call in it was not run). Write the answer in words now.")), "{again:?}");
+
+    // The model's words are kept and the daemon's account follows them in the same message (a subagent's report is the last answer):
+    // counts, failures, open items, no tool output. The screen gets the account as streamed text too.
+    let last = stored.last().unwrap();
+    assert_eq!(last.role, Role::Assistant);
+    let (words, account) = last.content.split_once("\n\n").unwrap();
+    assert_eq!(words, "Let me continue. First, let me check one more file:", "the model's answer is kept before the account");
+    assert!(account.starts_with("Stopped at the limit of 8 model requests of this turn, before the work was finished (this account is KAgent's, not the model's)."), "{account}");
+    assert!(account.contains("- Ran: probe_a 7 times, probe_nope once (1 failed)."), "{account}");
+    assert!(account.contains("- Still open: check the fix; run the tests."), "{account}");
+    assert!(!account.contains("no answer at the limit"), "the model answered: {account}");
+    assert!(account.contains("What was done is kept: a new message goes on from here"), "{account}");
+    assert!(!account.contains("probe_a done"), "a tool's output never becomes the assistant's words: {account}");
+    // The scripted model streams no words of its own (its deltas are the system text, empty here): the account is what was streamed.
+    assert!(streamed.ends_with(account), "the screen gets the account: {streamed}");
+}
+
+#[tokio::test]
+async fn empty_answers_at_the_limit_and_before_it_still_end_with_the_account() {
+    // An empty answer at the 2nd request uses the turn's ordinary retry; two empty answers at the limit use the limit's own.
+    let mut script: Vec<ModelResponse> = vec![search(0, "probe_a"), say(""), search(1, "probe_a")];
+    script.extend((2..8).map(|i| search(i, "probe_b")));
+    script.push(say(""));
+    script.push(say(""));
+    let (r, status, error, streamed) = run(script).await;
+
+    assert_eq!((status, error.as_deref()), (TurnStatus::Failed, Some(LIMIT_ERROR)), "the limit's error, never \"the model gave no answer\"");
+    assert_eq!(r.model.requests.lock().unwrap().len(), 11, "8 requests, one ordinary retry, the last one and its retry");
+    let again = notes_of(r.model.requests.lock().unwrap().last().unwrap()).join("\n");
+    assert!(again.contains("That answer had no text. Write the answer in words now."), "no call was dropped, so no word of one: {again}");
+    let stored = r.store.load_messages(&r.session).await.unwrap();
+    let account = &stored.last().unwrap().content;
+    assert!(account.contains("- Ran: probe_a 2 times, probe_b 6 times."), "{account}");
+    assert!(account.contains("- The model gave no answer at the limit."), "{account}");
+    assert_eq!(stored.last().unwrap().role, Role::Assistant);
+    assert!(streamed.ends_with(account.as_str()), "{streamed}");
+}

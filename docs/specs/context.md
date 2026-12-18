@@ -244,8 +244,9 @@ Switch: `compaction.repeatNote` (default on).
   it was not run). Write the answer in words now." (the part in brackets only when a call was dropped), and asks once more. This
   retry is the limit's own: an empty answer earlier in the turn does not use it up. A second empty answer is not the end of the
   turn with "the model gave no answer": the account below is the answer.
-- **The daemon's account ends a turn at the limit.** After the last request (with or without the model's words) the daemon adds
-  its own account as an assistant message of the turn, streamed like an answer, so the owner never sees only an error. It does not
+- **The daemon's account ends a turn at the limit.** After the last request the daemon adds its own account to the model's answer,
+  after a blank line, in the same stored message (a subagent's report is its last answer, so it holds both), or stores it as the
+  answer when the model gave none; it is streamed like an answer, so the owner never sees only an error. It does not
   depend on the model obeying the note (the session of #297: the model answered the note with "Let me continue ... let me check").
   Its text, from what the loop counted in this turn (tool names, counts and failures; never a tool's output, which is untrusted
   data and must not become the assistant's words) and the conversation's open todo items:
@@ -417,7 +418,8 @@ size, a path kept and a key removed, a near-duplicate note replaced, no second c
 skips a delivered report; `budget_calls` sets the limit; the last request at the limit has no tools and its answer is the child's
 report; at the limit of a chat turn (`tests/limit_loop.rs`, a scripted model that searches with a new argument every request and
 never answers) the requests-left note comes once at three quarters, an empty last answer with a dropped call is asked again once with
-the second note, the daemon's account (counts, failures, open items, no tool output) is the last message and the streamed text, and
+the second note, the daemon's account (counts, failures, open items, no tool output) follows the model's words in the last message and
+is streamed, and
 the error stays "stopped after N model requests (max iterations)"; two empty last answers, and an empty answer earlier in the turn,
 still end with the account and never with "the model gave no answer"; a job without a model gets the parent's choice; a running child that touched a file is a clash for its parent, and one
 that ended is not; the clash note comes once per path after its cooldown. kagentd: `GET /api/sessions/:id/context` (an estimate for

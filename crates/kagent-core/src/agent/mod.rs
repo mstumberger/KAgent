@@ -374,6 +374,8 @@ impl Agent {
         let mut turn_calls = 0usize;
         // The request after the limit has no tools and writes the answer (context.md section 5); its note is stored once.
         let mut wrapping = false;
+        // What ran, for the daemon's account at the limit; the limit's own retry of an empty answer; the requests-left note, once.
+        let (mut tally, mut wrap_retried, mut told_left) = (limit::Tally::new(config.max_iterations), false, false);
         // The spend guard (spend.md): who the turn spends for, and what this turn's answers to its card cover.
         let spend_ctx = self.spend_context(session_id, input.via).await;
         let mut turn_spend = spend::TurnSpend::default();
@@ -409,6 +411,10 @@ impl Agent {
                 if turn_spend.ending.is_none() {
                     self.push_messages(session_id, state, vec![limit::note(limit)]).await?;
                 }
+            }
+            if let Some(left) = limit::left_note(iteration, limit).filter(|_| !last && !told_left) {
+                told_left = true;
+                self.push_messages(session_id, state, vec![left]).await?;
             }
             // A budget of a workflow run (workflows.md section 17.3): asked before the request is built, outside the model. A refusal ends the
             // turn and the provider is never called; the permit stays until the answer is counted.
@@ -554,6 +560,7 @@ impl Agent {
             state.last_input_tokens.store(response.usage.input_tokens, std::sync::atomic::Ordering::Relaxed);
 
             // The last request offered no tools: a call in its answer is not run (context.md section 5).
+            let dropped = last && !response.tool_calls.is_empty();
             let offered = if last { Vec::new() } else { response.tool_calls };
             let calls: Vec<ToolCall> = offered
                 .into_iter()
@@ -567,7 +574,17 @@ impl Agent {
                 .collect();
             // Neither text nor a call: asked once more, then the turn fails with NO_ANSWER.
             if calls.is_empty() && response.text.trim().is_empty() && !cancel.is_cancelled() {
-                tracing::warn!(session_id, turn_id, retry = !asked_again, "the model gave no answer");
+                tracing::warn!(session_id, turn_id, retry = !(asked_again || last && wrap_retried), "the model gave no answer");
+                // At the limit the retry is the limit's own, with why; a second empty answer ends with the account (context.md section 5).
+                if last && turn_spend.ending.is_none() {
+                    if wrap_retried {
+                        return Err(self.limit_end((session_id, turn_id), state, input.via, None, &tally, &text).await);
+                    }
+                    wrap_retried = true;
+                    self.push_messages(session_id, state, vec![limit::empty_note(dropped)]).await?;
+                    iteration -= 1;
+                    continue;
+                }
                 anyhow::ensure!(!asked_again, NO_ANSWER);
                 asked_again = true;
                 iteration -= 1;
@@ -578,6 +595,10 @@ impl Agent {
             }
             let mut assistant = Message::assistant(response.text, calls.clone()).with_via(input.via);
             assistant.provider_state = response.provider_state;
+            // The answer at the limit is stored with the daemon's account (context.md section 5).
+            if last && turn_spend.ending.is_none() {
+                return Err(self.limit_end((session_id, turn_id), state, input.via, Some(assistant), &tally, &text).await);
+            }
             self.push_messages(session_id, state, vec![assistant]).await?;
 
             if calls.is_empty() {
@@ -593,6 +614,7 @@ impl Agent {
             if let Some((recorder, _, _)) = recording.as_ref() {
                 self.record_results(recorder, session_id, &calls, &results);
             }
+            tally.add(&results);
             self.push_messages(session_id, state, results).await?;
             turn_calls += calls.len();
             self.notes.count_calls(session_id, &calls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());

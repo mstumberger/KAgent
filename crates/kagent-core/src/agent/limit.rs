@@ -1,9 +1,20 @@
-//! The end of a turn at its request limit (context.md section 5): the loop stores a note and makes one more request with no
-//! tools, so the turn ends with an answer that says where the work stands; then it fails with the limit's error. A subagent's
-//! report is that answer.
+//! The end of a turn at its request limit (context.md section 5): the model is told what is left at three quarters of the limit; at
+//! the limit the loop stores a note and makes one more request with no tools, asks once more with why when that answer is empty, and
+//! then adds the daemon's own account of the turn (what ran, what failed, what is open) to the answer, so the owner never gets only
+//! an error; the turn then fails with the limit's error. A subagent's report is the model's answer with that account.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use super::notes::HEADER;
-use crate::protocol::{Message, Via};
+use super::state::SessionState;
+use super::Agent;
+use crate::protocol::{AgentEvent, Message, Role, Via};
+
+/// The smallest limit that gets the requests-left note: a job of a few requests knows its limit from its block.
+const LEFT_FROM: usize = 8;
+/// The open todo items the account names.
+const OPEN_SHOWN: usize = 5;
 
 /// The note before the last request.
 pub(super) fn note(limit: usize) -> Message {
@@ -13,9 +24,98 @@ pub(super) fn note(limit: usize) -> Message {
     .with_via(Via::Note)
 }
 
+/// The note before request `iteration` (counted from 1) when three quarters of the limit are used: once a turn.
+pub(super) fn left_note(iteration: usize, limit: usize) -> Option<Message> {
+    let used = limit * 3 / 4;
+    (limit >= LEFT_FROM && iteration == used + 1).then(|| {
+        Message::user(format!(
+            "{HEADER}\n- You have used {used} of the {limit} model requests of this turn; {} are left, and the last one has no tools. If the work will not be finished in them, stop looking further: finish the step you are on, then answer with what you found, what is not done and what is needed next.",
+            limit - used
+        ))
+        .with_via(Via::Note)
+    })
+}
+
+/// The note before the one retry of an empty answer at the limit; `dropped`: the answer held a tool call, which was not run.
+pub(super) fn empty_note(dropped: bool) -> Message {
+    let why = if dropped { " (tool calls are off for this request; the call in it was not run)" } else { "" };
+    Message::user(format!("{HEADER}\n- That answer had no text{why}. Write the answer in words now.")).with_via(Via::Note)
+}
+
 /// How the turn ends after the last request.
 pub(super) fn error(limit: usize) -> anyhow::Error {
     anyhow::anyhow!("stopped after {limit} model requests (max iterations)")
+}
+
+/// What ran in this turn against its limit: per tool, the calls and the failures. Names and counts only: a tool's output is
+/// untrusted data and never becomes the assistant's words.
+pub(super) struct Tally {
+    limit: usize,
+    ran: BTreeMap<String, (usize, usize)>,
+}
+
+impl Tally {
+    pub(super) fn new(limit: usize) -> Self {
+        Self { limit, ran: BTreeMap::new() }
+    }
+
+    pub(super) fn add(&mut self, results: &[Message]) {
+        for r in results.iter().filter(|m| m.role == Role::Tool) {
+            let entry = self.ran.entry(r.tool_name.clone().unwrap_or_default()).or_default();
+            entry.0 += 1;
+            entry.1 += usize::from(r.is_error);
+        }
+    }
+}
+
+/// The daemon's account of a turn stopped at its limit (context.md section 5).
+pub(super) fn account(tally: &Tally, open: &[String], answered: bool) -> String {
+    let limit = tally.limit;
+    let ran: Vec<String> = tally
+        .ran
+        .iter()
+        .map(|(name, &(n, failed))| {
+            let times = if n == 1 { "once".to_string() } else { format!("{n} times") };
+            let failed = if failed > 0 { format!(" ({failed} failed)") } else { String::new() };
+            format!("{name} {times}{failed}")
+        })
+        .collect();
+    let mut out = format!("Stopped at the limit of {limit} model requests of this turn, before the work was finished (this account is KAgent's, not the model's).\n");
+    out.push_str(&if ran.is_empty() { "- Ran: no tool calls.\n".to_string() } else { format!("- Ran: {}.\n", ran.join(", ")) });
+    if !open.is_empty() {
+        let more = if open.len() > OPEN_SHOWN { format!(" and {} more", open.len() - OPEN_SHOWN) } else { String::new() };
+        out.push_str(&format!("- Still open: {}{more}.\n", open.iter().take(OPEN_SHOWN).map(String::as_str).collect::<Vec<_>>().join("; ")));
+    }
+    if !answered {
+        out.push_str("- The model gave no answer at the limit.\n");
+    }
+    out.push_str("What was done is kept: a new message goes on from here; a narrower request or another model may finish sooner.");
+    out
+}
+
+impl Agent {
+    /// The turn stopped at its limit: the account is added to the model's answer at the limit (one message, so a subagent's report,
+    /// its last answer, holds both), or is the answer when there was none; it is stored and streamed, and the limit's error is returned.
+    pub(super) async fn limit_end(&self, ids: (&str, &str), state: &SessionState, via: Via, answer: Option<Message>, tally: &Tally, cell: &Arc<Mutex<String>>) -> anyhow::Error {
+        let (session_id, turn_id) = ids;
+        let open: Vec<String> = state.meta.lock().await.todo.iter().filter(|t| t.status != crate::todo::TodoStatus::Completed).map(|t| t.content.clone()).collect();
+        let text = account(tally, &open, answer.is_some());
+        let message = match answer {
+            Some(mut m) => {
+                m.content = format!("{}\n\n{text}", m.content.trim_end());
+                m
+            }
+            None => Message::assistant(text.clone(), vec![]).with_via(via),
+        };
+        if let Err(e) = self.push_messages(session_id, state, vec![message]).await {
+            tracing::warn!(session_id, "the account at the limit was not stored: {e:#}");
+        }
+        // The model's words, if any, are already in the cell and on the screen: the account follows them after a blank line.
+        let delta = if cell.lock().unwrap().is_empty() { text } else { format!("\n\n{text}") };
+        cell.lock().unwrap().push_str(&delta);
+        let _ = self.events.send(AgentEvent::TextDelta { session_id: session_id.into(), turn_id: turn_id.into(), text: delta });
+        error(tally.limit)
+    }
 }
 
 #[cfg(test)]
@@ -28,5 +128,29 @@ mod tests {
         assert_eq!((n.via, n.is_user_turn()), (Via::Note, false), "a note never starts a turn");
         assert!(n.content.starts_with(HEADER) && n.content.contains("limit of 25 model requests") && n.content.contains("Make no more tool calls"), "{}", n.content);
         assert_eq!(error(25).to_string(), "stopped after 25 model requests (max iterations)");
+    }
+
+    #[test]
+    fn the_requests_left_note_comes_once_at_three_quarters_and_not_for_a_small_limit() {
+        let at: Vec<usize> = (1..=41).filter(|&i| left_note(i, 40).is_some()).collect();
+        assert_eq!(at, [31], "before the 31st request: 30 of 40 used");
+        assert!(left_note(31, 40).unwrap().content.contains("You have used 30 of the 40 model requests of this turn; 10 are left"));
+        assert!((1..=8).all(|i| left_note(i, 7).is_none()), "a limit under 8 gets none");
+        assert_eq!((1..=9).filter(|&i| left_note(i, 8).is_some()).collect::<Vec<_>>(), [7]);
+    }
+
+    #[test]
+    fn the_account_names_counts_failures_and_open_items_and_says_when_there_was_no_answer() {
+        let result = |name: &str, err: bool| Message::tool_result(&crate::protocol::ToolCall { id: "id".into(), name: name.into(), input: serde_json::json!({}) }, "output that must not show", err);
+        let mut t = Tally::new(40);
+        t.add(&[result("shell", false), result("shell", true), result("todo_write", false)]);
+        t.add(&[Message::assistant("not a result", vec![])]);
+        let open: Vec<String> = (1..=7).map(|i| format!("item {i}")).collect();
+        let a = account(&t, &open, false);
+        assert!(a.contains("- Ran: shell 2 times (1 failed), todo_write once.\n"), "{a}");
+        assert!(a.contains("- Still open: item 1; item 2; item 3; item 4; item 5 and 2 more.\n"), "{a}");
+        assert!(a.contains("- The model gave no answer at the limit.\n") && !a.contains("must not show"), "{a}");
+        let b = account(&Tally::new(40), &[], true);
+        assert_eq!(b, "Stopped at the limit of 40 model requests of this turn, before the work was finished (this account is KAgent's, not the model's).\n- Ran: no tool calls.\nWhat was done is kept: a new message goes on from here; a narrower request or another model may finish sooner.");
     }
 }
