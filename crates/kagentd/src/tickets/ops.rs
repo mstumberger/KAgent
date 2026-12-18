@@ -295,6 +295,7 @@ impl Tickets {
             notes,
             history,
             out_of_line: Vec::new(),
+            jira: None,
             created_at: now,
             updated_at: now,
         };

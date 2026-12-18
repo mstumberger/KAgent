@@ -111,6 +111,7 @@ fn a_long_list_is_cut_and_says_so() {
         notes: vec![],
         history: vec![],
         out_of_line: vec![],
+        jira: None,
         created_at: chrono::Utc::now(),
         updated_at: chrono::Utc::now(),
     };

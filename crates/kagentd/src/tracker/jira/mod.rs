@@ -25,7 +25,7 @@ pub(crate) mod fake_fronts;
 #[cfg(test)]
 pub(crate) mod fake_http;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod tests_logbook;
 #[cfg(test)]

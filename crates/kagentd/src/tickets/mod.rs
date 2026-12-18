@@ -197,6 +197,9 @@ pub struct Ticket {
     /// Marks of changes in linked tickets that the owner has not aligned yet (section 12); left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub out_of_line: Vec<Mark>,
+    /// The ticket's Jira issue (tickets.md section 16.2): written by the owner's mirror routes only, never read from a body; left out while none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jira: Option<jira::record::Record>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -297,11 +300,13 @@ pub struct Tickets {
     self_queue: OnceLock<std::sync::Weak<crate::self_queue::SelfQueue>>,
     /// The one look at the files of the signals that may run (tickets.md section 15).
     files_look: std::sync::atomic::AtomicBool,
+    /// The tickets a Jira mirror request runs for now (tickets.md section 16.3 step 5).
+    jira_busy: jira::ops::Busy,
 }
 
 impl Tickets {
     pub fn new(dir: impl Into<PathBuf>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new(), self_queue: OnceLock::new(), files_look: std::sync::atomic::AtomicBool::new(false) })
+        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new(), self_queue: OnceLock::new(), files_look: std::sync::atomic::AtomicBool::new(false), jira_busy: Default::default() })
     }
 
     /// The agent whose sessions' folders and messages the tool reads.
