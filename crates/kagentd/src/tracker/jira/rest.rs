@@ -181,7 +181,11 @@ impl Backend for Rest {
 
     async fn get_issue(&self, key: &str) -> Result<IssueText, JiraError> {
         let key = key_ok(key)?;
-        shape::issue_text(&self.send(Method::GET, &format!("issue/{key}"), &[("fields", "summary,status,description".into())], None).await?)
+        let mut issue = shape::issue_text(&self.send(Method::GET, &format!("issue/{key}"), &[("fields", "summary,status,description,labels".into())], None).await?)?;
+        if self.kind == shape::Kind::Server {
+            issue.description = shape::unblock(&issue.description);
+        }
+        Ok(issue)
     }
 
     async fn create_issue(&self, issue: &NewIssue) -> Result<String, JiraError> {

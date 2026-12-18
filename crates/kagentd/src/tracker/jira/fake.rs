@@ -123,7 +123,8 @@ impl Model {
         let range = quoted("worklogDate >=").zip(quoted("worklogDate <="));
         let (summary, key) = (quoted("summary ~"), quoted("key ="));
         if let Some(label) = quoted("labels =") {
-            let mut out: Vec<&FIssue> = self.issues.iter().filter(|i| i.labels.contains(&label)).collect();
+            let project = quoted("project =").map(|p| format!("{p}-"));
+            let mut out: Vec<&FIssue> = self.issues.iter().filter(|i| i.labels.contains(&label) && project.as_ref().is_none_or(|p| i.key.starts_with(p.as_str()))).collect();
             out.sort_by(|a, b| a.key.cmp(&b.key));
             return out;
         }

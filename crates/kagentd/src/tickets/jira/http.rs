@@ -25,6 +25,7 @@ pub fn status_of(e: MirrorError) -> HttpError {
         MirrorError::Changed => conflict("changed", "the ticket or the mirror's setting changed since you looked; look again".into()),
         MirrorError::RemoteChanged => conflict("remote_changed", "the issue changed in Jira since you looked; look again".into()),
         MirrorError::SiteChanged => conflict("site_changed", "the Jira target is not the one you confirmed or the one this ticket was mirrored to".into()),
+        MirrorError::NotOurs(k) => conflict("not_ours", format!("{k} is not this ticket's issue: it does not carry the ticket's label, or it is of another project; nothing was sent")),
         MirrorError::Unsupported => conflict("unsupported", "this backend cannot: create or edit an issue (use REST)".into()),
         MirrorError::Jira(j) => crate::tracker::worklog::http::jira_error(j),
         MirrorError::Ticket(t) => t.into(),

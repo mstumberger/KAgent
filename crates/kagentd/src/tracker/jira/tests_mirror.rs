@@ -51,12 +51,47 @@ async fn rest_creates_one_issue_with_the_label_and_a_second_create_finds_it() {
         {
             let m = r.m.lock().unwrap();
             let i = m.issues.iter().find(|i| i.key == key).unwrap();
-            assert_eq!((i.title.as_str(), i.description.as_str(), i.labels.clone()), ("Fix the overlay focus", "It loses focus.\n\nDone when:\n- focus stays", vec!["kagent-ka-12-0a1b2c3d".to_string()]), "{}", r.name);
+            // Server gets the text inside one {noformat} block (its wiki markup is never rendered); Cloud gets text nodes.
+            let text = "It loses focus.\n\nDone when:\n- focus stays";
+            let sent = if r.name == "rest-server" { shape::plain_block(text) } else { text.to_string() };
+            assert_eq!((i.title.as_str(), i.description.as_str(), i.labels.clone()), ("Fix the overlay focus", sent.as_str(), vec!["kagent-ka-12-0a1b2c3d".to_string()]), "{}", r.name);
         }
         assert_eq!(mirror.create_once(&new_issue("kagent-ka-12-0a1b2c3d")).await, Ok(Made::Found(key.clone())), "{}: the label is found first", r.name);
         assert_eq!((issues(&r), creates(&r)), (3, 1), "{}: one issue, one create", r.name);
-        assert_eq!(mirror.read(&key).await.unwrap().summary, "Fix the overlay focus", "{}", r.name);
+        let back = mirror.read(&key).await.unwrap();
+        assert_eq!((back.summary.as_str(), back.description.as_str()), ("Fix the overlay focus", "It loses focus.\n\nDone when:\n- focus stays"), "{}: read back without its block", r.name);
+        assert_eq!(back.labels, ["kagent-ka-12-0a1b2c3d"], "{}", r.name);
     }
+}
+
+#[tokio::test]
+async fn an_issue_of_another_project_with_the_label_is_never_taken() {
+    for r in rigs(eu(), 100).await.into_iter().filter(|r| r.rest) {
+        let label = "kagent-ka-12-0a1b2c3d";
+        r.m.lock().unwrap().issues.push(super::fake::FIssue { key: "OT-5".into(), title: "Not ours".into(), assigned_me: false, description: String::new(), labels: vec![label.into()], status: "To Do".into() });
+        let mirror = Mirror::new(r.backend.clone());
+        assert_eq!(mirror.find_label("KA", label).await, Ok(None), "{}", r.name);
+        assert_eq!(mirror.find_label("OT", label).await, Ok(Some("OT-5".into())), "{}", r.name);
+        assert_eq!(mirror.create_once(&new_issue(label)).await, Ok(Made::Created("KA-301".into())), "{}", r.name);
+    }
+}
+
+#[test]
+fn server_gets_the_description_as_plain_text_that_cannot_close_its_block() {
+    let hostile = "[~admin] please look\n!http://x.example/p.png!\n[click|http://x.example]\n{noformat}\n{NoFormat:title=x}\nafter";
+    let i = NewIssue { description: hostile.into(), summary: "[~admin] title".into(), ..new_issue("kagent-ka-1-00000003") };
+    let body = shape::issue_body(shape::Kind::Server, &i);
+    let d = body["fields"]["description"].as_str().unwrap();
+    assert!(d.starts_with("{noformat}\n[~admin] please look\n!http://x.example/p.png!") && d.ends_with("after\n{noformat}"), "{d}");
+    assert_eq!(d.to_ascii_lowercase().matches("{noformat").count(), 2, "only the block's own two: {d}");
+    assert!(d.contains("{ noformat}\n{ NoFormat:title=x}"), "{d}");
+    assert_eq!(body["fields"]["summary"], "[~admin] title", "the summary is a plain field in Jira: sent as it is");
+    assert_eq!(shape::update_body(shape::Kind::Server, "s", hostile)["fields"]["description"].as_str(), Some(d), "an update the same");
+    assert_eq!(shape::unblock(d), hostile.replace("{noformat}", "{ noformat}").replace("{NoFormat", "{ NoFormat"));
+    // Cloud: an Atlassian document of text nodes only (no link, mention or media node).
+    let cloud = shape::issue_body(shape::Kind::Cloud, &i)["fields"]["description"].clone();
+    let types: Vec<String> = cloud["content"].as_array().unwrap().iter().flat_map(|p| p["content"].as_array().cloned().unwrap_or_default()).map(|n| n["type"].as_str().unwrap().to_string()).collect();
+    assert!(!types.is_empty() && types.iter().all(|t| t == "text") && !cloud.to_string().contains("\"marks\""), "{cloud}");
 }
 
 #[tokio::test]

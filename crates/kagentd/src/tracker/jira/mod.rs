@@ -94,6 +94,8 @@ pub struct IssueText {
     pub summary: String,
     pub status: String,
     pub description: String,
+    /// Its labels (at most [`LABELS_MAX`], each cut): the mirror checks that the issue carries the ticket's label before an update.
+    pub labels: Vec<String>,
 }
 
 /// What a new issue is made of (the ticket mirror and the contract tests only). `label` is the marker that finds it again.
@@ -109,6 +111,7 @@ pub struct NewIssue {
 pub const SUMMARY_MAX: usize = 300;
 pub const STATUS_MAX: usize = 60;
 pub const DESCRIPTION_MAX: usize = 4000;
+pub const LABELS_MAX: usize = 50;
 
 /// What the MCP and acli backends answer for an issue write: their tool and command names for it are not known (tickets.md 16.6).
 pub fn no_issue_writes() -> JiraError {

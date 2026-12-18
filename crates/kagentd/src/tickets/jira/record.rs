@@ -53,6 +53,14 @@ pub struct Preview {
     pub digest: String,
     /// Something that looked like a secret was taken out.
     pub removed: bool,
+    /// How many hidden characters (zero-width, bidi controls) were taken out: what is sent is what is shown.
+    pub hidden: usize,
+}
+
+/// A character that shows nothing or turns the text around: zero-width spaces and joiners, marks, bidi embeddings and isolates, the
+/// word joiner and its kin, the byte order mark (U+200B-200F, U+202A-202E, U+2060-2069, U+FEFF).
+pub fn hidden_char(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
 }
 
 /// The first 16 hex of the sha-256 of the parts, each followed by a zero byte.
@@ -81,14 +89,21 @@ pub fn description_of(t: &Ticket) -> String {
     out
 }
 
-/// What is sent for `t` under `cfg`: secrets taken out (`redact`: the daemon's token redactor; then `secrets::scrub`).
+/// What is sent for `t` under `cfg`: hidden characters taken out first (so a secret split by one is still found, and the digest is of
+/// what is shown), then secrets (`redact`: the daemon's token redactor; then `secrets::scrub`).
 pub fn preview(t: &Ticket, cfg: &JiraMirror, redact: &dyn Fn(&str) -> String) -> Preview {
+    let mut hidden = 0;
+    let mut visible = |s: &str| -> String {
+        let out: String = s.chars().filter(|c| !hidden_char(*c)).collect();
+        hidden += s.chars().count() - out.chars().count();
+        out
+    };
+    let (raw_summary, raw_description) = (visible(&t.title), visible(&description_of(t)));
     let clean = |s: &str| kagent_core::secrets::scrub(&redact(s));
-    let (raw_summary, raw_description) = (t.title.clone(), description_of(t));
     let (summary, description) = (clean(&raw_summary), clean(&raw_description));
     let removed = summary != raw_summary || description != raw_description;
     let digest = digest(&[&cfg.project, &cfg.issue_type, &summary, &description]);
-    Preview { summary, description, digest, removed }
+    Preview { summary, description, digest, removed, hidden }
 }
 
 /// The digest of an issue's summary and description as read from Jira (what the owner saw before an update).

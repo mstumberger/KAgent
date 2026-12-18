@@ -52,10 +52,13 @@ impl Mirror {
         self.backend.get_issue(&key_ok(key)?).await
     }
 
-    /// The key of the issue that carries `label`, when Jira has one (the first by key when there are several).
-    pub async fn find_label(&self, label: &str) -> Result<Option<String>, JiraError> {
-        let label = label_ok(label)?;
-        let mut found: Vec<String> = self.backend.search(&format!("labels = \"{label}\" ORDER BY key ASC"), 5).await?.into_iter().map(|i| i.key).collect();
+    /// The key of the issue of `project` that carries `label`, when Jira has one (the first by key when there are several). An issue of
+    /// another project with the label is never taken.
+    pub async fn find_label(&self, project: &str, label: &str) -> Result<Option<String>, JiraError> {
+        let (project, label) = (project_ok(project)?, label_ok(label)?);
+        let jql = format!("project = \"{project}\" AND labels = \"{label}\" ORDER BY key ASC");
+        let prefix = format!("{project}-");
+        let mut found: Vec<String> = self.backend.search(&jql, 5).await?.into_iter().map(|i| i.key).filter(|k| k.starts_with(&prefix)).collect();
         found.sort_by_key(|k| super::super::ticket::clean_key(k).and_then(|c| c.split_once('-').and_then(|(_, n)| n.parse::<u64>().ok())).unwrap_or(u64::MAX));
         Ok(found.into_iter().next())
     }
@@ -68,12 +71,12 @@ impl Mirror {
         if !self.writes() {
             return Err(super::no_issue_writes());
         }
-        if let Some(key) = self.find_label(&issue.label).await? {
+        if let Some(key) = self.find_label(&issue.project, &issue.label).await? {
             return Ok(Made::Found(key));
         }
         match self.backend.create_issue(issue).await {
             Ok(key) => Ok(Made::Created(key)),
-            Err(err) if may_have_written(&err) => match self.find_label(&issue.label).await {
+            Err(err) if may_have_written(&err) => match self.find_label(&issue.project, &issue.label).await {
                 Ok(Some(key)) => Ok(Made::Found(key)),
                 _ => Err(err),
             },

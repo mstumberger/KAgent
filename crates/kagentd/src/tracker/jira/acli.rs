@@ -128,7 +128,7 @@ impl Backend for Acli {
 
     async fn get_issue(&self, key: &str) -> Result<IssueText, JiraError> {
         let key = key_ok(key)?;
-        shape::issue_text(&self.json(strings(&["jira", "workitem", "view", &key, "--fields", "key,summary,status,description", "--json"])).await?)
+        shape::issue_text(&self.json(strings(&["jira", "workitem", "view", &key, "--fields", "key,summary,status,description,labels", "--json"])).await?)
     }
 
     /// acli's command for this is not known (tickets.md section 16.6): never guessed.

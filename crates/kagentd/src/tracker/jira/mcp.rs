@@ -149,7 +149,7 @@ impl Backend for McpJira {
     async fn get_issue(&self, key: &str) -> Result<IssueText, JiraError> {
         let key = key_ok(key)?;
         let cloud = self.cloud_id().await?;
-        shape::issue_text(&self.tool("getJiraIssue", json!({"cloudId": cloud, "issueIdOrKey": key, "fields": ["summary", "status", "description"]})).await?)
+        shape::issue_text(&self.tool("getJiraIssue", json!({"cloudId": cloud, "issueIdOrKey": key, "fields": ["summary", "status", "description", "labels"]})).await?)
     }
 
     /// The server's tool for this is not known (tickets.md section 16.6): never guessed.

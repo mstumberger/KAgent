@@ -8,6 +8,8 @@ export interface MirrorPreview {
   description: string;
   digest: string;
   removed: boolean;
+  /** How many hidden characters (zero-width, bidi controls) were taken out. */
+  hidden: number;
 }
 
 export interface MirrorView {
@@ -29,6 +31,8 @@ export interface RemoteIssue {
   status: string;
   description: string;
   digest: string;
+  /** Whether the issue carries the ticket's label and is of the configured project (an update is refused otherwise). */
+  ours?: boolean;
 }
 
 const base = (key: string) => `/api/tickets/${encodeURIComponent(key)}/jira`;

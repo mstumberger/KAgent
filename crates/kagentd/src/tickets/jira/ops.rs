@@ -15,7 +15,7 @@ use super::settings::JiraMirror;
 use crate::tickets::{By, Entry, Ticket, TicketError, Tickets};
 use crate::tracker::jira::config::JiraSection;
 use crate::tracker::jira::hub::Hub;
-use crate::tracker::jira::{JiraError, NewIssue};
+use crate::tracker::jira::{IssueText, JiraError, NewIssue};
 
 /// What a mirror route works with, read when the request came: the hub, the two settings, the token redactor and the audit log.
 pub struct Env {
@@ -53,6 +53,9 @@ pub enum MirrorError {
     Changed,
     RemoteChanged,
     SiteChanged,
+    /// The issue the ticket points at does not carry its label, or is of another project (a ticket file edited by hand, a project setting
+    /// changed): never written.
+    NotOurs(String),
     Unsupported,
     Jira(JiraError),
     Ticket(TicketError),
@@ -68,6 +71,12 @@ impl From<JiraError> for MirrorError {
     fn from(e: JiraError) -> Self {
         Self::Jira(e)
     }
+}
+
+/// Whether `issue` is the ticket's own: it carries the record's label, and it and the record are of the configured project.
+fn ours(issue: &IssueText, r: &Record, project: &str) -> bool {
+    let of_project = issue.key.split_once('-').is_some_and(|(p, _)| p == project);
+    issue.labels.iter().any(|l| *l == r.label) && of_project && r.project == project && Some(issue.key.as_str()) == r.mirrored_key()
 }
 
 /// The tickets a mirror request runs for now: a second request for one of them is `Busy`.
@@ -143,7 +152,8 @@ impl Tickets {
             return Err(MirrorError::SiteChanged);
         }
         let issue = env.hub.mirror(&env.jira).await?.read(r.mirrored_key().unwrap_or("")).await?;
-        Ok(json!({"key": issue.key, "summary": issue.summary, "status": issue.status, "description": issue.description, "digest": remote_digest(&issue.summary, &issue.description)}))
+        let ours = ours(&issue, r, &env.mirror.project);
+        Ok(json!({"key": issue.key, "summary": issue.summary, "status": issue.status, "description": issue.description, "digest": remote_digest(&issue.summary, &issue.description), "ours": ours}))
     }
 
     /// The checks both writes share (tickets.md section 16.3 steps 2 to 4): the ticket, the backend that can write, the site.
@@ -218,6 +228,10 @@ impl Tickets {
         }
         let issue_key = r.mirrored_key().unwrap_or("").to_string();
         let now = m.read(&issue_key).await?;
+        if !ours(&now, &r, &env.mirror.project) {
+            audit(env, "jira_update", key, Some(&issue_key), &site, "refused: not the ticket's issue");
+            return Err(MirrorError::NotOurs(issue_key));
+        }
         if remote_digest(&now.summary, &now.description) != req.remote_digest {
             return Err(MirrorError::RemoteChanged);
         }

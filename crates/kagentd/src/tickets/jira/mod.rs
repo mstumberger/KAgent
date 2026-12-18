@@ -8,3 +8,5 @@ pub mod settings;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ours;

@@ -120,6 +120,7 @@ export default function JiraMirror({ ticket: t }: { ticket: Ticket }) {
         <p className="tk-jira-remote" data-testid="jira-remote">
           In Jira: <strong data-testid="jira-remote-status">{shown.status || "no status"}</strong>, <span data-testid="jira-remote-summary">{shown.summary}</span>
           {shown.summary !== t.title && <span className="hint"> (the ticket says: {t.title})</span>}
+          {shown.ours === false && <span className="hint" data-testid="jira-not-ours"> This issue does not carry the ticket's label or is of another project: KAgent will not update it.</span>}
         </p>
       )}
       {error && <p className="tk-error" role="alert" data-testid="jira-error">{error}</p>}
@@ -138,6 +139,8 @@ export default function JiraMirror({ ticket: t }: { ticket: Ticket }) {
             {ask === "create" && <>, project <strong data-testid="jira-confirm-project">{open.project}</strong>, type <strong data-testid="jira-confirm-type">{open.issueType}</strong></>}.
           </p>
           {open.preview.removed && <p className="hint" data-testid="jira-removed">Secrets were taken out of the text.</p>}
+          {open.preview.hidden > 0 && <p className="hint" data-testid="jira-hidden">{open.preview.hidden} hidden {open.preview.hidden === 1 ? "character" : "characters"} removed.</p>}
+          <p className="hint" data-testid="jira-plain">Sent as plain text: nothing in it becomes a link, a mention or an image in Jira.</p>
           {ask === "create" ? (
             <>
               <span className="tk-by">Summary</span>

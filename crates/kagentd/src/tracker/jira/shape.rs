@@ -87,7 +87,29 @@ pub fn issue_text(v: &Value) -> Result<IssueText, JiraError> {
     }
     let summary = cut(text(&v["fields"]["summary"], "no summary")?, SUMMARY_MAX);
     let status = cut(v["fields"]["status"]["name"].as_str().unwrap_or("").to_string(), STATUS_MAX);
-    Ok(IssueText { key, summary, status, description: doc_text(&v["fields"]["description"], DESCRIPTION_MAX) })
+    let labels = v["fields"]["labels"].as_array().into_iter().flatten().filter_map(Value::as_str).take(super::LABELS_MAX).map(|l| cut(l.to_string(), 255)).collect();
+    Ok(IssueText { key, summary, status, description: doc_text(&v["fields"]["description"], DESCRIPTION_MAX), labels })
+}
+
+/// Server and Data Center render a description as wiki markup (`[~user]` notifies, `!http://x/p.png!` loads an image, `[t|http://x]`
+/// links), so the mirror sends it inside one `{noformat}` block: shown as it is, nothing in it is markup. A `{noformat` in the text gets a
+/// space after its brace so it cannot close the block. The summary is a plain field in Jira (never rendered as markup): sent as it is.
+pub fn plain_block(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut inner = String::with_capacity(text.len() + 16);
+    let mut at = 0;
+    while let Some(p) = lower[at..].find("{noformat") {
+        inner.push_str(&text[at..at + p + 1]);
+        inner.push(' ');
+        at += p + 1;
+    }
+    inner.push_str(&text[at..]);
+    format!("{{noformat}}\n{inner}\n{{noformat}}")
+}
+
+/// The text of a description the mirror sent to Server ([`plain_block`]), without its block; any other text as it is.
+pub fn unblock(text: &str) -> String {
+    text.strip_prefix("{noformat}\n").and_then(|r| r.strip_suffix("\n{noformat}")).map(str::to_string).unwrap_or_else(|| text.to_string())
 }
 
 /// The body of an issue's create (tickets.md section 16.6): Cloud takes the description as an Atlassian document, Server as text.
@@ -103,7 +125,7 @@ pub fn update_body(kind: Kind, summary: &str, text: &str) -> Value {
 fn description(kind: Kind, text: &str) -> Value {
     match kind {
         Kind::Cloud => adf(text),
-        Kind::Server => Value::String(text.to_string()),
+        Kind::Server => Value::String(plain_block(text)),
     }
 }
 

@@ -30,8 +30,8 @@ def reset_state(**kw):
 
 def preview():
     if STATE.get("changed"):
-        return {"summary": "Fix the overlay focus NOW", "description": "Other words.", "digest": "d2", "removed": False}
-    return {"summary": "Fix the overlay focus", "description": "It loses focus.\n\nDone when:\n- focus stays after a click", "digest": "d1", "removed": STATE.get("removed", False)}
+        return {"summary": "Fix the overlay focus NOW", "description": "Other words.", "digest": "d2", "removed": False, "hidden": 0}
+    return {"summary": "Fix the overlay focus", "description": "It loses focus.\n\nDone when:\n- focus stays after a click", "digest": "d1", "removed": STATE.get("removed", False), "hidden": STATE.get("hidden", 0)}
 
 
 def view():
@@ -189,6 +189,20 @@ async def checks(env, results, theme, w, h):
     await page.js(f"{q('jira-confirm-go')}?.click()")
     await asyncio.sleep(0.4)
     results[f"{t}: a change of the ticket while Update is open closes it and sends nothing"] = gone and not sends()
+
+    # Hidden characters taken out are counted; the text is said to go as plain text.
+    await open_ticket(env, theme, w, h, hidden=3)
+    await page.js(f"{q('jira-mirror')}.click()")
+    await page.until(f"!!{q('jira-confirm')}", "the confirmation")
+    results[f"{t}: the confirmation says how many hidden characters were removed and that it goes as plain text"] = await page.js(
+        f"{q('jira-hidden')}.innerText.startsWith('3 hidden characters removed') && {q('jira-plain')}.innerText.startsWith('Sent as plain text')")
+    await page.js(f"{q('jira-confirm-cancel')}.click()")
+    # An issue that is not the ticket's own (no label, another project): Refresh says KAgent will not update it.
+    await open_ticket(env, theme, w, h, record={"state": "mirrored", "label": "kagent-ka-1-0a1b2c3d", "site": SITE, "project": "KA", "key": "KA-301", "url": f"{SITE}/browse/KA-301", "at": "2026-12-18T10:00:00Z"})
+    STATE["remote"] = dict(STATE["remote"], ours=False)
+    await page.js(f"{q('jira-refresh')}.click()")
+    await page.until(f"!!{q('jira-remote')}", "the refreshed issue")
+    results[f"{t}: Refresh of an issue that is not the ticket's says KAgent will not update it"] = await page.js(f"!!{q('jira-not-ours')}") and not sends()
 
     # A record whose address is not http(s) is not a link.
     await open_ticket(env, theme, w, h, record={"state": "mirrored", "label": "kagent-ka-1-0a1b2c3d", "site": SITE, "project": "KA", "key": "KA-301", "url": "javascript:window.__pwned=3", "at": "2026-12-18T10:00:00Z"})
