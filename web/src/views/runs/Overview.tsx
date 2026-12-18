@@ -5,6 +5,7 @@ import type { Run } from "./api";
 import { runsApi, errorMessage } from "./api";
 import { activeStep, runWord, when } from "./model";
 import Stack from "./Stack";
+import Pushes from "./Pushes";
 import { ChecksCard } from "./Checks";
 import { UsageLine } from "./Usage";
 import { RunBudget } from "./Budget";
@@ -78,6 +79,7 @@ export default function Overview({ run, onError, onChanged, onOpen }: { run: Run
       )}
       <RunBudget run={run} />
       <Stack run={run} onError={onError} onChanged={onChanged} />
+      <Pushes run={run} onError={onError} onChanged={onChanged} />
       <JoinedBranch run={run} />
       <PinsCard run={run} onError={onError} onOpen={onOpen} />
       {run.report && (

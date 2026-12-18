@@ -17,7 +17,7 @@ use super::{catalog, http};
 use crate::server::HttpError;
 use crate::subagents::ProfileHub;
 
-struct NoModel;
+pub(super) struct NoModel;
 
 #[async_trait]
 impl ModelClient for NoModel {
@@ -223,7 +223,7 @@ pub(super) fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         over: Vec::new(),
         warned: Vec::new(),
         compare: None,
-        joined: None, self_branch: None, pins: None, worker_sandbox: None,
+        joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![],
         created_at: now,
         updated_at: now,
     }

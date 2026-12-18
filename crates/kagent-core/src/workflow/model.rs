@@ -699,6 +699,9 @@ pub struct Run {
     /// What the run's workers' commands run in (workflows.md section 29.8), written when a worker starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker_sandbox: Option<super::sandbox_worker::WorkerSandbox>,
+    /// The push step's entries, one per task branch (workflows.md section 30.8): the card, its state and what KAgent pushed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pushes: Vec<super::push_step::PushEntry>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

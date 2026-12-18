@@ -10,21 +10,21 @@ use super::super::worktree_tests::{owner_git, raw, repo};
 use super::*;
 use crate::gitsafe::push::Seam;
 
-const RUN: &str = "run_0a1b2c3d";
+pub(crate) const RUN: &str = "run_0a1b2c3d";
 
-struct Rig {
+pub(crate) struct Rig {
     _dir: tempfile::TempDir,
     _proj: tempfile::TempDir,
-    project: String,
-    remote: String,
-    home: std::path::PathBuf,
-    tree: String,
-    branch: String,
-    base: String,
+    pub project: String,
+    pub remote: String,
+    pub home: std::path::PathBuf,
+    pub tree: String,
+    pub branch: String,
+    pub base: String,
 }
 
 impl Rig {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let (proj, project) = repo();
         let dir = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
@@ -39,12 +39,12 @@ impl Rig {
         Rig { _dir: dir, _proj: proj, project, remote, home, tree, branch, base }
     }
 
-    fn seam(&self) -> Seam {
+    pub(crate) fn seam(&self) -> Seam {
         Seam { home: self.home.clone(), allow_file: true }
     }
 
     /// A round of work in the task's worktree, committed by KAgent: its sha.
-    fn round(&self, r: u32) -> String {
+    pub(crate) fn round(&self, r: u32) -> String {
         std::fs::write(Path::new(&self.tree).join(format!("f{r}.txt")), format!("round {r}\n")).unwrap();
         commit_round(&self.tree, RUN, 1, r).unwrap().unwrap()
     }
@@ -54,7 +54,7 @@ impl Rig {
     }
 
     /// The remote's tip of the pushed branch, if it exists.
-    fn remote_tip(&self) -> Option<String> {
+    pub(crate) fn remote_tip(&self) -> Option<String> {
         let o = owner_git(Path::new(&self.remote)).args(["rev-parse", "--verify", "-q", &format!("refs/heads/kagent/{RUN}/t1")]).output().unwrap();
         o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
     }
@@ -65,7 +65,7 @@ impl Rig {
     }
 }
 
-fn on() -> PushPolicy {
+pub(crate) fn on() -> PushPolicy {
     PushPolicy { enabled: true, ..Default::default() }
 }
 

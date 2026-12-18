@@ -1,0 +1,95 @@
+"""The push step's cards on the runs board (workflows.md section 30.8), a part of test-runs-web.py: a card that asks shows the remote, its host and
+path, the branch KAgent named, what it replaces, the commits as text; Push posts the card's fingerprint to the owner's route; a 409 (the push
+changed) reads the run again and shows the new card; Don't push; a pushed entry has no buttons. Dark, light, 700 px."""
+import asyncio, json
+
+import picker_web_lib as lib
+from picker_web_lib import calls
+
+P1 = "/home/me/code/kagent"
+SHA = "0123456789abcdef0123456789abcdef01234567"
+NEW = "89abcdef0123456789abcdef0123456789abcdef"
+HOSTILE = "<img src=x onerror=window.__pwned=1>"
+STEPS = [
+    {"id": "build", "role": "implementer", "worker": {"kind": "subagent", "profile": "implementer"}, "model": None, "gate": None, "isolation": "worktree"},
+    {"id": "push", "role": "orchestrator", "worker": None, "model": None, "gate": None, "do": "push"},
+]
+TXT = lambda sel: f"document.querySelector({json.dumps(sel)}).textContent.trim()"
+
+
+def task(id):
+    return {"id": id, "title": f"Task {id}", "description": "d", "doneWhen": ["x"], "dependsOn": [], "files": [], "ticket": None, "kaTicket": None, "state": "done", "round": 1, "extraRounds": 0,
+            "accepted": False, "error": "", "rounds": [], "workers": [], "progress": [], "changedFiles": [], "startedAt": None, "endedAt": None}
+
+
+def facts(sha, previous=None):
+    return {"remote": "origin", "host": "github.com", "path": "owner/repo.git", "branch": "kagent/run_ffff1/t1", "sha": sha, "previous": previous,
+            "commits": [{"sha": SHA, "subject": f"KAgent: round 1 {HOSTILE}"}], "commitCount": 1, "files": 3, "urlHash": "h"}
+
+
+ASK = {"task": "T1", "n": 1, "state": "asking", "facts": facts(SHA), "fingerprint": "fp-one", "reason": ""}
+DONE = {"task": "T2", "n": 2, "state": "pushed", "facts": dict(facts(SHA), branch="kagent/run_ffff1/t2"), "fingerprint": "fp-two", "reason": "[new branch]", "pushed": SHA}
+
+
+def run():
+    return {"id": "run_ffff1", "title": "Ship it", "workflow": "ship", "project": P1, "state": "done", "reason": "", "ticket": None, "goal": "Ship it", "definition": {"name": "ship", "description": "d", "steps": STEPS},
+            "originSession": None, "runSession": "rsf", "planSummary": "", "tasks": [task("T1"), task("T2")], "questions": [], "messages": [], "plannerSession": None, "rejections": 0, "report": "",
+            "createdAt": "2026-12-18T07:00:00Z", "updatedAt": "2026-12-18T07:30:00Z", "pushes": [dict(ASK), dict(DONE)]}
+
+
+STATE = {"answers": 0}
+
+
+def install():
+    if getattr(lib, "_push_wrapped", False):
+        return
+    inner = lib.runs_route
+
+    def wrapped(method, path, body):
+        if method == "POST" and path.startswith("/api/runs/run_ffff1/pushes/"):
+            lib.CALLS.append(f"POST {path} {json.dumps(body, sort_keys=True)}")
+            r = lib.RUNS["run_ffff1"]
+            STATE["answers"] += 1
+            e = r["pushes"][0]
+            if STATE["answers"] == 1:
+                # The tip moved since the card was made: the daemon renews the card and answers 409.
+                e.update({"facts": facts(NEW), "fingerprint": "fp-new", "reason": "the push changed since you were asked: look at it again"})
+                return 409, {"error": {"code": "conflict", "message": "the push changed since you were asked: look at it again"}}
+            if body.get("approve"):
+                e.update({"state": "pushed", "pushed": NEW, "reason": "[new branch]"})
+            else:
+                e.update({"state": "denied", "reason": "you said no"})
+            return 200, r
+        return inner(method, path, body)
+
+    lib.runs_route = wrapped
+    lib._push_wrapped = True
+
+
+async def push_checks(env, results, theme, cfg):
+    install()
+    STATE["answers"] = 0
+    page = env.page
+    t = f"{theme} 1200x820"
+    await env.size(1200, 820)
+    await env.open(theme, hash="&view=runs", **dict(cfg, runs=[run()], run_children={}, run_diffs={}, details={}))
+    await page.until("document.querySelectorAll('.rn-run').length === 1", "the runs")
+    await page.js("document.querySelector('.rn-run[data-run=run_ffff1]').click()")
+    await page.until("!!document.querySelector('.rn-push[data-push=T1]')", "the push cards")
+    card = await page.js("document.querySelector('.rn-push[data-push=T1]').textContent")
+    results[f"{t}: the card shows the remote, host and path, the branch and that it is a new branch"] = all(w in card for w in ("origin", "github.com/owner/repo.git", "kagent/run_ffff1/t1", "A new branch on the remote", "1 commit", "3 files changed", "asks you"))
+    results[f"{t}: a commit subject is text, never markup"] = HOSTILE in card and await page.js("window.__pwned === undefined && document.querySelectorAll('.rn-pushes img').length === 0")
+    results[f"{t}: a pushed entry has no buttons"] = await page.js("document.querySelector('.rn-push[data-push=T2]').dataset.state === 'pushed' && document.querySelectorAll('.rn-push[data-push=T2] button').length === 0")
+    await page.shot(f"push-{theme}")
+    await page.js("[...document.querySelectorAll('.rn-push[data-push=T1] button')].find(b => b.textContent === 'Push').click()")
+    await page.until("document.querySelector('.rn-push[data-push=T1]').textContent.includes('changed since you were asked')", "the renewed card")
+    results[f"{t}: Push sends the card's fingerprint to the owner's route"] = 'POST /api/runs/run_ffff1/pushes/T1 {"approve": true, "fingerprint": "fp-one"}' in calls()
+    results[f"{t}: a changed push shows the new card, nothing pushed"] = await page.js("document.querySelector('.rn-push[data-push=T1]').dataset.state === 'asking' && document.querySelector('.rn-push[data-push=T1]').textContent.includes('89abcdef')")
+    await page.js("[...document.querySelectorAll('.rn-push[data-push=T1] button')].find(b => b.textContent === 'Push').click()")
+    await page.until("document.querySelector('.rn-push[data-push=T1]').dataset.state === 'pushed'", "the push")
+    results[f"{t}: the second Push sends the new fingerprint and the entry is pushed"] = 'POST /api/runs/run_ffff1/pushes/T1 {"approve": true, "fingerprint": "fp-new"}' in calls()
+    await env.size(700, 500)
+    await page.js("window.dispatchEvent(new Event('resize'))")
+    await asyncio.sleep(0.2)
+    results[f"{t.replace('1200x820', '700x500')}: the push cards fit the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await page.shot(f"push-narrow-{theme}")

@@ -128,6 +128,8 @@ pub struct Engine {
     pub(super) content: Mutex<Option<Arc<crate::content_rule::ContentRules>>>,
     /// One join into a run's branch at a time (workflows.md section 26.5).
     pub(super) join_lock: tokio::sync::Mutex<()>,
+    /// One push at a time (workflows.md section 30.8).
+    pub(super) push_lock: tokio::sync::Mutex<()>,
     /// The key the pins of the runs are signed with (rerun.rs).
     pub(super) pin_key: Mutex<Option<Vec<u8>>>,
 }
@@ -143,6 +145,7 @@ impl Engine {
             compare_lock: tokio::sync::Mutex::new(()),
             content: Mutex::new(None),
             join_lock: tokio::sync::Mutex::new(()),
+            push_lock: tokio::sync::Mutex::new(()),
             pin_key: Mutex::new(None),
             agent: agent.clone(),
             store: RunStore::new(dir),
@@ -451,7 +454,7 @@ impl Engine {
             joined: None,
             self_branch,
             pins: Some(pins),
-            worker_sandbox: None,
+            worker_sandbox: None, pushes: vec![],
             created_at: now,
             updated_at: now,
         };

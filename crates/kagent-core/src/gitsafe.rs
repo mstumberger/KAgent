@@ -215,4 +215,4 @@ pub const STARTERS: [(&str, &str); 4] = [
 
 #[cfg(test)]
 #[path = "gitsafe_tests.rs"]
-mod tests;
+pub(crate) mod tests;

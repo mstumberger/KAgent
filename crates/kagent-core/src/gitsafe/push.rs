@@ -4,7 +4,7 @@
 //! no prompt, no askpass, a time limit, and the output cut and cleaned: a remote's words are data.
 
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -45,7 +45,7 @@ pub struct PushCall {
 #[cfg(test)]
 #[derive(Debug, Clone)]
 pub struct Seam {
-    pub home: PathBuf,
+    pub home: std::path::PathBuf,
     pub allow_file: bool,
 }
 

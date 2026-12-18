@@ -174,4 +174,4 @@ pub fn refused_words(out: &PushOut) -> String {
 
 #[cfg(test)]
 #[path = "push_tests.rs"]
-mod tests;
+pub(super) mod tests;

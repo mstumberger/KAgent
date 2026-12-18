@@ -277,3 +277,11 @@
 .rn-worker-sandbox { margin: 2px 0 8px; overflow-wrap: anywhere; }
 .rn-worker-sandbox[data-mode="unsandboxed"] { color: var(--warn, var(--bad)); }
 .rn-worker-sandbox-missing { color: var(--warn, var(--bad)); margin: 2px 0 8px; overflow-wrap: anywhere; }
+
+/* The push step's cards (workflows.md section 30.8). */
+.rn-pushes { margin-top: 12px; }
+.rn-push { padding: 8px 0; border-top: 1px solid var(--rim); }
+.rn-push-state { font-weight: 600; }
+.rn-push-asking { color: var(--warn); }
+.rn-push-pushed { color: var(--ok); }
+.rn-push-failed, .rn-push-refused { color: var(--bad); }

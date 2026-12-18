@@ -20,7 +20,9 @@ export interface Step {
   for_each?: "task" | null;
   parallel?: number | null;
   on_changes?: { back_to: string; max_rounds: number; then: "owner" } | null;
-  do?: "summary" | null;
+  do?: "summary" | "push" | "pull_request" | null;
+  /** The remote NAME a `do: push` step pushes to (workflows.md section 30.4); default origin. */
+  remote?: string | null;
   output?: string | null;
   isolation?: string | null;
   /** What the workers of this role are checked against in place of the task default (workflows.md section 17.2). */

@@ -423,6 +423,8 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   parkedUntil?: string | null;
   base?: { branch: string; sha: string; dirty: boolean } | null;
   stack?: StackEntry[];
+  /** The push step's cards (workflows.md section 30.8). */
+  pushes?: import("./pushApi").PushEntry[];
   /** Which task branches would not merge cleanly (workflows.md section 20). */
   conflicts?: Conflicts | null;
   usage?: Totals;

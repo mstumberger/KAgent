@@ -108,7 +108,7 @@ mod tests {
             over: Vec::new(),
             warned: Vec::new(),
             compare: None,
-            joined: None, self_branch: None, pins: None, worker_sandbox: None,
+            joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![],
             created_at: now,
             updated_at: now,
         }
