@@ -73,3 +73,19 @@ fn every_call_carries_no_background_maintenance() {
         assert!(before.windows(2).any(|w| w == ["-c", "gc.auto=0"]) && before.windows(2).any(|w| w == ["-c", "maintenance.auto=false"]), "{sub}: {v:?}");
     }
 }
+
+#[test]
+fn every_call_starts_no_transport_and_no_signature_program() {
+    // coders.md section 8.2: no lazy fetch of a partial clone, no gpg or ssh to check a signature on `log` or `show`.
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["rev-parse", "status", "worktree", "add", "commit", "diff", "log", "show", "rev-list", "merge-base", "config", "check-ignore", "merge-tree", "commit-tree", "update-ref"] {
+        let v = argv(dir.path(), &[], sub, &[]).unwrap();
+        let before = &v[..v.iter().position(|a| a == sub).unwrap()];
+        assert!(before.windows(2).any(|w| w == ["-c", "protocol.allow=never"]) && before.windows(2).any(|w| w == ["-c", "log.showSignature=false"]), "{sub}: {v:?}");
+        let cmd = command(dir.path(), sub, &[]).unwrap();
+        assert!(cmd.get_envs().any(|(k, v)| k == "GIT_NO_LAZY_FETCH" && v == Some(std::ffi::OsStr::new("1"))), "{sub}");
+    }
+    for sub in ["log", "show"] {
+        assert!(argv(dir.path(), &[], sub, &[]).unwrap().contains(&"--no-show-signature".to_string()), "{sub}");
+    }
+}

@@ -30,7 +30,7 @@ pub fn inspect(project: &str) -> Result<RepoInfo, String> {
     let sha = git.ok("rev-parse", &["--verify", "HEAD^{commit}"]).map_err(|_| "the project has no commit yet: make one first, a worktree is made from a commit".to_string())?;
     let branch = git.ok("rev-parse", &["--abbrev-ref", "HEAD"]).unwrap_or_else(|_| "HEAD".into());
     // `status` can run a clean filter (a file whose time stamps changed is read again): the filters are read first.
-    filters(&git)?;
+    guard(&git)?;
     let dirty = !git.ok("status", &["--porcelain"])?.is_empty();
     Ok(RepoInfo { root: top, sha, branch, dirty })
 }
@@ -128,9 +128,29 @@ pub(super) fn home(root: &Path) -> Result<PathBuf, String> {
     Ok(home)
 }
 
-/// The filter programs the repository configures (`clean`, `smudge`, `process`): `Ok(true)` when the only one is Git LFS's, `Ok(false)`
-/// for none, else why no worktree is made (`add` and a checkout would run the program as KAgent).
-pub fn filters(git: &Git) -> Result<bool, String> {
+/// The exact commands of Git LFS (git runs a filter's value through a shell: nothing else passes).
+const LFS: [(&str, &str); 3] = [("filter.lfs.clean", "git-lfs clean -- %f"), ("filter.lfs.smudge", "git-lfs smudge -- %f"), ("filter.lfs.process", "git-lfs filter-process")];
+
+/// The guard before every git call that can run a program of the repository in `git`'s folder (coders.md section 8.2), read as
+/// seen from that folder (its `config.worktree` too): a filter or an LFS extension that is not exactly Git LFS's, an include by
+/// branch, `core.worktree`, `core.bare = true`. `Ok(true)` when Git LFS is configured, `Ok(false)` for nothing, else why not.
+pub fn guard(git: &Git) -> Result<bool, String> {
+    if let Some(v) = git.ok("config", &["--get", "core.worktree"]).ok().filter(|v| !v.is_empty()) {
+        return Err(format!("core.worktree is set ({}): git would work on another folder, so KAgent runs no git there", clean_line(&v, 120)));
+    }
+    if git.ok("config", &["--get", "core.bare"]).is_ok_and(|v| v == "true") {
+        return Err("core.bare is true: KAgent runs no git there".into());
+    }
+    let inc = git.run("config", &["--get-regexp", super::gitrun::INCLUDE_PATTERN])?;
+    if inc.success {
+        let key = inc.stdout.lines().next().unwrap_or("").split(' ').next().unwrap_or("");
+        return Err(format!("the repository includes configuration by branch ({}): it would switch on in the run's branch, so KAgent runs no git there", clean_line(key, 120)));
+    }
+    filters(git)
+}
+
+/// The filter programs and LFS extensions the configuration names: `Ok(true)` when the only ones are Git LFS's exact commands.
+fn filters(git: &Git) -> Result<bool, String> {
     let out = git.run("config", &["--get-regexp", super::gitrun::FILTER_PATTERN])?;
     if !out.success {
         // Exit 1: no such key.
@@ -139,8 +159,7 @@ pub fn filters(git: &Git) -> Result<bool, String> {
     let mut lfs = false;
     for line in out.stdout.lines().filter(|l| !l.trim().is_empty()) {
         let (key, value) = line.split_once(' ').unwrap_or((line, ""));
-        let name = key.strip_prefix("filter.").and_then(|k| k.rsplit_once('.')).map_or("", |(n, _)| n);
-        if name == "lfs" && value.trim_start().starts_with("git-lfs ") {
+        if LFS.iter().any(|(k, v)| *k == key && *v == value) {
             lfs = true;
             continue;
         }
@@ -168,7 +187,7 @@ pub fn create_in(project: &str, run: &str, n: u32, base: &str, label: Option<&st
     }
     let git = Git::new(project);
     home(Path::new(project))?;
-    filters(&git)?;
+    guard(&git)?;
     exclude_kagent(&git)?;
     let path_s = path.to_string_lossy().to_string();
     if path.join(".git").exists() && git.yes("rev-parse", &["--verify", &format!("refs/heads/{branch}")]) {
@@ -200,7 +219,7 @@ pub fn clean_line(text: &str, max: usize) -> String {
 pub fn commit_round(path: &str, run: &str, n: u32, round: u32) -> Result<Option<String>, String> {
     let git = Git::new(path);
     // `add` runs a clean filter: one a worker configured meanwhile is refused here too.
-    filters(&git)?;
+    guard(&git)?;
     git.ok("add", &["--all"])?;
     if git.yes("diff", &["--cached", "--quiet"]) {
         return Ok(None);
@@ -277,6 +296,10 @@ pub(super) fn cleanup_path(project: &str, path: &Path, branch: &str) -> Cleanup 
     let Some(block) = block.next() else { return keep("it is not a worktree of this project (already removed?)") };
     if block.lines().any(|l| l.starts_with("locked")) {
         return keep("it is locked");
+    }
+    // `status` and `worktree remove` (which runs one) can run a filter planted in the worktree: the guard first, in that folder.
+    if let Err(why) = guard(&Git::new(path)) {
+        return Cleanup::Kept(format!("not read: {why}"));
     }
     let wt = Git::new(&path_s);
     match wt.ok("status", &["--porcelain"]) {

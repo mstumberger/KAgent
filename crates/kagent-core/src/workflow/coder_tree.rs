@@ -62,7 +62,7 @@ pub fn ready(project: &str) -> Result<super::worktree::RepoInfo, String> {
 
 /// Why `folder` gets no worktree for its filter programs (section 8.2), or `Ok` (none, or Git LFS's only).
 pub fn filter_check(folder: &str) -> Result<(), String> {
-    super::worktree::filters(&Git::new(folder)).map(|_| ())
+    super::worktree::guard(&Git::new(folder)).map(|_| ())
 }
 
 /// Make a new worktree for a run of `project` from its HEAD, with tags from `draw` (tests give their own). A tag whose folder or
@@ -71,13 +71,13 @@ pub fn create(project: &str, max: usize, mut draw: impl FnMut() -> String) -> Re
     let repo = ready(project)?;
     let root = repo.root.to_string_lossy().to_string();
     // The cap (coders.md section 8.1): every kept worktree is a whole checkout plus what the run built in it.
-    let have = list(&root)?.len();
+    let have = entries(&root)?.len();
     if have >= max {
         return Err(format!("this project has {have} coder worktrees, the cap is {max} (coders.maxWorktrees): list them with coder_sessions {{action: worktrees}}, remove the ones you no longer need with `git worktree remove <folder>`, or raise the cap in Settings -> Coding agents"));
     }
     let git = Git::new(&root);
     super::worktree::home(&repo.root)?;
-    let lfs = super::worktree::filters(&git)?;
+    let lfs = super::worktree::guard(&git)?;
     super::worktree::exclude_kagent(&git)?;
     for _ in 0..TRIES {
         let tag = draw();
@@ -101,7 +101,7 @@ pub fn commit_end(tree: &CoderTree) -> Result<Option<String>, String> {
     }
     let git = Git::new(&tree.path);
     // `add` runs a clean filter: one the coder configured meanwhile is refused (section 8.2).
-    super::worktree::filters(&git)?;
+    super::worktree::guard(&git)?;
     git.ok("add", &["--all"])?;
     if git.yes("diff", &["--cached", "--quiet"]) {
         return Ok(None);
@@ -263,7 +263,11 @@ pub fn review(folder: &str, project: &str, tree: Option<&CoderTree>) -> CoderRev
             let numstat = main.ok("diff", &["--numstat", "--no-renames", "-z", &t.base, &branch_ref]).unwrap_or_default();
             fill_changed(&mut r, &numstat);
             r.stat = data_block(&main.ok("diff", &["--stat", "--no-color", &t.base, &branch_ref]).unwrap_or_default());
-            r.status = data_block(&Git::new(&t.path).ok("status", &["--short"]).unwrap_or_default());
+            // `status` in the worktree can run a filter planted there after it was made: the guard first, in that folder.
+            match super::worktree::guard(&Git::new(&t.path)) {
+                Ok(_) => r.status = data_block(&Git::new(&t.path).ok("status", &["--short"]).unwrap_or_default()),
+                Err(why) => r.notes.push(format!("the worktree's state was not read: {why}")),
+            }
             r.branch = Some(t.branch.clone());
             r.worktree = Some(t.path.clone());
             r.base = Some(t.base.clone());
@@ -276,7 +280,7 @@ pub fn review(folder: &str, project: &str, tree: Option<&CoderTree>) -> CoderRev
                 return r;
             }
             // `diff` and `status` of a working tree run a clean filter: with a filter program (not LFS's) nothing is read.
-            if super::worktree::filters(&git).is_err() {
+            if super::worktree::guard(&git).is_err() {
                 r.notes.push("the changes in the folder were not read: the repository configures a filter program that git would run".into());
                 return r;
             }
@@ -307,12 +311,14 @@ pub struct Listed {
     pub clean: bool,
     /// The folder's last change (RFC 3339), when it can be read.
     pub last_activity: Option<String>,
+    /// Why its state was not read (the guard refused a git call there).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
-/// The coder worktrees of `project` (only folders under `.kagent/worktrees/coder-<tag>`), at most 50.
-pub fn list(project: &str) -> Result<Vec<Listed>, String> {
-    let git = Git::new(project);
-    let out = git.ok("worktree", &["list", "--porcelain"])?;
+/// The coder worktrees of `project` from `worktree list --porcelain` only (no git call in any of them): folder and branch line.
+fn entries(project: &str) -> Result<Vec<(PathBuf, String)>, String> {
+    let out = Git::new(project).ok("worktree", &["list", "--porcelain"])?;
     let home = Path::new(project).join(".kagent").join("worktrees");
     let home = std::fs::canonicalize(&home).unwrap_or(home);
     let mut rows = Vec::new();
@@ -320,16 +326,26 @@ pub fn list(project: &str) -> Result<Vec<Listed>, String> {
         let Some(path) = block.lines().find_map(|l| l.strip_prefix("worktree ")) else { continue };
         let path = PathBuf::from(path);
         let at_home = path.parent().is_some_and(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()) == home);
-        if tag_of(&path).is_none() || !at_home {
-            continue;
+        if tag_of(&path).is_some() && at_home {
+            let branch = block.lines().find_map(|l| l.strip_prefix("branch refs/heads/")).map(|b| data_line(b, 120)).unwrap_or_else(|| "(detached)".into());
+            rows.push((path, branch));
         }
-        let branch = block.lines().find_map(|l| l.strip_prefix("branch refs/heads/")).map(|b| data_line(b, 120)).unwrap_or_else(|| "(detached)".into());
-        let clean = Git::new(&path).ok("status", &["--porcelain"]).is_ok_and(|s| s.is_empty());
+    }
+    Ok(rows)
+}
+
+/// The coder worktrees of `project` (only folders under `.kagent/worktrees/coder-<tag>`), at most 50.
+pub fn list(project: &str) -> Result<Vec<Listed>, String> {
+    let mut rows = Vec::new();
+    for (path, branch) in entries(project)?.into_iter().take(MAX_LISTED) {
+        let wt = Git::new(&path);
+        // `status` can run a filter planted in that worktree: the guard first, in that folder.
+        let (clean, note) = match super::worktree::guard(&wt) {
+            Ok(_) => (wt.ok("status", &["--porcelain"]).is_ok_and(|s| s.is_empty()), None),
+            Err(why) => (false, Some(format!("not read: {why}"))),
+        };
         let last_activity = std::fs::metadata(&path).and_then(|m| m.modified()).ok().map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
-        rows.push(Listed { path: path.to_string_lossy().to_string(), branch, clean, last_activity });
-        if rows.len() >= MAX_LISTED {
-            break;
-        }
+        rows.push(Listed { path: path.to_string_lossy().to_string(), branch, clean, last_activity, note });
     }
     Ok(rows)
 }

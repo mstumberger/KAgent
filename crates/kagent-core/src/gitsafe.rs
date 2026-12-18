@@ -9,7 +9,7 @@ use std::process::Command;
 use crate::sandbox::checks::git_layout;
 
 /// The flags before the subcommand: no pager, no optional locks, no hook, no fsmonitor, no submodule entered, no signing or editor.
-pub const FLAGS: [&str; 24] = [
+pub const FLAGS: [&str; 28] = [
     "--no-pager",
     "--no-optional-locks",
     "-c",
@@ -35,6 +35,11 @@ pub const FLAGS: [&str; 24] = [
     "gc.auto=0",
     "-c",
     "maintenance.auto=false",
+    // No transport (a lazy fetch of a partial clone), no gpg or ssh program to check a signature (coders.md section 8.2).
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "log.showSignature=false",
 ];
 
 /// The flags right after the subcommand. `--ignore-submodules=all` on the command line wins over a `.gitmodules` the worker wrote
@@ -42,7 +47,7 @@ pub const FLAGS: [&str; 24] = [
 pub fn sub_flags(sub: &str) -> &'static [&'static str] {
     match sub {
         "diff" => &["--no-ext-diff", "--no-textconv", "--ignore-submodules=all"],
-        "log" | "show" => &["--no-ext-diff", "--no-textconv"],
+        "log" | "show" => &["--no-ext-diff", "--no-textconv", "--no-show-signature"],
         "status" => &["--ignore-submodules=all"],
         _ => &[],
     }
@@ -86,7 +91,7 @@ pub fn command_with(fake: Option<&Path>, dir: &Path, pre: &[&str], sub: &str, ar
         }
         None => Command::new(PathBuf::from(&argv[0])),
     };
-    cmd.args(&argv[1..]).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
+    cmd.args(&argv[1..]).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").env("GIT_NO_LAZY_FETCH", "1");
     for k in env_to_remove() {
         cmd.env_remove(k);
     }

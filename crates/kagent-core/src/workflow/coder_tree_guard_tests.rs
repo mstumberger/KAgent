@@ -121,3 +121,79 @@ fn the_exclude_line_is_appended_and_a_symlinked_exclude_file_is_refused() {
     assert!(e.contains("info/exclude") && e.contains("symlink"), "{e}");
     assert_eq!(std::fs::read_to_string(target.path()).unwrap(), "", "the file it points to is not written");
 }
+
+#[test]
+fn only_the_exact_commands_of_git_lfs_pass_and_an_lfs_extension_is_refused() {
+    let (d, project) = repo();
+    let mark = d.path().join("lfs-evil");
+    raw(&project, &["config", "filter.lfs.clean", &format!("git-lfs clean -- %f; touch {}", mark.display())]);
+    let e = create(&project, 10, tags(&["00000041"])).unwrap_err();
+    assert!(e.contains("filter.lfs.clean"), "{e}");
+    raw(&project, &["config", "filter.lfs.clean", "git-lfs clean -- %f"]);
+    raw(&project, &["config", "lfs.extension.x.clean", &format!("touch {}", mark.display())]);
+    assert!(create(&project, 10, tags(&["00000042"])).unwrap_err().contains("lfs.extension.x.clean"));
+    assert!(!mark.exists());
+}
+
+/// A worktree with `a.txt` committed and a filter planted afterwards in its own `config.worktree`, as a run could: `a.txt` written
+/// again with the same bytes, so `status` must read it (through the clean filter) to know it is unchanged.
+fn planted(d: &Path, project: &str, tag: &str) -> (CoderTree, std::path::PathBuf) {
+    let t = create(project, 10, tags(&[tag])).unwrap();
+    let w = Path::new(&t.path);
+    std::fs::write(w.join(".gitattributes"), "*.txt filter=evil\n").unwrap();
+    std::fs::write(w.join("a.txt"), "x\n").unwrap();
+    commit_end(&t).unwrap().unwrap();
+    raw(project, &["config", "extensions.worktreeConfig", "true"]);
+    let mark = d.join(format!("ran-{tag}"));
+    raw(&t.path, &["config", "--worktree", "filter.evil.clean", &marker(d, &format!("clean-{tag}"), &mark)]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::fs::write(w.join("a.txt"), "x\n").unwrap();
+    (t, mark)
+}
+
+#[test]
+fn a_filter_planted_in_a_worktree_after_it_was_made_is_run_by_no_call_of_kagent() {
+    let (d, project) = repo();
+    let (t, mark) = planted(d.path(), &project, "00000043");
+    let r = review(&t.path, &project, Some(&t));
+    assert!(r.notes.iter().any(|n| n.contains("not read") && n.contains("filter.evil.clean")), "{:?}", r.notes);
+    let rows = list(&project).unwrap();
+    assert!(rows.iter().any(|row| row.note.as_deref().is_some_and(|n| n.contains("filter.evil.clean"))), "{rows:?}");
+    assert!(commit_end(&t).unwrap_err().contains("filter.evil.clean"));
+    assert!(!drop_if_empty(&project, &t).unwrap());
+    assert!(matches!(crate::workflow::worktree::cleanup_path(&project, Path::new(&t.path), &t.branch), crate::workflow::worktree::Cleanup::Kept(_)));
+    assert!(create(&project, 10, tags(&["00000044"])).is_ok(), "the cap counts without a status in any worktree");
+    assert!(!mark.exists(), "the planted filter never ran");
+}
+
+#[test]
+fn a_worktree_whose_config_points_its_work_tree_elsewhere_is_refused() {
+    let (d, project) = repo();
+    let t = create(&project, 10, tags(&["00000045"])).unwrap();
+    let home = d.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("secret.txt"), "s\n").unwrap();
+    raw(&project, &["config", "extensions.worktreeConfig", "true"]);
+    raw(&t.path, &["config", "--worktree", "core.worktree", home.to_str().unwrap()]);
+    assert!(commit_end(&t).unwrap_err().contains("core.worktree"));
+    let r = review(&t.path, &project, Some(&t));
+    assert!(!r.status.contains("secret") && !format!("{:?}", r.changed).contains("secret"), "{r:?}");
+    raw(&t.path, &["config", "--worktree", "--unset", "core.worktree"]);
+    raw(&t.path, &["config", "--worktree", "core.bare", "true"]);
+    assert!(commit_end(&t).unwrap_err().contains("core.bare"));
+}
+
+#[test]
+fn an_include_that_switches_on_the_runs_branch_is_refused() {
+    let (d, project) = repo();
+    let mark = d.path().join("ran-include");
+    let inc = d.path().join("inc.cfg");
+    std::fs::write(&inc, format!("[filter \"evil\"]\n\tsmudge = {}\n", marker(d.path(), "smudge-inc", &mark))).unwrap();
+    std::fs::write(Path::new(&project).join(".gitattributes"), "* filter=evil\n").unwrap();
+    raw(&project, &["add", ".gitattributes"]);
+    raw(&project, &["commit", "-q", "-m", "attributes"]);
+    raw(&project, &["config", "includeIf.onbranch:kagent/coder/**.path", inc.to_str().unwrap()]);
+    let e = create(&project, 10, tags(&["00000046"])).unwrap_err();
+    assert!(e.contains("includeif.onbranch"), "{e}");
+    assert!(!mark.exists());
+}

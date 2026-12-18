@@ -251,3 +251,33 @@ async fn a_run_a_gone_daemon_left_in_its_worktree_is_committed_and_named_to_the_
     let review = super::super::review::review_of(&r.agent, &meta.id).await.expect("the review is recorded");
     assert_eq!(review.commit_count, 1);
 }
+
+#[tokio::test]
+async fn a_filter_planted_in_a_left_worktree_is_not_run_by_the_recovery() {
+    // coders.md section 8.0: KAgent's own git after a restart never runs what the run planted.
+    let r = rig().await;
+    repo(&r);
+    let project = r.project.display().to_string();
+    let tree = kagent_core::workflow::coder_tree::create(&project, 10, || "0000aa02".into()).unwrap();
+    let w = Path::new(&tree.path);
+    std::fs::write(w.join(".gitattributes"), "*.txt filter=evil\n").unwrap();
+    std::fs::write(w.join("a.txt"), "x\n").unwrap();
+    kagent_core::workflow::coder_tree::commit_end(&tree).unwrap().unwrap();
+    let mark = r.dir.path().join("ran-evil");
+    git(&r.project, &["config", "extensions.worktreeConfig", "true"]);
+    git(w, &["config", "--worktree", "filter.evil.clean", &format!("touch {}; cat", mark.display())]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::fs::write(w.join("a.txt"), "x\n").unwrap();
+    std::fs::write(w.join("new.txt"), "y\n").unwrap();
+    let mut meta = r.agent.store().create_with("job-planted", kagent_core::session::SessionOrigin::Subagent, Some(r.parent.clone())).await.unwrap();
+    meta.project = Some(tree.path.clone());
+    meta.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "claude-edit".into(), project: project.clone(), resume: None, worktree: Some(tree.path.clone()), branch: Some(tree.branch.clone()), base: Some(tree.base.clone()), dirty_project: true, lfs: false, no_worktree: None, review: None });
+    r.agent.store().save_meta(&meta).await.unwrap();
+    let record = super::super::runner::Record { id: meta.id.clone(), pid: None, started_at: chrono::Utc::now(), daemon_pid: 1, parent: r.parent.clone(), title: "job-planted".into(), profile: "claude-edit".into(), project: tree.path.clone(), command: "claude".into() };
+    super::super::runner::write_record(&r.dir.path().join("data"), &record);
+    assert_eq!(r.coders.recover().await, 1);
+    let stored = r.messages(&r.parent).await.pop().unwrap().content;
+    assert!(stored.contains("kagent/coder/0000aa02") && stored.contains("not read"), "{stored}");
+    assert!(!mark.exists(), "the planted filter never ran");
+    assert_eq!(git(&r.project, &["log", "-1", "--format=%s", "kagent/coder/0000aa02"]), "KAgent: coder run 0000aa02", "nothing more was committed");
+}
