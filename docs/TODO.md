@@ -40,9 +40,12 @@ first three are done first.
   requests are left; an empty answer at the limit is asked again once with why (its own retry, not the turn's); the daemon adds its
   account (what ran, what failed, what is open) as the turn's last answer, also after two empty answers (`specs/context.md` section 5).
   Built: `agent/limit.rs`, `tests/limit_loop.rs` (scripted model).
-  Not verified: the real model (nemotron over NVIDIA) on a long turn; the web still draws "No answer:" under a failed turn even when the
-  account is there (`TurnEnd.tsx`, the web's part); a greeting after a cancelled turn still starts work (agent-loop.md H.2 refuses only
-  status tools).
+  Built: work the owner stopped stays stopped: after a cancelled turn small talk ("sup", "hey", "zivjo") is answered in words only (no
+  tools, a call refused), the pause is kept in `lastTurn.paused` (survives a restart), "continue" or a task ends it (`specs/agent-loop.md`
+  H.2a; `unasked/small_talk.rs`, `agent/paused.rs`, `tests/paused_loop.rs`). The chat no longer says "No answer" over an answer: a turn
+  stopped at the limit reads "Stopped: 40 model requests (the limit)" (`api.md` section 21, `scripts/test-loop-web.py`).
+  Not verified: the real model (nemotron over NVIDIA) on a long turn and on a greeting after a Stop; the live voice bridge has no pause
+  (only H.1/H.2 there); the word lists are small and explicit, so other greetings get tools with the paused note.
 - [ ] D4 Interface elements with positions (a measurement first): how many buttons and fields of the owner's programs the accessibility tree names; decided after the numbers.
 - [x] A list of tickets per project (key, state, priority, notes), beside the
   conversation's working todo list; "add to the todo" goes there; the board shows it
