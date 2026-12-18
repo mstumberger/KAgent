@@ -71,11 +71,13 @@ pub struct EngineConfig {
     pub continue_after_limit: bool,
     /// The longest one sleep of the timer of a parked run: the clock is read again after it.
     pub park_chunk: Duration,
+    /// `workflows.push` (workflows.md section 30.3): off by default; the engine refuses a push step while it is off.
+    pub push: super::push_names::PushPolicy,
 }
 
 impl Default for EngineConfig {
     fn default() -> Self {
-        Self { max_runs: 2, answer_wait: Duration::from_secs(120), ask_wait: Duration::from_secs(30 * 60), continue_after_limit: true, park_chunk: Duration::from_secs(300) }
+        Self { max_runs: 2, answer_wait: Duration::from_secs(120), ask_wait: Duration::from_secs(30 * 60), continue_after_limit: true, park_chunk: Duration::from_secs(300), push: Default::default() }
     }
 }
 
@@ -372,6 +374,10 @@ impl Engine {
             Kind::Coder => agent.coder_profile(p).is_some(),
         })
         .map_err(EngineError::Invalid)?;
+        // A push or pull request step needs the owner's switch (workflows.md section 30.3), also for a re-run of an older run.
+        if let Some(why) = super::push_def::setting_problem(&def, &self.config().push) {
+            return Err(EngineError::Invalid(why));
+        }
         self.check_coders(&def)?;
         if self_branch.is_some() && !def.isolated() {
             return Err(EngineError::Invalid(format!("a self build runs only in a worktree: workflow {} works in the project's folder", def.name)));

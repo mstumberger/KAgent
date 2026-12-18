@@ -1,7 +1,7 @@
 //! A definition as the YAML subset of `yaml.rs` (workflows.md section 12.2): the file the owner's form writes. Every text is
 //! double quoted and escaped, so what is read back is what was written; the caller still reads the text back and compares.
 
-use super::definition::{Definition, Do, ForEach, Gate, Kind, Role, Step};
+use super::definition::{Definition, ForEach, Gate, Kind, Role, Step};
 
 /// The text of a file for `def`. `Err` for a text with a character the subset cannot carry (a control character other than a line
 /// feed or a tab).
@@ -158,8 +158,11 @@ fn step(s: &Step, i: usize) -> Result<String, String> {
     if let Some(o) = &s.on_changes {
         out.push_str(&format!("    on_changes: {{back_to: {}, max_rounds: {}, then: owner}}\n", quote(&at("on_changes.back_to"), &o.back_to)?, o.max_rounds));
     }
-    if let Some(Do::Summary) = s.r#do {
-        out.push_str("    do: summary\n");
+    if let Some(d) = s.r#do {
+        out.push_str(&format!("    do: {}\n", d.word()));
+    }
+    if let Some(r) = &s.remote {
+        out.push_str(&format!("    remote: {}\n", quote(&at("remote"), r)?));
     }
     if let Some(o) = &s.output {
         out.push_str(&format!("    output: {}\n", quote(&at("output"), o)?));

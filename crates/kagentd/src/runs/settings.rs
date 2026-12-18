@@ -7,24 +7,27 @@ use crate::settings::Settings;
 
 pub const DEFAULT_MAX_RUNS: u32 = 2;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WorkflowsSection {
     /// 1..=4.
     pub max_runs: u32,
     /// A task parked for a usage limit goes on by itself after the reset (workflows.md section 13.3).
     pub continue_after_limit: bool,
+    /// The push step (workflows.md section 30.3): off by default, the prefix and the protected branches.
+    pub push: kagent_core::workflow::push_names::PushPolicy,
 }
 
 impl Default for WorkflowsSection {
     fn default() -> Self {
-        Self { max_runs: DEFAULT_MAX_RUNS, continue_after_limit: true }
+        Self { max_runs: DEFAULT_MAX_RUNS, continue_after_limit: true, push: Default::default() }
     }
 }
 
 impl WorkflowsSection {
     pub fn validate(&self) -> Result<(), SectionError> {
-        (1..=4).contains(&self.max_runs).then_some(()).ok_or_else(|| SectionError::Invalid { key: "workflows".into(), message: format!("maxRuns must be between 1 and 4, not {}", self.max_runs) })
+        (1..=4).contains(&self.max_runs).then_some(()).ok_or_else(|| SectionError::Invalid { key: "workflows".into(), message: format!("maxRuns must be between 1 and 4, not {}", self.max_runs) })?;
+        self.push.validate().map_err(|message| SectionError::Invalid { key: "workflows".into(), message })
     }
 }
 
@@ -52,5 +55,18 @@ mod tests {
         }
         assert!(s.patch(serde_json::json!({"workflows": {"maxRun": 2}})).unwrap_err().contains("did you mean \"maxRuns\"?"));
         assert!(s.validate_sections().is_ok());
+    }
+
+    #[test]
+    fn pushing_is_off_by_default_and_checked() {
+        let mut s = Settings::defaults();
+        let push = s.workflows_config().push;
+        assert!(!push.enabled && push.prefix == "kagent/" && push.protected.is_empty());
+        s.patch(serde_json::json!({"workflows": {"push": {"enabled": true, "protected": ["prod"]}}})).unwrap();
+        let push = s.workflows_config().push;
+        assert!(push.enabled && push.patterns().contains(&"main".to_string()) && push.patterns().contains(&"prod".to_string()));
+        assert!(s.patch(serde_json::json!({"workflows": {"push": {"prefix": "main"}}})).unwrap_err().to_string().contains("push.prefix"));
+        assert!(s.patch(serde_json::json!({"workflows": {"push": {"protected": ["a..b"]}}})).unwrap_err().to_string().contains("push.protected[0]"));
+        assert!(s.patch(serde_json::json!({"workflows": {"push": {"force": true}}})).is_err(), "an unknown key fails");
     }
 }

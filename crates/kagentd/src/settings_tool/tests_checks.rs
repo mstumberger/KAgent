@@ -25,3 +25,22 @@ async fn no_setting_names_a_check_command_or_its_approval() {
     }
     assert_eq!(h.settings(), before, "nothing changed");
 }
+
+/// workflows.md section 30.3: the `settings` tool cannot switch pushing on, change the prefix or shorten the protected list.
+#[tokio::test]
+async fn the_settings_tool_cannot_switch_pushing_on() {
+    let h = host();
+    let t = tool(&h);
+    let before = h.settings();
+    for changes in [
+        json!({"workflows.push.enabled": true}),
+        json!({"workflows.push": {"enabled": true}}),
+        json!({"workflows.push.prefix": "main/"}),
+        json!({"workflows.push.protected": []}),
+        json!({"workflows": {"push": {"enabled": true}}}),
+    ] {
+        let out = run(&t, json!({"action": "set", "changes": changes})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{changes}: {}", out.content);
+    }
+    assert_eq!(h.settings(), before, "nothing changed");
+}
