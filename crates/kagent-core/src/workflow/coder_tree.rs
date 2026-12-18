@@ -62,16 +62,26 @@ pub fn ready(project: &str) -> Result<super::worktree::RepoInfo, String> {
 
 /// `Ok` when the real path of `path` is under the real path of `<root>/.kagent/worktrees` (coders.md section 8.2).
 fn inside(root: &Path, path: &Path) -> Result<(), String> {
-    let home = std::fs::canonicalize(root.join(".kagent").join("worktrees")).map_err(|e| e.to_string())?;
+    // The expected folder from the project's real path, never by resolving `.kagent/worktrees` itself (a symlink swapped in would
+    // resolve on both sides).
+    let home = std::fs::canonicalize(root).map_err(|e| e.to_string())?.join(".kagent").join("worktrees");
     match std::fs::canonicalize(path) {
         Ok(real) if real.parent() == Some(home.as_path()) => Ok(()),
         _ => Err(format!("the new worktree {} is not inside the project", path.display())),
     }
 }
 
-/// Whether `folder` is inside a git work tree at all (no program of the repository runs for this read).
-pub fn in_repo(folder: &str) -> bool {
-    Git::new(folder).yes("rev-parse", &["--is-inside-work-tree"])
+/// Whether `folder` is inside a git work tree: `Ok(false)` only when git says it is not a git repository; any other failure (a git
+/// folder KAgent does not accept, dubious ownership, a time limit) is an error, never "a plain folder" (coders.md section 8.1).
+pub fn in_repo(folder: &str) -> Result<bool, String> {
+    let out = Git::new(folder).run("rev-parse", &["--is-inside-work-tree"])?;
+    if out.success {
+        return Ok(out.stdout.trim() == "true");
+    }
+    if out.stderr.contains("not a git repository") {
+        return Ok(false);
+    }
+    Err(format!("git could not read the folder: {}", super::worktree::clean_line(&out.stderr, 200)))
 }
 
 /// Make a new worktree for a run of `project` from its HEAD, with tags from `draw` (tests give their own). A tag whose folder or
@@ -95,7 +105,7 @@ pub fn create(project: &str, max: usize, mut draw: impl FnMut() -> String) -> Re
             continue;
         }
         let path_s = path.to_string_lossy().to_string();
-        git.ok("worktree", &["add", "-b", &branch, "--", &path_s, &repo.sha])?;
+        git.ok("worktree", &["add", "-b", &branch, "--", &path_s, &repo.sha]).map_err(|e| super::worktree::add_failed(&git, e))?;
         // The folders could have been swapped between the check and the add: the new folder's real path is read again.
         if let Err(why) = inside(&repo.root, &path) {
             let removed = git.ok("worktree", &["remove", "--", &path_s]).is_ok();

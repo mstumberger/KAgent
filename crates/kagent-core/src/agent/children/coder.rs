@@ -248,7 +248,7 @@ async fn make_tree(project: &std::path::Path, isolation: CoderIsolation, max: us
     let made = tokio::task::spawn_blocking(move || {
         // Only a folder that is no git repository at all runs in place by the setting. In a repository every reason for no worktree
         // is an error of the call (coders.md section 8.1): the run never goes to the owner's checkout without the in-place card.
-        if isolation == CoderIsolation::IfRepo && !coder_tree::in_repo(&folder) {
+        if isolation == CoderIsolation::IfRepo && !coder_tree::in_repo(&folder)? {
             return Ok(None);
         }
         coder_tree::create(&folder, max, coder_tree::new_tag).map(Some)

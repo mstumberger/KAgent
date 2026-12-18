@@ -33,10 +33,22 @@ pub struct Record {
     pub project: String,
     /// The tool's command, to check that a pid found later is still that program.
     pub command: String,
+    /// The run had ended and KAgent was doing its end (the commit, the review) when it stopped: not an interrupted run.
+    #[serde(default)]
+    pub ended: bool,
 }
 
 pub fn record_path(data: &Path, id: &str) -> PathBuf {
     data.join("coders").join(format!("{id}.json"))
+}
+
+/// The run ended: its record says so until the end commit and the review are done (section 8.5).
+fn mark_ended(data: &Path, id: &str) {
+    let path = record_path(data, id);
+    if let Some(mut r) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Record>(&t).ok()) {
+        r.ended = true;
+        write_record(data, &r);
+    }
 }
 
 pub fn write_record(data: &Path, record: &Record) {
@@ -153,6 +165,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         let tool = job.profile.tool;
         async move {
             coders.runs.lock().unwrap().remove(&id);
+            mark_ended(&coders.data, &id);
             // KAgent's commit in the run's own worktree, and the review the report and the page carry (coders.md section 8.3).
             if let Some(review) = super::review::at_end(&agent, &id, &parent).await {
                 let lines = super::review::report_lines(&review);
@@ -222,6 +235,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         profile: job.profile.name.clone(),
         project: folder.display().to_string(),
         command: binary.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        ended: false,
     };
     write_record(&coders.data, &record);
     // Claude Code keeps the conversation under the run's id (a research run keeps none): the index knows it as KAgent's from the start.

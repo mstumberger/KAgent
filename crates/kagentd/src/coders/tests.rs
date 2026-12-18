@@ -379,7 +379,7 @@ async fn a_record_left_by_a_daemon_that_is_gone_is_settled_and_its_group_killed(
     let mut orphan = std::process::Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
     let pid = orphan.id();
     let child_meta = r.agent.store().create_with("job-orphan", SessionOrigin::Subagent, Some(r.parent.clone())).await.unwrap();
-    let record = super::runner::Record { id: child_meta.id.clone(), pid: Some(pid), started_at: chrono::Utc::now() - chrono::Duration::seconds(30), daemon_pid: 1, parent: r.parent.clone(), title: "job-orphan".into(), profile: "claude-edit".into(), project: r.project.display().to_string(), command: "sleep".into() };
+    let record = super::runner::Record { id: child_meta.id.clone(), pid: Some(pid), started_at: chrono::Utc::now() - chrono::Duration::seconds(30), daemon_pid: 1, parent: r.parent.clone(), title: "job-orphan".into(), profile: "claude-edit".into(), project: r.project.display().to_string(), command: "sleep".into(), ended: false };
     super::runner::write_record(&r.dir.path().join("data"), &record);
     assert_eq!(r.coders.recover().await, 1);
     let _ = orphan.wait();

@@ -48,3 +48,45 @@ fn a_submodule_checkout_is_a_project_that_gets_worktrees() {
     std::fs::write(Path::new(&t.path).join("new.txt"), "n\n").unwrap();
     assert!(commit_end(&t).unwrap().is_some());
 }
+
+#[test]
+fn git_lfs_installed_with_skip_smudge_is_allowed() {
+    let (_d, project) = repo();
+    raw(&project, &["config", "filter.lfs.clean", "git-lfs clean -- %f"]);
+    raw(&project, &["config", "filter.lfs.smudge", "git-lfs smudge --skip -- %f"]);
+    raw(&project, &["config", "filter.lfs.process", "git-lfs filter-process --skip"]);
+    assert!(create(&project, 10, tags(&["00000053"])).unwrap().lfs);
+}
+
+#[test]
+fn a_partial_clone_says_how_to_fetch_what_is_missing() {
+    let (d, project) = repo();
+    raw(&project, &["config", "uploadpack.allowFilter", "true"]);
+    let root = std::fs::canonicalize(d.path()).unwrap();
+    let pc = root.join("pc");
+    let url = format!("file://{project}");
+    raw(root.to_str().unwrap(), &["clone", "-q", "--filter=blob:none", "--no-checkout", &url, pc.to_str().unwrap()]);
+    let e = create(pc.to_str().unwrap(), 10, tags(&["00000054"])).unwrap_err();
+    assert!(e.contains("a partial clone") && e.contains("git fetch") && e.contains("worktree: false"), "{e}");
+}
+
+#[test]
+fn a_repository_git_cannot_read_is_not_taken_for_a_plain_folder() {
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!(in_repo(d.path().to_str().unwrap()), Ok(false), "a plain folder");
+    let (_r, project) = repo();
+    assert_eq!(in_repo(&project), Ok(true));
+    std::fs::write(d.path().join(".git"), "gitdir: /nowhere\n").unwrap();
+    assert!(in_repo(d.path().to_str().unwrap()).is_err(), "a gitdir git cannot use is an error, never a plain folder");
+}
+
+#[test]
+fn the_worktree_folder_swapped_for_a_symlink_is_seen() {
+    let (d, project) = repo();
+    let t = create(&project, 10, tags(&["00000055"])).unwrap();
+    let home = Path::new(&project).join(".kagent/worktrees");
+    let away = d.path().join("away");
+    std::fs::rename(&home, &away).unwrap();
+    std::os::unix::fs::symlink(&away, &home).unwrap();
+    assert!(inside(Path::new(&project), Path::new(&t.path)).unwrap_err().contains("not inside the project"));
+}

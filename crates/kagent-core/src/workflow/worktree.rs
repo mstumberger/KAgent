@@ -128,8 +128,15 @@ pub(super) fn home(root: &Path) -> Result<PathBuf, String> {
     Ok(home)
 }
 
-/// The exact commands of Git LFS (git runs a filter's value through a shell: nothing else passes).
-const LFS: [(&str, &str); 3] = [("filter.lfs.clean", "git-lfs clean -- %f"), ("filter.lfs.smudge", "git-lfs smudge -- %f"), ("filter.lfs.process", "git-lfs filter-process")];
+/// The exact commands of Git LFS, as `git lfs install` writes them, with and without `--skip-smudge` (git runs a filter's value
+/// through a shell: nothing else passes).
+const LFS: [(&str, &str); 5] = [
+    ("filter.lfs.clean", "git-lfs clean -- %f"),
+    ("filter.lfs.smudge", "git-lfs smudge -- %f"),
+    ("filter.lfs.smudge", "git-lfs smudge --skip -- %f"),
+    ("filter.lfs.process", "git-lfs filter-process"),
+    ("filter.lfs.process", "git-lfs filter-process --skip"),
+];
 
 /// The guard before every git call that can run a program of the repository in `git`'s folder (coders.md section 8.2), read as
 /// seen from that folder (its `config.worktree` too): a filter or an LFS extension that is not exactly Git LFS's, an include by
@@ -164,6 +171,15 @@ fn layout(git: &Git) -> Result<(), String> {
 /// The guard for the folder `dir` (callers outside the engine's own git).
 pub fn guard_dir(dir: &Path) -> Result<bool, String> {
     guard(&Git::new(dir))
+}
+
+/// Why `worktree add` failed, in words the caller can act on: a partial clone cannot fetch the files it lacks (KAgent starts no
+/// transport, section 8.2).
+pub fn add_failed(git: &Git, error: String) -> String {
+    if git.ok("config", &["--get", "extensions.partialclone"]).is_ok_and(|v| !v.is_empty()) || error.contains("promisor remote") {
+        return "the project is a partial clone and KAgent fetches nothing: fetch the missing objects first (git fetch), or call again with `worktree: false`".into();
+    }
+    error
 }
 
 /// The filter programs and LFS extensions the configuration names: `Ok(true)` when the only ones are Git LFS's exact commands.
@@ -210,7 +226,7 @@ pub fn create_in(project: &str, run: &str, n: u32, base: &str, label: Option<&st
     if path.join(".git").exists() && git.yes("rev-parse", &["--verify", &format!("refs/heads/{branch}")]) {
         return Ok((path_s, branch));
     }
-    git.ok("worktree", &["add", "-b", &branch, "--", &path_s, base])?;
+    git.ok("worktree", &["add", "-b", &branch, "--", &path_s, base]).map_err(|e| add_failed(&git, e))?;
     Ok((path_s, branch))
 }
 

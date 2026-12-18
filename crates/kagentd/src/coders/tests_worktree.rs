@@ -241,7 +241,7 @@ async fn a_run_a_gone_daemon_left_in_its_worktree_is_committed_and_named_to_the_
     meta.project = Some(tree.path.clone());
     meta.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "claude-edit".into(), project: project.clone(), resume: None, worktree: Some(tree.path.clone()), branch: Some(tree.branch.clone()), base: Some(tree.base.clone()), dirty_project: true, lfs: false, review: None });
     r.agent.store().save_meta(&meta).await.unwrap();
-    let record = super::super::runner::Record { id: meta.id.clone(), pid: None, started_at: chrono::Utc::now(), daemon_pid: 1, parent: r.parent.clone(), title: "job-gone".into(), profile: "claude-edit".into(), project: tree.path.clone(), command: "claude".into() };
+    let record = super::super::runner::Record { id: meta.id.clone(), pid: None, started_at: chrono::Utc::now(), daemon_pid: 1, parent: r.parent.clone(), title: "job-gone".into(), profile: "claude-edit".into(), project: tree.path.clone(), command: "claude".into(), ended: false };
     super::super::runner::write_record(&r.dir.path().join("data"), &record);
     assert_eq!(r.coders.recover().await, 1);
     let stored = r.messages(&r.parent).await.pop().unwrap().content;
@@ -274,11 +274,30 @@ async fn a_filter_planted_in_a_left_worktree_is_not_run_by_the_recovery() {
     meta.project = Some(tree.path.clone());
     meta.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "claude-edit".into(), project: project.clone(), resume: None, worktree: Some(tree.path.clone()), branch: Some(tree.branch.clone()), base: Some(tree.base.clone()), dirty_project: true, lfs: false, review: None });
     r.agent.store().save_meta(&meta).await.unwrap();
-    let record = super::super::runner::Record { id: meta.id.clone(), pid: None, started_at: chrono::Utc::now(), daemon_pid: 1, parent: r.parent.clone(), title: "job-planted".into(), profile: "claude-edit".into(), project: tree.path.clone(), command: "claude".into() };
+    let record = super::super::runner::Record { id: meta.id.clone(), pid: None, started_at: chrono::Utc::now(), daemon_pid: 1, parent: r.parent.clone(), title: "job-planted".into(), profile: "claude-edit".into(), project: tree.path.clone(), command: "claude".into(), ended: false };
     super::super::runner::write_record(&r.dir.path().join("data"), &record);
     assert_eq!(r.coders.recover().await, 1);
     let stored = r.messages(&r.parent).await.pop().unwrap().content;
     assert!(stored.contains("kagent/coder/0000aa02") && stored.contains("not read"), "{stored}");
     assert!(!mark.exists(), "the planted filter never ran");
     assert_eq!(git(&r.project, &["log", "-1", "--format=%s", "kagent/coder/0000aa02"]), "KAgent: coder run 0000aa02", "nothing more was committed");
+}
+
+#[tokio::test]
+async fn a_run_that_ended_while_kagent_was_stopping_is_not_called_interrupted() {
+    // Nit of the third review: the record says the run had ended; the next start says so and names the branch.
+    let r = rig().await;
+    repo(&r);
+    let project = r.project.display().to_string();
+    let tree = kagent_core::workflow::coder_tree::create(&project, 10, || "0000aa03".into()).unwrap();
+    let mut meta = r.agent.store().create_with("job-ended", kagent_core::session::SessionOrigin::Subagent, Some(r.parent.clone())).await.unwrap();
+    meta.project = Some(tree.path.clone());
+    meta.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "claude-edit".into(), project: project.clone(), resume: None, worktree: Some(tree.path.clone()), branch: Some(tree.branch.clone()), base: Some(tree.base.clone()), dirty_project: false, lfs: false, review: None });
+    r.agent.store().save_meta(&meta).await.unwrap();
+    let record = super::super::runner::Record { id: meta.id.clone(), pid: None, started_at: chrono::Utc::now(), daemon_pid: 1, parent: r.parent.clone(), title: "job-ended".into(), profile: "claude-edit".into(), project: tree.path.clone(), command: "claude".into(), ended: true };
+    super::super::runner::write_record(&r.dir.path().join("data"), &record);
+    assert_eq!(r.coders.recover().await, 1);
+    let stored = r.messages(&r.parent).await.pop().unwrap().content;
+    assert!(stored.contains("ended while KAgent was stopping") && stored.contains("its work stays on branch kagent/coder/0000aa03"), "{stored}");
+    assert!(!stored.contains("interrupted") && !stored.contains("failed in"), "{stored}");
 }
