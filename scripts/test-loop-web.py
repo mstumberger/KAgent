@@ -73,6 +73,7 @@ async def checks(env, results, theme, label):
     await where_it_is(env, results, theme, label)
     await waiting_and_end(env, results, theme, label)
     await rule_refusal(env, results, theme, label)
+    await answered_end(env, results, theme, label)
     if label.startswith("1200"):
         await record_for_tests(env, results, theme, label)
 
@@ -194,6 +195,32 @@ async def waiting_and_end(env, results, theme, label):
     await emit({"type": "turnFinished", "turnId": "t9", "status": "completed", "usage": {"inputTokens": 0, "outputTokens": 0}})
     await asyncio.sleep(0.5)
     results[f"{t}: a completed turn draws no block"] = await page.js(f"!{END} && !{WAITING}")
+
+
+LIMIT = {"turnId": "t10", "status": "failed", "error": "stopped after 40 model requests (max iterations)", "class": "other", "model": "nvidia::nvidia/nemotron-3.5-lightning-30b-a3b", "at": "2026-12-17T10:15:28Z"}
+ACCOUNT = "Let me continue.\n\nStopped at the limit of 40 model requests of this turn, before the work was finished (this account is KAgent's, not the model's).\n- Ran: shell 35 times (2 failed).\nWhat was done is kept: a new message goes on from here; a narrower request or another model may finish sooner."
+
+
+async def answered_end(env, results, theme, label):
+    """api.md section 21: a failed turn that has an answer (the model's words or the daemon's account at the request limit, context.md
+    section 5) is not labelled "No answer": it says Stopped and why, with the same buttons. "No answer" stays for a turn with no text."""
+    page, t = env.page, f"{label} {theme}"
+    answered = [{"role": "user", "content": "sup"}, {"role": "assistant", "content": ACCOUNT}]
+    await env.open(theme, messages={"s1": answered}, **with_last(LIMIT))
+    await page.until(f"!!{END}", "the block of a turn stopped at the limit")
+    body = await page.js(f"{END}.textContent")
+    results[f"{t}: a turn with an answer is not labelled No answer"] = "No answer" not in body
+    results[f"{t}: the request limit reads as what it is"] = body.startswith("Stopped: 40 model requests (the limit)")
+    results[f"{t}: it keeps Try again and Choose another model"] = await page.js(f"[...{END}.querySelectorAll('button')].map(b => b.textContent)") == ["Try again", "Choose another model"]
+    await page.shot(f"limit-answered-{t.replace(' ', '-')}")
+    # Another error after an answer: its words after "Stopped:".
+    await env.open(theme, messages={"s1": answered}, **with_last(dict(LIMIT, error="provider error 503: busy")))
+    await page.until(f"!!{END}", "the block of a failed turn after an answer")
+    results[f"{t}: another error after an answer says Stopped with the error"] = (await page.js(f"{END}.textContent")).startswith("Stopped: provider error 503: busy")
+    # No text at all: still No answer, also when the last message is the owner's or a tool's.
+    await env.open(theme, messages={"s1": [{"role": "user", "content": "sup"}, {"role": "assistant", "content": "", "toolCalls": [CALL(1, "shell")]}, {"role": "tool", "toolCallId": "c1", "toolName": "shell", "content": "ok"}]}, **with_last(LIMIT))
+    await page.until(f"!!{END}", "the block of a turn with no answer")
+    results[f"{t}: a turn with no text says No answer"] = (await page.js(f"{END}.textContent")).startswith("No answer: stopped after 40 model requests")
 
 
 RULE_REFUSED = {"turnId": "t6", "status": "failed", "error": "not sent: project acme allows only local providers; gemini-3.8-flash is at Google Gemini (https://generativelanguage.googleapis.com/v1beta)",

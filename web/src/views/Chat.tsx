@@ -30,6 +30,7 @@ import Icon from "../components/Icon";
 import UsageLine from "../components/UsageLine";
 import WaitingLine from "../components/WaitingLine";
 import TurnEnd from "../components/TurnEnd";
+import { endsWithAnswer } from "../components/turnAnswer";
 import { useVoice } from "../voice/useVoice";
 import { countRender } from "../perfCount";
 import { voice } from "../voice/controller";
@@ -241,7 +242,7 @@ export default function Chat() {
               last stored message: the owner's question went blank and the answer filled into it. */}
           {running && <StreamBubble sessionId={s.activeSession} onGrow={follow} />}
           {running && <WaitingLine sessionId={s.activeSession} onGrow={follow} />}
-          {s.activeSession && <TurnEnd sessionId={s.activeSession} last={subagent ? null : info?.lastTurn} running={running} />}
+          {s.activeSession && <TurnEnd sessionId={s.activeSession} last={subagent ? null : info?.lastTurn} running={running} answered={endsWithAnswer(messages)} />}
           {talking &&
             v.pending.map((l, i) => (
               <div key={`live-${i}`} className={`bubble ${l.who === "user" ? "user" : "assistant"} live`}>

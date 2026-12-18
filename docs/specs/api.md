@@ -1023,7 +1023,10 @@ A turn that ended without an answer must leave a trace in the conversation, also
   or with tool calls and their results of a turn that was cut off; it is 400 for an empty history and when the last message is an answer; 404
   unknown session; 409 for the session of a subagent. The messages stay as they are (the owner's message is not copied).
 - The chat draws `lastTurn` under the last message when its status is `failed` ("No answer: <error>", the model's name, "Try again" and
-  "Choose another model") or `cancelled` ("Stopped." and "Try again"). Text only, never Markdown or HTML. `turnFinished` makes the page set the
+  "Choose another model") or `cancelled` ("Stopped." and "Try again"). Text only, never Markdown or HTML. A failed turn whose conversation
+  ends with an answer in words (the last stored message that is not a note is the assistant's and has text: the model's words or the
+  daemon's account at the request limit, context.md section 5) is not "No answer": it reads "Stopped: <error>", and the limit's error
+  "stopped after N model requests (max iterations)" reads "Stopped: N model requests (the limit)"; the same buttons (2026-12-18, #297). `turnFinished` makes the page set the
   same value at once; `turnStarted` clears it.
 - Waiting (`ui-performance.md` section 5): from `turnStarted` to the first `textDelta`, `reasoningDelta` or tool call the stream place shows
   "Waiting for <model>... <n> s" and the latest notice with the key `turn:<turnId>:status`, and "Stop" after 20 s.
