@@ -434,7 +434,7 @@ Settings section `coders`, typed like the others:
 
 | Key | Values |
 |---|---|
-| `coders.defaultProfile` | a profile name (`^[a-z0-9][a-z0-9-]{0,63}$`), default `claude-edit`; a name that is no profile when `coder_run` runs is an error of the call, not of the settings |
+| `coders.defaultProfile` | a profile name (`^[a-z0-9][a-z0-9-]{0,63}$`, never `in-place`: reserved for the rule key of `coders.md` section 8.1), default `claude-edit`; a name that is no profile when `coder_run` runs is an error of the call, not of the settings |
 | `coders.timeoutMin` | 1..1440 |
 | `coders.launchesPerMinute` | 1..30 |
 | `coders.loginShell` | boolean: the tool runs through a login shell (`coders.md` section 1) |
@@ -452,7 +452,7 @@ that skips a tool's own permission checks; that flag belongs to a profile file t
 Paths: a run record `<data>/coders/<childId>.json` for each running coder run (`id`, `pid`, `startedAt`,
 `daemonPid`, `parent`, `title`, `profile`, `project`, `command`), removed when it ended (`coders.md`
 section 2); the profiles of the owner
-`<config>/coders/<name>.json` (S36, typed; `coders.md` section 3.1), a folder protected like `<config>/agents`. `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is the Codex tool's own login file: KAgent never opens it and the agent may not read it (`token-guard.md` section 1).
+`<config>/coders/<name>.json` (S36, typed; `coders.md` section 3.1), a folder protected like `<config>/agents`. A profile may not be named `in-place` (reserved for the rule key, `coders.md` section 8.1): such a file is refused with its reason. `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is the Codex tool's own login file: KAgent never opens it and the agent may not read it (`token-guard.md` section 1).
 
 Session meta: the session of a coder run carries `coder`; every other session has none (`tool` is
 `claude`, `agy` or `opencode`; `sessionId` is the tool's own conversation id, set when its stream says it):

@@ -572,10 +572,11 @@ locked. The command is `worktree remove` **without** `--force`. Each refusal is 
 - **Hooks of the project's repository are not run** by KAgent's own calls: `-c core.hooksPath=/dev/null`, `--no-verify` on commit, and
   `-c commit.gpgsign=false`; `core.fsmonitor=false`, `core.quotepath=false`, `--no-pager`, `--no-ext-diff`, `--no-textconv`,
   `GIT_OPTIONAL_LOCKS=0`; the environment's `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` and `GIT_CONFIG*` are removed.
-  `-c gc.auto=0 -c maintenance.auto=false` on every call (no detached `git gc` in the owner's repository). A repository's own
-  `filter.<name>.clean|smudge|process` drivers would run on `add` and on checkout (an attribute decides, not a flag of ours): the
-  configuration is read first (`config --get-regexp '^filter\..*\.(clean|smudge|process)$'`, read only) and a filter other than Git
-  LFS's refuses the worktree; with LFS, `worktree add` runs with `GIT_LFS_SKIP_SMUDGE=1` (pointers, no download). A `.kagent` or
+  `-c gc.auto=0 -c maintenance.auto=false -c protocol.allow=never -c log.showSignature=false` and `GIT_NO_LAZY_FETCH=1` on every call
+  (no detached `git gc`, no transport, no signature program). A repository's own filters and LFS extensions would run on `status`,
+  `add` and a checkout (an attribute decides, not a flag of ours): the configuration as seen from the folder of the call is read before
+  each such call (`coders.md` section 8.2, the guard), and a filter other than Git LFS's exact commands, an LFS extension, an
+  `includeIf "onbranch:..."`, `core.worktree` or `core.bare` refuses or skips it; with LFS, `worktree add` runs with `GIT_LFS_SKIP_SMUDGE=1` (pointers, no download). A `.kagent` or
   `.kagent/worktrees` that is a symlink, or whose real path leaves the project, is refused. **Not avoidable**: a worker's own git
   calls and commits (a coding agent runs git itself) run the project's hooks and filters as the worker's tool decides.
 - The git calls count in the spawn counter (`footprint::note_spawn("git")`) and run on blocking threads with a timeout of 120 s.
