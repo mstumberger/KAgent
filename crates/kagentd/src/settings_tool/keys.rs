@@ -65,6 +65,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "desk",
     // tickets.md section 15: what an edit of a ticket may start (`do` starts the desk's plan on the owner's subscription); the agent cannot turn it on.
     "issues",
+    // tickets.md section 16.1: the mirror writes to the owner's Jira; the agent can neither switch it on nor change its project.
+    "tickets.jiraMirror",
     // factory.md section 9.6: whether the session review may send sessions to Claude Code on the owner's subscription, and how many a day.
     "review",
     // factory.md section 10.9: the weekend schedule spends the owner's subscription while he is away, and the caps of self builds.
@@ -154,6 +156,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("coders", section::<crate::coders::CodersSection>(s, "coders")),
         ("desk", section::<crate::tickets::desk::settings::DeskSection>(s, "desk")),
         ("issues", section::<crate::tickets::signals::settings::IssuesSection>(s, "issues")),
+        ("tickets", section::<crate::tickets::jira::settings::TicketsSection>(s, "tickets")),
         ("review", section::<crate::review::settings::ReviewSection>(s, "review")),
         ("selfQueue", section::<crate::self_queue::settings::SelfSection>(s, "selfQueue")),
         ("hooks", section::<crate::hooks::config::HooksSection>(s, "hooks")),

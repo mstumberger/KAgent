@@ -8,6 +8,7 @@ mod align;
 pub mod context;
 pub mod conversation;
 pub mod desk;
+pub mod jira;
 pub mod kind;
 mod ops;
 pub mod outcome;
