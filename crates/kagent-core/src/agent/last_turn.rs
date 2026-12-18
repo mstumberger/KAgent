@@ -93,17 +93,23 @@ impl Agent {
         if !state.is_idle() {
             return Err(RetryRefused::Running);
         }
+        let limit_ended = state.meta.lock().await.last_turn.as_ref().is_some_and(|l| l.status == LastStatus::Failed && l.error.as_deref().is_some_and(super::limit::is_limit_error));
         let messages = state.messages.lock().await;
         let Some(last) = messages.last() else { return Err(RetryRefused::Nothing("there is nothing to try again: the conversation is empty".into())) };
         let goes_on = match last.role {
             Role::User | Role::Tool => true,
             Role::Assistant => !last.tool_calls.is_empty(),
         };
-        if !goes_on {
+        // A turn that stopped at its request limit ends with an answer (the account) and can still go on (api.md section 21).
+        let at_limit = !goes_on && limit_ended;
+        if !goes_on && !at_limit {
             return Err(RetryRefused::Nothing("there is nothing to try again: the last message is an answer".into()));
         }
         let text = messages.iter().rev().find(|m| m.is_user_turn()).map(|m| m.content.clone()).unwrap_or_default();
         drop(messages);
+        if at_limit {
+            self.push_messages(session_id, &state, vec![super::limit::continue_note()]).await.map_err(RetryRefused::Other)?;
+        }
         let input = TurnInput { text, via: Via::Text, system_suffix: None, images: Vec::new(), resume: true };
         self.clone().start(session_id, input).await.map_err(|e| match e.downcast_ref::<RetryRefused>() {
             Some(RetryRefused::Running) => RetryRefused::Running,

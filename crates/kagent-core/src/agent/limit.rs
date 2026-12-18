@@ -42,6 +42,16 @@ pub(super) fn empty_note(dropped: bool) -> Message {
     Message::user(format!("{HEADER}\n- That answer had no text{why}. Write the answer in words now.")).with_via(Via::Note)
 }
 
+/// The error of a turn that stopped at its request limit (`error`), as `lastTurn.error` keeps it.
+pub(super) fn is_limit_error(e: &str) -> bool {
+    e.starts_with("stopped after ") && e.ends_with(" model requests (max iterations)")
+}
+
+/// The note before a turn that goes on after the limit ("Continue", api.md section 21).
+pub(super) fn continue_note() -> Message {
+    Message::user(format!("{HEADER}\n- The owner asked to go on after the request limit of the last turn: go on with the work from where it stopped. This turn has a new budget of requests.")).with_via(Via::Note)
+}
+
 /// How the turn ends after the last request.
 pub(super) fn error(limit: usize) -> anyhow::Error {
     anyhow::anyhow!("stopped after {limit} model requests (max iterations)")

@@ -14,8 +14,13 @@ export const OPEN_MODEL_MENU = "kagent-open-model-menu";
 export function failedLine(error: string | undefined, answered: boolean): string {
   const why = (error || "the model did not answer").slice(0, 300);
   if (!answered) return `No answer: ${why}`;
-  const limit = /^stopped after (\d+) model requests \(max iterations\)$/.exec(why);
-  return limit ? `Stopped: ${limit[1]} model requests (the limit)` : `Stopped: ${why}`;
+  const limit = atLimit(why);
+  return limit ? `Stopped: ${limit} model requests (the limit)` : `Stopped: ${why}`;
+}
+
+/** The request limit of a turn that stopped at it ("stopped after N model requests (max iterations)"), else null. */
+function atLimit(error: string | undefined): string | null {
+  return /^stopped after (\d+) model requests \(max iterations\)$/.exec(error ?? "")?.[1] ?? null;
 }
 
 export default function TurnEnd({ sessionId, last, running, answered }: { sessionId: string; last: LastTurn | null | undefined; running: boolean; answered: boolean }) {
@@ -26,6 +31,8 @@ export default function TurnEnd({ sessionId, last, running, answered }: { sessio
     retryTurn(sessionId).finally(() => setBusy(false));
   };
   const failed = last.status === "failed";
+  // After the request limit the work can go on with a new budget (api.md section 21).
+  const goOn = failed && answered && atLimit(last.error) !== null;
   return (
     <div className={`turn-end ${failed ? "failed" : "cancelled"}`} role="note" data-testid="turn-end" data-status={last.status}>
       <div className="turn-end-text">
@@ -34,7 +41,7 @@ export default function TurnEnd({ sessionId, last, running, answered }: { sessio
       </div>
       <div className="turn-end-actions">
         <button type="button" className="turn-link" disabled={busy} onClick={again}>
-          Try again
+          {goOn ? "Continue" : "Try again"}
         </button>
         {failed && (
           <button type="button" className="turn-link" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_MODEL_MENU))}>

@@ -211,12 +211,17 @@ async def answered_end(env, results, theme, label):
     body = await page.js(f"{END}.textContent")
     results[f"{t}: a turn with an answer is not labelled No answer"] = "No answer" not in body
     results[f"{t}: the request limit reads as what it is"] = body.startswith("Stopped: 40 model requests (the limit)")
-    results[f"{t}: it keeps Try again and Choose another model"] = await page.js(f"[...{END}.querySelectorAll('button')].map(b => b.textContent)") == ["Try again", "Choose another model"]
+    results[f"{t}: after the limit the first button is Continue"] = await page.js(f"[...{END}.querySelectorAll('button')].map(b => b.textContent)") == ["Continue", "Choose another model"]
     await page.shot(f"limit-answered-{t.replace(' ', '-')}")
+    before = len([c for c in lib.calls() if "/retry" in c])
+    await page.js(f"[...{END}.querySelectorAll('button')].find(b => b.textContent === 'Continue')?.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: Continue posts the retry once"] = len([c for c in lib.calls() if "/retry" in c]) == before + 1
     # Another error after an answer: its words after "Stopped:".
     await env.open(theme, messages={"s1": answered}, **with_last(dict(LIMIT, error="provider error 503: busy")))
     await page.until(f"!!{END}", "the block of a failed turn after an answer")
     results[f"{t}: another error after an answer says Stopped with the error"] = (await page.js(f"{END}.textContent")).startswith("Stopped: provider error 503: busy")
+    results[f"{t}: another error keeps Try again"] = await page.js(f"[...{END}.querySelectorAll('button')].map(b => b.textContent)") == ["Try again", "Choose another model"]
     # No text at all: still No answer, also when the last message is the owner's or a tool's.
     await env.open(theme, messages={"s1": [{"role": "user", "content": "sup"}, {"role": "assistant", "content": "", "toolCalls": [CALL(1, "shell")]}, {"role": "tool", "toolCallId": "c1", "toolName": "shell", "content": "ok"}]}, **with_last(LIMIT))
     await page.until(f"!!{END}", "the block of a turn with no answer")

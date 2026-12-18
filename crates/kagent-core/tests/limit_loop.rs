@@ -154,3 +154,27 @@ async fn a_cancel_during_the_last_request_stores_no_account() {
     let stored = store.load_messages(&session).await.unwrap();
     assert!(stored.iter().all(|m| !m.content.contains("Stopped at the limit")), "no account after a cancel");
 }
+
+#[tokio::test]
+async fn continue_after_the_limit_starts_a_turn_with_a_fresh_budget_and_a_note() {
+    // The turn stopped at the limit with the account as the last message; "Continue" (retry) goes on from there.
+    let mut script: Vec<ModelResponse> = (0..8).map(|i| search(i, "probe_a")).collect();
+    script.push(say("Searched; the cause is not found yet."));
+    script.push(search(50, "probe_b"));
+    script.push(say("Found it."));
+    let (mut r, status, _, _) = run(script).await;
+    assert_eq!(status, TurnStatus::Failed);
+    let before = r.model.requests.lock().unwrap().len();
+    let started = r.agent.retry(&r.session).await;
+    assert!(matches!(started, Ok(kagent_core::agent::SendOutcome::Started { .. })), "{:?}", started.err().map(|e| e.to_string()));
+    let (status, _, _) = finished(&mut r).await;
+    assert_eq!(status, TurnStatus::Completed);
+    let requests = r.model.requests.lock().unwrap().clone();
+    let declared = r.model.declared.lock().unwrap().clone();
+    assert_eq!(requests.len() - before, 2);
+    assert!(!declared[before].is_empty(), "tools again: a new budget");
+    assert!(notes_of(&requests[before]).iter().any(|n| n.contains("The owner asked to go on after the request limit of the last turn")), "{:?}", notes_of(&requests[before]));
+    let stored = r.store.load_messages(&r.session).await.unwrap();
+    assert_eq!(stored.iter().filter(|m| m.role == Role::User && m.via != Via::Note).count(), 1, "no owner message is added");
+    assert_eq!(stored.last().unwrap().content, "Found it.");
+}
