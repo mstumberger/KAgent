@@ -403,6 +403,15 @@ impl Engine {
             let p = project.clone();
             tokio::task::spawn_blocking(move || super::worktree::inspect(&p)).await.map_err(|e| EngineError::Failed(e.to_string()))?.map_err(|e| EngineError::Invalid(format!("isolation: worktree: {e}")))?;
         }
+        // The push address, recorded now, before any worker runs (section 30.6): every push of the run goes there, or nowhere.
+        let push_address = match def.doing(super::definition::Do::Push) {
+            Some(_) => {
+                let (p, remote) = (project.clone(), super::push_def::remote_of(&def).unwrap_or_else(|| "origin".into()));
+                let rec = tokio::task::spawn_blocking(move || super::push::record(&p, &remote, None)).await.map_err(|e| EngineError::Failed(e.to_string()))?;
+                Some(rec.map_err(|e| EngineError::Invalid(format!("the push step: {e}")))?)
+            }
+            None => None,
+        };
         // Check commands not approved for this project: the owner is shown them, or an unattended start is refused (section 16.3).
         let pending = self.pending_checks(&def, &project, attended)?;
         let max = self.config().max_runs;
@@ -454,7 +463,7 @@ impl Engine {
             joined: None,
             self_branch,
             pins: Some(pins),
-            worker_sandbox: None, pushes: vec![],
+            worker_sandbox: None, pushes: vec![], push_address,
             created_at: now,
             updated_at: now,
         };

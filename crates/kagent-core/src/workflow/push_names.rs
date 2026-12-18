@@ -169,6 +169,9 @@ pub fn check_url(url: &str) -> Result<CleanUrl, String> {
             return refuse("it is a local path");
         }
         let host = hostpart.rsplit_once('@').map_or(hostpart, |(_, h)| h);
+        if hostpart.rsplit_once('@').is_some_and(|(u, _)| u.is_empty() || !u.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))) {
+            return refuse("its ssh login is not a plain name");
+        }
         // A password cannot occur here: the first ':' ends the host, so any user part is a plain ssh user.
         return finish("ssh", host, path);
     };
@@ -177,6 +180,10 @@ pub fn check_url(url: &str) -> Result<CleanUrl, String> {
         let user = authority.rsplit_once('@').map(|(u, _)| u).unwrap_or("");
         if scheme == "https" || user.contains(':') {
             return Err("the remote URL holds credentials: KAgent does not push there".into());
+        }
+        // ssh takes a user that starts with '-' as an option.
+        if user.is_empty() || user.starts_with('-') || !user.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')) {
+            return refuse("its ssh login is not a plain name");
         }
     }
     let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);

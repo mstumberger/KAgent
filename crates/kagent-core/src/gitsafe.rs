@@ -12,7 +12,7 @@ pub mod push;
 
 /// The subcommands that reach another machine (or another repository): the hardened way refuses each; the only transport is
 /// `push::run`, the one push of workflows.md section 30.7.
-const TRANSPORTS: [&str; 9] = ["push", "fetch", "pull", "clone", "ls-remote", "archive", "submodule", "bundle", "send-pack"];
+const TRANSPORTS: [&str; 16] = ["push", "fetch", "pull", "clone", "ls-remote", "archive", "submodule", "bundle", "send-pack", "fetch-pack", "http-push", "remote-ext", "remote-fd", "upload-pack", "receive-pack", "request-pull"];
 
 /// The flags before the subcommand: no pager, no optional locks, no hook, no fsmonitor, no submodule entered, no signing or editor.
 pub const FLAGS: [&str; 28] = [

@@ -223,7 +223,7 @@ pub(super) fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         over: Vec::new(),
         warned: Vec::new(),
         compare: None,
-        joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![],
+        joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None,
         created_at: now,
         updated_at: now,
     }

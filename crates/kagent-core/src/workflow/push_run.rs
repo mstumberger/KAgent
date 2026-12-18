@@ -49,6 +49,10 @@ impl Engine {
     pub async fn answer_push(self: &Arc<Self>, id: &str, task: &str, fingerprint: &str, approve: bool) -> Result<Run, EngineError> {
         let _one = self.push_lock.lock().await;
         let run = self.get(id).ok_or_else(|| EngineError::NotFound(format!("no run '{id}'")))?;
+        // Another run of the project could write the repository's config between the check and the push (section 30.6).
+        if approve && self.list(Some(&run.project)).iter().any(|r| r.id != run.id && r.state.is_active()) {
+            return Err(EngineError::Conflict("another run is working in this project: answer when it ended".into()));
+        }
         let policy = self.config().push;
         let (snapshot, task_id, fp) = (run.clone(), task.to_string(), fingerprint.to_string());
         let (answer, lines) = tokio::task::spawn_blocking(move || push_step::answer(&snapshot, &task_id, &fp, approve, &policy, None))

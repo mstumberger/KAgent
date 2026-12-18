@@ -30,6 +30,19 @@ pub struct Target {
     /// What KAgent pushed before for this task: the lease.
     pub previous: Option<String>,
     pub remote: String,
+    /// The address recorded when the run started (`Run.push_address`); none: a run of before, which is not pushed.
+    pub address: Option<PushAddress>,
+}
+
+/// The push address of a run, recorded when it started, before any worker ran (workflows.md section 30.6): kept in the run's own record
+/// in KAgent's data folder, never in the project. Every push goes to this literal URL, and a remote that points elsewhere now refuses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PushAddress {
+    pub remote: String,
+    /// The URL as `remote get-url --push` printed it then; checked (https or ssh, no credentials).
+    pub url: String,
+    pub url_hash: String,
 }
 
 /// What the owner's card shows, and what the approval is bound to.
@@ -57,6 +70,8 @@ pub enum NotPushed {
     Refused(String),
     /// The facts are not the ones the owner approved: these are the new ones, to ask again.
     Changed(Box<Facts>),
+    /// git could not run or did not end in time: nothing is known to be pushed.
+    Error(String),
 }
 
 /// A git handle in `dir` (a test's home when there is a seam).
@@ -82,6 +97,47 @@ pub fn fingerprint(f: &Facts) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn url_hash(url: &str) -> String {
+    Sha256::digest(url.as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Why the project names an address outside its config, or `None`: git reads a remote from `remotes/<name>` or `branches/<name>` of the
+/// common git folder too, and pushes to every URL there.
+fn old_remote_files(project: &str, remote: &str) -> Option<String> {
+    let Some(layout) = crate::sandbox::checks::git_layout(std::path::Path::new(project)) else {
+        return Some("the project's git folder could not be read: not pushed".into());
+    };
+    ["remotes", "branches"].iter().find(|d| std::fs::symlink_metadata(layout.common.join(d).join(remote)).is_ok()).map(|d| {
+        format!("the project has the old remote file {d}/{remote}: git would read addresses from it, so KAgent does not push; remove it or push yourself")
+    })
+}
+
+/// Every check of the address (section 30.6) from each of `views`, then the URL: the worktree guard, the config a worker could plant,
+/// exactly one URL in the config, no old remote file, https or ssh without credentials.
+fn checked_address(project: &str, views: &[(Git, &str)], remote: &str, seam: Option<&Seam>) -> Result<(CleanUrl, String), String> {
+    if let Some(why) = remote_problem(remote) {
+        return Err(why);
+    }
+    for (git, seen_from) in views {
+        super::worktree::guard(git)?;
+        let entries = super::push_config::read(git)?;
+        let found = super::push_config::planted(&entries, seen_from).or_else(|| super::push_config::odd_remote(&entries)).or_else(|| super::push_config::one_url(&entries, remote));
+        if let Some(why) = found {
+            return Err(why);
+        }
+    }
+    if let Some(why) = old_remote_files(project, remote) {
+        return Err(why);
+    }
+    url_of(&git_at(project, seam), remote, seam)
+}
+
+/// Record the push address of a run that starts (section 30.6): the same checks as before a push, from the project.
+pub fn record(project: &str, remote: &str, seam: Option<&Seam>) -> Result<PushAddress, String> {
+    let (_, url) = checked_address(project, &[(git_at(project, seam), "the project")], remote, seam)?;
+    Ok(PushAddress { remote: remote.to_string(), url_hash: url_hash(&url), url })
+}
+
 /// The push URL, checked: https or ssh, no credentials (a test's bare repository only through the seam).
 fn url_of(project: &Git, remote: &str, seam: Option<&Seam>) -> Result<(CleanUrl, String), String> {
     let out = project.run("remote", &["get-url", "--push", remote])?;
@@ -101,22 +157,16 @@ fn yes(git: &Git, args: &[&str]) -> bool {
 
 /// Every check of section 30, then the card's facts. `Err` names the first rule that refuses.
 pub fn facts(t: &Target, policy: &PushPolicy, seam: Option<&Seam>) -> Result<Facts, String> {
-    if let Some(why) = remote_problem(&t.remote) {
-        return Err(why);
-    }
     let project = git_at(&t.project, seam);
     let mut views = vec![(git_at(&t.project, seam), "the project")];
     if std::path::Path::new(&t.worktree).is_dir() {
         views.push((git_at(&t.worktree, seam), "the task's worktree"));
     }
-    for (git, seen_from) in &views {
-        super::worktree::guard(git)?;
-        let entries = super::push_config::read(git)?;
-        if let Some(why) = super::push_config::planted(&entries, seen_from).or_else(|| super::push_config::many_urls(&entries, &t.remote)) {
-            return Err(why);
-        }
+    let (url, full) = checked_address(&t.project, &views, &t.remote, seam)?;
+    let recorded = t.address.as_ref().ok_or("the run recorded no push address when it started (a run of before the push step): not pushed")?;
+    if recorded.remote != t.remote || recorded.url != full || recorded.url_hash != url_hash(&full) {
+        return Err(format!("the remote changed during the run: {} points to another address than when the run started; nothing is pushed", t.remote));
     }
-    let (url, full) = url_of(&project, &t.remote, seam)?;
     let branch = destination(&policy.prefix, &t.run, t.n)?;
     let default = project.ok("rev-parse", &["--abbrev-ref", &format!("refs/remotes/{}/HEAD", t.remote)]).ok().and_then(|d| d.strip_prefix(&format!("{}/", t.remote)).map(str::to_string));
     if let Some(why) = protected_problem(policy, &branch, default.as_deref()) {
@@ -145,8 +195,7 @@ pub fn facts(t: &Target, policy: &PushPolicy, seam: Option<&Seam>) -> Result<Fac
     let log = project.ok("log", &["--reverse", "--format=%H%x1f%s", "-n", "20", &range]).unwrap_or_default();
     let commits = log.lines().filter_map(|l| l.split_once('\u{1f}')).map(|(sha, s)| CommitLine { sha: sha.to_string(), subject: super::worktree::clean_line(s, 120) }).collect();
     let files = project.ok("diff", &["--name-only", "-z", &t.task_base, &t.sha]).map(|o| o.split('\0').filter(|s| !s.is_empty()).count() as u32).unwrap_or(0);
-    let url_hash = Sha256::digest(full.as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect();
-    Ok(Facts { remote: t.remote.clone(), host: url.host.clone(), path: url.path.clone(), branch, sha: t.sha.clone(), previous: t.previous.clone(), commits, commit_count, files, url_hash })
+    Ok(Facts { remote: t.remote.clone(), host: url.host.clone(), path: url.path.clone(), branch, sha: t.sha.clone(), previous: t.previous.clone(), commits, commit_count, files, url_hash: recorded.url_hash.clone() })
 }
 
 /// The push the owner approved with `fingerprint`: the facts are read again first, and only when they are the same does it push.
@@ -158,8 +207,10 @@ pub fn push(t: &Target, policy: &PushPolicy, approved: &str, seam: Option<&Seam>
     if fingerprint(&now) != approved {
         return Err(NotPushed::Changed(Box::new(now)));
     }
-    let call = PushCall { remote: now.remote.clone(), sha: now.sha.clone(), branch: now.branch.clone(), expected: now.previous.clone() };
-    let out = crate::gitsafe::push::run(std::path::Path::new(&t.project), &call, seam).map_err(NotPushed::Refused)?;
+    // The literal address recorded at the start and checked again just now: no `remote.<name>.*` of the config applies to it.
+    let url = t.address.as_ref().map(|a| a.url.clone()).unwrap_or_default();
+    let call = PushCall { url, sha: now.sha.clone(), branch: now.branch.clone(), expected: now.previous.clone() };
+    let out = crate::gitsafe::push::run(std::path::Path::new(&t.project), &call, seam).map_err(NotPushed::Error)?;
     Ok((now, out))
 }
 
@@ -175,3 +226,7 @@ pub fn refused_words(out: &PushOut) -> String {
 #[cfg(test)]
 #[path = "push_tests.rs"]
 pub(super) mod tests;
+
+#[cfg(test)]
+#[path = "push_review_tests.rs"]
+mod review_tests;

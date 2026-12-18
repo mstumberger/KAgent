@@ -63,7 +63,7 @@ pub fn target_of(run: &Run, task: &Task, previous: Option<String>) -> Result<Tar
     let sha = last_commit(task).ok_or("KAgent made no commit for this task: nothing to push")?;
     let remote = super::push_def::remote_of(&run.definition).ok_or("the workflow has no push step")?;
     let base = run.base.as_ref().map_or(tree.base_sha.clone(), |b| b.sha.clone());
-    Ok(Target { project: run.project.clone(), worktree: tree.path.clone(), run: run.id.clone(), n: tree.n, base, task_base: tree.base_sha.clone(), local_branch: tree.branch.clone(), sha: sha.to_string(), previous, remote })
+    Ok(Target { project: run.project.clone(), worktree: tree.path.clone(), run: run.id.clone(), n: tree.n, base, task_base: tree.base_sha.clone(), local_branch: tree.branch.clone(), sha: sha.to_string(), previous, remote, address: run.push_address.clone() })
 }
 
 fn audit(run: &Run, e: &PushEntry, what: &str) -> Value {
@@ -156,6 +156,12 @@ pub fn answer(run: &Run, task_id: &str, approved: &str, approve: bool, policy: &
             e.state = PushState::Refused;
             e.reason = why;
             lines.push((AuditKind::Change, audit(run, &e, "refused")));
+            Ok((Answer::Done(e), lines))
+        }
+        Err(NotPushed::Error(why)) => {
+            e.state = PushState::Failed;
+            e.reason = why;
+            lines.push((AuditKind::Change, audit(run, &e, "failed")));
             Ok((Answer::Done(e), lines))
         }
         Ok((f, out)) => {

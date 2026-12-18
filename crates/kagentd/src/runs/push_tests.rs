@@ -102,3 +102,20 @@ async fn without_a_forge_a_pull_request_is_the_owners_command_and_no_is_kept() {
     let run = push::answer_pull(e, "run_abcd1234", "T1", &json!({"fingerprint": "", "approve": false})).await.unwrap();
     assert_eq!(run.pushes[0].pull_request.as_ref().unwrap().state, PullState::Denied);
 }
+
+/// Security review 4: while another run of the same project works, a push waits (it could change the repository's config meanwhile).
+#[tokio::test]
+async fn a_push_waits_while_another_run_of_the_project_works() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().to_string_lossy().to_string();
+    let mut mine = waiting(&p);
+    mine.id = "run_beef0004".into();
+    let mut other = sample(&p, RunState::Paused, vec![]);
+    other.id = "run_beef0005".into();
+    // Waiting for the owner's plan approval: active, and kept so by a restart (a working run comes back paused).
+    other.state = RunState::AwaitingApproval;
+    let (runs, _d) = rig_seeded(Arc::new(NoModel), &[mine, other]).await;
+    runs.set_push(PushPolicy { enabled: true, ..Default::default() });
+    let (s, m) = status(push::answer(&runs.engine, "run_beef0004", "T1", &json!({"fingerprint": "f".repeat(64), "approve": true})).await);
+    assert_eq!((s, m.as_str()), (StatusCode::CONFLICT, "another run is working in this project: answer when it ended"));
+}

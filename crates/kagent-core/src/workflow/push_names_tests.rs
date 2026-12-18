@@ -69,7 +69,7 @@ fn only_https_and_ssh_urls_without_credentials() {
     assert_eq!((ok.scheme, ok.shown().as_str()), ("https", "github.com/owner/repo.git"));
     assert_eq!(check_url("git@github.com:owner/repo.git").unwrap().shown(), "github.com/owner/repo.git");
     assert_eq!(check_url("ssh://git@host.example:2222/x/y.git").unwrap().shown(), "host.example:2222/x/y.git");
-    for url in ["http://h/x", "git://h/x", "file:///tmp/x", "ext::sh -c evil", "fake::https://h/x", "/tmp/bare.git", "./x", "~/x", "../x", "-uevil:x", "host", "https://h/", "https://h/a/../b", "https://h/x\u{1b}[31m", "https://h/x y"] {
+    for url in ["http://h/x", "git://h/x", "file:///tmp/x", "ext::sh -c evil", "fake::https://h/x", "/tmp/bare.git", "./x", "~/x", "../x", "-uevil:x", "host", "https://h/", "https://h/a/../b", "https://h/x\u{1b}[31m", "https://h/x y", "ssh://-oProxyCommand=touch@h/r.git", "ssh://@h/r.git", "ssh://a;b@h/r.git", "a$b@h:r.git", "@h:r.git"] {
         assert!(check_url(url).is_err(), "{url}");
     }
     for url in ["https://user:hunter2@h.example/x.git", "https://token@h.example/x.git", "ssh://user:hunter2@h.example/x.git", "user:hunter2@h.example:x"] {

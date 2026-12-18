@@ -702,6 +702,9 @@ pub struct Run {
     /// The push step's entries, one per task branch (workflows.md section 30.8): the card, its state and what KAgent pushed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pushes: Vec<super::push_step::PushEntry>,
+    /// The push address recorded when the run started, before any worker ran (section 30.6); none without a push step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_address: Option<super::push::PushAddress>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

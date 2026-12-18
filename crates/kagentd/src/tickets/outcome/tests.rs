@@ -76,7 +76,7 @@ fn run(key: &str, state: RunState, tasks: Vec<Task>) -> Run {
         over: Vec::new(),
         warned: Vec::new(),
         compare: None,
-        joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![],
+        joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None,
         created_at: Utc::now(),
         updated_at: Utc::now(),
     }

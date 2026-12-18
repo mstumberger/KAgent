@@ -23,6 +23,7 @@ fn run_of(rig: &Rig, commits: &[&str]) -> Run {
         t.rounds.push(r);
     }
     run.tasks.push(t);
+    run.push_address = Some(rig.address.clone());
     run
 }
 

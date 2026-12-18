@@ -1,5 +1,5 @@
 //! The one push (workflows.md section 30.7, security work): the only function in the workspace that starts a git transport. Exactly
-//! `push --porcelain --no-verify --atomic --force-with-lease=refs/heads/<b>:<expected> <remote> <sha>:refs/heads/<b>`, with every flag
+//! `push --porcelain --no-verify --atomic --force-with-lease=refs/heads/<b>:<expected> <url> <sha>:refs/heads/<b>`, with every flag
 //! of the hardened way (`super::FLAGS`), https and ssh allowed for this call only, the push options that could send more switched off,
 //! no prompt, no askpass, a time limit, and the output cut and cleaned: a remote's words are data.
 
@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use crate::workflow::push_names::{ref_problem, remote_problem};
+use crate::workflow::push_names::{check_url, ref_problem};
 
 /// The flags of this call only, after `super::FLAGS` (which hold `protocol.allow=never`): a protocol's own setting wins over it.
 pub const PUSH_PRE: [&str; 12] = [
@@ -30,11 +30,11 @@ pub const PUSH_FLAGS: [&str; 3] = ["--porcelain", "--no-verify", "--atomic"];
 pub const TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_OUTPUT: u64 = 64 * 1024;
 
-/// What is pushed: the remote's name, KAgent's commit, the branch KAgent named, and the sha KAgent pushed before (`None`: the branch must
-/// not exist on the remote).
+/// What is pushed: the literal address recorded when the run started (never a remote's name, so no `remote.<name>.*` of the config
+/// applies), KAgent's commit, the branch KAgent named, and the sha KAgent pushed before (`None`: the branch must not exist on the remote).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushCall {
-    pub remote: String,
+    pub url: String,
     pub sha: String,
     pub branch: String,
     pub expected: Option<String>,
@@ -69,10 +69,12 @@ fn full_id(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The arguments after `push`, after every check of section 30.7: a remote name, a full commit id, a branch name under `refs/heads/`.
-pub fn args(call: &PushCall) -> Result<Vec<String>, String> {
-    if let Some(why) = remote_problem(&call.remote) {
-        return Err(why);
+/// The arguments after `push`, after every check of section 30.7: an https or ssh address (a test's bare repository, an absolute path,
+/// only with `file_ok`), a full commit id, a branch name under `refs/heads/`.
+pub fn args(call: &PushCall, file_ok: bool) -> Result<Vec<String>, String> {
+    let path_ok = file_ok && call.url.starts_with('/') && !call.url.chars().any(char::is_control);
+    if !path_ok {
+        check_url(&call.url)?;
     }
     if let Some(why) = ref_problem(&call.branch, false) {
         return Err(why);
@@ -82,7 +84,7 @@ pub fn args(call: &PushCall) -> Result<Vec<String>, String> {
     }
     let lease = format!("--force-with-lease=refs/heads/{}:{}", call.branch, call.expected.as_deref().unwrap_or(""));
     let mut v: Vec<String> = PUSH_FLAGS.iter().map(|s| s.to_string()).collect();
-    v.extend([lease, call.remote.clone(), format!("{}:refs/heads/{}", call.sha, call.branch)]);
+    v.extend([lease, call.url.clone(), format!("{}:refs/heads/{}", call.sha, call.branch)]);
     Ok(v)
 }
 
@@ -90,7 +92,7 @@ pub fn args(call: &PushCall) -> Result<Vec<String>, String> {
 pub fn argv(dir: &Path, call: &PushCall, seam: Option<&Seam>) -> Result<Vec<String>, String> {
     let file: &[&str] = if seam.is_some_and(Seam::allows_file) { &["-c", "protocol.file.allow=always"] } else { &[] };
     let pre: Vec<&str> = PUSH_PRE.iter().chain(file).copied().collect();
-    let tail = args(call)?;
+    let tail = args(call, seam.is_some_and(Seam::allows_file))?;
     let tail: Vec<&str> = tail.iter().map(String::as_str).collect();
     super::argv_any(dir, &pre, "push", &tail)
 }
@@ -162,12 +164,27 @@ pub fn parse(stdout: &str, stderr: &str, success: bool, branch: &str) -> PushOut
     PushOut { done, flag, summary, lines }
 }
 
+/// The variables the push removes besides those of every call: the askpass programs, and git's traces, which would write the
+/// transport (and an https credential header) to a file or the terminal.
+pub fn removed_env(present: impl Iterator<Item = String>) -> Vec<String> {
+    let mut out: Vec<String> = ["GIT_ASKPASS", "SSH_ASKPASS", "GIT_CURL_VERBOSE", "GIT_TRACE_CURL", "GIT_TRACE_PACKET"].iter().map(|s| s.to_string()).collect();
+    for k in present.filter(|k| k.starts_with("GIT_TRACE")) {
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    out
+}
+
 /// Push. `Err` when refused before it starts or git could not run; a push the remote refused is `Ok` with `done == false`.
 pub fn run(dir: &Path, call: &PushCall, seam: Option<&Seam>) -> Result<PushOut, String> {
     let argv = argv(dir, call, seam)?;
     crate::footprint::note_spawn("git");
     let mut cmd = super::bare_command(&argv);
-    cmd.env("LC_ALL", "C").env_remove("GIT_ASKPASS").env_remove("SSH_ASKPASS");
+    cmd.env("LC_ALL", "C");
+    for k in removed_env(std::env::vars_os().map(|(k, _)| k.to_string_lossy().to_string())) {
+        cmd.env_remove(k);
+    }
     #[cfg(test)]
     if let Some(s) = seam {
         // The test's own home: its global config, never the owner's; no ssh agent, no system config.

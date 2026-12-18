@@ -69,10 +69,26 @@ pub fn planted(entries: &[Entry], seen_from: &str) -> Option<String> {
     })
 }
 
-/// Why the remote has more than one URL to push to (git would push to each), or `None`.
-pub fn many_urls(entries: &[Entry], remote: &str) -> Option<String> {
+/// Why the remote's address is not one plain `remote.<name>.url`, or `None` (workflows.md section 30.6): no URL in the config (the address
+/// would come from somewhere else), more than one (git would push to each), or more than one `pushurl`.
+pub fn one_url(entries: &[Entry], remote: &str) -> Option<String> {
     let count = |k: &str| entries.iter().filter(|e| e.key == format!("remote.{}.{k}", remote.to_ascii_lowercase())).count();
-    (count("url") > 1 || count("pushurl") > 1).then(|| format!("the remote {remote} has more than one URL: git would push to each, so KAgent does not push"))
+    match (count("url"), count("pushurl")) {
+        (0, _) => Some(format!("the remote {remote} has no URL in the config: KAgent pushes only to one address set there")),
+        (1, 0 | 1) => None,
+        _ => Some(format!("the remote {remote} has more than one URL: git would push to each, so KAgent does not push")),
+    }
+}
+
+/// Why a `remote.<x>.*` section of the repository's own config is refused, or `None`: a section named like a URL or a path is a remote
+/// git would apply to a push to that address (the push names the address itself, section 30.7).
+pub fn odd_remote(entries: &[Entry]) -> Option<String> {
+    entries.iter().filter(|e| worker_writable(&e.scope)).find_map(|e| {
+        let name = e.key.strip_prefix("remote.")?.rsplit_once('.')?.0;
+        super::push_names::remote_problem(name).map(|_| {
+            format!("the repository's own config has a remote section that is not a remote name ({}): KAgent does not push; remove it or push yourself", super::worktree::clean_line(&e.scope, 20))
+        })
+    })
 }
 
 #[cfg(test)]
@@ -107,9 +123,20 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_with_two_urls_is_refused() {
+    fn a_remote_has_exactly_one_url_in_the_config() {
         let e = |k: &str| Entry { scope: "local".into(), key: k.into(), value: "x".into() };
-        assert!(many_urls(&[e("remote.origin.url"), e("remote.origin.url")], "origin").is_some());
-        assert!(many_urls(&[e("remote.origin.url"), e("remote.other.url")], "origin").is_none());
+        assert!(one_url(&[e("remote.origin.url"), e("remote.origin.url")], "origin").unwrap().contains("more than one URL"));
+        assert!(one_url(&[e("remote.origin.url"), e("remote.other.url")], "origin").is_none());
+        assert!(one_url(&[e("remote.other.url")], "origin").unwrap().contains("no URL in the config"));
+        assert!(one_url(&[e("remote.origin.url"), e("remote.origin.pushurl"), e("remote.origin.pushurl")], "origin").is_some());
+    }
+
+    #[test]
+    fn a_remote_section_named_like_an_address_is_refused_from_the_repository_only() {
+        let e = |scope: &str, k: &str| Entry { scope: scope.into(), key: k.into(), value: "x".into() };
+        assert!(odd_remote(&[e("local", "remote.https://github.com/o/r.git.url")]).is_some());
+        assert!(odd_remote(&[e("local", "remote./srv/x.git.url")]).is_some());
+        assert!(odd_remote(&[e("local", "remote.origin.url"), e("local", "remote.pushdefault")]).is_none());
+        assert!(odd_remote(&[e("global", "remote.https://h/r.url")]).is_none(), "the owner's own config decides");
     }
 }

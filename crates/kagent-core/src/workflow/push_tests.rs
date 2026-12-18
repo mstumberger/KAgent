@@ -21,6 +21,8 @@ pub(crate) struct Rig {
     pub tree: String,
     pub branch: String,
     pub base: String,
+    /// The push address as the run recorded it when it started.
+    pub address: PushAddress,
 }
 
 impl Rig {
@@ -36,7 +38,8 @@ impl Rig {
         raw(&project, &["remote", "add", "origin", &remote]);
         let base = raw(&project, &["rev-parse", "HEAD"]);
         let (tree, branch) = create(&project, RUN, 1, &base).unwrap();
-        Rig { _dir: dir, _proj: proj, project, remote, home, tree, branch, base }
+        let address = record(&project, "origin", Some(&Seam { home: home.clone(), allow_file: true })).unwrap();
+        Rig { _dir: dir, _proj: proj, project, remote, home, tree, branch, base, address }
     }
 
     pub(crate) fn seam(&self) -> Seam {
@@ -49,8 +52,8 @@ impl Rig {
         commit_round(&self.tree, RUN, 1, r).unwrap().unwrap()
     }
 
-    fn target(&self, sha: &str, previous: Option<&str>) -> Target {
-        Target { project: self.project.clone(), worktree: self.tree.clone(), run: RUN.into(), n: 1, base: self.base.clone(), task_base: self.base.clone(), local_branch: self.branch.clone(), sha: sha.into(), previous: previous.map(str::to_string), remote: "origin".into() }
+    pub(crate) fn target(&self, sha: &str, previous: Option<&str>) -> Target {
+        Target { project: self.project.clone(), worktree: self.tree.clone(), run: RUN.into(), n: 1, base: self.base.clone(), task_base: self.base.clone(), local_branch: self.branch.clone(), sha: sha.into(), previous: previous.map(str::to_string), remote: "origin".into(), address: Some(self.address.clone()) }
     }
 
     /// The remote's tip of the pushed branch, if it exists.
@@ -213,14 +216,13 @@ fn the_approval_is_bound_to_the_values_shown() {
         Err(NotPushed::Changed(now)) => assert_eq!(now.sha, two),
         other => panic!("{other:?}"),
     }
-    // The URL changed: asked again.
+    // The URL changed after the run started: refused whatever the answer (push_review_tests.rs has the rest).
     let f2 = facts(&rig.target(&two, None), &on(), Some(&rig.seam())).unwrap();
     let other = tempfile::tempdir().unwrap();
     let moved = std::fs::canonicalize(other.path()).unwrap().join("elsewhere.git").to_string_lossy().to_string();
     assert!(owner_git(other.path()).args(["init", "-q", "--bare", &moved]).status().unwrap().success());
     raw(&rig.project, &["remote", "set-url", "origin", &moved]);
-    assert!(matches!(push(&rig.target(&two, None), &on(), &fingerprint(&f2), Some(&rig.seam())), Err(NotPushed::Changed(_))));
-    assert!(matches!(push(&rig.target(&two, None), &on(), "anything", Some(&rig.seam())), Err(NotPushed::Changed(_))));
+    assert!(refused(push(&rig.target(&two, None), &on(), &fingerprint(&f2), Some(&rig.seam()))).contains("the remote changed during the run"));
     assert_eq!(rig.remote_tip(), None);
 }
 
