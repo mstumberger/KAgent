@@ -5,7 +5,7 @@ The mock and the page driver are picker_web_lib.py; this suite adds `/api/ticket
 confirmation flag `/api/time/review/confirm` to it. Checks: off: a line says where to switch it on and no button writes; a backend that
 cannot write says so; Mirror to Jira opens a confirmation that shows exactly what the daemon will send (target, project, type, summary,
 description) and the request carries only the digest and the target; Confirm waits for the daemon to take the open confirmation and a click
-on it then sends nothing; Cancel sends nothing and takes the word back; the key becomes a link only for an http(s) address; Update shows
+on it then sends nothing; Cancel sends nothing and takes the word back; a change of the ticket while a confirmation is open closes it and sends nothing; the key becomes a link only for an http(s) address; Update shows
 the difference and sends what the owner saw; Refresh only shows and writes nothing; hostile text from Jira stays text (no element, no
 script, no link); the settings card writes only `tickets.jiraMirror`; dark and light, 1200 and 360 px. Run from the repo root with
 KAGENT_DIST set to a build of web/ and KAGENT_TEST_PORT / KAGENT_TEST_CDP. Every answer of the mock is "from documentation, not recorded"."""
@@ -29,6 +29,8 @@ def reset_state(**kw):
 
 
 def preview():
+    if STATE.get("changed"):
+        return {"summary": "Fix the overlay focus NOW", "description": "Other words.", "digest": "d2", "removed": False}
     return {"summary": "Fix the overlay focus", "description": "It loses focus.\n\nDone when:\n- focus stays after a click", "digest": "d1", "removed": STATE.get("removed", False)}
 
 
@@ -51,6 +53,11 @@ def route(method, path, body):
         lib.CALLS.append(("CREATE " if path.endswith("create") else "UPDATE ") + json.dumps(body, sort_keys=True))
         STATE["record"] = {"state": "mirrored", "label": "kagent-ka-1-0a1b2c3d", "site": SITE, "project": "KA", "key": "KA-301", "url": STATE["url"], "at": "2026-12-18T10:00:00Z", "sentDigest": "d1"}
         return 200, dict(TICKETS[0], jira=STATE["record"])
+    if path == "/api/tickets/KA-1" and method == "PUT":
+        # Another change of the ticket (a model's `tickets update` looks the same to the pane): a new updatedAt and a new preview.
+        lib.CALLS.append(f"EDIT {json.dumps(body, sort_keys=True)}")
+        STATE["changed"] = True
+        return 200, dict(TICKETS[0], **body, updatedAt="2026-12-18T11:00:00Z")
     if path == "/api/time/review/confirm" and method == "POST":
         lib.CALLS.append(f"CONFIRM {json.dumps(body['open'])} {body.get('id', '')}")
         if not STATE["armed"]:
@@ -71,6 +78,15 @@ def route(method, path, body):
 lib.ROUTES.append(route)
 q = lambda sel: f"document.querySelector('[data-testid={sel}]')"
 writes = lambda: [c for c in calls() if c.startswith(("CREATE ", "UPDATE ", "PUT ", "POST /api/tickets"))]
+sends = lambda: [c for c in calls() if c.startswith(("CREATE ", "UPDATE "))]
+EDIT_TITLE = """(() => { const i = document.querySelector('#tk-title'); i.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'Fix the overlay focus NOW'); i.dispatchEvent(new Event('input', {bubbles: true})); })()"""
+
+
+async def edit_title(page):
+    """Type a new title in the pane, then Enter (the save), as the owner would: two steps, so the typed text is rendered first."""
+    await page.js(EDIT_TITLE)
+    await asyncio.sleep(0.2)
+    await page.js("document.querySelector('#tk-title').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))")
 flags = lambda: [c for c in calls() if c.startswith("CONFIRM ")]
 
 
@@ -142,6 +158,37 @@ async def checks(env, results, theme, w, h):
     await asyncio.sleep(0.4)
     results[f"{t}: Confirm sends the update with the digest of both sides"] = [c for c in writes() if c.startswith("UPDATE")] == ['UPDATE {"digest": "d1", "remoteDigest": "r1", "site": "' + SITE + '"}']
     results[f"{t}: no page scrolls sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+
+    # The ticket changes while a confirmation is open: it closes, its Confirm is gone, nothing is sent, the word is taken back.
+    await open_ticket(env, theme, w, h)
+    await page.js(f"{q('jira-mirror')}.click()")
+    await page.until(f"!{q('jira-confirm-go')}.disabled", "Confirm armed")
+    opened = flags()[-1].split(" ")[2]
+    await edit_title(page)
+    await asyncio.sleep(0.8)
+    results[f"{t}: a change of the ticket while Mirror is open closes it: no Confirm, the notice"] = await page.js(f"!{q('jira-confirm-go')} && !{q('jira-confirm')} && !!{q('jira-changed')} && {q('jira-changed')}.innerText.includes('nothing was sent')")
+    await page.js(f"{q('jira-confirm-go')}?.click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: ... nothing is sent and the confirmation's word is taken back"] = not sends() and f"CONFIRM false {opened}" in flags()
+    await page.js(f"{q('jira-changed-close')}?.click() ?? {q('jira-confirm-cancel')}?.click()")
+    await asyncio.sleep(0.3)
+    await page.js(f"{q('jira-mirror')}?.click()")
+    await asyncio.sleep(0.6)
+    results[f"{t}: opened again, it shows the new text"] = await page.js(f"{q('jira-confirm-summary')}?.innerText") == "Fix the overlay focus NOW"
+    await page.js(f"{q('jira-confirm-go')}?.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: ... and its Confirm sends the digest of what it showed"] = sends() == ['CREATE {"digest": "d2", "site": "' + SITE + '"}']
+    rec = {"state": "mirrored", "label": "kagent-ka-1-0a1b2c3d", "site": SITE, "project": "KA", "key": "KA-301", "url": f"{SITE}/browse/KA-301", "at": "2026-12-18T10:00:00Z"}
+    await open_ticket(env, theme, w, h, record=rec)
+    await page.js(f"{q('jira-update')}.click()")
+    await page.until(f"!!{q('jira-diff-new')} && !{q('jira-confirm-go')}.disabled", "the difference")
+    await page.js(f"{q('jira-diff-new')}.click()")
+    await edit_title(page)
+    await asyncio.sleep(0.8)
+    gone = await page.js(f"!{q('jira-confirm-go')} && !{q('jira-diff-new')}")
+    await page.js(f"{q('jira-confirm-go')}?.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: a change of the ticket while Update is open closes it and sends nothing"] = gone and not sends()
 
     # A record whose address is not http(s) is not a link.
     await open_ticket(env, theme, w, h, record={"state": "mirrored", "label": "kagent-ka-1-0a1b2c3d", "site": SITE, "project": "KA", "key": "KA-301", "url": "javascript:window.__pwned=3", "at": "2026-12-18T10:00:00Z"})

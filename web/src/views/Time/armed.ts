@@ -8,11 +8,12 @@ import { confirmOpen } from "./api";
 /** How long the daemon's last answer arms Confirm: under its 120 s, so the page never trusts a word the daemon may have dropped. */
 export const ARMED_MS = 110_000;
 
-/** Whether Confirm may be clicked: true only while `open` and after the daemon took the word for this confirmation. */
-export function useConfirmArmed(open: boolean, prefix: string): boolean {
+/** Whether Confirm may be clicked: true only while a confirmation is open (`session` is not null) and after the daemon took the word for
+ *  this one. Another `session` (the dialog switched to another action, or opened again) is another confirmation with its own id. */
+export function useConfirmArmed(session: string | null, prefix: string): boolean {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
-    if (!open) return;
+    if (session === null) return;
     let live = true;
     let lapse: number | undefined;
     const id = `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -35,6 +36,6 @@ export function useConfirmArmed(open: boolean, prefix: string): boolean {
       setArmed(false);
       confirmOpen(id, false).catch(() => undefined);
     };
-  }, [open, prefix]);
+  }, [session, prefix]);
   return armed;
 }

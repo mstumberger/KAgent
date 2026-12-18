@@ -215,6 +215,14 @@ async fn only_the_owners_click_through_the_real_router_mirrors_a_ticket_once_and
     assert_eq!(status, 400, "the record is never taken from a body");
     assert_eq!(seen(), before, "not one request reached Jira through a refused door");
 
+    // The ticket changes after the owner looked (a model's `tickets update`, another window): the old digest is refused, Jira hears nothing.
+    api.owner(reqwest::Method::PUT, &format!("/api/tickets/{key}"), json!({"description": "It loses focus. Other words."})).await;
+    let (status, out) = api.send(reqwest::Method::POST, &path, Some(&api.token), Some(&page), ask.clone()).await;
+    assert_eq!((status, out["error"]["code"].as_str()), (409, Some("changed")), "{out}");
+    assert_eq!(seen(), before, "a stale confirmation reached Jira");
+    let view = api.owner(reqwest::Method::GET, &format!("/api/tickets/{key}/jira"), Value::Null).await;
+    let ask = json!({"digest": view["preview"]["digest"], "site": view["site"]});
+
     // The owner's click: one issue; a second click: none.
     let (status, out) = api.send(reqwest::Method::POST, &path, Some(&api.token), Some(&page), ask.clone()).await;
     assert_eq!(status, 200, "{out}");

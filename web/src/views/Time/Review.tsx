@@ -31,7 +31,7 @@ export default function Review({ date, day, dirty, jira, focus, onDone }: Props)
   const [results, setResults] = useState<Map<number, LogResult>>(new Map());
   const [site, setSite] = useState<string | null>(null);
   // Confirm is enabled only once the daemon took the word that this confirmation is open (section 13.7.1; `armed.ts`).
-  const armed = useConfirmArmed(ask !== null, "review");
+  const armed = useConfirmArmed(ask, "review");
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
     readJiraView().then((v) => setSite(v.site), () => setSite(""));
