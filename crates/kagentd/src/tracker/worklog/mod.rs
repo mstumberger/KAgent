@@ -58,11 +58,23 @@ pub struct Row {
     pub extra: Map<String, Value>,
 }
 
+/// The end of a row that ends at midnight (time-tracker.md section 13.3).
+pub const END_OF_DAY: &str = "24:00";
+
+/// Minutes since midnight of a start (`HH:MM`) or an end (`HH:MM` or `24:00`).
+pub fn minutes(text: &str, end: bool) -> Option<i64> {
+    if end && text.trim() == END_OF_DAY {
+        return Some(24 * 60);
+    }
+    clock(text).map(|t| i64::from(chrono::Timelike::num_seconds_from_midnight(&t)) / 60)
+}
+
 impl Row {
-    /// Seconds from `start` to `end`; 0 when either is not a time or the end is not after the start.
+    /// Wall-clock seconds from `start` to `end` (the planned totals of the day view); 0 when either is not a time or the end is not after
+    /// the start. What Jira gets and the cap count is elapsed time (`log::span`).
     pub fn seconds(&self) -> i64 {
-        match (clock(&self.start), clock(&self.end)) {
-            (Some(s), Some(e)) if e > s => (e - s).num_seconds(),
+        match (minutes(&self.start, false), minutes(&self.end, true)) {
+            (Some(s), Some(e)) if e > s => (e - s) * 60,
             _ => 0,
         }
     }
@@ -138,7 +150,7 @@ pub fn validate(rows: &[Row]) -> Result<(), String> {
         if clean_key(&r.issue).is_none() {
             return Err(format!("row {n}: the issue is a ticket key like KA-31"));
         }
-        let (Some(s), Some(e)) = (clock(&r.start), clock(&r.end)) else { return Err(format!("row {n}: start and end are times like 09:30")) };
+        let (Some(s), Some(e)) = (minutes(&r.start, false), minutes(&r.end, true)) else { return Err(format!("row {n}: start and end are times like 09:30")) };
         if e <= s {
             return Err(format!("row {n}: the end is after the start"));
         }

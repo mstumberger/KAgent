@@ -5,7 +5,8 @@ The mock and the page driver are picker_web_lib.py; this suite adds `/api/time/d
 Checks: with logging off there is no review and no button that writes; with it on, each row's state (proposed, logged, changed since logged,
 not in Jira); Log, Update and Delete take only the rows they fit; the confirmation lists exactly what is sent (issue, date, start, length,
 comment) and the Jira target, and the request carries exactly that; Cancel sends nothing; the results per row (logged, failed and not
-tried); the day cap needs the extra tick; unsaved edits stop the buttons; a logged row opens for an edit; the review notice's button opens
+tried); the day cap needs the extra tick and the request names the day's total in Jira as shown; Confirm waits for the daemon to take the
+open confirmation (`/api/time/review/confirm`) and says so when it does not; the flag is cleared when the confirmation closes; unsaved edits stop the buttons; a logged row opens for an edit; the review notice's button opens
 the day and posts nothing; the Logging to Jira card; dark and light. Run from the repo root with KAGENT_DIST set to a build of web/ and
 KAGENT_TEST_PORT / KAGENT_TEST_CDP. Every answer of the mock is "from documentation, not recorded"."""
 import asyncio, datetime, json, sys, tempfile, time
@@ -24,7 +25,7 @@ def at(date, hm):
 
 def reset_state(**kw):
     STATE.clear()
-    STATE.update(logging=True, version="v1", cap=57600, fail=False, rows=[
+    STATE.update(logging=True, version="v1", cap=57600, fail=False, armed=True, rows=[
         {"start": "09:00", "end": "09:45", "issue": "KA-31", "comment": "wired the routes", "estimated": False, "evidence": "git"},
         {"start": "10:00", "end": "11:30", "issue": "KA-2", "comment": "review", "estimated": True, "evidence": "", "worklogId": "10001"},
         {"start": "13:00", "end": "14:00", "issue": "KA-5", "comment": "planning", "estimated": True, "evidence": "", "worklogId": "10002"},
@@ -90,6 +91,11 @@ def route(method, path, body):
         return 200, day_body(body["date"])
     if path.startswith("/api/time/day/") and path.endswith("/log") and method == "POST":
         return log(path.split("/")[4], body)
+    if path == "/api/time/review/confirm" and method == "POST":
+        lib.CALLS.append(f"CONFIRM {json.dumps(body['open'])}")
+        if not STATE["armed"]:
+            return 500, {"error": {"code": "internal", "message": "the daemon is not reachable"}}
+        return 200, {"open": body["open"], "seconds": 120 if body["open"] else 0}
     if path == "/api/time/jira/worklogs" and method == "GET":
         return 200, {"backend": "rest", "date": DAY, "worklogs": STATE["jira"] if f"date={DAY}" in q else []}
     if path == "/api/time/jira/search" and method == "GET":
@@ -112,6 +118,7 @@ lib.ROUTES.append(route)
 q = lambda sel: f"document.querySelector('[data-testid={sel}]')"
 setv = lambda sel, v: f"(() => {{ const i = document.querySelector({json.dumps(sel)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, {json.dumps(v)}); i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()"
 logs = lambda: [json.loads(c[4:]) for c in calls() if c.startswith("LOG ")]
+flags = lambda: [c for c in calls() if c.startswith("CONFIRM ")]
 STATES = "[...document.querySelectorAll('[data-testid=review-state]')].map(e => e.innerText)"
 
 
@@ -153,13 +160,14 @@ async def checks(env, results, theme):
     await page.js(f"{q('confirm-cancel')}.click()")
     await asyncio.sleep(0.2)
     results[f"{t}: Cancel closes it and sends nothing"] = not logs() and await page.js(f"!{q('review-confirm')}")
+    results[f"{t}: the open confirmation is told to the daemon and cleared when it closes"] = flags()[:1] == ["CONFIRM true"] and flags()[-1] == "CONFIRM false"
     await page.js(f"{q('review-log')}.click()")
     await asyncio.sleep(0.1)
     await page.js(f"{q('confirm-go')}.click()")
     await asyncio.sleep(0.6)
     sent = logs()
     results[f"{t}: Confirm sends one request with the version, the target and exactly the confirmed row"] = sent == [{"date": DAY, "action": "log", "version": "v1", "site": SITE, "overCap": False,
-                                                                                                                  "rows": [{"index": 0, "issue": "KA-31", "start": "09:00", "end": "09:45", "comment": "wired the routes"}]}]
+                                                                                                                  "seenTotalSeconds": 5400 + 3600 + 2700, "rows": [{"index": 0, "issue": "KA-31", "start": "09:00", "end": "09:45", "comment": "wired the routes"}]}]
     states = await page.js(STATES)
     results[f"{t}: the row is logged with its id and the result is shown"] = states[0].startswith("logged #20001") and "(logged)" in states[0] and await page.js(f"!{q('review-confirm')}")
 
@@ -202,7 +210,18 @@ async def checks(env, results, theme):
     await asyncio.sleep(0.1)
     await page.js(f"{q('confirm-go')}.click()")
     await asyncio.sleep(0.5)
-    results[f"{t}: the ticked confirmation is sent with overCap"] = logs()[-1]["overCap"] is True
+    results[f"{t}: the ticked confirmation is sent with overCap and the day's total as shown (Jira's worklogs plus the row)"] = logs()[-1]["overCap"] is True and logs()[-1]["seenTotalSeconds"] == 11700
+
+    # The daemon did not take the open confirmation: Confirm stays off and says it waits.
+    await open_time(env, theme, armed=False)
+    await page.until("document.querySelectorAll('[data-testid=review-row]').length === 4", "the review")
+    await tick(page, 0)
+    await page.js(f"{q('review-log')}.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: Confirm waits while the daemon has not taken the open confirmation"] = await page.js(f"{q('confirm-go')}.disabled && {q('confirm-go')}.innerText.includes('Waiting for KAgent')")
+    await page.js(f"{q('confirm-go')}.click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: a click on the waiting Confirm sends nothing"] = not logs()
 
     # Unsaved edits stop the buttons; a logged row opens for an edit of its times and comment, not its ticket.
     await open_time(env, theme)

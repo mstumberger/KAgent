@@ -125,7 +125,7 @@ export interface LogResult {
 }
 
 /** The owner's click: one request for one day. */
-export const logDay = (date: string, body: { action: LogAction; version: string; site: string; overCap: boolean; rows: LogRow[] }) =>
+export const logDay = (date: string, body: { action: LogAction; version: string; site: string; overCap: boolean; seenTotalSeconds: number; rows: LogRow[] }) =>
   api.post<{ results: LogResult[]; day: DayBody }>(`/api/time/day/${date}/log`, body);
 
 /** The confirmation of the review is open (or closed): the desktop tools refuse a click they cannot place while it is (section 13.7.1). */

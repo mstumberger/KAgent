@@ -13,7 +13,8 @@ export interface Row {
   [other: string]: unknown;
 }
 
-const TIME = /^([01]?\d|2[0-3]):[0-5]\d$/;
+// 24:00 is an end only: the next midnight (time-tracker.md section 13.3).
+const TIME = /^(([01]?\d|2[0-3]):[0-5]\d|24:00)$/;
 const KEY = /^[A-Za-z][A-Za-z0-9]{1,9}-\d{1,6}$/;
 
 export const isKey = (k: string) => KEY.test(k.trim());
@@ -131,3 +132,18 @@ export function rowState(r: Row, jira: { id: string; issue: string; start: numbe
 
 /** The worklog id of a row as text. */
 export const idOf = (r: Row) => (isLogged(r) ? String(r.worklogId) : undefined);
+
+/** The elapsed seconds of a row on `date` (time-tracker.md section 13.3): what Jira gets and the cap counts. The browser's local time, so on
+ * the day the clock goes back 01:00 to 04:00 is 4 h; an end of 24:00 is the next midnight. 0 when it is not a span. */
+export function elapsed(date: string, r: Row): number {
+  const at = (t: string, end: boolean): number => {
+    if (end && t.trim() === "24:00") {
+      const d = new Date(`${date}T00:00`);
+      d.setDate(d.getDate() + 1);
+      return d.getTime();
+    }
+    return /^\d{2}:\d{2}$/.test(t.trim()) ? new Date(`${date}T${t.trim()}`).getTime() : NaN;
+  };
+  const [s, e] = [at(r.start, false), at(r.end, true)];
+  return Number.isNaN(s) || Number.isNaN(e) || e <= s ? 0 : Math.round((e - s) / 1000);
+}

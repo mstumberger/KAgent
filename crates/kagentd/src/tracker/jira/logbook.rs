@@ -29,6 +29,9 @@ pub enum Done {
     Deleted,
 }
 
+/// The words when a row names a worklog of someone else.
+pub const NOT_YOURS: &str = "not your worklog: KAgent changes only your own";
+
 pub struct Logbook {
     backend: Arc<dyn Backend>,
     me: Mutex<Option<Me>>,
@@ -70,23 +73,35 @@ impl Logbook {
         Ok(key)
     }
 
-    /// The owner's own worklog on the issue with this start and length, when Jira has one.
-    async fn find(&self, key: &str, e: &Entry) -> Result<Option<String>, JiraError> {
+    /// The owner's own worklog on the issue with this start and length that no other row holds (`taken`), when Jira has one.
+    async fn find(&self, key: &str, e: &Entry, taken: &[String]) -> Result<Option<String>, JiraError> {
         let me = self.me().await?;
         let found = self.backend.issue_worklogs(key).await?;
-        Ok(found.into_iter().find(|w| w.author == me.id && w.start == e.start && w.seconds == e.seconds).map(|w| w.id))
+        Ok(found.into_iter().find(|w| w.author == me.id && w.start == e.start && w.seconds == e.seconds && !taken.contains(&w.id)).map(|w| w.id))
     }
 
-    /// Log one row: the worklog that is already there is taken, else it is added once.
-    pub async fn confirmed_add(&self, e: &Entry) -> Result<Done, JiraError> {
+    /// Whether the worklog `id` of the issue is the owner's own: a day file is text a program can change, and a colleague's id in a row must
+    /// never be overwritten or deleted by the owner's click. `NotFound` when the issue has no such worklog.
+    async fn owners(&self, key: &str, id: &str) -> Result<(), JiraError> {
+        let me = self.me().await?;
+        match self.backend.issue_worklogs(key).await?.into_iter().find(|w| w.id == id) {
+            Some(w) if w.author == me.id => Ok(()),
+            Some(_) => Err(JiraError::Invalid(NOT_YOURS.into())),
+            None => Err(JiraError::NotFound),
+        }
+    }
+
+    /// Log one row: the owner's worklog that is already there (and that no other row of the day holds, `taken`) is taken, else it is added
+    /// once.
+    pub async fn confirmed_add(&self, e: &Entry, taken: &[String]) -> Result<Done, JiraError> {
         let key = Self::check(e)?;
-        if let Some(id) = self.find(&key, e).await? {
+        if let Some(id) = self.find(&key, e, taken).await? {
             return Ok(Done::Found(id));
         }
         let w = NewWorklog { start: e.start, seconds: e.seconds, comment: e.comment.clone() };
         match self.backend.add_worklog(&key, &w).await {
             Ok(raw) => Ok(Done::Added(raw.id)),
-            Err(err) if may_have_written(&err) => match self.find(&key, e).await {
+            Err(err) if may_have_written(&err) => match self.find(&key, e, taken).await {
                 Ok(Some(id)) => Ok(Done::Found(id)),
                 _ => Err(err),
             },
@@ -94,17 +109,23 @@ impl Logbook {
         }
     }
 
-    /// The logged worklog `id` takes the row's start, length and comment.
+    /// The logged worklog `id` takes the row's start, length and comment, when it is the owner's own.
     pub async fn confirmed_update(&self, id: &str, e: &Entry) -> Result<Done, JiraError> {
         let key = Self::check(e)?;
         let id = id_ok(id)?;
+        self.owners(&key, id).await?;
         let w = NewWorklog { start: e.start, seconds: e.seconds, comment: e.comment.clone() };
         self.backend.update_worklog(&key, id, &w).await.map(|raw| Done::Updated(raw.id))
     }
 
-    /// The logged worklog `id` is deleted; one that is not there any more counts as deleted.
+    /// The logged worklog `id` is deleted when it is the owner's own; one that is not there any more counts as deleted.
     pub async fn confirmed_delete(&self, issue: &str, id: &str) -> Result<Done, JiraError> {
         let (key, id) = (key_ok(issue)?, id_ok(id)?);
+        match self.owners(&key, id).await {
+            Ok(()) => {}
+            Err(JiraError::NotFound) => return Ok(Done::Deleted),
+            Err(e) => return Err(e),
+        }
         match self.backend.delete_worklog(&key, id).await {
             Ok(()) | Err(JiraError::NotFound) => Ok(Done::Deleted),
             Err(e) => Err(e),

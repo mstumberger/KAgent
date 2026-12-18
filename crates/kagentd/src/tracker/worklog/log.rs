@@ -36,6 +36,9 @@ pub struct LogRequest {
     pub site: String,
     #[serde(default)]
     pub over_cap: bool,
+    /// The day's total in Jira after the call as the confirmation showed it (section 13.3 step 7): a tick over the cap counts only for it.
+    #[serde(default)]
+    pub seen_total_seconds: Option<i64>,
     pub rows: Vec<LogRow>,
 }
 
@@ -72,9 +75,11 @@ impl Action {
 /// The instants of a row on its local day: `[start, end)`, or why not. A time in the spring gap is the instant after it, one that happens
 /// twice the earlier (`Zone::local_to_utc`).
 pub fn span(zone: &dyn Zone, date: NaiveDate, start: &str, end: &str) -> Result<(i64, i64), String> {
-    let (Some(s), Some(e)) = (clock(start), clock(end)) else { return Err("start and end are times like 09:30".into()) };
-    let (a, b) = (zone.local_to_utc(date.and_time(s)), zone.local_to_utc(date.and_time(e)));
     let (_, next) = day_range(zone, date);
+    // An end of `24:00` is the next local midnight.
+    let e = if end.trim() == super::END_OF_DAY { Some(None) } else { clock(end).map(Some) };
+    let (Some(s), Some(e)) = (clock(start), e) else { return Err("start and end are times like 09:30".into()) };
+    let (a, b) = (zone.local_to_utc(date.and_time(s)), e.map(|e| zone.local_to_utc(date.and_time(e))).unwrap_or(next));
     if local_date(zone, a) != date || b > next {
         return Err("the row is not inside its day".into());
     }
@@ -105,6 +110,18 @@ fn same(stored: &Row, r: &LogRow, action: Action) -> bool {
         Action::Update | Action::Delete => id.is_some() && id == r.worklog_id,
     };
     ids && stored.issue == r.issue && stored.start == r.start && stored.end == r.end && stored.comment == r.comment
+}
+
+/// Two rows of one request on the same issue may not overlap in time: they would be one worklog in Jira (section 13.3 step 3).
+fn overlapping(plan: &[(&LogRow, Entry)]) -> Result<(), LogError> {
+    for (i, (ra, a)) in plan.iter().enumerate() {
+        for (rb, b) in &plan[i + 1..] {
+            if a.issue == b.issue && a.start < b.start + b.seconds && b.start < a.start + a.seconds {
+                return Err(LogError::Bad(format!("rows {} and {} overlap on {}: make them one row", ra.index + 1, rb.index + 1, a.issue)));
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Tracker {
@@ -149,18 +166,31 @@ impl Tracker {
             plan.push((r, entry));
         }
         if action != Action::Delete {
-            let named: Vec<usize> = req.rows.iter().map(|r| r.index).collect();
-            let kept: i64 = loaded.file.rows.iter().enumerate().filter(|(i, r)| r.logged() && !named.contains(i)).map(|(_, r)| r.seconds()).sum();
-            let total = kept + plan.iter().map(|(_, e)| e.seconds).sum::<i64>();
+            overlapping(&plan)?;
+        }
+        if action != Action::Delete {
+            // The cap, checked here (section 13.3 step 7): what Jira holds for the day now, without the worklogs this request updates, plus
+            // every row of the request, all as elapsed time.
+            let reader = hub.reader(&cfg.jira).await.map_err(LogError::Jira)?;
+            let held = reader.worklogs_day(day).await.map_err(LogError::Jira)?;
+            let replaced: Vec<&str> = req.rows.iter().filter_map(|r| r.worklog_id.as_deref()).collect();
+            let total = held.iter().filter(|w| !replaced.contains(&w.id.as_str())).map(|w| w.seconds).sum::<i64>() + plan.iter().map(|(_, e)| e.seconds).sum::<i64>();
             let cap = i64::from(cfg.jira.day_cap_min) * 60;
-            if total > cap && !req.over_cap {
-                return Err(LogError::OverCap(format!("this makes {:.2} h on one day, more than {:.2} h: tick the box to confirm", total as f64 / 3600.0, cap as f64 / 3600.0)));
+            if total > cap && !(req.over_cap && req.seen_total_seconds == Some(total)) {
+                let h = |s: i64| s as f64 / 3600.0;
+                return Err(LogError::OverCap(if req.over_cap {
+                    format!("the day in Jira would hold {:.2} h now, not what the confirmation showed: review the day again", h(total))
+                } else {
+                    format!("this makes {:.2} h on one day, more than {:.2} h: tick the box to confirm", h(total), h(cap))
+                }));
             }
         }
         if hub.site(&cfg.jira).await != req.site {
             return Err(LogError::SiteChanged);
         }
         let book = hub.logbook(&cfg.jira).await.map_err(LogError::Jira)?;
+        // The worklogs the day's rows hold: an add never takes one of them for its own (two equal rows, section 13.3).
+        let mut taken: Vec<String> = loaded.file.rows.iter().filter(|r| r.logged()).filter_map(|r| r.worklog_id.as_ref().map(id_text)).collect();
         let mut version = loaded.version.clone();
         let mut results = Vec::new();
         let mut stopped = false;
@@ -171,7 +201,7 @@ impl Tracker {
             }
             let id = r.worklog_id.clone().unwrap_or_default();
             let done = match action {
-                Action::Log => book.confirmed_add(e).await,
+                Action::Log => book.confirmed_add(e, &taken).await,
                 Action::Update => book.confirmed_update(&id, e).await,
                 Action::Delete => book.confirmed_delete(&r.issue, &id).await,
             };
@@ -182,6 +212,9 @@ impl Tracker {
                 Ok(Done::Deleted) => ("deleted", None, Some(None)),
                 Err(_) => ("failed", None, None),
             };
+            if let Some(i) = new_id.clone().filter(|_| action == Action::Log) {
+                taken.push(i);
+            }
             let mut out = json!({"index": r.index, "state": state});
             if let Some(i) = &new_id {
                 out["worklogId"] = json!(i);

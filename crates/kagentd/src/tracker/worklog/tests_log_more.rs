@@ -37,15 +37,53 @@ async fn the_long_day_refuses_a_row_over_24_hours_and_sends_real_seconds() {
     assert_eq!(l.m.lock().unwrap().worklogs[0].sent, "2026-10-25T01:00:00.000+0200", "the offset in force at that instant");
 }
 
+/// The cap is the daemon's (security review, 4): what Jira holds for the day plus the rows sent, and a tick counts only for the total the
+/// owner saw.
 #[tokio::test]
-async fn a_day_over_the_cap_needs_the_owners_tick() {
-    // The cap is one hour; the file has an hour logged already.
+async fn a_day_over_the_cap_counts_what_jira_holds_and_needs_the_tick_on_the_total_seen() {
     let l = lrig_on(true, json!({"dayCapMin": 60}), DAY, ROWS);
+    {
+        let mut m = l.m.lock().unwrap();
+        m.log("KA-1", true, crate::tracker::jira::contract::at(&crate::tracker::jira::contract::eu(), "2026-11-27 13:00"), 3600, "in Jira already");
+        m.log("KA-2", false, crate::tracker::jira::contract::at(&crate::tracker::jira::contract::eu(), "2026-11-27 13:00"), 7200, "a colleague's: not counted");
+    }
     assert!(matches!(l.send(DAY, l.ask("log", DAY, &[0])).await, Err(LogError::OverCap(m)) if m.contains("1.75 h")));
-    assert!(l.jira().is_empty());
     let mut ticked = l.ask("log", DAY, &[0]);
     ticked["overCap"] = json!(true);
+    assert!(matches!(l.send(DAY, ticked.clone()).await, Err(LogError::OverCap(m)) if m.contains("not what the confirmation showed")), "a tick without the total");
+    ticked["seenTotalSeconds"] = json!(2700);
+    assert!(matches!(l.send(DAY, ticked.clone()).await, Err(LogError::OverCap(_))), "a total the page made up from the file alone");
+    assert_eq!(l.jira().len(), 2, "nothing written");
+    ticked["seenTotalSeconds"] = json!(6300);
     assert_eq!(states(&l.send(DAY, ticked).await.unwrap()), ["logged"]);
+}
+
+/// On the day the clock goes back, 01:00 to 04:00 is 4 h for the cap too, not the 3 h of the wall clock (security review, nit).
+#[tokio::test]
+async fn the_cap_counts_elapsed_time_on_the_long_day() {
+    let rows = r#"[{"start": "01:00", "end": "04:00", "issue": "KA-2", "comment": "", "estimated": true, "evidence": ""}]"#;
+    let l = lrig_on(true, json!({"dayCapMin": 200}), "2026-10-25", rows);
+    assert!(matches!(l.send("2026-10-25", l.ask("log", "2026-10-25", &[0])).await, Err(LogError::OverCap(m)) if m.contains("4.00 h")));
+    assert!(l.jira().is_empty());
+}
+
+#[tokio::test]
+async fn a_row_that_ends_at_midnight_is_logged_to_the_end_of_its_day() {
+    let rows = r#"[{"start": "23:00", "end": "24:00", "issue": "KA-1", "comment": "late", "estimated": true, "evidence": ""}]"#;
+    let l = lrig_on(true, json!({}), DAY, rows);
+    assert_eq!(l.day(DAY)["plannedSeconds"], 3600, "the day view reads it too");
+    assert_eq!(states(&l.send(DAY, l.ask("log", DAY, &[0])).await.unwrap()), ["logged"]);
+    assert_eq!(l.jira()[0].2, 3600);
+}
+
+/// Two equal (or overlapping) rows on one issue in one click are refused: they would be one worklog (security review, 6).
+#[tokio::test]
+async fn overlapping_rows_on_one_issue_are_refused_and_nothing_is_written() {
+    let rows = r#"[{"start": "09:00", "end": "09:45", "issue": "KA-1", "comment": "a", "estimated": true, "evidence": ""}, {"start": "09:00", "end": "09:45", "issue": "KA-1", "comment": "a", "estimated": true, "evidence": ""}, {"start": "09:30", "end": "10:00", "issue": "KA-2", "comment": "", "estimated": true, "evidence": ""}]"#;
+    let l = lrig_on(true, json!({}), DAY, rows);
+    assert!(matches!(l.send(DAY, l.ask("log", DAY, &[0, 1])).await, Err(LogError::Bad(m)) if m.contains("overlap")));
+    assert!(l.jira().is_empty() && l.m.lock().unwrap().requests.is_empty());
+    assert_eq!(states(&l.send(DAY, l.ask("log", DAY, &[0, 2])).await.unwrap()), ["logged", "logged"], "another issue may overlap");
 }
 
 #[tokio::test]

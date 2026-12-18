@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { duration } from "../../tracker";
 import { confirmOpen, errorText, logDay, readJiraView, type DayBody, type JiraRead, type LogAction, type LogResult, type LogRow } from "./api";
-import { dayName, idOf, rowSeconds, rowState, type Row, type RowState } from "./model";
+import { dayName, elapsed, idOf, rowSeconds, rowState, type Row, type RowState } from "./model";
 
 const WORDS: Record<RowState, string> = { proposed: "proposed", logged: "logged", changed: "changed since logged", missing: "not in Jira" };
 const VERB: Record<LogAction, string> = { log: "Log to Jira", update: "Update in Jira", delete: "Delete from Jira" };
@@ -64,15 +64,19 @@ export default function Review({ date, day, dirty, jira, focus, onDone }: Props)
 
   const plan = ask ? chosen(ask) : [];
   const sent: LogRow[] = plan.map((i) => ({ index: i, issue: rows[i].issue, start: rows[i].start, end: rows[i].end, comment: rows[i].comment, ...(idOf(rows[i]) ? { worklogId: idOf(rows[i]) } : {}) }));
-  const total = plan.reduce((n, i) => n + rowSeconds(rows[i]), 0);
-  const kept = rows.reduce((n, r, i) => n + (idOf(r) && !plan.includes(i) ? rowSeconds(r) : 0), 0);
-  const over = ask !== "delete" && kept + total > day.dayCapSeconds;
+  // The day's total in Jira after the call, as the daemon counts it (section 13.3 step 7): the owner's worklogs Jira holds for the day,
+  // without those this request updates, plus every row sent, as elapsed time. It is sent as `seenTotalSeconds`.
+  const total = plan.reduce((n, i) => n + elapsed(date, rows[i]), 0);
+  const replaced = new Set(plan.map((i) => idOf(rows[i])).filter((x): x is string => !!x));
+  const held = (known ?? []).filter((w) => !replaced.has(String(w.id))).reduce((n, w) => n + w.seconds, 0);
+  const dayTotal = held + total;
+  const over = ask !== "delete" && dayTotal > day.dayCapSeconds;
 
   const confirm = () => {
     if (!ask || site === null) return;
     setBusy(true);
     setError(null);
-    logDay(date, { action: ask, version: day.version, site, overCap, rows: sent }).then(
+    logDay(date, { action: ask, version: day.version, site, overCap, seenTotalSeconds: dayTotal, rows: sent }).then(
       (r) => {
         setBusy(false);
         setAsk(null);
@@ -164,7 +168,7 @@ export default function Review({ date, day, dirty, jira, focus, onDone }: Props)
                   <td>{s.issue}</td>
                   <td>{date}</td>
                   <td>{s.start}</td>
-                  <td>{duration(rowSeconds(rows[s.index]))}</td>
+                  <td>{duration(elapsed(date, rows[s.index]))}</td>
                   <td className="time-review-comment">{ask === "delete" ? `#${s.worklogId}` : s.comment}</td>
                 </tr>
               ))}
@@ -172,7 +176,7 @@ export default function Review({ date, day, dirty, jira, focus, onDone }: Props)
           </table>
           {over && (
             <label className="time-over" data-testid="confirm-over">
-              <input type="checkbox" checked={overCap} onChange={(e) => setOverCap(e.target.checked)} /> This day would have {duration(kept + total)} in Jira, more than {duration(day.dayCapSeconds)}. Log it anyway.
+              <input type="checkbox" checked={overCap} onChange={(e) => setOverCap(e.target.checked)} /> This day would have {duration(dayTotal)} in Jira, more than {duration(day.dayCapSeconds)}. Log it anyway.
             </label>
           )}
           {error && <p className="time-error" role="alert" data-testid="confirm-error">{error}</p>}
