@@ -195,7 +195,7 @@ fn a_project_at_the_cap_gets_no_new_worktree_and_is_told_how_to_list_and_remove_
     create(&project, 2, tags(&["00000011"])).unwrap();
     create(&project, 2, tags(&["00000012"])).unwrap();
     let e = create(&project, 2, tags(&["00000013"])).unwrap_err();
-    assert!(e.contains("2 coder worktrees") && e.contains("coders.maxWorktrees") && e.contains("coder_sessions") && e.contains("git worktree remove"), "{e}");
+    assert!(e.contains("2 coder worktrees") && e.contains("coders.maxWorktrees") && e.contains("coder_sessions") && e.contains("git worktree remove") && e.contains("git worktree prune"), "{e}");
     assert!(!Path::new(&project).join(".kagent/worktrees/coder-00000013").exists());
     assert!(create(&project, 3, tags(&["00000013"])).is_ok(), "a higher cap lets it");
 }
@@ -218,6 +218,16 @@ fn an_empty_run_loses_its_worktree_and_branch_and_one_with_work_keeps_both() {
     assert!(Path::new(&worked.path).join("new.txt").exists() && Path::new(&dirty.path).join("left.txt").exists());
     let foreign = CoderTree { branch: "main".into(), ..empty.clone() };
     assert!(drop_if_empty(&project, &foreign).is_err());
+    // An ignored file (build output, a `.env`) keeps the worktree: a non-forced `worktree remove` would delete it (second review).
+    std::fs::write(Path::new(&project).join(".gitignore"), "target/\n").unwrap();
+    raw(&project, &["add", ".gitignore"]);
+    raw(&project, &["commit", "-q", "-m", "ignore"]);
+    let built = create(&project, 10, tags(&["00000024"])).unwrap();
+    std::fs::create_dir_all(Path::new(&built.path).join("target")).unwrap();
+    std::fs::write(Path::new(&built.path).join("target/out.bin"), "b").unwrap();
+    assert_eq!(commit_end(&built).unwrap(), None);
+    assert!(!drop_if_empty(&project, &built).unwrap(), "kept");
+    assert!(Path::new(&built.path).join("target/out.bin").exists());
 }
 
 #[test]

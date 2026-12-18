@@ -60,6 +60,15 @@ pub fn ready(project: &str) -> Result<super::worktree::RepoInfo, String> {
     super::worktree::inspect(project)
 }
 
+/// `Ok` when the real path of `path` is under the real path of `<root>/.kagent/worktrees` (coders.md section 8.2).
+fn inside(root: &Path, path: &Path) -> Result<(), String> {
+    let home = std::fs::canonicalize(root.join(".kagent").join("worktrees")).map_err(|e| e.to_string())?;
+    match std::fs::canonicalize(path) {
+        Ok(real) if real.parent() == Some(home.as_path()) => Ok(()),
+        _ => Err(format!("the new worktree {} is not inside the project", path.display())),
+    }
+}
+
 /// Whether `folder` is inside a git work tree at all (no program of the repository runs for this read).
 pub fn in_repo(folder: &str) -> bool {
     Git::new(folder).yes("rev-parse", &["--is-inside-work-tree"])
@@ -73,7 +82,7 @@ pub fn create(project: &str, max: usize, mut draw: impl FnMut() -> String) -> Re
     // The cap (coders.md section 8.1): every kept worktree is a whole checkout plus what the run built in it.
     let have = entries(&root)?.len();
     if have >= max {
-        return Err(format!("this project has {have} coder worktrees, the cap is {max} (coders.maxWorktrees): list them with coder_sessions {{action: worktrees}}, remove the ones you no longer need with `git worktree remove <folder>`, or raise the cap in Settings -> Coding agents"));
+        return Err(format!("this project has {have} coder worktrees, the cap is {max} (coders.maxWorktrees): list them with coder_sessions {{action: worktrees}}, remove the ones you no longer need with `git worktree remove <folder>` (`git worktree prune` for one whose folder is gone, it still counts), or raise the cap in Settings -> Coding agents"));
     }
     let git = Git::new(&root);
     super::worktree::home(&repo.root)?;
@@ -87,6 +96,11 @@ pub fn create(project: &str, max: usize, mut draw: impl FnMut() -> String) -> Re
         }
         let path_s = path.to_string_lossy().to_string();
         git.ok("worktree", &["add", "-b", &branch, "--", &path_s, &repo.sha])?;
+        // The folders could have been swapped between the check and the add: the new folder's real path is read again.
+        if let Err(why) = inside(&repo.root, &path) {
+            let removed = git.ok("worktree", &["remove", "--", &path_s]).is_ok();
+            return Err(format!("{why}{}", if removed { " (it was removed)" } else { " (it could not be removed: remove it with `git worktree remove`)" }));
+        }
         return Ok(CoderTree { path: path_s, branch, base: repo.sha, dirty_project: repo.dirty, lfs });
     }
     Err(format!("no free name for a worktree after {TRIES} tries"))
@@ -127,6 +141,11 @@ pub fn drop_if_empty(project: &str, tree: &CoderTree) -> Result<bool, String> {
         return Err("the base is not a commit id".into());
     }
     if super::worktree::tip(project, &branch).as_deref() != Some(tree.base.as_str()) {
+        return Ok(false);
+    }
+    // A non-forced `worktree remove` deletes ignored files (build output, a `.env`): anything listed keeps the worktree.
+    let wt = Git::new(&path);
+    if super::worktree::guard(&wt).is_err() || !wt.ok("status", &["--porcelain", "--ignored"]).is_ok_and(|s| s.is_empty()) {
         return Ok(false);
     }
     if super::worktree::cleanup_path(project, &path, &branch) != super::worktree::Cleanup::Removed {
