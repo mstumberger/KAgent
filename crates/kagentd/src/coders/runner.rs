@@ -166,10 +166,11 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
             if let Some(tool_session) = agent.store().meta(&id).await.ok().and_then(|m| m.coder).and_then(|c| c.session_id).filter(|s| resumed.as_deref() != Some(s.as_str())) {
                 super::history::note_made(&coders.data, &tool_session, &id, &title);
             }
-            // A long run that ended, or one that failed, tells the owner once (coders.md section 8.4).
+            // A long run that ended, or one that failed, tells the owner once, after its end is recorded (coders.md section 8.4).
             let run = super::notice::RunEnd { id: &id, parent: &parent, tool, title: &title, ran: started.elapsed() };
-            super::notice::at_end(coders.notifier.get().cloned(), &coders.settings(), &agent, &run, &end).await;
+            let ended = end.clone();
             agent.coder_ended(&id, end).await;
+            super::notice::at_end(coders.notifier.get().cloned(), &coders.settings(), &coders.bursts, &agent, &run, &ended).await;
         }
     };
     // A research run (coders.md section 14): its empty folder, its run token and the files; all of it ends when `research` is dropped,

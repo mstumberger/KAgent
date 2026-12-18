@@ -28,7 +28,7 @@ pub async fn at_end(agent: &Arc<Agent>, id: &str, parent: &str) -> Option<CoderR
         .unwrap_or_default();
     let tree = coder.tree();
     let project = coder.project.clone();
-    let mut read = tokio::task::spawn_blocking(move || read_tree(&folder, &project, tree.as_ref())).await.ok()?;
+    let mut read = tokio::task::spawn_blocking(move || read_tree(&folder, &project, tree.as_ref(), true)).await.ok()?;
     if let Some(why) = coder.no_worktree.as_deref() {
         read.notes.insert(0, format!("no worktree: {why}"));
     }
@@ -38,8 +38,9 @@ pub async fn at_end(agent: &Arc<Agent>, id: &str, parent: &str) -> Option<CoderR
 }
 
 /// The end commit and the review of a run's tree (blocking: git and a walk of the folder). A worktree the run left nothing in is
-/// removed with its branch; a kept one has its size measured (coders.md section 8.2). Also the restart's way (`recovery.rs`).
-pub fn read_tree(folder: &str, project: &str, tree: Option<&coder_tree::CoderTree>) -> CoderReview {
+/// removed with its branch when `remove_empty` says so; a kept one has its size measured (coders.md section 8.2). Also the restart's
+/// way (`recovery.rs`), which removes nothing.
+pub fn read_tree(folder: &str, project: &str, tree: Option<&coder_tree::CoderTree>, remove_empty: bool) -> CoderReview {
     let mut committed = None;
     if let Some(t) = tree {
         match coder_tree::commit_end(t) {
@@ -52,7 +53,7 @@ pub fn read_tree(folder: &str, project: &str, tree: Option<&coder_tree::CoderTre
     if t.lfs {
         r.notes.push("files of Git LFS are pointers in this worktree (not downloaded)".into());
     }
-    if committed.is_none() && r.commit_count == 0 && r.changed_count == 0 && coder_tree::drop_if_empty(project, t).unwrap_or(false) {
+    if remove_empty && committed.is_none() && r.commit_count == 0 && r.changed_count == 0 && coder_tree::drop_if_empty(project, t).unwrap_or(false) {
         r.removed = true;
         r.diff = None;
         r.status.clear();
@@ -73,6 +74,26 @@ fn size_words(bytes: u64) -> String {
         b if b >= 1 << 20 => format!("{:.1} MB", b as f64 / f64::from(1u32 << 20)),
         b => format!("{} KB", b.div_ceil(1024)),
     }
+}
+
+/// After a restart (coders.md section 8.5): the end commit and the review of a run a gone daemon left in its worktree, recorded on
+/// the run; the lines for the parent's message, or none for a run without a worktree.
+pub async fn after_restart(agent: &Arc<Agent>, id: &str) -> Option<String> {
+    let meta = agent.store().meta(id).await.ok()?;
+    let coder = meta.coder?;
+    let tree = coder.tree()?;
+    let (folder, project, t) = (tree.path.clone(), coder.project.clone(), tree.clone());
+    let read = tokio::task::spawn_blocking(move || read_tree(&folder, &project, Some(&t), false)).await.ok();
+    let mut lines = format!("its work stays on branch {} in {}", tree.branch, tree.path);
+    if let Some(read) = read {
+        let review = CoderReview { tool: coder.tool.id().to_string(), profile: coder.profile.clone(), ..read };
+        let more = report_lines(&review);
+        agent.coder_review(id, review).await;
+        if !more.is_empty() {
+            lines = format!("{lines}\n{more}");
+        }
+    }
+    Some(lines)
 }
 
 /// A name for the report: quoted, its quotes and backticks made plain, so it cannot close the quote it stands in.

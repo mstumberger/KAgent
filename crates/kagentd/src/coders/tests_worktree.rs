@@ -216,3 +216,27 @@ async fn a_repository_with_a_filter_program_runs_in_its_folder_by_the_setting_an
     assert!(e.contains("filter.evil.smudge"), "{e}");
     assert!(!mark.exists(), "the filter never ran");
 }
+
+#[tokio::test]
+async fn a_run_a_gone_daemon_left_in_its_worktree_is_committed_and_named_to_the_parent() {
+    // coders.md section 8.5: after a restart the parent learns the branch, the folder and what the run left there.
+    let r = rig().await;
+    repo(&r);
+    let project = r.project.display().to_string();
+    let tree = kagent_core::workflow::coder_tree::create(&project, 10, || "0000aa01".into()).unwrap();
+    std::fs::write(Path::new(&tree.path).join("half.txt"), "half done\n").unwrap();
+    let mut meta = r.agent.store().create_with("job-gone", kagent_core::session::SessionOrigin::Subagent, Some(r.parent.clone())).await.unwrap();
+    meta.project = Some(tree.path.clone());
+    meta.coder = Some(kagent_core::agent::children::CoderMeta { tool: kagent_core::agent::children::CoderTool::Claude, session_id: None, profile: "claude-edit".into(), project: project.clone(), resume: None, worktree: Some(tree.path.clone()), branch: Some(tree.branch.clone()), base: Some(tree.base.clone()), dirty_project: true, lfs: false, no_worktree: None, review: None });
+    r.agent.store().save_meta(&meta).await.unwrap();
+    let record = super::super::runner::Record { id: meta.id.clone(), pid: None, started_at: chrono::Utc::now(), daemon_pid: 1, parent: r.parent.clone(), title: "job-gone".into(), profile: "claude-edit".into(), project: tree.path.clone(), command: "claude".into() };
+    super::super::runner::write_record(&r.dir.path().join("data"), &record);
+    assert_eq!(r.coders.recover().await, 1);
+    let stored = r.messages(&r.parent).await.pop().unwrap().content;
+    assert!(stored.contains("review: branch kagent/coder/0000aa01 from ") && stored.contains("\"half.txt\" +1 -0"), "{stored}");
+    assert!(stored.contains(&tree.path), "the folder is named: {stored}");
+    assert_eq!(git(&r.project, &["log", "-1", "--format=%s", "kagent/coder/0000aa01"]), "KAgent: coder run 0000aa01");
+    assert!(Path::new(&tree.path).join("half.txt").exists(), "nothing is removed at a restart");
+    let review = super::super::review::review_of(&r.agent, &meta.id).await.expect("the review is recorded");
+    assert_eq!(review.commit_count, 1);
+}

@@ -36,7 +36,11 @@ impl Coders {
             }
             let seconds = (chrono::Utc::now() - record.started_at).num_seconds().max(0).min(timeout as i64);
             let _ = agent.append_external(&record.id, vec![Message::assistant(INTERRUPTED, vec![])]).await;
-            let text = format!("[Agent \"{}\" failed in {seconds} s]\nagent {}, profile {}\n[{}]", record.title, record.id, record.profile, INTERRUPTED.trim_matches(['(', ')']));
+            let mut text = format!("[Agent \"{}\" failed in {seconds} s]\nagent {}, profile {}\n[{}]", record.title, record.id, record.profile, INTERRUPTED.trim_matches(['(', ')']));
+            // A run in its own worktree: KAgent's commit and the review, so the parent knows where the work is (coders.md section 8.5).
+            if let Some(lines) = super::review::after_restart(&agent, &record.id).await {
+                text = format!("{text}\n{lines}");
+            }
             let _ = agent.append_external(&record.parent, vec![Message::user(text).with_via(Via::Agent)]).await;
             let _ = std::fs::remove_file(&path);
             tokio::time::sleep(Duration::from_millis(1)).await;

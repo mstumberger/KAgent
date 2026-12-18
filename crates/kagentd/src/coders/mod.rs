@@ -104,6 +104,7 @@ pub struct Coders {
     terminal_dir: RwLock<Option<PathBuf>>,
     /// The desktop and Telegram channels of the notice at a run's end (`notice.rs`): the daemon's `Notifier`, a test's fake.
     pub(crate) notifier: OnceLock<notice::Sink>,
+    pub(crate) bursts: Arc<notice::Bursts>,
     #[cfg(test)]
     /// A test fires a run's timeout itself (no clock): the run waits on this instead of its deadline.
     pub(crate) timeout_now: Mutex<Option<Arc<tokio::sync::Notify>>>,
@@ -115,7 +116,7 @@ impl Coders {
         let research_place = RwLock::new(ResearchPlace::default_for(&data));
         // A test never reads the owner's folders of the tools.
         let index = index::Index::new(if cfg!(test) { index::Roots { claude: data.join("no-claude"), codex: data.join("no-codex") } } else { index::Roots::from_env() });
-        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), run_tokens: OnceLock::new(), research_place, index, terminal_dir: RwLock::new(None), notifier: OnceLock::new(), #[cfg(test)] timeout_now: Mutex::new(None) });
+        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), run_tokens: OnceLock::new(), research_place, index, terminal_dir: RwLock::new(None), notifier: OnceLock::new(), bursts: Arc::default(), #[cfg(test)] timeout_now: Mutex::new(None) });
         adapters::register_all(&coders);
         coders
     }
@@ -139,11 +140,6 @@ impl Coders {
 
     fn tools(&self) -> Vec<CoderTool> {
         self.adapters.read().unwrap().iter().map(|a| a.tool()).collect()
-    }
-
-    /// Where the notices of a run's end go besides the toast (coders.md section 8.4).
-    pub fn attach_notifier(&self, sink: notice::Sink) {
-        let _ = self.notifier.set(sink);
     }
 
     /// The agent routes' run tokens (agent-integration.md section 2.1): research runs can start from now on.

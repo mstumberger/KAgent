@@ -33,7 +33,9 @@ fn a_done_run_is_noticed_from_the_threshold_a_failure_always_a_stop_and_a_workfl
     assert_eq!(decide(&zero, &done, Duration::ZERO, SessionOrigin::Chat), Some(Outcome::Done), "0: every run");
     assert_eq!(decide(&cfg, &end(ChildStatus::Failed, Some("the tool exited 1")), Duration::ZERO, SessionOrigin::Chat), Some(Outcome::Failed));
     assert_eq!(decide(&cfg, &end(ChildStatus::Failed, Some("timed out after 60 min")), minutes(60), SessionOrigin::Chat), Some(Outcome::TimedOut));
-    assert_eq!(decide(&cfg, &end(ChildStatus::Failed, Some("usage limit reached: resets 3pm")), minutes(1), SessionOrigin::Task), Some(Outcome::UsageLimit));
+    assert_eq!(decide(&cfg, &end(ChildStatus::Failed, Some("usage limit reached: resets 3pm")), minutes(1), SessionOrigin::Telegram), Some(Outcome::UsageLimit));
+    assert_eq!(decide(&cfg, &end(ChildStatus::Failed, Some("x")), minutes(1), SessionOrigin::Task), None, "a scheduled task delivers its own result");
+    assert_eq!(decide(&cfg, &done, minutes(30), SessionOrigin::Task), None);
     assert_eq!(decide(&cfg, &end(ChildStatus::Cancelled, None), minutes(30), SessionOrigin::Chat), None, "the owner stopped it");
     assert_eq!(decide(&cfg, &done, minutes(30), SessionOrigin::Run), None, "a workflow run has its own notices");
     assert_eq!(decide(&cfg, &end(ChildStatus::Failed, Some("x")), minutes(30), SessionOrigin::Run), None);
@@ -83,7 +85,59 @@ async fn a_long_run_that_ends_sends_one_toast_and_one_notification_on_the_channe
     assert_eq!(sent.lock().unwrap().len(), 1, "a short run is not noticed");
     r.settings.write().unwrap().patch(serde_json::json!({"coders": {"notifyDesktop": false, "notifyTelegram": false}})).unwrap();
     r.tool("exit 3");
+    let mut events = r.events.subscribe();
     let failed = r.start("job-fail").await;
     r.wait(&failed.id, ChildStatus::Failed).await;
     assert_eq!(sent.lock().unwrap().len(), 1, "both channels off: no notification, the toast only");
+    let toast = std::iter::from_fn(|| events.try_recv().ok()).find_map(|ev| match ev {
+        AgentEvent::Notice { key: Some(key), text, level, .. } if key == format!("coder:{}:ended", failed.id) => Some((text, level)),
+        _ => None,
+    });
+    assert_eq!(toast, Some(("Claude Code failed: job-fail (project, failed after 0 min)".to_string(), "warn".to_string())), "the failure toast");
+}
+
+#[tokio::test]
+async fn a_run_stopped_before_its_end_is_recorded_sends_no_notice() {
+    // A Stop that lands while KAgent commits and reads the review: the run ended as stopped, and that decides (coders.md section 8.4).
+    let r = rig().await;
+    let sent: Arc<Mutex<Vec<Notification>>> = Arc::default();
+    let into = sent.clone();
+    r.coders.attach_notifier(Arc::new(move |n| into.lock().unwrap().push(n)));
+    r.settings.write().unwrap().patch(serde_json::json!({"coders": {"notifyAfterMin": 0}})).unwrap();
+    let mut events = r.events.subscribe();
+    r.tool("sleep 30");
+    let child = r.start("job-stopped").await;
+    r.agent.cancel_child(&r.parent, &child.id).await.unwrap();
+    let run = super::super::notice::RunEnd { id: &child.id, parent: &r.parent, tool: CoderTool::Claude, title: "job-stopped", ran: minutes(5) };
+    let cfg = r.coders.settings();
+    super::super::notice::at_end(r.coders.notifier.get().cloned(), &cfg, &r.coders.bursts, &r.agent, &run, &end(ChildStatus::Done, None)).await;
+    assert!(sent.lock().unwrap().is_empty(), "no notification");
+    assert!(!std::iter::from_fn(|| events.try_recv().ok()).any(|ev| matches!(ev, AgentEvent::Notice { key: Some(k), .. } if k.starts_with("coder:"))), "no toast");
+}
+
+#[tokio::test]
+async fn failures_of_one_conversation_within_the_window_make_one_more_notice_not_one_each() {
+    let r = rig().await;
+    let sent: Arc<Mutex<Vec<Notification>>> = Arc::default();
+    let into = sent.clone();
+    r.coders.attach_notifier(Arc::new(move |n| into.lock().unwrap().push(n)));
+    r.coders.bursts.set_window(Duration::from_millis(600));
+    r.tool("exit 3");
+    for job in ["job-f1", "job-f2", "job-f3"] {
+        let c = r.start(job).await;
+        r.wait(&c.id, ChildStatus::Failed).await;
+    }
+    let titles = |s: &Arc<Mutex<Vec<Notification>>>| s.lock().unwrap().iter().map(|n| n.title.clone()).collect::<Vec<_>>();
+    assert_eq!(titles(&sent), vec!["Claude Code failed: job-f1".to_string()], "the first at once, the others held");
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while titles(&sent).len() < 2 && std::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let got = sent.lock().unwrap().clone();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!((got[1].title.as_str(), got[1].body.as_str()), ("2 more coder runs failed", "project, within a minute"));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let c = r.start("job-f4").await;
+    r.wait(&c.id, ChildStatus::Failed).await;
+    assert_eq!(titles(&sent).last().map(String::as_str), Some("Claude Code failed: job-f4"), "after the window a failure is noticed at once again");
 }
