@@ -195,14 +195,19 @@ fn more_pairs_than_the_limit_are_said_not_checked() {
 fn a_slow_git_is_stopped_at_the_time_limit_and_a_pass_stops_starting_calls() {
     let (tmp, dir) = repo();
     siblings(&dir);
-    // The fake answers every read through the real git and hangs on merge-tree; `exec` so the stopped process is the sleeper.
-    let slow = fake(tmp.path(), "case \" $* \" in *\" merge-tree \"*) exec sleep 5;; esac\nexec git \"$@\"");
-    let lim = Limits { call: Duration::from_millis(300), program: Some(slow), ..Limits::default() };
-    let started = std::time::Instant::now();
+    // The fake answers every read through the real git and on merge-tree writes its pid and blocks until it is killed (`exec`, so the
+    // stopped process is the sleeper). Nothing here depends on how fast the machine is: the merge-tree call can only end by the
+    // limit, the pass has all the time it needs, and the proof is the outcome and the gone process, not a stopwatch.
+    let pid_file = tmp.path().join("sleeper");
+    let slow = fake(tmp.path(), &format!("case \" $* \" in *\" merge-tree \"*) echo $$ > '{}'; exec sleep 3600;; esac\nexec git \"$@\"", pid_file.display()));
+    let lim = Limits { call: Duration::from_millis(300), pass: Duration::from_secs(3600), program: Some(slow), ..Limits::default() };
     let c = check(dir.to_str().unwrap(), &[b("T1", true), b("T2", true)], None, &Conflicts::default(), &lim, Utc::now());
-    assert!(started.elapsed() < Duration::from_secs(4), "stopped, not waited for");
     let p = pair(&c, "T1", "T2").unwrap();
     assert_eq!((p.outcome, p.why.as_str()), (Outcome::NotChecked, "git took longer than 1 s"));
+    // Under load the limit can end the shell before it wrote its pid: then there is no sleeper to look for.
+    if let Ok(pid) = std::fs::read_to_string(&pid_file) {
+        assert!(!Path::new(&format!("/proc/{}", pid.trim())).exists(), "the sleeper was killed and reaped, not left running");
+    }
     let lim = Limits { pass: Duration::ZERO, ..Limits::default() };
     let c = check(dir.to_str().unwrap(), &[b("T1", true), b("T2", true)], None, &Conflicts::default(), &lim, Utc::now());
     assert_eq!(pair(&c, "T1", "T2").map(|p| p.why.as_str()), Some("the check ran out of time"));
