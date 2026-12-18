@@ -173,6 +173,22 @@ async def card(env, results, theme, w, h):
     results[f"{t}: a failed Test shows the provider's plain sentence"] = True
     STATE["fail"] = None
 
+    # Back to the same provider through None keeps its model; another provider starts from its own defaults.
+    none = f"[...{BLOCK('stt')}.querySelectorAll('[role=radio]')].find(b => b.textContent === 'None')"
+    await pick_radio(page, none, "None for stt")
+    await pick_radio(page, RADIO('stt', 'groq'), "Groq again")
+    for _ in range(20):
+        if saved().get("sttProvider") == "groq":
+            break
+        await asyncio.sleep(0.1)
+    results[f"{t}: the same provider through None keeps its model"] = saved().get("sttProvider") == "groq" and saved().get("sttModel") == "whisper-large-v3"
+    await pick_radio(page, RADIO('stt', 'openai'), "OpenAI for stt")
+    for _ in range(20):
+        if saved().get("sttProvider") == "openai":
+            break
+        await asyncio.sleep(0.1)
+    results[f"{t}: another provider clears the model of the last one"] = saved().get("sttProvider") == "openai" and saved().get("sttModel") == ""
+
     # Local server for text to speech: its address and its free-text model and voice.
     await pick_radio(page, RADIO('tts', 'local'), "the local server for tts")
     results[f"{t}: a local server with no address says it needs one"] = await page.js(f"{BLOCK('tts')}.textContent.includes('needs its address')")

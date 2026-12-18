@@ -67,7 +67,10 @@ wav.rs        PCM16 <-> WAV by hand
   not go to another host).
 - Errors (`VoiceError`, `plain(provider)` is the sentence): no key, `401 403` wrong key, `402 429` quota ("the free quota or the balance
   is used up for now"), `413` or a cap too long, no answer unreachable, anything else "<provider> said: <status>: <the provider's message
-  cut at 200 characters>". The daemon cuts the key out of such a message should the provider echo it. A 401 says nothing of the body.
+  cut at 200 characters>". The key is cut out of the body and of the message found in it BEFORE anything is cut short (`said(body,
+  key)`, `hide_key`), and the daemon cuts out again the whole key and a leading part of it of 8 or more characters left at the end of a
+  message. A 401 says nothing of the body. An answer is read a piece at a time: audio up to 32 MB, a transcript or an error body up to
+  1 MB; past that the reading stops and the error is "the answer is too large".
 - An address (`check_base`): http or https, a host, no user, password, query or fragment. **Loopback and private addresses are allowed
   here and only here**: the local entry. The hosted entries have their own fixed address and no setting changes it.
 
@@ -125,8 +128,9 @@ no tokens. A failed request is not counted. `GET /api/usage` has `speech: [{id, 
   a text input for the local entry, whose models are the server's own) and, for text to speech, the voice: the themed dropdown of the
   entry's voices, a text input for the local entry and for an entry with `voiceTyped` (ElevenLabs: "the voice id from your ElevenLabs
   voice library"), and no voice row for an entry with neither (Deepgram: "the voice is part of the model"). ElevenLabs has a Region row
-  (the five hosts of section 10.3, the default first). Picking another provider clears the model and, for text to speech, the voice:
-  the last provider's names mean nothing to the next (an OpenAI voice is no ElevenLabs id).
+  (the five hosts of section 10.3, the default first). Picking another provider than the last one picked on the page clears the model and, for
+  text to speech, the voice: the last provider's names mean nothing to the next (an OpenAI voice is no ElevenLabs id). Coming back to
+  the same provider through "None" keeps them.
 - The **Test** row of each block: speech to text records 3 seconds from the microphone (a 3-2-1 countdown, the level meter) and shows
   the transcript, the language and the time; text to speech plays the fixed sentence and shows the time to the audio. An error is
   shown as the provider's plain sentence. A Test never runs by itself and the button says it makes one request.
@@ -201,6 +205,9 @@ documented host over https, the shared client follows no redirect, and the key i
   before any request ("ElevenLabs does not say its Opus comes in Ogg: MP3 is used"); the Telegram voice note then asks for MP3 (bots.md
   section 3.1 already does that on any error).
 - A `422` carries `detail: [{loc, msg, type}]`: the first `msg` is shown, cut as in section 3.
+- `create_audio` asks again as PCM after a `400` or `422` only for the OpenAI-compatible adapter (a server that has no MP3); for
+  Deepgram and ElevenLabs such an answer is a refused request and is not sent again. A `voice` given to `create_audio` for a provider
+  with no voice list and no typed voice (Deepgram) is answered "not done": the voice is part of the model.
 
 ### 10.4 ElevenLabs speech to text (Scribe)
 
@@ -233,6 +240,7 @@ documented host over https, the shared client follows no redirect, and the key i
 No real request to Deepgram or ElevenLabs was made; every fixture is from documentation. Not stated by the pages: Deepgram's error body
 for a bad key, its rate limits, its TTS characters per request (1500 is KAgent's cap), the content type of its TTS answer, where the
 detected language is; whether `wav_24000` and `bit_rate=48000` for MP3 are accepted exactly as written (they are inside the listed
-ranges); ElevenLabs' bodies for 401, 429 and a used-up quota (the errors page was not readable), its concurrency per plan, the
+ranges); Deepgram MP3 relies on the default `container` and `sample_rate` (neither is sent); the format of `language_code` that
+ElevenLabs speech to text expects (the facts give ISO 639-1 only for text to speech; the caller's hint is sent as it is); ElevenLabs' bodies for 401, 429 and a used-up quota (the errors page was not readable), its concurrency per plan, the
 container of its Opus; the voice ids; prices; which languages each model takes (Slovenian stays `unknown`); the links of the card
 (the "Get a key" links are the documentation pages read; no pricing link is shipped, the pages read name none).

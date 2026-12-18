@@ -1,5 +1,5 @@
 // One kind of speech (voice-providers.md section 8): the providers of the catalog, the form of the picked one and its Test row.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { recordPcm16, playPcm16 } from "../../voice/testAudio";
 import Select from "../Select";
 import { Badge, Row } from "../ui";
@@ -123,9 +123,16 @@ export default function KindBlock({ kind, providers, pick, usage, elevenlabs, re
   const picked = list.find((p) => p.id === pick.provider);
   const set = (field: string, value: string) => void save("voice", { [field]: value });
   const used = usage.find((u) => u.id === pick.provider);
+  // The last provider that was picked (not "None"): coming back to it through None keeps its model and voice.
+  const [last, setLast] = useState(pick.provider);
+  useEffect(() => {
+    if (pick.provider) setLast(pick.provider);
+  }, [pick.provider]);
   // Another provider starts from its own defaults: a model or a voice of the last one means nothing to it (an OpenAI voice is no ElevenLabs id).
   const switchTo = (id: string) => {
-    if (id !== pick.provider) void save("voice", { [k.provider]: id, [k.model]: "", ...(kind === "tts" ? { ttsVoice: "" } : {}) });
+    if (id === pick.provider) return;
+    const other = !!last && id !== last;
+    void save("voice", other ? { [k.provider]: id, [k.model]: "", ...(kind === "tts" ? { ttsVoice: "" } : {}) } : { [k.provider]: id });
   };
   return (
     <section className="sp-block" aria-label={k.title}>
