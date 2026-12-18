@@ -198,6 +198,10 @@ pub trait CoderLauncher: Send + Sync {
     fn worktree_default(&self) -> bool {
         false
     }
+    /// `coders.maxWorktrees`: how many coder worktrees a project may have (coders.md section 8.1).
+    fn max_worktrees(&self) -> usize {
+        10
+    }
     /// A folder for `wanted` (a project name, or a folder the owner approves in the card; `session` is the folder of the
     /// calling conversation, used when `wanted` is empty). The reason when it is not allowed.
     fn resolve_project(&self, wanted: &str, session: Option<&Path>) -> Result<PathBuf, String>;

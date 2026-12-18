@@ -297,6 +297,10 @@ impl CoderLauncher for Coders {
         self.settings().worktree
     }
 
+    fn max_worktrees(&self) -> usize {
+        self.settings().max_worktrees as usize
+    }
+
     fn resolve_project(&self, wanted: &str, session: Option<&Path>) -> Result<PathBuf, String> {
         let (projects, wanted) = (self.projects(), wanted.trim());
         let own = [self.config.clone(), self.data.clone()];

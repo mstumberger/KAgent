@@ -208,10 +208,16 @@ pub fn cleanup_in(project: &str, run: &str, n: u32, branch: &str, label: Option<
     if expected != branch {
         return keep("the branch is not the one KAgent made for it");
     }
+    cleanup_path(project, &path, branch)
+}
+
+/// The rules of `cleanup_in` for a folder and a branch whose names were checked by the caller (W5's tasks, a coder run's tree).
+pub(super) fn cleanup_path(project: &str, path: &Path, branch: &str) -> Cleanup {
+    let keep = |why: &str| Cleanup::Kept(why.to_string());
     let path_s = path.to_string_lossy().to_string();
     let main = Git::new(project);
     let Ok(list) = main.ok("worktree", &["list", "--porcelain"]) else { return keep("the worktree list could not be read") };
-    let mut block = list.split("\n\n").filter(|b| b.lines().next().is_some_and(|l| l.strip_prefix("worktree ").is_some_and(|p| Path::new(p) == path || std::fs::canonicalize(p).ok() == std::fs::canonicalize(&path).ok())));
+    let mut block = list.split("\n\n").filter(|b| b.lines().next().is_some_and(|l| l.strip_prefix("worktree ").is_some_and(|p| Path::new(p) == path || std::fs::canonicalize(p).ok() == std::fs::canonicalize(path).ok())));
     let Some(block) = block.next() else { return keep("it is not a worktree of this project (already removed?)") };
     if block.lines().any(|l| l.starts_with("locked")) {
         return keep("it is locked");

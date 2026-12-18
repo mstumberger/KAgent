@@ -164,3 +164,34 @@ async fn the_owners_setting_is_the_launchers_default_and_is_on_unless_he_turns_i
     r.settings.write().unwrap().patch(serde_json::json!({"coders": {"worktree": false}})).unwrap();
     assert!(!r.coders.worktree_default());
 }
+
+#[tokio::test]
+async fn a_run_that_left_nothing_loses_its_worktree_and_a_project_at_the_cap_gets_none() {
+    let r = rig().await;
+    repo(&r);
+    r.tool("echo '{\"k\":\"final\",\"ok\":true,\"text\":\"nothing to do\"}'");
+    let a = r.agent.start_coder(wants(&r, "job-empty", CoderIsolation::Required)).await.unwrap();
+    let m = coder(&r, &a.id).await;
+    r.wait(&a.id, ChildStatus::Done).await;
+    let review = super::super::review::review_of(&r.agent, &a.id).await.expect("a review");
+    assert!(review.removed && review.diff.is_none(), "{review:?}");
+    assert!(!Path::new(m.worktree.as_deref().unwrap()).exists());
+    assert_eq!(git(&r.project, &["branch", "--list", m.branch.as_deref().unwrap()]), "", "its branch is gone too");
+    let detail = r.agent.child_of(&r.parent, &a.id).unwrap().1.unwrap().detail;
+    assert!(detail.contains("review: the run left no change: its worktree and its branch kagent/coder/"), "{detail}");
+    // A kept worktree (it has work) counts against the cap; its size and that its build output stays are said.
+    writer(&r);
+    std::fs::write(r.out("go"), "").unwrap();
+    r.settings.write().unwrap().patch(serde_json::json!({"coders": {"maxWorktrees": 1}})).unwrap();
+    let b = r.agent.start_coder(wants(&r, "job-kept", CoderIsolation::IfRepo)).await.unwrap();
+    r.wait(&b.id, ChildStatus::Done).await;
+    let review = super::super::review::review_of(&r.agent, &b.id).await.unwrap();
+    assert!(!review.removed && review.worktree_bytes.is_some_and(|n| n > 0), "{review:?}");
+    assert!(review.notes.iter().any(|n| n.contains("build output too") && n.contains("KAgent does not remove it")), "{:?}", review.notes);
+    let before = r.agent.children_of(&r.parent).len();
+    for isolation in [CoderIsolation::IfRepo, CoderIsolation::Required] {
+        let e = r.agent.start_coder(wants(&r, "job-over", isolation)).await.unwrap_err().to_string();
+        assert!(e.contains("the cap is 1 (coders.maxWorktrees)") && e.contains("coder_sessions"), "{e}");
+    }
+    assert_eq!(r.agent.children_of(&r.parent).len(), before, "no child was made, and the owner's checkout was not used instead");
+}

@@ -23,6 +23,11 @@ export interface CoderReview {
   stat: string;
   diff: { project: string; from: string; to?: string } | null;
   dirtyProject: boolean;
+  linesAdded?: number;
+  linesRemoved?: number;
+  removed?: boolean;
+  worktreeBytes?: number | null;
+  notes?: string[];
 }
 
 function counts(c: CoderReview["changed"][number]): string {
@@ -76,6 +81,12 @@ export default function RunReview({ review }: { review: CoderReview }) {
         )}
       </div>
       {review.dirtyProject && <p className="hint">The project had uncommitted changes: the run started without them.</p>}
+      {review.removed && <p className="hint" data-fact="removed">The run left no change: its worktree and its branch were removed.</p>}
+      {(review.notes ?? []).map((n, i) => (
+        <p key={i} className="hint" data-fact="note">
+          {n}
+        </p>
+      ))}
       {review.commits.length > 0 && (
         <ul className="cd-review-commits" aria-label="Commits of the run">
           {review.commits.map((c) => (

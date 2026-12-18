@@ -58,8 +58,8 @@ fn two_runs_get_two_worktrees_from_head_and_the_owners_checkout_is_not_touched()
     std::fs::write(Path::new(&project).join("untracked.txt"), "u\n").unwrap();
     let before = snapshot(&project);
     let head = raw(&project, &["rev-parse", "HEAD"]);
-    let a = create(&project, tags(&["0000000a"])).unwrap();
-    let b = create(&project, tags(&["0000000b"])).unwrap();
+    let a = create(&project, 10, tags(&["0000000a"])).unwrap();
+    let b = create(&project, 10, tags(&["0000000b"])).unwrap();
     assert_eq!((a.branch.as_str(), b.branch.as_str()), ("kagent/coder/0000000a", "kagent/coder/0000000b"));
     assert!(a.path.ends_with(".kagent/worktrees/coder-0000000a") && b.path.ends_with(".kagent/worktrees/coder-0000000b"));
     assert_eq!((a.base.as_str(), b.base.as_str()), (head.as_str(), head.as_str()));
@@ -80,23 +80,23 @@ fn two_runs_get_two_worktrees_from_head_and_the_owners_checkout_is_not_touched()
 #[test]
 fn a_taken_tag_is_never_reused_and_a_folder_that_cannot_have_one_is_refused() {
     let (_d, project) = repo();
-    let first = create(&project, tags(&["0000000c"])).unwrap();
-    let second = create(&project, tags(&["0000000c", "0000000d"])).unwrap();
+    let first = create(&project, 10, tags(&["0000000c"])).unwrap();
+    let second = create(&project, 10, tags(&["0000000c", "0000000d"])).unwrap();
     assert_eq!(second.branch, "kagent/coder/0000000d", "the taken tag was skipped, {first:?}");
     // A branch of that name made by someone else is not taken over either.
     raw(&project, &["branch", "kagent/coder/0000000e"]);
-    let e = create(&project, tags(&["0000000c", "0000000d", "0000000e"])).unwrap_err();
+    let e = create(&project, 10, tags(&["0000000c", "0000000d", "0000000e"])).unwrap_err();
     assert!(e.contains("no free name"), "{e}");
     let plain = tempfile::tempdir().unwrap();
-    assert!(create(plain.path().to_str().unwrap(), new_tag).unwrap_err().contains("not a git repository"));
+    assert!(create(plain.path().to_str().unwrap(), 10, new_tag).unwrap_err().contains("not a git repository"));
     std::fs::create_dir_all(Path::new(&project).join("sub")).unwrap();
-    assert!(create(&format!("{project}/sub"), new_tag).unwrap_err().contains("not the root"));
+    assert!(create(&format!("{project}/sub"), 10, new_tag).unwrap_err().contains("not the root"));
 }
 
 #[test]
 fn the_review_names_the_branch_commits_and_changed_files_and_keeps_hostile_names_as_data() {
     let (_d, project) = repo();
-    let t = create(&project, tags(&["0000000f"])).unwrap();
+    let t = create(&project, 10, tags(&["0000000f"])).unwrap();
     let w = Path::new(&t.path);
     std::fs::write(w.join("README.md"), "hello\nmore\n").unwrap();
     std::fs::write(w.join("-rf"), "x\n").unwrap();
@@ -143,8 +143,8 @@ fn without_a_worktree_the_review_is_the_folders_working_tree_and_a_plain_folder_
 #[test]
 fn the_list_has_only_coder_worktrees_with_their_state_and_end_commit_refuses_a_folder_it_did_not_make() {
     let (_d, project) = repo();
-    let a = create(&project, tags(&["00000001"])).unwrap();
-    let b = create(&project, tags(&["00000002"])).unwrap();
+    let a = create(&project, 10, tags(&["00000001"])).unwrap();
+    let b = create(&project, 10, tags(&["00000002"])).unwrap();
     std::fs::write(Path::new(&b.path).join("wip.txt"), "x").unwrap();
     // A workflow's worktree and one elsewhere are not a coder's.
     crate::workflow::worktree::create(&project, "run_0a1b2c3d", 1, &a.base).unwrap();
@@ -168,4 +168,65 @@ fn numstat_records_are_parsed_and_a_name_is_one_line() {
         Changed { path: "img.png".into(), added: None, removed: None },
         Changed { path: "xy".into(), added: Some(2), removed: Some(0) },
     ]);
+}
+
+#[test]
+fn a_project_at_the_cap_gets_no_new_worktree_and_is_told_how_to_list_and_remove_them() {
+    let (_d, project) = repo();
+    create(&project, 2, tags(&["00000011"])).unwrap();
+    create(&project, 2, tags(&["00000012"])).unwrap();
+    let e = create(&project, 2, tags(&["00000013"])).unwrap_err();
+    assert!(e.contains("2 coder worktrees") && e.contains("coders.maxWorktrees") && e.contains("coder_sessions") && e.contains("git worktree remove"), "{e}");
+    assert!(!Path::new(&project).join(".kagent/worktrees/coder-00000013").exists());
+    assert!(create(&project, 3, tags(&["00000013"])).is_ok(), "a higher cap lets it");
+}
+
+#[test]
+fn an_empty_run_loses_its_worktree_and_branch_and_one_with_work_keeps_both() {
+    let (_d, project) = repo();
+    let empty = create(&project, 10, tags(&["00000021"])).unwrap();
+    assert_eq!(commit_end(&empty).unwrap(), None);
+    assert!(drop_if_empty(&project, &empty).unwrap(), "nothing was lost: both go");
+    assert!(!Path::new(&empty.path).exists());
+    assert_eq!(raw(&project, &["branch", "--list", "kagent/coder/00000021"]), "");
+    let worked = create(&project, 10, tags(&["00000022"])).unwrap();
+    std::fs::write(Path::new(&worked.path).join("new.txt"), "x\n").unwrap();
+    commit_end(&worked).unwrap().unwrap();
+    assert!(!drop_if_empty(&project, &worked).unwrap(), "a commit above the base is kept");
+    let dirty = create(&project, 10, tags(&["00000023"])).unwrap();
+    std::fs::write(Path::new(&dirty.path).join("left.txt"), "x\n").unwrap();
+    assert!(!drop_if_empty(&project, &dirty).unwrap(), "an untracked file is kept (never forced)");
+    assert!(Path::new(&worked.path).join("new.txt").exists() && Path::new(&dirty.path).join("left.txt").exists());
+    let foreign = CoderTree { branch: "main".into(), ..empty.clone() };
+    assert!(drop_if_empty(&project, &foreign).is_err());
+}
+
+#[test]
+fn the_one_branch_delete_is_a_coder_branch_at_a_full_id() {
+    use crate::workflow::gitrun::refusal;
+    let id = "0123456789abcdef0123456789abcdef01234567";
+    assert!(refusal("update-ref", &["-d", "refs/heads/kagent/coder/0a1b2c3d", id]).is_none());
+    for args in [
+        vec!["-d", "refs/heads/kagent/coder/0a1b2c3d"],
+        vec!["-d", "refs/heads/main", id],
+        vec!["-d", "refs/heads/kagent/coder/0A1B2C3D", id],
+        vec!["-d", "refs/heads/kagent/coder/../main", id],
+        vec!["-d", "refs/heads/kagent/coder/0a1b2c3d", "HEAD"],
+        vec!["-d", "refs/heads/kagent/coder/0a1b2c3d", &id[..12]],
+        vec!["--no-deref", "-d", "refs/heads/kagent/coder/0a1b2c3d", id],
+        vec!["-d", "refs/heads/kagent/coder/0a1b2c3d", id, "x"],
+    ] {
+        assert!(refusal("update-ref", &args).is_some(), "{args:?}");
+    }
+}
+
+#[test]
+fn the_size_of_a_folder_is_counted_within_a_bound_and_follows_no_symlink() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("target/debug")).unwrap();
+    std::fs::write(d.path().join("target/debug/big"), vec![0u8; 5000]).unwrap();
+    std::fs::write(d.path().join("a.txt"), "12345").unwrap();
+    std::os::unix::fs::symlink("/usr", d.path().join("link")).unwrap();
+    assert_eq!(folder_bytes(d.path(), 1000, std::time::Duration::from_secs(2)), Some(5005));
+    assert_eq!(folder_bytes(d.path(), 2, std::time::Duration::from_secs(2)), None, "past the bound: not measured");
 }

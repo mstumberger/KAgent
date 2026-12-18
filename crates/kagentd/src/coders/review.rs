@@ -28,19 +28,45 @@ pub async fn at_end(agent: &Arc<Agent>, id: &str, parent: &str) -> Option<CoderR
         .unwrap_or_default();
     let tree = coder.tree();
     let project = coder.project.clone();
-    let read = tokio::task::spawn_blocking(move || {
-        if let Some(t) = tree.as_ref() {
-            if let Err(e) = coder_tree::commit_end(t) {
-                tracing::warn!("the end commit of a coder run in {} failed: {e}", t.path);
-            }
-        }
-        coder_tree::review(&folder, &project, tree.as_ref())
-    })
-    .await
-    .ok()?;
+    let read = tokio::task::spawn_blocking(move || read_tree(&folder, &project, tree.as_ref())).await.ok()?;
     let review = CoderReview { tool: coder.tool.id().to_string(), profile: coder.profile.clone(), edited, ..read };
     agent.coder_review(id, review.clone()).await;
     Some(review)
+}
+
+/// The end commit and the review of a run's tree (blocking: git and a walk of the folder). A worktree the run left nothing in is
+/// removed with its branch; a kept one has its size measured (coders.md section 8.2). Also the restart's way (`recovery.rs`).
+pub fn read_tree(folder: &str, project: &str, tree: Option<&coder_tree::CoderTree>) -> CoderReview {
+    let mut committed = None;
+    if let Some(t) = tree {
+        match coder_tree::commit_end(t) {
+            Ok(c) => committed = c,
+            Err(e) => tracing::warn!("the end commit of a coder run in {} failed: {e}", t.path),
+        }
+    }
+    let mut r = coder_tree::review(folder, project, tree);
+    let Some(t) = tree else { return r };
+    if committed.is_none() && r.commit_count == 0 && r.changed_count == 0 && coder_tree::drop_if_empty(project, t).unwrap_or(false) {
+        r.removed = true;
+        r.diff = None;
+        r.status.clear();
+        return r;
+    }
+    r.worktree_bytes = coder_tree::folder_bytes(std::path::Path::new(&t.path), 200_000, std::time::Duration::from_secs(2));
+    r.notes.push(match r.worktree_bytes {
+        Some(b) => format!("the worktree stays with everything in it, build output too ({}): KAgent does not remove it", size_words(b)),
+        None => "the worktree stays with everything in it, build output too (its size was not measured: too many files): KAgent does not remove it".into(),
+    });
+    r
+}
+
+/// A size in KAgent's words.
+fn size_words(bytes: u64) -> String {
+    match bytes {
+        b if b >= 1 << 30 => format!("{:.1} GB", b as f64 / f64::from(1u32 << 30)),
+        b if b >= 1 << 20 => format!("{:.1} MB", b as f64 / f64::from(1u32 << 20)),
+        b => format!("{} KB", b.div_ceil(1024)),
+    }
 }
 
 /// A name for the report: quoted, its quotes and backticks made plain, so it cannot close the quote it stands in.
@@ -50,8 +76,11 @@ fn quoted(name: &str) -> String {
 
 /// The lines after the third line of the report (coders.md section 8.3); none for a folder that is no git repository.
 pub fn report_lines(r: &CoderReview) -> String {
+    if r.removed {
+        return format!("review: the run left no change: its worktree and its branch {} were removed", r.branch.as_deref().unwrap_or(""));
+    }
     if r.diff.is_none() {
-        return String::new();
+        return r.notes.join("\n");
     }
     let (added, removed) = r.changed.iter().fold((0u64, 0u64), |(a, d), c| (a + u64::from(c.added.unwrap_or(0)), d + u64::from(c.removed.unwrap_or(0))));
     let mut out = match (&r.branch, &r.base) {
@@ -68,6 +97,9 @@ pub fn report_lines(r: &CoderReview) -> String {
     }
     if r.dirty_project {
         out.push_str("\nthe project had uncommitted changes: the run started without them");
+    }
+    for note in &r.notes {
+        out.push_str(&format!("\n{note}"));
     }
     if r.branch.is_some() {
         out.push_str("\nNothing was merged or pushed: taking it over is the owner's decision.");

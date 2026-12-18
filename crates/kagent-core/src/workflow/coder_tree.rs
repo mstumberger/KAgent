@@ -59,9 +59,14 @@ pub fn ready(project: &str) -> Result<super::worktree::RepoInfo, String> {
 
 /// Make a new worktree for a run of `project` from its HEAD, with tags from `draw` (tests give their own). A tag whose folder or
 /// branch exists is skipped; after `TRIES` the call fails. The checkout's HEAD, index and files are not touched.
-pub fn create(project: &str, mut draw: impl FnMut() -> String) -> Result<CoderTree, String> {
+pub fn create(project: &str, max: usize, mut draw: impl FnMut() -> String) -> Result<CoderTree, String> {
     let repo = ready(project)?;
     let root = repo.root.to_string_lossy().to_string();
+    // The cap (coders.md section 8.1): every kept worktree is a whole checkout plus what the run built in it.
+    let have = list(&root)?.len();
+    if have >= max {
+        return Err(format!("this project has {have} coder worktrees, the cap is {max} (coders.maxWorktrees): list them with coder_sessions {{action: worktrees}}, remove the ones you no longer need with `git worktree remove <folder>`, or raise the cap in Settings -> Coding agents"));
+    }
     let git = Git::new(&root);
     super::worktree::exclude_kagent(&git)?;
     for _ in 0..TRIES {
@@ -95,6 +100,52 @@ pub fn commit_end(tree: &CoderTree) -> Result<Option<String>, String> {
     let committer = if has_identity { Git::new(&tree.path) } else { Git::new(&tree.path).with_identity() };
     committer.ok("commit", &["--no-verify", "--no-gpg-sign", "-m", &subject])?;
     Ok(Some(git.ok("rev-parse", &["HEAD"])?))
+}
+
+/// Remove the worktree and the branch of a run that left nothing (coders.md section 8.2): the branch is still at its base, W5's cleanup
+/// removes the folder (never forced: not with changes or untracked files), then `update-ref -d <branch> <base>` (git deletes it only
+/// while it is at the base). `Ok(true)` when both are gone, `Ok(false)` when anything is kept. Refused for a tree KAgent did not make.
+pub fn drop_if_empty(project: &str, tree: &CoderTree) -> Result<bool, String> {
+    let tag = tag_of(Path::new(&tree.path)).ok_or("not a worktree KAgent made")?;
+    let (path, branch) = names(project, &tag)?;
+    let same = |a: &Path, b: &Path| std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(a, b)| a == b);
+    if branch != tree.branch || !same(&path, Path::new(&tree.path)) {
+        return Err("the branch or the folder is not the one KAgent made for it".into());
+    }
+    if !super::gitrun::is_commit_id(&tree.base) {
+        return Err("the base is not a commit id".into());
+    }
+    if super::worktree::tip(project, &branch).as_deref() != Some(tree.base.as_str()) {
+        return Ok(false);
+    }
+    if super::worktree::cleanup_path(project, &path, &branch) != super::worktree::Cleanup::Removed {
+        return Ok(false);
+    }
+    Git::new(project).ok("update-ref", &["-d", &format!("refs/heads/{branch}"), &tree.base])?;
+    Ok(true)
+}
+
+/// The bytes of the files under `path` (symlinks not followed), or `None` past `max_entries` entries or `max_time`: a worktree with
+/// a build in it can hold millions of files, and this is only a hint for the review.
+pub fn folder_bytes(path: &Path, max_entries: usize, max_time: std::time::Duration) -> Option<u64> {
+    let started = std::time::Instant::now();
+    let (mut seen, mut total, mut stack) = (0usize, 0u64, vec![path.to_path_buf()]);
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            seen += 1;
+            if seen > max_entries || started.elapsed() > max_time {
+                return None;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else if meta.is_file() {
+                total += meta.len();
+            }
+        }
+    }
+    Some(total)
 }
 
 /// One changed file: lines added and removed (none for a binary file).
@@ -141,6 +192,12 @@ pub struct CoderReview {
     pub stat: String,
     pub diff: Option<DiffRange>,
     pub dirty_project: bool,
+    /// The run left nothing: its worktree and its branch were removed (section 8.2).
+    pub removed: bool,
+    /// The size of the kept worktree folder, when it was measured.
+    pub worktree_bytes: Option<u64>,
+    /// KAgent's own sentences about the run's tree.
+    pub notes: Vec<String>,
 }
 
 /// A name or subject from the run: one line, no control characters, cut.

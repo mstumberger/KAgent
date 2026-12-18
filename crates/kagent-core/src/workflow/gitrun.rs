@@ -61,8 +61,8 @@ pub fn refusal(sub: &str, args: &[&str]) -> Option<String> {
         // The join of a team (workflows.md section 26.8): one form each, full ids, the run's own branch and KAgent's own message.
         ("commit-tree", _) if commit_tree_ok(args) => None,
         ("commit-tree", _) => Some("git commit-tree is run only as `<tree id> -p <id> -p <id> -m \"KAgent: run <run> joins t<N>\"`".into()),
-        ("update-ref", _) if update_ref_ok(args) => None,
-        ("update-ref", _) => Some("git update-ref is run only as `--no-deref refs/heads/kagent/<run>/joined <new id> <old id>`".into()),
+        ("update-ref", _) if update_ref_ok(args) || coder_drop_ok(args) => None,
+        ("update-ref", _) => Some("git update-ref is run only as `--no-deref refs/heads/kagent/<run>/joined <new id> <old id>` or `-d refs/heads/kagent/coder/<tag> <id>`".into()),
         _ => None,
     }
 }
@@ -90,6 +90,13 @@ fn update_ref_ok(args: &[&str]) -> bool {
     let ours = name.strip_prefix("refs/heads/kagent/").and_then(|r| r.strip_suffix("/joined")).is_some_and(is_run_id);
     let zero = matches!(old.len(), 40 | 64) && old.bytes().all(|b| b == b'0');
     ours && is_commit_id(new) && !new.bytes().all(|b| b == b'0') && (is_commit_id(old) || zero) && (old.len() == new.len())
+}
+
+/// `update-ref -d refs/heads/kagent/coder/<tag> <full id>`: the branch of a coder run that left nothing, deleted only while it is
+/// still at that id (coders.md section 8.2).
+fn coder_drop_ok(args: &[&str]) -> bool {
+    let ["-d", name, old] = args else { return false };
+    name.strip_prefix("refs/heads/kagent/coder/").is_some_and(super::coder_tree::valid_tag) && is_commit_id(old)
 }
 
 /// The one `merge-tree` form of section 20.1, exactly: the fixed flags in order, an optional `--merge-base=<id>`, two ids.

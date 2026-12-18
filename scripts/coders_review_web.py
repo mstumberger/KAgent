@@ -62,6 +62,16 @@ async def settings_checks(env, results, theme, HASH, STATE):
         await page.js(f"{save}.click()")
         await asyncio.sleep(0.4)
         results[f"{t}: Save puts notifyAfterMin"] = bool(STATE["puts"]) and STATE["puts"][-1] == {"notifyAfterMin": 0}
+        cap = "input[aria-label=\"Worktrees per project\"]"
+        cap_save = f"document.querySelector('{cap}').closest('form').querySelector('button[type=submit]')"
+        results[f"{t}: the cap of worktrees is 10 by default"] = await page.js(f"document.querySelector('{cap}').value") == "10"
+        await page.js(f"({SET})('{cap}', '51')")
+        results[f"{t}: a cap over 50 keeps Save off"] = await page.js(f"{cap_save}.disabled")
+        await page.js(f"({SET})('{cap}', '3')")
+        await page.until(f"!{cap_save}.disabled", "Save of the cap is on")
+        await page.js(f"{cap_save}.click()")
+        await asyncio.sleep(0.4)
+        results[f"{t}: Save puts maxWorktrees"] = {"maxWorktrees": 3} in STATE["puts"]
         for label, key, value in (("Worktree", "worktree", False), ("Telegram", "notifyTelegram", True)):
             await page.js(f"[...document.querySelectorAll('.cd-runs label.ui-toggle')].find(x => x.textContent === {json.dumps(label)}).querySelector('input').click()")
             await asyncio.sleep(0.4)

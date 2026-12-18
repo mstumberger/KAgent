@@ -83,7 +83,7 @@ impl Agent {
         let isolation = if resume_id.is_some() { CoderIsolation::None } else { isolation };
         // The tool is installed and supported, and the rate cap: nothing exists yet when this fails.
         launcher.admit(&req.profile).map_err(anyhow::Error::msg)?;
-        let tree = make_tree(&req.project, isolation).await?;
+        let tree = make_tree(&req.project, isolation, launcher.max_worktrees()).await?;
         let folder = tree.as_ref().map_or_else(|| req.project.clone(), |t| std::path::PathBuf::from(&t.path));
         let state = self.state(&req.parent).await?;
         let digest = if state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
@@ -237,7 +237,7 @@ impl Agent {
 
 /// The worktree of a run (coders.md sections 8.1 and 8.2), made off the async threads: none for `None`, none for `IfRepo` in a folder
 /// that cannot have one, an error for `Required` there.
-async fn make_tree(project: &std::path::Path, isolation: CoderIsolation) -> anyhow::Result<Option<crate::workflow::coder_tree::CoderTree>> {
+async fn make_tree(project: &std::path::Path, isolation: CoderIsolation, max: usize) -> anyhow::Result<Option<crate::workflow::coder_tree::CoderTree>> {
     use crate::workflow::coder_tree;
     if isolation == CoderIsolation::None {
         return Ok(None);
@@ -247,7 +247,7 @@ async fn make_tree(project: &std::path::Path, isolation: CoderIsolation) -> anyh
         if isolation == CoderIsolation::IfRepo && coder_tree::ready(&folder).is_err() {
             return Ok(None);
         }
-        coder_tree::create(&folder, coder_tree::new_tag).map(Some)
+        coder_tree::create(&folder, max, coder_tree::new_tag).map(Some)
     })
     .await
     .map_err(|e| anyhow::anyhow!("the worktree could not be made: {e}"))?;
