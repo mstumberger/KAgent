@@ -47,6 +47,8 @@ pub enum PullState {
     Failed,
     /// No forge is set up: the owner opens it himself with the printed command.
     NoForge,
+    /// A base or head is not a plain branch name: no pull request is offered and no command printed.
+    Refused,
 }
 
 /// The pull request of one pushed task.
@@ -93,7 +95,8 @@ pub fn request(run: &Run, entry: &PushEntry, prefix: &str) -> Option<PullRequest
     body.push_str("\nOpened by KAgent's workflow run ");
     body.push_str(&run.id);
     body.push_str(". KAgent never merges.\n");
-    Some(PullRequest { base: clean_line(&base, 200), head: facts.branch.clone(), title, body: text(&body, MAX_BODY) })
+    // The base is kept as it is: `after_push` refuses one that is not a plain branch name (cleaning could make one).
+    Some(PullRequest { base, head: facts.branch.clone(), title, body: text(&body, MAX_BODY) })
 }
 
 /// The hash the approval of a pull request is bound to.
@@ -106,9 +109,19 @@ pub fn fingerprint(pr: &PullRequest, sha: &str) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The command the owner runs himself when no forge is set up. Printed, never run.
+/// A branch name the printed command and a forge take: letters, digits, `.`, `_`, `/`, `-`, not starting with `-`.
+pub fn plain_branch(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 200 && !name.starts_with('-') && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
+}
+
+/// A value for a POSIX shell: in single quotes, a quote inside written `'\''`.
+fn quoted(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// The command the owner runs himself when no forge is set up. Printed, never run; every value quoted.
 pub fn command(pr: &PullRequest) -> String {
-    format!("gh pr create --base {} --head {}", pr.base, pr.head)
+    format!("gh pr create --base {} --head {}", quoted(&pr.base), quoted(&pr.head))
 }
 
 /// The card of a pull request for an entry that was just pushed (`None` when the entry is not pushed).
@@ -116,8 +129,13 @@ pub fn after_push(run: &Run, entry: &PushEntry, prefix: &str, has_forge: bool) -
     if entry.state != PushState::Pushed {
         return None;
     }
-    let request = request(run, entry, prefix)?;
+    let mut request = request(run, entry, prefix)?;
     let sha = entry.pushed.clone().unwrap_or_default();
+    if !plain_branch(&request.base) || !plain_branch(&request.head) {
+        request.base = clean_line(&request.base, 200);
+        let reason = "the base or the head is not a plain branch name (letters, digits, '.', '_', '/', '-'): no pull request is offered".to_string();
+        return Some(PullEntry { state: PullState::Refused, fingerprint: String::new(), number: None, url: None, reason, request });
+    }
     let fp = fingerprint(&request, &sha);
     Some(if has_forge {
         PullEntry { state: PullState::Asking, fingerprint: fp, number: None, url: None, reason: String::new(), request }
@@ -135,6 +153,9 @@ fn audit(run: &Run, task: &str, p: &PullEntry, what: &str) -> Value {
 pub fn answer(run: &Run, task: &str, approved: &str, approve: bool, forge: Option<&dyn Forge>) -> Result<(PullEntry, Vec<AuditLine>), String> {
     let entry = run.pushes.iter().find(|e| e.task == task).ok_or_else(|| format!("task {task} has no push"))?;
     let mut p = entry.pull_request.clone().ok_or_else(|| format!("task {task} has no pull request to answer"))?;
+    if p.state == PullState::Refused || !plain_branch(&p.request.base) || !plain_branch(&p.request.head) {
+        return Err(format!("the pull request of task {task} is refused: {}", if p.reason.is_empty() { "its branch names are not plain" } else { &p.reason }));
+    }
     if matches!(p.state, PullState::Opened | PullState::Denied) {
         return Err(format!("the pull request of task {task} is {}: nothing to answer", if p.state == PullState::Opened { "open" } else { "denied" }));
     }

@@ -16,7 +16,7 @@ export interface PushFacts {
   files: number;
 }
 
-export type PullState = "asking" | "opened" | "denied" | "failed" | "no_forge";
+export type PullState = "asking" | "opened" | "denied" | "failed" | "no_forge" | "refused";
 
 /** The pull request step's card (workflows.md section 30.9). */
 export interface PullEntry {

@@ -97,7 +97,7 @@ async fn without_a_forge_a_pull_request_is_the_owners_command_and_no_is_kept() {
     let (runs, _d) = rig_seeded(Arc::new(NoModel), &[run]).await;
     let e = &runs.engine;
     let (s, m) = status(push::answer_pull(e, "run_abcd1234", "T1", &json!({"fingerprint": "p", "approve": true})).await);
-    assert_eq!((s, m.as_str()), (StatusCode::CONFLICT, "no forge is set up: open it yourself: gh pr create --base main --head kagent/run_abcd1234/t1"));
+    assert_eq!((s, m.as_str()), (StatusCode::CONFLICT, "no forge is set up: open it yourself: gh pr create --base 'main' --head 'kagent/run_abcd1234/t1'"));
     assert_eq!(status(push::answer_pull(e, "run_nope", "T1", &json!({"fingerprint": "p", "approve": true})).await).0, StatusCode::NOT_FOUND);
     let run = push::answer_pull(e, "run_abcd1234", "T1", &json!({"fingerprint": "", "approve": false})).await.unwrap();
     assert_eq!(run.pushes[0].pull_request.as_ref().unwrap().state, PullState::Denied);

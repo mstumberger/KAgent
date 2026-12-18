@@ -28,11 +28,14 @@ def facts(sha, previous=None):
 
 
 ASK = {"task": "T1", "n": 1, "state": "asking", "facts": facts(SHA), "fingerprint": "fp-one", "reason": ""}
-REQ = lambda n: {"base": "master", "head": f"kagent/run_ffff1/t{n}", "title": f"KAgent: Ship it, task t{n}", "body": "b"}
+# The body the forge would get, whole: the card shows all of it as text (the approval covers it).
+BODY = "Task T3: ship\n" + "\n".join(f"- line {i} {HOSTILE}" for i in range(60)) + "\nKAgent never merges.\n"
+REQ = lambda n: {"base": "master", "head": f"kagent/run_ffff1/t{n}", "title": f"KAgent: Ship it, task t{n}", "body": BODY}
+LONG_PATH = "owner/" + "p" * 200 + ".git"
 # An opened pull request whose link is not https: shown as text, never a link.
 DONE = {"task": "T2", "n": 2, "state": "pushed", "facts": dict(facts(SHA), branch="kagent/run_ffff1/t2"), "fingerprint": "fp-two", "reason": "[new branch]", "pushed": SHA,
         "pullRequest": {"state": "opened", "request": REQ(2), "fingerprint": "p2", "number": 7, "url": "javascript:window.__pwned=1", "reason": ""}}
-NOFORGE = {"task": "T3", "n": 3, "state": "pushed", "facts": dict(facts(SHA), branch="kagent/run_ffff1/t3"), "fingerprint": "fp-3", "reason": "[new branch]", "pushed": SHA,
+NOFORGE = {"task": "T3", "n": 3, "state": "pushed", "facts": dict(facts(SHA), branch="kagent/run_ffff1/t3", path=LONG_PATH), "fingerprint": "fp-3", "reason": "[new branch]", "pushed": SHA,
            "pullRequest": {"state": "no_forge", "request": REQ(3), "fingerprint": "p3", "reason": "no forge is set up: open it yourself: gh pr create --base master --head kagent/run_ffff1/t3"}}
 
 
@@ -88,7 +91,11 @@ async def push_checks(env, results, theme, cfg):
     pr = await page.js("""(() => { const two = document.querySelector('.rn-push[data-push=T2] .rn-pull'), three = document.querySelector('.rn-push[data-push=T3] .rn-pull');
         return {two: two.textContent, links: document.querySelectorAll('.rn-pushes a').length, three: three.textContent, cmd: (three.querySelector('pre') || {textContent: ''}).textContent, buttons: three.querySelectorAll('button').length}; })()""")
     results[f"{t}: an opened pull request shows its number, and a link that is not https stays text"] = "#7" in pr["two"] and "javascript:window.__pwned=1" in pr["two"] and pr["links"] == 0
-    results[f"{t}: without a forge the pull request is the owner's command, with no button"] = pr["cmd"] == "gh pr create --base master --head kagent/run_ffff1/t3" and pr["buttons"] == 0 and "no forge is set up" in pr["three"]
+    results[f"{t}: without a forge the pull request is the owner's command, quoted, with no button"] = pr["cmd"] == "gh pr create --base 'master' --head 'kagent/run_ffff1/t3'" and pr["buttons"] == 0 and "no forge is set up" in pr["three"]
+    body = await page.js("(() => { const b = document.querySelector('.rn-push[data-push=T3] .rn-pull-body'); return b ? {text: b.textContent, imgs: b.querySelectorAll('img').length, scrolls: b.scrollHeight > b.clientHeight} : null; })()")
+    results[f"{t}: the card shows the whole text that is sent, as text, scrollable"] = bool(body) and body["text"] == BODY and body["imgs"] == 0 and body["scrolls"]
+    url = await page.js("(() => { const u = document.querySelector('.rn-push[data-push=T3] .rn-push-url'); return {text: u.textContent, title: u.title}; })()")
+    results[f"{t}: a long host and path is cut on the card, the whole one in its title"] = url["title"] == "github.com/" + LONG_PATH and len(url["text"]) <= 123 and url["text"].endswith("...")
     await page.shot(f"push-{theme}")
     await page.js("[...document.querySelectorAll('.rn-push[data-push=T1] button')].find(b => b.textContent === 'Push').click()")
     await page.until("document.querySelector('.rn-push[data-push=T1]').textContent.includes('changed since you were asked')", "the renewed card")

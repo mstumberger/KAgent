@@ -90,6 +90,26 @@ fn without_a_forge_the_step_prints_the_command_and_opens_nothing() {
     let r = with_cards(run("Fix it"), false);
     let card = r.pushes[0].pull_request.clone().unwrap();
     assert_eq!(card.state, PullState::NoForge);
-    assert_eq!(card.reason, format!("no forge is set up: open it yourself: gh pr create --base master --head ship/{RUN}/t1"));
+    assert_eq!(card.reason, format!("no forge is set up: open it yourself: gh pr create --base 'master' --head 'ship/{RUN}/t1'"));
     assert!(answer(&r, "T1", &card.fingerprint, true, None).unwrap_err().starts_with("no forge is set up"));
+}
+
+/// Security review 7: the printed command quotes every value, and a base or head outside the plain branch characters is refused.
+#[test]
+fn the_printed_command_is_quoted_and_a_hostile_branch_is_refused() {
+    let plain = PullRequest { base: "master".into(), head: format!("ship/{RUN}/t1"), title: "t".into(), body: "b".into() };
+    assert_eq!(command(&plain), format!("gh pr create --base 'master' --head 'ship/{RUN}/t1'"));
+    for bad in ["x;touch /tmp/p", "$(id)", "-x", "a'b", "a b", "a\u{202e}b", ""] {
+        let mut r = run("Fix it");
+        r.tasks[0].worktree.as_mut().unwrap().base_branch = bad.into();
+        let card = after_push(&r, &r.pushes[0], "ship/", false).unwrap();
+        assert_eq!(card.state, PullState::Refused, "{bad:?}");
+        assert!(card.reason.contains("not a plain branch name") && !card.reason.contains("gh pr create"), "{bad:?}: {}", card.reason);
+        let mut with = r.clone();
+        with.pushes[0].pull_request = Some(card);
+        assert!(answer(&with, "T1", "", true, Some(&FakeForge::default())).unwrap_err().contains("refused"), "{bad:?}");
+    }
+    // A quote inside a value is written '\'' (no such branch passes the check; the quoting does not rely on it).
+    let odd = PullRequest { base: "a'b".into(), head: "h".into(), title: String::new(), body: String::new() };
+    assert_eq!(command(&odd), "gh pr create --base 'a'\\''b' --head 'h'");
 }
