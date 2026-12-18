@@ -17,6 +17,7 @@ use kagent_core::protocol::Usage;
 use kagent_providers::usage::UsageSink;
 use kagent_providers::voice::catalog::{self, Entry};
 use kagent_providers::voice::adapter::Adapter;
+use kagent_providers::voice::elevenlabs;
 use kagent_providers::voice::openai::check_base;
 use kagent_providers::voice::{AudioFormat, Kind, SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, TtsRequest, VoiceError};
 
@@ -79,13 +80,41 @@ pub struct Speech {
     keys: keys::Keys,
     http: reqwest::Client,
     usage: Arc<UsageHub>,
+    /// The base address of a hosted entry replaced, in tests only: the fake server stands in for Deepgram or ElevenLabs.
+    #[cfg(test)]
+    bases: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl Speech {
     pub fn new(settings: Arc<RwLock<Settings>>, usage: Arc<UsageHub>, config_dir: PathBuf) -> Arc<Self> {
         // No redirect: a key in a header must not travel to another host. The timeouts are per request.
         let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(std::time::Duration::from_secs(10)).build().expect("reqwest client");
-        Arc::new(Self { settings, keys: keys::Keys::new(config_dir), http, usage })
+        Arc::new(Self {
+            settings,
+            keys: keys::Keys::new(config_dir),
+            http,
+            usage,
+            #[cfg(test)]
+            bases: Default::default(),
+        })
+    }
+
+    /// Send the requests of `id` to `base` instead of its documented host (a test's fake server).
+    #[cfg(test)]
+    pub fn base_for_test(&self, id: &str, base: &str) {
+        self.bases.lock().unwrap().insert(id.to_string(), base.to_string());
+    }
+
+    /// The fixed address of a hosted entry: ElevenLabs' by `voice.elevenlabsRegion` (only the documented hosts), else the catalog's.
+    fn hosted_base(&self, entry: &Entry, base: &str, region: &str) -> Result<String, SpeechError> {
+        #[cfg(test)]
+        if let Some(b) = self.bases.lock().unwrap().get(&entry.id) {
+            return Ok(b.clone());
+        }
+        if entry.api != "elevenlabs" {
+            return Ok(base.to_string());
+        }
+        elevenlabs::host(region).map(String::from).ok_or_else(|| SpeechError::NotSet(format!("The ElevenLabs region '{region}' is not one of the documented hosts: pick one in Settings -> Voice (Speech).")))
     }
 
     pub async fn load_keys(&self) {
@@ -109,7 +138,7 @@ impl Speech {
         }
         let entry = catalog::find(&id).filter(|e| e.does(kind)).ok_or_else(not_set)?;
         let base = match &entry.base {
-            Some(base) => base.clone(),
+            Some(base) => self.hosted_base(&entry, base, &v.elevenlabs_region)?,
             None if url.trim().is_empty() => return Err(SpeechError::NotSet(format!("{} needs its address: type it in Settings -> Voice (Speech).", entry.name))),
             None => check_base(&url).map_err(|why| SpeechError::NotSet(format!("The address of {} is not usable: {why}.", entry.name)))?,
         };
@@ -119,6 +148,9 @@ impl Speech {
         }
         let model = if model.trim().is_empty() { entry.models(kind).first().cloned().unwrap_or_default() } else { model.trim().to_string() };
         let voice = if voice.trim().is_empty() { entry.voices.first().cloned().unwrap_or_default() } else { voice.trim().to_string() };
+        if kind == Kind::Tts && entry.voice_typed && voice.is_empty() {
+            return Err(SpeechError::NotSet(format!("{} needs a voice id: type it in Settings -> Voice (Speech).", entry.name)));
+        }
         let adapter = Adapter::new(&entry.api, self.http.clone(), &base, &key);
         Ok(Picked { entry, model, voice, adapter, key })
     }

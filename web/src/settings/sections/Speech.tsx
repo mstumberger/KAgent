@@ -53,8 +53,8 @@ export default function SpeechCard() {
       {failed && <p className="ui-inline-bad">{failed}</p>}
       {view && (
         <>
-          <KindBlock kind="stt" providers={view.providers} pick={view.stt} usage={view.usage} reload={reload} />
-          <KindBlock kind="tts" providers={view.providers} pick={view.tts} usage={view.usage} reload={reload} />
+          <KindBlock kind="stt" providers={view.providers} pick={view.stt} usage={view.usage} elevenlabs={view.elevenlabs} reload={reload} />
+          <KindBlock kind="tts" providers={view.providers} pick={view.tts} usage={view.usage} elevenlabs={view.elevenlabs} reload={reload} />
         </>
       )}
     </GroupCard>

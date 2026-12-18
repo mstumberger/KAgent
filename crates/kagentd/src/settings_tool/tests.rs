@@ -356,7 +356,7 @@ fn the_summary_is_built_from_the_stored_values() {
 async fn a_speech_provider_and_its_address_are_changed_on_the_screen_only() {
     let h = host();
     let t = tool(&h);
-    for (key, value) in [("voice.sttProvider", json!("groq")), ("voice.ttsProvider", json!("openai")), ("voice.sttUrl", json!("http://127.0.0.1:8000/v1")), ("voice.ttsUrl", json!("http://127.0.0.1:8880/v1")), ("voice.engine", json!("pipeline"))] {
+    for (key, value) in [("voice.sttProvider", json!("groq")), ("voice.ttsProvider", json!("openai")), ("voice.sttUrl", json!("http://127.0.0.1:8000/v1")), ("voice.ttsUrl", json!("http://127.0.0.1:8880/v1")), ("voice.engine", json!("pipeline")), ("voice.elevenlabsRegion", json!("eu"))] {
         let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
         assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
     }
