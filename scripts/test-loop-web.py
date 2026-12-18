@@ -215,7 +215,10 @@ async def answered_end(env, results, theme, label):
     await page.shot(f"limit-answered-{t.replace(' ', '-')}")
     before = len([c for c in lib.calls() if "/retry" in c])
     await page.js(f"[...{END}.querySelectorAll('button')].find(b => b.textContent === 'Continue')?.click()")
-    await asyncio.sleep(0.4)
+    # Polled with a deadline, not a fixed wait: the call is decided when it has come (or the deadline passed).
+    deadline = asyncio.get_running_loop().time() + 5
+    while len([c for c in lib.calls() if "/retry" in c]) == before and asyncio.get_running_loop().time() < deadline:
+        await asyncio.sleep(0.05)
     results[f"{t}: Continue posts the retry once"] = len([c for c in lib.calls() if "/retry" in c]) == before + 1
     # Another error after an answer: its words after "Stopped:".
     await env.open(theme, messages={"s1": answered}, **with_last(dict(LIMIT, error="provider error 503: busy")))

@@ -1014,8 +1014,12 @@ Tests: `unasked/small_talk.rs` (greetings, slang, the doubt cases), `agent/pause
 and open items, then "sup": one request, the note, no tools, a worded answer, the pause kept; "continue with the task" and "do not
 continue that, just tell me what happened": tools and the note, the pause gone; a subagent's report and a task prompt "Continue ..."
 in a paused conversation: words only, the pause kept; a queued owner message with a task in a words-only turn: tools from the next
-request; a cancel that is not the owner's (a time limit) pauses nothing; a failed turn pauses nothing; the note once when the first
-request is retried; the pause read back after a restart).
+request; a report that is not the owner's queued in the same drain as the owner's task, in both orders: tools through the owner's
+message, and the report alone keeps the turn words only and the pause; a cancel that is not the owner's (a time limit) pauses nothing;
+a failed turn pauses nothing; the note once when the first request is retried; the pause read back after a restart),
+`agent/tests_last_turn.rs` (a Stop after the turn took its token and before its start record still pauses; stop-all marks only the
+conversation whose running turn it cancelled; a Stop of an idle conversation leaves no mark), kagentd `live/brain_stop_tests.rs` (the
+spoken stop pauses, the brain's time limit does not).
 
 ### H.3 Success before the effect
 
