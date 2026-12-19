@@ -149,8 +149,15 @@ impl LocalSpeech {
     pub async fn view_now(&self) -> Value {
         let mut v = self.view();
         let probe = self.sandbox.get().await;
-        let ok = probe.mechanism == Some(kagent_core::sandbox::Mechanism::Bwrap);
-        v["sandbox"] = json!({"ok": ok, "why": if ok { String::new() } else { kagent_core::sandbox::speech::NO_BWRAP.to_string() }});
+        use kagent_core::sandbox::speech::{prlimit, NO_BWRAP, NO_PRLIMIT};
+        let why = if probe.mechanism != Some(kagent_core::sandbox::Mechanism::Bwrap) {
+            NO_BWRAP
+        } else if prlimit().is_none() {
+            NO_PRLIMIT
+        } else {
+            ""
+        };
+        v["sandbox"] = json!({"ok": why.is_empty(), "why": why});
         v
     }
 }

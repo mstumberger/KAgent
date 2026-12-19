@@ -22,8 +22,18 @@ pub const STDOUT_CAP: usize = 1024 * 1024;
 pub const FILE_CAP: u64 = 64 * 1024 * 1024;
 const MEMORY_MB: u32 = 6144;
 const TASKS_MAX: u32 = 256;
-/// Linux `O_NOFOLLOW`.
+/// Linux `O_NOFOLLOW` and `O_NONBLOCK`.
 const O_NOFOLLOW: i32 = 0o400000;
+const O_NONBLOCK: i32 = 0o4000;
+/// One local speech run at a time in this process (security review 1, SHOULD 7): a second request waits its turn.
+static RUNS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+/// Said to a request that waited its whole time limit for another run to end.
+pub const BUSY: &str = "local speech is busy with another run and this one waited its whole time limit; try again in a moment";
+
+/// The threads a run uses: whisper is told this number (`-t`, facts A.6), and the cpu-seconds limit counts them.
+pub fn run_threads() -> u32 {
+    std::thread::available_parallelism().map_or(4, |n| n.get() as u32).clamp(1, 8)
+}
 
 /// What every run of an engine needs: the checked program, the folders shown to it, where its work folders go, the proven sandbox.
 #[derive(Clone)]
@@ -34,6 +44,8 @@ pub struct LocalRun {
     /// Where each run makes its own folder (0700, removed after).
     pub work_root: PathBuf,
     pub sandbox: Arc<Cached>,
+    /// Credential files and folders inside `read_only`, hidden from the program (`grants::masks`).
+    pub masks: Vec<(PathBuf, bool)>,
 }
 
 impl std::fmt::Debug for LocalRun {
@@ -44,8 +56,24 @@ impl std::fmt::Debug for LocalRun {
 
 impl LocalRun {
     async fn go(&self, args: Vec<String>, work: &WorkDir, timeout: Duration) -> Result<Vec<u8>, VoiceError> {
+        let _turn = match tokio::time::timeout(timeout, RUNS.acquire()).await {
+            Ok(Ok(permit)) => permit,
+            _ => return Err(VoiceError::Other(BUSY.into())),
+        };
         let probe = self.sandbox.get().await;
-        let job = SpeechJob { program: self.program.clone(), args, read_only: self.read_only.clone(), work: work.path.clone(), timeout, stdout_cap: STDOUT_CAP, file_cap: FILE_CAP, memory_mb: MEMORY_MB, tasks_max: TASKS_MAX };
+        let job = SpeechJob {
+            program: self.program.clone(),
+            args,
+            read_only: self.read_only.clone(),
+            work: work.path.clone(),
+            timeout,
+            stdout_cap: STDOUT_CAP,
+            file_cap: FILE_CAP,
+            memory_mb: MEMORY_MB,
+            tasks_max: TASKS_MAX,
+            threads: run_threads(),
+            masks: self.masks.clone(),
+        };
         run(&probe, &job).await.map_err(|f| match f {
             SpeechFail::TimedOut(_) | SpeechFail::TooMuchOutput(_) => VoiceError::TooLong(f.plain()),
             other => VoiceError::Other(other.plain()),
@@ -61,7 +89,7 @@ fn arg(p: &std::path::Path) -> String {
     p.display().to_string()
 }
 
-/// whisper.cpp: `<whisper-cli> -m <model> -l <sl|en|auto> -f <in> -np -nt -ng` (facts A.6).
+/// whisper.cpp: `<whisper-cli> -m <model> -l <sl|en|auto> -t <threads> -f <in> -np -nt -ng` (facts A.6).
 #[derive(Debug, Clone)]
 pub struct LocalWhisper {
     pub run: LocalRun,
@@ -132,7 +160,7 @@ pub fn whisper_language(hint: Option<&str>) -> &'static str {
 impl LocalWhisper {
     /// The fixed argument list of one run.
     pub fn args(&self, language: &str, input: &std::path::Path) -> Vec<String> {
-        ["-m".into(), arg(&self.model), "-l".into(), language.into(), "-f".into(), arg(input), "-np".into(), "-nt".into(), "-ng".into()].to_vec()
+        ["-m".into(), arg(&self.model), "-l".into(), language.into(), "-t".into(), run_threads().to_string(), "-f".into(), arg(input), "-np".into(), "-nt".into(), "-ng".into()].to_vec()
     }
 }
 
@@ -193,10 +221,15 @@ impl TextToSpeech for LocalPiper {
     }
 }
 
-/// A regular file the program wrote, opened without following a link, at most `cap` bytes.
+/// A regular file the program wrote, at most `cap` bytes: looked at without following a link first (a FIFO, a device or a link is
+/// refused before it is opened), then opened with `O_NOFOLLOW | O_NONBLOCK` (a file swapped for a FIFO in between does not block).
 fn read_plain_file(path: &std::path::Path, cap: usize) -> Result<Vec<u8>, VoiceError> {
     use std::io::Read;
-    let f = std::fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW).open(path).map_err(|_| VoiceError::Other("the program wrote no audio".into()))?;
+    let first = std::fs::symlink_metadata(path).map_err(|_| VoiceError::Other("the program wrote no audio".into()))?;
+    if !first.file_type().is_file() {
+        return Err(VoiceError::Other("the program's answer is not a plain file".into()));
+    }
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path).map_err(|_| VoiceError::Other("the program wrote no audio".into()))?;
     let meta = f.metadata().map_err(|e| VoiceError::Other(e.to_string()))?;
     if !meta.is_file() {
         return Err(VoiceError::Other("the program's answer is not a plain file".into()));
@@ -214,13 +247,15 @@ mod tests {
     use super::*;
 
     fn runner() -> LocalRun {
-        LocalRun { program: "/opt/w/bin/whisper-cli".into(), read_only: vec!["/opt/w".into()], work_root: "/d/speech/run".into(), sandbox: Arc::new(Cached::new()) }
+        LocalRun { program: "/opt/w/bin/whisper-cli".into(), read_only: vec!["/opt/w".into()], work_root: "/d/speech/run".into(), sandbox: Arc::new(Cached::new()), masks: Vec::new() }
     }
 
     #[test]
     fn the_argument_lists_are_fixed_and_carry_no_caller_text() {
         let w = LocalWhisper { run: runner(), model: "/d/speech/whisper/ggml-base.bin".into() };
-        assert_eq!(w.args("sl", std::path::Path::new("/d/run/in.wav")), ["-m", "/d/speech/whisper/ggml-base.bin", "-l", "sl", "-f", "/d/run/in.wav", "-np", "-nt", "-ng"]);
+        let n = run_threads().to_string();
+        assert_eq!(w.args("sl", std::path::Path::new("/d/run/in.wav")), ["-m", "/d/speech/whisper/ggml-base.bin", "-l", "sl", "-t", n.as_str(), "-f", "/d/run/in.wav", "-np", "-nt", "-ng"]);
+        assert!((1..=8).contains(&run_threads()));
         for (hint, lang) in [(Some("Slovenian"), "sl"), (Some("en-US"), "en"), (Some("de"), "auto"), (Some("; rm -rf /"), "auto"), (None, "auto")] {
             assert_eq!(whisper_language(hint), lang, "{hint:?}");
         }
@@ -262,6 +297,40 @@ mod tests {
         let long = wav::from_pcm16(&vec![0; 8_000 * 2 * 601], 8_000);
         assert!(matches!(w.transcribe(ask(long)).await.unwrap_err(), VoiceError::TooLong(_)));
         assert!(!std::path::Path::new("/d/speech/run").exists(), "nothing was run");
+    }
+
+    /// SHOULD 8: a FIFO (or a link) where the WAV should be is refused at once, never opened for a blocking read.
+    #[test]
+    fn an_answer_that_is_not_a_regular_file_is_refused_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("out.wav");
+        assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let p = fifo.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_plain_file(&p, 1024).map_err(|e| e.plain("x")));
+        });
+        let got = rx.recv_timeout(Duration::from_secs(3)).expect("reading a FIFO blocked");
+        assert!(got.unwrap_err().contains("not a plain file"));
+        let link = dir.path().join("link.wav");
+        std::os::unix::fs::symlink("/etc/hostname", &link).unwrap();
+        assert!(read_plain_file(&link, 1024).unwrap_err().plain("x").contains("not a plain file"));
+        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).custom_flags(O_NONBLOCK).open(&fifo) {
+            let _ = std::io::Write::write_all(&mut f, b"x");
+        }
+    }
+
+    /// SHOULD 7: one run at a time; a request that cannot get its turn within its time limit is told so.
+    #[tokio::test]
+    async fn a_second_run_waits_and_gives_up_busy_at_its_time_limit() {
+        let held = RUNS.acquire().await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = runner();
+        r.work_root = dir.path().join("run");
+        let work = r.work().unwrap();
+        let e = r.go(vec![], &work, Duration::from_millis(200)).await.unwrap_err();
+        assert!(e.plain("x").contains(BUSY), "{e:?}");
+        drop(held);
     }
 
     #[tokio::test]

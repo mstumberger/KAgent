@@ -35,6 +35,10 @@ pub struct SpeechJob {
     pub file_cap: u64,
     pub memory_mb: u32,
     pub tasks_max: u32,
+    /// The threads the program is told to use (whisper's `-t`) or may use: the cpu-seconds limit counts every thread.
+    pub threads: u32,
+    /// Credential files and folders inside the read-only folders, hidden (`grants::masks`: `(path, is a folder)`).
+    pub masks: Vec<(PathBuf, bool)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,9 +65,28 @@ impl SpeechFail {
 
 /// Said when no proven bwrap is there.
 pub const NO_BWRAP: &str = "Local speech runs in the sandbox, and none works here: install bubblewrap (bwrap).";
+/// Said when `prlimit` is not in a system folder: without it the cpu, file-size and open-file limits would be gone, so nothing runs.
+pub const NO_PRLIMIT: &str = "Local speech runs with limits set by prlimit, and it is not in /usr/bin or /bin here: install util-linux.";
+/// Where `prlimit` is looked for: system folders only, never `PATH`.
+pub const PRLIMIT_AT: [&str; 2] = ["/usr/bin/prlimit", "/bin/prlimit"];
 
-/// The command line of `job` (pure: nothing is started).
-pub fn command_line(job: &SpeechJob) -> Vec<String> {
+/// The first of `candidates` that is a regular file.
+pub fn prlimit_in(candidates: &[&str]) -> Option<PathBuf> {
+    candidates.iter().map(PathBuf::from).find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
+}
+
+/// `prlimit` of this machine, by absolute path.
+pub fn prlimit() -> Option<PathBuf> {
+    prlimit_in(&PRLIMIT_AT)
+}
+
+/// The cpu seconds a run may use: its time limit and 5 s, for every thread it uses (RLIMIT_CPU counts all threads of the process).
+pub fn cpu_seconds(timeout: Duration, threads: u32) -> u64 {
+    (timeout.as_secs() + 5) * u64::from(threads.max(1))
+}
+
+/// The command line of `job` with `prlimit` at that absolute path (pure: nothing is started).
+pub fn command_line(job: &SpeechJob, prlimit: &Path) -> Vec<String> {
     let s = |x: &str| x.to_string();
     let mut a: Vec<String> = ["bwrap", "--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts", "--unshare-cgroup-try", "--die-with-parent", "--new-session", "--clearenv"].iter().map(|x| s(x)).collect();
     a.extend(system_args());
@@ -72,6 +95,16 @@ pub fn command_line(job: &SpeechJob) -> Vec<String> {
         let p = p.display().to_string();
         a.extend([s("--ro-bind"), p.clone(), p]);
     }
+    // A masked file is covered by an empty file of the run's folder (not /dev/null: a device on a bind mount is not readable there).
+    let empty = masked_empty(job).display().to_string();
+    for (m, dir) in &job.masks {
+        let m = m.display().to_string();
+        if *dir {
+            a.extend([s("--tmpfs"), m.clone(), s("--remount-ro"), m]);
+        } else {
+            a.extend([s("--ro-bind"), empty.clone(), m]);
+        }
+    }
     let work = job.work.display().to_string();
     a.extend([s("--bind"), work.clone(), work.clone(), s("--remount-ro"), s("/"), s("--chdir"), work.clone()]);
     for (k, v) in ENV {
@@ -79,17 +112,45 @@ pub fn command_line(job: &SpeechJob) -> Vec<String> {
     }
     a.extend([s("--setenv"), s("HOME"), work]);
     a.push(s("--"));
-    if crate::tools::xdg::which("prlimit").is_some() {
-        a.extend([s("prlimit"), format!("--cpu={}", job.timeout.as_secs() + 5), format!("--fsize={}", job.file_cap), s("--core=0"), s("--nofile=4096"), s("--")]);
-    }
+    a.extend([prlimit.display().to_string(), format!("--cpu={}", cpu_seconds(job.timeout, job.threads)), format!("--fsize={}", job.file_cap), s("--core=0"), s("--nofile=4096"), s("--")]);
     a.push(job.program.display().to_string());
     a.extend(job.args.iter().cloned());
     a
 }
 
-/// Whether systemd-run passes `argv` unchanged: none of it has a `$` it would expand.
+/// The empty file that covers a masked file: `<work>/.masked-empty`, made 0400 by `run`.
+fn masked_empty(job: &SpeechJob) -> PathBuf {
+    job.work.join(".masked-empty")
+}
+
+/// Whether systemd-run passes `argv` unchanged without `--expand-environment=no`: none of it has a `$` it would expand.
 pub(crate) fn scope_keeps(argv: &[String]) -> bool {
     !argv.iter().any(|a| a.contains('$'))
+}
+
+/// `argv` inside a systemd user scope. systemd-run (254 and later) expands `$NAME` in the command it is given, also with `--scope`:
+/// where it knows `--expand-environment=no` (`expand_off`), that is passed and the scope is always used; where it does not, a command
+/// with a `$` goes without the scope (`None`; bwrap and prlimit still hold it).
+pub fn scoped_line(argv: Vec<String>, unit: &str, memory_mb: u32, tasks_max: u32, expand_off: bool) -> Option<Vec<String>> {
+    if !expand_off && !scope_keeps(&argv) {
+        return None;
+    }
+    let mut a = scoped_as(argv, unit, "KAgent local speech", memory_mb, tasks_max);
+    if expand_off {
+        a.insert(1, "--expand-environment=no".into());
+    }
+    Some(a)
+}
+
+/// Whether this systemd-run knows `--expand-environment` (read once from its `--help`).
+async fn expand_off_known() -> bool {
+    static KNOWN: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
+    *KNOWN
+        .get_or_init(|| async {
+            let out = crate::footprint::tokio_command("systemd-run").arg("--help").env_clear().envs(outer_env()).stdin(Stdio::null()).stderr(Stdio::null()).output().await;
+            out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("--expand-environment"))
+        })
+        .await
 }
 
 /// Run `job` under a proven bwrap and give its standard output; the process group ends with the call, whatever happens.
@@ -100,13 +161,17 @@ pub async fn run(probe: &Probe, job: &SpeechJob) -> Result<Vec<u8>, SpeechFail> 
     if !job.program.is_absolute() {
         return Err(SpeechFail::NoSandbox("the program is not an absolute path".into()));
     }
-    let mut argv = command_line(job);
+    let Some(limits) = prlimit() else { return Err(SpeechFail::NoSandbox(NO_PRLIMIT.into())) };
+    if !job.masks.is_empty() {
+        std::fs::OpenOptions::new().write(true).create_new(true).mode(0o400).open(masked_empty(job)).map_err(|e| SpeechFail::NoSandbox(format!("the run's folder could not be prepared ({e})")))?;
+    }
+    let mut argv = command_line(job, &limits);
     let unit = format!("kagent-speech-{}", short_id());
-    // systemd-run (v254 and later) expands `$NAME` in the command it is given, also with --scope, so an argument with a `$` would arrive
-    // changed: such a run goes without the scope (bwrap and prlimit still hold it).
-    let scoped = probe.scope && scope_keeps(&argv);
-    if scoped {
-        argv = scoped_as(argv, &unit, "KAgent local speech", job.memory_mb, job.tasks_max);
+    let mut scoped = false;
+    if probe.scope {
+        if let Some(line) = scoped_line(argv.clone(), &unit, job.memory_mb, job.tasks_max, expand_off_known().await) {
+            (argv, scoped) = (line, true);
+        }
     }
     crate::footprint::note_spawn(&job.program);
     let mut cmd = tokio::process::Command::new(&argv[0]);

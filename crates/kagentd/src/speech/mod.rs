@@ -185,9 +185,11 @@ impl Speech {
         let ready = local.ready(&entry.id, &choice).map_err(SpeechError::NotSet)?;
         let what = local.catalog.engine(&ready.engine).map(|e| e.program.clone()).unwrap_or_default();
         let program = local::program::check(&ready.program.display().to_string(), &what, &local.forbidden(), entry.api == "piper").map_err(|why| SpeechError::NotSet(format!("The program of {}: {why}. Fix it in Settings -> Voice (Speech).", entry.name)))?;
+        let forbidden = local.forbidden();
+        let masks = program.binds.iter().flat_map(|b| kagent_core::sandbox::grants::masks(b, &forbidden)).collect();
         let mut read_only = program.binds;
         read_only.push(ready.dir.clone());
-        let run = LocalRun { program: program.path, read_only, work_root: local.store.root.join("run"), sandbox: local.sandbox.clone() };
+        let run = LocalRun { program: program.path, read_only, work_root: local.store.root.join("run"), sandbox: local.sandbox.clone(), masks };
         let (model, voice, adapter) = if entry.api == "whisper" {
             (choice, String::new(), Adapter::Whisper(LocalWhisper { run, model: ready.model }))
         } else {

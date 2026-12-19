@@ -146,12 +146,14 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
 
 ## 6. Running the programs
 
-- One run per request (no server kept running; the projects' HTTP servers, facts A.9, B.25, are left out: the brief starts simple; the
+- One run per request, and **one run at a time** in the daemon (security review 1, SHOULD 7): a second request waits for its turn; one
+  that waited its whole time limit gets "local speech is busy with another run and this one waited its whole time limit; try again in a
+  moment" (no server kept running; the projects' HTTP servers, facts A.9, B.25, are left out: the brief starts simple; the
   latency of loading the model per run is the cost, measured by the owner on the Test row).
 - Started by absolute path with a fixed argument list built by KAgent; no shell; nothing a model typed is an argument (the model and
   voice come from the fixed lists, the paths are KAgent's own):
-  - whisper: `<whisper-cli> -m <data>/speech/whisper/ggml-<model>.bin -l <sl|en|auto> -f <work>/in.<wav|ogg|mp3|flac> -np -nt -ng`
-    (facts A.6). The language is the caller's hint when it is `sl` or `en`, else `auto`. The transcript is the standard output (with
+  - whisper: `<whisper-cli> -m <data>/speech/whisper/ggml-<model>.bin -l <sl|en|auto> -t <threads> -f <work>/in.<wav|ogg|mp3|flac> -np
+    -nt -ng` (facts A.6; `-t/--threads N` is documented there). `<threads>` is the machine's available cores, at least 1 and at most 8. The language is the caller's hint when it is `sl` or `en`, else `auto`. The transcript is the standard output (with
     `-np`: "prints nothing except the results"), its lines trimmed and joined by spaces.
   - Piper: `<python3> -m piper_tts -m <voice> --data-dir <data>/speech/piper/<voice> -f <work>/out.wav --input-file <work>/in.txt`
     (facts B.22 to B.24). The text is in a file, never on the command line (stdin is documented only for the old standalone binary).
@@ -162,18 +164,24 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
   request, and the resampled audio at most twice the 24 MB of a request. A Telegram voice note or WAV document reaches whisper through
   the same engine and the same check; Ogg, MP3 and FLAC go as they are (the help lists them; facts A.7 notes the README disagrees: not verified); WebM and M4A are
   refused before any run ("whisper.cpp takes WAV, Ogg, MP3 or FLAC").
-- Audio out of Piper: its WAV, read up to 32 MB, as 16-bit mono PCM at the WAV's rate. Piper makes WAV only: the engine answers PCM
+- Audio out of Piper: its WAV (looked at first without following a link: anything but a regular file, a FIFO or a link, is refused
+  before it is opened, and it is opened with `O_NOFOLLOW | O_NONBLOCK`; SHOULD 8), read up to 32 MB, as 16-bit mono PCM at the WAV's rate. Piper makes WAV only: the engine answers PCM
   whatever format was asked and says so in `SpeechAudio.format` (`create_audio` stores PCM as a WAV; the Telegram voice reply, which
   needs Ogg or MP3, refuses a PCM answer and the reply stays text).
 - The sandbox (`kagent-core/src/sandbox/speech.rs`): `bwrap` only (the probe of `sandbox/mod.rs` must have proven it: the network is cut
   and the home folder hidden; without it: "Local speech runs in the sandbox, and none works here: install bubblewrap (bwrap)."), a new
   user, pid, ipc, uts and network namespace, `--die-with-parent`, `--new-session`, `--clearenv`; the system folders read-only, `/proc`,
-  a minimal `/dev`, a private `/tmp`; read-only at their own paths: the program's root (section 4) and the model's folder; read-write:
-  only the run's work folder. Environment: `PATH=/usr/bin:/bin`, `LANG=C.UTF-8`, `HOME=<work>`, `PYTHONNOUSERSITE=1`, nothing of the
-  daemon's. Limits: `prlimit` (cpu seconds, file size 64 MB, no core files, 4096 open files; no process limit: it counts all of the
-  user's processes), a systemd user scope with `MemoryMax=6144M`, `TasksMax=256` when the probe found one and no argument has a `$`
-  (systemd-run 254 and later expands `$NAME` in the command it is given, also with `--scope`, seen with 259: such a run goes without the
-  scope); a time limit (whisper 300 s, Piper 60 s) after which the process group is
+  a minimal `/dev`, a private `/tmp`; read-only at their own paths: the program's root (section 4) and the model's folder; inside the
+  program's root the credential files and folders of `sandbox/grants.rs` `masks` (`.netrc`, `.npmrc`, `credentials`, `.pypirc`...) are
+  hidden (an empty file or an empty read-only folder over them; NIT 19); read-write: only the run's work folder. Environment: `PATH=/usr/bin:/bin`, `LANG=C.UTF-8`, `HOME=<work>`, `PYTHONNOUSERSITE=1`, nothing of the
+  daemon's. Limits: `prlimit`, by absolute path from `/usr/bin` or `/bin` only, never `PATH`; without it nothing runs ("Local speech runs
+  with limits set by prlimit, and it is not in /usr/bin or /bin here: install util-linux.", and the card's sandbox line says that
+  instead of "Runs in the sandbox"; SHOULD 5): cpu seconds = (time limit + 5) x the run's threads (RLIMIT_CPU counts every thread;
+  SHOULD 6), file size 64 MB, no core files, 4096 open files; no process limit: it counts all of the user's processes. A systemd user
+  scope with `MemoryMax=6144M`, `TasksMax=256` when the probe found one. systemd-run 254 and later expands `$NAME` in the command it is
+  given, also with `--scope` (seen with 259): where its `--help` lists `--expand-environment` (read once per daemon; 259 here does),
+  `--expand-environment=no` is passed and the scope is always used; where it does not, a run with a `$` in an argument goes without the
+  scope (NIT 9); a time limit (whisper 300 s, Piper 60 s) after which the process group is
   killed; standard output capped at 1 MB (past it the group is killed and the run fails: "printed more than 1 MB"), standard error at
   64 KB (only its last line, cut at 200 characters, is said in an error, as "the program said: ...", data, never followed).
 - Every start goes through the spawn counter (`footprint::note_spawn`, footprint.md).

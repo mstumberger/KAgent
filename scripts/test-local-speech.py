@@ -123,7 +123,7 @@ try:
     s, _ = api("PUT", "/api/settings", {"voice": {"sttProvider": "local-whisper", "sttModel": "tiny", "whisperProgram": prog}})
     pcm = base64.b64encode(b"\0\0" * 16000).decode()
     s, t = api("POST", "/api/voice/test/stt", {"audio": pcm, "rate": 16000})
-    results["the Test row runs the fake whisper in the sandbox (no network) with the fixed nine arguments"] = s == 200 and t.get("text") == "heard by the fake whisper, network cut, args 9"
+    results["the Test row runs the fake whisper in the sandbox (no network) with the fixed eleven arguments"] = s == 200 and t.get("text") == "heard by the fake whisper, network cut, args 11"
     leftovers = os.listdir(f"{home}/data/speech/run") if os.path.isdir(f"{home}/data/speech/run") else []
     results["the run's folder is removed after the run"] = leftovers == []
 

@@ -38,7 +38,7 @@ async fn rig(name: &str, script: &str) -> Option<Rig> {
 }
 
 fn job(r: &Rig, args: &[&str]) -> SpeechJob {
-    SpeechJob { program: r.prog.clone(), args: args.iter().map(|s| s.to_string()).collect(), read_only: vec![r.prog.parent().unwrap().parent().unwrap().to_path_buf()], work: r.work.clone(), timeout: Duration::from_secs(20), stdout_cap: 1024 * 1024, file_cap: 1024 * 1024, memory_mb: 512, tasks_max: 64 }
+    SpeechJob { program: r.prog.clone(), args: args.iter().map(|s| s.to_string()).collect(), read_only: vec![r.prog.parent().unwrap().parent().unwrap().to_path_buf()], work: r.work.clone(), timeout: Duration::from_secs(20), stdout_cap: 1024 * 1024, file_cap: 1024 * 1024, memory_mb: 512, tasks_max: 64, threads: 1, masks: Vec::new() }
 }
 
 fn text(out: &[u8]) -> String {
@@ -122,8 +122,8 @@ fn a_work_folder_is_private_and_goes_away() {
 
 #[test]
 fn the_command_line_has_no_shell_and_binds_only_what_it_names() {
-    let j = SpeechJob { program: "/opt/w/bin/whisper-cli".into(), args: vec!["-f".into(), "/d/run/in.wav".into()], read_only: vec!["/opt/w".into()], work: "/d/run".into(), timeout: Duration::from_secs(5), stdout_cap: 10, file_cap: 99, memory_mb: 1, tasks_max: 1 };
-    let a = command_line(&j);
+    let j = SpeechJob { program: "/opt/w/bin/whisper-cli".into(), args: vec!["-f".into(), "/d/run/in.wav".into()], read_only: vec!["/opt/w".into()], work: "/d/run".into(), timeout: Duration::from_secs(5), stdout_cap: 10, file_cap: 99, memory_mb: 1, tasks_max: 1, threads: 4, masks: vec![("/opt/w/.netrc".into(), false), ("/opt/w/.aws".into(), true)] };
+    let a = command_line(&j, Path::new("/usr/bin/prlimit"));
     assert_eq!(a[0], "bwrap");
     for f in ["--unshare-net", "--unshare-user", "--unshare-pid", "--clearenv", "--die-with-parent", "--new-session"] {
         assert!(a.iter().any(|x| x == f), "{f}");
@@ -132,14 +132,32 @@ fn the_command_line_has_no_shell_and_binds_only_what_it_names() {
     assert!(s.contains("--ro-bind /opt/w /opt/w") && s.contains("--bind /d/run /d/run") && s.contains("--setenv HOME /d/run"), "{s}");
     assert!(s.ends_with("/opt/w/bin/whisper-cli -f /d/run/in.wav"), "{s}");
     assert!(!a.iter().any(|x| x == "sh" || x == "-c" || x == "bash"), "no shell: {s}");
-    if a.iter().any(|x| x == "prlimit") {
-        assert!(s.contains("--fsize=99") && s.contains("--core=0"));
-    }
+    // The limits, always, by absolute path (security review 1, SHOULD 5); the cpu seconds count every thread (SHOULD 6).
+    assert!(s.contains("-- /usr/bin/prlimit --cpu=40 --fsize=99 --core=0 --nofile=4096 -- /opt/w/bin/whisper-cli"), "{s}");
+    // Credential files inside a shown folder are hidden (NIT 19), after the folder is bound.
+    let bind = s.find("--ro-bind /opt/w /opt/w").unwrap();
+    assert!(s.find("--ro-bind /d/run/.masked-empty /opt/w/.netrc").is_some_and(|m| m > bind), "{s}");
+    assert!(s.contains("--tmpfs /opt/w/.aws --remount-ro /opt/w/.aws"), "{s}");
 }
 
 #[test]
-fn an_argument_with_a_dollar_never_goes_through_systemd_run() {
+fn prlimit_is_looked_for_in_system_folders_only() {
+    assert_eq!(prlimit_in(&["/nonexistent/prlimit"]), None, "missing: the run is refused, never run without limits");
+    assert_eq!(prlimit_in(&["/nonexistent/prlimit", "/usr/bin/env"]), Some(PathBuf::from("/usr/bin/env")));
+    assert!(prlimit_in(&["/usr/bin"]).is_none(), "a folder is not the program");
+    assert!(NO_PRLIMIT.contains("prlimit"));
+    assert_eq!(cpu_seconds(Duration::from_secs(300), 8), 2440);
+    assert_eq!(cpu_seconds(Duration::from_secs(60), 0), 65, "at least one thread");
+}
+
+#[test]
+fn systemd_run_keeps_the_scope_with_expansion_off_and_drops_it_only_without() {
     let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert!(scope_keeps(&a(&["bwrap", "--", "/usr/bin/whisper-cli", "-m", "/data/ggml-tiny.bin"])));
-    assert!(!scope_keeps(&a(&["bwrap", "--", "/usr/bin/whisper-cli", "-f", "/home/x/$HOME/in.wav"])), "systemd-run would expand $HOME");
+    let dollar = a(&["bwrap", "--", "/usr/bin/whisper-cli", "-f", "/home/x/$HOME/in.wav"]);
+    let line = scoped_line(dollar.clone(), "u", 1, 1, true).unwrap();
+    assert_eq!((line[0].as_str(), line[1].as_str()), ("systemd-run", "--expand-environment=no"));
+    assert!(line.ends_with(&dollar), "{line:?}");
+    assert_eq!(scoped_line(dollar, "u", 1, 1, false), None, "an old systemd-run would expand $HOME: no scope");
+    let plain = a(&["bwrap", "--", "/usr/bin/whisper-cli"]);
+    assert!(!scoped_line(plain, "u", 1, 1, false).unwrap().iter().any(|x| x.starts_with("--expand")));
 }
