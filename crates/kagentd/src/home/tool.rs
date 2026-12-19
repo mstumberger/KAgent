@@ -37,7 +37,7 @@ pub struct HomeTool {
 }
 
 /// The sentence of a sensitive call's card (section 6.2).
-pub const SENSITIVE_REASON: &str = "a lock, alarm, garage door, door, gate, valve, siren, scene or script: asks every time, in every mode, and never runs unattended";
+pub const SENSITIVE_REASON: &str = "a lock, alarm, door, gate, garage or other cover that is not a blind, valve, siren, scene, script, or a device the owner marked: asks every time, in every mode, and never runs unattended";
 
 impl HomeTool {
     pub fn new(home: Arc<Home>) -> Self {
@@ -270,9 +270,15 @@ impl Tool for HomeTool {
                 let words = plan.targets.first().map_or("", |(_, a)| a.words);
                 let params = text::params_words(&plan.data);
                 a.summary = format!("Home Assistant: {words} {what}{}", if params.is_empty() { String::new() } else { format!(", {params}") });
+                // The engine matches a remembered rule by prefix: the key of one device ends with `;`, which no entity id holds, so a
+                // rule of `light.a` covers neither `light.ab` nor a call that adds devices. A call on several devices is never covered
+                // by a rule and offers no Always (`always_ask`): each list is asked as it is (section 6.1).
                 let mut ids: Vec<&str> = plan.targets.iter().map(|(id, _)| id.as_str()).collect();
                 ids.sort_unstable();
-                a.rule_key = format!("{NAME} {} {}", plan.command, ids.join(","));
+                a.rule_key = format!("{NAME} {} {};", plan.command, ids.join(";"));
+                if ids.len() > 1 {
+                    a.always_ask = true;
+                }
                 if self.plan_sensitive(&plan) {
                     a.always_ask = true;
                     a.full_asks = true;

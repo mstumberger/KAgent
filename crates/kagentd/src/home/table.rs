@@ -237,12 +237,16 @@ fn checked(p: &Param, v: &Value) -> Result<Value, String> {
     }
 }
 
-/// Sensitive (section 6.2): a lock, an alarm, a valve, a siren, a scene or a script, or a cover of a garage, door or gate (or of a class
-/// that could not be read: `class` is `None`).
+/// The classes of a cover that only move light or air (section 6.2): every other cover is sensitive.
+pub const HARMLESS_COVERS: [&str; 6] = ["blind", "curtain", "shade", "shutter", "awning", "damper"];
+
+/// Sensitive (section 6.2): a lock, an alarm, a valve, a siren, a scene or a script, or a cover whose class is not on `HARMLESS_COVERS`:
+/// a garage, a door, a gate, a window, a class KAgent does not know, none (template and relay garage doors often have none) or one that
+/// could not be read (`class` is `None`).
 pub fn sensitive(id: &str, class: Option<&str>) -> bool {
     match domain_of(id) {
         "lock" | "alarm_control_panel" | "valve" | "siren" | "scene" | "script" => true,
-        "cover" => class.is_none_or(|c| matches!(c, "garage" | "door" | "gate")),
+        "cover" => class.is_none_or(|c| !HARMLESS_COVERS.contains(&c)),
         _ => false,
     }
 }

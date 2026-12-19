@@ -70,7 +70,9 @@ fn sensitive_is_by_domain_and_by_the_class_of_a_cover() {
         assert!(sensitive("cover.x", Some(class)), "{class}");
     }
     assert!(sensitive("cover.x", None), "a cover whose class was not read counts as sensitive");
-    for (id, class) in [("cover.blind", Some("blind")), ("cover.blind", Some("")), ("light.a", None), ("switch.a", None), ("button.a", None), ("media_player.a", None)] {
+    // A cover with no class is sensitive since the security review (finding 2): relay and template garage doors often have none.
+    assert!(sensitive("cover.x", Some("")));
+    for (id, class) in [("cover.blind", Some("blind")), ("light.a", None), ("switch.a", None), ("button.a", None), ("media_player.a", None)] {
         assert!(!sensitive(id, class), "{id} {class:?}");
     }
 }

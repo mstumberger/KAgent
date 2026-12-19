@@ -78,8 +78,12 @@ pub fn act(id: &str, ids: &[&str], command: &str) -> ToolCall {
 }
 
 /// How a card is answered: by whom, and with what.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub enum Answer {
+    /// "Always" on the card: a remembered rule of the card's key.
+    Always,
+    /// "This session": an allowance of the card's key for this conversation.
+    Session,
     Click(bool),
     /// The owner's spoken yes, with the mode `full` read at the answer.
     Spoken,
@@ -98,12 +102,7 @@ impl World {
         let mut card = None;
         while !running.is_finished() {
             if let Ok(Ok(AgentEvent::ApprovalRequested(r))) = tokio::time::timeout(Duration::from_millis(10), rx.recv()).await {
-                let broker = self.agent.broker();
-                match answer {
-                    Answer::Click(true) => broker.resolve(&r.request_id, ApprovalDecision::AllowOnce, ApprovalVia::Click),
-                    Answer::Click(false) => broker.resolve(&r.request_id, ApprovalDecision::Deny { reason: Some("test".into()) }, ApprovalVia::Click),
-                    Answer::Spoken => broker.resolve_spoken(&r.request_id, ApprovalDecision::AllowOnce, self.agent.permissions().mode() == PermissionMode::Full),
-                };
+                self.answer(&r, answer);
                 card = Some(r);
             }
         }
@@ -120,17 +119,25 @@ impl World {
         let mut cards = Vec::new();
         while !waiting.is_finished() {
             if let Ok(Ok(AgentEvent::ApprovalRequested(r))) = tokio::time::timeout(Duration::from_millis(10), rx.recv()).await {
-                let broker = self.agent.broker();
-                match answer {
-                    Answer::Click(yes) => broker.resolve(&r.request_id, if yes { ApprovalDecision::AllowOnce } else { ApprovalDecision::Deny { reason: Some("test".into()) } }, ApprovalVia::Click),
-                    Answer::Spoken => broker.resolve_spoken(&r.request_id, ApprovalDecision::AllowOnce, self.agent.permissions().mode() == PermissionMode::Full),
-                };
+                self.answer(&r, answer);
                 cards.push(r);
             }
         }
         waiting.await.unwrap();
         let messages = self.agent.store().load_messages(&self.session).await.unwrap();
         (cards, messages.iter().filter(|m| m.role == kagent_core::protocol::Role::Tool).map(|m| m.content.clone()).collect())
+    }
+
+    fn answer(&self, r: &ApprovalRequest, answer: Answer) {
+        let broker = self.agent.broker();
+        let full = self.agent.permissions().mode() == PermissionMode::Full;
+        match answer {
+            Answer::Click(true) => broker.resolve(&r.request_id, ApprovalDecision::AllowOnce, ApprovalVia::Click),
+            Answer::Click(false) => broker.resolve(&r.request_id, ApprovalDecision::Deny { reason: Some("test".into()) }, ApprovalVia::Click),
+            Answer::Always => broker.resolve(&r.request_id, ApprovalDecision::AllowAlways, ApprovalVia::Click),
+            Answer::Session => broker.resolve(&r.request_id, ApprovalDecision::AllowSession, ApprovalVia::Click),
+            Answer::Spoken => broker.resolve_spoken(&r.request_id, ApprovalDecision::AllowOnce, full),
+        };
     }
 
     pub fn posts(&self) -> Vec<String> {
@@ -180,7 +187,7 @@ async fn reads_need_no_card_and_an_action_names_the_device_on_its_card() {
     let card = card.expect("an action asks in ask mode");
     assert_eq!(card.summary, "Home Assistant: turn on Kitchen lamp (light.kitchen), brightness 40 %");
     assert!(card.can_remember && !card.privileged, "an ordinary action may be remembered");
-    assert_eq!(card.rule_key, "home turn_on light.kitchen");
+    assert_eq!(card.rule_key, "home turn_on light.kitchen;");
     assert_eq!(status, ToolCallStatus::Ok, "{text}");
     assert_eq!(w.posts(), [r#"light/turn_on {"brightness_pct":40,"entity_id":"light.kitchen"}"#]);
     let (card, status, _) = w.call(act("c3", &["light.kitchen"], "turn_off"), "turn", Answer::Click(false)).await;
