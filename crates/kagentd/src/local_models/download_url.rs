@@ -13,15 +13,46 @@ use super::{library, Disk, LocalModels};
 pub type DoneHook = Arc<dyn Fn(DownloadRow) + Send + Sync>;
 
 impl LocalModels {
-    /// `group` is the name the rows are listed under (`ocr`).
+    /// Add a hook called with every finished row; each hook looks at the row's group (`ocr`, `speech`) and ignores the others.
     pub fn set_done_hook(&self, hook: DoneHook) {
-        *self.done_hook.lock().unwrap() = Some(hook);
+        self.done_hook.lock().unwrap().push(hook);
     }
 
     /// The row of a download of `group`/`file`, if one is in the list.
     pub fn url_row(&self, group: &str, file: &str) -> Option<DownloadRow> {
         let id = download_id(group, file);
         self.download_rows().into_iter().find(|r| r.id == id)
+    }
+
+    /// Start the download of a local speech file (local-speech.md section 5): `cap` is the most bytes it may have, `sha256` the pinned or
+    /// recorded hash, or `None` (what comes is recorded). A capped row of the same file that failed is replaced. Only the owner's click.
+    pub async fn start_capped_download(self: &Arc<Self>, group: &str, file: &str, url: &str, dest: PathBuf, cap: u64, sha256: Option<&str>) -> Outcome<DownloadRow> {
+        if let Some(row) = self.url_row(group, file) {
+            if !matches!(row.state, DlState::Failed | DlState::Paused) {
+                return Err(Refusal::Conflict(format!("{file} is already downloading")));
+            }
+            self.drop_download(&row.id);
+        }
+        if std::fs::symlink_metadata(&dest).is_ok() {
+            return Err(Refusal::Conflict(format!("{} is already there", dest.display())));
+        }
+        let _ = std::fs::remove_file(super::download::part_path(&dest.to_string_lossy()));
+        let dir = dest.parent().map(PathBuf::from).unwrap_or_default();
+        let free = match &self.disk {
+            Disk::Fixed(v) => *v,
+            Disk::Probe => library::free_mb_at(&dir).await,
+        };
+        if let Some(free) = free {
+            if free * MB < need_bytes(cap) {
+                return Err(Refusal::Conflict(format!("not enough disk space for {file}: {free} MB are free in {} and up to {} MB are needed (the file and 10 % more)", dir.display(), need_bytes(cap).div_ceil(MB))));
+            }
+        }
+        let row = DownloadRow { id: download_id(group, file), repo: group.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: cap, sha256: sha256.unwrap_or_default().into(), done_bytes: 0, state: DlState::Queued, error: None, url: Some(url.into()), capped: true };
+        self.downloads.lock().unwrap().rows.push(row.clone());
+        self.persist_downloads();
+        self.emit_downloads();
+        self.pump();
+        Ok(row)
     }
 
     /// Start (or resume) the download of `url` into `dest`: the size and the SHA-256 are the caller's pins. Only the owner's click calls this.
@@ -61,6 +92,7 @@ impl LocalModels {
             state: DlState::Queued,
             error: None,
             url: Some(url.into()),
+            capped: false,
         };
         self.downloads.lock().unwrap().rows.push(row.clone());
         self.persist_downloads();

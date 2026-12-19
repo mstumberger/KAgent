@@ -85,6 +85,25 @@ impl Hub {
         Self::with(egress, "https://github.com".into(), TokenStore::File(config_dir.join("no-such-token")))
     }
 
+    /// The client of the local speech files (local-speech.md section 5): only the catalog's exact addresses and the Hub's file hosts, no
+    /// token ever. In a debug daemon the seam `KAGENT_FAKE_SPEECH_HOST` moves the catalog to a loopback fake (a release build ignores it).
+    pub fn speech(config_dir: &Path) -> Self {
+        use crate::speech::local::egress::SpeechEgress;
+        use crate::speech::local::engines::Catalog;
+        let egress: Arc<dyn Egress> = match crate::seams::seam("KAGENT_FAKE_SPEECH_HOST") {
+            Some(host) => Arc::new(SpeechEgress::loopback(Arc::new(crate::web::Unchecked), Catalog::shipped().on_host(&host))),
+            None => Arc::new(SpeechEgress::new(Arc::new(Guard::new(Arc::new(SystemResolver))), Catalog::shipped())),
+        };
+        Self::with(egress, BASE.into(), TokenStore::File(config_dir.join("no-such-token")))
+    }
+
+    /// The same on a loopback fake that serves the catalog moved to `catalog` (tests).
+    #[cfg(test)]
+    pub fn speech_for_test(catalog: crate::speech::local::engines::Catalog, token_file: std::path::PathBuf) -> Self {
+        let egress: Arc<dyn Egress> = Arc::new(crate::speech::local::egress::SpeechEgress::loopback(Arc::new(crate::web::Unchecked), catalog));
+        Self::with(egress, BASE.into(), TokenStore::File(token_file))
+    }
+
     /// A Hub on a loopback fake (tests): plain http to 127.0.0.1 is let through, nothing else on this machine.
     #[cfg(test)]
     pub fn for_test(base: String, token_file: std::path::PathBuf) -> Self {

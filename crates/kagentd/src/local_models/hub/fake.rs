@@ -34,6 +34,8 @@ struct State_ {
     cut: Mutex<Option<usize>>,
     ignore_range: AtomicBool,
     slow: AtomicBool,
+    /// File answers sent without a `Content-Length` (chunked).
+    no_length: AtomicBool,
     seen: Mutex<Vec<Seen>>,
     file_requests: AtomicUsize,
 }
@@ -89,6 +91,11 @@ impl FakeHub {
 
     pub fn ignore_range(&self, on: bool) {
         self.st.ignore_range.store(on, Ordering::SeqCst);
+    }
+
+    /// File answers without a `Content-Length` (a server that streams).
+    pub fn no_length(&self, on: bool) {
+        self.st.no_length.store(on, Ordering::SeqCst);
     }
 
     pub fn slow(&self, on: bool) {
@@ -162,7 +169,9 @@ async fn serve(State(st): State<Arc<State_>>, req: Request) -> Response {
         *r.status_mut() = StatusCode::PARTIAL_CONTENT;
     }
     let h = r.headers_mut();
-    h.insert("content-length", HeaderValue::from(body.len()));
+    if !st.no_length.load(Ordering::SeqCst) {
+        h.insert("content-length", HeaderValue::from(body.len()));
+    }
     h.insert("content-type", HeaderValue::from_static("application/octet-stream"));
     if from.is_some() {
         h.insert("content-range", HeaderValue::from_str(&format!("bytes {start}-{}/{total}", total - 1)).unwrap());

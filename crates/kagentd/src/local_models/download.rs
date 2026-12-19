@@ -53,6 +53,11 @@ pub struct DownloadRow {
     /// Set for a download that is not a file of a Hub repository (the OCR files, `download_url.rs`): the address, on GitHub.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// A download of local speech (local-speech.md section 5): `size_bytes` is a cap until the answer's `Content-Length` (required, not
+    /// above it) makes it exact; no resume, each try starts from zero; any failure deletes the `.part` file; an empty `sha256` means no
+    /// hash is known yet and the one computed is kept in the row (trust on first use).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub capped: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,6 +184,15 @@ impl LocalModels {
                 r.state = DlState::Paused;
             }
             r.done_bytes = std::fs::metadata(part_path(&r.dest)).map(|m| m.len()).unwrap_or(0).min(r.size_bytes);
+            // A capped row never resumes: what an earlier run left is gone, and the row says it failed (the owner presses Install again).
+            if r.capped {
+                let _ = std::fs::remove_file(part_path(&r.dest));
+                r.done_bytes = 0;
+                if r.state == DlState::Paused {
+                    r.state = DlState::Failed;
+                    r.error = Some("the daemon stopped during the download: press Install again".into());
+                }
+            }
         }
     }
 
@@ -237,7 +251,7 @@ impl LocalModels {
                 )));
             }
         }
-        let row = DownloadRow { id: id.clone(), repo: repo.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: hub_file.size_bytes, sha256: sha, done_bytes: have, state: DlState::Queued, error: None, url: None };
+        let row = DownloadRow { id: id.clone(), repo: repo.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: hub_file.size_bytes, sha256: sha, done_bytes: have, state: DlState::Queued, error: None, url: None, capped: false };
         self.downloads.lock().unwrap().rows.push(row.clone());
         self.persist_downloads();
         self.emit_downloads();

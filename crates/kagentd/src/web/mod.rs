@@ -16,7 +16,9 @@ pub use transport::{charset_of, Answer, Request, Transport};
 /// The egress parts the model library builds its own guard from (local-models.md section 10).
 pub(crate) use guard::Refusal as EgressRefusal;
 #[cfg(test)]
-pub(crate) use guard::{Resolver, Unchecked};
+pub(crate) use guard::Resolver;
+/// No rule: for the loopback fake of a debug daemon's test seam (`KAGENT_FAKE_SPEECH_HOST`) and the tests only.
+pub(crate) use guard::Unchecked;
 pub(crate) mod reader;
 pub(crate) mod settings;
 
