@@ -156,6 +156,10 @@ pub async fn delete_session(State(st): State<Arc<AppState>>, Path(id): Path<Stri
     crate::project_api::refuse_running(&st.agent, &id).await?;
     // Cancels and deletes the subagents of the session too (agents.md section 2).
     let gone = st.widgets.family(st.agent.store(), &id).await;
+    // Its open media jobs are cancelled and their rows go (media.md section 9.2).
+    for one in &gone {
+        st.media.forget_session_jobs(one).await;
+    }
     st.agent.delete_session(&id).await.map_err(internal)?;
     // Their inline widgets go with them (widgets.md section 5).
     st.widgets.remove_all(&gone).await;

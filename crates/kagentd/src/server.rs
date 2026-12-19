@@ -231,6 +231,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tasks/templates/{id}", post(crate::tasks::http::add_template))
         .route("/tasks/preview", get(crate::tasks::http::preview))
         .route("/media/budget", get(crate::media::budget::get_budget))
+        // Media jobs (media.md section 9.2, api.md section 19.1): the owner's list, one job, Cancel and Retry.
+        .route("/media/jobs", get(crate::media::jobs_api::get_jobs))
+        .route("/media/jobs/{id}", get(crate::media::jobs_api::get_job))
+        .route("/media/jobs/{id}/cancel", post(crate::media::jobs_api::post_cancel))
+        .route("/media/jobs/{id}/retry", post(crate::media::jobs_api::post_retry))
         .route("/media/recipes", get(crate::media::recipes_api::list_recipes).post(crate::media::recipes_api::create_recipe))
         .route("/media/recipes/{name}", put(crate::media::recipes_api::update_recipe).delete(crate::media::recipes_api::delete_recipe))
         .route("/media/recipes/{name}/render", post(crate::media::recipes_api::render_recipe))

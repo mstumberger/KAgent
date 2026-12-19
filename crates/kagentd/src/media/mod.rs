@@ -8,6 +8,7 @@ pub mod estimate;
 pub mod fetch;
 pub mod image;
 pub mod jobs;
+pub mod jobs_api;
 pub mod jobtool;
 pub mod music;
 pub mod recipe;
@@ -29,6 +30,8 @@ mod tests_jobs;
 mod tests_jobs_more;
 #[cfg(test)]
 mod tests_jobtools;
+#[cfg(test)]
+mod tests_jobs_api;
 #[cfg(test)]
 mod tests_conversation;
 #[cfg(test)]
