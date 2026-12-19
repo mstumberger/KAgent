@@ -24,7 +24,7 @@ pub const UPLOAD_BODY_BYTES: usize = 41 * 1024 * 1024;
 pub fn http_error(e: ArtifactError) -> HttpError {
     let (status, code) = match &e {
         ArtifactError::TooLarge(..) => (StatusCode::PAYLOAD_TOO_LARGE, "too_large"),
-        ArtifactError::UnsupportedType => (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_type"),
+        ArtifactError::UnsupportedType | ArtifactError::NotExpected { .. } => (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_type"),
         ArtifactError::Unreadable(_) => (StatusCode::BAD_REQUEST, "invalid_input"),
         ArtifactError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
         ArtifactError::Full => (StatusCode::CONFLICT, "conflict"),
@@ -91,6 +91,8 @@ pub async fn send_to_telegram(store: &SessionStore, bot: &Bot, session_id: &str,
         (ArtifactKind::Audio, "audio/mpeg") => ("voice", "mp3"),
         (ArtifactKind::Audio, _) => ("document", "audio"),
         (ArtifactKind::Document, _) => ("document", "pdf"),
+        // No conversion (media.md section 9.5): Telegram gets the MP4 as a file.
+        (ArtifactKind::Video, _) => ("document", "mp4"),
     };
     let name = a.name.clone().unwrap_or_else(|| format!("{}.{ext}", &a.id[..8.min(a.id.len())]));
     bot.api().send_file(pairing.chat_id, field, &name, &a.mime, bytes).await.map_err(|e| HttpError(StatusCode::BAD_GATEWAY, "telegram_failed", format!("Telegram did not take the file: {e}")))?;

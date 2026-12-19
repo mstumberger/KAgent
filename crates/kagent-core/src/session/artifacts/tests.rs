@@ -97,3 +97,80 @@ async fn a_pdf_is_a_document_kept_as_it_came_within_forty_megabytes() {
     big.resize(MAX_PDF_BYTES + 1, 0);
     assert!(matches!(store.put_artifact(&id, big, MadeBy::upload(), None, None).await, Err(ArtifactError::TooLarge(_, 40))));
 }
+
+/// The first bytes of an MP4 of major brand `brand`, then `len` bytes in all.
+fn mp4(brand: &[u8; 4], len: usize) -> Vec<u8> {
+    let mut b = vec![0, 0, 0, 0x18];
+    b.extend_from_slice(b"ftyp");
+    b.extend_from_slice(brand);
+    b.extend_from_slice(&[0, 0, 2, 0]);
+    b.resize(len.max(16), 0);
+    b
+}
+
+fn job(expect: ArtifactKind) -> JobFile {
+    JobFile { expect, made_by: MadeBy { provider: "gemini".into(), model: "gemini-omni-1.2-flash".into() }, prompt: Some("a cat".into()), seconds: Some(10.0), aspect: Some("9:16".into()) }
+}
+
+async fn part(store: &SessionStore, session: &str, bytes: &[u8]) -> std::path::PathBuf {
+    let dir = store.artifacts_dir(session);
+    tokio::fs::create_dir_all(&dir).await.unwrap();
+    let p = dir.join("mj_1a2b3c4d.part");
+    tokio::fs::write(&p, bytes).await.unwrap();
+    p
+}
+
+#[tokio::test]
+async fn a_video_job_keeps_an_mp4_as_a_video_where_the_old_store_read_it_as_audio() {
+    let (_d, store, id) = store().await;
+    let bytes = mp4(b"isom", 4096);
+    // The old reading (kept for uploads): any `ftyp` file is audio. A job no longer goes through it.
+    assert_eq!(audio_type(&bytes).map(|t| t.0), Some("audio/mp4"));
+    let p = part(&store, &id, &bytes).await;
+    let a = store.put_artifact_file(&id, &p, job(ArtifactKind::Video)).await.unwrap();
+    assert_eq!((a.kind, a.mime.as_str(), a.bytes, a.seconds, a.aspect.as_deref()), (ArtifactKind::Video, "video/mp4", 4096, Some(10.0), Some("9:16")));
+    assert!(!p.exists(), "the part file is renamed into place");
+    let (kept, meta) = store.artifact_file(&id, &a.id).await.unwrap();
+    assert_eq!((kept, meta), (bytes, a.clone()));
+    assert_eq!(a.marker(), format!("::artifact{{id=\"{}\" kind=\"video\" s=\"10.0\" aspect=\"9:16\"}}", a.id));
+}
+
+#[tokio::test]
+async fn a_file_that_is_not_what_the_job_made_is_refused_and_its_part_file_is_gone() {
+    let (_d, store, id) = store().await;
+    // A video expected as music: refused, never guessed to be audio.
+    let p = part(&store, &id, &mp4(b"isom", 64)).await;
+    let e = store.put_artifact_file(&id, &p, job(ArtifactKind::Audio)).await.unwrap_err();
+    assert!(matches!(e, ArtifactError::NotExpected { want: "audio", got: "video" }), "{e:?}");
+    assert!(!p.exists());
+    // An audio MP4 (`M4A `) expected as a video.
+    let p = part(&store, &id, &mp4(b"M4A ", 64)).await;
+    let e = store.put_artifact_file(&id, &p, job(ArtifactKind::Video)).await.unwrap_err();
+    assert!(matches!(e, ArtifactError::NotExpected { want: "a video", got: "audio" }), "{e:?}");
+    assert!(!p.exists());
+    // An HTML page where a video was expected.
+    let p = part(&store, &id, b"<html><body>hello</body></html>").await;
+    assert!(matches!(store.put_artifact_file(&id, &p, job(ArtifactKind::Video)).await, Err(ArtifactError::NotExpected { got: "unknown", .. })));
+    assert!(!p.exists());
+    // Music that is MP3 is kept as audio.
+    let p = part(&store, &id, b"ID3\x03\0\0\0\0\0\0fake mp3 bytes").await;
+    let a = store.put_artifact_file(&id, &p, job(ArtifactKind::Audio)).await.unwrap();
+    assert_eq!((a.kind, a.mime.as_str(), a.aspect.as_deref()), (ArtifactKind::Audio, "audio/mpeg", Some("9:16")));
+    assert!(a.marker().contains("kind=\"audio\""));
+    // Nothing else was kept.
+    assert_eq!(store.artifact_count(&id).await, 1);
+}
+
+#[tokio::test]
+async fn a_video_over_100_mb_is_refused_413_and_removed() {
+    let (_d, store, id) = store().await;
+    let p = part(&store, &id, &mp4(b"isom", 16)).await;
+    // A sparse file of 100 MB + 1 byte: the size is read from the file, the bytes are never loaded.
+    let f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
+    f.set_len((MAX_VIDEO_BYTES + 1) as u64).unwrap();
+    drop(f);
+    let e = store.put_artifact_file(&id, &p, job(ArtifactKind::Video)).await.unwrap_err();
+    assert!(matches!(e, ArtifactError::TooLarge(n, 100) if n == MAX_VIDEO_BYTES + 1), "{e:?}");
+    assert!(!p.exists());
+    assert_eq!(store.artifact_count(&id).await, 0);
+}
