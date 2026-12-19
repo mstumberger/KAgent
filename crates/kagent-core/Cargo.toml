@@ -21,5 +21,10 @@ tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
+[features]
+# Test helpers (`kagent_core::testkit`) for the tests of every crate; never on in a release build.
+testkit = []
+
 [dev-dependencies]
 tempfile.workspace = true
+kagent-core = { path = ".", features = ["testkit"] }

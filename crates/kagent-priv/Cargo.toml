@@ -19,3 +19,7 @@ serde_json.workspace = true
 regex.workspace = true
 # The one packet socket of net_capture and the drop of root after it (priv-ops.md section 9.1); already in Cargo.lock.
 libc = "0.2"
+
+[dev-dependencies]
+# Only for `kagent_core::testkit::write_program` in tests/upgrade.rs; the helper itself depends on nothing of it.
+kagent-core = { path = "../kagent-core", features = ["testkit"] }
