@@ -690,6 +690,8 @@ async fn run() -> anyhow::Result<()> {
     let runs = runs::Runs::start(agent.clone(), workflow_access, subagents.profiles.clone(), coders.clone(), paths.data.join("runs"), paths.config.join("workflows"), settings_arc.read().unwrap().workflows_config().max_runs, settings_arc.read().unwrap().workflows_config().continue_after_limit, project_check);
     // A run belongs to its project: what the Brain and the conversation that started it receive of it follows the rule (routes.md 12.11).
     runs.engine.set_content_rules(content_rules.clone());
+    // Pushing is the owner's switch, off by default (workflows.md section 30.3).
+    runs.set_push(settings_arc.read().unwrap().workflows_config().push);
     // A run's tasks are tickets (workflows.md section 7).
     runs::tickets::TicketSync::new(tickets.clone(), runs.engine.clone()).spawn(events.subscribe());
     // The desk (factory.md section 5): after the coders' recovery, so a plan run a daemon before this one left is seen as gone.

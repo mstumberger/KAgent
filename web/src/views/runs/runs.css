@@ -125,7 +125,7 @@
 .rn-parked { margin-top: 4px; }
 .rn-parked-line { color: var(--signal); font-size: 12.5px; }
 .rn-parked-reason { max-width: 46ch; overflow-wrap: anywhere; }
-.rn-stack-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.rn-stack-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .rn-stack-item { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; background: var(--glass); }
 .rn-stack-head { font-weight: 600; }
 .rn-stack-n { color: var(--dim); }
@@ -277,3 +277,16 @@
 .rn-worker-sandbox { margin: 2px 0 8px; overflow-wrap: anywhere; }
 .rn-worker-sandbox[data-mode="unsandboxed"] { color: var(--warn, var(--bad)); }
 .rn-worker-sandbox-missing { color: var(--warn, var(--bad)); margin: 2px 0 8px; overflow-wrap: anywhere; }
+
+/* The push step's cards (workflows.md section 30.8). */
+.rn-pushes { margin-top: 12px; }
+.rn-push { padding: 8px 0; border-top: 1px solid var(--rim); }
+.rn-push-state { font-weight: 600; }
+.rn-push-asking { color: var(--warn); }
+.rn-push-pushed { color: var(--ok); }
+.rn-push-failed, .rn-push-refused { color: var(--bad); }
+.rn-push-url { white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+.rn-push-note { margin: 4px 0; font-size: 12px; }
+.rn-push-note-warn { color: var(--warn); font-weight: 600; }
+.rn-pull-title { font-weight: 600; margin-top: 4px; }
+.rn-pull-body { max-width: 100%; box-sizing: border-box; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; padding: 6px 8px; border: 1px solid var(--rim); border-radius: 6px; font-size: 12px; }

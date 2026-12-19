@@ -98,6 +98,7 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
     let workflows = st.settings.read().unwrap().workflows_config();
     st.runs.set_max_runs(workflows.max_runs);
     st.runs.set_continue_after_limit(workflows.continue_after_limit);
+    st.runs.set_push(workflows.push);
     // Apply the systemd user unit change outside the settings lock (spawns
     // systemctl; slow paths must never hold the lock).
     if let Some(want) = wants_autostart {

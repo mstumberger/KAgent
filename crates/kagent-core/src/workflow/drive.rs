@@ -234,6 +234,10 @@ impl Engine {
             r.stack = stack;
         });
         self.end_run(id, state, &reason, cancel);
+        // The push step asks the owner for each done task's branch (workflows.md section 30.8); nothing is pushed without his answer.
+        if state == RunState::Done {
+            self.prepare_pushes(id).await;
+        }
     }
 
     /// End a run `state` for `reason` and tell everyone who should know (the owner's channels: a notice, and the
@@ -356,7 +360,7 @@ mod tests {
         let text = include_str!("../../../../workflows/plan-implement-review.yaml").replace("parallel: 1", &format!("parallel: {parallel}"));
         let def = crate::workflow::Definition::parse(&text, "plan-implement-review", &|_, _| true).unwrap();
         let now = chrono::Utc::now();
-        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, planner_park: None, planner_parks: 0, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], warned: vec![], compare: None, joined: None, self_branch: None, pins: None, worker_sandbox: None, created_at: now, updated_at: now }
+        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, planner_park: None, planner_parks: 0, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], warned: vec![], compare: None, joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None, created_at: now, updated_at: now }
     }
 
     fn task(id: &str, deps: &[&str], files: &[&str]) -> Task {

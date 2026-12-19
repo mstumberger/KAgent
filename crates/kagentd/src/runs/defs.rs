@@ -78,6 +78,9 @@ impl Runs {
     fn write(&self, def: &Definition) -> Result<(), HttpError> {
         let known = self.known();
         def.check(&*known).map_err(bad_request)?;
+        if let Some(why) = kagent_core::workflow::push_def::setting_problem(def, &self.engine.config().push) {
+            return Err(bad_request(why));
+        }
         let text = emit::to_yaml(def).map_err(bad_request)?;
         let back = Definition::parse(&text, &def.name, &*known).map_err(|e| HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("the definition could not be written faithfully (nothing was written): {e}")))?;
         if &back != def {

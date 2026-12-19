@@ -71,11 +71,13 @@ pub struct EngineConfig {
     pub continue_after_limit: bool,
     /// The longest one sleep of the timer of a parked run: the clock is read again after it.
     pub park_chunk: Duration,
+    /// `workflows.push` (workflows.md section 30.3): off by default; the engine refuses a push step while it is off.
+    pub push: super::push_names::PushPolicy,
 }
 
 impl Default for EngineConfig {
     fn default() -> Self {
-        Self { max_runs: 2, answer_wait: Duration::from_secs(120), ask_wait: Duration::from_secs(30 * 60), continue_after_limit: true, park_chunk: Duration::from_secs(300) }
+        Self { max_runs: 2, answer_wait: Duration::from_secs(120), ask_wait: Duration::from_secs(30 * 60), continue_after_limit: true, park_chunk: Duration::from_secs(300), push: Default::default() }
     }
 }
 
@@ -126,6 +128,10 @@ pub struct Engine {
     pub(super) content: Mutex<Option<Arc<crate::content_rule::ContentRules>>>,
     /// One join into a run's branch at a time (workflows.md section 26.5).
     pub(super) join_lock: tokio::sync::Mutex<()>,
+    /// One push at a time (workflows.md section 30.8).
+    pub(super) push_lock: tokio::sync::Mutex<()>,
+    /// The own-window guard's source of this engine's waiting push and pull request cards (`push_run.rs`).
+    pub(super) waiting_guard: Arc<crate::platform::own_window::Standing>,
     /// The key the pins of the runs are signed with (rerun.rs).
     pub(super) pin_key: Mutex<Option<Vec<u8>>>,
 }
@@ -141,6 +147,11 @@ impl Engine {
             compare_lock: tokio::sync::Mutex::new(()),
             content: Mutex::new(None),
             join_lock: tokio::sync::Mutex::new(()),
+            push_lock: tokio::sync::Mutex::new(()),
+            waiting_guard: {
+                let me = me.clone();
+                Arc::new(move || me.upgrade().map(|e: Arc<Engine>| e.waiting_cards()).unwrap_or_default())
+            },
             pin_key: Mutex::new(None),
             agent: agent.clone(),
             store: RunStore::new(dir),
@@ -157,6 +168,7 @@ impl Engine {
             gate: Default::default(),
         });
         engine.install_gate();
+        crate::platform::own_window::add_standing(&engine.waiting_guard);
         // What the workers' answers said is counted against their run and task (workflows.md section 14).
         let weak = Arc::downgrade(&engine);
         agent.set_usage_tap(Arc::new(move |session, reported| {
@@ -372,6 +384,10 @@ impl Engine {
             Kind::Coder => agent.coder_profile(p).is_some(),
         })
         .map_err(EngineError::Invalid)?;
+        // A push or pull request step needs the owner's switch (workflows.md section 30.3), also for a re-run of an older run.
+        if let Some(why) = super::push_def::setting_problem(&def, &self.config().push) {
+            return Err(EngineError::Invalid(why));
+        }
         self.check_coders(&def)?;
         if self_branch.is_some() && !def.isolated() {
             return Err(EngineError::Invalid(format!("a self build runs only in a worktree: workflow {} works in the project's folder", def.name)));
@@ -396,6 +412,23 @@ impl Engine {
         }
         // Check commands not approved for this project: the owner is shown them, or an unattended start is refused (section 16.3).
         let pending = self.pending_checks(&def, &project, attended)?;
+        // From here to the run's insertion no push is answered and no other start passes (section 30.6): an approval's check that no other
+        // run of the project is active holds until its push ended.
+        let _starts = self.push_lock.lock().await;
+        // The push address, recorded now, before any worker runs (section 30.6): every push of the run goes there, or nowhere. Never while
+        // another run of the project is active: its worker could have pointed the remote elsewhere a moment ago.
+        let pushes = def.doing(super::definition::Do::Push).is_some() || def.doing(super::definition::Do::PullRequest).is_some();
+        if pushes && self.list(Some(&project)).iter().any(|r| r.state.is_active()) {
+            return Err(EngineError::Conflict("another run is working in this project: a run with a push step starts when it ended".into()));
+        }
+        let push_address = match def.doing(super::definition::Do::Push) {
+            Some(_) => {
+                let (p, remote) = (project.clone(), super::push_def::remote_of(&def).unwrap_or_else(|| "origin".into()));
+                let rec = tokio::task::spawn_blocking(move || super::push::record(&p, &remote, None)).await.map_err(|e| EngineError::Failed(e.to_string()))?;
+                Some(rec.map_err(|e| EngineError::Invalid(format!("the push step: {e}")))?)
+            }
+            None => None,
+        };
         let max = self.config().max_runs;
         if self.list(None).iter().filter(|r| r.state.is_active()).count() >= max {
             return Err(EngineError::Conflict(format!("{max} runs are active already (workflows.maxRuns): wait for one to end, or stop one")));
@@ -445,7 +478,7 @@ impl Engine {
             joined: None,
             self_branch,
             pins: Some(pins),
-            worker_sandbox: None,
+            worker_sandbox: None, pushes: vec![], push_address,
             created_at: now,
             updated_at: now,
         };
