@@ -88,6 +88,7 @@ impl Aec {
         }
     }
 
+    #[cfg(test)]
     pub fn index(&self) -> u32 {
         self.index
     }

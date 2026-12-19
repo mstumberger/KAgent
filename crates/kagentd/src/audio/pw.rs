@@ -93,6 +93,7 @@ impl PwSource {
         let name = p.record.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         Ok(Self { child, out, buf: Vec::new(), err, name })
     }
+    #[cfg(test)]
     pub fn id(&self) -> Option<u32> {
         self.child.id()
     }
@@ -148,6 +149,7 @@ impl PwSink {
         Self { programs, target: target.to_string(), running: None }
     }
     /// The player's process id, while one runs (tests).
+    #[cfg(test)]
     pub fn id(&self) -> Option<u32> {
         self.running.as_ref().and_then(|p| p.child.id())
     }

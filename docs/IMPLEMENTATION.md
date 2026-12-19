@@ -4589,6 +4589,39 @@ compile there: their types did not exist).
   made one test flaky. Save of a file made by a model whose id has a dot (`gemini-omni-1.2-flash`) got no extension.
 - **Not verified**: every real paid call (create, poll, cancel, delete at Gemini; the real size and shape of a result; Lyria's block
   codes; the price of a real job); the synchronous fallback against a real model; playback of a real video in the browser.
+### Session 2026-12-19 (voice audio in the daemon, A-r6, v0.0.3)
+
+Item: "Voice audio in the daemon so a voice session does not keep a hidden window open" (`footprint.md` section 8.1), branch `v003/310-voice-in-daemon`.
+Spec: `specs/voice-audio.md`. Security and privacy work: the daemon opens the owner's microphone.
+
+- **Built**: `live/peer.rs` (one `PeerMsg` for a page's socket and for the daemon's audio; `live::run_session` and `pipeline::run` read it);
+  `kagent_core::platform::audio` (pure: the programs, their arguments, the device-name check, the `pactl` parsers); `audio/` in `kagentd`
+  (`pw.rs` the programs as children, `play.rs` pacing and the report of the playback, `aec.rs` the echo-cancel module for a session and the sweep
+  at start, `duplex.rs` half duplex, `bridge.rs` the one task that owns the microphone, `session.rs` the `OwnerStart` and the session,
+  `http.rs` `/api/voice/start|stop|mute|state|devices`, `notice.rs` the start notification with Stop and the refusal notice, `tray.rs` the tray's and
+  listen on start's decisions); the settings `voice.audio`, `voice.micDevice`, `voice.speakerDevice`, `voice.echoCancel` (protected); the event
+  `voiceFrame`; the page (`controller.ts`, `levels.ts` for the orb, the card "Audio" of Settings -> Voice); `scripts/test-voice-daemon.py` (a
+  daemon with fake `pw-record`, `pw-play`, `pactl`) and `scripts/test-voice-daemon-web.py`.
+- **Safety, as built**: only an `OwnerStart` opens a capture program and a walk test fails on a fourth place that makes one (the API route, the
+  tray, listen on start); `ui voice_start` is gone from the tool's enum and a call of it is an error (the card of #309 V1 is no more: with the daemon's
+  audio the page would post to the daemon on a model's word); the four keys are protected; in a debug build the programs run only from the folder
+  of `KAGENT_AUDIO_BIN_DIR` and never without it; the screen lock ends a session and refuses a start; a dead recorder ends the session and is never
+  restarted; `kill_on_drop` plus an explicit close on stop; stop, stop-all, the tray's Stop and the daemon's shutdown close the microphone and
+  unload the module.
+- **Decisions (defaults taken)**: (1) the plan's P1 premise had changed (`ui/mic.rs` already asked on a card): `voice_start` is removed anyway,
+  decision 4 of the plan; (2) the devices listed come from `pactl list short sources|sinks` (node names), not `wpctl status` (descriptions, not
+  names) and device names are limited to `[A-Za-z0-9._:+@-]`, so a name is never an option of the program nor a word of the module's arguments;
+  (3) mute sends silence of the same length instead of dropping frames (the segmenter's clock is the frames); (4) a flush reports no end of
+  playback (an interrupted answer was not heard to its end); (5) a failed start after listen on start disarms the login marker, so the owner's
+  next click is not a start at login; (6) the Stop action is `notify-send -A stop=Stop --wait`, killed when the session ends; (7) the page reports
+  the status `daemon` for a session it only shows, and `appwin::closing::voice_is_active` does not count it; (8) the daemon's session is made by
+  `start` (not by the engine) so the state and the events carry its id from the first frame.
+- **Not done as written**: `scripts/window_switch_lib.py:323` starts the microphone with `ui voice_start` (a real-desktop suite, not run here): it
+  needs another way to start a session (the tray's marker). The plan's `voice_state` merged into the page's `ui.voice()` is the tray's own merge (`audio/tray.rs`).
+- **Not verified**: everything on a real microphone, real speakers, a real PipeWire and a real notification server: the owner's checklist is
+  `specs/voice-audio.md` section 9 and section G below (A-r6). Only fake programs were run. The `pw-record`/`pw-play` flags are the ones the plan
+  saw on `--help` on 2026-12-19; the `pactl load-module module-echo-cancel` arguments and whether 1.6.2 takes them are not run.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4734 passed, 0 failed (new: `audio::` 40, `live::peer` 3, `platform::audio` 7, the tray, notice, closing, listen-start and settings tests); clippy the gate's way 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist` (stand-in, `KAGENT_TEST_STUB=1`): `test-voice-daemon-web.py` 26 of 26, `test-listen-web.py` 59 of 59, `test-speech-web.py` 177 of 177; `test-voice-daemon.py` (a debug daemon, fake programs) 22 of 22. Red then green with each guard taken out: the tool's refusal (2 tests), a fourth `OwnerStart` (walk), the protected key (2), a daemon session holding the window, the lock, half duplex and mute, the debug seam, the leftover sweep (kagentd and kagent-core), `voice_is_active` counting `daemon`, and in the daemon test the `page` setting refusal and the locked-start refusal. Not red when taken out alone: the explicit close of the recorder on stop (`kill_on_drop` also ends it) and the busy check (the daemon test died earlier).
 
 ## F. Progress
 
@@ -4668,6 +4701,7 @@ v0.0.3, the network guard (`specs/network-guard.md`)
 - [x] N10 capture on this PC through the root helper, class I of the allow list (section E, 2026-12-16; fakes and a mock only, nothing as root)
 - [x] N11 the incident skill `network-incident`, scenarios, docs (section E, 2026-12-16)
 - [ ] N13 and N14 get their own specs (N12 dropped)
+- [x] A-r6 voice audio in the daemon: `voice.audio = daemon`, PipeWire's programs, echo cancel for the session, the safety rules (section E, 2026-12-19; fake programs only, default stays `page`)
 
 v0.0.3, the local runtime: llama.cpp instead of Ollama (`docs/TODO.md`, `specs/local-models.md` section 13)
 - [x] A the router as the local runtime (section E, 2026-12-19; against a fake router only)
@@ -4685,6 +4719,7 @@ v0.0.3, the local runtime: llama.cpp instead of Ollama (`docs/TODO.md`, `specs/l
 | widget | `kpackagetool6 -t Plasma/Applet -i plasmoid/org.kde.kagent.voice` (update: `-u`, remove: `-r org.kde.kagent.voice`), then add "KAgent Voice" to the panel or desktop |
 | S15 | MikroTik user, traffic-flow and psd rule (printed by `kagentd mikrotik-setup <PC-IP>`), then Security -> Network in the UI |
 | S14 | optional: `scripts/install-heartbeat.sh` ("KAgent stopped" alarm); arm decoys in Security |
+| A-r6 | `specs/voice-audio.md` section 9: spike `pactl load-module module-echo-cancel ...` by hand, then Settings -> Voice -> Audio -> In KAgent and talk with speakers on; Listen from the tray with no window; the stop paths close the mic indicator within a second; kill the daemon mid-session and check `pgrep pw-record` and `pactl list short modules`. Only then may the default become `daemon` |
 | S16 | after installing the helper: ask "what is writing to my disk?" once per probe to verify the bpftrace scripts on this kernel |
 | KDE | `scripts/kde-integrate.sh` (menu entries + KRunner plugin), bind a shortcut to "KAgent Talk" |
 | GNOME | `scripts/desktop-integrate.sh`; Wayland window control: install the "Window Calls" extension; optional `wmctrl` (X11), `wl-clipboard`, `ydotool` + ydotoold (Wayland input) |

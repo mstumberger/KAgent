@@ -85,7 +85,7 @@ map session -> `Kind::{Page, Daemon}`; the window lifecycle counts only `Page` (
 The daemon peer (`audio/session.rs`): capture frames -> `PeerMsg::Audio` (after the duplex gate); frames of the engine: `audio` -> the
 sink, `interrupted` -> flush the sink, all others -> `AgentEvent::VoiceFrame {session_id, frame}` on the event bus (what the page shows:
 status, transcript, timing, ignored, notice, tool, turnComplete). The sink reports `Playback{started:true, chunk}` when audio starts
-after silence and `Playback{started:false, chunk}` when its queue has drained, counting `audio` frames as the page does
+after silence and `Playback{started:false, chunk}` when its queue has drained (a flush reports none: an interrupted answer was not heard to its end), counting `audio` frames as the page does
 (`web/src/voice/live.ts`).
 
 ## 6. API (api.md section 5)
@@ -94,9 +94,9 @@ after silence and `Playback{started:false, chunk}` when its queue has drained, c
 |---|---|---|
 | POST `/api/voice/start` | `{session?}` | `200 {session, audio: "daemon", echo: "cancel"\|"half-duplex"}`; `409 busy`; `409` with the sentence when `voice.audio` is `page`, a program is missing, or the screen is locked |
 | POST `/api/voice/stop` | none | `204`; ends a daemon session |
-| POST `/api/voice/mute` | `{on}` | `204`; frames are dropped before the engine while on |
+| POST `/api/voice/mute` | `{on}` | `204`; the frames are replaced by silence of the same length before the engine while on (the segmenter's clock is the frames) |
 | GET `/api/voice/state` | | `{running, session, muted, echo, detail}` |
-| GET `/api/voice/devices` | | `{mics: [{name, label}], speakers: [...]}` from `wpctl status` |
+| GET `/api/voice/devices` | | `{mics: [{name}], speakers: [{name}]}`: the node names of `pactl list short sources|sinks` (not `wpctl status`: it shows descriptions, not names), without monitors and KAgent's own nodes |
 
 Event: `{"type": "voiceFrame", "sessionId", "frame": {...}}` on `/ws`.
 
