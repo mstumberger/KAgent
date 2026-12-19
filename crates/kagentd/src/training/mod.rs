@@ -4,6 +4,7 @@
 
 pub mod budget;
 pub mod card;
+mod cells;
 pub mod code_source;
 pub mod control;
 mod driver;
@@ -72,7 +73,7 @@ pub struct Live {
 pub struct Training {
     pub(crate) store: Store,
     pub(crate) settings: Arc<RwLock<Settings>>,
-    #[allow(dead_code)] // read by the stages of the next commits
+    /// The owner's providers and their project rules (training.md section 18.3: an excerpt goes only where its folder's rule allows).
     pub(crate) providers: Arc<ProviderStore>,
     /// The model calls of the teacher: the daemon's own client (limits, usage and cost count), a scripted one in the tests.
     pub(crate) client: Arc<dyn ModelClient>,
@@ -188,6 +189,8 @@ impl Training {
 mod tests;
 #[cfg(test)]
 mod tests_code;
+#[cfg(test)]
+mod tests_code_send;
 #[cfg(test)]
 mod tests_env;
 #[cfg(test)]

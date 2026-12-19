@@ -5,12 +5,13 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kagent_core::model::{ModelOptions, ModelRequest};
+use kagent_core::model::{ModelOptions, ModelRequest, CALL_PROJECT};
 use kagent_core::protocol::Message;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 
 use super::budget::{retry_delay, Admit, Gate, OUTPUT_CAP};
+use super::code_source::Excerpt;
 use super::driver::StageEnd;
 use super::prompts::{self, Drop};
 use super::taxonomy::{instruction_hash, Taxonomy};
@@ -34,10 +35,14 @@ struct Ctx {
     gate: Gate,
     info: TeacherInfo,
     tax: Taxonomy,
+    /// The excerpts of the owner's code (`code.jsonl`) and the share of the train cells that carry one (training.md section 18.3).
+    excerpts: Vec<Excerpt>,
+    code_share: u32,
 }
 
 enum Result_ {
-    Kept(prompts::Draft),
+    /// A sample, and whether its prompt carried an excerpt.
+    Kept(prompts::Draft, bool),
     Dropped(String),
     /// Nothing was asked: the gate is paused or the run was halted.
     Stopped,
@@ -51,11 +56,18 @@ fn tokens_of(system: &str, messages: &[Message]) -> u64 {
 enum Failure {
     Stopped,
     Failed(String),
+    /// A check of an excerpt failed just before the send: nothing was sent.
+    Refused(String),
 }
 
-async fn request(ctx: &Ctx, messages: &[Message], with_tools: bool) -> Result<kagent_core::model::ModelResponse, Failure> {
+/// A request to the teacher. One that carries an excerpt is checked again just before it is sent (and before the gate counts it), and
+/// carries the excerpt's folder as its project, so the provider layer applies that folder's rule too; any other carries no project.
+async fn request(ctx: &Ctx, messages: &[Message], with_tools: bool, code: Option<&Excerpt>) -> Result<kagent_core::model::ModelResponse, Failure> {
     let mut last = String::new();
     for _attempt in 0..3 {
+        if let Some(why) = code.and_then(|e| ctx.hub.may_send(&ctx.id, e).err()) {
+            return Err(Failure::Refused(why));
+        }
         let ticket = loop {
             if ctx.live.halt.is_cancelled() {
                 return Err(Failure::Stopped);
@@ -74,6 +86,10 @@ async fn request(ctx: &Ctx, messages: &[Message], with_tools: bool) -> Result<ka
                 }
             }
         };
+        if let Some(why) = code.and_then(|e| ctx.hub.may_send(&ctx.id, e).err()) {
+            ctx.gate.release(ticket);
+            return Err(Failure::Refused(why));
+        }
         let req = ModelRequest {
             model_ref: ctx.info.model_ref.clone(),
             system: prompts::SYSTEM.to_string(),
@@ -83,7 +99,8 @@ async fn request(ctx: &Ctx, messages: &[Message], with_tools: bool) -> Result<ka
             layout: Default::default(),
         };
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        match ctx.hub.client.complete(req, tx, ctx.live.kill.child_token()).await {
+        let project = code.map(|e| e.folder.clone());
+        match CALL_PROJECT.scope(project, ctx.hub.client.complete(req, tx, ctx.live.kill.child_token())).await {
             Ok(resp) => {
                 let cost = resp.usage.cost.or_else(|| ctx.info.pricing.cost_of(resp.usage.input_tokens, resp.usage.output_tokens));
                 ctx.gate.settle(ticket, cost);
@@ -94,6 +111,9 @@ async fn request(ctx: &Ctx, messages: &[Message], with_tools: bool) -> Result<ka
                 last = format!("{e:#}");
                 if ctx.live.kill.is_cancelled() || last.contains("cancelled") {
                     return Err(Failure::Stopped);
+                }
+                if kagent_core::model::is_rule_refusal(&last) {
+                    return Err(Failure::Refused(last));
                 }
                 match retry_delay(&last) {
                     Some(d) => ctx.gate.delay_until(Instant::now() + d),
@@ -106,31 +126,50 @@ async fn request(ctx: &Ctx, messages: &[Message], with_tools: bool) -> Result<ka
     Err(Failure::Failed(last))
 }
 
+/// A sample whose fields hold no secret (training.md section 18.3: every answer, of every source).
+fn kept(d: prompts::Draft, code: bool) -> Result_ {
+    if [&d.instruction, &d.solution, &d.explanation, &d.tests].iter().any(|f| kagent_core::secrets::find_secret(f).is_some()) {
+        return Result_::Dropped("secret".into());
+    }
+    Result_::Kept(d, code)
+}
+
+/// A cell whose excerpt may not be sent: dropped, and the log names only the excerpt's relative path.
+fn refused(ctx: &Ctx, cell: &Cell, code: Option<&Excerpt>, why: &str) -> Result_ {
+    let path = code.map(|e| kagent_core::secrets::scrub(&e.path)).unwrap_or_default();
+    ctx.hub.store.log(&ctx.id, &format!("cell {}: an excerpt of {path} was not sent: {}", cell.index, kagent_core::secrets::scrub(why)));
+    Result_::Dropped("code-refused".into())
+}
+
 async fn one(ctx: Arc<Ctx>, cell: Cell) -> Result_ {
     let with_tools = ctx.info.tools;
-    let first = Message::user(prompts::user_prompt(&cell, &ctx.tax, cell.index, with_tools));
-    let resp = match request(&ctx, std::slice::from_ref(&first), with_tools).await {
+    let code = super::cells::excerpt_for(&cell, ctx.code_share, &ctx.excerpts).cloned();
+    let shown = code.as_ref().map(|e| (e.path.as_str(), e.text.as_str()));
+    let first = Message::user(prompts::user_prompt(&cell, &ctx.tax, cell.index, with_tools, shown));
+    let resp = match request(&ctx, std::slice::from_ref(&first), with_tools, code.as_ref()).await {
         Ok(r) => r,
         Err(Failure::Stopped) => return Result_::Stopped,
+        Err(Failure::Refused(why)) => return refused(&ctx, &cell, code.as_ref(), &why),
         Err(Failure::Failed(m)) => {
             ctx.hub.store.log(&ctx.id, &format!("cell {}: {m}", cell.index));
             return Result_::Dropped("error".into());
         }
     };
     let problem = match prompts::read_answer(&resp.text, &resp.tool_calls) {
-        Ok(d) => return Result_::Kept(d),
+        Ok(d) => return kept(d, code.is_some()),
         Err(Drop::Refused) => return Result_::Dropped("refused".into()),
         Err(d) => d,
     };
     // One repair pass: the model sees its own answer and what was wrong with it.
     let shown = resp.tool_calls.first().map(|c| c.input.to_string()).unwrap_or_else(|| resp.text.clone());
     let again = [first, Message::assistant(shown.clone(), Vec::new()), Message::user(prompts::repair_prompt(&shown, &problem.problem()))];
-    match request(&ctx, &again, false).await {
+    match request(&ctx, &again, false, code.as_ref()).await {
         Ok(r) => match prompts::read_answer(&r.text, &r.tool_calls) {
-            Ok(d) => Result_::Kept(d),
+            Ok(d) => kept(d, code.is_some()),
             Err(d) => Result_::Dropped(d.reason().into()),
         },
         Err(Failure::Stopped) => Result_::Stopped,
+        Err(Failure::Refused(why)) => refused(&ctx, &cell, code.as_ref(), &why),
         Err(Failure::Failed(_)) => Result_::Dropped("error".into()),
     }
 }
@@ -153,7 +192,8 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
     let mut seen: HashSet<String> = samples.iter().map(|s| s.hash.clone()).collect();
     let attempted: HashSet<u32> = attempts.iter().map(|a| a.index).collect();
     let mut kept = samples.len() as u32;
-    let ctx = Arc::new(Ctx { id: id.to_string(), hub: hub.clone(), live: live.clone(), gate, info, tax });
+    let excerpts: Vec<Excerpt> = if config.code.is_empty() { Vec::new() } else { hub.store.read_lines(id, "code.jsonl") };
+    let ctx = Arc::new(Ctx { id: id.to_string(), hub: hub.clone(), live: live.clone(), gate, info, tax, excerpts, code_share: config.code_share });
     let mut cells = ctx.tax.sample(target.saturating_mul(3).saturating_add(10), config.seed).into_iter().filter(|c| !attempted.contains(&c.index));
     let mut set: JoinSet<(Cell, Result_)> = JoinSet::new();
     let concurrency = config.budget.concurrency as usize;
@@ -176,13 +216,16 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
             }
             continue;
         };
+        let mut with_code = false;
         let outcome = match result {
             Result_::Stopped => continue,
             Result_::Dropped(reason) => reason,
-            Result_::Kept(d) => {
+            Result_::Kept(d, code) => {
                 let hash = instruction_hash(&d.instruction);
                 if seen.insert(hash.clone()) {
-                    let sample = Sample { id: format!("s{:05}", cell.index), cell: cell.clone(), instruction: d.instruction, solution: d.solution, explanation: d.explanation, tests: d.tests, hash, source: String::new() };
+                    with_code = code;
+                    let source = if code { "code" } else { "" }.to_string();
+                    let sample = Sample { id: format!("s{:05}", cell.index), cell: cell.clone(), instruction: d.instruction, solution: d.solution, explanation: d.explanation, tests: d.tests, hash, source };
                     let _ = hub.store.append(id, "samples.jsonl", &sample);
                     kept += 1;
                     "kept".to_string()
@@ -199,6 +242,7 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
             s.spend.unpriced = unpriced;
             if outcome == "kept" {
                 s.counts.generated += 1;
+                s.counts.from_code += u32::from(with_code);
                 if cell.heldout {
                     s.counts.heldout += 1;
                 } else {

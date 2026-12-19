@@ -28,7 +28,7 @@ impl Training {
     }
 
     /// `POST /api/training/runs`: check the config, make the folder, start the worker.
-    pub fn start(self: &Arc<Self>, config: RunConfig) -> Outcome<State> {
+    pub fn start(self: &Arc<Self>, mut config: RunConfig) -> Outcome<State> {
         config.validate().map_err(Refusal::Invalid)?;
         if super::taxonomy::shipped(&config.language).is_none() {
             return Err(Refusal::Invalid(format!("no taxonomy for {}", config.language)));
@@ -38,7 +38,12 @@ impl Training {
         if let Some(id) = self.live_id() {
             return Err(Refusal::Conflict(format!("the run {id} is going: one run at a time (pause or cancel it first)")));
         }
+        let code = self.prepare_code(&mut config, &info)?;
         let state = self.store.create(&config).map_err(|e| Refusal::Upstream(format!("the run's folder could not be made ({e})")))?;
+        if let Err(e) = self.write_sources(&state.id, &code) {
+            let _ = self.store.remove(&state.id);
+            return Err(Refusal::Upstream(format!("the run's sources could not be written ({e})")));
+        }
         let live = match self.claim(&state.id) {
             Ok(l) => l,
             Err(e) => {
@@ -49,6 +54,15 @@ impl Training {
         self.states.lock().unwrap().insert(state.id.clone(), state.clone());
         self.spawn(live, state.id.clone());
         Ok(state)
+    }
+
+    /// `code.jsonl` and `sources.json` of a new run (training.md section 18.2).
+    fn write_sources(&self, id: &str, code: &super::cells::Prepared) -> std::io::Result<()> {
+        if !code.excerpts.is_empty() {
+            self.store.rewrite(id, "code.jsonl", &code.excerpts)?;
+        }
+        let sources = serde_json::json!({"code": code.entries, "datasets": []});
+        super::store::write_atomic(&self.store.file(id, "sources.json"), &serde_json::to_string_pretty(&sources).unwrap_or_default())
     }
 
     fn spawn(self: &Arc<Self>, live: Arc<Live>, id: String) {
