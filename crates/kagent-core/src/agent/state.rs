@@ -167,6 +167,7 @@ impl Agent {
         self.clear_found(session_id);
         crate::tools::seen::forget(session_id);
         self.forget_results(session_id);
+        self.forget_conduct(session_id);
     }
 
     pub async fn cancel(&self, session_id: &str) -> bool {

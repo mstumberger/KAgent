@@ -352,7 +352,7 @@ async fn a_compaction_by_hand_summarizes_everything_before_the_last_user_message
 
     // Again: the old summary and what came after it go into the new one.
     let view = r.agent.compact(&r.session).await.unwrap();
-    assert_eq!((view.summary.as_str(), view.kept_messages, r.summary_upto().await), ("SUMMARY, again", 3, Some(4)), "the two messages of the last turn, and the note of the task file the first compaction gave (agent-loop.md E.3)");
+    assert_eq!((view.summary.as_str(), view.kept_messages, r.summary_upto().await), ("SUMMARY, again", 2, Some(5)), "the two messages of the last turn; the note of the task file the first compaction gave stands before the owner's words (agent-loop.md E.3, I.2), so it is summarised");
     let seen = r.seen();
     let summary = seen.iter().rev().find(|s| s.summary).unwrap();
     assert!(summary.messages[0].content.starts_with("Summary of the earlier conversation:\nSUMMARY"), "the old summary is the first message of the request");

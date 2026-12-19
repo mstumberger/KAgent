@@ -13,9 +13,11 @@ import { AllowListCard } from "../allow/AllowListCard";
 import { groupAbout, groupLabel } from "../groups";
 
 const MODES = ["read-only", "ask", "trusted", "full"];
-const LIMITS = { maxIterations: 40, approvalTimeoutSec: 600 };
+const LIMITS = { maxIterations: 40, silentRounds: 8, approvalTimeoutSec: 600 };
 type Numberish = number | null;
 const positive = (n: Numberish) => n === null || (Number.isInteger(n) && n > 0);
+// 0 switches the reminder off (config.md section 2).
+const rounds = (n: Numberish) => n === null || (Number.isInteger(n) && n >= 0 && n <= 100);
 const number = (v: string): Numberish => (v.trim() === "" ? null : Number(v));
 
 export default function Tools({ title, description }: SectionProps) {
@@ -23,17 +25,19 @@ export default function Tools({ title, description }: SectionProps) {
   const { save, report } = useSettingPatch();
   const [tools, setTools] = useState<ToolView[]>([]);
   const [round, setRound] = useState(0);
-  const [limits, setLimits, limitsDirty] = useDraft<{ maxIterations: Numberish; approvalTimeoutSec: Numberish }>({
+  const [limits, setLimits, limitsDirty] = useDraft<{ maxIterations: Numberish; silentRounds: Numberish; approvalTimeoutSec: Numberish }>({
     maxIterations: settings?.maxIterations ?? LIMITS.maxIterations,
+    silentRounds: settings?.silentRounds ?? LIMITS.silentRounds,
     approvalTimeoutSec: settings?.approvalTimeoutSec ?? LIMITS.approvalTimeoutSec,
   });
-  const limitsOk = positive(limits.maxIterations) && positive(limits.approvalTimeoutSec);
+  const limitsOk = positive(limits.maxIterations) && rounds(limits.silentRounds) && positive(limits.approvalTimeoutSec);
   // One PUT per changed key.
   const saveLimits = (e: FormEvent) => {
     e.preventDefault();
-    const { maxIterations, approvalTimeoutSec } = limits;
-    if (maxIterations === null || approvalTimeoutSec === null) return;
+    const { maxIterations, silentRounds, approvalTimeoutSec } = limits;
+    if (maxIterations === null || silentRounds === null || approvalTimeoutSec === null) return;
     if (maxIterations !== (settings?.maxIterations ?? LIMITS.maxIterations)) void save("maxIterations", maxIterations);
+    if (silentRounds !== (settings?.silentRounds ?? LIMITS.silentRounds)) void save("silentRounds", silentRounds);
     if (approvalTimeoutSec !== (settings?.approvalTimeoutSec ?? LIMITS.approvalTimeoutSec)) void save("approvalTimeoutSec", approvalTimeoutSec);
   };
 
@@ -136,6 +140,9 @@ export default function Tools({ title, description }: SectionProps) {
             <Field label="Max iterations" hint="Tool calls and replies one turn may take before it stops.">
               <input type="number" min={1} value={limits.maxIterations ?? ""} onChange={(e) => setLimits({ ...limits, maxIterations: number(e.target.value) })} />
             </Field>
+            <Field label="Words after silent rounds" hint="Tool rounds in a row with no word to you before KAgent is told to say what it is doing. 0 is off.">
+              <input type="number" min={0} max={100} value={limits.silentRounds ?? ""} onChange={(e) => setLimits({ ...limits, silentRounds: number(e.target.value) })} />
+            </Field>
             <Field label="Approval timeout (seconds)" hint="How long an approval card waits before the call counts as refused.">
               <input type="number" min={1} value={limits.approvalTimeoutSec ?? ""} onChange={(e) => setLimits({ ...limits, approvalTimeoutSec: number(e.target.value) })} />
             </Field>
@@ -144,7 +151,7 @@ export default function Tools({ title, description }: SectionProps) {
             <button className="primary" type="submit" disabled={!limitsDirty || !limitsOk}>
               Save limits
             </button>
-            {!limitsOk && limitsDirty && <span className="ui-inline-bad">Both must be whole numbers above 0.</span>}
+            {!limitsOk && limitsDirty && <span className="ui-inline-bad">Max iterations and the timeout are whole numbers above 0; silent rounds 0 to 100.</span>}
           </div>
         </form>
       </GroupCard>

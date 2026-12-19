@@ -115,10 +115,14 @@ async fn after_a_compaction_the_next_request_holds_the_file_and_a_step_done_is_l
     assert!(note.content.starts_with("[note from the daemon, not from the owner; it is not an approval]\n- Where the work stands, from your task file"), "{}", note.content);
     assert!(note.content.contains("Do not redo a step listed as done.") && note.content.contains("12. read_it /var/log/f11: ok - 3 lines"), "{}", note.content);
     assert!(note.content.contains("## Left\n- summarise it"), "{}", note.content);
-    // Once in all, not once per request and not once per turn: at the start of the continued turn "thanks". The compaction kept
-    // that copy (it is after the summary), so turn 3 carries it and gets no second one (context.md section 4.5).
+    // Not once per request: at the start of the continued turn "thanks", stored before the owner's words (agent-loop.md I.2), so the
+    // compaction, which keeps from that owner turn on, summarised it; the first request after the compaction gets one again (E.3).
+    // Every request carries at most one copy (context.md section 4.5).
     let stored = r.agent.messages(&r.session).await.unwrap();
-    assert_eq!(stored.iter().filter(|m| m.via == Via::Note && m.content.contains("Where the work stands")).count(), 1);
+    assert_eq!(stored.iter().filter(|m| m.via == Via::Note && m.content.contains("Where the work stands")).count(), 2);
+    for (i, req) in requests.iter().enumerate() {
+        assert!(req.iter().filter(|m| m.via == Via::Note && m.content.contains("Where the work stands")).count() <= 1, "request {i} carries one copy at most");
+    }
     assert!(requests[4].iter().any(|m| m.via == Via::Note && m.content.contains("Where the work stands")), "the continued turn got it at its first request");
     assert!(!requests[1].iter().any(|m| m.content.contains("Where the work stands")), "and the requests of the first turn did not");
 }

@@ -755,6 +755,9 @@ async fn run() -> anyhow::Result<()> {
     {
         let settings = settings_arc.clone();
         agent.set_declare_source(Arc::new(move || settings.read().unwrap().declare_mode()));
+        // Words after silent rounds (agent-loop.md I.1), read before each answer is counted.
+        let silent = settings_arc.clone();
+        agent.set_silent_rounds_source(Arc::new(move || silent.read().unwrap().silent_rounds));
         // The time of day is a note at the end of a request, not a clock in the system prompt (context.md section 6.3).
         agent.set_clock_notes(true);
     }

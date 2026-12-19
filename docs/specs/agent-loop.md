@@ -1080,12 +1080,17 @@ subagents). The setting is read before every request through `Agent::set_silent_
 
 - **A new turn in a conversation that has a task file** (the owner stopped the work and wrote again, or wrote after it ended): the
   task note of E.3 is stored BEFORE the owner's message of the turn, rendered with that message as its "Latest request". The order the
-  model reads is then: the old plan, then the owner's new words, last. The note's text ends with:
-  `The owner's newest message comes right after this note: it outranks the goal and every step above. Do what it asks first.`
-  (only when there is a "Latest request", that is when the newest message is not the goal itself).
-- **A carried copy** (E.3 "not repeated while a copy is in the stored messages") counts only when its "Latest request" names the
-  current newest owner message (or both have none). The VST session's third turn got no note because the copy it carried named the
-  message before.
+  model reads is then: the old plan, then the owner's new words, last. The note's text ends with (`task_file::NOTE_NEWEST`):
+  `The owner's newest message (the latest request) outranks the goal and every step above: do what it asks first.`
+  It ends so wherever the note is given (also after a compaction), and only when there is a "Latest request", that is when the
+  newest message is not the goal itself.
+- **A carried copy** (E.3 "not repeated while a copy is in the stored messages"; context.md section 4.5: once): when it names the
+  owner's newest message (or both name none) the turn needs nothing more. When it names an older one, no second copy is made; the
+  short note `task_file::NOTE_STALE` is stored right before the owner's message:
+  `The task file above names an earlier request. The owner's newest message follows this note: it outranks the goal and every step
+  in the task file; do what it asks first.`
+  The VST session's third turn got nothing, because the copy it carried named the message before. The file on disk names the newest
+  message (it is rewritten before every request).
 - **A message that arrives while a turn runs** (`Queued`): the `owner` note is placed after every other note of the same request
   (the drain keeps the queue order for the rest), and says:
   `The owner sent a new message while you were working: "<first 200 characters>". It is the newest instruction: it outranks the goal
@@ -1106,7 +1111,9 @@ before the tool's own precheck, and gets status `not_done` with:
 `Not run: you already ran this 3 times in this turn with the same result. Do something else, or tell the owner what blocks you.`
 
 - Not applied to the polling and bookkeeping tools (`task_output`, `agent_wait`, `agent_list`, `workflow_status`, `todo_read`,
-  `todo_write`, `time`, `usage`), nor in a live voice session (turn id `live`: it has no turn boundary).
+  `todo_write`, `time`, `usage`), nor outside a turn of the loop: a live voice session (turn id `live`: it has no turn boundary), the
+  owner's own calls from the page (`ui`) and an outside agent's calls. Only a turn whose first answer the loop counted (I.1) keeps a
+  record.
 - A successful file change (`write_file`, `write`, `edit_file`, `undo_change`) clears the turn's record: a build or a test run again
   after an edit is new work.
 - Section 4.9 of `context.md` (the third identical read-only call with the same output) stays; this rule is wider (any call, the same
@@ -1122,7 +1129,7 @@ background: true, or open for an installed app; a command in the foreground is k
 Scripted model, no network: 8 silent rounds give the `quiet` note once at the 9th request and the count starts again; an answer with
 text resets it; `silentRounds: 0` gives none. A new turn with a task file: the stored and the sent order is `..., task note, owner
 message`, the note's "Latest request" is that message and it ends with the outranking sentence; a carried copy naming an older message
-does not stop a new note. A queued message: the `owner` note is the last line of its note message, with the new wording. A shell call
+gives the short note right before the owner's message, not a second copy. A queued message: the `owner` note is the last line of its note message, with the new wording. A shell call
 `timeout N X` three times with the same kind of result: the fourth is not run (the tool counts 3 runs) and answers the fixed text; a
 file edit in between lets it run; `task_output` is never refused.
 

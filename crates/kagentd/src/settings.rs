@@ -55,6 +55,9 @@ pub struct Settings {
     pub privilege: PrivilegeMethodSerde,
     #[serde(default = "default_iterations")]
     pub max_iterations: usize,
+    /// Tool rounds in a row without a word to the owner before the daemon asks for one (agent-loop.md I.1); 0 = off.
+    #[serde(default = "default_silent_rounds")]
+    pub silent_rounds: usize,
     #[serde(default = "default_approval_timeout")]
     pub approval_timeout_sec: u64,
     #[serde(default)]
@@ -67,6 +70,9 @@ pub struct Settings {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
+
+/// The most `silentRounds` may be (config.md section 2).
+pub const MAX_SILENT_ROUNDS: usize = 100;
 
 fn default_schema() -> u32 {
     1
@@ -85,6 +91,9 @@ fn default_privilege() -> PrivilegeMethodSerde {
 }
 fn default_iterations() -> usize {
     40
+}
+fn default_silent_rounds() -> usize {
+    kagent_core::agent::conduct::DEFAULT_SILENT_ROUNDS
 }
 fn default_approval_timeout() -> u64 {
     600
@@ -313,6 +322,9 @@ impl Settings {
             return Err(format!("invalid settings: unknown desktop.editor '{editor}'"));
         }
         next.validate_sections().map_err(|e| e.to_string())?;
+        if next.silent_rounds > MAX_SILENT_ROUNDS {
+            return Err(format!("invalid settings: silentRounds is 0 (off) to {MAX_SILENT_ROUNDS}"));
+        }
         // The code graph is switched on only with a checkout that holds its server (mcp-client.md section 10.2).
         if patch.get(crate::code_graph::setup::KEY).is_some() {
             let cg = next.section::<crate::code_graph::setup::CodeGraphSection>(crate::code_graph::setup::KEY).map_err(|e| e.to_string())?;

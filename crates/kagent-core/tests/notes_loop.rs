@@ -55,7 +55,8 @@ async fn a_message_sent_while_the_turn_runs_comes_with_what_it_means_and_a_setti
     assert_eq!(notes.len(), 1, "one message holds all the notes");
     assert_eq!(
         notes[0].content,
-        format!("{HEADER}\n- The owner sent a new message while you were working: \"forget that, check the disk instead\". It replaces your current task unless it says otherwise.\n- The owner changed `persona.address` from \"Marko\" to \"Mark\".")
+        // The owner's message is read last, after every other note (agent-loop.md I.2), and outranks the goal.
+        format!("{HEADER}\n- The owner changed `persona.address` from \"Marko\" to \"Mark\".\n- The owner sent a new message while you were working: \"forget that, check the disk instead\". It is the newest instruction: it outranks the goal and the task file; do what it says first, unless it says otherwise.")
     );
     assert_eq!((notes[0].role, notes[0].via), (Role::User, Via::Note));
     // The owner's message itself is there, before the note, and is the only message of the owner after "go".
@@ -113,7 +114,9 @@ async fn open_todo_items_are_told_after_eight_calls_without_todo_write() {
     let requests = r.model.requests.lock().unwrap().clone();
     let first = requests.iter().position(|q| !notes_of(q).is_empty()).expect("a todo note was made");
     assert_eq!(first, 8, "the 9th request: after 8 calls");
-    assert_eq!(notes_of(&requests[first])[0].content, format!("{HEADER}\n- Your todo list has 1 open items: write the spec. Update it with todo_write."));
+    // The 8 calls were also 8 silent rounds (agent-loop.md I.1): both notes come in the one note message.
+    let quiet = kagent_core::agent::conduct::quiet_note(8);
+    assert_eq!(notes_of(&requests[first])[0].content, format!("{HEADER}\n- {quiet}\n- Your todo list has 1 open items: write the spec. Update it with todo_write."));
 }
 
 #[tokio::test]
