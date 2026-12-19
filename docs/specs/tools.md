@@ -353,7 +353,8 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   `install` with `--user` or `--break-system-packages`; `npm`/`pnpm` `install|i|add` with `-g`/`--global`, `yarn global add`. Every
   manager is recognised whatever this machine uses (a `dnf` line on Ubuntu is still an install attempt). Not an install: a
   project's own `pip install -r requirements.txt` in a virtual environment, `npm install` without `-g`. The typed `package` tool is
-  unchanged (it asks through the root helper).
+  unchanged (it asks through the root helper). Known limit: it reads the parsed line, it is not a sandbox; `eval "..."`, a variable as
+  the program (`$a install x`) or a script that installs are not seen (as for the input programs, time-tracker.md section 13.7.1).
 - A search of the whole disk asks in every mode (#309). `find`, `fd`/`fdfind`, `du`, `tree`, `ls -R`, `rg`, `ag` and `grep`/`egrep`/
   `fgrep` with `-r`/`-R`/`--recursive` naming `/` (or `//`, `/.`, `/*`) as a path is `full_asks` and not read-only, with the
   reason `searches the whole disk from /: it rarely finishes within the time limit; a search of the project or a named folder

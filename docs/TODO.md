@@ -51,6 +51,17 @@ first three are done first.
   limit on the real channels (unit tests only); the live voice bridge has no pause (only H.1/H.2 there); the greeting list is small and
   explicit, so other greetings get tools with the paused note; a Stop leaves the conversation's subagents and background tasks running
   (their reports are now words only).
+- [x] Conduct with a weak model (#309): a small free model made 51 requests in 4 minutes with one sentence of text, ran a window
+  program nine times as `timeout N <program>`, installed and searched the whole disk without a card in `full`, and went back to that
+  after two messages of the owner. Built: the shell answers a program the time limit or `timeout` killed with the way to leave it
+  running (`background: true`, or `open`), and the prompt says it in one line (`tools/shell_hint.rs`); an install (every package
+  manager, `platform/installs.rs`) and a search of the whole disk (`safety/wide_search.rs`) ask in every mode with the package or the
+  reason on the card, and are never allow-listable (classes J and K); after 8 silent rounds (`silentRounds`, Settings -> Tools ->
+  Limits) the daemon asks for one or two sentences; a new message of the owner is read after the task note and outranks the goal (a
+  short note when the copy carried names an older request); the `owner` note comes last; a fourth identical call with the same kind
+  of result in a turn is not run (`agent/conduct.rs`; `specs/agent-loop.md` section I, `specs/tools.md` section 5).
+  Not verified: a real weak model (nemotron over NVIDIA) on the same task; a card for an install on the real page; the parse is a
+  guard, not a sandbox (`eval`, a variable as the program, or a script that installs are not seen).
 - [ ] D4 Interface elements with positions (a measurement first): how many buttons and fields of the owner's programs the accessibility tree names; decided after the numbers.
 - [x] A list of tickets per project (key, state, priority, notes), beside the
   conversation's working todo list; "add to the todo" goes there; the board shows it

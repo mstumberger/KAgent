@@ -4507,6 +4507,23 @@ compile there: their types did not exist).
 - **Not verified**: the guard on a real Wayland session, a real remote; the note across a real daemon restart (tested with a temp data
   folder).
 
+### #309 Agent conduct with a weak model (2026-12-19, `agent-loop.md` section I, `tools.md` section 5, `allow-list.md` J and K; security work)
+
+- **Why**: the owner's session of 2026-12-19 (mode `full`, empty allow list): installs and three `find /` ran without a card (in
+  `full` nothing but destructive, root and `full_asks` asks; `find /` without a redirect was read-only in every mode), a window
+  program was run nine times as `timeout N <program>` with the answer "exit code: 124" and nothing more, and the owner's two messages
+  were each a new turn whose task note put his words in the middle of the old plan (the third turn got no note: the copy it carried
+  named the message before).
+- **Decisions**: no new `launch` tool: `shell` with `background: true` already starts a program in its own process group that outlives
+  the turn, and `open` launches installed apps; the hint and the prompt name them. A whole-disk search is a card, not a refusal (a
+  refusal would take a capability from the owner; in the background it can finish); roots are `/` and its spellings only (`/usr`
+  finished in the session). Installs: every manager is recognised whatever the machine has; `pip install --user` and `npm -g` count,
+  a project's `pip install -r` and `npm install` do not. `silentRounds` is a protected key of the `settings` tool. A stale carried copy
+  gets a short note instead of a second copy (context.md 4.5 keeps one copy). `safety::programs` no longer reads a redirect's target
+  as an argument (`2>&1` was read as the package "1"); an operator ends a target, so odd text hides no program. The same-call rule
+  exempts polling tools and live voice, and a file edit clears it.
+- **Not verified**: a real weak model; the card on the real page; pipeline voice and Telegram with the new notes (unit tests only).
+
 ## F. Progress
 
 - [x] S0 compile drafts
