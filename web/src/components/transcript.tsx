@@ -11,6 +11,8 @@ import { countRender } from "../perfCount";
 import ArtifactCard from "./ArtifactCard";
 import "./artifact.css";
 import { splitMarkers } from "../artifacts";
+import MediaJobCard from "./MediaJobCard";
+import { splitJobMarkers } from "../mediaJobs";
 import { TOOL_RESULT_LABEL, toolResultKind } from "./toolResult";
 import MessageActions from "./fork/MessageActions";
 
@@ -18,7 +20,9 @@ export function ToolCard({ m, sessionId }: { m: Message; sessionId?: string | nu
   const [open, setOpen] = useState(false);
   const kind = toolResultKind(m.content, m.isError);
   // The files a tool made (media.md section 2): a card each under the call, always shown, never part of the output text.
-  const { markers, text } = splitMarkers(m.content);
+  // A media job (media.md section 9.5): its card under the call, the marker never part of the output text.
+  const { jobs, text: rest } = splitJobMarkers(m.content);
+  const { markers, text } = splitMarkers(rest);
   const isError = kind === "error";
   const card = (
     <div className={`tool-card ${isError ? "tool-error" : ""} tool-${kind} ${open ? "open" : ""}`}>
@@ -32,11 +36,14 @@ export function ToolCard({ m, sessionId }: { m: Message; sessionId?: string | nu
       {open && <pre className="tool-body">{text.slice(0, 4000)}</pre>}
     </div>
   );
-  if (markers.length === 0) return card;
+  if (markers.length === 0 && jobs.length === 0) return card;
   return (
     <div className="tool-with-artifacts">
       {card}
       <div className="tool-artifacts">
+        {jobs.map((job) => (
+          <MediaJobCard key={job.id} sessionId={sessionId ?? null} marker={job} />
+        ))}
         {markers.map((marker) => (
           <ArtifactCard key={marker.id} sessionId={sessionId ?? null} marker={marker} />
         ))}

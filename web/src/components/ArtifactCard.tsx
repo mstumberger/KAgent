@@ -41,7 +41,12 @@ function useLoaded<T>(key: string, load: () => Promise<T>): T | "failed" | null 
 
 const BOX = 320;
 
-export default function ArtifactCard({ sessionId, marker }: { sessionId: string | null; marker: Marker }) {
+/** A video's box: 16:9 at most 320 wide, 9:16 at most 320 high. */
+function videoBox(aspect: string | undefined): { width: number; height: number } {
+  return aspect === "9:16" ? { width: 180, height: 320 } : { width: BOX, height: 180 };
+}
+
+export default function ArtifactCard({ sessionId, marker, fromJob = false }: { sessionId: string | null; marker: Marker; fromJob?: boolean }) {
   const key = `${sessionId}/${marker.id}`;
   const meta = useLoaded<Artifact>(key, () => (sessionId ? artifactMeta(sessionId, marker.id) : Promise.reject(new Error("no session"))));
   const url = useLoaded<string>(key, () => (sessionId ? artifactUrl(sessionId, marker.id) : Promise.reject(new Error("no session"))));
@@ -79,8 +84,12 @@ export default function ArtifactCard({ sessionId, marker }: { sessionId: string 
   };
 
   return (
-    <figure className={`artifact artifact--${marker.kind}`} data-artifact={marker.id} aria-label={marker.kind === "image" ? "Generated image" : "Audio"}>
-      {marker.kind === "image" ? (
+    <figure className={`artifact artifact--${marker.kind}`} data-artifact={marker.id} aria-label={marker.kind === "image" ? "Generated image" : marker.kind === "video" ? "Video" : "Audio"}>
+      {marker.kind === "video" ? (
+        <div className="artifact-video" style={videoBox(marker.aspect ?? m?.aspect)}>
+          {src ? <video controls preload="metadata" src={src} aria-label="Video" /> : <span className="artifact-wait" aria-hidden="true" />}
+        </div>
+      ) : marker.kind === "image" ? (
         <button type="button" className="artifact-image" aria-label={`Open image ${width} by ${height}`} disabled={!src} onClick={() => setOpen(true)} style={{ width: shown, aspectRatio: `${width} / ${height}` }}>
           {src ? <img src={src} alt={m?.prompt ?? "generated image"} width={width} height={height} /> : <span className="artifact-wait" aria-hidden="true" />}
         </button>
@@ -100,7 +109,7 @@ export default function ArtifactCard({ sessionId, marker }: { sessionId: string 
               <Icon name="download" size={14} /> Save
             </a>
           )}
-          {m && m.prompt && m.madeBy.provider !== "upload" && (
+          {m && m.prompt && m.madeBy.provider !== "upload" && !fromJob && marker.kind !== "video" && (
             <button type="button" className="artifact-btn" onClick={() => setRecipe(true)}>
               Save as recipe
             </button>

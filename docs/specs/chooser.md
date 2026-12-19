@@ -100,3 +100,9 @@ model whose `makes` holds `image`. It is shown only where some model of the list
 chat models keep their five chips. Settings -> Models -> Defaults has the field **Image model** (`imageModel`): the models of the `image`
 list, no route, a none row, and a current value that cannot be used stays as the row with "does not make images". The search also finds
 `makes`, `images` and `picture` on such a model.
+
+Video and music (X5, `media.md` section 9.4): `GET /api/models` has the lists `video` and `music`, read from the capabilities. The chips
+**Makes video** (`makes-video`: `makes` holds `video`) and **Makes music** (`makes-music`: `makes` holds `audio` and not `text`) follow the same
+rule as Makes images: shown only where some model of the list fits. Defaults has **Video model** (`videoModel`) and **Music model**
+(`musicModel`) over those lists, no route, a none row; a current value that is not in the list stays as its row with "does not make video" or
+"does not make music". The search finds `video` and `film`, `music` and `song` on such a model.

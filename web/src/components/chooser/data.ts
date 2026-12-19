@@ -15,6 +15,8 @@ export const CHIPS = [
   { key: "tools", label: "Tools" },
   { key: "reasoning", label: "Reasoning" },
   { key: "makes-images", label: "Makes images" },
+  { key: "makes-video", label: "Makes video" },
+  { key: "makes-music", label: "Makes music" },
 ] as const;
 export type ChipKey = (typeof CHIPS)[number]["key"];
 
@@ -37,7 +39,16 @@ export function hasChip(m: ChooserModel, chip: ChipKey): boolean {
       return m.config.reasoningLevels.length > 0;
     case "makes-images":
       return !!m.makes?.includes("image");
+    case "makes-video":
+      return !!m.makes?.includes("video");
+    case "makes-music":
+      return makesMusic(m);
   }
+}
+
+/** Music (media.md section 9.4): audio and no text out; a chat model that also speaks makes text too, a live voice model is in no list here. */
+function makesMusic(m: ChooserModel): boolean {
+  return !!m.makes?.includes("audio") && !m.makes.includes("text");
 }
 
 /** The words a search term may hit: the model, its provider, and the properties it has. */
@@ -50,6 +61,8 @@ function haystack(m: ChooserModel): string {
   if (m.config.supportsToolCall) words.push("tools");
   if (m.config.reasoningLevels.length) words.push("reasoning", ...m.config.reasoningLevels);
   if (m.makes?.includes("image")) words.push("makes", "images", "picture");
+  if (m.makes?.includes("video")) words.push("makes", "video", "film");
+  if (makesMusic(m)) words.push("makes", "music", "song");
   return words.join(" ").toLowerCase();
 }
 
@@ -97,7 +110,7 @@ export const modelLabel = (m: ChooserModel): string => bareId(m.id);
 
 export { contextLabel };
 
-/** The chips a list offers: "Makes images" only where some model of the list makes images (a list of chat models never does). */
+/** The chips a list offers: a "Makes ..." chip only where some model of the list makes that (a list of chat models never does). */
 export function chipsFor(models: ChooserModel[]): typeof CHIPS[number][] {
-  return CHIPS.filter((c) => c.key !== "makes-images" || models.some((m) => m.makes?.includes("image")));
+  return CHIPS.filter((c) => !c.key.startsWith("makes-") || models.some((m) => hasChip(m, c.key)));
 }

@@ -59,6 +59,8 @@ export type AgentEvent =
   | { type: "usageChanged"; provider: string }
   /** A background shell task of `sessionId` changed status (work-windows.md section 3). */
   | { type: "backgroundTask"; taskId: string; sessionId: string; status: string }
+  /** A media job of `sessionId` changed state (media.md section 9.2); `artifact` only with `done`. */
+  | { type: "mediaJob"; jobId: string; sessionId: string; state: string; artifact?: string }
   /** A subagent of `sessionId` changed state (agents.md section 3). */
   | { type: "subagentUpdated"; sessionId: string; child: import("./settings/subagents/api").ChildView; status: import("./settings/subagents/api").ChildStatus };
 
