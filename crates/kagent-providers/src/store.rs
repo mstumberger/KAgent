@@ -149,6 +149,11 @@ impl ProviderStore {
                 file.schema_version = CAPABILITIES_VERSION;
             }
         }
+        // KAgent's router: a live port an older build saved is read as the placeholder (local-models.md section 13.5).
+        for p in file.providers.values_mut().filter(|p| p.machine == Some(crate::config::Machine::Kagent)) {
+            p.api.base_url = crate::router::UNREACHED.to_string();
+            p.api_key.clear();
+        }
         Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None), rules: RwLock::new(None), local_router: RwLock::new(None) })
     }
 

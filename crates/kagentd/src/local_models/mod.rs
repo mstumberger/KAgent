@@ -49,6 +49,8 @@ mod tests_runtime;
 #[cfg(test)]
 mod tests_router;
 #[cfg(test)]
+mod tests_reach;
+#[cfg(test)]
 pub(crate) mod fake_router;
 #[cfg(test)]
 mod tests_picks;

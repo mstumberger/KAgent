@@ -225,9 +225,10 @@ impl ProvidersClient {
         }
         // KAgent's own llama.cpp router is started when needed and reached where it answers now (local-models.md section 13.5).
         let _router_flight = tokio::select! {
-            r = crate::router::reach(&self.store, &mut resolved) => r?,
+            r = self.store.reach(&mut resolved) => r?,
             _ = cancel.cancelled() => anyhow::bail!("cancelled"),
         };
+        crate::router::ensure_reached(&resolved.provider)?;
         let router = crate::local::is_router(&resolved.provider);
         let mut retried = false;
         let (mut body, mut reducer) = Self::build(&resolved, &request);

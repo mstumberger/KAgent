@@ -63,7 +63,10 @@ async fn fake(answers: Vec<Answer>) -> (String, Arc<Fake>) {
             tokio::spawn(async move {
                 let req = read_request(&mut sock).await;
                 f.seen.lock().unwrap().push(req.clone());
-                let raw = if req.starts_with("GET /models") {
+                let raw = if req.starts_with("GET /v1/models") {
+                    let body = r#"{"data":[{"id":"m"}]}"#;
+                    format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+                } else if req.starts_with("GET /models") {
                     let body = serde_json::json!({"data": [{"id": "m", "status": {"value": *f.status.lock().unwrap()}}]}).to_string();
                     format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
                 } else {
@@ -115,7 +118,7 @@ impl LocalRouter for Hook {
 /// A store with KAgent's router provider (its stored address is stale: the hook's is used) and the hook set.
 fn store_with_router(dir: &std::path::Path, root: &str) -> (Arc<ProviderStore>, Arc<Hook>) {
     let store = Arc::new(ProviderStore::load(dir.join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
-    let p = store.put_kagent_router("http://127.0.0.1:1/v1", &[RouterModel { id: "m".into(), roles: vec!["chat".into()], context: 65536 }]).unwrap();
+    let p = store.put_kagent_router(&[RouterModel { id: "m".into(), roles: vec!["chat".into()], context: 65536 }]).unwrap();
     assert_eq!(p.id, "local");
     let hook = Arc::new(Hook { access: Access { base_url: format!("{root}/v1"), key: "router-test-key".into() }, begun: AtomicUsize::new(0), in_flight: Arc::new(AtomicUsize::new(0)) });
     store.set_local_router(hook.clone());
@@ -187,7 +190,7 @@ async fn a_model_the_router_does_not_have_is_named_and_not_asked_again() {
 async fn a_router_waits_at_least_three_minutes_for_the_start_and_without_the_daemon_it_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(ProviderStore::load(dir.path().join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
-    store.put_kagent_router("http://127.0.0.1:41000/v1", &[RouterModel { id: "m".into(), roles: vec!["chat".into()], context: 8192 }]).unwrap();
+    store.put_kagent_router(&[RouterModel { id: "m".into(), roles: vec!["chat".into()], context: 8192 }]).unwrap();
     let client = ProvidersClient::new(store.clone()).with_start_limit(Duration::from_millis(300));
     assert_eq!(client.start_limit(&store.resolve("local::m").unwrap()), Some(crate::router::START_LIMIT), "a load takes 25 to 40 s, a big one longer");
     let id = store.add_from_template("llama-router", Some("Box".into()), Some("https://box.example.net/v1".into()), None, Default::default(), None).unwrap().id;
@@ -199,4 +202,58 @@ async fn a_router_waits_at_least_three_minutes_for_the_start_and_without_the_dae
     let (tx, _rx) = mpsc::unbounded_channel();
     let err = format!("{:#}", client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap_err());
     assert!(err.contains("KAgent's local router is not available"), "{err}");
+}
+
+/// A listener that only counts the connections it gets.
+async fn counting() -> (u16, Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counted = hits.clone();
+    tokio::spawn(async move {
+        while let Ok((sock, _)) = listener.accept().await {
+            counted.fetch_add(1, Ordering::SeqCst);
+            drop(sock);
+        }
+    });
+    (port, hits)
+}
+
+#[tokio::test]
+async fn a_saved_router_address_is_never_dialled_and_every_provider_call_reaches_the_live_one() {
+    // A providers.json an older build wrote: KAgent's router with the port it had then. Another program listens there now.
+    let (stale, stale_hits) = counting().await;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("providers.json");
+    {
+        let s = ProviderStore::load(&file, ProviderStore::builtin_catalog().unwrap(), &[]).unwrap();
+        s.put_kagent_router(&[RouterModel { id: "m".into(), roles: vec!["embedding".into()], context: 8192 }]).unwrap();
+    }
+    let text = std::fs::read_to_string(&file).unwrap().replace("http://127.0.0.1:0/v1", &format!("http://127.0.0.1:{stale}/v1"));
+    std::fs::write(&file, text).unwrap();
+    let store = Arc::new(ProviderStore::load(&file, ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
+    let saved = store.kagent_router().unwrap();
+    assert_eq!(saved.api.base_url, crate::router::UNREACHED, "the stale port is read as the placeholder");
+    // Unreached: refused before anything is sent.
+    let http = reqwest::Client::new();
+    let e = format!("{:#}", crate::embeddings::embed(&http, &saved, "m", &["memory text".into()]).await.unwrap_err());
+    assert!(e.contains("was not reached"), "{e}");
+    let e = format!("{:#}", crate::discovery::fetch_models(&saved).await.unwrap_err());
+    assert!(e.contains("was not reached"), "{e}");
+    let mut resolved = store.resolve("local::m").unwrap();
+    assert!(store.reach(&mut resolved).await.is_err(), "no daemon hook: refused");
+    assert_eq!(stale_hits.load(Ordering::SeqCst), 0, "the program on the old port got nothing");
+    // With the daemon's hook: the live address and the key, for the model and for the provider's own list.
+    let (root, f) = fake(vec![]).await;
+    let hook = Arc::new(Hook { access: Access { base_url: format!("{root}/v1"), key: "router-test-key".into() }, begun: AtomicUsize::new(0), in_flight: Arc::new(AtomicUsize::new(0)) });
+    store.set_local_router(hook.clone());
+    let mut resolved = store.resolve("local::m").unwrap();
+    let flight = store.reach(&mut resolved).await.unwrap();
+    assert!(flight.is_some() && resolved.provider.api.base_url == format!("{root}/v1") && resolved.provider.api_key == "router-test-key");
+    let mut p = store.kagent_router().unwrap();
+    let _f = store.reach_provider(&mut p).await.unwrap();
+    let _ = crate::discovery::fetch_models(&p).await;
+    assert!(f.seen.lock().unwrap().iter().any(|r| r.starts_with("GET /v1/models") && r.to_ascii_lowercase().contains("authorization: bearer router-test-key")));
+    assert_eq!(store.kagent_router().unwrap().api.base_url, crate::router::UNREACHED, "the live address is not saved");
+    assert_eq!(stale_hits.load(Ordering::SeqCst), 0);
 }

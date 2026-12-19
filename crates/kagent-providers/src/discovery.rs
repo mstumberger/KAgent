@@ -25,6 +25,7 @@ fn anthropic_messages_base(base: &str) -> String {
 
 /// Fetch the models a provider offers, with what its own list says about them (`listing`). No store mutation here.
 pub async fn fetch_models(provider: &ProviderEntry) -> anyhow::Result<Vec<Fetched>> {
+    crate::router::ensure_reached(provider)?;
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?;
     let base = provider.api.base_url.trim_end_matches('/');
     let source = crate::listing::source_of(&provider.api);

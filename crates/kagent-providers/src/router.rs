@@ -40,18 +40,29 @@ pub trait LocalRouter: Send + Sync {
     fn begin(&self) -> InFlight;
 }
 
+/// The saved address of KAgent's router: it cannot be dialled. The live port is never saved (local-models.md section 13.5).
+pub const UNREACHED: &str = "http://127.0.0.1:0/v1";
+
 /// Before a request to KAgent's own router: the daemon starts it when needed, and the request is sent to where it answers now with its
-/// key; the answer holds the request in flight. Any other provider: nothing, `None`.
-pub async fn reach(store: &crate::ProviderStore, resolved: &mut crate::store::ResolvedModel) -> anyhow::Result<Option<InFlight>> {
-    if resolved.provider.machine != Some(crate::config::Machine::Kagent) {
+/// key; the answer holds the request in flight. Any other provider: nothing, `None`. Callers use `ProviderStore::reach`.
+pub(crate) async fn reach_entry(store: &crate::ProviderStore, provider: &mut crate::config::ProviderEntry) -> anyhow::Result<Option<InFlight>> {
+    if provider.machine != Some(crate::config::Machine::Kagent) {
         return Ok(None);
     }
-    let hook = store.local_router().ok_or_else(|| anyhow::anyhow!("{}: KAgent's local router is not available here", resolved.provider.name))?;
+    let hook = store.local_router().ok_or_else(|| anyhow::anyhow!("{}: KAgent's local router is not available here", provider.name))?;
     let flight = hook.begin();
-    let access = hook.ensure().await.map_err(|e| anyhow::anyhow!("{}: {e:#}", resolved.provider.name))?;
-    resolved.provider.api.base_url = access.base_url;
-    resolved.provider.api_key = access.key;
+    let access = hook.ensure().await.map_err(|e| anyhow::anyhow!("{}: {e:#}", provider.name))?;
+    provider.api.base_url = access.base_url;
+    provider.api_key = access.key;
     Ok(Some(flight))
+}
+
+/// Fail closed: KAgent's router that was not reached for this request (it has no key then) is never dialled.
+pub fn ensure_reached(provider: &crate::config::ProviderEntry) -> anyhow::Result<()> {
+    if provider.machine == Some(crate::config::Machine::Kagent) && (provider.api_key.is_empty() || provider.api.base_url == UNREACHED) {
+        anyhow::bail!("{}: KAgent's local router was not reached for this request", provider.name);
+    }
+    Ok(())
 }
 
 /// What a failed answer of a router means for the request.

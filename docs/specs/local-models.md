@@ -402,14 +402,21 @@ version made stays as the owner's and is not touched).
 
 - Made by the daemon at the first router start (never by a template the owner picks): id `local` (or `local-2` ... when the owner has a
   provider of that id), name "Local (llama.cpp)", template `llama-router`, API `openai-chat-completions`, `machine: "kagent"`, base URL
-  `http://127.0.0.1:<port>/v1` rewritten at every start, **no key stored** in `providers.json` or the keyring.
+  the placeholder `http://127.0.0.1:0/v1` (it cannot be dialled; a live port is **never saved**, and a file that holds one from an older
+  build is read as the placeholder), **no key stored** in `providers.json` or the keyring.
 - Its model rows are the preset ids, with the roles of the header (section 9) and `context_window` = the written `ctx-size`; a new
   preset adds a row (on), a row whose file left the library is switched off, not deleted (a setting may name it). It is not made the Brain
   or anything else by itself.
 - `machine: "kagent"` is set by the daemon only: a provider patch or an add that sends it is refused (400).
-- **Before every request** to a model of it, the provider layer asks the daemon (`kagent_providers::router::LocalRouter`, set on the
-  store): the router is started when it is not running and the answer is its base URL and key, which are used for that request only.
-  The request is counted as in flight until its stream ends (13.4's restart waits for it).
+- **Before every request** to a model of it, the caller asks the store (`ProviderStore::reach` for a resolved model,
+  `ProviderStore::reach_provider` for the provider's own calls such as Refresh), which asks the daemon (`kagent_providers::router::
+  LocalRouter`, set on the store): the router is started when it is not running and the answer is its base URL and key, which are used for
+  that request only. The request is counted as in flight until it ends (13.4's restart waits for it). Every caller that turns a model or a
+  provider into an address goes through it: the conversation client, embeddings, screen watch's local and cloud vision, the `screen` tool's
+  vision, `create_image`, the markets reader and the provider's Refresh. A test walks the source of both crates, so a new caller that reads
+  a provider's address or key without reaching (and is not on its list of non-dialling uses, each with its reason) fails.
+- **Fail closed**: a request to KAgent's router that was not reached (it still has no key) is refused before anything is sent, with
+  "KAgent's local router was not reached for this request" (the embeddings, the model list and the conversation client check it).
 
 ### 13.6 Client behaviour for a router (`kagent-providers/src/router.rs`)
 

@@ -252,7 +252,7 @@ impl LocalModels {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
         let rows: Vec<kagent_providers::store::RouterModel> = built.rows.iter().map(|r| kagent_providers::store::RouterModel { id: r.id.clone(), roles: r.roles.iter().map(|s| s.to_string()).collect(), context: r.ctx }).collect();
-        if let Err(e) = self.providers.put_kagent_router(&format!("{base}/v1"), &rows) {
+        if let Err(e) = self.providers.put_kagent_router(&rows) {
             tracing::warn!("the router runs but its provider could not be written: {e:#}");
         }
         {

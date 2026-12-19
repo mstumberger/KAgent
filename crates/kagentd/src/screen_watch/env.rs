@@ -88,18 +88,26 @@ impl Env for RealEnv {
     }
 
     async fn look_local(&self, model: &LocalModel, jpeg: &[u8], goal: &str) -> Result<String, String> {
+        if let vision::Api::KagentRouter { model_ref } = &model.api {
+            return vision::look_router(&self.providers, model_ref, jpeg, goal).await;
+        }
         vision::ask_local(model, jpeg, goal).await
     }
 
     /// The cloud vision model of the `screen` tool, when it is not a local one: a frame is never sent to a server on this network by this path.
     async fn look_cloud(&self, jpeg: &[u8], goal: &str) -> Option<Result<String, String>> {
-        let r = {
+        let mut r = {
             let s = self.settings.read().unwrap();
             crate::screen::cloud_vision_model(&self.providers, &s)?
         };
         if kagent_providers::is_local(&r.provider) {
             return None;
         }
+        // Not local, so this reaches nothing; kept so no caller skips it (local-models.md section 13.5).
+        let _flight = match self.providers.reach(&mut r).await {
+            Ok(f) => f,
+            Err(e) => return Some(Err(format!("{e:#}"))),
+        };
         Some(vision::ask_cloud(&r.provider.api.base_url, &r.provider.api_key, &r.model.id, jpeg, goal).await)
     }
 

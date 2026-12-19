@@ -258,8 +258,14 @@ pub async fn delete_provider(State(st): State<Arc<AppState>>, Path(id): Path<Str
 /// "Fetch models" of a provider (models.md section 3): the model list of the provider's own
 /// API merged into its rows. The route and the local models page (after a download) use it.
 pub async fn refresh_models(store: &ProviderStore, id: &str) -> ApiResult<kagent_providers::ProviderEntry> {
-    let provider = store.provider(id).ok_or_else(|| not_found(format!("unknown provider {id}")))?;
-    match kagent_providers::discovery::fetch_models(&provider).await {
+    let mut provider = store.provider(id).ok_or_else(|| not_found(format!("unknown provider {id}")))?;
+    // KAgent's router: started when needed and asked at its live address with its key (local-models.md section 13.5).
+    let reached = store.reach_provider(&mut provider).await;
+    let fetched = match reached {
+        Ok(_flight) => kagent_providers::discovery::fetch_models(&provider).await,
+        Err(e) => Err(e),
+    };
+    match fetched {
         Ok(ids) => {
             // Merged into the entry as it is now, not the copy taken before the request:
             // a change saved while the fetch ran stays.

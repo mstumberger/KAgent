@@ -37,6 +37,7 @@ pub fn parse(answer: &Value, expected: usize) -> anyhow::Result<Vec<Vec<f32>>> {
 pub async fn embed(http: &reqwest::Client, provider: &ProviderEntry, model: &str, inputs: &[String]) -> anyhow::Result<Vec<Vec<f32>>> {
     anyhow::ensure!(!inputs.is_empty() && inputs.len() <= BATCH, "between 1 and {BATCH} inputs");
     anyhow::ensure!(provider.enabled, "provider '{}' is disabled", provider.id);
+    crate::router::ensure_reached(provider)?;
     let mut r = http.post(url(provider)).json(&body(model, inputs));
     if !provider.api_key.is_empty() {
         r = match Auth::of(&provider.api, ApiType::OpenaiChatCompletions) {

@@ -95,6 +95,19 @@ async fn unload(State(st): State<St>, h: HeaderMap, Query(q): Query<BTreeMap<Str
     }
 }
 
+async fn v1_models(State(st): State<St>, h: HeaderMap) -> Response {
+    note(&st, "GET /v1/models", &h);
+    let data: Vec<Value> = st.lock().unwrap().models.keys().map(|id| json!({"id": id, "object": "model"})).collect();
+    Json(json!({"data": data, "object": "list"})).into_response()
+}
+
+async fn embeddings(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Response {
+    note(&st, "POST /v1/embeddings", &h);
+    let n = b["input"].as_array().map_or(1, Vec::len);
+    let data: Vec<Value> = (0..n).map(|i| json!({"index": i, "embedding": [0.5, 0.25]})).collect();
+    Json(json!({"data": data})).into_response()
+}
+
 async fn chat(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Response {
     note(&st, "POST /v1/chat/completions", &h);
     let model = b["model"].as_str().unwrap_or_default().to_string();
@@ -111,7 +124,7 @@ async fn chat(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Respo
 impl FakeRouter {
     pub async fn start(models: &[&str], load_time: Duration) -> Self {
         let inner = Arc::new(Mutex::new(Inner { models: models.iter().map(|m| (m.to_string(), "unloaded".to_string())).collect(), load_time, seen: Vec::new() }));
-        let app = Router::new().route("/health", get(health)).route("/models", get(list_models)).route("/models/load", post(load)).route("/models/unload", post(unload)).route("/v1/chat/completions", post(chat)).with_state(inner.clone());
+        let app = Router::new().route("/health", get(health)).route("/models", get(list_models)).route("/models/load", post(load)).route("/models/unload", post(unload)).route("/v1/chat/completions", post(chat)).route("/v1/models", get(v1_models)).route("/v1/embeddings", post(embeddings)).with_state(inner.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move {

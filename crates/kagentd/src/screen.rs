@@ -180,7 +180,7 @@ impl Tool for Screen {
         }
         let target = input.get("target").and_then(Value::as_str).unwrap_or("window");
         let question = input.get("question").and_then(Value::as_str).filter(|q| !q.trim().is_empty()).unwrap_or("Describe what is on this screen. Quote any visible text, error messages and terminal output exactly.");
-        let Some(model) = self.vision_model() else {
+        let Some(mut model) = self.vision_model() else {
             return Ok(ToolOutput::error("no vision model: add a Gemini (or OpenAI-compatible) provider with a key, or set settings.visionModel"));
         };
         let path = match self.capture(target, &input, &ctx).await? {
@@ -190,6 +190,11 @@ impl Tool for Screen {
         let p = path.display().to_string();
         let png = std::fs::read(&path)?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+        // KAgent's router (never chosen today: it stores no key) would get its live address here (local-models.md section 13.5).
+        let _flight = match self.providers.reach(&mut model).await {
+            Ok(f) => f,
+            Err(e) => return Ok(ToolOutput::error(format!("{e:#}"))),
+        };
         let url = format!("{}/chat/completions", model.provider.api.base_url.trim_end_matches('/'));
         let client = reqwest::Client::builder().timeout(Duration::from_secs(90)).build()?;
         let mut last_err = String::new();

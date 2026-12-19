@@ -99,7 +99,9 @@ async fn the_router_starts_on_loopback_with_the_key_in_a_private_file_and_makes_
     assert!(data.join("prompt-cache").is_dir() && data.join("models/router.json").exists());
     // The provider: id local, the router's address, no key stored anywhere in providers.json.
     let p = r.providers.kagent_router().unwrap();
-    assert_eq!((p.id.as_str(), p.name.as_str(), p.api.base_url.as_str(), p.api_key.as_str()), ("local", "Local (llama.cpp)", access.base_url.as_str(), ""));
+    assert_eq!((p.id.as_str(), p.name.as_str(), p.api.base_url.as_str(), p.api_key.as_str()), ("local", "Local (llama.cpp)", "http://127.0.0.1:0/v1", ""), "no live port and no key are saved");
+    let file_now = std::fs::read_to_string(r._dir.path().join("providers.json")).unwrap();
+    assert!(!file_now.contains(&access.base_url), "the live address is not in providers.json");
     assert_eq!(p.models.iter().map(|m| (m.id.as_str(), m.enabled)).collect::<Vec<_>>(), vec![("tiny", true)]);
     let file = std::fs::read_to_string(r._dir.path().join("providers.json")).unwrap();
     assert!(!file.contains(&access.key), "the key is not in providers.json");
@@ -212,7 +214,7 @@ async fn a_conversation_request_starts_the_router_and_waits_for_the_model() {
     put_model(&r, "x/tiny.gguf");
     r.providers.set_local_router(Arc::new(Hook(Arc::downgrade(&r.lm))));
     // The provider exists from an earlier run; the router does not run yet.
-    r.providers.put_kagent_router("http://127.0.0.1:1/v1", &[kagent_providers::store::RouterModel { id: "tiny".into(), roles: vec!["chat".into()], context: 8192 }]).unwrap();
+    r.providers.put_kagent_router(&[kagent_providers::store::RouterModel { id: "tiny".into(), roles: vec!["chat".into()], context: 8192 }]).unwrap();
     let client = kagent_providers::ProvidersClient::new(r.providers.clone());
     let req = kagent_core::model::ModelRequest { model_ref: "local::tiny".into(), system: String::new(), messages: vec![kagent_core::protocol::Message::user("hi")], tools: vec![], options: Default::default(), layout: Default::default() };
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -278,4 +280,34 @@ async fn gated_the_real_router_starts_lists_its_presets_and_stops() {
     let pid = pid_of(&r).unwrap();
     r.lm.shutdown().await;
     assert!(!kagent_core::tools::exec::group_alive(pid));
+}
+
+#[tokio::test]
+async fn the_daemons_callers_reach_the_live_router_and_never_the_saved_address() {
+    let (r, fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    put_model(&r, "x/tiny.gguf");
+    r.providers.set_local_router(Arc::new(Hook(Arc::downgrade(&r.lm))));
+    r.providers.put_kagent_router(&[kagent_providers::store::RouterModel { id: "tiny".into(), roles: vec!["chat".into(), "embedding".into(), "vision".into()], context: 8192 }]).unwrap();
+    // The provider's Refresh starts the router and lists its models at the live address with the key.
+    let p = crate::api::providers::refresh_models(&r.providers, "local").await.ok().expect("the list is read");
+    assert!(p.models.iter().any(|m| m.id == "tiny"));
+    let key = r.lm.router_access().unwrap().key;
+    // Embeddings (memory text) go to the live router.
+    let e = crate::memory::ProviderEmbedder::new(r.providers.clone());
+    let v = crate::memory::Embedder::embed(&e, "local::tiny", &["memory text".into()]).await.unwrap();
+    assert_eq!(v, vec![vec![0.5, 0.25]]);
+    // Screen watch's local vision: the model names the router, never an address; the look reaches it.
+    r.settings.write().unwrap().extra.insert("visionModel".into(), serde_json::json!("local::tiny"));
+    let m = crate::screen_watch::vision::local_model(&r.providers, &r.settings, &r.lm).await.unwrap();
+    assert_eq!(m.base, "http://127.0.0.1:0/v1", "nothing live is kept with the watch");
+    assert!(crate::screen_watch::vision::ask_local(&m, b"jpeg", "a goal").await.is_err(), "unreached: refused");
+    let said = crate::screen_watch::vision::look_router(&r.providers, "local::tiny", b"jpeg", "a goal").await.unwrap();
+    assert_eq!(said, "hello");
+    let seen = fake.seen();
+    for what in ["GET /v1/models", "POST /v1/embeddings", "POST /v1/chat/completions"] {
+        assert!(seen.iter().any(|(w, k)| w == what && *k == key), "{what} with the key: {seen:?}");
+    }
+    assert_eq!(r.providers.kagent_router().unwrap().api.base_url, "http://127.0.0.1:0/v1");
+    assert_eq!(r.lm.router.st.lock().unwrap().in_flight, 0);
+    r.lm.shutdown().await;
 }
