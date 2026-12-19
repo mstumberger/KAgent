@@ -120,7 +120,7 @@ domain outside the table, more than `maxEntities` ids, a repeated id or an id of
 
 ### 5.2 After the action
 
-Each entity's state is read before and again after its call. The result line is `<name> (<id>): asked <command in words>, now <state>`
+Each entity's state is read before and again after its call. The result line is `- <name> (<id>): asked <command in words>; now <state>:`
 and one of: done (the state or attribute the command asks for), still changing (a documented transitional state: `opening`, `closing`,
 `locking`, `unlocking`, `arming`, `pending`, `disarming`, `returning`), or **not done**: "Home Assistant reported no error, but it is still
 <state>. A missing or wrong code, or a device that did not answer, fails silently." (the alarm page's own words: a wrong PIN fails
@@ -144,16 +144,17 @@ entity is sensitive as a whole.
 - Asks every time, in every mode, `full` included (`full_asks`), before an override `allow`, never covered by a remembered rule or an allow
   rule, and its card offers no "Always" (`always_ask`). From voice it is asked out loud; in `full` (and elsewhere) a plain spoken yes is
   enough, as for every action (the owner's rule).
-- Refused outright where no owner can be asked (`owner_only`, the places of a root action: a scheduled task, a workflow, a subagent, an
-  outside agent, Telegram): "not executed: a lock, alarm, door, valve, siren, scene or script is never changed from <place>: nobody is
-  there to confirm it."
+- Refused outright, before any card, where no owner can be asked (`owner_only`, the places of a root action: a scheduled task, a workflow,
+  a subagent, an outside agent, Telegram; also a call made inside a task's or a subagent's turn whatever its session): "not executed:
+  this is never done from <place>: nobody is there to confirm it (<the reason>). Tell the owner what you would do; he does it from the
+  chat or by voice." An ordinary action of the same turn still follows the mode.
 - The class is read again right before the call: a cover that became a garage door since the card was asked about ends the call.
 
 ### 6.3 Codes
 
 A lock or alarm code is never stored, never asked from a model and never in a model's context: the tool has no code parameter and never
-sends one. A lock or panel that needs a code fails silently (section 5.2) and the result says so: "this needs the code: use Home Assistant
-itself". A card with a code field that goes only to the daemon is a later item (TODO).
+sends one. A lock or panel that needs a code fails silently (section 5.2) and the result of a lock or panel says so: "If it needs a code, this needs the code: the owner uses Home Assistant
+itself (KAgent never sends one)." A card with a code field that goes only to the daemon is a later item (TODO).
 
 ## 7. Untrusted text
 
@@ -185,4 +186,4 @@ stored for this address"), Clear, and Test connection (the server's version, its
 
 `home` is declared to the live model in `live` and `auto` whatever `voice.toolGroups` holds (like `settings`), when the integration is on;
 pipeline voice and `routed` use the Brain's tools. The spoken question of an action is its card's summary. A lock or alarm that needs a code
-is answered "this needs the code: use Home Assistant itself" (no code is ever spoken or typed by voice).
+is answered with the same sentence (no code is ever spoken or typed by voice).

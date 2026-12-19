@@ -1125,3 +1125,14 @@ answered by a click; by voice only when `voiceOk`) and `voiceOk`.
 Every mutating route is the owner's (the session token); an agent token gets the read routes only, and only when the owner allows the
 `network` group for agents (S-30). No tool reaches the lockdown or a DNS session: they are these routes only. Every string from the network in an answer is cleaned (`network-guard.md` section 7); the page shows it
 as text.
+
+## 31. Home Assistant (v0.0.3, `home-assistant.md` section 8)
+
+| Route | Body | Answer |
+|---|---|---|
+| GET `/api/home-assistant` | | `{enabled, url, maxEntities, hasToken, tokenFor}`; never the token |
+| PUT `/api/home-assistant/token` | `{token}` (one line, printable, no spaces, at most 4096) | the view; stored for the origin set now |
+| DELETE `/api/home-assistant/token` | | the view |
+| POST `/api/home-assistant/test` | | `{ok, version, location, entities, message}`: `GET /api/`, `/api/config`, `/api/states` of the configured origin only, no redirect followed; an error is cleaned and holds no token |
+
+The owner's routes only (the session token): an agent token and a capture key are refused, and the tool `home` is on the `NEVER` list of `/api/agent/call`.

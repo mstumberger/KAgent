@@ -121,6 +121,10 @@ async fn refusals_reach_nothing() {
     let (out, failed) = r.run(json!({"action": "act", "entity_ids": ["light.cellar"], "command": "turn_on"})).await;
     assert!(failed && out.contains("light.cellar is not an entity of this Home Assistant"), "{out}");
     assert!(r.m.lock().unwrap().calls().is_empty(), "no service call for an unknown entity");
+    // Refused already before the card (`precheck`), not only by the call's own lookup.
+    let unknown = json!({"action": "act", "entity_ids": ["light.cellar"], "command": "turn_on"});
+    r.tool.prime(&unknown).await;
+    assert!(r.tool.precheck(&unknown, &ctx()).await.is_some_and(|why| why.contains("light.cellar is not an entity")), "precheck refuses an unknown entity");
     let (out, _) = (r.tool.call(json!({"action": "act", "entity_ids": ["light.kitchen", "light.cellar"], "command": "turn_on"}), ctx()).await.unwrap().content, ());
     assert!(out.contains("light.cellar is not an entity"), "{out}");
     assert!(r.m.lock().unwrap().calls().is_empty(), "one unknown entity stops the whole call before any change");
@@ -195,4 +199,10 @@ async fn hostile_names_and_states_are_inert_and_the_token_is_in_no_output() {
     assert!(r.m.lock().unwrap().calls().iter().all(|c| !c.contains("lock")), "the text was followed by no one");
     let a = r.tool.assess(&json!({"action": "act", "entity_ids": ["light.evil"], "command": "turn_off"}));
     assert!(!a.summary.chars().any(|c| c.is_control() || kagent_core::safety::hidden_char(c)) && a.summary.chars().count() < 200, "{:?}", a.summary);
+}
+
+#[test]
+fn an_outside_agent_never_gets_the_tool() {
+    assert!(crate::agent_api::allow::never(super::tool::NAME), "on the NEVER list of /api/agent/call");
+    assert!(!crate::agent_api::allow::eligible(super::tool::GROUP), "and its group cannot be granted to a token");
 }

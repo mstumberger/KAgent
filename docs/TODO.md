@@ -286,6 +286,17 @@ first three are done first.
   host, only if decided), (since built, T4: the Plasma widget's "Open" asks `POST /api/ui/window`, the stale Tauri shell `app/` is removed, its icons are in `assets/icons/`).
   Not verified: everything on a real KWin and Brave (`scenarios.md` S-window item 6).
 
+- [x] Home Assistant (A-ha, `specs/home-assistant.md`): see and control the devices of the owner's home from a chat and by voice, through the
+  owner's own Home Assistant (REST, a long-lived token in the keyring, one origin, no redirect), the tool `home` (`list`, `state`, `act` from a
+  fixed table) in a group behind `home.enabled`; sensitive actions (locks, alarm panels, garage/door/gate covers, valves, sirens, scenes,
+  scripts) ask every time and never run unattended; no code is ever stored or sent.
+  Built: `crates/kagentd/src/home/` (settings, client, fake server, table, tool, outcome), the agent's group gate and `owner_only` in
+  kagent-core, the Settings card, the outcome lines on the tool's card, `home` in live voice; tests: 33 in `home::` (the fake, the real agent with its permission engine, voice), `tests/home_route.rs` (the real
+  daemon's doors), `scripts/test-home-web.py` (29 checks).
+  Not verified: a real Home Assistant (every fixture is from documentation, not recorded: the state objects, `/api/config`, the services
+  and their answers, what a light that is off shows, `media_stop`, `media_previous_track` and `volume_mute`); a real lock or alarm that needs
+  a code; a real voice session (the live path is driven step by step in a test with a fake model). Later: a code field on the card that goes
+  only to the daemon, areas, the WebSocket API.
 
 ## Hybrid harness
 

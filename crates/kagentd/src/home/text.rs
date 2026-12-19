@@ -61,16 +61,10 @@ fn attr_text(key: &str, v: &Value, unit: &str) -> Option<String> {
     }
     Some(match key {
         // 0-255 in the state object; percent is what people say.
-        "brightness" => match v.as_f64() {
-            Some(b) => format!("brightness {} %", (b / 255.0 * 100.0).round() as i64),
-            None => return None,
-        },
+        "brightness" => format!("brightness {} %", (v.as_f64()? / 255.0 * 100.0).round() as i64),
         "current_temperature" | "temperature" | "target_temp_low" | "target_temp_high" => format!("{} {}{}", key.replace('_', " "), value(v), if unit.is_empty() { String::new() } else { format!(" {unit}") }),
         "current_position" => format!("position {} %", value(v)),
-        "volume_level" => match v.as_f64() {
-            Some(x) => format!("volume {} %", (x * 100.0).round() as i64),
-            None => return None,
-        },
+        "volume_level" => format!("volume {} %", (v.as_f64()? * 100.0).round() as i64),
         _ => format!("{} {}", key.replace('_', " "), value(v)),
     })
 }
