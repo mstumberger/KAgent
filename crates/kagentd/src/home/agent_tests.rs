@@ -47,7 +47,18 @@ pub struct World {
 
 /// The agent with the `home` tool only, behind its gate, in `mode`, with `rules` remembered.
 pub async fn world(enabled: bool, mode: PermissionMode, rules: Vec<AllowRule>) -> World {
+    world_with(enabled, mode, rules, None).await
+}
+
+/// `world` with the daemon's `PreToolUse` hooks.
+pub async fn world_with(enabled: bool, mode: PermissionMode, rules: Vec<AllowRule>, hooks: Option<Arc<dyn kagent_core::agent::ToolHooks>>) -> World {
     let r = rig(enabled).await;
+    let services = hooks.map(|h| {
+        let journal = Arc::new(kagent_core::journal::ChangeJournal::new(r._dir.path().join("changes")).unwrap());
+        let services = Arc::new(kagent_core::tool::ToolServices::new(journal, Arc::new(kagent_core::tools::privop::PrivClient::with_path("/nonexistent/kagent-priv"))));
+        *services.hooks.write().unwrap() = Some(h);
+        services
+    });
     let store = SessionStore::new(r._dir.path().join("sessions")).unwrap();
     let session = store.create("home").await.unwrap().id;
     let mut registry = ToolRegistry::new();
@@ -56,7 +67,7 @@ pub async fn world(enabled: bool, mode: PermissionMode, rules: Vec<AllowRule>) -
     let model = Arc::new(Script::default());
     let cfg = AgentConfig { model_ref: "fake::brain".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 6, options: Default::default(), privilege: PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
-        services: None,
+        services,
         hooks: None,
         audit: None,
         model: model.clone(),

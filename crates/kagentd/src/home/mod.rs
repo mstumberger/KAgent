@@ -172,3 +172,5 @@ mod rule_tests;
 mod marks_tests;
 #[cfg(test)]
 mod card_tests;
+#[cfg(test)]
+mod hook_tests;

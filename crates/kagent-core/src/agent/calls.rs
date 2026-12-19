@@ -239,7 +239,7 @@ impl Agent {
         // `authorize`. It may end the call, ask for a card (`hook_ask`) or replace the input.
         let (mut call, mut assessment) = (call, assessment);
         let mut hook_ask = None;
-        if let Err(refusal) = self.pre_tool_hook(session_id, &mut call, &mut assessment, &mut hook_ask).await {
+        if let Err(refusal) = self.pre_tool_hook(session_id, &mut call, &mut assessment, &mut hook_ask, origin).await {
             let (status, msg) = match refusal {
                 HookRefusal::Denied(reason) => {
                     let status = if cancel.is_cancelled() { ToolCallStatus::Cancelled } else { ToolCallStatus::Denied };
