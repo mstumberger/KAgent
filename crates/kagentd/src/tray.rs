@@ -342,31 +342,25 @@ async fn run_action(st: &Arc<AppState>, a: Action) {
             set_window(st, Mode::Full).await;
             st.ui.command("show", json!({"view": "alerts"}));
         }
-        Action::Listen => {
-            let audio = st.settings.read().unwrap().voice_config().audio;
-            let plan = crate::audio::tray::listen_plan(audio, st.windows.running().await);
-            if plan == crate::audio::tray::ListenPlan::Daemon {
-                // The owner's own click: the daemon records and plays, with no window (voice-audio.md section 4).
-                if let Err(e) = crate::audio::session::start(st, crate::audio::session::OwnerStart::new(), None).await {
-                    crate::audio::notice::refused(st, &e.sentence()).await;
-                }
-            } else if plan == crate::audio::tray::ListenPlan::Page {
+        Action::Listen => match crate::audio::tray::listen(st).await {
+            // The daemon's own audio started (or said why not): no window, no page.
+            crate::audio::tray::ListenPlan::Daemon => {}
+            crate::audio::tray::ListenPlan::Page => {
                 st.ui.command("voice_start", json!({"target": "app"}));
-            } else {
+            }
+            crate::audio::tray::ListenPlan::Window => {
                 // Not running: start as the widget and listen right away, by a marker of the daemon's own
                 // (voice.md section 14.3): the address holds no flag that could start the microphone.
                 let marker = st.listen_start.issue_manual(std::time::Instant::now());
                 set_window_with(st, Mode::Compact, Some(&format!("listen={marker}"))).await;
             }
-        }
+        },
         Action::StopListening => {
-            st.voice_audio.stop();
+            crate::audio::tray::stop(st);
             st.ui.command("voice_stop", json!({}));
         }
         Action::ToggleMute => {
-            if st.voice_audio.running() {
-                st.voice_audio.mute(!st.voice_audio.muted());
-            } else {
+            if !crate::audio::tray::toggle_mute(st) {
                 st.ui.command("mute_toggle", json!({}));
             }
         }
@@ -383,7 +377,7 @@ async fn run_action(st: &Arc<AppState>, a: Action) {
             st.tasks.stop_kind(crate::tasks::store::KIND_HEALTH);
             st.tasks.stop_kind(crate::tasks::store::KIND_SELF);
             tracing::info!("tray: stop all ({n} cancelled)");
-            st.voice_audio.stop();
+            crate::audio::tray::stop(st);
             st.ui.command("voice_stop", json!({}));
         }
         Action::Permission(mode) => {

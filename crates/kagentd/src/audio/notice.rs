@@ -24,38 +24,92 @@ pub fn wants_stop(stdout: &str) -> bool {
     stdout.trim() == STOP
 }
 
-/// Only with the desktop channel on and no window shown: the notification is the one visible sign when the tray is hidden.
-pub fn should_show(desktop_on: bool, window_running: bool) -> bool {
-    desktop_on && !window_running
+/// Whether the notification is shown now (pure): the desktop channel is on and no KAgent window is VISIBLE. A window that is hidden or
+/// closed is not a sign for the owner, and one that is open is.
+pub fn should_show(desktop_on: bool, window_visible: bool) -> bool {
+    desktop_on && !window_visible
 }
 
-/// Show the notification while the session runs; Stop ends the session. Its process is killed when the session is over.
-pub async fn listening(st: Arc<AppState>) {
+/// The sentence of the session view when no notification could be shown (the tray still shows the session).
+pub const NONE_SHOWN: &str = "no notification could be shown";
+
+async fn window_visible(st: &AppState) -> bool {
+    st.windows.running().await && *st.windows.mode.lock().unwrap() != crate::appwin::Mode::Hidden
+}
+
+fn say(st: &AppState, session: &str, text: &str) {
+    let _ = st.events.send(kagent_core::protocol::AgentEvent::VoiceFrame { session_id: session.into(), frame: serde_json::json!({"type": "notice", "text": text}) });
+}
+
+/// The notification process, started: `Err` when there is no trusted `notify-send` or it did not start.
+fn show() -> Result<tokio::process::Child, String> {
     let argv = listening_argv();
-    // Only the system's `notify-send` (platform::trusted); a failure is no notification, and the session goes on (the tray shows it).
-    let kagent_core::platform::trusted::Found::Trusted(program) = kagent_core::platform::trusted::find(&argv[0]) else { return };
+    // Only the system's `notify-send` (platform::trusted).
+    let program = match kagent_core::platform::trusted::find(&argv[0]) {
+        kagent_core::platform::trusted::Found::Trusted(p) => p,
+        kagent_core::platform::trusted::Found::Untrusted(why) => return Err(why),
+        kagent_core::platform::trusted::Found::Missing => return Err("notify-send is not installed".into()),
+    };
     let mut c = kagent_core::footprint::tokio_command(program);
     c.args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
-    let Ok(mut child) = c.spawn() else { return };
-    let Some(mut out) = child.stdout.take() else { return };
-    let mut said = String::new();
+    c.spawn().map_err(|e| format!("notify-send did not start: {e}"))
+}
+
+/// While the session runs: the notification is on whenever no window is visible (at the start, and also when the window is hidden or
+/// closed during the session), and off when one is. Stop ends the session. If it cannot be shown (desktop notifications off, no trusted
+/// `notify-send`, it fails) the session goes on, a warning is logged and the session view says so.
+pub async fn listening(st: Arc<AppState>, session: String) {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
+    let mut shown: Option<tokio::process::Child> = None;
+    let (mut told, mut dismissed) = (false, false);
     loop {
-        tokio::select! {
-            r = out.read_to_string(&mut said) => {
-                if r.is_ok() && wants_stop(&said) {
-                    st.voice_audio.stop();
-                }
-                break;
+        tick.tick().await;
+        if !st.voice_audio.running() {
+            break;
+        }
+        let visible = window_visible(&st).await;
+        if !should_show(st.notifier.desktop_on(), visible) {
+            if !st.notifier.desktop_on() && !told {
+                told = true;
+                tracing::warn!("voice audio: desktop notifications are off, no notification of the open microphone");
+                say(&st, &session, NONE_SHOWN);
             }
-            _ = tick.tick() => {
-                if !st.voice_audio.running() {
-                    break;
+            if visible {
+                if let Some(mut c) = shown.take() {
+                    let _ = c.kill().await;
+                }
+                dismissed = false;
+            }
+            continue;
+        }
+        if shown.is_none() && !dismissed && !told {
+            match show() {
+                Ok(c) => shown = Some(c),
+                Err(why) => {
+                    told = true;
+                    tracing::warn!("voice audio: no notification of the open microphone: {why}");
+                    say(&st, &session, NONE_SHOWN);
                 }
             }
         }
+        // Closed or answered by the owner: Stop ends the session, anything else dismisses it for now.
+        if let Some(c) = shown.as_mut() {
+            if matches!(c.try_wait(), Ok(Some(_))) {
+                let mut said = String::new();
+                if let Some(mut out) = c.stdout.take() {
+                    let _ = tokio::time::timeout(Duration::from_millis(500), out.read_to_string(&mut said)).await;
+                }
+                if wants_stop(&said) {
+                    st.voice_audio.stop();
+                }
+                shown = None;
+                dismissed = true;
+            }
+        }
     }
-    let _ = child.kill().await;
+    if let Some(mut c) = shown {
+        let _ = c.kill().await;
+    }
 }
 
 /// Tell the owner a start did not happen, in words that say where to set it: a toast for an open window, a desktop notification for none.
@@ -87,9 +141,14 @@ mod tests {
     }
 
     #[test]
-    fn it_is_shown_only_with_no_window_and_the_desktop_channel_on() {
-        assert!(should_show(true, false));
-        assert!(!should_show(true, true), "the window shows it");
-        assert!(!should_show(false, false), "a test daemon sends nothing to the desktop");
+    fn it_is_shown_whenever_no_window_is_visible_and_the_desktop_channel_is_on() {
+        assert!(should_show(true, false), "no window, or a hidden one, or a closed one");
+        assert!(!should_show(true, true), "a visible window is the sign");
+        assert!(!should_show(false, false), "a test daemon sends nothing to the desktop: the view says so");
+    }
+
+    #[test]
+    fn the_sentence_of_the_view_is_plain() {
+        assert_eq!(NONE_SHOWN, "no notification could be shown");
     }
 }

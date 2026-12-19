@@ -4622,6 +4622,25 @@ Spec: `specs/voice-audio.md`. Security and privacy work: the daemon opens the ow
   `specs/voice-audio.md` section 9 and section G below (A-r6). Only fake programs were run. The `pw-record`/`pw-play` flags are the ones the plan
   saw on `--help` on 2026-12-19; the `pactl load-module module-echo-cancel` arguments and whether 1.6.2 takes them are not run.
 - Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4734 passed, 0 failed (new: `audio::` 40, `live::peer` 3, `platform::audio` 7, the tray, notice, closing, listen-start and settings tests); clippy the gate's way 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist` (stand-in, `KAGENT_TEST_STUB=1`): `test-voice-daemon-web.py` 26 of 26, `test-listen-web.py` 59 of 59, `test-speech-web.py` 177 of 177; `test-voice-daemon.py` (a debug daemon, fake programs) 22 of 22. Red then green with each guard taken out: the tool's refusal (2 tests), a fourth `OwnerStart` (walk), the protected key (2), a daemon session holding the window, the lock, half duplex and mute, the debug seam, the leftover sweep (kagentd and kagent-core), `voice_is_active` counting `daemon`, and in the daemon test the `page` setting refusal and the locked-start refusal. Not red when taken out alone: the explicit close of the recorder on stop (`kill_on_drop` also ends it) and the busy check (the daemon test died earlier).
+- **Security review 1 (2 MUST, 10 SHOULD), fixed on the same branch** (`plans/review-voice-in-daemon-1.md`; five commits after the tests-and-docs one):
+  the lock check fails CLOSED (`audio/lock.rs`: a state that cannot be read is locked: start refused, a running session ends, a read never
+  holds back a stop; the first read is at once; checked once more right before the recorder opens); only the session code can open the
+  microphone (`mod pw`/`mod aec` private, items `pub(super)`, the walk test counts exactly and skips nothing, with a test of the test; the
+  names are checked in `session::start` and the argument builders; the slot is taken before anything is loaded; page and daemon audio refuse
+  each other); a model cannot start Talk through the shell, a terminal, `open` or the `input` tool (`safety/talk.rs`, the hotkey from `voice.hotkey`
+  and the default); programs are accepted only when root-owned (`platform::trusted`); a second daemon runs no daemon audio; a dropped module is
+  unloaded on a thread within 2 s; a crash's tagged `pw-record`/`pw-play` are ended at the start (parent not a live `kagentd`); the frames to
+  the engine are bounded (50) and expire (500 ms); the notification follows the visible window and says when none could be shown; the tray's
+  daemon part moved to `audio/tray.rs`; `attended.rs` has no entry (its machinery takes a list a test sets); `window_switch_lib.py` checks the
+  refusal.
+- **Review counts**: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4760 passed, 0 failed; clippy the gate's way 14 findings, 14 known; `tsc -b` clean; `test-voice-daemon.py` 22 of 22; on a fresh `web/dist`: `test-voice-daemon-web.py` 26 of 26, `test-listen-web.py` 59 of 59, `test-speech-web.py` 177 of 177. Each fix was taken out once and its test failed (13 in kagentd, 5 in kagent-core on the first pass, the age limit on a second).
+- **Review decisions**: S7 leaves a child of ANY live `kagentd` alone (the review said "of this instance": ending another instance's audio is the
+  worse mistake); no `pre_exec`/parent-death signal (it needs `unsafe`); a second daemon with a test's fake programs (the debug seam) may run
+  daemon audio, so the daemon test works; the Talk launcher card is `owner_only` for the shell and a terminal.
+- **Not caught (stated in the spec)**: the tray's D-Bus `Event` from another process on the session bus; a launcher name built at run time;
+  the hotkey typed as separate `input` calls; a hostile program in a root-owned folder.
+- **Not verified after the review**: `scripts/window_switch_lib.py` (a real desktop, syntax only); `notify-send -A` and the notification following
+  the window on a real desktop; `loginctl` on a real session (the under-systemd case); `platform::trusted` on a NixOS-like layout (refused plainly)
 
 ## F. Progress
 

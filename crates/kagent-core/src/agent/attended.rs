@@ -1,6 +1,7 @@
-//! Actions offered only where the owner is (security review 1 of #309, V1): `ui voice_start` turns the microphone on. A session
-//! nobody watches (a task, a workflow, a subagent), an outside agent's and a turn the owner sent from Telegram are not offered it: the
-//! action is taken out of the tool's schema and description there. It is refused there too when it runs (`owner_only`).
+//! Actions offered only where the owner is (security review 1 of #309, V1). A session nobody watches (a task, a workflow, a subagent), an
+//! outside agent's and a turn the owner sent from Telegram are not offered them: the action is taken out of the tool's schema and
+//! description there. It is refused there too when it runs (`owner_only`). The list is EMPTY: `ui voice_start` was the one entry, and the
+//! tool no longer has it at all (voice-audio.md section 4, rule 2). The machinery stays for the next such action, and its tests set a list.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -9,8 +10,13 @@ use super::Agent;
 use crate::protocol::Via;
 use crate::tool::ToolSpec;
 
-/// `(tool, action)`: offered only where the owner is.
-const ATTENDED_ACTIONS: [(&str, &str); 1] = [("ui", "voice_start")];
+/// `(tool, action)`: offered only where the owner is. Empty in the daemon; a test sets it.
+static ATTENDED_ACTIONS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// Set the actions that are offered only where the owner is (a test's; the daemon sets none).
+pub fn set_attended_actions(list: &[(&str, &str)]) {
+    *ATTENDED_ACTIONS.lock().unwrap() = list.iter().map(|(t, a)| (t.to_string(), a.to_string())).collect();
+}
 
 /// The sessions whose running turn came from Telegram.
 #[derive(Default)]
@@ -52,11 +58,11 @@ impl Agent {
 
     /// `spec` as `session_id` is offered it.
     pub(crate) fn offer(&self, session_id: &str, spec: ToolSpec) -> ToolSpec {
-        let hidden: Vec<&str> = ATTENDED_ACTIONS.iter().filter(|(t, _)| *t == spec.name).map(|(_, a)| *a).collect();
+        let hidden: Vec<String> = ATTENDED_ACTIONS.lock().unwrap().iter().filter(|(t, _)| *t == spec.name).map(|(_, a)| a.clone()).collect();
         if hidden.is_empty() || self.attended_here(session_id) {
             return spec;
         }
-        hidden.into_iter().fold(spec, without_action)
+        hidden.iter().fold(spec, |s, a| without_action(s, a))
     }
 }
 
@@ -64,6 +70,12 @@ impl Agent {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The daemon offers no action to the owner alone: `voice_start` is not in the `ui` tool at all (voice-audio.md section 4).
+    #[test]
+    fn the_list_of_actions_for_the_owner_alone_is_empty_until_a_test_sets_one() {
+        assert!(ATTENDED_ACTIONS.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn an_action_is_taken_out_of_the_schema_and_the_description() {

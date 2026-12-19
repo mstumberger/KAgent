@@ -318,35 +318,13 @@ def run(root, tmp, results, shots, xwd_png):
         wid = window_id()
         results["after a killed host the daemon opens a new one"] = bool(wid) and len(d.host_pids()) == 1 and d.host_pids()[0] != pid
         time.sleep(2)
-        # ---- a hide during a voice session keeps the session
+        # ---- the microphone is never turned on by a tool call (voice-audio.md section 4, rule 2): `ui voice_start` is an error, and no page
+        # opened a session. That a hidden window with a voice session is kept, and one with a daemon's session is closed, is covered by the
+        # `page_needed` unit tests (appwin/closing.rs) and scripts/test-voice-daemon.py, not here.
         before = (d.fake.conns, d.fake.open)
-        d.tool(action="voice_start", target="app")
-        for _ in range(100):
-            # Hidden at once, before the page's next report of its state (every few seconds): the daemon must know by itself.
-            if d.fake.open == 1 and d.fake.uplink > 5:
-                break
-            time.sleep(0.02)
-        results[f"a voice session runs in the host's page (fake Gemini: {d.fake.open} open, {d.fake.uplink} frames up)"] = d.fake.open == 1 and d.fake.uplink > 5
-        pid = d.host_pids()[0]
-        d.api("POST", "/api/ui/window", {"mode": "hidden"})
-        up0, t_h = d.fake.uplink, time.monotonic()
-        time.sleep(8)
-        rate = (d.fake.uplink - up0) / (time.monotonic() - t_h)
-        results[f"a hide during a voice session keeps the host, the page and the session ({rate:.0f} frames a second up while hidden)"] = d.host_pids() == [pid] and d.fake.open == 1 and d.fake.conns == before[0] + 1 and rate > 3
-        d.api("POST", "/api/ui/window", {"mode": "compact"})
-        time.sleep(2)
-        wid = window_id()
-        results["show brings the same page back (same host, the same session, no new connection)"] = bool(wid) and d.host_pids() == [pid] and d.fake.conns == before[0] + 1 and d.fake.open == 1
-        report.append(f"voice: hidden {rate:.0f} frames/s up (shown: see the next line), connections {d.fake.conns - before[0]}")
-        d.api("POST", "/api/ui/window", {"mode": "hidden"})
-        d.tool(action="voice_stop")
-        ended = False
-        for _ in range(180):
-            if not d.host_pids():
-                ended = True
-                break
-            time.sleep(0.25)
-        results["when the session ends the hidden host ends (the next check of the rule, at most 30 s)"] = ended
+        answer = json.dumps(d.tool(action="voice_start", target="app"))
+        time.sleep(1.5)
+        results["ui voice_start is refused: an error comes back and the fake page opened no session"] = '"error"' in answer and (d.fake.conns, d.fake.open) == before and d.fake.open == 0
     finally:
         d.stop()
         for p in d.host_pids() if d.p.poll() is None else []:

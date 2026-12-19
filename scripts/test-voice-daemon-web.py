@@ -159,6 +159,7 @@ async def card(env, results, w, h):
         if saved().get("audio") == "page":
             break
         await asyncio.sleep(0.1)
+    await page.until(f"!{ROW('Microphone')}", "the devices go away")
     results[f"{t}: back to the window is saved and the devices go away"] = saved().get("audio") == "page" and await page.js(f"!{ROW('Microphone')}")
 
 

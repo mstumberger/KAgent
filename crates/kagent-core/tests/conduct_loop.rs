@@ -344,6 +344,8 @@ async fn a_tool_result_holding_the_mark_loses_it_and_a_file_read_is_sent_unchang
 /// Security review 1 of #309 (V1): `ui voice_start` is offered where the owner is, and not to a turn sent from Telegram.
 #[tokio::test]
 async fn the_microphone_is_not_offered_to_a_telegram_turn() {
+    // The daemon's list is empty now; this is the machinery, with the action the list once had.
+    kagent_core::agent::set_attended_actions(&[("ui", "voice_start")]);
     let (r, _t) = rig_conduct(vec![say("hi"), say("hi")], 20).await;
     let actions = |r: &Rig| {
         let ui = r.agent.request_tools(&r.session, "", 200_000).into_iter().find(|t| t.name == "ui").expect("ui offered");

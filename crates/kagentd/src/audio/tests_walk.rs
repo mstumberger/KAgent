@@ -8,9 +8,10 @@ const TOKEN: &str = concat!("Owner", "Start");
 const PROGRAM_TYPES: [&str; 2] = [concat!("Pw", "Io"), concat!("Pw", "Source")];
 
 /// Outside `audio/`: the files that make the token, and the number of lines in each that name it. EXACT.
-const OUTSIDE: [(&str, usize); 2] = [("tray.rs", 1), ("listen_start/start.rs", 1)];
-/// Inside `audio/`: the session module (its definition and `start`) and the API route; no other file of `audio/` names the token.
-const INSIDE: [(&str, usize); 2] = [("audio/session.rs", 5), ("audio/http.rs", 3)];
+/// (The tray's Listen lives in `audio/tray.rs`, so `tray.rs` itself names it no more.)
+const OUTSIDE: [(&str, usize); 1] = [("listen_start/start.rs", 1)];
+/// Inside `audio/`: the session module (its definition and `start`), the API route and the tray's Listen; no other file of `audio/` names the token.
+const INSIDE: [(&str, usize); 3] = [("audio/session.rs", 5), ("audio/http.rs", 3), ("audio/tray.rs", 2)];
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {

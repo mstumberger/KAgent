@@ -36,6 +36,8 @@ impl Tool for Ui {
 }
 
 fn ui(runs: &Arc<AtomicUsize>) -> Arc<dyn Tool> {
+    // The daemon's list is empty now; this is the machinery, with the action the list once had.
+    kagent_core::agent::set_attended_actions(&[("ui", "voice_start")]);
     let schema = json!({"type": "object", "properties": {"action": {"type": "string", "enum": ["state", "voice_start", "voice_stop"]}}});
     Arc::new(Ui(ToolContract::read_only("ui", "the page: state; voice_start / voice_stop", schema), runs.clone()))
 }

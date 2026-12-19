@@ -256,9 +256,7 @@ pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<Strin
     let (out_tx, out_rx) = mpsc::unbounded_channel::<Value>();
     let locked: bridge::Locked = Arc::new(|| Box::pin(super::lock::audio_locked()));
     let b = bridge::start(source, sink, out_rx, publish.clone(), ctl.clone(), Opts { half_duplex: matches!(echo, Echo::HalfDuplex { .. }), locked, lock_every: bridge::LOCK_EVERY });
-    if super::notice::should_show(st.notifier.desktop_on(), st.windows.running().await) {
-        tokio::spawn(super::notice::listening(st.clone()));
-    }
+    tokio::spawn(super::notice::listening(st.clone(), id.clone()));
     let st2 = st.clone();
     let cancel = ctl.cancel.clone();
     tokio::spawn(async move {

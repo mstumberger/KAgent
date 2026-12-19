@@ -23,6 +23,7 @@ mod calls;
 pub mod outside;
 pub mod children;
 mod attended;
+pub use attended::set_attended_actions;
 pub mod conduct;
 pub mod daemon_words;
 pub mod note_mark;

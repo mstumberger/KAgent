@@ -52,7 +52,7 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
 ## 4. Safety rules (the owner's microphone)
 
 1. **Only an owner gesture opens it.** `audio::session::start` takes an `OwnerStart`, a type whose constructor is called in exactly three
-   places: the tray's Listen (`tray.rs`), `POST /api/voice/start` (owner token; an agent token is refused by the bearer layer with 403 on
+   places: the tray's Listen (`audio/tray.rs`, called by `tray.rs`), `POST /api/voice/start` (owner token; an agent token is refused by the bearer layer with 403 on
    every `/api` route outside `/api/agent/*`), and listen on start after its checks (`listen_start/start.rs`). A walk test fails on a
    fourth call site. Never a model's tool call, a task, a workflow, a hook, a subagent, the Telegram bot or the MCP server: they have no
    path to those three.
@@ -71,8 +71,11 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
    the `settings` tool (`settings_tool/keys.rs`). Device names are checked on a patch (no control characters, at most 200 characters,
    no leading `-`, so a name is never an option of the program).
 4. **Visible.** The tray shows the daemon session as listening (from the daemon's own state; tooltip "KAgent: microphone on (no
-   window)"). The capture node names itself KAgent in the desktop's microphone indicator. With no window shown, one desktop notification
-   "KAgent is listening" with the action Stop is shown at the start.
+   window)"). The capture node names itself KAgent in the desktop's microphone indicator. The desktop notification "KAgent is
+   listening" with the action Stop is shown WHENEVER no KAgent window is visible (not merely "no window process"): at the start, and
+   also when the window is hidden or closed during the session; it goes when a window is visible again; a dismissed one is not shown
+   again until a window has been visible. If it cannot be shown (desktop notifications off, no trusted `notify-send`, it fails to start)
+   the session still runs (the tray shows it), a warning is logged and the session view says "no notification could be shown".
 5. **Hard stop**, each ends the capture child within 1 s: the tray's Stop listening; `POST /api/voice/stop`; `POST /api/stop-all` and the
    tray's Stop all; the stop phrases; the session task's drop; the daemon's shutdown; **the screen lock** (decision 3: the session ends, the
    microphone closes; a start while locked is refused); a capture child that exits. **The lock check fails closed** (`audio/lock.rs`, not
@@ -89,15 +92,15 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
    the recorder started, so a second start is busy at once (`Daemon::reserve`; a start that fails frees it). A start while a page's
    `/live` socket is open is busy, and a page's socket is refused while the daemon's audio runs ("KAgent's own microphone is in use by a
    voice session of the daemon").
-10. **Only the session code can open the microphone.** The program types (`PwIo`, `PwSource`, the echo-module loader) are private to
+9. **Only the session code can open the microphone.** The program types (`PwIo`, `PwSource`, the echo-module loader) are private to
    `audio/` (`mod pw` and `mod aec` are not `pub`, their items are `pub(super)`); the one way in is `session::start`, which takes the token
    by value. The walk test strips only `mod tests { .. }` blocks (a `#[cfg(test)]` line hides nothing), skips no file by name, counts every
-   line that names the token (an alias, a helper's return type, a comment) and requires EXACTLY the expected count per file (the tray 1,
-   listen on start 1, `audio/session.rs` 5, `audio/http.rs` 3), and fails on a program type named outside `audio/`; a test of the test
+   line that names the token (an alias, a helper's return type, a comment) and requires EXACTLY the expected count per file (listen on start 1,
+   `audio/session.rs` 5, `audio/http.rs` 3, `audio/tray.rs` 2), and fails on a program type named outside `audio/`; a test of the test
    feeds it an alias, a helper and a use after a `cfg(test)` line.
-11. **The names are checked where they are used**: `session::start` and the argument builders (`capture_args`, `play_args`,
+10. **The names are checked where they are used**: `session::start` and the argument builders (`capture_args`, `play_args`,
     `aec_load_args`) refuse a device name that is not a plain node name, not only the settings door.
-9. **No silent switch** (decision 6): `voice.audio = daemon` with the programs missing shows the sentence and stays off.
+11. **No silent switch** (decision 6): `voice.audio = daemon` with the programs missing shows the sentence and stays off.
 
 ### 4.1 Programs, crashes and the frames (security review 1)
 
@@ -172,4 +175,7 @@ Written with the plan; nothing below was run on real hardware:
 - [ ] The Stop action of the start notification on the real notification server.
 - [ ] Quiet microphones: no noise suppression or AGC as the browser had; `vad.rs` MIN_RMS may need `aec_args`.
 - [ ] `pw-play` start latency after a flush; a missing target node (the session fails with the sentence).
+- [ ] After the review: the lock is read on your session when the daemon runs under systemd --user (no `XDG_SESSION_ID`): lock the screen during a daemon session and the mic closes; unplug or break `loginctl` and a start is refused.
+- [ ] After the review: with the window hidden the notification shows; with it visible it goes; Stop on it ends the session.
+- [ ] After the review: `pw-record` and `pw-play` of your system are accepted (root-owned, in root-owned folders); on a layout where they are not (a user install) the start says so with the path.
 - [ ] Then, and only then, the default may change to `daemon`.

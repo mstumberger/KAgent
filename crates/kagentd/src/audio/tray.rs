@@ -1,9 +1,13 @@
 //! The tray, listen on start and the daemon's audio (voice-audio.md section 4): what a click or the start after login does when
 //! `voice.audio` says the daemon records, as pure functions (the actions themselves are `tray.rs` and `listen_start/start.rs`).
 
+use std::sync::Arc;
+
 use serde_json::Value;
 
+use super::session::{self, OwnerStart};
 use crate::sections::VoiceAudio;
+use crate::AppState;
 
 /// What the tray's Listen does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +26,29 @@ pub fn listen_plan(audio: VoiceAudio, window_running: bool) -> ListenPlan {
         (VoiceAudio::Page, true) => ListenPlan::Page,
         (VoiceAudio::Page, false) => ListenPlan::Window,
     }
+}
+
+/// The tray's Listen: with the daemon's audio the owner's click starts the session here (no window, no page) or says why it did not; the
+/// plan is returned for the tray to do the rest (the page's command, or the window with the marker).
+pub async fn listen(st: &Arc<AppState>) -> ListenPlan {
+    let audio = st.settings.read().unwrap().voice_config().audio;
+    let plan = listen_plan(audio, st.windows.running().await);
+    if plan == ListenPlan::Daemon {
+        if let Err(e) = session::start(st, OwnerStart::new(), None).await {
+            super::notice::refused(st, &e.sentence()).await;
+        }
+    }
+    plan
+}
+
+/// The tray's Stop listening and Stop all: the daemon's microphone closes (stopping is always allowed).
+pub fn stop(st: &AppState) {
+    st.voice_audio.stop();
+}
+
+/// The tray's mute: true when it was the daemon's session that was muted or unmuted.
+pub fn toggle_mute(st: &AppState) -> bool {
+    st.voice_audio.running() && st.voice_audio.mute(!st.voice_audio.muted())
 }
 
 /// What listen on start does after login: with the daemon's audio, no window is opened (the session starts at once); else the window
