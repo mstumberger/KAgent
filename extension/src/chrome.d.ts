@@ -1,4 +1,5 @@
-// The part of the `chrome.*` API this extension uses, typed by hand: no `@types/chrome` is installed and none is added.
+// The part of the extension API this extension uses, typed by hand: no `@types/chrome` is installed and none is added. It types `chrome` in
+// Chrome and Brave and `browser` in Firefox alike: `src/shared/ext.ts` picks one (docs/specs/extension.md section 12.4).
 
 declare const __DAEMON__: string;
 
