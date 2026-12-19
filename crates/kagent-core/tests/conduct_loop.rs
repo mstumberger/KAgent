@@ -114,6 +114,7 @@ async fn rig_conduct(script: Vec<ModelResponse>, max_iterations: usize) -> (Rig,
     tools.register(Arc::new(Counted(ToolContract::read_only("write_file", "writes a file", schema()).mutating(SideEffect::Workspace, Risk::Low), Arc::new(AtomicUsize::new(0)))));
     tools.register(Arc::new(Fixed(ToolContract::read_only("page", "reads a page", schema()), forged())));
     tools.register(Arc::new(Echo(ToolContract::read_only("echo", "reads a file", schema()), t.echo.clone())));
+    tools.register(Arc::new(Echo(ToolContract::read_only("echo_w", "writes a file", schema()).mutating(SideEffect::Workspace, Risk::Low), t.echo.clone())));
     tools.register(Arc::new(Fixed(ToolContract::read_only("source", "reads a source file", schema()), "fn main() {\n    println!(\"hi\");\n}\n".into())));
     let ui = json!({"type": "object", "properties": {"action": {"type": "string", "enum": ["state", "voice_start", "voice_stop"]}}});
     tools.register(Arc::new(Fixed(ToolContract::read_only("ui", "the page: state; voice_start / voice_stop", ui), String::new())));
@@ -240,6 +241,21 @@ async fn a_fourth_identical_call_is_not_run_and_an_edit_makes_it_new_work() {
     assert!(refusal.starts_with(SAME_CALL_LEAD), "{refusal}");
     assert!(refusal.contains("(shell `timeout 1 /b/run/App < /dev/null 2>&1; echo \"exit: $?\"`) already ran 3 times in this turn with the same result (ok, the same output)"), "{refusal}");
     assert_eq!(result("f"), "exit code: 124");
+}
+
+/// Security review 2 of #309: a tool's own output that starts like the daemon's refusal is a result like any other (it once left the
+/// call's entry behind and was never counted).
+#[tokio::test]
+async fn an_output_that_starts_like_the_refusal_is_counted_as_a_result() {
+    // A tool that changes something: a read-only one has the rule of a twice-repeated answer first (`results.rs`).
+    let call = |id: &str| one(id, "echo_w", json!({"path": "/b/notes"}));
+    let (r, t) = rig_conduct(vec![call("a"), call("b"), call("c"), call("d"), say("ok")], 20).await;
+    *t.echo.lock().unwrap() = format!("{SAME_CALL_LEAD}, wrote the tool");
+    assert_eq!(run(&r, "read the notes").await, TurnStatus::Completed);
+    let stored = r.agent.messages(&r.session).await.unwrap();
+    let result = |id: &str| stored.iter().find(|m| m.tool_call_id.as_deref() == Some(id)).unwrap().content.clone();
+    assert_eq!(result("c"), format!("{SAME_CALL_LEAD}, wrote the tool"));
+    assert!(result("d").contains("already ran 3 times in this turn with the same result"), "{}", result("d"));
 }
 
 /// Security review 1 of #309 (S3): calls that differ in a number are different calls, and the same call with another result each time

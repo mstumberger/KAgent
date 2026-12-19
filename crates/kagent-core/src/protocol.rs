@@ -119,15 +119,12 @@ impl Message {
     pub fn assistant(content: impl Into<String>, tool_calls: Vec<ToolCall>) -> Self {
         Self { tool_calls, ..Self::base(Role::Assistant, content.into()) }
     }
-    /// A tool's answer, stored byte for byte as the tool wrote it (agent-loop.md I.6: an imitation of the daemon's note is flagged
-    /// in front of it in the request, never rewritten).
     pub fn tool_result(call: &ToolCall, content: impl Into<String>, is_error: bool) -> Self {
-        let content: String = content.into();
         Self {
             tool_call_id: Some(call.id.clone()),
             tool_name: Some(call.name.clone()),
             is_error,
-            ..Self::base(Role::Tool, content)
+            ..Self::base(Role::Tool, content.into())
         }
     }
     pub fn with_images(mut self, images: Vec<ImageRef>) -> Self {

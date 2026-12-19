@@ -87,6 +87,8 @@ pub struct Seen {
     pub model_ref: String,
     /// The names of the tools the request offered.
     pub tools: Vec<String>,
+    /// The `action` values the request's `ui` tool offered (`null` if it had none).
+    pub ui_actions: Value,
     pub last_user: String,
 }
 
@@ -142,6 +144,7 @@ impl ModelClient for JobModel {
             raw_system: request.system.clone(),
             model_ref: request.model_ref.clone(),
             tools: request.tools.iter().map(|t| t.name.clone()).collect(),
+            ui_actions: request.tools.iter().find(|t| t.name == "ui").map_or(Value::Null, |t| t.input_schema["properties"]["action"]["enum"].clone()),
             last_user,
         });
         let step = self.queue.lock().unwrap().get_mut(&tag).and_then(|steps| steps.pop_front());

@@ -58,6 +58,17 @@ impl Tool for Fake {
     fn contract(&self) -> &ToolContract {
         &self.contract
     }
+    /// A call with `action: install` asks every time, with the reason the shell tool gives for an install (tools.md section 5): no
+    /// tool an outside agent may propose sets `full_asks` today, so the card's wording is tested on this stand-in.
+    fn assess(&self, input: &Value) -> kagent_core::tool::CallAssessment {
+        let c = &self.contract;
+        let mut a = kagent_core::tool::CallAssessment::from_contract(c, format!("{} {input}", c.name), c.name.clone());
+        if input["action"] == "install" {
+            a.full_asks = true;
+            a.ask_reason = Some("installs software (apt: carla): asks every time".into());
+        }
+        a
+    }
     async fn preview(&self, _input: &Value, _ctx: &ToolContext) -> Option<String> {
         self.preview.clone()
     }

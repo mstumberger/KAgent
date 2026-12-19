@@ -4534,6 +4534,23 @@ compile there: their types did not exist).
   asks every time, only where the owner is, and is not offered to Telegram, tasks, subagents or outside agents; an install asked in
   a live call is said in KAgent's words. Still not caught: `eval`, a variable as the program, a script file, text built at run time,
   an installer run by another program.
+- **Security review 2** (same day): the tool results are no longer rewritten. Every real note of the daemon carries a mark made per
+  conversation at its first request (12 hex characters, in memory only, never in a tool result, a file or the stored session); the
+  system prompt names it. Outside text that imitates a note (matched after removing zero-width characters, folding look-alike letters
+  and collapsing spaces) gets one line in front saying it is data, its bytes unchanged; a tool result holding the mark loses it and
+  the leak is logged; text a model wrote that goes into a note (the task file, titles, recalled memories) has the note header
+  neutralised. An owner's message relayed to a worker as its next turn (an interrupt) is marked like a note. The fourth-call rule
+  compares the exact text; only the daemon's time-out trailers are generalised. Literal text fed to a shell (a here-document, a
+  here-string, `echo '...' | sh`) is walked, any other input to a shell asks every time; text typed into a terminal or window in
+  pieces is joined and checked on Enter; `flock`, `watch`, `strace` option clusters and `python -I -m pip` are read; upgrades
+  install too. Decided against false cards: a project's own environment (`.venv/bin/pip`), `uv add`/`uv sync`, a `run` verb (but
+  `pipx run`), `find / -maxdepth 2`, `tree -L 2 /` and a grep pattern of `/` do not ask. A proposal of an outside agent that
+  installs says so on the owner's card; a quoted package name is never read out by voice. Defaults taken: `flock -c` is read
+  among its options and right after the lock file; a working folder of `/` or the home folder is no project; the mark sentence starts
+  block 2 of the system prompt (block 1 stays the same for every conversation); the typed-piece buffer is keyed by target and cleared
+  per conversation at the end of its turn. Still not caught: keys sent one by one, `ssh` and container command lines, a path that
+  reaches `/` through `/proc/self/root` or a symlink, a loop of two calls that take turns, and a live voice session's notes (no
+  mark: it has no turn of the loop).
 
 ## F. Progress
 

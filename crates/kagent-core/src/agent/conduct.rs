@@ -201,7 +201,9 @@ impl Agent {
     /// A call of the turn ended with `status` (its own refusal by this rule is not a result). Only a turn of the loop counts: one whose
     /// first answer `conduct_round` saw; the owner's own calls from the page (`ui`), an outside agent's and live voice have no turn.
     pub(super) fn conduct_record(&self, session_id: &str, turn_id: &str, call: &ToolCall, status: ToolCallStatus, content: &str) {
-        if turn_id == "live" || content.starts_with(SAME_CALL_LEAD) {
+        // The call's own refusal never got an entry (`same_call_refusal`), so `pending` tells it apart; a tool output that starts
+        // with the refusal's words is a result like any other (security review 2 of #309).
+        if turn_id == "live" {
             return;
         }
         let mut all = self.conduct.turns.lock().unwrap();
@@ -226,8 +228,11 @@ impl Agent {
     }
 
     /// The session is gone.
+    /// The session is gone: its kept results (`results.rs`), its turn's counts, its note mark and what was relayed to it.
     pub(crate) fn forget_conduct(&self, session_id: &str) {
+        self.forget_results(session_id);
         self.conduct.turns.lock().unwrap().remove(session_id);
+        self.forget_mark(session_id);
     }
 }
 

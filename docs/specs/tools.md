@@ -392,7 +392,9 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   (`python3 -I -m pip install x`).
   Known limit: it reads the parsed line, it is not a sandbox; `eval "..."`, a variable as the program (`$a install x`), a script
   file that installs, text built at run time (`$(printf 'ap%s' t) install x`, `${x//a/b} install y`), a program that is not listed above as a manager or a wrapper, and an installer run by another
-  program (a Makefile, `ssh host apt install`) are not seen (as for the input programs, time-tracker.md section 13.7.1).
+  program (a Makefile) are not seen (as for the input programs, time-tracker.md section 13.7.1). The command line of a remote or a
+  container is not walked either (security review 2): `ssh host apt install x`, `docker exec c apt install x`, `podman run i pip
+  install x`, `kubectl exec p -- ...` install on another machine or in a container, not on this one, and do not ask as installs.
 - A search of the whole disk asks in every mode (#309). `find`, `fd`/`fdfind`, `du`, `tree`, `ls -R`, `rg`, `ag` and `grep`/`egrep`/
   `fgrep` with `-r`/`-R`/`--recursive`/`-d recurse`/`--directories=recurse` whose path is `/` is `full_asks` and not read-only. The path
   is normalised lexically, never through the disk (`//`, `/.`, `/home/../`, `/usr/..`, `~/../..`, a top-level `/*` are `/`); a walker
@@ -404,7 +406,8 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   shallow listing, `find / -maxdepth N` and `tree -L N /` with N at most 2; the pattern of `grep`, `rg` and `ag` is not a path (their
   first plain word, unless `-e`/`-f`/`--regexp`/`--file` give the pattern, or `rg --files`), so `grep -r / src` and `rg / src` search
   `src`; only their real path arguments count, any plain word after the pattern, and with none they search the working folder
-  (`rg .env` run in `/` is whole-disk).
+  (`rg .env` run in `/` is whole-disk). Not seen (security review 2): a path that reaches `/` through the disk, as
+  `find /proc/self/root -name x` or a symlink that points to `/` (`find ~/root-link/ -name x`); the path is read lexically only.
 - Tests: >= 10 RO and >= 10 MUT cases (`ls -la | grep x` RO; `ls > f` MUT; `sed -i`
   MUT; `systemctl restart x` MUT; `find / -delete` MUT; `echo $(id)` MUT).
 

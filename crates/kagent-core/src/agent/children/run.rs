@@ -56,8 +56,7 @@ impl Agent {
             .specs()
             .into_iter()
             .filter(|t| self.tool_enabled(&t.name) && self.offered_here(session_id, &t.name) && restriction.as_ref().map_or(!WORKER_ONLY.contains(&t.name.as_str()), |r| r.allows(&t.name)))
-            .map(|t| self.offer(session_id, t))
-            .collect()
+            .map(|t| self.offer(session_id, t)).collect()
     }
 
     pub(crate) fn tool_names_for(&self, session_id: &str) -> String {

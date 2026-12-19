@@ -66,6 +66,8 @@ pub struct PCall {
     pub destructive: bool,
     pub privileged: bool,
     pub preview: Option<String>,
+    /// Why this call asks every time (`full_asks`: an install, text that cannot be read first), as the chat's card says it.
+    pub asks: Option<String>,
 }
 
 #[derive(Debug, Clone)]

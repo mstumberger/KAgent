@@ -69,6 +69,12 @@ impl Agent {
         self.conduct.marks.1.lock().unwrap().insert((session_id.to_string(), text.to_string()));
     }
 
+    /// The session is gone: its mark and what was relayed to it.
+    pub(super) fn forget_mark(&self, session_id: &str) {
+        self.conduct.marks.0.lock().unwrap().remove(session_id);
+        self.conduct.marks.1.lock().unwrap().retain(|(s, _)| s != session_id);
+    }
+
     /// A tool's answer without this session's mark: a file the model wrote it into, a page that echoes it. The leak is logged, the mark
     /// never.
     pub(super) fn without_mark(&self, session_id: &str, tool: &str, content: String) -> String {

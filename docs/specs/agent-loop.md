@@ -1109,7 +1109,9 @@ by `#` (so `timeout 1 X` and `timeout 3 X` are one shape), and nothing else: `rm
 `error`, `denied`, `not_done`, ...) and its EXACT text are (security review 2): only the daemon's own time-out trailers have their
 number taken out (`timed out after N ms`, `[Task ID killed, after N s]`). A build polled while its output changes (`45%` then
 `60%`, `exit 1` then `exit 2`, `build-1.log` then `build-2.log`) is never refused. A call this rule refused leaves no record, so a
-tool output that starts with the refusal's words is counted like any other.
+tool output that starts with the refusal's words is counted like any other. Not caught (security review 2): a loop of two or more
+calls that take turns (`A`, `B`, `A`, `B`, ...): each shape's run of same results is broken by the other; the silent-rounds note
+(I.1) and the iteration limit still bound it.
 
 When a shape has had 3 same results in a row in this turn, the next call of that shape is not run, before the card and before the
 tool's own precheck, and gets status `not_done` with a text that names what repeated:
@@ -1172,6 +1174,12 @@ result are never rewritten now (`Message::tool_result` stores the tool's text as
    `[` becomes `(`. That text is not copied back by an edit tool.
 4. **A tool result that holds the session's mark** (a file the model wrote it into, a page that echoes it) has the mark removed from
    that result before it is stored, and the event is logged as a leak (session and tool name, never the mark).
+5. **An owner's message relayed to a worker as its next turn** (an interrupt, `steering.md` section 3: stored as the worker's input,
+   not as a note) is marked like a steering line, because the daemon relayed it; any other input of a worker that starts with
+   `[from the owner` (a report, a relay) gets the line in front.
+
+Not covered: a live voice session's requests are made by the live bridge, not the loop; they carry no mark and no line in front
+(`voice.md` section 13).
 
 ## Documents touched
 

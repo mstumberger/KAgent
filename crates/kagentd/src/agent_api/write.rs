@@ -89,13 +89,21 @@ async fn prepare(api: &AgentApi, token: &TokenView, raw: RawCall) -> AgentResult
     }
     let privilege = api.settings.read().unwrap().privilege_method();
     let preview = api.agent.preview_for_agent(&call, privilege).await;
-    Ok(PCall { id: call.id, tool: raw.tool, input: a.input, summary: x.summary.clone(), risk: x.risk, destructive: x.destructive, privileged: x.privileged, preview })
+    let asks = x.full_asks.then(|| x.ask_reason.clone()).flatten();
+    Ok(PCall { id: call.id, tool: raw.tool, input: a.input, summary: x.summary.clone(), risk: x.risk, destructive: x.destructive, privileged: x.privileged, preview, asks })
 }
 
 /// What the card says about the calls: `1. tool: summary`, with their previews.
 fn card_preview(calls: &[PCall]) -> Option<String> {
     let parts: Vec<String> = calls.iter().filter_map(|c| c.preview.as_ref().map(|p| format!("{}:\n{p}", c.tool))).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// The card's reason: what of it asks every time in the chat too (an install), then that an outside agent asks.
+fn card_reason(calls: &[PCall]) -> String {
+    const AGENT: &str = "an outside agent asks: whatever it proposes asks you, in every permission mode, and nothing is remembered";
+    let asks: Vec<&str> = calls.iter().filter_map(|c| c.asks.as_deref()).collect();
+    if asks.is_empty() { AGENT.into() } else { format!("{}; {AGENT}", asks.join("; ")) }
 }
 
 fn card_of(token: &TokenView, id: &str, reason: &str, calls: &[PCall]) -> ApprovalRequest {
@@ -108,7 +116,7 @@ fn card_of(token: &TokenView, id: &str, reason: &str, calls: &[PCall]) -> Approv
         kind: ApprovalKind::Tool,
         input: json!(calls.iter().map(|c| json!({"tool": c.tool, "input": c.input})).collect::<Vec<_>>()),
         summary: format!("Agent {} asks: {}", token.name, calls.iter().map(|c| c.summary.as_str()).collect::<Vec<_>>().join("; ")),
-        reason: "an outside agent asks: whatever it proposes asks you, in every permission mode, and nothing is remembered".into(),
+        reason: card_reason(calls),
         risk,
         privileged: calls.iter().any(|c| c.privileged),
         destructive: calls.iter().any(|c| c.destructive),

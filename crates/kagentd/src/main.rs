@@ -753,11 +753,8 @@ async fn run() -> anyhow::Result<()> {
     agent.set_recorder(Arc::new(kagent_core::recording::Recorder::new(paths.data.join("recordings"))));
     // Which tools a chat model is shown (agent-loop.md section D).
     {
-        let settings = settings_arc.clone();
-        agent.set_declare_source(Arc::new(move || settings.read().unwrap().declare_mode()));
-        // Words after silent rounds (agent-loop.md I.1), read before each answer is counted.
-        let silent = settings_arc.clone();
-        agent.set_silent_rounds_source(Arc::new(move || silent.read().unwrap().silent_rounds));
+        // The declare mode and the words after silent rounds (agent-loop.md I.1), read from the settings before each request.
+        settings::read_by(&agent, &settings_arc);
         // The time of day is a note at the end of a request, not a clock in the system prompt (context.md section 6.3).
         agent.set_clock_notes(true);
     }

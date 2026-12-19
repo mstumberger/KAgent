@@ -311,9 +311,7 @@ export interface Settings {
   /** The groups other agents may use over MCP. */
   mcpToolGroups?: string[];
   privilege?: "sudo" | "pkexec" | "none";
-  maxIterations: number;
-  /** Tool rounds in a row without a word to the owner before the daemon asks for one (agent-loop.md I.1); 0 = off. */
-  silentRounds?: number;
+  maxIterations: number; silentRounds?: number; // silentRounds: rounds without a word before the daemon asks for one (agent-loop.md I.1); 0 = off
   /** Seconds a tool may run before its approval card counts as refused. */
   approvalTimeoutSec?: number;
   options: { reasoningLevel?: string | null; maxOutputTokens?: number | null; temperature?: number | null };

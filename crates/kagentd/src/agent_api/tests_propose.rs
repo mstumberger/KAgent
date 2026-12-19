@@ -349,6 +349,20 @@ async fn what_the_owner_narrowed_after_he_approved_does_not_run() {
 }
 
 #[tokio::test]
+async fn an_install_proposed_says_on_the_card_that_it_installs_software() {
+    let mut r = rig_with(PermissionMode::Full).await;
+    let t = r.token("claude-code");
+    let calls = json!([{"tool": "systemd", "input": {"action": "install"}}, {"tool": "systemd", "input": {"action": "restart"}}]);
+    let (s, b) = r.post(&t, "/api/agent/propose", json!({"reason": "needs carla", "calls": calls})).await;
+    assert_eq!(s, 200, "{b}");
+    let card = next_card(&mut r).await;
+    assert!(card.reason.starts_with("installs software (apt: carla): asks every time; an outside agent asks"), "{}", card.reason);
+    let (s, b) = r.post(&t, "/api/agent/propose", json!({"reason": "restart", "calls": restart()})).await;
+    assert_eq!(s, 200, "{b}");
+    assert!(next_card(&mut r).await.reason.starts_with("an outside agent asks"), "a call that does not ask every time adds nothing");
+}
+
+#[tokio::test]
 async fn several_calls_run_in_order_under_one_approval() {
     let mut r = rig().await;
     let t = r.token_with("a", json!({"propose": ["services", "change"]}));
