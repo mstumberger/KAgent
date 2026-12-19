@@ -1,7 +1,7 @@
 """The push step's cards on the runs board (workflows.md section 30.8), a part of test-runs-web.py: a card that asks shows the remote, its host and
 path, the branch KAgent named, what it replaces, the commits as text; Push posts the card's fingerprint to the owner's route; a 409 (the push
 changed) reads the run again and shows the new card; Don't push; a pushed entry has no buttons. Dark, light, 700 px."""
-import asyncio, json
+import asyncio, datetime, json
 
 import picker_web_lib as lib
 from picker_web_lib import calls
@@ -27,7 +27,9 @@ def facts(sha, previous=None):
             "commits": [{"sha": SHA, "subject": f"KAgent: round 1 {HOSTILE}"}], "commitCount": 1, "files": 3, "urlHash": "h"}
 
 
-ASK = {"task": "T1", "n": 1, "state": "asking", "facts": facts(SHA), "fingerprint": "fp-one", "reason": ""}
+ASK = {"task": "T1", "n": 1, "state": "asking", "facts": facts(SHA), "fingerprint": "fp-one", "reason": "", "addressNote": "the address differs from the last push of this project"}
+# A failed card of two days ago: it no longer guards KAgent's window, so its Push waits until it is reopened.
+OLD = {"task": "T4", "n": 4, "state": "failed", "facts": dict(facts(SHA), branch="kagent/run_ffff1/t4"), "fingerprint": "fp-4", "reason": "the remote refused the push", "failedAt": "2026-12-16T07:00:00Z"}
 # The body the forge would get, whole: the card shows all of it as text (the approval covers it).
 BODY = "Task T3: ship\n" + "\n".join(f"- line {i} {HOSTILE}" for i in range(60)) + "\nKAgent never merges.\n"
 REQ = lambda n: {"base": "master", "head": f"kagent/run_ffff1/t{n}", "title": f"KAgent: Ship it, task t{n}", "body": BODY}
@@ -41,8 +43,8 @@ NOFORGE = {"task": "T3", "n": 3, "state": "pushed", "facts": dict(facts(SHA), br
 
 def run():
     return {"id": "run_ffff1", "title": "Ship it", "workflow": "ship", "project": P1, "state": "done", "reason": "", "ticket": None, "goal": "Ship it", "definition": {"name": "ship", "description": "d", "steps": STEPS},
-            "originSession": None, "runSession": "rsf", "planSummary": "", "tasks": [task("T1"), task("T2"), task("T3")], "questions": [], "messages": [], "plannerSession": None, "rejections": 0, "report": "",
-            "createdAt": "2026-12-18T07:00:00Z", "updatedAt": "2026-12-18T07:30:00Z", "pushes": [dict(ASK), dict(DONE), dict(NOFORGE)]}
+            "originSession": None, "runSession": "rsf", "planSummary": "", "tasks": [task("T1"), task("T2"), task("T3"), task("T4")], "questions": [], "messages": [], "plannerSession": None, "rejections": 0, "report": "",
+            "createdAt": "2026-12-18T07:00:00Z", "updatedAt": "2026-12-18T07:30:00Z", "pushes": [dict(ASK), dict(DONE), dict(NOFORGE), dict(OLD)]}
 
 
 STATE = {"answers": 0}
@@ -54,11 +56,16 @@ def install():
     inner = lib.runs_route
 
     def wrapped(method, path, body):
+        if method == "POST" and path == "/api/runs/run_ffff1/pushes/T4/reopen":
+            lib.CALLS.append(f"POST {path}")
+            r = lib.RUNS["run_ffff1"]
+            next(e for e in r["pushes"] if e["task"] == "T4")["failedAt"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return 200, r
         if method == "POST" and path.startswith("/api/runs/run_ffff1/pushes/"):
             lib.CALLS.append(f"POST {path} {json.dumps(body, sort_keys=True)}")
             r = lib.RUNS["run_ffff1"]
             STATE["answers"] += 1
-            e = r["pushes"][0]
+            e = next(x for x in r["pushes"] if path.endswith("/" + x["task"]))
             if STATE["answers"] == 1:
                 # The tip moved since the card was made: the daemon renews the card and answers 409.
                 e.update({"facts": facts(NEW), "fingerprint": "fp-new", "reason": "the push changed since you were asked: look at it again"})
@@ -97,6 +104,13 @@ async def push_checks(env, results, theme, cfg):
     url = await page.js("(() => { const u = document.querySelector('.rn-push[data-push=T3] .rn-push-url'); return {text: u.textContent, title: u.title}; })()")
     results[f"{t}: the push cards stay inside their column"] = await page.js("(() => { const s = document.querySelector('.rn-pushes'); return [...s.querySelectorAll('.rn-push-url, .rn-pull-body, .rn-stack-cmds')].every(el => el.getBoundingClientRect().right <= s.getBoundingClientRect().right + 1); })()")
     results[f"{t}: a long host and path is cut on the card, the whole one in its title"] = url["title"] == "github.com/" + LONG_PATH and len(url["text"]) <= 123 and url["text"].endswith("...")
+    note = await page.js("(() => { const n = document.querySelector('.rn-push[data-push=T1] .rn-push-note'); return n ? n.className + '|' + n.textContent : ''; })()")
+    results[f"{t}: the card says when the address differs from the last push of the project"] = note == "rn-push-note rn-push-note-warn|the address differs from the last push of this project"
+    old = await page.js("(() => { const b = [...document.querySelectorAll('.rn-push[data-push=T4] button')]; const push = b.find(x => x.textContent === 'Push'); return {push: push ? push.disabled : null, reopen: b.some(x => x.textContent === 'Reopen')}; })()")
+    results[f"{t}: a failed card older than a day has its Push disabled and a Reopen"] = old == {"push": True, "reopen": True}
+    await page.js("[...document.querySelectorAll('.rn-push[data-push=T4] button')].find(b => b.textContent === 'Reopen').click()")
+    await page.until("[...document.querySelectorAll('.rn-push[data-push=T4] button')].find(b => b.textContent === 'Push').disabled === false", "the reopened card")
+    results[f"{t}: Reopen posts to the owner's route and the Push is live again"] = "POST /api/runs/run_ffff1/pushes/T4/reopen" in calls() and await page.js("![...document.querySelectorAll('.rn-push[data-push=T4] button')].some(b => b.textContent === 'Reopen')")
     await page.shot(f"push-{theme}")
     await page.js("[...document.querySelectorAll('.rn-push[data-push=T1] button')].find(b => b.textContent === 'Push').click()")
     await page.until("document.querySelector('.rn-push[data-push=T1]').textContent.includes('changed since you were asked')", "the renewed card")

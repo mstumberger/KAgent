@@ -623,6 +623,8 @@ Spec: `workflows.md`.
 - `run.json` has `pushes` (A-push, `workflows.md` section 30.8): one entry per task branch of a push step, with the card's facts, its state
   and the sha KAgent last pushed (the lease of the next push). Never a URL's user part. And `pushAddress` `{remote, url, urlHash}`: the push
   address recorded when the run started (section 30.6), the one place it is kept; a URL with credentials never gets this far.
+- `push-addresses.json` (data folder): the last pushed address of each project, `{<project folder>: {urlHash, host, path}}`, for the card's
+  "first push to this address" and "the address differs from the last push of this project" (`workflows.md` section 30.6).
 - Session meta: the session of a run has `origin: "run"` (the workers are its children).
 
 ## 18. MCP servers, imported conversations (v0.0.3)

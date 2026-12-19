@@ -2961,6 +2961,15 @@ every push the checks run again and the URL `remote get-url --push` prints now m
 the run: <remote> points to another address than when the run started; nothing is pushed". A run without a recorded address (one of
 before) is not pushed.
 
+A run with a push or pull request step does not start while another run of the same project is active ("another run is working in this
+project: a run with a push step starts when it ended"): that run's worker could have pointed the remote elsewhere a moment before. Every
+start takes the same lock as an approval (the engine's push lock) from that check to the run's insertion, so no run starts between an
+approval's check that no other run of the project is active and the end of its push.
+
+**The card says when the address is new.** KAgent keeps the last pushed address of each project (`<data>/push-addresses.json`: the URL's
+hash, host and path; never in the project). The card says "first push to this address" for a project's first push there, and "the address
+differs from the last push of this project" when it does (in the warning colour); nothing when it is the same.
+
 **The push names the address itself**, the recorded URL, not the remote's name (30.7). No `remote.<name>.*` of any config applies to it
 (no second URL, no `pushurl`, no `receivepack`, no `remotes/` or `branches/` file). `url.<x>.insteadOf` and `pushInsteadOf` still apply to
 a URL: from the repository's own files they are refused above; the owner's global rewrites are his own and apply as they would to his push.
@@ -2972,7 +2981,10 @@ git removed): `--no-verify` (no pre-push hook), `-c protocol.allow=never -c prot
 push.gpgSign=false -c submodule.recurse=false`, `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS` and `SSH_ASKPASS` removed, stdin closed, a time
 limit of 120 s, stdout and stderr cut at 64 KB each. It runs in the project's root, never in the worktree.
 
-**Left open, and said so**: a process that runs while the owner approves could change the config between the check and the push. The
+**Left open, and said so**: an address changed BEFORE the run started (by an earlier run, a coder session, the Brain or another program)
+is recorded as it is; the card's `host/path` and its note above are the remaining defence. A worker can also add another remote's `url`
+locally, which can switch on the owner's own global `includeIf "hasconfig:remote.*.url:..."` settings; the destination stays the recorded
+one, and what such an include sets is the owner's own config. A process that runs while the owner approves could change the config between the check and the push. The
 push step starts only after every task of the run is settled, so no worker of this run runs; while another run of the same project is
 active the route refuses an approval ("another run is working in this project: answer when it ended"). The address is fixed (above), so
 what is left is the config that changes how git runs (a `core.sshCommand` written in the moment between the check and the push), by a
@@ -3025,7 +3037,13 @@ destination, sha and previous.
   in, is refused while KAgent is active or a confirmation is open (`time-tracker.md` section 13.7.1). Every push or pull request card that
   waits for a click (`asking` or `failed`) is such a confirmation, with the id `push:<run>:<task>` or `pull:<run>:<task>`: the engine is a
   source of standing confirmations (`own_window::add_standing`), asked at each check from the runs' state, so an answer, a restart or a
-  removed run needs no timer.
+  removed run needs no timer. When only such a card refuses an input, the refusal names it and sends the model nowhere else ("not done:
+  where this input lands cannot be read here, and a push card of run <run> (task <task>) waits for the owner on the run's page in KAgent's
+  window; no click or key is sent until he answered it there").
+- A `failed` card guards for 24 hours after it failed (`failedAt`). After that it stops guarding and its **Push** is refused ("the failed
+  push of task <task> is older than 24 hours: reopen its card on the run's page first") and shown disabled, until the owner clicks
+  **Reopen** (`POST /api/runs/:id/pushes/:task/reopen`, the owner's route), which sets `failedAt` to now: the guard and a live Push always go
+  together. A pull request card guards while it waits; no forge is built, so a failed one does not occur outside tests.
 - With `workflows.push.enabled` off the route answers 409 "pushing is off" and the entry says so.
 - After a push the entry is `pushed` with `previous` = the pushed sha. When the owner retries a task (section 15) and it ends `done` again
   with a new commit, the entry goes back to `asking` with the new facts; its lease is the sha KAgent pushed.
