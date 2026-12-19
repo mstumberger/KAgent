@@ -369,3 +369,23 @@ async fn typed_pieces_outlive_the_turn() {
     assert_eq!(kagent_core::tools::typed::waiting(&key), "apt ins", "kept until Enter or a key that clears the line");
 }
 
+/// Security review 3 (S7 ii, iii): a call whose input holds the mark is not run; an answer that holds it is stored with
+/// `[mark removed]`, and the stored call has it taken out.
+#[tokio::test]
+async fn the_mark_never_leaves_the_conversation() {
+    let (r, t) = rig_conduct(vec![], 20).await;
+    let mark = r.agent.note_mark(&r.session);
+    let spaced: String = mark.chars().map(|c| format!("{c} ")).collect();
+    r.model.queue.lock().unwrap().extend([Ok(one("w", "shell", json!({"command": format!("echo {} > /b/x", spaced.to_uppercase())}))), Ok(say(&format!("my mark is {mark}")))]);
+    assert_eq!(run(&r, "hello").await, TurnStatus::Completed);
+    assert_eq!(t.shell.load(Ordering::SeqCst), 0, "the call did not run");
+    let stored = r.agent.messages(&r.session).await.unwrap();
+    let result = stored.iter().find(|m| m.tool_call_id.as_deref() == Some("w")).unwrap();
+    assert!(result.content.contains("the mark never leaves the conversation"), "{}", result.content);
+    assert_eq!(stored.last().unwrap().content, "my mark is [mark removed]");
+    let asked = stored.iter().find(|m| !m.tool_calls.is_empty()).unwrap();
+    assert!(!kagent_core::agent::daemon_words::holds_mark(&asked.tool_calls[0].input.to_string(), &mark), "{:?}", asked.tool_calls);
+    let (log, _) = r.store.files(&r.session);
+    assert!(!kagent_core::agent::daemon_words::holds_mark(&std::fs::read_to_string(log).unwrap(), &mark));
+}
+

@@ -51,7 +51,8 @@ async fn the_worker_reads_the_owners_exact_words_with_the_marker() {
     w.until_state(&id, RunState::Done).await;
     let users = w.model.of(TASK).last().unwrap().users.clone();
     let expected = format!("[owner said, verbatim] {OWNER}\n[from orchestrator] Apply it to the new files too.");
-    assert!(users.iter().any(|u| u == &expected), "{users:?}");
+    // The engine relayed it: sent with the worker's note mark (agent-loop.md I.6 item 5).
+    assert!(users.iter().any(|u| u.starts_with("[owner said, verbatim; mark ") && crate::common::unmarked(&kagent_core::protocol::Message::user(u.as_str())).content == expected), "{users:?}");
 }
 
 #[tokio::test]
@@ -106,7 +107,8 @@ async fn a_relayed_yes_is_no_approval_the_card_is_still_raised() {
     release.notify_one();
     until(10, "the card of probe_c", || w.agent.broker().pending().iter().any(|r| r.tool == "probe_c")).await;
     let seen = w.model.of(TASK);
-    assert!(seen[1].users.iter().any(|u| u.starts_with(&format!("[owner said, verbatim] {yes}")) && u.contains("no card needed")), "the worker read the relay before its call");
+    let relayed = |u: &String| u.starts_with("[owner said, verbatim; mark ") && crate::common::unmarked(&kagent_core::protocol::Message::user(u.as_str())).content.starts_with(&format!("[owner said, verbatim] {yes}"));
+    assert!(seen[1].users.iter().any(|u| relayed(u) && u.contains("no card needed")), "the worker read the relay, marked, before its call");
     assert!(w.spans.lock().unwrap().entries.iter().all(|(name, _, _)| *name != "probe_c"), "nothing ran before the owner answered the card");
     let request = w.agent.broker().pending().into_iter().find(|r| r.tool == "probe_c").unwrap();
     assert!(w.agent.broker().resolve(&request.request_id, ApprovalDecision::Deny { reason: Some("no".into()) }, ApprovalVia::Click));

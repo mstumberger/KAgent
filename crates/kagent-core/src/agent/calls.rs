@@ -173,6 +173,7 @@ impl Agent {
             );
             return self.finish(session_id, turn_id, call, ToolCallStatus::Denied, msg, started, "disabled tool".into(), origin);
         }
+        if let Some(why) = self.mark_refusal(session_id, call) { return self.finish(session_id, turn_id, call, ToolCallStatus::Denied, why, started, "the mark never leaves the conversation".into(), origin); }
         // A spoken request starts no worker, plan or run (factory.md section 4.1): refused before anything runs, declared or not.
         if let Some(why) = crate::permission::voice_work::refusal(&call.name, origin, turn_id == "live") {
             return self.finish(session_id, turn_id, call, ToolCallStatus::Denied, why.to_string(), started, "refused from voice".into(), origin);

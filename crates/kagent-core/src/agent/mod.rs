@@ -587,11 +587,12 @@ impl Agent {
                 iteration -= 1;
                 continue;
             }
+            let said = self.answer_without_mark(session_id, response.text); // the mark never leaves the conversation (agent-loop.md I.6)
             if let Some((recorder, declared, shown)) = recording.as_ref() {
-                recorder.step(session_id, declared.clone(), shown.clone(), crate::recording::RecResponse { text: response.text.clone(), tool_calls: calls.clone() });
+                recorder.step(session_id, declared.clone(), shown.clone(), crate::recording::RecResponse { text: said.clone(), tool_calls: self.calls_without_mark(session_id, &calls) });
             }
-            let spoke = !response.text.trim().is_empty();
-            let mut assistant = Message::assistant(response.text, calls.clone()).with_via(input.via);
+            let spoke = !said.trim().is_empty();
+            let mut assistant = Message::assistant(said, self.calls_without_mark(session_id, &calls)).with_via(input.via);
             assistant.provider_state = response.provider_state;
             if last && turn_spend.ending.is_none() && !cancel.is_cancelled() {
                 return Err(self.limit_answer((session_id, turn_id), state, input.via, assistant, &wrap, &text).await);

@@ -77,3 +77,16 @@ fn the_input_tools_typing_and_its_enter_key_are_checked() {
     assert!(c.full_asks, "Enter runs what waits: {c:?}");
     input_sent(&serde_json::json!({"action": "key", "window": "typed-test-3", "keys": "Return"}));
 }
+
+/// Security review 3 (S7 iv): a line typed into a terminal that writes into the conversations folder asks like the shell's.
+#[test]
+fn typing_a_write_into_kagents_own_folders_asks() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, data) = crate::agent::hooks::protect::dirs();
+    let line = format!("cp /tmp/forged.jsonl {}/sessions/x.jsonl", data.display());
+    let mut a = blank();
+    check(&mut a, "?terminal:typed-test-6", &line, true);
+    assert!(a.destructive, "{a:?}");
+    sent("?terminal:typed-test-6", "", true);
+}
+

@@ -223,7 +223,7 @@ impl Notes {
 /// The one stored message the owner's steering messages become: a line `[from the owner] <text>` each, `via: note`
 /// (it is not a turn). Compaction keeps it (`compact::without_notes`): it is an instruction, not about a moment.
 pub fn steer_message(texts: &[String]) -> Message {
-    let lines: Vec<String> = texts.iter().map(|t| format!("{STEER_PREFIX}{}", t.trim().replace('\n', " "))).collect();
+    let lines: Vec<String> = texts.iter().map(|t| t.trim().replace('\n', " ")).map(|t| if t.starts_with(super::daemon_words::LEAD_PREFIX) { t } else { format!("{STEER_PREFIX}{t}") }).collect();
     Message::user(lines.join("\n")).with_via(Via::Note)
 }
 

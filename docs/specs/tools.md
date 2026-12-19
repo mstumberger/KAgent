@@ -421,7 +421,7 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   shallow listing, `find / -maxdepth N` and `tree -L N /` with N at most 2; the pattern of `grep`, `rg` and `ag` is not a path (their
   first plain word, unless `-e`/`-f`/`--regexp`/`--file` give the pattern, or `rg --files`), so `grep -r / src` and `rg / src` search
   `src`; only their real path arguments count, any plain word after the pattern, and with none they search the working folder
-  (`rg .env` run in `/` is whole-disk). Not seen (security review 2): a path that reaches `/` through the disk, as
+  (`rg .env` run in `/` is whole-disk). `ag -C` and `ag --context` take the next word as their value only when it is a number. Not seen (security review 2): a path that reaches `/` through the disk, as
   `find /proc/self/root -name x` or a symlink that points to `/` (`find ~/root-link/ -name x`); the path is read lexically only.
 - Tests: >= 10 RO and >= 10 MUT cases (`ls -la | grep x` RO; `ls > f` MUT; `sed -i`
   MUT; `systemctl restart x` MUT; `find / -delete` MUT; `echo $(id)` MUT).

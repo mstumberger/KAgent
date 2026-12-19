@@ -117,7 +117,10 @@ pub fn check(a: &mut crate::tool::CallAssessment, key: &str, text: &str, enter: 
     if let Some(why) = readings.iter().find_map(|line| super::shell_ask::asks_every_time(line, None, None)) {
         super::shell_ask::ask_every_time(a, why);
     }
-    if readings.iter().any(|line| crate::safety::looks_destructive(line)) {
+    // A write into KAgent's own folders (its settings, the conversations of `<data>/sessions`, whose stored note would come back marked)
+    // asks in every mode, as from the shell (security review 3, S7 iv).
+    let own = |line: &str| crate::agent::hooks::protect::protected_command(line, None) || crate::agent::hooks::protect::credential_command(line, None);
+    if readings.iter().any(|line| crate::safety::looks_destructive(line) || own(line)) {
         *a = a.clone().destructive();
     }
 }

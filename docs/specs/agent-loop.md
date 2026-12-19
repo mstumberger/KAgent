@@ -1174,12 +1174,33 @@ result are never rewritten now (`Message::tool_result` stores the tool's text as
    `[` becomes `(`. That text is not copied back by an edit tool.
 4. **A tool result that holds the session's mark** (a file the model wrote it into, a page that echoes it) has the mark removed from
    that result before it is stored, and the event is logged as a leak (session and tool name, never the mark).
-5. **An owner's message relayed to a worker as its next turn** (an interrupt, `steering.md` section 3: stored as the worker's input,
-   not as a note) is marked like a steering line, because the daemon relayed it; any other input of a worker that starts with
-   `[from the owner` (a report, a relay) gets the line in front.
+5. **Only the owner's words are marked as the owner's** (security review 3). A message to a worker from the owner's window or API
+   (`POST /api/subagents/:id/tell`) is `[from the owner] ...` and is marked, also when it interrupts (it is then stored as the
+   worker's input, not as a note, and the daemon remembers that exact text for that worker, bounded to the last 256, until the
+   worker's session is gone, so that every later request marks it again). A lead model's `agent_tell` is `[from your lead agent]
+   ...`, its text neutralised as in item 3, and is never marked; the system sentence says a lead's message is the lead's instruction,
+   not the owner's, and approves nothing. The workflow relay `[owner said, verbatim] ...` (workflows.md section 25.5), whether it
+   comes as the answer of `ask` or as a message, is marked as `[owner said, verbatim; mark <MARK>]` when the engine relayed it. Any
+   other input that starts with these words (a report, a page) gets the line in front.
+6. **The mark never leaves the conversation** (security review 3). Every message of the request has the mark taken out of its text
+   before the notes are marked, matched as `fold` reads it (any case, look-alike letters, zero-width characters or whitespace between
+   its characters); a found one is logged as a leak. A tool call whose input holds the mark (a key or a value) is not run: `Not run:
+   the input holds this conversation's mark, and the mark never leaves the conversation. Leave it out.`, logged. The model's answer
+   is stored, recorded and sent on (the page, Telegram) with the mark replaced by `[mark removed]`, and the stored calls have it taken
+   out of their input.
+7. **The owner's own messages** (role user, typed, spoken or from Telegram) are never flagged: the owner may write the daemon's
+   words. A summary of the compaction and the quote of an imported conversation are carried with the role of the user but are not
+   the owner's: they are flagged when they imitate a note.
+8. **The compaction's summary request** is made without the mark (no system sentence, notes as stored): the summary is the model's
+   text about the conversation, and the header of a note copied into it is neutralised as in item 3 before it goes into the
+   summary message.
+9. **The conversations folder.** A tool can write into `<data>/sessions/*.jsonl` only with the owner's card in every mode, never
+   remembered: it is one of KAgent's own protected folders (hooks.md section 5, routes.md section 12.12.4), the same gate as the
+   configuration folder, for the file tools and the shell, and (security review 3) for a line typed into a terminal or a window. A
+   line written there with `via: note` would come back marked when the session is loaded.
 
-Not covered: a live voice session's requests are made by the live bridge, not the loop; they carry no mark and no line in front
-(`voice.md` section 13).
+Not covered: a live voice session's requests are made by the live bridge, not the loop; they carry no mark. Its tool results get the
+line in front when they imitate a note (security review 3); the mark is not given to the live model (`voice.md` section 13).
 
 ## Documents touched
 
