@@ -183,11 +183,11 @@ async fn the_api_answer_has_the_regions_and_never_a_key() {
     let text = answer.to_string();
     assert!(!text.contains(DG_KEY) && !text.contains(XI_KEY), "{text}");
     let ids: Vec<&str> = answer["providers"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["local", "groq", "openai", "deepgram", "elevenlabs"]);
+    assert_eq!(ids, ["local", "local-whisper", "local-piper", "groq", "openai", "deepgram", "elevenlabs"]);
     assert_eq!(answer["elevenlabs"]["region"], "");
     let hosts: Vec<&str> = answer["elevenlabs"]["regions"].as_array().unwrap().iter().map(|x| x["host"].as_str().unwrap()).collect();
     assert_eq!(hosts, ["api.elevenlabs.io", "api.us.elevenlabs.io", "api.eu.residency.elevenlabs.io", "api.in.residency.elevenlabs.io", "api.sg.residency.elevenlabs.io"]);
-    assert_eq!(answer["providers"][4]["voiceTyped"], true);
+    assert_eq!(answer["providers"][6]["voiceTyped"], true);
 }
 
 /// An obviously fake key, long enough to be cut in the middle.
