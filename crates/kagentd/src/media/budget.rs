@@ -153,8 +153,9 @@ impl Media {
         if session.starts_with("agent:") {
             return Some("an outside agent");
         }
-        let origin = self.sessions.meta(session).await.ok()?.origin;
-        kagent_core::permission::root::unattended_session(origin).filter(|p| *p != "Telegram")
+        // A conversation whose origin cannot be read is taken as one nobody watches (fail closed, review 3).
+        let Ok(meta) = self.sessions.meta(session).await else { return Some("a conversation KAgent cannot read") };
+        kagent_core::permission::root::unattended_session(meta.origin).filter(|p| *p != "Telegram")
     }
 
     async fn is_unattended(&self, session: &str) -> bool {

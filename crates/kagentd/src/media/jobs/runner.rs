@@ -322,6 +322,8 @@ pub fn provider_words(why: &str) -> String {
         at = i + 9;
     }
     safe.push_str(&why[at..]);
+    // And no angle bracket inside opens or closes any tag (review 3).
+    let safe = safe.replace('<', "\u{2039}").replace('>', "\u{203a}");
     format!("{WORDS_OPEN}{safe}{WORDS_CLOSE}")
 }
 

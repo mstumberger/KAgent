@@ -107,9 +107,14 @@ async fn a_request_that_could_not_be_built_was_never_sent_and_an_id_loses_its_pr
     let e = g.submit(&video("x"), &sink(dir.path(), 1000, 100_000)).await.unwrap_err();
     assert!(matches!(e, JobError::Unreachable { sent: false, .. }), "{e:?}");
     assert!(fake.seen().is_empty());
-    // `interactions/` is taken off once: a second one is part of the id, and its slash is encoded.
+    // `interactions/` is taken off once, end to end (review 3): the create's id is kept without its first prefix, and the poll of the
+    // kept id encodes it as it is (a second prefix is part of the id, its slash encoded).
     let g = GeminiInteractions::new(client(), &base, KEY);
+    let s = sink(dir.path(), 1000, 100_000);
+    fake.answer("POST", "/v1beta/interactions", "200 OK", json!({"id": "interactions/interactions/x", "status": "in_progress"}).to_string());
+    let Submitted::Started { remote_id } = g.submit(&video("x"), &s).await.unwrap() else { panic!() };
+    assert_eq!(remote_id, "interactions/x");
     fake.answer("GET", "/v1beta/interactions/interactions%2Fx", "200 OK", json!({"id": "interactions/interactions/x", "status": "in_progress"}).to_string());
-    assert_eq!(g.poll("interactions/interactions/x", JobKind::Video, &sink(dir.path(), 1000, 100_000)).await.unwrap(), Poll::Running);
+    assert_eq!(g.poll(&remote_id, JobKind::Video, &s).await.unwrap(), Poll::Running);
     assert_eq!(fake.seen().last().map(|s| s.path.clone()).as_deref(), Some("/v1beta/interactions/interactions%2Fx"));
 }

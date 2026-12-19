@@ -386,7 +386,8 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   (a call cut by a restart) and `paid_not_stored` (the provider finished, the file could not be kept). Every change is one SQL update with
   the state it expects (`WHERE id=? AND state=?`): a cancel and a finished poll cannot both win. **An ended job never moves again**
   (review 2, MU1): every move names its `from` states and `from` is always an open state (`submitting`, `running`, `downloading`); the
-  one way out of an end is the owner's Retry, `paid_not_stored` -> `downloading`. The moves:
+  one way out of an end is the owner's Retry, `paid_not_stored` -> `downloading`. The store checks the pair `(from, to)` against this
+  table (`MOVES` in `usage/media_jobs.rs`, review 3), so a move off the table never happens, whatever a caller asks. The moves:
 
   | to | from |
   |---|---|
@@ -506,12 +507,14 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - **No unattended media jobs in this version** (review 2, SH4, decided): nobody answers a card in a task, a workflow, a subagent or an
   outside agent, so the tools are `attended_only` and the agent refuses them there before any card; `start_job` refuses them again
   (`not done: a paid media job is not started from a task or schedule: it asks the owner every time, and nobody answers there; this version
-  runs no media job unattended.`), whatever budget is set. Telegram is the owner writing: the job is asked there on a card with its price (or `price unknown`), and an
+  runs no media job unattended.`), whatever budget is set. A conversation whose origin cannot be read is
+  taken as one nobody watches (fail closed, review 3). Telegram is the owner writing: the job is asked there on a card with its price (or `price unknown`), and an
   approved card is the owner's answer, so from Telegram a job is attended and needs no media budget (review 3, S4, decided); the budget, if
   one is set, and the conversation limits of `media.authorize` (8.3, 8.8) hold as from the chat. An outside agent never gets the tools (`NEVER` of agent-integration.md, and the group
   `media` is not eligible), so no proposal, pre-approved or not, can name them. A job counts in `media_made` like a picture.
 - **The provider's words are data**: every tool result that carries them (a refusal, an answer that could not be used, an error, the end of
-  a job that ended at once) has them inside `<untrusted-provider-text>`; a marker's name inside them is broken in any case (review 2, SH6).
+  a job that ended at once) has them inside `<untrusted-provider-text>`; a marker's name inside them is broken in any case (review 2, SH6),
+  and every `<` and `>` inside them is `‹` and `›` (review 3), so they open or close no tag.
 - No model set: `not done: no video model is set. Next: ask the owner to pick one in Settings -> Models -> Defaults (Video model).` (music:
   `Music model`).
 - Result: `started video job mj_1a2b3c4d (10 s, 16:9); it runs in the background and the owner sees it on its card. You are told when it
@@ -571,7 +574,8 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - The key goes only over `https://`, or plain `http://` to this machine: `localhost` exactly or a literal loopback address (a name under
   `.localhost` is not taken on its word, review 2). A Gemini provider row with another address cannot run a job (review 1).
 - A request that could not be built (a key no header can carry) was never sent: `Unreachable` with `sent: false`, so nothing counts as
-  spent (review 2). An id loses its `interactions/` prefix once; a second one is part of the id (encoded as `interactions%2F...`).
+  spent (review 2). An id loses its `interactions/` prefix once, when it is kept: the poll, the cancel and the delete encode the
+  kept id as it is (review 3), so a second prefix is part of the id (`interactions%2F...`).
 - **Rule for every future adapter that returns a URL**: https only, a host allow-list per provider in code, each redirect hop checked
   against it and against the web guard (no loopback or private address), the key sent only to the provider's own host and never after a
   redirect, a size cap while streaming, the type sniffed from the bytes. Gemini jobs use inline results only, so none of this runs today.

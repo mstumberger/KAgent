@@ -57,14 +57,18 @@ const MAX_ID_CHARS: usize = 512;
 /// An interaction id as KAgent keeps it (an `interactions/` prefix is taken off): not empty, at most 512 characters, no control character,
 /// not `.` or `..`. The id's form is not documented, so any other id is taken and percent-encoded where it goes into a path (review M2).
 fn checked_id(remote_id: &str) -> Option<&str> {
-    let id = remote_id.strip_prefix("interactions/").unwrap_or(remote_id);
+    usable(remote_id.strip_prefix("interactions/").unwrap_or(remote_id))
+}
+
+fn usable(id: &str) -> Option<&str> {
     let ok = !id.is_empty() && id.chars().count() <= MAX_ID_CHARS && id != "." && id != ".." && !id.chars().any(char::is_control);
     ok.then_some(id)
 }
 
-/// The id as one path segment: every byte but letters, digits, `-`, `_`, `.` and `~` percent-encoded (so `a/b` is `a%2Fb`).
+/// The kept id as one path segment: every byte but letters, digits, `-`, `_`, `.` and `~` percent-encoded (so `a/b` is `a%2Fb`). The
+/// prefix was taken off once when the id was kept; it is not taken off again here (review 3).
 fn segment(remote_id: &str) -> Result<String, JobError> {
-    let id = checked_id(remote_id).ok_or_else(|| JobError::Other("the provider gave a job id KAgent cannot use".into()))?;
+    let id = usable(remote_id).ok_or_else(|| JobError::Other("the provider gave a job id KAgent cannot use".into()))?;
     Ok(id.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") }).collect())
 }
 

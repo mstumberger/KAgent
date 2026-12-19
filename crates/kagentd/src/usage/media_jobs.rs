@@ -8,6 +8,28 @@ use super::store::Counters;
 /// The states a job is still open in: it counts against the limits of 2 per conversation and 4 in all.
 pub const OPEN: [&str; 3] = ["submitting", "running", "downloading"];
 
+/// Every move of a job, `(from, to)` (media.md section 9.2): `from` is always open. The Retry is not here: it is `job_retry`.
+pub const MOVES: [(&str, &str); 18] = [
+    ("submitting", "running"),
+    ("running", "running"),
+    ("running", "downloading"),
+    ("downloading", "done"),
+    ("submitting", "failed"),
+    ("running", "failed"),
+    ("downloading", "failed"),
+    ("submitting", "refused"),
+    ("running", "refused"),
+    ("downloading", "refused"),
+    ("submitting", "cancelled"),
+    ("running", "cancelled"),
+    ("downloading", "cancelled"),
+    ("running", "timed_out"),
+    ("submitting", "lost"),
+    ("running", "lost"),
+    ("running", "paid_not_stored"),
+    ("downloading", "paid_not_stored"),
+];
+
 /// One job as it is kept.
 #[derive(Debug, Clone, PartialEq)]
 pub struct JobRow {
@@ -195,10 +217,11 @@ impl Counters {
         let _ = c.execute("UPDATE media_jobs SET spend_id=?2, made_id=?3, micro=?4, currency=?5, unpriced=?6 WHERE id=?1", params![id, spend_id, made_id, micro, currency, unpriced]);
     }
 
-    /// `from` -> `to` with `set`, only if the job is in `from`. Answers whether it moved. An ended job never moves again (review 2, MU1):
-    /// `from` must be an open state, and the one way out of an end is the owner's Retry, `paid_not_stored` -> `downloading` (`job_retry`).
+    /// `from` -> `to` with `set`, only if the job is in `from`. Answers whether it moved. Only a pair of `MOVES` moves (review 3): an
+    /// ended job never moves again (review 2, MU1), and the one way out of an end is the owner's Retry, `paid_not_stored` ->
+    /// `downloading` (`job_retry`).
     pub fn job_move(&self, id: &str, from: &str, to: &str, set: &JobSet, now_ms: i64) -> bool {
-        if !OPEN.contains(&from) {
+        if !MOVES.contains(&(from, to)) {
             return false;
         }
         let c = self.conn.lock().unwrap();
