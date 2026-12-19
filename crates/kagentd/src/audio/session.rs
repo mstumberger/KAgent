@@ -36,6 +36,8 @@ pub enum StartError {
     NotDaemon,
     Busy,
     Locked,
+    /// The owner pressed Stop while the start was going on: nothing was opened.
+    Stopped,
     /// The lock state cannot be read: the microphone stays off (it fails closed).
     LockUnknown,
     /// A second daemon (another `KAGENT_HOME`) does not run daemon audio: the first one's session and its fixed node names would break.
@@ -51,6 +53,7 @@ impl StartError {
             StartError::Busy => "A voice session is already open.".into(),
             StartError::Locked => "The screen is locked: the microphone stays off.".into(),
             StartError::SecondDaemon => "This is a second KAgent daemon (another KAGENT_HOME): daemon audio runs in the owner's own daemon only, so the first one's microphone session is not broken.".into(),
+            StartError::Stopped => "Stopped before the microphone opened.".into(),
             StartError::LockUnknown => "The lock state cannot be read, so the microphone stays off.".into(),
             StartError::Programs(p) => p.clone(),
         }
@@ -192,10 +195,56 @@ pub fn allowed_here(second: bool, fake_programs: bool) -> bool {
 
 /// Only a screen that is read as unlocked lets the microphone open.
 async fn check_unlocked() -> Result<(), StartError> {
-    match super::lock::audio_locked().await {
+    verdict(super::lock::audio_locked().await)
+}
+
+async fn unlocked(locked: &bridge::Locked) -> Result<(), StartError> {
+    verdict(locked().await)
+}
+
+fn verdict(state: Option<bool>) -> Result<(), StartError> {
+    match state {
         Some(false) => Ok(()),
         Some(true) => Err(StartError::Locked),
         None => Err(StartError::LockUnknown),
+    }
+}
+
+/// What `open_audio` opened.
+pub(super) struct Opened {
+    pub(super) source: Box<dyn super::Source>,
+    pub(super) sink: Box<dyn super::Sink>,
+    pub(super) aec: Option<aec::Aec>,
+    pub(super) echo: Echo,
+}
+
+/// The module, the last lock read and the recorder, in that order. A Stop (`ctl.cancel`) is looked at after every wait and right before the
+/// recorder is spawned: if it was pressed the module is unloaded, nothing is spawned and the start is `Stopped`.
+pub(super) async fn open_audio(ctl: &Control, programs: kagent_core::platform::audio::Programs, echo_cancel: &bool, mic: &str, speaker: &str, locked: &bridge::Locked) -> Result<Opened, StartError> {
+    let stopped = || ctl.cancel.is_cancelled();
+    if stopped() {
+        return Err(StartError::Stopped);
+    }
+    // The module, if it can be had: the capture and the playback then go through its nodes.
+    let (aec, echo) = aec::begin(programs.pactl.as_deref(), *echo_cancel, mic, speaker).await;
+    let targets = if aec.is_some() { Targets { mic: kagent_core::platform::audio::AEC_SOURCE.into(), speaker: kagent_core::platform::audio::AEC_SINK.into() } } else { Targets { mic: mic.into(), speaker: speaker.into() } };
+    // Once more right before the microphone opens: the module took a moment.
+    let verdict = if stopped() { Err(StartError::Stopped) } else { unlocked(locked).await };
+    let verdict = verdict.and_then(|()| if stopped() { Err(StartError::Stopped) } else { Ok(()) });
+    if let Err(e) = verdict {
+        if let Some(a) = aec {
+            a.unload().await;
+        }
+        return Err(e);
+    }
+    match (PwIo { programs }).open(&targets).await {
+        Ok((source, sink)) => Ok(Opened { source, sink, aec, echo }),
+        Err(e) => {
+            if let Some(a) = aec {
+                a.unload().await;
+            }
+            Err(StartError::Programs(e))
+        }
     }
 }
 
@@ -222,25 +271,9 @@ pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<Strin
     }
     check_unlocked().await?;
     let programs = pw::locate().map_err(StartError::Programs)?;
-    // The module, if it can be had: the capture and the playback then go through its nodes.
-    let (aec, echo) = aec::begin(programs.pactl.as_deref(), cfg.echo_cancel, &cfg.mic_device, &cfg.speaker_device).await;
-    let targets = if aec.is_some() { Targets { mic: kagent_core::platform::audio::AEC_SOURCE.into(), speaker: kagent_core::platform::audio::AEC_SINK.into() } } else { Targets { mic: cfg.mic_device.clone(), speaker: cfg.speaker_device.clone() } };
-    // Once more right before the microphone opens: the module took a moment.
-    if let Err(e) = check_unlocked().await {
-        if let Some(a) = aec {
-            a.unload().await;
-        }
-        return Err(e);
-    }
-    let (source, sink) = match (PwIo { programs }).open(&targets).await {
-        Ok(io) => io,
-        Err(e) => {
-            if let Some(a) = aec {
-                a.unload().await;
-            }
-            return Err(StartError::Programs(e));
-        }
-    };
+    let locked: bridge::Locked = Arc::new(|| Box::pin(super::lock::audio_locked()));
+    let opened = open_audio(&ctl, programs, &cfg.echo_cancel, &cfg.mic_device, &cfg.speaker_device, &locked).await?;
+    let (source, sink, aec, echo) = (opened.source, opened.sink, opened.aec, opened.echo);
     let id = match session {
         Some(s) => s,
         None => st.agent.store().create_with("Voice session", kagent_core::session::SessionOrigin::Voice, None).await.map_err(|e| StartError::Programs(format!("could not make the conversation: {e}")))?.id,
@@ -254,7 +287,6 @@ pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<Strin
         let _ = events.send(AgentEvent::VoiceFrame { session_id: sid.clone(), frame });
     });
     let (out_tx, out_rx) = mpsc::unbounded_channel::<Value>();
-    let locked: bridge::Locked = Arc::new(|| Box::pin(super::lock::audio_locked()));
     let b = bridge::start(source, sink, out_rx, publish.clone(), ctl.clone(), Opts { half_duplex: matches!(echo, Echo::HalfDuplex { .. }), locked, lock_every: bridge::LOCK_EVERY });
     tokio::spawn(super::notice::listening(st.clone(), id.clone()));
     let st2 = st.clone();

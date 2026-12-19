@@ -16,7 +16,16 @@ const STOP: &str = "stop";
 
 /// The notification with its Stop action (`notify-send -A`, `--wait`: it prints the action's name when one is pressed).
 pub fn listening_argv() -> Vec<String> {
-    ["notify-send", "-a", "KAgent", "--urgency", "normal", "-A", "stop=Stop", "--wait", "--", "KAgent is listening", "The microphone is on and no window is shown. Press Stop, or use the tray, to end it."].map(String::from).to_vec()
+    ["notify-send", "-a", "KAgent", "--urgency", "normal", "-A", "stop=Stop", "--expire-time", "0", "--wait", "--", "KAgent is listening", "The microphone is on and no window is shown. Press Stop, or use the tray, to end it."].map(String::from).to_vec()
+}
+
+/// A notification that ended without the owner pressing Stop (it expired on its own, or he closed it) is shown again, but not sooner than
+/// this: the next attempt, never a flood.
+pub const RESHOW_AFTER: Duration = Duration::from_secs(30);
+
+/// Whether a notification that ended at `ended` may be shown again at `now` (pure).
+pub fn reshow_due(ended: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    ended.is_none_or(|t| now.duration_since(t) >= RESHOW_AFTER)
 }
 
 /// What `notify-send --wait` printed: the Stop action was pressed.
@@ -61,15 +70,22 @@ fn show() -> Result<tokio::process::Child, String> {
 pub async fn listening(st: Arc<AppState>, session: String) {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut shown: Option<tokio::process::Child> = None;
-    let (mut told, mut dismissed) = (false, false);
+    let mut ended: Option<std::time::Instant> = None;
+    let (mut told, mut was_on) = (false, st.notifier.desktop_on());
     loop {
         tick.tick().await;
         if !st.voice_audio.running() {
             break;
         }
+        let on = st.notifier.desktop_on();
+        if on != was_on {
+            // Notifications switched on or off during the session: used from now on, and the sentence is said again when they go off.
+            was_on = on;
+            told = false;
+        }
         let visible = window_visible(&st).await;
-        if !should_show(st.notifier.desktop_on(), visible) {
-            if !st.notifier.desktop_on() && !told {
+        if !should_show(on, visible) {
+            if !on && !told {
                 told = true;
                 tracing::warn!("voice audio: desktop notifications are off, no notification of the open microphone");
                 say(&st, &session, NONE_SHOWN);
@@ -78,11 +94,11 @@ pub async fn listening(st: Arc<AppState>, session: String) {
                 if let Some(mut c) = shown.take() {
                     let _ = c.kill().await;
                 }
-                dismissed = false;
+                ended = None;
             }
             continue;
         }
-        if shown.is_none() && !dismissed && !told {
+        if shown.is_none() && !told && reshow_due(ended, std::time::Instant::now()) {
             match show() {
                 Ok(c) => shown = Some(c),
                 Err(why) => {
@@ -92,7 +108,7 @@ pub async fn listening(st: Arc<AppState>, session: String) {
                 }
             }
         }
-        // Closed or answered by the owner: Stop ends the session, anything else dismisses it for now.
+        // Answered or gone: Stop ends the session; anything else (it expired, he closed it) is shown again at the next attempt.
         if let Some(c) = shown.as_mut() {
             if matches!(c.try_wait(), Ok(Some(_))) {
                 let mut said = String::new();
@@ -103,7 +119,7 @@ pub async fn listening(st: Arc<AppState>, session: String) {
                     st.voice_audio.stop();
                 }
                 shown = None;
-                dismissed = true;
+                ended = Some(std::time::Instant::now());
             }
         }
     }
@@ -130,6 +146,17 @@ mod tests {
         assert!(a.windows(2).any(|w| w == ["-A", "stop=Stop"]) && a.contains(&"--wait".to_string()));
         let sep = a.iter().position(|x| x == "--").unwrap();
         assert_eq!(a[sep + 1], "KAgent is listening", "the text follows `--`: never an option");
+    }
+
+    /// S5 of the second review: the notification does not expire by itself, and one that ended without Stop comes back, not at once.
+    #[test]
+    fn the_notification_stays_until_the_owner_acts_and_comes_back_after_it_went() {
+        let a = listening_argv();
+        assert!(a.windows(2).any(|w| w == ["--expire-time", "0"]), "{a:?}");
+        let now = std::time::Instant::now();
+        assert!(reshow_due(None, now), "never shown: shown");
+        assert!(!reshow_due(Some(now), now), "it just went: not a flood");
+        assert!(reshow_due(Some(now), now + RESHOW_AFTER), "an expired or closed one is shown again at the next attempt");
     }
 
     #[test]

@@ -80,3 +80,61 @@ fn a_second_daemon_runs_no_daemon_audio_except_with_a_tests_fake_programs() {
     assert!(!allowed_here(true, false), "a second daemon (another KAGENT_HOME) would break the first one's session");
     assert!(allowed_here(true, true), "a test's daemon with fake programs touches nobody's audio");
 }
+
+fn start_rig() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    write_program(d.path().join("pw-record"), "#!/bin/sh\nd=$(dirname \"$0\")\necho $$ > \"$d/record.pid\"\nexec sleep 30\n");
+    write_program(d.path().join("pw-play"), "#!/bin/sh\nexec cat > /dev/null\n");
+    write_program(d.path().join("pactl"), "#!/bin/sh\nd=$(dirname \"$0\")\necho \"$*\" >> \"$d/pactl.log\"\ncase \"$1\" in\n  load-module) sleep 1; echo 42 ;;\n  list) cat \"$d/$2-$3.txt\" 2>/dev/null ;;\nesac\n");
+    std::fs::write(d.path().join("short-sources.txt"), "7\tkagent_aec_source\tPipeWire\ts16le\tRUNNING\n").unwrap();
+    std::fs::write(d.path().join("short-sinks.txt"), "8\tkagent_aec_sink\tPipeWire\ts16le\tRUNNING\n").unwrap();
+    d
+}
+
+fn unlocked() -> bridge::Locked {
+    std::sync::Arc::new(|| Box::pin(async { Some(false) }))
+}
+
+/// S4 of the second review: a Stop while the module loads (or after it) aborts the start: no recorder is ever spawned, the module is
+/// unloaded. The control run without a Stop spawns it.
+#[tokio::test]
+async fn a_stop_during_the_start_means_no_recorder_is_ever_spawned() {
+    use super::session::open_audio;
+    let programs = |d: &std::path::Path| kagent_core::platform::audio::find(Some(d)).unwrap();
+    // Control: no Stop, the recorder starts.
+    let d = start_rig();
+    let ctl = Control::default();
+    let opened = open_audio(&ctl, programs(d.path()), &true, "", "", &unlocked()).await.ok().expect("a start nobody stopped opens");
+    for _ in 0..100 {
+        if d.path().join("record.pid").exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(d.path().join("record.pid").exists(), "the control run spawned the recorder");
+    let (mut source, mut sink) = (opened.source, opened.sink);
+    source.close().await;
+    sink.close().await;
+    if let Some(a) = opened.aec {
+        a.unload().await;
+    }
+    // Stop while `pactl load-module` runs (it takes a second).
+    let d = start_rig();
+    let ctl = Control::default();
+    let cancel = ctl.cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        cancel.cancel();
+    });
+    let r = open_audio(&ctl, programs(d.path()), &true, "", "", &unlocked()).await;
+    assert_eq!(r.err(), Some(StartError::Stopped));
+    assert!(!d.path().join("record.pid").exists(), "no recorder was spawned after the Stop");
+    let log = std::fs::read_to_string(d.path().join("pactl.log")).unwrap();
+    assert!(log.lines().any(|l| l == "unload-module 42"), "the module was unloaded: {log}");
+    // Stop before anything: not even the module is loaded.
+    let d = start_rig();
+    let ctl = Control::default();
+    ctl.cancel.cancel();
+    assert_eq!(open_audio(&ctl, programs(d.path()), &true, "", "", &unlocked()).await.err(), Some(StartError::Stopped));
+    assert!(!d.path().join("pactl.log").exists() && !d.path().join("record.pid").exists());
+}

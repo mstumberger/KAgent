@@ -49,22 +49,41 @@ pub(super) fn find(root: &Path, own_pid: u32) -> Vec<u32> {
     out
 }
 
-/// End each by its id (TERM; the programs end at once).
-pub(super) async fn end(pids: &[u32]) {
-    let kill = match kagent_core::platform::trusted::find("kill") {
-        kagent_core::platform::trusted::Found::Trusted(p) => p,
-        _ => return,
-    };
-    for pid in pids {
-        let _ = kagent_core::footprint::tokio_command(&kill).args(["-TERM", &pid.to_string()]).stdin(std::process::Stdio::null()).status().await;
+/// The folder the scan reads: `/proc`. A debug build never reads the real one (a test daemon touches nothing real): the folder `proc` in the
+/// seam folder of the fake programs stands in, and without a seam there is none.
+pub(super) fn proc_root() -> Option<std::path::PathBuf> {
+    if cfg!(debug_assertions) {
+        crate::seams::seam(super::pw::SEAM).map(|d| Path::new(&d).join("proc"))
+    } else {
+        Some(Path::new("/proc").to_path_buf())
     }
 }
 
-/// At the daemon's start: end what an earlier daemon left. Returns the ids.
+/// End each by its id (TERM; the programs end at once) with `kill`; the ids that were signalled. Without a `kill`, none.
+pub(super) async fn end_with(kill: Option<&Path>, pids: &[u32]) -> Vec<u32> {
+    let Some(kill) = kill else { return Vec::new() };
+    let mut done = Vec::new();
+    for pid in pids {
+        let status = kagent_core::footprint::tokio_command(kill).args(["-TERM", &pid.to_string()]).stdin(std::process::Stdio::null()).status().await;
+        if status.is_ok_and(|s| s.success()) {
+            done.push(*pid);
+        }
+    }
+    done
+}
+
+/// At the daemon's start: end what an earlier daemon left. Returns the ids that were ended.
 pub(super) async fn sweep() -> Vec<u32> {
-    let found = find(Path::new("/proc"), std::process::id());
-    end(&found).await;
-    found
+    let Some(root) = proc_root() else { return Vec::new() };
+    let found = find(&root, std::process::id());
+    if found.is_empty() {
+        return found;
+    }
+    let kill = match kagent_core::platform::trusted::find("kill") {
+        kagent_core::platform::trusted::Found::Trusted(p) => Some(p),
+        _ => None,
+    };
+    end_with(kill.as_deref(), &found).await
 }
 
 #[cfg(test)]
@@ -93,6 +112,23 @@ mod tests {
         proc(d.path(), 70, 1, "bash", &["bash"]);
         proc(d.path(), 106, 1, "pw-record", &["pw-record", "-P", tag, "-"]);
         assert_eq!(find(d.path(), 106), vec![100, 101, 105], "tagged, parent not a kagentd; not mine, not another program, not an untagged recorder");
+    }
+
+    /// S10 of the second review: the sweep reports the processes it signalled, none without a `kill`, and a debug build reads no real /proc.
+    #[tokio::test]
+    async fn the_sweep_reports_only_what_it_signalled_and_a_debug_build_reads_no_real_proc() {
+        let d = tempfile::tempdir().unwrap();
+        kagent_core::testkit::write_program(d.path().join("kill"), "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/kill.log\"\n[ \"$2\" != 101 ]\n");
+        assert_eq!(end_with(None, &[100, 101]).await, Vec::<u32>::new(), "no kill: nothing ended, nothing said");
+        let done = end_with(Some(&d.path().join("kill")), &[100, 101]).await;
+        assert_eq!(done, vec![100], "101 was not signalled (kill failed)");
+        assert_eq!(std::fs::read_to_string(d.path().join("kill.log")).unwrap().lines().collect::<Vec<_>>(), ["-TERM 100", "-TERM 101"]);
+        let _g = crate::seams::test_guard();
+        std::env::remove_var(super::super::pw::SEAM);
+        assert_eq!(proc_root(), None, "a debug build without the seam reads no /proc");
+        std::env::set_var(super::super::pw::SEAM, d.path());
+        assert_eq!(proc_root(), Some(d.path().join("proc")), "the seam folder stands in");
+        std::env::remove_var(super::super::pw::SEAM);
     }
 
     #[test]
