@@ -287,14 +287,12 @@ impl Lexer<'_> {
         let w = self.word();
         w.text.push_str("<(...)");
         w.expand = true;
-        // What it runs is a command of the line too (`safety::programs`).
         w.subs.extend(body);
     }
 
     fn redirect(&mut self, ch: char) {
-        // An fd number is a redirect's only when it is the whole word before it (`2>`), and so is a named fd (`{fd}>`, bash's
-        // variable form): it is never the program of the command (security review 1 of #309).
-        if self.cur.as_ref().is_some_and(|w| !w.quoted && !w.expand && (fd_number(&w.text) || fd_name(&w.text))) {
+        // An fd number (`2>`) or a named fd (`{fd}>`) is the redirect's when it is the whole word before it, never a program.
+        if self.cur.as_ref().is_some_and(|w| !w.quoted && !w.expand && (super::lex_fd::fd_number(&w.text) || super::lex_fd::fd_name(&w.text))) {
             self.cur = None;
         } else {
             self.flush();
@@ -399,15 +397,3 @@ fn close_paren(c: &[char], start: usize) -> Option<usize> {
     }
     None
 }
-
-/// `2` in `2>`.
-fn fd_number(t: &str) -> bool {
-    !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())
-}
-
-/// `{fd}` in `{fd}>`: a variable name in braces.
-fn fd_name(t: &str) -> bool {
-    let Some(name) = t.strip_prefix('{').and_then(|r| r.strip_suffix('}')) else { return false };
-    name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-

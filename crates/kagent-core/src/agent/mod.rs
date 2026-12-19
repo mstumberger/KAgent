@@ -147,8 +147,7 @@ pub struct Agent {
     pub(crate) folders: folders::Folders,
     /// Calls whose card only a click answers (`root_calls.rs`, network-guard.md section 13.5).
     click_only: Mutex<std::collections::HashSet<String>>,
-    /// Words after silent rounds and no fourth identical call, per turn (`conduct.rs`, agent-loop.md section I).
-    pub(crate) conduct: conduct::ConductState,
+    pub(crate) conduct: conduct::ConductState, // agent-loop.md section I, `attended.rs`
 }
 
 impl Agent {
@@ -194,22 +193,6 @@ impl Agent {
             folders: Default::default(),
             conduct: Default::default(),
         })
-    }
-
-    /// Where `settings.compaction` and the fast model are read before each request. Unset: the defaults, no fast model.
-    pub fn set_compaction_source(&self, source: CompactionSource) {
-        *self.compaction.lock().unwrap() = Some(source);
-    }
-
-    pub(crate) fn compaction_config(&self) -> crate::compact::CompactionConfig {
-        let source = self.compaction.lock().unwrap().clone();
-        source.map_or_else(Default::default, |read| read())
-    }
-
-    /// `compaction_config` for a request to `model_ref`: a model with a price has the paid line (compaction.md section 1).
-    pub(crate) fn compaction_for(&self, model_ref: &str) -> crate::compact::CompactionConfig {
-        let paid = self.spend_source().is_some_and(|s| s.paid(model_ref));
-        self.compaction_config().for_model(paid)
     }
 
     pub fn tools(&self) -> &Arc<ToolRegistry> {
@@ -373,9 +356,7 @@ impl Agent {
         let mut pause = paused::TurnPause::begin(state, &input);
         // "Continue" after the request limit: the go-on note, stored by this turn at its first request (context.md section 5).
         let mut go_on = input.after_limit.then(limit::continue_note);
-        // A new turn of the owner with a task file: the file first, then his message, read last (agent-loop.md I.2).
-        self.mark_place(session_id, input.via);
-        let task_given = !input.resume && self.task_note_before(session_id, state, &input.text, input.via).await?;
+        let task_given = self.turn_opening(session_id, state, &input).await?;
         // A retry goes on from the stored history: the owner's message is already there.
         if !input.resume {
             let images = self.describe_for_brain(session_id, &config.model_ref, input.images, cancel).await?;

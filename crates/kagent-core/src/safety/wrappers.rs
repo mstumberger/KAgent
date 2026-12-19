@@ -132,12 +132,9 @@ pub(super) fn env_split(words: &[Word]) -> Option<String> {
         }
         let body = if t == "-S" || t == "--split-string" {
             rest.get(i + 1).map(|b| (b.text.clone(), i + 2))
-        } else if let Some(b) = t.strip_prefix("--split-string=") {
-            Some((b.to_string(), i + 1))
-        } else if let Some(b) = t.strip_prefix("-S").filter(|b| !b.is_empty() && !t.starts_with("--")) {
-            Some((b.to_string(), i + 1))
         } else {
-            None
+            // `--split-string=BODY` or `-SBODY`: the body is in the same word.
+            t.strip_prefix("--split-string=").or_else(|| t.strip_prefix("-S").filter(|b| !b.is_empty())).map(|b| (b.to_string(), i + 1))
         };
         if let Some((mut body, next)) = body {
             for w in rest.get(next..).unwrap_or(&[]) {

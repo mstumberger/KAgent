@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::shell::Shell;
 use crate::permission::{AllowRule, Decision, Origin, PermissionEngine, PermissionMode, ToolOverride};
-use crate::tool::Tool;
+use crate::tool::{Tool, ToolContext};
 
 fn asks(cmd: &str, reason_has: &str) {
     let a = Shell::new().assess(&json!({"command": cmd}));
@@ -112,4 +112,16 @@ fn an_install_typed_into_a_terminal_asks_in_full() {
     }
     let a = t.assess(&json!({"action": "send", "target": "1", "text": "ls -la"}));
     assert!(!a.full_asks, "{a:?}");
+}
+
+/// Second security review, 2: an input program through the shell is refused before the card and when it runs; `input` is the way.
+#[tokio::test]
+async fn an_input_program_is_refused_before_the_card_and_when_it_runs() {
+    let t = Shell::new();
+    let ctx = ToolContext::standalone(std::time::Duration::from_secs(5), 16_000);
+    let input = json!({"command": "xdotool search --name KAgent windowactivate --sync key Return"});
+    assert_eq!(t.precheck(&input, &ctx).await.as_deref(), Some(crate::safety::desk_input::REFUSED));
+    let out = t.call(input, ctx.clone()).await.unwrap();
+    assert!(out.is_error && out.content == crate::safety::desk_input::REFUSED, "{}", out.content);
+    assert_eq!(t.precheck(&json!({"command": "xdotool getactivewindow getwindowname"}), &ctx).await, None);
 }

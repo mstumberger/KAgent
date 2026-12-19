@@ -136,7 +136,8 @@ message are text only.
 - Never forwarded nor asked on Telegram at all: an install or a search of the whole disk (`tools.md` section 5: a shell line,
   or text typed into a terminal), the cards that ask every time; the owner answers them on the desktop or by voice. Such a card
   of a call the owner's Telegram message caused is announced in one line like a root action (security review 1 of #309,
-  `bots/cards.rs` `every_time`).
+  `bots/cards.rs` `every_time`). The other card that asks every time, a coder run of `coders.md` section 7.3, is answered here like
+  a plain card.
 - **A call the owner's Telegram message caused** (a turn that the bot started or steered, still running) asks on
   Telegram at once, whatever `forwardApprovals` says, like the spoken confirmation does (voice-control.md section 4):
   the message says what will happen (the summary and the reason), and has Confirm and Cancel for a destructive call,

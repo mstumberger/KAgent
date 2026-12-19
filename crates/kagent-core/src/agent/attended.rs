@@ -28,6 +28,13 @@ pub fn without_action(mut spec: ToolSpec, action: &str) -> ToolSpec {
 }
 
 impl Agent {
+    /// A turn starts: where it came from is kept, and a new turn of the owner with a task file gets the file first, then his message,
+    /// read last (agent-loop.md I.2). Whether the task note was given.
+    pub(crate) async fn turn_opening(&self, session_id: &str, state: &super::state::SessionState, input: &super::state::TurnInput) -> anyhow::Result<bool> {
+        self.mark_place(session_id, input.via);
+        Ok(!input.resume && self.task_note_before(session_id, state, &input.text, input.via).await?)
+    }
+
     /// A turn of `session_id` starts with an input that came `via`.
     pub(crate) fn mark_place(&self, session_id: &str, via: Via) {
         let mut remote = self.conduct.places.0.lock().unwrap();

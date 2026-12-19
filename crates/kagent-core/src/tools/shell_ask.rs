@@ -2,6 +2,16 @@
 //! a search of the whole disk (`safety::wide_search`). The shell tool and text typed into a terminal (`terminal` send) use the same
 //! check, so the terminal is not a way round it (security review 1 of #309).
 
+/// The shell's assessment `a` of `command` run in `cwd`: an install or a whole-disk search (the working folder counts) asks in every
+/// mode, `full` included, before any allow-list entry or remembered rule. A root line already asks every time with its own reason.
+pub fn apply(a: &mut crate::tool::CallAssessment, command: &str, cwd: Option<&str>) {
+    if !a.privileged {
+        if let Some(why) = asks_every_time(command, shell_cwd(cwd).as_deref()) {
+            ask_every_time(a, why);
+        }
+    }
+}
+
 /// The card's reason when `command`, run in `cwd`, installs software or searches the whole disk; `None` otherwise.
 pub fn asks_every_time(command: &str, cwd: Option<&str>) -> Option<String> {
     crate::platform::installs::install_reason(command).or_else(|| crate::safety::wide_search::reason_in(command, cwd))

@@ -509,16 +509,7 @@ impl Agent {
             privileged: assessment.privileged,
             destructive: assessment.destructive,
             // A hook that asks is asked every time, and so is an outside agent's call: there is nothing to remember.
-            can_remember: !assessment.always_ask
-                && !assessment.full_asks
-                && !assessment.privileged
-                && !assessment.destructive
-                && !assessment.root_action
-                && hook_ask.is_none()
-                && rule_ask.is_none()
-                && origin != Origin::Agent
-                && origin != Origin::Telegram
-                && super::listed::shell_rememberable(call),
+            can_remember: super::root_calls::rememberable(call, assessment, hook_ask.is_some() || rule_ask.is_some(), origin),
             rule_key: assessment.rule_key.clone(),
             preview,
             agent: caller.as_ref().map(|c| crate::permission::AgentAsk { name: c.name.clone(), reason: c.reason.clone(), token_id: String::new(), proposal_id: String::new() }),

@@ -59,7 +59,10 @@ first three are done first.
   reason on the card, and are never allow-listable (classes J and K); after 8 silent rounds (`silentRounds`, Settings -> Tools ->
   Limits) the daemon asks for one or two sentences; a new message of the owner is read after the task note and outranks the goal (a
   short note when the copy carried names an older request); the `owner` note comes last; a fourth identical call with the same kind
-  of result in a turn is not run (`agent/conduct.rs`; `specs/agent-loop.md` section I, `specs/tools.md` section 5).
+  of result in a turn is not run (`agent/conduct.rs`; `specs/agent-loop.md` section I, `specs/tools.md` section 5). Built after
+  security review 1: installs next to a confined change, behind wrappers, options or substitutions, typed into a terminal, never from
+  Telegram; the fourth call keyed on the exact call and output; daemon words marked in tool results; `ui voice_start` asks every
+  time, only where the owner is (`voice-control.md` section 4.1).
   Not verified: a real weak model (nemotron over NVIDIA) on the same task; a card for an install on the real page; the parse is a
   guard, not a sandbox (`eval`, a variable as the program, or a script that installs are not seen).
 - [ ] D4 Interface elements with positions (a measurement first): how many buttons and fields of the owner's programs the accessibility tree names; decided after the numbers.

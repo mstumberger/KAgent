@@ -4,6 +4,7 @@
 //! each rebooted the PC without asking. The daemon enforces this; the model cannot skip it.
 
 mod lex;
+mod lex_fd;
 mod programs;
 mod root;
 mod scan;

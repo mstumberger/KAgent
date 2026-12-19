@@ -9,13 +9,16 @@ use kagent_core::tool::{CallAssessment, ToolOutput};
 /// The reason on its card.
 pub const REASON: &str = "turns the microphone on: asks every time, only where you are";
 
-/// `voice_start` asks every time and only where the owner is.
-pub fn assess(a: &mut CallAssessment) {
-    a.full_asks = true;
-    a.owner_only = true;
-    a.needs_approval = true;
-    a.read_only = false;
-    a.ask_reason = Some(REASON.into());
+/// The assessment of `action`: `voice_start` asks every time and only where the owner is; the others as they are.
+pub fn assess(action: &str, mut a: CallAssessment) -> CallAssessment {
+    if action == "voice_start" {
+        a.full_asks = true;
+        a.owner_only = true;
+        a.needs_approval = true;
+        a.read_only = false;
+        a.ask_reason = Some(REASON.into());
+    }
+    a
 }
 
 /// Send `voice_start` to the open pages, if any: the answer says how many.

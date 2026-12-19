@@ -191,13 +191,8 @@ impl Tool for Shell {
             a.read_only = false;
             a.risk = Risk::High;
         }
-        // An install, or a search of the whole disk (the working folder counts), asks in every mode, `full` included, before any
-        // allow-list entry or remembered rule (tools.md section 5, #309). A root line already asks every time with its own reason.
-        if !a.privileged {
-            if let Some(why) = super::shell_ask::asks_every_time(command, super::shell_ask::shell_cwd(cwd).as_deref()) {
-                super::shell_ask::ask_every_time(&mut a, why);
-            }
-        }
+        // An install or a search of the whole disk asks in every mode (tools.md section 5, #309).
+        super::shell_ask::apply(&mut a, command, cwd);
         a
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -454,17 +449,5 @@ mod tests {
         assert!(out.is_error && out.content == crate::safety::worklog::REFUSED, "{}", out.content);
         assert_eq!(t.precheck(&json!({"command": "acli jira workitem worklog add --key KA-1"}), &ctx).await.as_deref(), Some(crate::safety::worklog::REFUSED));
         assert_eq!(t.precheck(&json!({"command": "ls -la"}), &ctx).await, None);
-    }
-
-    /// Second security review, 2: an input program through the shell is refused before the card and when it runs; `input` is the way.
-    #[tokio::test]
-    async fn an_input_program_is_refused_before_the_card_and_when_it_runs() {
-        let t = Shell::new();
-        let ctx = ToolContext::standalone(std::time::Duration::from_secs(5), 16_000);
-        let input = json!({"command": "xdotool search --name KAgent windowactivate --sync key Return"});
-        assert_eq!(t.precheck(&input, &ctx).await.as_deref(), Some(crate::safety::desk_input::REFUSED));
-        let out = t.call(input, ctx.clone()).await.unwrap();
-        assert!(out.is_error && out.content == crate::safety::desk_input::REFUSED, "{}", out.content);
-        assert_eq!(t.precheck(&json!({"command": "xdotool getactivewindow getwindowname"}), &ctx).await, None);
     }
 }

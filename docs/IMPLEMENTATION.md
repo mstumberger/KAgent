@@ -4523,6 +4523,17 @@ compile there: their types did not exist).
   as an argument (`2>&1` was read as the package "1"); an operator ends a target, so odd text hides no program. The same-call rule
   exempts polling tools and live voice, and a file edit clears it.
 - **Not verified**: a real weak model; the card on the real page; pipeline voice and Telegram with the new notes (unit tests only).
+- **Security review 1** (same day): a confined `rm` chained to an install took the full-control step with no card; `full_asks` is
+  now checked before the destructive check and that step never takes it, and its card offers no Always. More forms are seen: an
+  option before the verb, `$(...)` in an argument, wrappers (`systemd-run`, `flock`, `script -c`, `env -S`, `find -exec`, `coproc`,
+  ...), `{fd}>`, more managers (any `pip install`, `cargo`, `go`, `gem`, `uv`, `rpm`, `pkcon`, ...), the working folder and lexical
+  paths for whole-disk searches; text typed into a terminal is checked the same way; such a card never goes to Telegram. The
+  fourth-call rule keys on the exact call (only a `timeout` duration is generalised) and the same output; a change that worked clears
+  it. Tool results have the daemon's own words marked as quoted data. The hint reads the parsed `timeout` and the exit code only
+  (the owner's `|| echo "exit: $?"` form gets no hint now; the fourth-call rule covers its loop). `ui voice_start` (the microphone)
+  asks every time, only where the owner is, and is not offered to Telegram, tasks, subagents or outside agents; an install asked in
+  a live call is said in KAgent's words. Still not caught: `eval`, a variable as the program, a script file, text built at run time,
+  an installer run by another program.
 
 ## F. Progress
 
