@@ -921,6 +921,10 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    description and done-when only, secrets taken out; an update needs the digest of both sides the owner saw; a refresh changes nothing;
    MCP and acli say they cannot write; no backend deletes or transitions an issue. Web (`scripts/test-tickets-jira-web.py`): the
    confirmation shows exactly what is sent, Confirm waits for the daemon's flag, the difference of Update, hostile text from Jira is inert.
+   After the security review: a change of the ticket while a confirmation is open closes it and nothing is sent (the daemon refuses the
+   old digest too); Server gets the description in a `{noformat}` block it cannot close; hidden characters are taken out and counted; the
+   label lookup is of the project; an update of an issue that is not the ticket's own is 409 `not_ours`; the mirror's writes are private
+   to `tickets::jira` by structure.
 10. The owner, with a real Jira Cloud site and REST: mirror one ticket, look at the issue in Jira (summary, description, label), update it,
    refresh it. Not done by a builder (no real account).
 

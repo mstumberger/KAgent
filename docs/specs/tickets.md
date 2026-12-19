@@ -397,7 +397,8 @@ A field `jira` of the ticket, left out while there is none (an old file reads un
 
 - `state`: `creating` (the marker written BEFORE the first request to Jira) or `mirrored` (the issue is known: `key` and `url`).
 - `label`: `kagent-<ticket key in lower case>-<8 random hex>`, made once with the marker and sent as the issue's label: the lookup of 16.4.
-- `site`: where it was made (`time-tracker.md` 13.4, the origin of the REST address); `url` is `<the address>/browse/<key>`, built from the
+- `site`: where it was made (`time-tracker.md` 13.4: the origin and the context path of the REST address, so a Server at `https://h/jira`
+  is not the one at `https://h/other`; no trailing slash, query or user); `url` is `<the address>/browse/<key>`, built from the
   setting and the key, never taken from an answer of Jira.
 - `sentDigest`: the digest of what was last sent (16.2.1).
 
@@ -412,8 +413,14 @@ Made by the daemon, shown to the owner as it is, and sent as it is (the preview 
 - **summary**: the ticket's title.
 - **description**: the ticket's description, then, when it has `doneWhen` lines, an empty line, `Done when:` and each line as `- <line>`.
   Nothing else: never the notes, the history, the links, the `context` (the piece of a conversation the daemon attached), a file's content
-  or anything of a conversation. Cloud gets the text as an Atlassian document of plain paragraphs (markdown is not converted); Server and
-  Data Center get the text.
+  or anything of a conversation. **Sent as plain text**, and the confirmation says so: Cloud gets an Atlassian document of plain paragraphs
+  of text nodes (no link, mention or media node; markdown is not converted). Server and Data Center render a description as wiki markup
+  (`[~user]` notifies, `!http://x/p.png!` loads an image, `[t|http://x]` links), so the text goes inside ONE `{noformat}` block; a
+  `{noformat` in the text (any case) gets a space after its brace (`{ noformat`) so it cannot close the block. The block is taken off
+  again when the issue is read (16.5). The summary is a plain field in Jira (never rendered as markup) and is sent as it is.
+- **Hidden characters are taken out** first, before the secrets and the digest, so what is sent is what is shown: zero-width spaces and
+  joiners, the marks and bidi controls (U+200B-200F, U+202A-202E, U+2060-2069, U+FEFF). The preview counts them (`hidden`) and the
+  confirmation says "N hidden characters removed". A secret split by one is still found.
 - **Secrets are taken out** of both before anything else: `kagent_core::secrets::scrub` (a marker with its value, a long key-like word
   becomes `[removed]`) and the daemon's token redactor (KAgent's API token). The preview says `removed: true` when something was taken
   out, and the owner sees the result: what he confirms is what is sent.
@@ -425,8 +432,8 @@ Made by the daemon, shown to the owner as it is, and sent as it is (the preview 
 
 | Route | Body | Answer |
 |---|---|---|
-| GET `/api/tickets/:key/jira` | | `{enabled, project, issueType, site, backend, canWrite, why?, preview: {summary, description, digest, removed}, jira}`; `jira` is the stored record or `null`. No request to Jira. 404 unknown key |
-| GET `/api/tickets/:key/jira/remote` | | Jira's issue now: `{key, summary, status, description, digest}` (the digest of summary and description as read, for 16.5). 403 `mirror_off`, 409 `not_mirrored`, 409 `site_changed`, the errors of a Jira read (`time-tracker.md` 12.6) |
+| GET `/api/tickets/:key/jira` | | `{enabled, project, issueType, site, backend, canWrite, why?, preview: {summary, description, digest, removed, hidden}, jira}`; `jira` is the stored record or `null`. No request to Jira. 404 unknown key |
+| GET `/api/tickets/:key/jira/remote` | | Jira's issue now: `{key, summary, status, description, digest, ours}` (the digest of summary and description as read, for 16.5; `ours`: 16.5). 403 `mirror_off`, 409 `not_mirrored`, 409 `site_changed`, the errors of a Jira read (`time-tracker.md` 12.6) |
 | POST `/api/tickets/:key/jira/create` | `{digest, site}` | the Ticket with `jira` |
 | POST `/api/tickets/:key/jira/update` | `{digest, site, remoteDigest}` | the Ticket |
 
@@ -445,8 +452,11 @@ failure answers and nothing is sent to Jira:
 7. `digest` equals the digest of the preview made now: else 409 `changed`.
 8. `update` only: Jira's summary and description are read now; their digest equals `remoteDigest` (the difference the owner read): else
    409 `remote_changed` "the issue changed in Jira since you looked; look again".
+9. `update` only: the issue is the ticket's own: it carries the record's label, its key and the record are of the configured project, and
+   its key is the record's: else 409 `not_ours` (a ticket file edited by hand to point at another issue, a label taken off in Jira, the
+   project setting changed). Nothing is written.
 
-Every success and failure after step 8 goes to the audit log (kind `change`, session `owner`): `{via: "owner window", action:
+Every success and failure after step 8, and a `not_ours`, goes to the audit log (kind `change`, session `owner`): `{via: "owner window", action:
 "jira_create"|"jira_update", ticket, issue?, site, result}`, never the summary or the description.
 
 ### 16.4 One issue per ticket, ever
@@ -456,7 +466,8 @@ A create, after the checks of 16.3:
 1. The marker: when the ticket has no `jira`, the daemon writes `{state: "creating", label, site, project, at}` to the ticket's file
    (atomic, under the store's lock) BEFORE any request. When a marker is already there (an earlier try that did not finish), its label is
    kept.
-2. The lookup: a search for `labels = "<label>"`. An issue found is the ticket's issue: nothing is created.
+2. The lookup: a search for `project = "<project>" AND labels = "<label>"`, and only a key of that project is taken (an issue of another
+   project with the label is never the ticket's). An issue found is the ticket's issue: nothing is created.
 3. Else the issue is created with that label. When the create fails in a way that may have written (no answer, a timeout, a 5xx, an
    answer that cannot be read), the lookup runs once more; found: it is taken.
 4. The record becomes `mirrored` with the key and the URL, and the history says so.
@@ -470,21 +481,25 @@ shows the key of the second and the label shows both in Jira. Not verified again
 
 - **Update in Jira** (a mirrored ticket): the pane reads `GET .../jira/remote`, shows Jira's summary and description beside the ones that
   will be sent, each part marked "same" or "changes" (the lines that differ are marked), and one **Confirm**. Confirm sends `{digest, site,
-  remoteDigest}`; the daemon pushes summary and description only (never the labels, the type, the status). Nothing else changes in Jira.
+  remoteDigest}`; the daemon checks the issue is the ticket's own (16.3 step 9) and pushes summary and description only (never the
+  labels, the type, the status). Nothing else changes in Jira.
 - **Refresh** reads `GET .../jira/remote` and SHOWS the issue's status and summary next to the ticket ("In Jira: In Progress, <summary>").
-  It never changes the ticket: no field, no note, no history line, no `ticketChanged`. Nothing is stored.
+  It never changes the ticket: no field, no note, no history line, no `ticketChanged`. Nothing is stored. When the issue is not the
+  ticket's own (`ours: false`) it says so: "KAgent will not update it".
 
 ### 16.6 The backends
 
 The trait `Backend` (`time-tracker.md` 12.1) gains three operations; the hub hands them out only inside a `Mirror` (like the `Logbook` of
-section 13.2), and only `tickets/jira/` calls the `Mirror` (a test reads the sources):
+section 13.2). **Only `tickets::jira` can get one, by structure**: `Hub::mirror` takes a `tickets::jira::Pass` whose field is private to
+that module tree, the work (`ops.rs`: `Env`, the requests, `MirrorError`, `Tickets::jira_*`) is `pub(super)` there and only its `http.rs`
+(the owner's four routes) is public. The source walks of the tests are a second line (method calls and receiver-less paths):
 
 | Operation | REST (Cloud `/rest/api/3`, Server `/rest/api/2`) | MCP | acli |
 |---|---|---|---|
-| `get_issue(key)` -> `{key, summary, status, description}` | GET `/issue/KEY?fields=summary,status,description` | `getJiraIssue` with `description` in the fields | `jira workitem view KEY --fields key,summary,status,description --json` |
+| `get_issue(key)` -> `{key, summary, status, description, labels}` | GET `/issue/KEY?fields=summary,status,description,labels` (Server: the `{noformat}` block of 16.2.1 taken off) | `getJiraIssue` with `description` and `labels` in the fields | `jira workitem view KEY --fields key,summary,status,description,labels --json` |
 | `create_issue({project, issueType, summary, description, label})` -> key | POST `/issue` `{"fields": {"project": {"key"}, "issuetype": {"name"}, "summary", "description", "labels": [label]}}`, answer `{id, key, self}` | `Unsupported` | `Unsupported` |
 | `update_issue(key, summary, description)` | PUT `/issue/KEY` `{"fields": {"summary", "description"}}`, answer 204 | `Unsupported` | `Unsupported` |
-| `find_label(label)` -> keys | the search of 12.2 with JQL `labels = "<label>"` | the search | the search |
+| `find_label(project, label)` -> key | the search of 12.2 with JQL `project = "<P>" AND labels = "<label>" ORDER BY key ASC`, keys of `<P>` only | the search | the search |
 
 The MCP server's and acli's names for creating and editing an issue are not in the repository and are not guessed: those two backends
 answer "this backend cannot: create or edit an issue (use REST)". Reading works on all three. Every request shape above is "from
@@ -498,7 +513,7 @@ a tool, a subagent, a task, a hook, the Telegram bot, voice or an agent token.
 ### 16.7 Text from Jira is data
 
 The summary, the status, the description and every error text from Jira are untrusted: cut (summary 300, status 60, description 4000
-characters), shown as text only (React text, never markdown, never HTML, never a link but the URL KAgent built itself), never put in a
+characters, at most 50 labels), shown as text only (React text, never markdown, never HTML, never a link but the URL KAgent built itself), never put in a
 prompt, a note or a tool result. An error never carries the credential, a header or a response body (`time-tracker.md` 12.1).
 
 ### 16.8 The pane
@@ -508,15 +523,23 @@ On the detail pane, a block **Jira** under the title:
 - Mirror off: "Mirroring to Jira is off: Settings -> Time tracker -> Mirror tickets to Jira." and no button.
 - No backend, or a backend that cannot write: its words, no button that writes.
 - Not mirrored: **Mirror to Jira**. It opens the confirmation: the target (site), the project, the type, the summary and the description
-  exactly as the daemon will send them (and "Secrets were taken out" when `removed`), **Confirm** and **Cancel**.
+  exactly as the daemon will send them (and "Secrets were taken out" when `removed`, "N hidden characters removed" when `hidden`, and
+  "Sent as plain text"), **Confirm** and **Cancel**.
 - Mirrored: the key as a link (the stored `url`, `rel="noopener noreferrer"`), **Update in Jira** (the difference, then Confirm) and
-  **Refresh** (the issue's status and summary as text).
+  **Refresh** (the issue's status and summary as text). The difference of Update compares the lines in order (the longest common run):
+  a line that only moved is a change.
 - A marker `creating` left from an earlier try: "A mirror did not finish: Confirm looks for its issue first" and the same confirmation.
 
 **The desktop guard covers Confirm**: the confirmation tells the daemon it is open (`POST /api/time/review/confirm {id, open}`, the
 same per-opener flag as the review, `time-tracker.md` 13.7.1) and Confirm is enabled only after the daemon took the word and for 110 s
 after its last answer; the word is said again every 60 s and taken back when it closes. While it is open the desktop tools refuse input
-they cannot place.
+they cannot place. Each confirmation, and each switch of its action, is a new word with its own id (the review's too).
+
+**What Confirm sends is what the confirmation showed when it opened**: the preview, the target, the project, the type and, for Update,
+Jira's side are kept when it opens, and Confirm sends their digests. When the ticket changes while it is open (a model's `tickets update`,
+another window, the owner's own edit) or a new preview differs, the confirmation closes: its Confirm is gone, its word is taken back,
+nothing is sent, and the pane says "The ticket changed while the confirmation was open: nothing was sent. Look at it again." The daemon
+refuses a stale digest as well (409 `changed`).
 
 ### 16.9 Tests
 
@@ -524,8 +547,14 @@ Rust (`tickets/jira/tests*.rs`, the fake Jira of `tracker/jira/fake*.rs`, no net
 protected, typos fail; the preview holds only the ticket's text, secrets taken out; a body with `jira` is 400; a double Confirm, two at once
 and a retry after a lost answer make one issue (the fake writes and loses the answer); the marker survives and its label is found; update
 needs the digest the owner saw and Jira's digest; refresh changes nothing; a hostile summary from the fake is cut and stays text; MCP and
-acli answer unsupported; no delete or transition call exists and the issue writes have one caller (a source walk). Through the real daemon
+acli answer unsupported; no delete or transition call exists and the issue writes have one caller (a source walk, and the structure of
+16.6 checked); Server gets the description in a `{noformat}` block it cannot close, Cloud text nodes only; hidden characters are taken out
+before the digest and counted; the label lookup is of the project; an update of an issue that is not the ticket's own (no label, another
+project, a file edited by hand, a changed project setting) is 409 `not_ours` and writes nothing; another context path is another site.
+Through the real daemon
 (`crates/kagentd/tests/mirror_route.rs`): no `Origin`, a foreign `Origin`, an agent token, a capture key and the setting off are refused and
-the fake Jira saw nothing; the owner's click makes one issue and a second click makes none. Web: `scripts/test-tickets-jira-web.py`
-(the block's states, the confirmation shows exactly what is sent, Confirm waits for the flag, the diff of Update, Refresh changes nothing,
-hostile text from Jira is inert, dark and light).
+the fake Jira saw nothing; an old digest after a change of the ticket is 409 `changed`; the owner's click makes one issue and a second
+click makes none. Web: `scripts/test-tickets-jira-web.py`
+(the block's states, the confirmation shows exactly what is sent, Confirm waits for the flag, a change of the ticket while it is open
+closes it and sends nothing, hidden characters and plain text are said, the diff of Update in order, Refresh changes nothing and says when
+the issue is not the ticket's, hostile text from Jira is inert, dark and light); `scripts/test-time-log-web.py` (a new id per action).

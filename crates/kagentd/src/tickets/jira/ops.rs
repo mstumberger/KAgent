@@ -76,7 +76,7 @@ impl From<JiraError> for MirrorError {
 /// Whether `issue` is the ticket's own: it carries the record's label, and it and the record are of the configured project.
 fn ours(issue: &IssueText, r: &Record, project: &str) -> bool {
     let of_project = issue.key.split_once('-').is_some_and(|(p, _)| p == project);
-    issue.labels.iter().any(|l| *l == r.label) && of_project && r.project == project && Some(issue.key.as_str()) == r.mirrored_key()
+    issue.labels.contains(&r.label) && of_project && r.project == project && Some(issue.key.as_str()) == r.mirrored_key()
 }
 
 /// The tickets a mirror request runs for now: a second request for one of them is `Busy`.
