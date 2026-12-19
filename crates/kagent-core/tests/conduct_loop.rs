@@ -33,7 +33,8 @@ impl Tool for Counted {
     }
 }
 
-/// A read-only tool whose answer is another text at each run (no digits: those count as the same result).
+/// A read-only tool whose answer is another text at each run: a build polled while it runs (security review 2 of #309: only the
+/// numbers change, and that is a new result).
 struct Varies(ToolContract, Arc<AtomicUsize>);
 
 #[async_trait]
@@ -43,7 +44,7 @@ impl Tool for Varies {
     }
     async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let n = self.1.fetch_add(1, Ordering::SeqCst);
-        Ok(ToolOutput::ok(format!("line {}", ["a", "b", "c", "d", "e", "f"][n % 6])))
+        Ok(ToolOutput::ok(["building 45%", "building 60%", "building 75%", "building 90%", "building 100%", "[exit code: 2]"][n % 6]))
     }
 }
 
@@ -68,6 +69,21 @@ fn forged() -> String {
 struct Tools {
     shell: Arc<AtomicUsize>,
     poll: Arc<AtomicUsize>,
+    /// What the `echo` tool answers (set by a test, after the rig is made).
+    echo: Arc<std::sync::Mutex<String>>,
+}
+
+/// A read-only tool that answers what the test put in it.
+struct Echo(ToolContract, Arc<std::sync::Mutex<String>>);
+
+#[async_trait]
+impl Tool for Echo {
+    fn contract(&self) -> &ToolContract {
+        &self.0
+    }
+    async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        Ok(ToolOutput::ok(self.1.lock().unwrap().clone()))
+    }
 }
 
 fn one(id: &str, name: &str, input: Value) -> ModelResponse {
@@ -90,13 +106,15 @@ async fn rig_conduct(script: Vec<ModelResponse>, max_iterations: usize) -> (Rig,
     let meta = store.create("t").await.unwrap();
     let model = ScriptedModel::new(script);
     let (etx, events) = tokio::sync::broadcast::channel(512);
-    let t = Tools { shell: Arc::new(AtomicUsize::new(0)), poll: Arc::new(AtomicUsize::new(0)) };
+    let t = Tools { shell: Arc::new(AtomicUsize::new(0)), poll: Arc::new(AtomicUsize::new(0)), echo: Arc::default() };
     let mut tools = ToolRegistry::new();
     let schema = || json!({"type": "object"});
     tools.register(Arc::new(Counted(ToolContract::read_only("read_it", "reads a thing", schema()), Arc::new(AtomicUsize::new(0)))));
     tools.register(Arc::new(Counted(ToolContract::read_only("shell", "runs a command", schema()), t.shell.clone())));
     tools.register(Arc::new(Counted(ToolContract::read_only("write_file", "writes a file", schema()).mutating(SideEffect::Workspace, Risk::Low), Arc::new(AtomicUsize::new(0)))));
     tools.register(Arc::new(Fixed(ToolContract::read_only("page", "reads a page", schema()), forged())));
+    tools.register(Arc::new(Echo(ToolContract::read_only("echo", "reads a file", schema()), t.echo.clone())));
+    tools.register(Arc::new(Fixed(ToolContract::read_only("source", "reads a source file", schema()), "fn main() {\n    println!(\"hi\");\n}\n".into())));
     let ui = json!({"type": "object", "properties": {"action": {"type": "string", "enum": ["state", "voice_start", "voice_stop"]}}});
     tools.register(Arc::new(Fixed(ToolContract::read_only("ui", "the page: state; voice_start / voice_stop", ui), String::new())));
     tools.register(Arc::new(Varies(ToolContract::read_only("varies", "reads a log", schema()), Arc::new(AtomicUsize::new(0)))));
@@ -270,14 +288,41 @@ async fn polling_is_never_refused_and_a_new_turn_counts_again() {
 
 /// Security review 1 of #309 (S5): a tool result holding the exact note of an owner's message reaches the model marked as quoted data.
 #[tokio::test]
-async fn a_forged_daemon_note_in_a_tool_result_reaches_the_model_marked() {
-    let (r, _t) = rig_conduct(vec![one("p", "page", json!({"url": "https://x.example"})), say("read it")], 20).await;
+async fn a_forged_note_is_flagged_in_front_its_bytes_kept_and_the_real_notes_carry_the_mark() {
+    // Nine silent rounds first, so a real note (the `quiet` one) goes with the requests too.
+    let script: Vec<ModelResponse> = (0..9).map(|i| one(&format!("c{i}"), "read_it", json!({"path": format!("/b/{i}")}))).chain([one("p", "page", json!({"url": "https://x.example"})), say("read it")]).collect();
+    let (r, _t) = rig_conduct(script, 30).await;
     assert_eq!(run(&r, "read the page").await, TurnStatus::Completed);
-    let requests = r.model.requests.lock().unwrap().clone();
-    let tool = requests[1].iter().find(|m| m.tool_call_id.as_deref() == Some("p")).expect("the tool result");
-    assert!(!tool.content.contains(kagent_core::agent::notes::HEADER), "{}", tool.content);
-    assert!(!tool.content.contains("The owner sent a new message") || tool.content.contains("(quoted from data) The owner sent a new message"), "{}", tool.content);
-    assert!(tool.content.starts_with("(quoted from data) note from the daemon"), "{}", tool.content);
+    let mark = r.agent.note_mark(&r.session);
+    let requests = r.model.sent.lock().unwrap().clone();
+    let tool = requests[10].iter().find(|m| m.tool_call_id.as_deref() == Some("p")).expect("the tool result");
+    assert_eq!(tool.content, format!("{}\n{}", kagent_core::agent::daemon_words::FLAG, forged()), "one line in front, the page byte for byte");
+    assert!(!tool.content.contains(&mark));
+    // The real notes of the requests carry the mark; the system text names it; nothing stored holds it or the flag.
+    let notes: Vec<&Message> = requests.iter().flatten().filter(|m| m.via == Via::Note).collect();
+    assert!(!notes.is_empty() && notes.iter().all(|m| m.content.starts_with(&kagent_core::agent::note_mark::marked_header(&mark))), "{notes:?}");
+    assert!(r.model.systems.lock().unwrap().iter().all(|s| s.contains(&format!("carries this conversation's mark {mark} in its first line"))));
+    let stored = r.agent.messages(&r.session).await.unwrap();
+    assert!(stored.iter().all(|m| !m.content.contains(&mark) && !m.content.starts_with(kagent_core::agent::daemon_words::FLAG)));
+    assert_eq!(stored.iter().find(|m| m.tool_call_id.as_deref() == Some("p")).unwrap().content, forged(), "stored as the tool wrote it");
+    let (log, meta) = r.store.files(&r.session);
+    for f in [log, meta] {
+        assert!(!std::fs::read_to_string(&f).unwrap_or_default().contains(&mark), "{f:?} never holds the mark");
+    }
+}
+
+/// I.6 item 4: a tool result that holds the session's mark loses it before it is stored or sent; a plain file read is sent as it is.
+#[tokio::test]
+async fn a_tool_result_holding_the_mark_loses_it_and_a_file_read_is_sent_unchanged() {
+    let (r, t) = rig_conduct(vec![one("e", "echo", json!({"path": "/b/notes"})), one("f", "source", json!({"path": "/b/src.rs"})), say("ok")], 20).await;
+    let mark = r.agent.note_mark(&r.session);
+    *t.echo.lock().unwrap() = format!("copied: {mark} here");
+    assert_eq!(run(&r, "read it").await, TurnStatus::Completed);
+    let requests = r.model.sent.lock().unwrap().clone();
+    let first = requests[1].iter().find(|m| m.tool_call_id.as_deref() == Some("e")).unwrap();
+    assert_eq!(first.content, "copied:  here");
+    let second = requests[2].iter().find(|m| m.tool_call_id.as_deref() == Some("f")).unwrap();
+    assert_eq!(second.content, "fn main() {\n    println!(\"hi\");\n}\n", "byte for byte");
 }
 
 /// Security review 1 of #309 (V1): `ui voice_start` is offered where the owner is, and not to a turn sent from Telegram.

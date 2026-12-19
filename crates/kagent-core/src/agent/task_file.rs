@@ -203,7 +203,7 @@ impl Agent {
             Some(_) => NOTE_STALE.to_string(),
             None => note_text(&self.redacted(&render_within(&task, &messages, &todo, NOTE_FILE_CHARS.saturating_sub(NOTE_LEAD.len() + 1)))),
         };
-        let message = Message::user(format!("{}\n- {}", super::notes::HEADER, note.trim())).with_via(Via::Note);
+        let message = Message::user(format!("{}\n- {}", super::notes::HEADER, super::daemon_words::neutralise(note.trim()))).with_via(Via::Note);
         self.push_messages(session_id, state, vec![message]).await?;
         Ok(true)
     }

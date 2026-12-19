@@ -75,18 +75,27 @@ pub fn shape(call: &ToolCall) -> Option<String> {
     Some(format!("{}\u{0}{input}", call.name))
 }
 
-/// A result as compared (I.3): its text with every run of digits as one `#` (a pid, a time, a count of seconds), hashed.
+/// The daemon's own time-out trailers, whose number is not new information (I.3): `timed out after N ms` (`calls.rs`) and
+/// `killed, after N s]` (a background task).
+const TRAILERS: [(&str, &str); 2] = [("timed out after ", " ms"), ("killed, after ", " s]")];
+
+/// A result as compared (I.3, security review 2 of #309): its EXACT text, hashed, with only the number of the daemon's own time-out
+/// trailers taken out. A build whose output changes (`45%`, `60%`) is another result each time.
 fn result_key(content: &str) -> u64 {
     use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    let mut prev_digit = false;
-    for c in content.chars() {
-        let digit = c.is_ascii_digit();
-        if !(digit && prev_digit) {
-            (if digit { '#' } else { c }).hash(&mut h);
+    let mut text = content.to_string();
+    for (lead, tail) in TRAILERS {
+        let mut at = 0;
+        while let Some(i) = text[at..].find(lead).map(|i| i + at + lead.len()) {
+            let digits = text[i..].chars().take_while(char::is_ascii_digit).count();
+            if digits > 0 && text[i + digits..].starts_with(tail) {
+                text.replace_range(i..i + digits, "#");
+            }
+            at = i;
         }
-        prev_digit = digit;
     }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
     h.finish()
 }
 
@@ -132,6 +141,8 @@ pub(crate) struct ConductState {
     source: Mutex<Option<SilentRoundsSource>>,
     /// Where each session's running turn came from (`attended.rs`).
     pub(super) places: super::attended::Places,
+    /// The note mark of each session (`note_mark.rs`).
+    pub(super) marks: super::note_mark::Marks,
 }
 
 impl Agent {
@@ -248,9 +259,14 @@ mod tests {
     }
 
     #[test]
-    fn a_result_differing_only_in_numbers_is_the_same_result() {
-        assert_eq!(result_key("[timed out] pid 4242 after 3 s"), result_key("[timed out] pid 17 after 10 s"));
+    fn a_result_is_its_exact_text_but_for_the_daemons_time_out_trailer() {
+        assert_eq!(result_key("timed out after 30000 ms"), result_key("timed out after 5000 ms"));
+        assert_eq!(result_key("[Task t1 killed, after 3 s]"), result_key("[Task t1 killed, after 90 s]"));
         assert_ne!(result_key("ok"), result_key("not found"));
+        // A build polled while it runs is new each time (security review 2 of #309).
+        for (a, b) in [("building 45%", "building 60%"), ("[exit code: 1]", "[exit code: 2]"), ("wrote build-1.log", "wrote build-2.log"), ("pid 4242 after 3 s", "pid 17 after 10 s")] {
+            assert_ne!(result_key(a), result_key(b), "{a} / {b}");
+        }
         let r = refusal(&call("shell", json!({"command": "timeout 3 ./App"})), ToolCallStatus::Error);
         assert_eq!(r, "Not run: this exact call (shell `timeout 3 ./App`) already ran 3 times in this turn with the same result (error, the same output). Do something else, or tell the owner what blocks you.");
     }

@@ -99,7 +99,8 @@ impl Notes {
             s.pending.retain(|n| !(n.kind == kind && n.key == key));
         }
         let queued_at = s.request;
-        s.pending.push(Note { kind, key: key.to_string(), text, queued_at });
+        // A note can carry model-written text (a title, the task file): it cannot open a note of its own (agent-loop.md I.6).
+        s.pending.push(Note { kind, key: key.to_string(), text: super::daemon_words::neutralise(&text), queued_at });
     }
 
     #[cfg(test)]

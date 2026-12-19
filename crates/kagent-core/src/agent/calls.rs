@@ -640,7 +640,7 @@ impl Agent {
             duration_ms: started.elapsed().as_millis() as u64,
         });
         let is_error = status.is_failure();
-        (Message::tool_result(call, content, is_error), status)
+        (Message::tool_result(call, self.without_mark(session_id, &call.name, content), is_error), status)
     }
 
 }

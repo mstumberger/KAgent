@@ -25,6 +25,7 @@ pub mod children;
 mod attended;
 pub mod conduct;
 pub mod daemon_words;
+pub mod note_mark;
 mod config;
 pub mod context_view;
 pub mod declare;
@@ -487,6 +488,7 @@ impl Agent {
                     return Err(anyhow::anyhow!(said));
                 }
             }
+            let request = self.marked(session_id, request); // the notes' mark and the flag lines (agent-loop.md I.6), sent only
             let (tx, mut rx) = mpsc::unbounded_channel::<ModelDelta>();
             let events = self.events.clone();
             let (sid, tid) = (session_id.to_string(), turn_id.to_string());

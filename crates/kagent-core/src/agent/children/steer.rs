@@ -72,7 +72,9 @@ impl Agent {
         // session starts the next one with it first. The mark tells `child_ended` that the child goes on.
         let state = self.state(id).await.map_err(|_| TellError::Unknown(id.into()))?;
         self.children.mark_interrupt(id, true);
-        state.pending.lock().unwrap().push_back(TurnInput { text: format!("{STEER_PREFIX}{}", text.replace('\n', " ")), via: Via::Agent, system_suffix: None, images: Vec::new(), resume: false, after_limit: false });
+        let relayed = format!("{STEER_PREFIX}{}", text.replace('\n', " "));
+        self.relayed_to(id, &relayed); // sent with the worker's note mark (agent-loop.md I.6)
+        state.pending.lock().unwrap().push_back(TurnInput { text: relayed, via: Via::Agent, system_suffix: None, images: Vec::new(), resume: false, after_limit: false });
         if !self.cancel(id).await {
             // It ended between the check and the cancel.
             self.children.mark_interrupt(id, false);

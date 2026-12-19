@@ -76,6 +76,8 @@ async fn a_finished_child_gives_an_idle_parent_a_new_turn_with_the_notification(
     let seen = r.model.of("parent");
     assert_eq!(seen.len(), 3, "two requests of the first turn, one of the second");
     assert_eq!(seen[2].system, "BASE PROMPT.", "the parent's prompt is its own");
+    let mark = r.agent.note_mark(&r.session);
+    assert_eq!(seen[2].raw_system, format!("BASE PROMPT.{}", kagent_core::agent::note_mark::system_line(&mark)), "with the parent's own note mark");
     let note = &seen[2].last_user;
     assert!(note.starts_with("[Agent \"job-a\" done in ") && note.ends_with(&format!(" s]\nagent {}, profile general\nResult: the answer from the child\nVerified: not stated\nNot verified: not stated\nDecisions taken: not stated\nOpen questions: not stated\n", child.id)), "{note}");
     assert_eq!(notes(&r, &r.session).await, vec![note.clone()], "stored once, as a user message with Via::Agent");

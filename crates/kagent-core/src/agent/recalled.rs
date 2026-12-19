@@ -63,7 +63,7 @@ pub fn entries(m: &Message) -> Vec<(String, String)> {
 
 /// The stored note of `entries`.
 pub fn note(entries: &[String]) -> Message {
-    Message::user(format!("{HEADER}\n{RECALLED_LEAD}\n{}", entries.join("\n"))).with_via(Via::Note)
+    Message::user(format!("{HEADER}\n{RECALLED_LEAD}\n{}", super::daemon_words::neutralise(&entries.join("\n")))).with_via(Via::Note)
 }
 
 /// The notes of recalled memories of a request, with only the entries `allowed` lets through; a note with none left is taken out.
