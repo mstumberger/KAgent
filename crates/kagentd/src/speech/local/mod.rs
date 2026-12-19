@@ -138,7 +138,7 @@ impl LocalSpeech {
                     })
                     .collect();
                 let path = self.program_setting(&e.id);
-                let checked = if path.is_empty() { Err(String::new()) } else { program::check(&path, &e.program, &self.forbidden()).map(|_| ()) };
+                let checked = if path.is_empty() { Err(String::new()) } else { program::check(&path, &e.program, &self.forbidden(), e.id == "piper").map(|_| ()) };
                 json!({"id": e.id, "provider": e.provider, "name": e.name, "program": {"what": e.program, "path": path, "install": e.install, "ok": checked.is_ok(), "why": checked.err().unwrap_or_default()}, "projectUrl": e.project_url, "licence": e.licence, "choices": choices, "downloadsProgram": false})
             })
             .collect();

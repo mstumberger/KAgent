@@ -28,8 +28,18 @@ struct Local {
     root: PathBuf,
 }
 
+/// A fake program; its folders 0755 whatever the umask (a group-writable folder above a program is refused).
 fn script(path: &Path, body: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut at = path.parent().unwrap().to_path_buf();
+    while at != std::env::temp_dir() && at.file_name().is_some_and(|n| !n.to_string_lossy().starts_with(".tmp")) {
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+        at = at.parent().unwrap().to_path_buf();
+    }
+    if at != std::env::temp_dir() {
+        // The test's temporary folder itself is made with the umask: the user's only.
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
     std::fs::write(path, body).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }

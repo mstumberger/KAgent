@@ -97,9 +97,17 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
 - Checked on the settings patch (absolute, at most 1000 characters, no control character) and in full before every run (`program::check`):
   - the path is absolute and its folder is its real path (no symlinked folder on the way: the folder bound into the sandbox is the one
     named);
-  - the file itself may be a symlink (a virtual environment's `python3` is one) when the link is owned by the user or root; what it
-    points to is a regular file, executable, owned by the user or root, and not writable by group or others; its folder is not writable
-    by others;
+  - the file itself may be a symlink (a virtual environment's `python3` is one, often a chain of them). The links are followed hop by
+    hop, at most 8 (more is refused): every link is owned by the user or root, and for every hop (the typed path, each link's target)
+    the whole folder chain is checked: every folder from `/` down, of the path as written and of its real path, and the folder holding
+    any link on that way, is owned by the user or root and not writable by group or others. A world-writable folder is accepted only
+    with the sticky bit (as `/tmp`) and when the next step on the path is the user's or root's (security review 1, SHOULD 2 and 3). The
+    file at the end is a regular file, executable, owned by the user or root, and not writable by group or others;
+  - for Piper (the `python3` of an environment): the environment's `pyvenv.cfg`, when there is one, and in `lib/python*/site-packages`
+    every entry whose name starts with `piper` and every file directly inside such a folder, are owned by the user or root and not
+    writable by group or others (SHOULD 4). Not checked: the rest of the environment (other packages Piper imports, such as
+    `onnxruntime`, `.pth` files, the Python standard library of the base interpreter). The environment is the owner's: a package he
+    installs is trusted as he installed it;
   - the folder bound read-only (the program's "root": the parent of a `bin` folder, else the program's own folder), and the root of
     the link's target when that is elsewhere, pass the grant rules of the sandbox (`sandbox/grants.rs` `check_grant`): never `/`, the
     home folder or a parent of it, KAgent's own folders, `~/.ssh`, `~/.config` and the rest of the deny list. A program in a system
@@ -238,3 +246,5 @@ the form shows:
 - Licence lines are KAgent's summaries of the facts; the GPL paragraph is KAgent's reading, not legal advice. The `MODEL_CARD` of the
   lessac voice is not downloaded (the page read does not list it).
 - Without bwrap (only `unshare`), local speech does not run: KAgent's choice.
+- Piper's environment: only `pyvenv.cfg` and the `piper*` packages are checked for their owner and write bits (section 4); the other
+  packages and `.pth` files of the environment, and the base interpreter's library outside the system folders, are not.

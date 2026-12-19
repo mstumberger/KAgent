@@ -114,6 +114,9 @@ try:
     # The fake whisper: what it prints is the transcript; it also says it ran with no network and no home folder.
     prog = f"{progs}/whisper/bin/whisper-cli"
     os.makedirs(os.path.dirname(prog))
+    # The folders above a program must not be writable by the group (the umask may allow it): 0755 each.
+    for d in (f"{progs}/whisper", f"{progs}/whisper/bin"):
+        os.chmod(d, 0o755)
     with open(prog, "w") as f:
         f.write("#!/bin/bash\nif (exec 3<>/dev/tcp/127.0.0.1/%d) 2>/dev/null; then n=open; else n=cut; fi\necho \"heard by the fake whisper, network $n, args $#\"\n" % PORT)
     os.chmod(prog, 0o755)

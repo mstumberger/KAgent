@@ -1,16 +1,21 @@
 //! The program of a local speech engine, checked before every run (local-speech.md section 4, security work). KAgent never downloads
-//! or builds it: the owner installs it and types its absolute path. The file (a symlink is followed only when the link is the user's or
-//! root's) must be a regular executable file, the user's or root's, not writable by group or others, in a folder others cannot write to;
-//! the folders shown to the sandbox read-only (the program's root: the parent of a `bin` folder, else its own folder) pass the grant rules
-//! of the sandbox (never `/`, the home folder, KAgent's folders, `~/.ssh`...).
+//! or builds it: the owner installs it and types its absolute path. Every link on the way is followed hop by hop (at most `MAX_HOPS`):
+//! each link is the user's or root's, and the folder chain of each hop, every folder up to `/`, is the user's or root's and not writable
+//! by group or others (a world-writable folder only with the sticky bit, and then the next step on the path must be the user's or
+//! root's). The file at the end is a regular executable file, the user's or root's, not writable by group or others. For Piper the
+//! environment's `pyvenv.cfg` and its `piper*` packages pass the same owner and write rules. The folders shown to the sandbox read-only
+//! (the program's root: the parent of a `bin` folder, else its own folder) pass the grant rules of the sandbox (never `/`, the home
+//! folder, KAgent's folders, `~/.ssh`...).
 
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use kagent_core::sandbox::grants::{check_grant, uid, Forbidden};
 
 /// System folders the sandbox shows read-only anyway: a program there needs no folder of its own.
 const SYSTEM: [&str; 5] = ["/usr", "/bin", "/sbin", "/lib", "/lib64"];
+/// The links followed from the typed path to the file.
+pub const MAX_HOPS: usize = 8;
 
 /// A program that passed the checks: what to start and which folders to show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,8 +34,62 @@ fn root_of(file: &Path) -> Option<PathBuf> {
     Some(if dir.file_name().is_some_and(|n| n == "bin") { dir.parent()?.to_path_buf() } else { dir.to_path_buf() })
 }
 
-/// Check the program the owner typed for `what` (its name, for the sentences).
-pub fn check(typed: &str, what: &str, forbidden: &Forbidden) -> Result<Program, String> {
+/// The owner and write rules of one file or folder: the user's or root's, and not writable by group or others.
+fn steady(path: &Path, meta: &std::fs::Metadata) -> Result<(), String> {
+    if !owned_ok(meta.uid()) {
+        return Err(format!("{} is neither yours nor root's", path.display()));
+    }
+    if meta.mode() & 0o022 != 0 {
+        return Err(format!("{} can be changed by other users (group or others may write it)", path.display()));
+    }
+    Ok(())
+}
+
+/// Every folder from `/` down to the real path of `dir`: the user's or root's, not writable by group or others. A folder with the sticky
+/// bit (as `/tmp`) may be world-writable when the next step on the path is the user's or root's: no one else can replace it there.
+fn chain_of(dir: &Path) -> Result<(), String> {
+    let real = std::fs::canonicalize(dir).map_err(|_| format!("{} does not exist", dir.display()))?;
+    let steps: Vec<PathBuf> = real.ancestors().map(Path::to_path_buf).collect::<Vec<_>>().into_iter().rev().collect();
+    for (i, folder) in steps.iter().enumerate() {
+        let m = std::fs::metadata(folder).map_err(|_| format!("{} cannot be read", folder.display()))?;
+        if !owned_ok(m.uid()) {
+            return Err(format!("{} is neither yours nor root's: a program under it could be swapped", folder.display()));
+        }
+        if m.mode() & 0o022 != 0 {
+            let next_ok = steps.get(i + 1).and_then(|n| std::fs::symlink_metadata(n).ok()).is_some_and(|n| owned_ok(n.uid()));
+            if m.mode() & 0o1000 == 0 || !next_ok {
+                return Err(format!("{} can be written by other users: a program under it could be swapped", folder.display()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The folder chain of `dir` as typed (any link on its way is the user's or root's, and the folder holding the link passes `chain_of`
+/// too), then the chain of its real path.
+fn folders_of(dir: &Path) -> Result<(), String> {
+    let mut at = PathBuf::from("/");
+    for c in dir.components() {
+        match c {
+            Component::RootDir => continue,
+            Component::Normal(n) => at.push(n),
+            Component::ParentDir => at.push(".."),
+            _ => continue,
+        }
+        let m = std::fs::symlink_metadata(&at).map_err(|_| format!("{} does not exist", at.display()))?;
+        if m.file_type().is_symlink() {
+            if !owned_ok(m.uid()) {
+                return Err(format!("{} is a link that is neither yours nor root's", at.display()));
+            }
+            chain_of(at.parent().unwrap_or(Path::new("/")))?;
+        }
+    }
+    chain_of(dir)
+}
+
+/// Check the program the owner typed for `what` (its name, for the sentences). `python`: the program is the `python3` of Piper's
+/// environment, whose `pyvenv.cfg` and `piper*` packages are checked too.
+pub fn check(typed: &str, what: &str, forbidden: &Forbidden, python: bool) -> Result<Program, String> {
     let typed = typed.trim();
     if typed.is_empty() {
         return Err(format!("no program is set: install {what} and type its absolute path"));
@@ -44,11 +103,26 @@ pub fn check(typed: &str, what: &str, forbidden: &Forbidden) -> Result<Program, 
     if real_dir != dir {
         return Err(format!("'{typed}' goes through a symlinked folder: type its real path ({})", real_dir.display()));
     }
-    let link = std::fs::symlink_metadata(&path).map_err(|_| format!("'{typed}' does not exist"))?;
-    if link.file_type().is_symlink() && !owned_ok(link.uid()) {
-        return Err(format!("'{typed}' is a link that is neither yours nor root's"));
+    // Hop by hop: each link the user's or root's, each hop's folders steady.
+    let mut at = path.clone();
+    let mut hops = 0;
+    loop {
+        folders_of(at.parent().ok_or_else(|| format!("'{}' has no folder", at.display()))?)?;
+        let link = std::fs::symlink_metadata(&at).map_err(|_| format!("'{}' does not exist", at.display()))?;
+        if !link.file_type().is_symlink() {
+            break;
+        }
+        if !owned_ok(link.uid()) {
+            return Err(format!("'{}' is a link that is neither yours nor root's", at.display()));
+        }
+        hops += 1;
+        if hops > MAX_HOPS {
+            return Err(format!("'{typed}' goes through more than {MAX_HOPS} links"));
+        }
+        let to = std::fs::read_link(&at).map_err(|_| format!("'{}' cannot be read", at.display()))?;
+        at = if to.is_absolute() { to } else { at.parent().unwrap_or(Path::new("/")).join(to) };
     }
-    let meta = std::fs::metadata(&path).map_err(|_| format!("'{typed}' points to nothing"))?;
+    let meta = std::fs::metadata(&at).map_err(|_| format!("'{typed}' points to nothing"))?;
     if !meta.is_file() {
         return Err(format!("'{typed}' is not a regular file"));
     }
@@ -61,11 +135,10 @@ pub fn check(typed: &str, what: &str, forbidden: &Forbidden) -> Result<Program, 
     if meta.mode() & 0o022 != 0 {
         return Err(format!("'{typed}' can be changed by other users (group or others may write it)"));
     }
-    let target = std::fs::canonicalize(&path).map_err(|_| format!("'{typed}' points to nothing"))?;
-    for folder in [dir.to_path_buf(), target.parent().map(Path::to_path_buf).unwrap_or_default()] {
-        let m = std::fs::metadata(&folder).map_err(|_| format!("{} cannot be read", folder.display()))?;
-        if m.mode() & 0o002 != 0 {
-            return Err(format!("{} can be written by anyone: a program there could be swapped", folder.display()));
+    let target = std::fs::canonicalize(&at).map_err(|_| format!("'{typed}' points to nothing"))?;
+    if python {
+        if let Some(root) = root_of(&path) {
+            environment(&root)?;
         }
     }
     let mut binds = Vec::new();
@@ -82,49 +155,91 @@ pub fn check(typed: &str, what: &str, forbidden: &Forbidden) -> Result<Program, 
     Ok(Program { path, binds })
 }
 
+/// Piper's environment (the root of its `python3`): `pyvenv.cfg`, and in `lib/python*/site-packages` every entry named `piper*` and the
+/// files directly inside one, pass the owner and write rules. What else Python loads from the environment is not checked (section 10).
+fn environment(root: &Path) -> Result<(), String> {
+    let cfg = root.join("pyvenv.cfg");
+    if let Ok(m) = std::fs::symlink_metadata(&cfg) {
+        steady(&cfg, &m)?;
+    }
+    let Ok(libs) = std::fs::read_dir(root.join("lib")) else { return Ok(()) };
+    for lib in libs.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("python")) {
+        let Ok(packages) = std::fs::read_dir(lib.path().join("site-packages")) else { continue };
+        for p in packages.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("piper")) {
+            let Ok(m) = std::fs::symlink_metadata(p.path()) else { continue };
+            steady(&p.path(), &m)?;
+            if m.is_dir() {
+                for inner in std::fs::read_dir(p.path()).into_iter().flatten().flatten() {
+                    if let Ok(im) = std::fs::symlink_metadata(inner.path()) {
+                        steady(&inner.path(), &im)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    fn make(path: &Path, mode: u32) {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fn mode(p: &Path, m: u32) {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    }
+
+    /// The folders the tests make are 0755 whatever the umask (a group-writable folder is refused now).
+    fn dirs(p: &Path) {
+        std::fs::create_dir_all(p).unwrap();
+        let mut at = p.to_path_buf();
+        while at != std::env::temp_dir() && at.file_name().is_some_and(|n| !n.to_string_lossy().starts_with(".tmp")) {
+            mode(&at, 0o755);
+            at = at.parent().unwrap().to_path_buf();
+        }
+    }
+
+    fn make(path: &Path, m: u32) {
+        dirs(path.parent().unwrap());
         std::fs::write(path, "#!/bin/sh\necho hi\n").unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(path, m);
+    }
+
+    fn rig() -> (tempfile::TempDir, PathBuf, Forbidden) {
+        let dir = tempfile::tempdir().unwrap();
+        // The temporary folder is made with the umask (group-writable here): the user's only, as a real install folder would be.
+        mode(dir.path(), 0o700);
+        let base = std::fs::canonicalize(dir.path()).unwrap();
+        let home = base.join("home/me");
+        let kagent = home.join(".local/share/kagent");
+        dirs(&kagent);
+        let f = Forbidden::new(&home, std::slice::from_ref(&kagent));
+        (dir, home, f)
     }
 
     #[test]
     fn a_program_the_owner_installed_passes_and_shows_its_root_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let base = std::fs::canonicalize(dir.path()).unwrap();
-        let home = base.join("home/me");
-        std::fs::create_dir_all(&home).unwrap();
-        let f = Forbidden::new(&home, &[home.join(".local/share/kagent")]);
+        let (_d, home, f) = rig();
         let prog = home.join("opt/whisper/bin/whisper-cli");
         make(&prog, 0o755);
-        let p = check(&prog.display().to_string(), "whisper.cpp", &f).unwrap();
+        let p = check(&prog.display().to_string(), "whisper.cpp", &f, false).unwrap();
         assert_eq!(p.binds, [home.join("opt/whisper")], "the parent of bin, nothing more");
         // A virtual environment's python3 is a link to the system's: the environment is shown, the system needs nothing.
         let venv = home.join("piper-env/bin");
-        std::fs::create_dir_all(&venv).unwrap();
+        dirs(&venv);
         std::os::unix::fs::symlink("/bin/sh", venv.join("python3")).unwrap();
-        let p = check(&venv.join("python3").display().to_string(), "Piper", &f).unwrap();
+        let p = check(&venv.join("python3").display().to_string(), "Piper", &f, true).unwrap();
         assert_eq!(p.binds, [home.join("piper-env")]);
-        assert!(check("/usr/bin/env", "x", &f).unwrap().binds.is_empty(), "a system program needs no folder");
+        assert!(check("/usr/bin/env", "x", &f, false).unwrap().binds.is_empty(), "a system program needs no folder");
     }
 
     #[test]
     fn a_program_that_others_could_change_or_that_shows_too_much_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let base = std::fs::canonicalize(dir.path()).unwrap();
-        let home = base.join("home/me");
-        let kagent = home.join(".local/share/kagent");
-        std::fs::create_dir_all(&kagent).unwrap();
-        let f = Forbidden::new(&home, std::slice::from_ref(&kagent));
-        let case = |rel: &str, mode: u32| {
+        let (_d, home, f) = rig();
+        let case = |rel: &str, m: u32| {
             let p = home.join(rel);
-            make(&p, mode);
-            check(&p.display().to_string(), "w", &f).unwrap_err()
+            make(&p, m);
+            check(&p.display().to_string(), "w", &f, false).unwrap_err()
         };
         assert!(case("a/bin/w1", 0o777).contains("other users"), "world-writable");
         assert!(case("b/bin/w2", 0o775).contains("other users"), "group-writable");
@@ -134,16 +249,80 @@ mod tests {
         assert!(case(".local/share/kagent/bin/w6", 0o755).contains("cannot be shown"), "KAgent's own folder");
         let open = home.join("open/bin");
         make(&open.join("w7"), 0o755);
-        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
-        assert!(check(&open.join("w7").display().to_string(), "w", &f).unwrap_err().contains("written by anyone"));
+        mode(&open, 0o777);
+        assert!(check(&open.join("w7").display().to_string(), "w", &f, false).unwrap_err().contains("written by other users"));
         std::os::unix::fs::symlink(home.join("a"), home.join("linked")).unwrap();
-        assert!(check(&home.join("linked/bin/w1").display().to_string(), "w", &f).unwrap_err().contains("symlinked folder"));
+        assert!(check(&home.join("linked/bin/w1").display().to_string(), "w", &f, false).unwrap_err().contains("symlinked folder"));
         for bad in ["", "whisper-cli", "./w", "~/w"] {
-            assert!(check(bad, "w", &f).is_err(), "{bad}");
+            assert!(check(bad, "w", &f, false).is_err(), "{bad}");
         }
-        assert!(check(&home.join("nothing/bin/x").display().to_string(), "w", &f).is_err());
+        assert!(check(&home.join("nothing/bin/x").display().to_string(), "w", &f, false).is_err());
         let d = home.join("adir/bin/dir");
-        std::fs::create_dir_all(&d).unwrap();
-        assert!(check(&d.display().to_string(), "w", &f).unwrap_err().contains("not a regular file"));
+        dirs(&d);
+        assert!(check(&d.display().to_string(), "w", &f, false).unwrap_err().contains("not a regular file"));
+    }
+
+    /// SHOULD 2 of the first security review: the whole folder chain, not only the program's own folder.
+    #[test]
+    fn a_group_writable_folder_anywhere_above_the_program_is_refused() {
+        let (_d, home, f) = rig();
+        let prog = home.join("tools/whisper/bin/whisper-cli");
+        make(&prog, 0o755);
+        assert!(check(&prog.display().to_string(), "w", &f, false).is_ok());
+        mode(&home.join("tools"), 0o775);
+        let e = check(&prog.display().to_string(), "w", &f, false).unwrap_err();
+        assert!(e.contains("tools") && e.contains("other users"), "{e}");
+        mode(&home.join("tools"), 0o755);
+        mode(&home.join("tools/whisper/bin"), 0o770);
+        assert!(check(&prog.display().to_string(), "w", &f, false).unwrap_err().contains("other users"), "the program's own folder: group too");
+    }
+
+    /// SHOULD 3: a link in the middle of the way is checked like the first one, and its folder too.
+    #[test]
+    fn every_hop_of_a_chain_of_links_is_checked() {
+        let (_d, home, f) = rig();
+        let real = home.join("real/bin/whisper-cli");
+        make(&real, 0o755);
+        let mid = home.join("mid/bin");
+        dirs(&mid);
+        std::os::unix::fs::symlink(&real, mid.join("whisper-cli")).unwrap();
+        let first = home.join("first/bin");
+        dirs(&first);
+        std::os::unix::fs::symlink(mid.join("whisper-cli"), first.join("whisper-cli")).unwrap();
+        let typed = first.join("whisper-cli").display().to_string();
+        assert!(check(&typed, "w", &f, false).is_ok());
+        mode(&mid, 0o775);
+        let e = check(&typed, "w", &f, false).unwrap_err();
+        assert!(e.contains("mid") && e.contains("other users"), "the middle hop's folder: {e}");
+        mode(&mid, 0o755);
+        // A loop of links ends at the cap.
+        let l = home.join("loop/bin");
+        dirs(&l);
+        std::os::unix::fs::symlink(l.join("b"), l.join("a")).unwrap();
+        std::os::unix::fs::symlink(l.join("a"), l.join("b")).unwrap();
+        assert!(check(&l.join("a").display().to_string(), "w", &f, false).unwrap_err().contains("more than 8 links"));
+    }
+
+    /// SHOULD 4: Piper's environment, `pyvenv.cfg` and its `piper*` packages.
+    #[test]
+    fn a_piper_environment_others_could_change_is_refused() {
+        let (_d, home, f) = rig();
+        let env = home.join("piper-env");
+        dirs(&env.join("bin"));
+        std::os::unix::fs::symlink("/bin/sh", env.join("bin/python3")).unwrap();
+        std::fs::write(env.join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+        mode(&env.join("pyvenv.cfg"), 0o644);
+        let pkg = env.join("lib/python3.12/site-packages/piper");
+        dirs(&pkg);
+        std::fs::write(pkg.join("__main__.py"), "").unwrap();
+        mode(&pkg.join("__main__.py"), 0o644);
+        let typed = env.join("bin/python3").display().to_string();
+        assert!(check(&typed, "Piper", &f, true).is_ok());
+        mode(&pkg.join("__main__.py"), 0o666);
+        assert!(check(&typed, "Piper", &f, true).unwrap_err().contains("__main__.py"));
+        assert!(check(&typed, "whisper", &f, false).is_ok(), "only Piper's program is a Python environment");
+        mode(&pkg.join("__main__.py"), 0o644);
+        mode(&env.join("pyvenv.cfg"), 0o664);
+        assert!(check(&typed, "Piper", &f, true).unwrap_err().contains("pyvenv.cfg"));
     }
 }
