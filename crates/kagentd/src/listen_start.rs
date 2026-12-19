@@ -107,6 +107,11 @@ impl ListenStart {
         Some(LoginSession { owner: self.clone(), plan: armed.plan })
     }
 
+    /// The start after login did not happen (the daemon's audio could not start): the next session is the owner's own.
+    pub fn disarm(&self) {
+        self.inner.lock().unwrap().armed = None;
+    }
+
     /// A session started at login is open (the tray's tooltip says so).
     pub fn at_login(&self) -> bool {
         self.inner.lock().unwrap().at_login
@@ -195,6 +200,16 @@ mod tests {
         let m = l.issue(PLAN, t0);
         assert!(l.consume(&m, t0));
         assert!(l.claim(t0 + CLAIM_WINDOW).is_none());
+    }
+
+    #[test]
+    fn a_start_that_did_not_happen_leaves_nothing_armed() {
+        let l = Arc::new(ListenStart::default());
+        let t0 = Instant::now();
+        let m = l.issue(PLAN, t0);
+        assert!(l.consume(&m, t0));
+        l.disarm();
+        assert!(l.claim(t0 + Duration::from_secs(5)).is_none(), "the owner's click a moment later is not a start at login");
     }
 
     #[test]

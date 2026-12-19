@@ -59,6 +59,8 @@ pub struct View {
     pub tracker: Tracking,
     /// A quiet hint of the time tracker (the eyes reminder), for a little while.
     pub hint: String,
+    /// The session is the daemon's own (`voice.audio = daemon`, voice-audio.md): the microphone is KAgent's, with or without a window.
+    pub daemon: bool,
 }
 
 /// What the tray says of the time tracker.
@@ -83,7 +85,7 @@ impl From<&crate::tracker::engine::State> for Tracking {
 
 impl Default for View {
     fn default() -> Self {
-        Self { voice: String::new(), muted: false, speaking: false, volume: 0.6, alerts: 0, mode: Mode::Hidden, full: false, permission: Default::default(), pulse: false, at_login: false, tracker: Tracking::Off, hint: String::new() }
+        Self { voice: String::new(), muted: false, speaking: false, volume: 0.6, alerts: 0, mode: Mode::Hidden, full: false, permission: Default::default(), pulse: false, at_login: false, tracker: Tracking::Off, hint: String::new(), daemon: false }
     }
 }
 
@@ -109,6 +111,8 @@ impl View {
     pub fn tooltip(&self) -> String {
         let v = match self.look() {
             Look::Idle => "not listening (right click: Listen)".to_string(),
+            Look::Listening if self.daemon && self.mode == Mode::Hidden => "microphone on (no window)".to_string(),
+            Look::Listening if self.daemon => "listening (KAgent's own microphone)".to_string(),
             Look::Listening if self.at_login => "listening (started at login)".to_string(),
             Look::Listening => format!("listening ({}% volume)", (self.volume * 100.0).round()),
             Look::Speaking => "speaking".into(),
@@ -339,7 +343,14 @@ async fn run_action(st: &Arc<AppState>, a: Action) {
             st.ui.command("show", json!({"view": "alerts"}));
         }
         Action::Listen => {
-            if st.windows.running().await {
+            let audio = st.settings.read().unwrap().voice_config().audio;
+            let plan = crate::audio::tray::listen_plan(audio, st.windows.running().await);
+            if plan == crate::audio::tray::ListenPlan::Daemon {
+                // The owner's own click: the daemon records and plays, with no window (voice-audio.md section 4).
+                if let Err(e) = crate::audio::session::start(st, crate::audio::session::OwnerStart::new(), None).await {
+                    crate::audio::notice::refused(st, &e.sentence()).await;
+                }
+            } else if plan == crate::audio::tray::ListenPlan::Page {
                 st.ui.command("voice_start", json!({"target": "app"}));
             } else {
                 // Not running: start as the widget and listen right away, by a marker of the daemon's own
@@ -349,10 +360,15 @@ async fn run_action(st: &Arc<AppState>, a: Action) {
             }
         }
         Action::StopListening => {
+            st.voice_audio.stop();
             st.ui.command("voice_stop", json!({}));
         }
         Action::ToggleMute => {
-            st.ui.command("mute_toggle", json!({}));
+            if st.voice_audio.running() {
+                st.voice_audio.mute(!st.voice_audio.muted());
+            } else {
+                st.ui.command("mute_toggle", json!({}));
+            }
         }
         Action::Volume(v) => {
             st.ui.command("volume", json!({"value": v}));
@@ -367,6 +383,7 @@ async fn run_action(st: &Arc<AppState>, a: Action) {
             st.tasks.stop_kind(crate::tasks::store::KIND_HEALTH);
             st.tasks.stop_kind(crate::tasks::store::KIND_SELF);
             tracing::info!("tray: stop all ({n} cancelled)");
+            st.voice_audio.stop();
             st.ui.command("voice_stop", json!({}));
         }
         Action::Permission(mode) => {
@@ -420,10 +437,12 @@ pub async fn start(st: Arc<AppState>) -> bool {
                 _ = tick.tick() => pulse = !pulse,
             }
             let voice = st2.ui.voice();
+            let (voice_status, voice_muted, daemon) = crate::audio::tray::merged(voice.get("status").and_then(Value::as_str).unwrap_or(""), voice.get("muted").and_then(Value::as_bool).unwrap_or(false), &st2.voice_audio.state());
             let speaking = st2.levels.snapshot(u64::MAX).get("state").and_then(Value::as_str) == Some("speaking");
             let mut view = View {
-                voice: voice.get("status").and_then(Value::as_str).unwrap_or("").to_string(),
-                muted: voice.get("muted").and_then(Value::as_bool).unwrap_or(false),
+                voice: voice_status,
+                muted: voice_muted,
+                daemon,
                 speaking,
                 volume: voice.get("volume").and_then(Value::as_f64).unwrap_or(0.6),
                 alerts: st2.alerts.open_count(),
@@ -461,6 +480,14 @@ mod tests {
         assert_eq!(v("error", false, false).look(), Look::Error);
         assert_eq!(v("live", false, false).tooltip(), "KAgent: listening (40% volume), 2 open alerts");
         assert_eq!(v("live", false, false).volume_index(), 1);
+    }
+
+    #[test]
+    fn the_tooltip_says_when_the_microphone_is_the_daemons_with_no_window() {
+        let d = |mode| View { daemon: true, mode, ..v("live", false, false) };
+        assert_eq!(d(Mode::Hidden).tooltip(), "KAgent: microphone on (no window), 2 open alerts");
+        assert_eq!(d(Mode::Full).tooltip(), "KAgent: listening (KAgent's own microphone), 2 open alerts");
+        assert_eq!(View { daemon: true, ..v("", false, false) }.tooltip(), "KAgent: not listening (right click: Listen), 2 open alerts");
     }
 
     #[test]

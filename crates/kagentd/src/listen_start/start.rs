@@ -64,6 +64,22 @@ pub async fn at_daemon_start(st: Arc<AppState>) -> bool {
         tracing::info!("listen on start: not started, KAgent's window is already open");
         return false;
     }
+    // The daemon's own audio: the same plan and the same checks, then the session starts with no window (voice-audio.md section 4).
+    let audio = st.settings.read().unwrap().voice_config().audio;
+    if crate::audio::tray::login_plan(audio) == crate::audio::tray::LoginPlan::Daemon {
+        let now = Instant::now();
+        let marker = st.listen_start.issue(plan, now);
+        st.listen_start.consume(&marker, now);
+        tracing::info!("listen on start: starting the session in the daemon, no window");
+        return match crate::audio::session::start(&st, crate::audio::session::OwnerStart::new(), None).await {
+            Ok(_) => true,
+            Err(e) => {
+                st.listen_start.disarm();
+                crate::audio::notice::refused(&st, &e.sentence()).await;
+                false
+            }
+        };
+    }
     let mode = if st.settings.read().unwrap().start_widget() { Mode::Compact } else { Mode::Full };
     let marker = st.listen_start.issue(plan, Instant::now());
     tracing::info!("listen on start: opening the window");

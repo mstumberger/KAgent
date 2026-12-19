@@ -9,11 +9,13 @@ pub mod aec;
 pub mod bridge;
 pub mod duplex;
 pub mod http;
+pub mod notice;
 #[cfg(test)]
 pub mod fake;
 pub mod play;
 pub mod pw;
 pub mod session;
+pub mod tray;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
