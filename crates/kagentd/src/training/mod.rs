@@ -4,6 +4,7 @@
 
 pub mod budget;
 pub mod card;
+pub mod code_source;
 pub mod control;
 mod driver;
 pub mod estimate;
@@ -185,6 +186,8 @@ impl Training {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_code;
 #[cfg(test)]
 mod tests_env;
 #[cfg(test)]

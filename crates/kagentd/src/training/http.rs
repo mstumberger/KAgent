@@ -44,6 +44,16 @@ pub async fn estimate(State(st): State<Arc<AppState>>, Json(body): Json<Value>) 
     Ok(ok_json(json!({"estimate": super::estimate::estimate(&config, &info, &student), "problems": problems, "terms": info.terms()})))
 }
 
+/// `POST /api/training/code/preview {folder}`: the checks and the scan of a folder of the owner's code (training.md section 18.5): the counts
+/// and the relative paths of the usable files, never their content.
+pub async fn code_preview(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let folder = body.get("folder").and_then(Value::as_str).unwrap_or("").to_string();
+    let max_kb = st.training.settings.read().unwrap().training_config().max_file_kb;
+    let scan = tokio::task::spawn_blocking(move || super::code_source::scan(&folder, max_kb, 0)).await.map_err(|_| bad_request("the scan of the folder stopped"))?.map_err(bad_request)?;
+    let files: Vec<&String> = scan.files.iter().take(super::code_source::MAX_EXCERPTS).collect();
+    Ok(ok_json(json!({"folder": scan.folder.display().to_string(), "tracked": scan.tracked, "usable": scan.files.len(), "files": files, "leftOut": scan.left_out})))
+}
+
 /// `POST /api/training/env/setup`: the owner's click on "Set up the training environment".
 pub async fn env_setup(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     st.training.setup_env().map_err(http_error)?;
