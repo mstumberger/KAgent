@@ -297,6 +297,12 @@ first three are done first.
   and their answers, what a light that is off shows, `media_stop`, `media_previous_track` and `volume_mute`); a real lock or alarm that needs
   a code; a real voice session (the live path is driven step by step in a test with a fake model). Later: a code field on the card that goes
   only to the daemon, areas, the WebSocket API.
+  Built (security review, 2026-12-19): a remembered rule or allowance covers one command on one device (key ending in `;`), several devices
+  always ask; every cover is sensitive unless blind, curtain, shade, shutter, awning or damper; the owner's lists `home.sensitive` and
+  `home.unattended` (nothing changes unattended without the second, Telegram keeps its asking); the card says the kind and the id before the
+  device's own name (cut, without brackets, quotes or commas); the sensitivity of the card is carried to its call; `home.maxActsPerTurn`
+  (10); errors of Home Assistant fenced; a temperature 5 to 35 and a volume above 0.6 that asks. Tests: 46 in `home::`.
+  Not defended (spec section 6.7): a spoken yes from a device's own audio; a `.local` name answered by another device on the network.
 
 ## Hybrid harness
 
