@@ -2,6 +2,7 @@
 //! budget hold, the submit); `runner.rs` polls it, keeps the result once and settles the money; the owner's routes cancel and retry it. The
 //! rows live in `usage.sqlite` (`usage/media_jobs.rs`) so a job survives a restart of the daemon.
 
+mod forget;
 pub mod runner;
 
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::estimate::Estimate;
 use super::Media;
-use crate::usage::media_jobs::{JobLimit, JobRow, JobSet, RetryLimit, OPEN};
+use crate::usage::media_jobs::{JobLimit, JobRow, JobSet, RetryLimit};
 pub use runner::provider_words;
 
 /// At most this many open jobs in one conversation, and in all (decision 9).
@@ -110,12 +111,17 @@ pub fn gemini_adapter(media: &Media, provider_id: &str) -> Result<Arc<dyn MediaJ
 }
 
 /// The key goes only over https, or plain http to this machine (review 1): a base URL of a provider row is the owner's, but a typo must
-/// not send the key in clear text over a network.
-fn sent_safely(base: &str) -> bool {
+/// not send the key in clear text over a network. This machine is `localhost` exactly or a literal loopback address (review 2): a name
+/// under `.localhost` is resolved by whatever resolver is set up, so it is not taken on its word.
+pub(crate) fn sent_safely(base: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(base) else { return false };
+    let loopback = |h: &str| match h.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback() || matches!(ip, std::net::IpAddr::V6(a) if a.to_ipv4_mapped().is_some_and(|v| v.is_loopback())),
+        Err(_) => h.trim_end_matches('.').eq_ignore_ascii_case("localhost"),
+    };
     match url.scheme() {
         "https" => true,
-        "http" => url.host_str().is_some_and(|h| crate::mcp_client::remote::is_loopback_host(h.trim_start_matches('[').trim_end_matches(']'))),
+        "http" => url.host_str().is_some_and(loopback),
         _ => false,
     }
 }
@@ -360,32 +366,5 @@ impl Media {
         }
         self.job_changed(id);
         self.usage.counters.job(id).ok_or(RetryRefused::Gone)
-    }
-
-    /// A conversation that is deleted cancels its open jobs first; their rows go with it. A job being kept is waited for (its lock), a
-    /// `downloading` one ends `cancelled` with its money counted (it was paid), so no hold is left (review S2).
-    pub async fn forget_session_jobs(self: &Arc<Self>, session: &str) {
-        for row in self.usage.counters.jobs(Some(session)) {
-            let lock = self.job_lock(&row.id);
-            let _guard = lock.lock().await;
-            let Some(row) = self.usage.counters.job(&row.id) else { continue };
-            if row.state == "downloading" {
-                self.end(&row, "downloading", "cancelled", Some("the conversation was deleted".into()), true).await;
-            } else if OPEN.contains(&row.state.as_str()) {
-                let _ = self.cancel_locked(&row.id).await;
-            } else if row.state == "paid_not_stored" && !row.remote_id.is_empty() {
-                // Kept at the provider for the owner's Retry until now (review S3).
-                if let Ok(adapter) = self.job_adapter(&row.provider) {
-                    let _ = adapter.delete(&row.remote_id).await;
-                }
-            }
-            sink_of(self, &row).clear();
-        }
-        self.usage.counters.jobs_forget(session);
-        let gone: Vec<String> = self.job_locks.lock().unwrap().keys().filter(|id| self.usage.counters.job(id).is_none()).cloned().collect();
-        let mut locks = self.job_locks.lock().unwrap();
-        for id in gone {
-            locks.remove(&id);
-        }
     }
 }

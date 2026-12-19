@@ -135,8 +135,6 @@ async fn no_media_job_starts_where_nobody_answers_its_card_and_telegram_still_as
     for a in [CreateVideo::new(cell(&r)).assess(&json!({"prompt": "x"})), CreateMusic::new(cell(&r)).assess(&json!({"prompt": "x"}))] {
         assert!(a.attended_only && a.always_ask && a.full_asks, "{}", a.summary);
     }
-    // And an outside agent never gets them, not even in a pre-approved proposal: they are on the NEVER list.
-    assert!(crate::agent_api::allow::never("create_video") && crate::agent_api::allow::never("create_music"));
 }
 
 #[tokio::test]

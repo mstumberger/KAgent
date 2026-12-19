@@ -93,3 +93,20 @@ async fn one_answer_is_read_at_a_time() {
     assert_eq!(fake.seen().len(), 1);
     assert_eq!(gate.available_permits(), 1, "the permit is given back");
 }
+
+#[tokio::test]
+async fn a_request_that_could_not_be_built_was_never_sent_and_an_id_loses_its_prefix_once() {
+    let fake = Fake::default();
+    let base = fake.start().await;
+    let dir = tempfile::tempdir().unwrap();
+    // A key no header can carry: the request is never built, so nothing was sent and nothing counts as spent.
+    let g = GeminiInteractions::new(client(), &base, "bad\nkey");
+    let e = g.submit(&video("x"), &sink(dir.path(), 1000, 100_000)).await.unwrap_err();
+    assert!(matches!(e, JobError::Unreachable { sent: false, .. }), "{e:?}");
+    assert!(fake.seen().is_empty());
+    // `interactions/` is taken off once: a second one is part of the id, and its slash is encoded.
+    let g = GeminiInteractions::new(client(), &base, KEY);
+    fake.answer("GET", "/v1beta/interactions/interactions%2Fx", "200 OK", json!({"id": "interactions/interactions/x", "status": "in_progress"}).to_string());
+    assert_eq!(g.poll("interactions/interactions/x", JobKind::Video, &sink(dir.path(), 1000, 100_000)).await.unwrap(), Poll::Running);
+    assert_eq!(fake.seen().last().map(|s| s.path.clone()).as_deref(), Some("/v1beta/interactions/interactions%2Fx"));
+}

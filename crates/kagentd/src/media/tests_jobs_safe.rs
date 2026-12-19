@@ -40,6 +40,13 @@ async fn every_end_with_a_provider_id_deletes_it_there_and_one_that_may_run_is_c
     assert_eq!(r.job(&row.id).state, "paid_not_stored");
     assert!(calls(&r).is_empty());
     r.media.forget_session_jobs(&r.session).await;
+    // From a task of its own (review 2, SH5).
+    for _ in 0..300 {
+        if !calls(&r).is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     assert_eq!(calls(&r), ["delete r1"]);
 }
 

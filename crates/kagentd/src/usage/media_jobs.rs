@@ -242,10 +242,56 @@ impl Counters {
         tx.commit().map_err(|_| RetryLimit::Store)
     }
 
-    /// Marks the job's money settled (`1` spent, `2` released) if it was not: answers whether this call is the one that settles it.
-    pub fn job_settle_mark(&self, id: &str, how: i64) -> bool {
+    /// Settles the job's money once, the mark and the ledger in one transaction (review 2), so a failure between them cannot leave a hold
+    /// that is marked settled: spent (`1`: the ledger row `done` with the estimate, or the unpriced row of a job with no price) or released
+    /// (`2`: the hold and the count go). Answers whether this call is the one that settled it.
+    pub fn job_settle(&self, id: &str, spent: bool, at: chrono::DateTime<chrono::Local>) -> bool {
+        use super::store::Window;
+        let mut c = self.conn.lock().unwrap();
+        let Ok(tx) = c.transaction() else { return false };
+        if tx.execute("UPDATE media_jobs SET settled=?2 WHERE id=?1 AND settled=0", params![id, if spent { 1 } else { 2 }]).unwrap_or(0) != 1 {
+            return false;
+        }
+        type Money = (Option<i64>, Option<i64>, i64, bool, String, String, String, String, String);
+        let read: Option<Money> = tx
+            .query_row("SELECT spend_id, made_id, micro, unpriced, kind, provider, model, source, session FROM media_jobs WHERE id=?1", params![id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
+            })
+            .optional()
+            .ok()
+            .flatten();
+        let Some((spend_id, made_id, micro, unpriced, kind, provider, model, source, session)) = read else { return false };
+        let done = if spent {
+            match spend_id {
+                Some(sid) => tx.execute("UPDATE media_spend SET state='done', micro=?2, estimated=1 WHERE id=?1", params![sid, micro]).is_ok(),
+                None if unpriced => {
+                    let tool = if kind == "music" { "create_music" } else { "create_video" };
+                    tx.execute(
+                        "INSERT INTO media_spend(day,month,currency,micro,state,estimated,kind,provider,model,source,session,at) VALUES(?1,?2,'',0,'done',1,?3,?4,?5,?6,?7,?8)",
+                        params![Window::Day.key(at), Window::Month.key(at), tool, provider, model, source, session, at.to_rfc3339()],
+                    )
+                    .is_ok()
+                }
+                None => true,
+            }
+        } else {
+            spend_id.is_none_or(|sid| tx.execute("DELETE FROM media_spend WHERE id=?1 AND state='held'", params![sid]).is_ok())
+                && made_id.is_none_or(|mid| tx.execute("DELETE FROM media_made WHERE id=?1", params![mid]).is_ok())
+        };
+        done && tx.commit().is_ok()
+    }
+
+    /// The rows of a deleted conversation go with it, but for `keep` (jobs whose lock a poll still holds: the runner forgets them).
+    pub fn jobs_forget_but(&self, session: &str, keep: &[String]) {
         let c = self.conn.lock().unwrap();
-        c.execute("UPDATE media_jobs SET settled=?2 WHERE id=?1 AND settled=0", params![id, how]).map(|n| n == 1).unwrap_or(false)
+        let list = keep.iter().map(|k| format!("'{}'", k.replace('\'', ""))).collect::<Vec<_>>().join(",");
+        let _ = c.execute(&format!("DELETE FROM media_jobs WHERE session=?1 AND id NOT IN ({list})"), params![session]);
+    }
+
+    /// One job's row goes (a job of a deleted conversation that the runner finished).
+    pub fn job_forget(&self, id: &str) {
+        let c = self.conn.lock().unwrap();
+        let _ = c.execute("DELETE FROM media_jobs WHERE id=?1", params![id]);
     }
 
     /// The next poll at `at`, after `polls` polls and `attempts` transient errors.

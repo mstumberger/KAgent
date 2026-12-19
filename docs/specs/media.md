@@ -417,9 +417,15 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   whatever the clock says (a suspend, a jump of the clock): its own task ends it, once. A restart is handled at the open of the store
   (below). A result that comes back for a job that was cancelled or deleted meanwhile is not kept: its files are removed and the
   interaction is cancelled and deleted at the provider (review 2, SH1).
-- **Locks**: one lock per job, not one for the runner: a poll, a keep, a submit that finished at once and the forgetting of a conversation
-  take the job's own lock, so a 100 MB download of one job never holds up another. Each tick runs in its own task and skips a job whose
-  lock is taken.
+- **Locks**: one lock per job, not one for the runner: a poll, a keep, a submit that finished at once, the owner's Cancel and the forgetting
+  of a conversation take the job's own lock, so a 100 MB download of one job never holds up another. Each tick runs in its own task and
+  skips a job whose lock is taken. An ended job's lock leaves the map (a Retry makes a new one).
+- **A deleted conversation never waits** (review 2, SH5): each of its jobs is ended `cancelled` under its lock, waiting at most 2 s for a
+  poll in progress; past that it is ended without the lock (the poll's own move then loses and leaves nothing) and the runner removes its
+  row, and a result that came in meanwhile with the conversation's folder, once the poll lets go. The provider's cancel and delete go
+  from a task of their own, so `DELETE /api/sessions/:id` answers in about 2 s at most per busy job.
+- **Money once**: the settled mark of a job and its ledger row (done with the estimate, the unpriced row, or the hold and the count
+  released) change in one transaction (review 2): a ledger that cannot be written leaves the job unsettled, never marked with its hold.
 - **Interaction ids**: their form is not documented. An id is kept when it is not empty, at most 512 characters, has no control character
   and is not `.` or `..`; it is percent-encoded as one path segment (every byte but letters, digits, `-`, `_`, `.`, `~`), so `a/b` is
   `a%2Fb` and no id leaves `/interactions/`.
@@ -551,8 +557,10 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   holds; review S8).
 - The key: the header only; `reqwest::Error::without_url` on every error; a test greps the job row, the notice, the tool result, the job
   routes' answers and the error texts of a fake run for the key.
-- The key goes only over `https://`, or plain `http://` to this machine (loopback): a Gemini provider row with another address cannot run a
-  job (review 1).
+- The key goes only over `https://`, or plain `http://` to this machine: `localhost` exactly or a literal loopback address (a name under
+  `.localhost` is not taken on its word, review 2). A Gemini provider row with another address cannot run a job (review 1).
+- A request that could not be built (a key no header can carry) was never sent: `Unreachable` with `sent: false`, so nothing counts as
+  spent (review 2). An id loses its `interactions/` prefix once; a second one is part of the id (encoded as `interactions%2F...`).
 - **Rule for every future adapter that returns a URL**: https only, a host allow-list per provider in code, each redirect hop checked
   against it and against the web guard (no loopback or private address), the key sent only to the provider's own host and never after a
   redirect, a size cap while streaming, the type sniffed from the bytes. Gemini jobs use inline results only, so none of this runs today.

@@ -9,7 +9,6 @@ use kagent_providers::jobs::{JobError, JobKind, JobRequest, MediaJobs, Poll, Sub
 use super::{drop_files, kind_of, sink_of};
 use crate::media::Media;
 use crate::usage::media_jobs::{JobRow, JobSet, OPEN};
-use crate::usage::media_spend::SpendMeta;
 
 /// How often the runner looks.
 pub const TICK_MS: u64 = 2_000;
@@ -47,6 +46,7 @@ impl Media {
     /// One look at every open job: a deadline passed ends it, a poll whose time has come is made, a submit cut off on its way ends `lost`.
     /// A job whose lock is taken (a poll or a keep of an earlier tick) is left for the next tick.
     pub async fn jobs_tick(self: &Arc<Self>) {
+        self.forget_doomed().await;
         for row in self.usage.counters.jobs_in(&["submitting", "running", "downloading"]) {
             if row.sync {
                 continue;
@@ -228,20 +228,36 @@ impl Media {
     }
 
     /// The end: the state, the money once, the event, the line to the session, then (review S3) the provider is asked to forget it.
-    async fn end_with(self: &Arc<Self>, row: &JobRow, from: &str, to: &str, mut set: JobSet, spent: bool) -> bool {
+    async fn end_with(self: &Arc<Self>, row: &JobRow, from: &str, to: &str, set: JobSet, spent: bool) -> bool {
+        match self.end_quiet(row, from, to, set, spent) {
+            None => false,
+            Some(now) => {
+                if let Some(now) = now {
+                    self.clean_at_provider(&now).await;
+                }
+                true
+            }
+        }
+    }
+
+    /// The end without the provider's cleanup (a deleted conversation sends it from a task of its own, review 2, SH5): `None` when the move
+    /// lost, else the row as it ended (`None` inside when it is gone already). The job's lock leaves the map: an ended job is never polled
+    /// again, and a Retry makes a new one.
+    pub(super) fn end_quiet(&self, row: &JobRow, from: &str, to: &str, mut set: JobSet, spent: bool) -> Option<Option<JobRow>> {
         // What a provider said is data, and never carries the key into the row (section 9.6).
         let key = self.providers.provider(&row.provider).map(|p| p.api_key).unwrap_or_default();
         set.error = set.error.map(|e| kagent_providers::jobs::clean_text(&e, &key));
         if !self.usage.counters.job_move(&row.id, from, to, &set, self.now_ms()) {
-            return false;
+            return None;
         }
-        self.settle_job(row, spent);
+        self.usage.counters.job_settle(&row.id, spent, self.usage.now_local());
+        self.job_locks.lock().unwrap().remove(&row.id);
         self.job_changed(&row.id);
-        if let Some(now) = self.usage.counters.job(&row.id) {
-            self.tell_job_end(&now);
-            self.clean_at_provider(&now).await;
+        let now = self.usage.counters.job(&row.id);
+        if let Some(now) = &now {
+            self.tell_job_end(now);
         }
-        true
+        Some(now)
     }
 
     /// Nothing of a job stays at the provider (review S3): a job that may still run (`cancelled`, `timed_out`, `lost`) is cancelled and
@@ -261,30 +277,6 @@ impl Media {
             let _ = adapter.cancel(&row.remote_id).await;
         }
         let _ = adapter.delete(&row.remote_id).await;
-    }
-
-    /// The money of a job, once: settled with the estimate (`spent`), or released with its count.
-    fn settle_job(&self, row: &JobRow, spent: bool) {
-        let c = &self.usage.counters;
-        if !c.job_settle_mark(&row.id, if spent { 1 } else { 2 }) {
-            return;
-        }
-        let fresh = c.job(&row.id).unwrap_or_else(|| row.clone());
-        if spent {
-            if let Some(id) = fresh.spend_id {
-                c.spend_settle(id, fresh.micro, true);
-            } else if fresh.unpriced {
-                let tool = if fresh.kind == "music" { "create_music" } else { "create_video" };
-                c.spend_unpriced(self.usage.now_local(), &SpendMeta { kind: tool.into(), provider: fresh.provider.clone(), model: fresh.model.clone(), source: fresh.source.clone(), session: fresh.session.clone() });
-            }
-        } else {
-            if let Some(id) = fresh.spend_id {
-                c.spend_release(id);
-            }
-            if let Some(id) = fresh.made_id {
-                c.made_release(id);
-            }
-        }
     }
 
     /// A change of a job's state, for the windows (the event is wired in `job_event`).

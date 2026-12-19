@@ -108,7 +108,8 @@ impl GeminiInteractions {
 
     fn reason(&self, e: reqwest::Error) -> JobError {
         let e = e.without_url();
-        let sent = !e.is_connect();
+        // A request that could not be built (a header value it refuses) was never sent (review 2).
+        let sent = !e.is_connect() && !e.is_builder();
         let why = if e.is_timeout() {
             "no answer in time".to_string()
         } else if e.is_connect() {

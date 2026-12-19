@@ -41,6 +41,8 @@ mod tests_jobs_keep;
 #[cfg(test)]
 mod tests_jobs_said;
 #[cfg(test)]
+mod tests_jobs_gone;
+#[cfg(test)]
 mod tests_jobtools;
 #[cfg(test)]
 mod tests_jobs_api;
@@ -98,12 +100,14 @@ pub struct Media {
     /// One answer of a media job read and decoded at a time, for the whole daemon (review 2: a 140 MB answer is held as text while it
     /// is decoded, so 4 jobs at once could hold about 1 GB).
     pub downloads: Arc<tokio::sync::Semaphore>,
+    /// Jobs of a deleted conversation whose lock a poll still held: the runner forgets them when it is free (review 2, SH5).
+    pub doomed: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl Media {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, sessions: SessionStore, usage: Arc<UsageHub>, speech: Arc<Speech>, transport: Transport) -> Arc<Self> {
         let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(std::time::Duration::from_secs(10)).build().expect("reqwest client");
-        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http, skills: OnceLock::new(), events: OnceLock::new(), job_adapter: OnceLock::new(), job_notify: OnceLock::new(), job_locks: Default::default(), submits_in_flight: Default::default(), downloads: Arc::new(tokio::sync::Semaphore::new(1)) })
+        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http, skills: OnceLock::new(), events: OnceLock::new(), job_adapter: OnceLock::new(), job_notify: OnceLock::new(), job_locks: Default::default(), submits_in_flight: Default::default(), downloads: Arc::new(tokio::sync::Semaphore::new(1)), doomed: Default::default() })
     }
 
     /// `imageModel` of the settings: a model ref, or empty.

@@ -335,6 +335,13 @@ async fn a_deleted_conversation_cancels_its_jobs_and_takes_their_rows() {
     let kept = r.media.start_job(r.video(&other), "create_video").await.unwrap_or_else(|o| panic!("{}", o.content));
     r.media.forget_session_jobs(&r.session).await;
     assert!(r.media.usage.counters.job(&row.id).is_none());
+    // The provider is told from a task of its own (review 2, SH5).
+    for _ in 0..300 {
+        if r.fake.calls().contains(&"cancel r1".to_string()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     assert!(r.fake.calls().contains(&"cancel r1".to_string()));
     assert_eq!(r.spend_state(row.spend_id.unwrap()).as_deref(), Some("done"));
     assert_eq!(r.job(&kept.id).state, "running", "another conversation's job is untouched");
