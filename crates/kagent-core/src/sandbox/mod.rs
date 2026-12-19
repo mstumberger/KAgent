@@ -9,6 +9,7 @@ pub mod checks;
 pub mod coder;
 pub mod confine;
 pub mod grants;
+pub mod speech;
 pub mod sysrun;
 pub mod worker;
 pub mod worker_tools;

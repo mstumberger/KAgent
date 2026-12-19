@@ -158,8 +158,10 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
   user, pid, ipc, uts and network namespace, `--die-with-parent`, `--new-session`, `--clearenv`; the system folders read-only, `/proc`,
   a minimal `/dev`, a private `/tmp`; read-only at their own paths: the program's root (section 4) and the model's folder; read-write:
   only the run's work folder. Environment: `PATH=/usr/bin:/bin`, `LANG=C.UTF-8`, `HOME=<work>`, `PYTHONNOUSERSITE=1`, nothing of the
-  daemon's. Limits: `prlimit` (cpu seconds, file size 64 MB, no core files, 4096 open files, processes), a systemd user scope with
-  `MemoryMax=6144M`, `TasksMax=256` when the probe found one; a time limit (whisper 300 s, Piper 60 s) after which the process group is
+  daemon's. Limits: `prlimit` (cpu seconds, file size 64 MB, no core files, 4096 open files; no process limit: it counts all of the
+  user's processes), a systemd user scope with `MemoryMax=6144M`, `TasksMax=256` when the probe found one and no argument has a `$`
+  (systemd-run 254 and later expands `$NAME` in the command it is given, also with `--scope`, seen with 259: such a run goes without the
+  scope); a time limit (whisper 300 s, Piper 60 s) after which the process group is
   killed; standard output capped at 1 MB (past it the group is killed and the run fails: "printed more than 1 MB"), standard error at
   64 KB (only its last line, cut at 200 characters, is said in an error, as "the program said: ...", data, never followed).
 - Every start goes through the spawn counter (`footprint::note_spawn`, footprint.md).
