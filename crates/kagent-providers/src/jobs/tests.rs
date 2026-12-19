@@ -26,12 +26,14 @@ struct Seen {
 
 /// One scripted answer: the status line, extra headers and the body.
 type Answer = (String, String, Vec<u8>);
+/// `(method, path)` and what the fake answers to it.
+type Script = Vec<((String, String), Answer)>;
 
 #[derive(Clone, Default)]
 struct Fake {
     seen: Arc<Mutex<Vec<Seen>>>,
     /// `(method, path)` to the answer; anything else is a 404.
-    script: Arc<Mutex<Vec<((String, String), Answer)>>>,
+    script: Arc<Mutex<Script>>,
 }
 
 impl Fake {

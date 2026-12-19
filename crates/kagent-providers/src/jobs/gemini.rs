@@ -98,7 +98,7 @@ impl GeminiInteractions {
     }
 
     /// The error of a status and its body (an `error` object with `code`, `status`, `message`; facts 3).
-    fn from_status(&self, status: u16, body: &str) -> JobError {
+    fn error_of(&self, status: u16, body: &str) -> JobError {
         let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
         let word = |k: &str| v.pointer(&format!("/error/{k}")).map(|c| c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string())).unwrap_or_default();
         let message = clean_text(&if v.is_null() { body.to_string() } else { word("message") }, &self.key);
@@ -130,7 +130,7 @@ impl GeminiInteractions {
                 break;
             }
         }
-        Err(self.from_status(status, &String::from_utf8_lossy(&body[..body.len().min(MAX_ERROR_BYTES)])))
+        Err(self.error_of(status, &String::from_utf8_lossy(&body[..body.len().min(MAX_ERROR_BYTES)])))
     }
 
     /// The answer streamed to `sink.body()` within `sink.max_body`, then read as an interaction.
