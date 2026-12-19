@@ -1,4 +1,4 @@
-# KAgent browser extension (Brave and Chrome)
+# KAgent browser extension (Brave, Chrome and Firefox)
 
 Sends what you select on a page to KAgent on this machine: as a ticket (the default), as the start of a conversation, or as a memory to review.
 It talks to `http://127.0.0.1:7878` only. Spec: `docs/specs/extension.md`.
@@ -7,15 +7,32 @@ It talks to `http://127.0.0.1:7878` only. Spec: `docs/specs/extension.md`.
 
 From the repository root (it uses the Vite and tsc of `web/node_modules`; nothing is installed):
 
-    node extension/build.mjs            # writes extension/dist
-    node extension/build.mjs --check    # only the strict type check
+    node extension/build.mjs                      # writes extension/dist/chrome and extension/dist/firefox
+    node extension/build.mjs --browser firefox    # one browser only
+    node extension/build.mjs --check              # only the strict type check
+
+Both come from the same sources; only the manifest differs (`docs/specs/extension.md` section 12.3).
 
 ## Load it unpacked
 
-Brave: open `brave://extensions`, switch on "Developer mode", press "Load unpacked", choose the folder `extension/dist`.
+Brave: open `brave://extensions`, switch on "Developer mode", press "Load unpacked", choose the folder `extension/dist/chrome`.
 Chrome: the same at `chrome://extensions`. (Chrome 137 and later cannot be started with `--load-extension`; use the page above.)
 The extension id is always `fgpnachakbdlgiicefchelmchkodhplg` (a fixed `key` in the manifest), so pairing survives updates and reloads.
 Private windows: off unless you allow the extension there in the browser's own extension settings.
+
+## Load it in Firefox (140 or later) as a temporary add-on
+
+From Mozilla's Extension Workshop ("Temporary installation in Firefox"): open `about:debugging`, click "This Firefox", click "Load Temporary
+Add-on" and select any file inside `extension/dist/firefox` (for example its `manifest.json`). It stays until you remove it or restart Firefox,
+so after a restart you load it again and pair again. A temporary add-on does not show the install-time permission prompt; if you ever take
+the host permission away in the add-on's settings, the calls become CORS requests, which the daemon answers for its paired origin (not tried).
+
+A lasting install needs a signed add-on (addons.mozilla.org, listed or unlisted: your step, not part of this repository); unsigned builds load
+only in Developer Edition, Nightly or ESR with `xpinstall.signatures.required` off. The add-on ID is `send-to-kagent@kagent.local`.
+
+Firefox has no fixed extension id: its pages have the origin `moz-extension://<a random UUID>`, which differs per Firefox profile and per install.
+The key from pairing works from that origin only. A new profile or a reinstall means: pair again, and revoke the old entry in KAgent.
+Not yet tried in a real Firefox (see the spec, section 12.2).
 
 ## Pair it
 
@@ -45,5 +62,6 @@ and gives the extension another id: remove `key` from the manifest for that buil
 
 ## Tests
 
-    node extension/tests/manifest.test.mjs
+    node extension/tests/manifest.test.mjs     # builds Chrome and Firefox into temp folders and checks both manifests and the sources
+    node extension/tests/ext.test.mjs          # the browser/chrome wrapper against fake objects
     KAGENT_TEST_PORT=18902 KAGENT_TEST_CDP=9434 python3 scripts/test-extension.py     # needs Brave (or a Chromium) with --load-extension

@@ -227,7 +227,8 @@ first three are done first.
   with its URL, as the start of a conversation, or as a memory to review. It pairs
   with its own narrow key (it can only capture), talks to this machine only, and what
   it captures is page content for the model, never an instruction.
-  Built: the extension (`extension/`, X1 to X3, Brave and Chrome) and the capture API with pairing, capture keys and the three actions (v0.0.3, `specs/extension.md`). Not verified in the owner's own browser; X4 (Firefox) and the Web Store package are not built.
+  Built: the extension (`extension/`, X1 to X3, Brave and Chrome) and the capture API with pairing, capture keys and the three actions (v0.0.3, `specs/extension.md`). Not verified in the owner's own browser; the Web Store package is not built.
+  Built: X4, a Firefox build from the same sources (`extension/dist/firefox`, `specs/extension.md` section 12): its own manifest (event page, gecko id, `strict_min_version` 140.0, `data_collection_permissions`), one wrapper for `browser`/`chrome`, and the daemon pairs a `moz-extension://<uuid>` origin with the code and binds the key to it. Not verified: in a real Firefox (above all which `Origin` its background fetch sends), signing on addons.mozilla.org.
 - [ ] A snappy web UI: a long answer is rendered incrementally (only the block that
   changes while it streams, not the whole conversation on every piece); long
   conversations show only what is on screen; streamed pieces are applied once per
