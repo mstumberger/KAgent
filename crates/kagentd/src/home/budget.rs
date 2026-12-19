@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::Mutex;
 
+use kagent_core::agent::MAX_PARENTS;
 use kagent_core::session::SessionStore;
 
 /// How many entries each of the tool's records keeps.
@@ -62,9 +63,6 @@ impl<K: Eq + Hash + Clone, V> Bounded<K, V> {
     }
 }
 
-/// How many parents up the conversation of an action is looked for (a subagent cannot start subagents, so one is the most today).
-const MAX_PARENTS: usize = 8;
-
 #[derive(Default)]
 pub struct Budget {
     /// By conversation: the owner's turns seen (`tools::message::owner_turns`) and the actions since.
@@ -79,25 +77,31 @@ impl Budget {
         Self { sessions: Some(sessions), ..Self::default() }
     }
 
-    /// The conversation whose count an action of `session` takes (section 6.6): the top of its parents. A subagent's or a workflow worker's action
-    /// counts against the conversation that started it, so N subagents do not get N counts. A session with no parent (a chat, a
-    /// scheduled task) is its own; one whose record cannot be read is the key as far as it was followed.
-    async fn conversation(&self, session: &str) -> String {
+    /// The conversation whose count an action of `session` takes (section 6.6): the top of its parents, at most `MAX_PARENTS` up. A
+    /// subagent's or a workflow worker's action counts against the conversation that started it, so N subagents do not get N counts. A
+    /// session with no parent (a chat, a scheduled task, a run) is its own; so is an outside agent's call (`agent:<token>`) and an empty
+    /// id, which have no record. A record on the way that cannot be read, or a chain longer than the cap (a cycle), refuses: its count is
+    /// not known, and a fresh count would let it act again.
+    async fn conversation(&self, session: &str) -> Result<String, String> {
         let mut id = session.to_string();
-        let Some(store) = &self.sessions else { return id };
-        for _ in 0..MAX_PARENTS {
-            match store.meta(&id).await.ok().and_then(|m| m.parent) {
-                Some(parent) if parent != id && !parent.is_empty() => id = parent,
-                _ => break,
+        let Some(store) = &self.sessions else { return Ok(id) };
+        if id.is_empty() || id.starts_with("agent:") {
+            return Ok(id);
+        }
+        for _ in 0..=MAX_PARENTS {
+            let meta = store.meta(&id).await.map_err(|_| "not executed: the record of this conversation (or of the one that started it) cannot be read, so its count of actions (home.maxActsPerTurn) is not known. Nothing was sent to Home Assistant.".to_string())?;
+            match meta.parent.filter(|p| !p.is_empty()) {
+                Some(parent) if parent != id => id = parent,
+                _ => return Ok(id),
             }
         }
-        id
+        Err(format!("not executed: this conversation was started from more than {MAX_PARENTS} others in a row, so the conversation its actions count against is not known (home.maxActsPerTurn). Nothing was sent to Home Assistant."))
     }
 
     /// Whether `session` may run one more action now; `count` takes it. The count is its conversation's, and starts again on that
     /// conversation's next owner turn.
     pub async fn take(&self, session: &str, max: u32, count: bool) -> Result<(), String> {
-        let key = self.conversation(session).await;
+        let key = self.conversation(session).await?;
         let turns = kagent_core::tools::message::owner_turns(&key);
         let mut acts = self.acts.lock().unwrap();
         let e = acts.update(key, |old| old.filter(|(t, _)| *t == turns).unwrap_or((turns, 0)));

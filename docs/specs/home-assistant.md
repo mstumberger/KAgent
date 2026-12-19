@@ -208,8 +208,10 @@ switch everything again and again, stops there.
 The count is the conversation's, not the session's: an `act` of a session that has a parent (a subagent or a workflow worker: the
 `parent` of its record, followed to the top) takes from the count of the top conversation, and only that conversation's owner turns start
 it again. So a model that starts subagents shares its `maxActsPerTurn` with them; it does not get one count per subagent on the devices of
-`home.unattended`. A session with no parent (a chat, a scheduled task, a workflow run) keeps its own count. A record that cannot be read
-ends the search: the count is that of the session reached so far (`home/budget.rs`).
+`home.unattended`. A session with no parent (a chat, a scheduled task, a workflow run) keeps its own count; so does an outside agent's
+`agent:<token>`, which never reaches `home` anyway (the NEVER list, section 1). A record on the way that cannot be read, or a chain of
+more than `MAX_PARENTS` (8) parents (a cycle), refuses the call before its card: "not executed: ... Nothing was sent to Home Assistant."
+Its count is not known, and a fresh one would let it act again (`home/budget.rs`).
 
 ### 6.7 Risks accepted in this item
 
@@ -218,7 +220,10 @@ ends the search: the count is that of the session reached so far (`home/budget.r
 - The count of 6.6 starts again on anything that counts as the owner's message (`owner_turns`), and three of those are not always the
   owner: any speech the live voice hears (a television included), a capture from the browser extension, and a comment on a diff. Two more
   start it again and are the owner's by design: a Telegram message from the allowed chat (anyone who can write in that chat, `Via::Telegram`
-  in `Agent::start`), and Retry (`Agent::retry` starts a turn as typed text, so every press is a new owner turn). A loop
+  in `Agent::start`), and Retry (`Agent::retry` starts a turn as typed text, so every press is a new owner turn).
+- A scheduled task whose session is `new` gets a new session with no parent at each run, so each run has its own `maxActsPerTurn`
+  (default 10). This matters only on the devices of `home.unattended`: nothing else runs from a task (section 6.5). The owner's list
+  is the limit there; the count does not carry over from one run to the next. A loop
   fed by audio from a device KAgent switched on could so go past `maxActsPerTurn`; each action still has its card where it would have one.
 - `http://*.local`: plain http is allowed for a name that is local by itself (section 2). A `.local` name is resolved by multicast DNS, which
   anyone on the home network can answer, so a device on the network could pose as Home Assistant and receive the token. Accepted: the

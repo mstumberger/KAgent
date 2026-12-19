@@ -80,3 +80,27 @@ async fn the_owners_next_message_in_the_conversation_starts_its_subagents_count_
     assert_eq!(status, ToolCallStatus::Ok, "the owner wrote in the conversation: {text}");
     assert_eq!(w.posts().len(), 11);
 }
+
+#[tokio::test]
+async fn a_session_whose_record_cannot_be_read_does_not_act() {
+    let (w, _) = setup().await;
+    let orphan = w.agent.store().create_with("job", SessionOrigin::Subagent, Some("gone".into())).await.unwrap().id;
+    let (status, text) = run(&w, CallSource::Subagent, &orphan, "o1").await;
+    assert!(status != ToolCallStatus::Ok && text.contains("not executed") && text.contains("cannot be read") && text.contains("Nothing was sent"), "{status:?}: {text}");
+    let (status, text) = run(&w, CallSource::Subagent, "no-such-session", "o2").await;
+    assert!(status != ToolCallStatus::Ok && text.contains("cannot be read"), "a session with no record: {text}");
+    assert!(w.posts().is_empty(), "nothing reached Home Assistant");
+}
+
+#[tokio::test]
+async fn a_cycle_of_parents_ends_at_the_cap_and_does_not_act() {
+    let (w, _) = setup().await;
+    let store = w.agent.store();
+    let mut a = store.create_with("a", SessionOrigin::Subagent, None).await.unwrap();
+    let b = store.create_with("b", SessionOrigin::Subagent, Some(a.id.clone())).await.unwrap();
+    a.parent = Some(b.id.clone());
+    store.save_meta(&a).await.unwrap();
+    let (status, text) = run(&w, CallSource::Subagent, &b.id, "y1").await;
+    assert!(status != ToolCallStatus::Ok && text.contains("not executed") && text.contains("more than 8"), "{status:?}: {text}");
+    assert!(w.posts().is_empty(), "nothing reached Home Assistant");
+}
