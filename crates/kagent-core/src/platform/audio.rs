@@ -12,7 +12,10 @@ pub const FRAME_SAMPLES: usize = 640;
 pub const AEC_SOURCE: &str = "kagent_aec_source";
 pub const AEC_SINK: &str = "kagent_aec_sink";
 /// What the desktop's microphone indicator shows (pw-cat's `-P` properties, SPA JSON).
-const PROPS: &str = "{ application.name=KAgent media.name=\"KAgent voice\" }";
+const PROPS_CAPTURE: &str = "{ application.name=KAgent media.name=\"KAgent voice\" node.name=kagent_voice_capture }";
+const PROPS_PLAY: &str = "{ application.name=KAgent media.name=\"KAgent voice\" node.name=kagent_voice_play }";
+/// The tag of KAgent's own streams in the program's arguments: after a crash the leftovers are found by it (and by nothing else).
+pub const TAG: &str = "node.name=kagent_";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
@@ -32,20 +35,31 @@ pub struct Programs {
     pub pactl: Option<PathBuf>,
 }
 
-/// Look for the programs: in `only` when it is given (a test's folder, a debug build's seam), else on `PATH`.
+/// Look for the programs: in `only` when it is given (a test's folder, a debug build's seam: not checked), else on `PATH`, where a program is
+/// accepted only when it is the system's (`trusted`): one that is not is refused with its path, not skipped.
 pub fn find(only: Option<&Path>) -> Result<Programs, String> {
-    let get = |name: &str| match only {
-        Some(dir) => Some(dir.join(name)).filter(|p| p.is_file()),
-        None => crate::tools::xdg::which(name),
-    };
-    let pactl = get("pactl");
-    if let Some(record) = get("pw-record") {
-        return match get("pw-play") {
+    find_by(|name: &str| -> Result<Option<PathBuf>, String> {
+        match only {
+            Some(dir) => Ok(Some(dir.join(name)).filter(|p| p.is_file())),
+            None => match super::trusted::find(name) {
+                super::trusted::Found::Missing => Ok(None),
+                super::trusted::Found::Untrusted(why) => Err(why),
+                super::trusted::Found::Trusted(p) => Ok(Some(p)),
+            },
+        }
+    })
+}
+
+/// `find` over any lookup (`Err`: the program is there and not trusted; `Ok(None)`: missing).
+pub fn find_by(get: impl Fn(&str) -> Result<Option<PathBuf>, String>) -> Result<Programs, String> {
+    let pactl = get("pactl")?;
+    if let Some(record) = get("pw-record")? {
+        return match get("pw-play")? {
             Some(play) => Ok(Programs { backend: Backend::PipeWire, record, play, pactl }),
             None => Err(MISSING.into()),
         };
     }
-    match (get("parec"), get("pacat")) {
+    match (get("parec")?, get("pacat")?) {
         (Some(record), Some(play)) => Ok(Programs { backend: Backend::Pulse, record, play, pactl }),
         _ => Err(MISSING.into()),
     }
@@ -69,8 +83,8 @@ pub fn check_device(name: &str) -> Result<(), String> {
 /// The capture command's arguments (a target that is not a plain node name is refused here too: the name is checked where it is used). The last one is `-`: the samples go to standard output and no file is named.
 fn capture_raw(backend: Backend, target: &str) -> Vec<String> {
     let mut a: Vec<String> = match backend {
-        Backend::PipeWire => ["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--latency", "20ms", "-P", PROPS].map(String::from).to_vec(),
-        Backend::Pulse => ["--raw", "--rate=16000", "--channels=1", "--format=s16le", "--latency-msec=20", "--property=application.name=KAgent", "--property=media.name=KAgent voice"].map(String::from).to_vec(),
+        Backend::PipeWire => ["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--latency", "20ms", "-P", PROPS_CAPTURE].map(String::from).to_vec(),
+        Backend::Pulse => ["--raw", "--rate=16000", "--channels=1", "--format=s16le", "--latency-msec=20", "--property=application.name=KAgent", "--property=media.name=KAgent voice", "--property=node.name=kagent_voice_capture"].map(String::from).to_vec(),
     };
     match (backend, target) {
         (_, "") => {}
@@ -86,8 +100,8 @@ fn capture_raw(backend: Backend, target: &str) -> Vec<String> {
 /// The playback command's arguments for audio at `rate`: it reads standard input.
 fn play_raw(backend: Backend, rate: u32, target: &str) -> Vec<String> {
     let mut a: Vec<String> = match backend {
-        Backend::PipeWire => ["--raw".to_string(), "--rate".into(), rate.to_string(), "--channels".into(), "1".into(), "--format".into(), "s16".into(), "-P".into(), PROPS.into()].to_vec(),
-        Backend::Pulse => vec!["--playback".into(), "--raw".into(), format!("--rate={rate}"), "--channels=1".into(), "--format=s16le".into(), "--property=application.name=KAgent".into(), "--property=media.name=KAgent voice".into()],
+        Backend::PipeWire => ["--raw".to_string(), "--rate".into(), rate.to_string(), "--channels".into(), "1".into(), "--format".into(), "s16".into(), "-P".into(), PROPS_PLAY.into()].to_vec(),
+        Backend::Pulse => vec!["--playback".into(), "--raw".into(), format!("--rate={rate}"), "--channels=1".into(), "--format=s16le".into(), "--property=application.name=KAgent".into(), "--property=media.name=KAgent voice".into(), "--property=node.name=kagent_voice_play".into()],
     };
     match (backend, target) {
         (_, "") => {}
@@ -162,7 +176,7 @@ mod tests {
     #[test]
     fn the_capture_arguments_end_with_stdout_and_name_no_path() {
         let a = capture_args(Backend::PipeWire, "").unwrap();
-        assert_eq!(a.join(" "), "--raw --rate 16000 --channels 1 --format s16 --latency 20ms -P { application.name=KAgent media.name=\"KAgent voice\" } -");
+        assert_eq!(a.join(" "), "--raw --rate 16000 --channels 1 --format s16 --latency 20ms -P { application.name=KAgent media.name=\"KAgent voice\" node.name=kagent_voice_capture } -");
         assert_eq!(a.last().unwrap(), "-");
         let t = capture_args(Backend::PipeWire, "kagent_aec_source").unwrap();
         assert_eq!(&t[t.len() - 3..], ["--target", "kagent_aec_source", "-"]);
@@ -175,7 +189,7 @@ mod tests {
 
     #[test]
     fn the_play_arguments_carry_the_rate_and_the_target() {
-        assert_eq!(play_args(Backend::PipeWire, 24_000, "").unwrap().join(" "), "--raw --rate 24000 --channels 1 --format s16 -P { application.name=KAgent media.name=\"KAgent voice\" } -");
+        assert_eq!(play_args(Backend::PipeWire, 24_000, "").unwrap().join(" "), "--raw --rate 24000 --channels 1 --format s16 -P { application.name=KAgent media.name=\"KAgent voice\" node.name=kagent_voice_play } -");
         assert!(play_args(Backend::PipeWire, 16_000, "spk").unwrap().join(" ").ends_with("--target spk -"));
     }
 
@@ -221,6 +235,28 @@ mod tests {
         assert_eq!(leftover_modules(list), vec![19], "only the module with the KAgent names, never the owner's own echo-cancel");
         let sources = "1\talsa_input.x\tPipeWire\ts16le 2ch 48000Hz\tSUSPENDED\n2\tkagent_aec_source\tPipeWire\ts16le\tRUNNING\n";
         assert!(lists_node(sources, "kagent_aec_source") && !lists_node(sources, "kagent_aec_sink"));
+    }
+
+    #[test]
+    fn a_program_that_is_not_trusted_is_refused_with_its_path_not_skipped() {
+        let lookup = |name: &str| -> Result<Option<PathBuf>, String> {
+            match name {
+                "pw-record" => Err("/home/me/bin/pw-record is not trusted (it is not owned by root)".into()),
+                _ => Ok(Some(PathBuf::from(format!("/usr/bin/{name}")))),
+            }
+        };
+        let e = find_by(lookup).unwrap_err();
+        assert!(e.contains("/home/me/bin/pw-record"), "{e}");
+        let ok = find_by(|n: &str| Ok(Some(PathBuf::from(format!("/usr/bin/{n}"))))).unwrap();
+        assert_eq!(ok.backend, Backend::PipeWire);
+    }
+
+    #[test]
+    fn the_streams_carry_the_tag_the_leftover_scan_looks_for() {
+        assert!(capture_args(Backend::PipeWire, "").unwrap().iter().any(|a| a.contains(TAG)));
+        assert!(play_args(Backend::PipeWire, 24_000, "").unwrap().iter().any(|a| a.contains(TAG)));
+        assert!(capture_args(Backend::Pulse, "").unwrap().iter().any(|a| a.contains(TAG)));
+        assert!(play_args(Backend::Pulse, 24_000, "").unwrap().iter().any(|a| a.contains(TAG)));
     }
 
     #[test]

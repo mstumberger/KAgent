@@ -38,6 +38,8 @@ pub enum StartError {
     Locked,
     /// The lock state cannot be read: the microphone stays off (it fails closed).
     LockUnknown,
+    /// A second daemon (another `KAGENT_HOME`) does not run daemon audio: the first one's session and its fixed node names would break.
+    SecondDaemon,
     /// The programs are missing, or refused by a debug build.
     Programs(String),
 }
@@ -48,6 +50,7 @@ impl StartError {
             StartError::NotDaemon => "Voice audio is set to the window (Settings -> Voice -> Audio): the page records the microphone.".into(),
             StartError::Busy => "A voice session is already open.".into(),
             StartError::Locked => "The screen is locked: the microphone stays off.".into(),
+            StartError::SecondDaemon => "This is a second KAgent daemon (another KAGENT_HOME): daemon audio runs in the owner's own daemon only, so the first one's microphone session is not broken.".into(),
             StartError::LockUnknown => "The lock state cannot be read, so the microphone stays off.".into(),
             StartError::Programs(p) => p.clone(),
         }
@@ -181,6 +184,12 @@ impl Daemon {
     }
 }
 
+/// Whether this daemon may run daemon audio (pure): the owner's own may; a second one only with the fake programs of a test (the seam of a
+/// debug build), which touch nobody's audio.
+pub fn allowed_here(second: bool, fake_programs: bool) -> bool {
+    !second || fake_programs
+}
+
 /// Only a screen that is read as unlocked lets the microphone open.
 async fn check_unlocked() -> Result<(), StartError> {
     match super::lock::audio_locked().await {
@@ -192,6 +201,9 @@ async fn check_unlocked() -> Result<(), StartError> {
 
 /// Open the microphone for a voice session of the daemon. Only the owner's gesture can: see `OwnerStart`.
 pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<String>) -> Result<Started, StartError> {
+    if !allowed_here(crate::instance::second(), crate::seams::seam(pw::SEAM).is_some()) {
+        return Err(StartError::SecondDaemon);
+    }
     let cfg = st.settings.read().unwrap().voice_config();
     if cfg.audio != VoiceAudio::Daemon {
         return Err(StartError::NotDaemon);
@@ -278,6 +290,14 @@ pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<Strin
 
 /// At the daemon's start: unload an echo-cancel module an earlier daemon left (a crash).
 pub async fn sweep_at_start() {
+    // A second daemon's sweep would unload the first one's module and end its programs.
+    if !allowed_here(crate::instance::second(), crate::seams::seam(pw::SEAM).is_some()) {
+        return;
+    }
+    let ended = super::leftovers::sweep().await;
+    if !ended.is_empty() {
+        tracing::info!("voice audio: ended {} audio program(s) a crash left: {ended:?}", ended.len());
+    }
     let Ok(programs) = pw::locate() else { return };
     if let Some(pactl) = programs.pactl {
         let n = aec::sweep(&pactl).await;

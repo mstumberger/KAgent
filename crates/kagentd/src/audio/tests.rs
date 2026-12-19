@@ -337,6 +337,12 @@ async fn nodes_that_do_not_appear_unload_the_module_and_half_duplex_follows() {
     fake_pactl(d.path());
     let (aec, echo) = super::aec::begin(Some(&d.path().join("pactl")), true, "", "").await;
     assert!(aec.is_none() && matches!(echo, super::aec::Echo::HalfDuplex { .. }));
+    for _ in 0..100 {
+        if calls(d.path()).last().is_some_and(|c| c == "unload-module 42") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let c = calls(d.path());
     assert!(c.first().unwrap().starts_with("load-module") && c.last().unwrap() == "unload-module 42", "{c:?}");
 }
@@ -352,6 +358,13 @@ async fn the_module_is_unloaded_when_the_session_task_panics() {
         panic!("the session failed");
     });
     assert!(task.await.unwrap_err().is_panic());
+    // The unload runs on a thread of its own: wait for it.
+    for _ in 0..100 {
+        if calls(d.path()).last().is_some_and(|c| c == "unload-module 42") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert_eq!(calls(d.path()).last().unwrap(), "unload-module 42", "Drop unloaded it");
 }
 
@@ -398,4 +411,26 @@ async fn a_loginctl_that_hangs_is_none_within_two_seconds_and_is_killed() {
 
 fn read_pid(d: &Path) -> u32 {
     read(d.join("pid")).trim().parse().unwrap()
+}
+
+/// A `pactl unload-module` that hangs does not hold a worker and is killed after 2 s: the drop returns at once.
+#[tokio::test]
+async fn a_hanging_unload_on_drop_blocks_nothing_and_is_killed() {
+    let d = tempfile::tempdir().unwrap();
+    write_program(d.path().join("pactl"), "#!/bin/sh\nd=$(dirname \"$0\")\ncase \"$1\" in\n  load-module) echo 42 ;;\n  list) cat \"$d/$2-$3.txt\" 2>/dev/null ;;\n  unload-module) echo $$ > \"$d/hang.pid\"; exec sleep 60 ;;\nesac\n");
+    with_nodes(d.path());
+    let (aec, _) = super::aec::begin(Some(&d.path().join("pactl")), true, "", "").await;
+    let t = std::time::Instant::now();
+    drop(aec);
+    assert!(t.elapsed() < Duration::from_millis(500), "the drop did not wait for pactl: {:?}", t.elapsed());
+    for _ in 0..100 {
+        if d.path().join("hang.pid").exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let pid: u32 = read(d.path().join("hang.pid")).trim().parse().unwrap();
+    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    tokio::time::sleep(Duration::from_millis(2300)).await;
+    assert!(gone(pid), "killed after its 2 seconds");
 }

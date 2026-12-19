@@ -166,7 +166,7 @@ async def main():
         await until(lambda: pids(f"{bin_dir}/record.pids"), "the recorder")
         rec = pids(f"{bin_dir}/record.pids")[0]
         args = open(f"{bin_dir}/record.args").read().splitlines()
-        checks["start: the recorder runs with the KAgent name, the echo-cancel node and standard output"] = alive(rec) and args[-3:] == ["--target", "kagent_aec_source", "-"] and "{ application.name=KAgent media.name=\"KAgent voice\" }" in args and not any(a.startswith("/") for a in args)
+        checks["start: the recorder runs with the KAgent name, the echo-cancel node and standard output"] = alive(rec) and args[-3:] == ["--target", "kagent_aec_source", "-"] and "{ application.name=KAgent media.name=\"KAgent voice\" node.name=kagent_voice_capture }" in args and not any(a.startswith("/") for a in args)
         checks["start: the echo-cancel module was loaded for the session"] = any(l.startswith("load-module module-echo-cancel aec_method=webrtc source_name=kagent_aec_source") for l in log(bin_dir))
         checks["start: the state says it runs"] = state()["running"] is True and state()["session"] == session
         code, _ = call("POST", "/api/voice/start", {})

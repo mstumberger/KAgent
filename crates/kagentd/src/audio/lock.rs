@@ -25,7 +25,11 @@ fn loginctl() -> Option<PathBuf> {
         let dir = crate::seams::seam(super::pw::SEAM)?;
         Some(Path::new(&dir).join("loginctl")).filter(|p| p.is_file())
     } else {
-        kagent_core::tools::xdg::which("loginctl")
+        match kagent_core::platform::trusted::find("loginctl") {
+            kagent_core::platform::trusted::Found::Trusted(p) => Some(p),
+            // Missing, or not the system's: the state cannot be read, which counts as locked.
+            _ => None,
+        }
     }
 }
 

@@ -32,7 +32,9 @@ pub fn should_show(desktop_on: bool, window_running: bool) -> bool {
 /// Show the notification while the session runs; Stop ends the session. Its process is killed when the session is over.
 pub async fn listening(st: Arc<AppState>) {
     let argv = listening_argv();
-    let mut c = kagent_core::footprint::tokio_command(&argv[0]);
+    // Only the system's `notify-send` (platform::trusted); a failure is no notification, and the session goes on (the tray shows it).
+    let kagent_core::platform::trusted::Found::Trusted(program) = kagent_core::platform::trusted::find(&argv[0]) else { return };
+    let mut c = kagent_core::footprint::tokio_command(program);
     c.args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     let Ok(mut child) = c.spawn() else { return };
     let Some(mut out) = child.stdout.take() else { return };

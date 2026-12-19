@@ -72,3 +72,11 @@ async fn the_recorder_is_closed_before_the_player_task_is_waited_for() {
     assert!(!b.task.is_finished(), "the task is still waiting for the player: the recorder did not wait for it");
     b.task.abort();
 }
+
+#[test]
+fn a_second_daemon_runs_no_daemon_audio_except_with_a_tests_fake_programs() {
+    use super::session::allowed_here;
+    assert!(allowed_here(false, false), "the owner's daemon");
+    assert!(!allowed_here(true, false), "a second daemon (another KAGENT_HOME) would break the first one's session");
+    assert!(allowed_here(true, true), "a test's daemon with fake programs touches nobody's audio");
+}

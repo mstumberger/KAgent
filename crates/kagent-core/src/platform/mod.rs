@@ -14,6 +14,7 @@ pub mod packages;
 pub mod power;
 pub mod procmem;
 pub mod terminal;
+pub mod trusted;
 pub mod upgrade;
 pub mod venv;
 

@@ -278,3 +278,38 @@ async fn a_hanging_lock_read_does_not_hold_back_a_stop() {
     tokio::time::timeout(Duration::from_secs(1), &mut b.task).await.expect("the stop is not held back").unwrap();
     assert!(t.elapsed() < Duration::from_secs(1) && log.closed.load(Ordering::SeqCst));
 }
+
+fn audio_of(v: i16) -> PeerMsg {
+    PeerMsg::Audio(vec![v; 4])
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_queue_to_the_engine_holds_50_frames_and_drops_the_oldest_and_never_a_control_message() {
+    let q = bridge::PeerQueue::new();
+    q.send(PeerMsg::Playback { started: true, chunk: Some(1) });
+    for i in 0..80 {
+        q.send(audio_of(i));
+    }
+    q.send(PeerMsg::Stop);
+    q.close();
+    let all: Vec<PeerMsg> = q.stream().collect().await;
+    let audio: Vec<i16> = all.iter().filter_map(|m| if let PeerMsg::Audio(a) = m { Some(a[0]) } else { None }).collect();
+    assert_eq!(audio.len(), bridge::QUEUE_FRAMES);
+    assert_eq!(audio.first(), Some(&30), "the oldest 30 were dropped");
+    assert_eq!(all.first(), Some(&PeerMsg::Playback { started: true, chunk: Some(1) }), "a report is kept");
+    assert_eq!(all.last(), Some(&PeerMsg::Stop));
+}
+
+#[tokio::test(start_paused = true)]
+async fn audio_that_waited_while_the_engine_did_not_read_is_never_sent_later() {
+    let q = bridge::PeerQueue::new();
+    for i in 0..10 {
+        q.send(audio_of(i));
+    }
+    tokio::time::sleep(bridge::MAX_AGE + Duration::from_millis(1)).await;
+    q.send(audio_of(99));
+    q.send(PeerMsg::Stop);
+    q.close();
+    let all: Vec<PeerMsg> = q.stream().collect().await;
+    assert_eq!(all, vec![audio_of(99), PeerMsg::Stop], "the old frames are gone, the new one and the stop come");
+}

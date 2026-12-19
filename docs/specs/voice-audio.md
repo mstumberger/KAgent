@@ -99,6 +99,26 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
     `aec_load_args`) refuse a device name that is not a plain node name, not only the settings door.
 9. **No silent switch** (decision 6): `voice.audio = daemon` with the programs missing shows the sentence and stays off.
 
+### 4.1 Programs, crashes and the frames (security review 1)
+
+- **Only the system's programs** (`kagent_core::platform::trusted`): `pw-record`, `pw-play`, `pactl` (and `loginctl`, `notify-send`) found on `PATH`
+  are accepted only when the resolved path and its folder are owned by root and not writable by the group or by others. One that is not is
+  refused with its path in the sentence ("... is not trusted (it is not owned by root) ..."), not skipped for the next on `PATH`; for
+  `loginctl` that is an unreadable lock (locked), for `notify-send` no notification. The debug seam folder is not checked (tests only).
+- **A second daemon** (another `KAGENT_HOME`) does not run daemon audio: a start is refused ("This is a second KAgent daemon ...") and it does not
+  sweep, because the node names are fixed and its sweep would break the first one's session. A test's daemon with the fake programs of the
+  seam (`KAGENT_AUDIO_BIN_DIR`, debug builds) is the exception.
+- **A dropped module is unloaded off the async worker**: on a thread of its own, with 2 s for `pactl`, then killed.
+- **After a crash**, at the daemon's start: a `pw-record`, `pw-play`, `parec` or `pacat` whose arguments carry KAgent's own tag
+  (`node.name=kagent_voice_capture` / `kagent_voice_play`) and whose parent is not a running `kagentd` is ended by its process id (TERM), by the
+  tag and the parent together, never by program name alone. A child of any live `kagentd` is left alone, also one of another
+  `KAGENT_HOME` (the review said "of this instance"; ending another instance's audio is the worse mistake). No `pre_exec` or parent-death
+  signal: the crate has no helper for it and it would need `unsafe`. The checklist item "kill the daemon mid-session" stays the owner's.
+- **The frames to the engine are bounded**: at most 50 frames (2 s) wait for the engine, the OLDEST is dropped for a new one, and a frame that
+  waited more than 500 ms is never delivered: audio captured while the engine does not read (a reconnect) is dropped, not sent later in a
+  burst. Control messages (the playback reports, the end) are never dropped.
+- **On stop** the recorder is closed and waited for before the player's task is: a sink whose close blocks does not keep the microphone open.
+
 ## 5. The peer
 
 `live/peer.rs`: `enum PeerMsg { Start{voice}, Audio(Vec<i16>), Text(String), Playback{started, chunk}, Stop, Closed }`. A socket peer parses

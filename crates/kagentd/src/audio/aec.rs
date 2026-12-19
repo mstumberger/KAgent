@@ -13,6 +13,8 @@ use kagent_core::platform::audio::{self, AEC_SINK, AEC_SOURCE};
 const NODES_WITHIN: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(100);
 const PACTL_WITHIN: Duration = Duration::from_secs(5);
+/// The unload of a dropped module gets this long.
+const DROP_WITHIN: Duration = Duration::from_secs(2);
 
 /// How a session hears itself, or does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,12 +103,25 @@ impl Aec {
 }
 
 impl Drop for Aec {
-    /// The task that held it was dropped or panicked: unload with a short blocking call, so no module outlives the session.
+    /// The task that held it was dropped or panicked: unload, off the async worker (a thread of its own) and within 2 s (the program is
+    /// killed after that), so no module outlives the session and no worker waits for `pactl`.
     fn drop(&mut self) {
         if self.unloaded {
             return;
         }
-        let _ = kagent_core::footprint::std_command(&self.pactl).args(["unload-module", &self.index.to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let (program, index) = (self.pactl.clone(), self.index.to_string());
+        std::thread::spawn(move || {
+            let Ok(mut child) = kagent_core::footprint::std_command(&program).args(["unload-module", &index]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return };
+            let end = std::time::Instant::now() + DROP_WITHIN;
+            while std::time::Instant::now() < end {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        });
     }
 }
 
