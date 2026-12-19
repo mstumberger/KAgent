@@ -15,8 +15,11 @@ from picker_web_lib import Env, calls, dd_set, report
 
 SHOTS = tempfile.gettempdir() + "/kagent-speech-shots"
 CATALOG = json.load(open("crates/kagent-providers/src/voice/catalog.json"))["providers"]
+ENGINES = json.load(open("crates/kagentd/src/speech/local/engines.json"))["engines"]
+ENGINE_APIS = ("whisper", "piper")
+CHECKSUM_NOTE = "No published checksum: KAgent records the SHA-256 of what it downloads and refuses a different file later."
 ORDER = sorted(CATALOG, key=lambda e: (not e["local"], not e["free"]))
-STATE = {"keys": set(), "fail": None}
+STATE = {"keys": set(), "fail": None, "local": {}, "gets": 0}
 # The documented hosts of ElevenLabs (voice-providers.md section 10.3), as the daemon answers them.
 REGIONS = [{"id": "", "host": "api.elevenlabs.io"}, {"id": "us", "host": "api.us.elevenlabs.io"}, {"id": "eu", "host": "api.eu.residency.elevenlabs.io"},
            {"id": "in", "host": "api.in.residency.elevenlabs.io"}, {"id": "sg", "host": "api.sg.residency.elevenlabs.io"}]
@@ -32,7 +35,11 @@ def pick(kind, v):
     p = v.get(f"{kind}Provider", "")
     entry = next((e for e in CATALOG if e["id"] == p and kind in e["kinds"]), None)
     missing = SET[kind]
-    if entry:
+    if entry and entry.get("api") in ENGINE_APIS:
+        choice = (v.get("sttModel") if kind == "stt" else v.get("ttsVoice")) or (entry["sttModels"] if kind == "stt" else entry["voices"])[0]
+        installed = STATE["local"].get((entry["api"], choice), {}).get("state") == "installed"
+        missing = "" if installed else f"{entry['name']} ({choice}) is not installed: the owner installs it in Settings -> Voice (Speech)."
+    elif entry:
         missing = ""
         if entry["base"] is None and not v.get(f"{kind}Url"):
             missing = f"{entry['name']} needs its address: type it in Settings -> Voice (Speech)."
@@ -46,6 +53,23 @@ def pick(kind, v):
     return out
 
 
+def local_view(v):
+    """`GET /api/voice/local` from the real engines.json: a download becomes installed after two looks."""
+    STATE["gets"] += 1
+    engines = []
+    for e in ENGINES:
+        choices = []
+        for c in e["choices"]:
+            st = STATE["local"].get((e["id"], c["id"]), {"state": "notInstalled"})
+            if st["state"] == "downloading" and STATE["gets"] > 2:
+                st = STATE["local"][(e["id"], c["id"])] = {"state": "installed"}
+            files = [{"name": f["name"], "url": e["repository"] + c.get("path", "") + f["name"], "host": "huggingface.co", "documented": f["documented"], "maxBytes": f["maxBytes"], "sha256": f["sha256"], "known": None} for f in c["files"]]
+            choices.append({"id": c["id"], "licence": c["licence"], "files": files, "installed": st["state"] == "installed", "state": st["state"], "progress": st.get("progress"), "error": None})
+        path = v.get("whisperProgram" if e["id"] == "whisper" else "piperProgram", "")
+        engines.append({"id": e["id"], "provider": e["provider"], "name": e["name"], "program": {"what": e["program"], "path": path, "install": e["install"], "ok": bool(path), "why": ""}, "projectUrl": e["projectUrl"], "licence": e["licence"], "choices": choices})
+    return {"engines": engines, "checksumNote": CHECKSUM_NOTE, "sandbox": {"ok": True, "why": ""}}
+
+
 def route(method, path, body):
     if path == "/api/state" and method == "GET":
         # The mock gives every window a live model; the voice view of the pipeline is checked with none.
@@ -57,6 +81,21 @@ def route(method, path, body):
     if not path.startswith("/api/voice/") or path in ("/api/voice/listen-start", "/api/voice/listen-marker", "/api/voice/levels", "/api/voice/demo"):
         return None
     v = voice_settings()
+    if path == "/api/voice/local" and method == "GET":
+        return 200, local_view(v)
+    if path.startswith("/api/voice/local/") and path.endswith("/install") and method == "POST":
+        engine = path.split("/")[4]
+        lib.CALLS.append(f"POST {path} choice={body.get('choice')} licenceAccepted={body.get('licenceAccepted')}")
+        if not body.get("licenceAccepted"):
+            return 400, {"error": {"code": "invalid_input", "message": "tick the licences (licenceAccepted: true)"}}
+        STATE["local"][(engine, body["choice"])] = {"state": "downloading", "progress": 0.4}
+        STATE["gets"] = 0
+        return 202, local_view(v)
+    if path.startswith("/api/voice/local/") and method == "DELETE":
+        _, _, _, _, engine, cid = path.split("/")
+        lib.CALLS.append(f"DELETE {path}")
+        STATE["local"].pop((engine, cid), None)
+        return 200, dict(local_view(v), freedBytes=1000)
     if path == "/api/voice/providers" and method == "GET":
         providers = [dict(e, hasKey=e["id"] in STATE["keys"]) for e in ORDER]
         return 200, {"providers": providers, "stt": pick("stt", v), "tts": pick("tts", v), "engine": v.get("engine", "live"),
@@ -100,23 +139,23 @@ async def pick_radio(page, expr, what):
         await asyncio.sleep(0.3)
         if await page.js(f"{expr}.getAttribute('aria-checked') === 'true'"):
             return
-    raise RuntimeError(f"not picked: {what}")
+    raise RuntimeError(f"not picked: {what}; console: {page.errors[-3:]}; calls: {calls()[-4:]}")
 
 
 async def card(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h}"
     await env.size(w, h)
-    STATE.update(keys=set(), fail=None)
+    STATE.update(keys=set(), fail=None, local={}, gets=0)
     # With a real test daemon behind the mock the settings persist between passes, and with the stand-in too: put the defaults back.
-    reset = {"engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": "", "elevenlabsRegion": ""}
+    reset = {"engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": "", "elevenlabsRegion": "", "whisperProgram": "", "piperProgram": ""}
     lib.daemon("PUT", "/api/settings", {"voice": reset})
     await env.open(theme, ready=".ui-section-scroll", hash=HASH)
     await page.until(f"!!{BLOCK('stt')} && !!{BLOCK('tts')}", "the Speech card")
     results[f"{t}: the privacy line is on the card"] = await page.js("document.body.textContent.includes('With a hosted provider, what you say goes to that provider.')")
     ids = lambda kind: page.js(f"[...{BLOCK(kind)}.querySelectorAll('[data-provider]')].map(e => e.dataset.provider)")
-    results[f"{t}: speech to text lists local, Groq, OpenAI, Deepgram, ElevenLabs in that order"] = await ids("stt") == ["local", "groq", "openai", "deepgram", "elevenlabs"]
-    results[f"{t}: text to speech lists all but Groq (Groq does no speech here)"] = await ids("tts") == ["local", "openai", "deepgram", "elevenlabs"]
+    results[f"{t}: speech to text lists local, whisper.cpp, Groq, OpenAI, Deepgram, ElevenLabs in that order"] = await ids("stt") == ["local", "local-whisper", "groq", "openai", "deepgram", "elevenlabs"]
+    results[f"{t}: text to speech lists all but Groq and whisper (Groq does no speech here)"] = await ids("tts") == ["local", "local-piper", "openai", "deepgram", "elevenlabs"]
     results[f"{t}: each provider has its pricing page and key page as real links"] = await page.js(
         f"(() => {{ const a = [...{PROV('stt', 'groq')}.querySelectorAll('a')]; return a.length === 2 && a[0].href === 'https://groq.com/pricing' && a[1].href === 'https://console.groq.com/keys' && a.every(x => x.target === '_blank' && x.rel.includes('noreferrer')); }})()")
     results[f"{t}: a provider says free or paid, local, and Slovenian: unknown"] = await page.js(f"(() => {{ const t = {PROV('stt', 'local')}.textContent; const o = {PROV('stt', 'openai')}.textContent; return t.includes('Free') && t.includes('Local') && t.includes('Slovenian: unknown') && o.includes('Paid') && !o.includes('Local'); }})()")
@@ -207,6 +246,43 @@ async def card(env, results, theme, w, h):
     results[f"{t}: a hosted provider has no address field"] = await page.js(f"!{PROV('stt', 'groq')}.querySelector('input[aria-label=\"Speech to text address\"]')")
     await page.shot(f"tts-test-{theme}-{w}")
     await hosted_forms(env, results, t, theme, w)
+    await local_engines(env, results, t, theme, w)
+
+
+async def local_engines(env, results, t, theme, w):
+    """The two local engines (local-speech.md section 8): the program is detected, never downloaded; Install shows the licences FIRST,
+    waits for the tick, then lists the files; progress; Remove."""
+    page = env.page
+    await pick_radio(page, RADIO('stt', 'local-whisper'), "whisper.cpp for stt")
+    loc = f"{PROV('stt', 'local-whisper')}.querySelector('.sp-local')"
+    await page.until(f"!!{loc} && !!{loc}.querySelector('.sp-install')", "the whisper form with its Install panel")
+    results[f"{t}: whisper.cpp is saved, says it is not installed, and asks nothing by itself"] = saved().get("sttProvider") == "local-whisper" and await page.js(f"{BLOCK('stt')}.textContent.includes('is not installed')") and not any("/install" in c for c in calls())
+    results[f"{t}: whisper: no key field, no address, the project page, no program download"] = await page.js(
+        f"(() => {{ const p = {PROV('stt', 'local-whisper')}; return !p.querySelector('input[type=password]') && !p.querySelector('input[aria-label=\"Speech to text address\"]') && [...p.querySelectorAll('a')].some(a => a.textContent === 'Project page') && p.textContent.includes('KAgent does not download programs') && p.textContent.includes('Install it with your package manager'); }})()")
+    order = f"(() => {{ const i = {loc}.querySelector('.sp-install'); const l = i.querySelector('.sp-licences'), f = i.querySelector('.sp-files'), b = i.querySelector('button.primary'), k = i.querySelector('.sp-tick'); const before = (a, z) => !!(a.compareDocumentPosition(z) & Node.DOCUMENT_POSITION_FOLLOWING); return before(l, k) && before(k, f) && before(f, b); }})()"
+    results[f"{t}: the licences come first, then the tick, then the files, then the button"] = await page.js(order)
+    results[f"{t}: the licences name MIT with their links"] = await page.js(f"(() => {{ const l = {loc}.querySelector('.sp-licences'); const a = [...l.querySelectorAll('a')]; return a.length === 2 && a.every(x => x.href.startsWith('https://') && x.target === '_blank') && l.textContent.includes('MIT'); }})()")
+    results[f"{t}: the files: name, size, cap, host and no published checksum"] = await page.js(f"(() => {{ const f = {loc}.querySelector('.sp-files').textContent; return f.includes('ggml-base.bin') && f.includes('148 MB') && f.includes('at most 170 MB') && f.includes('from huggingface.co') && f.includes('No published checksum'); }})()")
+    button = f"{loc}.querySelector('.sp-install button.primary')"
+    results[f"{t}: Install waits for the tick"] = await page.js(f"{button}.disabled")
+    await page.js(f"{loc}.querySelector('.sp-tick input').click()")
+    await page.until(f"!{button}.disabled", "Install enabled by the tick")
+    await page.js(f"{button}.click()")
+    await page.until(f"!!{loc}.querySelector('.sp-progress') || {loc}.textContent.includes('base is installed')", "the download shown")
+    results[f"{t}: Install sent the choice and the tick, once"] = [c for c in calls() if "/install" in c] == ["POST /api/voice/local/whisper/install choice=base licenceAccepted=True"]
+    await page.until(f"{loc}.textContent.includes('base is installed')", "installed", seconds=15)
+    results[f"{t}: when installed, Remove is offered and the block is set"] = await page.js(f"!![...{loc}.querySelectorAll('button')].find(b => b.textContent === 'Remove base')")
+    await page.shot(f"local-whisper-{theme}-{w}")
+    await page.js(f"[...{loc}.querySelectorAll('button')].find(b => b.textContent === 'Remove base').click()")
+    await page.until(f"!!{loc}.querySelector('.sp-install')", "back to Install after Remove")
+    results[f"{t}: Remove asked the daemon once and the Install panel is back"] = [c for c in calls() if c.startswith("DELETE /api/voice/local")] == ["DELETE /api/voice/local/whisper/base"]
+    # Piper: the GPL said plainly before anything, its two voices.
+    await pick_radio(page, RADIO('tts', 'local-piper'), "Piper for tts")
+    ploc = f"{PROV('tts', 'local-piper')}.querySelector('.sp-local')"
+    await page.until(f"!!{ploc} && !!{ploc}.querySelector('.sp-licences')", "the Piper form")
+    results[f"{t}: Piper's licence is GPL-3.0 and the card says KAgent runs it as a separate program, not linked"] = await page.js(f"(() => {{ const l = {ploc}.querySelector('.sp-licences').textContent; return l.includes('GPL-3.0') && l.includes('not linking') && l.includes('CC BY 4.0'); }})()")
+    results[f"{t}: Piper offers the two voices of the catalog"] = await lib.dd_values(page, "section[aria-label='Text to speech'] [data-provider=local-piper] .dd-trigger") == ["sl_SI-artur-medium", "en_US-lessac-medium"]
+    await page.shot(f"local-piper-{theme}-{w}")
 
 
 async def hosted_forms(env, results, t, theme, w):
