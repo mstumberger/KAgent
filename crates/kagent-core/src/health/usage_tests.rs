@@ -97,7 +97,7 @@ fn an_unreadable_folder_is_counted_and_the_scan_goes_on() {
     put(&d.path().join("open/y.bin"), 64);
     std::fs::set_permissions(d.path().join("locked"), std::fs::Permissions::from_mode(0o000)).unwrap();
     let u = run(d.path(), &Options::new(2), &RealProbe);
-    std::fs::set_permissions(d.path().join("locked"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(d.path().join("locked"), std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
     if std::fs::metadata("/proc/self").unwrap().uid() != 0 {
         assert_eq!(u.unreadable, 1);
         assert!(find(&u.tree, "locked").is_some_and(|n| n.bytes < 64 * 1024), "the folder itself, not what is inside");

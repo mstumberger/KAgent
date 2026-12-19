@@ -1291,5 +1291,12 @@ that cannot run fails; the `window` step is left out, with the reason, when the 
 `no_gate` for a project without the script, its lines are facts, the verdict of a run, the pending set leaves the absent gate out; `kagentd`:
 the ticket of a desk build with a failed gate is not `in_review`, with a passed one it is, without one it says "no gate".
 
+Fake programs in Rust tests (a stand-in `git`, `bwrap`, a browser, a hook): a test writes one with `kagent_core::testkit::write_program(path, body)`
+(`crates/kagent-core/src/testkit.rs`, behind the feature `testkit`, on in the dev-dependencies of every crate, not in a release build). The
+file is written and made executable by a short-lived `sh` child, so the test process never holds a write descriptor to it: with
+`fs::write` plus a mode, another test thread of the same binary that forks before the exec leaves its child holding that descriptor, and the
+exec fails with "Text file busy" (os error 26) at times (a rename does not help: the busy state belongs to the inode).
+`crates/kagent-core/tests/testprog_guard.rs` scans every test source and fails on a line that sets an exec mode or runs `chmod` itself.
+
 Files: `scripts/gate.sh`, `scripts/gate-known.txt`, `scripts/test-gate.sh`, `crates/kagent-core/src/workflow/checks/gate.rs`,
 `crates/kagentd/src/runs/tickets.rs`, `workflows/implement-review-ticket.yaml`, `workflows/team-ticket.yaml`.
