@@ -38,7 +38,7 @@ impl Egress for SpeechEgress {
         let plain = parsed.username().is_empty() && parsed.password().is_none() && parsed.query().is_none() && parsed.fragment().is_none();
         let exact = self.urls.iter().any(|u| u == url) && plain && parsed.port().is_none() == !self.loopback;
         let scheme_ok = parsed.scheme() == "https" || (self.loopback && exact && parsed.scheme() == "http" && host == "127.0.0.1");
-        let redirect = parsed.scheme() == "https" && parsed.username().is_empty() && parsed.port().is_none() && self.catalog.redirect_allowed(&host);
+        let redirect = parsed.scheme() == "https" && parsed.username().is_empty() && parsed.password().is_none() && parsed.port().is_none() && self.catalog.redirect_allowed(&host);
         if !(exact && scheme_ok) && !redirect {
             let why = if parsed.scheme() != "https" { format!("downloads use https only, not {}", parsed.scheme()) } else { format!("\"{host}\" (or that address) is not where local speech files come from: only the catalog's addresses on huggingface.co and the Hub's file hosts") };
             return Err(EgressRefusal::NotAllowed(why));
@@ -69,6 +69,7 @@ mod tests {
             "https://evil.example/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
             "https://huggingface.co.evil.example/x",
             "http://cas-bridge.xethub.hf.co/x",
+            "https://:secret@cas-bridge.xethub.hf.co/x",
             "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.6/whisper-cli",
             "not a url",
         ] {

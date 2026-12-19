@@ -58,39 +58,62 @@ impl LocalSpeech {
         }
         self.store.make_choice_dir(engine, choice).map_err(Refusal::Conflict)?;
         let recorded = self.store.installed().into_iter().find(|x| x.engine == engine && x.choice == choice).map(|x| x.files).unwrap_or_default();
+        // First every check, then the downloads: (file, its address, its pin) of what must come down.
+        let mut plan = Vec::new();
         for f in &c.files {
             let dest = self.store.dest(engine, choice, &f.name).map_err(Refusal::Invalid)?;
+            let url = e.url(&c, f);
+            // The published hash, else the one of the first download of this address, else none: what comes is recorded. A known.json
+            // that cannot be read stops the install (it is never taken as empty).
+            let known = self.store.known(&url).map_err(Refusal::Conflict)?.map(|k| k.sha256);
+            let pin = f.sha256.clone().or(known);
             let have = recorded.iter().find(|r| r.name == f.name);
             if have.is_some_and(|r| std::fs::metadata(&dest).is_ok_and(|m| m.is_file() && m.len() == r.size)) {
                 continue;
             }
-            // A file of that name KAgent did not record is never overwritten.
-            if std::fs::symlink_metadata(&dest).is_ok() {
-                return Err(Refusal::Conflict(format!("{} is already there and KAgent did not download it: move it away first", dest.display())));
+            match std::fs::symlink_metadata(&dest) {
+                Err(_) => plan.push((f.clone(), dest, url, pin, false)),
+                Ok(m) if !m.file_type().is_file() => return Err(Refusal::Conflict(format!("{} is there and is not a plain file: move it away first", dest.display()))),
+                // A file at the catalog's own path that installed.json does not list (the daemon stopped between the rename and the
+                // record): taken as installed when its hash is the pinned one, downloaded again over it when nothing is pinned, and
+                // refused when it differs from the pin (local-speech.md section 5).
+                Ok(_) => {
+                    let p = dest.clone();
+                    let hash = tokio::task::spawn_blocking(move || crate::local_models::download_run::sha256_file(&p)).await.ok().and_then(Result::ok).ok_or_else(|| Refusal::Conflict(format!("{} cannot be read", dest.display())))?;
+                    match &pin {
+                        Some(p) if *p == hash => {
+                            let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+                            self.store.add_file(engine, choice, InstalledFile { name: f.name.clone(), size, sha256: hash }).map_err(Refusal::Conflict)?;
+                        }
+                        Some(_) => return Err(Refusal::Conflict(format!("{} is already there and differs from the file KAgent downloaded before: move it away first", dest.display()))),
+                        None => plan.push((f.clone(), dest, url, pin, true)),
+                    }
+                }
             }
         }
-        for f in &c.files {
-            let dest = self.store.dest(engine, choice, &f.name).map_err(Refusal::Invalid)?;
-            if std::fs::symlink_metadata(&dest).is_ok() {
-                continue;
-            }
-            let url = e.url(&c, f);
-            // The published hash, else the one of the first download of this address, else none: what comes is recorded.
-            let pin = f.sha256.clone().or_else(|| self.store.known(&url).map(|k| k.sha256));
+        let keys: Vec<String> = c.files.iter().map(|f| key(engine, choice, &f.name)).collect();
+        self.removed.lock().unwrap().retain(|k| !keys.contains(k));
+        for (f, dest, url, pin, over) in plan {
             let k = key(engine, choice, &f.name);
             if let Some(old) = lm.url_row(GROUP, &k) {
                 let _ = lm.cancel_download(&old.id);
             }
-            lm.start_capped_download(GROUP, &k, &url, dest, f.max_bytes, pin.as_deref()).await?;
+            let file = crate::local_models::download_url::CappedFile { url: &url, dest, cap: f.max_bytes, sha256: pin.as_deref(), over };
+            lm.start_capped_download(GROUP, &k, file).await?;
         }
         Ok(())
     }
 
     /// A speech row finished: its bytes passed the size rules and the pinned hash, if there was one. Record the hash on first use, and
     /// the file as installed; a hash that differs from the one recorded first deletes the file.
-    fn finished(&self, row: &DownloadRow) {
+    pub(super) fn finished(&self, row: &DownloadRow) {
         let mut parts = row.file.splitn(3, '/');
         let (Some(engine), Some(choice), Some(name)) = (parts.next(), parts.next(), parts.next()) else { return };
+        // Removed while it was still coming down: the file goes and nothing is recorded.
+        if self.removed.lock().unwrap().remove(&row.file) {
+            let _ = std::fs::remove_file(&row.dest);
+            return;
+        }
         let Some(url) = row.url.clone() else { return };
         let size = std::fs::metadata(&row.dest).map(|m| m.len()).unwrap_or(0);
         if let Err(why) = self.store.remember(&url, Known { sha256: row.sha256.clone(), size }) {
@@ -103,14 +126,21 @@ impl LocalSpeech {
         }
     }
 
-    /// `DELETE /api/voice/local/{engine}/{choice}`: stop its downloads, delete exactly the files Install put there, and the folder if it
-    /// is then empty. Answers the bytes freed.
-    pub fn remove(&self, engine: &str, choice: &str) -> Outcome<u64> {
+    /// `DELETE /api/voice/local/{engine}/{choice}[?forgetFingerprint=true]`: stop its downloads (a row that still finishes deletes its
+    /// file and records nothing), delete exactly the files Install put there, and the folder if it is then empty. The recorded
+    /// fingerprints stay unless the owner ticked "also forget the recorded fingerprint". Answers the bytes freed.
+    pub fn remove(&self, engine: &str, choice: &str, forget: bool) -> Outcome<u64> {
         let e = self.catalog.engine(engine).ok_or_else(|| Refusal::Missing(format!("no local engine '{engine}'")))?;
         let c = e.choice(choice).ok_or_else(|| Refusal::Missing(format!("{choice} is not one of the choices of {}", e.name)))?;
         if let Some(lm) = self.lm.get() {
             for r in self.rows_of(engine, choice) {
+                self.removed.lock().unwrap().insert(r.file.clone());
                 let _ = lm.cancel_download(&r.id);
+            }
+        }
+        if forget {
+            for f in &c.files {
+                self.store.forget(&e.url(c, f)).map_err(Refusal::Conflict)?;
             }
         }
         let names: Vec<&str> = c.files.iter().map(|f| f.name.as_str()).collect();

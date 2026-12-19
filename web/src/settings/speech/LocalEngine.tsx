@@ -9,6 +9,9 @@ import { speechApi, type LocalChoice, type LocalEngine as Engine, type LocalView
 
 const NO_PROGRAM = "KAgent does not download programs: neither project publishes a Linux program to download.";
 
+const FORGET_NOTE =
+  "Leave it off: a later Install must bring the same file as the first time. Tick it only to accept a new version of the file from its project; the next Install then records the new file.";
+
 const mb = (bytes: number) => `${Math.ceil(bytes / (1024 * 1024))} MB`;
 
 /** A text field saved when it is left or Enter is pressed (keyed by its saved value). */
@@ -72,6 +75,7 @@ export default function LocalEngine({ p, kind, pick, reload }: { p: VoiceProvide
   const [view, setView] = useState<LocalView | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [forget, setForget] = useState(false);
   const load = useCallback(() => {
     void speechApi
       .local()
@@ -138,10 +142,14 @@ export default function LocalEngine({ p, kind, pick, reload }: { p: VoiceProvide
       {choice.state === "installed" ? (
         <div className="sp-installed">
           <Badge tone="ok">{`${choice.id} is installed`}</Badge>
-          <button disabled={busy} onClick={() => void act(() => speechApi.remove(engine.id, choice.id))}>
+          <button disabled={busy} onClick={() => void act(() => speechApi.remove(engine.id, choice.id, forget)).then(() => setForget(false))}>
             {`Remove ${choice.id}`}
           </button>
           <span className="hint">{`Deletes the files KAgent downloaded for ${choice.id}, nothing else.`}</span>
+          <label className="sp-tick">
+            <input type="checkbox" aria-label="Also forget the recorded fingerprint" checked={forget} onChange={(e) => setForget(e.target.checked)} /> Also forget the recorded fingerprint
+          </label>
+          <span className="hint">{FORGET_NOTE}</span>
         </div>
       ) : choice.state === "downloading" ? (
         <div className="sp-progress" role="status">

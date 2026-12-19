@@ -169,22 +169,59 @@ impl Store {
         Ok(freed)
     }
 
+    /// At start: the run folders (`run/run-*`) a run left behind when the daemon stopped in the middle of it are deleted (NIT 15).
+    /// Answers how many.
+    pub fn sweep_runs(&self) -> usize {
+        let mut n = 0;
+        for e in std::fs::read_dir(self.root.join("run")).into_iter().flatten().flatten() {
+            let is_run = e.file_name().to_string_lossy().starts_with("run-");
+            if is_run && e.file_type().is_ok_and(|t| t.is_dir()) && std::fs::remove_dir_all(e.path()).is_ok() {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// `known.json`: missing is empty; a file that cannot be read or is not valid is refused with its name, never taken as empty (it
+    /// would then be written over and every recorded fingerprint lost).
+    fn read_known(&self) -> Result<KnownFile, String> {
+        let path = self.known_path();
+        match std::fs::read_to_string(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(KnownFile::default()),
+            Err(e) => Err(format!("{} cannot be read ({e}): nothing is downloaded until it can be, so no recorded fingerprint is lost", path.display())),
+            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{} is not valid ({e}): fix it or move it away; nothing is downloaded until then", path.display())),
+        }
+    }
+
+    fn write_known(&self, k: &KnownFile) -> Result<(), String> {
+        kagent_core::atomic::write(&self.known_path(), serde_json::to_string_pretty(k).unwrap_or_default().as_bytes()).map_err(|e| format!("known.json could not be written ({e})"))
+    }
+
     /// The hash and size recorded for an address, if it was downloaded before.
-    pub fn known(&self, url: &str) -> Option<Known> {
-        let k: KnownFile = std::fs::read_to_string(self.known_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        k.files.get(url).cloned()
+    pub fn known(&self, url: &str) -> Result<Option<Known>, String> {
+        Ok(self.read_known()?.files.get(url).cloned())
     }
 
     /// Record the first download of an address. A second record of another hash is refused (it never replaces the first).
     pub fn remember(&self, url: &str, known: Known) -> Result<(), String> {
         self.ensure_root()?;
-        let mut k: KnownFile = std::fs::read_to_string(self.known_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut k = self.read_known()?;
         if let Some(old) = k.files.get(url) {
             return if old.sha256 == known.sha256 { Ok(()) } else { Err("the file differs from the one downloaded before".into()) };
         }
         k.schema_version = 1;
         k.files.insert(url.to_string(), known);
-        kagent_core::atomic::write(&self.known_path(), serde_json::to_string_pretty(&k).unwrap_or_default().as_bytes()).map_err(|e| format!("known.json could not be written ({e})"))
+        self.write_known(&k)
+    }
+
+    /// Forget the recorded fingerprint of an address: only on the owner's tick at Remove ("also forget the recorded fingerprint"), to
+    /// accept a genuine new version of the file upstream.
+    pub fn forget(&self, url: &str) -> Result<(), String> {
+        let mut k = self.read_known()?;
+        if k.files.remove(url).is_some() {
+            self.write_known(&k)?;
+        }
+        Ok(())
     }
 }
 
@@ -230,11 +267,43 @@ mod tests {
     fn the_first_hash_of_an_address_is_kept_and_another_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let s = Store::new(dir.path().join("speech"));
-        assert!(s.known("https://x/a").is_none());
+        assert!(s.known("https://x/a").unwrap().is_none());
         s.remember("https://x/a", Known { sha256: "aa".into(), size: 2 }).unwrap();
         s.remember("https://x/a", Known { sha256: "aa".into(), size: 2 }).unwrap();
         assert!(s.remember("https://x/a", Known { sha256: "bb".into(), size: 2 }).is_err());
-        assert_eq!(s.known("https://x/a").unwrap().sha256, "aa");
+        assert_eq!(s.known("https://x/a").unwrap().unwrap().sha256, "aa");
+        // Only the owner's tick at Remove forgets it; then another file is taken.
+        s.forget("https://x/a").unwrap();
+        s.remember("https://x/a", Known { sha256: "bb".into(), size: 2 }).unwrap();
+    }
+
+    #[test]
+    fn leftover_run_folders_are_swept_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::new(dir.path().join("speech"));
+        let run = dir.path().join("speech/run");
+        std::fs::create_dir_all(run.join("run-abc/sub")).unwrap();
+        std::fs::write(run.join("run-abc/sub/in.wav"), b"x").unwrap();
+        std::fs::create_dir_all(run.join("keep")).unwrap();
+        std::fs::write(run.join("run-file"), b"x").unwrap();
+        assert_eq!(s.sweep_runs(), 1);
+        assert!(!run.join("run-abc").exists() && run.join("keep").exists() && run.join("run-file").exists());
+        assert_eq!(Store::new(dir.path().join("none")).sweep_runs(), 0);
+    }
+
+    /// NIT 12 of the first security review: a known.json that cannot be read is never taken as empty and written over.
+    #[test]
+    fn a_known_file_that_cannot_be_read_is_refused_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::new(dir.path().join("speech"));
+        s.remember("https://x/a", Known { sha256: "aa".into(), size: 2 }).unwrap();
+        let path = dir.path().join("speech/known.json");
+        std::fs::write(&path, "{ not json").unwrap();
+        let e = s.known("https://x/a").unwrap_err();
+        assert!(e.contains("known.json") && e.contains("not valid"), "{e}");
+        assert!(s.remember("https://x/b", Known { sha256: "cc".into(), size: 2 }).unwrap_err().contains("known.json"));
+        assert!(s.forget("https://x/a").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json", "the file is left as it was");
     }
 
     #[test]

@@ -47,6 +47,9 @@ pub struct LocalSpeech {
     pub sandbox: Arc<kagent_core::sandbox::Cached>,
     /// KAgent's own folders: a program's folder may never be or hold one of them.
     own_dirs: Vec<PathBuf>,
+    /// The rows (`<engine>/<choice>/<file>`) of a choice removed while they were still downloading: a row of these that finishes anyway
+    /// has its file deleted and records nothing (security review 1, NIT 14).
+    pub(super) removed: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl LocalSpeech {
@@ -58,6 +61,7 @@ impl LocalSpeech {
         }
         let mut me = Self::build(catalog, data_dir.join("speech"), settings);
         me.own_dirs = vec![config_dir, data_dir];
+        me.store.sweep_runs();
         Arc::new(me)
     }
 
@@ -67,7 +71,7 @@ impl LocalSpeech {
 
     fn build(catalog: Catalog, root: PathBuf, settings: Arc<RwLock<Settings>>) -> Self {
         let own_dirs = vec![root.clone()];
-        Self { catalog, store: Store::new(root), settings, lm: std::sync::OnceLock::new(), sandbox: Arc::new(kagent_core::sandbox::Cached::new()), own_dirs }
+        Self { catalog, store: Store::new(root), settings, lm: std::sync::OnceLock::new(), sandbox: Arc::new(kagent_core::sandbox::Cached::new()), own_dirs, removed: Default::default() }
     }
 
     /// The folders a program's folder may never be, hold or lie in: the sandbox's deny list and KAgent's own folders.
@@ -126,7 +130,7 @@ impl LocalSpeech {
                             .map(|f| {
                                 let url = e.url(c, f);
                                 let host = reqwest::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
-                                json!({"name": f.name, "url": url, "host": host, "documented": f.documented, "maxBytes": f.max_bytes, "sha256": f.sha256, "known": self.store.known(&url).map(|k| k.sha256)})
+                                json!({"name": f.name, "url": url, "host": host, "documented": f.documented, "maxBytes": f.max_bytes, "sha256": f.sha256, "known": self.store.known(&url).ok().flatten().map(|k| k.sha256)})
                             })
                             .collect();
                         let mut v = self.choice_state(&e.id, &c.id);

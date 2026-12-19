@@ -16,6 +16,9 @@ use kagent_core::protocol::AgentEvent;
 use super::download::{part_path, DlState, DownloadRow, Stop, MB};
 use super::LocalModels;
 
+/// What a failed capped row (local speech) says it does next: it never resumes (local-speech.md section 5).
+const CAPPED_AGAIN: &str = "nothing of it was kept, and Install starts it again from zero";
+
 /// A stream that sends nothing for this long is an interruption.
 const STALL: Duration = Duration::from_secs(60);
 
@@ -73,7 +76,14 @@ impl LocalModels {
                 let _ = std::fs::remove_file(part_path(&row.dest));
                 self.drop_download(id);
             }
-            (End::Stopped, _) | (_, Some(Stop::Pause)) => self.set_download(id, DlState::Paused, None),
+            (End::Stopped, _) | (_, Some(Stop::Pause)) => {
+                // A capped row (local speech) has no resume: a pause keeps nothing, the next try starts from zero.
+                if row.capped {
+                    let _ = std::fs::remove_file(part_path(&row.dest));
+                    self.note_progress(id, 0);
+                }
+                self.set_download(id, DlState::Paused, None)
+            }
             (End::Failed(why), None) => {
                 // A capped row (local speech) leaves nothing behind: no resume, the next try starts from zero.
                 if row.capped {
@@ -158,15 +168,18 @@ impl LocalModels {
                     n = tokio::time::timeout(STALL, stream.next()) => n,
                 };
                 let chunk = match next {
-                    Err(_) => return self.interrupted(&row.id, have).await,
+                    Err(_) => return self.interrupted(row, have).await,
                     Ok(None) => break,
                     Ok(Some(Err(_))) => {
                         let _ = out.flush().await;
-                        return self.interrupted(&row.id, have).await;
+                        return self.interrupted(row, have).await;
                     }
                     Ok(Some(Ok(c))) => c,
                 };
                 if have + chunk.len() as u64 > size {
+                    if row.capped {
+                        return End::Failed(format!("the server sent more bytes than it announced; {CAPPED_AGAIN}"));
+                    }
                     return End::Failed("the server sent more bytes than the file has; the partial file was kept, press Resume to try again".into());
                 }
                 if let Err(e) = out.write_all(&chunk).await {
@@ -180,7 +193,7 @@ impl LocalModels {
             }
             drop(out);
             if have != size {
-                return self.interrupted(&row.id, have).await;
+                return self.interrupted(row, have).await;
             }
         }
         self.set_download(&row.id, DlState::Verifying, None);
@@ -217,8 +230,11 @@ impl LocalModels {
         }
     }
 
-    async fn interrupted(&self, id: &str, have: u64) -> End {
-        self.note_progress(id, have);
+    async fn interrupted(&self, row: &DownloadRow, have: u64) -> End {
+        self.note_progress(&row.id, have);
+        if row.capped {
+            return End::Failed(format!("the connection broke off after {} KB; {CAPPED_AGAIN}", have / 1024));
+        }
         End::Failed(format!("the connection broke off after {} MB; Resume continues from there", have / MB))
     }
 }

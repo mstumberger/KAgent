@@ -12,6 +12,19 @@ use super::{library, Disk, LocalModels};
 /// Called with the row of a download that finished (its checksum matched and the file is in place).
 pub type DoneHook = Arc<dyn Fn(DownloadRow) + Send + Sync>;
 
+/// What a capped download (a local speech file) is.
+pub struct CappedFile<'a> {
+    pub url: &'a str,
+    pub dest: PathBuf,
+    /// The most bytes it may have.
+    pub cap: u64,
+    /// The pinned or recorded hash, or `None` (what comes is recorded).
+    pub sha256: Option<&'a str>,
+    /// A plain file already at `dest` (that the caller checked) is replaced by the finished download, by the rename; else one there is
+    /// refused.
+    pub over: bool,
+}
+
 impl LocalModels {
     /// Add a hook called with every finished row; each hook looks at the row's group (`ocr`, `speech`) and ignores the others.
     pub fn set_done_hook(&self, hook: DoneHook) {
@@ -24,17 +37,19 @@ impl LocalModels {
         self.download_rows().into_iter().find(|r| r.id == id)
     }
 
-    /// Start the download of a local speech file (local-speech.md section 5): `cap` is the most bytes it may have, `sha256` the pinned or
-    /// recorded hash, or `None` (what comes is recorded). A capped row of the same file that failed is replaced. Only the owner's click.
-    pub async fn start_capped_download(self: &Arc<Self>, group: &str, file: &str, url: &str, dest: PathBuf, cap: u64, sha256: Option<&str>) -> Outcome<DownloadRow> {
+    /// Start the download of a local speech file (local-speech.md section 5). A capped row of the same file that failed is replaced. Only
+    /// the owner's click.
+    pub async fn start_capped_download(self: &Arc<Self>, group: &str, file: &str, c: CappedFile<'_>) -> Outcome<DownloadRow> {
+        let CappedFile { url, dest, cap, sha256, over } = c;
         if let Some(row) = self.url_row(group, file) {
             if !matches!(row.state, DlState::Failed | DlState::Paused) {
                 return Err(Refusal::Conflict(format!("{file} is already downloading")));
             }
             self.drop_download(&row.id);
         }
-        if std::fs::symlink_metadata(&dest).is_ok() {
-            return Err(Refusal::Conflict(format!("{} is already there", dest.display())));
+        match std::fs::symlink_metadata(&dest) {
+            Ok(m) if !(over && m.file_type().is_file()) => return Err(Refusal::Conflict(format!("{} is already there", dest.display()))),
+            _ => {}
         }
         let _ = std::fs::remove_file(super::download::part_path(&dest.to_string_lossy()));
         let dir = dest.parent().map(PathBuf::from).unwrap_or_default();

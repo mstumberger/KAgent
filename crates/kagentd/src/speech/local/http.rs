@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
@@ -38,10 +38,18 @@ pub async fn install(State(st): State<Arc<AppState>>, Path(engine): Path<String>
     Ok((StatusCode::ACCEPTED, Json(local.view_now().await)))
 }
 
-/// `DELETE /api/voice/local/{engine}/{choice}`: the files Install put there are deleted; `{freedBytes, ...view}`.
-pub async fn remove(State(st): State<Arc<AppState>>, Path((engine, choice)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RemoveQuery {
+    /// The owner ticked "also forget the recorded fingerprint" (default off): a later Install then takes another file.
+    #[serde(default)]
+    pub forget_fingerprint: bool,
+}
+
+/// `DELETE /api/voice/local/{engine}/{choice}[?forgetFingerprint=true]`: the files Install put there are deleted; `{freedBytes, ...view}`.
+pub async fn remove(State(st): State<Arc<AppState>>, Path((engine, choice)): Path<(String, String)>, Query(q): Query<RemoveQuery>) -> ApiResult<Json<Value>> {
     let local = engines(&st)?;
-    let freed = local.remove(&engine, &choice).map_err(http_error)?;
+    let freed = local.remove(&engine, &choice, q.forget_fingerprint).map_err(http_error)?;
     let mut v = local.view_now().await;
     v["freedBytes"] = json!(freed);
     Ok(Json(v))

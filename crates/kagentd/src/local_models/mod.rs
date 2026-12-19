@@ -170,7 +170,7 @@ pub struct LocalModels {
 impl LocalModels {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
         let dirs = Dirs::resolve();
-        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), speech_files: hub::Hub::speech(&dirs.config), done_hook: Mutex::new(Vec::new()), downloads: Mutex::new(Default::default()), llama: Default::default(), server: Mutex::new(None), measuring: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
+        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), speech_files: hub::Hub::speech(), done_hook: Mutex::new(Vec::new()), downloads: Mutex::new(Default::default()), llama: Default::default(), server: Mutex::new(None), measuring: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
     }
 
     /// Ollama's address: the Ollama provider's, else the default. The debug-only seam `KAGENT_FAKE_OLLAMA` (a base URL) beats both, so a

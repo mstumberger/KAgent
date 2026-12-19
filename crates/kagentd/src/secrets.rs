@@ -172,6 +172,8 @@ pub enum TokenStore {
     Keyring(Slot),
     /// A file (0600).
     File(PathBuf),
+    /// No token, ever: a client that must never send one (the local speech files). Reads nothing, stores nothing.
+    None,
 }
 
 impl TokenStore {
@@ -194,6 +196,7 @@ impl TokenStore {
     /// fatal: the file is read, where a write of such a moment left the token.
     pub async fn get(&self) -> anyhow::Result<Option<String>> {
         match self {
+            Self::None => Ok(None),
             Self::File(path) => Ok(read_secret(path)),
             Self::Keyring(slot) => match connect().await {
                 Some(ss) => Ok(get(&ss, attrs_of(slot)).await?.or_else(|| read_secret(&secret_file(slot)))),
@@ -208,6 +211,7 @@ impl TokenStore {
     /// Keep the token.
     pub async fn set(&self, token: &str) -> anyhow::Result<()> {
         match self {
+            Self::None => anyhow::bail!("this client never keeps a token"),
             Self::File(path) => write_secret(path, token),
             Self::Keyring(slot) => match connect().await {
                 Some(ss) => {
@@ -225,6 +229,7 @@ impl TokenStore {
     /// Forget the token; forgetting none is not an error. The fallback file goes too.
     pub async fn clear(&self) -> anyhow::Result<()> {
         let keyring = match self {
+            Self::None => return Ok(()),
             Self::File(path) => return remove_secret(path),
             Self::Keyring(slot) => match connect().await {
                 Some(ss) => delete(&ss, attrs_of(slot)).await,
@@ -236,7 +241,7 @@ impl TokenStore {
         };
         match self {
             Self::Keyring(slot) => keyring.and_then(|_| remove_secret(&secret_file(slot))),
-            Self::File(_) => keyring,
+            Self::File(_) | Self::None => keyring,
         }
     }
 }

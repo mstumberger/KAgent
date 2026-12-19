@@ -123,7 +123,8 @@ export interface LocalView {
 export const speechApi = {
   local: () => api.get<LocalView>("/api/voice/local"),
   install: (engine: string, choice: string, licenceAccepted: boolean) => api.post<LocalView>(`/api/voice/local/${engine}/install`, { choice, licenceAccepted }),
-  remove: (engine: string, choice: string) => api.del<LocalView & { freedBytes: number }>(`/api/voice/local/${engine}/${encodeURIComponent(choice)}`),
+  remove: (engine: string, choice: string, forgetFingerprint: boolean) =>
+    api.del<LocalView & { freedBytes: number }>(`/api/voice/local/${engine}/${encodeURIComponent(choice)}${forgetFingerprint ? "?forgetFingerprint=true" : ""}`),
   get: () => api.get<VoiceProviders>("/api/voice/providers"),
   putKey: (id: string, key: string) => api.put<{ id: string; hasKey: boolean }>(`/api/voice/providers/${id}/key`, { key }),
   deleteKey: (id: string) => api.del<{ id: string; hasKey: boolean }>(`/api/voice/providers/${id}/key`),

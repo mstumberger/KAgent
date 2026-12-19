@@ -34,7 +34,7 @@ pub(crate) async fn setup(edit: impl Fn(&mut Catalog)) -> Setup {
     let hub = FakeHub::start().await;
     let mut catalog = Catalog::shipped().on_host(&hub.base());
     edit(&mut catalog);
-    Arc::get_mut(&mut r.lm).unwrap().speech_files = Hub::speech_for_test(catalog.clone(), r._dir.path().join("config/none.secret"));
+    Arc::get_mut(&mut r.lm).unwrap().speech_files = Hub::speech_for_test(catalog.clone());
     let root = r._dir.path().join("data/speech");
     let local = LocalSpeech::with(catalog, root.clone(), r.settings.clone());
     local.connect(r.lm.clone());
@@ -98,7 +98,7 @@ async fn the_owners_install_fetches_the_catalogs_files_and_records_their_hash() 
     assert!(s.local.installed("piper", "sl_SI-artur-medium"));
     assert_eq!(files(&s.root), ["piper/sl_SI-artur-medium/MODEL_CARD", "piper/sl_SI-artur-medium/sl_SI-artur-medium.onnx", "piper/sl_SI-artur-medium/sl_SI-artur-medium.onnx.json"]);
     let url = format!("{}{ARTUR}sl_SI-artur-medium.onnx", s.hub.base());
-    assert_eq!(s.local.store.known(&url).unwrap().sha256, sha(&onnx), "the first download's hash is recorded");
+    assert_eq!(s.local.store.known(&url).unwrap().unwrap().sha256, sha(&onnx), "the first download's hash is recorded");
     assert!(s.hub.seen().iter().all(|x| x.path.starts_with(ARTUR) && x.authorization.is_none()), "only the catalog's paths, never a token");
     use std::os::unix::fs::MetadataExt;
     assert_eq!(std::fs::metadata(&s.root).unwrap().mode() & 0o777, 0o700, "a folder only the user can write");
@@ -137,7 +137,7 @@ async fn a_file_over_its_cap_or_without_a_size_is_refused_and_nothing_is_left() 
     let v = wait(&s.local, "whisper", "tiny", "failed").await;
     assert!(v["error"].as_str().unwrap().contains("gave no size"), "{v}");
     assert!(files(&s.root).is_empty());
-    assert!(s.local.store.known(&format!("{}{TINY}", s.hub.base())).is_none(), "nothing recorded");
+    assert!(s.local.store.known(&format!("{}{TINY}", s.hub.base())).unwrap().is_none(), "nothing recorded");
 }
 
 #[tokio::test]
@@ -152,13 +152,104 @@ async fn a_wrong_pinned_hash_and_a_changed_file_later_are_refused_and_deleted() 
     s.hub.file(TINY, b"first tiny".to_vec());
     s.local.install("whisper", "tiny", true).await.unwrap();
     wait(&s.local, "whisper", "tiny", "installed").await;
-    s.local.remove("whisper", "tiny").unwrap();
+    s.local.remove("whisper", "tiny", false).unwrap();
     s.hub.file(TINY, b"other tiny".to_vec());
     s.local.install("whisper", "tiny", true).await.unwrap();
     let v = wait(&s.local, "whisper", "tiny", "failed").await;
     assert!(v["error"].as_str().unwrap().contains("differs from its checksum"), "{v}");
     assert!(files(&s.root).is_empty(), "{:?}", files(&s.root));
-    assert_eq!(s.local.store.known(&format!("{}{TINY}", s.hub.base())).unwrap().sha256, sha(b"first tiny"), "the first hash stays");
+    let url = format!("{}{TINY}", s.hub.base());
+    assert_eq!(s.local.store.known(&url).unwrap().unwrap().sha256, sha(b"first tiny"), "the first hash stays");
+    // A genuine new version upstream: only the owner's tick at Remove forgets the fingerprint, then the new file is taken.
+    s.local.remove("whisper", "tiny", true).unwrap();
+    assert!(s.local.store.known(&url).unwrap().is_none());
+    s.local.install("whisper", "tiny", true).await.unwrap();
+    wait(&s.local, "whisper", "tiny", "installed").await;
+    assert_eq!(s.local.store.known(&url).unwrap().unwrap().sha256, sha(b"other tiny"));
+}
+
+/// NIT 13 of the first security review: a stream shorter than its Content-Length fails, keeps nothing and promises no Resume; a pause
+/// of a speech row keeps nothing either.
+#[tokio::test]
+async fn a_stream_shorter_than_its_size_fails_and_keeps_nothing() {
+    let s = setup(|_| {}).await;
+    s.hub.file(TINY, vec![7u8; 640_000]);
+    // Slow: the answer's head goes out before the break (else the break comes before any answer, a different failure).
+    s.hub.slow(true);
+    s.hub.break_next_after(200_000);
+    s.local.install("whisper", "tiny", true).await.unwrap();
+    let v = wait(&s.local, "whisper", "tiny", "failed").await;
+    let e = v["error"].as_str().unwrap();
+    assert!(e.contains("broke off") && e.contains("nothing of it was kept") && !e.contains("Resume"), "{e}");
+    assert!(files(&s.root).is_empty(), "{:?}", files(&s.root));
+    // A pause in the middle: the part file goes.
+    s.local.install("whisper", "tiny", true).await.unwrap();
+    let row = loop {
+        let r = s._r.lm.download_rows().into_iter().find(|r| r.repo == super::install::GROUP && r.done_bytes > 0);
+        if let Some(r) = r {
+            break r;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    s._r.lm.pause_download(&row.id).unwrap();
+    for _ in 0..400 {
+        if s._r.lm.download_rows().iter().any(|r| r.id == row.id && r.state == crate::local_models::download::DlState::Paused) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(files(&s.root).is_empty(), "a paused speech row keeps nothing: {:?}", files(&s.root));
+}
+
+/// NIT 14: a row that finishes after its choice was removed deletes its file and records nothing.
+#[tokio::test]
+async fn a_download_that_finishes_after_remove_records_nothing() {
+    let s = setup(|_| {}).await;
+    s.hub.slow(true);
+    s.hub.file(TINY, vec![1u8; 300_000]);
+    s.local.install("whisper", "tiny", true).await.unwrap();
+    let row = loop {
+        if let Some(r) = s._r.lm.download_rows().into_iter().find(|r| r.repo == super::install::GROUP) {
+            break r;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    s.local.remove("whisper", "tiny", false).unwrap();
+    // The transfer had already renamed its file into place when Remove came: the finish hook runs anyway.
+    s.local.store.make_choice_dir("whisper", "tiny").unwrap();
+    std::fs::write(&row.dest, vec![1u8; 300_000]).unwrap();
+    let mut done = row.clone();
+    done.sha256 = sha(&[1u8; 300_000]);
+    s.local.finished(&done);
+    assert!(!std::path::Path::new(&row.dest).exists() && !s.local.installed("whisper", "tiny"), "the file went, nothing is installed");
+    assert!(s.local.store.known(&format!("{}{TINY}", s.hub.base())).unwrap().is_none(), "no fingerprint recorded");
+}
+
+/// NIT 14: a file at the catalog's path that installed.json does not list (a stop between the rename and the record).
+#[tokio::test]
+async fn a_file_left_unrecorded_is_taken_when_its_hash_is_the_recorded_one_and_refused_when_not() {
+    let s = setup(|_| {}).await;
+    let url = format!("{}{TINY}", s.hub.base());
+    s.local.store.remember(&url, super::store::Known { sha256: sha(b"tiny model"), size: 10 }).unwrap();
+    let dir = s.local.store.make_choice_dir("whisper", "tiny").unwrap();
+    std::fs::write(dir.join("ggml-tiny.bin"), b"tiny model").unwrap();
+    s.local.install("whisper", "tiny", true).await.unwrap();
+    assert!(s.local.installed("whisper", "tiny") && s.hub.seen().is_empty(), "taken as installed, nothing fetched");
+    s.local.remove("whisper", "tiny", false).unwrap();
+    s.local.store.make_choice_dir("whisper", "tiny").unwrap();
+    std::fs::write(dir.join("ggml-tiny.bin"), b"something else").unwrap();
+    let e = s.local.install("whisper", "tiny", true).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m.contains("differs from the file KAgent downloaded before")), "{e:?}");
+    assert_eq!(std::fs::read(dir.join("ggml-tiny.bin")).unwrap(), b"something else", "left as it is");
+}
+
+/// NIT 11: the client of the speech files has no token at all.
+#[tokio::test]
+async fn the_speech_client_never_holds_a_token() {
+    let h = Hub::speech();
+    assert!(h.token().await.is_none());
+    assert!(h.set_token("hf_x").await.is_err(), "nothing can be stored for it");
+    assert!(h.token().await.is_none());
 }
 
 #[tokio::test]
@@ -170,11 +261,15 @@ async fn remove_deletes_only_what_install_put_there() {
     let dir = s.root.join("whisper");
     std::fs::write(dir.join("notes.txt"), b"the owner's").unwrap();
     std::fs::write(dir.join("ggml-base.bin"), b"the owner's own copy").unwrap();
-    assert_eq!(s.local.remove("whisper", "tiny").unwrap(), 10);
+    assert_eq!(s.local.remove("whisper", "tiny", false).unwrap(), 10);
     assert_eq!(files(&s.root), ["whisper/ggml-base.bin", "whisper/notes.txt"], "the planted neighbours survive");
     assert!(!s.local.installed("whisper", "tiny"));
-    // A file of a catalog name KAgent did not download is never overwritten.
-    let e = s.local.install("whisper", "base", true).await.unwrap_err();
-    assert!(matches!(&e, Refusal::Conflict(m) if m.contains("did not download it")), "{e:?}");
-    assert_eq!(std::fs::read(dir.join("ggml-base.bin")).unwrap(), b"the owner's own copy");
+    // A file at a catalog path with no fingerprint recorded is downloaded over (local-speech.md section 5); a link there is refused.
+    s.hub.file("/ggerganov/whisper.cpp/resolve/main/ggml-base.bin", b"base model".to_vec());
+    s.local.install("whisper", "base", true).await.unwrap();
+    wait(&s.local, "whisper", "base", "installed").await;
+    assert_eq!(std::fs::read(dir.join("ggml-base.bin")).unwrap(), b"base model");
+    assert_eq!(std::fs::read(dir.join("notes.txt")).unwrap(), b"the owner's");
+    std::os::unix::fs::symlink("/etc/hostname", dir.join("ggml-small.bin")).unwrap();
+    assert!(matches!(s.local.install("whisper", "small", true).await.unwrap_err(), Refusal::Conflict(m) if m.contains("not a plain file")));
 }

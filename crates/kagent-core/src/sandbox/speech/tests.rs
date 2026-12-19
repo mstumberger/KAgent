@@ -99,9 +99,11 @@ async fn a_file_over_the_cap_cannot_be_written_and_a_failure_says_the_last_line(
     let Some(r) = rig("fsize", "#!/bin/sh\necho 'starting' >&2\nhead -c 3000000 /dev/zero > \"$HOME/out.wav\" || { echo 'cannot write: too large' >&2; exit 3; }\n").await else { return };
     let e = run(&r.probe, &job(&r, &[])).await.unwrap_err();
     match &e {
-        SpeechFail::Failed { said, .. } => assert!(said.contains("too large") || said.is_empty() || said.contains("File size"), "{said}"),
+        SpeechFail::Failed { said, code } => assert!(!said.is_empty() && said.contains("too large") && *code == Some(3), "the refusal is said: {said:?} {code:?}"),
         other => panic!("{other:?}"),
     }
+    // What the program printed is marked as data wherever the error goes (security review 1, NIT 16).
+    assert!(e.plain().contains(&format!("the program said {UNTRUSTED_SAID}: cannot write: too large")), "{}", e.plain());
     assert!(std::fs::metadata(r.work.join("out.wav")).map(|m| m.len()).unwrap_or(0) <= 1024 * 1024);
 }
 

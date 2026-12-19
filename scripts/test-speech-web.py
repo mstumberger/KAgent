@@ -93,7 +93,7 @@ def route(method, path, body):
         return 202, local_view(v)
     if path.startswith("/api/voice/local/") and method == "DELETE":
         _, _, _, _, engine, cid = path.split("/")
-        lib.CALLS.append(f"DELETE {path}")
+        lib.CALLS.append(f"DELETE {path}" + (f"?{lib.QUERY['v']}" if lib.QUERY["v"] else ""))
         STATE["local"].pop((engine, cid), None)
         return 200, dict(local_view(v), freedBytes=1000)
     if path == "/api/voice/providers" and method == "GET":
@@ -272,6 +272,8 @@ async def local_engines(env, results, t, theme, w):
     results[f"{t}: Install sent the choice and the tick, once"] = [c for c in calls() if "/install" in c] == ["POST /api/voice/local/whisper/install choice=base licenceAccepted=True"]
     await page.until(f"{loc}.textContent.includes('base is installed')", "installed", seconds=15)
     results[f"{t}: when installed, Remove is offered and the block is set"] = await page.js(f"!![...{loc}.querySelectorAll('button')].find(b => b.textContent === 'Remove base')")
+    results[f"{t}: Remove keeps the fingerprint unless the owner ticks it off, and says so"] = await page.js(
+        f"(() => {{ const c = {loc}.querySelector('input[aria-label=\"Also forget the recorded fingerprint\"]'); return !!c && !c.checked && {loc}.textContent.includes('a later Install must bring the same file'); }})()")
     await page.shot(f"local-whisper-{theme}-{w}")
     await page.js(f"[...{loc}.querySelectorAll('button')].find(b => b.textContent === 'Remove base').click()")
     await page.until(f"!!{loc}.querySelector('.sp-install')", "back to Install after Remove")
