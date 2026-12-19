@@ -182,7 +182,7 @@ impl UsageHub {
     /// level is told at once.
     pub fn observe(&self, provider: &str, observation: Observation) {
         self.quota_after_failure(provider, observation.status);
-        let local = self.providers.providers().providers.get(kagent_providers::split_account(provider).0).is_some_and(|p| kagent_providers::is_local_url(&p.api.base_url));
+        let local = self.providers.providers().providers.get(kagent_providers::split_account(provider).0).is_some_and(kagent_providers::is_local);
         if local || observation.limits.is_empty() {
             return;
         }

@@ -4,7 +4,7 @@
 use kagent_core::agent::project_rules::ProjectRules;
 use kagent_core::workflow::{Definition, Engine};
 use kagent_providers::project_rule::{allows, allows_coder, ProjectRule};
-use kagent_providers::{is_local_url, ProviderStore};
+use kagent_providers::ProviderStore;
 use serde_json::{json, Value};
 
 use super::Policy;
@@ -79,7 +79,7 @@ fn providers_of(store: &ProviderStore, rule: &ProjectRule) -> Vec<Value> {
                 .filter_map(|c| c.get("name").and_then(Value::as_str).map(str::to_string))
                 .map(|name| json!({"name": name, "allowed": allows(rule, &p, Some(&name))}))
                 .collect();
-            json!({"id": p.id, "name": p.name, "baseUrl": p.api.base_url, "local": is_local_url(&p.api.base_url), "enabled": p.enabled, "allowed": allows(rule, &p, None), "credentials": credentials})
+            json!({"id": p.id, "name": p.name, "baseUrl": p.api.base_url, "local": kagent_providers::is_local(&p), "enabled": p.enabled, "allowed": allows(rule, &p, None), "credentials": credentials})
         })
         .collect()
 }

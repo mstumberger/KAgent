@@ -101,7 +101,16 @@ pub fn add(store: &ProviderStore, body: &Value) -> ApiResult<Value> {
         .and_then(Value::as_object)
         .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect())
         .unwrap_or_default();
-    let p = store.add_from_template(template_id, text("name"), text("baseUrl"), text("apiKey"), headers, api_type).map_err(|e| HttpError(StatusCode::BAD_REQUEST, "invalid_input", format!("{e:#}")))?;
+    // `machine` (chooser.md section 2): `own` is the owner's tick on a llama.cpp router; `kagent` is set by the daemon only.
+    let machine = match body.get("machine") {
+        None | Some(Value::Null) => None,
+        Some(v) if v == "own" && template_id == kagent_providers::local::ROUTER_TEMPLATE => Some(kagent_providers::config::Machine::Own),
+        Some(_) => return Err(bad_request("machine: only \"own\", on a llama.cpp router (KAgent marks its own router itself)")),
+    };
+    let mut p = store.add_from_template(template_id, text("name"), text("baseUrl"), text("apiKey"), headers, api_type).map_err(|e| HttpError(StatusCode::BAD_REQUEST, "invalid_input", format!("{e:#}")))?;
+    if machine.is_some() {
+        p = store.update(&p.id, |e| e.machine = machine).map_err(|e| HttpError(StatusCode::INTERNAL_SERVER_ERROR, "not_saved", format!("{e:#}")))?;
+    }
     Ok(store.view(&p))
 }
 

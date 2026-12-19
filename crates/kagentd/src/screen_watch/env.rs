@@ -97,7 +97,7 @@ impl Env for RealEnv {
             let s = self.settings.read().unwrap();
             crate::screen::cloud_vision_model(&self.providers, &s)?
         };
-        if vision::is_local_url(&r.provider.api.base_url) {
+        if kagent_providers::is_local(&r.provider) {
             return None;
         }
         Some(vision::ask_cloud(&r.provider.api.base_url, &r.provider.api_key, &r.model.id, jpeg, goal).await)

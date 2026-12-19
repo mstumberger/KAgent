@@ -8,7 +8,7 @@ use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, Too
 use kagent_providers::images::{Generated, ImageError, ImageMaker, ImageRequest, OpenAiImages, SIZES};
 use kagent_providers::price::Quantity;
 use kagent_providers::routing::api_base;
-use kagent_providers::{is_local_url, ApiType};
+use kagent_providers::ApiType;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -66,7 +66,7 @@ pub(super) fn plan(media: &Media, model: Option<&str>) -> Option<Plan> {
         return None;
     }
     let r = media.providers.resolve(&model_ref).ok()?;
-    let local = is_local_url(&r.provider.api.base_url);
+    let local = kagent_providers::is_local(&r.provider);
     Some(Plan { price: image_price(&r, local, media.providers.templates()), local, provider: r.provider.name.clone(), provider_id: r.provider.id.clone(), model: r.model.id.clone(), model_ref })
 }
 

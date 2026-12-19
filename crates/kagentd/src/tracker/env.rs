@@ -50,7 +50,7 @@ impl Env for RealEnv {
     fn brain_cloud(&self) -> Option<String> {
         let chat = self.settings.read().unwrap().chat_model.clone();
         let r = self.providers.resolve(&chat).ok()?;
-        (!kagent_providers::is_local_url(&r.provider.api.base_url)).then(|| r.provider.name.clone())
+        (!kagent_providers::is_local(&r.provider)).then(|| r.provider.name.clone())
     }
 
     async fn say(&self, text: &str) -> bool {

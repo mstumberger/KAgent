@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer};
 
-use crate::config::{ApiType, BuiltinCatalog, ModelConfigPatch, ModelEntry, ProviderEntry};
+use crate::config::{ApiType, BuiltinCatalog, Machine, ModelConfigPatch, ModelEntry, ProviderEntry};
 use crate::discovery::same_model;
 use crate::rules::resolve;
 
@@ -44,6 +44,13 @@ pub struct ProviderPatch {
     #[serde(default)]
     pub remove_models: Vec<String>,
     pub model_order: Option<Vec<String>>,
+    /// `"own"`: the owner's tick "This is my own machine" on a llama.cpp router; `null` clears it (chooser.md section 2).
+    #[serde(default, deserialize_with = "key_option_machine")]
+    pub machine: Option<Option<Machine>>,
+}
+
+fn key_option_machine<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<Machine>>, D::Error> {
+    Ok(Some(Option::<Machine>::deserialize(d)?))
 }
 
 fn key_option_type<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<ApiType>>, D::Error> {
@@ -105,6 +112,16 @@ fn repeated<T: PartialEq>(items: &[T]) -> Option<&T> {
 /// The entry as `patch` leaves it, or why the patch is refused.
 pub(super) fn plan(catalog: &BuiltinCatalog, entry: &ProviderEntry, patch: &ProviderPatch, named: &Named<'_>) -> Result<ProviderEntry, Refused> {
     let mut out = entry.clone();
+    if let Some(m) = patch.machine {
+        // `kagent` is the daemon's own router and is set by the daemon only: never by a patch, and never taken away by one.
+        if m == Some(Machine::Kagent) || entry.machine == Some(Machine::Kagent) {
+            return Err(Refused::Invalid("machine: only KAgent marks its own router".into()));
+        }
+        if m.is_some() && !crate::local::is_router(entry) {
+            return Err(Refused::Invalid("machine: \"This is my own machine\" is for a llama.cpp router".into()));
+        }
+        out.machine = m;
+    }
     if let Some(t) = patch.api_type {
         out.api.api_type = t;
     }

@@ -85,7 +85,7 @@ impl UsageHub {
         };
         let mut rows: Vec<Value> = Vec::new();
         for p in file.order.iter().filter_map(|id| file.providers.get(id)) {
-            let local = kagent_providers::is_local_url(&p.api.base_url);
+            let local = kagent_providers::is_local(p);
             rows.push(row(&p.id, &p.name, local, false, &p.id));
             // One more row for each named credential that has been used or has a limit (usage.md section 11): a name, never a key.
             for c in file.credentials.get(&p.id).into_iter().flatten() {

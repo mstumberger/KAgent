@@ -45,7 +45,7 @@ impl ProviderStore {
         if let Some(price) = &model.capabilities.token_price {
             return ModelPrice::Priced { price: price.clone(), source: PriceSource::Owner };
         }
-        if crate::local::is_local_url(&provider.api.base_url) {
+        if crate::local::is_local(provider) {
             return ModelPrice::Local;
         }
         if let Some(price) = model.details.as_ref().and_then(|d| TokenPrice::of_list(d.input_price, d.output_price)) {
@@ -78,7 +78,7 @@ mod tests {
         template.token_prices.insert("claude-x".into(), TokenPrice::new("8", "40", Some("0.20"), Some("10"), "USD").unwrap());
         let s = ProviderStore::load(dir.join("providers.json"), BuiltinCatalog { templates: vec![template], model_rules: vec![] }, &[]).unwrap();
         let row = |id: &str| ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false };
-        let entry = |id: &str, template: &str, url: &str, models: Vec<ModelEntry>| ProviderEntry { id: id.into(), name: id.into(), template_id: template.into(), enabled: true, api: ApiConfig { base_url: url.into(), ..Default::default() }, api_key: "k".into(), api_key_ref: None, models, models_fetched_at: None, last_error: String::new(), caching: None };
+        let entry = |id: &str, template: &str, url: &str, models: Vec<ModelEntry>| ProviderEntry { id: id.into(), name: id.into(), template_id: template.into(), enabled: true, api: ApiConfig { base_url: url.into(), ..Default::default() }, api_key: "k".into(), api_key_ref: None, models, models_fetched_at: None, last_error: String::new(), caching: None, machine: None };
         let mut listed = row("listed");
         listed.details = Some(ModelDetails { kind: "chat".into(), input_price: Some(3.0), output_price: Some(15.0), ..Default::default() });
         let mut owned = row("claude-x");

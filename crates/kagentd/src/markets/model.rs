@@ -64,7 +64,7 @@ impl ModelPort for RealModel {
         }
         let fast = self.settings.read().unwrap().fast_model.clone();
         let Ok(r) = self.providers.resolve(&fast) else { return Ok(None) };
-        if !r.provider.enabled || !r.model.enabled || kagent_providers::is_local_url(&r.provider.api.base_url) {
+        if !r.provider.enabled || !r.model.enabled || kagent_providers::is_local(&r.provider) {
             return Ok(None);
         }
         openai_chat(&r.provider.api.base_url, &r.provider.api_key, &r.model.id, prompt).await.map(|t| Some((t, "cloud".into())))
