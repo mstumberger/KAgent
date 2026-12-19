@@ -1,0 +1,8 @@
+{
+ "_source": "from documentation, not recorded: shapes after aistudio.google.com/docs/omni, /docs/music-generation and /api-reference/interactions-api read 2026-12-19 (plans/facts-media-jobs.md); ids, sizes and the bytes are made up",
+ "error": {
+  "code": 400,
+  "message": "Invalid duration: 20s. Duration must be between 3s and 15s.",
+  "status": "INVALID_ARGUMENT"
+ }
+}

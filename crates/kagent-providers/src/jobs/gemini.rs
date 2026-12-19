@@ -1,0 +1,203 @@
+//! Gemini's Interactions API as a job adapter (media.md section 9.1; facts 2 and 3, FROM DOCUMENTATION, NOT RECORDED):
+//! `POST <base>/interactions`, `GET <base>/interactions/{id}`, `POST .../{id}/cancel`, `DELETE .../{id}`, where `<base>` is the provider's
+//! address without its `/openai` (`https://generativelanguage.googleapis.com/v1beta`). The key goes only in `x-goog-api-key`, never in a
+//! URL; the client given must follow no redirect (a 3xx is an error), so the key never travels to another host.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use base64::Engine;
+use serde_json::{json, Value};
+use tokio::io::AsyncWriteExt;
+
+use super::{block_code, clean_text, walk, JobError, JobKind, JobRequest, MediaJobs, Poll, Sink, Submitted};
+
+/// The revision the documentation's examples send.
+pub const API_REVISION: &str = "2026-05-20";
+/// A background create answers at once with an id; this is generous.
+const SUBMIT_SECS: u64 = 120;
+/// The synchronous fallback holds one call this long (decision 8).
+pub const SYNC_SECS: u64 = 15 * 60;
+/// A poll that carries a 100 MB video as base64 may take a while.
+const POLL_SECS: u64 = 10 * 60;
+/// An error answer is read up to this many bytes.
+const MAX_ERROR_BYTES: usize = 64 * 1024;
+/// The host of Gemini's API: a provider of another host does not run jobs here (media.md section 9.1).
+pub const GEMINI_HOST: &str = "generativelanguage.googleapis.com";
+
+#[derive(Clone)]
+pub struct GeminiInteractions {
+    http: reqwest::Client,
+    base: String,
+    key: String,
+}
+
+impl std::fmt::Debug for GeminiInteractions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GeminiInteractions").field("base", &self.base).field("key", &(!self.key.is_empty())).finish()
+    }
+}
+
+/// The Interactions base of a provider address: a trailing `/openai` (the chat endpoint of the template) and slashes removed.
+pub fn interactions_base(provider_base: &str) -> String {
+    let b = provider_base.trim().trim_end_matches('/');
+    b.strip_suffix("/openai").unwrap_or(b).trim_end_matches('/').to_string()
+}
+
+/// Whether `base` is Gemini's own API host.
+pub fn is_gemini_host(base: &str) -> bool {
+    reqwest::Url::parse(base).ok().and_then(|u| u.host_str().map(|h| h.eq_ignore_ascii_case(GEMINI_HOST))).unwrap_or(false)
+}
+
+/// An interaction id as a path segment: letters, digits, `-`, `_`, `.` (an `interactions/` prefix is taken off). Anything else is refused
+/// before a request is made (the id's form is not documented).
+fn segment(remote_id: &str) -> Result<&str, JobError> {
+    let id = remote_id.strip_prefix("interactions/").unwrap_or(remote_id);
+    let ok = !id.is_empty() && id.len() <= 200 && id != "." && id != ".." && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    if ok { Ok(id) } else { Err(JobError::Other("the provider gave a job id KAgent does not use".into())) }
+}
+
+/// The body of a create (facts 2 and 3). Music leaves `response_format` out (the default MP3).
+pub fn create_body(r: &JobRequest) -> Value {
+    let input = match &r.image {
+        // The shape of an image part is not in the pages read: `type`, `data` (base64) and `mime_type`, as the result parts are.
+        Some((bytes, mime)) => json!([{"type": "text", "text": r.prompt}, {"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(bytes), "mime_type": mime}]),
+        None => json!(r.prompt),
+    };
+    let mut body = json!({"model": r.model, "input": input, "store": true});
+    if r.background {
+        body["background"] = json!(true);
+    }
+    if r.kind == JobKind::Video {
+        body["response_format"] = json!({"type": "video", "aspect_ratio": r.aspect.as_deref().unwrap_or("16:9"), "resolution": "720p", "duration": format!("{}s", r.seconds.unwrap_or(10))});
+    }
+    body
+}
+
+impl GeminiInteractions {
+    /// `provider_base` is the provider's address (with or without `/openai`). `http` must follow no redirect.
+    pub fn new(http: reqwest::Client, provider_base: &str, key: &str) -> Self {
+        Self { http, base: interactions_base(provider_base), key: key.to_string() }
+    }
+
+    fn request(&self, method: reqwest::Method, path: &str, secs: u64) -> reqwest::RequestBuilder {
+        self.http.request(method, format!("{}{path}", self.base)).timeout(Duration::from_secs(secs)).header("x-goog-api-key", &self.key).header("Api-Revision", API_REVISION)
+    }
+
+    fn reason(&self, e: reqwest::Error) -> JobError {
+        let e = e.without_url();
+        let sent = !e.is_connect();
+        let why = if e.is_timeout() {
+            "no answer in time".to_string()
+        } else if e.is_connect() {
+            "the connection was refused or failed".to_string()
+        } else {
+            clean_text(&e.to_string(), &self.key).chars().take(120).collect()
+        };
+        JobError::Unreachable { sent, why }
+    }
+
+    /// The error of a status and its body (an `error` object with `code`, `status`, `message`; facts 3).
+    fn from_status(&self, status: u16, body: &str) -> JobError {
+        let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        let word = |k: &str| v.pointer(&format!("/error/{k}")).map(|c| c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string())).unwrap_or_default();
+        let message = clean_text(&if v.is_null() { body.to_string() } else { word("message") }, &self.key);
+        let block = block_code(&word("status")).or_else(|| block_code(&word("code"))).or_else(|| message.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).find_map(|w| super::BLOCK_CODES.iter().copied().find(|b| *b == w)));
+        match status {
+            _ if block.is_some() => JobError::Refused(block.unwrap_or_default().into()),
+            300..=399 => JobError::Other(format!("{status}: a redirect, which is not followed")),
+            400 if message.to_lowercase().contains("background") => JobError::BackgroundRefused(message),
+            401 | 403 => JobError::WrongKey,
+            404 => JobError::NotFound,
+            402 | 429 => JobError::Quota,
+            400 | 422 => JobError::Invalid(if message.is_empty() { format!("{status}") } else { message }),
+            500..=599 => JobError::Busy(format!("{status}")),
+            _ => JobError::Other(format!("{status}: {message}")),
+        }
+    }
+
+    /// Sends `rb`; a status other than 2xx is the error of its body.
+    async fn send(&self, rb: reqwest::RequestBuilder) -> Result<reqwest::Response, JobError> {
+        let mut r = rb.send().await.map_err(|e| self.reason(e))?;
+        let status = r.status().as_u16();
+        if (200..300).contains(&status) {
+            return Ok(r);
+        }
+        let mut body = Vec::new();
+        while let Ok(Some(chunk)) = r.chunk().await {
+            body.extend_from_slice(&chunk);
+            if body.len() > MAX_ERROR_BYTES {
+                break;
+            }
+        }
+        Err(self.from_status(status, &String::from_utf8_lossy(&body[..body.len().min(MAX_ERROR_BYTES)])))
+    }
+
+    /// The answer streamed to `sink.body()` within `sink.max_body`, then read as an interaction.
+    async fn interaction(&self, r: reqwest::Response, kind: JobKind, sink: &Sink) -> Result<(Value, Poll), JobError> {
+        let out = self.keep_body(r, sink).await;
+        let parsed = match out {
+            Ok(()) => {
+                let s = sink.clone();
+                tokio::task::spawn_blocking(move || walk::read_body(&s)).await.map_err(|e| JobError::Other(e.to_string()))?
+            }
+            Err(e) => Err(e),
+        };
+        super::remove(&sink.body());
+        let (v, pieces) = parsed.inspect_err(|_| sink.clear())?;
+        let poll = walk::interpret(&v, pieces, kind, sink, &self.key);
+        Ok((v, poll))
+    }
+
+    async fn keep_body(&self, mut r: reqwest::Response, sink: &Sink) -> Result<(), JobError> {
+        if r.content_length().is_some_and(|n| n > sink.max_body) {
+            return Err(JobError::TooLarge(sink.max_body));
+        }
+        tokio::fs::create_dir_all(&sink.dir).await.map_err(|e| JobError::Other(format!("the download could not be written: {e}")))?;
+        let mut f = tokio::fs::File::create(sink.body()).await.map_err(|e| JobError::Other(format!("the download could not be written: {e}")))?;
+        let mut got = 0u64;
+        while let Some(chunk) = r.chunk().await.map_err(|e| self.reason(e))? {
+            got += chunk.len() as u64;
+            if got > sink.max_body {
+                return Err(JobError::TooLarge(sink.max_body));
+            }
+            f.write_all(&chunk).await.map_err(|e| JobError::Other(format!("the download could not be written: {e}")))?;
+        }
+        f.flush().await.map_err(|e| JobError::Other(format!("the download could not be written: {e}")))?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl MediaJobs for GeminiInteractions {
+    async fn submit(&self, request: &JobRequest, sink: &Sink) -> Result<Submitted, JobError> {
+        if self.key.is_empty() {
+            return Err(JobError::NoKey);
+        }
+        let secs = if request.background { SUBMIT_SECS } else { SYNC_SECS };
+        let r = self.send(self.request(reqwest::Method::POST, "/interactions", secs).json(&create_body(request))).await?;
+        let (v, poll) = self.interaction(r, request.kind, sink).await?;
+        let remote_id = v.get("id").and_then(Value::as_str).map(str::to_string);
+        match (poll, remote_id) {
+            (Poll::Running, Some(id)) => Ok(Submitted::Started { remote_id: segment(&id)?.to_string() }),
+            (Poll::Running, None) => Err(JobError::Other("the provider started the job and gave no id to follow it".into())),
+            (poll, id) => Ok(Submitted::Finished { remote_id: id.and_then(|i| segment(&i).ok().map(str::to_string)), poll }),
+        }
+    }
+
+    async fn poll(&self, remote_id: &str, kind: JobKind, sink: &Sink) -> Result<Poll, JobError> {
+        let id = segment(remote_id)?;
+        let r = self.send(self.request(reqwest::Method::GET, &format!("/interactions/{id}"), POLL_SECS)).await?;
+        Ok(self.interaction(r, kind, sink).await?.1)
+    }
+
+    async fn cancel(&self, remote_id: &str) -> Result<(), JobError> {
+        let id = segment(remote_id)?;
+        self.send(self.request(reqwest::Method::POST, &format!("/interactions/{id}/cancel"), SUBMIT_SECS).json(&json!({}))).await.map(|_| ())
+    }
+
+    async fn delete(&self, remote_id: &str) -> Result<(), JobError> {
+        let id = segment(remote_id)?;
+        self.send(self.request(reqwest::Method::DELETE, &format!("/interactions/{id}"), SUBMIT_SECS)).await.map(|_| ())
+    }
+}
