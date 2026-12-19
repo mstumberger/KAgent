@@ -4669,6 +4669,9 @@ v0.0.3, the network guard (`specs/network-guard.md`)
 - [x] N11 the incident skill `network-incident`, scenarios, docs (section E, 2026-12-16)
 - [ ] N13 and N14 get their own specs (N12 dropped)
 
+v0.0.3, the local runtime: llama.cpp instead of Ollama (`docs/TODO.md`, `specs/local-models.md` section 13)
+- [x] A the router as the local runtime (section E, 2026-12-19; against a fake router only)
+
 ## G. Owner actions (things KAgent prints, you run)
 
 | Stage | Action |
@@ -6941,3 +6944,36 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
   known; `tsc -b` clean; on a fresh build: `test-training-web.py` 139 of 139 (95 before), `test-shell-web.py` 173 of 173. Red then green with
   each guard taken out: the check before each send, the confirmation at Start, the secrets scan of a file, the fence, the secret in an answer,
   the project of an excerpt cell (7 tests failed), the teacher's target without dataset rows, the skip by id on a resume.
+### 2026-12-19 - Local runtime A: the llama.cpp router (`specs/local-models.md` section 13)
+- **One router, KAgent's child**: `local_models/router.rs` starts `llama-server` in router mode at the first request to the provider `local`
+  (or with the daemon when `models.routerAtStart` is on), on 127.0.0.1 with a free port, `--models-preset`, `--api-key-file`,
+  `--models-memory-margin 500`, `--sleep-idle-seconds` from `idleMinutes` (a minute on battery) and `--cache-disk <data>/prompt-cache`. The
+  M3 single server (`llama_server.rs`, the serve and stop routes) is gone; Ollama is untouched.
+- **The key**: 64 hex characters in `<data>/models/router.key`, made with mode 0600 (a wider file is narrowed, a link refused), never on a
+  command line, never in `providers.json` or a log: the provider layer gets it from the daemon's hook (`LocalRouter`) at request time.
+- **The presets file** (`presets.rs`, `router_presets.rs`): one section per library file (a split model once, sized by all its shards),
+  written 0600 from the probed options; an option this binary lacks is left out and named once; a path with a line break or a bracket is
+  left out. The cards come from `--list-devices` matched by name and free memory (`router_cards.rs`), because Vulkan's order is not
+  nvidia-smi's; without a match no `device` key is written and the page says so.
+- **Restart, crash, stop**: a change of the presets restarts the router only when no request is in flight (else when the last one ends); a
+  crash is restarted after 2, 10 and 30 s, the fourth in 10 minutes marks it failed with its last line; a stop is TERM, up to 40 s (a load
+  in progress), then KILL; a router the last daemon left is stopped at start when it still is a `llama-server`.
+- **The client** (`kagent-providers/src/router.rs`): a router waits at least 180 s for the start of an answer, says "loading <model>" once
+  when `GET /models` says it is not loaded (never `/slots`, which keeps a model awake), asks once more after 4 s on `proxy error` or
+  `failed to load`, and names a model the router does not have. Local is decided by the provider (`is_local`): KAgent's router, a router the
+  owner marked "This is my own machine", else the address as before.
+- **The page**: `GET /api/local-models/router`, Load (202) and Unload (204, `?wait=1`); each library row carries the router's status
+  (loaded, sleeping, loading, failed with its exit code); the page reads it every 2 s while one loads, and no longer hides the machine and
+  the library when Ollama is not running. `footprint.promptCacheMaxMb` (256 to 100000, default 4096) caps `prompt-cache/`, oldest first.
+- Decisions (defaults taken): the router's HTTP in tests goes to a loopback fake through a test knob (`Cfg::http_base`) while its process is
+  a script; the format of `--list-devices` is assumed (`<Name>: <desc> (<total> MiB, <free> MiB free)`), not documented; a preset's id is
+  the file name without `.gguf` and shard suffix, lowercased, with `-2`, `-3` for a clash; the measured speed through the router records no
+  memory (the router does not say it per model); a deleted file's model is unloaded first when the router runs.
+- Not verified: a real `llama-server` (not on PATH; the gated `gated_the_real_router_starts_lists_its_presets_and_stops` needs `KAGENT_IT=1`
+  and the binary), a real model load, sleep, crash or the 40 s TERM wait of a real load, the real `--list-devices` output, a router on
+  another machine, the Local models page in a real browser against a real daemon (UI suites against the mock only).
+- Counts: `cargo test -p kagent-core -p kagentd -p kagent-providers --no-fail-fast` 4951 passed, 0 failed (3 ignored, as before); clippy the
+  gate's way 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist`: `test-library-web.py` 73 of 73, `test-local-models-web.py` 68 of
+  68, `test-providers-web.py` 139 of 139, `test-footprint-web.py` 33 of 33, `test-settings-layout-web.py` 129 of 129 (the Find and Download
+  rows now wrap at 360 px: they show without Ollama). Red then green with each guard taken out: the one retry, the unknown model, the
+  `machine` patch and add rules, the presets line-break check, the key file's mode, the restart while a request is in flight.

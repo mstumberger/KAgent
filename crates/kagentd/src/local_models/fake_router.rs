@@ -1,0 +1,130 @@
+//! A fake llama.cpp router for the tests: one loopback server that answers what the real router was observed to answer
+//! (plans/facts-llama-router-observed.md): `/health` without a key, `GET /models` with a status per model, `POST /models/load` (404 for
+//! an unknown model, the model is `loading` for a while, then `loaded`), `POST /models/unload?wait=1` (400 `model is not running`), and a
+//! chat request that blocks while its model loads. Every request is logged with the key it carried. Nothing is ever loaded for real.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+
+#[derive(Default)]
+pub struct Inner {
+    pub models: BTreeMap<String, String>,
+    pub load_time: Duration,
+    /// `(method and path, the bearer key or "")` of each request.
+    pub seen: Vec<(String, String)>,
+}
+
+#[derive(Clone)]
+pub struct FakeRouter {
+    pub base: String,
+    pub inner: Arc<Mutex<Inner>>,
+}
+
+type St = Arc<Mutex<Inner>>;
+
+fn key_of(h: &HeaderMap) -> String {
+    h.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("").to_string()
+}
+
+fn note(st: &St, what: &str, h: &HeaderMap) {
+    st.lock().unwrap().seen.push((what.to_string(), key_of(h)));
+}
+
+fn error(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({"error": {"code": status.as_u16(), "message": message, "type": "invalid_request_error"}}))).into_response()
+}
+
+/// The model becomes `loading`, and `loaded` after the load time; false when it is unknown.
+fn begin_load(st: &St, model: &str) -> Option<Duration> {
+    let mut g = st.lock().unwrap();
+    let wait = g.load_time;
+    let status = g.models.get_mut(model)?;
+    if status == "loaded" {
+        return Some(Duration::ZERO);
+    }
+    *status = "loading".into();
+    Some(wait)
+}
+
+fn end_load(st: &St, model: &str) {
+    if let Some(s) = st.lock().unwrap().models.get_mut(model) {
+        *s = "loaded".into();
+    }
+}
+
+async fn health() -> Response {
+    Json(json!({"status": "ok"})).into_response()
+}
+
+async fn list_models(State(st): State<St>, h: HeaderMap) -> Response {
+    note(&st, "GET /models", &h);
+    let data: Vec<Value> = st.lock().unwrap().models.iter().map(|(id, s)| json!({"id": id, "status": {"value": s}})).collect();
+    Json(json!({"data": data, "object": "list"})).into_response()
+}
+
+async fn load(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Response {
+    note(&st, "POST /models/load", &h);
+    let model = b["model"].as_str().unwrap_or_default().to_string();
+    let Some(wait) = begin_load(&st, &model) else { return error(StatusCode::NOT_FOUND, "model not found") };
+    let st2 = st.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(wait).await;
+        end_load(&st2, &model);
+    });
+    Json(json!({"success": true})).into_response()
+}
+
+async fn unload(State(st): State<St>, h: HeaderMap, Query(q): Query<BTreeMap<String, String>>, Json(b): Json<Value>) -> Response {
+    note(&st, &format!("POST /models/unload wait={}", q.get("wait").map_or("", String::as_str)), &h);
+    let model = b["model"].as_str().unwrap_or_default();
+    let mut g = st.lock().unwrap();
+    match g.models.get_mut(model) {
+        Some(s) if s == "loaded" || s == "sleeping" => {
+            *s = "unloaded".into();
+            Json(json!({"success": true})).into_response()
+        }
+        _ => error(StatusCode::BAD_REQUEST, "model is not running"),
+    }
+}
+
+async fn chat(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Response {
+    note(&st, "POST /v1/chat/completions", &h);
+    let model = b["model"].as_str().unwrap_or_default().to_string();
+    let Some(wait) = begin_load(&st, &model) else { return error(StatusCode::BAD_REQUEST, &format!("model '{model}' not found")) };
+    tokio::time::sleep(wait).await;
+    end_load(&st, &model);
+    if b["stream"] == true {
+        let body = "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: [DONE]\n\n";
+        return ([("content-type", "text/event-stream")], body).into_response();
+    }
+    Json(json!({"choices": [{"message": {"role": "assistant", "content": "hello"}}], "timings": {"predicted_per_second": 42.25}})).into_response()
+}
+
+impl FakeRouter {
+    pub async fn start(models: &[&str], load_time: Duration) -> Self {
+        let inner = Arc::new(Mutex::new(Inner { models: models.iter().map(|m| (m.to_string(), "unloaded".to_string())).collect(), load_time, seen: Vec::new() }));
+        let app = Router::new().route("/health", get(health)).route("/models", get(list_models)).route("/models/load", post(load)).route("/models/unload", post(unload)).route("/v1/chat/completions", post(chat)).with_state(inner.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        Self { base, inner }
+    }
+
+    pub fn status(&self, model: &str) -> Option<String> {
+        self.inner.lock().unwrap().models.get(model).cloned()
+    }
+
+    pub fn seen(&self) -> Vec<(String, String)> {
+        self.inner.lock().unwrap().seen.clone()
+    }
+}
