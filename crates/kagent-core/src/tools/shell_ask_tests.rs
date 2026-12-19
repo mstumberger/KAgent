@@ -243,3 +243,17 @@ async fn the_shell_takes_the_project_from_the_turn() {
     let a = crate::model::CALL_PROJECT.scope(Some(p.clone()), async { Shell::new().assess(&input) }).await;
     assert!(!a.full_asks, "the project's own environment: {a:?}");
 }
+
+/// S1 (voice-audio.md section 4, rule 1): a launcher of KAgent's Talk is a card in every mode and only where the owner is, from the shell
+/// and typed into a terminal; it is never read-only and the allow list does not answer it.
+#[test]
+fn a_launcher_of_talk_asks_in_every_mode_and_only_where_the_owner_is() {
+    for cmd in ["scripts/kagent-overlay.sh --talk", "gtk-launch kagent-talk", "xdg-open ~/.local/share/applications/kagent-talk.desktop", "kagent-talk"] {
+        asks(cmd, "starts KAgent's microphone");
+        assert!(Shell::new().assess(&json!({"command": cmd})).owner_only, "{cmd}");
+        let t = super::terminal::Terminal::new().assess(&json!({"action": "send", "target": "1", "text": cmd}));
+        assert!(t.full_asks && t.owner_only, "typed: {cmd}: {t:?}");
+    }
+    let a = Shell::new().assess(&json!({"command": "scripts/kagent-overlay.sh --toggle"}));
+    assert!(!a.owner_only, "{a:?}");
+}

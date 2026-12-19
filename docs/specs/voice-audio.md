@@ -56,6 +56,14 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
    every `/api` route outside `/api/agent/*`), and listen on start after its checks (`listen_start/start.rs`). A walk test fails on a
    fourth call site. Never a model's tool call, a task, a workflow, a hook, a subagent, the Telegram bot or the MCP server: they have no
    path to those three.
+   **Ways round it through a process a model can start, all named** (`safety/talk.rs`): (a) the shell, and text typed into a terminal: the Talk
+   launchers (`kagent-overlay.sh --talk`, the `kagent-talk` launcher, `gtk-launch`, `xdg-open` or `gio launch` of KAgent's Talk desktop
+   entry) are a card every time, in every mode, only where the owner is (`full_asks`, `owner_only`), never remembered, through the same
+   machinery as an install (`shell_ask.rs`; an allow-list entry does not answer it); (b) the `open` tool refuses KAgent's Talk entry, in
+   every spelling; (c) the `input` tool refuses the `voice.hotkey` combination and the default `Meta+Space`, with any alias of the
+   modifiers, in any order, and as the pieces of one `keys` text (`super space`); (d) the tray's D-Bus menu: another process on the
+   session bus can send the `Event` of its Listen item. NOT CAUGHT, stated here: that, a script that builds the launcher's name at run
+   time, and a hotkey typed as separate calls of the `input` tool one key each.
 2. **The `ui` tool cannot start the microphone.** `voice_start` is not in the tool's `action` enum and `call` answers an error for it
    (decision 4); `voice_stop` stays. Before, the tool asked the owner on a card (`ui/mic.rs`); with the daemon's audio a card is not enough,
    because the page would post to the daemon on a model's word.

@@ -191,6 +191,11 @@ pub enum VoiceBrain {
 }
 
 impl Settings {
+    /// `voice.hotkey` (an existing key the settings keep as it stands): the combination that starts Talk, for the `input` tool's refusal.
+    pub fn voice_hotkeys(&self) -> Vec<String> {
+        self.extra.get("voice").and_then(|v| v.get("hotkey")).and_then(serde_json::Value::as_str).map(|h| vec![h.to_string()]).unwrap_or_default()
+    }
+
     /// settings.voice: who thinks in a voice session, and what the live model gets.
     pub fn voice_config(&self) -> VoiceSection {
         self.section::<VoiceSection>("voice").unwrap_or_default()

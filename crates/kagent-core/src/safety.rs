@@ -13,6 +13,7 @@ mod root;
 mod scan;
 mod wrappers;
 pub mod desk_input;
+pub mod talk;
 pub mod wide_search;
 pub mod worklog;
 

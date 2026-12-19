@@ -101,6 +101,10 @@ pub fn input_argv(input: &Value) -> Result<Vec<String>, String> {
             if !ok.is_match(k) {
                 return Err(format!("bad key combo '{k}'"));
             }
+            // The hotkey of KAgent's Talk is the owner's (voice-audio.md section 4, rule 1).
+            if let Some(why) = crate::safety::talk::key_refusal(k) {
+                return Err(why);
+            }
             v.push("key".into());
             v.push("--".into());
             v.extend(k.split(' ').map(String::from));

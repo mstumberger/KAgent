@@ -978,6 +978,7 @@ async fn run() -> anyhow::Result<()> {
         version: VERSION,
     });
 
+    kagent_core::safety::talk::set_hotkeys(&state.settings.read().unwrap().voice_hotkeys());
     let _ = settings_host.set(Arc::new(settings_apply::Host(state.clone())));
 
     // KRunner (Alt+Space "ka ..."): keep the connection alive for the daemon's lifetime.
