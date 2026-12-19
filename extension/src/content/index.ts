@@ -15,8 +15,8 @@ function tell(m: ToWorker): void {
   void ext.runtime.sendMessage(m);
 }
 
+// The mark is set only once the listener is registered, so a start that failed is tried again by the next injection.
 if (!g[MARK]) {
-  g[MARK] = true;
   ext.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== ext.runtime.id) return;
     const m = message as ToContent;
@@ -35,4 +35,5 @@ if (!g[MARK]) {
     }
     return;
   });
+  g[MARK] = true;
 }

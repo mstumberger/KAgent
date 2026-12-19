@@ -420,9 +420,13 @@ web_accessible_resources); there is no fixed id like Chrome's `key`. So:
 - `node extension/build.mjs` writes `extension/dist/chrome` and `extension/dist/firefox`. `--browser chrome|firefox` builds one; `--out <dir>`
   builds one browser (default chrome) into that folder, as the tests use it. `--daemon`, `--host`, `--check` and `--tests` are unchanged and apply
   to either browser. The Chrome manifest is byte for byte the manifest of before; the scripts differ only by the wrapper below.
-- `extension/src/shared/ext.ts` is the one wrapper: `ext` is `browser` when Firefox defines it, else `chrome` (both return promises in MV3), and
-  `selfId()` is the host of `ext.runtime.getURL("")`. Every file uses `ext` and `selfId()`, never `chrome.` directly (a test greps the sources).
-  No polyfill.
+- `extension/src/shared/ext.ts` is the one wrapper: `ext` is `chrome` in the Chrome build and `browser` in the Firefox build (both return promises
+  in MV3), and `selfId()` is the host of `ext.runtime.getURL("")`. **The browser is decided at build time**: `build.mjs` defines `__BROWSER__` and
+  the bundler keeps one branch. Nothing is guessed at run time from globals, because in a Chrome content script a page's named elements show on
+  `window` (`<form id="browser"><input name="runtime">` would look like a `browser` API); the Chrome build never reads `browser` (a test reads the
+  built files). Every file uses `ext` and `selfId()`, never `chrome.` directly (a test greps the sources). No polyfill.
+- The content script marks itself started only after its message listener is registered, so a start that failed is tried again by the next
+  injection.
 
 ### 12.5 Tests and what is not built
 

@@ -60,14 +60,15 @@ if (flag("--check")) {
 const require = createRequire(join(web, "package.json"));
 const { build } = await import(pathToFileURL(require.resolve("vite")).href);
 
-/** One bundle: `entry` into `out/<file>`, as a module (the worker) or a classic script (everything else). */
-async function bundle(out, entry, file, format) {
+/** One bundle of browser `b`: `entry` into `out/<file>`, as a module (the worker) or a classic script (everything else). `__BROWSER__` is `b`,
+ * so the bundle holds only that browser's branch of src/shared/ext.ts. */
+async function bundle(b, out, entry, file, format) {
   if (!existsSync(join(here, entry))) return;
   await build({
     configFile: false,
     root: here,
     logLevel: "warn",
-    define: { __DAEMON__: JSON.stringify(daemon) },
+    define: { __DAEMON__: JSON.stringify(daemon), __BROWSER__: JSON.stringify(b) },
     build: {
       outDir: out,
       emptyOutDir: false,
@@ -89,10 +90,10 @@ for (const extra of [daemon !== DEFAULT_DAEMON ? daemon : "", value("--host", ""
 for (const [b, out] of outputs) {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  await bundle(out, "src/background/index.ts", "background.js", "es");
-  await bundle(out, "src/content/index.ts", "content.js", "iife");
-  await bundle(out, "src/panel/panel.ts", "panel.js", "iife");
-  await bundle(out, "src/options/options.ts", "options.js", "iife");
+  await bundle(b, out, "src/background/index.ts", "background.js", "es");
+  await bundle(b, out, "src/content/index.ts", "content.js", "iife");
+  await bundle(b, out, "src/panel/panel.ts", "panel.js", "iife");
+  await bundle(b, out, "src/options/options.ts", "options.js", "iife");
   for (const f of ["panel/panel.html", "panel/panel.css", "options/options.html", "options/options.css"]) {
     if (existsSync(join(here, "src", f))) cpSync(join(here, "src", f), join(out, f.split("/")[1]));
   }

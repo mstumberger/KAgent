@@ -23,7 +23,10 @@ if (given) {
   for (const b of ["chrome", "firefox"]) {
     const out = join(temp, b);
     const r = spawnSync("node", [join(here, "..", "build.mjs"), "--browser", b, "--out", out], { stdio: "inherit" });
-    if (r.status !== 0) process.exit(1);
+    if (r.status !== 0) {
+      rmSync(temp, { recursive: true, force: true });
+      process.exit(1);
+    }
     builds.push([b, out]);
   }
 }
@@ -56,6 +59,14 @@ for (const [browser, dir] of builds) {
   check("no `tabs` permission and no history", !m.permissions.includes("tabs") && !m.permissions.includes("history"));
 
   if (browser === "chrome") {
+    const source = JSON.parse(readFileSync(join(here, "..", "manifest.json"), "utf8"));
+    if (hosts.length === 1) check("chrome: the built manifest is extension/manifest.json", same(m, source));
+    for (const f of readdirSync(dir).filter((n) => n.endsWith(".js"))) {
+      // Code lines only (comments may say "the browser"): the Chrome build never reads a `browser` global, which a page could stand in for.
+      const code = readFileSync(join(dir, f), "utf8").split("\n").filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l));
+      const reads = code.filter((l) => /\bbrowser\b/.test(l));
+      check(`chrome: ${f} reads no browser global`, reads.length === 0, reads.join(" | "));
+    }
     check("the service worker is a module", m.background?.service_worker === "background.js" && m.background?.type === "module" && !m.background?.scripts);
     // The fixed id: the first 16 bytes of the SHA-256 of the DER key, hex, 0-f as a-p.
     const der = Buffer.from(m.key, "base64");
