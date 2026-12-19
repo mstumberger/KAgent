@@ -134,6 +134,11 @@ pub(super) fn plan(catalog: &BuiltinCatalog, entry: &ProviderEntry, patch: &Prov
     if let Some(base) = &patch.base_url {
         check_base_url(base).map_err(Refused::Invalid)?;
         out.api.base_url = base.trim().to_string();
+        // "This is my own machine" was said of a host: another host is not that machine, unless this patch ticks it again.
+        let host = |u: &str| reqwest::Url::parse(u.trim()).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+        if out.machine == Some(Machine::Own) && patch.machine.is_none() && host(&out.api.base_url) != host(&entry.api.base_url) {
+            out.machine = None;
+        }
     }
     match &patch.api_key {
         Some(Some(key)) if !key.is_empty() => out.api_key = key.clone(),

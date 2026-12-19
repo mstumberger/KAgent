@@ -239,7 +239,7 @@ call it and note which consumer asked, for the System page).
 | `scan` (the setuid walks of `/usr /opt` and `/home`) | `sentinel/persistence.rs` | postponed until mains; the first baseline is not (a baseline must exist) | `scan_gate` as before |
 | `weekly_check` (the weekly health check) | `tasks/store/claim.rs` | not started; its slot moves 30 minutes on, again and again until mains; "Run now" of the owner still runs it | at its slot |
 | `sweep` (7.2) | `footprint_growth.rs` | postponed until mains or 3 days overdue | every `sweepHours` |
-| `local_models` (keep-alive and idle stop) | `local_models/keeper.rs`, `llama_server.rs` | keep-alive 30 s instead of `keepAliveMinutes`; a llama-server KAgent started stops after 1 minute idle instead of `models.idleMinutes` | the settings |
+| `local_models` (keep-alive and idle stop) | `local_models/keeper.rs`, `local_models/router.rs` | keep-alive 30 s instead of `keepAliveMinutes`; the models of KAgent's llama.cpp router sleep after 1 minute idle instead of `models.idleMinutes` (read when the router starts) | the settings |
 
 Never slowed, on battery or idle: the journal reader and the honeytokens, the persistence diff of the cheap parts, the time tracker (its
 samples are the record), alerts and notices, the owner's own requests, the voice session, and any turn. A watch that is already running
@@ -276,7 +276,8 @@ recorded model (no timer when none is recorded: nothing polls), then:
 3. unloads with `POST /api/generate {"model": m, "keep_alive": 0}` (Ollama's documented unload; no prompt, no generation).
 Unload only runs when `unloadIdle` is true. The owner's "Unload" button of the Local models page is not changed. A scheduled task's end
 calls `keeper.task_ended(started)`: the models used since `started` are unloaded now, by the same three steps.
-The llama-server KAgent starts already stops itself when idle (`models.idleMinutes`, `llama_server.rs`); on battery the limit is 1 minute.
+The models of KAgent's llama.cpp router already sleep when idle (`--sleep-idle-seconds` from `models.idleMinutes`, `local_models/router.rs`,
+read when the router starts); on battery the limit is 1 minute.
 
 ### 7.5 Audit rotation
 

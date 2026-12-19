@@ -142,9 +142,12 @@ pub fn drain<R: tokio::io::AsyncRead + Unpin + Send + 'static>(pipe: Option<R>, 
     }))
 }
 
-/// The last line of a process's stderr that says something.
-pub fn last_line(text: &str) -> String {
-    text.lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_string()).unwrap_or_else(|| "it ended without saying why".into())
+/// The last line of a process's stderr that says something, as the page and the errors show it: the router's `key` and anything else
+/// that looks like a secret removed (`kagent_core::secrets::scrub`).
+pub fn last_line(text: &str, key: &str) -> String {
+    let line = text.lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_string()).unwrap_or_else(|| "it ended without saying why".into());
+    let line = if key.is_empty() { line } else { line.replace(key, "[removed]") };
+    kagent_core::secrets::scrub(&line)
 }
 
 fn signal_group(pid: u32, signal: &str) {

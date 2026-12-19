@@ -26,6 +26,7 @@ pub mod router;
 pub mod router_cards;
 pub mod router_presets;
 pub mod preset_ids;
+pub mod router_flight;
 pub mod router_proc;
 pub mod router_trust;
 pub mod router_view;
@@ -50,6 +51,8 @@ mod tests_library;
 mod tests_runtime;
 #[cfg(test)]
 mod tests_router;
+#[cfg(test)]
+mod tests_router_review;
 #[cfg(test)]
 mod tests_reach;
 #[cfg(test)]

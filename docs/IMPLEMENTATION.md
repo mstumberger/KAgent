@@ -6967,7 +6967,7 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
   the library when Ollama is not running. `footprint.promptCacheMaxMb` (256 to 100000, default 4096) caps `prompt-cache/`, oldest first.
 - Decisions (defaults taken): the router's HTTP in tests goes to a loopback fake through a test knob (`Cfg::http_base`) while its process is
   a script; the format of `--list-devices` is assumed (`<Name>: <desc> (<total> MiB, <free> MiB free)`), not documented; a preset's id is
-  the file name without `.gguf` and shard suffix, lowercased, with `-2`, `-3` for a clash; the measured speed through the router records no
+  the file name without `.gguf` and shard suffix, lowercased (after the review: kept per file, a clash gets a hash of the path); the measured speed through the router records no
   memory (the router does not say it per model); a deleted file's model is unloaded first when the router runs.
 - Not verified: a real `llama-server` (not on PATH; the gated `gated_the_real_router_starts_lists_its_presets_and_stops` needs `KAGENT_IT=1`
   and the binary), a real model load, sleep, crash or the 40 s TERM wait of a real load, the real `--list-devices` output, a router on
@@ -6977,3 +6977,23 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
   68, `test-providers-web.py` 139 of 139, `test-footprint-web.py` 33 of 33, `test-settings-layout-web.py` 129 of 129 (the Find and Download
   rows now wrap at 360 px: they show without Ollama). Red then green with each guard taken out: the one retry, the unknown model, the
   `machine` patch and add rules, the presets line-break check, the key file's mode, the restart while a request is in flight.
+- **After the review** (`plans/review-llama-router-1.md`, 1 MUST, 7 SHOULD, the NITs): no live port is saved (the provider's address is the
+  placeholder `http://127.0.0.1:0/v1`, an older file's port is read as it), and every caller that turns a model or a provider into an
+  address goes through `ProviderStore::reach` (the conversation client, embeddings, provider Refresh, screen watch local and cloud, the
+  `screen` tool, `create_image`, the markets reader); a request that still carries the placeholder fails closed; a walk of the source
+  (`local_models/tests_reach.rs`) fails on a new caller that skips it. The key goes only to the child: after `/health` the listening
+  socket must be the child's (`/proc/net/tcp` inode in its or a descendant's `/proc/<pid>/fd`), a new key at every start; a leftover is
+  stopped only when it is exactly KAgent's router (argv[0] `llama-server`, `--models-preset <data>/models/presets.ini`), TERM, 40 s, KILL;
+  a router can outlive a crashed daemon until the next start (no unsafe parent-death signal). `llama-server` is resolved to its real
+  absolute path in the absolute PATH entries and refused, with the path and the reason on the page, when others can change the file or
+  its folder. Stable preset ids (`preset-ids.json`); `;` `#` `"` and edge spaces refused in a preset; a restart that waited rechecks the
+  requests in flight, and a Load and a measurement count as in flight. NITs: the one retry reaches the router again first; only the
+  router's own `model '<id>' not found` is "not in the library", another 404 says the address answered 404; the "own machine" tick goes
+  with a change of host; cards match their exact name first; the last stderr line shown has the key removed and is scrubbed; client.rs
+  under 400 lines (`client/router_turn.rs`), and so the daemon's router (`local_models/router_flight.rs`, `tests_router_review.rs`); `models.idleMinutes` is read at start (spec); the owner's checks with a real binary in
+  local-models.md 13.9.
+- Decision after the review: the owner's umask here is 0002, so a temporary folder (and a self-built llama.cpp folder) is group-writable
+  and refused by the binary check as the review asked; tests make their fake binary's folder 0700.
+- Counts after the review: `cargo test -p kagent-core -p kagentd -p kagent-providers --no-fail-fast` 4970 passed, 0 failed (3 ignored);
+  clippy the gate's way 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist`: `test-local-models-web.py` 68 of 68,
+  `test-library-web.py` 73 of 73. Each new guard was taken out once and its test seen failing.

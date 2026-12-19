@@ -3,16 +3,17 @@
 //! crash with a backoff, stopped with TERM and up to 40 s before KILL.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kagent_providers::router::{Access, InFlight};
+use kagent_providers::router::Access;
 use serde::Serialize;
 
 use super::llama_args::{self, RouterSpec};
 use super::router_presets::PresetRow;
 use super::router_proc::{self, Record, NOT_INSTALLED};
 use super::router_trust::Binary;
+pub use super::router_flight::Hook;
 use super::{presets, LocalModels};
 
 /// What a test changes: the binary, the waits, and where the router's HTTP is.
@@ -85,56 +86,6 @@ pub struct Router {
     pub(crate) st: Mutex<St>,
     /// One start (or restart) at a time.
     starting: tokio::sync::Mutex<()>,
-}
-
-/// A request to the router is in flight while this lives.
-pub(crate) struct Flight(Weak<LocalModels>);
-
-impl Drop for Flight {
-    fn drop(&mut self) {
-        let Some(lm) = self.0.upgrade() else { return };
-        let restart = {
-            let mut st = lm.router.st.lock().unwrap();
-            st.in_flight = st.in_flight.saturating_sub(1);
-            let due = st.in_flight == 0 && st.pending_restart;
-            if due {
-                st.pending_restart = false;
-            }
-            due
-        };
-        if let (true, Ok(rt)) = (restart, tokio::runtime::Handle::try_current()) {
-            rt.spawn(async move { lm.restart_router().await });
-        }
-    }
-}
-
-/// The provider layer's way to KAgent's router (`kagent_providers::router::LocalRouter`), set on the store at startup.
-pub struct Hook(pub Weak<LocalModels>);
-
-#[async_trait::async_trait]
-impl kagent_providers::router::LocalRouter for Hook {
-    async fn ensure(&self) -> anyhow::Result<Access> {
-        let lm = self.0.upgrade().ok_or_else(|| anyhow::anyhow!("the daemon is stopping"))?;
-        lm.ensure_router().await.map_err(anyhow::Error::msg)
-    }
-
-    fn begin(&self) -> InFlight {
-        InFlight(Box::new(LocalModels::flight_of(&self.0)))
-    }
-}
-
-impl LocalModels {
-    fn flight_of(me: &Weak<LocalModels>) -> Flight {
-        if let Some(lm) = me.upgrade() {
-            lm.router.st.lock().unwrap().in_flight += 1;
-        }
-        Flight(me.clone())
-    }
-
-    /// A request of the daemon's own to the router (a Load, a measurement): in flight like a conversation's, so no restart cuts it.
-    pub(crate) fn router_flight(self: &Arc<Self>) -> Flight {
-        Self::flight_of(&Arc::downgrade(self))
-    }
 }
 
 impl LocalModels {
@@ -257,7 +208,7 @@ impl LocalModels {
         let end = Instant::now() + self.router_cfg.ready_timeout;
         loop {
             if exited.load(Ordering::SeqCst) {
-                let why = format!("llama-server ended before it was ready: {}", router_proc::last_line(&stderr.lock().unwrap()));
+                let why = format!("llama-server ended before it was ready: {}", router_proc::last_line(&stderr.lock().unwrap(), &key));
                 tracing::warn!("{why}");
                 return Err(why);
             }
@@ -300,7 +251,7 @@ impl LocalModels {
             if p.stopping.load(Ordering::SeqCst) {
                 return;
             }
-            let line = router_proc::last_line(&p.stderr.lock().unwrap());
+            let line = router_proc::last_line(&p.stderr.lock().unwrap(), st.key.as_deref().unwrap_or(""));
             st.proc = None;
             let now = Instant::now();
             let window = self.router_cfg.crash_window;

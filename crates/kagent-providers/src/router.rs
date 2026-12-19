@@ -81,12 +81,17 @@ fn message(body: &str) -> String {
     serde_json::from_str::<Value>(body).ok().and_then(|v| v["error"]["message"].as_str().map(str::to_string)).unwrap_or_else(|| body.to_string())
 }
 
+/// The router's own answer for a model it has no preset of: `model '<id>' not found` (lower-cased), nothing else.
+fn is_unknown_model(m: &str) -> bool {
+    m.strip_prefix("model '").and_then(|r| r.strip_suffix("' not found")).is_some_and(|id| !id.is_empty() && !id.contains('\''))
+}
+
 /// Read a router's failed answer (facts: 500 `proxy error: ...` and `model name=X failed to load`, 400 `model 'Z' not found`).
 pub fn classify(status: u16, body: &str) -> Failure {
     let m = message(body).to_ascii_lowercase();
     match status {
         500 if m.contains("proxy error") || m.contains("failed to load") => Failure::RetryOnce,
-        400 | 404 if m.contains("not found") => Failure::Unknown,
+        400 if is_unknown_model(&m) => Failure::Unknown,
         _ => Failure::Other,
     }
 }
@@ -143,6 +148,10 @@ mod tests {
         assert_eq!(classify(500, r#"{"error":{"code":500,"message":"out of memory","type":"server_error"}}"#), Failure::Other);
         assert_eq!(classify(400, r#"{"error":{"code":400,"message":"model name is missing from the request"}}"#), Failure::Other);
         assert_eq!(classify(503, "proxy error"), Failure::Other, "only a 500");
+        // Only the router's own unknown-model answer: another program's 404 or a "not found" of something else is not "not in the library".
+        assert_eq!(classify(404, r#"{"error":{"code":404,"message":"model 'Z' not found"}}"#), Failure::Other);
+        assert_eq!(classify(404, "Not Found"), Failure::Other);
+        assert_eq!(classify(400, r#"{"error":{"message":"file not found"}}"#), Failure::Other);
     }
 
     #[test]

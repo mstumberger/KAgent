@@ -20,14 +20,16 @@ const TINY: &[u8] = include_bytes!("fixtures/tiny.gguf");
 /// ASSUMED output of `--list-devices` (its format is not documented): see router_cards.rs.
 const DEVICES: &str = "Available devices:\n  Vulkan0: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)\n";
 
-const STAYS: &str = "trap 'exit 0' TERM\nwhile true; do sleep 0.1; done";
+pub(super) const STAYS: &str = "trap 'exit 0' TERM\nwhile true; do sleep 0.1; done";
 const IGNORES_TERM: &str = "trap '' TERM\nwhile true; do sleep 0.1; done";
+/// Says its key on stderr (the file `--api-key-file` names) and ends.
+pub(super) const SAYS_KEY: &str = "k=''; while [ $# -gt 0 ]; do if [ \"$1\" = --api-key-file ]; then k=\"$2\"; fi; shift; done\necho \"starting with api key $(cat \"$k\")\" >&2\nexit 1";
 const CRASHES: &str = "echo 'loading presets' >&2\necho 'boom: out of device memory' >&2\nexit 1";
 
 /// The fake `llama-server`; the file its arguments are logged to.
-fn fake_bin(dir: &Path, behaviour: &str) -> (PathBuf, PathBuf) {
+pub(super) fn fake_bin(dir: &Path, behaviour: &str) -> (PathBuf, PathBuf) {
     // Only the owner may change the folder of the binary (local-models.md section 13.1); a temporary folder follows the umask.
-    std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap(); // not a program
     let log = dir.join("args.log");
     let bin = dir.join("llama-server");
     let help = dir.join("help.txt");
@@ -37,7 +39,7 @@ fn fake_bin(dir: &Path, behaviour: &str) -> (PathBuf, PathBuf) {
     (bin, log)
 }
 
-fn put_model(r: &Rig, rel: &str) -> PathBuf {
+pub(super) fn put_model(r: &Rig, rel: &str) -> PathBuf {
     let p = r.lm.models_dir().join(rel);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(&p, TINY).unwrap();
@@ -45,7 +47,7 @@ fn put_model(r: &Rig, rel: &str) -> PathBuf {
 }
 
 /// A rig whose router binary is `behaviour` and whose router HTTP is a fake that knows `models`.
-async fn router_rig(behaviour: &str, models: &[&str], load: Duration) -> (Rig, FakeRouter, PathBuf, tempfile::TempDir) {
+pub(super) async fn router_rig(behaviour: &str, models: &[&str], load: Duration) -> (Rig, FakeRouter, PathBuf, tempfile::TempDir) {
     let bins = tempfile::tempdir().unwrap();
     let (bin, log) = fake_bin(bins.path(), behaviour);
     let fake = FakeRouter::start(models, load).await;
@@ -65,7 +67,7 @@ async fn router_rig(behaviour: &str, models: &[&str], load: Duration) -> (Rig, F
     (r, fake, log, bins)
 }
 
-async fn wait_for(what: &str, ok: impl Fn() -> bool) {
+pub(super) async fn wait_for(what: &str, ok: impl Fn() -> bool) {
     for _ in 0..600 {
         if ok() {
             return;
@@ -75,11 +77,11 @@ async fn wait_for(what: &str, ok: impl Fn() -> bool) {
     panic!("timed out waiting for {what}");
 }
 
-fn pid_of(r: &Rig) -> Option<u32> {
+pub(super) fn pid_of(r: &Rig) -> Option<u32> {
     r.lm.router.st.lock().unwrap().proc.as_ref().map(|p| p.pid)
 }
 
-fn state_of(r: &Rig) -> RState {
+pub(super) fn state_of(r: &Rig) -> RState {
     r.lm.router.st.lock().unwrap().state
 }
 
@@ -296,51 +298,6 @@ async fn a_router_the_last_daemon_left_is_stopped_and_another_program_is_not() {
     assert!(!models.join("router.json").exists());
 }
 
-#[tokio::test]
-async fn the_key_is_not_used_when_another_program_holds_the_port() {
-    let (mut r, fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
-    Arc::get_mut(&mut r.lm).unwrap().router_cfg.prove_port = |_, _| false;
-    put_model(&r, "x/tiny.gguf");
-    let e = r.lm.ensure_router().await.unwrap_err();
-    assert!(e.contains("another program answers on port"), "{e}");
-    assert_eq!(state_of(&r), RState::Failed);
-    assert!(r.lm.router_access().is_none(), "no access is handed out");
-    wait_for("the child stopped", || pid_of(&r).is_none()).await;
-    let key = std::fs::read_to_string(r.lm.key_file()).unwrap().trim().to_string();
-    assert!(fake.seen().iter().all(|(_, k)| *k != key), "nothing carried the key: {:?}", fake.seen());
-    assert!(r.providers.kagent_router().is_none(), "no provider for a router that was not proven");
-}
-
-#[tokio::test]
-async fn every_start_gets_a_new_key() {
-    let (r, _fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
-    put_model(&r, "x/tiny.gguf");
-    let first = r.lm.ensure_router().await.unwrap().key;
-    r.lm.restart_router().await;
-    let second = r.lm.ensure_router().await.unwrap().key;
-    assert!(first != second && second.len() == 64, "rotated");
-    assert_eq!(std::fs::read_to_string(r.lm.key_file()).unwrap().trim(), second);
-    r.lm.shutdown().await;
-}
-
-#[tokio::test]
-async fn a_binary_others_can_change_is_refused_with_its_path_and_nothing_starts() {
-    let (r, fake, log, bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
-    put_model(&r, "x/tiny.gguf");
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(bins.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
-    let e = r.lm.ensure_router().await.unwrap_err();
-    assert!(e.contains("is not used") && e.contains("can be written by others"), "{e}");
-    let info = r.lm.llama_info().await;
-    assert_eq!(info["installed"], false);
-    assert_eq!(info["path"], bins.path().join("llama-server").display().to_string());
-    assert!(info["hint"].as_str().unwrap().contains("can be written by others"));
-    assert_eq!(info["router"]["state"], "failed");
-    assert!(!log.exists(), "the binary never ran");
-    assert!(fake.seen().is_empty());
-    std::fs::set_permissions(bins.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-}
-
 /// GATED: the real router (KAGENT_IT=1 and `llama-server` on PATH): it starts with KAgent's command line, answers `/health` and lists
 /// the presets, and stops on TERM. It loads no model. Not run on this machine (no llama-server on PATH): listed as not verified.
 #[tokio::test]
@@ -358,84 +315,4 @@ async fn gated_the_real_router_starts_lists_its_presets_and_stops() {
     let pid = pid_of(&r).unwrap();
     r.lm.shutdown().await;
     assert!(!kagent_core::tools::exec::group_alive(pid));
-}
-
-#[tokio::test]
-async fn the_daemons_callers_reach_the_live_router_and_never_the_saved_address() {
-    let (r, fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
-    put_model(&r, "x/tiny.gguf");
-    r.providers.set_local_router(Arc::new(Hook(Arc::downgrade(&r.lm))));
-    r.providers.put_kagent_router(&[kagent_providers::store::RouterModel { id: "tiny".into(), roles: vec!["chat".into(), "embedding".into(), "vision".into()], context: 8192 }]).unwrap();
-    // The provider's Refresh starts the router and lists its models at the live address with the key.
-    let p = crate::api::providers::refresh_models(&r.providers, "local").await.ok().expect("the list is read");
-    assert!(p.models.iter().any(|m| m.id == "tiny"));
-    let key = r.lm.router_access().unwrap().key;
-    // Embeddings (memory text) go to the live router.
-    let e = crate::memory::ProviderEmbedder::new(r.providers.clone());
-    let v = crate::memory::Embedder::embed(&e, "local::tiny", &["memory text".into()]).await.unwrap();
-    assert_eq!(v, vec![vec![0.5, 0.25]]);
-    // Screen watch's local vision: the model names the router, never an address; the look reaches it.
-    r.settings.write().unwrap().extra.insert("visionModel".into(), serde_json::json!("local::tiny"));
-    let m = crate::screen_watch::vision::local_model(&r.providers, &r.settings, &r.lm).await.unwrap();
-    assert_eq!(m.base, "http://127.0.0.1:0/v1", "nothing live is kept with the watch");
-    assert!(crate::screen_watch::vision::ask_local(&m, b"jpeg", "a goal").await.is_err(), "unreached: refused");
-    let said = crate::screen_watch::vision::look_router(&r.providers, "local::tiny", b"jpeg", "a goal").await.unwrap();
-    assert_eq!(said, "hello");
-    let seen = fake.seen();
-    for what in ["GET /v1/models", "POST /v1/embeddings", "POST /v1/chat/completions"] {
-        assert!(seen.iter().any(|(w, k)| w == what && *k == key), "{what} with the key: {seen:?}");
-    }
-    assert_eq!(r.providers.kagent_router().unwrap().api.base_url, "http://127.0.0.1:0/v1");
-    assert_eq!(r.lm.router.st.lock().unwrap().in_flight, 0);
-    r.lm.shutdown().await;
-}
-
-#[tokio::test]
-async fn a_restart_that_waited_for_a_start_does_not_cut_a_request_that_began_meanwhile() {
-    let (r, _fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
-    put_model(&r, "x/tiny.gguf");
-    r.lm.ensure_router().await.unwrap();
-    let first = pid_of(&r).unwrap();
-    // A restart was decided (no request then); a request begins before it gets the start lock.
-    let hook = Hook(Arc::downgrade(&r.lm));
-    let flight = hook.begin();
-    r.lm.restart_router().await;
-    assert_eq!(pid_of(&r), Some(first), "the request in flight is not cut");
-    assert!(r.lm.router.st.lock().unwrap().pending_restart, "the restart waits for it");
-    drop(flight);
-    wait_for("the restart after the request", || pid_of(&r).is_some_and(|p| p != first) && state_of(&r) == RState::Running).await;
-    // The daemon's own requests count too: a Load holds a flight while it runs.
-    let second = pid_of(&r).unwrap();
-    let own = r.lm.router_flight();
-    assert_eq!(r.lm.router.st.lock().unwrap().in_flight, 1);
-    r.lm.restart_router().await;
-    assert_eq!(pid_of(&r), Some(second));
-    drop(own);
-    wait_for("the restart after the daemon's request", || pid_of(&r).is_some_and(|p| p != second) && state_of(&r) == RState::Running).await;
-    r.lm.router_load("tiny").await.unwrap();
-    assert_eq!(r.lm.router.st.lock().unwrap().in_flight, 0, "the Load's flight ended with it");
-    r.lm.shutdown().await;
-}
-
-#[tokio::test]
-async fn preset_ids_are_kept_per_file_and_a_gone_files_id_is_not_given_to_another() {
-    let (r, _fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
-    let a = put_model(&r, "one/qwen.gguf");
-    let b = put_model(&r, "two/qwen.gguf");
-    let ids = r.lm.library_ids(&r.lm.found());
-    let id_of = |ids: &[(String, PathBuf)], p: &Path| ids.iter().find(|(_, q)| q == p).map(|(i, _)| i.clone()).unwrap();
-    let (ia, ib) = (id_of(&ids, &a), id_of(&ids, &b));
-    assert!(ia != ib && [&ia, &ib].iter().any(|i| *i == "qwen"), "{ids:?}");
-    let hashed = if ia == "qwen" { &ib } else { &ia };
-    assert!(hashed.starts_with("qwen-") && hashed.len() == "qwen-".len() + 6, "a short hash of the path, not a number: {hashed}");
-    let file = r.lm.dirs.data.join("models/preset-ids.json");
-    use std::os::unix::fs::PermissionsExt;
-    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
-    // The file that has the plain id goes: the other keeps its id, and the plain id is not in the library.
-    let (gone, kept, kept_id) = if ia == "qwen" { (&a, &b, ib.clone()) } else { (&b, &a, ia.clone()) };
-    std::fs::remove_file(gone).unwrap();
-    let ids = r.lm.library_ids(&r.lm.found());
-    assert_eq!(ids, vec![(kept_id, kept.clone())]);
-    let e = r.lm.router_load("qwen").await.unwrap_err();
-    assert!(matches!(&e, Refusal::Missing(m) if m.contains("not a model of the library")), "{e:?}");
 }

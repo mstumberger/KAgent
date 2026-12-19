@@ -16,7 +16,7 @@ fn the_binary_is_resolved_to_its_real_path_and_refused_when_others_can_change_it
     let d = tempfile::tempdir().unwrap();
     let good = d.path().join("good");
     std::fs::create_dir(&good).unwrap();
-    std::fs::set_permissions(&good, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&good, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
     let b = bin_in(&good);
     let real = std::fs::canonicalize(&b).unwrap();
     // On PATH, through a link: the real absolute path is the one run.
@@ -30,16 +30,17 @@ fn the_binary_is_resolved_to_its_real_path_and_refused_when_others_can_change_it
     assert_eq!(find_binary(None, true, Some(rel), me()), Binary::Missing);
     assert_eq!(find_binary(None, false, Some(std::env::join_paths([links]).unwrap()), me()), Binary::Missing);
     // A folder others can write: refused with the path and the reason.
-    std::fs::set_permissions(&good, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::fs::set_permissions(&good, std::fs::Permissions::from_mode(0o777)).unwrap(); // not a program
     let Binary::Refused { path, why } = find_binary(Some(&b), false, None, me()) else { panic!("a world-writable folder is refused") };
     assert_eq!(path, b);
     assert!(why.contains("is not used") && why.contains("can be written by others") && why.contains("folder"), "{why}");
-    std::fs::set_permissions(&good, std::fs::Permissions::from_mode(0o755)).unwrap();
-    // The file itself group-writable: refused.
-    std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o775)).unwrap();
-    let Binary::Refused { why, .. } = find_binary(Some(&b), false, None, me()) else { panic!("a group-writable file is refused") };
+    std::fs::set_permissions(&good, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
+    // The file itself group-writable: refused (its exec bit plays no part in the check).
+    let loose = good.join("loose");
+    std::fs::write(&loose, b"x").unwrap();
+    std::fs::set_permissions(&loose, std::fs::Permissions::from_mode(0o664)).unwrap();
+    let Binary::Refused { why, .. } = find_binary(Some(&loose), false, None, me()) else { panic!("a group-writable file is refused") };
     assert!(why.contains("can be written by others") && !why.contains("folder"), "{why}");
-    std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o755)).unwrap();
     // Owned by someone who is neither the owner nor root.
     let Binary::Refused { why, .. } = find_binary(Some(&b), false, None, me().wrapping_add(1)) else { panic!("another user's file is refused") };
     assert!(why.contains("belongs to another user"), "{why}");

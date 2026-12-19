@@ -131,6 +131,13 @@ mod tests {
         assert!(!crate::local::is_local(&remote), "a router at a public address is not local until the owner says so");
         let own = s.patch(&remote.id, &patch(serde_json::json!({"machine": "own"})), &[]).unwrap();
         assert!(own.machine == Some(Machine::Own) && crate::local::is_local(&own));
+        // Another port of the same host keeps the tick; another host clears it, unless the same patch ticks it again.
+        let moved = s.patch(&remote.id, &patch(serde_json::json!({"baseUrl": "https://BOX.example.net:8443/v1"})), &[]).unwrap();
+        assert_eq!(moved.machine, Some(Machine::Own));
+        let elsewhere = s.patch(&remote.id, &patch(serde_json::json!({"baseUrl": "http://192.168.1.77:9932/v1"})), &[]).unwrap();
+        assert!(elsewhere.machine.is_none() && !crate::local::is_local(&elsewhere), "another host is not the machine the owner ticked");
+        let again = s.patch(&remote.id, &patch(serde_json::json!({"baseUrl": "http://192.168.1.20:9931/v1", "machine": "own"})), &[]).unwrap();
+        assert_eq!(again.machine, Some(Machine::Own));
         let cleared = s.patch(&remote.id, &patch(serde_json::json!({"machine": null})), &[]).unwrap();
         assert!(cleared.machine.is_none() && !crate::local::is_local(&cleared));
         let refused = |r: Result<ProviderEntry, Refused>| matches!(r, Err(Refused::Invalid(m)) if m.starts_with("machine:"));

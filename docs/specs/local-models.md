@@ -371,8 +371,9 @@ version made stays as the owner's and is not touched).
   NOT documented (facts 6 says only "prints devices and exits"): a line `<Name>: <description> (<total> MiB, <free> MiB free)` is read,
   anything else is skipped. This format is an assumption, not recorded, and stays in "not verified" until the real binary is run.
 - Vulkan numbers the cards in the opposite order to `nvidia-smi` on the owner's machine (measured): the order is never assumed. A device
-  is matched to a card of section 8 by its name (the card's name appears in the description), and among cards of the same name by rank of
-  free memory (the most free with the most free). A device that matches no card is not used.
+  is matched to a card of section 8 by its name: a description that is exactly the card's name first, then one that names it followed by
+  no other word (`NVIDIA RTX A2000 (Ampere)` names `NVIDIA RTX A2000`; `RTX 3060 Ti` never names `RTX 3060`), and among cards of the same
+  name by rank of free memory (the most free with the most free). A device that matches no card is not used.
 - One card (`oneCard`): `device = <the card with the most free memory>`. Several (`allCards`, `offload`): `device` lists the matched cards
   with the most free memory first, `split-mode = layer`, `tensor-split` = each card's share of the free memory in whole percent (the
   shares add up to 100). With nothing matched, no `device`, `split-mode` or `tensor-split` is written, `fit` is left to the server, and
@@ -385,7 +386,8 @@ version made stays as the owner's and is not touched).
   (default off; a protected key like the whole `models` section). A Load on the page (13.7) starts it too. Nothing starts it otherwise.
 - **Command line** (the probed names): `--models-preset <data>/models/presets.ini --host 127.0.0.1 --port <a free port> --api-key-file
   <data>/models/router.key --models-memory-margin 500 --sleep-idle-seconds <models.idleMinutes x 60; at most 60 on battery> --cache-disk
-  <data>/prompt-cache --no-webui`. Never a key, never an address other than loopback.
+  <data>/prompt-cache --no-webui`. Never a key, never an address other than loopback. `models.idleMinutes` is read when the router
+  starts: a change takes effect at its next start (a restart for changed presets, a crash, the daemon's next start), not at once.
 - **The key file** `<data>/models/router.key`: 32 random bytes as hex, one line, created with mode 0600 (never wider; a file found with
   a wider mode is made 0600 before use), made new at **every start** (the old one is
   never reused). The key is never on a command line, in a log line, an event, an answer
@@ -446,9 +448,11 @@ For every provider of template `llama-router` (KAgent's own and one at another a
   exempt from the idle count (facts 8), so this never keeps a model awake. `/slots` is never read (it does).
 - **One retry**: a 500 whose message has `proxy error` or `failed to load` is sent once more after 4 s (a dead model process is noticed by
   the router a few seconds late, observed), whatever time has gone by; the status line says "the local model was not ready: asking again".
-  A second failure is the error.
-- **Unknown model**: a 400 whose message says the model is not found ends the request with "<model> is not in the library of <provider>
-  (HTTP 400)", never retried.
+  Before the retry KAgent's router is reached again (13.5): when it crashed and was started again, the retry goes to its new address with
+  its new key. A second failure is the error.
+- **Unknown model**: only the router's own answer, a 400 whose message is `model '<id>' not found`, ends the request with "<model> is not
+  in the library of <provider> (HTTP 400)", never retried. Any other 404 says "<provider>: the address answered 404: <message>" (another
+  program on that address, a wrong path), never "not in the library".
 - Other answers follow the general rules (429 and other 5xx retried within 30 s).
 
 ### 13.7 The page and the routes
@@ -472,7 +476,24 @@ For every provider of template `llama-router` (KAgent's own and one at another a
   Fetch models lists its models (`GET <base>/models`, the OpenAI list the router answers with every preset). The client behaviour of
   13.6 applies; KAgent writes no presets and starts nothing for it.
 - **Local** for pricing and the local-only features is decided by the provider's kind (`chooser.md` section 2): a router at another
-  address is local only when the owner ticks "This is my own machine" on that provider (`machine: "own"`), whatever its address.
+  address is local only when the owner ticks "This is my own machine" on that provider (`machine: "own"`), whatever its address. The
+  tick is for that host: a change of the base URL to another host clears it (another port of the same host keeps it), unless the same
+  change ticks it again.
+
+### 13.9 Not verified: the owner's checks with a real llama-server
+
+Everything above is tested against fakes. These need the real binary, and stay here until the owner has looked:
+- Whether the router passes its key to the per-model processes on their command line (`ps -eo args | grep llama-server` while a model
+  is loaded). If it does, the key is visible to every local user while a model runs.
+- Whether llama-server writes the key to stderr. Unknown, so KAgent does not rely on it: the last stderr line shown on the page and in
+  errors has the key's value replaced and goes through the secret redaction (`kagent_core::secrets::scrub`); a test makes a fake binary
+  print its key and checks that no error and no page shows it.
+- How the presets INI parser treats `;`, `#` and quotes in a value (KAgent refuses them, 13.2, so the answer only decides whether that
+  refusal is wider than needed).
+- The real output of `llama-server --list-devices` (13.3's format is assumed).
+- Deleting prompt-cache files under a running router (the footprint sweep does it, `footprint.md` section 7.2).
+- A self-built llama-server in a folder the owner's umask made group-writable (0775) is refused (13.1); `chmod g-w` on the folder and the
+  file is the fix the page's reason points to.
 
 ## 14. Measured speed (M3)
 
@@ -501,7 +522,7 @@ in a "Downloads" card with progress, Pause, Resume and Cancel. `ui-settings.md` 
 
 No network: a fake Hub on loopback serves the recorded answers (`hub/fixtures/`, marked "recorded"
 with the date, trimmed) and a small fake file with `Range` support; a fake Ollama (`fake.rs`, extended
-with `/api/create`, `/api/ps`); a fake router (`router_fake.rs`: a program written with `testkit::write_program` that prints the
+with `/api/create`, `/api/ps`); a fake router (`fake_router.rs`: a program written with `testkit::write_program` that prints the
 documented `--help` and the assumed `--list-devices` lines, and a loopback HTTP fake that speaks `/health`, `/models`, `/models/load`,
 `/models/unload`, a chat request that blocks while its model loads, a 500 `proxy error` then success, the 400 of an unknown model and
 the 401 without the key). Pinned: the `nvidia-smi` samples (one, two, mixed cards; AMD; none) and the
@@ -512,7 +533,11 @@ gated repository asks for a token and the token is in no answer and no log; the 
 (no tool output, no prompt); no tool starts a download and `models.dir` is a protected key; the Modelfile
 text; the presets file per case (the Qwen4 section byte for byte), the cards matched in the swapped order, the router's command line (no
 key, loopback), the key file's mode, a restart that waits for a request in flight, the crash limit, TERM then KILL, the client's
-wait, status line, retry and unknown model; `llama-server` not installed; gated (`KAGENT_IT=1` and the binary on PATH): the real router
+wait, status line, retry (at the address reached again) and unknown model (a 404 is not one); every caller of a provider's address reaching
+it first (a walk of the source, `tests_reach.rs`), the placeholder address never dialled; the binary refused when others can change it;
+the port proven to be the child's before the key is used; a new key per start; a leftover recognised exactly; stable preset ids; the
+characters a preset refuses; a restart that waited not cutting a request; the key never in a stderr line shown; `llama-server` not
+installed; gated (`KAGENT_IT=1` and the binary on PATH): the real router
 with two real models (a switch, a request during a load, a killed model process, no process left after shutdown); measured speed replaces
 "not measured yet". Web: `scripts/test-local-models-web.py` (dark and light) on the mock.
 

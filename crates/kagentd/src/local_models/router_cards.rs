@@ -37,19 +37,38 @@ fn parse_line(line: &str) -> Option<Device> {
     Some(Device { name: name.into(), description: description.trim().into(), total_mb: mib(total, "MiB")?, free_mb: mib(free, "MiB free")? })
 }
 
-/// For each card, the index of its device, or `None`. A device is a card's when the card's name is in its description; among cards
+/// Whether a device's `description` names the card `name` (both lower-cased): the same text, or the name followed by the end or by
+/// anything but another word (`nvidia rtx a2000 (ampere)` names `nvidia rtx a2000`; `rtx 3060 ti` does not name `rtx 3060`).
+fn names_card(description: &str, name: &str, exact: bool) -> bool {
+    if exact {
+        return description == name;
+    }
+    description.match_indices(name).any(|(at, _)| {
+        let before = description[..at].chars().next_back();
+        let after = description[at + name.len()..].trim_start_matches(' ');
+        before.is_none_or(|c| !c.is_alphanumeric()) && !after.starts_with(char::is_alphanumeric)
+    })
+}
+
+/// For each card, the index of its device, or `None`. A device is a card's when its description is the card's name, and only then
+/// when it names the card (`names_card`); exact names are matched first, so a card never takes the device of a longer name. Among cards
 /// and devices of the same name the one with the most free memory goes with the one with the most free memory.
 pub fn match_cards(gpus: &[Gpu], devices: &[Device]) -> Vec<Option<usize>> {
     let mut out = vec![None; gpus.len()];
-    let mut names: Vec<String> = gpus.iter().map(|g| g.name.to_ascii_lowercase()).collect();
+    let mut taken = vec![false; devices.len()];
+    let mut names: Vec<String> = gpus.iter().map(|g| g.name.to_ascii_lowercase()).filter(|n| !n.is_empty()).collect();
+    names.sort();
     names.dedup();
-    for name in names.iter().filter(|n| !n.is_empty()) {
-        let mut cards: Vec<usize> = (0..gpus.len()).filter(|i| gpus[*i].name.to_ascii_lowercase() == *name).collect();
-        let mut devs: Vec<usize> = (0..devices.len()).filter(|i| devices[*i].description.to_ascii_lowercase().contains(name.as_str())).collect();
-        cards.sort_by(|a, b| gpus[*b].vram_free_mb.cmp(&gpus[*a].vram_free_mb).then(a.cmp(b)));
-        devs.sort_by(|a, b| devices[*b].free_mb.cmp(&devices[*a].free_mb).then(a.cmp(b)));
-        for (c, d) in cards.into_iter().zip(devs) {
-            out[c] = Some(d);
+    for exact in [true, false] {
+        for name in &names {
+            let mut cards: Vec<usize> = (0..gpus.len()).filter(|i| out[*i].is_none() && gpus[*i].name.to_ascii_lowercase() == *name).collect();
+            let mut devs: Vec<usize> = (0..devices.len()).filter(|i| !taken[*i] && names_card(&devices[*i].description.to_ascii_lowercase(), name, exact)).collect();
+            cards.sort_by(|a, b| gpus[*b].vram_free_mb.cmp(&gpus[*a].vram_free_mb).then(a.cmp(b)));
+            devs.sort_by(|a, b| devices[*b].free_mb.cmp(&devices[*a].free_mb).then(a.cmp(b)));
+            for (c, d) in cards.into_iter().zip(devs) {
+                out[c] = Some(d);
+                taken[d] = true;
+            }
         }
     }
     out
@@ -136,5 +155,20 @@ mod tests {
         // No card at all: nothing to write.
         assert_eq!(cards_for(&Split::One(0), &[], &[]).unwrap(), Cards::default());
         assert_eq!(shares(&[1, 1, 1]), vec![33, 33, 34]);
+    }
+
+    #[test]
+    fn a_name_matches_exactly_first_and_never_takes_the_device_of_a_longer_name() {
+        // An RTX 3060 and an RTX 3060 Ti; the Ti has more free memory and is listed first.
+        let gpus = vec![card("NVIDIA GeForce RTX 3060", 12288, 9000), card("NVIDIA GeForce RTX 3060 Ti", 8192, 8000)];
+        let devices = parse_devices("  Vulkan0: NVIDIA GeForce RTX 3060 Ti (8192 MiB, 8000 MiB free)\n  Vulkan1: NVIDIA GeForce RTX 3060 (12288 MiB, 9000 MiB free)\n");
+        assert_eq!(match_cards(&gpus, &devices), vec![Some(1), Some(0)]);
+        // Only the Ti is listed: the RTX 3060 matches nothing.
+        let only_ti = parse_devices("  Vulkan0: NVIDIA GeForce RTX 3060 Ti (8192 MiB, 8000 MiB free)");
+        assert_eq!(match_cards(&gpus[..1], &only_ti), vec![None]);
+        // A description with more after the name still names the card.
+        let a2000 = parse_devices("  CUDA0: NVIDIA RTX A2000 (Ampere) (6144 MiB, 5000 MiB free)");
+        assert_eq!(match_cards(&[card("NVIDIA RTX A2000", 6144, 5000)], &a2000), vec![Some(0)]);
+        assert_eq!(match_cards(&[card("NVIDIA RTX A2000", 6144, 5000)], &parse_devices("  CUDA0: NVIDIA RTX A20001 (6144 MiB, 5000 MiB free)")), vec![None]);
     }
 }

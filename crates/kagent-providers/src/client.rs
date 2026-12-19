@@ -15,6 +15,7 @@ use kagent_core::model::{HistoryRules, ModelClient, ModelDelta, ModelRequest, Mo
 use crate::adapters::{anthropic, gemini, ollama, openai_chat, openai_responses};
 
 mod adapter;
+mod router_turn;
 use adapter::Adapter;
 use crate::config::{ApiType, Auth};
 use crate::sse::SseParser;
@@ -184,19 +185,6 @@ impl ProvidersClient {
         r.json(body)
     }
 
-    /// While a router's answer has not started: "loading <model>" once its `GET /models` says the model is not loaded. Never ends.
-    async fn watch_loading(&self, router: bool, resolved: &ResolvedModel, deltas: &mpsc::UnboundedSender<ModelDelta>) {
-        if !router {
-            return std::future::pending().await;
-        }
-        let d = deltas.clone();
-        let (base, key, model) = (resolved.provider.api.base_url.clone(), resolved.provider.api_key.clone(), resolved.model.id.clone());
-        crate::router::watch_loading(self.http.clone(), base, key, model, move |line| {
-            let _ = d.send(ModelDelta::Status(line));
-        })
-        .await
-    }
-
     /// Tell the usage module what a response said: its limits, from the headers and (a 429) the body.
     fn observe(&self, resolved: &ResolvedModel, status: u16, headers: &crate::usage::Headers, body: &str) {
         let Some(sink) = &self.usage else { return };
@@ -224,13 +212,13 @@ impl ProvidersClient {
             }
         }
         // KAgent's own llama.cpp router is started when needed and reached where it answers now (local-models.md section 13.5).
-        let _router_flight = tokio::select! {
+        let flight = tokio::select! {
             r = self.store.reach(&mut resolved) => r?,
             _ = cancel.cancelled() => anyhow::bail!("cancelled"),
         };
         crate::router::ensure_reached(&resolved.provider)?;
         let router = crate::local::is_router(&resolved.provider);
-        let mut retried = false;
+        let mut turn = router_turn::RouterTurn { flight, retried: false, deltas: deltas.clone(), cancel: cancel.clone() };
         let (mut body, mut reducer) = Self::build(&resolved, &request);
         // The keeper says how long a local Ollama model stays loaded; the native API takes it in the body, the `/v1` route does not (it
         // still counts the use, so that the model is let go after idle). The guard is held until this request is over.
@@ -299,20 +287,8 @@ impl ProvidersClient {
                         anyhow::bail!("{} is out of credit (HTTP 402): {}", resolved.provider.name, util::short(&detail));
                     }
                     if router {
-                        match crate::router::classify(status.as_u16(), &detail) {
-                            crate::router::Failure::RetryOnce if !retried => {
-                                retried = true;
-                                tracing::warn!(%status, "the local model was not ready, asking again: {}", util::short(&detail));
-                                let _ = deltas.send(ModelDelta::Status("the local model was not ready: asking again".into()));
-                                tokio::select! {
-                                    _ = tokio::time::sleep(crate::router::RETRY_PAUSE) => {}
-                                    _ = cancel.cancelled() => anyhow::bail!("cancelled"),
-                                }
-                                continue;
-                            }
-                            crate::router::Failure::RetryOnce => anyhow::bail!("provider error {status}: {}", util::short(&detail)),
-                            crate::router::Failure::Unknown => anyhow::bail!("{} is not in the library of {} (HTTP {})", resolved.model.id, resolved.provider.name, status.as_u16()),
-                            crate::router::Failure::Other => {}
+                        if let router_turn::Next::Again = self.after_router_failure(&mut resolved, &mut turn, status, &detail).await? {
+                            continue;
                         }
                     }
                     if (status.as_u16() == 429 || status.is_server_error()) && attempt < 2 && started.elapsed() < RETRY_WINDOW {

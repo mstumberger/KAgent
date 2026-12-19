@@ -92,6 +92,9 @@ struct Hook {
     access: Access,
     begun: AtomicUsize,
     in_flight: Arc<AtomicUsize>,
+    /// From the second `ensure` on: where a router started again (after a crash) answers.
+    then: std::sync::Mutex<Option<Access>>,
+    ensured: AtomicUsize,
 }
 
 struct Guard(Arc<AtomicUsize>);
@@ -105,7 +108,8 @@ impl Drop for Guard {
 #[async_trait::async_trait]
 impl LocalRouter for Hook {
     async fn ensure(&self) -> anyhow::Result<Access> {
-        Ok(self.access.clone())
+        let later = self.ensured.fetch_add(1, Ordering::SeqCst) > 0;
+        Ok(later.then(|| self.then.lock().unwrap().clone()).flatten().unwrap_or_else(|| self.access.clone()))
     }
 
     fn begin(&self) -> InFlight {
@@ -120,7 +124,7 @@ fn store_with_router(dir: &std::path::Path, root: &str) -> (Arc<ProviderStore>, 
     let store = Arc::new(ProviderStore::load(dir.join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
     let p = store.put_kagent_router(&[RouterModel { id: "m".into(), roles: vec!["chat".into()], context: 65536 }]).unwrap();
     assert_eq!(p.id, "local");
-    let hook = Arc::new(Hook { access: Access { base_url: format!("{root}/v1"), key: "router-test-key".into() }, begun: AtomicUsize::new(0), in_flight: Arc::new(AtomicUsize::new(0)) });
+    let hook = Arc::new(Hook { access: Access { base_url: format!("{root}/v1"), key: "router-test-key".into() }, begun: AtomicUsize::new(0), in_flight: Arc::new(AtomicUsize::new(0)), then: Default::default(), ensured: AtomicUsize::new(0) });
     store.set_local_router(hook.clone());
     (store, hook)
 }
@@ -245,7 +249,7 @@ async fn a_saved_router_address_is_never_dialled_and_every_provider_call_reaches
     assert_eq!(stale_hits.load(Ordering::SeqCst), 0, "the program on the old port got nothing");
     // With the daemon's hook: the live address and the key, for the model and for the provider's own list.
     let (root, f) = fake(vec![]).await;
-    let hook = Arc::new(Hook { access: Access { base_url: format!("{root}/v1"), key: "router-test-key".into() }, begun: AtomicUsize::new(0), in_flight: Arc::new(AtomicUsize::new(0)) });
+    let hook = Arc::new(Hook { access: Access { base_url: format!("{root}/v1"), key: "router-test-key".into() }, begun: AtomicUsize::new(0), in_flight: Arc::new(AtomicUsize::new(0)), then: Default::default(), ensured: AtomicUsize::new(0) });
     store.set_local_router(hook.clone());
     let mut resolved = store.resolve("local::m").unwrap();
     let flight = store.reach(&mut resolved).await.unwrap();
@@ -256,4 +260,31 @@ async fn a_saved_router_address_is_never_dialled_and_every_provider_call_reaches
     assert!(f.seen.lock().unwrap().iter().any(|r| r.starts_with("GET /v1/models") && r.to_ascii_lowercase().contains("authorization: bearer router-test-key")));
     assert_eq!(store.kagent_router().unwrap().api.base_url, crate::router::UNREACHED, "the live address is not saved");
     assert_eq!(stale_hits.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn the_one_retry_goes_to_the_address_the_router_answers_at_after_a_crash() {
+    // The old address: its model process died (a proxy error). The router was started again at a new address with a new key.
+    let (old, f_old) = fake(vec![Answer { load: Duration::ZERO, raw: error("500 Internal Server Error", "proxy error: Could not establish connection") }]).await;
+    let (new, f_new) = fake(vec![Answer { load: Duration::ZERO, raw: sse_answer("") }]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, hook) = store_with_router(dir.path(), &old);
+    *hook.then.lock().unwrap() = Some(Access { base_url: format!("{new}/v1"), key: "the-new-key".into() });
+    let client = ProvidersClient::new(store);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    assert_eq!(client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap().text, "hello");
+    assert_eq!((f_old.chats.load(Ordering::SeqCst), f_new.chats.load(Ordering::SeqCst)), (1, 1), "the retry went to the new address");
+    assert!(f_new.seen.lock().unwrap().iter().filter(|r| r.starts_with("POST /v1/chat/completions")).all(|r| r.to_ascii_lowercase().contains("authorization: bearer the-new-key")));
+    assert_eq!(hook.in_flight.load(Ordering::SeqCst), 0, "both flights ended");
+}
+
+#[tokio::test]
+async fn a_404_from_the_address_is_not_called_a_missing_model() {
+    let (root, _f) = fake(vec![Answer { load: Duration::ZERO, raw: error("404 Not Found", "model 'm' not found") }]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = store_with_router(dir.path(), &root);
+    let client = ProvidersClient::new(store);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let err = format!("{:#}", client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap_err());
+    assert!(err.contains("the address answered 404") && !err.contains("not in the library"), "{err}");
 }
