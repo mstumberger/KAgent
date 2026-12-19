@@ -166,3 +166,46 @@ fn text_fed_to_a_shell_wrappers_and_upgrades_ask() {
     assert!(!Shell::new().assess(&json!({"command": "echo 'ls -la' | sh"})).full_asks);
     assert!(!Shell::new().assess(&json!({"command": "watch -n 2 df -h"})).full_asks);
 }
+
+/// Security review 2 of #309, decided: a project's own environment, a program run by `run` and the project managers of uv do not ask;
+/// `pipx run`, `uv pip install --system` and the installs kept on purpose still do.
+#[test]
+fn a_projects_own_environment_and_run_do_not_ask() {
+    let card = |cmd: &str, cwd: &str| Shell::new().assess(&json!({"command": cmd, "cwd": cwd})).full_asks;
+    // Every case is tried, so a failure names all the wrong ones.
+    let mut wrong: Vec<&str> = Vec::new();
+    for cmd in [
+        ".venv/bin/pip install -r requirements.txt",
+        "./venv/bin/python -m pip install rich",
+        "/home/u/proj/.venv/bin/pip install x",
+        "uv pip install x",
+        "uv add httpx",
+        "uv sync",
+        "flatpak run org.kde.carla install",
+        "snap run x install",
+        "npm run install -g",
+        "cargo run -- install",
+        "go run ./cmd/x install",
+        "uv run pip install x",
+    ] {
+        if card(cmd, "/home/u/proj") {
+            wrong.push(cmd);
+        }
+    }
+    for cmd in [
+        "../other/.venv/bin/pip install x",
+        "/opt/py/bin/pip install x",
+        "pip install x",
+        "pip install --user x",
+        "pipx run cowsay",
+        "uv pip install --system x",
+        "cargo install --path .",
+        "go install ./...",
+    ] {
+        if !card(cmd, "/home/u/proj") {
+            wrong.push(cmd);
+        }
+    }
+    assert!(wrong.is_empty(), "read wrong: {wrong:?}");
+    assert!(card("/home/u/proj/.venv/bin/pip install x", "/"), "nothing is inside a working folder of /");
+}

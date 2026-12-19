@@ -15,6 +15,8 @@ const MAX_DEPTH: usize = 4;
 pub struct Program {
     /// Its base name; empty for a program the line builds at run time (`$(...)`, a variable).
     pub name: String,
+    /// The program's word as written (`.venv/bin/pip`, `/usr/bin/apt`).
+    pub written: String,
     /// It runs as root (`sudo`, `doas`, `pkexec`, `run0`, `su` before it, or inside such a body).
     pub root: bool,
     /// The words after it.
@@ -141,7 +143,7 @@ fn simple(words: &[Word], depth: usize, mut root: bool, piped: bool, input: Opti
     }
     if prog.expand {
         // `$(curl x)` as a program: what it runs first (read above), then whatever that printed.
-        out.push(Program { name: String::new(), root, args: args.iter().map(|a| a.text.clone()).collect(), piped, prefixes, unread_input: false });
+        out.push(Program { name: String::new(), written: prog.text.clone(), root, args: args.iter().map(|a| a.text.clone()).collect(), piped, prefixes, unread_input: false });
         return;
     }
     let name = base(&prog.text).to_string();
@@ -168,7 +170,7 @@ fn simple(words: &[Word], depth: usize, mut root: bool, piped: bool, input: Opti
         }
     }
     let inner = super::wrappers::inner(&name, &rest[1..]);
-    out.push(Program { name, root, args, piped, prefixes, unread_input });
+    out.push(Program { name, written: prog.text.clone(), root, args, piped, prefixes, unread_input });
     // A wrapper's command (`systemd-run P`, `find -exec P \;`, `script -c P`) is a program of the line too.
     for cmd in inner {
         match cmd {

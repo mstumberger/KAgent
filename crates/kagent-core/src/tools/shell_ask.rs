@@ -18,7 +18,7 @@ pub const UNREAD_INPUT: &str = "runs text that cannot be read first: asks every 
 /// The card's reason when `command`, run in `cwd`, installs software, searches the whole disk or feeds a shell text that cannot be read
 /// first (security review 2 of #309); `None` otherwise.
 pub fn asks_every_time(command: &str, cwd: Option<&str>) -> Option<String> {
-    crate::platform::installs::install_reason(command)
+    crate::platform::installs::install_reason_in(command, cwd)
         .or_else(|| crate::safety::wide_search::reason_in(command, cwd))
         .or_else(|| crate::safety::programs(command).iter().any(|p| p.unread_input).then(|| UNREAD_INPUT.to_string()))
 }

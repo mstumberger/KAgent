@@ -6,6 +6,7 @@
 mod lex;
 mod lex_fd;
 mod lex_here;
+mod search_args;
 mod stdin;
 mod programs;
 mod root;

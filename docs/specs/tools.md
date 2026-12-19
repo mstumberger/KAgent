@@ -369,7 +369,13 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   i --location=global`, `brew upgrade`, `cargo binstall`, `rustup toolchain install` (and `rustup install`), `dpkg --unpack`. For the system managers the verb is any plain word up to `--`, since an option before it may take a value
   (`apt-get -o X=y install p`, `dnf -c f install p`, `zypper --root /r in p`); fail closed, a package named `install` in a query reads
   as an install. Every manager is recognised whatever this machine uses (a `dnf` line on Ubuntu is still an install attempt). Not an
-  install: `npm install` without `-g` (the project's own dependencies). The typed `package` tool is unchanged (it asks through the
+  install: `npm install` without `-g` (the project's own dependencies). Decided in security review 2: a `pip`, `pip3` or `python`
+  that lies inside the working folder, resolved lexically (`.venv/bin/pip install x`, `./venv/bin/python -m pip install x`, an
+  absolute path under the call's `cwd`), installs into that project's own environment and does not ask; a relative path that leaves
+  the folder (`../x/bin/pip`) or a bare `pip` found on `PATH` still asks. `uv pip install` asks only with `--system`; `uv add` and
+  `uv sync` do not ask. The verb search stops at `run` (`flatpak run app install`, `snap run`, `npm run`, `cargo run`, `go run`, `uv
+  run` run a program, they install nothing), but `pipx run` asks: it downloads the package and runs it. Still asking, on purpose:
+  `cargo install --path .`, `go install ./...`, `pip install --user`, and a plain `pip install x` outside a project environment. The typed `package` tool is unchanged (it asks through the
   root helper). Text typed into a terminal (`terminal` send) is checked the same way and is `full_asks` too: typing it is running
   it. The `input` tool's `type` action is checked the same way. Text sent to the same terminal or window in pieces without Enter is
   kept per target (at most 4096 characters, the newest kept) and the joined text is checked when Enter is sent; the piece buffer is
@@ -394,7 +400,11 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   `pushd` earlier in the line (`cd / && find . -name x`). With the
   reason `searches the whole disk from /: it rarely finishes within the time limit; a search of the project or a named folder
   (/usr, /opt, ~) does`. A card, not a refusal: a refusal would take a capability from the owner, and with `background: true` such
-  a search can finish. `/usr`, `/opt`, `~` and the project are not whole-disk roots.
+  a search can finish. `/usr`, `/opt`, `~` and the project are not whole-disk roots. Not whole-disk (security review 2, decided): a
+  shallow listing, `find / -maxdepth N` and `tree -L N /` with N at most 2; the pattern of `grep`, `rg` and `ag` is not a path (their
+  first plain word, unless `-e`/`-f`/`--regexp`/`--file` give the pattern, or `rg --files`), so `grep -r / src` and `rg / src` search
+  `src`; only their real path arguments count, any plain word after the pattern, and with none they search the working folder
+  (`rg .env` run in `/` is whole-disk).
 - Tests: >= 10 RO and >= 10 MUT cases (`ls -la | grep x` RO; `ls > f` MUT; `sed -i`
   MUT; `systemctl restart x` MUT; `find / -delete` MUT; `echo $(id)` MUT).
 

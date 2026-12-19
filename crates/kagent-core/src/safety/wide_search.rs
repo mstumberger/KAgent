@@ -72,12 +72,21 @@ fn paths(p: &Program) -> Vec<String> {
 /// Does this program of the line search the whole disk, with the working folder `cwd`?
 fn searches_root(p: &Program, cwd: Option<&str>, home: Option<&str>) -> bool {
     let walks = match p.name.as_str() {
+        // A shallow listing is not a search of the disk (security review 2 of #309, decided).
+        "find" => !shallow(&p.args, "-maxdepth"),
+        "tree" => !shallow(&p.args, "-L"),
         n if WALKERS.contains(&n) => true,
         "grep" | "egrep" | "fgrep" => recursive(&p.args, "rR"),
         "ls" => recursive(&p.args, "R"),
         _ => false,
     };
-    walks && paths(p).iter().any(|path| is_root(path, cwd, home))
+    let paths = if matches!(p.name.as_str(), "grep" | "egrep" | "fgrep" | "rg" | "ag") { super::search_args::paths(&p.name, &p.args) } else { paths(p) };
+    walks && paths.iter().any(|path| is_root(path, cwd, home))
+}
+
+/// `option N` with N at most 2 (`find / -maxdepth 1`, `tree -L 2 /`).
+fn shallow(args: &[String], option: &str) -> bool {
+    args.iter().position(|a| a == option).and_then(|i| args.get(i + 1)).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n <= 2)
 }
 
 /// Does the line search the whole disk, run in `cwd` (the call's `cwd`, `None` when it names none)? A `cd` or `pushd` in the line

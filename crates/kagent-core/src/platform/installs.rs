@@ -41,8 +41,14 @@ fn after(args: &[&str], at: usize) -> Vec<String> {
 /// `dnf -c f install p`, `zypper --root /r in p`), so the first plain word is not always the verb (security review 1 of #309; fail
 /// closed: a package named `install` in a query is read as an install). The packages are the plain words after it.
 fn verb(args: &[&str], verbs: &[&str]) -> Option<Vec<String>> {
+    verb_until(args, verbs, true)
+}
+
+/// `verb`, with the search stopped at `run` or not: `flatpak run app install` runs a program, it installs nothing (security review 2
+/// of #309), while `pipx run` downloads and runs.
+fn verb_until(args: &[&str], verbs: &[&str], stop_at_run: bool) -> Option<Vec<String>> {
     // Up to `--`: what follows it is a program's own arguments (`cargo run -- install`).
-    let end = args.iter().position(|w| *w == "--").unwrap_or(args.len());
+    let end = args.iter().position(|w| *w == "--" || (stop_at_run && *w == "run")).unwrap_or(args.len());
     let (at, _) = plain(&args[..end]).into_iter().find(|(_, w)| verbs.contains(w))?;
     Some(after(args, at))
 }
@@ -108,8 +114,36 @@ fn pip_module(args: &[&str]) -> Option<usize> {
     None
 }
 
-/// The install of one program of a line, or `None`.
-fn install_of(p: &Program) -> Option<Install> {
+/// A program word written as a path inside the working folder `cwd`, resolved lexically: a relative path that does not leave it, or
+/// an absolute one under it (`.venv/bin/pip`, `./venv/bin/python`). A bare name is found on `PATH`: not inside. A working folder of
+/// `/` or the home folder is not a project: nothing is inside it.
+fn inside_folder(written: &str, cwd: Option<&str>) -> bool {
+    use crate::safety::wide_search::normalise;
+    if !written.contains('/') {
+        return false;
+    }
+    let home = std::env::var("HOME").ok();
+    let home = home.as_deref();
+    let cwd = cwd.and_then(|c| normalise(c, None, home));
+    if cwd.as_deref().is_some_and(|c| c == "/" || Some(c) == home.map(|h| h.trim_end_matches('/'))) {
+        return false;
+    }
+    if !(written.starts_with('/') || written.starts_with('~') || written.starts_with('$')) {
+        // Resolved against a stand-in folder: inside when it stays under it.
+        return normalise(written, Some("/.cwd"), home).is_some_and(|p| p.starts_with("/.cwd/"));
+    }
+    match (cwd, normalise(written, None, home)) {
+        (Some(c), Some(p)) => p.starts_with(&format!("{c}/")),
+        _ => false,
+    }
+}
+
+/// The install of one program of a line run in `cwd`, or `None`.
+fn install_of(p: &Program, cwd: Option<&str>) -> Option<Install> {
+    // A pip or python inside the working folder is the project's own environment (security review 2 of #309, decided).
+    if (p.name.starts_with("pip") || p.name.starts_with("python")) && inside_folder(&p.written, cwd) {
+        return None;
+    }
     let mut name = p.name.as_str();
     let mut args = words(p);
     // `python3 -m pip install ...` is pip, `-m` among any of the interpreter's options (`python3 -I -m pip`; security review 2).
@@ -132,7 +166,7 @@ fn install_of(p: &Program) -> Option<Install> {
         // Upgrades install software too (security review 2 of #309): `flatpak update`, `snap refresh`, `pipx upgrade`, `brew upgrade`.
         "flatpak" => verb(&args, &["install", "update", "upgrade"]),
         "snap" => verb(&args, &["install", "refresh"]),
-        "pipx" => verb(&args, &["install", "upgrade", "upgrade-all", "inject"]),
+        "pipx" => verb_until(&args, &["install", "upgrade", "upgrade-all", "inject", "run"], false),
         "brew" => verb(&args, &["install", "upgrade", "reinstall"]),
         "conda" | "mamba" | "micromamba" => verb(&args, &["install"]),
         "cargo" => first_verb(&args, &["install", "binstall"]),
@@ -144,7 +178,8 @@ fn install_of(p: &Program) -> Option<Install> {
         "emerge" | "xbps-install" | "cpanm" => Some(all_plain(&args)),
         "nix-env" => (has("-i") || has("--install") || args.iter().any(|w| short_has(w, 'i'))).then(|| all_plain(&args)),
         "nix" => verbs2(&args, &["profile"], &["install", "add"]),
-        "uv" => verbs2(&args, &["tool", "pip"], &["install"]),
+        // `uv pip install` writes to a project's environment unless `--system` says the system's; `uv add`/`uv sync` are the project's.
+        "uv" => verbs2(&args, &["tool"], &["install"]).or_else(|| has("--system").then(|| verbs2(&args, &["pip"], &["install"])).flatten()),
         "dotnet" => verbs2(&args, &["tool"], &["install"]),
         // Any `pip install`, with or without `--user`: it writes to wherever that pip installs (security review 1 of #309).
         _ if name.starts_with("pip") && name[3..].chars().all(|c| c.is_ascii_digit() || c == '.') => verb(&args, &["install"]),
@@ -168,12 +203,22 @@ fn quoted(raw: &str, shown: String) -> String {
 
 /// The installs of a command line, in the order they stand.
 pub fn installs(cmd: &str) -> Vec<Install> {
-    programs(cmd).iter().filter_map(install_of).collect()
+    installs_in(cmd, None)
+}
+
+/// The installs of a command line run in `cwd` (`None`: unknown).
+pub fn installs_in(cmd: &str, cwd: Option<&str>) -> Vec<Install> {
+    programs(cmd).iter().filter_map(|p| install_of(p, cwd)).collect()
 }
 
 /// The reason on the card of a line that installs software, naming the manager and the packages; `None` when it installs nothing.
 pub fn install_reason(cmd: &str) -> Option<String> {
-    let all = installs(cmd);
+    install_reason_in(cmd, None)
+}
+
+/// `install_reason` for a line run in `cwd`.
+pub fn install_reason_in(cmd: &str, cwd: Option<&str>) -> Option<String> {
+    let all = installs_in(cmd, cwd);
     let first = all.first()?;
     let names: Vec<String> = all.iter().flat_map(|i| i.packages.iter()).take(SHOWN).map(|p| quoted(p, crate::safety::shown(crate::util::truncate_str(p, NAME_CHARS), false))).collect();
     let count: usize = all.iter().map(|i| i.packages.len()).sum();
