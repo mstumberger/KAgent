@@ -26,11 +26,15 @@ pub struct TrainingSection {
     pub tasks_max: u32,
     /// The Python that makes the training environment.
     pub python: String,
+    /// A file of the owner's code above this many KB is left out (training.md section 18.3).
+    pub max_file_kb: u32,
+    /// A dataset without a known licence may be used (training.md section 18.4).
+    pub allow_unknown_licence: bool,
 }
 
 impl Default for TrainingSection {
     fn default() -> Self {
-        Self { default_teacher: String::new(), window_from: "23:00".into(), window_to: "07:00".into(), cargo: String::new(), require_clippy: true, compile_sec: 180, test_sec: 30, memory_mb: 6144, tasks_max: 256, python: "python3".into() }
+        Self { default_teacher: String::new(), window_from: "23:00".into(), window_to: "07:00".into(), cargo: String::new(), require_clippy: true, compile_sec: 180, test_sec: 30, memory_mb: 6144, tasks_max: 256, python: "python3".into(), max_file_kb: 64, allow_unknown_licence: false }
     }
 }
 
@@ -49,7 +53,7 @@ impl TrainingSection {
                 return Err(bad(format!("{name} is a time as HH:MM (24 hours), not \"{v}\"")));
             }
         }
-        for (name, v, lo, hi) in [("compileSec", self.compile_sec, 10, 3600), ("testSec", self.test_sec, 2, 600), ("memoryMb", self.memory_mb, 512, 65536), ("tasksMax", self.tasks_max, 16, 4096)] {
+        for (name, v, lo, hi) in [("compileSec", self.compile_sec, 10, 3600), ("testSec", self.test_sec, 2, 600), ("memoryMb", self.memory_mb, 512, 65536), ("tasksMax", self.tasks_max, 16, 4096), ("maxFileKb", self.max_file_kb, 4, 1024)] {
             if !(lo..=hi).contains(&v) {
                 return Err(bad(format!("{name} is {lo} to {hi}, not {v}")));
             }
@@ -85,6 +89,7 @@ mod tests {
     fn the_defaults_are_the_night_window_and_a_strict_validator() {
         let s = TrainingSection::default();
         assert_eq!((s.window_from.as_str(), s.window_to.as_str(), s.require_clippy), ("23:00", "07:00", true));
+        assert_eq!((s.max_file_kb, s.allow_unknown_licence), (64, false), "a file over 64 KB is left out, an unknown licence is refused");
         assert!(s.validate().is_ok());
     }
 
@@ -93,10 +98,14 @@ mod tests {
         assert_eq!(parse_hhmm("23:00"), Some(1380));
         assert_eq!(parse_hhmm("7:00"), None);
         assert_eq!(parse_hhmm("24:00"), None);
-        for bad in [TrainingSection { window_from: "late".into(), ..Default::default() }, TrainingSection { compile_sec: 1, ..Default::default() }, TrainingSection { tasks_max: 5000, ..Default::default() }, TrainingSection { default_teacher: "gpt".into(), ..Default::default() }, TrainingSection { python: " ".into(), ..Default::default() }] {
+        for bad in [TrainingSection { window_from: "late".into(), ..Default::default() }, TrainingSection { compile_sec: 1, ..Default::default() }, TrainingSection { tasks_max: 5000, ..Default::default() }, TrainingSection { default_teacher: "gpt".into(), ..Default::default() }, TrainingSection { python: " ".into(), ..Default::default() }, TrainingSection { max_file_kb: 3, ..Default::default() }, TrainingSection { max_file_kb: 1025, ..Default::default() }] {
             assert!(bad.validate().is_err(), "{bad:?}");
         }
         assert!(TrainingSection { default_teacher: "p::m".into(), ..Default::default() }.validate().is_ok());
+        for kb in [4, 1024] {
+            assert!(TrainingSection { max_file_kb: kb, ..Default::default() }.validate().is_ok(), "{kb}");
+        }
+        assert!(TrainingSection { max_file_kb: 2000, ..Default::default() }.validate().unwrap_err().to_string().contains("maxFileKb is 4 to 1024, not 2000"));
     }
 
     #[test]
@@ -104,6 +113,8 @@ mod tests {
         let mut s = Settings::defaults();
         s.extra.insert("training".into(), json!({"windowFrom": "22:30"}));
         assert_eq!(s.training_config().window_from, "22:30");
+        s.extra.insert("training".into(), json!({"maxFileKb": 128, "allowUnknownLicence": true}));
+        assert_eq!((s.training_config().max_file_kb, s.training_config().allow_unknown_licence), (128, true));
         s.extra.insert("training".into(), json!({"windowFrm": "22:30"}));
         assert!(s.validate_sections().is_err());
     }

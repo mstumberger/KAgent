@@ -12,10 +12,24 @@ export interface BudgetConfig {
   concurrency: number;
 }
 
+/** A folder of the owner's code in a run (training.md section 18.1). */
+export interface CodeFolder {
+  folder: string;
+  sendToTeacher: boolean;
+}
+
+export interface RunDataset {
+  id: string;
+  max: number;
+}
+
 export interface RunConfig {
   name: string;
   language: "rust";
   sources: string[];
+  code: CodeFolder[];
+  codeShare: number;
+  datasets: RunDataset[];
   teacher: string;
   budget: BudgetConfig;
   student: string;
@@ -38,6 +52,8 @@ export interface Counts {
   heldoutAccepted: number;
   evaluated: number;
   toEvaluate: number;
+  fromCode: number;
+  imported: number;
 }
 
 export interface Pause {
@@ -109,7 +125,7 @@ export interface Student {
 }
 
 export interface Overview {
-  settings: { defaultTeacher: string; windowFrom: string; windowTo: string; requireClippy: boolean };
+  settings: { defaultTeacher: string; windowFrom: string; windowTo: string; requireClippy: boolean; maxFileKb: number; allowUnknownLicence: boolean };
   window: { from: string; to: string };
   validator: {
     available: boolean;
@@ -138,6 +154,49 @@ export interface Estimate {
   terms: string | null;
 }
 
+/** What a folder of the owner's code gives, left out by reason (training.md section 18.3). */
+export interface LeftOut {
+  name: number;
+  ignored: number;
+  link: number;
+  unreadable: number;
+  size: number;
+  binary: number;
+  secret: number;
+}
+
+export interface CodePreview {
+  folder: string;
+  tracked: number;
+  files: string[];
+  leftOut: LeftOut;
+}
+
+/** A dataset on disk of the registry (training.md section 18.4). */
+export interface Dataset {
+  id: string;
+  name: string;
+  path: string;
+  files: string[];
+  rows: number;
+  sha256: string;
+  licence: string | null;
+  licenceFrom: string | null;
+  origin: "disk" | "download";
+  addedAt: string;
+}
+
+export interface Licence {
+  id: string;
+  name: string;
+}
+
+/** `sources.json` of a run. */
+export interface RunSources {
+  code: { folder: string; tracked: number; files: number; leftOut: LeftOut; sentTo: string | null }[];
+  datasets: { id: string; name: string; path: string; sha256: string; rows: number; licence: string | null; licenceFrom: string | null }[];
+}
+
 export const trainingApi = {
   overview: () => api.get<Overview>("/api/training"),
   teacher: (ref: string) => api.get<TeacherInfo>(`/api/training/teacher?ref=${encodeURIComponent(ref)}`),
@@ -151,6 +210,10 @@ export const trainingApi = {
   use: (id: string, job: string) => api.post<{ job: string; model: string }>(`/api/training/runs/${id}/use`, { job }),
   setupEnv: () => api.post<unknown>("/api/training/env/setup"),
   cancelEnv: () => api.del<unknown>("/api/training/env/setup"),
+  previewCode: (folder: string) => api.post<CodePreview>("/api/training/code/preview", { folder }),
+  datasets: () => api.get<{ datasets: Dataset[]; licences: Licence[] }>("/api/training/datasets"),
+  addDataset: (path: string, licence: string | null) => api.post<{ dataset: Dataset }>("/api/training/datasets", licence ? { path, licence } : { path }),
+  removeDataset: (id: string) => api.del<unknown>(`/api/training/datasets/${id}`),
 };
 
 /** A state as the words of the page. */

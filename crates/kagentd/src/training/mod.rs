@@ -18,6 +18,7 @@ pub mod scores;
 pub mod rust_check;
 pub mod sandbox;
 pub mod settings;
+pub mod sources_config;
 pub mod store;
 pub mod students;
 pub mod taxonomy;

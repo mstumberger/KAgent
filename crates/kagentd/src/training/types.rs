@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+pub use super::sources_config::{CodeFolder, RunDataset};
+
 /// The state of a run as the page shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +88,14 @@ pub struct RunConfig {
     pub language: String,
     #[serde(default = "taxonomy_source")]
     pub sources: Vec<String>,
+    /// The folders of the owner's code (training.md section 18.1).
+    #[serde(default)]
+    pub code: Vec<CodeFolder>,
+    /// The percent of the teacher's train cells that carry an excerpt.
+    #[serde(default)]
+    pub code_share: u32,
+    #[serde(default)]
+    pub datasets: Vec<RunDataset>,
     pub teacher: String,
     pub budget: BudgetConfig,
     pub student: String,
@@ -120,9 +130,7 @@ impl RunConfig {
         if self.language != "rust" {
             return Err(format!("no taxonomy is shipped for \"{}\": only rust", self.language));
         }
-        if self.sources != ["taxonomy"] {
-            return Err("sources is [\"taxonomy\"]: the owner's code and public datasets come later".into());
-        }
+        super::sources_config::validate_sources(self)?;
         if !self.teacher.contains("::") {
             return Err("teacher is a model ref, <provider>::<model>".into());
         }
@@ -191,6 +199,9 @@ pub struct Counts {
     /// The answers checked so far, and how many there will be (two models, every task).
     pub evaluated: u32,
     pub to_evaluate: u32,
+    /// Kept samples whose prompt carried an excerpt of the owner's code, and rows of datasets kept (training.md section 18).
+    pub from_code: u32,
+    pub imported: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -269,6 +280,9 @@ pub struct Sample {
     #[serde(default)]
     pub tests: String,
     pub hash: String,
+    /// Empty for the taxonomy, `code`, or `dataset:<id>` (training.md section 18.1).
+    #[serde(default)]
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -292,7 +306,7 @@ pub(crate) mod tests {
     use super::*;
 
     pub fn test_config() -> RunConfig {
-        RunConfig { name: "rust-coder-9b".into(), language: "rust".into(), sources: vec!["taxonomy".into()], teacher: "p::big".into(), budget: BudgetConfig { samples: 100, max_usd: Some(5.0), max_requests: None, requests_per_minute: 30, concurrency: 2 }, student: "qwen2.5-coder-7b".into(), when: When::Window, seed: 7, try_pipeline: false }
+        RunConfig { name: "rust-coder-9b".into(), language: "rust".into(), sources: vec!["taxonomy".into()], code: Vec::new(), code_share: 0, datasets: Vec::new(), teacher: "p::big".into(), budget: BudgetConfig { samples: 100, max_usd: Some(5.0), max_requests: None, requests_per_minute: 30, concurrency: 2 }, student: "qwen2.5-coder-7b".into(), when: When::Window, seed: 7, try_pipeline: false }
     }
 
     #[test]

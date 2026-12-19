@@ -182,7 +182,7 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
             Result_::Kept(d) => {
                 let hash = instruction_hash(&d.instruction);
                 if seen.insert(hash.clone()) {
-                    let sample = Sample { id: format!("s{:05}", cell.index), cell: cell.clone(), instruction: d.instruction, solution: d.solution, explanation: d.explanation, tests: d.tests, hash };
+                    let sample = Sample { id: format!("s{:05}", cell.index), cell: cell.clone(), instruction: d.instruction, solution: d.solution, explanation: d.explanation, tests: d.tests, hash, source: String::new() };
                     let _ = hub.store.append(id, "samples.jsonl", &sample);
                     kept += 1;
                     "kept".to_string()
