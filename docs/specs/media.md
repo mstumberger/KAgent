@@ -407,8 +407,8 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   money counts, the interaction is kept, and the owner's Retry (`POST /api/media/jobs/:id/retry`) polls once more while the provider keeps it
   (paid tier 55 days, free tier 1 day). No archive or container is unpacked or parsed beyond its first 16 bytes. A second poll of a `done`
   job stores nothing.
-- **Cancel**: the owner's `POST /api/media/jobs/:id/cancel` (a `submitting`, `running` or `downloading` job): `POST
-  /interactions/{id}/cancel` at the provider, the state `cancelled`, the hold spent. Deleting the conversation cancels its open jobs first.
+- **Cancel**: the owner's `POST /api/media/jobs/:id/cancel` (a `submitting` or `running` job; a `downloading` one is already finished
+  and paid and is being kept: 409): `POST /interactions/{id}/cancel` at the provider, the state `cancelled`, the hold spent. Deleting the conversation cancels its open jobs first.
   A stop of a turn does not cancel a job (the tool call already returned; the card's Cancel does).
 - **Telling**: each change of state sends `AgentEvent::MediaJob {jobId, sessionId, state, artifact?}` (api.md); the end tells the session as
   a background task does (`Agent::notify`): `[Media job mj_1a2b3c4d done: video 9f3a..., 10 s]`, `[Media job mj_1a2b3c4d failed: <reason>]`,

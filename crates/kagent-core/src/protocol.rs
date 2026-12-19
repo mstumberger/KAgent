@@ -372,6 +372,15 @@ pub enum AgentEvent {
     /// `running` at the start, `killed` on a stop, then the final `done`, `failed` or `killed`.
     #[serde(rename_all = "camelCase")]
     BackgroundTask { task_id: String, session_id: String, status: String },
+    /// A media job of `session_id` changed state (media.md section 9.2); `artifact` is the id of the kept file, only with `done`.
+    #[serde(rename_all = "camelCase")]
+    MediaJob {
+        job_id: String,
+        session_id: String,
+        state: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        artifact: Option<String>,
+    },
     /// A ticket was created, changed or deleted (tickets.md section 4); `project` is the folder, `None` for the Inbox.
     #[serde(rename_all = "camelCase")]
     TicketChanged { key: String, project: Option<String>, removed: bool },

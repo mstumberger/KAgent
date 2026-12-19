@@ -7,6 +7,7 @@ pub mod budget;
 pub mod estimate;
 pub mod fetch;
 pub mod image;
+pub mod jobs;
 pub mod recipe;
 pub mod recipe_run;
 pub mod recipes_api;
@@ -19,6 +20,10 @@ mod tests;
 mod tests_audio;
 #[cfg(test)]
 mod tests_budget;
+#[cfg(test)]
+mod tests_jobs;
+#[cfg(test)]
+mod tests_jobs_more;
 #[cfg(test)]
 mod tests_conversation;
 #[cfg(test)]
@@ -58,19 +63,44 @@ pub struct Media {
     pub http: reqwest::Client,
     /// The skills library: recipes are skills (media.md section 8.5). Set once by the daemon (and by a test that runs recipes).
     pub skills: OnceLock<Arc<crate::skills::SkillHub>>,
-    /// The daemon's events: the notice of a conversation limit (media.md section 8.8). Set once; a test without it sends none.
+    /// The daemon's events: the notice of a conversation limit (media.md section 8.8), the changes of a media job (section 9.2). Set once;
+    /// a test without it sends none.
     pub events: OnceLock<tokio::sync::broadcast::Sender<kagent_core::protocol::AgentEvent>>,
+    /// The adapter of media jobs by provider id: Gemini's Interactions API unless a test sets a fake.
+    pub job_adapter: OnceLock<jobs::AdapterFn>,
+    /// Tells a session that its media job ended (`Agent::notify`). Set once by the daemon.
+    pub job_notify: OnceLock<jobs::NotifyFn>,
+    /// One runner tick at a time; a submit that finished at once is kept under it too.
+    pub job_tick: tokio::sync::Mutex<()>,
 }
 
 impl Media {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, sessions: SessionStore, usage: Arc<UsageHub>, speech: Arc<Speech>, transport: Transport) -> Arc<Self> {
         let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(std::time::Duration::from_secs(10)).build().expect("reqwest client");
-        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http, skills: OnceLock::new(), events: OnceLock::new() })
+        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http, skills: OnceLock::new(), events: OnceLock::new(), job_adapter: OnceLock::new(), job_notify: OnceLock::new(), job_tick: tokio::sync::Mutex::new(()) })
     }
 
     /// `imageModel` of the settings: a model ref, or empty.
     pub fn image_model(&self) -> String {
         self.settings.read().unwrap().extra.get("imageModel").and_then(serde_json::Value::as_str).unwrap_or("").to_string()
+    }
+
+    /// `videoModel` of the settings: a model ref, or empty (media.md section 9.4).
+    pub fn video_model(&self) -> String {
+        self.settings.read().unwrap().extra.get("videoModel").and_then(serde_json::Value::as_str).unwrap_or("").to_string()
+    }
+
+    /// `musicModel` of the settings: a model ref, or empty.
+    pub fn music_model(&self) -> String {
+        self.settings.read().unwrap().extra.get("musicModel").and_then(serde_json::Value::as_str).unwrap_or("").to_string()
+    }
+
+    /// The windows hear of every change of a job (`mediaJob`, api.md section 19.1).
+    pub(crate) fn job_event(&self, row: &crate::usage::media_jobs::JobRow) {
+        if let Some(tx) = self.events.get() {
+            let artifact = (row.state == "done").then(|| row.artifact.clone()).flatten();
+            let _ = tx.send(kagent_core::protocol::AgentEvent::MediaJob { job_id: row.id.clone(), session_id: row.session.clone(), state: row.state.clone(), artifact });
+        }
     }
 
     /// One request of a model through KAgent (usage.md): the provider, the model, and no tokens.

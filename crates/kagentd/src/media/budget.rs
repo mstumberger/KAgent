@@ -81,6 +81,17 @@ impl Ticket {
         self.drop_hold();
     }
 
+    /// The hold handed over to a media job (media.md section 9.2), which settles or releases it by its ids after the tool call returned.
+    /// Nothing is released when the ticket goes.
+    pub fn detach(mut self) -> Hold {
+        let made = self.made.take();
+        match self.kind.take() {
+            Some(Kind::Held { id, currency, estimate }) => Hold { spend_id: Some(id), made_id: made, micro: estimate, currency, unpriced: false },
+            Some(Kind::Unpriced) => Hold { spend_id: None, made_id: made, micro: 0, currency: String::new(), unpriced: true },
+            None => Hold { spend_id: None, made_id: made, micro: 0, currency: String::new(), unpriced: false },
+        }
+    }
+
     fn drop_hold(&mut self) {
         if let Some(id) = self.made.take() {
             self.hub.counters.made_release(id);
@@ -95,6 +106,17 @@ impl Drop for Ticket {
     fn drop(&mut self) {
         self.drop_hold();
     }
+}
+
+/// What a ticket held, by the ids of its ledger rows: kept in a media job's row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hold {
+    pub spend_id: Option<i64>,
+    pub made_id: Option<i64>,
+    pub micro: i64,
+    pub currency: String,
+    /// A call with no known price on a setup with no budget: an unpriced row is written when it is settled.
+    pub unpriced: bool,
 }
 
 /// A session that nobody watches: a task, a subagent, a workflow run, an alert investigation, Telegram (media.md section 8.3).
@@ -143,7 +165,7 @@ impl Media {
         let unattended = self.is_unattended(session).await;
         let meta = SpendMeta { kind: tool.into(), provider: provider.into(), model: model.into(), source: current_source().as_str().into(), session: session.into() };
         // The calls of this conversation (media.md section 8.8): counted first; the row goes again when the money is refused.
-        let counted = matches!(tool, "create_image" | "create_audio");
+        let counted = matches!(tool, "create_image" | "create_audio" | "create_video" | "create_music");
         let max = self.settings.read().unwrap().media_config().max_per_conversation;
         let made = if counted {
             match self.usage.counters.made_reserve(self.usage.now_local(), max, &meta) {

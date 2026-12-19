@@ -152,6 +152,8 @@ impl Counters {
                  ALTER TABLE usage ADD COLUMN unpriced INTEGER NOT NULL DEFAULT 0; UPDATE usage SET currency='USD' WHERE costed>0;",
             )?;
         }
+        // The jobs first (media.md section 9.2): the sweep of held rows in `media_spend::init` keeps the hold of a live job.
+        super::media_jobs::init(&conn, chrono::Utc::now().timestamp_millis())?;
         super::media_spend::init(&conn)?;
         super::spend_ledger::init(&conn)?;
         super::live_sessions::init(&conn)?;

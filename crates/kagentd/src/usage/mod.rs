@@ -2,6 +2,7 @@
 //! reports to, and the view behind `GET /api/usage`, here; the routes in `http.rs`.
 
 mod gate;
+pub mod media_jobs;
 pub mod media_spend;
 pub mod http;
 pub mod report;
