@@ -32,7 +32,7 @@ mk() { # a fresh repository with the gate copied in and one commit on master
   echo "$d"
 }
 # Stand-ins: every step that needs a toolchain passes.
-export KAGENT_GATE_CMD_CLIPPY="true" KAGENT_GATE_CMD_TESTS="echo 'test result: ok. 7 passed'" KAGENT_GATE_CMD_WINDOW=true KAGENT_GATE_CMD_WEB_TYPES=true KAGENT_GATE_CMD_WEB_BUILD=true KAGENT_GATE_CMD_DAEMON=true KAGENT_GATE_CMD_SUITES=true KAGENT_GATE_CMD_RELEASE=true
+export KAGENT_GATE_CMD_WHATS_NEW="true" KAGENT_GATE_CMD_CLIPPY="true" KAGENT_GATE_CMD_TESTS="echo 'test result: ok. 7 passed'" KAGENT_GATE_CMD_WINDOW=true KAGENT_GATE_CMD_WEB_TYPES=true KAGENT_GATE_CMD_WEB_BUILD=true KAGENT_GATE_CMD_DAEMON=true KAGENT_GATE_CMD_SUITES=true KAGENT_GATE_CMD_RELEASE=true
 export KAGENT_GATE_SWEEP_IGNORE="$ignore"
 # A bubblewrap stand-in that works: the sandbox tests "run" (section 9b changes it).
 mkdir -p "$work/sbx"; printf '#!/bin/sh\nexit 0\n' >"$work/sbx/bwrap-ok"; printf '#!/bin/sh\necho "setting up uid map: Permission denied" >&2; exit 1\n' >"$work/sbx/bwrap-broken"; chmod +x "$work/sbx/bwrap-ok" "$work/sbx/bwrap-broken"
@@ -42,12 +42,12 @@ gate() { (cd "$1" && shift && bash scripts/gate.sh "$@" 2>&1); }
 # 1. A clean tree passes; one line per step; the last line says what was left out.
 d=$(mk clean); out=$(gate "$d"); rc=$?
 check "a clean tree passes" "$rc" "$out"
-check "one line per step, the last line names what was left out" "$([ "$(grep -c '^\[gate\] ' <<<"$out")" = 13 ] && has "$out" '[gate] PASSED; left out: format' && echo 0 || echo 1)" "$out"
+check "one line per step, the last line names what was left out" "$([ "$(grep -c '^\[gate\] ' <<<"$out")" = 14 ] && has "$out" '[gate] PASSED; left out: format' && echo 0 || echo 1)" "$out"
 
 # 2. A planted allow attribute.
 d=$(mk allow); printf '#[%s(dead_code)]\nfn unused() {}\n' "al""low" >"$d/src/extra.rs"; out=$(gate "$d"); rc=$?
 check "a planted allow attribute fails" "$([ $rc = 1 ] && has "$out" 'silenced check at src/extra.rs:1' && has "$out" 'STOP and ask the owner' && has "$out" 'FAILED at silenced' && echo 0 || echo 1)" "$out"
-check "the steps after the first failure are not run (and the sweep still is)" "$(has "$out" 'not run: format clippy tests' && has "$out" '[gate] sweep' && echo 0 || echo 1)" "$out"
+check "the steps after the first failure are not run (and the sweep still is)" "$(has "$out" 'not run: whats-new format clippy tests' && has "$out" '[gate] sweep' && echo 0 || echo 1)" "$out"
 
 # 3. A planted failing test: the whole output once, an exit status that is not 0.
 d=$(mk test); out=$(KAGENT_GATE_CMD_TESTS="echo THE-FAILING-TEST; exit 1" gate "$d"); rc=$?
@@ -86,9 +86,35 @@ check "a port still listened on by a process of the gate fails the sweep" "$([ $
 d=$(mk leak4); out=$(KAGENT_GATE_CMD_TESTS="touch scripts/left-behind.txt" gate "$d"); rc=$?
 check "an untracked file the run made fails the sweep" "$([ $rc = 1 ] && has "$out" 'untracked files' && has "$out" 'scripts/left-behind.txt' && echo 0 || echo 1)" "$out"
 
+# 6b. The step "whats-new" (whats-new.md section 8): a stand-in that fails is reported; the real step runs for real on temporary trees.
+d=$(mk wn-fail); out=$(KAGENT_GATE_CMD_WHATS_NEW="echo THE-STALE-LIST; exit 1" gate "$d"); rc=$?
+check "a failing whats-new step is reported with its output" "$([ $rc = 1 ] && has "$out" 'FAILED at whats-new' && [ "$(grep -c THE-STALE-LIST <<<"$out")" = 1 ] && has "$out" 'not run: format clippy' && echo 0 || echo 1)" "$out"
+d=$(mk wn-none); out=$(env -u KAGENT_GATE_CMD_WHATS_NEW bash -c "cd $d && bash scripts/gate.sh --only whats-new 2>&1"); rc=$?
+check "a tree without docs/whats-new is not half checked: it passes and says so" "$([ $rc = 0 ] && has "$out" 'no docs/whats-new in this tree' && echo 0 || echo 1)" "$out"
+d=$(mk wn-half); mkdir -p "$d/docs/whats-new"; git -C "$d" add -A; out=$(env -u KAGENT_GATE_CMD_WHATS_NEW bash -c "cd $d && bash scripts/gate.sh --only whats-new 2>&1"); rc=$?
+check "the folder without the scripts fails (never a half check)" "$([ $rc = 1 ] && has "$out" 'the check cannot run half' && has "$out" 'FAILED at whats-new' && echo 0 || echo 1)" "$out"
+wn() { # a tree with the real scripts, a generated list, a stub for the unit tests of the script, committed and tagged "listed"
+  local d; d=$(mk "$1"); cp "$repo/scripts/whats-new.py" "$repo/scripts/whats_new_entries.py" "$d/scripts/"; printf 'print("Ran 3 tests")\n' >"$d/scripts/test-whats-new.py"
+  mkdir -p "$d/docs/whats-new/v9.9.9"
+  echo '{"version":"v9.9.9","summaries":[],"lines":[{"area":"Voice","text":"KAgent can talk.","notTried":false}]}' >"$d/docs/whats-new/v9.9.9/version.json"
+  (cd "$d" && python3 scripts/whats-new.py >/dev/null && git add -A && git -c user.name=t -c user.email=t@t commit -qm "Docs: the list" && git tag listed)
+  echo "$d"
+}
+wng() { (cd "$1" && env -u KAGENT_GATE_CMD_WHATS_NEW bash scripts/gate.sh --only whats-new --base listed 2>&1); }
+d=$(wn wn-ok); out=$(wng "$d"); rc=$?
+check "a current list passes with its counts" "$([ $rc = 0 ] && has "$out" '0 entries, 1 lines' && has "$out" 'Ran 3 tests' && echo 0 || echo 1)" "$out"
+git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Voice: a new thing"; out=$(wng "$d"); rc=$?
+check "a feature commit without an entry fails and names the commit" "$([ $rc = 1 ] && has "$out" 'Voice: a new thing' && has "$out" 'FAILED at whats-new' && echo 0 || echo 1)" "$out"
+echo '{"area":"Voice","title":"A new thing","text":"KAgent does a new thing.","steps":["Say hello."],"pictures":[],"notTried":false}' >"$d/docs/whats-new/v9.9.9/a-new-thing.json"; out=$(wng "$d"); rc=$?
+check "an entry that was not turned into the list is a stale list" "$([ $rc = 1 ] && has "$out" 'run python3 scripts/whats-new.py and commit' && echo 0 || echo 1)" "$out"
+(cd "$d" && python3 scripts/whats-new.py >/dev/null); out=$(wng "$d"); rc=$?
+check "with the entry and the list made again it passes" "$([ $rc = 0 ] && has "$out" '1 entries' && echo 0 || echo 1)" "$out"
+d=$(wn wn-fix); git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Voice: fix a crash"; out=$(wng "$d"); rc=$?
+check "a branch of fixes needs no entry" "$rc" "$out"
+
 # 7. The options.
 d=$(mk opts)
-out=$(gate "$d" --list); check "--list prints every step and runs nothing" "$([ "$(wc -l <<<"$out")" = 12 ] && has "$out" 'suites' && echo 0 || echo 1)" "$out"
+out=$(gate "$d" --list); check "--list prints every step and runs nothing" "$([ "$(wc -l <<<"$out")" = 13 ] && has "$out" 'suites' && echo 0 || echo 1)" "$out"
 out=$(gate "$d" --only tests); check "--only runs one step" "$([ $? = 0 ] && [ "$(grep -c '^\[gate\] ' <<<"$out")" = 2 ] && echo 0 || echo 1)" "$out"
 out=$(gate "$d" --from clippy); check "--from skips the steps before it" "$(has "$out" 'PASSED; not run: hygiene silenced' && echo 0 || echo 1)" "$out"
 out=$(gate "$d" --without suites,release); check "--without leaves steps out and says so" "$(has "$out" 'suites (--without)' && has "$out" 'release (--without)' && echo 0 || echo 1)" "$out"

@@ -12,10 +12,11 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { echo "[gate] not inside a git repository" >&2; exit 2; }
 cd "$ROOT" || exit 2
 
-STEPS=(hygiene silenced format clippy tests window web-types web-build daemon suites release sweep)
+STEPS=(hygiene silenced whats-new format clippy tests window web-types web-build daemon suites release sweep)
 declare -A WHAT=(
   [hygiene]="git diff --check, and no em dash in an added line"
   [silenced]="no silenced check in an added line (allow, ignore, ts-ignore, eslint-disable, noqa, skip, or-true)"
+  [whats-new]="the list of what is new is current, every entry is valid, a feature branch carries its entry (scripts/whats-new.py --check, scripts/test-whats-new.py)"
   [format]="left out: no rustfmt configuration keeps this repository's long-line style"
   [clippy]="cargo clippy --workspace --all-targets, warnings as errors, against scripts/gate-known.txt"
   [tests]="cargo test --workspace --no-fail-fast"
@@ -26,7 +27,7 @@ declare -A WHAT=(
   [suites]="every scripts/test-*-web.py and the voice suites, two at a time, on that build and daemon"
   [release]="cargo build --release --workspace"
   [sweep]="the leak sweep: files under /tmp, ports, child processes, worktrees, untracked files that were not there at the start")
-declare -A NEEDS=([clippy]="cargo python3" [tests]="cargo" [window]="cargo" [daemon]="cargo" [release]="cargo" [web-types]="node pnpm" [web-build]="node pnpm" [suites]="python3 google-chrome ss" [sweep]="ss ps")
+declare -A NEEDS=([whats-new]="python3" [clippy]="cargo python3" [tests]="cargo" [window]="cargo" [daemon]="cargo" [release]="cargo" [web-types]="node pnpm" [web-build]="node pnpm" [suites]="python3 google-chrome ss" [sweep]="ss ps")
 
 FAST=0 FROM="" ONLY="" BASE="${KAGENT_GATE_BASE:-}" WITHOUT="" KEEP=0 LIST=0
 while [ $# -gt 0 ]; do
@@ -108,6 +109,22 @@ step_silenced() {
   echo "A failing check is fixed at its cause, never silenced, skipped or loosened. Fix the cause."
   echo "If it cannot be fixed in 3 tries, STOP and ask the owner: name the check, the exact error and 2 or 3 options."
   return 1
+}
+# docs/specs/whats-new.md section 8. A tree without docs/whats-new (a branch below the one that brought it) is not checked, and says so; a tree with
+# the folder needs all of its scripts, so there is never a half check.
+step_whats_new() {
+  if [ ! -d docs/whats-new ]; then echo "no docs/whats-new in this tree: nothing to check"; COUNTS="no docs/whats-new in this tree"; return 0; fi
+  local f
+  for f in scripts/whats-new.py scripts/whats_new_entries.py scripts/test-whats-new.py; do
+    [ -f "$f" ] || { echo "docs/whats-new is in this tree but $f is not: the check cannot run half"; return 1; }
+  done
+  need_base || return 1
+  local out rc=0
+  out=$(python3 scripts/whats-new.py --check --base "$BASE" 2>&1) || rc=1
+  echo "$out"
+  [ $rc = 0 ] || return 1
+  python3 scripts/test-whats-new.py >"$WORK/whats-new-tests.out" 2>&1 || { cat "$WORK/whats-new-tests.out"; return 1; }
+  COUNTS="$(sed 's/^whats-new: //' <<<"$out"), $(grep -Eo '^Ran [0-9]+ tests' "$WORK/whats-new-tests.out" | head -n 1)"
 }
 step_format() { echo "left out: ${WHAT[format]}"; return 3; }
 step_clippy() {
