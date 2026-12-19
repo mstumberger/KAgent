@@ -52,6 +52,24 @@ pub struct VoiceSection {
     /// (local-speech.md section 4). Checked in full before every run. Protected keys: they decide which program runs.
     pub whisper_program: String,
     pub piper_program: String,
+    /// `page` (default) or `daemon`: who records the microphone and plays the answer (voice-audio.md). Protected key.
+    pub audio: VoiceAudio,
+    /// A PipeWire node name for the microphone and the speaker of a daemon session; empty is the default device. Protected keys.
+    pub mic_device: String,
+    pub speaker_device: String,
+    /// A daemon session loads PipeWire's echo-cancel module (default true); without it the session is half duplex. Protected key.
+    pub echo_cancel: bool,
+}
+
+/// Where the audio of a voice session is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceAudio {
+    /// The page: its microphone, its playback, its echo cancellation.
+    #[default]
+    Page,
+    /// KAgent, through PipeWire's programs; no window is needed.
+    Daemon,
 }
 
 /// Which engine a voice session runs.
@@ -88,6 +106,10 @@ impl Default for VoiceSection {
             elevenlabs_region: String::new(),
             whisper_program: String::new(),
             piper_program: String::new(),
+            audio: VoiceAudio::Page,
+            mic_device: String::new(),
+            speaker_device: String::new(),
+            echo_cancel: true,
         }
     }
 }
@@ -131,6 +153,9 @@ impl VoiceSection {
         }
         for (key, path) in [("whisperProgram", &self.whisper_program), ("piperProgram", &self.piper_program)] {
             check_program_path(path).map_err(|why| bad(format!("{key}: {why}")))?;
+        }
+        for (key, device) in [("micDevice", &self.mic_device), ("speakerDevice", &self.speaker_device)] {
+            kagent_core::platform::audio::check_device(device).map_err(|why| bad(format!("{key}: {why}")))?;
         }
         match self.tool_groups.iter().find(|g| !known_groups().contains(&g.as_str())) {
             Some(group) => Err(SectionError::Invalid { key: "voice".into(), message: format!("toolGroups must name tool groups: unknown tool group '{group}'") }),
@@ -220,7 +245,7 @@ mod tests {
         let v = s.voice_config();
         assert_eq!((v.brain, v.tool_groups.clone(), v.context, v.vocabulary, v.pause_media), (VoiceBrain::Auto, vec!["tasks".to_string()], false, false, true));
         assert_eq!(serde_json::to_value(&v).unwrap(), json!({"brain": "auto", "toolGroups": ["tasks"], "context": false, "vocabulary": false, "pauseMedia": true, "announceCards": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10,
-            "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": "", "elevenlabsRegion": "", "whisperProgram": "", "piperProgram": ""}), "the names of config.md section 11");
+            "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": "", "elevenlabsRegion": "", "whisperProgram": "", "piperProgram": "", "audio": "page", "micDevice": "", "speakerDevice": "", "echoCancel": true}), "the names of config.md section 11");
         // The speech settings are read back as they were set (voice-providers.md section 4).
         s.patch(json!({"voice": {"engine": "pipeline", "sttProvider": "groq", "sttModel": "whisper-large-v3", "ttsProvider": "local", "ttsModel": "kokoro", "ttsVoice": "af_heart", "ttsUrl": "http://127.0.0.1:8880/v1"}})).unwrap();
         let v = s.voice_config();

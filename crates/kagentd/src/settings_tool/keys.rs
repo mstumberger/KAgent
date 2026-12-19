@@ -60,6 +60,11 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "voice.ttsUrl",
     "voice.elevenlabsRegion",
     // local-speech.md section 4: which program runs as the local speech engines.
+    // voice-audio.md section 4: who holds the microphone (the page or the daemon), which devices, and the echo-cancel module; a model never moves the audio.
+    "voice.audio",
+    "voice.micDevice",
+    "voice.speakerDevice",
+    "voice.echoCancel",
     "voice.whisperProgram",
     "voice.piperProgram",
     "watchers.enabled",

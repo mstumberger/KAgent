@@ -24,6 +24,13 @@ pub enum Echo {
 }
 
 impl Echo {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Echo::Cancelled => "cancel",
+            Echo::HalfDuplex { .. } => "half-duplex",
+        }
+    }
+
     /// The sentence of the Voice view.
     pub fn sentence(&self) -> String {
         match self {

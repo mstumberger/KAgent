@@ -6,13 +6,20 @@
 use async_trait::async_trait;
 
 pub mod aec;
+pub mod bridge;
 pub mod duplex;
+pub mod http;
 #[cfg(test)]
 pub mod fake;
 pub mod play;
 pub mod pw;
+pub mod session;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_bridge;
+#[cfg(test)]
+mod tests_walk;
 
 /// The nodes a session records from and plays to (a name of `kagent_core::platform::audio::check_device`; empty is the default device).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

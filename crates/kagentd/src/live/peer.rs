@@ -32,6 +32,12 @@ pub enum Kind {
     Daemon,
 }
 
+/// Whether a page holds one of the open sessions (`AppState::live_sessions`): a hidden window is closed unless one does
+/// (`appwin::closing::page_needed`). A session of the daemon's audio does not hold the window.
+pub fn page_open(sessions: &std::collections::HashMap<String, Kind>) -> bool {
+    sessions.values().any(|k| *k == Kind::Page)
+}
+
 /// What an engine reads.
 pub type Peer = BoxStream<'static, PeerMsg>;
 
@@ -85,6 +91,16 @@ mod tests {
         assert_eq!(parse(r#"{"type":"playback","state":"end","chunk":7}"#), Some(PeerMsg::Playback { started: false, chunk: Some(7) }));
         assert_eq!(parse(r#"{"type":"playback","state":"end"}"#), Some(PeerMsg::Playback { started: false, chunk: None }));
         assert_eq!(parse(r#"{"type":"stop"}"#), Some(PeerMsg::Stop));
+    }
+
+    #[test]
+    fn only_a_page_session_holds_the_window() {
+        let mut open = std::collections::HashMap::new();
+        assert!(!page_open(&open));
+        open.insert("a".to_string(), Kind::Daemon);
+        assert!(!page_open(&open), "a daemon session does not keep a hidden window open (footprint.md section 8.1)");
+        open.insert("b".to_string(), Kind::Page);
+        assert!(page_open(&open));
     }
 
     #[test]

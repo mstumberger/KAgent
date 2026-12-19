@@ -305,6 +305,10 @@ pub enum AgentEvent {
     AlertUpdated { alert: serde_json::Value },
     #[serde(rename_all = "camelCase")]
     LiveStatus { session_id: String, status: String, detail: String },
+    /// A frame of a voice session whose audio is the daemon's (voice-audio.md section 5): what the page shows of it (status, transcript,
+    /// timing, ignored, notice, tool, turnComplete). The audio itself never goes on the bus.
+    #[serde(rename_all = "camelCase")]
+    VoiceFrame { session_id: String, frame: Value },
     #[serde(rename_all = "camelCase")]
     Notice {
         level: String,

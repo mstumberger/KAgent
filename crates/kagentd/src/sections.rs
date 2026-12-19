@@ -40,7 +40,7 @@ mod tools;
 mod voice;
 pub use browser::{AttachTrust, BrowserBackend, BrowserSection};
 pub use tools::ToolsSection;
-pub use voice::{VoiceBrain, VoiceEngine, VoiceSection};
+pub use voice::{VoiceAudio, VoiceBrain, VoiceEngine, VoiceSection};
 
 /// settings.tasks: how unattended task runs behave (read from S28 on).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
