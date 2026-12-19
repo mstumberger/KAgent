@@ -4,6 +4,7 @@
 //! with real os-release samples.
 
 pub mod active;
+pub mod audio;
 pub mod desktop;
 pub mod dirs;
 pub mod gpu;

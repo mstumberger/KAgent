@@ -1,0 +1,285 @@
+//! The audio layer against fake programs (`kagent_core::testkit::write_program`) and a fake sink: arguments, frames, the death of a
+//! program, the flush, the pacing, the seam. No test opens a device or runs a real audio program.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kagent_core::platform::audio::{self, Backend, Programs, FRAME_SAMPLES};
+use kagent_core::testkit::write_program;
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+use super::fake::{FakeSink, SinkLog};
+use super::play::{self, Cmd, Pacer, Speaking};
+use super::pw::{PwSink, PwSource, SEAM};
+use super::{Sink, Source};
+use crate::live::peer::PeerMsg;
+
+fn programs(dir: &Path) -> Programs {
+    audio::find(Some(dir)).unwrap()
+}
+
+fn gone(pid: u32) -> bool {
+    for _ in 0..50 {
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+fn ramp(n: usize) -> Vec<u8> {
+    (0..n).flat_map(|i| ((i % 30_000) as i16).to_le_bytes()).collect()
+}
+
+/// A folder with the three fake programs: the recorder prints a fixture and ends, the player appends what it is given to `play.raw`.
+fn bin(record_tail: &str) -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("fixture.raw"), ramp(FRAME_SAMPLES * 3 + 50)).unwrap();
+    write_program(d.path().join("pw-record"), format!("#!/bin/sh\nd=$(dirname \"$0\")\nprintf '%s\\n' \"$@\" > \"$d/record.args\"\necho $$ > \"$d/record.pid\"\ncat \"$d/fixture.raw\"\n{record_tail}\n"));
+    write_program(d.path().join("pw-play"), "#!/bin/sh\nd=$(dirname \"$0\")\nprintf '%s\\n' \"$@\" > \"$d/play.args\"\necho $$ >> \"$d/play.pids\"\nexec cat >> \"$d/play.raw\"\n");
+    write_program(d.path().join("pactl"), "#!/bin/sh\nexit 0\n");
+    d
+}
+
+fn read(p: PathBuf) -> String {
+    std::fs::read_to_string(p).unwrap_or_default()
+}
+
+async fn until(what: &str, ok: impl Fn() -> bool) {
+    for _ in 0..200 {
+        if ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out: {what}");
+}
+
+#[tokio::test]
+async fn the_recorder_gives_frames_of_640_and_its_end_is_an_error_with_what_it_said() {
+    let d = bin("echo 'node not found: nope' >&2\nexit 3");
+    let mut s = PwSource::start(&programs(d.path()), "").unwrap();
+    for n in 0..3 {
+        let f = s.next().await.unwrap();
+        assert_eq!(f.len(), FRAME_SAMPLES);
+        assert_eq!(f[0], (n * FRAME_SAMPLES) as i16, "frames follow each other");
+    }
+    let e = s.next().await.unwrap_err();
+    assert!(e.starts_with("pw-record ended (exit status: 3)") && e.contains("node not found: nope"), "{e}");
+}
+
+#[tokio::test]
+async fn the_recorder_runs_with_the_exact_arguments_and_no_path() {
+    let d = bin("exit 0");
+    let mut s = PwSource::start(&programs(d.path()), "kagent_aec_source").unwrap();
+    let _ = s.next().await;
+    let args = read(d.path().join("record.args"));
+    let want = audio::capture_args(Backend::PipeWire, "kagent_aec_source");
+    assert_eq!(args.lines().map(String::from).collect::<Vec<_>>(), want);
+    assert_eq!(want.last().unwrap(), "-", "standard output");
+    assert!(!want.iter().any(|a| a.starts_with('/') || a.starts_with('~') || [".raw", ".wav", ".pcm"].iter().any(|x| a.ends_with(x))), "no path in {want:?}");
+    s.close().await;
+}
+
+#[tokio::test]
+async fn closing_the_source_ends_the_recorder_at_once() {
+    let d = bin("exec sleep 60");
+    let mut s = PwSource::start(&programs(d.path()), "").unwrap();
+    let _ = s.next().await.unwrap();
+    let pid = s.id().unwrap();
+    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    s.close().await;
+    assert!(gone(pid), "the recorder is still there");
+}
+
+#[tokio::test]
+async fn dropping_the_source_kills_the_recorder() {
+    let d = bin("exec sleep 60");
+    let mut s = PwSource::start(&programs(d.path()), "").unwrap();
+    let _ = s.next().await.unwrap();
+    let pid = s.id().unwrap();
+    drop(s);
+    assert!(gone(pid), "kill_on_drop did not end the recorder");
+}
+
+fn sink(d: &Path, target: &str) -> PwSink {
+    PwSink::new(programs(d), target)
+}
+
+#[tokio::test]
+async fn the_player_gets_the_samples_and_the_flush_kills_it_and_the_next_write_starts_another() {
+    let d = bin("exit 0");
+    let mut k = sink(d.path(), "");
+    k.write(&[1, 2, 3, 4], 24_000).await.unwrap();
+    until("the player has the samples", || std::fs::metadata(d.path().join("play.raw")).map(|m| m.len() == 8).unwrap_or(false)).await;
+    assert_eq!(read(d.path().join("play.args")).lines().map(String::from).collect::<Vec<_>>(), audio::play_args(Backend::PipeWire, 24_000, ""));
+    let first = k.id().unwrap();
+    let t = std::time::Instant::now();
+    k.flush().await;
+    assert!(gone(first) && t.elapsed() < Duration::from_secs(1), "the flush ends the player within a second");
+    assert!(k.id().is_none());
+    k.write(&[5, 6], 24_000).await.unwrap();
+    let second = k.id().unwrap();
+    assert_ne!(first, second, "a new player");
+    k.close().await;
+    assert!(gone(second));
+}
+
+#[tokio::test]
+async fn a_player_that_died_is_an_error_of_the_next_writes() {
+    let d = bin("exit 0");
+    write_program(d.path().join("pw-play"), "#!/bin/sh\necho 'no such target' >&2\nexit 1\n");
+    let mut k = sink(d.path(), "");
+    let mut err = None;
+    for _ in 0..40 {
+        if let Err(e) = k.write(&[0; 4800], 24_000).await {
+            err = Some(e);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let e = err.expect("a write to a dead player fails");
+    assert!(e.starts_with("the playback program ended"), "{e}");
+    k.close().await;
+}
+
+#[test]
+fn a_debug_build_runs_only_the_programs_of_the_seam_folder() {
+    let _g = crate::seams::test_guard();
+    std::env::remove_var(SEAM);
+    let e = super::pw::locate().unwrap_err();
+    assert!(e.contains(SEAM), "{e}");
+    let empty = tempfile::tempdir().unwrap();
+    std::env::set_var(SEAM, empty.path());
+    assert_eq!(super::pw::locate().unwrap_err(), audio::MISSING);
+    let d = bin("exit 0");
+    std::env::set_var(SEAM, d.path());
+    let p = super::pw::locate().unwrap();
+    assert!(p.record.starts_with(d.path()) && p.play.starts_with(d.path()), "{p:?}");
+    std::env::remove_var(SEAM);
+}
+
+#[test]
+fn the_pacer_keeps_at_most_200_ms_queued_after_a_write() {
+    let t0 = Instant::now();
+    let mut p = Pacer::default();
+    let slice = Duration::from_millis(100);
+    let mut now = t0;
+    let mut writes = Vec::new();
+    for _ in 0..6 {
+        now += p.delay(now, slice);
+        p.wrote(now, slice);
+        writes.push(now - t0);
+        assert!(p.until().unwrap() - now <= play::AHEAD, "{:?}", p.until().unwrap() - now);
+    }
+    let ms: Vec<u128> = writes.iter().map(|d| d.as_millis()).collect();
+    assert_eq!(ms, [0, 0, 100, 200, 300, 400]);
+    p.reset();
+    assert_eq!(p.delay(now, slice), Duration::ZERO);
+    assert!(!p.playing(now));
+}
+
+struct Rig {
+    tx: mpsc::UnboundedSender<Cmd>,
+    events: mpsc::UnboundedReceiver<PeerMsg>,
+    faults: mpsc::UnboundedReceiver<String>,
+    log: Arc<SinkLog>,
+    speaking: Arc<Speaking>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+fn rig() -> Rig {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let (ev_tx, events) = mpsc::unbounded_channel();
+    let (f_tx, faults) = mpsc::unbounded_channel();
+    let log = Arc::new(SinkLog::default());
+    let speaking = Arc::new(Speaking::default());
+    let task = tokio::spawn(play::run(Box::new(FakeSink(log.clone())), rx, ev_tx, f_tx, speaking.clone()));
+    Rig { tx, events, faults, log, speaking, task }
+}
+
+fn play_ms(ms: usize) -> Cmd {
+    Cmd::Play { pcm: vec![7; 16 * ms], rate: 16_000 }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_player_paces_its_writes_and_reports_the_start_and_the_end() {
+    let mut r = rig();
+    let t0 = Instant::now();
+    r.tx.send(play_ms(300)).unwrap();
+    assert_eq!(r.events.recv().await, Some(PeerMsg::Playback { started: true, chunk: Some(1) }));
+    assert_eq!(r.events.recv().await, Some(PeerMsg::Playback { started: false, chunk: Some(1) }));
+    assert_eq!(Instant::now() - t0, Duration::from_millis(300), "the end is when the audio ends");
+    let at: Vec<u128> = r.log.at.lock().unwrap().iter().map(|t| (*t - t0).as_millis()).collect();
+    assert_eq!(at, [0, 0, 100], "two slices at once, the third when 200 ms are left");
+    assert!(r.speaking.at(Instant::now(), Duration::from_millis(100)) && !r.speaking.at(Instant::now(), Duration::ZERO), "speaking for a tail after the end");
+}
+
+#[tokio::test(start_paused = true)]
+async fn audio_that_follows_audio_is_one_playback_and_the_chunks_are_counted() {
+    let mut r = rig();
+    r.tx.send(play_ms(100)).unwrap();
+    r.tx.send(play_ms(100)).unwrap();
+    assert_eq!(r.events.recv().await, Some(PeerMsg::Playback { started: true, chunk: Some(1) }));
+    assert_eq!(r.events.recv().await, Some(PeerMsg::Playback { started: false, chunk: Some(2) }), "one start, one end, both messages counted");
+    r.tx.send(play_ms(100)).unwrap();
+    assert_eq!(r.events.recv().await, Some(PeerMsg::Playback { started: true, chunk: Some(3) }), "after silence a new playback");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_flush_drops_the_queue_stops_the_player_and_reports_no_end() {
+    let mut r = rig();
+    r.tx.send(play_ms(2000)).unwrap();
+    assert_eq!(r.events.recv().await, Some(PeerMsg::Playback { started: true, chunk: Some(1) }));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    r.tx.send(Cmd::Flush).unwrap();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(r.log.flushes.load(Ordering::SeqCst), 1);
+    assert_eq!(r.log.writes.lock().unwrap().len(), 2, "what was queued is not written after the flush");
+    assert!(r.events.try_recv().is_err(), "an interrupted answer reports no end");
+    assert!(!r.speaking.at(Instant::now(), Duration::ZERO));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_player_ends_and_closes_its_sink_when_its_channel_closes() {
+    let r = rig();
+    drop(r.tx);
+    r.task.await.unwrap();
+    assert!(r.log.closed.load(Ordering::SeqCst));
+    let mut faults = r.faults;
+    assert!(faults.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn the_programs_io_opens_a_source_and_a_sink_for_the_targets() {
+    use super::{AudioIo, Targets};
+    let d = bin("exit 0");
+    let io = super::pw::PwIo { programs: programs(d.path()) };
+    let (mut source, mut sink) = io.open(&Targets { mic: "mic.1".into(), speaker: "spk.2".into() }).await.unwrap();
+    assert_eq!(source.next().await.unwrap().len(), FRAME_SAMPLES);
+    assert_eq!(read(d.path().join("record.args")).lines().map(String::from).collect::<Vec<_>>(), audio::capture_args(Backend::PipeWire, "mic.1"));
+    sink.write(&[1, 2], 16_000).await.unwrap();
+    until("the player started", || d.path().join("play.args").exists()).await;
+    assert_eq!(read(d.path().join("play.args")).lines().map(String::from).collect::<Vec<_>>(), audio::play_args(Backend::PipeWire, 16_000, "spk.2"));
+    source.close().await;
+    sink.close().await;
+}
+
+#[tokio::test]
+async fn the_fake_io_hands_out_its_ends_once() {
+    use super::fake::FakeIo;
+    use super::{AudioIo, Targets};
+    let (io, mic, log) = FakeIo::new();
+    let (mut source, mut sink) = io.open(&Targets::default()).await.unwrap();
+    mic.send(vec![1; FRAME_SAMPLES]).unwrap();
+    assert_eq!(source.next().await.unwrap().len(), FRAME_SAMPLES);
+    sink.write(&[3], 24_000).await.unwrap();
+    assert_eq!(log.writes.lock().unwrap().len(), 1);
+    assert!(io.open(&Targets::default()).await.is_err());
+    source.close().await;
+    assert!(source.next().await.is_err());
+}
