@@ -305,6 +305,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}/checks/approve", post(crate::runs::checks::approve))
         .route("/runs/{id}/pushes/{task}", post(crate::runs::push::post))
         .route("/runs/{id}/pulls/{task}", post(crate::runs::push::post_pull))
+        .route("/runs/{id}/pushes/{task}/reopen", post(crate::runs::push::post_reopen))
         .route("/compare", get(crate::runs::compare::get_list).post(crate::runs::compare::post))
         .route("/compare/estimate", post(crate::runs::compare::post_estimate))
         .route("/compare/{id}", get(crate::runs::compare::get_one).delete(crate::runs::compare::delete))

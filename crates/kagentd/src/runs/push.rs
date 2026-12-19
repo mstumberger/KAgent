@@ -39,6 +39,12 @@ pub async fn post_pull(State(st): State<Arc<AppState>>, Path((id, task)): Path<(
     Ok(super::http::redacted(&st, StatusCode::OK, super::http::run_json(&run)))
 }
 
+/// The owner reopens a failed push card older than a day (section 30.8): it guards KAgent's window again and its Push is live.
+pub async fn post_reopen(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>) -> ApiResult<Response> {
+    let run = st.runs.engine.reopen_push(&id, &task)?;
+    Ok(super::http::redacted(&st, StatusCode::OK, super::http::run_json(&run)))
+}
+
 pub async fn post(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = answer(&st.runs.engine, &id, &task, &body).await?;
     Ok(super::http::redacted(&st, StatusCode::OK, super::http::run_json(&run)))

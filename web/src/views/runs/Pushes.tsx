@@ -2,7 +2,7 @@
 // those values. Commit subjects are shown as text.
 import { useState } from "react";
 import { errorMessage, runsApi, type Run } from "./api";
-import { pushApi, type PullEntry, type PushEntry } from "./pushApi";
+import { pushApi, stale, type PullEntry, type PushEntry } from "./pushApi";
 
 const short = (sha?: string) => (sha ?? "").slice(0, 8);
 const WORDS: Record<PushEntry["state"], string> = { asking: "asks you", pushed: "pushed", denied: "not pushed: you said no", failed: "not pushed", refused: "refused" };
@@ -43,6 +43,11 @@ function Pull({ p, busy, onAnswer }: { p: PullEntry; busy: boolean; onAnswer: (a
 function Card({ run, e, onError, onChanged }: { run: Run; e: PushEntry; onError: (m: string) => void; onChanged: (r: Run) => void }) {
   const [busy, setBusy] = useState(false);
   const f = e.facts;
+  const old = stale(e);
+  const reopen = () => {
+    setBusy(true);
+    pushApi.reopen(run.id, e.task).then((r) => { onError(""); onChanged(r); }, (err) => onError(errorMessage(err))).finally(() => setBusy(false));
+  };
   const answer = (approve: boolean, pull = false) => {
     setBusy(true);
     (pull ? pushApi.answerPull(run.id, e.task, e.pullRequest?.fingerprint ?? "", approve) : pushApi.answer(run.id, e.task, e.fingerprint, approve)).then(
@@ -68,6 +73,7 @@ function Card({ run, e, onError, onChanged }: { run: Run; e: PushEntry; onError:
           <div className="rn-stack-line">
             {e.state === "pushed" ? "Pushed" : "Push"} <code>{short(f.sha)}</code> to <code className="rn-push-branch">{f.branch}</code> on <span className="rn-push-remote">{f.remote}</span> (<code className="rn-push-url" title={`${f.host}/${f.path.replace(/^\/+/, "")}`}>{cut(`${f.host}/${f.path.replace(/^\/+/, "")}`, 120)}</code>)
           </div>
+          {e.addressNote && <div className={`rn-push-note${e.addressNote.startsWith("the address differs") ? " rn-push-note-warn" : ""}`}>{e.addressNote}</div>}
           <div className="rn-none rn-push-replaces">{f.previous ? <>Replaces <code>{short(f.previous)}</code> with <code>{short(f.sha)}</code> (KAgent pushed the first one)</> : "A new branch on the remote"}: {f.commitCount} commit{f.commitCount === 1 ? "" : "s"}, {f.files} file{f.files === 1 ? "" : "s"} changed</div>
           {f.commits.length > 0 && (
             <ul className="rn-stack-commits" aria-label={`Commits to push for ${e.task}`}>
@@ -81,7 +87,9 @@ function Card({ run, e, onError, onChanged }: { run: Run; e: PushEntry; onError:
       {e.pullRequest && <Pull p={e.pullRequest} busy={busy} onAnswer={(approve) => answer(approve, true)} />}
       {(e.state === "asking" || e.state === "failed") && f && (
         <div className="row">
-          <button className="primary" disabled={busy} onClick={() => answer(true)}>Push</button>
+          {/* A failed card older than a day no longer guards KAgent's window, so its Push waits until it is reopened. */}
+          {old && <button onClick={reopen} disabled={busy}>Reopen</button>}
+          <button className="primary" disabled={busy || old} title={old ? "This failed push is older than a day: reopen it first" : undefined} onClick={() => answer(true)}>Push</button>
           <button disabled={busy} onClick={() => answer(false)}>Don't push</button>
         </div>
       )}

@@ -42,6 +42,8 @@ pub struct PushAddress {
     pub remote: String,
     /// The URL as `remote get-url --push` printed it then; checked (https or ssh, no credentials).
     pub url: String,
+    /// A short hash of `url`, for the fingerprint and the book of last addresses. It adds no integrity: the URL is kept beside it, in the
+    /// same record, and is what is compared.
     pub url_hash: String,
 }
 

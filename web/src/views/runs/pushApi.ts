@@ -38,11 +38,24 @@ export interface PushEntry {
   pushed?: string;
   pushedAt?: string;
   pullRequest?: PullEntry;
+  /** When the push failed or the owner reopened the failed card. */
+  failedAt?: string;
+  /** "first push to this address", "the address differs from the last push of this project", or none (the same). */
+  addressNote?: string;
+}
+
+/** How long a failed card guards KAgent's window and keeps Push live (the daemon's FAILED_GUARD_HOURS). */
+export const FAILED_GUARD_MS = 24 * 3600 * 1000;
+
+/** A failed card too old to push without being reopened (no time recorded: old), as the daemon decides it. */
+export function stale(e: PushEntry, now = Date.now()): boolean {
+  return e.state === "failed" && (!e.failedAt || now - Date.parse(e.failedAt) > FAILED_GUARD_MS);
 }
 
 const enc = encodeURIComponent;
 
 export const pushApi = {
   answer: (id: string, task: string, fingerprint: string, approve: boolean) => api.post<Run>(`/api/runs/${enc(id)}/pushes/${enc(task)}`, { fingerprint, approve }),
+  reopen: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/pushes/${enc(task)}/reopen`, {}),
   answerPull: (id: string, task: string, fingerprint: string, approve: boolean) => api.post<Run>(`/api/runs/${enc(id)}/pulls/${enc(task)}`, { fingerprint, approve }),
 };

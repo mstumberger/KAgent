@@ -47,6 +47,27 @@ pub struct PushEntry {
     /// The pull request step's card for this branch (section 30.9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<super::forge::PullEntry>,
+    /// When the push failed, or the owner reopened the failed card: a failed card older than `FAILED_GUARD_HOURS` stops guarding
+    /// KAgent's window and its Push waits until he reopens it (section 30.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_at: Option<DateTime<Utc>>,
+    /// What the card says about the address against the last push of this project: "first push to this address" or "the address differs
+    /// from the last push of this project"; empty when it is the same (section 30.6).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub address_note: String,
+}
+
+/// How long a failed card guards KAgent's window and keeps its Push live.
+pub const FAILED_GUARD_HOURS: i64 = 24;
+
+/// Whether a failed card is too old to guard the window or push without being reopened (no time recorded: old).
+pub fn stale(e: &PushEntry, now: DateTime<Utc>) -> bool {
+    e.state == PushState::Failed && e.failed_at.is_none_or(|t| now - t > chrono::Duration::hours(FAILED_GUARD_HOURS))
+}
+
+/// Whether the card waits for the owner's click (and so guards KAgent's window): asking, or failed and not stale.
+pub fn waits(e: &PushEntry, now: DateTime<Utc>) -> bool {
+    e.facts.is_some() && (e.state == PushState::Asking || (e.state == PushState::Failed && !stale(e, now)))
 }
 
 /// An audit line to write: its kind and data (never a URL, a credential or the remote's words).
@@ -101,7 +122,7 @@ fn audit(run: &Run, e: &PushEntry, what: &str, code: Code) -> Value {
 
 /// A fresh card for `task` (its facts and fingerprint), or the refusal.
 fn ask(run: &Run, task: &Task, n: u32, pushed: Option<String>, policy: &PushPolicy, seam: Option<&Seam>) -> PushEntry {
-    let mut e = PushEntry { task: task.id.clone(), n, state: PushState::Refused, facts: None, fingerprint: String::new(), reason: String::new(), pushed: pushed.clone(), pushed_at: None, pull_request: None };
+    let mut e = PushEntry { task: task.id.clone(), n, state: PushState::Refused, facts: None, fingerprint: String::new(), reason: String::new(), pushed: pushed.clone(), pushed_at: None, pull_request: None, failed_at: None, address_note: String::new() };
     if !policy.enabled {
         e.reason = "pushing is off (workflows.push.enabled)".into();
         return e;
@@ -158,6 +179,9 @@ pub fn answer(run: &Run, task_id: &str, approved: &str, approve: bool, policy: &
     if matches!(entry.state, PushState::Pushed | PushState::Denied) {
         return Err(format!("the push of task {task_id} is {}: nothing to answer", if entry.state == PushState::Pushed { "done" } else { "denied" }));
     }
+    if approve && stale(&entry, Utc::now()) {
+        return Err(format!("the failed push of task {task_id} is older than {FAILED_GUARD_HOURS} hours: reopen its card on the run's page first"));
+    }
     let mut e = entry.clone();
     if !approve {
         e.state = PushState::Denied;
@@ -188,6 +212,7 @@ pub fn answer(run: &Run, task_id: &str, approved: &str, approve: bool, policy: &
         }
         Err(NotPushed::Error(why)) => {
             e.state = PushState::Failed;
+            e.failed_at = Some(Utc::now());
             e.reason = why;
             lines.push((AuditKind::Change, audit(run, &e, "failed", Code::Error)));
             Ok((Answer::Done(e), lines))
@@ -202,6 +227,7 @@ pub fn answer(run: &Run, task_id: &str, approved: &str, approve: bool, policy: &
                 lines.push((AuditKind::Change, audit(run, &e, "done", Code::None)));
             } else {
                 e.state = PushState::Failed;
+                e.failed_at = Some(Utc::now());
                 e.reason = refused_words(&out);
                 let code = if out.summary.contains("stale info") { Code::Stale } else { Code::Rejected };
                 lines.push((AuditKind::Change, audit(run, &e, "failed", code)));

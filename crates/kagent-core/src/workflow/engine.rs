@@ -410,7 +410,17 @@ impl Engine {
             let p = project.clone();
             tokio::task::spawn_blocking(move || super::worktree::inspect(&p)).await.map_err(|e| EngineError::Failed(e.to_string()))?.map_err(|e| EngineError::Invalid(format!("isolation: worktree: {e}")))?;
         }
-        // The push address, recorded now, before any worker runs (section 30.6): every push of the run goes there, or nowhere.
+        // Check commands not approved for this project: the owner is shown them, or an unattended start is refused (section 16.3).
+        let pending = self.pending_checks(&def, &project, attended)?;
+        // From here to the run's insertion no push is answered and no other start passes (section 30.6): an approval's check that no other
+        // run of the project is active holds until its push ended.
+        let _starts = self.push_lock.lock().await;
+        // The push address, recorded now, before any worker runs (section 30.6): every push of the run goes there, or nowhere. Never while
+        // another run of the project is active: its worker could have pointed the remote elsewhere a moment ago.
+        let pushes = def.doing(super::definition::Do::Push).is_some() || def.doing(super::definition::Do::PullRequest).is_some();
+        if pushes && self.list(Some(&project)).iter().any(|r| r.state.is_active()) {
+            return Err(EngineError::Conflict("another run is working in this project: a run with a push step starts when it ended".into()));
+        }
         let push_address = match def.doing(super::definition::Do::Push) {
             Some(_) => {
                 let (p, remote) = (project.clone(), super::push_def::remote_of(&def).unwrap_or_else(|| "origin".into()));
@@ -419,8 +429,6 @@ impl Engine {
             }
             None => None,
         };
-        // Check commands not approved for this project: the owner is shown them, or an unattended start is refused (section 16.3).
-        let pending = self.pending_checks(&def, &project, attended)?;
         let max = self.config().max_runs;
         if self.list(None).iter().filter(|r| r.state.is_active()).count() >= max {
             return Err(EngineError::Conflict(format!("{max} runs are active already (workflows.maxRuns): wait for one to end, or stop one")));

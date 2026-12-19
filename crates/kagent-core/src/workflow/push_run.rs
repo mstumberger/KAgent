@@ -31,13 +31,17 @@ impl Engine {
     /// The cards that wait for the owner's click, as the own-window guard's ids (`push:<run>:<task>`, `pull:<run>:<task>`): while one is
     /// there, an input of a model whose window cannot be placed is refused (section 30.8, `platform/own_window.rs`). Read from the runs'
     /// state at each check, so an answer, a restart or a deleted run needs no timer.
+    /// A `failed` push card guards for `FAILED_GUARD_HOURS`, then its Push waits until the owner reopens it (the guard and the live button
+    /// always go together). A pull request card guards while it waits (no forge is built, so a failed one does not occur outside tests).
     pub fn waiting_cards(&self) -> Vec<String> {
-        let waits = |s: PushState| matches!(s, PushState::Asking | PushState::Failed);
         let pull_waits = |s: super::forge::PullState| matches!(s, super::forge::PullState::Asking | super::forge::PullState::Failed);
+        let now = chrono::Utc::now();
+        let cells: Vec<_> = self.cells.lock().unwrap().values().cloned().collect();
         let mut out = Vec::new();
-        for run in self.list(None) {
+        for cell in cells {
+            let run = cell.run.lock().unwrap();
             for e in &run.pushes {
-                if waits(e.state) && e.facts.is_some() {
+                if push_step::waits(e, now) {
                     out.push(format!("push:{}:{}", run.id, e.task));
                 }
                 if e.pull_request.as_ref().is_some_and(|p| pull_waits(p.state)) {
@@ -46,6 +50,31 @@ impl Engine {
             }
         }
         out
+    }
+
+    /// The owner reopens a failed push card that is older than a day: it guards KAgent's window again and its Push is live
+    /// (`POST /api/runs/:id/pushes/:task/reopen`, the owner's route only).
+    pub fn reopen_push(&self, id: &str, task: &str) -> Result<Run, EngineError> {
+        self.get(id).ok_or_else(|| EngineError::NotFound(format!("no run '{id}'")))?;
+        let done = self.modify(id, |r| match r.pushes.iter_mut().find(|e| e.task == task) {
+            Some(e) if e.state == PushState::Failed => {
+                e.failed_at = Some(chrono::Utc::now());
+                true
+            }
+            _ => false,
+        })?;
+        if !done {
+            return Err(EngineError::Conflict(format!("task {task} has no failed push to reopen")));
+        }
+        self.get(id).ok_or_else(|| EngineError::NotFound(format!("no run '{id}'")))
+    }
+
+    /// The card's note about the address (section 30.6), from the book of the last pushed addresses.
+    fn note_address(&self, run: &Run, e: &mut push_step::PushEntry) {
+        e.address_note = match &e.facts {
+            Some(f) => super::push_book::PushBook::beside(self.store.dir()).note(&run.project, &f.url_hash).to_string(),
+            None => String::new(),
+        };
     }
 
     /// The cards of a run that ended `done` with a push step (section 30.8). Nothing is pushed here.
@@ -58,6 +87,10 @@ impl Engine {
         let snapshot = run.clone();
         let Ok((entries, lines)) = tokio::task::spawn_blocking(move || push_step::prepare(&snapshot, &policy, None)).await else { return };
         self.write_audit(&run, lines);
+        let mut entries = entries;
+        for e in entries.iter_mut() {
+            self.note_address(&run, e);
+        }
         let _ = self.modify(id, |r| r.pushes = entries.clone());
         for e in &entries {
             self.announce_push(&run, e);
@@ -84,6 +117,13 @@ impl Engine {
             Answer::Done(e) => (e, None),
             Answer::Again(e, why) => (e, Some(why)),
         };
+        self.note_address(&run, &mut entry);
+        if entry.state == PushState::Pushed {
+            if let Some(f) = &entry.facts {
+                let last = super::push_book::Last { url_hash: f.url_hash.clone(), host: f.host.clone(), path: f.path.clone() };
+                super::push_book::PushBook::beside(self.store.dir()).pushed(&run.project, last);
+            }
+        }
         // After a push, the pull request step's card (section 30.9), unless one is open already for this branch.
         let open = entry.pull_request.as_ref().is_some_and(|p| p.state == super::forge::PullState::Opened);
         if entry.state == PushState::Pushed && !open && run.definition.doing(super::definition::Do::PullRequest).is_some() {

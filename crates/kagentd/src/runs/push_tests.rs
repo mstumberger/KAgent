@@ -57,7 +57,7 @@ fn waiting(project: &str) -> kagent_core::workflow::Run {
     t.rounds.push(r);
     let mut run = sample(project, RunState::Done, vec![t]);
     run.definition = kagent_core::workflow::Definition::parse(PUSHES, "ship", &|_, _| true).unwrap();
-    run.pushes = vec![PushEntry { task: "T1".into(), n: 1, state: PushState::Asking, facts: None, fingerprint: "f".repeat(64), reason: String::new(), pushed: None, pushed_at: None, pull_request: None }];
+    run.pushes = vec![PushEntry { task: "T1".into(), n: 1, state: PushState::Asking, facts: None, fingerprint: "f".repeat(64), reason: String::new(), pushed: None, pushed_at: None, pull_request: None, failed_at: None, address_note: String::new() }];
     run
 }
 
@@ -135,4 +135,78 @@ async fn a_waiting_push_card_guards_kagents_window_until_it_is_answered() {
     assert_eq!(after.pushes[0].state, PushState::Denied);
     assert!(!standing().iter().any(|s| s.contains("run_beef0006")), "{:?}", standing());
     drop(runs);
+}
+
+/// A project with a commit and the remote `origin` at an https address (never contacted: the start only reads the config).
+fn project_with_remote() -> (tempfile::TempDir, String) {
+    let d = tempfile::tempdir().unwrap();
+    let p = std::fs::canonicalize(d.path()).unwrap();
+    let git = |args: &[&str]| {
+        let o = std::process::Command::new("git").arg("-C").arg(&p).args(["-c", "user.name=Owner", "-c", "user.email=o@example.test"]).args(args).output().unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    };
+    git(&["init", "-q"]);
+    std::fs::write(p.join("a.txt"), "a\n").unwrap();
+    git(&["add", "a.txt"]);
+    git(&["commit", "-q", "-m", "first"]);
+    git(&["remote", "add", "origin", "https://example.invalid/o/r.git"]);
+    (d, p.to_string_lossy().to_string())
+}
+
+/// Second security review 1: a run with a push step records its address at the start, so it never starts while another run of the
+/// project is active (that run's worker could have pointed the remote elsewhere just before).
+#[tokio::test]
+async fn a_run_with_a_push_step_does_not_start_beside_another_run_of_the_project() {
+    let (_keep, project) = project_with_remote();
+    let mut other = sample(&project, RunState::AwaitingApproval, vec![]);
+    other.id = "run_beef0007".into();
+    let (runs, dir) = rig_seeded(Arc::new(NoModel), &[other]).await;
+    std::fs::create_dir_all(dir.path().join("workflows")).unwrap();
+    std::fs::write(dir.path().join("workflows/ship.yaml"), PUSHES).unwrap();
+    runs.set_push(PushPolicy { enabled: true, ..Default::default() });
+    let (s, m) = status(http::start(&runs.engine, &json!({"workflow": "ship", "project": project, "goal": "g"}), true).await);
+    assert_eq!((s, m.as_str()), (StatusCode::CONFLICT, "another run is working in this project: a run with a push step starts when it ended"));
+    assert_eq!(runs.engine.list(Some(&project)).len(), 1, "nothing started");
+}
+
+fn with_facts(mut run: kagent_core::workflow::Run, id: &str) -> kagent_core::workflow::Run {
+    run.id = id.into();
+    run.pushes[0].facts = Some(kagent_core::workflow::push::Facts { remote: "origin".into(), host: "github.com".into(), path: "o/r.git".into(), branch: format!("kagent/{id}/t1"), sha: "1".repeat(40), previous: None, commits: vec![], commit_count: 1, files: 1, url_hash: "h".into() });
+    run
+}
+
+/// Second security review 2: a failed card older than a day stops guarding KAgent's window, and its Push is refused until the owner
+/// reopens it; reopened, it guards again. The guard and a live Push always go together.
+#[tokio::test]
+async fn an_old_failed_card_stops_guarding_and_pushes_only_after_it_is_reopened() {
+    use kagent_core::platform::own_window::standing;
+    let dir = tempfile::tempdir().unwrap();
+    let mut run = with_facts(waiting(&dir.path().to_string_lossy()), "run_beef0008");
+    run.pushes[0].state = PushState::Failed;
+    run.pushes[0].failed_at = Some(chrono::Utc::now() - chrono::Duration::hours(25));
+    let (runs, _d) = rig_seeded(Arc::new(NoModel), &[run]).await;
+    runs.set_push(PushPolicy { enabled: true, ..Default::default() });
+    let id = "push:run_beef0008:T1".to_string();
+    assert!(!standing().contains(&id), "an old failed card does not guard");
+    let (s, m) = status(push::answer(&runs.engine, "run_beef0008", "T1", &json!({"fingerprint": "f".repeat(64), "approve": true})).await);
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(m.contains("older than 24 hours: reopen its card"), "{m}");
+    let reopened = runs.engine.reopen_push("run_beef0008", "T1").unwrap();
+    assert!(reopened.pushes[0].failed_at.unwrap() > chrono::Utc::now() - chrono::Duration::minutes(1));
+    assert!(standing().contains(&id), "reopened, it guards again");
+    // A card that is no longer failed has nothing to reopen.
+    let denied = push::answer(&runs.engine, "run_beef0008", "T1", &json!({"fingerprint": "", "approve": false})).await.unwrap();
+    assert_eq!(denied.pushes[0].state, PushState::Denied);
+    assert!(runs.engine.reopen_push("run_beef0008", "T1").is_err(), "denied: nothing to reopen");
+    assert!(!standing().contains(&id));
+}
+
+/// Second security review 1, hardening: the card says when the address is new to the project.
+#[tokio::test]
+async fn the_card_says_a_first_push_to_an_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = with_facts(waiting(&dir.path().to_string_lossy()), "run_beef0009");
+    let (runs, _d) = rig_seeded(Arc::new(NoModel), &[run]).await;
+    let after = push::answer(&runs.engine, "run_beef0009", "T1", &json!({"fingerprint": "", "approve": false})).await.unwrap();
+    assert_eq!(after.pushes[0].address_note, "first push to this address");
 }

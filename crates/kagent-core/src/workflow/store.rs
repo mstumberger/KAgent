@@ -10,6 +10,11 @@ pub struct RunStore {
 }
 
 impl RunStore {
+    /// The folder of the runs (`<data>/runs`).
+    pub fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self { dir: dir.into() }
     }

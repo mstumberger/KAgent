@@ -286,5 +286,7 @@
 .rn-push-pushed { color: var(--ok); }
 .rn-push-failed, .rn-push-refused { color: var(--bad); }
 .rn-push-url { white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+.rn-push-note { margin: 4px 0; font-size: 12px; }
+.rn-push-note-warn { color: var(--warn); font-weight: 600; }
 .rn-pull-title { font-weight: 600; margin-top: 4px; }
 .rn-pull-body { max-width: 100%; box-sizing: border-box; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; padding: 6px 8px; border: 1px solid var(--rim); border-radius: 6px; font-size: 12px; }

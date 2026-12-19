@@ -27,7 +27,7 @@ fn run(title: &str) -> Run {
         r.tasks.push(t);
         r.stack.push(StackEntry { order: n, task: format!("T{n}"), title: String::new(), state: "done".into(), branch: String::new(), base_branch: String::new(), base_sha: String::new(), base_kind: String::new(), commits: vec![], commit_count: 0, worktree: String::new(), worktree_state: String::new(), verified: "cargo test\u{1b}[31m".into(), not_verified: String::new(), also_depends: vec![], engine_checks: None });
         let facts = Facts { remote: "origin".into(), host: "github.com".into(), path: "o/r.git".into(), branch: format!("ship/{RUN}/t{n}"), sha: SHA.into(), previous: None, commits: vec![CommitLine { sha: SHA.into(), subject: "KAgent: round 1".into() }], commit_count: 1, files: 2, url_hash: "h".into() };
-        r.pushes.push(PushEntry { task: format!("T{n}"), n, state: PushState::Pushed, facts: Some(facts), fingerprint: "f".into(), reason: String::new(), pushed: Some(SHA.into()), pushed_at: None, pull_request: None });
+        r.pushes.push(PushEntry { task: format!("T{n}"), n, state: PushState::Pushed, facts: Some(facts), fingerprint: "f".into(), reason: String::new(), pushed: Some(SHA.into()), pushed_at: None, pull_request: None, failed_at: None, address_note: String::new() });
     }
     r
 }
