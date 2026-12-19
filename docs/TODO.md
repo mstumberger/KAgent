@@ -64,7 +64,9 @@ first three are done first.
   Telegram; the fourth call keyed on the exact call and output; daemon words marked in tool results; `ui voice_start` asks every
   time, only where the owner is (`voice-control.md` section 4.1). Built after security review 2: daemon notes carry a mark per
   conversation and imitations are flagged in front, data never rewritten (`agent-loop.md` I.6, `context.md` 4.10); literal text fed
-  to a shell, typed pieces, more wrappers and upgrades; no card for a project's own environment, `run`, shallow listings.
+  to a shell, typed pieces, more wrappers and upgrades; no card for a project's own environment, `run`, shallow listings. Built after
+  security review 3: the environment is the conversation's project's; built text, `$'...'` and input redirects ask; typed pieces kept
+  until Enter; only the owner's words marked; the mark never leaves the conversation.
   Not verified: a real weak model (nemotron over NVIDIA) on the same task; a card for an install on the real page; the parse is a
   guard, not a sandbox (`eval`, a variable as the program, or a script that installs are not seen).
 - [ ] D4 Interface elements with positions (a measurement first): how many buttons and fields of the owner's programs the accessibility tree names; decided after the numbers.

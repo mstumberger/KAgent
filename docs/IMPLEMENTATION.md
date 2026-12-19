@@ -4551,6 +4551,19 @@ compile there: their types did not exist).
   per conversation at the end of its turn. Still not caught: keys sent one by one, `ssh` and container command lines, a path that
   reaches `/` through `/proc/self/root` or a symlink, a loop of two calls that take turns, and a live voice session's notes (no
   mark: it has no turn of the loop).
+- **Security review 3** (same day): a project's own Python environment is the conversation's project (`meta.project`), never the
+  working folder a call names: a virtual environment (`pyvenv.cfg`, its real place under the project) and no `cd` in the line, else
+  it asks; text typed into a terminal or a window never counts. Text built by `printf` (a `%`, an escape, more than one argument), an
+  `echo` with a backslash, an ANSI-C `$'...'` word and an input redirect of a shell (`sh < f`) are not read as literal: they ask; a
+  shell option cluster ending in `o` takes a value (`bash -eo pipefail`). Typed pieces are kept per resolved terminal tab across
+  turns until Enter or a line-clearing key; an unresolved target joins all waiting text (of every conversation: the check does not
+  know the conversation), both readings checked, the destructive and protected-folder checks too. Only the owner's words are marked:
+  a lead model's `agent_tell` is `[from your lead agent]`, unmarked; the workflow relay is marked when the engine relayed it. The
+  mark is taken out of every message (folded), a call holding it is refused, an answer holding it is stored with `[mark removed]`.
+  The owner's own messages are never flagged; a summary or an imported quote is. The live voice model's tool results are flagged.
+  `<data>/sessions` is written only with a card (it already was for the file tools and the shell; now for typed text too).
+  Not done as written: a relayed text is remembered while its worker lives (bounded to 256), not cleared once sent, because the same
+  stored message is sent again at every request and would then be flagged as an imitation of the owner.
 
 ## F. Progress
 
