@@ -6,7 +6,7 @@ use std::sync::Arc;
 use kagent_core::session::artifacts::{ArtifactKind, JobFile, MadeBy};
 use kagent_providers::jobs::{JobError, JobKind, JobRequest, MediaJobs, Poll, Submitted};
 
-use super::{kind_of, sink_of};
+use super::{drop_files, kind_of, sink_of};
 use crate::media::Media;
 use crate::usage::media_jobs::{JobRow, JobSet, OPEN};
 use crate::usage::media_spend::SpendMeta;
@@ -64,6 +64,9 @@ impl Media {
                 }
             } else if row.state == "running" && now >= row.deadline_at {
                 self.time_out(&row).await;
+            } else if row.state == "downloading" && now >= row.deadline_at {
+                // A paid result that does not come in time stays retryable (review 2, SH2).
+                self.end(&row, "downloading", "paid_not_stored", Some(format!("the result could not be fetched within {} min", super::DOWNLOAD_DEADLINE_MIN)), true).await;
             } else if now >= row.next_poll_at && !row.remote_id.is_empty() {
                 let adapter = match self.job_adapter(&row.provider) {
                     Ok(a) => a,
@@ -86,11 +89,19 @@ impl Media {
             return;
         }
         let word = self.provider_word(&row.provider);
+        let tries = super::MAX_DOWNLOAD_TRIES;
         match polled {
-            Ok(Poll::Running) => self.usage.counters.job_poll_later(&row.id, self.now_ms() + backoff_ms(row.polls + 1), row.polls + 1, row.attempts),
+            // A result already paid for that the provider says is not ready counts like a failed fetch (review 2, SH2).
+            Ok(Poll::Running) if row.state == "downloading" && row.attempts + 1 >= tries => {
+                self.end(row, "downloading", "paid_not_stored", Some(format!("the result was not ready after {tries} polls")), true).await;
+            }
+            Ok(Poll::Running) if row.state == "downloading" => self.usage.counters.job_poll_later(&row.id, self.now_ms() + backoff_ms(row.polls + 1), row.polls + 1, row.attempts + 1),
+            // Running: the count of transient errors in a row starts again.
+            Ok(Poll::Running) => self.usage.counters.job_poll_later(&row.id, self.now_ms() + backoff_ms(row.polls + 1), row.polls + 1, 0),
             Ok(Poll::Done { file, .. }) => {
-                // Only one of a cancel and a finished poll wins; the loser leaves nothing behind.
-                if row.state == "running" && !self.usage.counters.job_move(&row.id, "running", "downloading", &JobSet { attempts: Some(0), ..Default::default() }, self.now_ms()) {
+                // Only one of a cancel and a finished poll wins; the loser leaves nothing behind. The download gets its own deadline.
+                let set = JobSet { attempts: Some(0), deadline_at: Some(self.now_ms() + super::DOWNLOAD_DEADLINE_MIN * 60_000), ..Default::default() };
+                if row.state == "running" && !self.usage.counters.job_move(&row.id, "running", "downloading", &set, self.now_ms()) {
                     sink_of(self, row).clear();
                     return;
                 }
@@ -111,9 +122,14 @@ impl Media {
             Err(JobError::TooLarge(cap)) => {
                 self.end(row, &row.state, "paid_not_stored", Some(format!("the result is larger than {} MB", cap / 1024 / 1024)), true).await;
             }
-            Err(e) if e.transient() && row.state == "downloading" && row.attempts + 1 >= super::MAX_DOWNLOAD_TRIES => {
-                // A paid result that cannot be fetched is not tried for ever (review S1): the owner can retry it on its card.
-                self.end(row, "downloading", "paid_not_stored", Some(format!("the result could not be fetched after {} tries ({})", super::MAX_DOWNLOAD_TRIES, e.plain(&word))), true).await;
+            Err(JobError::Storage(why)) => {
+                // The answer came and this machine could not keep it: never the provider's failure, never deleted there (review 2, SH2).
+                self.end(row, &row.state, "paid_not_stored", Some(format!("the result could not be kept on this machine ({why})")), true).await;
+            }
+            Err(e) if e.transient() && (row.state == "downloading" || matches!(e, JobError::Cut(_))) && row.attempts + 1 >= tries => {
+                // A paid result that cannot be fetched is not tried for ever (review S1; a cut answer of a running job too, review 2): the
+                // owner can retry it on its card.
+                self.end(row, &row.state, "paid_not_stored", Some(format!("the result could not be fetched after {tries} tries ({})", e.plain(&word))), true).await;
             }
             Err(e) if e.transient() => self.usage.counters.job_poll_later(&row.id, self.now_ms() + backoff_ms(row.polls + 1), row.polls + 1, row.attempts + 1),
             Err(e) => {
@@ -131,9 +147,9 @@ impl Media {
             JobKind::Music => (ArtifactKind::Audio, None, None),
         };
         let job = JobFile { expect, made_by: MadeBy { provider: row.provider.clone(), model: row.model.clone() }, prompt: Some(row.prompt.clone()), seconds, aspect };
-        // A conversation deleted meanwhile (its rows gone) gets no file back (review S2).
+        // A conversation deleted meanwhile (its rows gone) gets no file back (review S2), and no folder (review 2).
         if self.usage.counters.job(&row.id).is_none_or(|r| r.state != "downloading") {
-            sink_of(self, row).clear();
+            drop_files(self, row);
             return;
         }
         match self.sessions.put_artifact_file(&row.session, file, job).await {
@@ -148,9 +164,24 @@ impl Media {
         }
     }
 
+    /// The deadline: one last poll first (review 2, SH2), so a job that finished in the last wait is kept; only a job still running, or a
+    /// poll that fails, ends `timed_out` (cancelled and deleted at the provider by the end).
     async fn time_out(self: &Arc<Self>, row: &JobRow) {
         let minutes = (row.deadline_at - row.created_at) / 60_000;
-        // Cancelled and deleted at the provider by the end.
+        let last = match self.job_adapter(&row.provider) {
+            Ok(adapter) if !row.remote_id.is_empty() => Some(adapter.poll(&row.remote_id, kind_of(row), &sink_of(self, row)).await),
+            _ => None,
+        };
+        match last {
+            Some(Ok(Poll::Running)) | None => self.timed_out(row, minutes).await,
+            // A result that came and could not be kept stays retryable, as on any poll.
+            Some(Err(e)) if !matches!(e, JobError::Storage(_)) => self.timed_out(row, minutes).await,
+            Some(polled) => self.handle_poll(row, polled).await,
+        }
+    }
+
+    async fn timed_out(self: &Arc<Self>, row: &JobRow, minutes: i64) {
+        sink_of(self, row).clear();
         self.end(row, "running", "timed_out", Some(format!("not finished after {minutes} min; cancelled at the provider")), true).await;
     }
 

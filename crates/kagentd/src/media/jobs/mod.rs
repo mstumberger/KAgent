@@ -61,7 +61,15 @@ pub fn sink_of(media: &Media, row: &JobRow) -> Sink {
         JobKind::Video => (kagent_core::session::artifacts::MAX_VIDEO_BYTES as u64, 140 * 1024 * 1024),
         JobKind::Music => (kagent_core::session::artifacts::MAX_AUDIO_BYTES as u64, 34 * 1024 * 1024),
     };
-    Sink { dir: media.sessions.artifacts_dir(&row.session), stem: row.id.clone(), max_decoded, max_body }
+    Sink { dir: media.sessions.artifacts_dir(&row.session), stem: row.id.clone(), max_decoded, max_body, gate: Some(media.downloads.clone()) }
+}
+
+/// Removes a job's download, and its conversation's artifacts folder when that is left empty (a result that came back for a conversation
+/// deleted meanwhile leaves no folder behind; review 2). `remove_dir` takes only an empty folder.
+pub fn drop_files(media: &Media, row: &JobRow) {
+    let sink = sink_of(media, row);
+    sink.clear();
+    let _ = std::fs::remove_dir(&sink.dir);
 }
 
 /// `mj_` and 8 hex.
@@ -267,7 +275,7 @@ impl Media {
                     }
                 } else {
                     // Cancelled or deleted while it was being sent (review 2, SH1): the result is not kept, and the provider forgets it.
-                    sink_of(self, row).clear();
+                    drop_files(self, row);
                     if let Some(id) = remote_id {
                         let _ = adapter.cancel(&id).await;
                         let _ = adapter.delete(&id).await;

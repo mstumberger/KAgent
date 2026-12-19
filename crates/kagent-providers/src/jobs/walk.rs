@@ -31,6 +31,10 @@ struct Ctx<'a> {
     used: Cell<u64>,
     pieces: RefCell<Vec<(PathBuf, u64)>>,
     err: RefCell<Option<JobError>>,
+    /// How deep the walk is in objects (1: the answer's own keys).
+    depth: Cell<usize>,
+    /// The answer's top-level `id`, as soon as it was read.
+    id: RefCell<Option<String>>,
 }
 
 impl Ctx<'_> {
@@ -38,13 +42,13 @@ impl Ctx<'_> {
     fn decode(&self, b64: &str) -> Option<Value> {
         let n = self.pieces.borrow().len();
         if n >= MAX_PIECES {
-            *self.err.borrow_mut() = Some(JobError::Other("the answer holds too many results".into()));
+            *self.err.borrow_mut() = Some(JobError::Storage("the answer holds too many results".into()));
             return None;
         }
         let path = self.sink.piece(n);
         let engine = if b64.bytes().take(CHUNK).any(|b| b == b'-' || b == b'_') { &URL_SAFE } else { &STANDARD };
         let written = (|| -> Result<u64, JobError> {
-            let mut f = File::create(&path).map_err(|e| JobError::Other(format!("the download could not be written: {e}")))?;
+            let mut f = File::create(&path).map_err(|e| JobError::Storage(format!("the download could not be written: {e}")))?;
             let mut buf: Vec<u8> = Vec::with_capacity(CHUNK);
             let mut total = 0u64;
             let mut flush = |buf: &mut Vec<u8>, total: &mut u64| -> Result<(), JobError> {
@@ -53,7 +57,7 @@ impl Ctx<'_> {
                 if self.used.get() + *total > self.sink.max_decoded {
                     return Err(JobError::TooLarge(self.sink.max_decoded));
                 }
-                f.write_all(&bytes).map_err(|e| JobError::Other(format!("the download could not be written: {e}")))?;
+                f.write_all(&bytes).map_err(|e| JobError::Storage(format!("the download could not be written: {e}")))?;
                 buf.clear();
                 Ok(())
             };
@@ -139,20 +143,40 @@ impl<'de> Visitor<'de> for ValueVisitor<'_, '_> {
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
         let mut out = Map::new();
+        let depth = self.0.depth.get() + 1;
+        self.0.depth.set(depth);
         while let Some(k) = map.next_key::<String>()? {
             let v = map.next_value_seed(ValueSeed(self.0, k == "data"))?;
+            if depth == 1 && k == "id" {
+                if let Value::String(id) = &v {
+                    *self.0.id.borrow_mut() = Some(id.clone());
+                }
+            }
             out.insert(k, v);
         }
+        self.0.depth.set(depth - 1);
         Ok(Value::Object(out))
     }
 }
 
-/// The answer in `sink.body()` as a value, its `data` strings decoded into the piece files `(path, bytes)` in order.
-pub(super) fn read_body(sink: &Sink) -> Result<(Value, Vec<(PathBuf, u64)>), JobError> {
-    let ctx = Ctx { sink, used: Cell::new(0), pieces: RefCell::new(Vec::new()), err: RefCell::new(None) };
-    let file = File::open(sink.body()).map_err(|e| JobError::Other(format!("the download could not be read: {e}")))?;
+/// A walked answer: the value and its decoded pieces `(path, bytes)` in order.
+type Walked = (Value, Vec<(PathBuf, u64)>);
+
+/// The answer in `sink.body()` as a value, its `data` strings decoded into the piece files `(path, bytes)` in order; with it, the answer's
+/// top-level `id` when it was read before anything failed (a cut or broken answer may still name its job).
+pub(super) fn read_body(sink: &Sink) -> (Result<Walked, JobError>, Option<String>) {
+    let ctx = Ctx { sink, used: Cell::new(0), pieces: RefCell::new(Vec::new()), err: RefCell::new(None), depth: Cell::new(0), id: RefCell::new(None) };
+    let file = match File::open(sink.body()) {
+        Ok(f) => f,
+        Err(e) => return (Err(JobError::Storage(format!("the download could not be read: {e}"))), None),
+    };
     let mut de = serde_json::Deserializer::from_reader(BufReader::with_capacity(256 * 1024, file));
     let parsed = ValueSeed(&ctx, false).deserialize(&mut de).and_then(|v| de.end().map(|()| v));
+    let id = ctx.id.borrow().clone();
+    (walked(parsed, ctx), id)
+}
+
+fn walked(parsed: Result<Value, serde_json::Error>, ctx: Ctx) -> Result<Walked, JobError> {
     let pieces = ctx.pieces.into_inner();
     match (parsed, ctx.err.into_inner()) {
         (Ok(v), None) => Ok((v, pieces)),
@@ -204,8 +228,9 @@ fn first_error(v: &Value, secret: &str) -> Option<(String, String)> {
     Some((clean_text(&code, secret), clean_text(message, secret)))
 }
 
-/// Where the interaction `v` is. The result that fits `kind` is renamed to `sink.part()`; every other piece is removed.
-pub(super) fn interpret(v: &Value, pieces: Vec<(PathBuf, u64)>, kind: JobKind, sink: &Sink, secret: &str) -> Poll {
+/// Where the interaction `v` is. The result that fits `kind` is renamed to `sink.part()`; every other piece is removed. A rename that fails
+/// is KAgent's (`Storage`), never a result that was not there.
+pub(super) fn interpret(v: &Value, pieces: Vec<(PathBuf, u64)>, kind: JobKind, sink: &Sink, secret: &str) -> Result<Poll, JobError> {
     let status = v.get("status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
     let mut found = Vec::new();
     results(v, "", &mut found);
@@ -217,9 +242,10 @@ pub(super) fn interpret(v: &Value, pieces: Vec<(PathBuf, u64)>, kind: JobKind, s
     let mut out = None;
     if status == "completed" {
         if let Some((mime, path, bytes)) = chosen {
-            if std::fs::rename(&path, sink.part()).is_ok() {
-                out = Some(Poll::Done { mime: clean_text(&mime, secret), file: sink.part(), bytes });
-            }
+            out = Some(match std::fs::rename(&path, sink.part()) {
+                Ok(()) => Ok(Poll::Done { mime: clean_text(&mime, secret), file: sink.part(), bytes }),
+                Err(e) => Err(JobError::Storage(format!("the result could not be put in place: {e}"))),
+            });
         }
     }
     pieces.iter().for_each(|(p, _)| super::remove(p));
@@ -227,7 +253,7 @@ pub(super) fn interpret(v: &Value, pieces: Vec<(PathBuf, u64)>, kind: JobKind, s
         return done;
     }
     let block = first_error(v, secret).and_then(|(code, _)| block_code(&code)).or_else(|| any_block(v));
-    match status.as_str() {
+    Ok(match status.as_str() {
         "in_progress" => Poll::Running,
         "cancelled" => Poll::Cancelled,
         "completed" | "failed" | "incomplete" | "requires_action" | "requires_continuation" => match block {
@@ -244,5 +270,5 @@ pub(super) fn interpret(v: &Value, pieces: Vec<(PathBuf, u64)>, kind: JobKind, s
         "" => Poll::Failed { code: "no_status".into(), message: "the answer is not an interaction".into() },
         // A state the documentation does not name: still running; the deadline ends it.
         _ => Poll::Running,
-    }
+    })
 }

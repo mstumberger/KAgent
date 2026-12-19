@@ -1,0 +1,95 @@
+//! Review 2 of media jobs (SH2, SH7, the memory bound) against the fake server on loopback: a broken answer still names its job, a body
+//! cut while it is read is `Cut`, this machine's own failures are `Storage`, and one answer is read at a time. Every answer is FROM
+//! DOCUMENTATION, NOT RECORDED.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::json;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use super::*;
+
+#[tokio::test]
+async fn an_accepted_create_whose_answer_breaks_still_names_its_job_for_the_cancel() {
+    let fake = Fake::default();
+    let base = fake.start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let g = GeminiInteractions::new(client(), &base, KEY);
+    let s = sink(dir.path(), 1000, 100_000);
+    // The id comes first, then the answer is not JSON any more (the real adapter path: keep_body, read_body, interpret).
+    fake.answer("POST", "/v1beta/interactions", "200 OK", r#"{"id": "v1_abc", "status": "in_progress", "steps": [oops"#);
+    assert!(matches!(g.submit(&video("x"), &s).await.unwrap_err(), JobError::Accepted { remote_id: Some(id), .. } if id == "v1_abc"));
+    // An `id` deeper in the answer is not the job's.
+    fake.answer("POST", "/v1beta/interactions", "200 OK", r#"{"steps": [{"id": "step_1"}], "status": "in_progress", oops"#);
+    assert!(matches!(g.submit(&video("x"), &s).await.unwrap_err(), JobError::Accepted { remote_id: None, .. }));
+    // A cut answer that named its job first: the id is kept.
+    let cut = cut_server().await;
+    let g = GeminiInteractions::new(client(), &cut, KEY);
+    assert!(matches!(g.submit(&video("x"), &s).await.unwrap_err(), JobError::Accepted { remote_id: Some(id), .. } if id == "v1_cut"));
+    assert!(files_in(dir.path()).is_empty());
+}
+
+/// A server that answers 200 with a body shorter than it says and closes: the body is cut while it is read.
+async fn cut_server() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let mut buf = [0u8; 8192];
+            let _ = s.read(&mut buf).await;
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n{\"id\": \"v1_cut\", \"status\": \"comp").await;
+            let _ = s.shutdown().await;
+        }
+    });
+    format!("http://{addr}/v1beta/openai")
+}
+
+#[tokio::test]
+async fn a_body_cut_while_it_is_read_is_cut_and_transient() {
+    let base = cut_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let g = GeminiInteractions::new(client(), &base, KEY);
+    let e = g.poll(ID, JobKind::Video, &sink(dir.path(), 1000, 1_000_000)).await.unwrap_err();
+    assert!(matches!(e, JobError::Cut(_)) && e.transient(), "{e:?}");
+    assert!(files_in(dir.path()).is_empty());
+}
+
+#[tokio::test]
+async fn this_machines_own_failures_are_storage_never_the_providers() {
+    let fake = Fake::default();
+    let base = fake.start().await;
+    fake.answer("GET", &format!("/v1beta/interactions/{ID}"), "200 OK", fixture("get_completed_video.json"));
+    let g = GeminiInteractions::new(client(), &base, KEY);
+    // The folder cannot be made (a file stands where it should be).
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("blocked"), b"x").unwrap();
+    let e = g.poll(ID, JobKind::Video, &sink(&dir.path().join("blocked"), 100_000, 1_000_000)).await.unwrap_err();
+    assert!(matches!(&e, JobError::Storage(why) if why.contains("could not be written")), "{e:?}");
+    // The result cannot be put in place (a folder that is not empty stands where the .part goes): not a result that was not there.
+    let s = sink(dir.path(), 100_000, 1_000_000);
+    std::fs::create_dir(s.part()).unwrap();
+    std::fs::write(s.part().join("keep"), b"x").unwrap();
+    let e = g.poll(ID, JobKind::Video, &s).await.unwrap_err();
+    assert!(matches!(&e, JobError::Storage(why) if why.contains("could not be put in place")), "{e:?}");
+}
+
+#[tokio::test]
+async fn one_answer_is_read_at_a_time() {
+    let fake = Fake::default();
+    let base = fake.start().await;
+    fake.answer("GET", &format!("/v1beta/interactions/{ID}"), "200 OK", json!({"id": ID, "status": "in_progress"}).to_string());
+    let dir = tempfile::tempdir().unwrap();
+    let g = Arc::new(GeminiInteractions::new(client(), &base, KEY));
+    let gate = Arc::new(tokio::sync::Semaphore::new(1));
+    let s = Sink { gate: Some(gate.clone()), ..sink(dir.path(), 1000, 100_000) };
+    let held = gate.clone().acquire_owned().await.unwrap();
+    let (g2, s2) = (g.clone(), s.clone());
+    let poll = tokio::spawn(async move { g2.poll(ID, JobKind::Video, &s2).await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(fake.seen().is_empty(), "no request while another answer is read");
+    drop(held);
+    assert_eq!(poll.await.unwrap().unwrap(), Poll::Running);
+    assert_eq!(fake.seen().len(), 1);
+    assert_eq!(gate.available_permits(), 1, "the permit is given back");
+}

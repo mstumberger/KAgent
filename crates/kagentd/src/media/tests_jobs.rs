@@ -295,7 +295,8 @@ async fn a_job_past_its_deadline_is_cancelled_at_the_provider_and_counts() {
     r.media.jobs_tick().await;
     let t = r.job(&row.id);
     assert_eq!(t.state, "timed_out");
-    assert!(r.fake.calls().contains(&"cancel r1".to_string()) && !r.fake.calls().iter().any(|c| c.starts_with("poll")), "{:?}", r.fake.calls());
+    // One last poll first (review 2): it said running, so the job is cancelled at the provider.
+    assert_eq!(r.fake.calls()[1..], ["poll r1".to_string(), "cancel r1".to_string(), "delete r1".to_string()], "{:?}", r.fake.calls());
     assert_eq!(r.spend_state(row.spend_id.unwrap()).as_deref(), Some("done"));
     assert!(r.told.lock().unwrap()[0].1.contains("timed out: <untrusted-provider-text>not finished after 20 min"));
     // Music gives up after 10 minutes.

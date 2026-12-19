@@ -155,37 +155,55 @@ impl GeminiInteractions {
         Err(self.error_of(status, &String::from_utf8_lossy(&body[..body.len().min(MAX_ERROR_BYTES)])))
     }
 
-    /// The answer streamed to `sink.body()` within `sink.max_body`, then read as an interaction.
-    async fn interaction(&self, r: reqwest::Response, kind: JobKind, sink: &Sink) -> Result<(Value, Poll), JobError> {
+    /// The answer streamed to `sink.body()` within `sink.max_body`, then read as an interaction; with it, the top-level `id` when it was
+    /// read, even if the rest could not be (review 2, SH7: a create that was accepted can then still be cancelled).
+    async fn interaction(&self, r: reqwest::Response, kind: JobKind, sink: &Sink) -> (Result<(Value, Poll), JobError>, Option<String>) {
         let out = self.keep_body(r, sink).await;
-        let parsed = match out {
-            Ok(()) => {
-                let s = sink.clone();
-                tokio::task::spawn_blocking(move || walk::read_body(&s)).await.map_err(|e| JobError::Other(e.to_string()))?
+        let body_there = sink.body().exists();
+        let (parsed, id) = if out.is_ok() || body_there {
+            let s = sink.clone();
+            match tokio::task::spawn_blocking(move || walk::read_body(&s)).await {
+                Ok((parsed, id)) => (out.and(parsed), id),
+                Err(e) => (Err(JobError::Storage(e.to_string())), None),
             }
-            Err(e) => Err(e),
+        } else {
+            (out.map(|()| (Value::Null, Vec::new())), None)
         };
         super::remove(&sink.body());
-        let (v, pieces) = parsed.inspect_err(|_| sink.clear())?;
-        let poll = walk::interpret(&v, pieces, kind, sink, &self.key);
-        Ok((v, poll))
+        let read = match parsed {
+            Ok((v, pieces)) => walk::interpret(&v, pieces, kind, sink, &self.key).map(|poll| (v, poll)),
+            Err(e) => Err(e),
+        };
+        (read.inspect_err(|_| sink.clear()), id)
     }
 
     async fn keep_body(&self, mut r: reqwest::Response, sink: &Sink) -> Result<(), JobError> {
         if r.content_length().is_some_and(|n| n > sink.max_body) {
             return Err(JobError::TooLarge(sink.max_body));
         }
-        tokio::fs::create_dir_all(&sink.dir).await.map_err(|e| JobError::Other(format!("the download could not be written: {e}")))?;
-        let mut f = tokio::fs::File::create(sink.body()).await.map_err(|e| JobError::Other(format!("the download could not be written: {e}")))?;
+        let stored = |e: std::io::Error| JobError::Storage(format!("the download could not be written: {e}"));
+        tokio::fs::create_dir_all(&sink.dir).await.map_err(stored)?;
+        let mut f = tokio::fs::File::create(sink.body()).await.map_err(stored)?;
         let mut got = 0u64;
-        while let Some(chunk) = r.chunk().await.map_err(|e| self.reason(e))? {
+        loop {
+            let chunk = match r.chunk().await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break,
+                Err(e) => {
+                    let why = match self.reason(e) {
+                        JobError::Unreachable { why, .. } => why,
+                        other => other.plain("the provider"),
+                    };
+                    return Err(JobError::Cut(why));
+                }
+            };
             got += chunk.len() as u64;
             if got > sink.max_body {
                 return Err(JobError::TooLarge(sink.max_body));
             }
-            f.write_all(&chunk).await.map_err(|e| JobError::Other(format!("the download could not be written: {e}")))?;
+            f.write_all(&chunk).await.map_err(stored)?;
         }
-        f.flush().await.map_err(|e| JobError::Other(format!("the download could not be written: {e}")))?;
+        f.flush().await.map_err(stored)?;
         Ok(())
     }
 }
@@ -198,21 +216,26 @@ impl MediaJobs for GeminiInteractions {
         }
         let secs = if request.background { SUBMIT_SECS } else { SYNC_SECS };
         let r = self.send(self.request(reqwest::Method::POST, "/interactions", secs).json(&create_body(request))).await?;
-        // From here the create was accepted: whatever goes wrong, the job may run and be billed (review M2).
-        let accepted = |why: String| JobError::Accepted { remote_id: None, why };
-        let (v, poll) = self.interaction(r, request.kind, sink).await.map_err(|e| accepted(e.plain("the provider")))?;
+        // From here the create was accepted: whatever goes wrong, the job may run and be billed (review M2). The answer is read under the
+        // gate (after the create answered: a synchronous call does not hold it while the model works).
+        let _permit = sink.admit().await;
+        let (read, id) = self.interaction(r, request.kind, sink).await;
+        let id = id.as_deref().and_then(checked_id).map(str::to_string);
+        let (v, poll) = read.map_err(|e| JobError::Accepted { remote_id: id.clone(), why: e.plain("the provider") })?;
         let remote_id = v.get("id").and_then(Value::as_str).and_then(checked_id).map(str::to_string);
         match (poll, remote_id) {
             (Poll::Running, Some(id)) => Ok(Submitted::Started { remote_id: id }),
-            (Poll::Running, None) => Err(accepted("it gave no id KAgent can follow".into())),
+            (Poll::Running, None) => Err(JobError::Accepted { remote_id: None, why: "it gave no id KAgent can follow".into() }),
             (poll, id) => Ok(Submitted::Finished { remote_id: id, poll }),
         }
     }
 
     async fn poll(&self, remote_id: &str, kind: JobKind, sink: &Sink) -> Result<Poll, JobError> {
         let id = segment(remote_id)?;
+        // One answer read at a time (the gate): taken before the request, so no connection waits open for it.
+        let _permit = sink.admit().await;
         let r = self.send(self.request(reqwest::Method::GET, &format!("/interactions/{id}"), POLL_SECS)).await?;
-        Ok(self.interaction(r, kind, sink).await?.1)
+        Ok(self.interaction(r, kind, sink).await.0?.1)
     }
 
     async fn cancel(&self, remote_id: &str) -> Result<(), JobError> {

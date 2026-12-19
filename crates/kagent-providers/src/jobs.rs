@@ -59,9 +59,20 @@ pub struct Sink {
     pub max_decoded: u64,
     /// Bytes of the answer read from the network (video 140 MB, music 34 MB).
     pub max_body: u64,
+    /// One answer read and decoded at a time (review 2: a 140 MB answer is held as text while it is decoded, so the daemon passes one gate
+    /// for all its jobs). `None`: no gate.
+    pub gate: Option<std::sync::Arc<tokio::sync::Semaphore>>,
 }
 
 impl Sink {
+    /// The gate's permit, held while one answer is read and decoded.
+    pub(crate) async fn admit(&self) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        match &self.gate {
+            Some(g) => g.clone().acquire_owned().await.ok(),
+            None => None,
+        }
+    }
+
     pub fn body(&self) -> PathBuf {
         self.dir.join(format!("{}.body", self.stem))
     }
@@ -133,13 +144,18 @@ pub enum JobError {
     /// The create was accepted (a 2xx) and KAgent could not read or follow the answer: the job may run and be billed (review M2). The
     /// id, when it was read, is for one best-effort cancel.
     Accepted { remote_id: Option<String>, why: String },
+    /// The answer arrived and KAgent could not keep it on this machine (a full disk, a write or a rename that failed, too many results):
+    /// never the provider's failure (review 2, SH2).
+    Storage(String),
+    /// The answer was cut while its body was read (a timeout or a broken connection after the status came): transient, and counted.
+    Cut(String),
     Other(String),
 }
 
 impl JobError {
     /// Whether polling again later may work.
     pub fn transient(&self) -> bool {
-        matches!(self, Self::Busy(_) | Self::Unreachable { .. })
+        matches!(self, Self::Busy(_) | Self::Unreachable { .. } | Self::Cut(_))
     }
 
     /// The sentence without a provider's name: `the key was not accepted`, ...
@@ -156,6 +172,8 @@ impl JobError {
             Self::TooLarge(cap) => format!("the answer of {provider} is larger than {} MB", cap / 1024 / 1024),
             Self::Unreachable { why, .. } => format!("{provider} is not reachable: {why}"),
             Self::Accepted { why, .. } => format!("{provider} took the job and its answer could not be used ({why})"),
+            Self::Storage(why) => format!("the answer of {provider} could not be kept on this machine ({why})"),
+            Self::Cut(why) => format!("the answer of {provider} was cut while it was read ({why})"),
             Self::Other(why) => format!("{provider} said: {why}"),
         }
     }

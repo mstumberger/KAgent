@@ -97,7 +97,7 @@ fn client() -> reqwest::Client {
 }
 
 fn sink(dir: &std::path::Path, decoded: u64, body: u64) -> Sink {
-    Sink { dir: dir.to_path_buf(), stem: "mj_1a2b3c4d".into(), max_decoded: decoded, max_body: body }
+    Sink { dir: dir.to_path_buf(), stem: "mj_1a2b3c4d".into(), max_decoded: decoded, max_body: body, gate: None }
 }
 
 fn video(prompt: &str) -> JobRequest {
@@ -344,3 +344,6 @@ fn block_codes_are_words_or_the_end_of_a_uri() {
     assert_eq!(block_code("safety_settings_invalid"), None);
     assert_eq!(clean_text("a\u{0}b\nc", ""), "a b c");
 }
+
+#[path = "tests/kept.rs"]
+mod kept;

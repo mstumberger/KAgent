@@ -407,7 +407,9 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   answer of the provider that refuses the call (a key, a quota, a 400, a block) ends the job with nothing to poll: the hold is released
   (a Lyria block too); an Omni block keeps it. A POST that got no answer (a timeout after it was sent) ends `lost` and spent: it may have
   been made. So does a create that was ACCEPTED (a 2xx) and that KAgent cannot use: an answer that is not JSON, too large, with no id
-  while the job runs, or a disk error while it is read (`JobError::Accepted`); when its id was read, one best-effort cancel is sent.
+  while the job runs, or a disk error while it is read (`JobError::Accepted`); when its id was read, one best-effort cancel is sent. The
+  answer's top-level `id` is taken as soon as the reader passes it, so an answer that breaks after it (cut, not JSON, a disk error) still
+  names its job (review 2, SH7); an answer refused for its size before it is read names none.
 - **The submit is never cut by its tool call** (review 1, M1): the POST and every line of bookkeeping after it run in a task of their own
   that the tool call waits for; a tool call that times out (150 s) or a stopped turn drops only its wait. The daemon keeps the ids of the
   submits on their way in memory; a job still `submitting` 180 s after its start (the adapter's 120 s and a minute) whose submit no task
@@ -424,9 +426,15 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - **Poll** (one runner for the daemon, a tick every 2 s): each `running` or `downloading` job whose `next_poll_at` passed is asked
   `GET /interactions/{id}`. The waits are 10 s, then 1.5 times the last up to 60 s (10, 15, 22.5, 33.75, 50.625, 60, 60, ...; no interval is
   documented). A transient error (5xx, timeout, no connection) counts `attempts` and keeps polling; 401, 403 and 404 end it `failed`.
-  A `downloading` job (the result is paid) has no deadline but at most 5 transient errors in a row: then it ends `paid_not_stored` and the
-  owner can retry it (the count starts again at 0).
-- **Deadline**: video 20 min, music 10 min after the submit: the job is cancelled at the provider and ends `timed_out`, spent.
+  A result that arrived is kept or stays retryable (review 2, SH2), and the first download happens while the job is still `running`, so
+  the same holds there: an answer KAgent could not keep on this machine (a full disk, a write or a rename that failed, too many results:
+  `JobError::Storage`) ends `paid_not_stored`, never `failed`, and is never deleted at the provider; an answer cut while its body was read
+  (`JobError::Cut`) counts `attempts` and ends `paid_not_stored` after 5 in a row. A `running` poll resets the count. A `downloading` job
+  (the result is paid: after a `completed` poll, or the owner's Retry) has a deadline of its own, 10 minutes, and at most 5 transient
+  errors or polls that still say running in a row: then it ends `paid_not_stored` and the owner can retry it (the count starts again at 0).
+- **Deadline**: video 20 min, music 10 min after the submit. One last poll is made first: a job that finished in the last wait is kept as
+  any finished poll is (and an answer that could not be kept is `paid_not_stored`); only a job still running, or a poll that fails, is
+  cancelled at the provider and ends `timed_out`, spent.
 - **Money** (decision 4): `done`, `failed`, `cancelled`, `timed_out`, `lost`, `paid_not_stored` and an Omni `refused` settle the hold with
   the estimate (`estimated`); only a Lyria `refused` and a refusal of the submit release it. A job with an unknown price on a setup with no
   budget is an unpriced row at its end, as an image call is. Every ledger row of a job names the source of the turn that asked (`chat`,
@@ -439,7 +447,10 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - **Download once**: the answer of a `completed` poll is read with a cap (video: 140 MB of answer for at most 100 MB of video; music: 34 MB
   for 24 MB) into `<artifacts dir>/<job>.body`, and the base64 of the result is decoded in pieces into `<job>.part`. The JSON reader holds
   the base64 text of one result in memory while it is decoded (at most the answer cap, 140 MB for a video); the decoded bytes go straight
-  to the file and are never held whole (review 1: the earlier "never a second copy in memory" was not true of the base64 text). Then `running` -> `downloading`, the type check of 9.5, the rename into the artifact, `downloading` -> `done` with the
+  to the file and are never held whole (review 1: the earlier "never a second copy in memory" was not true of the base64 text). **One
+  answer is read and decoded at a time** for the whole daemon (review 2): a poll waits for the gate before its request, a create after the
+  provider answered. So the peak is about twice the answer cap, about 280 MB for a video, whatever the number of jobs. A result that comes
+  back for a conversation deleted meanwhile leaves no `.part` and no folder. Then `running` -> `downloading`, the type check of 9.5, the rename into the artifact, `downloading` -> `done` with the
   artifact id, the hold settled, and (decision 5) `DELETE` of the interaction at the provider. A store that fails is `paid_not_stored`: the
   money counts, the interaction is kept, and the owner's Retry (`POST /api/media/jobs/:id/retry`; 409 `busy` while KAgent has its 4 open
   jobs or the conversation its 2, since a retried job is open again; the checks and the move are one transaction) polls once more, with a
