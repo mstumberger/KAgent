@@ -14,6 +14,7 @@ mod calendar;
 mod local_models;
 mod training;
 mod markets;
+mod home;
 mod tracker;
 mod usage;
 mod media;
@@ -186,6 +187,8 @@ pub struct AppState {
     pub markets: Arc<markets::Markets>,
     /// The time tracker (time-tracker.md): off until the owner switches it on, on the screen.
     pub tracker: Arc<tracker::Tracker>,
+    /// Home Assistant (home-assistant.md): off until the owner switches it on, on the screen; the token behind its owner routes.
+    pub home: Arc<home::Home>,
     pub skills: Arc<skills::SkillHub>,
     /// Models that make pictures and speech (media.md): the budgets and the recipes behind `/api/media`.
     pub media: Arc<media::Media>,
@@ -397,6 +400,8 @@ async fn run() -> anyhow::Result<()> {
     registry.register(Arc::new(tracker::tool::TimeTool::new(time_cell.clone())));
     let market_cell: markets::tool::MarketCell = Default::default();
     registry.register(Arc::new(markets::tool::MarketTool::new(market_cell.clone())));
+    // Home Assistant (home-assistant.md): reads `settings.home` from the same cell; the token from its keyring slot.
+    let home = home::Home::new(settings_cell.clone(), secrets::TokenStore::slot(&paths.config, secrets::HOME_ASSISTANT));
     let usage_cell: usage::tool::UsageCell = Default::default();
     registry.register(Arc::new(usage::tool::UsageTool::new(usage_cell.clone())));
     // Tickets (tickets.md): the tool finds the store once it exists.
@@ -876,6 +881,7 @@ async fn run() -> anyhow::Result<()> {
         allow_list: allow_store,
         projects: project_registry,
         markets,
+        home,
         net,
         ui: ui_hub,
         tasks: task_store,
