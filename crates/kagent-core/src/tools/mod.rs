@@ -43,6 +43,7 @@ pub mod services;
 pub mod sessions;
 pub mod sessions_edit;
 pub mod shell;
+pub mod shell_ask;
 pub mod shell_hint;
 #[cfg(test)]
 mod shell_ask_tests;

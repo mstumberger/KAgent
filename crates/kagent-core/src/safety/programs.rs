@@ -64,6 +64,21 @@ fn walk(cmd: &str, depth: usize, root: bool, out: &mut Vec<Program>) {
 const ROOT_VALUES: &[&str] = &["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "--user", "--group"];
 
 fn simple(words: &[Word], depth: usize, mut root: bool, piped: bool, out: &mut Vec<Program>) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    // What `$(...)`, backticks and `<(...)` run, in any word (an argument too: `echo $(flatpak install x)`), runs before the command
+    // (security review 1 of #309). They run as the owner: the shell expands them before `sudo` starts.
+    for w in words {
+        for inner in &w.subs {
+            walk(inner, depth + 1, false, out);
+        }
+    }
+    // `env -S "P"` splits P into the command it runs.
+    if let Some(body) = super::wrappers::env_split(words) {
+        walk(&body, depth + 1, root, out);
+        return;
+    }
     let mut rest = words;
     loop {
         let Some(k) = program(rest) else { return };
@@ -88,10 +103,7 @@ fn simple(words: &[Word], depth: usize, mut root: bool, piped: bool, out: &mut V
     }
     let Some((prog, args)) = rest.split_first() else { return };
     if prog.expand {
-        // `$(curl x)` as a program: what it runs first, then whatever that printed.
-        for inner in &prog.subs {
-            walk(inner, depth + 1, root, out);
-        }
+        // `$(curl x)` as a program: what it runs first (read above), then whatever that printed.
         out.push(Program { name: String::new(), root, args: args.iter().map(|a| a.text.clone()).collect(), piped });
         return;
     }
@@ -105,7 +117,15 @@ fn simple(words: &[Word], depth: usize, mut root: bool, piped: bool, out: &mut V
             return;
         }
     }
+    let inner = super::wrappers::inner(&name, &rest[1..]);
     out.push(Program { name, root, args, piped });
+    // A wrapper's command (`systemd-run P`, `find -exec P \;`, `script -c P`) is a program of the line too.
+    for cmd in inner {
+        match cmd {
+            super::wrappers::Inner::Words(ws) => simple(ws, depth + 1, root, false, out),
+            super::wrappers::Inner::Body(text) => walk(&text, depth + 1, root, out),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -135,4 +155,31 @@ mod tests {
         assert_eq!(programs("cat <<EOF")[0].args, Vec::<String>::new());
         assert_eq!(names("echo x >; apt install carla"), [p("echo", false, false), p("apt", false, false)], "a redirect without a target hides nothing");
     }
+
+    /// Security review 1 of #309: substitutions in an argument, wrappers that run a command, and a named fd before a redirect.
+    #[test]
+    fn substitutions_in_arguments_and_wrapped_commands_are_programs_of_the_line() {
+        let of = |cmd: &str| programs(cmd).into_iter().map(|p| p.name).collect::<Vec<_>>();
+        assert_eq!(of("echo $(flatpak install -y x)"), ["flatpak", "echo"]);
+        assert_eq!(of("ls \"$(find / -name x)\""), ["find", "ls"]);
+        assert_eq!(of("echo `apt install x`"), ["apt", "echo"]);
+        assert_eq!(of("cat <(find / -name x)"), ["find", "cat"]);
+        assert_eq!(of("A=$(apt install x) true"), ["apt", "true"]);
+        assert_eq!(of("systemd-run --user -p MemoryMax=1G flatpak install x"), ["systemd-run", "flatpak"]);
+        assert_eq!(of("script -qc 'apt-get install x' /dev/null"), ["script", "apt-get"]);
+        assert_eq!(of("script --command='apt install x'"), ["script", "apt"]);
+        assert_eq!(of("env -S 'apt install x'"), ["apt"]);
+        assert_eq!(of("env -u HOME -S'apt install x'"), ["apt"]);
+        assert_eq!(of("echo env -S x"), ["echo"], "an env after the program is an argument");
+        assert_eq!(of("find . -name '*.deb' -exec dpkg -i {} \\;"), ["find", "dpkg"]);
+        assert_eq!(of("find . -execdir apt install {} + -exec rm {} ';'"), ["find", "apt", "rm"]);
+        assert_eq!(of("coproc apt install x"), ["coproc", "apt"]);
+        assert_eq!(of("coproc W { apt install x; }"), ["coproc", "apt"]);
+        assert_eq!(of("flock /tmp/l apt install x"), ["flock", "apt"]);
+        assert_eq!(of("flock -w 5 /tmp/l -c 'apt install x'"), ["flock", "apt"]);
+        assert_eq!(of("{fd}>/dev/null apt install x"), ["apt"]);
+        assert_eq!(of("chroot /mnt apt install x"), ["chroot", "apt"]);
+        assert_eq!(programs("find . -exec dpkg -i {} \\;")[1].args, ["-i", "{}"]);
+    }
+
 }

@@ -59,3 +59,57 @@ fn queries_and_narrow_searches_are_unchanged() {
     let a = t.assess(&json!({"command": "mkdir -p /tmp/carla-test && cp a /tmp/carla-test/"}));
     assert!(matches!(e.evaluate("s", "shell", &a), Decision::Allow { .. }), "an ordinary change stays what full allows");
 }
+
+/// Security review 1 of #309 (S1): the forms that were missed now ask too.
+#[test]
+fn installs_behind_options_wrappers_and_substitutions_ask() {
+    for (cmd, has) in [
+        ("apt-get -o Dpkg::Options::=--force-confold install p", "(apt-get: p)"),
+        ("dnf -c /etc/dnf.conf install p", "(dnf: p)"),
+        ("echo $(flatpak install -y x)", "(flatpak: x)"),
+        ("systemd-run --user flatpak install x", "(flatpak: x)"),
+        ("script -qc 'apt-get install x' /dev/null", "(apt-get: x)"),
+        ("env -S 'apt install x'", "(apt: x)"),
+        ("find . -name '*.deb' -exec dpkg -i {} \\;", "(dpkg: \"{}\")"),
+        ("coproc apt install x", "(apt: x)"),
+        ("flock /tmp/l apt install x", "(apt: x)"),
+        ("{fd}>/dev/null apt install x", "(apt: x)"),
+        ("pkcon install x", "(pkcon: x)"),
+        ("cargo install x", "(cargo: x)"),
+        ("pip install x", "(pip: x)"),
+        ("rpm -ivh x.rpm", "(rpm: x.rpm)"),
+        ("ls \"$(find / -name x)\"", "searches the whole disk"),
+        ("cd / && find . -name x", "searches the whole disk"),
+        ("find /home/../ -name x", "searches the whole disk"),
+        ("grep -d recurse x /", "searches the whole disk"),
+    ] {
+        asks(cmd, has);
+    }
+}
+
+/// A call with `cwd: "/"` searches the folder it names.
+#[test]
+fn the_calls_working_folder_counts_for_a_whole_disk_search() {
+    let t = Shell::new();
+    let a = t.assess(&json!({"command": "find . -name x", "cwd": "/"}));
+    assert!(a.full_asks && a.ask_reason.as_deref().is_some_and(|r| r.starts_with("searches the whole disk")), "{a:?}");
+    let a = t.assess(&json!({"command": "find . -name x", "cwd": "/usr"}));
+    assert!(!a.full_asks && a.read_only, "{a:?}");
+}
+
+/// S2: typing an install or a whole-disk search into the owner's terminal is the same as running it: a card in every mode.
+#[test]
+fn an_install_typed_into_a_terminal_asks_in_full() {
+    let t = super::terminal::Terminal::new();
+    for (text, has) in [("flatpak install -y x", "installs software (flatpak: x)"), ("find / -name x", "searches the whole disk")] {
+        let a = t.assess(&json!({"action": "send", "target": "1", "text": text}));
+        assert!(a.full_asks, "{text}: {a:?}");
+        let e = PermissionEngine::new(PermissionMode::Full, vec![]);
+        match e.evaluate("s", "terminal", &a) {
+            Decision::Ask { reason } => assert!(reason.contains(has), "{text}: {reason}"),
+            d => panic!("{text}: must ask in full, got {d:?}"),
+        }
+    }
+    let a = t.assess(&json!({"action": "send", "target": "1", "text": "ls -la"}));
+    assert!(!a.full_asks, "{a:?}");
+}

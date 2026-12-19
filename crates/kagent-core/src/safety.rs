@@ -7,6 +7,7 @@ mod lex;
 mod programs;
 mod root;
 mod scan;
+mod wrappers;
 pub mod desk_input;
 pub mod wide_search;
 pub mod worklog;

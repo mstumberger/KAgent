@@ -344,22 +344,38 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   installed app.` The description says the same in one sentence. No new launch tool: `background: true` already starts a
   program in its own process group that outlives the turn (agents.md section 4), and `open` launches installed apps.
 - Installs ask in every mode (#309; security). A line that installs software (`platform/installs.rs`, on the parsed programs of
-  `safety::programs`: pipes, chains, `bash -c`, after `sudo`/`env`/`timeout` prefixes) is `full_asks`: a card in every mode,
+  `safety::programs`: pipes, chains, `bash -c`, after `sudo`/`env`/`timeout` prefixes, `$(...)`, backticks and `<(...)` in any
+  word, and the command of a wrapper: `systemd-run`, `flock`, `script -c`, `env -S`, `find -exec`/`-execdir`/`-ok`, `coproc`,
+  `chroot`, `unbuffer`, `strace`, `ltrace`, `firejail`, `torsocks`, `proxychains`; a named fd before a redirect, `{fd}>f`, is not the
+  program) is `full_asks`: a card in every mode,
   `full` and `trusted` included, before any allow-list entry, session allowance, remembered rule or `allow` override; never
   read-only. A destructive part of the same line that is confined to the project (`full-control.md` section 2.1) does not take
   the card away, and the engine checks `full_asks` before the destructive check, so the card names the install (`... ; also
   potentially destructive`). The card offers no Always and no "for this conversation". Its card names the manager and the
-  packages: `installs software (apt-get: carla): asks every time`. Installs are:
-  `apt`, `apt-get`, `aptitude` `install|reinstall`; `dpkg -i|--install`; `dnf`, `dnf5`, `yum`, `microdnf`
-  `install|reinstall|localinstall|groupinstall|group install`; `zypper install|in`; `pacman`, `yay`, `paru` with `-S` (not the
-  queries `-Ss`, `-Si`, `-Sl`, `-Sg`, `-Sp`) or `-U`; `flatpak install`; `snap install`; `pipx install`; `pip`/`pip3`/`python -m pip`
-  `install` with `--user` or `--break-system-packages`; `npm`/`pnpm` `install|i|add` with `-g`/`--global`, `yarn global add`. Every
-  manager is recognised whatever this machine uses (a `dnf` line on Ubuntu is still an install attempt). Not an install: a
-  project's own `pip install -r requirements.txt` in a virtual environment, `npm install` without `-g`. The typed `package` tool is
-  unchanged (it asks through the root helper). Known limit: it reads the parsed line, it is not a sandbox; `eval "..."`, a variable as
-  the program (`$a install x`) or a script that installs are not seen (as for the input programs, time-tracker.md section 13.7.1).
+  packages, a name with characters outside `[A-Za-z0-9._+:@/=-]` in quotes: `installs software (apt-get: carla): asks every
+  time`. Installs are (one table, `install_of`): `apt`, `apt-get`, `aptitude` `install|reinstall`; `dpkg -i|--install`; `rpm`
+  `-i|-U|-F` (first letter of a cluster: `-ivh`, not the query `-qi`) or `--install|--upgrade|--freshen|--reinstall`; `dnf`,
+  `dnf5`, `yum`, `microdnf` `install|reinstall|localinstall|groupinstall|in|group install`; `zypper install|in|source-install|si`;
+  `pacman`, `yay`, `paru` with `-S` (not the queries `-Ss`, `-Si`, `-Sl`, `-Sg`, `-Sp`) or `-U`; `flatpak`, `snap`, `pipx`, `brew`,
+  `conda`, `mamba`, `micromamba` `install`; `pkcon install|install-local`; `pkg`, `eopkg` `install|it`; `apk add`; `emerge`,
+  `xbps-install`, `cpanm` with any package; `nix-env -i`, `nix profile install|add`; `uv tool install`, `uv pip install`, `dotnet
+  tool install`; any `pip`/`pip3`/`python -m pip` `install` (with or without `--user`, `-r requirements.txt` too); `npm`/`pnpm`/`bun`
+  `install|i|add` with `-g`/`--global`, `yarn global add`; and as their first word (the later words are often a program's own: `go
+  test -run install` is not one) `cargo install` (`cargo +nightly install` too), `go install`, `gem install`, `luarocks install`, `opam
+  install`, `deno install`. For the system managers the verb is any plain word up to `--`, since an option before it may take a value
+  (`apt-get -o X=y install p`, `dnf -c f install p`, `zypper --root /r in p`); fail closed, a package named `install` in a query reads
+  as an install. Every manager is recognised whatever this machine uses (a `dnf` line on Ubuntu is still an install attempt). Not an
+  install: `npm install` without `-g` (the project's own dependencies). The typed `package` tool is unchanged (it asks through the
+  root helper). Text typed into a terminal (`terminal` send) is checked the same way and is `full_asks` too: typing it is running
+  it. Such a card is never forwarded to Telegram nor asked there (`bots.md` section 4): it is answered on the desktop or by voice.
+  Known limit: it reads the parsed line, it is not a sandbox; `eval "..."`, a variable as the program (`$a install x`), a script
+  file that installs, text built at run time (`$(printf 'ap%s' t) install x`, `${x//a/b} install y`), a program that is not listed above as a manager or a wrapper, and an installer run by another
+  program (a Makefile, `ssh host apt install`) are not seen (as for the input programs, time-tracker.md section 13.7.1).
 - A search of the whole disk asks in every mode (#309). `find`, `fd`/`fdfind`, `du`, `tree`, `ls -R`, `rg`, `ag` and `grep`/`egrep`/
-  `fgrep` with `-r`/`-R`/`--recursive` naming `/` (or `//`, `/.`, `/*`) as a path is `full_asks` and not read-only, with the
+  `fgrep` with `-r`/`-R`/`--recursive`/`-d recurse`/`--directories=recurse` whose path is `/` is `full_asks` and not read-only. The path
+  is normalised lexically, never through the disk (`//`, `/.`, `/home/../`, `/usr/..`, `~/../..`, a top-level `/*` are `/`); a walker
+  that names no path searches its working folder: the call's `cwd` (the daemon's folder when it has none), moved by a `cd` or
+  `pushd` earlier in the line (`cd / && find . -name x`). With the
   reason `searches the whole disk from /: it rarely finishes within the time limit; a search of the project or a named folder
   (/usr, /opt, ~) does`. A card, not a refusal: a refusal would take a capability from the owner, and with `background: true` such
   a search can finish. `/usr`, `/opt`, `~` and the project are not whole-disk roots.

@@ -188,6 +188,11 @@ impl Tool for Terminal {
         if crate::safety::looks_destructive(text) {
             a = a.destructive();
         }
+        // So is typing an install or a search of the whole disk: a card in every mode, as in the shell (security review 1 of #309).
+        // The terminal's folder is not known here.
+        if let Some(why) = super::shell_ask::asks_every_time(text, None) {
+            super::shell_ask::ask_every_time(&mut a, why);
+        }
         a
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
