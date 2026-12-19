@@ -84,3 +84,35 @@ async fn without_bwrap_or_with_a_broken_one_the_state_is_not_available() {
     assert!(!st.available && st.reason.contains("Permission denied"), "{st:?}");
     assert!(outer_line(&st, &job(d.path(), false), "u").is_err(), "nothing can be built without a proven sandbox");
 }
+
+/// A check's or a worker's line inside the scope: the command after the scope's `--` is exactly the bwrap line, systemd's expansion off
+/// (training.md, the rule under Mechanisms).
+#[test]
+fn inside_the_scope_the_check_reaches_bwrap_unexpanded() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(d.path()).unwrap();
+    let mut j = job(&dir, false);
+    j.argv = vec!["bash".into(), "-c".into(), "f=ok; echo \"$f\" ${HOME} $$".into()];
+    let st = State { available: true, tool: "bubblewrap".into(), version: "0".into(), scope: true, reason: String::new(), program: "/usr/bin/bwrap".into() };
+    let inner = bwrap_line(Path::new("/usr/bin/bwrap"), &j).unwrap();
+    for description in [None, Some("KAgent worker command")] {
+        let a = match description {
+            None => outer_line(&st, &j, "u1").unwrap(),
+            Some(d) => outer_line_as(&st, &j, "u1", d).unwrap(),
+        };
+        assert_eq!(a[0], "systemd-run");
+        let dash = a.iter().position(|x| x == "--").unwrap();
+        match super::super::sysrun::installed() {
+            super::super::sysrun::Expand::Flag => {
+                assert_eq!(a[dash - 1], "--expand-environment=no", "{a:?}");
+                assert_eq!(a[dash + 1..], inner[..], "the line inside is unchanged");
+            }
+            super::super::sysrun::Expand::Escape => {
+                let escaped: Vec<String> = inner.iter().map(|x| x.replace('$', "$$")).collect();
+                assert_eq!(a[dash + 1..], escaped[..], "every $ doubled for an old systemd-run");
+            }
+        }
+    }
+    let st = State { scope: false, ..st };
+    assert_eq!(outer_line(&st, &j, "u1").unwrap(), inner, "without the scope: the bwrap line as it is");
+}
