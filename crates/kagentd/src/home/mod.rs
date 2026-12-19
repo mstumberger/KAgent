@@ -162,3 +162,5 @@ pub mod tool_tests;
 pub mod agent_tests;
 #[cfg(test)]
 mod perm_tests;
+#[cfg(test)]
+mod voice_tests;

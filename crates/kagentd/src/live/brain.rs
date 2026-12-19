@@ -35,6 +35,9 @@ pub const INTERRUPTED: &str = "cancelled: the user interrupted";
 pub const SETTINGS_TOOL: &str = "settings";
 /// The tool of "look at my screen", declared in `live` and `auto` whatever `voice.toolGroups` holds.
 pub const SCREEN_TOOL: &str = "screen";
+/// Home Assistant (home-assistant.md section 10): declared to the live model whatever `voice.toolGroups` holds, like `settings`, when
+/// the integration is on (off, the agent's group gate keeps it out of the advertised tools).
+pub const HOME_TOOL: &str = crate::home::tool::NAME;
 
 /// The statuses of a `think` result (tools.md section 24).
 pub const OK: &str = "ok";
@@ -145,7 +148,7 @@ pub fn select_tools(advertised: Vec<ToolSpec>, mode: VoiceBrain, groups: &[Strin
                 .filter(|t| t.name != kagent_core::tools::discover::TOOL_NAME)
                 // The live model starts no worker, plan or run, whatever the groups hold (factory.md section 4.1).
                 .filter(|t| !kagent_core::permission::voice_work::is_orchestration(&t.name))
-                .filter(|t| t.name == SETTINGS_TOOL || t.name == SCREEN_TOOL || groups.iter().any(|g| g == kagent_core::tools::group_of(&t.name)))
+                .filter(|t| t.name == SETTINGS_TOOL || t.name == SCREEN_TOOL || t.name == HOME_TOOL || groups.iter().any(|g| g == kagent_core::tools::group_of(&t.name)))
                 .map(|t| if t.name == SCREEN_TOOL { crate::screen::live::live_spec() } else { t }),
         );
     }
