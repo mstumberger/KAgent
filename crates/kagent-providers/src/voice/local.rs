@@ -80,14 +80,35 @@ pub fn whisper_ending(mime: &str) -> Option<&'static str> {
     }
 }
 
-/// A 16-bit mono WAV at another rate as 16 kHz (the documented safe form, facts A.7); any other file as it is.
-pub fn to_16k(audio: &[u8]) -> Vec<u8> {
-    let Some((pcm, rate)) = wav::to_pcm16(audio) else { return audio.to_vec() };
-    if rate == 16_000 || rate == 0 {
-        return audio.to_vec();
+/// The rates a WAV may claim (local-speech.md section 6): below and above, the header is refused before anything is read into memory.
+pub const MIN_WAV_RATE: u32 = 8_000;
+pub const MAX_WAV_RATE: u32 = 192_000;
+
+/// A 16-bit mono WAV at another rate as 16 kHz (the documented safe form, facts A.7); any other file as it is. The header is checked
+/// first (security work: a WAV comes from a file the owner or a chat sent): its sample rate within `MIN_WAV_RATE..=MAX_WAV_RATE`, its
+/// byte rate equal to two bytes per sample (a header whose two fields disagree is refused), its length counted from that same rate
+/// against `MAX_AUDIO_SECS`, and the resampled audio at most twice `MAX_AUDIO_BYTES`.
+pub fn to_16k(audio: &[u8]) -> Result<Vec<u8>, VoiceError> {
+    use super::{MAX_AUDIO_BYTES, MAX_AUDIO_SECS};
+    let Some((pcm, rate)) = wav::to_pcm16(audio) else { return Ok(audio.to_vec()) };
+    if !(MIN_WAV_RATE..=MAX_WAV_RATE).contains(&rate) {
+        return Err(VoiceError::Other(format!("the WAV says {rate} samples a second; KAgent takes {MIN_WAV_RATE} to {MAX_WAV_RATE}")));
+    }
+    if wav::byte_rate(audio) != Some(rate * 2) {
+        return Err(VoiceError::Other("the WAV's header disagrees with itself (its byte rate is not two bytes per sample)".into()));
+    }
+    let seconds = pcm.len() as f64 / 2.0 / f64::from(rate);
+    if seconds > MAX_AUDIO_SECS {
+        return Err(VoiceError::TooLong(format!("over {} minutes", MAX_AUDIO_SECS as u32 / 60)));
+    }
+    if rate == 16_000 {
+        return Ok(audio.to_vec());
     }
     let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
     let n = (samples.len() as u64 * 16_000 / u64::from(rate)) as usize;
+    if n.saturating_mul(2) > MAX_AUDIO_BYTES * 2 {
+        return Err(VoiceError::TooLong("the audio would be too large at 16 kHz".into()));
+    }
     let mut out = Vec::with_capacity(n * 2);
     for i in 0..n {
         let at = i as f64 * f64::from(rate) / 16_000.0;
@@ -96,7 +117,7 @@ pub fn to_16k(audio: &[u8]) -> Vec<u8> {
         let b = f64::from(samples.get(j + 1).copied().unwrap_or(samples.get(j).copied().unwrap_or(0)));
         out.extend_from_slice(&((a + (b - a) * frac).round() as i16).to_le_bytes());
     }
-    wav::from_pcm16(&out, 16_000)
+    Ok(wav::from_pcm16(&out, 16_000))
 }
 
 /// The language argument: the caller's hint when it is Slovenian or English, else detection.
@@ -120,7 +141,7 @@ impl SpeechToText for LocalWhisper {
     async fn transcribe(&self, request: SttRequest) -> Result<Transcript, VoiceError> {
         check_audio(&request)?;
         let ending = whisper_ending(&request.mime).ok_or_else(|| VoiceError::Other(format!("whisper.cpp takes WAV, Ogg, MP3 or FLAC, not {}", bare_mime(&request.mime))))?;
-        let audio = if ending == "wav" { to_16k(&request.audio) } else { request.audio };
+        let audio = if ending == "wav" { to_16k(&request.audio)? } else { request.audio };
         let work = self.run.work()?;
         let input = work.put(&format!("in.{ending}"), &audio).map_err(|e| VoiceError::Other(format!("the audio could not be written ({e})")))?;
         let language = whisper_language(request.language.as_deref());
@@ -215,12 +236,32 @@ mod tests {
         assert_eq!(whisper_ending("audio/webm"), None);
         assert_eq!(whisper_ending("audio/mp4"), None);
         let pcm48: Vec<u8> = (0..4800i16).flat_map(|i| (i % 100).to_le_bytes()).collect();
-        let (pcm, rate) = wav::to_pcm16(&to_16k(&wav::from_pcm16(&pcm48, 48_000))).unwrap();
+        let (pcm, rate) = wav::to_pcm16(&to_16k(&wav::from_pcm16(&pcm48, 48_000)).unwrap()).unwrap();
         assert_eq!((rate, pcm.len() / 2), (16_000, 1600));
         let ogg = b"OggS-not-a-wav".to_vec();
-        assert_eq!(to_16k(&ogg), ogg, "anything else goes as it is");
+        assert_eq!(to_16k(&ogg).unwrap(), ogg, "anything else goes as it is");
         let w16 = wav::from_pcm16(&pcm48, 16_000);
-        assert_eq!(to_16k(&w16), w16);
+        assert_eq!(to_16k(&w16).unwrap(), w16);
+    }
+
+    /// MUST 1 of the first security review: a header's rate is what sizes the resampled audio, so a crafted one must not reach it.
+    #[tokio::test]
+    async fn a_wav_whose_header_asks_for_more_than_its_audio_is_refused_before_any_run() {
+        let w = LocalWhisper { run: runner(), model: "/nonexistent".into() };
+        let pcm: Vec<u8> = vec![0; 200];
+        let ask = |audio: Vec<u8>| SttRequest { audio, mime: "audio/wav".into(), language: None, model: "base".into(), seconds: None };
+        // Rate 1: the old code made 16 000 samples of every one (24 MB of data asked for about 400 GB).
+        let e = w.transcribe(ask(wav::from_pcm16(&pcm, 1))).await.unwrap_err();
+        assert!(e.plain("x").contains("1 samples a second"), "{e:?}");
+        assert!(w.transcribe(ask(wav::from_pcm16(&pcm, 400_000))).await.unwrap_err().plain("x").contains("samples a second"));
+        // A byte rate of 0 (the field the length check of an artifact reads) with a real sample rate: the two disagree.
+        let mut zero = wav::from_pcm16(&pcm, 48_000);
+        zero[28..32].copy_from_slice(&0u32.to_le_bytes());
+        assert!(w.transcribe(ask(zero)).await.unwrap_err().plain("x").contains("disagrees"));
+        // Longer than ten minutes by its own sample rate, whatever the caller said.
+        let long = wav::from_pcm16(&vec![0; 8_000 * 2 * 601], 8_000);
+        assert!(matches!(w.transcribe(ask(long)).await.unwrap_err(), VoiceError::TooLong(_)));
+        assert!(!std::path::Path::new("/d/speech/run").exists(), "nothing was run");
     }
 
     #[tokio::test]

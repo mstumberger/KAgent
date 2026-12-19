@@ -148,7 +148,11 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
   - Piper: `<python3> -m piper_tts -m <voice> --data-dir <data>/speech/piper/<voice> -f <work>/out.wav --input-file <work>/in.txt`
     (facts B.22 to B.24). The text is in a file, never on the command line (stdin is documented only for the old standalone binary).
 - Audio in for whisper: a 16-bit mono WAV at another rate is resampled to 16 kHz in KAgent (facts A.7: 16 kHz mono 16-bit is the safe
-  form); Ogg, MP3 and FLAC go as they are (the help lists them; facts A.7 notes the README disagrees: not verified); WebM and M4A are
+  form). Its header is checked first (security review 1, MUST 1: the rate sizes the resampled audio): the sample rate within 8000 to
+  192 000, the byte rate equal to two bytes per sample (a header whose two fields disagree is refused: the length check of an artifact
+  reads the byte rate, the resampler the sample rate), the length counted from that sample rate within the 10 minutes of every speech
+  request, and the resampled audio at most twice the 24 MB of a request. A Telegram voice note or WAV document reaches whisper through
+  the same engine and the same check; Ogg, MP3 and FLAC go as they are (the help lists them; facts A.7 notes the README disagrees: not verified); WebM and M4A are
   refused before any run ("whisper.cpp takes WAV, Ogg, MP3 or FLAC").
 - Audio out of Piper: its WAV, read up to 32 MB, as 16-bit mono PCM at the WAV's rate. Piper makes WAV only: the engine answers PCM
   whatever format was asked and says so in `SpeechAudio.format` (`create_audio` stores PCM as a WAV; the Telegram voice reply, which

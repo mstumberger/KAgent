@@ -53,6 +53,23 @@ pub fn to_pcm16(wav: &[u8]) -> Option<(Vec<u8>, u32)> {
     None
 }
 
+/// The byte rate of a WAV's `fmt ` chunk (bytes per second, offset 8 of the chunk), whatever its format; `None` when there is none.
+pub fn byte_rate(wav: &[u8]) -> Option<u32> {
+    if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut at = 12usize;
+    while at + 8 <= wav.len() {
+        let size = u32::from_le_bytes(wav[at + 4..at + 8].try_into().ok()?) as usize;
+        let body = at + 8;
+        if &wav[at..at + 4] == b"fmt " {
+            return wav.get(body + 8..body + 12).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
+        }
+        at = body.saturating_add(size).saturating_add(size & 1);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,6 +81,8 @@ mod tests {
         assert_eq!(wav.len(), 44 + pcm.len());
         assert_eq!(&wav[0..4], b"RIFF");
         assert_eq!(to_pcm16(&wav), Some((pcm, 16_000)));
+        assert_eq!(byte_rate(&wav), Some(32_000));
+        assert_eq!(byte_rate(b"OggS"), None);
     }
 
     #[test]
