@@ -35,6 +35,24 @@ fn screenshots_go_by_age_then_by_size_and_a_fresh_one_stays() {
 }
 
 #[test]
+fn the_routers_prompt_cache_is_cut_to_its_cap_oldest_first_and_never_a_file_of_the_last_hour() {
+    let d = tempfile::tempdir().unwrap();
+    let c = d.path().join("prompt-cache");
+    let half = (MB / 2) as usize;
+    put(&c.join("a.bin"), half, 3 * DAY);
+    put(&c.join("b.bin"), half, 2 * DAY);
+    put(&c.join("c.bin"), half, DAY);
+    put(&c.join("fresh.bin"), half, 60);
+    let r = sweep(d.path(), &Caps { prompt_cache_max_mb: 1, ..Caps::default() }, NOW);
+    assert_eq!(names(&r, "prompt-cache"), (2, MB), "2 MB over a 1 MB cap: the two oldest go");
+    assert!(!c.join("a.bin").exists() && !c.join("b.bin").exists() && c.join("c.bin").exists() && c.join("fresh.bin").exists());
+    assert!(r.stores.iter().any(|s| s.id == "prompt-cache" && s.cap == Some(MB)));
+    // Under the default cap nothing goes, and an old `.tmp` in it is not the temp-file rule's.
+    put(&c.join("x.tmp"), 10, 9 * DAY);
+    assert!(sweep(d.path(), &Caps::default(), NOW).trimmed.is_empty() && c.join("x.tmp").exists());
+}
+
+#[test]
 fn logs_are_cut_to_the_size_oldest_first_and_never_the_last_day() {
     let d = tempfile::tempdir().unwrap();
     let l = d.path().join("logs");

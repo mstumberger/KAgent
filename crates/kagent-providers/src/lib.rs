@@ -15,6 +15,7 @@ pub mod price;
 pub mod project_rule;
 pub mod local;
 pub mod routing;
+pub mod router;
 pub mod rules;
 pub mod sse;
 pub mod store;
@@ -23,6 +24,6 @@ pub mod voice;
 
 pub use client::ProvidersClient;
 pub use config::{ApiType, ProviderEntry, Template};
-pub use local::is_local_url;
+pub use local::{is_local, is_local_url, is_router};
 pub use rules::ModelConfig;
 pub use store::{split_account, split_ref, ProviderStore, SecretSink};

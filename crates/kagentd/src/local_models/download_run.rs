@@ -93,6 +93,8 @@ impl LocalModels {
                 for hook in hooks {
                     hook(row.clone());
                 }
+                // A new model file: the router's presets change (local-models.md section 13.4).
+                self.presets_changed();
             }
             (End::Stopped, _) | (_, Some(Stop::Pause)) => {
                 // A capped row (local speech) has no resume: a pause keeps nothing, the next try starts from zero.

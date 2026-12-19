@@ -1,0 +1,133 @@
+//! KAgent's own llama.cpp router on the store (local-models.md section 13.5): the daemon's hook, and the provider the daemon makes.
+
+use std::sync::Arc;
+
+use super::ProviderStore;
+use crate::config::{Machine, ModelConfigPatch, ModelEntry, ProviderEntry};
+use crate::local::ROUTER_TEMPLATE;
+use crate::router::LocalRouter;
+
+/// The name of KAgent's own router provider.
+pub const KAGENT_ROUTER_NAME: &str = "Local (llama.cpp)";
+
+/// A row of KAgent's router provider: a preset's id, its roles and context.
+pub struct RouterModel {
+    pub id: String,
+    pub roles: Vec<String>,
+    pub context: u64,
+}
+
+impl ProviderStore {
+    /// The daemon starts and reaches its router through this (set once at startup).
+    pub fn set_local_router(&self, hook: Arc<dyn LocalRouter>) {
+        *self.local_router.write().unwrap() = Some(hook);
+    }
+
+    pub fn local_router(&self) -> Option<Arc<dyn LocalRouter>> {
+        self.local_router.read().unwrap().clone()
+    }
+
+    /// KAgent's own router provider, if it was made.
+    pub fn kagent_router(&self) -> Option<ProviderEntry> {
+        let file = self.file.read().unwrap();
+        file.order.iter().filter_map(|id| file.providers.get(id)).find(|p| p.machine == Some(Machine::Kagent)).cloned()
+    }
+
+    /// Make or update KAgent's router provider: id `local` (or `local-2` ... when the owner has one of that id), base URL rewritten,
+    /// no key stored; a new preset adds a row (on), a row whose preset is gone is switched off, never deleted (a setting may name it).
+    pub fn put_kagent_router(&self, base_url: &str, models: &[RouterModel]) -> anyhow::Result<ProviderEntry> {
+        let id = match self.kagent_router() {
+            Some(p) => p.id,
+            None => {
+                let api = self.catalog.templates.iter().find(|t| t.id == ROUTER_TEMPLATE).map(|t| t.api.clone()).ok_or_else(|| anyhow::anyhow!("unknown template {ROUTER_TEMPLATE}"))?;
+                let mut file = self.file.write().unwrap();
+                let mut id = "local".to_string();
+                let mut n = 2;
+                while file.providers.contains_key(&id) {
+                    id = format!("local-{n}");
+                    n += 1;
+                }
+                let entry = ProviderEntry { id: id.clone(), name: KAGENT_ROUTER_NAME.into(), template_id: ROUTER_TEMPLATE.into(), enabled: true, api, api_key: String::new(), api_key_ref: None, models: Vec::new(), models_fetched_at: None, last_error: String::new(), caching: None, machine: Some(Machine::Kagent) };
+                file.order.push(id.clone());
+                file.providers.insert(id.clone(), entry);
+                id
+            }
+        };
+        self.update(&id, |p| {
+            p.api.base_url = base_url.to_string();
+            p.api_key.clear();
+            for row in p.models.iter_mut() {
+                if !models.iter().any(|m| m.id == row.id) {
+                    row.enabled = false;
+                }
+            }
+            for m in models {
+                match p.models.iter_mut().find(|r| r.id == m.id) {
+                    Some(row) => {
+                        row.enabled = true;
+                        row.config.context_window = Some(m.context);
+                    }
+                    None => p.models.push(ModelEntry {
+                        id: m.id.clone(),
+                        name: m.id.clone(),
+                        enabled: true,
+                        roles: m.roles.clone(),
+                        smart: true,
+                        config: ModelConfigPatch { context_window: Some(m.context), ..Default::default() },
+                        api_type: None,
+                        details: None,
+                        capabilities: Default::default(),
+                        roles_pinned: true,
+                    }),
+                }
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(dir: &std::path::Path) -> ProviderStore {
+        ProviderStore::load(dir.join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap()
+    }
+
+    #[test]
+    fn the_router_provider_is_made_once_keeps_no_key_and_switches_off_a_row_whose_preset_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let rows = |ids: &[&str]| ids.iter().map(|i| RouterModel { id: i.to_string(), roles: vec!["chat".into()], context: 8192 }).collect::<Vec<_>>();
+        let p = s.put_kagent_router("http://127.0.0.1:4100/v1", &rows(&["a", "b"])).unwrap();
+        assert_eq!((p.id.as_str(), p.template_id.as_str(), p.machine, p.api_key.as_str(), p.name.as_str()), ("local", "llama-router", Some(Machine::Kagent), "", KAGENT_ROUTER_NAME));
+        assert!(crate::local::is_local(&p) && crate::local::is_router(&p));
+        let again = s.put_kagent_router("http://127.0.0.1:4200/v1", &rows(&["b", "c"])).unwrap();
+        assert_eq!(again.id, p.id, "one provider");
+        assert_eq!(again.api.base_url, "http://127.0.0.1:4200/v1");
+        let state: Vec<(String, bool)> = again.models.iter().map(|m| (m.id.clone(), m.enabled)).collect();
+        assert_eq!(state, vec![("a".into(), false), ("b".into(), true), ("c".into(), true)]);
+        let on_disk = std::fs::read_to_string(dir.path().join("providers.json")).unwrap();
+        assert!(on_disk.contains("\"machine\": \"kagent\""), "{on_disk}");
+    }
+
+    #[test]
+    fn only_the_owner_ticks_own_machine_on_a_router_and_nobody_marks_or_unmarks_kagents_own() {
+        use crate::store::{ProviderPatch, Refused};
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let patch = |v: serde_json::Value| serde_json::from_value::<ProviderPatch>(v).unwrap();
+        let remote = s.add_from_template("llama-router", Some("Box".into()), Some("https://box.example.net/v1".into()), None, Default::default(), None).unwrap();
+        assert!(!crate::local::is_local(&remote), "a router at a public address is not local until the owner says so");
+        let own = s.patch(&remote.id, &patch(serde_json::json!({"machine": "own"})), &[]).unwrap();
+        assert!(own.machine == Some(Machine::Own) && crate::local::is_local(&own));
+        let cleared = s.patch(&remote.id, &patch(serde_json::json!({"machine": null})), &[]).unwrap();
+        assert!(cleared.machine.is_none() && !crate::local::is_local(&cleared));
+        let refused = |r: Result<ProviderEntry, Refused>| matches!(r, Err(Refused::Invalid(m)) if m.starts_with("machine:"));
+        assert!(refused(s.patch(&remote.id, &patch(serde_json::json!({"machine": "kagent"})), &[])), "only the daemon marks its own router");
+        let mine = s.put_kagent_router("http://127.0.0.1:4100/v1", &[]).unwrap();
+        assert!(refused(s.patch(&mine.id, &patch(serde_json::json!({"machine": null})), &[])), "KAgent's own stays KAgent's");
+        let ollama = s.add_from_template("ollama", None, None, None, Default::default(), None).unwrap();
+        assert!(refused(s.patch(&ollama.id, &patch(serde_json::json!({"machine": "own"})), &[])), "the tick is for a llama.cpp router");
+        assert_eq!(s.provider(&mine.id).unwrap().machine, Some(Machine::Kagent));
+    }
+}

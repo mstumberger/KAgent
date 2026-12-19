@@ -5,6 +5,8 @@ mod migrate;
 mod patch;
 pub mod price;
 mod resolve;
+mod router;
+pub use router::{RouterModel, KAGENT_ROUTER_NAME};
 mod view;
 #[cfg(test)]
 mod tests;
@@ -40,6 +42,8 @@ pub struct ProviderStore {
     routes: RwLock<Option<RouteSource>>,
     /// The daemon's provider rules per project (routes.md section 12): a folder to the rule that applies to it.
     pub(crate) rules: RwLock<Option<crate::project_rule::RuleSource>>,
+    /// The daemon's side of KAgent's own llama.cpp router (local-models.md section 13.5); none in tests that have no router.
+    pub(crate) local_router: RwLock<Option<std::sync::Arc<dyn crate::router::LocalRouter>>>,
 }
 
 /// A model reference `"<providerId>::<modelId>"` split into its parts.
@@ -86,7 +90,7 @@ impl ResolvedModel {
 
     /// The key to send is there, or the provider is a local one that needs none.
     pub fn has_key(&self) -> bool {
-        !self.provider.api_key.is_empty() || crate::local::is_local_url(&self.provider.api.base_url)
+        !self.provider.api_key.is_empty() || crate::local::is_local(&self.provider)
     }
 
     /// A free model that answers only inside its vendor's own client, and has not answered this owner's key (models.md section 15).
@@ -145,7 +149,7 @@ impl ProviderStore {
                 file.schema_version = CAPABILITIES_VERSION;
             }
         }
-        Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None), rules: RwLock::new(None) })
+        Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None), rules: RwLock::new(None), local_router: RwLock::new(None) })
     }
 
     /// Version 3 (models.md section 15.1), once, after the keys are back in memory (the keyring is read after the load, and the
@@ -392,6 +396,7 @@ impl ProviderStore {
             models_fetched_at: None,
             last_error: String::new(),
             caching: None,
+            machine: None,
         };
         file.order.push(id.clone());
         file.providers.insert(id, entry.clone());

@@ -7,7 +7,7 @@ import { useSettingPatch } from "../useSettingPatch";
 
 /** One number key: its label, hint, default and the range the daemon checks (footprint_settings.rs). */
 interface NumKey {
-  key: "sweepHours" | "screenshotDays" | "imageDays" | "taskOutDays" | "logsMaxMb" | "cacheMaxMb" | "auditRotateMb" | "keepAliveMinutes" | "windowCloseAfterSecs";
+  key: "sweepHours" | "screenshotDays" | "imageDays" | "taskOutDays" | "logsMaxMb" | "cacheMaxMb" | "promptCacheMaxMb" | "auditRotateMb" | "keepAliveMinutes" | "windowCloseAfterSecs";
   label: string;
   hint: string;
   def: number;
@@ -25,6 +25,7 @@ const KEPT_NUMS: NumKey[] = [
   { key: "taskOutDays", label: "Keep output of background tasks (days)", hint: "0 to 3650; 0 means no age limit.", def: 14, lo: 0, hi: 3650 },
   { key: "logsMaxMb", label: "Logs may take (MB)", hint: "5 to 2000.", def: 50, lo: 5, hi: 2000 },
   { key: "cacheMaxMb", label: "Cache of the window's browser (MB)", hint: "10 to 5000.", def: 200, lo: 10, hi: 5000 },
+  { key: "promptCacheMaxMb", label: "Saved prompts of the local models (MB)", hint: "256 to 100000. The llama.cpp router keeps prompts on disk so a switch of models does not read them again.", def: 4096, lo: 256, hi: 100000 },
   { key: "auditRotateMb", label: "Start a new audit file at (MB)", hint: "1 to 1000.", def: 50, lo: 1, hi: 1000 },
 ];
 const MODEL_NUMS: NumKey[] = [{ key: "keepAliveMinutes", label: "Keep a local model loaded (minutes)", hint: "0 to 240; 0 unloads it when the answer is done.", def: 10, lo: 0, hi: 240 }];

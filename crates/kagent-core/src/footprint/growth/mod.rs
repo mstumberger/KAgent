@@ -36,11 +36,13 @@ pub struct Caps {
     pub task_out_days: u32,
     pub logs_max_mb: u32,
     pub cache_max_mb: u32,
+    /// The llama.cpp router's disk prompt cache, `prompt-cache/` (local-models.md section 13.4).
+    pub prompt_cache_max_mb: u32,
 }
 
 impl Default for Caps {
     fn default() -> Self {
-        Self { screenshot_days: 7, image_days: 90, task_out_days: 14, logs_max_mb: 50, cache_max_mb: 200 }
+        Self { screenshot_days: 7, image_days: 90, task_out_days: 14, logs_max_mb: 50, cache_max_mb: 200, prompt_cache_max_mb: 4096 }
     }
 }
 

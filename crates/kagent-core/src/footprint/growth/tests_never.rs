@@ -18,7 +18,7 @@ fn the_owners_content_survives_a_sweep_with_every_cap_at_its_smallest() {
     for k in keep {
         put(&d.path().join(k), if k.ends_with(".gguf") || k.contains("Cache") { big } else { 50 }, old);
     }
-    let tightest = Caps { screenshot_days: 1, image_days: 1, task_out_days: 1, logs_max_mb: 5, cache_max_mb: 10 };
+    let tightest = Caps { screenshot_days: 1, image_days: 1, task_out_days: 1, logs_max_mb: 5, cache_max_mb: 10, prompt_cache_max_mb: 256 };
     let r = sweep(d.path(), &tightest, NOW);
     for k in keep {
         assert!(d.path().join(k).exists(), "{k} was removed: {r:?}");

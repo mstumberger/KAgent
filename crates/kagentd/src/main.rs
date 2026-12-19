@@ -838,8 +838,18 @@ async fn run() -> anyhow::Result<()> {
     {
         let lm = local_models.clone();
         usage.on_answer(move |provider, model| lm.note_answer(provider, model));
+        // The provider layer reaches KAgent's own llama.cpp router through this (local-models.md section 13.5).
+        providers.set_local_router(Arc::new(local_models::router::Hook(Arc::downgrade(&local_models))));
         let lm = local_models.clone();
-        tokio::spawn(async move { lm.stop_leftover_server().await });
+        tokio::spawn(async move {
+            lm.stop_leftover_router().await;
+            // `models.routerAtStart`: the router starts with the daemon instead of at the first local request.
+            if lm.settings.read().unwrap().models_config().router_at_start && lm.llama_binary().is_some() {
+                if let Err(e) = lm.ensure_router().await {
+                    tracing::warn!("the llama.cpp router did not start with the daemon: {e}");
+                }
+            }
+        });
     }
     let _ = local_models_cell.set(local_models.clone());
     // The Disk page's cleanup groups ask the settings what KAgent uses (health.md section 7.2); nothing is listed until the owner asks.

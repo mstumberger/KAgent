@@ -16,13 +16,15 @@ pub const DEFAULT_DIR: &str = "~/models";
 pub struct ModelsSection {
     /// The folder of downloaded models: absolute or `~/...`; empty means `~/models`.
     pub dir: String,
-    /// Minutes a llama-server KAgent started may sit idle before it is stopped (1 to 240).
+    /// Minutes a model of the llama.cpp router stays loaded with nothing to do before it sleeps (1 to 240).
     pub idle_minutes: u32,
+    /// The router starts with the daemon instead of at the first local request (local-models.md section 13.4).
+    pub router_at_start: bool,
 }
 
 impl Default for ModelsSection {
     fn default() -> Self {
-        Self { dir: String::new(), idle_minutes: 10 }
+        Self { dir: String::new(), idle_minutes: 10, router_at_start: false }
     }
 }
 
@@ -107,6 +109,9 @@ mod tests {
         let mut s = Settings::defaults();
         s.extra.insert("models".into(), json!({"dir": "/x/y"}));
         assert_eq!(s.models_config().dir, "/x/y");
+        assert!(!s.models_config().router_at_start, "the router starts at the first local request by default");
+        s.extra.insert("models".into(), json!({"routerAtStart": true}));
+        assert!(s.models_config().router_at_start);
         s.extra.insert("models".into(), json!({"dri": "/x/y"}));
         assert!(s.validate_sections().is_err());
     }

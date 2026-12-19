@@ -16,6 +16,39 @@ pub fn is_local_url(base_url: &str) -> bool {
     }
 }
 
+/// The template of a llama.cpp router, KAgent's own and one at another address (local-models.md section 13).
+pub const ROUTER_TEMPLATE: &str = "llama-router";
+
+/// A provider that is a llama.cpp router: it gets the router's client behaviour (`crate::router`).
+pub fn is_router(p: &crate::ProviderEntry) -> bool {
+    p.template_id == ROUTER_TEMPLATE || p.machine == Some(crate::config::Machine::Kagent)
+}
+
+/// Whether a provider is local, the one rule for pricing and the local-only features (chooser.md section 2). A router is local when it
+/// is KAgent's own, when the owner ticked "This is my own machine" on it, or when its address is this machine (loopback, `localhost`);
+/// a router at a private address without the tick is not (a network is not the owner's machine by itself). Any other provider: by its
+/// address, `is_local_url`.
+pub fn is_local(p: &crate::ProviderEntry) -> bool {
+    if p.machine.is_some() {
+        return true;
+    }
+    if is_router(p) {
+        return is_this_machine(&p.api.base_url);
+    }
+    is_local_url(&p.api.base_url)
+}
+
+/// A loopback IP literal or the name `localhost`.
+fn is_this_machine(base_url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(base_url.trim()) else { return false };
+    let Some(host) = url.host_str() else { return false };
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => host == "localhost" || host.ends_with(".localhost"),
+    }
+}
+
 /// A model is free when its id ends in `-free` (chooser.md section 2); no provider reports a price yet.
 pub fn is_free_id(id: &str) -> bool {
     id.trim().to_ascii_lowercase().ends_with("-free")
@@ -24,6 +57,25 @@ pub fn is_free_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn provider(template: &str, base: &str, machine: Option<crate::config::Machine>) -> crate::ProviderEntry {
+        let mut p: crate::ProviderEntry = serde_json::from_value(serde_json::json!({"id": "p", "name": "P", "templateId": template, "api": {"baseUrl": base}})).unwrap();
+        p.machine = machine;
+        p
+    }
+
+    #[test]
+    fn a_router_is_local_by_kind_not_by_a_private_address() {
+        use crate::config::Machine;
+        assert!(is_local(&provider("llama-router", "http://127.0.0.1:41234/v1", Some(Machine::Kagent))));
+        assert!(!is_local(&provider("llama-router", "http://192.168.1.20:9931/v1", None)), "a LAN address alone is not the owner's machine");
+        assert!(is_local(&provider("llama-router", "http://192.168.1.20:9931/v1", Some(Machine::Own))), "the owner's tick");
+        assert!(is_local(&provider("llama-router", "https://gpu.example.com/v1", Some(Machine::Own))), "whatever its address");
+        assert!(is_local(&provider("llama-router", "http://localhost:9931/v1", None)) && is_local(&provider("llama-router", "http://[::1]:9931/v1", None)));
+        // Every other provider keeps the address rule.
+        assert!(is_local(&provider("ollama", "http://192.168.1.20:11434", None)) && !is_local(&provider("openai", "https://api.openai.com/v1", None)));
+        assert!(is_router(&provider("llama-router", "http://x/v1", None)) && is_router(&provider("", "http://x/v1", Some(Machine::Kagent))) && !is_router(&provider("ollama", "http://x", None)));
+    }
 
     #[test]
     fn free_is_the_end_of_the_id() {
