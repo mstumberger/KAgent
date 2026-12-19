@@ -89,7 +89,7 @@ try:
     s3, _ = api("POST", "/api/voice/local/whisper/install", body, token=agent)
     s4, _ = api("DELETE", "/api/voice/local/whisper/tiny", token=agent)
     doors = (s1, s2, s3, s4)
-    results[f"Install and Remove: no token and a wrong token 401, an agent token refused (got {doors}, agent token made: {agent != ''})"] = agent != "" and doors[:2] == (401, 401) and all(s in (401, 403) for s in doors[2:])
+    results[f"Install and Remove: no token and a wrong token 401, an agent token 403 (got {doors}, agent token made: {agent != ''})"] = agent != "" and doors == (401, 401, 403, 403)
     s5, _ = api("POST", "/api/agent/call", {"tool": "settings", "input": {"action": "set", "key": "voice.whisperProgram", "value": "/tmp/x"}}, token=agent)
     s6, _ = api("POST", "/api/agent/voice/local/whisper/install", body, token=agent)
     results["an agent reaches neither the settings tool nor an install route of its own"] = s5 >= 400 and s6 >= 400
@@ -132,7 +132,7 @@ try:
     s, gone = api("DELETE", "/api/voice/local/whisper/tiny")
     results["Remove deletes the model and leaves the planted neighbour"] = s == 200 and gone.get("freedBytes") == len(MODEL) and not os.path.exists(model) and os.path.exists(f"{home}/data/speech/whisper/notes.txt")
     s, t = api("POST", "/api/voice/test/stt", {"audio": pcm, "rate": 16000})
-    results["after Remove, speech to text says it is not installed"] = s >= 400 and "not installed" in json.dumps(t)
+    results[f"after Remove, speech to text says it is not installed (400, got {s})"] = s == 400 and "not installed" in json.dumps(t)
 finally:
     if proc:
         proc.terminate()

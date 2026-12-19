@@ -239,7 +239,8 @@ the form shows:
   transcripts and WAV out are parsed; the caps before a run.
 - `kagent-core::sandbox::speech`: with a FAKE program (a shell script in the test's temp folder): the fixed arguments arrive as given;
   the environment is cleared (a variable of the test's process is not seen); a fake that hangs is killed at the time limit; a fake that
-  prints 100 MB is cut and fails; a fake that opens a connection to a listener of the host fails; the home folder is not visible; the work
+  prints far more than its cap is cut at the cap (the file size limit of the test, 1 MB, not the 64 MB of a real run) and fails with what
+  it said on standard error, marked as untrusted; a fake that opens a connection to a listener of the host fails; the home folder is not visible; the work
   folder is removed. These need bwrap: as the escape tests do, a machine without it prints that the test did not run
   (`KAGENT_IT_SANDBOX=1` makes it fail).
 - `kagentd::speech::local` against the fake file host of the Local models tests (`hub/fake.rs`): not installed by default and `pick`
@@ -273,3 +274,8 @@ the form shows:
 - Without bwrap (only `unshare`), local speech does not run: KAgent's choice.
 - Piper's environment: only `pyvenv.cfg` and the `piper*` packages are checked for their owner and write bits (section 4); the other
   packages and `.pth` files of the environment, and the base interpreter's library outside the system folders, are not.
+- Known limits found in security review 1 (NIT 17), left as they are: `web::Unchecked` (the egress that admits every address) is
+  compiled into release builds too, used there only by the loopback form of the speech egress; that form is reached only through the
+  debug seam `KAGENT_FAKE_SPEECH_HOST`, and `seams::seam` answers `None` (with a warning) in a release build, so a release daemon never
+  downloads through it. The shared `scoped_as` of `kagent-core::sandbox` (the other callers of a systemd scope) is not changed and
+  still passes its command to systemd-run without `--expand-environment=no` (NIT 9 covers speech runs only).
