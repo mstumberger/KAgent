@@ -18,6 +18,7 @@ mod markets;
 mod home;
 mod tracker;
 mod usage;
+mod whats_new;
 mod media;
 mod speech;
 mod diff;
