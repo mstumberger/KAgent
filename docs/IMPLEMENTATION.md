@@ -4565,6 +4565,31 @@ compile there: their types did not exist).
   Not done as written: a relayed text is remembered while its worker lives (bounded to 256), not cleared once sent, because the same
   stored message is sent again at every request and would then be flagged as an imitation of the owner.
 
+### A-x5 music, video and long media jobs (2026-12-19, `media.md` section 9)
+
+- **Built**: `create_video` and `create_music` as jobs that survive a restart: Gemini's Interactions API through one adapter (background
+  mode, polled with backoff, cancelled and deleted at the provider), the result streamed to a capped file and decoded from base64 in
+  pieces, checked by its first bytes and stored once as an Artifact (a new `video` kind, 100 MB); the job table in `usage.sqlite`
+  (`usage/media_jobs.rs`) with every state move a compare-and-set; the money held at submit and settled once; the routes
+  `/api/media/jobs` with Cancel and Retry; the `mediaJob` event and a line into the conversation; the job card and a video player in the
+  web UI; Video model and Music model in Defaults with the chips Makes video and Makes music.
+- **Decisions of the owner** (all ten with the recommended option): Gemini first for both; the documented Gemini prices go into the
+  template's `mediaPrices` (this reverses section 8's rule, said there); 720p only; a job cancelled, timed out or blocked after it was
+  sent counts its estimate as spent; the interaction is deleted once the file is stored; ElevenLabs Music is not part of this item;
+  100 MB for a video; a model that refuses background mode falls back to one synchronous call that a restart loses (counted as spent,
+  the card says so); at most 2 open jobs per conversation and 4 in all; both tools are off for voice by default (the `media` group).
+- **Defaults taken (not from documentation)**: only a provider whose template is `gemini` or whose host is Google's runs jobs; a status
+  the facts do not name is treated as running until the deadline; a failed job is counted as spent; a lost job without a price writes no
+  unpriced row; base64url is accepted beside base64; no stored `video`/`music` role (the lists read the capabilities).
+- **Deviations from the plan**: the job SQL is in `usage/media_jobs.rs` (the ledger's own file) rather than `media/jobs/store.rs`; the
+  protocol event came with the store (part 5); a stopped turn does not cancel a job (the job belongs to the conversation); Cancel is for
+  `submitting` and `running` only (a `downloading` job is already paid and answers 409).
+- **Fixed on the way**: an MP4 video was read as audio by the artifact store (an `isom` brand passed the audio check): the video check
+  refuses the audio brands and a test fails on the old code. A job list with equal start times now keeps insertion order (`rowid`), which
+  made one test flaky. Save of a file made by a model whose id has a dot (`gemini-omni-1.2-flash`) got no extension.
+- **Not verified**: every real paid call (create, poll, cancel, delete at Gemini; the real size and shape of a result; Lyria's block
+  codes; the price of a real job); the synchronous fallback against a real model; playback of a real video in the browser.
+
 ## F. Progress
 
 - [x] S0 compile drafts
