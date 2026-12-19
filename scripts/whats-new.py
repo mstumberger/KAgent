@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Write docs/WHATS-NEW.md (and the skill that answers "what is new") from the history.
+"""Make "what is new" from the entry files, check it, or draft entries from the history.
 
-    python3 scripts/whats-new.py [--base master] [--head HEAD] [--strict]
+    python3 scripts/whats-new.py                       write docs/whats-new/list.json, docs/WHATS-NEW.md, skills/whats-new/SKILL.md
+    python3 scripts/whats-new.py --check [--base REF]  fail when a file is stale, an entry is invalid or a feature branch has no entry
+    python3 scripts/whats-new.py --draft [--base REF]  print proposed lines from the history; writes nothing
 
-The text comes from the commit subjects between two refs and from the "Built:" lines of docs/TODO.md
-that are new between them (docs/specs/whats-new.md). It calls no model and no network and keeps no
-clock: the same refs give the same files. A small hand-written file, docs/whats-new-corrections.json,
-may drop an entry, give it other words, move it to another area or merge several into one sentence;
-the script fails when that file names a subject, an area or a to-do item that does not exist.
+The source is docs/whats-new/<version>/ (docs/specs/whats-new.md sections 2 and 8); scripts/whats_new_entries.py holds the rules. The
+draft reads the commit subjects between two refs and the "Built:" lines of docs/TODO.md that are new between them, with
+docs/whats-new-corrections.json. No model, no network, no clock.
 """
 import argparse
 import json
@@ -16,73 +16,8 @@ import re
 import subprocess
 import sys
 
-# What the owner sees as areas, in this order. A prefix of a commit subject belongs to one of them.
-AREAS = {
-    "Voice": ["Voice", "Pipeline voice", "Voice providers", "Voice confirm", "Live test"],
-    "Chat and conversations": [
-        "Chat", "Agent", "Agent loop", "Agent core", "Loop", "Context", "Prompt", "Conversations", "Sessions", "Fork",
-        "Plan", "Tools", "Tool groups", "Message tool", "Usage tool", "Package tool", "search_files", "Search", "Images",
-        "Vision", "Import", "Artifacts", "Markdown", "Skill", "Skills", "Code graph", "Memory", "Projects",
-    ],
-    "Models and providers": [
-        "Providers", "Models", "Chooser", "Picker", "Routes", "Usage", "Spend", "Local models", "Training", "Fallback",
-        "Comparisons", "Media", "OCR",
-    ],
-    "Tickets and the desk": [
-        "Tickets", "Tickets view", "Board", "Self queue", "Self builds", "Review", "Findings", "Outcomes",
-        "Runs view and desk", "Scorecards",
-    ],
-    "Workflows and coding agents": [
-        "Workflows", "Workflow", "Coders", "Coding agents", "Agents", "Subagents", "Steering", "Team", "Runs",
-        "Work panel", "Tasks", "Diff",
-    ],
-    "Window and look": [
-        "Window", "UI", "Sidebar", "Panes", "Title bar", "Theme", "Styles", "Layout", "Icons", "Brand", "Appearance",
-        "Main window", "Widget", "Page", "Performance", "Perf", "The old app shell is removed", "Reader", "Web",
-        "Notices",
-    ],
-    "Settings and safety": [
-        "Settings", "Settings and tickets", "Settings and runs", "Settings and kagent mcp", "Settings tool",
-        "Permissions", "Sandbox", "Rules", "Shell", "Helper", "Stores",
-    ],
-    "The machine": ["Health", "Disk", "Footprint", "System", "Platform", "Daemon", "Screen watch", "Screen"],
-    "Network": ["Network guard"],
-    "Time, calendar and markets": ["Calendar", "Time tracker", "Tracker", "Markets", "Morning report"],
-    "Other programs": ["Telegram", "Extension", "Capture", "MCP client", "MCP", "kagent mcp", "Browser"],
-}
-OTHER = "More"
-ORDER = list(AREAS) + [OTHER]
-AREA_OF = {prefix: area for area, prefixes in AREAS.items() for prefix in prefixes}
-# Subjects of this kind are about the repository, not about what KAgent can do.
-SKIPPED_PREFIXES = {
-    "Docs", "Spec", "Specs", "Tests", "Web tests", "TODO", "Milestone", "Merge fixes", "Chooser test", "Build", "Licence",
-    "Core", "S40",
-}
-NOT_TRIED = "not tried for real yet"
-
-HASH = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
-FILE = re.compile(r"\b[\w.-]+\.(?:rs|py|md|json|ts|tsx|js|yaml|yml|toml|sh|css|html|txt|lock|png|pptx|docx|service)\b")
-PATH = re.compile(r"(?:^|[\s(])(?:docs|crates|web|scripts|src|skills|plans|config|app|window|extension)/[\w./-]+|[\w-]+/[\w-]*[._\d][\w./-]*")
-BRANCH = re.compile(r"\b(?:v\d{3}/\S+|origin/\S+|kagent/\S+|self/\S+|master)\b")
-CODE = re.compile(r"\b[A-Z]\d{1,2}\b|\bSection \d|\bsection \d|\b[a-z]+_[a-z_]+\b|\b[a-z]{2,}[A-Z][a-z]+\b")
-# A subject about the tests or the repository, not about what KAgent does.
-INTERNAL = re.compile(r"\b(?:tests?|fixtures?|lints?|clippy|flaky|refactor|only the tests use)\b|^fix(?:es)?\b", re.I)
-
-
-class Failure(Exception):
-    pass
-
-
-def git(repo, *args):
-    done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
-    if done.returncode != 0:
-        raise Failure(f"git {' '.join(args)}: {done.stderr.strip()}")
-    return done.stdout
-
-
-def offenders(text):
-    """What a plain sentence must not hold: a hash, a file, a path, a branch or a stage code."""
-    return [m.group(0).strip() for rx in (HASH, FILE, PATH, BRANCH, CODE) for m in rx.finditer(text)]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from whats_new_entries import AREAS, AREA_OF, INTERNAL, ORDER, OTHER, SKIPPED_PREFIXES, Failure, check, git, offenders, render, write
 
 
 def plain(text):
@@ -241,38 +176,18 @@ def build(repo, base, head, corr_path, todo_path="docs/TODO.md", worktree=False)
     return by_area, corr["version"], corr["summary"], leftovers
 
 
-def render(by_area, version, summary):
-    lines = [
-        "# What is new in KAgent",
-        "",
-        f"This list is for KAgent {version}: what was added since the last version on the main line, area by area, newest first.",
-        f'A line that ends with "{NOT_TRIED}" was built and tested against stand-ins only, not on your own machine or accounts.',
-        "",
-    ]
-    for area in ORDER:
-        entries = by_area[area]
-        if not entries:
-            continue
-        lines += [f"## {area}", ""]
-        if summary.get(area):
-            lines += [summary[area].strip(), ""]
-        lines += [f"- {text[:-1]} ({NOT_TRIED})." if nt and NOT_TRIED not in text else f"- {text}" for text, nt in entries]
-        lines.append("")
-    return "\n".join(lines).rstrip("\n") + "\n"
-
-
-def skill(by_area, version, text):
-    areas = ", ".join(a.lower() for a in ORDER if by_area[a])
-    description = (
-        f"what is new in KAgent {version} and what it can do now (kaj je novega, kaj zmore). Answer such questions from this list, never from a web search. Areas: {areas}"
-    )
-    rules = (
-        f"This is the whole list of what is new in KAgent {version}. Answer from it only: say that you speak of KAgent {version}, "
-        "pick the lines that fit the question, and give them in the owner's language, short. "
-        'Something that is not in the list is "not in my list". A line that ends with "not tried for real yet" is said with that. '
-        "Do not search the web for this and do not add from memory.\n\n"
-    )
-    return f"---\nname: whats-new\ndescription: {description}\n---\n{rules}{text}"
+def draft(args, path):
+    """The proposed lines from the history, on stdout. Nothing is written."""
+    by_area, version, summary, leftovers = build(args.repo, args.base, args.head, path(args.corrections), worktree=args.todo_worktree)
+    if not version:
+        raise Failure("the corrections file needs a version")
+    if leftovers:
+        print(f"whats-new: {len(leftovers)} entries need words of their own (a file name, a code or a branch in them):", file=sys.stderr)
+        for s in leftovers:
+            print(f"  {s}", file=sys.stderr)
+        if args.strict:
+            raise Failure("--strict: entries are left without plain words")
+    sys.stdout.write(render(by_area, version, summary))
 
 
 def main(argv=None):
@@ -281,33 +196,24 @@ def main(argv=None):
     ap.add_argument("--repo", default=root)
     ap.add_argument("--base", default="master")
     ap.add_argument("--head", default="HEAD")
-    ap.add_argument("--corrections", default="docs/whats-new-corrections.json")
-    ap.add_argument("--out", default="docs/WHATS-NEW.md")
-    ap.add_argument("--skill", default="skills/whats-new/SKILL.md")
-    ap.add_argument("--todo-worktree", action="store_true", help="read docs/TODO.md as it is on disk, not as the head commit holds it")
-    ap.add_argument("--strict", action="store_true", help="fail while an entry is left without plain words")
+    ap.add_argument("--check", action="store_true", help="fail when a generated file is stale, an entry is invalid or a feature has no entry")
+    ap.add_argument("--draft", action="store_true", help="print proposed lines from the history and the to-do list; writes nothing")
+    ap.add_argument("--corrections", default="docs/whats-new-corrections.json", help="used by --draft only")
+    ap.add_argument("--todo-worktree", action="store_true", help="--draft: read docs/TODO.md as it is on disk, not as the head commit holds it")
+    ap.add_argument("--strict", action="store_true", help="--draft: fail while an entry is left without plain words")
     args = ap.parse_args(argv)
     path = lambda p: p if os.path.isabs(p) else os.path.join(args.repo, p)
     try:
-        by_area, version, summary, leftovers = build(args.repo, args.base, args.head, path(args.corrections), worktree=args.todo_worktree)
+        if args.draft:
+            draft(args, path)
+        elif args.check:
+            print(f"whats-new: {check(args.repo, args.base)}")
+        else:
+            pics, size = write(args.repo)
+            print(f"whats-new: written ({pics} pictures, {size} bytes)")
     except Failure as e:
         print(f"whats-new: {e}", file=sys.stderr)
         return 1
-    if not version:
-        print("whats-new: the corrections file needs a version", file=sys.stderr)
-        return 1
-    if leftovers:
-        print(f"whats-new: {len(leftovers)} entries need words of their own (a file name, a code or a branch in them):", file=sys.stderr)
-        for s in leftovers:
-            print(f"  {s}", file=sys.stderr)
-        if args.strict:
-            return 1
-    text = render(by_area, version, summary)
-    for target, content in ((args.out, text), (args.skill, skill(by_area, version, text))):
-        if target:
-            os.makedirs(os.path.dirname(path(target)), exist_ok=True)
-            with open(path(target), "w", encoding="utf-8") as f:
-                f.write(content)
     return 0
 
 
