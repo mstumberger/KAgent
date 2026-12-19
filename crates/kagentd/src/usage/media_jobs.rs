@@ -46,6 +46,17 @@ pub struct JobRow {
     pub source: String,
 }
 
+/// Why `job_retry` did not move a job.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RetryLimit {
+    Gone,
+    /// Only `paid_not_stored` with a remote id is retried: the state it has.
+    State(String),
+    Conversation(usize),
+    All(usize),
+    Store,
+}
+
 /// What a move of state sets besides the state; `None` keeps the column.
 #[derive(Debug, Clone, Default)]
 pub struct JobSet {
@@ -182,8 +193,12 @@ impl Counters {
         let _ = c.execute("UPDATE media_jobs SET spend_id=?2, made_id=?3, micro=?4, currency=?5, unpriced=?6 WHERE id=?1", params![id, spend_id, made_id, micro, currency, unpriced]);
     }
 
-    /// `from` -> `to` with `set`, only if the job is in `from`. Answers whether it moved.
+    /// `from` -> `to` with `set`, only if the job is in `from`. Answers whether it moved. An ended job never moves again (review 2, MU1):
+    /// `from` must be an open state, and the one way out of an end is the owner's Retry, `paid_not_stored` -> `downloading` (`job_retry`).
     pub fn job_move(&self, id: &str, from: &str, to: &str, set: &JobSet, now_ms: i64) -> bool {
+        if !OPEN.contains(&from) {
+            return false;
+        }
         let c = self.conn.lock().unwrap();
         c.execute(
             "UPDATE media_jobs SET state=?3, remote_id=COALESCE(?4, remote_id), artifact=COALESCE(?5, artifact), error=COALESCE(?6, error),
@@ -192,6 +207,36 @@ impl Counters {
         )
         .map(|n| n == 1)
         .unwrap_or(false)
+    }
+
+    /// The owner's Retry (review 2): `paid_not_stored` -> `downloading`, polled at `now`, the download count from 0 and a new deadline, only
+    /// while its conversation has fewer than `per_session` open jobs and all have fewer than `all`: the checks and the move are one
+    /// transaction.
+    pub fn job_retry(&self, id: &str, per_session: usize, all: usize, now_ms: i64, deadline_at: i64) -> Result<(), RetryLimit> {
+        let mut c = self.conn.lock().unwrap();
+        let tx = c.transaction().map_err(|_| RetryLimit::Store)?;
+        let found: Option<(String, String, String)> =
+            tx.query_row("SELECT state, remote_id, session FROM media_jobs WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().map_err(|_| RetryLimit::Store)?;
+        let Some((state, remote_id, session)) = found else { return Err(RetryLimit::Gone) };
+        if state != "paid_not_stored" || remote_id.is_empty() {
+            return Err(RetryLimit::State(state));
+        }
+        let open = |session: Option<&str>| -> usize {
+            let q = "SELECT COUNT(*) FROM media_jobs WHERE state IN ('submitting','running','downloading') AND (?1 IS NULL OR session=?1)";
+            tx.query_row(q, params![session], |r| r.get::<_, i64>(0)).unwrap_or(i64::MAX) as usize
+        };
+        if open(Some(&session)) >= per_session {
+            return Err(RetryLimit::Conversation(per_session));
+        }
+        if open(None) >= all {
+            return Err(RetryLimit::All(all));
+        }
+        tx.execute(
+            "UPDATE media_jobs SET state='downloading', next_poll_at=?2, attempts=0, deadline_at=?3, updated_at=?2 WHERE id=?1 AND state='paid_not_stored'",
+            params![id, now_ms, deadline_at],
+        )
+        .map_err(|_| RetryLimit::Store)?;
+        tx.commit().map_err(|_| RetryLimit::Store)
     }
 
     /// Marks the job's money settled (`1` spent, `2` released) if it was not: answers whether this call is the one that settles it.

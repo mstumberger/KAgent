@@ -65,6 +65,8 @@ async fn a_submit_cut_off_on_its_way_ends_lost_and_counts() {
     until("the submit is out", || count(&r, "submit") == 1).await;
     call.abort();
     let _ = call.await;
+    // The task that followed the submit died (review 2, SH1: a submit still followed is never swept).
+    r.media.submits_in_flight.lock().unwrap().clear();
     r.advance(170);
     r.media.jobs_tick().await;
     assert_eq!(only(&r).state, "submitting", "inside the submit's time and a minute it may still answer");

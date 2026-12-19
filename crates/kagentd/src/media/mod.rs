@@ -35,6 +35,8 @@ mod tests_jobs_safe;
 #[cfg(test)]
 mod tests_jobs_start;
 #[cfg(test)]
+mod tests_jobs_moves;
+#[cfg(test)]
 mod tests_jobtools;
 #[cfg(test)]
 mod tests_jobs_api;
@@ -87,12 +89,14 @@ pub struct Media {
     /// One lock per job: a poll, a keep, a submit that finished at once and the forgetting of a conversation take it, so a long download
     /// of one job never holds up another (review M1).
     pub job_locks: std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The jobs whose submit is on its way now (review 2, SH1): the sweep of old `submitting` rows leaves them to their own task.
+    pub submits_in_flight: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl Media {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, sessions: SessionStore, usage: Arc<UsageHub>, speech: Arc<Speech>, transport: Transport) -> Arc<Self> {
         let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(std::time::Duration::from_secs(10)).build().expect("reqwest client");
-        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http, skills: OnceLock::new(), events: OnceLock::new(), job_adapter: OnceLock::new(), job_notify: OnceLock::new(), job_locks: Default::default() })
+        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http, skills: OnceLock::new(), events: OnceLock::new(), job_adapter: OnceLock::new(), job_notify: OnceLock::new(), job_locks: Default::default(), submits_in_flight: Default::default() })
     }
 
     /// `imageModel` of the settings: a model ref, or empty.

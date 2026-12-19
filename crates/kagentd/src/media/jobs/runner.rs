@@ -8,7 +8,7 @@ use kagent_providers::jobs::{JobError, JobKind, JobRequest, MediaJobs, Poll, Sub
 
 use super::{kind_of, sink_of};
 use crate::media::Media;
-use crate::usage::media_jobs::{JobRow, JobSet};
+use crate::usage::media_jobs::{JobRow, JobSet, OPEN};
 use crate::usage::media_spend::SpendMeta;
 
 /// How often the runner looks.
@@ -53,11 +53,13 @@ impl Media {
             }
             let lock = self.job_lock(&row.id);
             let Ok(_guard) = lock.try_lock() else { continue };
-            // Read again under the lock: an earlier tick may have moved it.
-            let Some(row) = self.usage.counters.job(&row.id) else { continue };
+            // Read again under the lock: an earlier tick may have moved it, and an ended job is never polled or moved again (review 2, MU1).
+            let Some(row) = self.usage.counters.job(&row.id).filter(|r| OPEN.contains(&r.state.as_str()) && !r.sync) else { continue };
             let now = self.now_ms();
             if row.state == "submitting" {
-                if now >= row.created_at + (super::SUBMIT_SECS + 60) * 1000 {
+                // A submit still on its way is its own task's (review 2, SH1): only one that no task follows (it died) is swept.
+                let in_flight = self.submits_in_flight.lock().unwrap().contains(&row.id);
+                if !in_flight && now >= row.created_at + (super::SUBMIT_SECS + 60) * 1000 {
                     self.end(&row, "submitting", "lost", Some("the submit was cut off on its way; it may have been made, so it counts as spent".into()), true).await;
                 }
             } else if row.state == "running" && now >= row.deadline_at {
@@ -77,8 +79,12 @@ impl Media {
         }
     }
 
-    /// What a poll said, for a `running` or `downloading` job.
+    /// What a poll said, for a `running` or `downloading` job (any other is left as it is).
     pub(crate) async fn handle_poll(self: &Arc<Self>, row: &JobRow, polled: Result<Poll, JobError>) {
+        if row.state != "running" && row.state != "downloading" {
+            sink_of(self, row).clear();
+            return;
+        }
         let word = self.provider_word(&row.provider);
         match polled {
             Ok(Poll::Running) => self.usage.counters.job_poll_later(&row.id, self.now_ms() + backoff_ms(row.polls + 1), row.polls + 1, row.attempts),

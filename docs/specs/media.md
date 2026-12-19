@@ -384,7 +384,24 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 
 - States: `submitting` -> `running` -> `downloading` -> `done`; the other ends are `failed`, `refused`, `cancelled`, `timed_out`, `lost`
   (a call cut by a restart) and `paid_not_stored` (the provider finished, the file could not be kept). Every change is one SQL update with
-  the state it expects (`WHERE id=? AND state=?`): a cancel and a finished poll cannot both win.
+  the state it expects (`WHERE id=? AND state=?`): a cancel and a finished poll cannot both win. **An ended job never moves again**
+  (review 2, MU1): every move names its `from` states and `from` is always an open state (`submitting`, `running`, `downloading`); the
+  one way out of an end is the owner's Retry, `paid_not_stored` -> `downloading`. The moves:
+
+  | to | from |
+  |---|---|
+  | `running` | `submitting` (the id came back, or the synchronous call started); `running` (the synchronous call gave its id) |
+  | `downloading` | `running` (a poll said `completed`); `paid_not_stored` (Retry only) |
+  | `done` | `downloading` |
+  | `failed` | `submitting` (a refusal of the submit); `running`, `downloading` (a poll that says failed, an error) |
+  | `refused` | `submitting`, `running`, `downloading` |
+  | `cancelled` | `submitting`, `running` (the owner, a deleted conversation); `downloading` (a deleted conversation); `running`, `downloading` (a poll that says cancelled) |
+  | `timed_out` | `running` |
+  | `lost` | `submitting`; `running` (a synchronous call that was sent and failed) |
+  | `paid_not_stored` | `running`, `downloading` |
+
+  A tick reads the row again under the job's lock and leaves a job that is no longer open; the owner's Cancel takes the same lock, so a
+  poll in progress finishes first.
 - **Submit** (the tool call): the open-job limits (9.4) and a `submitting` row in one transaction -> `media.authorize` (the budget hold and
   the count, section 8) -> the row gets the hold -> POST -> `running` with the remote id. The tool returns at once with the job marker. An
   answer of the provider that refuses the call (a key, a quota, a 400, a block) ends the job with nothing to poll: the hold is released
@@ -392,9 +409,12 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   been made. So does a create that was ACCEPTED (a 2xx) and that KAgent cannot use: an answer that is not JSON, too large, with no id
   while the job runs, or a disk error while it is read (`JobError::Accepted`); when its id was read, one best-effort cancel is sent.
 - **The submit is never cut by its tool call** (review 1, M1): the POST and every line of bookkeeping after it run in a task of their own
-  that the tool call waits for; a tool call that times out (150 s) or a stopped turn drops only its wait. A job still `submitting` 180 s
-  after its start (the adapter's 120 s and a minute) was cut off on its way (a restart in between): the runner ends it `lost`, spent, and
-  frees its slot.
+  that the tool call waits for; a tool call that times out (150 s) or a stopped turn drops only its wait. The daemon keeps the ids of the
+  submits on their way in memory; a job still `submitting` 180 s after its start (the adapter's 120 s and a minute) whose submit no task
+  follows any more (the task died) is ended `lost` by the runner, spent, and frees its slot. A submit still on its way is never swept,
+  whatever the clock says (a suspend, a jump of the clock): its own task ends it, once. A restart is handled at the open of the store
+  (below). A result that comes back for a job that was cancelled or deleted meanwhile is not kept: its files are removed and the
+  interaction is cancelled and deleted at the provider (review 2, SH1).
 - **Locks**: one lock per job, not one for the runner: a poll, a keep, a submit that finished at once and the forgetting of a conversation
   take the job's own lock, so a 100 MB download of one job never holds up another. Each tick runs in its own task and skips a job whose
   lock is taken.
@@ -422,7 +442,8 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   to the file and are never held whole (review 1: the earlier "never a second copy in memory" was not true of the base64 text). Then `running` -> `downloading`, the type check of 9.5, the rename into the artifact, `downloading` -> `done` with the
   artifact id, the hold settled, and (decision 5) `DELETE` of the interaction at the provider. A store that fails is `paid_not_stored`: the
   money counts, the interaction is kept, and the owner's Retry (`POST /api/media/jobs/:id/retry`; 409 `busy` while KAgent has its 4 open
-  jobs, since a retried job is open again) polls once more while the provider keeps it
+  jobs or the conversation its 2, since a retried job is open again; the checks and the move are one transaction) polls once more, with a
+  deadline of 10 minutes of its own, while the provider keeps it
   (paid tier 55 days, free tier 1 day). No archive or container is unpacked or parsed beyond its first 16 bytes. A second poll of a `done`
   job stores nothing.
 - **Cancel**: the owner's `POST /api/media/jobs/:id/cancel` (a `submitting` or `running` job; a `downloading` one is already finished

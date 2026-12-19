@@ -50,6 +50,7 @@ pub fn retry(media: &Media, id: &str, session: Option<&str>) -> ApiResult<Value>
         Err(RetryRefused::Gone) => Err(gone(id)),
         Err(RetryRefused::State(state)) => Err(HttpError(StatusCode::CONFLICT, "conflict", format!("only a job that was paid and not stored can be retried; this one is {state}"))),
         Err(RetryRefused::Busy(n)) => Err(HttpError(StatusCode::CONFLICT, "busy", format!("KAgent has {n} media jobs running, the most there can be; retry when one ends"))),
+        Err(RetryRefused::Conversation(n)) => Err(HttpError(StatusCode::CONFLICT, "busy", format!("this conversation has {n} media jobs running, the most there can be; retry when one ends"))),
     }
 }
 

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::estimate::Estimate;
 use super::Media;
-use crate::usage::media_jobs::{JobLimit, JobRow, JobSet, OPEN};
+use crate::usage::media_jobs::{JobLimit, JobRow, JobSet, RetryLimit, OPEN};
 
 /// At most this many open jobs in one conversation, and in all (decision 9).
 pub const PER_CONVERSATION: usize = 2;
@@ -27,6 +27,8 @@ pub const FIRST_POLL_MS: i64 = 10_000;
 pub const SUBMIT_SECS: i64 = 120;
 /// Transient errors in a row while the result is fetched before a job ends `paid_not_stored` (review S1).
 pub const MAX_DOWNLOAD_TRIES: i64 = 5;
+/// Minutes a retried download may take before it is `paid_not_stored` again (review 2).
+pub const DOWNLOAD_DEADLINE_MIN: i64 = 10;
 
 /// The adapter of a provider id; a test puts a fake here.
 pub type AdapterFn = Arc<dyn Fn(&Media, &str) -> Result<Arc<dyn MediaJobs>, String> + Send + Sync>;
@@ -117,6 +119,17 @@ pub enum RetryRefused {
     State(String),
     /// KAgent has this many open jobs already.
     Busy(usize),
+    /// Its conversation has this many open jobs already.
+    Conversation(usize),
+}
+
+/// A submit on its way: noted in `submits_in_flight` until this is dropped, whatever ends the task.
+struct InFlight<'a>(&'a Media, String);
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        self.0.submits_in_flight.lock().unwrap().remove(&self.1);
+    }
 }
 
 impl Media {
@@ -211,6 +224,8 @@ impl Media {
 
     /// The submit of a job whose money is held; it runs to its end in its own task.
     async fn submit_job(self: &Arc<Self>, row: JobRow, mut request: JobRequest, adapter: Arc<dyn MediaJobs>) -> Result<JobRow, ToolOutput> {
+        self.submits_in_flight.lock().unwrap().insert(row.id.clone());
+        let _in_flight = InFlight(self, row.id.clone());
         let sink = sink_of(self, &row);
         match adapter.submit(&request, &sink).await {
             Ok(submitted) => Ok(self.submitted(&row, submitted, adapter.as_ref()).await),
@@ -249,6 +264,13 @@ impl Media {
                 if self.usage.counters.job_move(&row.id, "submitting", "running", &set, now) {
                     if let Some(moved) = self.usage.counters.job(&row.id) {
                         self.handle_poll(&moved, Ok(poll)).await;
+                    }
+                } else {
+                    // Cancelled or deleted while it was being sent (review 2, SH1): the result is not kept, and the provider forgets it.
+                    sink_of(self, row).clear();
+                    if let Some(id) = remote_id {
+                        let _ = adapter.cancel(&id).await;
+                        let _ = adapter.delete(&id).await;
                     }
                 }
             }
@@ -293,8 +315,16 @@ impl Media {
     }
 
     /// The owner's Cancel (and a deleted conversation): a `submitting` or `running` job ends `cancelled`, the provider is told by the end
-    /// (cancel, then delete), the money counts (decision 4). `Err` is the state it already has.
+    /// (cancel, then delete), the money counts (decision 4). `Err` is the state it already has. It takes the job's lock (review 2, MU1),
+    /// so a poll in progress finishes first.
     pub async fn cancel_job(self: &Arc<Self>, id: &str) -> Result<JobRow, Option<String>> {
+        let lock = self.job_lock(id);
+        let _guard = lock.lock().await;
+        self.cancel_locked(id).await
+    }
+
+    /// `cancel_job` for a caller that holds the job's lock.
+    async fn cancel_locked(self: &Arc<Self>, id: &str) -> Result<JobRow, Option<String>> {
         let row = self.usage.counters.job(id).ok_or(None)?;
         for from in ["submitting", "running"] {
             if row.state == from && self.end(&row, from, "cancelled", Some("cancelled by the owner".into()), true).await {
@@ -307,16 +337,13 @@ impl Media {
     /// The owner's Retry of a job the provider finished and KAgent could not keep: polled again at once, the download count from zero. A
     /// retried job is open again, so it waits while KAgent has its 4 open jobs (review 1).
     pub fn retry_job(&self, id: &str) -> Result<JobRow, RetryRefused> {
-        let row = self.usage.counters.job(id).ok_or(RetryRefused::Gone)?;
-        if row.state != "paid_not_stored" || row.remote_id.is_empty() {
-            return Err(RetryRefused::State(row.state));
-        }
-        if self.usage.counters.jobs_in(&OPEN).len() >= IN_ALL {
-            return Err(RetryRefused::Busy(IN_ALL));
-        }
         let now = self.now_ms();
-        if !self.usage.counters.job_move(id, "paid_not_stored", "downloading", &JobSet { next_poll_at: Some(now), attempts: Some(0), ..Default::default() }, now) {
-            return Err(RetryRefused::State(self.usage.counters.job(id).map(|r| r.state).unwrap_or(row.state)));
+        match self.usage.counters.job_retry(id, PER_CONVERSATION, IN_ALL, now, now + DOWNLOAD_DEADLINE_MIN * 60_000) {
+            Ok(()) => {}
+            Err(RetryLimit::Gone) | Err(RetryLimit::Store) => return Err(RetryRefused::Gone),
+            Err(RetryLimit::State(state)) => return Err(RetryRefused::State(state)),
+            Err(RetryLimit::Conversation(n)) => return Err(RetryRefused::Conversation(n)),
+            Err(RetryLimit::All(n)) => return Err(RetryRefused::Busy(n)),
         }
         self.job_changed(id);
         self.usage.counters.job(id).ok_or(RetryRefused::Gone)
@@ -332,7 +359,7 @@ impl Media {
             if row.state == "downloading" {
                 self.end(&row, "downloading", "cancelled", Some("the conversation was deleted".into()), true).await;
             } else if OPEN.contains(&row.state.as_str()) {
-                let _ = self.cancel_job(&row.id).await;
+                let _ = self.cancel_locked(&row.id).await;
             } else if row.state == "paid_not_stored" && !row.remote_id.is_empty() {
                 // Kept at the provider for the owner's Retry until now (review S3).
                 if let Ok(adapter) = self.job_adapter(&row.provider) {

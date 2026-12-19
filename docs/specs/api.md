@@ -987,7 +987,7 @@ ledger id is in it.
 | GET `/api/media/jobs?session=<id>` | | `{jobs: Job[]}`: the jobs of that conversation (all when `session` is left out), newest first, at most 200 |
 | GET `/api/media/jobs/:id?session=<id>` | | `Job`; 404 `no media job <id> in this conversation` (also when `session` is another conversation or left out) |
 | POST `/api/media/jobs/:id/cancel?session=<id>` | | `Job` as it is after the cancel; 409 `the job already ended (<state>)`; 404 as above |
-| POST `/api/media/jobs/:id/retry?session=<id>` | | `Job` (state `downloading`: the runner polls it at once); 409 unless the state is `paid_not_stored`, 409 `busy` while KAgent has its 4 open jobs; 404 as above |
+| POST `/api/media/jobs/:id/retry?session=<id>` | | `Job` (state `downloading`: the runner polls it at once); 409 unless the state is `paid_not_stored`, 409 `busy` while KAgent has its 4 open jobs or the conversation its 2 (checked with the move in one transaction); 404 as above |
 
 - `GET /api/models` gains the lists `video` and `music` (models whose effective outputs hold `video`, or `audio` and are not speech or live).
   `PUT /api/settings` takes `videoModel` and `musicModel` and refuses (400) a model that does not make that kind.
