@@ -85,7 +85,7 @@ mod tests {
     fn the_script_maximizes_only_the_app_window_and_holds_only_fixed_text() {
         let on = kwin_maximize_script(true);
         assert!(on.contains("if (kagentMine(w)) w.setMaximize(true, true);"), "{on}");
-        assert!(on.contains(r#"String(w.resourceClass) === "kagent-app" && String(w.windowRole) === "pop-up""#), "{on}");
+        assert!(on.contains(&format!(r#"String(w.resourceClass) === "{}" && String(w.windowRole) === "pop-up""#, crate::appwin::class())), "{on}");
         assert!(kwin_maximize_script(false).contains("w.setMaximize(false, false);"));
     }
 

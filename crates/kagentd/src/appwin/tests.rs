@@ -3,10 +3,10 @@ use super::*;
 #[test]
 fn argv_scripts_and_geometry() {
     let a = argv("/usr/bin/brave-browser", Path::new("/d/app-profile"), "http://127.0.0.1:7878/?app&compact#ticket=t", true, false);
-    assert!(a.contains(&"--class=kagent-app".to_string()) && a.contains(&"--window-size=340,460".to_string()));
+    assert!(a.contains(&format!("--class={}", class())) && a.contains(&"--window-size=340,460".to_string()));
     let s = kwin_mode_script(Mode::Compact, Place::At(Geom { x: 10, y: 20, w: 340, h: 460 }));
     assert!(kwin_mode_script(Mode::Compact, Place::Default).contains("workspace.clientArea(KWin.PlacementArea"));
-    assert!(s.contains(r#"String(w.resourceClass) !== "kagent-app""#) && s.contains("w.keepAbove = true") && s.contains("width: 340, height: 460"));
+    assert!(s.contains(&format!(r#"String(w.resourceClass) !== "{}""#, class())) && s.contains("w.keepAbove = true") && s.contains("width: 340, height: 460"));
     assert!(kwin_mode_script(Mode::Full, Place::Keep).contains("w.keepAbove = false"));
     assert!(kwin_mode_script(Mode::Full, Place::Keep).contains("w.noBorder = true"), "the main window is frameless too (shell.md section 10.9)");
     assert!(!kwin_mode_script(Mode::Full, Place::Keep).contains("noBorder = false"));
@@ -157,7 +157,7 @@ fn the_browser_gets_the_plans_memory_flags_and_no_others_and_no_secret() {
 #[test]
 fn the_window_is_closed_with_the_close_request_of_its_window_manager() {
     let s = kwin_close_script();
-    assert!(s.contains(r#"String(w.resourceClass) !== "kagent-app""#) && s.contains("w.closeWindow()"), "{s}");
+    assert!(s.contains(&format!(r#"String(w.resourceClass) !== "{}""#, class())) && s.contains("w.closeWindow()"), "{s}");
 }
 
 #[tokio::test(start_paused = true)]
