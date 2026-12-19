@@ -188,11 +188,9 @@ impl Tool for Terminal {
         if crate::safety::looks_destructive(text) {
             a = a.destructive();
         }
-        // So is typing an install or a search of the whole disk: a card in every mode, as in the shell (security review 1 of #309).
-        // The terminal's folder is not known here.
-        if let Some(why) = super::shell_ask::asks_every_time(text, None) {
-            super::shell_ask::ask_every_time(&mut a, why);
-        }
+        // So is typing an install or a search of the whole disk: a card in every mode, as in the shell (security review 1 of #309), on
+        // what Enter runs, the pieces sent before it without Enter too (review 2). The terminal's folder is not known here.
+        super::typed::check(&mut a, &format!("terminal:{target}"), text, input.get("enter").and_then(Value::as_bool).unwrap_or(true));
         a
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -200,9 +198,12 @@ impl Tool for Terminal {
         // Text typed into a terminal runs as a command: a worklog write (time-tracker.md section 13.2.2) and an input program (section
         // 13.7.1) are refused as in the shell tool, before a terminal is even looked up.
         if action == "send" {
-            if let Some(why) = typed_refusal(input.get("text").and_then(Value::as_str).unwrap_or("")) {
+            let text = input.get("text").and_then(Value::as_str).unwrap_or("");
+            if let Some(why) = typed_refusal(text) {
                 return Ok(ToolOutput::error(why));
             }
+            let target = input.get("target").and_then(Value::as_str).unwrap_or("");
+            super::typed::sent(&ctx.session_id, &format!("terminal:{target}"), text, input.get("enter").and_then(Value::as_bool).unwrap_or(true));
         }
         let terms = list(&ctx).await;
         if action == "list" {

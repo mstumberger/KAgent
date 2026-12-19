@@ -58,12 +58,6 @@ pub(super) fn inner<'a>(name: &str, args: &'a [Word]) -> Vec<Inner<'a>> {
         }
         _ => {
             let Some((_, values, positional)) = WRAPPERS.iter().find(|(n, _, _)| *n == name) else { return Vec::new() };
-            // `flock FILE -c CMD`.
-            if name == "flock" {
-                if let Some(i) = args.iter().position(|w| w.text == "-c" || w.text == "--command") {
-                    return text(i + 1).map(|b| vec![Inner::Body(b.to_string())]).unwrap_or_default();
-                }
-            }
             let mut k = 0;
             let mut positional = *positional;
             while let Some(w) = args.get(k) {
@@ -72,11 +66,19 @@ pub(super) fn inner<'a>(name: &str, args: &'a [Word]) -> Vec<Inner<'a>> {
                     k += 1;
                     break;
                 }
+                // `flock [opts] FILE -c CMD`: `-c` is flock's own only among its options or as the word right after the lock file, never
+                // a word of the command (`flock /tmp/l apt-get -c /etc/apt.conf install p` runs apt-get; security review 2 of #309).
+                if name == "flock" && (t == "-c" || t == "--command") {
+                    return text(k + 1).map(|b| vec![Inner::Body(b.to_string())]).unwrap_or_default();
+                }
                 if t.starts_with('-') && t.len() > 1 {
-                    k += if values.contains(&t) { 2 } else { 1 };
+                    k += if values.contains(&t) || takes_value_last(t, values) { 2 } else { 1 };
                 } else if positional > 0 {
                     positional -= 1;
                     k += 1;
+                    if name == "flock" && matches!(text(k), Some("-c" | "--command")) {
+                        return text(k + 1).map(|b| vec![Inner::Body(b.to_string())]).unwrap_or_default();
+                    }
                 } else {
                     break;
                 }
@@ -91,6 +93,16 @@ pub(super) fn inner<'a>(name: &str, args: &'a [Word]) -> Vec<Inner<'a>> {
             }
         }
     }
+}
+
+/// A cluster of short options read as getopt reads it: the first option that takes a value takes the rest of the word, or the next
+/// word when it is the cluster's last letter (`strace -fo out P`; `-ofile` holds its value).
+fn takes_value_last(t: &str, values: &[&str]) -> bool {
+    if t.len() <= 2 || t.starts_with("--") {
+        return false;
+    }
+    let letters: Vec<char> = t[1..].chars().collect();
+    letters.iter().position(|c| values.contains(&format!("-{c}").as_str())).is_some_and(|i| i + 1 == letters.len())
 }
 
 /// `find ... -exec P {} \;` (also `-execdir`, `-ok`, `-okdir`, ended by `;` or by `+` after `{}`): every command it runs.

@@ -86,30 +86,59 @@ fn pacman(args: &[&str]) -> Option<Vec<String>> {
     (sync || file).then(|| plain(args).into_iter().map(|(_, w)| w.to_string()).collect())
 }
 
+/// After `python -m pip`: the position of the pip's first word, `-m` found among any of the interpreter's options (`-I -m pip`,
+/// `-Im pip`, `-mpip`); `None` for a script, `-c` or another module.
+fn pip_module(args: &[&str]) -> Option<usize> {
+    let mut i = 0;
+    while let Some(w) = args.get(i) {
+        if !w.starts_with('-') || w.starts_with("--") || *w == "-c" {
+            return None;
+        }
+        if w.starts_with("-W") || w.starts_with("-X") {
+            i += if w.len() == 2 { 2 } else { 1 };
+            continue;
+        }
+        if let Some(m) = w.find('m') {
+            let rest = &w[m + 1..];
+            let (module, next) = if rest.is_empty() { (*args.get(i + 1)?, i + 2) } else { (rest, i + 1) };
+            return module.starts_with("pip").then_some(next);
+        }
+        i += 1;
+    }
+    None
+}
+
 /// The install of one program of a line, or `None`.
 fn install_of(p: &Program) -> Option<Install> {
     let mut name = p.name.as_str();
     let mut args = words(p);
-    // `python3 -m pip install ...` is pip.
-    if name.starts_with("python") && args.len() >= 2 && args[0] == "-m" && args[1].starts_with("pip") {
+    // `python3 -m pip install ...` is pip, `-m` among any of the interpreter's options (`python3 -I -m pip`; security review 2).
+    if let Some(at) = name.starts_with("python").then(|| pip_module(&args)).flatten() {
         name = "pip";
-        args = args[2..].to_vec();
+        args = args[at..].to_vec();
     }
     let has = |o: &str| args.iter().any(|w| *w == o || w.strip_prefix(o).is_some_and(|r| r.starts_with('=')));
-    let global = has("-g") || has("--global");
+    let global = has("-g") || has("--global") || has("--location=global") || args.windows(2).any(|w| w == ["--location", "global"]);
     // The one table of managers (tools.md section 5): each with how its install is spelled.
     let packages = match name {
         "apt" | "apt-get" | "aptitude" => verb(&args, &["install", "reinstall"]),
-        "dpkg" => (has("--install") || args.iter().any(|w| short_has(w, 'i'))).then(|| all_plain(&args)),
+        "dpkg" => (has("--install") || has("--unpack") || args.iter().any(|w| short_has(w, 'i'))).then(|| all_plain(&args)),
         "rpm" => rpm(&args),
         "dnf" | "dnf5" | "yum" | "microdnf" => {
             verb(&args, &["install", "reinstall", "localinstall", "groupinstall", "in"]).or_else(|| verbs2(&args, &["group", "groups"], &["install"]))
         }
         "zypper" => verb(&args, &["install", "in", "source-install", "si"]),
         "pacman" | "yay" | "paru" => pacman(&args),
-        "flatpak" | "snap" | "pipx" | "brew" | "conda" | "mamba" | "micromamba" => verb(&args, &["install"]),
-        "cargo" | "go" | "gem" | "luarocks" | "opam" | "deno" => first_verb(&args, &["install"]),
-        "pkcon" => verb(&args, &["install", "install-local"]),
+        // Upgrades install software too (security review 2 of #309): `flatpak update`, `snap refresh`, `pipx upgrade`, `brew upgrade`.
+        "flatpak" => verb(&args, &["install", "update", "upgrade"]),
+        "snap" => verb(&args, &["install", "refresh"]),
+        "pipx" => verb(&args, &["install", "upgrade", "upgrade-all", "inject"]),
+        "brew" => verb(&args, &["install", "upgrade", "reinstall"]),
+        "conda" | "mamba" | "micromamba" => verb(&args, &["install"]),
+        "cargo" => first_verb(&args, &["install", "binstall"]),
+        "go" | "gem" | "luarocks" | "opam" | "deno" => first_verb(&args, &["install"]),
+        "rustup" => first_verb(&args, &["install"]).or_else(|| verbs2(&args, &["toolchain"], &["install", "add"])),
+        "pkcon" => verb(&args, &["install", "install-local", "update", "upgrade-system"]),
         "pkg" | "eopkg" => verb(&args, &["install", "it"]),
         "apk" => verb(&args, &["add"]),
         "emerge" | "xbps-install" | "cpanm" => Some(all_plain(&args)),
@@ -119,7 +148,7 @@ fn install_of(p: &Program) -> Option<Install> {
         "dotnet" => verbs2(&args, &["tool"], &["install"]),
         // Any `pip install`, with or without `--user`: it writes to wherever that pip installs (security review 1 of #309).
         _ if name.starts_with("pip") && name[3..].chars().all(|c| c.is_ascii_digit() || c == '.') => verb(&args, &["install"]),
-        "npm" | "pnpm" | "bun" => global.then(|| verb(&args, &["install", "i", "add"])).flatten(),
+        "npm" | "pnpm" | "bun" => global.then(|| verb(&args, &["install", "i", "add", "update", "upgrade", "up"])).flatten(),
         "yarn" => verbs2(&args, &["global"], &["add"]),
         _ => None,
     }?;

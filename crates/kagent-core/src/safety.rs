@@ -5,6 +5,8 @@
 
 mod lex;
 mod lex_fd;
+mod lex_here;
+mod stdin;
 mod programs;
 mod root;
 mod scan;

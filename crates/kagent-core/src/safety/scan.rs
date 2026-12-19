@@ -59,6 +59,8 @@ pub(super) fn scan_at(cmd: &str, depth: usize) -> Scan {
         match t {
             Tok::Word(w) => words.push(w),
             Tok::Op { .. } => command(&std::mem::take(&mut words), depth, &mut out),
+            // Already checked as text when it was read (`lex_here`).
+            Tok::HereBody { .. } => {}
             Tok::Redir(kind) => match it.peek() {
                 Some(Tok::Word(_)) => {
                     let Some(Tok::Word(target)) = it.next() else { unreachable!() };
@@ -76,7 +78,7 @@ pub(super) fn scan_at(cmd: &str, depth: usize) -> Scan {
 
 fn writes_file(kind: Redir, target: &Word) -> bool {
     match kind {
-        Redir::Input | Redir::Heredoc => false,
+        Redir::Input | Redir::HereString | Redir::Heredoc => false,
         Redir::DupOrOutput if !target.expand && (target.text == "-" || is_fd(&target.text)) => false,
         Redir::Output | Redir::DupOrOutput => bad_target(&target.text, target.expand),
     }

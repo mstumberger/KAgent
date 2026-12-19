@@ -23,8 +23,10 @@ pub enum Redir {
     Output,
     /// `>&`: the next word is an fd (`2`, `-`) or else a file that is written.
     DupOrOutput,
-    /// `<`, `<&`, `<<<`: the next word is only read.
+    /// `<`, `<&`: the next word is only read.
     Input,
+    /// `<<<`: the next word is the text the command reads (a here-string).
+    HereString,
     /// `<<`, `<<-`: the next word is a here-document's delimiter.
     Heredoc,
 }
@@ -36,17 +38,20 @@ pub enum Tok {
     /// reads what this one writes).
     Op { pipe: bool },
     Redir(Redir),
+    /// A here-document's body, after the line that opened it (in the order of the `<<`s); `literal`: bash expands nothing in it (a
+    /// quoted delimiter, or no `$` or backtick in it).
+    HereBody { text: String, literal: bool },
 }
 
-struct Lexer<'a> {
-    c: Vec<char>,
-    i: usize,
+pub(super) struct Lexer<'a> {
+    pub(super) c: Vec<char>,
+    pub(super) i: usize,
     depth: usize,
-    out: &'a mut Scan,
-    toks: Vec<Tok>,
+    pub(super) out: &'a mut Scan,
+    pub(super) toks: Vec<Tok>,
     cur: Option<Word>,
-    /// Here-documents whose body starts after the next newline: (delimiter, strip tabs).
-    pending: Vec<(String, bool)>,
+    /// Here-documents whose body starts after the next newline: (delimiter, strip tabs, the delimiter was quoted).
+    pub(super) pending: Vec<(String, bool, bool)>,
     want_delim: Option<bool>,
 }
 
@@ -72,7 +77,7 @@ impl Lexer<'_> {
     fn flush(&mut self) {
         if let Some(w) = self.cur.take() {
             if let Some(strip) = self.want_delim.take() {
-                self.pending.push((w.text.clone(), strip));
+                self.pending.push((w.text.clone(), strip, w.quoted));
             }
             self.toks.push(Tok::Word(w));
         }
@@ -317,7 +322,7 @@ impl Lexer<'_> {
                 (Some('<'), Some('<')) => {
                     self.out.odd = true;
                     self.i += 3;
-                    Redir::Input
+                    Redir::HereString
                 }
                 (Some('<'), next) => {
                     self.i += if next == Some('-') { 3 } else { 2 };
@@ -339,32 +344,6 @@ impl Lexer<'_> {
             }
         };
         self.toks.push(Tok::Redir(kind));
-    }
-
-    /// The bodies of the here-documents of the line that just ended: not commands, so
-    /// they are checked as plain text (fail closed, `scan::body`).
-    fn heredoc_bodies(&mut self) {
-        for (delim, strip) in std::mem::take(&mut self.pending) {
-            let mut body = String::new();
-            let mut found = false;
-            while self.i < self.c.len() {
-                let end = self.c[self.i..].iter().position(|&c| c == '\n').map_or(self.c.len(), |n| self.i + n);
-                let line: String = self.c[self.i..end].iter().collect();
-                self.i = (end + 1).min(self.c.len());
-                let shown = if strip { line.trim_start_matches('\t') } else { line.as_str() };
-                if shown == delim {
-                    found = true;
-                    break;
-                }
-                body.push_str(&line);
-                body.push('\n');
-            }
-            if !found {
-                self.out.odd = true;
-            }
-            let b = super::scan::body(&body);
-            self.out.merge(b);
-        }
     }
 }
 

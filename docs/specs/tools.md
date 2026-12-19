@@ -348,8 +348,8 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
 - Installs ask in every mode (#309; security). A line that installs software (`platform/installs.rs`, on the parsed programs of
   `safety::programs`: pipes, chains, `bash -c`, after `sudo`/`env`/`timeout` prefixes, `$(...)`, backticks and `<(...)` in any
   word, and the command of a wrapper: `systemd-run`, `flock`, `script -c`, `env -S`, `find -exec`/`-execdir`/`-ok`, `coproc`,
-  `chroot`, `unbuffer`, `strace`, `ltrace`, `firejail`, `torsocks`, `proxychains`; a named fd before a redirect, `{fd}>f`, is not the
-  program) is `full_asks`: a card in every mode,
+  `chroot`, `unbuffer`, `strace`, `ltrace`, `firejail`, `torsocks`, `proxychains`; a named fd before a redirect, `{fd}>f`,
+  is not the program) is `full_asks`: a card in every mode,
   `full` and `trusted` included, before any allow-list entry, session allowance, remembered rule or `allow` override; never
   read-only. A destructive part of the same line that is confined to the project (`full-control.md` section 2.1) does not take
   the card away, and the engine checks `full_asks` before the destructive check, so the card names the install (`... ; also
@@ -364,12 +364,26 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   tool install`; any `pip`/`pip3`/`python -m pip` `install` (with or without `--user`, `-r requirements.txt` too); `npm`/`pnpm`/`bun`
   `install|i|add` with `-g`/`--global`, `yarn global add`; and as their first word (the later words are often a program's own: `go
   test -run install` is not one) `cargo install` (`cargo +nightly install` too), `go install`, `gem install`, `luarocks install`, `opam
-  install`, `deno install`. For the system managers the verb is any plain word up to `--`, since an option before it may take a value
+  install`, `deno install`. Upgrades install software too and count the same (security review 2): `pkcon update|upgrade-system`,
+  `flatpak update|upgrade`, `snap refresh`, `pipx upgrade|upgrade-all|inject`, `npm`/`pnpm` `update|upgrade` with `-g`, `npm
+  i --location=global`, `brew upgrade`, `cargo binstall`, `rustup toolchain install` (and `rustup install`), `dpkg --unpack`. For the system managers the verb is any plain word up to `--`, since an option before it may take a value
   (`apt-get -o X=y install p`, `dnf -c f install p`, `zypper --root /r in p`); fail closed, a package named `install` in a query reads
   as an install. Every manager is recognised whatever this machine uses (a `dnf` line on Ubuntu is still an install attempt). Not an
   install: `npm install` without `-g` (the project's own dependencies). The typed `package` tool is unchanged (it asks through the
   root helper). Text typed into a terminal (`terminal` send) is checked the same way and is `full_asks` too: typing it is running
-  it. Such a card is never forwarded to Telegram nor asked there (`bots.md` section 4): it is answered on the desktop or by voice.
+  it. The `input` tool's `type` action is checked the same way. Text sent to the same terminal or window in pieces without Enter is
+  kept per target (at most 4096 characters, the newest kept) and the joined text is checked when Enter is sent; the piece buffer is
+  cleared on Enter, on a key that clears the line (`ctrl+c`, `ctrl+u`, `ctrl+d`, `escape`) and at the end of the turn. Not caught:
+  a command typed one key at a time through `key` actions. Such a card is never forwarded to Telegram nor asked there (`bots.md` section 4): it is answered on the desktop or by voice.
+  Text a shell reads from its input is read too (security review 2): a program of `SHELLS` with no `-c` and no script file
+  argument (`bash`, `bash -s`, `bash -`) runs its literal here-document (`bash <<'EOF'`, or `<<EOF` with no `$` or backtick in the
+  body), its literal here-string (`bash <<< 'apt install x'`) and a literal `echo '...' | sh` / `printf '...' | sh`, and those lines
+  are walked as commands. Any other input to such a shell (`curl x | sh`, `cat f | bash`, a here-document with `$` in it, `bash <<<
+  "$x"`) is `full_asks` with the reason `runs text that cannot be read first: asks every time`. The options of a wrapper are its own:
+  `flock` takes `-c`/`--command` only before the lock file (`flock /tmp/l apt-get -c /etc/apt.conf install p` runs `apt-get`);
+  `watch` (a prefix) joins its words and reads them as a command line (`watch -x` runs them as words); a cluster of a wrapper's short options
+  that ends in one taking a value takes the next word (`strace -fo out P`); `-m pip` is found among any of the interpreter's options
+  (`python3 -I -m pip install x`).
   Known limit: it reads the parsed line, it is not a sandbox; `eval "..."`, a variable as the program (`$a install x`), a script
   file that installs, text built at run time (`$(printf 'ap%s' t) install x`, `${x//a/b} install y`), a program that is not listed above as a manager or a wrapper, and an installer run by another
   program (a Makefile, `ssh host apt install`) are not seen (as for the input programs, time-tracker.md section 13.7.1).
