@@ -67,8 +67,10 @@ impl ProvidersClient {
     }
 
     /// The limit for the start of an answer: `START_LIMIT` for a hosted provider, none (the request's own 600 s) for a local one.
+    /// A llama.cpp router may be loading the model: never less than `router::START_LIMIT` (local-models.md section 13.6).
     fn start_limit(&self, resolved: &ResolvedModel) -> Option<Duration> {
-        self.start_limit.or_else(|| (!crate::local::is_local_url(&resolved.provider.api.base_url)).then_some(START_LIMIT))
+        let limit = self.start_limit.or_else(|| (!crate::local::is_local_url(&resolved.provider.api.base_url)).then_some(START_LIMIT))?;
+        Some(if crate::local::is_router(&resolved.provider) { limit.max(crate::router::START_LIMIT) } else { limit })
     }
 
     /// Every request to a local Ollama model asks this which `keep_alive` to send (and is told when the request ends).
@@ -182,6 +184,19 @@ impl ProvidersClient {
         r.json(body)
     }
 
+    /// While a router's answer has not started: "loading <model>" once its `GET /models` says the model is not loaded. Never ends.
+    async fn watch_loading(&self, router: bool, resolved: &ResolvedModel, deltas: &mpsc::UnboundedSender<ModelDelta>) {
+        if !router {
+            return std::future::pending().await;
+        }
+        let d = deltas.clone();
+        let (base, key, model) = (resolved.provider.api.base_url.clone(), resolved.provider.api_key.clone(), resolved.model.id.clone());
+        crate::router::watch_loading(self.http.clone(), base, key, model, move |line| {
+            let _ = d.send(ModelDelta::Status(line));
+        })
+        .await
+    }
+
     /// Tell the usage module what a response said: its limits, from the headers and (a 429) the body.
     fn observe(&self, resolved: &ResolvedModel, status: u16, headers: &crate::usage::Headers, body: &str) {
         let Some(sink) = &self.usage else { return };
@@ -196,7 +211,7 @@ impl ProvidersClient {
         deltas: mpsc::UnboundedSender<ModelDelta>,
         cancel: CancellationToken,
     ) -> anyhow::Result<ModelResponse> {
-        let resolved = self.store.resolve(&request.model_ref)?;
+        let mut resolved = self.store.resolve(&request.model_ref)?;
         if !resolved.provider.enabled {
             anyhow::bail!("provider '{}' is disabled", resolved.provider.id);
         }
@@ -208,6 +223,13 @@ impl ProvidersClient {
                 anyhow::bail!(why);
             }
         }
+        // KAgent's own llama.cpp router is started when needed and reached where it answers now (local-models.md section 13.5).
+        let _router_flight = tokio::select! {
+            r = crate::router::reach(&self.store, &mut resolved) => r?,
+            _ = cancel.cancelled() => anyhow::bail!("cancelled"),
+        };
+        let router = crate::local::is_router(&resolved.provider);
+        let mut retried = false;
         let (mut body, mut reducer) = Self::build(&resolved, &request);
         // The keeper says how long a local Ollama model stays loaded; the native API takes it in the body, the `/v1` route does not (it
         // still counts the use, so that the model is let go after idle). The guard is held until this request is over.
@@ -240,6 +262,7 @@ impl ProvidersClient {
                     }
                 } => r,
                 _ = cancel.cancelled() => anyhow::bail!("cancelled"),
+                _ = self.watch_loading(router, &resolved, &deltas) => unreachable!("the watch never ends"),
             };
             let Some(sent) = sent else {
                 anyhow::bail!("{} did not start answering within {} s (timed out)", resolved.provider.name, start_limit.unwrap_or_default().as_secs());
@@ -273,6 +296,23 @@ impl ProvidersClient {
                     if status.as_u16() == 402 && crate::listing::source_of(&resolved.provider.api) == crate::listing::Source::Openrouter {
                         // OpenRouter answers 402 when the key's credit is spent (usage.md section 10): said so, and told to the fallback as a quota.
                         anyhow::bail!("{} is out of credit (HTTP 402): {}", resolved.provider.name, util::short(&detail));
+                    }
+                    if router {
+                        match crate::router::classify(status.as_u16(), &detail) {
+                            crate::router::Failure::RetryOnce if !retried => {
+                                retried = true;
+                                tracing::warn!(%status, "the local model was not ready, asking again: {}", util::short(&detail));
+                                let _ = deltas.send(ModelDelta::Status("the local model was not ready: asking again".into()));
+                                tokio::select! {
+                                    _ = tokio::time::sleep(crate::router::RETRY_PAUSE) => {}
+                                    _ = cancel.cancelled() => anyhow::bail!("cancelled"),
+                                }
+                                continue;
+                            }
+                            crate::router::Failure::RetryOnce => anyhow::bail!("provider error {status}: {}", util::short(&detail)),
+                            crate::router::Failure::Unknown => anyhow::bail!("{} is not in the library of {} (HTTP {})", resolved.model.id, resolved.provider.name, status.as_u16()),
+                            crate::router::Failure::Other => {}
+                        }
                     }
                     if (status.as_u16() == 429 || status.is_server_error()) && attempt < 2 && started.elapsed() < RETRY_WINDOW {
                         tracing::warn!(attempt, %status, "model request failed, retrying: {}", util::short(&detail));
@@ -359,3 +399,5 @@ pub(crate) mod tests;
 mod tests_source;
 #[cfg(test)]
 mod tests_start;
+#[cfg(test)]
+mod tests_router;
