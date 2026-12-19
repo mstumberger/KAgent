@@ -30,6 +30,8 @@ pub struct GeminiInteractions {
     http: reqwest::Client,
     base: String,
     key: String,
+    /// A shorter time limit for every request (tests only set it: a create's 120 s cannot be waited out in a test).
+    limit: Option<Duration>,
 }
 
 impl std::fmt::Debug for GeminiInteractions {
@@ -99,11 +101,18 @@ fn background_refused(v: &Value) -> bool {
 impl GeminiInteractions {
     /// `provider_base` is the provider's address (with or without `/openai`). `http` must follow no redirect.
     pub fn new(http: reqwest::Client, provider_base: &str, key: &str) -> Self {
-        Self { http, base: interactions_base(provider_base), key: key.to_string() }
+        Self { http, base: interactions_base(provider_base), key: key.to_string(), limit: None }
+    }
+
+    /// Every request's time limit cut to `limit` (a test of what runs inside the limit).
+    #[cfg(test)]
+    pub(crate) fn time_limit(self, limit: Duration) -> Self {
+        Self { limit: Some(limit), ..self }
     }
 
     fn request(&self, method: reqwest::Method, path: &str, secs: u64) -> reqwest::RequestBuilder {
-        self.http.request(method, format!("{}{path}", self.base)).timeout(Duration::from_secs(secs)).header("x-goog-api-key", &self.key).header("Api-Revision", API_REVISION)
+        let time = self.limit.map_or(Duration::from_secs(secs), |l| l.min(Duration::from_secs(secs)));
+        self.http.request(method, format!("{}{path}", self.base)).timeout(time).header("x-goog-api-key", &self.key).header("Api-Revision", API_REVISION)
     }
 
     fn reason(&self, e: reqwest::Error) -> JobError {
@@ -162,6 +171,8 @@ impl GeminiInteractions {
         let out = self.keep_body(r, sink).await;
         let body_there = sink.body().exists();
         let (parsed, id) = if out.is_ok() || body_there {
+            // The gate holds only the decode (review 3, M1): the body is on disk already, so no network timer runs while this waits.
+            let _permit = sink.admit().await;
             let s = sink.clone();
             match tokio::task::spawn_blocking(move || walk::read_body(&s)).await {
                 Ok((parsed, id)) => (out.and(parsed), id),
@@ -217,9 +228,8 @@ impl MediaJobs for GeminiInteractions {
         }
         let secs = if request.background { SUBMIT_SECS } else { SYNC_SECS };
         let r = self.send(self.request(reqwest::Method::POST, "/interactions", secs).json(&create_body(request))).await?;
-        // From here the create was accepted: whatever goes wrong, the job may run and be billed (review M2). The answer is read under the
-        // gate (after the create answered: a synchronous call does not hold it while the model works).
-        let _permit = sink.admit().await;
+        // From here the create was accepted: whatever goes wrong, the job may run and be billed (review M2). Only the decode waits for the
+        // gate, inside `interaction`.
         let (read, id) = self.interaction(r, request.kind, sink).await;
         let id = id.as_deref().and_then(checked_id).map(str::to_string);
         let (v, poll) = read.map_err(|e| JobError::Accepted { remote_id: id.clone(), why: e.plain("the provider") })?;
@@ -233,8 +243,6 @@ impl MediaJobs for GeminiInteractions {
 
     async fn poll(&self, remote_id: &str, kind: JobKind, sink: &Sink) -> Result<Poll, JobError> {
         let id = segment(remote_id)?;
-        // One answer read at a time (the gate): taken before the request, so no connection waits open for it.
-        let _permit = sink.admit().await;
         let r = self.send(self.request(reqwest::Method::GET, &format!("/interactions/{id}"), POLL_SECS)).await?;
         Ok(self.interaction(r, kind, sink).await.0?.1)
     }

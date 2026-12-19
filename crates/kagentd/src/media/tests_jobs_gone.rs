@@ -112,3 +112,30 @@ fn an_outside_agent_never_gets_the_media_job_tools() {
         assert!(!crate::agent_api::allow::eligible(kagent_core::tools::group_of(tool)), "{tool}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_owners_cancel_waits_at_most_two_seconds_for_a_poll() {
+    // Review 3, S1: a poll that holds the lock longer does not hold the Cancel; the job ends without the lock and the poll's move loses.
+    let r = jrig().await;
+    let row = r.start().await;
+    r.advance(10);
+    let hold = Arc::new(Notify::new());
+    *r.fake.hold_poll.lock().unwrap() = Some(hold.clone());
+    r.fake.next(Next::Done(mp4()));
+    let media = r.media.clone();
+    let tick = tokio::spawn(async move { media.jobs_tick().await });
+    for _ in 0..300 {
+        if calls(&r, "poll") == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let started = Instant::now();
+    let cancelled = r.media.cancel_job(&row.id).await.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+    assert_eq!(cancelled.state, "cancelled");
+    hold.notify_waiters();
+    tick.await.unwrap();
+    let after = r.job(&row.id);
+    assert_eq!((after.state.as_str(), after.artifact.is_none()), ("cancelled", true), "the poll's own move lost and kept nothing");
+}

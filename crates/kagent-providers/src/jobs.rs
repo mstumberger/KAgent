@@ -59,13 +59,13 @@ pub struct Sink {
     pub max_decoded: u64,
     /// Bytes of the answer read from the network (video 140 MB, music 34 MB).
     pub max_body: u64,
-    /// One answer read and decoded at a time (review 2: a 140 MB answer is held as text while it is decoded, so the daemon passes one gate
-    /// for all its jobs). `None`: no gate.
+    /// One answer decoded at a time (review 2: a 140 MB answer is held as text while it is decoded, so the daemon passes one gate for all
+    /// its jobs). It holds the decode only, never the network (review 3). `None`: no gate.
     pub gate: Option<std::sync::Arc<tokio::sync::Semaphore>>,
 }
 
 impl Sink {
-    /// The gate's permit, held while one answer is read and decoded.
+    /// The gate's permit, held while one answer is decoded.
     pub(crate) async fn admit(&self) -> Option<tokio::sync::OwnedSemaphorePermit> {
         match &self.gate {
             Some(g) => g.clone().acquire_owned().await.ok(),

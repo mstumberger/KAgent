@@ -75,23 +75,26 @@ async fn this_machines_own_failures_are_storage_never_the_providers() {
 }
 
 #[tokio::test]
-async fn one_answer_is_read_at_a_time() {
+async fn a_create_that_waits_for_the_gate_is_never_cut_after_it_was_accepted() {
+    // Review 3, M1: the gate holds the decode only. Another job's download holds it longer than the create's own time limit: the create
+    // was read inside its limit and runs.
     let fake = Fake::default();
     let base = fake.start().await;
-    fake.answer("GET", &format!("/v1beta/interactions/{ID}"), "200 OK", json!({"id": ID, "status": "in_progress"}).to_string());
+    fake.answer("POST", "/v1beta/interactions", "200 OK", json!({"id": ID, "status": "in_progress"}).to_string());
     let dir = tempfile::tempdir().unwrap();
-    let g = Arc::new(GeminiInteractions::new(client(), &base, KEY));
+    let g = Arc::new(GeminiInteractions::new(client(), &base, KEY).time_limit(Duration::from_millis(500)));
     let gate = Arc::new(tokio::sync::Semaphore::new(1));
     let s = Sink { gate: Some(gate.clone()), ..sink(dir.path(), 1000, 100_000) };
     let held = gate.clone().acquire_owned().await.unwrap();
     let (g2, s2) = (g.clone(), s.clone());
-    let poll = tokio::spawn(async move { g2.poll(ID, JobKind::Video, &s2).await });
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(fake.seen().is_empty(), "no request while another answer is read");
+    let create = tokio::spawn(async move { g2.submit(&video("x"), &s2).await });
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(!create.is_finished(), "the decode waits for the gate");
+    assert!(std::fs::metadata(s.body()).is_ok_and(|m| m.len() > 0), "the answer is on disk while it waits");
     drop(held);
-    assert_eq!(poll.await.unwrap().unwrap(), Poll::Running);
-    assert_eq!(fake.seen().len(), 1);
+    assert_eq!(create.await.unwrap().unwrap(), Submitted::Started { remote_id: ID.into() });
     assert_eq!(gate.available_permits(), 1, "the permit is given back");
+    assert!(files_in(dir.path()).is_empty());
 }
 
 #[tokio::test]

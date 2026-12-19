@@ -338,7 +338,9 @@ impl Media {
     /// so a poll in progress finishes first.
     pub async fn cancel_job(self: &Arc<Self>, id: &str) -> Result<JobRow, Option<String>> {
         let lock = self.job_lock(id);
-        let _guard = lock.lock().await;
+        // At most 2 s, as the deletion of a conversation (review 3, S1): then the job ends without the lock; every move is
+        // compare-and-set, so the poll's own move loses and leaves nothing.
+        let _guard = tokio::time::timeout(forget::LOCK_WAIT, lock.lock_owned()).await.ok();
         self.cancel_locked(id).await
     }
 

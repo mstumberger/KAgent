@@ -401,7 +401,8 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   | `paid_not_stored` | `running`, `downloading` |
 
   A tick reads the row again under the job's lock and leaves a job that is no longer open; the owner's Cancel takes the same lock, so a
-  poll in progress finishes first.
+  poll in progress finishes first; it waits at most 2 s for it, as the deletion of a conversation does, and then ends the job without the
+  lock (every move is compare-and-set, so the poll's own move loses and leaves nothing; review 3, S1).
 - **Submit** (the tool call): the open-job limits (9.4) and a `submitting` row in one transaction -> `media.authorize` (the budget hold and
   the count, section 8) -> the row gets the hold -> POST -> `running` with the remote id. The tool returns at once with the job marker. An
   answer of the provider that refuses the call (a key, a quota, a 400, a block) ends the job with nothing to poll: the hold is released
@@ -454,8 +455,10 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   for 24 MB) into `<artifacts dir>/<job>.body`, and the base64 of the result is decoded in pieces into `<job>.part`. The JSON reader holds
   the base64 text of one result in memory while it is decoded (at most the answer cap, 140 MB for a video); the decoded bytes go straight
   to the file and are never held whole (review 1: the earlier "never a second copy in memory" was not true of the base64 text). **One
-  answer is read and decoded at a time** for the whole daemon (review 2): a poll waits for the gate before its request, a create after the
-  provider answered. So the peak is about twice the answer cap, about 280 MB for a video, whatever the number of jobs. A result that comes
+  answer is decoded at a time** for the whole daemon (review 2): the gate holds only the decode, never the network (review 3, M1). The
+  body streams to `<job>.body` on disk with no wait, inside the request's own time limit, and only then does the job wait for the gate
+  before the JSON reader runs, with no network timer running; so a create that waits for another job's download is never cut off after
+  the provider accepted it. So the peak is about twice the answer cap, about 280 MB for a video, whatever the number of jobs. A result that comes
   back for a conversation deleted meanwhile leaves no `.part` and no folder. Then `running` -> `downloading`, the type check of 9.5, the rename into the artifact, `downloading` -> `done` with the
   artifact id, the hold settled, and (decision 5) `DELETE` of the interaction at the provider. A store that fails is `paid_not_stored`: the
   money counts, the interaction is kept, and the owner's Retry (`POST /api/media/jobs/:id/retry`; 409 `busy` while KAgent has its 4 open
