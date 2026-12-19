@@ -21,7 +21,7 @@ pub enum Unit {
     Image,
     /// Each million pixels of the pictures made.
     Megapixel,
-    /// Each second of audio heard.
+    /// Each second of audio heard, or of video made.
     Second,
     /// Each 1000 characters spoken.
     Kchars,
@@ -92,12 +92,13 @@ impl Price {
         Some(i64::try_from(total).unwrap_or(i64::MAX))
     }
 
-    /// The units a tool can use: `create_image` image and megapixel, `create_audio` kchars and request, `transcribe` second and request.
+    /// The units a tool can use: `create_image` image and megapixel, `create_audio` kchars and request, `transcribe` second and request,
+    /// `create_video` second and request, `create_music` request and second (media.md sections 8.1 and 9.3).
     pub fn fits(&self, tool: &str) -> bool {
         match tool {
             "create_image" => matches!(self.unit, Unit::Image | Unit::Megapixel),
             "create_audio" => matches!(self.unit, Unit::Kchars | Unit::Request),
-            "transcribe" => matches!(self.unit, Unit::Second | Unit::Request),
+            "transcribe" | "create_video" | "create_music" => matches!(self.unit, Unit::Second | Unit::Request),
             _ => false,
         }
     }

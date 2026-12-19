@@ -147,3 +147,28 @@ fn a_fresh_fetch_derives_the_roles_from_what_the_list_says() {
     assert!(roles("gpt-transcribe").is_empty() && roles("gemini-omni-1.2-flash").is_empty() && roles("gpt-live-1").is_empty(), "no job KAgent has");
     assert!(roles("text-embedding-3-small").is_empty());
 }
+
+#[test]
+fn gemini_omni_makes_video_and_lyria_makes_music_but_a_chat_omni_or_a_speech_model_does_not() {
+    let omni = row("gemini-omni-1.2-flash", &[]);
+    let (c, ..) = omni.effective_capabilities();
+    assert_eq!((c.input, c.output), (vec![Medium::Text, Medium::Image], vec![Medium::Video]));
+    assert!(omni.makes_video() && !omni.makes_music() && !omni.makes_images());
+    assert!(roles_from_id("gemini-omni-1.2-flash").is_empty(), "no chat role");
+    // A chat model of the templates with "omni" in its id stays text to text.
+    let qwen = row("qwen3.8-omni-flash", &["chat"]);
+    assert!(!qwen.makes_video() && !qwen.makes_music());
+    assert_eq!(qwen.effective_capabilities().0.output, vec![Medium::Text]);
+    for id in ["lyria-4", "lyria-3.5", "lyria-3-clip-preview"] {
+        let m = row(id, &[]);
+        assert!(m.makes_music() && !m.makes_video(), "{id}");
+    }
+    // Speech and live voice make audio and are not music.
+    for id in ["gpt-4o-mini-tts", "gemini-3.8-live", "gemini-2.5-flash-native-audio"] {
+        assert!(!row(id, &[]).makes_music(), "{id}");
+    }
+    // The owner's word: a model he says makes video is a video model.
+    let mut other = row("my-video-server", &[]);
+    other.capabilities = CapabilitiesPatch { output: Some(vec![Medium::Video]), ..Default::default() };
+    assert!(other.makes_video());
+}

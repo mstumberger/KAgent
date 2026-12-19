@@ -432,7 +432,29 @@
     "Gacrux",
     "Pulcherrima",
     "Achird"
-   ]
+   ],
+   "mediaPrices": {
+    "gemini-omni-1.2-flash": {
+     "unit": "second",
+     "amount": "0.07",
+     "currency": "USD"
+    },
+    "lyria-4": {
+     "unit": "request",
+     "amount": "0.10",
+     "currency": "USD"
+    },
+    "lyria-3.5": {
+     "unit": "request",
+     "amount": "0.08",
+     "currency": "USD"
+    },
+    "lyria-3-clip-preview": {
+     "unit": "request",
+     "amount": "0.04",
+     "currency": "USD"
+    }
+   }
   },
   {
    "id": "ollama",

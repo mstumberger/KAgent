@@ -103,6 +103,9 @@ pub fn rules_by_id(id: &str) -> Option<(Vec<Medium>, Vec<Medium>)> {
     let has = |words: &[&str]| words.iter().any(|w| id.contains(w));
     Some(if has(&LIVE) {
         (vec![Text, Audio], vec![Text, Audio])
+    } else if has(&["gemini-omni"]) {
+        // Gemini Omni Flash makes video from text and reference images (media.md section 9.4); a chat model with "omni" in its id is not it.
+        (vec![Text, Image], vec![Video])
     } else if has(&["embed"]) {
         (vec![Text], vec![])
     } else if has(&["tts", "lyria"]) {
@@ -176,6 +179,18 @@ impl ModelEntry {
     /// Whether the effective outputs hold `image`: the job `imageModel`.
     pub fn makes_images(&self) -> bool {
         self.effective_capabilities().0.output.contains(&Medium::Image)
+    }
+
+    /// Whether the effective outputs hold `video`: the job `videoModel` (media.md section 9.4).
+    pub fn makes_video(&self) -> bool {
+        self.effective_capabilities().0.output.contains(&Medium::Video)
+    }
+
+    /// Whether the model makes music: `audio` among the effective outputs and an id that is no speech or live voice one (the job
+    /// `musicModel`, media.md section 9.4).
+    pub fn makes_music(&self) -> bool {
+        let id = self.id.to_lowercase();
+        self.effective_capabilities().0.output.contains(&Medium::Audio) && !live_by_id(&id) && !["tts", "transcribe", "whisper"].iter().any(|w| id.contains(w))
     }
 
     /// The roles the model has now: the pinned `chat` and `live` of the owner, or those derived; then `image` when it makes images.

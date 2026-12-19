@@ -147,6 +147,17 @@ TOKEN_PRICES = {
     },
 }
 
+# What a call of a media model costs (media.md section 9.7, the owner's decision 2 of plans/plan-media-jobs.md). From documentation, not
+# recorded: the Gemini API pricing page read 2026-12-19 (plans/facts-media-jobs.md sections 2 and 3). Omni at 720p only.
+MEDIA_PRICES = {
+    "gemini": {
+        "gemini-omni-1.2-flash": {"unit": "second", "amount": "0.07", "currency": "USD"},
+        "lyria-4": {"unit": "request", "amount": "0.10", "currency": "USD"},
+        "lyria-3.5": {"unit": "request", "amount": "0.08", "currency": "USD"},
+        "lyria-3-clip-preview": {"unit": "request", "amount": "0.04", "currency": "USD"},
+    },
+}
+
 EXTRA_RULES = [
     {"match": {"model": r"poolside/laguna-xs-2\.1", "apiType": "openai-chat-completions",
                "baseUrl": NVIDIA_BASE},
@@ -236,6 +247,10 @@ def main():
             # What a model's tokens cost (spend.md section 1).
             t["tokenPrices"] = TOKEN_PRICES[t["id"]]
     templates.extend(EXTRA_TEMPLATES)
+    for t in templates:
+        if t["id"] in MEDIA_PRICES:
+            # What a call of a video or music model costs (media.md section 9.7).
+            t["mediaPrices"] = MEDIA_PRICES[t["id"]]
 
     mcr = src["config"].get("modelConfigRules", {})
     rules = []

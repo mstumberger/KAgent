@@ -92,7 +92,7 @@ pub fn same_model(a: &str, b: &str) -> bool {
 /// The jobs a model id says it has (models.md section 3): first match wins.
 pub fn roles_from_id(id: &str) -> Vec<String> {
     const LIVE: [&str; 3] = ["-live", "native-audio", "realtime"];
-    const NO_JOB: [&str; 15] = ["embed", "tts", "transcribe", "audio", "whisper", "lyria", "imagen", "image", "banana", "veo", "robotics", "computer-use", "deep-research", "antigravity", "aqa"];
+    const NO_JOB: [&str; 16] = ["gemini-omni", "embed", "tts", "transcribe", "audio", "whisper", "lyria", "imagen", "image", "banana", "veo", "robotics", "computer-use", "deep-research", "antigravity", "aqa"];
     let id = id.to_lowercase();
     if LIVE.iter().any(|k| id.contains(k)) {
         vec!["live".into()]

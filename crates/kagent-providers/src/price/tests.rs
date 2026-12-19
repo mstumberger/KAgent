@@ -68,3 +68,32 @@ fn a_price_round_trips_as_text_and_refuses_unknown_fields() {
         assert!(serde_json::from_str::<Price>(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn video_and_music_take_seconds_and_requests_and_ten_seconds_of_omni_are_seventy_cents() {
+    for tool in ["create_video", "create_music"] {
+        assert!(p(Unit::Second, "1").fits(tool) && p(Unit::Request, "1").fits(tool), "{tool}");
+        assert!(!p(Unit::Image, "1").fits(tool) && !p(Unit::Megapixel, "1").fits(tool) && !p(Unit::Kchars, "1").fits(tool), "{tool}");
+    }
+    // The documented 720p price of Gemini Omni Flash (from documentation, not recorded): about 0.07 USD a second, 0.70 for 10 s.
+    let ten = Quantity { millis: Some(10_000), ..Default::default() };
+    assert_eq!(p(Unit::Second, "0.07").cost(&ten), Some(700_000));
+    assert_eq!(money(p(Unit::Second, "0.07").cost(&ten).unwrap(), "USD"), "0.70 USD");
+    // A song is one request whatever its length.
+    assert_eq!(p(Unit::Request, "0.10").cost(&Quantity::default()), Some(100_000));
+}
+
+#[test]
+fn the_gemini_template_carries_the_documented_video_and_music_prices_and_no_other_template_has_one() {
+    // From documentation, not recorded (media.md section 9.7).
+    let catalog = crate::store::ProviderStore::builtin_catalog().unwrap();
+    let gemini = catalog.templates.iter().find(|t| t.id == "gemini").unwrap();
+    assert_eq!(gemini.media_prices.get("gemini-omni-1.2-flash"), Some(&p(Unit::Second, "0.07")));
+    assert_eq!(gemini.media_prices.get("lyria-4"), Some(&p(Unit::Request, "0.10")));
+    assert_eq!(gemini.media_prices.get("lyria-3.5"), Some(&p(Unit::Request, "0.08")));
+    assert_eq!(gemini.media_prices.get("lyria-3-clip-preview"), Some(&p(Unit::Request, "0.04")));
+    assert_eq!(gemini.media_prices.len(), 4);
+    for t in catalog.templates.iter().filter(|t| t.id != "gemini") {
+        assert!(t.media_prices.is_empty(), "{} has media prices", t.id);
+    }
+}
