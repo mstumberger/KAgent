@@ -237,7 +237,7 @@ third source is added: `source: capture`, `reviewed: false` makes a **candidate*
 
 ### 8.2 Build
 
-`extension/build.mjs` is run with the node of the machine (`node extension/build.mjs [--out <dir>] [--daemon <origin>]`) and uses what
+`extension/build.mjs` is run with the node of the machine (`node extension/build.mjs [--browser chrome|firefox] [--out <dir>] [--daemon <origin>] [--host <origin>] [--check] [--tests]`) and uses what
 `web/` has: **Vite** (its JavaScript API, from `web/node_modules`) for three bundles (the worker as an ES module; the content script
 as one classic script, an IIFE, because `executeScript` loads a classic file; the panel and the options page as ES modules), and
 **tsc** (`web/node_modules/.bin/tsc --noEmit -p extension/tsconfig.json`, strict) as the type check (`node extension/build.mjs --check`).
@@ -373,7 +373,7 @@ The same extension, from the same sources, for Firefox desktop. Facts from the d
 ### 12.1 What is the same
 
 The threat model of section 2, every permission of section 8.1 (`contextMenus`, `activeTab`, `scripting`, `storage`, the one host), the CSP,
-no content script, no `web_accessible_resources`, the menus, the panel, the picker, the queue, the toast, the capture key in `storage.local` used
+no content script declared in the manifest (it is injected on demand, section 8.5), no `web_accessible_resources`, the menus, the panel, the picker, the queue, the toast, the capture key in `storage.local` used
 by the background script only, the messages and their sender checks (`sender.id` is the add-on ID in both, the page check compares with
 `runtime.getURL("")`), `sendResponse` with `return true` (supported by Firefox), and the daemon's routes, limits, key scope and rate limits.
 

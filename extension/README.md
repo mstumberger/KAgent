@@ -24,7 +24,8 @@ Private windows: off unless you allow the extension there in the browser's own e
 
 From Mozilla's Extension Workshop ("Temporary installation in Firefox"): open `about:debugging`, click "This Firefox", click "Load Temporary
 Add-on" and select any file inside `extension/dist/firefox` (for example its `manifest.json`). It stays until you remove it or restart Firefox,
-so after a restart you load it again and pair again. A temporary add-on does not show the install-time permission prompt; if you ever take
+so after a restart you load it again and pair again. Each new load gets a new address, so its old key is useless: revoke it on KAgent's
+Browser page, or the old entries fill the limit of 10 paired extensions. A temporary add-on does not show the install-time permission prompt; if you ever take
 the host permission away in the add-on's settings, the calls become CORS requests, which the daemon answers for its paired origin (not tried).
 
 A lasting install needs a signed add-on (addons.mozilla.org, listed or unlisted: your step, not part of this repository); unsigned builds load
