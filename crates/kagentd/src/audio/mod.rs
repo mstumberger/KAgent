@@ -5,6 +5,8 @@
 
 use async_trait::async_trait;
 
+pub mod aec;
+pub mod duplex;
 #[cfg(test)]
 pub mod fake;
 pub mod play;
