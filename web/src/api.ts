@@ -385,6 +385,8 @@ export interface Settings {
   };
   /** settings.training (training.md section 7): the teacher a new run starts with, the night window, the validator's switches. */
   training?: { defaultTeacher?: string; windowFrom?: string; windowTo?: string; requireClippy?: boolean; cargo?: string };
+  /** settings.home (home-assistant.md section 2): off until the owner switches it on; the token is never here. */
+  home?: { enabled?: boolean; url?: string; maxEntities?: number };
   /** settings.markets (markets.md): off until the owner switches it on, here. The stock key is not here. */
   markets?: {
     enabled?: boolean;
