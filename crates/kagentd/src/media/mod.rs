@@ -101,7 +101,7 @@ pub struct Media {
     /// is decoded, so 4 jobs at once could hold about 1 GB).
     pub downloads: Arc<tokio::sync::Semaphore>,
     /// Jobs of a deleted conversation whose lock a poll still held: the runner forgets them when it is free (review 2, SH5).
-    pub doomed: std::sync::Mutex<std::collections::HashSet<String>>,
+    pub doomed: std::sync::Mutex<std::collections::HashMap<String, jobs::Doomed>>,
 }
 
 impl Media {

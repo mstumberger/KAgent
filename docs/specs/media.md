@@ -420,10 +420,14 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   interaction is cancelled and deleted at the provider (review 2, SH1).
 - **Locks**: one lock per job, not one for the runner: a poll, a keep, a submit that finished at once, the owner's Cancel and the forgetting
   of a conversation take the job's own lock, so a 100 MB download of one job never holds up another. Each tick runs in its own task and
-  skips a job whose lock is taken. An ended job's lock leaves the map (a Retry makes a new one).
+  skips a job whose lock is taken. A lock leaves the map only when nobody holds it any more (the map's copy is the last) and its job is not
+  open; it is never taken from a task that holds it or waits for it, and an ended job never gets a new one (review 3, S2).
 - **A deleted conversation never waits** (review 2, SH5): each of its jobs is ended `cancelled` under its lock, waiting at most 2 s for a
-  poll in progress; past that it is ended without the lock (the poll's own move then loses and leaves nothing) and the runner removes its
-  row, and a result that came in meanwhile with the conversation's folder, once the poll lets go. The provider's cancel and delete go
+  poll in progress; past that it is ended without the lock (the poll's own move then loses and leaves nothing: no download, no folder, and
+  an artifact it had just made is taken away again) and the runner removes its row, and the conversation's folder, once the poll lets go
+  of that very lock (kept with the job, never a fresh one; review 3, S2). Nothing is said to a conversation that is being deleted. At the
+  start of the runner, the rows of a conversation that is gone are deleted (its prompt is not kept): an open one is settled as spent and
+  cancelled and deleted at the provider, a `paid_not_stored` one deleted there. The provider's cancel and delete go
   from a task of their own, so `DELETE /api/sessions/:id` answers in about 2 s at most per busy job.
 - **Money once**: the settled mark of a job and its ledger row (done with the estimate, the unpriced row, or the hold and the count
   released) change in one transaction (review 2): a ledger that cannot be written leaves the job unsettled, never marked with its hold.

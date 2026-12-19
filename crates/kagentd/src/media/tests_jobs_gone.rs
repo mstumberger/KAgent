@@ -90,7 +90,13 @@ async fn an_ended_jobs_lock_leaves_the_map() {
     r.fake.next(Next::Running);
     r.media.jobs_tick().await;
     assert!(r.media.job_locks.lock().unwrap().contains_key(&row.id), "an open job keeps its lock");
+    // A task still holds the lock of the ended job: it stays (review 3, S2); once nobody holds it, the next tick takes it away.
+    let held = r.media.job_lock(&row.id);
     r.media.cancel_job(&row.id).await.unwrap();
+    r.media.jobs_tick().await;
+    assert!(r.media.job_locks.lock().unwrap().contains_key(&row.id), "never taken from a task that holds it");
+    drop(held);
+    r.media.jobs_tick().await;
     assert!(!r.media.job_locks.lock().unwrap().contains_key(&row.id));
 }
 
@@ -138,4 +144,64 @@ async fn the_owners_cancel_waits_at_most_two_seconds_for_a_poll() {
     tick.await.unwrap();
     let after = r.job(&row.id);
     assert_eq!((after.state.as_str(), after.artifact.is_none()), ("cancelled", true), "the poll's own move lost and kept nothing");
+    // Not even the folder its download made (review 3, S2).
+    assert!(!r.media.sessions.artifacts_dir(&r.session).exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_job_whose_poll_is_still_held_is_forgotten_only_after_the_poll() {
+    // Review 3, S2: the runner forgets a deleted conversation's job only when the poll lets go of that very lock, and then nothing of
+    // the conversation is left on disk.
+    let r = jrig().await;
+    let row = r.start().await;
+    r.advance(10);
+    let hold = Arc::new(Notify::new());
+    *r.fake.hold_poll.lock().unwrap() = Some(hold.clone());
+    r.fake.next(Next::Done(mp4()));
+    let media = r.media.clone();
+    let tick = tokio::spawn(async move { media.jobs_tick().await });
+    for _ in 0..300 {
+        if calls(&r, "poll") == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    r.media.forget_session_jobs(&r.session).await;
+    r.media.sessions.delete(&r.session).await.unwrap();
+    r.media.jobs_tick().await;
+    assert!(r.media.usage.counters.job(&row.id).is_some(), "the poll still holds the job: its row stays");
+    hold.notify_waiters();
+    tick.await.unwrap();
+    r.media.jobs_tick().await;
+    assert!(r.media.usage.counters.job(&row.id).is_none());
+    let dir = r.media.sessions.artifacts_dir(&r.session);
+    assert!(!dir.exists(), "nothing of the deleted conversation on disk: {:?}", std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>()));
+}
+
+#[tokio::test]
+async fn a_conversation_being_deleted_is_told_nothing() {
+    let r = jrig().await;
+    r.start().await;
+    r.media.forget_session_jobs(&r.session).await;
+    assert!(r.told.lock().unwrap().is_empty(), "{:?}", r.told.lock().unwrap());
+}
+
+#[tokio::test]
+async fn the_rows_of_a_conversation_that_is_gone_are_deleted_at_the_start() {
+    let r = jrig().await;
+    let row = r.start().await;
+    let other = r.media.sessions.create("other").await.unwrap().id;
+    let kept = r.media.start_job(r.video(&other), "create_video").await.unwrap_or_else(|o| panic!("{}", o.content));
+    r.media.sessions.delete(&r.session).await.unwrap();
+    r.media.forget_orphans().await;
+    assert!(r.media.usage.counters.job(&row.id).is_none(), "the prompt of a deleted conversation is not kept");
+    assert_eq!(r.spend_state(row.spend_id.unwrap()).as_deref(), Some("done"), "no hold is left behind");
+    assert_eq!(r.job(&kept.id).state, "running", "a live conversation's job is untouched");
+    for _ in 0..300 {
+        if calls(&r, "delete") == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!((calls(&r, "cancel r1"), calls(&r, "delete r1")), (1, 1), "{:?}", r.fake.calls());
 }

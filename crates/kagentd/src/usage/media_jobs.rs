@@ -288,6 +288,13 @@ impl Counters {
         let _ = c.execute(&format!("DELETE FROM media_jobs WHERE session=?1 AND id NOT IN ({list})"), params![session]);
     }
 
+    /// The conversations that have job rows.
+    pub fn job_sessions(&self) -> Vec<String> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT DISTINCT session FROM media_jobs") else { return Vec::new() };
+        st.query_map([], |r| r.get::<_, String>(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
     /// One job's row goes (a job of a deleted conversation that the runner finished).
     pub fn job_forget(&self, id: &str) {
         let c = self.conn.lock().unwrap();

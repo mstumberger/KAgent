@@ -6,7 +6,7 @@ use std::sync::Arc;
 use kagent_core::session::artifacts::{ArtifactKind, JobFile, MadeBy};
 use kagent_providers::jobs::{JobError, JobKind, JobRequest, MediaJobs, Poll, Submitted};
 
-use super::{drop_files, kind_of, sink_of};
+use super::{drop_artifact, drop_files, kind_of, sink_of};
 use crate::media::Media;
 use crate::usage::media_jobs::{JobRow, JobSet, OPEN};
 
@@ -32,6 +32,7 @@ impl Media {
         }
         let me = self.clone();
         tokio::spawn(async move {
+            me.forget_orphans().await;
             let mut every = tokio::time::interval(std::time::Duration::from_millis(TICK_MS));
             every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
@@ -47,6 +48,7 @@ impl Media {
     /// A job whose lock is taken (a poll or a keep of an earlier tick) is left for the next tick.
     pub async fn jobs_tick(self: &Arc<Self>) {
         self.forget_doomed().await;
+        self.prune_locks();
         for row in self.usage.counters.jobs_in(&["submitting", "running", "downloading"]) {
             if row.sync {
                 continue;
@@ -85,7 +87,7 @@ impl Media {
     /// What a poll said, for a `running` or `downloading` job (any other is left as it is).
     pub(crate) async fn handle_poll(self: &Arc<Self>, row: &JobRow, polled: Result<Poll, JobError>) {
         if row.state != "running" && row.state != "downloading" {
-            sink_of(self, row).clear();
+            drop_files(self, row);
             return;
         }
         let word = self.provider_word(&row.provider);
@@ -102,7 +104,8 @@ impl Media {
                 // Only one of a cancel and a finished poll wins; the loser leaves nothing behind. The download gets its own deadline.
                 let set = JobSet { attempts: Some(0), deadline_at: Some(self.now_ms() + super::DOWNLOAD_DEADLINE_MIN * 60_000), ..Default::default() };
                 if row.state == "running" && !self.usage.counters.job_move(&row.id, "running", "downloading", &set, self.now_ms()) {
-                    sink_of(self, row).clear();
+                    // The loser leaves nothing, not even the folder its download made (review 3, S2).
+                    drop_files(self, row);
                     return;
                 }
                 self.job_changed(&row.id);
@@ -154,8 +157,11 @@ impl Media {
         }
         match self.sessions.put_artifact_file(&row.session, file, job).await {
             Ok(a) => {
-                // The delete at the provider (decision 5) is in the end, as for every end.
-                self.end_with(row, "downloading", "done", JobSet { artifact: Some(a.id.clone()), ..Default::default() }, true).await;
+                // The delete at the provider (decision 5) is in the end, as for every end. An end that lost (the job was cancelled or its
+                // conversation deleted meanwhile) takes the artifact it just made away again (review 3, S2).
+                if !self.end_with(row, "downloading", "done", JobSet { artifact: Some(a.id.clone()), ..Default::default() }, true).await {
+                    drop_artifact(self, row, &a.id);
+                }
             }
             Err(e) => {
                 sink_of(self, row).clear();
@@ -229,7 +235,7 @@ impl Media {
 
     /// The end: the state, the money once, the event, the line to the session, then (review S3) the provider is asked to forget it.
     async fn end_with(self: &Arc<Self>, row: &JobRow, from: &str, to: &str, set: JobSet, spent: bool) -> bool {
-        match self.end_quiet(row, from, to, set, spent) {
+        match self.end_quiet(row, from, to, set, spent, true) {
             None => false,
             Some(now) => {
                 if let Some(now) = now {
@@ -241,9 +247,9 @@ impl Media {
     }
 
     /// The end without the provider's cleanup (a deleted conversation sends it from a task of its own, review 2, SH5): `None` when the move
-    /// lost, else the row as it ended (`None` inside when it is gone already). The job's lock leaves the map: an ended job is never polled
-    /// again, and a Retry makes a new one.
-    pub(super) fn end_quiet(&self, row: &JobRow, from: &str, to: &str, mut set: JobSet, spent: bool) -> Option<Option<JobRow>> {
+    /// lost, else the row as it ended (`None` inside when it is gone already). `tell`: the line to the conversation (not to one that is
+    /// being deleted, review 3). The job's lock stays in the map while anyone holds it (`prune_locks`).
+    pub(super) fn end_quiet(&self, row: &JobRow, from: &str, to: &str, mut set: JobSet, spent: bool, tell: bool) -> Option<Option<JobRow>> {
         // What a provider said is data, and never carries the key into the row (section 9.6).
         let key = self.providers.provider(&row.provider).map(|p| p.api_key).unwrap_or_default();
         set.error = set.error.map(|e| kagent_providers::jobs::clean_text(&e, &key));
@@ -251,10 +257,9 @@ impl Media {
             return None;
         }
         self.usage.counters.job_settle(&row.id, spent, self.usage.now_local());
-        self.job_locks.lock().unwrap().remove(&row.id);
         self.job_changed(&row.id);
         let now = self.usage.counters.job(&row.id);
-        if let Some(now) = &now {
+        if let (Some(now), true) = (&now, tell) {
             self.tell_job_end(now);
         }
         Some(now)

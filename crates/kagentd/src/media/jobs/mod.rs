@@ -74,6 +74,27 @@ pub fn drop_files(media: &Media, row: &JobRow) {
     let _ = std::fs::remove_dir(&sink.dir);
 }
 
+/// Removes an artifact a job just made when the job's end lost (it was cancelled, or its conversation deleted, meanwhile; review 3), then
+/// the folder when that is left empty. An artifact is `<id>.<ext>` and `<id>.json`.
+pub fn drop_artifact(media: &Media, row: &JobRow, artifact: &str) {
+    let dir = media.sessions.artifacts_dir(&row.session);
+    let prefix = format!("{artifact}.");
+    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    drop_files(media, row);
+}
+
+/// A job of a deleted conversation whose lock a poll still held: its conversation and the very lock the poll holds (review 3, S2: a
+/// fresh lock from the map would be free at once).
+#[derive(Clone)]
+pub struct Doomed {
+    pub session: String,
+    pub lock: Arc<tokio::sync::Mutex<()>>,
+}
+
 /// `mj_` and 8 hex.
 fn new_id() -> String {
     format!("mj_{}", &uuid::Uuid::new_v4().simple().to_string()[..8])
