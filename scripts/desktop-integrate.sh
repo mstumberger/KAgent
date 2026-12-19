@@ -95,7 +95,9 @@ case "${desktop,,}" in
     schema="org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:$path"
     gsettings set "$schema" name "KAgent Talk"
     gsettings set "$schema" command "$repo/scripts/kagent-overlay.sh --talk"
-    gsettings set "$schema" binding "<Super><Alt>space"
+    # The binding is in assets/integration-hotkeys.txt, which the daemon reads too: the `input` tool refuses the same keys.
+    binding=$(awk '$1 == "gnome" { print $2 }' "$repo/assets/integration-hotkeys.txt")
+    gsettings set "$schema" binding "${binding:-<Super><Alt>space}"
     echo "GNOME: Super+Alt+Space starts talking (change it in Settings -> Keyboard -> Custom Shortcuts)."
     if [[ "${XDG_SESSION_TYPE:-}" == "wayland" ]]; then
       echo "GNOME Wayland: for window control install the 'Window Calls' extension: https://extensions.gnome.org/extension/4724/window-calls/"

@@ -104,9 +104,59 @@ pub fn open_refusal(target: &str, app: &str) -> Option<&'static str> {
     (is_talk_name(target) || is_talk_name(app)).then_some(OPEN_REFUSED)
 }
 
-/// A key as a modifier or key name made comparable: the aliases of one key are one word.
+/// The bindings KAgent's own integration installs (`assets/integration-hotkeys.txt`, which `scripts/desktop-integrate.sh` reads too), as
+/// chords: `gnome <Super><Alt>space` is `super+alt+space`.
+pub fn integration_hotkeys() -> Vec<String> {
+    include_str!("../../../../assets/integration-hotkeys.txt")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter_map(|l| l.split_whitespace().nth(1))
+        .map(|b| b.split(['<', '>']).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("+"))
+        .collect()
+}
+
+/// The key bound to KAgent's Talk action in the text of `~/.config/kglobalshortcutsrc` (group `[services][kagent-talk.desktop]` or
+/// `[kagent-talk.desktop]`, key `_launch`, the first field; several keys are separated by a tab). Empty when there is none.
+pub fn kde_bindings(rc: &str) -> Vec<String> {
+    let mut inside = false;
+    let mut out = Vec::new();
+    for line in rc.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            inside = line == "[services][kagent-talk.desktop]" || line == "[kagent-talk.desktop]";
+        } else if inside {
+            if let Some(v) = line.strip_prefix("_launch=") {
+                let first = v.split(',').next().unwrap_or("");
+                out.extend(first.split(['\t']).flat_map(|k| k.split("\\t")).map(str::trim).filter(|k| !k.is_empty() && *k != "none").map(String::from));
+            }
+        }
+    }
+    out
+}
+
+/// `~/.config/kglobalshortcutsrc`, read read-only; nothing when it cannot be read (the spec says so).
+fn kde_rc() -> String {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
+    base.and_then(|b| std::fs::read_to_string(b.join("kglobalshortcutsrc")).ok()).unwrap_or_default()
+}
+
+/// A keysym written in hex (`0xffeb`, `0x20`) or as `U0020`: the name the comparison knows, else the word as it stands.
+fn keysym(w: &str) -> String {
+    let code = w.strip_prefix("0x").or_else(|| w.strip_prefix('u').filter(|h| h.len() >= 4)).and_then(|h| u32::from_str_radix(h, 16).ok());
+    match code {
+        Some(0xffeb | 0xffec) => "meta".into(),
+        Some(0xffe3 | 0xffe4) => "ctrl".into(),
+        Some(0xffe9 | 0xffea) => "alt".into(),
+        Some(0xffe1 | 0xffe2) => "shift".into(),
+        Some(0x20) => "space".into(),
+        Some(c @ 0x21..=0x7e) => char::from_u32(c).map(|c| c.to_ascii_lowercase().to_string()).unwrap_or_else(|| w.into()),
+        _ => w.into(),
+    }
+}
+
+/// A key as a modifier or key name made comparable: case, hex keysyms and the aliases of one key are one word.
 fn key(word: &str) -> String {
-    let w = word.trim().to_ascii_lowercase();
+    let w = keysym(&word.trim().to_ascii_lowercase());
     let w = w.trim_end_matches("_l").trim_end_matches("_r");
     match w {
         "meta" | "super" | "win" | "windows" | "cmd" | "command" | "mod4" | "hyper" => "meta",
@@ -122,14 +172,21 @@ fn chord(text: &str) -> BTreeSet<String> {
     text.split('+').map(key).filter(|k| !k.is_empty()).collect()
 }
 
-/// The refusal when the `keys` text of the `input` tool is a hotkey of Talk: any chord of it (words separated by spaces), or all its pieces
-/// together (`super space`).
-pub fn key_refusal(keys: &str) -> Option<String> {
+/// `key_refusal` with the text of the KDE shortcuts file given (a test's).
+pub fn key_refusal_with(keys: &str, kde_rc: &str) -> Option<String> {
     let mut hot: Vec<BTreeSet<String>> = vec![chord(DEFAULT_HOTKEY)];
+    hot.extend(integration_hotkeys().iter().map(|h| chord(h)));
+    hot.extend(kde_bindings(kde_rc).iter().map(|h| chord(h)));
     hot.extend(HOTKEYS.lock().unwrap().iter().map(|h| chord(h)).filter(|c| !c.is_empty()));
     let chords: Vec<BTreeSet<String>> = keys.split_whitespace().map(chord).collect();
     let pieces: BTreeSet<String> = chords.iter().flatten().cloned().collect();
     hot.iter().any(|h| chords.iter().any(|c| c == h) || pieces == *h).then(|| "not done: that key combination starts KAgent's Talk (the microphone), and only the owner presses it".to_string())
+}
+
+/// The refusal when the `keys` text of the `input` tool is a hotkey of Talk: the default, `voice.hotkey`, the integration's, the one KDE
+/// binds to Talk. Any chord of it (words separated by spaces), or all its pieces together (`super space`).
+pub fn key_refusal(keys: &str) -> Option<String> {
+    key_refusal_with(keys, &kde_rc())
 }
 
 #[cfg(test)]
@@ -224,6 +281,34 @@ mod tests {
         assert!(open_refusal("", "kagent_talk.desktop").is_some());
         assert!(open_refusal("https://example.com", "firefox").is_none());
         assert!(open_refusal("", "KAgent").is_none(), "the window itself is not Talk");
+    }
+
+    #[test]
+    fn the_hotkeys_of_the_integration_and_of_kde_are_refused() {
+        assert_eq!(integration_hotkeys(), vec!["Super+Alt+space".to_string()], "the file both readers share");
+        for k in ["super+alt+space", "Super_L+Alt_L+space", "alt+super+SPACE"] {
+            assert!(key_refusal_with(k, "").is_some(), "{k}");
+        }
+        let rc = "[kagent-talk.desktop]\n_k_friendly_name=KAgent Talk\n_launch=Meta+Alt+T\tCtrl+F9,none,KAgent Talk\n\n[services][other.desktop]\n_launch=Ctrl+Q,none,x\n";
+        assert_eq!(kde_bindings(rc), vec!["Meta+Alt+T", "Ctrl+F9"]);
+        assert_eq!(kde_bindings("[services][kagent-talk.desktop]\n_launch=F12,none,x\n"), vec!["F12"]);
+        assert!(kde_bindings("[services][kagent-talk.desktop]\n_launch=none,none,x\n").is_empty(), "unbound");
+        assert!(kde_bindings("[services][other.desktop]\n_launch=F12,none,x\n").is_empty(), "another action's");
+        for k in ["meta+alt+t", "ctrl+f9", "super+alt+T"] {
+            assert!(key_refusal_with(k, rc).is_some(), "{k}");
+        }
+        assert!(key_refusal_with("ctrl+q", rc).is_none(), "another action's key is not refused");
+        assert!(key_refusal_with("meta+alt+t", "").is_none(), "no file: nothing more is refused");
+    }
+
+    #[test]
+    fn hex_and_unicode_keysyms_are_the_same_key_as_their_name() {
+        for k in ["0xffeb+0x20", "0xFFEC+space", "u0020+super", "Super+0x20", "0xffeb+0xffe9+0x20", "0xffeb 0x20", "super+U0020"] {
+            assert!(key_refusal_with(k, "").is_some(), "{k}");
+        }
+        for ok in ["0xffe3+0x63", "0x41", "u0041+ctrl", "0xffeb"] {
+            assert!(key_refusal_with(ok, "").is_none(), "{ok}");
+        }
     }
 
     #[test]
