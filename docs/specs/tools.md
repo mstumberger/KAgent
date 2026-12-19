@@ -369,10 +369,14 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   i --location=global`, `brew upgrade`, `cargo binstall`, `rustup toolchain install` (and `rustup install`), `dpkg --unpack`. For the system managers the verb is any plain word up to `--`, since an option before it may take a value
   (`apt-get -o X=y install p`, `dnf -c f install p`, `zypper --root /r in p`); fail closed, a package named `install` in a query reads
   as an install. Every manager is recognised whatever this machine uses (a `dnf` line on Ubuntu is still an install attempt). Not an
-  install: `npm install` without `-g` (the project's own dependencies). Decided in security review 2: a `pip`, `pip3` or `python`
-  that lies inside the working folder, resolved lexically (`.venv/bin/pip install x`, `./venv/bin/python -m pip install x`, an
-  absolute path under the call's `cwd`), installs into that project's own environment and does not ask; a relative path that leaves
-  the folder (`../x/bin/pip`) or a bare `pip` found on `PATH` still asks. `uv pip install` asks only with `--system`; `uv add` and
+  install: `npm install` without `-g` (the project's own dependencies). Decided in security reviews 2 and 3: a `pip`, `pip3` or
+  `python` of a virtual environment inside the conversation's PROJECT (its `meta.project`, never the working folder the call names)
+  installs into that project's own environment and does not ask: the program word is a path, resolved lexically against the shell's
+  working folder, that lies under the project root (neither `/` nor the home folder), and a folder between it and the root holds a
+  `pyvenv.cfg` whose real location (one read of the disk) is under the root's too, so a symlinked environment that lives outside is
+  not inside (`.venv/bin/pip install x`, `./venv/bin/python -m pip install x`). It asks with no project, outside a turn, with no known
+  working folder (text typed into a terminal or a window), when the line has `cd`, `pushd` or `popd`, for a path that leaves the
+  project (`../x/bin/pip`, `{cwd: "/usr/bin", command: "./pip3 install x"}`), and for a bare `pip` found on `PATH`. `uv pip install` asks only with `--system`; `uv add` and
   `uv sync` do not ask. The verb search stops at `run` (`flatpak run app install`, `snap run`, `npm run`, `cargo run`, `go run`, `uv
   run` run a program, they install nothing), but `pipx run` asks: it downloads the package and runs it. Still asking, on purpose:
   `cargo install --path .`, `go install ./...`, `pip install --user`, and a plain `pip install x` outside a project environment. The typed `package` tool is unchanged (it asks through the
@@ -385,7 +389,13 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   argument (`bash`, `bash -s`, `bash -`) runs its literal here-document (`bash <<'EOF'`, or `<<EOF` with no `$` or backtick in the
   body), its literal here-string (`bash <<< 'apt install x'`) and a literal `echo '...' | sh` / `printf '...' | sh`, and those lines
   are walked as commands. Any other input to such a shell (`curl x | sh`, `cat f | bash`, a here-document with `$` in it, `bash <<<
-  "$x"`) is `full_asks` with the reason `runs text that cannot be read first: asks every time`. The options of a wrapper are its own:
+  "$x"`) is `full_asks` with the reason `runs text that cannot be read first: asks every time`. Text that is built rather than
+  written is such input too (security review 3): a `printf` whose format has a `%` or a backslash other than `\n`, or that has more
+  than one argument (`printf '%s install x' apt | sh`, `printf 'apt\040install x' | sh`); an `echo` with any backslash (`echo -e
+  'apt\x20install x' | bash`); any ANSI-C quoted word `$'...'` (`bash <<< $'apt\x20install x'`); and an input redirect of the shell
+  (`sh < file`, `bash 0<f`, `bash < <(curl x)`). A shell option cluster that ends in `o` or `O` takes the next word as its value
+  (`curl x | bash -eo pipefail` reads its input). Not walked, named: other interpreters reading their input or code from the line
+  (`curl x | python3`, `python -c`, `perl -e`, `node -e`), and a script file (`sh file`, `source file`, `. file`). The options of a wrapper are its own:
   `flock` takes `-c`/`--command` only before the lock file (`flock /tmp/l apt-get -c /etc/apt.conf install p` runs `apt-get`);
   `watch` (a prefix) joins its words and reads them as a command line (`watch -x` runs them as words); a cluster of a wrapper's short options
   that ends in one taking a value takes the next word (`strace -fo out P`); `-m pip` is found among any of the interpreter's options

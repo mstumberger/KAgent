@@ -171,41 +171,75 @@ fn text_fed_to_a_shell_wrappers_and_upgrades_ask() {
 /// `pipx run`, `uv pip install --system` and the installs kept on purpose still do.
 #[test]
 fn a_projects_own_environment_and_run_do_not_ask() {
-    let card = |cmd: &str, cwd: &str| Shell::new().assess(&json!({"command": cmd, "cwd": cwd})).full_asks;
+    // Security review 3 (M1): only a virtual environment under the conversation's project counts, never the working folder.
+    let dir = tempfile::tempdir().unwrap();
+    let proj = dir.path().join("proj");
+    std::fs::create_dir_all(proj.join(".venv/bin")).unwrap();
+    std::fs::write(proj.join(".venv/pyvenv.cfg"), "").unwrap();
+    std::fs::create_dir_all(proj.join("venv/bin")).unwrap();
+    std::fs::write(proj.join("venv/pyvenv.cfg"), "").unwrap();
+    let other = dir.path().join("x");
+    std::fs::create_dir_all(other.join(".venv/bin")).unwrap();
+    std::fs::write(other.join(".venv/pyvenv.cfg"), "").unwrap();
+    let (p, o) = (proj.display().to_string(), other.display().to_string());
+    let card = |cmd: &str, cwd: &str| super::shell_ask::asks_every_time(cmd, Some(cwd), Some(&p)).is_some();
     // Every case is tried, so a failure names all the wrong ones.
-    let mut wrong: Vec<&str> = Vec::new();
+    let mut wrong: Vec<String> = Vec::new();
     for cmd in [
-        ".venv/bin/pip install -r requirements.txt",
-        "./venv/bin/python -m pip install rich",
-        "/home/u/proj/.venv/bin/pip install x",
-        "uv pip install x",
-        "uv add httpx",
-        "uv sync",
-        "flatpak run org.kde.carla install",
-        "snap run x install",
-        "npm run install -g",
-        "cargo run -- install",
-        "go run ./cmd/x install",
-        "uv run pip install x",
+        ".venv/bin/pip install -r requirements.txt".to_string(),
+        "./venv/bin/python -m pip install rich".into(),
+        format!("{p}/.venv/bin/pip install x"),
+        "uv pip install x".into(),
+        "uv add httpx".into(),
+        "uv sync".into(),
+        "flatpak run org.kde.carla install".into(),
+        "snap run x install".into(),
+        "npm run install -g".into(),
+        "cargo run -- install".into(),
+        "go run ./cmd/x install".into(),
+        "uv run pip install x".into(),
     ] {
-        if card(cmd, "/home/u/proj") {
+        if card(&cmd, &p) {
             wrong.push(cmd);
         }
     }
     for cmd in [
-        "../other/.venv/bin/pip install x",
-        "/opt/py/bin/pip install x",
-        "pip install x",
-        "pip install --user x",
-        "pipx run cowsay",
-        "uv pip install --system x",
-        "cargo install --path .",
-        "go install ./...",
+        "../other/.venv/bin/pip install x".to_string(),
+        "/opt/py/bin/pip install x".into(),
+        "pip install x".into(),
+        "pip install --user x".into(),
+        "pipx run cowsay".into(),
+        "uv pip install --system x".into(),
+        "cargo install --path .".into(),
+        "go install ./...".into(),
+        "cd ~/.local/bin && ./pip install x".into(),
+        format!("cd {p} && .venv/bin/pip install x"),
     ] {
-        if !card(cmd, "/home/u/proj") {
+        if !card(&cmd, &p) {
             wrong.push(cmd);
+        }
+    }
+    // The working folder the model names is no project: these ask whatever folder the call says.
+    for (cmd, cwd) in [("./pip3 install x", "/usr/bin"), (".venv/bin/pip install x", o.as_str()), ("./pip install x", "/usr/bin")] {
+        if !card(cmd, cwd) {
+            wrong.push(format!("{cmd} in {cwd}"));
         }
     }
     assert!(wrong.is_empty(), "read wrong: {wrong:?}");
-    assert!(card("/home/u/proj/.venv/bin/pip install x", "/"), "nothing is inside a working folder of /");
+    assert!(super::shell_ask::asks_every_time(".venv/bin/pip install x", Some(&p), None).is_some(), "no project: nothing is the project's");
+    assert!(super::shell_ask::asks_every_time(&format!("{p}/.venv/bin/pip install x"), None, Some(&p)).is_some(), "no known folder (typed text)");
+    let shell = Shell::new().assess(&json!({"command": ".venv/bin/pip install x", "cwd": p}));
+    assert!(shell.full_asks, "the shell outside a turn of a conversation with a project asks");
+}
+
+/// Inside a turn, the shell reads the conversation's project from the turn (`model::current_project`).
+#[tokio::test]
+async fn the_shell_takes_the_project_from_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".venv/bin")).unwrap();
+    std::fs::write(dir.path().join(".venv/pyvenv.cfg"), "").unwrap();
+    let p = dir.path().display().to_string();
+    let input = json!({"command": ".venv/bin/pip install x", "cwd": p});
+    let a = crate::model::CALL_PROJECT.scope(Some(p.clone()), async { Shell::new().assess(&input) }).await;
+    assert!(!a.full_asks, "the project's own environment: {a:?}");
 }

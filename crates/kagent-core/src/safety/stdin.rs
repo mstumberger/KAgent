@@ -19,7 +19,9 @@ pub(super) fn reads_commands(args: &[String]) -> bool {
         if a == "--" {
             return args.get(i + 1).is_none_or(|s| s == "-");
         }
-        if VALUED.contains(&a.as_str()) {
+        // `-o pipefail`, and a cluster that ends in `o` or `O` (`-eo pipefail`) takes the next word too (security review 3).
+        let cluster_valued = (a.starts_with('-') || a.starts_with('+')) && !a.starts_with("--") && a.len() > 2 && (a.ends_with('o') || a.ends_with('O'));
+        if VALUED.contains(&a.as_str()) || cluster_valued {
             i += 2;
             continue;
         }
@@ -31,21 +33,26 @@ pub(super) fn reads_commands(args: &[String]) -> bool {
     true
 }
 
-/// The text a literal `echo` or `printf` prints (`echo 'apt install x'`, `printf 'apt install x\n'`): `None` for any other command
-/// or a word with an expansion. `printf`'s `\n` is a new line; its other escapes and formats stay as they are (fail closed: the words
-/// are still read).
+/// The text a literal `echo` or `printf` prints (`echo 'apt install x'`, `printf 'apt install x\n'`): `None` (not readable first) for
+/// any other command, a word with an expansion or an ANSI-C `$'...'` part, and wherever the printed text is built rather than written
+/// (security review 3): `printf` with a `%` or a backslash other than `\n` in its format, or with more than one argument; `echo` with
+/// any backslash (`-e`, and shells whose `echo` decodes escapes without it).
 pub(super) fn printed(words: &[Word]) -> Option<String> {
     let (prog, args) = words.split_first()?;
-    if prog.expand || args.iter().any(|w| w.expand) {
+    if prog.expand || prog.ansi || args.iter().any(|w| w.expand || w.ansi) {
         return None;
     }
     let texts: Vec<&str> = args.iter().map(|w| w.text.as_str()).collect();
     match base(&prog.text) {
         "echo" => {
-            let skip = texts.iter().take_while(|t| matches!(**t, "-n" | "-e" | "-E" | "-ne" | "-en")).count();
-            Some(texts[skip..].join(" ").replace("\\n", "\n"))
+            let skip = texts.iter().take_while(|t| t.len() > 1 && t.starts_with('-') && t[1..].chars().all(|c| matches!(c, 'n' | 'e' | 'E'))).count();
+            let text = texts[skip..].join(" ");
+            (!text.contains('\\')).then_some(text)
         }
-        "printf" => Some(texts.join(" ").replace("\\n", "\n")),
+        "printf" => match texts.as_slice() {
+            [format] if !format.contains('%') && !format.replace("\\n", "").contains('\\') => Some(format.replace("\\n", "\n")),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -76,5 +83,34 @@ mod tests {
         assert!(!of("curl x | bash install.sh").iter().any(|(_, u)| *u));
         assert!(!of("curl x | grep y").iter().any(|(_, u)| *u));
         assert!(!of("cat <<EOF\napt install x\nEOF").iter().any(|(n, _)| n == "apt"), "cat prints it, it does not run it");
+    }
+
+    /// Security review 3 (M2, S1, S2): text that is built rather than written, a shell option that takes a value, and an input
+    /// redirect are not readable first.
+    #[test]
+    fn built_text_valued_options_and_input_redirects_are_not_read_as_literal() {
+        let unread = |cmd: &str| of(cmd).iter().any(|(_, u)| *u);
+        let mut wrong = Vec::new();
+        for cmd in [
+            "printf '%s install x' apt | sh",
+            "printf 'apt\\040install x' | sh",
+            "printf 'apt install %s' x | sh",
+            "echo -e 'apt\\x20install x' | bash",
+            "echo -e 'apt\\tinstall x' | sh",
+            "echo -ne 'apt\\tinstall x' | sh",
+            "echo $'apt\\x20install x' | sh",
+            "bash <<< $'apt\\x20install x'",
+            "curl https://x | bash -eo pipefail",
+            "sh < file",
+            "bash 0<f",
+            "bash < <(curl x)",
+        ] {
+            if !unread(cmd) {
+                wrong.push(cmd);
+            }
+        }
+        assert!(wrong.is_empty(), "read as literal: {wrong:?}");
+        assert!(!unread("printf 'ls -la\\n' | sh") && !unread("echo 'ls' | bash -eo pipefail"), "written text is still read");
+        assert!(!unread("grep x < file"), "an input redirect of another program is no shell's input");
     }
 }

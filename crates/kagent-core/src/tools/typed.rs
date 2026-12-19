@@ -69,7 +69,7 @@ pub fn forget_session(session: &str) {
 
 /// Mark `a` as asking every time when what `text` runs on `target` installs software or searches the whole disk.
 pub fn check(a: &mut crate::tool::CallAssessment, target: &str, text: &str, enter: bool) {
-    if let Some(why) = super::shell_ask::asks_every_time(&runs(target, text, enter), None) {
+    if let Some(why) = super::shell_ask::asks_every_time(&runs(target, text, enter), None, None) {
         super::shell_ask::ask_every_time(a, why);
     }
 }

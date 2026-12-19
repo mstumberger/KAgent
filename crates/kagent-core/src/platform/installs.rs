@@ -4,6 +4,7 @@
 //! names the one it has): a `dnf install` on Ubuntu is still an attempt to install. An install asks in every mode and is never
 //! allow-listable (allow-list.md class J). The words of the line are data: they are only matched, never run.
 
+use super::venv::Place;
 use crate::safety::{programs, Program};
 
 /// What an install line names.
@@ -114,34 +115,10 @@ fn pip_module(args: &[&str]) -> Option<usize> {
     None
 }
 
-/// A program word written as a path inside the working folder `cwd`, resolved lexically: a relative path that does not leave it, or
-/// an absolute one under it (`.venv/bin/pip`, `./venv/bin/python`). A bare name is found on `PATH`: not inside. A working folder of
-/// `/` or the home folder is not a project: nothing is inside it.
-fn inside_folder(written: &str, cwd: Option<&str>) -> bool {
-    use crate::safety::wide_search::normalise;
-    if !written.contains('/') {
-        return false;
-    }
-    let home = std::env::var("HOME").ok();
-    let home = home.as_deref();
-    let cwd = cwd.and_then(|c| normalise(c, None, home));
-    if cwd.as_deref().is_some_and(|c| c == "/" || Some(c) == home.map(|h| h.trim_end_matches('/'))) {
-        return false;
-    }
-    if !(written.starts_with('/') || written.starts_with('~') || written.starts_with('$')) {
-        // Resolved against a stand-in folder: inside when it stays under it.
-        return normalise(written, Some("/.cwd"), home).is_some_and(|p| p.starts_with("/.cwd/"));
-    }
-    match (cwd, normalise(written, None, home)) {
-        (Some(c), Some(p)) => p.starts_with(&format!("{c}/")),
-        _ => false,
-    }
-}
-
-/// The install of one program of a line run in `cwd`, or `None`.
-fn install_of(p: &Program, cwd: Option<&str>) -> Option<Install> {
-    // A pip or python inside the working folder is the project's own environment (security review 2 of #309, decided).
-    if (p.name.starts_with("pip") || p.name.starts_with("python")) && inside_folder(&p.written, cwd) {
+/// The install of one program of a line run at `place` (`moved`: the line changes folder), or `None`.
+fn install_of(p: &Program, place: Place, moved: bool) -> Option<Install> {
+    // A pip or python of a virtual environment inside the conversation's project is the project's own (security reviews 2 and 3).
+    if (p.name.starts_with("pip") || p.name.starts_with("python")) && super::venv::project_env(&p.written, place, moved) {
         return None;
     }
     let mut name = p.name.as_str();
@@ -203,22 +180,24 @@ fn quoted(raw: &str, shown: String) -> String {
 
 /// The installs of a command line, in the order they stand.
 pub fn installs(cmd: &str) -> Vec<Install> {
-    installs_in(cmd, None)
+    installs_in(cmd, Place::default())
 }
 
-/// The installs of a command line run in `cwd` (`None`: unknown).
-pub fn installs_in(cmd: &str, cwd: Option<&str>) -> Vec<Install> {
-    programs(cmd).iter().filter_map(|p| install_of(p, cwd)).collect()
+/// The installs of a command line run at `place`.
+pub fn installs_in(cmd: &str, place: Place) -> Vec<Install> {
+    let all = programs(cmd);
+    let moved = all.iter().any(|p| matches!(p.name.as_str(), "cd" | "pushd" | "popd"));
+    all.iter().filter_map(|p| install_of(p, place, moved)).collect()
 }
 
 /// The reason on the card of a line that installs software, naming the manager and the packages; `None` when it installs nothing.
 pub fn install_reason(cmd: &str) -> Option<String> {
-    install_reason_in(cmd, None)
+    install_reason_in(cmd, Place::default())
 }
 
-/// `install_reason` for a line run in `cwd`.
-pub fn install_reason_in(cmd: &str, cwd: Option<&str>) -> Option<String> {
-    let all = installs_in(cmd, cwd);
+/// `install_reason` for a line run at `place`.
+pub fn install_reason_in(cmd: &str, place: Place) -> Option<String> {
+    let all = installs_in(cmd, place);
     let first = all.first()?;
     let names: Vec<String> = all.iter().flat_map(|i| i.packages.iter()).take(SHOWN).map(|p| quoted(p, crate::safety::shown(crate::util::truncate_str(p, NAME_CHARS), false))).collect();
     let count: usize = all.iter().map(|i| i.packages.len()).sum();

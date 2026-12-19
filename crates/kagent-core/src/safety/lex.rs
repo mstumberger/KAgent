@@ -13,6 +13,8 @@ pub struct Word {
     pub expand: bool,
     /// Some part of it was quoted or escaped.
     pub quoted: bool,
+    /// Some part of it is ANSI-C quoted (`$'...'`): the shell decodes its escapes, so `text` is not what runs (security review 3).
+    pub ansi: bool,
     /// The command texts of its `$(...)` and backticks, as written.
     pub subs: Vec<String>,
 }
@@ -229,6 +231,7 @@ impl Lexer<'_> {
             Some('\'') => {
                 self.i += 1;
                 self.single_quoted();
+                self.word().ansi = true;
             }
             Some(c) if c.is_ascii_alphanumeric() || "_?@*#$!-".contains(c) => {
                 self.i += 2;

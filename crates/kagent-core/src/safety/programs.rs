@@ -55,7 +55,7 @@ fn walk(cmd: &str, depth: usize, root: bool, out: &mut Vec<Program>) {
         match t {
             // The word after a redirect is its target (`2>&1`, `> f`, a here-document's delimiter), not an argument.
             Tok::Word(w) => match target.take() {
-                Some(Redir::HereString) => input = Some(Input::Text(w.text.clone(), !w.expand)),
+                Some(Redir::HereString) => input = Some(Input::Text(w.text.clone(), !w.expand && !w.ansi)),
                 Some(_) => {}
                 None => words.push(w),
             },
@@ -71,6 +71,10 @@ fn walk(cmd: &str, depth: usize, root: bool, out: &mut Vec<Program>) {
             Tok::Redir(kind) => {
                 if kind == Redir::Heredoc {
                     input = bodies.pop_front();
+                }
+                // `sh < file`, `bash 0<f`, `bash < <(curl x)`: a file or another program's output, not readable first (security review 3).
+                if kind == Redir::Input {
+                    input = Some(Input::Unread);
                 }
                 target = Some(kind);
             }

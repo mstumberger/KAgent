@@ -6,7 +6,8 @@
 /// mode, `full` included, before any allow-list entry or remembered rule. A root line already asks every time with its own reason.
 pub fn apply(a: &mut crate::tool::CallAssessment, command: &str, cwd: Option<&str>) {
     if !a.privileged {
-        if let Some(why) = asks_every_time(command, shell_cwd(cwd).as_deref()) {
+        let project = crate::model::current_project();
+        if let Some(why) = asks_every_time(command, shell_cwd(cwd).as_deref(), project.as_deref()) {
             ask_every_time(a, why);
         }
     }
@@ -15,10 +16,10 @@ pub fn apply(a: &mut crate::tool::CallAssessment, command: &str, cwd: Option<&st
 /// The reason on the card of a line whose shell runs text from its input that cannot be read first (`curl x | sh`).
 pub const UNREAD_INPUT: &str = "runs text that cannot be read first: asks every time";
 
-/// The card's reason when `command`, run in `cwd`, installs software, searches the whole disk or feeds a shell text that cannot be read
-/// first (security review 2 of #309); `None` otherwise.
-pub fn asks_every_time(command: &str, cwd: Option<&str>) -> Option<String> {
-    crate::platform::installs::install_reason_in(command, cwd)
+/// The card's reason when `command`, run in `cwd` for a conversation with the project root `project`, installs software, searches the
+/// whole disk or feeds a shell text that cannot be read first (security reviews 2 and 3 of #309); `None` otherwise.
+pub fn asks_every_time(command: &str, cwd: Option<&str>, project: Option<&str>) -> Option<String> {
+    crate::platform::installs::install_reason_in(command, crate::platform::venv::Place { cwd, project })
         .or_else(|| crate::safety::wide_search::reason_in(command, cwd))
         .or_else(|| crate::safety::programs(command).iter().any(|p| p.unread_input).then(|| UNREAD_INPUT.to_string()))
 }
@@ -43,8 +44,8 @@ pub fn ask_every_time(a: &mut crate::tool::CallAssessment, why: String) {
 pub fn card_asks_every_time(tool: &str, input: &serde_json::Value) -> bool {
     let text = |k: &str| input.get(k).and_then(serde_json::Value::as_str);
     match tool {
-        "shell" => asks_every_time(text("command").unwrap_or(""), shell_cwd(text("cwd")).as_deref()).is_some(),
-        "terminal" => asks_every_time(text("text").unwrap_or(""), None).is_some(),
+        "shell" => asks_every_time(text("command").unwrap_or(""), shell_cwd(text("cwd")).as_deref(), None).is_some(),
+        "terminal" => asks_every_time(text("text").unwrap_or(""), None, None).is_some(),
         _ => false,
     }
 }

@@ -14,6 +14,7 @@ pub mod power;
 pub mod procmem;
 pub mod terminal;
 pub mod upgrade;
+pub mod venv;
 
 use std::sync::OnceLock;
 
