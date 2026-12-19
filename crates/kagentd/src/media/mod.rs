@@ -45,6 +45,8 @@ mod tests_jobs_gone;
 #[cfg(test)]
 mod tests_jobs_third;
 #[cfg(test)]
+mod tests_jobs_fourth;
+#[cfg(test)]
 mod tests_jobtools;
 #[cfg(test)]
 mod tests_jobs_api;

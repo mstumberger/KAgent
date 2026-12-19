@@ -645,6 +645,10 @@ async fn run() -> anyhow::Result<()> {
         let _ = media_svc.job_notify.set(Arc::new(move |session: String, text: String| {
             let tell = tell.clone();
             tokio::spawn(async move {
+                // A conversation whose record is gone is not told: a line stored in it would make its log again (review 4, S1).
+                if matches!(media::jobs::record(tell.store(), &session).await, media::jobs::Record::Gone) {
+                    return;
+                }
                 let _ = tell.notify(&session, &text).await;
             });
         }));

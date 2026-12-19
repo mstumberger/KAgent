@@ -3,6 +3,7 @@
 //! rows live in `usage.sqlite` (`usage/media_jobs.rs`) so a job survives a restart of the daemon.
 
 mod forget;
+pub use forget::{record, Record};
 pub mod runner;
 
 use std::sync::Arc;

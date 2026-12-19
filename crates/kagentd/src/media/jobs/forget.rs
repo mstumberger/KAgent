@@ -6,12 +6,36 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use kagent_core::session::SessionStore;
+
 use super::{sink_of, Doomed};
 use crate::media::Media;
 use crate::usage::media_jobs::{JobRow, JobSet, OPEN};
 
 /// How long the deletion and the owner's Cancel wait for a poll in progress.
 pub const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// How many times a deleted conversation's job is tried to be cancelled while a poll moves it (review 4, S1).
+const END_TRIES: usize = 3;
+
+/// A conversation's record as KAgent read it (review 4, M1).
+pub enum Record {
+    Here,
+    /// The info file is not there: the conversation is gone. Only this counts as gone.
+    Gone,
+    /// The info file is there and could not be read or parsed (a read error, too many open files, a file an older KAgent cannot parse):
+    /// nothing of the conversation is touched; the reason is for the daemon log.
+    Unreadable(String),
+}
+
+/// The record of `session`: gone only when its info file is not found.
+pub async fn record(sessions: &SessionStore, session: &str) -> Record {
+    match sessions.meta(session).await {
+        Ok(_) => Record::Here,
+        Err(e) if e.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) => Record::Gone,
+        Err(e) => Record::Unreadable(e.to_string()),
+    }
+}
 
 impl Media {
     /// A conversation that is deleted cancels its open jobs first (money counted: decision 4; a `downloading` one was paid, so no hold is
@@ -29,11 +53,11 @@ impl Media {
             let lock = self.job_lock(&row.id);
             let held = tokio::time::timeout(LOCK_WAIT, lock.clone().lock_owned()).await;
             match held {
-                Ok(_guard) => ended.extend(self.forget_open(&row.id)),
+                Ok(_guard) => ended.extend(self.forget_open(&row)),
                 Err(_) => {
                     // A poll in progress: the job ends now (every move names the states it comes from, so the poll's own move loses and
                     // leaves nothing), and the runner removes the row when the poll lets go of this lock.
-                    ended.extend(self.forget_open(&row.id));
+                    ended.extend(self.forget_open(&row));
                     self.doomed.lock().unwrap().insert(row.id.clone(), Doomed { session: row.session.clone(), lock });
                     busy.push(row.id);
                 }
@@ -44,12 +68,23 @@ impl Media {
     }
 
     /// Ends one open job of a deleted conversation and removes its download, without calling the provider or telling the conversation:
-    /// the row to clean at the provider, if the end won.
-    fn forget_open(self: &Arc<Self>, id: &str) -> Option<JobRow> {
-        let row = self.usage.counters.job(id)?;
-        sink_of(self, &row).clear();
-        let set = JobSet { error: Some("the conversation was deleted".into()), ..Default::default() };
-        OPEN.contains(&row.state.as_str()).then(|| self.end_quiet(&row, &row.state, "cancelled", set, true, false).flatten()).flatten()
+    /// the row to clean at the provider, if the end won. `seen` is the row as the caller read it; a poll that moved the job meanwhile
+    /// (`running` -> `downloading`) makes the cancel lose, so the row is read again and the cancel tried again while it is open, at most
+    /// 3 times (review 4, S1).
+    pub(crate) fn forget_open(self: &Arc<Self>, seen: &JobRow) -> Option<JobRow> {
+        let mut row = seen.clone();
+        for _ in 0..END_TRIES {
+            if !OPEN.contains(&row.state.as_str()) {
+                break;
+            }
+            sink_of(self, &row).clear();
+            let set = JobSet { error: Some("the conversation was deleted".into()), ..Default::default() };
+            if let Some(ended) = self.end_quiet(&row, &row.state, "cancelled", set, true, false) {
+                return ended;
+            }
+            row = self.usage.counters.job(&row.id)?;
+        }
+        None
     }
 
     /// The provider is asked to forget these jobs from a task of its own: nobody waits on it. A `paid_not_stored` one, kept until now for
@@ -84,7 +119,8 @@ impl Media {
                 sink_of(self, &row).clear();
                 self.usage.counters.job_forget(&id);
             }
-            if self.sessions.meta(&doomed.session).await.is_err() {
+            // Only a conversation whose record is not found has its folder removed (review 4, M1).
+            if matches!(record(&self.sessions, &doomed.session).await, Record::Gone) {
                 let _ = std::fs::remove_dir_all(self.sessions.artifacts_dir(&doomed.session));
             }
         }
@@ -97,13 +133,19 @@ impl Media {
         locks.retain(|id, lock| Arc::strong_count(lock) > 1 || self.usage.counters.job(id).is_some_and(|r| OPEN.contains(&r.state.as_str())));
     }
 
-    /// At the start of the runner: the rows of a conversation that is gone are deleted (its prompt is not kept), and the provider forgets
-    /// a `paid_not_stored` one (review 3).
+    /// At the start of the runner: the rows of a conversation that is gone are deleted (its prompt is not kept), its artifacts folder
+    /// goes, and the provider forgets a `paid_not_stored` one (review 3). Gone means its record is not found: a record that cannot be read
+    /// leaves everything as it is, with one line in the log (review 4, M1).
     pub(crate) async fn forget_orphans(self: &Arc<Self>) {
         let mut ended = Vec::new();
         for session in self.usage.counters.job_sessions() {
-            if self.sessions.meta(&session).await.is_ok() {
-                continue;
+            match record(&self.sessions, &session).await {
+                Record::Here => continue,
+                Record::Unreadable(why) => {
+                    tracing::warn!("media jobs: the record of conversation {session} could not be read, its jobs are left as they are: {why}");
+                    continue;
+                }
+                Record::Gone => {}
             }
             for row in self.usage.counters.jobs(Some(&session)) {
                 sink_of(self, &row).clear();
@@ -116,6 +158,7 @@ impl Media {
                 }
             }
             self.usage.counters.jobs_forget(&session);
+            let _ = std::fs::remove_dir_all(self.sessions.artifacts_dir(&session));
         }
         self.clean_later(ended);
     }

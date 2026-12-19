@@ -426,9 +426,13 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - **A deleted conversation never waits** (review 2, SH5): each of its jobs is ended `cancelled` under its lock, waiting at most 2 s for a
   poll in progress; past that it is ended without the lock (the poll's own move then loses and leaves nothing: no download, no folder, and
   an artifact it had just made is taken away again) and the runner removes its row, and the conversation's folder, once the poll lets go
-  of that very lock (kept with the job, never a fresh one; review 3, S2). Nothing is said to a conversation that is being deleted. At the
-  start of the runner, the rows of a conversation that is gone are deleted (its prompt is not kept): an open one is settled as spent and
-  cancelled and deleted at the provider, a `paid_not_stored` one deleted there. The provider's cancel and delete go
+  of that very lock (kept with the job, never a fresh one; review 3, S2). Nothing is said to a conversation that is being deleted, nor to one
+  whose record is gone (a line stored there would make its log again; review 4, S1). A cancel that loses because a poll moved the job
+  meanwhile is tried again on the row as it is now, at most 3 times. At the start of the runner, the rows of a conversation that is gone
+  are deleted (its prompt is not kept) with its artifacts folder: an open one is settled as spent and cancelled and deleted at the
+  provider, a `paid_not_stored` one deleted there. **Gone means its record is not found** (review 4, M1): a record that is there and
+  cannot be read or parsed (a read error, too many open files, a file an older KAgent cannot parse) leaves its jobs and its folder as they
+  are, with one line in the daemon log; the runner removes a folder by the same rule. The provider's cancel and delete go
   from a task of their own, so `DELETE /api/sessions/:id` answers in about 2 s at most per busy job.
 - **Money once**: the settled mark of a job and its ledger row (done with the estimate, the unpriced row, or the hold and the count
   released) change in one transaction (review 2): a ledger that cannot be written leaves the job unsettled, never marked with its hold.
