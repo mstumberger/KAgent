@@ -98,6 +98,8 @@ export interface LocalChoice {
   licence: Licence;
   files: LocalFile[];
   installed: boolean;
+  /** A fingerprint is recorded for a file of this choice: the card offers to forget it, also when nothing is installed. */
+  fingerprint: boolean;
   state: "installed" | "downloading" | "failed" | "notInstalled";
   progress: number | null;
   error: string | null;

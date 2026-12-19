@@ -98,8 +98,15 @@ impl Store {
         self.root.join("known.json")
     }
 
-    fn read_installed(&self) -> Installed {
-        std::fs::read_to_string(self.installed_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    /// `installed.json`: missing is empty; one that cannot be read or is not valid is refused with its name, never taken as empty and
+    /// written over (security review 2, N7), as `known.json` is.
+    fn read_installed(&self) -> Result<Installed, String> {
+        let path = self.installed_path();
+        match std::fs::read_to_string(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Installed::default()),
+            Err(e) => Err(format!("{} cannot be read ({e}): nothing is installed or removed until it can be", path.display())),
+            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{} is not valid ({e}): fix it or move it away; nothing is installed or removed until then", path.display())),
+        }
     }
 
     fn write_installed(&self, i: &Installed) -> Result<(), String> {
@@ -108,20 +115,20 @@ impl Store {
     }
 
     /// What Install put there, every choice.
-    pub fn installed(&self) -> Vec<InstalledChoice> {
-        self.read_installed().choices
+    pub fn installed(&self) -> Result<Vec<InstalledChoice>, String> {
+        Ok(self.read_installed()?.choices)
     }
 
     /// The record of one choice, when it is complete and its files are still there with their sizes.
     pub fn complete(&self, engine: &str, choice: &str, names: &[&str]) -> Option<InstalledChoice> {
-        let c = self.installed().into_iter().find(|c| c.engine == engine && c.choice == choice)?;
+        let c = self.installed().ok()?.into_iter().find(|c| c.engine == engine && c.choice == choice)?;
         let all = names.iter().all(|n| c.files.iter().any(|f| f.name == *n && self.dest(engine, choice, n).ok().and_then(|p| std::fs::symlink_metadata(p).ok()).is_some_and(|m| m.is_file() && m.len() == f.size)));
         all.then_some(c)
     }
 
     /// Add one finished file to the record of its choice.
     pub fn add_file(&self, engine: &str, choice: &str, file: InstalledFile) -> Result<(), String> {
-        let mut i = self.read_installed();
+        let mut i = self.read_installed()?;
         i.schema_version = 1;
         let at = match i.choices.iter().position(|c| c.engine == engine && c.choice == choice) {
             Some(n) => n,
@@ -140,7 +147,7 @@ impl Store {
     /// was stopped), then the choice's folder only if it is empty. Returns the bytes freed. A file KAgent did not put there is never
     /// touched, even one with a catalog name.
     pub fn remove_choice(&self, engine: &str, choice: &str, parts: &[&str]) -> Result<u64, String> {
-        let mut i = self.read_installed();
+        let mut i = self.read_installed()?;
         let recorded: Vec<String> = i.choices.iter().filter(|c| c.engine == engine && c.choice == choice).flat_map(|c| c.files.iter().map(|f| f.name.clone())).collect();
         let mut doomed = Vec::new();
         for name in &recorded {
@@ -173,7 +180,12 @@ impl Store {
     /// Answers how many.
     pub fn sweep_runs(&self) -> usize {
         let mut n = 0;
-        for e in std::fs::read_dir(self.root.join("run")).into_iter().flatten().flatten() {
+        // Only a real folder of the user's: a link there is never followed (security review 2, N6).
+        let run = self.root.join("run");
+        if !std::fs::symlink_metadata(&run).is_ok_and(|m| m.is_dir() && m.uid() == kagent_core::sandbox::grants::uid()) {
+            return 0;
+        }
+        for e in std::fs::read_dir(&run).into_iter().flatten().flatten() {
             let is_run = e.file_name().to_string_lossy().starts_with("run-");
             if is_run && e.file_type().is_ok_and(|t| t.is_dir()) && std::fs::remove_dir_all(e.path()).is_ok() {
                 n += 1;
@@ -259,7 +271,7 @@ mod tests {
         assert!(s.complete("piper", "sl_SI-artur-medium", &["a.onnx"]).is_none(), "another size is not the file that was installed");
         assert_eq!(s.remove_choice("piper", "sl_SI-artur-medium", &[]).unwrap(), 5);
         assert!(!d.join("a.onnx").exists() && d.join("neighbour.txt").exists(), "the planted neighbour survives, and so does its folder");
-        assert!(s.installed().is_empty());
+        assert!(s.installed().unwrap().is_empty());
         assert!(s.dest("piper", "../x", "a").is_err() && s.dest("whisper", "base", "../../x").is_err());
     }
 
@@ -289,6 +301,29 @@ mod tests {
         assert_eq!(s.sweep_runs(), 1);
         assert!(!run.join("run-abc").exists() && run.join("keep").exists() && run.join("run-file").exists());
         assert_eq!(Store::new(dir.path().join("none")).sweep_runs(), 0);
+        // N6: a run folder that is a link is never followed.
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir_all(elsewhere.join("run-victim")).unwrap();
+        let s2 = Store::new(dir.path().join("speech2"));
+        std::fs::create_dir_all(dir.path().join("speech2")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, dir.path().join("speech2/run")).unwrap();
+        assert_eq!(s2.sweep_runs(), 0);
+        assert!(elsewhere.join("run-victim").exists(), "nothing behind the link was deleted");
+    }
+
+    /// N7: an installed.json that cannot be read is refused and kept, never read as empty and written over.
+    #[test]
+    fn an_installed_file_that_cannot_be_read_is_refused_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::new(dir.path().join("speech"));
+        s.add_file("whisper", "tiny", InstalledFile { name: "ggml-tiny.bin".into(), size: 1, sha256: "aa".into() }).unwrap();
+        let path = dir.path().join("speech/installed.json");
+        std::fs::write(&path, "[ broken").unwrap();
+        assert!(s.installed().unwrap_err().contains("installed.json"));
+        let e = s.add_file("whisper", "base", InstalledFile { name: "ggml-base.bin".into(), size: 1, sha256: "bb".into() }).unwrap_err();
+        assert!(e.contains("not valid"), "{e}");
+        assert!(s.remove_choice("whisper", "tiny", &["ggml-tiny.bin"]).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[ broken", "the file is left as it was");
     }
 
     /// NIT 12 of the first security review: a known.json that cannot be read is never taken as empty and written over.

@@ -113,8 +113,8 @@ export default function LocalEngine({ p, kind, pick, reload }: { p: VoiceProvide
       reload();
     }
   };
-  return (
-    <div className="sp-local" data-engine={engine.id}>
+  const programRow = (
+    <>
       <Row label="Program" hint={engine.id === "whisper" ? "The absolute path of whisper-cli." : "The absolute path of the python3 of an environment where piper-tts is installed."} stacked>
         <PathField key={engine.program.path} label={`${engine.name} program`} value={engine.program.path} placeholder={engine.id === "whisper" ? "/usr/bin/whisper-cli" : "/home/you/piper-env/bin/python3"} onSave={(v) => void save("voice", { [field]: v })} />
         {engine.program.path ? (
@@ -139,17 +139,27 @@ export default function LocalEngine({ p, kind, pick, reload }: { p: VoiceProvide
           ))}
         </Select>
       </Row>
+    </>
+  );
+  const removeBlock = (
+    <>
+      <button disabled={busy} onClick={() => void act(() => speechApi.remove(engine.id, choice.id, forget)).then(() => setForget(false))}>
+        {`Remove ${choice.id}`}
+      </button>
+      <span className="hint">{`Deletes the files KAgent downloaded for ${choice.id}, nothing else.`}</span>
+      <label className="sp-tick">
+        <input type="checkbox" aria-label="Also forget the recorded fingerprint" checked={forget} onChange={(e) => setForget(e.target.checked)} /> Also forget the recorded fingerprint
+      </label>
+      <span className="hint">{FORGET_NOTE}</span>
+    </>
+  );
+  return (
+    <div className="sp-local" data-engine={engine.id}>
+      {programRow}
       {choice.state === "installed" ? (
         <div className="sp-installed">
           <Badge tone="ok">{`${choice.id} is installed`}</Badge>
-          <button disabled={busy} onClick={() => void act(() => speechApi.remove(engine.id, choice.id, forget)).then(() => setForget(false))}>
-            {`Remove ${choice.id}`}
-          </button>
-          <span className="hint">{`Deletes the files KAgent downloaded for ${choice.id}, nothing else.`}</span>
-          <label className="sp-tick">
-            <input type="checkbox" aria-label="Also forget the recorded fingerprint" checked={forget} onChange={(e) => setForget(e.target.checked)} /> Also forget the recorded fingerprint
-          </label>
-          <span className="hint">{FORGET_NOTE}</span>
+          {removeBlock}
         </div>
       ) : choice.state === "downloading" ? (
         <div className="sp-progress" role="status">
@@ -164,6 +174,7 @@ export default function LocalEngine({ p, kind, pick, reload }: { p: VoiceProvide
             </p>
           )}
           <InstallPanel key={choice.id} engine={engine} choice={choice} note={view.checksumNote} busy={busy} onInstall={() => void act(() => speechApi.install(engine.id, choice.id, true))} />
+          {choice.fingerprint && <div className="sp-forget">{removeBlock}</div>}
         </>
       )}
       <span className={view.sandbox.ok ? "hint" : "hint warn-text"}>{view.sandbox.ok ? "Runs in the sandbox: no network, read-only except its own folder." : view.sandbox.why}</span>

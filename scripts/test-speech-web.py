@@ -19,7 +19,7 @@ ENGINES = json.load(open("crates/kagentd/src/speech/local/engines.json"))["engin
 ENGINE_APIS = ("whisper", "piper")
 CHECKSUM_NOTE = "No published checksum: KAgent records the SHA-256 of what it downloads and refuses a different file later."
 ORDER = sorted(CATALOG, key=lambda e: (not e["local"], not e["free"]))
-STATE = {"keys": set(), "fail": None, "local": {}, "gets": 0}
+STATE = {"keys": set(), "fail": None, "local": {}, "gets": 0, "known": set()}
 # The documented hosts of ElevenLabs (voice-providers.md section 10.3), as the daemon answers them.
 REGIONS = [{"id": "", "host": "api.elevenlabs.io"}, {"id": "us", "host": "api.us.elevenlabs.io"}, {"id": "eu", "host": "api.eu.residency.elevenlabs.io"},
            {"id": "in", "host": "api.in.residency.elevenlabs.io"}, {"id": "sg", "host": "api.sg.residency.elevenlabs.io"}]
@@ -63,8 +63,9 @@ def local_view(v):
             st = STATE["local"].get((e["id"], c["id"]), {"state": "notInstalled"})
             if st["state"] == "downloading" and STATE["gets"] > 2:
                 st = STATE["local"][(e["id"], c["id"])] = {"state": "installed"}
+                STATE["known"].add((e["id"], c["id"]))
             files = [{"name": f["name"], "url": e["repository"] + c.get("path", "") + f["name"], "host": "huggingface.co", "documented": f["documented"], "maxBytes": f["maxBytes"], "sha256": f["sha256"], "known": None} for f in c["files"]]
-            choices.append({"id": c["id"], "licence": c["licence"], "files": files, "installed": st["state"] == "installed", "state": st["state"], "progress": st.get("progress"), "error": None})
+            choices.append({"id": c["id"], "licence": c["licence"], "files": files, "installed": st["state"] == "installed", "fingerprint": (e["id"], c["id"]) in STATE["known"], "state": st["state"], "progress": st.get("progress"), "error": None})
         path = v.get("whisperProgram" if e["id"] == "whisper" else "piperProgram", "")
         engines.append({"id": e["id"], "provider": e["provider"], "name": e["name"], "program": {"what": e["program"], "path": path, "install": e["install"], "ok": bool(path), "why": ""}, "projectUrl": e["projectUrl"], "licence": e["licence"], "choices": choices})
     return {"engines": engines, "checksumNote": CHECKSUM_NOTE, "sandbox": {"ok": True, "why": ""}}
@@ -95,6 +96,8 @@ def route(method, path, body):
         _, _, _, _, engine, cid = path.split("/")
         lib.CALLS.append(f"DELETE {path}" + (f"?{lib.QUERY['v']}" if lib.QUERY["v"] else ""))
         STATE["local"].pop((engine, cid), None)
+        if lib.QUERY["v"] == "forgetFingerprint=true":
+            STATE["known"].discard((engine, cid))
         return 200, dict(local_view(v), freedBytes=1000)
     if path == "/api/voice/providers" and method == "GET":
         providers = [dict(e, hasKey=e["id"] in STATE["keys"]) for e in ORDER]
@@ -278,6 +281,14 @@ async def local_engines(env, results, t, theme, w):
     await page.js(f"[...{loc}.querySelectorAll('button')].find(b => b.textContent === 'Remove base').click()")
     await page.until(f"!!{loc}.querySelector('.sp-install')", "back to Install after Remove")
     results[f"{t}: Remove asked the daemon once and the Install panel is back"] = [c for c in calls() if c.startswith("DELETE /api/voice/local")] == ["DELETE /api/voice/local/whisper/base"]
+    # Security review 2, S2: with a fingerprint recorded and nothing installed, the forget offer stays reachable beside Install.
+    forget = f"{loc}.querySelector('.sp-forget input[aria-label=\"Also forget the recorded fingerprint\"]')"
+    results[f"{t}: after Remove the fingerprint can still be forgotten, the tick off"] = await page.js(f"!!{forget} && !{forget}.checked && !!{loc}.querySelector('.sp-install')")
+    await page.js(f"{forget}.click()")
+    await page.until(f"{forget}.checked", "the forget tick")
+    await page.js(f"[...{loc}.querySelectorAll('.sp-forget button')].find(b => b.textContent === 'Remove base').click()")
+    await page.until(f"!{loc}.querySelector('.sp-forget')", "the fingerprint forgotten")
+    results[f"{t}: the tick sends forgetFingerprint and the offer goes once nothing is recorded"] = [c for c in calls() if c.startswith("DELETE /api/voice/local")] == ["DELETE /api/voice/local/whisper/base", "DELETE /api/voice/local/whisper/base?forgetFingerprint=true"]
     # Piper: the GPL said plainly before anything, its two voices.
     await pick_radio(page, RADIO('tts', 'local-piper'), "Piper for tts")
     ploc = f"{PROV('tts', 'local-piper')}.querySelector('.sp-local')"

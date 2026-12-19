@@ -148,6 +148,9 @@ impl LocalModels {
                 Ok(a) => a,
                 Err(super::hub::HubError::Status(416)) => {
                     let _ = tokio::fs::remove_file(&part).await;
+                    if row.capped {
+                        return End::Failed(format!("the server did not accept the request (416); {CAPPED_AGAIN}"));
+                    }
                     return End::Failed("the server did not accept the resume point: the partial file was deleted, press Resume to start again".into());
                 }
                 Err(e) => return End::Failed(e.to_string()),

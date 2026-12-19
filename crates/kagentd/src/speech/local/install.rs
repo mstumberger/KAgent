@@ -57,7 +57,7 @@ impl LocalSpeech {
             return Err(Refusal::Conflict(format!("{choice} is being downloaded")));
         }
         self.store.make_choice_dir(engine, choice).map_err(Refusal::Conflict)?;
-        let recorded = self.store.installed().into_iter().find(|x| x.engine == engine && x.choice == choice).map(|x| x.files).unwrap_or_default();
+        let recorded = self.store.installed().map_err(Refusal::Conflict)?.into_iter().find(|x| x.engine == engine && x.choice == choice).map(|x| x.files).unwrap_or_default();
         // First every check, then the downloads: (file, its address, its pin) of what must come down.
         let mut plan = Vec::new();
         for f in &c.files {

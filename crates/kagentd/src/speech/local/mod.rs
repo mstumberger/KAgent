@@ -137,6 +137,9 @@ impl LocalSpeech {
                             .collect();
                         let mut v = self.choice_state(&e.id, &c.id);
                         v["installed"] = json!(v["state"] == "installed");
+                        // Whether a fingerprint is recorded for a file of the choice: the card then offers to forget it, also when
+                        // nothing is installed (security review 2, S2).
+                        v["fingerprint"] = json!(c.files.iter().any(|f| self.store.known(&e.url(c, f)).ok().flatten().is_some()));
                         v["id"] = json!(c.id);
                         v["licence"] = json!(c.licence);
                         v["files"] = json!(files);
@@ -193,6 +196,12 @@ pub(crate) mod tests {
         assert_eq!(v["engines"][1]["licence"]["name"], "GPL-3.0");
         assert_eq!(v["engines"][0]["choices"][0]["files"][0]["host"], "huggingface.co");
         assert!(!l.store.root.exists(), "looking creates nothing");
+        assert!(v["engines"][0]["choices"].as_array().unwrap().iter().all(|c| c["fingerprint"] == false));
+        // A recorded fingerprint is reported (as a yes, for the card's forget offer) also when nothing is installed (review 2, S2).
+        let url = l.catalog.engines[0].url(l.catalog.engines[0].choice("tiny").unwrap(), &l.catalog.engines[0].choice("tiny").unwrap().files[0]);
+        l.store.remember(&url, store::Known { sha256: "aa".into(), size: 1 }).unwrap();
+        let tiny = l.view()["engines"][0]["choices"].as_array().unwrap().iter().find(|c| c["id"] == "tiny").cloned().unwrap();
+        assert_eq!((tiny["fingerprint"].clone(), tiny["state"].clone()), (json!(true), json!("notInstalled")));
     }
 
     #[test]

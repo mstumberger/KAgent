@@ -32,7 +32,12 @@ pub const BUSY: &str = "local speech is busy with another run and this one waite
 
 /// The threads a run uses: whisper is told this number (`-t`, facts A.6), and the cpu-seconds limit counts them.
 pub fn run_threads() -> u32 {
-    std::thread::available_parallelism().map_or(4, |n| n.get() as u32).clamp(1, 8)
+    all_cores().clamp(1, 8)
+}
+
+/// The machine's cores, at least 1: Piper is told no thread count and may use them all, so its CPU limit counts them all (N3).
+pub fn all_cores() -> u32 {
+    std::thread::available_parallelism().map_or(4, |n| n.get() as u32).max(1)
 }
 
 /// What every run of an engine needs: the checked program, the folders shown to it, where its work folders go, the proven sandbox.
@@ -55,7 +60,8 @@ impl std::fmt::Debug for LocalRun {
 }
 
 impl LocalRun {
-    async fn go(&self, args: Vec<String>, work: &WorkDir, timeout: Duration) -> Result<Vec<u8>, VoiceError> {
+    /// `threads`: the threads the program may run, which the CPU limit counts (whisper's `-t`, all cores for Piper).
+    async fn go(&self, args: Vec<String>, work: &WorkDir, timeout: Duration, threads: u32) -> Result<Vec<u8>, VoiceError> {
         let _turn = match tokio::time::timeout(timeout, RUNS.acquire()).await {
             Ok(Ok(permit)) => permit,
             _ => return Err(VoiceError::Other(BUSY.into())),
@@ -71,7 +77,7 @@ impl LocalRun {
             file_cap: FILE_CAP,
             memory_mb: MEMORY_MB,
             tasks_max: TASKS_MAX,
-            threads: run_threads(),
+            threads,
             masks: self.masks.clone(),
         };
         run(&probe, &job).await.map_err(|f| match f {
@@ -118,11 +124,12 @@ pub const MAX_WAV_RATE: u32 = 192_000;
 /// against `MAX_AUDIO_SECS`, and the resampled audio at most twice `MAX_AUDIO_BYTES`.
 pub fn to_16k(audio: &[u8]) -> Result<Vec<u8>, VoiceError> {
     use super::{MAX_AUDIO_BYTES, MAX_AUDIO_SECS};
-    let Some((pcm, rate)) = wav::to_pcm16(audio) else { return Ok(audio.to_vec()) };
+    let parsed = wav::pcm16(audio).map_err(|why| VoiceError::Other(format!("{why}; it is not taken")))?;
+    let Some(wav::Pcm16 { pcm, rate, byte_rate }) = parsed else { return Ok(audio.to_vec()) };
     if !(MIN_WAV_RATE..=MAX_WAV_RATE).contains(&rate) {
         return Err(VoiceError::Other(format!("the WAV says {rate} samples a second; KAgent takes {MIN_WAV_RATE} to {MAX_WAV_RATE}")));
     }
-    if wav::byte_rate(audio) != Some(rate * 2) {
+    if u64::from(byte_rate) != u64::from(rate) * 2 {
         return Err(VoiceError::Other("the WAV's header disagrees with itself (its byte rate is not two bytes per sample)".into()));
     }
     let seconds = pcm.len() as f64 / 2.0 / f64::from(rate);
@@ -158,9 +165,14 @@ pub fn whisper_language(hint: Option<&str>) -> &'static str {
 }
 
 impl LocalWhisper {
+    /// The threads of a run: its `-t`, and what its CPU limit counts.
+    pub fn threads() -> u32 {
+        run_threads()
+    }
+
     /// The fixed argument list of one run.
     pub fn args(&self, language: &str, input: &std::path::Path) -> Vec<String> {
-        ["-m".into(), arg(&self.model), "-l".into(), language.into(), "-t".into(), run_threads().to_string(), "-f".into(), arg(input), "-np".into(), "-nt".into(), "-ng".into()].to_vec()
+        ["-m".into(), arg(&self.model), "-l".into(), language.into(), "-t".into(), Self::threads().to_string(), "-f".into(), arg(input), "-np".into(), "-nt".into(), "-ng".into()].to_vec()
     }
 }
 
@@ -173,7 +185,7 @@ impl SpeechToText for LocalWhisper {
         let work = self.run.work()?;
         let input = work.put(&format!("in.{ending}"), &audio).map_err(|e| VoiceError::Other(format!("the audio could not be written ({e})")))?;
         let language = whisper_language(request.language.as_deref());
-        let out = self.run.go(self.args(language, &input), &work, WHISPER_TIMEOUT).await?;
+        let out = self.run.go(self.args(language, &input), &work, WHISPER_TIMEOUT, LocalWhisper::threads()).await?;
         let text = String::from_utf8_lossy(&out).lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
         Ok(Transcript { text, language: (language != "auto").then(|| language.to_string()), seconds: request.seconds, low_confidence: false })
     }
@@ -190,6 +202,11 @@ pub struct LocalPiper {
 }
 
 impl LocalPiper {
+    /// Piper is told no thread count: its CPU limit counts every core of the machine, not the 8 of whisper (security review 2, N3).
+    pub fn threads() -> u32 {
+        all_cores()
+    }
+
     pub fn args(&self, out: &std::path::Path, input: &std::path::Path) -> Vec<String> {
         ["-m".into(), "piper_tts".into(), "-m".into(), self.voice.clone(), "--data-dir".into(), arg(&self.voice_dir), "-f".into(), arg(out), "--input-file".into(), arg(input)].to_vec()
     }
@@ -214,11 +231,18 @@ impl TextToSpeech for LocalPiper {
         let work = self.run.work()?;
         let input = work.put("in.txt", text.as_bytes()).map_err(|e| VoiceError::Other(format!("the text could not be written ({e})")))?;
         let out = work.path.join("out.wav");
-        self.run.go(self.args(&out, &input), &work, PIPER_TIMEOUT).await?;
-        let bytes = read_plain_file(&out, MAX_AUDIO_ANSWER)?;
-        let (pcm, rate) = wav::to_pcm16(&bytes).ok_or_else(|| VoiceError::Other("Piper's answer is not a 16-bit mono WAV".into()))?;
-        Ok(SpeechAudio { bytes: pcm, format: AudioFormat::Pcm, rate })
+        self.run.go(self.args(&out, &input), &work, PIPER_TIMEOUT, LocalPiper::threads()).await?;
+        piper_answer(&read_plain_file(&out, MAX_AUDIO_ANSWER)?)
     }
+}
+
+/// Piper's WAV as PCM: 16-bit mono, at a rate within `MIN_WAV_RATE..=MAX_WAV_RATE` (security review 2, N2), else refused.
+fn piper_answer(bytes: &[u8]) -> Result<SpeechAudio, VoiceError> {
+    let (pcm, rate) = wav::to_pcm16(bytes).ok_or_else(|| VoiceError::Other("Piper's answer is not a 16-bit mono WAV".into()))?;
+    if !(MIN_WAV_RATE..=MAX_WAV_RATE).contains(&rate) {
+        return Err(VoiceError::Other(format!("Piper's WAV says {rate} samples a second; KAgent takes {MIN_WAV_RATE} to {MAX_WAV_RATE}")));
+    }
+    Ok(SpeechAudio { bytes: pcm, format: AudioFormat::Pcm, rate })
 }
 
 /// A regular file the program wrote, at most `cap` bytes: looked at without following a link first (a FIFO, a device or a link is
@@ -299,6 +323,19 @@ mod tests {
         assert!(!std::path::Path::new("/d/speech/run").exists(), "nothing was run");
     }
 
+    /// Security review 2, N2 and N3: Piper's own WAV rate is bounded; Piper's CPU limit counts all cores.
+    #[test]
+    fn pipers_answer_rate_is_bounded_and_its_cpu_limit_counts_every_core() {
+        let pcm = vec![0u8; 64];
+        assert_eq!(piper_answer(&wav::from_pcm16(&pcm, 22_050)).unwrap().rate, 22_050);
+        for rate in [1, 7_999, 192_001, u32::MAX / 2] {
+            let e = piper_answer(&wav::from_pcm16(&pcm, rate)).unwrap_err();
+            assert!(e.plain("x").contains("samples a second"), "{rate}: {e:?}");
+        }
+        assert_eq!(LocalPiper::threads(), std::thread::available_parallelism().map_or(4, |n| n.get() as u32));
+        assert_eq!(LocalWhisper::threads(), run_threads());
+    }
+
     /// SHOULD 8: a FIFO (or a link) where the WAV should be is refused at once, never opened for a blocking read.
     #[test]
     fn an_answer_that_is_not_a_regular_file_is_refused_without_blocking() {
@@ -328,7 +365,7 @@ mod tests {
         let mut r = runner();
         r.work_root = dir.path().join("run");
         let work = r.work().unwrap();
-        let e = r.go(vec![], &work, Duration::from_millis(200)).await.unwrap_err();
+        let e = r.go(vec![], &work, Duration::from_millis(200), 1).await.unwrap_err();
         assert!(e.plain("x").contains(BUSY), "{e:?}");
         drop(held);
     }

@@ -182,7 +182,7 @@ async fn a_stream_shorter_than_its_size_fails_and_keeps_nothing() {
     let e = v["error"].as_str().unwrap();
     assert!(e.contains("broke off") && e.contains("nothing of it was kept") && !e.contains("Resume"), "{e}");
     assert!(files(&s.root).is_empty(), "{:?}", files(&s.root));
-    // A pause in the middle: the part file goes.
+    // A speech row is never paused (review 2, N4): the pause is refused and the row goes on; Cancel stops it and keeps nothing.
     s.local.install("whisper", "tiny", true).await.unwrap();
     let row = loop {
         let r = s._r.lm.download_rows().into_iter().find(|r| r.repo == super::install::GROUP && r.done_bytes > 0);
@@ -191,14 +191,17 @@ async fn a_stream_shorter_than_its_size_fails_and_keeps_nothing() {
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     };
-    s._r.lm.pause_download(&row.id).unwrap();
+    let e = s._r.lm.pause_download(&row.id).unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m.contains("cannot be paused")), "{e:?}");
+    assert_eq!(s.local.choice_state("whisper", "tiny")["state"], "downloading");
+    s._r.lm.cancel_download(&row.id).unwrap();
     for _ in 0..400 {
-        if s._r.lm.download_rows().iter().any(|r| r.id == row.id && r.state == crate::local_models::download::DlState::Paused) {
+        if s._r.lm.download_rows().is_empty() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(files(&s.root).is_empty(), "a paused speech row keeps nothing: {:?}", files(&s.root));
+    assert!(files(&s.root).is_empty(), "a cancelled speech row keeps nothing: {:?}", files(&s.root));
 }
 
 /// NIT 14: a row that finishes after its choice was removed deletes its file and records nothing.

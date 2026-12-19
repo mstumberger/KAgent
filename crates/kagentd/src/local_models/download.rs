@@ -65,6 +65,9 @@ pub struct DownloadRow {
     pub transfer: String,
 }
 
+/// The answer to a pause of a download of local speech.
+pub const CAPPED_NO_PAUSE: &str = "a download of local speech cannot be paused (it never resumes): Cancel it here, or Remove it on the Speech card";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Stop {
     Pause,
@@ -308,7 +311,12 @@ impl LocalModels {
     }
 
     pub fn pause_download(&self, id: &str) -> Outcome<()> {
-        let state = self.download_rows().into_iter().find(|r| r.id == id).map(|r| r.state).ok_or_else(|| Refusal::Missing(format!("no download {id}")))?;
+        let row = self.download_rows().into_iter().find(|r| r.id == id).ok_or_else(|| Refusal::Missing(format!("no download {id}")))?;
+        // A download of local speech never resumes, so it is not paused either (security review 2, N4): Cancel or Remove stops it.
+        if row.capped {
+            return Err(Refusal::Conflict(CAPPED_NO_PAUSE.into()));
+        }
+        let state = row.state;
         match state {
             DlState::Queued => self.set_download(id, DlState::Paused, None),
             DlState::Downloading => {
