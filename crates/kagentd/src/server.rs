@@ -409,6 +409,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/time/jira/worklogs", get(crate::tracker::worklog::http::worklogs))
         .route("/home-assistant", get(crate::home::http::get))
         .route("/home-assistant/token", put(crate::home::http::put_token).delete(crate::home::http::delete_token))
+        .route("/home-assistant/test", post(crate::home::http::test))
         .route("/markets", get(crate::markets::http::get))
         .route("/markets/watchlist", get(crate::markets::http::get_watchlist).put(crate::markets::http::put_watchlist))
         .route("/markets/events", get(crate::markets::http::get_events))

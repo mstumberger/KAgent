@@ -34,3 +34,7 @@ pub async fn delete_token(State(st): State<Arc<AppState>>) -> ApiResult<Json<Val
     Ok(Json(st.home.view().await))
 }
 
+/// `POST /api/home-assistant/test`: the API, the version, the number of entities. Never the token.
+pub async fn test(State(st): State<Arc<AppState>>) -> Json<Value> {
+    Json(st.home.test().await)
+}

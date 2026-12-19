@@ -2,6 +2,7 @@
 //! owner switches it on, on the screen. The token is kept with the origin it was entered for (section 3) and never leaves this module
 //! except in the `Authorization` header of a request to that origin.
 
+pub mod client;
 pub mod http;
 pub mod settings;
 
@@ -10,6 +11,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::secrets::TokenStore;
+use client::{Client, HaError};
 use crate::web::SettingsCell;
 use settings::{origin_of, HomeSection};
 
@@ -61,6 +63,37 @@ impl Home {
         }
     }
 
+    /// A client for the address now set, with its token; `NotConfigured` without either. Read by the tool and by Test.
+    pub async fn client(&self) -> Result<Client, HaError> {
+        let origin = self.config().origin().ok_or(HaError::NotConfigured("no address is set in Settings -> Home Assistant"))?;
+        let token = self.token().await.ok_or(HaError::NotConfigured("no token is stored for this address in Settings -> Home Assistant"))?;
+        Client::new(origin, &token)
+    }
+
+    /// Test connection (section 8): the API, the server's version and location, the number of entities. Works while the switch is off.
+    pub async fn test(&self) -> Value {
+        let fail = |e: HaError| json!({"ok": false, "message": e.to_string()});
+        let c = match self.client().await {
+            Ok(c) => c,
+            Err(e) => return fail(e),
+        };
+        if let Err(e) = c.check().await {
+            return fail(e);
+        }
+        let config = match c.config().await {
+            Ok(v) => v,
+            Err(e) => return fail(e),
+        };
+        let entities = match c.states().await {
+            Ok(list) => list.len(),
+            Err(e) => return fail(e),
+        };
+        let clean = |v: &Value| crate::net::guard::clean::line(v.as_str().unwrap_or(""), 60);
+        let (version, location) = (clean(&config["version"]), clean(&config["location_name"]));
+        let message = format!("Connected to Home Assistant {}{}: {entities} entities.", if version.is_empty() { "(version unknown)" } else { &version }, if location.is_empty() { String::new() } else { format!(" at {location}") });
+        json!({"ok": true, "version": version, "location": location, "entities": entities, "message": message})
+    }
+
     /// The owner's token for the address now set (never the agent's: no tool and no agent route reaches this).
     pub async fn set_token(&self, token: &str) -> Result<(), String> {
         let token = check_token(token)?;
@@ -106,5 +139,9 @@ pub fn check_token(token: &str) -> Result<&str, String> {
     Ok(token)
 }
 
+#[cfg(test)]
+pub mod fake;
+#[cfg(test)]
+mod client_tests;
 #[cfg(test)]
 pub mod tests;
