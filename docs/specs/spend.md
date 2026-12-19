@@ -139,6 +139,10 @@ workflow run (`SessionOrigin::Task`, `Alert`, `Telegram`, `Run`), a subagent of 
 (nothing waits for an answer). At a cap it ends as every turn does. A subagent of an attended chat asks through its parent's conversation
 as its other approvals do.
 
+**Paid media jobs (`create_video`, `create_music`) are never unattended in this version** (review 2 of media jobs, SH4): they ask the
+owner every time with their price, so a task, a workflow, a subagent and an outside agent are refused before any card, with plain words,
+whatever budget is set (`media.md` section 9.3). Telegram is the owner writing: a job is asked there as anywhere.
+
 ## 5. Settings (`settings.spend`, `config.md` section 29)
 
 ```json

@@ -176,7 +176,9 @@ root action), so a casual "yes" meant for something else does not approve it.
 - **Never, by name** (`NEVER`): the tools of KAgent's own settings, tokens, permissions, hooks, MCP servers, tracker, other agents,
   skills, memory, tickets, sessions and approvals (`settings`, `hooks`, `tickets`, `time`, `local_models`, `usage`, `market`, `agent_*`,
   `task_*`, `workflow_*`, `coder_run`, `skill_*`, `load_skill`, `memory_*`, `session_search`, `sessions`, `ui`, `message`,
-  `terminal`, `input`, `browser`, `shell`, `process_signal`, `system_power`, `power`), and every tool of an MCP server.
+  `terminal`, `input`, `browser`, `shell`, `process_signal`, `system_power`, `power`), the paid media jobs (`create_video`,
+  `create_music`: media.md section 9.3; their group `media` is not eligible either, so no proposal, pre-approved or not, can name them),
+  and every tool of an MCP server.
   `tests::the_registry_walk` walks the real tool registry: every tool is either eligible by group or refused, no `NEVER` name is
   eligible, and no name of the list is stale.
 - A file tool (`write_file`, `edit_file`) is refused for any path inside KAgent's config or data folder (a path the token guard knows as a

@@ -15,6 +15,8 @@ pub(crate) mod card_voice;
 mod confirm;
 mod full_yes;
 mod spoken;
+#[cfg(test)]
+pub(crate) use spoken::card_sentence;
 pub mod hand_off;
 mod heard_last;
 mod returns;

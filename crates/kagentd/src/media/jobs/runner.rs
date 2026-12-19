@@ -306,7 +306,19 @@ const WORDS_CLOSE: &str = "</untrusted-provider-text>";
 
 /// A reason as data: in the untrusted marker, with a marker inside it broken so the block holds.
 pub fn provider_words(why: &str) -> String {
-    let safe = why.replace(WORDS_CLOSE, "</untrusted-provider-text\u{200b}>").replace(WORDS_OPEN, "<untrusted-provider-text\u{200b}>");
+    // The marker's name is broken wherever it stands, in any case (review 2, SH6: `</UNTRUSTED-provider-text>` closed it before), so
+    // nothing inside can open or close the marker.
+    const NAME: &str = "untrusted-provider-text";
+    let lower = why.to_ascii_lowercase();
+    let mut safe = String::with_capacity(why.len());
+    let mut at = 0;
+    while let Some(i) = lower[at..].find(NAME) {
+        let i = at + i;
+        safe.push_str(&why[at..i + 9]);
+        safe.push('\u{200b}');
+        at = i + 9;
+    }
+    safe.push_str(&why[at..]);
     format!("{WORDS_OPEN}{safe}{WORDS_CLOSE}")
 }
 

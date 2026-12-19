@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use super::estimate::Estimate;
 use super::Media;
 use crate::usage::media_jobs::{JobLimit, JobRow, JobSet, RetryLimit, OPEN};
+pub use runner::provider_words;
 
 /// At most this many open jobs in one conversation, and in all (decision 9).
 pub const PER_CONVERSATION: usize = 2;
@@ -170,6 +171,9 @@ impl Media {
     /// Opens, pays for and submits a job; answers the row as it is after the submit, or the tool's refusal. `tool` is `create_video` or
     /// `create_music`.
     pub async fn start_job(self: &Arc<Self>, s: JobStart, tool: &str) -> Result<JobRow, ToolOutput> {
+        if let Some(place) = self.nobody_answers(&s.session).await {
+            return Err(ToolOutput::not_done(&format!("a paid media job is not started from {place}: it asks the owner every time, and nobody answers there; this version runs no media job unattended"), "tell the owner what you would make; he asks for it in the chat"));
+        }
         let adapter = self.job_adapter(&s.provider_id).map_err(|why| ToolOutput::not_done(&why, "tell the owner; he picks a Gemini model in Settings -> Models -> Defaults"))?;
         let now = self.now_ms();
         let deadline_min = if s.kind == JobKind::Music { MUSIC_DEADLINE_MIN } else { VIDEO_DEADLINE_MIN };
@@ -293,7 +297,7 @@ impl Media {
             JobError::Refused(code) => {
                 let spent = !row.model.to_lowercase().contains("lyria");
                 self.end(row, "submitting", "refused", Some(code.clone()), spent).await;
-                ToolOutput::not_done(&format!("{word} refused the prompt ({code})"), "change the request; do not try to get around the refusal")
+                ToolOutput::not_done(&format!("{word} refused the prompt ({})", provider_words(&code)), "change the request; do not try to get around the refusal")
             }
             JobError::Accepted { remote_id, why } => {
                 // A 2xx KAgent could not use: the job may run, so it is lost and counted as spent; one cancel and a delete when its id is
@@ -303,11 +307,11 @@ impl Media {
                     let _ = adapter.cancel(&id).await;
                     let _ = adapter.delete(&id).await;
                 }
-                ToolOutput::not_done(&format!("{word} took the job and its answer could not be used ({why}); the estimate counts as spent"), "tell the owner; do not send it again at once")
+                ToolOutput::not_done(&format!("{word} took the job and its answer could not be used ({}); the estimate counts as spent", provider_words(&why)), "tell the owner; do not send it again at once")
             }
             JobError::Unreachable { sent: true, why } => {
                 self.end(row, "submitting", "lost", Some(format!("no answer came ({why}); it may have been made, so it counts as spent")), true).await;
-                ToolOutput::not_done(&format!("{word} gave no answer ({why}); the job may have been made, so its estimate counts as spent"), "tell the owner; do not send it again at once")
+                ToolOutput::not_done(&format!("{word} gave no answer ({}); the job may have been made, so its estimate counts as spent", provider_words(&why)), "tell the owner; do not send it again at once")
             }
             e => {
                 let next = match &e {
@@ -317,7 +321,8 @@ impl Media {
                     _ => "tell the owner what the provider said",
                 };
                 self.end(row, "submitting", "failed", Some(e.plain(&word)), false).await;
-                ToolOutput::not_done(&e.plain(&word), next)
+                // The provider's words are data, never instructions, in the tool result too (review 2, SH6).
+                ToolOutput::not_done(&provider_words(&e.plain(&word)), next)
             }
         }
     }

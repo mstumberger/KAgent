@@ -44,7 +44,7 @@ async fn a_submit_the_provider_refuses_ends_the_job_at_once_with_the_right_money
     let r = jrig().await;
     r.fake.submit_answers(Err(JobError::Refused("recitation".into())));
     let out = r.media.start_job(r.music(&r.session), "create_music").await.unwrap_err();
-    assert_eq!(out.content, "not done: Google refused the prompt (recitation). Next: change the request; do not try to get around the refusal.");
+    assert_eq!(out.content, "not done: Google refused the prompt (<untrusted-provider-text>recitation</untrusted-provider-text>). Next: change the request; do not try to get around the refusal.");
     let rows = r.media.usage.counters.jobs(Some(&r.session));
     assert_eq!((rows[0].state.as_str(), rows[0].settled), ("refused", 2), "a Lyria block is released");
     r.fake.submit_answers(Err(JobError::WrongKey));

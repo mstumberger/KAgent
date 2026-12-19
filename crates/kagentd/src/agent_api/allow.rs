@@ -26,6 +26,9 @@ pub const NEVER: &[&str] = &[
     "focus_context", "net_capture",
     // home-assistant.md section 1: an outside agent never reads or changes the owner's home.
     "home",
+    // media.md section 9.3: a paid media job asks the owner every time, and an outside agent's run (a pre-approved proposal included)
+    // is never where he answers (review 2 of media jobs, SH4).
+    "create_video", "create_music",
 ];
 
 /// The only tools a research run's token may call (coders.md section 14.4), each a read of this machine; a call still runs only when it

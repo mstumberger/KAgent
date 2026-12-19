@@ -6,7 +6,7 @@ use std::sync::Arc;
 use kagent_core::tool::{CallAssessment, ToolContext, ToolContract, ToolOutput};
 use kagent_providers::capabilities::Medium;
 use kagent_providers::jobs::JobKind;
-use kagent_providers::price::{Price, Quantity};
+use kagent_providers::price::{money, Price, Quantity};
 use kagent_providers::is_local_url;
 use serde_json::Value;
 
@@ -82,12 +82,29 @@ fn for_what(kind: JobKind, input: &Value) -> String {
     }
 }
 
-/// `, estimated 0.70 USD for 10 seconds` / `, estimated 0.10 USD for 1 song` / `, price unknown`.
-fn tail(e: &Estimate, kind: JobKind, input: &Value) -> String {
+/// ` for an estimated 0.70 USD` / ` for an unknown price` / nothing when it is free: said before the first comma of the summary, so
+/// live voice, which reads the summary up to a clause, always says it (review 2, SH3).
+fn price_words(e: &Estimate) -> String {
     match e {
         Estimate::Free => String::new(),
-        Estimate::Unknown { .. } => format!(", {}", e.text()),
-        Estimate::Priced { .. } => format!(", {}{}", e.text(), for_what(kind, input)),
+        Estimate::Unknown { .. } => " for an unknown price".into(),
+        Estimate::Priced { micro, currency, note } => format!(" for an estimated {}{}", money(*micro, currency), note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default()),
+    }
+}
+
+/// `make a 10 s video` / `make a piece of music`.
+fn short(kind: JobKind, input: &Value) -> String {
+    match kind {
+        JobKind::Video => format!("make a {} s video", seconds_of(input)),
+        JobKind::Music => "make a piece of music".to_string(),
+    }
+}
+
+/// `, 16:9, 720p` for a video: the rest of what is made.
+fn shape(kind: JobKind, input: &Value) -> String {
+    match kind {
+        JobKind::Video => format!(", {}, 720p", aspect_of(input)),
+        JobKind::Music => String::new(),
     }
 }
 
@@ -114,11 +131,11 @@ pub fn assess(contract: &ToolContract, media: Option<&Media>, input: &Value, kin
     let prompt = prompt_of(input);
     let shown: String = prompt.chars().take(160).collect();
     let more = if prompt.chars().count() > 160 { "..." } else { "" };
-    let tail = tail(&e, kind, input);
+    let (short, price, shape) = (short(kind, input), price_words(&e), shape(kind, input));
     let summary = if plan.local {
-        format!("{} with {} ({}), on this machine{tail}: \"{shown}{more}\"", what(kind, input), plan.model, plan.provider)
+        format!("{short}{price} with {} ({}), on this machine{shape}: \"{shown}{more}\"", plan.model, plan.provider)
     } else {
-        format!("{} with {} ({}){tail}; the prompt goes to {}: \"{shown}{more}\"", what(kind, input), plan.model, plan.provider, plan.provider)
+        format!("{short}{price} with {} ({}){shape}; the prompt goes to {}: \"{shown}{more}\"", plan.model, plan.provider, plan.provider)
     };
     // The length is in the key too, so no rule could ever stretch a short approval to a long job.
     let key = match kind {
@@ -132,7 +149,10 @@ pub fn assess(contract: &ToolContract, media: Option<&Media>, input: &Value, kin
         a.needs_approval = true;
         a.always_ask = true;
         a.full_asks = true;
-        a.ask_reason = Some("a paid media job asks every time, with its price".into());
+        // Nobody answers a card in a task, a workflow, a subagent or an outside agent: refused there before any card (review 2, SH4).
+        // Telegram is the owner writing: it is asked there as anywhere.
+        a.attended_only = true;
+        a.ask_reason = Some("a paid media job asks the owner every time, with its price; this version runs none unattended".into());
     }
     a
 }
@@ -241,6 +261,6 @@ pub async fn run(media: &Arc<Media>, kind: JobKind, ask: Ask, ctx: &ToolContext)
             let held = if row.sync { " It is held as one call: a restart of KAgent loses it, and it counts as spent." } else { "" };
             ToolOutput::ok(format!("started {word} job {}{length}; it runs in the background and the owner sees it on its card. You are told when it ends.{held}{cost}\n{marker}", row.id))
         }
-        state => ToolOutput::not_done(&format!("the {word} job ended {} ({})", state.replace('_', " "), row.error.as_deref().unwrap_or("no reason given")), "tell the owner"),
+        state => ToolOutput::not_done(&format!("the {word} job ended {} ({})", state.replace('_', " "), super::jobs::provider_words(row.error.as_deref().unwrap_or("no reason given"))), "tell the owner"),
     }
 }

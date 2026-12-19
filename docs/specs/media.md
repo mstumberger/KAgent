@@ -169,7 +169,7 @@ Plan decision 3 of `plans/multimedia-models.md` ("the media budget") is taken he
 currency. A limit per conversation is section 8.8. A price is what the OWNER typed, what a provider's own list said (`imagePrice`), or
 the template's `mediaPrices`. **Changed by X5 (2026-12-19, the owner's decision 2 of `plans/plan-media-jobs.md`)**: until then the shipped
 templates carried the field and no value; now the `gemini` template carries the documented prices of its video and music models (section
-9.7, from documentation, not recorded), so a video is not "price unknown" and an unattended job can run inside a budget. Every other
+9.7, from documentation, not recorded), so a video is not "price unknown". Every other
 template still carries none.
 
 ### 8.1 Money and prices
@@ -481,13 +481,20 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   session). This differs from `create_image` (which asks the first time in a conversation) on purpose: a job costs up to a dollar a call,
   and a loop of calls would otherwise be bounded only by the budget caps. The card always shows the model, the length and aspect (video)
   and the estimate, or `price unknown` with why. The rule key carries the length and aspect (`create_video gemini::gemini-omni-1.2-flash
-  10s 16:9`), so even a rule could never stretch a short approval to a long job. The summary: `make a 10 s video (16:9, 720p) with
-  gemini-omni-1.2-flash (Gemini), estimated 0.70 USD for 10 seconds; the prompt goes to Gemini: "..."` (or `, price unknown`); music
-  `make a piece of music with lyria-4 (Gemini), estimated 0.10 USD for 1 song; ...`. The card (preview): Provider, Model, the prompt in full,
+  10s 16:9`), so even a rule could never stretch a short approval to a long job. The summary says the price before its first comma, so live
+  voice, which reads a summary up to a clause, always says it (review 2, SH3): `make a 10 s video for an estimated 0.70 USD with
+  gemini-omni-1.2-flash (Gemini), 16:9, 720p; the prompt goes to Gemini: "..."` (`for an unknown price` when it is not known); music
+  `make a piece of music for an estimated 0.10 USD with lyria-4 (Gemini); ...`. The card (preview): Provider, Model, the prompt in full,
   `Length: 10 s, 16:9, 720p` (video), `Estimate:` and `Budget left:` as section 8.2, and for a job `It runs in the background; a restart of
   KAgent does not lose it.`
-- Budget, unattended work and the conversation limits: `media.authorize` unchanged (8.3, 8.8): an unattended call needs a known price, a
-  budget in its currency and room in it. A job counts in `media_made` like a picture.
+- **No unattended media jobs in this version** (review 2, SH4, decided): nobody answers a card in a task, a workflow, a subagent or an
+  outside agent, so the tools are `attended_only` and the agent refuses them there before any card; `start_job` refuses them again
+  (`not done: a paid media job is not started from a task or schedule: it asks the owner every time, and nobody answers there; this version
+  runs no media job unattended.`), whatever budget is set. Telegram is the owner writing: the job is asked there, and `media.authorize`
+  (8.3, 8.8) holds as for any call from there. An outside agent never gets the tools (`NEVER` of agent-integration.md, and the group
+  `media` is not eligible), so no proposal, pre-approved or not, can name them. A job counts in `media_made` like a picture.
+- **The provider's words are data**: every tool result that carries them (a refusal, an answer that could not be used, an error, the end of
+  a job that ended at once) has them inside `<untrusted-provider-text>`; a marker's name inside them is broken in any case (review 2, SH6).
 - No model set: `not done: no video model is set. Next: ask the owner to pick one in Settings -> Models -> Defaults (Video model).` (music:
   `Music model`).
 - Result: `started video job mj_1a2b3c4d (10 s, 16:9); it runs in the background and the owner sees it on its card. You are told when it

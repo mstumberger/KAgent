@@ -141,6 +141,22 @@ impl Media {
         }
     }
 
+    /// Where nobody answers a paid media job's card (review 2, SH4; media.md section 9.3): a task, a subagent, a workflow, an outside
+    /// agent. The same places the agent refuses an `attended_only` call from before any card, checked again when the job starts, so a
+    /// path past the agent is refused too. Telegram is the owner writing: not one of them.
+    pub async fn nobody_answers(&self, session: &str) -> Option<&'static str> {
+        match current_source() {
+            CallSource::Task => return Some("a task or schedule"),
+            CallSource::Subagent => return Some("a subagent"),
+            _ => {}
+        }
+        if session.starts_with("agent:") {
+            return Some("an outside agent");
+        }
+        let origin = self.sessions.meta(session).await.ok()?.origin;
+        kagent_core::permission::root::unattended_session(origin).filter(|p| *p != "Telegram")
+    }
+
     async fn is_unattended(&self, session: &str) -> bool {
         if matches!(current_source(), CallSource::Task | CallSource::Subagent) {
             return true;

@@ -41,7 +41,7 @@ async fn the_card_names_the_model_the_length_and_the_estimate_and_a_cloud_job_as
     let tool = CreateVideo::new(cell(&r));
     let input = json!({"prompt": "a lighthouse at dusk", "seconds": 10, "aspect": "9:16"});
     let a = tool.assess(&input);
-    assert_eq!(a.summary, "make a 10 s video (9:16, 720p) with gemini-omni-1.2-flash (Google Gemini), estimated 0.70 USD for 10 seconds; the prompt goes to Google Gemini: \"a lighthouse at dusk\"");
+    assert_eq!(a.summary, "make a 10 s video for an estimated 0.70 USD with gemini-omni-1.2-flash (Google Gemini), 9:16, 720p; the prompt goes to Google Gemini: \"a lighthouse at dusk\"");
     assert!(a.full_asks && a.always_ask && a.needs_approval && !a.read_only, "asks every time; no Always, no This session on the card");
     assert_eq!(a.rule_key, "create_video gemini::gemini-omni-1.2-flash 10s 9:16");
     let preview = tool.preview(&input, &ctx_in(&r.session)).await.unwrap();
@@ -62,9 +62,9 @@ async fn the_card_names_the_model_the_length_and_the_estimate_and_a_cloud_job_as
     assert!(card.contains("Estimate: price unknown") && card.contains("Length: 10 s, 9:16, 720p"), "{card}");
     r.media.providers.update("gemini", |p| p.template_id = "gemini".into()).unwrap();
     // Five seconds cost half; music is one song.
-    assert!(tool.assess(&json!({"prompt": "x", "seconds": 5})).summary.contains("estimated 0.35 USD for 5 seconds"));
+    assert!(tool.assess(&json!({"prompt": "x", "seconds": 5})).summary.starts_with("make a 5 s video for an estimated 0.35 USD with"));
     let m = CreateMusic::new(cell(&r)).assess(&json!({"prompt": "calm piano", "instrumental": true}));
-    assert!(m.summary.starts_with("make a piece of music with lyria-4 (Google Gemini), estimated 0.10 USD for 1 song;") && m.full_asks, "{}", m.summary);
+    assert!(m.summary.starts_with("make a piece of music for an estimated 0.10 USD with lyria-4 (Google Gemini);") && m.full_asks, "{}", m.summary);
     let mp = CreateMusic::new(cell(&r)).preview(&json!({"prompt": "calm piano", "instrumental": true}), &ctx_in(&r.session)).await.unwrap();
     assert!(mp.contains("Instrumental only, no vocals.") && mp.contains("Estimate: estimated 0.10 USD for 1 song."), "{mp}");
 }
@@ -107,22 +107,36 @@ async fn a_refused_prompt_is_said_plainly() {
     let r = jrig().await;
     r.fake.submit_answers(Err(JobError::Refused("safety".into())));
     let out = video(&r, &r.session, json!({"prompt": "x"})).await;
-    assert_eq!(out.content, "not done: Google refused the prompt (safety). Next: change the request; do not try to get around the refusal.");
+    assert_eq!(out.content, "not done: Google refused the prompt (<untrusted-provider-text>safety</untrusted-provider-text>). Next: change the request; do not try to get around the refusal.");
 }
 
 #[tokio::test]
-async fn unattended_work_needs_a_budget_in_the_currency_and_stays_inside_it() {
+async fn no_media_job_starts_where_nobody_answers_its_card_and_telegram_still_asks() {
+    // Review 2, SH4: a task, a workflow, a subagent and an outside agent are refused before anything is counted or sent, a budget or not.
     let r = jrig().await;
+    r.media.settings.write().unwrap().patch(json!({"media": {"budgets": {"USD": {"day": "5.00"}}}})).unwrap();
     let task = r.media.sessions.create_with("t", SessionOrigin::Task, None).await.unwrap().id;
-    let out = video(&r, &task, json!({"prompt": "x"})).await;
-    assert!(out.is_error && out.content.contains("an unattended call may only spend inside a media budget, and none is set for USD"), "{}", out.content);
+    let run = r.media.sessions.create_with("w", SessionOrigin::Run, None).await.unwrap().id;
+    let child = r.media.sessions.create_with("c", SessionOrigin::Subagent, None).await.unwrap().id;
+    for (session, place) in [(task.as_str(), "a task or schedule"), (run.as_str(), "a workflow"), (child.as_str(), "a subagent"), ("agent:at_1", "an outside agent")] {
+        let out = video(&r, session, json!({"prompt": "x"})).await;
+        assert!(out.is_error && out.content.contains(&format!("a paid media job is not started from {place}")) && out.content.contains("this version runs no media job unattended"), "{}", out.content);
+        assert!(r.media.usage.counters.jobs(Some(session)).is_empty(), "a refused job leaves no row");
+    }
+    // The source of the turn counts, whatever the session says.
+    let out = kagent_core::model::CALL_SOURCE.scope(kagent_core::model::CallSource::Task, video(&r, &r.session, json!({"prompt": "x"}))).await;
+    assert!(out.is_error && out.content.contains("not started from a task or schedule"), "{}", out.content);
     assert_eq!(submits(&r), 0);
-    assert!(r.media.usage.counters.jobs(Some(&task)).is_empty(), "a refused job leaves no row");
-    r.media.settings.write().unwrap().patch(json!({"media": {"budgets": {"USD": {"day": "1.00"}}}})).unwrap();
-    assert!(!video(&r, &task, json!({"prompt": "x"})).await.is_error, "inside the budget");
-    let out = video(&r, &task, json!({"prompt": "x"})).await;
-    assert!(out.is_error && out.content.contains("the daily media budget of 1.00 USD would be passed"), "{}", out.content);
+    // Telegram is the owner writing: the job runs there (inside the budget, as any call from there).
+    let telegram = r.media.sessions.create_with("g", SessionOrigin::Telegram, None).await.unwrap().id;
+    assert!(!video(&r, &telegram, json!({"prompt": "x"})).await.is_error);
     assert_eq!(submits(&r), 1);
+    // The tools ask only where the owner is: `attended_only`, so the agent refuses them in those places before any card.
+    for a in [CreateVideo::new(cell(&r)).assess(&json!({"prompt": "x"})), CreateMusic::new(cell(&r)).assess(&json!({"prompt": "x"}))] {
+        assert!(a.attended_only && a.always_ask && a.full_asks, "{}", a.summary);
+    }
+    // And an outside agent never gets them, not even in a pre-approved proposal: they are on the NEVER list.
+    assert!(crate::agent_api::allow::never("create_video") && crate::agent_api::allow::never("create_music"));
 }
 
 #[tokio::test]

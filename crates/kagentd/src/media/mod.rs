@@ -39,6 +39,8 @@ mod tests_jobs_moves;
 #[cfg(test)]
 mod tests_jobs_keep;
 #[cfg(test)]
+mod tests_jobs_said;
+#[cfg(test)]
 mod tests_jobtools;
 #[cfg(test)]
 mod tests_jobs_api;
