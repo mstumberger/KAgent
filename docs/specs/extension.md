@@ -1,12 +1,12 @@
-# Spec: the browser extension and the capture API (v0.0.3, X1-X3)
+# Spec: the browser extension and the capture API (v0.0.3, X1-X4)
 
-Status: v0.0.3, stages X1, X2 and X3 of the plan `plans/browser-extension.md` (local, git-ignored). X4 (Firefox) is not built.
+Status: v0.0.3, stages X1, X2 and X3 of the plan `plans/browser-extension.md` (local, git-ignored). X4 (Firefox) is built from the same sources (section 12).
 Owner's wish: "a Chrome/Brave plugin that allows injecting tasks from websites: I see an interesting source and I create a
 task with the URL, maybe specific text and not the whole page, selectable on the page, an action on right click."
 
 Decisions of the owner (2026-11-29) for the plan's open questions: the default action is a **ticket**; **Ask now** with a cloud
 Brain shows which provider will see the text before it is sent (and the daemon refuses until the extension says it showed it,
-section 5.3); **Brave and Chrome only**.
+section 5.3); **Brave and Chrome only** (Firefox was added later as X4, section 12, with the same guarantees).
 
 ## 1. What it is, and what it is not
 
@@ -32,7 +32,8 @@ The extension runs in the owner's browser next to every site he visits. The rule
    `chrome.scripting.executeScript` into the active tab when the owner uses the extension there (`activeTab`: a click on the
    toolbar button, the shortcut, or a context menu entry). There is no `<all_urls>` and no `tabs` permission.
 4. **A leaked key is not enough.** A capture key can do three things only (section 4), and is accepted only with the `Origin`
-   header of the extension it was paired with. A web page cannot forge `Origin` from a browser; another extension has another id.
+   header of the extension it was paired with. A web page cannot forge `Origin` from a browser; another extension has another id (in
+   Firefox another random UUID, section 12.2).
 5. **The captured text is data, never an instruction** (section 6.4). It is stored as a quote with its source, wrapped as
    untrusted page content for the model, and never answers an approval card.
 6. **Nothing leaves the machine from the extension.** Its only host permission is `http://127.0.0.1:7878/*`. No analytics, no
@@ -44,7 +45,7 @@ The extension runs in the owner's browser next to every site he visits. The rule
   token; the window). The daemon makes a 6-digit code (`rand`, as the Telegram code does) good for **2 minutes**, one use, and
   keeps it in memory only (a restart forgets it). A new request replaces the code.
 - In the extension's options page the owner types the code. The service worker calls `POST /api/capture/pair {code, extensionId, name?}`
-  with `Origin: chrome-extension://<extensionId>` (`extensionId` must be that origin's id, else 403). The daemon compares the code in
+  with `Origin: chrome-extension://<extensionId>` (Firefox: `moz-extension://<uuid>`, section 12.2; `extensionId` must be that origin's id, else 403). The daemon compares the code in
   **constant time** (`server::token_eq`), and on a match removes it (single use), makes a key and answers it once.
 - **Rate limit of the guesses**: 5 wrong codes lock pairing for 5 minutes and discard the code in force (the answer is 429
   `rate_limited` with the seconds left, also for the right code during the lock). The owner asks for a new code afterwards.
@@ -76,7 +77,8 @@ over the whole route table (section 10). The daemon's API token is never accepte
 1. The `Host` check of `server.rs` (unchanged, outermost).
 2. `settings.extension.enabled` (else 403 `disabled`).
 3. `Authorization: Bearer kc_...`: hash it and compare with every stored hash in constant time (no key: 401 `unauthorized`).
-4. `Origin` must be exactly `chrome-extension://<the extensionId stored with that key>`: a missing `Origin`, a web page's origin
+4. `Origin` must be exactly `chrome-extension://<the extensionId stored with that key>` (`moz-extension://<uuid>` when the stored id is a
+   Firefox UUID, section 12.2): a missing `Origin`, a web page's origin
    (`https://example.com`, `null`, `http://127.0.0.1:7878`), another extension's origin: 403 `origin_refused`. **One exception, found by
    testing in a real browser:** Chrome sends no `Origin` with an extension's own **GET** (it does with a POST). A GET without `Origin` is accepted
    when it carries `X-KAgent-Extension: <the extension id of the key>`; an `Origin` that is there must still be the right one, and a POST
@@ -88,7 +90,7 @@ over the whole route table (section 10). The daemon's API token is never accepte
 
 The extension's service worker, with the host permission, needs no CORS. The preflight and the headers exist for completeness and
 for the extension's pages: `OPTIONS` on a capture route answers 204 with `Access-Control-Allow-Origin: <that origin>` only when the
-origin is a well-formed `chrome-extension://<32 letters a-p>` of a paired key (for `/pair`: any well-formed one), `Vary: Origin`,
+origin is a well-formed `chrome-extension://<32 letters a-p>` or `moz-extension://<lower-case UUID>` of a paired key (for `/pair`: any well-formed one), `Vary: Origin`,
 `Access-Control-Allow-Headers: authorization, content-type, x-kagent-extension`, `Access-Control-Allow-Methods: GET, POST, OPTIONS`, max-age 600. A
 capture answer carries `Access-Control-Allow-Origin` with the origin of the checked request. **No other route has a CORS header,
 and no answer anywhere has `*`** (a test greps every answer of the walk and of the capture routes).
@@ -239,7 +241,7 @@ third source is added: `source: capture`, `reviewed: false` makes a **candidate*
 `web/` has: **Vite** (its JavaScript API, from `web/node_modules`) for three bundles (the worker as an ES module; the content script
 as one classic script, an IIFE, because `executeScript` loads a classic file; the panel and the options page as ES modules), and
 **tsc** (`web/node_modules/.bin/tsc --noEmit -p extension/tsconfig.json`, strict) as the type check (`node extension/build.mjs --check`).
-No new dependency. The default output is `extension/dist/` (git-ignored). The only difference of a test build is
+No new dependency. The default output is `extension/dist/chrome/` and `extension/dist/firefox/` (git-ignored; section 12.4). The only difference of a test build is
 `--daemon http://127.0.0.1:<port>`, which adds that one origin to `host_permissions` and is the daemon's address the build knows
 (`__DAEMON__`); the default build has `http://127.0.0.1:7878` and **only** that. A release build never takes `--daemon`.
 
@@ -360,5 +362,74 @@ Web (`scripts/test-extension-web.py`): the pairing card and the list of keys in 
 
 ## 11. Not built
 
-Firefox (X4); a Web Store package; reading a page in the background; a content script on every site; a capture from a private window
+A Web Store or addons.mozilla.org package (signing is the owner's step); reading a page in the background; a content script on every site; a capture from a private window
 unless the owner allows it in the browser; images in tickets (no attachments in the ticket model); sending the DOM or screenshots.
+
+## 12. Firefox (X4)
+
+The same extension, from the same sources, for Firefox desktop. Facts from the documentation are in the plan's facts file
+(`plans/facts-firefox-extension.md`, local); what no page said is marked "not from documentation" below and is not verified.
+
+### 12.1 What is the same
+
+The threat model of section 2, every permission of section 8.1 (`contextMenus`, `activeTab`, `scripting`, `storage`, the one host), the CSP,
+no content script, no `web_accessible_resources`, the menus, the panel, the picker, the queue, the toast, the capture key in `storage.local` used
+by the background script only, the messages and their sender checks (`sender.id` is the add-on ID in both, the page check compares with
+`runtime.getURL("")`), `sendResponse` with `return true` (supported by Firefox), and the daemon's routes, limits, key scope and rate limits.
+
+### 12.2 The origin and pairing
+
+Firefox gives an extension's pages the origin `moz-extension://<UUID>`, and the UUID "is randomly generated for every browser instance" (MDN,
+web_accessible_resources); there is no fixed id like Chrome's `key`. So:
+
+- The extension's own id towards the daemon is the **host of `runtime.getURL("")`**: the 32 letters in Chrome (the same as `runtime.id`), the UUID
+  in Firefox (where `runtime.id` is the add-on ID, not the origin). It is sent as `extensionId` when pairing and as `X-KAgent-Extension`.
+- The daemon knows two well-formed extension origins: `chrome-extension://<32 letters a-p>` and `moz-extension://<UUID>` with the UUID in lower-case
+  hex, 8-4-4-4-12 (the form the MDN examples show; an upper-case or braced UUID, a trailing `/` or anything after it is refused). The id kind
+  decides the scheme: a key paired with a UUID is accepted only with `moz-extension://<that UUID>`, a key paired with a Chrome id only with
+  `chrome-extension://<that id>`; a UUID under `chrome-extension://` or a Chrome id under `moz-extension://` is not well formed.
+- Pairing is unchanged: the owner's six-digit code (shown in KAgent's window, typed in the extension's options) is the confirmation, the key is
+  bound to the origin that paired. Why this is as strong as Chrome: a web page cannot send a `moz-extension://` origin (a browser sets `Origin`,
+  a page cannot), a second extension has its own random UUID and its own storage (it never sees the key, and the key does not work from its
+  origin), and pairing still needs the code. A Chrome id is public and fixed; a Firefox UUID is not even known outside the profile.
+- The cost: a new Firefox profile, or removing and adding the extension again, gives a new UUID, so the owner pairs again and revokes the old key
+  on the Browser page. A temporary add-on (about:debugging) is gone after a restart of Firefox anyway.
+- **Not from documentation, fail closed:** no page read says which `Origin` Firefox sends with a fetch from the background page to a host it has
+  a host permission for. The daemon is not loosened for that: a POST without the right `Origin` is refused as in section 4.1, so if Firefox sends
+  none, pairing and capture answer 403 and nothing else changes. Without the host permission (Firefox lets the owner revoke it) the fetch is a
+  CORS request, which always carries `Origin`; the preflight of section 4.2 answers the `moz-extension://` origin of a paired key (any well-formed
+  one for `/pair`). To be checked in a real Firefox.
+
+### 12.3 The manifest
+
+`node extension/build.mjs` makes both builds from `extension/manifest.json` (section 12.4). The Firefox manifest is the Chrome one with:
+
+- `background`: `{"scripts": ["background.js"], "type": "module"}` (Firefox does not support `service_worker`; it runs the same file as an event page).
+- no `key` (Firefox: "this property is unsupported") and no `minimum_chrome_version` (a Chrome key with no Firefox entry). Whether Firefox would
+  only warn about them is not said; they are left out.
+- `browser_specific_settings.gecko`: `id` `send-to-kagent@kagent.local` (needed for signing an MV3 add-on and for an unsigned `.xpi`),
+  `strict_min_version` `140.0` (the version that knows `data_collection_permissions`; everything else the extension uses is older: `action` and
+  `host_permissions` 109, `background.type` 112, `storage.session` 115), and `data_collection_permissions.required` `["websiteContent"]`: the
+  extension sends the page text the owner picks to a program, even if that program is on the same machine. (A default; `["none"]` is the other
+  reading, the owner's choice when he signs it.)
+- The CSP is the same string. It has no `upgrade-insecure-requests`, so Firefox does not turn the call to `http://127.0.0.1:7878` into `https`
+  (MDN: a CSP without that directive opts out). Whether addons.mozilla.org signs an add-on that talks plain `http` to 127.0.0.1 is not said.
+
+### 12.4 Build and source
+
+- `node extension/build.mjs` writes `extension/dist/chrome` and `extension/dist/firefox`. `--browser chrome|firefox` builds one; `--out <dir>`
+  builds one browser (default chrome) into that folder, as the tests use it. `--daemon`, `--host`, `--check` and `--tests` are unchanged and apply
+  to either browser. The Chrome manifest is byte for byte the manifest of before; the scripts differ only by the wrapper below.
+- `extension/src/shared/ext.ts` is the one wrapper: `ext` is `browser` when Firefox defines it, else `chrome` (both return promises in MV3), and
+  `selfId()` is the host of `ext.runtime.getURL("")`. Every file uses `ext` and `selfId()`, never `chrome.` directly (a test greps the sources).
+  No polyfill.
+
+### 12.5 Tests and what is not built
+
+`node extension/tests/manifest.test.mjs` checks both builds (the Chrome checks as before; for Firefox: the same permissions, host, CSP and absent
+keys, `background.scripts` as a module and no `service_worker`, no `key` and no `minimum_chrome_version`, the gecko id, `strict_min_version` and
+`data_collection_permissions`). `node extension/tests/ext.test.mjs` runs the wrapper against fake `browser` and `chrome` objects. Rust: the origin
+rules of 12.2 (a web page, a foreign Firefox UUID, a Chrome key from a Firefox origin, an unpaired Firefox origin, a malformed UUID: all refused;
+a paired Firefox origin works, with a POST and a GET with the id header). Not built: a headless Firefox suite (the existing headless suite drives
+Brave over DevTools; loading a temporary add-on into a headless Firefox needs `web-ext` or Firefox's remote protocol, neither is here), signing,
+Firefox for Android.
