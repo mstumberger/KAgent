@@ -4,7 +4,7 @@
 //! reads, it decides nothing (the assessment is `scan`).
 
 use super::lex::{lex, Tok, Word};
-use super::root::{base, is_root, program};
+use super::root::{base, is_prefix, is_root, program};
 use super::scan::{Scan, SHELLS};
 
 /// Nested bodies deeper than this are not read.
@@ -21,6 +21,8 @@ pub struct Program {
     pub args: Vec<String>,
     /// It reads what the command before it in a pipe wrote.
     pub piped: bool,
+    /// The prefixes that run it, by base name (`timeout` in `timeout 5 x`, `nice` and `env` in `env A=1 nice x`).
+    pub prefixes: Vec<String>,
 }
 
 /// The programs of `cmd`, in the order they stand.
@@ -80,8 +82,10 @@ fn simple(words: &[Word], depth: usize, mut root: bool, piped: bool, out: &mut V
         return;
     }
     let mut rest = words;
+    let mut prefixes: Vec<String> = Vec::new();
     loop {
         let Some(k) = program(rest) else { return };
+        prefixes.extend(rest[..k].iter().filter(|w| !w.quoted && is_prefix(&w.text)).map(|w| base(&w.text).to_string()));
         let w = &rest[k];
         if !is_root(&w.text) {
             rest = &rest[k..];
@@ -104,7 +108,7 @@ fn simple(words: &[Word], depth: usize, mut root: bool, piped: bool, out: &mut V
     let Some((prog, args)) = rest.split_first() else { return };
     if prog.expand {
         // `$(curl x)` as a program: what it runs first (read above), then whatever that printed.
-        out.push(Program { name: String::new(), root, args: args.iter().map(|a| a.text.clone()).collect(), piped });
+        out.push(Program { name: String::new(), root, args: args.iter().map(|a| a.text.clone()).collect(), piped, prefixes });
         return;
     }
     let name = base(&prog.text).to_string();
@@ -118,7 +122,7 @@ fn simple(words: &[Word], depth: usize, mut root: bool, piped: bool, out: &mut V
         }
     }
     let inner = super::wrappers::inner(&name, &rest[1..]);
-    out.push(Program { name, root, args, piped });
+    out.push(Program { name, root, args, piped, prefixes });
     // A wrapper's command (`systemd-run P`, `find -exec P \;`, `script -c P`) is a program of the line too.
     for cmd in inner {
         match cmd {
@@ -182,4 +186,10 @@ mod tests {
         assert_eq!(programs("find . -exec dpkg -i {} \\;")[1].args, ["-i", "{}"]);
     }
 
+    #[test]
+    fn the_prefixes_that_run_a_program_are_named() {
+        assert_eq!(programs("timeout 5 ./App")[0].prefixes, ["timeout"]);
+        assert_eq!(programs("env A=1 nice -n 5 /usr/bin/timeout -k 1 3 x")[0].prefixes, ["env", "nice", "timeout"]);
+        assert!(programs("echo timeout 5")[0].prefixes.is_empty(), "a word after the program is an argument");
+    }
 }

@@ -10,20 +10,16 @@ pub const NOT_EXITED: &str = "This program did not exit and was killed at the ti
 /// Exit code of `timeout` when it killed the program.
 const TIMEOUT_CODE: i32 = 124;
 
-/// The line runs `timeout` as a program (any word whose base name is `timeout`: `timeout 5 x`, `/usr/bin/timeout -k 1 3 x`).
+/// The line runs a program through `timeout`, on the parsed command (`timeout 5 x`, `/usr/bin/timeout -k 1 3 x`, after a pipe or in
+/// `bash -c`); a word `timeout` in an argument or in quoted text is not one (security review 1 of #309).
 fn runs_timeout(command: &str) -> bool {
-    command.split(|c: char| c.is_whitespace() || ";|&()".contains(c)).any(|w| w.rsplit('/').next() == Some("timeout"))
+    crate::safety::programs(command).iter().any(|p| p.prefixes.iter().any(|x| x == "timeout"))
 }
 
-/// The output says `124` as a word (`exit code: 124`, `done: 124`), as a line that prints `$?` after `timeout` does.
-fn says_124(text: &str) -> bool {
-    text.split(|c: char| !c.is_ascii_digit()).any(|w| w == "124")
-}
-
-/// Did the program not exit by itself: the time limit of the call killed it, or `timeout` in the line did (exit code 124, of the
-/// line or printed by it)?
+/// Did the program not exit by itself: the time limit of the call killed it, or `timeout` in the line did (the line's exit code is
+/// 124; what the output says is not read: a program's text decides nothing).
 pub fn not_exited(command: &str, r: &ExecResult) -> bool {
-    r.timed_out || (runs_timeout(command) && (r.code == Some(TIMEOUT_CODE) || says_124(&r.stdout)))
+    r.timed_out || (runs_timeout(command) && r.code == Some(TIMEOUT_CODE))
 }
 
 /// `out` with the hint line when the program did not exit.
@@ -45,14 +41,14 @@ mod tests {
         ExecResult { code, stdout: stdout.into(), stderr: String::new(), timed_out }
     }
 
-    /// The owner's session of 2026-12-19: a window program run as `timeout N <program>` nine times, each answered only "exit code: 124".
+    /// The owner's session of 2026-12-19: a window program run as `timeout N <program>` nine times. The hint comes when the line's exit
+    /// code is 124 or the call's own limit killed it.
     #[test]
     fn a_program_killed_by_timeout_or_the_time_limit_gets_the_hint() {
         let prog = "/home/o/build/run/App";
         for (cmd, r) in [
-            (format!("timeout 5 {prog} 2>&1 || echo \"exit code: $?\""), result(Some(0), "exit code: 124\n", false)),
-            (format!("timeout 3 {prog} < /dev/null 2>&1; echo \"done: $?\""), result(Some(0), "done: 124\n", false)),
             (format!("timeout 2 {prog}"), result(Some(124), "", false)),
+            (format!("cd /b && timeout 2 {prog} 2>&1 | tee log; exit ${{PIPESTATUS[0]}}"), result(Some(124), "", false)),
             (format!("/usr/bin/timeout -k 1 2 {prog}"), result(Some(124), "", false)),
             (prog.to_string(), result(None, "", true)),
         ] {
@@ -68,8 +64,8 @@ mod tests {
         use crate::tool::{Tool, ToolContext};
         let t = crate::tools::shell::Shell::new();
         let ctx = ToolContext::standalone(std::time::Duration::from_secs(10), 16_000);
-        let out = t.call(serde_json::json!({"command": "timeout 1 sleep 5; echo \"exit: $?\""}), ctx.clone()).await.unwrap();
-        assert!(out.content.contains("exit: 124") && out.content.ends_with(NOT_EXITED), "{}", out.content);
+        let out = t.call(serde_json::json!({"command": "timeout 1 sleep 5"}), ctx.clone()).await.unwrap();
+        assert!(out.content.ends_with(NOT_EXITED), "{}", out.content);
         let out = t.call(serde_json::json!({"command": "timeout 5 echo test"}), ctx).await.unwrap();
         assert!(!out.content.contains(NOT_EXITED), "{}", out.content);
     }
@@ -82,6 +78,10 @@ mod tests {
             ("grep -c x f", result(Some(0), "124\n", false)),
             ("make", result(Some(124), "", false)),
             ("timeout 5 make", result(Some(2), "error 1241\n", false)),
+            // Security review 1 of #309: the output decides nothing, and a word `timeout` that is not the prefix is not one.
+            ("timeout 5 ./App 2>&1 || echo \"exit code: $?\"", result(Some(0), "exit code: 124\n", false)),
+            ("./App --timeout 5", result(Some(124), "", false)),
+            ("echo 'timeout' && ./App", result(Some(124), "", false)),
         ] {
             assert!(!not_exited(cmd, &r), "{cmd}");
             assert_eq!(with_hint(cmd, &r, "x".into()), "x");

@@ -34,6 +34,11 @@ pub fn base(t: &str) -> &str {
     t.rsplit('/').next().unwrap_or(t)
 }
 
+/// A prefix that runs the program after it (`timeout`, `nice`, `env`...).
+pub fn is_prefix(t: &str) -> bool {
+    PREFIXES.iter().any(|(p, _)| *p == base(t))
+}
+
 pub fn is_root(t: &str) -> bool {
     ROOT.contains(&base(t))
 }

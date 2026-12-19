@@ -336,9 +336,11 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   `sudo` then asks for its own password or fails without a terminal. The approval's audit
   record keeps the card's reason (`reason`).
 - A program that does not exit (#309, agent conduct; `agent-loop.md` section I). A window or a server never ends by itself: in
-  the foreground it is killed at the time limit. When the time limit killed the command (`[timed out]`), or the line runs
-  `timeout` and ended with exit code 124 (the code of the line, or `124` printed by the line, as `|| echo "exit code: $?"` does),
-  the answer ends with one plain line (`tools/shell_hint.rs`, `NOT_EXITED`):
+  the foreground it is killed at the time limit. When the time limit killed the command (`[timed out]`), or a program of the line
+  runs through `timeout` (on the parsed command: the prefix, not a word `timeout` in an argument) and the line's exit code is 124,
+  the answer ends with one plain line. What the output prints is not read (security review 1 of #309: a program's text decides
+  nothing), so `timeout 5 x || echo "exit: $?"`, which exits 0, gets no hint; the fourth-call rule (`agent-loop.md` I.3) covers its
+  loop (`tools/shell_hint.rs`, `NOT_EXITED`):
   `This program did not exit and was killed at the time limit. To start a program and leave it running (a window, a server),
   call shell again with background: true (read its output with task_output, stop it with task_stop), or use open for an
   installed app.` The description says the same in one sentence. No new launch tool: `background: true` already starts a

@@ -278,8 +278,8 @@ impl Agent {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Ok, note, started, assessment.summary, origin);
         }
         // No fourth identical call with the same kind of result in a turn (agent-loop.md I.3): before the card and the precheck.
-        if let Some(why) = self.same_call_refusal(session_id, turn_id, &call) {
-            return self.finish(session_id, turn_id, &call, ToolCallStatus::NotDone, why.to_string(), started, assessment.summary, origin);
+        if let Some(why) = self.same_call_refusal(session_id, turn_id, &call, assessment.read_only) {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::NotDone, why, started, assessment.summary, origin);
         }
 
         let requested_timeout = call.input.get("timeout_ms").and_then(Value::as_u64);

@@ -12,14 +12,14 @@ use crate::protocol::{ToolCall, ToolCallStatus};
 pub const DEFAULT_SILENT_ROUNDS: usize = 8;
 /// Where `settings.silentRounds` is read before each answer is counted (0: off).
 pub type SilentRoundsSource = Arc<dyn Fn() -> usize + Send + Sync>;
-/// Results of the same kind in a row after which the next identical call is not run.
+/// Identical results in a row after which the next identical call is not run.
 pub const SAME_CALL_LIMIT: u32 = 3;
-/// The answer to that call (I.3).
-pub const SAME_CALL_REFUSAL: &str = "Not run: you already ran this 3 times in this turn with the same result. Do something else, or tell the owner what blocks you.";
+/// How every refusal of I.3 starts: a refusal is not a result of the call.
+pub const SAME_CALL_LEAD: &str = "Not run: this exact call";
 /// Polling and bookkeeping tools: asked again and again on purpose.
 const EXEMPT: [&str; 8] = ["task_output", "agent_wait", "agent_list", "workflow_status", "todo_read", "todo_write", "time", "usage"];
-/// A successful file change makes a build or a test run new work.
-const EDITS: [&str; 4] = ["write_file", "write", "edit_file", "undo_change"];
+/// The call as the refusal names it, at most this many characters.
+const NAMED_CHARS: usize = 160;
 /// At most this many shapes are followed in a turn.
 const MAX_SHAPES: usize = 300;
 
@@ -28,8 +28,40 @@ pub fn quiet_note(rounds: usize) -> String {
     format!("You have made {rounds} rounds of tool calls in a row without a word to the owner. Before your next tool call, say in one or two sentences what you are doing and why.")
 }
 
-/// The shape of a call (I.3): the tool and its input; for `shell` the command with every run of digits as `#` and the spaces
-/// collapsed, so `timeout 1 X` and `timeout 3 X` are one shape. `None` for an exempt tool.
+/// A shell command as one shape: the spaces collapsed and the duration of `timeout` as `#`, so `timeout 1 X` and `timeout 3 X` are
+/// one shape while `rm file1` and `rm file2`, `kill 123` and `kill 456`, `sleep 1` and `sleep 100` stay different calls.
+fn shell_shape(cmd: &str) -> String {
+    let words: Vec<&str> = cmd.split_whitespace().collect();
+    let mut out: Vec<String> = Vec::with_capacity(words.len());
+    let mut i = 0;
+    while i < words.len() {
+        out.push(words[i].to_string());
+        if words[i].rsplit('/').next() == Some("timeout") {
+            i += 1;
+            // Its options (`-s KILL`, `-k 5`, `--preserve-status`), then the duration.
+            while let Some(w) = words.get(i).filter(|w| w.starts_with('-')) {
+                out.push(w.to_string());
+                let takes = matches!(*w, "-s" | "-k" | "--signal" | "--kill-after");
+                i += 1;
+                if takes {
+                    if let Some(v) = words.get(i) {
+                        out.push(v.to_string());
+                        i += 1;
+                    }
+                }
+            }
+            if words.get(i).is_some_and(|d| d.trim_end_matches(['s', 'm', 'h', 'd']).parse::<f64>().is_ok()) {
+                out.push("#".into());
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    out.join(" ")
+}
+
+/// The shape of a call (I.3): the tool and its input, for `shell` as `shell_shape`. `None` for an exempt tool.
 pub fn shape(call: &ToolCall) -> Option<String> {
     if EXEMPT.contains(&call.name.as_str()) {
         return None;
@@ -37,23 +69,42 @@ pub fn shape(call: &ToolCall) -> Option<String> {
     let mut input = call.input.clone();
     if call.name == "shell" {
         if let Some(cmd) = input.get("command").and_then(|c| c.as_str()) {
-            let mut out = String::with_capacity(cmd.len());
-            let mut prev_digit = false;
-            for c in cmd.split_whitespace().collect::<Vec<_>>().join(" ").chars() {
-                if c.is_ascii_digit() {
-                    if !prev_digit {
-                        out.push('#');
-                    }
-                    prev_digit = true;
-                } else {
-                    out.push(c);
-                    prev_digit = false;
-                }
-            }
-            input["command"] = serde_json::Value::String(out);
+            input["command"] = serde_json::Value::String(shell_shape(cmd));
         }
     }
     Some(format!("{}\u{0}{input}", call.name))
+}
+
+/// A result as compared (I.3): its text with every run of digits as one `#` (a pid, a time, a count of seconds), hashed.
+fn result_key(content: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut prev_digit = false;
+    for c in content.chars() {
+        let digit = c.is_ascii_digit();
+        if !(digit && prev_digit) {
+            (if digit { '#' } else { c }).hash(&mut h);
+        }
+        prev_digit = digit;
+    }
+    h.finish()
+}
+
+/// The refusal (I.3), naming what repeated: the call and the kind of its result.
+fn refusal(call: &ToolCall, status: ToolCallStatus) -> String {
+    let what = match call.input.get("command").and_then(|c| c.as_str()) {
+        Some(cmd) if call.name == "shell" => format!("shell `{}`", crate::util::truncate_str(cmd, NAMED_CHARS)),
+        _ => format!("{} {}", call.name, crate::util::truncate_str(&call.input.to_string(), NAMED_CHARS)),
+    };
+    let kind = format!("{status:?}").to_lowercase();
+    format!("{SAME_CALL_LEAD} ({what}) already ran {SAME_CALL_LIMIT} times in this turn with the same result ({kind}, the same output). Do something else, or tell the owner what blocks you.")
+}
+
+/// Per shape: the kind of the last result, its key, and how many in a row had both.
+struct Seen {
+    status: ToolCallStatus,
+    result: u64,
+    count: u32,
 }
 
 /// One session's counts in its running turn.
@@ -61,8 +112,9 @@ pub fn shape(call: &ToolCall) -> Option<String> {
 struct Turn {
     id: String,
     silent: usize,
-    /// Per shape: the kind of the last result and how many in a row had it.
-    shapes: HashMap<String, (ToolCallStatus, u32)>,
+    shapes: HashMap<String, Seen>,
+    /// The calls checked and not yet ended: whether each only reads.
+    pending: HashMap<String, bool>,
 }
 
 impl Turn {
@@ -115,38 +167,48 @@ impl Agent {
         }
     }
 
-    /// The refusal of a call whose shape had `SAME_CALL_LIMIT` results of the same kind in a row in this turn (I.3).
-    pub(super) fn same_call_refusal(&self, session_id: &str, turn_id: &str, call: &ToolCall) -> Option<&'static str> {
+    /// The refusal of a call whose shape had `SAME_CALL_LIMIT` identical results in a row in this turn (I.3). `read_only`: the call
+    /// only reads (one that changes something and succeeds makes the turn's other calls new work).
+    pub(super) fn same_call_refusal(&self, session_id: &str, turn_id: &str, call: &ToolCall, read_only: bool) -> Option<String> {
         if turn_id == "live" {
             return None;
         }
         let key = shape(call)?;
         let mut all = self.conduct.turns.lock().unwrap();
-        let turn = all.get_mut(session_id)?;
-        (turn.id == turn_id && turn.shapes.get(&key).is_some_and(|(_, n)| *n >= SAME_CALL_LIMIT)).then_some(SAME_CALL_REFUSAL)
+        let turn = all.get_mut(session_id).filter(|t| t.id == turn_id)?;
+        match turn.shapes.get(&key).filter(|seen| seen.count >= SAME_CALL_LIMIT) {
+            Some(seen) => Some(refusal(call, seen.status)),
+            None => {
+                turn.pending.insert(call.id.clone(), read_only);
+                None
+            }
+        }
     }
 
     /// A call of the turn ended with `status` (its own refusal by this rule is not a result). Only a turn of the loop counts: one whose
     /// first answer `conduct_round` saw; the owner's own calls from the page (`ui`), an outside agent's and live voice have no turn.
     pub(super) fn conduct_record(&self, session_id: &str, turn_id: &str, call: &ToolCall, status: ToolCallStatus, content: &str) {
-        if turn_id == "live" || content == SAME_CALL_REFUSAL {
+        if turn_id == "live" || content.starts_with(SAME_CALL_LEAD) {
             return;
         }
         let mut all = self.conduct.turns.lock().unwrap();
         let Some(turn) = all.get_mut(session_id).filter(|t| t.id == turn_id) else { return };
-        if status == ToolCallStatus::Ok && EDITS.contains(&call.name.as_str()) {
-            turn.shapes.clear();
-            return;
-        }
+        // A call this rule never checked (refused before it) is no result; one that was checked says whether it only reads.
+        let Some(read_only) = turn.pending.remove(&call.id) else { return };
         let Some(key) = shape(call) else { return };
+        // A change that worked (an edit, `sed -i`, `git checkout`, `make`) makes every other call new work.
+        if status == ToolCallStatus::Ok && !read_only {
+            turn.shapes.retain(|k, _| *k == key);
+        }
         if turn.shapes.len() >= MAX_SHAPES && !turn.shapes.contains_key(&key) {
             turn.shapes.clear();
         }
-        let entry = turn.shapes.entry(key).or_insert((status, 0));
-        if entry.0 == status {
-            entry.1 += 1;
+        let result = result_key(content);
+        let seen = turn.shapes.entry(key).or_insert(Seen { status, result, count: 0 });
+        if seen.status == status && seen.result == result {
+            seen.count += 1;
         } else {
-            *entry = (status, 1);
+            *seen = Seen { status, result, count: 1 };
         }
     }
 
@@ -166,14 +228,28 @@ mod tests {
     }
 
     #[test]
-    fn a_shell_command_differing_only_in_a_number_has_one_shape() {
+    fn only_the_duration_of_timeout_is_one_shape() {
         let a = shape(&call("shell", json!({"command": "timeout 3 /b/App < /dev/null 2>&1; echo \"exit: $?\""}))).unwrap();
         let b = shape(&call("shell", json!({"command": "timeout 1  /b/App < /dev/null 2>&1;  echo \"exit: $?\""}))).unwrap();
-        let c = shape(&call("shell", json!({"command": "timeout 12 /b/App < /dev/null 2>&1; echo \"exit: $?\""}))).unwrap();
-        assert!(a == b && b == c);
+        let c = shape(&call("shell", json!({"command": "timeout -k 2 12s /b/App < /dev/null 2>&1; echo \"exit: $?\""}))).unwrap();
+        assert!(a == b, "{a} {b}");
+        assert_ne!(a, c, "another kill-after is another call");
+        assert_eq!(shell_shape("timeout -k 2 12s /b/App"), "timeout -k 2 # /b/App");
+        // Security review 1 of #309 (S3): numbers elsewhere make different calls.
+        for (x, y) in [("rm file1", "rm file2"), ("kill 123", "kill 456"), ("sleep 1", "sleep 100"), ("sed -n 1,50p f", "sed -n 51,100p f")] {
+            assert_ne!(shape(&call("shell", json!({"command": x}))), shape(&call("shell", json!({"command": y}))), "{x} / {y}");
+        }
         assert_ne!(a, shape(&call("shell", json!({"command": "timeout 3 /b/Other"}))).unwrap());
         assert_ne!(a, shape(&call("shell", json!({"command": "timeout 3 /b/App < /dev/null 2>&1; echo \"exit: $?\"", "background": true}))).unwrap());
         assert_eq!(shape(&call("read_it", json!({"path": "/a1"}))), Some(format!("read_it\u{0}{}", json!({"path": "/a1"}))), "only shell drops numbers");
         assert!(shape(&call("task_output", json!({"id": "t1"}))).is_none(), "polling is exempt");
+    }
+
+    #[test]
+    fn a_result_differing_only_in_numbers_is_the_same_result() {
+        assert_eq!(result_key("[timed out] pid 4242 after 3 s"), result_key("[timed out] pid 17 after 10 s"));
+        assert_ne!(result_key("ok"), result_key("not found"));
+        let r = refusal(&call("shell", json!({"command": "timeout 3 ./App"})), ToolCallStatus::Error);
+        assert_eq!(r, "Not run: this exact call (shell `timeout 3 ./App`) already ran 3 times in this turn with the same result (error, the same output). Do something else, or tell the owner what blocks you.");
     }
 }

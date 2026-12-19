@@ -23,6 +23,7 @@ mod calls;
 pub mod outside;
 pub mod children;
 pub mod conduct;
+pub mod daemon_words;
 mod config;
 pub mod context_view;
 pub mod declare;
