@@ -1,0 +1,238 @@
+//! The local speech engines behind the two traits (local-speech.md sections 6 and 7): whisper.cpp (`whisper-cli`) for speech to text,
+//! Piper (`python3 -m piper_tts`) for text to speech. One run per request in the sandbox of `kagent_core::sandbox::speech`: the audio or
+//! the text in a 0600 file of the run's own folder, a fixed argument list KAgent builds (the model and the voice from the catalog's fixed
+//! lists, the paths KAgent's own), the transcript from standard output, the speech from the WAV it wrote. Nothing here downloads anything.
+
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use kagent_core::sandbox::speech::{run, SpeechFail, SpeechJob, WorkDir};
+use kagent_core::sandbox::Cached;
+
+use super::adapter::{bare_mime, check_audio, MAX_AUDIO_ANSWER};
+use super::{language_code, wav, AudioFormat, SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, TtsRequest, VoiceError, MAX_SPEECH_CHARS};
+
+pub const WHISPER_TIMEOUT: Duration = Duration::from_secs(300);
+pub const PIPER_TIMEOUT: Duration = Duration::from_secs(60);
+/// What a run may print, and the largest file it may write.
+pub const STDOUT_CAP: usize = 1024 * 1024;
+pub const FILE_CAP: u64 = 64 * 1024 * 1024;
+const MEMORY_MB: u32 = 6144;
+const TASKS_MAX: u32 = 256;
+/// Linux `O_NOFOLLOW`.
+const O_NOFOLLOW: i32 = 0o400000;
+
+/// What every run of an engine needs: the checked program, the folders shown to it, where its work folders go, the proven sandbox.
+#[derive(Clone)]
+pub struct LocalRun {
+    pub program: PathBuf,
+    /// The program's folders and the model's folder, read-only at their own paths.
+    pub read_only: Vec<PathBuf>,
+    /// Where each run makes its own folder (0700, removed after).
+    pub work_root: PathBuf,
+    pub sandbox: Arc<Cached>,
+}
+
+impl std::fmt::Debug for LocalRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalRun").field("program", &self.program).field("read_only", &self.read_only).finish_non_exhaustive()
+    }
+}
+
+impl LocalRun {
+    async fn go(&self, args: Vec<String>, work: &WorkDir, timeout: Duration) -> Result<Vec<u8>, VoiceError> {
+        let probe = self.sandbox.get().await;
+        let job = SpeechJob { program: self.program.clone(), args, read_only: self.read_only.clone(), work: work.path.clone(), timeout, stdout_cap: STDOUT_CAP, file_cap: FILE_CAP, memory_mb: MEMORY_MB, tasks_max: TASKS_MAX };
+        run(&probe, &job).await.map_err(|f| match f {
+            SpeechFail::TimedOut(_) | SpeechFail::TooMuchOutput(_) => VoiceError::TooLong(f.plain()),
+            other => VoiceError::Other(other.plain()),
+        })
+    }
+
+    fn work(&self) -> Result<WorkDir, VoiceError> {
+        WorkDir::new(&self.work_root).map_err(|e| VoiceError::Other(format!("the run's folder could not be made ({e})")))
+    }
+}
+
+fn arg(p: &std::path::Path) -> String {
+    p.display().to_string()
+}
+
+/// whisper.cpp: `<whisper-cli> -m <model> -l <sl|en|auto> -f <in> -np -nt -ng` (facts A.6).
+#[derive(Debug, Clone)]
+pub struct LocalWhisper {
+    pub run: LocalRun,
+    /// The model file, `ggml-<model>.bin`.
+    pub model: PathBuf,
+}
+
+/// The file ending whisper.cpp is given for an audio type, or `None` for a type it does not take.
+pub fn whisper_ending(mime: &str) -> Option<&'static str> {
+    match bare_mime(mime).as_str() {
+        "audio/wav" | "audio/x-wav" | "audio/wave" => Some("wav"),
+        "audio/ogg" | "audio/opus" | "application/ogg" => Some("ogg"),
+        "audio/mpeg" | "audio/mp3" => Some("mp3"),
+        "audio/flac" | "audio/x-flac" => Some("flac"),
+        _ => None,
+    }
+}
+
+/// A 16-bit mono WAV at another rate as 16 kHz (the documented safe form, facts A.7); any other file as it is.
+pub fn to_16k(audio: &[u8]) -> Vec<u8> {
+    let Some((pcm, rate)) = wav::to_pcm16(audio) else { return audio.to_vec() };
+    if rate == 16_000 || rate == 0 {
+        return audio.to_vec();
+    }
+    let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+    let n = (samples.len() as u64 * 16_000 / u64::from(rate)) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    for i in 0..n {
+        let at = i as f64 * f64::from(rate) / 16_000.0;
+        let (j, frac) = (at.floor() as usize, at.fract());
+        let a = f64::from(samples.get(j).copied().unwrap_or(0));
+        let b = f64::from(samples.get(j + 1).copied().unwrap_or(samples.get(j).copied().unwrap_or(0)));
+        out.extend_from_slice(&((a + (b - a) * frac).round() as i16).to_le_bytes());
+    }
+    wav::from_pcm16(&out, 16_000)
+}
+
+/// The language argument: the caller's hint when it is Slovenian or English, else detection.
+pub fn whisper_language(hint: Option<&str>) -> &'static str {
+    match hint.map(language_code).as_deref() {
+        Some("sl") => "sl",
+        Some("en") => "en",
+        _ => "auto",
+    }
+}
+
+impl LocalWhisper {
+    /// The fixed argument list of one run.
+    pub fn args(&self, language: &str, input: &std::path::Path) -> Vec<String> {
+        ["-m".into(), arg(&self.model), "-l".into(), language.into(), "-f".into(), arg(input), "-np".into(), "-nt".into(), "-ng".into()].to_vec()
+    }
+}
+
+#[async_trait]
+impl SpeechToText for LocalWhisper {
+    async fn transcribe(&self, request: SttRequest) -> Result<Transcript, VoiceError> {
+        check_audio(&request)?;
+        let ending = whisper_ending(&request.mime).ok_or_else(|| VoiceError::Other(format!("whisper.cpp takes WAV, Ogg, MP3 or FLAC, not {}", bare_mime(&request.mime))))?;
+        let audio = if ending == "wav" { to_16k(&request.audio) } else { request.audio };
+        let work = self.run.work()?;
+        let input = work.put(&format!("in.{ending}"), &audio).map_err(|e| VoiceError::Other(format!("the audio could not be written ({e})")))?;
+        let language = whisper_language(request.language.as_deref());
+        let out = self.run.go(self.args(language, &input), &work, WHISPER_TIMEOUT).await?;
+        let text = String::from_utf8_lossy(&out).lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+        Ok(Transcript { text, language: (language != "auto").then(|| language.to_string()), seconds: request.seconds, low_confidence: false })
+    }
+}
+
+/// Piper: `<python3> -m piper_tts -m <voice> --data-dir <voice folder> -f <out.wav> --input-file <in.txt>` (facts B.22 to B.24).
+#[derive(Debug, Clone)]
+pub struct LocalPiper {
+    pub run: LocalRun,
+    /// The voice of the fixed list that is set and installed.
+    pub voice: String,
+    /// Its folder (`<data>/speech/piper/<voice>/`).
+    pub voice_dir: PathBuf,
+}
+
+impl LocalPiper {
+    pub fn args(&self, out: &std::path::Path, input: &std::path::Path) -> Vec<String> {
+        ["-m".into(), "piper_tts".into(), "-m".into(), self.voice.clone(), "--data-dir".into(), arg(&self.voice_dir), "-f".into(), arg(out), "--input-file".into(), arg(input)].to_vec()
+    }
+}
+
+#[async_trait]
+impl TextToSpeech for LocalPiper {
+    /// Piper makes WAV only: the answer is PCM whatever format was asked, and `format` says so.
+    async fn speak(&self, request: TtsRequest) -> Result<SpeechAudio, VoiceError> {
+        let text = request.text.trim();
+        if text.is_empty() {
+            return Err(VoiceError::Other("there is no text".into()));
+        }
+        if text.chars().count() > MAX_SPEECH_CHARS {
+            return Err(VoiceError::TooLong(format!("{} characters is over the {MAX_SPEECH_CHARS} limit", text.chars().count())));
+        }
+        // A voice asked for by a caller is never an argument: it must be the one set (and installed), else it is refused.
+        let asked = request.voice.trim();
+        if !asked.is_empty() && asked != self.voice {
+            return Err(VoiceError::Other(format!("only the voice set in Settings -> Voice is installed for Piper here ({})", self.voice)));
+        }
+        let work = self.run.work()?;
+        let input = work.put("in.txt", text.as_bytes()).map_err(|e| VoiceError::Other(format!("the text could not be written ({e})")))?;
+        let out = work.path.join("out.wav");
+        self.run.go(self.args(&out, &input), &work, PIPER_TIMEOUT).await?;
+        let bytes = read_plain_file(&out, MAX_AUDIO_ANSWER)?;
+        let (pcm, rate) = wav::to_pcm16(&bytes).ok_or_else(|| VoiceError::Other("Piper's answer is not a 16-bit mono WAV".into()))?;
+        Ok(SpeechAudio { bytes: pcm, format: AudioFormat::Pcm, rate })
+    }
+}
+
+/// A regular file the program wrote, opened without following a link, at most `cap` bytes.
+fn read_plain_file(path: &std::path::Path, cap: usize) -> Result<Vec<u8>, VoiceError> {
+    use std::io::Read;
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW).open(path).map_err(|_| VoiceError::Other("the program wrote no audio".into()))?;
+    let meta = f.metadata().map_err(|e| VoiceError::Other(e.to_string()))?;
+    if !meta.is_file() {
+        return Err(VoiceError::Other("the program's answer is not a plain file".into()));
+    }
+    if meta.len() > cap as u64 {
+        return Err(VoiceError::Other("the answer is too large".into()));
+    }
+    let mut bytes = Vec::new();
+    f.take(cap as u64 + 1).read_to_end(&mut bytes).map_err(|e| VoiceError::Other(e.to_string()))?;
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runner() -> LocalRun {
+        LocalRun { program: "/opt/w/bin/whisper-cli".into(), read_only: vec!["/opt/w".into()], work_root: "/d/speech/run".into(), sandbox: Arc::new(Cached::new()) }
+    }
+
+    #[test]
+    fn the_argument_lists_are_fixed_and_carry_no_caller_text() {
+        let w = LocalWhisper { run: runner(), model: "/d/speech/whisper/ggml-base.bin".into() };
+        assert_eq!(w.args("sl", std::path::Path::new("/d/run/in.wav")), ["-m", "/d/speech/whisper/ggml-base.bin", "-l", "sl", "-f", "/d/run/in.wav", "-np", "-nt", "-ng"]);
+        for (hint, lang) in [(Some("Slovenian"), "sl"), (Some("en-US"), "en"), (Some("de"), "auto"), (Some("; rm -rf /"), "auto"), (None, "auto")] {
+            assert_eq!(whisper_language(hint), lang, "{hint:?}");
+        }
+        let p = LocalPiper { run: runner(), voice: "sl_SI-artur-medium".into(), voice_dir: "/d/speech/piper/sl_SI-artur-medium".into() };
+        let a = p.args(std::path::Path::new("/d/run/out.wav"), std::path::Path::new("/d/run/in.txt"));
+        assert_eq!(a, ["-m", "piper_tts", "-m", "sl_SI-artur-medium", "--data-dir", "/d/speech/piper/sl_SI-artur-medium", "-f", "/d/run/out.wav", "--input-file", "/d/run/in.txt"]);
+    }
+
+    #[test]
+    fn whisper_takes_four_types_and_a_wav_goes_to_16_khz() {
+        assert_eq!(whisper_ending("audio/ogg; codecs=opus"), Some("ogg"));
+        assert_eq!(whisper_ending("audio/wav"), Some("wav"));
+        assert_eq!(whisper_ending("audio/webm"), None);
+        assert_eq!(whisper_ending("audio/mp4"), None);
+        let pcm48: Vec<u8> = (0..4800i16).flat_map(|i| (i % 100).to_le_bytes()).collect();
+        let (pcm, rate) = wav::to_pcm16(&to_16k(&wav::from_pcm16(&pcm48, 48_000))).unwrap();
+        assert_eq!((rate, pcm.len() / 2), (16_000, 1600));
+        let ogg = b"OggS-not-a-wav".to_vec();
+        assert_eq!(to_16k(&ogg), ogg, "anything else goes as it is");
+        let w16 = wav::from_pcm16(&pcm48, 16_000);
+        assert_eq!(to_16k(&w16), w16);
+    }
+
+    #[tokio::test]
+    async fn a_type_whisper_does_not_take_and_text_over_the_cap_are_refused_before_any_run() {
+        let w = LocalWhisper { run: runner(), model: "/nonexistent".into() };
+        let e = w.transcribe(SttRequest { audio: vec![1, 2], mime: "audio/webm".into(), language: None, model: "base".into(), seconds: None }).await.unwrap_err();
+        assert!(e.plain("x").contains("takes WAV, Ogg, MP3 or FLAC"), "{e:?}");
+        let p = LocalPiper { run: runner(), voice: "sl_SI-artur-medium".into(), voice_dir: "/nonexistent".into() };
+        let long = TtsRequest { text: "a".repeat(MAX_SPEECH_CHARS + 1), model: "piper".into(), voice: String::new(), format: AudioFormat::Pcm };
+        assert!(matches!(p.speak(long).await.unwrap_err(), VoiceError::TooLong(_)));
+        let other = TtsRequest { text: "hello".into(), model: "piper".into(), voice: "../../etc/passwd".into(), format: AudioFormat::Mp3 };
+        assert!(p.speak(other).await.unwrap_err().plain("x").contains("only the voice set"));
+        assert!(!std::path::Path::new("/d/speech/run").exists(), "nothing was made");
+    }
+}

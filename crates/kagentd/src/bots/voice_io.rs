@@ -84,9 +84,13 @@ impl VoiceIo for DaemonVoice {
 
     async fn say(&self, text: &str) -> Result<VoiceFile, String> {
         // Ogg with Opus first; a server that cannot make it is asked for MP3, which `sendVoice` takes too.
+        // A provider that makes WAV only (Piper on this machine, local-speech.md section 6) answers PCM: no voice note is made of it.
+        const WAV_ONLY: &str = "the text-to-speech provider makes WAV only, and a voice note needs Ogg or MP3";
         match self.speech.speak(text, AudioFormat::Opus).await {
+            Ok(a) if a.format == AudioFormat::Pcm => Err(WAV_ONLY.into()),
             Ok(a) => Ok(VoiceFile { bytes: a.bytes, mime: "audio/ogg" }),
             Err(opus) => match self.speech.speak(text, AudioFormat::Mp3).await {
+                Ok(a) if a.format == AudioFormat::Pcm => Err(WAV_ONLY.into()),
                 Ok(a) => Ok(VoiceFile { bytes: a.bytes, mime: "audio/mpeg" }),
                 Err(_) => Err(opus.plain()),
             },

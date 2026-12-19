@@ -6,15 +6,19 @@ use async_trait::async_trait;
 
 use super::deepgram::DeepgramSpeech;
 use super::elevenlabs::ElevenLabsSpeech;
+use super::local::{LocalPiper, LocalWhisper};
 use super::openai::OpenAiSpeech;
 use super::{SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, TtsRequest, VoiceError};
 
-/// One of the three adapters, made from a catalog entry's `api`, a base address and a key.
+/// One of the three adapters, made from a catalog entry's `api`, a base address and a key; or one of the two local engines KAgent runs
+/// (local-speech.md section 7), made by the daemon from what is installed.
 #[derive(Debug, Clone)]
 pub enum Adapter {
     OpenAi(OpenAiSpeech),
     Deepgram(DeepgramSpeech),
     ElevenLabs(ElevenLabsSpeech),
+    Whisper(LocalWhisper),
+    Piper(LocalPiper),
 }
 
 impl Adapter {
@@ -36,6 +40,8 @@ impl SpeechToText for Adapter {
             Self::OpenAi(a) => a.transcribe(request).await,
             Self::Deepgram(a) => a.transcribe(request).await,
             Self::ElevenLabs(a) => a.transcribe(request).await,
+            Self::Whisper(a) => a.transcribe(request).await,
+            Self::Piper(_) => Err(VoiceError::Other("Piper does text to speech only".into())),
         }
     }
 }
@@ -47,6 +53,8 @@ impl TextToSpeech for Adapter {
             Self::OpenAi(a) => a.speak(request).await,
             Self::Deepgram(a) => a.speak(request).await,
             Self::ElevenLabs(a) => a.speak(request).await,
+            Self::Piper(a) => a.speak(request).await,
+            Self::Whisper(_) => Err(VoiceError::Other("whisper.cpp does speech to text only".into())),
         }
     }
 }

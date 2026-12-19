@@ -4,6 +4,7 @@
 
 pub mod http;
 pub mod keys;
+pub mod local;
 #[cfg(test)]
 mod fake;
 #[cfg(test)]
@@ -20,6 +21,7 @@ use kagent_providers::usage::UsageSink;
 use kagent_providers::voice::catalog::{self, Entry};
 use kagent_providers::voice::adapter::Adapter;
 use kagent_providers::voice::elevenlabs;
+use kagent_providers::voice::local::{LocalPiper, LocalRun, LocalWhisper};
 use kagent_providers::voice::openai::check_base;
 use kagent_providers::voice::{AudioFormat, Kind, SpeechAudio, SpeechToText, SttRequest, TextToSpeech, Transcript, TtsRequest, VoiceError};
 
@@ -83,6 +85,8 @@ pub struct Speech {
     keys: keys::Keys,
     http: reqwest::Client,
     usage: Arc<UsageHub>,
+    /// The local engines (local-speech.md): attached at start; without them the two entries are "not installed".
+    local: std::sync::OnceLock<Arc<local::LocalSpeech>>,
     /// The base address of a hosted entry replaced, in tests only: the fake server stands in for Deepgram or ElevenLabs.
     #[cfg(test)]
     bases: std::sync::Mutex<std::collections::HashMap<String, String>>,
@@ -97,6 +101,7 @@ impl Speech {
             keys: keys::Keys::new(config_dir),
             http,
             usage,
+            local: std::sync::OnceLock::new(),
             #[cfg(test)]
             bases: Default::default(),
         })
@@ -120,6 +125,15 @@ impl Speech {
         elevenlabs::host(region).map(String::from).ok_or_else(|| SpeechError::NotSet(format!("The ElevenLabs region '{region}' is not one of the documented hosts: pick one in Settings -> Voice (Speech).")))
     }
 
+    /// Attach the local engines (once, at start).
+    pub fn set_local(&self, local: Arc<local::LocalSpeech>) {
+        let _ = self.local.set(local);
+    }
+
+    pub fn local(&self) -> Option<&Arc<local::LocalSpeech>> {
+        self.local.get()
+    }
+
     pub async fn load_keys(&self) {
         self.keys.load().await;
     }
@@ -140,6 +154,9 @@ impl Speech {
             return Err(not_set());
         }
         let entry = catalog::find(&id).filter(|e| e.does(kind)).ok_or_else(not_set)?;
+        if entry.is_engine() {
+            return self.pick_local(entry, kind, model, voice);
+        }
         let base = match &entry.base {
             Some(base) => self.hosted_base(&entry, base, &v.elevenlabs_region)?,
             None if url.trim().is_empty() => return Err(SpeechError::NotSet(format!("{} needs its address: type it in Settings -> Voice (Speech).", entry.name))),
@@ -156,6 +173,27 @@ impl Speech {
         }
         let adapter = Adapter::new(&entry.api, self.http.clone(), &base, &key);
         Ok(Picked { entry, model, voice, adapter, key })
+    }
+
+    /// A local engine (local-speech.md section 7): the model or voice of the fixed list, installed, with its program.
+    fn pick_local(&self, entry: Entry, kind: Kind, model: String, voice: String) -> Result<Picked, SpeechError> {
+        let choice = match kind {
+            Kind::Stt => if model.trim().is_empty() { entry.stt_models.first().cloned().unwrap_or_default() } else { model.trim().to_string() },
+            Kind::Tts => if voice.trim().is_empty() { entry.voices.first().cloned().unwrap_or_default() } else { voice.trim().to_string() },
+        };
+        let local = self.local.get().ok_or_else(|| SpeechError::NotSet(local::not_installed(&entry.name)))?;
+        let ready = local.ready(&entry.id, &choice).map_err(SpeechError::NotSet)?;
+        let what = local.catalog.engine(&ready.engine).map(|e| e.program.clone()).unwrap_or_default();
+        let program = local::program::check(&ready.program.display().to_string(), &what, &local.forbidden()).map_err(|why| SpeechError::NotSet(format!("The program of {}: {why}. Fix it in Settings -> Voice (Speech).", entry.name)))?;
+        let mut read_only = program.binds;
+        read_only.push(ready.dir.clone());
+        let run = LocalRun { program: program.path, read_only, work_root: local.store.root.join("run"), sandbox: local.sandbox.clone() };
+        let (model, voice, adapter) = if entry.api == "whisper" {
+            (choice, String::new(), Adapter::Whisper(LocalWhisper { run, model: ready.model }))
+        } else {
+            ("piper".to_string(), choice.clone(), Adapter::Piper(LocalPiper { run, voice: choice, voice_dir: ready.dir }))
+        };
+        Ok(Picked { entry, model, voice, adapter, key: String::new() })
     }
 
     /// Whether `kind` can be asked for now: what is missing, or empty.
