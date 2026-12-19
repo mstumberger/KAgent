@@ -6,18 +6,19 @@ import type { Draft, ToContent, ToWorker } from "../shared/types.ts";
 import { startPicker } from "./picker.ts";
 import { collect } from "./selection.ts";
 import { showToast } from "./toast.ts";
+import { ext } from "../shared/ext.ts";
 
 const MARK = Symbol.for("kagent.content");
 const g = globalThis as unknown as Record<symbol, boolean>;
 
 function tell(m: ToWorker): void {
-  void chrome.runtime.sendMessage(m);
+  void ext.runtime.sendMessage(m);
 }
 
+// The mark is set only once the listener is registered, so a start that failed is tried again by the next injection.
 if (!g[MARK]) {
-  g[MARK] = true;
-  chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (sender.id !== chrome.runtime.id) return;
+  ext.runtime.onMessage.addListener((message, sender, respond) => {
+    if (sender.id !== ext.runtime.id) return;
     const m = message as ToContent;
     if (m.type === "collect") {
       void collect(m.ctx).then((d: Draft) => respond(d));
@@ -34,4 +35,5 @@ if (!g[MARK]) {
     }
     return;
   });
+  g[MARK] = true;
 }

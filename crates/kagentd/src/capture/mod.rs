@@ -18,6 +18,8 @@ pub(crate) mod tests;
 #[cfg(test)]
 mod tests_actions;
 #[cfg(test)]
+mod tests_firefox;
+#[cfg(test)]
 mod tests_turn;
 #[cfg(test)]
 mod tests_walk;

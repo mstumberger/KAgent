@@ -1,6 +1,8 @@
 // The context menus (docs/specs/extension.md section 8.4): two entries for each of a selection, a link, an image and the page, and one
 // to pick a part of the page.
 
+import { ext } from "../shared/ext.ts";
+
 export const IDS = {
   sendSelection: "send-selection",
   quickSelection: "quick-selection",
@@ -14,8 +16,8 @@ export const IDS = {
 } as const;
 
 export function make(): void {
-  void chrome.contextMenus.removeAll().then(() => {
-    const entry = (id: string, title: string, context: chrome.contextMenus.Context): void => chrome.contextMenus.create({ id, title, contexts: [context] });
+  void ext.contextMenus.removeAll().then(() => {
+    const entry = (id: string, title: string, context: chrome.contextMenus.Context): void => ext.contextMenus.create({ id, title, contexts: [context] });
     entry(IDS.sendSelection, "Send to KAgent", "selection");
     entry(IDS.quickSelection, "Quick ticket", "selection");
     entry(IDS.sendLink, "Send link to KAgent", "link");

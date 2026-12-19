@@ -73,7 +73,7 @@ async def checks(env, results, theme):
     await page.until("[...document.querySelectorAll('.ui-card h3')].some(h => h.textContent === 'Pair an extension')", "the card")
     await page.until("document.body.innerText.includes('No extension is paired.')", "the empty list")
     text = await page.js("document.body.innerText")
-    results[f"{t}: the card explains what the key can do and shows the extension's id; nothing is paired yet"] = "three things only" in text and EXT_ID in text and "No extension is paired." in text
+    results[f"{t}: the card names the three browsers, explains what the key can do, says when Firefox pairs again and shows the extension's id; nothing is paired yet"] = "three things only" in text and "Brave, Chrome or Firefox" in text and "Firefox: pair again after a new profile or a reinstall." in text and EXT_ID in text and "No extension is paired." in text
     await shot(page, f"empty-{theme}")
 
     await page.js(f"{button('Show a code')}.click()")

@@ -90,7 +90,7 @@ export function PairCard() {
 
   const keys = status?.keys ?? [];
   return (
-    <GroupCard title="Pair an extension" description="The KAgent extension for Brave or Chrome sends what you select on a page to KAgent: as a ticket, a conversation or a memory to review. It gets a key that can do three things only: send a capture, list the project names, and read the state of what it sent.">
+    <GroupCard title="Pair an extension" description="The KAgent extension for Brave, Chrome or Firefox sends what you select on a page to KAgent: as a ticket, a conversation or a memory to review. It gets a key that can do three things only: send a capture, list the project names, and read the state of what it sent.">
       <Row label="Allow the extension" hint="Off: pairing and every capture are refused. The agent cannot change this switch.">
         <Toggle title="Allow the extension" checked={enabled} disabled={!settings} onChange={(checked) => void save("extension", { enabled: checked })} />
       </Row>
@@ -110,6 +110,7 @@ export function PairCard() {
         </button>
         {status && <span className="hint">Extension id {status.extensionId}</span>}
       </div>
+      <p className="hint">Firefox: pair again after a new profile or a reinstall.</p>
       {keys.length === 0 ? (
         <p className="hint">No extension is paired.</p>
       ) : (
