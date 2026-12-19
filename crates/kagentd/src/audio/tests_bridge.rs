@@ -42,7 +42,7 @@ fn rig_with(src: Box<dyn super::Source>, sink: Box<dyn Sink>, mic: mpsc::Unbound
     let locked = Arc::new(AtomicBool::new(false));
     let l = locked.clone();
     let ctl = Control::default();
-    let opts = Opts { half_duplex, locked: Arc::new(move || { let l = l.clone(); Box::pin(async move { l.load(Ordering::SeqCst) }) }), lock_every: Duration::from_millis(20) };
+    let opts = Opts { half_duplex, locked: Arc::new(move || { let l = l.clone(); Box::pin(async move { Some(l.load(Ordering::SeqCst)) }) }), lock_every: Duration::from_millis(20) };
     let b = bridge::start(src, sink, out_rx, Arc::new(move |v| p.lock().unwrap().push(v)), ctl.clone(), opts);
     Rig { b, mic, out, log, ctl, locked, published }
 }
@@ -239,4 +239,42 @@ async fn no_program_is_left_after_a_stop_or_after_the_end_of_the_engine() {
         assert!(!alive(&rec) && !alive(&play), "{how}: a program is left");
         assert!(t.elapsed() < Duration::from_secs(1), "{how}: took {:?}", t.elapsed());
     }
+}
+
+#[tokio::test]
+async fn a_lock_state_that_cannot_be_read_ends_the_session_and_says_so() {
+    let (io, mic, log) = FakeIo::new();
+    let (src, sink) = io.open(&Targets::default()).await.unwrap();
+    let (out, out_rx) = mpsc::unbounded_channel();
+    let published = Arc::new(Mutex::new(Vec::new()));
+    let p = published.clone();
+    let opts = Opts { half_duplex: false, locked: Arc::new(|| Box::pin(async { None })), lock_every: Duration::from_millis(20) };
+    let mut b = bridge::start(src, sink, out_rx, Arc::new(move |v| p.lock().unwrap().push(v)), Control::default(), opts);
+    loop {
+        match tokio::time::timeout(Duration::from_secs(2), b.peer.next()).await.expect("ended") {
+            Some(PeerMsg::Stop) => break,
+            Some(_) => {}
+            None => panic!("no stop"),
+        }
+    }
+    (&mut b.task).await.unwrap();
+    assert!(published.lock().unwrap().iter().any(|v| v["detail"].as_str().is_some_and(|d| d.contains("lock state cannot be read"))));
+    assert!(log.closed.load(Ordering::SeqCst));
+    drop((mic, out));
+}
+
+/// A lock read that hangs never holds back a stop.
+#[tokio::test]
+async fn a_hanging_lock_read_does_not_hold_back_a_stop() {
+    let (io, _mic, log) = FakeIo::new();
+    let (src, sink) = io.open(&Targets::default()).await.unwrap();
+    let (_out, out_rx) = mpsc::unbounded_channel();
+    let ctl = Control::default();
+    let opts = Opts { half_duplex: false, locked: Arc::new(|| Box::pin(std::future::pending())), lock_every: Duration::from_millis(20) };
+    let mut b = bridge::start(src, sink, out_rx, Arc::new(|_| {}), ctl.clone(), opts);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let t = std::time::Instant::now();
+    ctl.cancel.cancel();
+    tokio::time::timeout(Duration::from_secs(1), &mut b.task).await.expect("the stop is not held back").unwrap();
+    assert!(t.elapsed() < Duration::from_secs(1) && log.closed.load(Ordering::SeqCst));
 }

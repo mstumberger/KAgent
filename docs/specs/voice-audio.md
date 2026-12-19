@@ -67,7 +67,12 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
    "KAgent is listening" with the action Stop is shown at the start.
 5. **Hard stop**, each ends the capture child within 1 s: the tray's Stop listening; `POST /api/voice/stop`; `POST /api/stop-all` and the
    tray's Stop all; the stop phrases; the session task's drop; the daemon's shutdown; **the screen lock** (decision 3: the session ends, the
-   microphone closes; a start while locked is refused); a capture child that exits.
+   microphone closes; a start while locked is refused); a capture child that exits. **The lock check fails closed** (`audio/lock.rs`, not
+   `screen::live::is_locked`, which fails open for the other readers): the user's own session (`XDG_SESSION_ID`, else the `Display` session
+   of the user, as `listen_start/login.rs`), 2 s at most, the program killed when dropped. A state that cannot be read (no `loginctl`, a
+   non-zero exit, an odd answer, no answer in time) counts as LOCKED: a start is refused with "The lock state cannot be read, so the
+   microphone stays off." (checked at the start and once more right before the recorder opens), and a running session ends with
+   "the lock state cannot be read: the microphone is closed". The first read of a session is at once; a read in progress never holds back a stop.
 6. **Nothing to disk.** PCM lives in memory. No frame, no transcript beyond today's lines is logged. The capture argument list has no path
    (a test checks it). Unchanged: local whisper's per-request work file (`local-speech.md`).
 7. **The consent rules stay**: spoken confirmation, noise rule, repeat guard and the lock gate of `voice.md` section 15.3 run unchanged,

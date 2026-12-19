@@ -36,6 +36,8 @@ pub enum StartError {
     NotDaemon,
     Busy,
     Locked,
+    /// The lock state cannot be read: the microphone stays off (it fails closed).
+    LockUnknown,
     /// The programs are missing, or refused by a debug build.
     Programs(String),
 }
@@ -46,6 +48,7 @@ impl StartError {
             StartError::NotDaemon => "Voice audio is set to the window (Settings -> Voice -> Audio): the page records the microphone.".into(),
             StartError::Busy => "A voice session is already open.".into(),
             StartError::Locked => "The screen is locked: the microphone stays off.".into(),
+            StartError::LockUnknown => "The lock state cannot be read, so the microphone stays off.".into(),
             StartError::Programs(p) => p.clone(),
         }
     }
@@ -138,6 +141,15 @@ impl Daemon {
     }
 }
 
+/// Only a screen that is read as unlocked lets the microphone open.
+async fn check_unlocked() -> Result<(), StartError> {
+    match super::lock::audio_locked().await {
+        Some(false) => Ok(()),
+        Some(true) => Err(StartError::Locked),
+        None => Err(StartError::LockUnknown),
+    }
+}
+
 /// Open the microphone for a voice session of the daemon. Only the owner's gesture can: see `OwnerStart`.
 pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<String>) -> Result<Started, StartError> {
     let cfg = st.settings.read().unwrap().voice_config();
@@ -147,13 +159,18 @@ pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<Strin
     if st.voice_audio.running() || !st.live_sessions.lock().unwrap().is_empty() {
         return Err(StartError::Busy);
     }
-    if crate::screen::live::is_locked().await {
-        return Err(StartError::Locked);
-    }
+    check_unlocked().await?;
     let programs = pw::locate().map_err(StartError::Programs)?;
     // The module, if it can be had: the capture and the playback then go through its nodes.
     let (aec, echo) = aec::begin(programs.pactl.as_deref(), cfg.echo_cancel, &cfg.mic_device, &cfg.speaker_device).await;
     let targets = if aec.is_some() { Targets { mic: kagent_core::platform::audio::AEC_SOURCE.into(), speaker: kagent_core::platform::audio::AEC_SINK.into() } } else { Targets { mic: cfg.mic_device.clone(), speaker: cfg.speaker_device.clone() } };
+    // Once more right before the microphone opens: the module took a moment.
+    if let Err(e) = check_unlocked().await {
+        if let Some(a) = aec {
+            a.unload().await;
+        }
+        return Err(e);
+    }
     let (source, sink) = PwIo { programs }.open(&targets).await.map_err(StartError::Programs)?;
     let id = match session {
         Some(s) => s,
@@ -174,7 +191,7 @@ pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<Strin
         let _ = events.send(AgentEvent::VoiceFrame { session_id: sid.clone(), frame });
     });
     let (out_tx, out_rx) = mpsc::unbounded_channel::<Value>();
-    let locked: bridge::Locked = Arc::new(|| Box::pin(crate::screen::live::is_locked()));
+    let locked: bridge::Locked = Arc::new(|| Box::pin(super::lock::audio_locked()));
     let b = bridge::start(source, sink, out_rx, publish.clone(), ctl.clone(), Opts { half_duplex: matches!(echo, Echo::HalfDuplex { .. }), locked, lock_every: bridge::LOCK_EVERY });
     if super::notice::should_show(st.notifier.desktop_on(), st.windows.running().await) {
         tokio::spawn(super::notice::listening(st.clone()));

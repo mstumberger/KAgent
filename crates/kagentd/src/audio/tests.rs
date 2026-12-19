@@ -363,3 +363,39 @@ async fn the_sweep_at_start_unloads_what_a_crash_left_and_only_that() {
     assert_eq!(super::aec::sweep(&d.path().join("pactl")).await, 1);
     assert_eq!(calls(d.path()), ["list short modules", "unload-module 19"]);
 }
+
+/// A fake `loginctl`: `mode` is what `show-session` does.
+fn fake_loginctl(d: &Path, show_session: &str) {
+    write_program(d.join("loginctl"), format!("#!/bin/sh\ncase \"$1\" in\n  show-user) echo c7 ;;\n  show-session) {show_session} ;;\nesac\n"));
+}
+
+#[tokio::test]
+async fn the_lock_state_is_read_from_loginctl_and_fails_closed() {
+    use super::lock::read;
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("loginctl");
+    for (body, want) in [("echo yes", Some(true)), ("echo no", Some(false)), ("exit 1", None), ("echo", None), ("echo maybe", None)] {
+        fake_loginctl(d.path(), body);
+        assert_eq!(read(&p, Some("c3")).await, want, "{body}");
+        assert_eq!(read(&p, None).await, want, "{body}: with no session in the environment the user's Display session is asked");
+    }
+    assert_eq!(read(&d.path().join("missing"), Some("c3")).await, None, "no loginctl");
+    fake_loginctl(d.path(), "echo no");
+    assert_eq!(read(&p, Some("bad id; rm")).await, Some(false), "a bad id in the environment is not used: the Display session is");
+}
+
+#[tokio::test]
+async fn a_loginctl_that_hangs_is_none_within_two_seconds_and_is_killed() {
+    use super::lock::read;
+    let d = tempfile::tempdir().unwrap();
+    fake_loginctl(d.path(), "echo $$ > \"$(dirname \"$0\")/pid\"; exec sleep 60");
+    let t = std::time::Instant::now();
+    assert_eq!(read(&d.path().join("loginctl"), Some("c3")).await, None);
+    assert!(t.elapsed() < Duration::from_secs(4));
+    let pid = read_pid(d.path());
+    assert!(gone(pid), "the hanging loginctl was killed");
+}
+
+fn read_pid(d: &Path) -> u32 {
+    read(d.join("pid")).trim().parse().unwrap()
+}

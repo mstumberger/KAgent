@@ -22,8 +22,8 @@ use super::{Sink, Source};
 use crate::live::peer::{Peer, PeerMsg};
 use crate::live::protocol::decode_pcm16;
 
-/// Whether the screen is locked now.
-pub type Locked = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
+/// Whether the screen is locked now: `None` when that cannot be told, which counts as locked.
+pub type Locked = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<bool>> + Send>> + Send + Sync>;
 /// Where the frames the page shows go (the event bus).
 pub type Publish = Arc<dyn Fn(Value) + Send + Sync>;
 
@@ -83,8 +83,9 @@ fn status_error(detail: &str) -> Value {
 }
 
 async fn run(mut p: Parts) {
+    // The first read is at once. A read in progress is one arm of the select, so it never holds back a stop.
     let mut lock_tick = tokio::time::interval(p.opts.lock_every);
-    lock_tick.tick().await;
+    let mut check: Option<Pin<Box<dyn Future<Output = Option<bool>> + Send>>> = None;
     // How the session ends, as the message the engine gets last.
     let end = loop {
         tokio::select! {
@@ -115,9 +116,13 @@ async fn run(mut p: Parts) {
                 (p.publish)(status_error(&why));
                 break PeerMsg::Closed;
             }
-            _ = lock_tick.tick() => {
-                if (p.opts.locked)().await {
-                    (p.publish)(status_error("the screen is locked: the microphone is closed"));
+            _ = lock_tick.tick(), if check.is_none() => {
+                check = Some((p.opts.locked)());
+            }
+            state = async { check.as_mut().expect("guarded").await }, if check.is_some() => {
+                check = None;
+                if state != Some(false) {
+                    (p.publish)(status_error(if state.is_none() { "the lock state cannot be read: the microphone is closed" } else { "the screen is locked: the microphone is closed" }));
                     break PeerMsg::Stop;
                 }
             }
