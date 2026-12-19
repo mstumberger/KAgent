@@ -81,9 +81,7 @@ async fn no_sandbox_refuses_a_workers_shell_and_the_run_records_it_once() {
     let (w, _) = setup(None).await;
     let fake = tempfile::tempdir().unwrap();
     let bwrap = fake.path().join("bwrap");
-    std::fs::write(&bwrap, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&bwrap, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&bwrap, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n");
     w.engine.set_check_runner(Arc::new(SandboxRunner::new(Some(fake.path().as_os_str().to_owned()))));
     let run = one_run(&w, vec![Step::Say(tool("shell", json!({"command": "cargo test"}))), Step::Say(tool("shell", json!({"command": "ls"}))), say(REPORT)]).await;
     let ran = w.spans.lock().unwrap().entries.iter().filter(|(n, _, _)| *n == "shell").count();

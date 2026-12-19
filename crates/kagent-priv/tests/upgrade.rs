@@ -379,8 +379,7 @@ fn a_child_gets_the_fixed_environment_and_nothing_else() {
     // A fake program records its argv: exactly what the helper gave.
     let dir = scratch("argv");
     let fake = dir.join("apt-get");
-    std::fs::write(&fake, "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\"; done\n").unwrap();
-    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&fake, "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\"; done\n");
     let mut w = Collect(Vec::new(), None);
     let mut a = vec![fake.display().to_string()];
     a.extend(argv(&["-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "upgrade"]));

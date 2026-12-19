@@ -1,6 +1,5 @@
 //! Models, virtual machines and old large files (docs/specs/health.md section 7.2, 7.3, 7.6), on temporary homes and fake programs.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
@@ -24,8 +23,7 @@ fn fake_ollama(w: &World, body: &str) -> std::sync::Arc<dyn crate::health::colle
     let bin = w.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let p = bin.join("ollama");
-    std::fs::write(&p, format!("#!/bin/sh\nprintf '%s\\n' \"ollama $*\" >> '{}'\n{body}\n", w.root.join("calls.log").display())).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::write_program(&p, format!("#!/bin/sh\nprintf '%s\\n' \"ollama $*\" >> '{}'\n{body}\n", w.root.join("calls.log").display()));
     std::sync::Arc::new(crate::health::collect::ExecRunner::new(&w.ctx).search_path(vec![bin]))
 }
 

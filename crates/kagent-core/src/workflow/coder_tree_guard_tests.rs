@@ -2,7 +2,6 @@
 //! repositories made by the tests: a worktree folder that leaves the project through a symlink, a filter program of the repository,
 //! the project's hooks and signing, and the `info/exclude` line.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::*;
@@ -16,8 +15,7 @@ fn tags(list: &[&str]) -> impl FnMut() -> String {
 /// A program of the repository that leaves `mark` behind if it ever runs.
 fn marker(dir: &Path, name: &str, mark: &Path) -> String {
     let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\ntouch '{}'\ncat\n", mark.display())).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::write_program(&path, format!("#!/bin/sh\ntouch '{}'\ncat\n", mark.display()));
     path.display().to_string()
 }
 

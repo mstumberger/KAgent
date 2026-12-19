@@ -57,9 +57,7 @@ async fn the_ticket_reaches_the_host_on_standard_input_only() {
     std::fs::create_dir_all(&out).unwrap();
     let host = d.path().join(BINARY);
     let o = out.display();
-    std::fs::write(&host, format!("#!/bin/sh\ncat /proc/$$/cmdline > {o}/cmdline\ncat /proc/$$/environ > {o}/environ\nhead -n 1 > {o}/stdin.part && mv {o}/stdin.part {o}/stdin\n")).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&host, format!("#!/bin/sh\ncat /proc/$$/cmdline > {o}/cmdline\ncat /proc/$$/environ > {o}/environ\nhead -n 1 > {o}/stdin.part && mv {o}/stdin.part {o}/stdin\n"));
     let w = AppWindows::new(d.path(), 7878);
     w.launch_tauri(&host, Mode::Compact, "compact&resume", "", false, None).await.unwrap();
     let mut first = String::new();
@@ -107,9 +105,7 @@ async fn a_running_host_is_told_the_mode_shown_when_ready_and_quit_on_close() {
     let d = tempfile::tempdir().unwrap();
     let lines = d.path().join("lines");
     let host = d.path().join(BINARY);
-    std::fs::write(&host, format!("#!/bin/sh\ncat > {}\n", lines.display())).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&host, format!("#!/bin/sh\ncat > {}\n", lines.display()));
     let w = std::sync::Arc::new(AppWindows::new(d.path(), 7878));
     assert!(!w.tauri_running(), "no host yet: the browser's path");
     w.launch_tauri(&host, Mode::Compact, "compact", "", false, None).await.unwrap();
@@ -154,7 +150,7 @@ fn the_profile_folder_is_private_to_the_owner_new_or_old() {
     let p = profile(d.path());
     ensure_profile(&p).unwrap();
     assert_eq!(mode(&p), 0o700, "a new profile folder");
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
     ensure_profile(&p).unwrap();
     assert_eq!(mode(&p), 0o700, "an old one made with the default mode is tightened");
 }
@@ -163,7 +159,6 @@ fn the_profile_folder_is_private_to_the_owner_new_or_old() {
 /// daemon keeps the place of its mode and nothing else; a killed host is let go and a new one can be started.
 #[tokio::test]
 async fn the_hosts_places_are_kept_its_junk_is_ignored_and_a_killed_host_is_replaced() {
-    use std::os::unix::fs::PermissionsExt;
     let d = tempfile::tempdir().unwrap();
     let host = d.path().join(BINARY);
     let script = concat!(
@@ -176,8 +171,7 @@ async fn the_hosts_places_are_kept_its_junk_is_ignored_and_a_killed_host_is_repl
         "echo '{\"ev\":\"place\",\"mode\":\"compact\",\"x\":9,\"y\":10,\"w\":345,\"h\":465,\"maximized\":false}'\n",
         "cat > /dev/null\n"
     );
-    std::fs::write(&host, script).unwrap();
-    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&host, script);
     let w = std::sync::Arc::new(AppWindows::new(d.path(), 7878));
     w.watch_host();
     *w.mode.lock().unwrap() = Mode::Compact;
@@ -212,11 +206,9 @@ async fn the_hosts_places_are_kept_its_junk_is_ignored_and_a_killed_host_is_repl
 
 #[tokio::test]
 async fn the_close_of_the_window_manager_is_a_hide_in_the_daemon() {
-    use std::os::unix::fs::PermissionsExt;
     let d = tempfile::tempdir().unwrap();
     let host = d.path().join(BINARY);
-    std::fs::write(&host, "#!/bin/sh\nhead -n 1 > /dev/null\necho '{\"ev\":\"closeRequested\"}'\ncat > /dev/null\n").unwrap();
-    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&host, "#!/bin/sh\nhead -n 1 > /dev/null\necho '{\"ev\":\"closeRequested\"}'\ncat > /dev/null\n");
     let w = std::sync::Arc::new(AppWindows::new(d.path(), 7878));
     w.watch_host();
     *w.mode.lock().unwrap() = Mode::Full;

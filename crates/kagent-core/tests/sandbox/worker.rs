@@ -139,9 +139,7 @@ async fn no_sandbox_refuses_the_command() {
     // A `bwrap` that refuses as on a machine with user namespaces off; this test needs no real sandbox.
     let fake = tempfile::tempdir().unwrap();
     let bwrap = fake.path().join("bwrap");
-    std::fs::write(&bwrap, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&bwrap, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&bwrap, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n");
     let work = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(work.path()).unwrap();
     let told = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));

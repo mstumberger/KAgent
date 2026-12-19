@@ -62,7 +62,6 @@ mod tests {
     use super::*;
     use crate::tracker::evidence::sys::Sys;
     use crate::tracker::settings::TrackerSection;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn the_log_is_parsed_and_limited_to_the_day() {
@@ -89,8 +88,7 @@ mod tests {
             1_000_100
         );
         let p = bin.join("git");
-        std::fs::write(&p, script).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        kagent_core::testkit::write_program(&p, script);
         let cfg = TrackerSection { work_folders: vec![work.display().to_string()], ..Default::default() };
         let sys = Sys { home: dir.path().into(), path: Some(bin.into()), timeout: std::time::Duration::from_secs(5) };
         let ctx = Ctx { sys: &sys, cfg: &cfg, from: 1_000_000, to: 1_086_400 };

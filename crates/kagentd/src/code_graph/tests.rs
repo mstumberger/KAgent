@@ -65,9 +65,7 @@ fn rig_inner(with_uv: bool, extra: Vec<(String, String)>, limits: Limits, fake_c
     let bin = root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     if with_uv {
-        std::fs::copy(FAKE, bin.join("uv")).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(bin.join("uv"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        kagent_core::testkit::write_program(bin.join("uv"), std::fs::read(FAKE).unwrap());
     }
     // python3 for the fake's first line is found through the rest of the real PATH.
     let mut env = vec![("PATH".to_string(), format!("{}:/usr/local/bin:/usr/bin:/bin", bin.display())), ("HOME".to_string(), root.display().to_string())];

@@ -207,10 +207,8 @@ mod tests {
     }
 
     fn fake(dir: &std::path::Path, name: &str, body: &str) -> String {
-        use std::os::unix::fs::PermissionsExt;
         let p = dir.join(name);
-        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testkit::write_program(&p, format!("#!/bin/sh\n{body}\n"));
         p.display().to_string()
     }
 
