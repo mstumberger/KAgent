@@ -270,6 +270,8 @@ fn shown_page(what: &str) -> String {
     format!("the {page} page was opened in the UI{note}")
 }
 
+mod mic;
+
 pub struct UiTool {
     contract: ToolContract,
     hub: Arc<UiHub>,
@@ -302,7 +304,10 @@ impl Tool for UiTool {
     }
     fn assess(&self, input: &Value) -> CallAssessment {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
-        let a = CallAssessment::from_contract(&self.contract, format!("ui {action}"), format!("ui {action}"));
+        let mut a = CallAssessment::from_contract(&self.contract, format!("ui {action}"), format!("ui {action}"));
+        if action == "voice_start" {
+            mic::assess(&mut a);
+        }
         if matches!(action, "logs" | "state" | "snapshot") { a.as_read_only() } else { a }
     }
     async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -337,7 +342,8 @@ impl Tool for UiTool {
                 },
                 Err(e) => ToolOutput::error(e),
             },
-            "voice_start" | "voice_stop" | "reload" => sent(self.hub.command(action, json!({})), action.to_string()),
+            "voice_start" => mic::start(&self.hub),
+            "voice_stop" | "reload" => sent(self.hub.command(action, json!({})), action.to_string()),
             "theme" => {
                 let v = arg("value");
                 if !["dark", "light", "auto"].contains(&v.as_str()) {

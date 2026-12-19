@@ -130,6 +130,8 @@ impl Turn {
 pub(crate) struct ConductState {
     turns: Mutex<HashMap<String, Turn>>,
     source: Mutex<Option<SilentRoundsSource>>,
+    /// Where each session's running turn came from (`attended.rs`).
+    pub(super) places: super::attended::Places,
 }
 
 impl Agent {

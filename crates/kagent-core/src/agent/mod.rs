@@ -22,6 +22,7 @@ pub mod cache;
 mod calls;
 pub mod outside;
 pub mod children;
+mod attended;
 pub mod conduct;
 pub mod daemon_words;
 mod config;
@@ -373,6 +374,7 @@ impl Agent {
         // "Continue" after the request limit: the go-on note, stored by this turn at its first request (context.md section 5).
         let mut go_on = input.after_limit.then(limit::continue_note);
         // A new turn of the owner with a task file: the file first, then his message, read last (agent-loop.md I.2).
+        self.mark_place(session_id, input.via);
         let task_given = !input.resume && self.task_note_before(session_id, state, &input.text, input.via).await?;
         // A retry goes on from the stored history: the owner's message is already there.
         if !input.resume {

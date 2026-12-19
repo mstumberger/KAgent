@@ -13,8 +13,10 @@ pub fn shell_cwd(cwd: Option<&str>) -> Option<String> {
 }
 
 /// Mark `a` as asked in every mode with `why`: a card before any allow-list entry, rule or override, never read-only.
+/// By voice the question is KAgent's sentence from `why`, never the command as the model wrote it (`kagent_says`).
 pub fn ask_every_time(a: &mut crate::tool::CallAssessment, why: String) {
     a.full_asks = true;
+    a.kagent_says = true;
     a.read_only = false;
     a.needs_approval = true;
     a.ask_reason = Some(why);

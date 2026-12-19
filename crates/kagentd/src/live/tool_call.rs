@@ -283,7 +283,11 @@ async fn start_root_run(st: &Arc<AppState>, session: &str, call: &ToolCall, conf
 /// `on_screen`: its card is up while the question is said.
 fn spoken_as(tool: &str, args: &Value, a: &kagent_core::tool::CallAssessment, full: bool, on_screen: bool) -> kagent_core::tool::CallAssessment {
     let mut a = a.clone();
-    if full {
+    // An install or a whole-disk search (tools.md section 5): KAgent's own sentence from its card's reason, in every mode, never the
+    // command as the model wrote it (security review 1 of #309).
+    if a.full_asks && a.kagent_says {
+        a.summary = super::spoken::every_time(a.ask_reason.as_deref().unwrap_or(""));
+    } else if full {
         a.summary = super::spoken::spoken_summary(tool, args, &a.summary, a.unsayable, on_screen);
     }
     a

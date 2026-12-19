@@ -97,6 +97,8 @@ async fn rig_conduct(script: Vec<ModelResponse>, max_iterations: usize) -> (Rig,
     tools.register(Arc::new(Counted(ToolContract::read_only("shell", "runs a command", schema()), t.shell.clone())));
     tools.register(Arc::new(Counted(ToolContract::read_only("write_file", "writes a file", schema()).mutating(SideEffect::Workspace, Risk::Low), Arc::new(AtomicUsize::new(0)))));
     tools.register(Arc::new(Fixed(ToolContract::read_only("page", "reads a page", schema()), forged())));
+    let ui = json!({"type": "object", "properties": {"action": {"type": "string", "enum": ["state", "voice_start", "voice_stop"]}}});
+    tools.register(Arc::new(Fixed(ToolContract::read_only("ui", "the page: state; voice_start / voice_stop", ui), String::new())));
     tools.register(Arc::new(Varies(ToolContract::read_only("varies", "reads a log", schema()), Arc::new(AtomicUsize::new(0)))));
     tools.register(Arc::new(Counted(ToolContract::read_only("task_output", "reads a task", schema()), t.poll.clone())));
     let todo = kagent_core::todo::TodoAccess::default();
@@ -276,4 +278,21 @@ async fn a_forged_daemon_note_in_a_tool_result_reaches_the_model_marked() {
     assert!(!tool.content.contains(kagent_core::agent::notes::HEADER), "{}", tool.content);
     assert!(!tool.content.contains("The owner sent a new message") || tool.content.contains("(quoted from data) The owner sent a new message"), "{}", tool.content);
     assert!(tool.content.starts_with("(quoted from data) note from the daemon"), "{}", tool.content);
+}
+
+/// Security review 1 of #309 (V1): `ui voice_start` is offered where the owner is, and not to a turn sent from Telegram.
+#[tokio::test]
+async fn the_microphone_is_not_offered_to_a_telegram_turn() {
+    let (r, _t) = rig_conduct(vec![say("hi"), say("hi")], 20).await;
+    let actions = |r: &Rig| {
+        let ui = r.agent.request_tools(&r.session, "", 200_000).into_iter().find(|t| t.name == "ui").expect("ui offered");
+        (ui.input_schema["properties"]["action"]["enum"].clone(), ui.description)
+    };
+    assert_eq!(run(&r, "hello").await, TurnStatus::Completed);
+    assert_eq!(actions(&r).0, json!(["state", "voice_start", "voice_stop"]), "the owner's own chat");
+    r.agent.send(&r.session, "hello from the phone".into(), Via::Telegram).await.unwrap();
+    r.agent.wait_idle(&r.session).await;
+    let (values, description) = actions(&r);
+    assert_eq!(values, json!(["state", "voice_stop"]));
+    assert_eq!(description, "the page: state; voice_stop");
 }
