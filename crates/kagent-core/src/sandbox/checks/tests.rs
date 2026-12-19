@@ -86,7 +86,7 @@ async fn without_bwrap_or_with_a_broken_one_the_state_is_not_available() {
 }
 
 /// A check's or a worker's line inside the scope: the command after the scope's `--` is exactly the bwrap line, systemd's expansion off
-/// (training.md, the rule under Mechanisms).
+/// (training.md, the rule under Mechanisms); an older systemd-run, which does not expand with `--scope`, gets it as it is.
 #[test]
 fn inside_the_scope_the_check_reaches_bwrap_unexpanded() {
     let d = tempfile::tempdir().unwrap();
@@ -102,16 +102,10 @@ fn inside_the_scope_the_check_reaches_bwrap_unexpanded() {
         };
         assert_eq!(a[0], "systemd-run");
         let dash = a.iter().position(|x| x == "--").unwrap();
-        match super::super::sysrun::installed() {
-            super::super::sysrun::Expand::Flag => {
-                assert_eq!(a[dash - 1], "--expand-environment=no", "{a:?}");
-                assert_eq!(a[dash + 1..], inner[..], "the line inside is unchanged");
-            }
-            super::super::sysrun::Expand::Escape => {
-                let escaped: Vec<String> = inner.iter().map(|x| x.replace('$', "$$")).collect();
-                assert_eq!(a[dash + 1..], escaped[..], "every $ doubled for an old systemd-run");
-            }
+        if super::super::sysrun::installed() == super::super::sysrun::Expand::Flag {
+            assert_eq!(a[dash - 1], "--expand-environment=no", "{a:?}");
         }
+        assert_eq!(a[dash + 1..], inner[..], "the line inside is unchanged");
     }
     let st = State { scope: false, ..st };
     assert_eq!(outer_line(&st, &j, "u1").unwrap(), inner, "without the scope: the bwrap line as it is");

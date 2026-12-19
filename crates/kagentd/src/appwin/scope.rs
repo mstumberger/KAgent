@@ -21,7 +21,7 @@ pub fn in_own_scope(argv: Vec<String>, under_systemd: bool, systemd_run: Option<
 /// expansion of `$` is turned off (`kagent_core::sandbox::sysrun`).
 pub fn in_scope_named(argv: Vec<String>, under_systemd: bool, systemd_run: Option<&Path>, description: &str) -> Vec<String> {
     match systemd_run.filter(|_| under_systemd) {
-        Some(run) => scope_line(argv, run, description, sysrun::installed()),
+        Some(run) => scope_line(argv, run, description, sysrun::installed_at(&run.display().to_string())),
         None => argv,
     }
 }
@@ -46,7 +46,7 @@ mod tests {
         let argv = vec!["/usr/bin/brave".to_string(), "--app=http://127.0.0.1:7878/?app#token=secret".into()];
         let run = Path::new("/usr/bin/systemd-run");
         let a = in_own_scope(argv.clone(), true, Some(run));
-        assert_eq!(a, scope_line(argv.clone(), run, "KAgent window", sysrun::installed()), "the window goes through the one scope line");
+        assert_eq!(a, scope_line(argv.clone(), run, "KAgent window", sysrun::installed_at("/usr/bin/systemd-run")), "the window goes through the one scope line");
         let a = scope_line(argv.clone(), run, "KAgent window", Expand::Flag);
         assert_eq!(a[..8], ["/usr/bin/systemd-run", "--user", "--scope", "--collect", "--quiet", "--description=KAgent window", "--expand-environment=no", "--"]);
         assert_eq!(a[8..], argv[..], "the browser's own argv follows unchanged");
@@ -72,8 +72,8 @@ mod tests {
         let dash = a.iter().position(|x| x == "--").unwrap();
         assert_eq!(a[dash - 1], "--expand-environment=no", "the flag stands right before --");
         assert_eq!(a[dash + 1..], argv[..]);
-        let a = scope_line(argv, run, "KAgent coder", Expand::Escape);
+        let a = scope_line(argv.clone(), run, "KAgent coder", Expand::Verbatim);
         assert!(!a.iter().any(|x| x.starts_with("--expand-environment")), "an old systemd-run does not know the flag");
-        assert_eq!(a[a.len() - 1], "$${PATH}-$$$$-$$HOME-$$f-$$1", "every $ doubled: systemd-run turns $$ back into $");
+        assert_eq!(a[a.len() - 3..], argv[..], "and gets the command as it is: before 254 --scope does not expand");
     }
 }
