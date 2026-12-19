@@ -477,28 +477,45 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - `ArtifactKind::Video`: `video/mp4`, extension `mp4`, at most 100 MB (decision 7), `seconds` from the request (no probe), no width or
   height. Marker `::artifact{id="<id>" kind="video" s="10.0" aspect="16:9"}`.
 - `SessionStore::put_artifact_file(session, path, expect, made_by, prompt, seconds, aspect)`: the file the JOB made, checked against the kind the
-  job expects by its first 16 bytes: a video needs `....ftyp` with a brand other than `M4A ` or `M4B ` (an audio MP4); music needs one of the
-  six audio types. A mismatch is 415 and a file over the cap 413, never guessed; the `.part` file is removed on any refusal. The file is
+  job expects by its first 16 bytes: a video needs `....ftyp` with a major brand on the video allow list (review S5: `isom`, `iso2` to
+  `iso6`, `mp41`, `mp42`, `avc1`, `M4V `, `dash`, `qt  `), so a HEIC or AVIF picture in the same box is not a video and an audio-only
+  brand (`M4A `, `M4B `, `M4P `, `F4A `) is not either; music needs one of the six audio types, and an `ftyp` file is audio only with an
+  audio brand. A mismatch is 415 and a file over the cap 413, never guessed; the `.part` file is removed on any refusal. The file is
   renamed into place (copied when the rename crosses file systems), never read into memory. The 200-artifact limit applies.
 - **Fixed with X5**: the store read any `ftyp` file as `audio/mp4`, so an MP4 video put through it became an "audio" artifact. A job's
   result now goes through `put_artifact_file`; an upload keeps its path (an uploaded M4A stays audio).
 - The card: `<video controls preload="metadata">` in a 16:9 or 9:16 box from `aspect`; music uses the audio player. Save and Send to
   Telegram as before; Telegram gets a video as `sendDocument` (no conversion; a refusal is the 502 of section 2.1).
 - The job card (`web/src/components/MediaJobCard.tsx`) under the tool call: kind, state, the time since the start, Cancel while it is open,
-  the error or the refusal, Retry on `paid_not_stored`; it listens to `mediaJob` and reads `GET /api/media/jobs/:id`; when `done` it draws the
-  artifact card.
+  the error or the refusal, Retry on `paid_not_stored`; it listens to `mediaJob` and reads `GET /api/media/jobs/:id?session=<id>`; when
+  `done` it draws the artifact card. The `::job{...}` marker is read only in a result of `create_video` or `create_music` (a marker in any
+  other tool's output is text), and a job is drawn only when its `sessionId` is the open conversation's (review S7).
+- The file route (review S4): `X-Content-Type-Options: nosniff`, `Content-Disposition: inline; filename="<id>.<ext>"` with a name the
+  daemon makes (never one from the model or the provider), `Accept-Ranges: bytes`; the file is streamed, never read into memory; a
+  `Range: bytes=a-b` (or `a-`, `-n`) answers 206 with `Content-Range`, one outside the file 416 `bytes */<len>`, a range the daemon does
+  not read (several, or not bytes) the whole file.
+- A video's object URL in the page is held by each card that shows it and revoked when the last one unmounts (review S6), so leaving a
+  conversation frees its videos.
 
 ### 9.6 Security
 
 - The provider's answers are data: a block code, an error code and a message are shown as text, cut to 300 characters, control
-  characters removed, never put into a prompt as an instruction; the notice line is fixed text plus those fields.
+  characters removed, never put into a prompt as an instruction; the notice line is fixed text plus those fields. In the line told to the
+  conversation the reason is wrapped in `<untrusted-provider-text>...</untrusted-provider-text>` (a marker inside it is broken, so the block
+  holds; review S8).
 - The key: the header only; `reqwest::Error::without_url` on every error; a test greps the job row, the notice, the tool result, the job
   routes' answers and the error texts of a fake run for the key.
 - **Rule for every future adapter that returns a URL**: https only, a host allow-list per provider in code, each redirect hop checked
   against it and against the web guard (no loopback or private address), the key sent only to the provider's own host and never after a
   redirect, a size cap while streaming, the type sniffed from the bytes. Gemini jobs use inline results only, so none of this runs today.
 - Prompts and results are the owner's data: only in the job row and the artifact, deleted with the conversation (its job rows go with it);
-  the interaction at Google is deleted after a successful store.
+  the interaction at Google is deleted after a successful store, and after every other end with a remote id (review S3): `failed` and
+  `refused` are deleted, `cancelled`, `timed_out` and `lost` are cancelled first and then deleted, `paid_not_stored` is kept for the owner's
+  Retry and deleted when its conversation is deleted. Each call is best effort: a delete that fails (network, 5xx) is not tried again and
+  the interaction stays at the provider under its own retention (Gemini: 55 days on the paid tier, 1 day on the free tier, facts file);
+  nothing in the books changes.
+- The job routes answer one job only to its own conversation: `GET/POST /api/media/jobs/:id...` need `?session=<id>` and answer 404 `no
+  media job <id> in this conversation` when it is another one or none (review S7).
 - Disk: the caps per artifact, the 200-artifact limit, 4 open jobs, `.part` and `.body` removed.
 
 ### 9.7 Prices (decision 2, from documentation, not recorded)

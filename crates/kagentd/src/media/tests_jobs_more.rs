@@ -18,7 +18,7 @@ async fn a_lyria_block_releases_the_money_and_an_omni_block_counts() {
     assert_eq!((row.state.as_str(), row.error.as_deref()), ("refused", Some("Google refused the prompt (prohibited_content)")));
     assert_eq!(r.spend_state(m.spend_id.unwrap()), None, "Blocked requests are not billed: the hold is gone");
     assert_eq!(r.made_count(), 0, "and it is not counted");
-    assert_eq!(r.told.lock().unwrap()[0].1, format!("[Media job {} refused: Google refused the prompt (prohibited_content); do not try to get around the refusal]", m.id));
+    assert_eq!(r.told.lock().unwrap()[0].1, format!("[Media job {} refused: <untrusted-provider-text>Google refused the prompt (prohibited_content)</untrusted-provider-text>; do not try to get around the refusal]", m.id));
     let v = r.start().await;
     r.fake.next(Next::Blocked("safety"));
     r.advance(10);
@@ -69,7 +69,8 @@ async fn a_model_that_will_not_run_in_the_background_gets_one_synchronous_call()
     assert!(row.sync, "the card says a restart loses it");
     let mut done = r.job(&row.id);
     for _ in 0..200 {
-        if done.state == "done" {
+        // The delete at the provider follows the end (review S3).
+        if done.state == "done" && r.fake.calls().contains(&"delete r9".to_string()) {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;

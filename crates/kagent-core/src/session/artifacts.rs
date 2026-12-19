@@ -10,7 +10,7 @@ use super::images::{self, ImageError, MAX_SIDE};
 use super::SessionStore;
 
 mod sniff;
-pub use sniff::{audio_type, is_pdf, is_video_mp4, wav_seconds};
+pub use sniff::{audio_type, is_audio_mp4, is_pdf, is_video_mp4, wav_seconds};
 
 mod file_put;
 pub use file_put::JobFile;
@@ -211,6 +211,18 @@ impl SessionStore {
     pub async fn artifact_ref(&self, session_id: &str, artifact_id: &str) -> Result<ArtifactRef, ArtifactError> {
         let raw = tokio::fs::read(self.artifacts_dir(session_id).join(format!("{}.json", clean(artifact_id)))).await.map_err(|_| ArtifactError::NotFound(artifact_id.to_string()))?;
         serde_json::from_slice(&raw).map_err(|e| ArtifactError::Io(e.to_string()))
+    }
+
+    /// Where the stored file is, with its description and its file name (`<id>.<ext>`, made here, never the owner's or a provider's
+    /// name): the route streams it from here instead of reading it into memory (review 1 of media jobs, S4).
+    pub async fn artifact_path(&self, session_id: &str, artifact_id: &str) -> Result<(std::path::PathBuf, ArtifactRef, String), ArtifactError> {
+        let artifact = self.artifact_ref(session_id, artifact_id).await?;
+        let name = format!("{}.{}", clean(&artifact.id), ext_of(&artifact.mime));
+        let path = self.artifacts_dir(session_id).join(&name);
+        if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            return Err(ArtifactError::NotFound(artifact_id.to_string()));
+        }
+        Ok((path, artifact, name))
     }
 
     /// The stored file and its description.

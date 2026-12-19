@@ -31,6 +31,8 @@ mod tests_jobs_more;
 #[cfg(test)]
 mod tests_jobs_books;
 #[cfg(test)]
+mod tests_jobs_safe;
+#[cfg(test)]
 mod tests_jobtools;
 #[cfg(test)]
 mod tests_jobs_api;

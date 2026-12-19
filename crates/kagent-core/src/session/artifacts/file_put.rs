@@ -5,7 +5,7 @@ use std::path::Path;
 
 use tokio::io::AsyncReadExt;
 
-use super::{audio_type, ext_of, is_video_mp4, ArtifactError, ArtifactKind, ArtifactRef, MadeBy, MAX_ARTIFACTS, MAX_AUDIO_BYTES, MAX_VIDEO_BYTES};
+use super::{audio_type, ext_of, is_audio_mp4, is_video_mp4, ArtifactError, ArtifactKind, ArtifactRef, MadeBy, MAX_ARTIFACTS, MAX_AUDIO_BYTES, MAX_VIDEO_BYTES};
 use crate::session::SessionStore;
 
 /// What a job's file must be, and the rest the description keeps.
@@ -20,9 +20,15 @@ pub struct JobFile {
     pub aspect: Option<String>,
 }
 
+fn is_ftyp(head: &[u8]) -> bool {
+    head.len() >= 8 && &head[4..8] == b"ftyp"
+}
+
 fn kind_word(head: &[u8]) -> &'static str {
     if is_video_mp4(head) {
         "video"
+    } else if is_ftyp(head) && !is_audio_mp4(head) {
+        "unknown"
     } else if audio_type(head).is_some() {
         "audio"
     } else if super::is_pdf(head) {
@@ -36,8 +42,8 @@ fn kind_word(head: &[u8]) -> &'static str {
 fn checked(head: &[u8], expect: ArtifactKind) -> Result<(&'static str, usize), ArtifactError> {
     match expect {
         ArtifactKind::Video if is_video_mp4(head) => Ok(("video/mp4", MAX_VIDEO_BYTES)),
-        // An MP4 with a video brand is not music, whatever `audio_type` says of every `ftyp` file.
-        ArtifactKind::Audio if !is_video_mp4(head) => audio_type(head).map(|(m, _)| (m, MAX_AUDIO_BYTES)).ok_or(ArtifactError::NotExpected { want: "audio", got: kind_word(head) }),
+        // An `ftyp` file is music only with an audio brand, whatever `audio_type` says of every `ftyp` file (a picture is not music).
+        ArtifactKind::Audio if !is_ftyp(head) || is_audio_mp4(head) => audio_type(head).map(|(m, _)| (m, MAX_AUDIO_BYTES)).ok_or(ArtifactError::NotExpected { want: "audio", got: kind_word(head) }),
         ArtifactKind::Video => Err(ArtifactError::NotExpected { want: "a video", got: kind_word(head) }),
         ArtifactKind::Audio => Err(ArtifactError::NotExpected { want: "audio", got: kind_word(head) }),
         // Pictures and documents do not come from jobs.

@@ -73,26 +73,31 @@ function put(job: MediaJob) {
   subs.forEach((f) => f());
 }
 
-/** Reads a job from the daemon (once per id unless `again`). */
-export function loadJob(id: string, again = false): void {
+/** The routes of one job, asked for one conversation (the daemon answers 404 for a job of another one: review S7). */
+function jobPath(id: string, sessionId: string, action = ""): string {
+  return `/api/media/jobs/${id}${action}?session=${encodeURIComponent(sessionId)}`;
+}
+
+/** Reads a job of `sessionId` from the daemon (once per id unless `again`). */
+export function loadJob(id: string, sessionId: string, again = false): void {
   if (asked.has(id) && !again) return;
   asked.add(id);
-  api.get<MediaJob>(`/api/media/jobs/${id}`).then(put, () => {
+  api.get<MediaJob>(jobPath(id, sessionId)).then(put, () => {
     asked.delete(id);
   });
 }
 
-/** `mediaJob`: a job changed; it is read again. */
-export function onMediaJob(ev: { jobId: string }) {
-  if (ID.test(ev.jobId)) loadJob(ev.jobId, true);
+/** `mediaJob`: a job changed; it is read again for its own conversation. */
+export function onMediaJob(ev: { jobId: string; sessionId: string }) {
+  if (ID.test(ev.jobId) && ev.sessionId) loadJob(ev.jobId, ev.sessionId, true);
 }
 
-export async function cancelJob(id: string): Promise<void> {
-  put(await api.post<MediaJob>(`/api/media/jobs/${id}/cancel`, {}));
+export async function cancelJob(id: string, sessionId: string): Promise<void> {
+  put(await api.post<MediaJob>(jobPath(id, sessionId, "/cancel"), {}));
 }
 
-export async function retryJob(id: string): Promise<void> {
-  put(await api.post<MediaJob>(`/api/media/jobs/${id}/retry`, {}));
+export async function retryJob(id: string, sessionId: string): Promise<void> {
+  put(await api.post<MediaJob>(jobPath(id, sessionId, "/retry"), {}));
 }
 
 export function useJob(id: string): MediaJob | undefined {

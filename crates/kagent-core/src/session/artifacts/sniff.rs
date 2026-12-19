@@ -47,7 +47,16 @@ pub fn wav_seconds(b: &[u8]) -> Option<f64> {
     (rate_bytes > 0).then(|| data.map(|d| d as f64 / f64::from(rate_bytes))).flatten()
 }
 
-/// An MP4 video by its first bytes: `....ftyp` and a major brand that is not an audio one (`M4A `, `M4B `, `M4P `).
+/// The major brands of an MP4 or QuickTime video (review 1 of media jobs, S5): an allow list, so a picture in the same box format
+/// (`heic`, `avif`, `mif1`), an audio MP4 or any brand not known here is not a video.
+const VIDEO_BRANDS: [&[u8; 4]; 11] = [b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ", b"dash"];
+
+/// An MP4 video by its first bytes: `....ftyp` and a major brand of `VIDEO_BRANDS` or QuickTime's `qt  `.
 pub fn is_video_mp4(b: &[u8]) -> bool {
-    b.len() >= 12 && &b[4..8] == b"ftyp" && !matches!(&b[8..12], b"M4A " | b"M4B " | b"M4P ")
+    b.len() >= 12 && &b[4..8] == b"ftyp" && (VIDEO_BRANDS.iter().any(|v| &b[8..12] == *v) || &b[8..12] == b"qt  ")
+}
+
+/// An audio MP4 by its first bytes: `....ftyp` and an audio brand (`M4A `, `M4B `, `M4P `).
+pub fn is_audio_mp4(b: &[u8]) -> bool {
+    b.len() >= 12 && &b[4..8] == b"ftyp" && matches!(&b[8..12], b"M4A " | b"M4B " | b"M4P ")
 }

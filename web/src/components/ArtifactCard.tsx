@@ -3,7 +3,7 @@
 // it, Save (the browser writes the file) and, only when Telegram is paired and only on the click, "Send to Telegram".
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { artifactMeta, artifactUrl, saveName, type Artifact, type Marker } from "../artifacts";
+import { artifactMeta, artifactUrl, holdArtifactUrl, releaseArtifactUrl, saveName, type Artifact, type Marker } from "../artifacts";
 import { useOverlay } from "../router/overlays";
 import Icon from "./Icon";
 import RecipeDialog, { recipeFrom } from "../settings/sections/models/RecipeDialog";
@@ -51,6 +51,14 @@ export default function ArtifactCard({ sessionId, marker, fromJob = false }: { s
   const meta = useLoaded<Artifact>(key, () => (sessionId ? artifactMeta(sessionId, marker.id) : Promise.reject(new Error("no session"))));
   const url = useLoaded<string>(key, () => (sessionId ? artifactUrl(sessionId, marker.id) : Promise.reject(new Error("no session"))));
   const telegram = useLoaded<boolean>("telegram", telegramPaired);
+  // A video's file (up to 100 MB in memory) lives as long as a card shows it.
+  useEffect(() => {
+    if (marker.kind !== "video" || !sessionId) return;
+    holdArtifactUrl(sessionId, marker.id);
+    return () => {
+      releaseArtifactUrl(sessionId, marker.id);
+    };
+  }, [marker.kind, marker.id, sessionId]);
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [recipe, setRecipe] = useState(false);

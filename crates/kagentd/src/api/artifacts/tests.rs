@@ -22,15 +22,15 @@ fn ogg() -> Vec<u8> {
     v
 }
 
-async fn file_route(State(store): State<Arc<SessionStore>>, Path((id, aid)): Path<(String, String)>) -> ApiResult<Response> {
-    serve_file(&store, &id, &aid).await
+pub(super) async fn file_route(State(store): State<Arc<SessionStore>>, Path((id, aid)): Path<(String, String)>, headers: axum::http::HeaderMap) -> ApiResult<Response> {
+    serve_file(&store, &id, &aid, &headers).await
 }
 
 async fn meta_route(State(store): State<Arc<SessionStore>>, Path((id, aid)): Path<(String, String)>) -> ApiResult<Response> {
     serve_meta(&store, &id, &aid).await
 }
 
-async fn serve(store: Arc<SessionStore>) -> String {
+pub(super) async fn serve(store: Arc<SessionStore>) -> String {
     let app = Router::new().route("/sessions/{id}/artifacts/{aid}", get(file_route)).route("/sessions/{id}/artifacts/{aid}/meta", get(meta_route)).with_state(store);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());

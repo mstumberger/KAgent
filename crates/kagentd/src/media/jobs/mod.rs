@@ -210,8 +210,9 @@ impl Media {
         match submitted {
             Submitted::Started { remote_id } => {
                 if !self.usage.counters.job_move(&row.id, "submitting", "running", &JobSet { remote_id: Some(remote_id.clone()), next_poll_at: Some(now + FIRST_POLL_MS), ..Default::default() }, now) {
-                    // Cancelled while it was being sent: the provider is told too.
+                    // Cancelled while it was being sent: the provider is told too, and forgets it (review S3).
                     let _ = adapter.cancel(&remote_id).await;
+                    let _ = adapter.delete(&remote_id).await;
                 }
                 self.job_changed(&row.id);
             }
@@ -221,7 +222,7 @@ impl Media {
                 let set = JobSet { remote_id: remote_id.clone(), next_poll_at: Some(i64::MAX), ..Default::default() };
                 if self.usage.counters.job_move(&row.id, "submitting", "running", &set, now) {
                     if let Some(moved) = self.usage.counters.job(&row.id) {
-                        self.handle_poll(&moved, Ok(poll), adapter).await;
+                        self.handle_poll(&moved, Ok(poll)).await;
                     }
                 }
             }
@@ -239,10 +240,12 @@ impl Media {
                 ToolOutput::not_done(&format!("{word} refused the prompt ({code})"), "change the request; do not try to get around the refusal")
             }
             JobError::Accepted { remote_id, why } => {
-                // A 2xx KAgent could not use: the job may run, so it is lost and counted as spent; one cancel when its id is known.
+                // A 2xx KAgent could not use: the job may run, so it is lost and counted as spent; one cancel and a delete when its id is
+                // known (it is not in the row, so the end cannot do it).
                 self.end(row, "submitting", "lost", Some(format!("the provider took the job and its answer could not be used ({why}); it counts as spent")), true).await;
                 if let (Some(id), Ok(adapter)) = (remote_id, self.job_adapter(&row.provider)) {
                     let _ = adapter.cancel(&id).await;
+                    let _ = adapter.delete(&id).await;
                 }
                 ToolOutput::not_done(&format!("{word} took the job and its answer could not be used ({why}); the estimate counts as spent"), "tell the owner; do not send it again at once")
             }
@@ -263,17 +266,12 @@ impl Media {
         }
     }
 
-    /// The owner's Cancel (and a deleted conversation): a `submitting` or `running` job ends `cancelled`, the provider is told, the money
-    /// counts (decision 4). `Err` is the state it already has.
+    /// The owner's Cancel (and a deleted conversation): a `submitting` or `running` job ends `cancelled`, the provider is told by the end
+    /// (cancel, then delete), the money counts (decision 4). `Err` is the state it already has.
     pub async fn cancel_job(self: &Arc<Self>, id: &str) -> Result<JobRow, Option<String>> {
         let row = self.usage.counters.job(id).ok_or(None)?;
         for from in ["submitting", "running"] {
             if row.state == from && self.end(&row, from, "cancelled", Some("cancelled by the owner".into()), true).await {
-                if !row.remote_id.is_empty() {
-                    if let Ok(adapter) = self.job_adapter(&row.provider) {
-                        let _ = adapter.cancel(&row.remote_id).await;
-                    }
-                }
                 return self.usage.counters.job(id).ok_or(None);
             }
         }
@@ -302,6 +300,11 @@ impl Media {
                 self.end(&row, "downloading", "cancelled", Some("the conversation was deleted".into()), true).await;
             } else if OPEN.contains(&row.state.as_str()) {
                 let _ = self.cancel_job(&row.id).await;
+            } else if row.state == "paid_not_stored" && !row.remote_id.is_empty() {
+                // Kept at the provider for the owner's Retry until now (review S3).
+                if let Ok(adapter) = self.job_adapter(&row.provider) {
+                    let _ = adapter.delete(&row.remote_id).await;
+                }
             }
             sink_of(self, &row).clear();
         }

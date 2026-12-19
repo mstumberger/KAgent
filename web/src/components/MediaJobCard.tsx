@@ -8,12 +8,14 @@ import { notify } from "./toasts";
 import "./artifact.css";
 
 export default function MediaJobCard({ sessionId, marker }: { sessionId: string | null; marker: JobMarker }) {
-  const job = useJob(marker.id);
+  // A job of another conversation is not shown here, whatever a marker says (review S7).
+  const read = useJob(marker.id);
+  const job = read && read.sessionId === sessionId ? read : undefined;
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    loadJob(marker.id);
-  }, [marker.id]);
+    if (sessionId) loadJob(marker.id, sessionId);
+  }, [marker.id, sessionId]);
   const open = !job || OPEN_STATES.includes(job.state);
   useEffect(() => {
     if (!open) return;
@@ -22,9 +24,9 @@ export default function MediaJobCard({ sessionId, marker }: { sessionId: string 
   }, [open]);
 
   const act = (what: "cancel" | "retry") => {
-    if (busy) return;
+    if (busy || !sessionId) return;
     setBusy(true);
-    (what === "cancel" ? cancelJob(marker.id) : retryJob(marker.id))
+    (what === "cancel" ? cancelJob(marker.id, sessionId) : retryJob(marker.id, sessionId))
       .catch((e: unknown) => notify(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));
   };

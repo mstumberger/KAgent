@@ -965,7 +965,9 @@ An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title
 - `POST /api/sessions/:id/artifacts`: multipart field `file`, audio (WAV, MP3, OGG, WebM, M4A, FLAC) or a PDF document up to 40 MB (images go to `/images`); answers the
   artifact `{id, kind, mime, bytes, width?, height?, seconds?, madeBy: {provider, model}, prompt?, at, name?}`. 404 for no session, 413 over 24 MB,
   415 for another type, 409 when the conversation holds 200 artifacts.
-- `GET /api/sessions/:id/artifacts/:artifactId`: the file (`Content-Type` as stored, `Cache-Control: private`, bearer token). `GET .../meta`: the JSON above.
+- `GET /api/sessions/:id/artifacts/:artifactId`: the file (`Content-Type` as stored, `Cache-Control: private`, `X-Content-Type-Options:
+  nosniff`, `Content-Disposition: inline; filename="<artifactId>.<ext>"`, `Accept-Ranges: bytes`, bearer token), streamed; `Range: bytes=`
+  answers 206 with `Content-Range`, 416 outside the file (media.md section 9.5). `GET .../meta`: the JSON above.
 - `POST /api/sessions/:id/artifacts/:artifactId/telegram`: sends the file to the paired chat (`sendPhoto`, `sendVoice` for OGG and MP3,
   else `sendDocument`); only the owner's click calls it. 409 when no chat is paired, 502 with Telegram's reason when it refuses.
 - `GET /api/models` has `image` and the fields `makes`, `accepts`, `imagePrice`; `GET /api/providers` the capability fields of `models.md` section 19;
@@ -982,9 +984,9 @@ ledger id is in it.
 | Method and path | Body | Answer |
 |---|---|---|
 | GET `/api/media/jobs?session=<id>` | | `{jobs: Job[]}`: the jobs of that conversation (all when `session` is left out), newest first, at most 200 |
-| GET `/api/media/jobs/:id` | | `Job`; 404 `no media job <id>` |
-| POST `/api/media/jobs/:id/cancel` | | `Job` as it is after the cancel; 409 `the job already ended (<state>)`; 404 |
-| POST `/api/media/jobs/:id/retry` | | `Job` (state `downloading`: the runner polls it at once); 409 unless the state is `paid_not_stored`; 404 |
+| GET `/api/media/jobs/:id?session=<id>` | | `Job`; 404 `no media job <id> in this conversation` (also when `session` is another conversation or left out) |
+| POST `/api/media/jobs/:id/cancel?session=<id>` | | `Job` as it is after the cancel; 409 `the job already ended (<state>)`; 404 as above |
+| POST `/api/media/jobs/:id/retry?session=<id>` | | `Job` (state `downloading`: the runner polls it at once); 409 unless the state is `paid_not_stored`; 404 as above |
 
 - `GET /api/models` gains the lists `video` and `music` (models whose effective outputs hold `video`, or `audio` and are not speech or live).
   `PUT /api/settings` takes `videoModel` and `musicModel` and refuses (400) a model that does not make that kind.

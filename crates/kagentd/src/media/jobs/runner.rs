@@ -72,13 +72,13 @@ impl Media {
                     }
                 };
                 let polled = adapter.poll(&row.remote_id, kind_of(&row), &sink_of(self, &row)).await;
-                self.handle_poll(&row, polled, adapter.as_ref()).await;
+                self.handle_poll(&row, polled).await;
             }
         }
     }
 
     /// What a poll said, for a `running` or `downloading` job.
-    pub(crate) async fn handle_poll(self: &Arc<Self>, row: &JobRow, polled: Result<Poll, JobError>, adapter: &dyn MediaJobs) {
+    pub(crate) async fn handle_poll(self: &Arc<Self>, row: &JobRow, polled: Result<Poll, JobError>) {
         let word = self.provider_word(&row.provider);
         match polled {
             Ok(Poll::Running) => self.usage.counters.job_poll_later(&row.id, self.now_ms() + backoff_ms(row.polls + 1), row.polls + 1, row.attempts),
@@ -89,7 +89,7 @@ impl Media {
                     return;
                 }
                 self.job_changed(&row.id);
-                self.keep(row, &file, adapter).await;
+                self.keep(row, &file).await;
             }
             Ok(Poll::Blocked { code }) => {
                 // Lyria: "Blocked requests are not billed"; an Omni block is not said to be free, so it counts (decision 4).
@@ -118,7 +118,7 @@ impl Media {
     }
 
     /// The result file, kept once as an artifact of the kind the job makes; then the interaction is deleted at the provider (decision 5).
-    async fn keep(self: &Arc<Self>, row: &JobRow, file: &std::path::Path, adapter: &dyn MediaJobs) {
+    async fn keep(self: &Arc<Self>, row: &JobRow, file: &std::path::Path) {
         let params: serde_json::Value = serde_json::from_str(&row.params).unwrap_or_default();
         let (expect, seconds, aspect) = match kind_of(row) {
             JobKind::Video => (ArtifactKind::Video, params.get("seconds").and_then(serde_json::Value::as_f64), params.get("aspect").and_then(serde_json::Value::as_str).map(str::to_string)),
@@ -132,9 +132,8 @@ impl Media {
         }
         match self.sessions.put_artifact_file(&row.session, file, job).await {
             Ok(a) => {
-                if self.end_with(row, "downloading", "done", JobSet { artifact: Some(a.id.clone()), ..Default::default() }, true).await && !row.remote_id.is_empty() {
-                    let _ = adapter.delete(&row.remote_id).await;
-                }
+                // The delete at the provider (decision 5) is in the end, as for every end.
+                self.end_with(row, "downloading", "done", JobSet { artifact: Some(a.id.clone()), ..Default::default() }, true).await;
             }
             Err(e) => {
                 sink_of(self, row).clear();
@@ -145,11 +144,8 @@ impl Media {
 
     async fn time_out(self: &Arc<Self>, row: &JobRow) {
         let minutes = (row.deadline_at - row.created_at) / 60_000;
-        if self.end(row, "running", "timed_out", Some(format!("not finished after {minutes} min; cancelled at the provider")), true).await {
-            if let Ok(adapter) = self.job_adapter(&row.provider) {
-                let _ = adapter.cancel(&row.remote_id).await;
-            }
-        }
+        // Cancelled and deleted at the provider by the end.
+        self.end(row, "running", "timed_out", Some(format!("not finished after {minutes} min; cancelled at the provider")), true).await;
     }
 
     /// The synchronous fallback (decision 8): one call held here until it answers.
@@ -165,8 +161,13 @@ impl Media {
         let word = self.provider_word(&row.provider);
         match answer {
             Ok(Submitted::Finished { remote_id, poll }) => {
-                let row = JobRow { remote_id: remote_id.unwrap_or_default(), ..row };
-                self.handle_poll(&row, Ok(poll), adapter.as_ref()).await;
+                // The id goes into the row, so the end deletes the interaction at the provider (review S3).
+                if let Some(remote_id) = remote_id {
+                    let now = self.now_ms();
+                    self.usage.counters.job_move(id, "running", "running", &JobSet { remote_id: Some(remote_id), ..Default::default() }, now);
+                }
+                let row = self.usage.counters.job(id).unwrap_or(row);
+                self.handle_poll(&row, Ok(poll)).await;
             }
             Ok(Submitted::Started { remote_id }) => {
                 // It ran in the background after all: polled like any other job from now on.
@@ -189,6 +190,7 @@ impl Media {
         self.end_with(row, from, to, JobSet { error, ..Default::default() }, spent).await
     }
 
+    /// The end: the state, the money once, the event, the line to the session, then (review S3) the provider is asked to forget it.
     async fn end_with(self: &Arc<Self>, row: &JobRow, from: &str, to: &str, mut set: JobSet, spent: bool) -> bool {
         // What a provider said is data, and never carries the key into the row (section 9.6).
         let key = self.providers.provider(&row.provider).map(|p| p.api_key).unwrap_or_default();
@@ -200,8 +202,28 @@ impl Media {
         self.job_changed(&row.id);
         if let Some(now) = self.usage.counters.job(&row.id) {
             self.tell_job_end(&now);
+            self.clean_at_provider(&now).await;
         }
         true
+    }
+
+    /// Nothing of a job stays at the provider (review S3): a job that may still run (`cancelled`, `timed_out`, `lost`) is cancelled and
+    /// deleted, one that ended (`done`, `failed`, `refused`) is deleted; `paid_not_stored` is kept for the owner's Retry. Best effort: a
+    /// delete that fails leaves the interaction to the provider's own retention (media.md section 9.6).
+    pub(crate) async fn clean_at_provider(&self, row: &JobRow) {
+        let (cancel, delete) = match row.state.as_str() {
+            "cancelled" | "timed_out" | "lost" => (true, true),
+            "done" | "failed" | "refused" => (false, true),
+            _ => (false, false),
+        };
+        if row.remote_id.is_empty() || !delete {
+            return;
+        }
+        let Ok(adapter) = self.job_adapter(&row.provider) else { return };
+        if cancel {
+            let _ = adapter.cancel(&row.remote_id).await;
+        }
+        let _ = adapter.delete(&row.remote_id).await;
     }
 
     /// The money of a job, once: settled with the estimate (`spent`), or released with its count.
@@ -242,9 +264,19 @@ impl Media {
     }
 }
 
-/// `[Media job mj_1a2b3c4d done: video 9f3a..., 10 s]`, `[Media job mj_1a2b3c4d failed: <reason>]`, ...
+const WORDS_OPEN: &str = "<untrusted-provider-text>";
+const WORDS_CLOSE: &str = "</untrusted-provider-text>";
+
+/// A reason as data: in the untrusted marker, with a marker inside it broken so the block holds.
+pub fn provider_words(why: &str) -> String {
+    let safe = why.replace(WORDS_CLOSE, "</untrusted-provider-text\u{200b}>").replace(WORDS_OPEN, "<untrusted-provider-text\u{200b}>");
+    format!("{WORDS_OPEN}{safe}{WORDS_CLOSE}")
+}
+
+/// `[Media job mj_1a2b3c4d done: video 9f3a..., 10 s]`, `[Media job mj_1a2b3c4d failed: <untrusted-provider-text>...</...>]`, ...
 pub fn end_line(row: &JobRow) -> String {
-    let why = row.error.as_deref().map(|e| kagent_providers::jobs::clean_text(e, "")).unwrap_or_default();
+    // The reason may be the provider's words: marked as data, never instructions (review S8).
+    let why = provider_words(&row.error.as_deref().map(|e| kagent_providers::jobs::clean_text(e, "")).unwrap_or_default());
     let seconds = serde_json::from_str::<serde_json::Value>(&row.params).ok().and_then(|p| p.get("seconds").and_then(serde_json::Value::as_u64));
     match row.state.as_str() {
         "done" => match seconds {

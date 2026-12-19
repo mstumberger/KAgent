@@ -21,7 +21,8 @@ export function ToolCard({ m, sessionId }: { m: Message; sessionId?: string | nu
   const kind = toolResultKind(m.content, m.isError);
   // The files a tool made (media.md section 2): a card each under the call, always shown, never part of the output text.
   // A media job (media.md section 9.5): its card under the call, the marker never part of the output text.
-  const { jobs, text: rest } = splitJobMarkers(m.content);
+  // Only a create_video or create_music result holds a job marker; any other tool's output is not read for one (review S7).
+  const { jobs, text: rest } = m.toolName === "create_video" || m.toolName === "create_music" ? splitJobMarkers(m.content) : { jobs: [], text: m.content };
   const { markers, text } = splitMarkers(rest);
   const isError = kind === "error";
   const card = (

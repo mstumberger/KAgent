@@ -162,6 +162,30 @@ async fn a_file_that_is_not_what_the_job_made_is_refused_and_its_part_file_is_go
 }
 
 #[tokio::test]
+async fn only_a_known_video_brand_is_a_video_and_a_picture_in_a_box_is_neither() {
+    let (_d, store, id) = store().await;
+    // Pictures of the same box format (review 1 of media jobs, S5): not a video, and not music either.
+    for brand in [b"heic", b"avif", b"mif1", b"xyz1"] {
+        for expect in [ArtifactKind::Video, ArtifactKind::Audio] {
+            let p = part(&store, &id, &mp4(brand, 64)).await;
+            let e = store.put_artifact_file(&id, &p, job(expect)).await.unwrap_err();
+            assert!(matches!(e, ArtifactError::NotExpected { got: "unknown", .. }), "{brand:?} {expect:?}: {e:?}");
+            assert!(!p.exists());
+        }
+    }
+    // An audio-only brand is refused as a video and kept as music.
+    for brand in [b"M4A ", b"M4B "] {
+        let p = part(&store, &id, &mp4(brand, 64)).await;
+        assert!(store.put_artifact_file(&id, &p, job(ArtifactKind::Video)).await.is_err(), "{brand:?}");
+    }
+    // Each brand of the allow list is a video.
+    for brand in [b"isom", b"iso2", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ", b"dash", b"qt  "] {
+        assert!(is_video_mp4(&mp4(brand, 64)), "{brand:?}");
+    }
+    assert_eq!(store.artifact_count(&id).await, 0);
+}
+
+#[tokio::test]
 async fn a_video_over_100_mb_is_refused_413_and_removed() {
     let (_d, store, id) = store().await;
     let p = part(&store, &id, &mp4(b"isom", 16)).await;

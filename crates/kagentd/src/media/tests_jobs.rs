@@ -321,10 +321,9 @@ async fn a_cancel_and_a_finished_poll_cannot_both_win() {
     let cancelled = r.media.cancel_job(&row.id).await.unwrap();
     assert_eq!(cancelled.state, "cancelled");
     assert!(r.fake.calls().contains(&"cancel r1".to_string()));
-    let adapter = r.fake.clone() as Arc<dyn MediaJobs>;
     let sink = super::jobs::sink_of(&r.media, &stale);
     let poll = done_in(&sink, &mp4());
-    r.media.handle_poll(&stale, Ok(poll), adapter.as_ref()).await;
+    r.media.handle_poll(&stale, Ok(poll)).await;
     let after = r.job(&row.id);
     assert_eq!((after.state.as_str(), after.artifact.clone()), ("cancelled", None));
     assert!(!sink.part().exists(), "the loser leaves no file");
@@ -349,7 +348,7 @@ async fn a_job_past_its_deadline_is_cancelled_at_the_provider_and_counts() {
     assert_eq!(t.state, "timed_out");
     assert!(r.fake.calls().contains(&"cancel r1".to_string()) && !r.fake.calls().iter().any(|c| c.starts_with("poll")), "{:?}", r.fake.calls());
     assert_eq!(r.spend_state(row.spend_id.unwrap()).as_deref(), Some("done"));
-    assert!(r.told.lock().unwrap()[0].1.contains("timed out: not finished after 20 min"));
+    assert!(r.told.lock().unwrap()[0].1.contains("timed out: <untrusted-provider-text>not finished after 20 min"));
     // Music gives up after 10 minutes.
     let m = r.media.start_job(r.music(&r.session), "create_music").await.unwrap_or_else(|o| panic!("{}", o.content));
     assert_eq!(m.deadline_at - m.created_at, 10 * 60_000);
@@ -415,7 +414,7 @@ fn the_end_lines_are_fixed_text_and_the_jobs_fields() {
         spend_id: None, made_id: None, micro: 0, currency: String::new(), unpriced: false, settled: 0, sync: false, prompt: "p".into(), params: r#"{"seconds":10}"#.into(),
         artifact: None, error: Some("bad\u{7} thing\nhappened".into()), attempts: 0, polls: 0, next_poll_at: 0, created_at: 0, deadline_at: 0, updated_at: 0,
     };
-    assert_eq!(super::jobs::runner::end_line(&row), "[Media job mj_1a2b3c4d failed: bad thing happened]");
+    assert_eq!(super::jobs::runner::end_line(&row), "[Media job mj_1a2b3c4d failed: <untrusted-provider-text>bad thing happened</untrusted-provider-text>]");
     row.state = "cancelled".into();
     assert_eq!(super::jobs::runner::end_line(&row), "[Media job mj_1a2b3c4d cancelled]");
     row.state = "done".into();

@@ -84,6 +84,29 @@ export function artifactUrl(sessionId: string, id: string): Promise<string> {
   return p;
 }
 
+/** Cards that show a file now (media jobs review S6): a video's object URL is revoked when the last card showing it goes. */
+const holders = new Map<string, number>();
+
+/** A card shows the file of `id`: counted until `releaseArtifactUrl`. */
+export function holdArtifactUrl(sessionId: string, id: string): void {
+  const key = `${sessionId}/${id}`;
+  holders.set(key, (holders.get(key) ?? 0) + 1);
+}
+
+/** A card that showed the file is gone: the last one revokes the object URL and forgets it (fetched again if shown again). */
+export function releaseArtifactUrl(sessionId: string, id: string): void {
+  const key = `${sessionId}/${id}`;
+  const left = (holders.get(key) ?? 1) - 1;
+  if (left > 0) {
+    holders.set(key, left);
+    return;
+  }
+  holders.delete(key);
+  const p = files.get(key);
+  files.delete(key);
+  p?.then((url) => URL.revokeObjectURL(url), () => undefined);
+}
+
 export const AUDIO_TYPES = ["audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3", "audio/ogg", "audio/webm", "audio/mp4", "audio/x-m4a", "audio/flac"];
 export const MAX_AUDIO_BYTES = 24 * 1024 * 1024;
 

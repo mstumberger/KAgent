@@ -2,8 +2,13 @@
 //! description, send one to Telegram on the owner's click. The work is in functions over the session store and the bot, tested
 //! without a server (`artifacts/tests.rs`); the handlers wrap them.
 
+mod serve;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_serve;
+
+use serve::serve_file;
 
 use std::sync::Arc;
 
@@ -57,12 +62,6 @@ pub async fn post_artifact(State(st): State<Arc<AppState>>, Path(id): Path<Strin
     Ok((StatusCode::OK, Json(artifact)).into_response())
 }
 
-/// The file of an artifact, as `GET /api/sessions/:id/artifacts/:artifactId` serves it.
-pub async fn serve_file(store: &SessionStore, session_id: &str, artifact_id: &str) -> ApiResult<Response> {
-    let (bytes, artifact) = store.artifact_file(session_id, artifact_id).await.map_err(http_error)?;
-    Ok(([(header::CONTENT_TYPE, artifact.mime), (header::CACHE_CONTROL, "private".to_string())], bytes).into_response())
-}
-
 /// The description of an artifact, as `GET .../meta` serves it.
 pub async fn serve_meta(store: &SessionStore, session_id: &str, artifact_id: &str) -> ApiResult<Response> {
     let artifact = store.artifact_ref(session_id, artifact_id).await.map_err(http_error)?;
@@ -70,8 +69,8 @@ pub async fn serve_meta(store: &SessionStore, session_id: &str, artifact_id: &st
 }
 
 /// `GET /api/sessions/:id/artifacts/:artifactId`: the file.
-pub async fn get_artifact(State(st): State<Arc<AppState>>, Path((id, artifact_id)): Path<(String, String)>) -> ApiResult<Response> {
-    serve_file(st.agent.store(), &id, &artifact_id).await
+pub async fn get_artifact(State(st): State<Arc<AppState>>, Path((id, artifact_id)): Path<(String, String)>, headers: axum::http::HeaderMap) -> ApiResult<Response> {
+    serve_file(st.agent.store(), &id, &artifact_id, &headers).await
 }
 
 /// `GET /api/sessions/:id/artifacts/:artifactId/meta`.
