@@ -102,7 +102,9 @@ fn prompt_of(input: &Value) -> String {
     input.get("prompt").and_then(Value::as_str).unwrap_or("").trim().to_string()
 }
 
-/// The assessment (media.md section 9.3): like `create_image`, a cloud model asks the first time in each conversation.
+/// The assessment (media.md section 9.3): a cloud job ASKS EVERY TIME, in every mode, full control included, with its price on the card;
+/// no remembered Always, no "this conversation" and no tool override Allow answers it (review 1, M3: unlike `create_image`, a job costs up
+/// to a dollar a call and a loop would otherwise be bounded only by the caps).
 pub fn assess(contract: &ToolContract, media: Option<&Media>, input: &Value, kind: JobKind) -> CallAssessment {
     let tool = tool_of(kind);
     let Some(plan) = media.and_then(|m| plan(m, kind)) else {
@@ -118,11 +120,19 @@ pub fn assess(contract: &ToolContract, media: Option<&Media>, input: &Value, kin
     } else {
         format!("{} with {} ({}){tail}; the prompt goes to {}: \"{shown}{more}\"", what(kind, input), plan.model, plan.provider, plan.provider)
     };
-    let mut a = CallAssessment::from_contract(contract, summary, format!("{tool} {}", plan.model_ref));
+    // The length is in the key too, so no rule could ever stretch a short approval to a long job.
+    let key = match kind {
+        JobKind::Video => format!("{tool} {} {}s {}", plan.model_ref, seconds_of(input), aspect_of(input)),
+        JobKind::Music => format!("{tool} {}", plan.model_ref),
+    };
+    let mut a = CallAssessment::from_contract(contract, summary, key);
     if plan.local {
         a.needs_approval = false;
     } else {
-        a.ask_first = true;
+        a.needs_approval = true;
+        a.always_ask = true;
+        a.full_asks = true;
+        a.ask_reason = Some("a paid media job asks every time, with its price".into());
     }
     a
 }

@@ -438,8 +438,13 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   this conversation, as a reference image, refused when the model does not take images in.
 - `create_music {prompt, instrumental?}`: `prompt` 1 to 4000 characters; `instrumental: true` adds the line `Instrumental only, no vocals.`
   to the prompt (there is no field for it).
-- Both: group `media` (so off for voice by default, decision 10), mutating, side effect network, risk medium. The assessment is that of
-  `create_image`: `ask_first` on a cloud model, every call from voice or Telegram asks. The summary: `make a 10 s video (16:9, 720p) with
+- Both: group `media` (so off for voice by default, decision 10), mutating, side effect network, risk medium. **A cloud job asks every
+  time** (review 1, M3, decided): `always_ask` and `full_asks`, so it asks in every mode, full control included, and no remembered Always,
+  no allowance "for this conversation" and no tool override Allow answers it; the card offers Allow once and Deny only (no Always, no This
+  session). This differs from `create_image` (which asks the first time in a conversation) on purpose: a job costs up to a dollar a call,
+  and a loop of calls would otherwise be bounded only by the budget caps. The card always shows the model, the length and aspect (video)
+  and the estimate, or `price unknown` with why. The rule key carries the length and aspect (`create_video gemini::gemini-omni-1.2-flash
+  10s 16:9`), so even a rule could never stretch a short approval to a long job. The summary: `make a 10 s video (16:9, 720p) with
   gemini-omni-1.2-flash (Gemini), estimated 0.70 USD for 10 seconds; the prompt goes to Gemini: "..."` (or `, price unknown`); music
   `make a piece of music with lyria-4 (Gemini), estimated 0.10 USD for 1 song; ...`. The card (preview): Provider, Model, the prompt in full,
   `Length: 10 s, 16:9, 720p` (video), `Estimate:` and `Budget left:` as section 8.2, and for a job `It runs in the background; a restart of

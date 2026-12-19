@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use kagent_core::permission::{Decision, Origin, PermissionEngine, PermissionMode};
+use kagent_core::permission::{AllowRule, Decision, Origin, PermissionEngine, PermissionMode, ToolOverride};
 use kagent_core::session::SessionOrigin;
 use kagent_core::tool::{Tool, ToolContext, ToolOutput};
 use kagent_providers::jobs::JobError;
@@ -42,20 +42,29 @@ async fn the_card_names_the_model_the_length_and_the_estimate_and_a_cloud_job_as
     let input = json!({"prompt": "a lighthouse at dusk", "seconds": 10, "aspect": "9:16"});
     let a = tool.assess(&input);
     assert_eq!(a.summary, "make a 10 s video (9:16, 720p) with gemini-omni-1.2-flash (Google Gemini), estimated 0.70 USD for 10 seconds; the prompt goes to Google Gemini: \"a lighthouse at dusk\"");
-    assert!(a.ask_first && a.needs_approval && !a.read_only);
-    assert_eq!(a.rule_key, "create_video gemini::gemini-omni-1.2-flash");
+    assert!(a.full_asks && a.always_ask && a.needs_approval && !a.read_only, "asks every time; no Always, no This session on the card");
+    assert_eq!(a.rule_key, "create_video gemini::gemini-omni-1.2-flash 10s 9:16");
     let preview = tool.preview(&input, &ctx_in(&r.session)).await.unwrap();
     assert_eq!(preview, "Provider: Google Gemini (gemini)\nModel: gemini-omni-1.2-flash\nLength: 10 s, 9:16, 720p\nEstimate: estimated 0.70 USD for 10 seconds.\nIt runs in the background; a restart of KAgent does not lose it.\nPrompt:\na lighthouse at dusk");
-    for mode in [PermissionMode::Ask, PermissionMode::Trusted] {
-        let engine = PermissionEngine::new(mode, vec![]);
+    // Every mode (full control too), with a remembered rule, an allowance of this conversation and a tool override Allow: it asks
+    // (review 1, M3).
+    for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
+        let engine = PermissionEngine::new(mode, vec![AllowRule { tool: "create_video".into(), prefix: "create_video".into() }]);
+        engine.add_session_rule("s1", AllowRule { tool: "create_video".into(), prefix: "create_video".into() });
+        engine.set_overrides([("create_video".to_string(), ToolOverride::Allow)].into_iter().collect());
         for origin in [Origin::Chat, Origin::Voice, Origin::Telegram] {
             assert!(matches!(engine.evaluate_from("s1", "create_video", &a, origin), Decision::Ask { .. }), "{mode:?} {origin:?}");
         }
     }
+    let unknown = CreateVideo::new(cell(&r));
+    r.media.providers.update("gemini", |p| p.template_id = "nothing-known".into()).unwrap();
+    let card = unknown.preview(&input, &ctx_in(&r.session)).await.unwrap();
+    assert!(card.contains("Estimate: price unknown") && card.contains("Length: 10 s, 9:16, 720p"), "{card}");
+    r.media.providers.update("gemini", |p| p.template_id = "gemini".into()).unwrap();
     // Five seconds cost half; music is one song.
     assert!(tool.assess(&json!({"prompt": "x", "seconds": 5})).summary.contains("estimated 0.35 USD for 5 seconds"));
     let m = CreateMusic::new(cell(&r)).assess(&json!({"prompt": "calm piano", "instrumental": true}));
-    assert!(m.summary.starts_with("make a piece of music with lyria-4 (Google Gemini), estimated 0.10 USD for 1 song;") && m.ask_first, "{}", m.summary);
+    assert!(m.summary.starts_with("make a piece of music with lyria-4 (Google Gemini), estimated 0.10 USD for 1 song;") && m.full_asks, "{}", m.summary);
     let mp = CreateMusic::new(cell(&r)).preview(&json!({"prompt": "calm piano", "instrumental": true}), &ctx_in(&r.session)).await.unwrap();
     assert!(mp.contains("Instrumental only, no vocals.") && mp.contains("Estimate: estimated 0.10 USD for 1 song."), "{mp}");
 }
