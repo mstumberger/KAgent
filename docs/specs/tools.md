@@ -346,7 +346,10 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
 - Installs ask in every mode (#309; security). A line that installs software (`platform/installs.rs`, on the parsed programs of
   `safety::programs`: pipes, chains, `bash -c`, after `sudo`/`env`/`timeout` prefixes) is `full_asks`: a card in every mode,
   `full` and `trusted` included, before any allow-list entry, session allowance, remembered rule or `allow` override; never
-  read-only. Its card names the manager and the packages: `installs software (apt-get: carla): asks every time`. Installs are:
+  read-only. A destructive part of the same line that is confined to the project (`full-control.md` section 2.1) does not take
+  the card away, and the engine checks `full_asks` before the destructive check, so the card names the install (`... ; also
+  potentially destructive`). The card offers no Always and no "for this conversation". Its card names the manager and the
+  packages: `installs software (apt-get: carla): asks every time`. Installs are:
   `apt`, `apt-get`, `aptitude` `install|reinstall`; `dpkg -i|--install`; `dnf`, `dnf5`, `yum`, `microdnf`
   `install|reinstall|localinstall|groupinstall|group install`; `zypper install|in`; `pacman`, `yay`, `paru` with `-S` (not the
   queries `-Ss`, `-Si`, `-Sl`, `-Sg`, `-Sp`) or `-U`; `flatpak install`; `snap install`; `pipx install`; `pip`/`pip3`/`python -m pip`

@@ -436,8 +436,10 @@ impl Agent {
         // Full control (full-control.md section 2.1): a destructive call confined to the
         // conversation's project folder runs without a card, for the agent and for its
         // subagents alike. It never overturns a denial, an override `ask`, a hook of the
-        // owner's, a root action, or any origin but the chat.
+        // owner's, a root action, a call that asks in every mode (`full_asks`: an install next to a confined `rm`, security review 1
+        // of #309), or any origin but the chat.
         if matches!(decision, Decision::Ask { .. })
+            && !assessment.full_asks
             && self.permissions.mode() == PermissionMode::Full
             && origin == Origin::Chat
             && !assessment.privileged
@@ -508,6 +510,7 @@ impl Agent {
             destructive: assessment.destructive,
             // A hook that asks is asked every time, and so is an outside agent's call: there is nothing to remember.
             can_remember: !assessment.always_ask
+                && !assessment.full_asks
                 && !assessment.privileged
                 && !assessment.destructive
                 && !assessment.root_action

@@ -44,7 +44,11 @@ When `permissionMode: full`, two things change, and nothing else:
    scratch folder (`/tmp`): a build leaves its log there while it runs in the
    background. A destructive call that escapes the folder still asks, and a line that
    reads a credential, changes KAgent's own configuration or calls its own API is
-   never confined, whatever the mode (`token-guard.md`, `hooks.md` section 5).
+   never confined, whatever the mode (`token-guard.md`, `hooks.md` section 5). A call that
+   asks in every mode (`full_asks`: an install, a search of the whole disk, `tools.md`
+   section 5; a coder run in the owner's checkout) is never taken by this step, even when
+   the rest of its line is confined: `rm -rf ./build && flatpak install x` raises the
+   install's card (security review 1 of #309).
    *(Implemented 2026-12-07: `permission/full.rs`, the step in `agent/calls.rs`; D1.)*
 2. **The agent may remove its own guardrails.** *(Planned; not implemented yet.)* In
    `full` the agent may, without a card:
