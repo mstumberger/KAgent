@@ -302,7 +302,13 @@ first three are done first.
   `home.unattended` (nothing changes unattended without the second, Telegram keeps its asking); the card says the kind and the id before the
   device's own name (cut, without brackets, quotes or commas); the sensitivity of the card is carried to its call; `home.maxActsPerTurn`
   (10); errors of Home Assistant fenced; a temperature 5 to 35 and a volume above 0.6 that asks. Tests: 46 in `home::`.
-  Not defended (spec section 6.7): a spoken yes from a device's own audio; a `.local` name answered by another device on the network.
+  Built (second security review, 2026-12-19): a call a `PreToolUse` hook rewrites is checked for its place again (a root action and `home`);
+  the card's decision travels with its own call (conversation and call id), so identical calls never swap it; a temperature in the unit
+  of Home Assistant (°C 5 to 35, °F 41 to 95, another unit refused); `volume_up` and `volume_down` in the table, `volume_up` on a loud
+  player asks; the tool's records forget their oldest entry past 2000 instead of all; a stored `home` rule without its `;` is dropped
+  when the rules load. Tests: 53 in `home::`, one more in `tests/hooks`; `scripts/test-home-web.py` 35 checks.
+  Not defended (spec section 6.7): a spoken yes from a device's own audio; a `.local` name answered by another device on the network; the
+  count of actions starts again on any heard speech in voice, a capture from the extension and a diff comment.
 
 ## Hybrid harness
 

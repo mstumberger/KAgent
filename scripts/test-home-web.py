@@ -101,6 +101,8 @@ async def settings(env, results, theme):
     await page.until("document.querySelector('[data-testid=home-test]').disabled", "the token cleared")
     results[f"{t}: Clear token calls its route"] = "DELETE /api/home-assistant/token" in calls()
     # The owner's lists (security review, finding 3): one id per line, saved under home.
+    body = await page.js("document.body.innerText")
+    results[f"{t}: the hint of the list never says another agent may switch the listed devices"] = "Other agents never get your home at all" in body and "another agent" not in body
     results[f"{t}: the page says a switch can drive a garage door and offers the two lists"] = "A switch or a button can drive a garage door too" in await page.js("document.body.innerText") and await page.js("!!document.querySelector('[data-testid=home-sensitive]') && !!document.querySelector('[data-testid=home-unattended]')")
     lib.CALLS.clear()
     await type_into(page, "[data-testid=home-sensitive]", "switch.garage_relay\nbutton.gate")
