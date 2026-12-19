@@ -1,0 +1,131 @@
+# Voice audio in the daemon (A-r6, footprint R6)
+
+Security and privacy work: this opens the owner's microphone from the daemon. Status: built in v0.0.3, `voice.audio` defaults to `page`
+until the owner has checked real hardware (section 9). Sections 1 to 3 say what and how, 4 the safety rules, 5 to 8 the parts, 9 what is
+not verified.
+
+## 1. What and why
+
+A voice session keeps its audio in the page today (the microphone, the playback, the browser's echo cancellation), so a hidden window
+could not be closed during a call (`footprint.md` section 8.1). With `voice.audio = daemon` the daemon records the microphone and plays
+the answer itself, and feeds the same two engines (live and pipeline: `voice.md` section 15.1). The page, when open, only displays.
+
+| `voice.audio` | microphone and speaker | window |
+|---|---|---|
+| `page` (default) | the page, as before | a hidden window with a voice session is left open |
+| `daemon` | `kagentd` through PipeWire's programs | a hidden window is closed even while the session runs |
+
+The engines do not change. Their input is one stream of `PeerMsg` (section 5) and their output is the JSON frames of `/live` (api.md
+section 5); a socket is one peer, the daemon's audio is another.
+
+## 2. The route
+
+PipeWire's command-line programs as children of the daemon: `pw-record` (capture) and `pw-play` (playback). No new crate, no header,
+nothing installed. Chosen over `cpal` (new dependency tree, poor device choice under PipeWire) and the `pipewire` crate (needs headers
+that are not installed). The programs are found on `PATH` (`kagent_core::platform::audio::find`); when `pw-record` or `pw-play` is
+missing the session is refused with a sentence ("Voice in KAgent needs pw-record and pw-play (the pipewire package)"). `parec` and
+`pacat` are the pair for a PulseAudio-only machine, chosen only when `pw-record` is absent. There is NO silent fallback to the page.
+
+- Capture: `pw-record --raw --rate 16000 --channels 1 --format s16 --latency 20ms -P '{ application.name=KAgent media.name="KAgent voice" }' [--target <node>] -`.
+  The last argument is `-` (standard output): the argument list has no path. Frames of 640 samples (40 ms) go to the engine.
+- Playback: `pw-play --raw --rate <r> --channels 1 --format s16 -P '{ application.name=KAgent media.name="KAgent voice" }' [--target <node>] -`,
+  fed from standard input, paced so that at most 200 ms are queued in the pipe. A flush (barge-in, stop) kills the player (process group,
+  SIGKILL after 1 s); the next audio starts a new one.
+- Children are started with `footprint::tokio_command` (counted by the spawn counter), `kill_on_drop(true)`, their own process group,
+  stderr kept to the last 2 KB for the error sentence. A capture child that exits ends the session with `status: error` and is never
+  restarted by itself.
+- In a debug build the programs are looked up ONLY in the folder named by the seam `KAGENT_AUDIO_BIN_DIR` (`seams.rs`), and the session
+  is refused when the seam is not set: a test can never reach the real microphone or sound card. A release build ignores the seam.
+
+## 3. Echo cancellation
+
+For the session only, KAgent loads PipeWire's echo-cancel module (WebRTC AEC) with `pactl load-module module-echo-cancel
+aec_method=webrtc source_name=kagent_aec_source sink_name=kagent_aec_sink`, reads the module index from its output, waits (2 s at most)
+until `pactl list short sources` and `sinks` show the two nodes, and targets them: capture from `kagent_aec_source`, playback to
+`kagent_aec_sink`. The module is unloaded by index at the session's end, when the session task is dropped (also on a panic: the guard's
+`Drop`), and at the daemon's start every module whose arguments contain `kagent_aec_` is unloaded (a crash's leftover).
+
+Without the module (`voice.echoCancel` off, `pactl` missing, the load fails) the session is HALF DUPLEX: frames are replaced by silence
+(`audio::duplex::gate`) while KAgent speaks and for 300 ms after, so barge-in is off, and the Voice view says "No echo cancellation:
+barge-in is off, headphones recommended". Quality of the module on real speakers is not verified (section 9).
+
+## 4. Safety rules (the owner's microphone)
+
+1. **Only an owner gesture opens it.** `audio::session::start` takes an `OwnerStart`, a type whose constructor is called in exactly three
+   places: the tray's Listen (`tray.rs`), `POST /api/voice/start` (owner token; an agent token is refused by the bearer layer with 403 on
+   every `/api` route outside `/api/agent/*`), and listen on start after its checks (`listen_start/start.rs`). A walk test fails on a
+   fourth call site. Never a model's tool call, a task, a workflow, a hook, a subagent, the Telegram bot or the MCP server: they have no
+   path to those three.
+2. **The `ui` tool cannot start the microphone.** `voice_start` is not in the tool's `action` enum and `call` answers an error for it
+   (decision 4); `voice_stop` stays. Before, the tool asked the owner on a card (`ui/mic.rs`); with the daemon's audio a card is not enough,
+   because the page would post to the daemon on a model's word.
+3. **The settings are protected keys**: `voice.audio`, `voice.micDevice`, `voice.speakerDevice`, `voice.echoCancel` cannot be changed by
+   the `settings` tool (`settings_tool/keys.rs`). Device names are checked on a patch (no control characters, at most 200 characters,
+   no leading `-`, so a name is never an option of the program).
+4. **Visible.** The tray shows the daemon session as listening (from the daemon's own state; tooltip "KAgent: microphone on (no
+   window)"). The capture node names itself KAgent in the desktop's microphone indicator. With no window shown, one desktop notification
+   "KAgent is listening" with the action Stop is shown at the start.
+5. **Hard stop**, each ends the capture child within 1 s: the tray's Stop listening; `POST /api/voice/stop`; `POST /api/stop-all` and the
+   tray's Stop all; the stop phrases; the session task's drop; the daemon's shutdown; **the screen lock** (decision 3: the session ends, the
+   microphone closes; a start while locked is refused); a capture child that exits.
+6. **Nothing to disk.** PCM lives in memory. No frame, no transcript beyond today's lines is logged. The capture argument list has no path
+   (a test checks it). Unchanged: local whisper's per-request work file (`local-speech.md`).
+7. **The consent rules stay**: spoken confirmation, noise rule, repeat guard and the lock gate of `voice.md` section 15.3 run unchanged,
+   because the engines are unchanged.
+8. **A busy daemon is not shared**: a second start while a session (of a page or of the daemon) is open answers 409 `busy`.
+9. **No silent switch** (decision 6): `voice.audio = daemon` with the programs missing shows the sentence and stays off.
+
+## 5. The peer
+
+`live/peer.rs`: `enum PeerMsg { Start{voice}, Audio(Vec<i16>), Text(String), Playback{started, chunk}, Stop, Closed }`. A socket peer parses
+the page's JSON into it (`audio` with bad base64 and an unknown `type` are dropped). The engines (`live::run_session`,
+`pipeline::run`) read a `BoxStream<PeerMsg>` and write frames to a channel; they do not know the socket. `AppState::live_sessions` is a
+map session -> `Kind::{Page, Daemon}`; the window lifecycle counts only `Page` (`closing::page_needed`).
+
+The daemon peer (`audio/session.rs`): capture frames -> `PeerMsg::Audio` (after the duplex gate); frames of the engine: `audio` -> the
+sink, `interrupted` -> flush the sink, all others -> `AgentEvent::VoiceFrame {session_id, frame}` on the event bus (what the page shows:
+status, transcript, timing, ignored, notice, tool, turnComplete). The sink reports `Playback{started:true, chunk}` when audio starts
+after silence and `Playback{started:false, chunk}` when its queue has drained, counting `audio` frames as the page does
+(`web/src/voice/live.ts`).
+
+## 6. API (api.md section 5)
+
+| Route | Body | Answer |
+|---|---|---|
+| POST `/api/voice/start` | `{session?}` | `200 {session, audio: "daemon", echo: "cancel"\|"half-duplex"}`; `409 busy`; `409` with the sentence when `voice.audio` is `page`, a program is missing, or the screen is locked |
+| POST `/api/voice/stop` | none | `204`; ends a daemon session |
+| POST `/api/voice/mute` | `{on}` | `204`; frames are dropped before the engine while on |
+| GET `/api/voice/state` | | `{running, session, muted, echo, detail}` |
+| GET `/api/voice/devices` | | `{mics: [{name, label}], speakers: [...]}` from `wpctl status` |
+
+Event: `{"type": "voiceFrame", "sessionId", "frame": {...}}` on `/ws`.
+
+## 7. Settings (config.md section 11)
+
+`voice.audio` `page` (default) | `daemon`; `voice.micDevice`, `voice.speakerDevice` (a node name, `""` = the default); `voice.echoCancel`
+(default true). All protected. Wired: the session start reads all four; the Settings -> Voice card writes them; the tray reads
+`voice.audio`; listen on start reads it.
+
+## 8. The page
+
+With `voice.audio = daemon` the page never calls `getUserMedia`; Listen posts `/api/voice/start`, Stop `/api/voice/stop`; status, transcript
+and timing come from `voiceFrame` events; the orb follows the levels hub (`/api/voice/levels`). The page reports its voice status as
+`daemon`, which `voice_is_active` does not count.
+
+## 9. Not verified (the owner's checklist)
+
+Written with the plan; nothing below was run on real hardware:
+
+- [ ] Spike first (30 min): `pactl load-module module-echo-cancel aec_method=webrtc source_name=kagent_aec_source sink_name=kagent_aec_sink`,
+      talk to KAgent with speakers on in daemon mode, `pactl unload-module <n>` after. Does barge-in work without headphones?
+- [ ] Listen from the tray with no window: KAgent hears, answers, the tray pulses, the desktop's mic indicator names KAgent.
+- [ ] Hide the window during a daemon session: it closes (footprint 8.1), the call goes on.
+- [ ] Barge-in in pipeline and in live (Gemini) voice; no self-interruption.
+- [ ] Stop listening, Stop all, "stop", screen lock: the mic indicator goes off within 1 s.
+- [ ] Kill the daemon mid-session: no `pw-record` left (`pgrep pw-record`), no `kagent_aec_` module left (`pactl list short modules`).
+- [ ] A Bluetooth headset and a USB mic picked as devices; the default device changed mid-session.
+- [ ] Latency feels like the page's (`timing` totalMs within about 100 ms of page mode).
+- [ ] The Stop action of the start notification on the real notification server.
+- [ ] Quiet microphones: no noise suppression or AGC as the browser had; `vad.rs` MIN_RMS may need `aec_args`.
+- [ ] `pw-play` start latency after a flush; a missing target node (the session fails with the sentence).
+- [ ] Then, and only then, the default may change to `daemon`.
