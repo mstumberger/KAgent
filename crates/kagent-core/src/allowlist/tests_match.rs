@@ -126,3 +126,13 @@ fn another_program_or_a_planted_one_never_matches() {
     let two = vec![hand("a", &real("/usr/bin/ls"), vec![Pattern::Name {}], None), hand("b", &real("/usr/bin/ls"), vec![lit("x")], None)];
     assert_eq!(match_command(&two, "ls x", None).unwrap().id, "a");
 }
+
+/// #309: an install and a search of the whole disk never match, even an entry written into the file by hand.
+#[test]
+fn an_install_or_a_whole_disk_search_never_matches() {
+    let entries = vec![hand("al_find", &real("/usr/bin/find"), vec![lit("/"), lit("-name"), lit("carla")], None)];
+    let why = match_command(&entries, "find / -name carla", None).unwrap_err();
+    assert!(why.contains("whole disk"), "{why}");
+    let why = match_command(&ls_la(), "apt-get install carla", None).unwrap_err();
+    assert!(why.contains("installs software (apt-get: carla)"), "{why}");
+}

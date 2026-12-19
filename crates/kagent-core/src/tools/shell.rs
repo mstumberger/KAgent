@@ -191,6 +191,16 @@ impl Tool for Shell {
             a.read_only = false;
             a.risk = Risk::High;
         }
+        // An install, or a search of the whole disk, asks in every mode, `full` included, before any allow-list entry or remembered
+        // rule (tools.md section 5, #309). A root line already asks every time with its own reason.
+        if !a.privileged {
+            if let Some(why) = crate::platform::installs::install_reason(command).or_else(|| crate::safety::wide_search::reason(command)) {
+                a.full_asks = true;
+                a.read_only = false;
+                a.needs_approval = true;
+                a.ask_reason = Some(why);
+            }
+        }
         a
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {

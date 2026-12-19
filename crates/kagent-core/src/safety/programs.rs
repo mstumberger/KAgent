@@ -37,14 +37,24 @@ fn walk(cmd: &str, depth: usize, root: bool, out: &mut Vec<Program>) {
     let mut scan = Scan::default();
     let mut words: Vec<Word> = Vec::new();
     let mut piped = false;
+    let mut target = false;
     for t in lex(cmd, depth, &mut scan) {
         match t {
-            Tok::Word(w) => words.push(w),
+            // The word after a redirect is its target (`2>&1`, `> f`, a here-document's delimiter), not an argument.
+            Tok::Word(w) => {
+                if target {
+                    target = false;
+                } else {
+                    words.push(w);
+                }
+            }
             Tok::Op { pipe } => {
+                // A redirect with no target before an operator (odd text) never hides the next command's program.
+                target = false;
                 simple(&std::mem::take(&mut words), depth, root, piped, out);
                 piped = pipe;
             }
-            Tok::Redir(_) => {}
+            Tok::Redir(_) => target = true,
         }
     }
     simple(&words, depth, root, piped, out);
@@ -119,5 +129,10 @@ mod tests {
         assert_eq!(names("$(curl x)"), [p("curl", false, false), p("", false, false)]);
         assert_eq!(names("env A=1 nice -n 5 /usr/bin/journalctl -b | tail"), [p("journalctl", false, false), p("tail", false, true)]);
         assert_eq!(programs("rm -rf ~/x")[0].args, ["-rf", "~/x"]);
+        // A redirect's target is not an argument (#309: `2>&1` read as the package "1").
+        assert_eq!(programs("apt-get install -y carla 2>&1 | tail -5")[0].args, ["install", "-y", "carla"]);
+        assert_eq!(programs("> out.txt ls -la 2>/dev/null")[0].args, ["-la"]);
+        assert_eq!(programs("cat <<EOF")[0].args, Vec::<String>::new());
+        assert_eq!(names("echo x >; apt install carla"), [p("echo", false, false), p("apt", false, false)], "a redirect without a target hides nothing");
     }
 }

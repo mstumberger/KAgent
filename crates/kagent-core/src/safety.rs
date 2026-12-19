@@ -8,6 +8,7 @@ mod programs;
 mod root;
 mod scan;
 pub mod desk_input;
+pub mod wide_search;
 pub mod worklog;
 
 pub use programs::{programs, Program};

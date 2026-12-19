@@ -144,6 +144,12 @@ fn words_ok(typed: &str, program: &str, args: &[Pattern], rest: Option<&Rest>) -
             if let Some(why) = crate::safety::destructive_reason(&text) {
                 return Err(format!("{text}: {why} (class F: destructive asks every time)"));
             }
+            if let Some(why) = crate::platform::installs::install_reason(&text) {
+                return Err(format!("{text}: {why} (class J)"));
+            }
+            if crate::safety::wide_search::whole_disk(&text) {
+                return Err(format!("{text}: {} (class K: asks every time)", crate::safety::wide_search::REASON));
+            }
             if protect::protected_command(&text, None) || protect::credential_command(&text, None) || protect::own_api(&text) {
                 return Err(format!("{text}: it touches KAgent's own configuration, a credential or KAgent's API (class G)"));
             }
