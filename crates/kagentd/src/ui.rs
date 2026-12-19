@@ -247,9 +247,9 @@ impl UiTool {
     pub fn new(hub: Arc<UiHub>) -> Self {
         let mut contract = ToolContract::read_only(
             "ui",
-            "KAgent's own web UI as the user sees it in their browser. logs: browser console errors/warnings and crashes (errors_only default true); state: open view, voice status, live transcript tail, pending approvals, theme, window size; snapshot: the visible page text right now; show: switch the UI to a view (chat, voice, tasks, tickets, time, alerts, changes, security, network, system, settings; providers and tools are the settings pages models and tools) or open a session; with view settings, section opens one of its pages (general, appearance, models, local-models, usage, voice, browser, desktop, watchers, network, web, skills, memory, tools, agents, tasks, calendar, hooks, telegram, workflows); voice_start / voice_stop; theme: dark|light|auto (auto follows the system's setting); orb: orb|spectrum|wave|kitt|hal; reload: reload the page (fixes a stuck UI). Use it when the user says the UI looks broken or asks what is on screen.",
+            "KAgent's own web UI as the user sees it in their browser. logs: browser console errors/warnings and crashes (errors_only default true); state: open view, voice status, live transcript tail, pending approvals, theme, window size; snapshot: the visible page text right now; show: switch the UI to a view (chat, voice, tasks, tickets, time, alerts, changes, security, network, system, settings; providers and tools are the settings pages models and tools) or open a session; with view settings, section opens one of its pages (general, appearance, models, local-models, usage, voice, browser, desktop, watchers, network, web, skills, memory, tools, agents, tasks, calendar, hooks, telegram, workflows); voice_stop (the microphone is turned on only by the owner, never by this tool); theme: dark|light|auto (auto follows the system's setting); orb: orb|spectrum|wave|kitt|hal; reload: reload the page (fixes a stuck UI). Use it when the user says the UI looks broken or asks what is on screen.",
             json!({"type":"object","required":["action"],"properties":{
-                "action":{"type":"string","enum":["logs","state","snapshot","show","voice_start","voice_stop","theme","orb","reload"]},
+                "action":{"type":"string","enum":["logs","state","snapshot","show","voice_stop","theme","orb","reload"]},
                 "errors_only":{"type":"boolean"},
                 "view":{"type":"string"},
                 "section":{"type":"string"},
@@ -270,7 +270,7 @@ impl Tool for UiTool {
     }
     fn assess(&self, input: &Value) -> CallAssessment {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
-        let a = mic::assess(action, CallAssessment::from_contract(&self.contract, format!("ui {action}"), format!("ui {action}")));
+        let a = CallAssessment::from_contract(&self.contract, format!("ui {action}"), format!("ui {action}"));
         if matches!(action, "logs" | "state" | "snapshot") { a.as_read_only() } else { a }
     }
     async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -305,7 +305,7 @@ impl Tool for UiTool {
                 },
                 Err(e) => ToolOutput::error(e),
             },
-            "voice_start" => mic::start(&self.hub),
+            "voice_start" => ToolOutput::error(mic::REFUSED),
             "voice_stop" | "reload" => sent(self.hub.command(action, json!({})), action.to_string()),
             "theme" => {
                 let v = arg("value");
