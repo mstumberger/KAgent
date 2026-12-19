@@ -141,7 +141,7 @@ place is refused (section 4, class G) whatever `under` says.
 
 ### 3.5 The same detectors again
 
-At match time the whole command text also goes through `safety::destructive_reason`,
+At match time the whole command text also goes through `safety::destructive_reason`, `platform::installs` (class J), `safety::wide_search` (class K),
 `runs_as_root`, and the token guard (`protect::protected_command`, `credential_command`,
 `own_api`). Any hit: no match (and the engine asks anyway, section 1).
 
@@ -162,6 +162,8 @@ loaded from the file, and refused again when a call is matched: enforced, not on
 | G | KAgent's own configuration, token or API and other credentials (token guard): a word the token guard flags (`protected_command`, `credential_command`, `own_api`: the port `7878`); a literal or `under` folder inside, or a matched path resolving inside, `<config>`, `<data>`, `/etc/kagent`, `~/.ssh`, `~/.gnupg`, `~/.password-store`, `~/.local/share/keyrings`, `~/.aws`, `~/.kube`, `~/.docker`, `~/.codex`, `~/.netrc`, `~/.git-credentials`, `/root`, `/etc/shadow`, `/etc/gshadow`, `/etc/sudoers`, `/etc/sudoers.d` | the agent never reads a credential nor reaches its own API (token-guard.md) |
 | H | text the lexer decides is not one plain simple command (section 3.2) | it could do more than its words say |
 | I | capture and firewall programs (`network-guard.md` S-28): `tcpdump`, `tshark`, `dumpcap`, `tcpflow`, `ngrep`, `nft`, `iptables*`, `ip6tables*`, `ebtables`, `arptables`, `ufw`, `firewall-cmd`, `firewall-offline-cmd`, and the multi-call programs `xtables-nft-multi`, `xtables-legacy-multi`, `xtables-multi` | they read other people's traffic or cut the network; `dumpcap` may hold file capabilities and capture without root. A link is judged by the file it ends at as well as by its own name, so no other name of the same program passes. Spec of 2026-12-05; enforced in code from N10 (`allowlist/refuse.rs`) |
+| J | installs (#309): a line `platform::installs` reads as installing software (`tools.md` section 5: `apt install`, `apt-get install`, `dnf install`, `pacman -S`, `flatpak install`, `snap install`, `pipx install`, `pip install --user`, `npm install -g` ...); checked on the entry's words (as class F) and on every call | an install asks every time, in every mode, and names the package on its card |
+| K | a search of the whole disk (#309): `find`, `fd`, `du`, `tree`, `ls -R`, `rg`, `ag`, recursive `grep` naming `/` (`safety::wide_search`); checked on the entry's words and on every call | it asks every time; a narrower folder is the way |
 
 Names count by the base name of the word as typed and of the resolved file (`/usr/bin/python3`
 resolves to `python3.12`: class C). `*` above means any ending (`python3.12`, `pip3`).

@@ -335,6 +335,30 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   Approved, it runs as written as the owner's user (`bash -c`), not through the root helper:
   `sudo` then asks for its own password or fails without a terminal. The approval's audit
   record keeps the card's reason (`reason`).
+- A program that does not exit (#309, agent conduct; `agent-loop.md` section I). A window or a server never ends by itself: in
+  the foreground it is killed at the time limit. When the time limit killed the command (`[timed out]`), or the line runs
+  `timeout` and ended with exit code 124 (the code of the line, or `124` printed by the line, as `|| echo "exit code: $?"` does),
+  the answer ends with one plain line (`tools/shell_hint.rs`, `NOT_EXITED`):
+  `This program did not exit and was killed at the time limit. To start a program and leave it running (a window, a server),
+  call shell again with background: true (read its output with task_output, stop it with task_stop), or use open for an
+  installed app.` The description says the same in one sentence. No new launch tool: `background: true` already starts a
+  program in its own process group that outlives the turn (agents.md section 4), and `open` launches installed apps.
+- Installs ask in every mode (#309; security). A line that installs software (`platform/installs.rs`, on the parsed programs of
+  `safety::programs`: pipes, chains, `bash -c`, after `sudo`/`env`/`timeout` prefixes) is `full_asks`: a card in every mode,
+  `full` and `trusted` included, before any allow-list entry, session allowance, remembered rule or `allow` override; never
+  read-only. Its card names the manager and the packages: `installs software (apt-get: carla): asks every time`. Installs are:
+  `apt`, `apt-get`, `aptitude` `install|reinstall`; `dpkg -i|--install`; `dnf`, `dnf5`, `yum`, `microdnf`
+  `install|reinstall|localinstall|groupinstall|group install`; `zypper install|in`; `pacman`, `yay`, `paru` with `-S` (not the
+  queries `-Ss`, `-Si`, `-Sl`, `-Sg`, `-Sp`) or `-U`; `flatpak install`; `snap install`; `pipx install`; `pip`/`pip3`/`python -m pip`
+  `install` with `--user` or `--break-system-packages`; `npm`/`pnpm` `install|i|add` with `-g`/`--global`, `yarn global add`. Every
+  manager is recognised whatever this machine uses (a `dnf` line on Ubuntu is still an install attempt). Not an install: a
+  project's own `pip install -r requirements.txt` in a virtual environment, `npm install` without `-g`. The typed `package` tool is
+  unchanged (it asks through the root helper).
+- A search of the whole disk asks in every mode (#309). `find`, `fd`/`fdfind`, `du`, `tree`, `ls -R`, `rg`, `ag` and `grep`/`egrep`/
+  `fgrep` with `-r`/`-R`/`--recursive` naming `/` (or `//`, `/.`, `/*`) as a path is `full_asks` and not read-only, with the
+  reason `searches the whole disk from /: it rarely finishes within the time limit; a search of the project or a named folder
+  (/usr, /opt, ~) does`. A card, not a refusal: a refusal would take a capability from the owner, and with `background: true` such
+  a search can finish. `/usr`, `/opt`, `~` and the project are not whole-disk roots.
 - Tests: >= 10 RO and >= 10 MUT cases (`ls -la | grep x` RO; `ls > f` MUT; `sed -i`
   MUT; `systemctl restart x` MUT; `find / -delete` MUT; `echo $(id)` MUT).
 

@@ -15,6 +15,8 @@ Source plan: the first three items of `docs/TODO.md`, "The agent loop".
 - F. A fixed template for a worker's brief and its answer.
 - G. Recorded sessions as tests.
 - H. What the owner did not ask: a bare acknowledgement is not a request, a vague question after a failure is about the failure.
+- I. Conduct with a weak model (#309): words after silent rounds, the owner's newest message after the task note, no fourth
+  identical call.
 
 Words (GLOSSARY.md): the Brain is the chat model, the owner is the person. A note is
 text from the daemon, never the owner.
@@ -397,7 +399,8 @@ request the loop drains it and stores what it drained as ONE message: role `user
 | Kind | Source | Text | Cooldown |
 |---|---|---|---|
 | `setting` | `settings_apply::apply` from `PUT /api/settings` (the owner on the screen; the `settings` tool's own changes are not noted, the model made them), every session with a running turn (`Agent::note_running`); one note per change, naming at most 3 settings | `The owner changed <path> from <old> to <new>.` Values over 80 characters are cut with "..."; a secret (`settings_tool::keys::is_secret`) says `(value not shown)`; at most 3 paths per change, then "and N more" | 0 |
-| `owner` | a message sent while a turn runs (`Agent::start`, outcome `Queued`) | `The owner sent a new message while you were working: "<first 200 characters>". It replaces your current task unless it says otherwise.` | 0 (every message is told) |
+| `owner` | a message sent while a turn runs (`Agent::start`, outcome `Queued`); drained after every other note of its request (section I.2) | `The owner sent a new message while you were working: "<first 200 characters>". It is the newest instruction: it outranks the goal and the task file; do what it says first, unless it says otherwise.` | 0 (every message is told) |
+| `quiet` | the loop: `silentRounds` model answers in a row with tool calls and no text (section I.1) | `You have made N rounds of tool calls in a row without a word to the owner. Before your next tool call, say in one or two sentences what you are doing and why.` | counts again from 0 after each |
 | `file` | the file tools remember the mtime of what a session read (`tools/seen.rs`); checked at every model request | `<path> changed on disk since you read it. Read it again before you edit it.` | per path, 3 requests |
 | `todo` | the loop counts tool calls since the last `todo_write` of the session | `Your todo list has <n> open items: <first 5>. Update it with todo_write.` after 8 calls with items open | 10 calls |
 | `brain` | the first request after the model of the session changed | `The Brain is now <model id>.` | 0 |
@@ -1052,9 +1055,80 @@ stay guidance (rows 3, 12, 17).
   count acknowledgements and vague questions but not what followed them.
 - The folder `~/Documents/KAgent` is export only: no code of the product reads it. Only this local test reads a file the owner names.
 
+## I. Conduct with a weak model (#309, 2026-12-19)
+
+The owner's report of 2026-12-19: a small free model, asked to test a plugin, made 51 model requests in 4 minutes with one sentence
+of text; it ran a window program nine times as `timeout N <program>` (killed each time), hunted for a plugin host with installs and
+`find /`, and after two messages of the owner (each a new turn after a stop) went back to installing. The model was weak; the loop
+holds up better with these rules. Starting programs, installs and whole-disk searches are in `tools.md` section 5 (shell).
+
+### I.1 Words after silent rounds
+
+A **silent round** is a model answer in a turn that has tool calls and no text (whitespace only counts as none). After
+`silentRounds` silent rounds in a row (settings, default 8, `config.md` section 2; 0 switches it off) the loop queues a note of kind
+`quiet` (section C), delivered with the next request:
+
+`You have made N rounds of tool calls in a row without a word to the owner. Before your next tool call, say in one or two sentences
+what you are doing and why.`
+
+Then it counts again from 0. An answer with text resets the count. It is a note: not an error, not a stop, no card, and the turn's
+request limit is unchanged. Counted per turn (`agent/conduct.rs`, `Conduct::round`), for every turn of the loop (chat, voice, tasks,
+subagents). The setting is read before every request through `Agent::set_silent_rounds_source` (the daemon reads
+`settings.silentRounds`).
+
+### I.2 The owner's newest message comes after the task note
+
+- **A new turn in a conversation that has a task file** (the owner stopped the work and wrote again, or wrote after it ended): the
+  task note of E.3 is stored BEFORE the owner's message of the turn, rendered with that message as its "Latest request". The order the
+  model reads is then: the old plan, then the owner's new words, last. The note's text ends with:
+  `The owner's newest message comes right after this note: it outranks the goal and every step above. Do what it asks first.`
+  (only when there is a "Latest request", that is when the newest message is not the goal itself).
+- **A carried copy** (E.3 "not repeated while a copy is in the stored messages") counts only when its "Latest request" names the
+  current newest owner message (or both have none). The VST session's third turn got no note because the copy it carried named the
+  message before.
+- **A message that arrives while a turn runs** (`Queued`): the `owner` note is placed after every other note of the same request
+  (the drain keeps the queue order for the rest), and says:
+  `The owner sent a new message while you were working: "<first 200 characters>". It is the newest instruction: it outranks the goal
+  and the task file; do what it says first, unless it says otherwise.`
+  The owner's message itself is stored at that request boundary as before, so the task file's "Latest request" is that message.
+- A retry (`resume`) adds no owner message: the note goes after the stored history as before.
+
+### I.3 No fourth identical call
+
+The loop keeps, per turn, for each **call shape** the kind of its last result and how many results in a row had that kind. The shape is
+the tool name and its input as JSON; for `shell` the `command` with every run of digits replaced by `#` and runs of spaces collapsed
+(so `timeout 1 X` and `timeout 3 X` are one shape), plus the other fields. The kind is the call's status (`ok`, `error`, `denied`,
+`not_done`, ...).
+
+When a shape has had 3 results of the same kind in a row in this turn, the next call of that shape is not run, before the card and
+before the tool's own precheck, and gets status `not_done` with:
+
+`Not run: you already ran this 3 times in this turn with the same result. Do something else, or tell the owner what blocks you.`
+
+- Not applied to the polling and bookkeeping tools (`task_output`, `agent_wait`, `agent_list`, `workflow_status`, `todo_read`,
+  `todo_write`, `time`, `usage`), nor in a live voice session (turn id `live`: it has no turn boundary).
+- A successful file change (`write_file`, `write`, `edit_file`, `undo_change`) clears the turn's record: a build or a test run again
+  after an edit is new work.
+- Section 4.9 of `context.md` (the third identical read-only call with the same output) stays; this rule is wider (any call, the same
+  KIND of result) and later (the fourth).
+
+### I.4 The prompt
+
+One line in the working rules (`kagentd/src/prompt.rs`): `To start a program and leave it running (a window, a server), use shell with
+background: true, or open for an installed app; a command in the foreground is killed at its time limit.`
+
+### I.5 Tests
+
+Scripted model, no network: 8 silent rounds give the `quiet` note once at the 9th request and the count starts again; an answer with
+text resets it; `silentRounds: 0` gives none. A new turn with a task file: the stored and the sent order is `..., task note, owner
+message`, the note's "Latest request" is that message and it ends with the outranking sentence; a carried copy naming an older message
+does not stop a new note. A queued message: the `owner` note is the last line of its note message, with the new wording. A shell call
+`timeout N X` three times with the same kind of result: the fourth is not run (the tool counts 3 runs) and answers the fixed text; a
+file edit in between lets it run; `task_output` is never refused.
+
 ## Documents touched
 
 `tools.md` (result kinds; `tool_search`, the declare setting), `api.md` (statuses, the note message; the task and recording
 routes, `taskUpdated`), `voice.md` (section 13), `compaction.md` (the task file), `agents.md` and `workflows.md` (the brief),
 `config.md` (`tools.declare`, the task and recording files, `SessionMeta`), `IMPLEMENTATION.md` section E, `scenarios.md`
-("S-loop"), `TODO.md` (the agent loop); section H: `health.md` section 4.1, `tools.md` (`process_list`, `sessions`), `voice.md` (sections 5, 12, 13), `api.md` (`/api/state`).
+("S-loop"), `TODO.md` (the agent loop); section I: `tools.md` section 5, `allow-list.md` classes J and K, `config.md` (`silentRounds`); section H: `health.md` section 4.1, `tools.md` (`process_list`, `sessions`), `voice.md` (sections 5, 12, 13), `api.md` (`/api/state`).
