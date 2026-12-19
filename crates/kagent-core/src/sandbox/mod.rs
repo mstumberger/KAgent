@@ -9,6 +9,7 @@ pub mod checks;
 pub mod coder;
 pub mod confine;
 pub mod grants;
+pub mod sysrun;
 pub mod worker;
 pub mod worker_tools;
 
@@ -178,12 +179,16 @@ pub(crate) fn scoped(argv: Vec<String>, unit: &str, memory_mb: u32, tasks_max: u
     scoped_as(argv, unit, "KAgent training check", memory_mb, tasks_max)
 }
 
-/// The same scope with its own description.
+/// The same scope with its own description. `argv` reaches the scope unchanged (`sysrun`).
 pub(crate) fn scoped_as(argv: Vec<String>, unit: &str, description: &str, memory_mb: u32, tasks_max: u32) -> Vec<String> {
+    scoped_with(argv, unit, description, memory_mb, tasks_max, sysrun::installed())
+}
+
+/// `scoped_as` with how the installed `systemd-run` is kept from expanding `argv` (pure, tested).
+pub(crate) fn scoped_with(argv: Vec<String>, unit: &str, description: &str, memory_mb: u32, tasks_max: u32, how: sysrun::Expand) -> Vec<String> {
     let mut a: Vec<String> = ["systemd-run", "--user", "--scope", "--collect", "--quiet"].iter().map(|s| s.to_string()).collect();
-    a.extend([format!("--unit={unit}"), format!("--description={description}"), format!("--property=MemoryMax={memory_mb}M"), "--property=MemorySwapMax=0".into(), format!("--property=TasksMax={tasks_max}"), "--".into()]);
-    a.extend(argv);
-    a
+    a.extend([format!("--unit={unit}"), format!("--description={description}"), format!("--property=MemoryMax={memory_mb}M"), "--property=MemorySwapMax=0".into(), format!("--property=TasksMax={tasks_max}")]);
+    sysrun::line(a, argv, how)
 }
 
 /// The few variables the outer processes (systemd-run, bwrap) need; nothing of the daemon's own environment.

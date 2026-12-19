@@ -94,7 +94,9 @@ async fn the_ticket_reaches_the_host_on_standard_input_only() {
 #[test]
 fn the_host_runs_alone_in_its_scope_under_systemd() {
     let a = command_line(Path::new("/usr/bin/kagent-window"), true, Some(Path::new("/usr/bin/systemd-run")));
-    assert_eq!(a, ["/usr/bin/systemd-run", "--user", "--scope", "--collect", "--quiet", "--description=KAgent window", "--", "/usr/bin/kagent-window"]);
+    assert_eq!(a, super::scope::scope_line(vec!["/usr/bin/kagent-window".into()], Path::new("/usr/bin/systemd-run"), "KAgent window", kagent_core::sandbox::sysrun::installed()));
+    assert_eq!(a[..6], ["/usr/bin/systemd-run", "--user", "--scope", "--collect", "--quiet", "--description=KAgent window"]);
+    assert_eq!(a[a.len() - 2..], ["--", "/usr/bin/kagent-window"]);
     assert_eq!(command_line(Path::new("/x/kagent-window"), false, None), ["/x/kagent-window"]);
 }
 

@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+use kagent_core::sandbox::sysrun::{self, Expand};
+
 /// `argv` started in its own transient user scope when the daemon runs under systemd
 /// (`under_systemd`: `INVOCATION_ID` is set) and `systemd-run` is at hand; else as it
 /// is (pure, tested). The scope's description is fixed: by default systemd takes the
@@ -15,12 +17,19 @@ pub fn in_own_scope(argv: Vec<String>, under_systemd: bool, systemd_run: Option<
     in_scope_named(argv, under_systemd, systemd_run, "KAgent window")
 }
 
-/// The same, with the description of the scope: the reader's browser is not a window.
+/// The same, with the description of the scope: the reader's browser is not a window. `argv` reaches the scope unchanged: systemd's
+/// expansion of `$` is turned off (`kagent_core::sandbox::sysrun`).
 pub fn in_scope_named(argv: Vec<String>, under_systemd: bool, systemd_run: Option<&Path>, description: &str) -> Vec<String> {
-    let Some(run) = systemd_run.filter(|_| under_systemd) else { return argv };
-    let mut out = vec![run.display().to_string(), "--user".into(), "--scope".into(), "--collect".into(), "--quiet".into(), format!("--description={description}"), "--".into()];
-    out.extend(argv);
-    out
+    match systemd_run.filter(|_| under_systemd) {
+        Some(run) => scope_line(argv, run, description, sysrun::installed()),
+        None => argv,
+    }
+}
+
+/// The scope's command line around `argv`, kept from expansion as `how` says (pure, tested).
+pub fn scope_line(argv: Vec<String>, run: &Path, description: &str, how: Expand) -> Vec<String> {
+    let head = vec![run.display().to_string(), "--user".into(), "--scope".into(), "--collect".into(), "--quiet".into(), format!("--description={description}")];
+    sysrun::line(head, argv, how)
 }
 
 /// Whether this process is a systemd unit's (systemd sets `INVOCATION_ID` for it).
@@ -37,9 +46,11 @@ mod tests {
         let argv = vec!["/usr/bin/brave".to_string(), "--app=http://127.0.0.1:7878/?app#token=secret".into()];
         let run = Path::new("/usr/bin/systemd-run");
         let a = in_own_scope(argv.clone(), true, Some(run));
-        assert_eq!(a[..7], ["/usr/bin/systemd-run", "--user", "--scope", "--collect", "--quiet", "--description=KAgent window", "--"]);
-        assert_eq!(a[7..], argv[..], "the browser's own argv follows unchanged");
-        assert!(!a[..7].iter().any(|x| x.contains("token")), "the token is not in the scope's description");
+        assert_eq!(a, scope_line(argv.clone(), run, "KAgent window", sysrun::installed()), "the window goes through the one scope line");
+        let a = scope_line(argv.clone(), run, "KAgent window", Expand::Flag);
+        assert_eq!(a[..8], ["/usr/bin/systemd-run", "--user", "--scope", "--collect", "--quiet", "--description=KAgent window", "--expand-environment=no", "--"]);
+        assert_eq!(a[8..], argv[..], "the browser's own argv follows unchanged");
+        assert!(!a[..8].iter().any(|x| x.contains("token")), "the token is not in the scope's description");
         assert_eq!(in_own_scope(argv.clone(), false, Some(run)), argv, "not under systemd: as it is");
         assert_eq!(in_own_scope(argv.clone(), true, None), argv, "no systemd-run: as it is");
     }
@@ -47,9 +58,22 @@ mod tests {
     #[test]
     fn the_reader_names_its_own_scope() {
         let argv = vec!["/usr/bin/brave-browser".to_string(), "--headless=new".into()];
-        let a = in_scope_named(argv.clone(), true, Some(Path::new("/usr/bin/systemd-run")), "KAgent reader");
+        let a = scope_line(argv.clone(), Path::new("/usr/bin/systemd-run"), "KAgent reader", Expand::Flag);
         assert_eq!(a[5], "--description=KAgent reader");
-        assert_eq!(a[7..], argv[..]);
+        assert_eq!(a[8..], argv[..]);
         assert_eq!(in_scope_named(argv.clone(), false, Some(Path::new("/usr/bin/systemd-run")), "KAgent reader"), argv);
+    }
+
+    #[test]
+    fn a_dollar_in_the_command_reaches_the_scope_as_it_is() {
+        let argv = vec!["printf".to_string(), "%s".into(), "${PATH}-$$-$HOME-$f-$1".into()];
+        let run = Path::new("/usr/bin/systemd-run");
+        let a = scope_line(argv.clone(), run, "KAgent coder", Expand::Flag);
+        let dash = a.iter().position(|x| x == "--").unwrap();
+        assert_eq!(a[dash - 1], "--expand-environment=no", "the flag stands right before --");
+        assert_eq!(a[dash + 1..], argv[..]);
+        let a = scope_line(argv, run, "KAgent coder", Expand::Escape);
+        assert!(!a.iter().any(|x| x.starts_with("--expand-environment")), "an old systemd-run does not know the flag");
+        assert_eq!(a[a.len() - 1], "$${PATH}-$$$$-$$HOME-$$f-$$1", "every $ doubled: systemd-run turns $$ back into $");
     }
 }
