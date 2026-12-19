@@ -359,8 +359,9 @@ Music (decision 6: a later item).
   "aspect_ratio": "16:9"|"9:16", "resolution": "720p", "duration": "<n>s"}`; music leaves `response_format` out (the default MP3). `input`
   is the prompt as a string, or for a video with a reference image `[{"type": "text", "text"}, {"type": "image", "data": <base64>,
   "mime_type"}]` (the shape of the image part is not from documentation: the reference names the content type only).
-- **Background refused (decision 8)**: whether Omni takes `background: true` is not said. If the create answers 400 and its message
-  names `background`, the call is sent once more without `background` and the runner holds that one synchronous call (timeout 15 min).
+- **Background refused (decision 8)**: whether Omni takes `background: true` is not said. If the create answers 400 and its error
+  is the documented `INVALID_ARGUMENT` whose field violation is `background` (or whose message says background is not supported), the
+  call is sent once more without `background` and the runner holds that one synchronous call (timeout 15 min).
   Such a job has no remote id: a restart loses it (`lost`) and it counts as spent; the card says so.
 - Answers: an interaction `{id, status, steps, usage, errors[]}`; `status` `in_progress` is running; `completed` carries the result inline
   as an object with `mime_type` (`video/mp4`, `audio/*`) and base64 `data` (music: also `output_audio.data`); `failed` carries
@@ -388,10 +389,23 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   the count, section 8) -> the row gets the hold -> POST -> `running` with the remote id. The tool returns at once with the job marker. An
   answer of the provider that refuses the call (a key, a quota, a 400, a block) ends the job with nothing to poll: the hold is released
   (a Lyria block too); an Omni block keeps it. A POST that got no answer (a timeout after it was sent) ends `lost` and spent: it may have
-  been made.
+  been made. So does a create that was ACCEPTED (a 2xx) and that KAgent cannot use: an answer that is not JSON, too large, with no id
+  while the job runs, or a disk error while it is read (`JobError::Accepted`); when its id was read, one best-effort cancel is sent.
+- **The submit is never cut by its tool call** (review 1, M1): the POST and every line of bookkeeping after it run in a task of their own
+  that the tool call waits for; a tool call that times out (150 s) or a stopped turn drops only its wait. A job still `submitting` 180 s
+  after its start (the adapter's 120 s and a minute) was cut off on its way (a restart in between): the runner ends it `lost`, spent, and
+  frees its slot.
+- **Locks**: one lock per job, not one for the runner: a poll, a keep, a submit that finished at once and the forgetting of a conversation
+  take the job's own lock, so a 100 MB download of one job never holds up another. Each tick runs in its own task and skips a job whose
+  lock is taken.
+- **Interaction ids**: their form is not documented. An id is kept when it is not empty, at most 512 characters, has no control character
+  and is not `.` or `..`; it is percent-encoded as one path segment (every byte but letters, digits, `-`, `_`, `.`, `~`), so `a/b` is
+  `a%2Fb` and no id leaves `/interactions/`.
 - **Poll** (one runner for the daemon, a tick every 2 s): each `running` or `downloading` job whose `next_poll_at` passed is asked
   `GET /interactions/{id}`. The waits are 10 s, then 1.5 times the last up to 60 s (10, 15, 22.5, 33.75, 50.625, 60, 60, ...; no interval is
   documented). A transient error (5xx, timeout, no connection) counts `attempts` and keeps polling; 401, 403 and 404 end it `failed`.
+  A `downloading` job (the result is paid) has no deadline but at most 5 transient errors in a row: then it ends `paid_not_stored` and the
+  owner can retry it (the count starts again at 0).
 - **Deadline**: video 20 min, music 10 min after the submit: the job is cancelled at the provider and ends `timed_out`, spent.
 - **Money** (decision 4): `done`, `failed`, `cancelled`, `timed_out`, `lost`, `paid_not_stored` and an Omni `refused` settle the hold with
   the estimate (`estimated`); only a Lyria `refused` and a refusal of the submit release it. A job with an unknown price on a setup with no
@@ -408,7 +422,9 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   (paid tier 55 days, free tier 1 day). No archive or container is unpacked or parsed beyond its first 16 bytes. A second poll of a `done`
   job stores nothing.
 - **Cancel**: the owner's `POST /api/media/jobs/:id/cancel` (a `submitting` or `running` job; a `downloading` one is already finished
-  and paid and is being kept: 409): `POST /interactions/{id}/cancel` at the provider, the state `cancelled`, the hold spent. Deleting the conversation cancels its open jobs first.
+  and paid and is being kept: 409): `POST /interactions/{id}/cancel` at the provider, the state `cancelled`, the hold spent. Deleting the
+  conversation cancels its open jobs first: it waits for a job that is being kept (its lock), a `downloading` job ends `cancelled` with its
+  money spent (it was paid), so no hold is left; a keep that finds its row gone or moved removes its file and puts nothing back.
   A stop of a turn does not cancel a job (the tool call already returned; the card's Cancel does).
 - **Telling**: each change of state sends `AgentEvent::MediaJob {jobId, sessionId, state, artifact?}` (api.md); the end tells the session as
   a background task does (`Agent::notify`): `[Media job mj_1a2b3c4d done: video 9f3a..., 10 s]`, `[Media job mj_1a2b3c4d failed: <reason>]`,

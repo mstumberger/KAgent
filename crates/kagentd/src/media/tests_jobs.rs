@@ -36,6 +36,9 @@ pub struct FakeJobs {
     pub submits: Mutex<VecDeque<Result<Submitted, JobError>>>,
     pub polls: Mutex<VecDeque<Next>>,
     pub requests: Mutex<Vec<JobRequest>>,
+    /// When set, a submit or a poll waits here (after it is noted in `calls`) until the test lets it go.
+    pub hold_submit: Mutex<Option<Arc<tokio::sync::Notify>>>,
+    pub hold_poll: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
 
 impl FakeJobs {
@@ -71,6 +74,10 @@ impl MediaJobs for FakeJobs {
     async fn submit(&self, request: &JobRequest, sink: &Sink) -> Result<Submitted, JobError> {
         self.calls.lock().unwrap().push(format!("submit {}", if request.background { "background" } else { "sync" }));
         self.requests.lock().unwrap().push(request.clone());
+        let hold = self.hold_submit.lock().unwrap().clone();
+        if let Some(h) = hold {
+            h.notified().await;
+        }
         let next = self.submits.lock().unwrap().pop_front();
         match next {
             Some(Ok(Submitted::Finished { remote_id, poll: Poll::Done { .. } })) => Ok(Submitted::Finished { remote_id, poll: done_in(sink, &mp4()) }),
@@ -81,6 +88,10 @@ impl MediaJobs for FakeJobs {
 
     async fn poll(&self, remote_id: &str, _kind: JobKind, sink: &Sink) -> Result<Poll, JobError> {
         self.calls.lock().unwrap().push(format!("poll {remote_id}"));
+        let hold = self.hold_poll.lock().unwrap().clone();
+        if let Some(h) = hold {
+            h.notified().await;
+        }
         let next = self.polls.lock().unwrap().pop_front();
         match next.unwrap_or(Next::Running) {
             Next::Running => Ok(Poll::Running),

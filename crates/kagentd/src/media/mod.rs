@@ -29,6 +29,8 @@ mod tests_jobs;
 #[cfg(test)]
 mod tests_jobs_more;
 #[cfg(test)]
+mod tests_jobs_books;
+#[cfg(test)]
 mod tests_jobtools;
 #[cfg(test)]
 mod tests_jobs_api;
@@ -78,14 +80,15 @@ pub struct Media {
     pub job_adapter: OnceLock<jobs::AdapterFn>,
     /// Tells a session that its media job ended (`Agent::notify`). Set once by the daemon.
     pub job_notify: OnceLock<jobs::NotifyFn>,
-    /// One runner tick at a time; a submit that finished at once is kept under it too.
-    pub job_tick: tokio::sync::Mutex<()>,
+    /// One lock per job: a poll, a keep, a submit that finished at once and the forgetting of a conversation take it, so a long download
+    /// of one job never holds up another (review M1).
+    pub job_locks: std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Media {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, sessions: SessionStore, usage: Arc<UsageHub>, speech: Arc<Speech>, transport: Transport) -> Arc<Self> {
         let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(std::time::Duration::from_secs(10)).build().expect("reqwest client");
-        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http, skills: OnceLock::new(), events: OnceLock::new(), job_adapter: OnceLock::new(), job_notify: OnceLock::new(), job_tick: tokio::sync::Mutex::new(()) })
+        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http, skills: OnceLock::new(), events: OnceLock::new(), job_adapter: OnceLock::new(), job_notify: OnceLock::new(), job_locks: Default::default() })
     }
 
     /// `imageModel` of the settings: a model ref, or empty.

@@ -37,27 +37,37 @@ impl Media {
             every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 every.tick().await;
-                me.jobs_tick().await;
+                // Each tick in its own task: a job that is downloading holds only its own lock, the others go on (review M1).
+                let me = me.clone();
+                tokio::spawn(async move { me.jobs_tick().await });
             }
         });
     }
 
-    /// One look at every open job: a deadline passed ends it, a poll whose time has come is made. One tick at a time.
+    /// One look at every open job: a deadline passed ends it, a poll whose time has come is made, a submit cut off on its way ends `lost`.
+    /// A job whose lock is taken (a poll or a keep of an earlier tick) is left for the next tick.
     pub async fn jobs_tick(self: &Arc<Self>) {
-        let _guard = self.job_tick.lock().await;
-        for row in self.usage.counters.jobs_in(&["running", "downloading"]) {
+        for row in self.usage.counters.jobs_in(&["submitting", "running", "downloading"]) {
             if row.sync {
                 continue;
             }
+            let lock = self.job_lock(&row.id);
+            let Ok(_guard) = lock.try_lock() else { continue };
+            // Read again under the lock: an earlier tick may have moved it.
+            let Some(row) = self.usage.counters.job(&row.id) else { continue };
             let now = self.now_ms();
-            if row.state == "running" && now >= row.deadline_at {
+            if row.state == "submitting" {
+                if now >= row.created_at + (super::SUBMIT_SECS + 60) * 1000 {
+                    self.end(&row, "submitting", "lost", Some("the submit was cut off on its way; it may have been made, so it counts as spent".into()), true).await;
+                }
+            } else if row.state == "running" && now >= row.deadline_at {
                 self.time_out(&row).await;
             } else if now >= row.next_poll_at && !row.remote_id.is_empty() {
                 let adapter = match self.job_adapter(&row.provider) {
                     Ok(a) => a,
                     Err(why) => {
                         let to = if row.state == "downloading" { "paid_not_stored" } else { "failed" };
-                        self.end(&row, &row.state, to, Some(why), true);
+                        self.end(&row, &row.state, to, Some(why), true).await;
                         continue;
                     }
                 };
@@ -74,7 +84,7 @@ impl Media {
             Ok(Poll::Running) => self.usage.counters.job_poll_later(&row.id, self.now_ms() + backoff_ms(row.polls + 1), row.polls + 1, row.attempts),
             Ok(Poll::Done { file, .. }) => {
                 // Only one of a cancel and a finished poll wins; the loser leaves nothing behind.
-                if row.state == "running" && !self.usage.counters.job_move(&row.id, "running", "downloading", &JobSet::default(), self.now_ms()) {
+                if row.state == "running" && !self.usage.counters.job_move(&row.id, "running", "downloading", &JobSet { attempts: Some(0), ..Default::default() }, self.now_ms()) {
                     sink_of(self, row).clear();
                     return;
                 }
@@ -84,21 +94,25 @@ impl Media {
             Ok(Poll::Blocked { code }) => {
                 // Lyria: "Blocked requests are not billed"; an Omni block is not said to be free, so it counts (decision 4).
                 let spent = !row.model.to_lowercase().contains("lyria");
-                self.end(row, &row.state, "refused", Some(format!("{word} refused the prompt ({code})")), spent);
+                self.end(row, &row.state, "refused", Some(format!("{word} refused the prompt ({code})")), spent).await;
             }
             Ok(Poll::Failed { code, message }) => {
-                self.end(row, &row.state, "failed", Some(format!("{message} ({code})")), true);
+                self.end(row, &row.state, "failed", Some(format!("{message} ({code})")), true).await;
             }
             Ok(Poll::Cancelled) => {
-                self.end(row, &row.state, "cancelled", Some(format!("{word} cancelled the job")), true);
+                self.end(row, &row.state, "cancelled", Some(format!("{word} cancelled the job")), true).await;
             }
             Err(JobError::TooLarge(cap)) => {
-                self.end(row, &row.state, "paid_not_stored", Some(format!("the result is larger than {} MB", cap / 1024 / 1024)), true);
+                self.end(row, &row.state, "paid_not_stored", Some(format!("the result is larger than {} MB", cap / 1024 / 1024)), true).await;
+            }
+            Err(e) if e.transient() && row.state == "downloading" && row.attempts + 1 >= super::MAX_DOWNLOAD_TRIES => {
+                // A paid result that cannot be fetched is not tried for ever (review S1): the owner can retry it on its card.
+                self.end(row, "downloading", "paid_not_stored", Some(format!("the result could not be fetched after {} tries ({})", super::MAX_DOWNLOAD_TRIES, e.plain(&word))), true).await;
             }
             Err(e) if e.transient() => self.usage.counters.job_poll_later(&row.id, self.now_ms() + backoff_ms(row.polls + 1), row.polls + 1, row.attempts + 1),
             Err(e) => {
                 let to = if row.state == "downloading" { "paid_not_stored" } else { "failed" };
-                self.end(row, &row.state, to, Some(e.plain(&word)), true);
+                self.end(row, &row.state, to, Some(e.plain(&word)), true).await;
             }
         }
     }
@@ -111,22 +125,27 @@ impl Media {
             JobKind::Music => (ArtifactKind::Audio, None, None),
         };
         let job = JobFile { expect, made_by: MadeBy { provider: row.provider.clone(), model: row.model.clone() }, prompt: Some(row.prompt.clone()), seconds, aspect };
+        // A conversation deleted meanwhile (its rows gone) gets no file back (review S2).
+        if self.usage.counters.job(&row.id).is_none_or(|r| r.state != "downloading") {
+            sink_of(self, row).clear();
+            return;
+        }
         match self.sessions.put_artifact_file(&row.session, file, job).await {
             Ok(a) => {
-                if self.end_with(row, "downloading", "done", JobSet { artifact: Some(a.id.clone()), ..Default::default() }, true) && !row.remote_id.is_empty() {
+                if self.end_with(row, "downloading", "done", JobSet { artifact: Some(a.id.clone()), ..Default::default() }, true).await && !row.remote_id.is_empty() {
                     let _ = adapter.delete(&row.remote_id).await;
                 }
             }
             Err(e) => {
                 sink_of(self, row).clear();
-                self.end(row, "downloading", "paid_not_stored", Some(e.to_string()), true);
+                self.end(row, "downloading", "paid_not_stored", Some(e.to_string()), true).await;
             }
         }
     }
 
     async fn time_out(self: &Arc<Self>, row: &JobRow) {
         let minutes = (row.deadline_at - row.created_at) / 60_000;
-        if self.end(row, "running", "timed_out", Some(format!("not finished after {minutes} min; cancelled at the provider")), true) {
+        if self.end(row, "running", "timed_out", Some(format!("not finished after {minutes} min; cancelled at the provider")), true).await {
             if let Ok(adapter) = self.job_adapter(&row.provider) {
                 let _ = adapter.cancel(&row.remote_id).await;
             }
@@ -137,7 +156,8 @@ impl Media {
     pub(super) async fn run_sync(self: &Arc<Self>, id: &str, request: JobRequest, adapter: Arc<dyn MediaJobs>) {
         let Some(row) = self.usage.counters.job(id) else { return };
         let answer = adapter.submit(&request, &sink_of(self, &row)).await;
-        let _guard = self.job_tick.lock().await;
+        let lock = self.job_lock(id);
+        let _guard = lock.lock().await;
         let Some(row) = self.usage.counters.job(id).filter(|r| r.state == "running") else {
             sink_of(self, &row).clear();
             return;
@@ -155,21 +175,21 @@ impl Media {
             }
             Err(JobError::Refused(code)) => {
                 let spent = !row.model.to_lowercase().contains("lyria");
-                self.end(&row, "running", "refused", Some(format!("{word} refused the prompt ({code})")), spent);
+                self.end(&row, "running", "refused", Some(format!("{word} refused the prompt ({code})")), spent).await;
             }
             Err(e) => {
-                let sent = matches!(e, JobError::Unreachable { sent: true, .. } | JobError::TooLarge(_));
-                self.end(&row, "running", if sent { "lost" } else { "failed" }, Some(e.plain(&word)), sent);
+                let sent = matches!(e, JobError::Unreachable { sent: true, .. } | JobError::TooLarge(_) | JobError::Accepted { .. });
+                self.end(&row, "running", if sent { "lost" } else { "failed" }, Some(e.plain(&word)), sent).await;
             }
         }
     }
 
     /// `from` -> `to` with an error text; answers whether this call moved it. The money is settled (`spent`) or released, once.
-    pub(super) fn end(self: &Arc<Self>, row: &JobRow, from: &str, to: &str, error: Option<String>, spent: bool) -> bool {
-        self.end_with(row, from, to, JobSet { error, ..Default::default() }, spent)
+    pub(super) async fn end(self: &Arc<Self>, row: &JobRow, from: &str, to: &str, error: Option<String>, spent: bool) -> bool {
+        self.end_with(row, from, to, JobSet { error, ..Default::default() }, spent).await
     }
 
-    fn end_with(self: &Arc<Self>, row: &JobRow, from: &str, to: &str, mut set: JobSet, spent: bool) -> bool {
+    async fn end_with(self: &Arc<Self>, row: &JobRow, from: &str, to: &str, mut set: JobSet, spent: bool) -> bool {
         // What a provider said is data, and never carries the key into the row (section 9.6).
         let key = self.providers.provider(&row.provider).map(|p| p.api_key).unwrap_or_default();
         set.error = set.error.map(|e| kagent_providers::jobs::clean_text(&e, &key));

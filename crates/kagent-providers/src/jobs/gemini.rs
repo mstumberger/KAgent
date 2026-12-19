@@ -49,12 +49,21 @@ pub fn is_gemini_host(base: &str) -> bool {
     reqwest::Url::parse(base).ok().and_then(|u| u.host_str().map(|h| h.eq_ignore_ascii_case(GEMINI_HOST))).unwrap_or(false)
 }
 
-/// An interaction id as a path segment: letters, digits, `-`, `_`, `.` (an `interactions/` prefix is taken off). Anything else is refused
-/// before a request is made (the id's form is not documented).
-fn segment(remote_id: &str) -> Result<&str, JobError> {
+/// The most characters of an interaction id KAgent keeps.
+const MAX_ID_CHARS: usize = 512;
+
+/// An interaction id as KAgent keeps it (an `interactions/` prefix is taken off): not empty, at most 512 characters, no control character,
+/// not `.` or `..`. The id's form is not documented, so any other id is taken and percent-encoded where it goes into a path (review M2).
+fn checked_id(remote_id: &str) -> Option<&str> {
     let id = remote_id.strip_prefix("interactions/").unwrap_or(remote_id);
-    let ok = !id.is_empty() && id.len() <= 200 && id != "." && id != ".." && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
-    if ok { Ok(id) } else { Err(JobError::Other("the provider gave a job id KAgent does not use".into())) }
+    let ok = !id.is_empty() && id.chars().count() <= MAX_ID_CHARS && id != "." && id != ".." && !id.chars().any(char::is_control);
+    ok.then_some(id)
+}
+
+/// The id as one path segment: every byte but letters, digits, `-`, `_`, `.` and `~` percent-encoded (so `a/b` is `a%2Fb`).
+fn segment(remote_id: &str) -> Result<String, JobError> {
+    let id = checked_id(remote_id).ok_or_else(|| JobError::Other("the provider gave a job id KAgent cannot use".into()))?;
+    Ok(id.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") }).collect())
 }
 
 /// The body of a create (facts 2 and 3). Music leaves `response_format` out (the default MP3).
@@ -72,6 +81,19 @@ pub fn create_body(r: &JobRequest) -> Value {
         body["response_format"] = json!({"type": "video", "aspect_ratio": r.aspect.as_deref().unwrap_or("16:9"), "resolution": "720p", "duration": format!("{}s", r.seconds.unwrap_or(10))});
     }
     body
+}
+
+/// Whether a 400 says the model does not run in the background: an `INVALID_ARGUMENT` whose field violation names `background`, or whose
+/// message says background mode is not supported for the model. The exact wording is not in the pages read (facts 2): this matches the
+/// documented error shape (`error.status`, `error.details[].fieldViolations[].field`), not any 400 that mentions the word.
+fn background_refused(v: &Value) -> bool {
+    let status = v.pointer("/error/status").and_then(Value::as_str).unwrap_or("");
+    if status != "INVALID_ARGUMENT" {
+        return false;
+    }
+    let field = v.pointer("/error/details").and_then(Value::as_array).into_iter().flatten().filter_map(|d| d.get("fieldViolations").and_then(Value::as_array)).flatten().any(|f| f.get("field").and_then(Value::as_str) == Some("background"));
+    let message = v.pointer("/error/message").and_then(Value::as_str).unwrap_or("").to_lowercase();
+    field || (message.contains("background") && message.contains("not supported"))
 }
 
 impl GeminiInteractions {
@@ -106,7 +128,7 @@ impl GeminiInteractions {
         match status {
             _ if block.is_some() => JobError::Refused(block.unwrap_or_default().into()),
             300..=399 => JobError::Other(format!("{status}: a redirect, which is not followed")),
-            400 if message.to_lowercase().contains("background") => JobError::BackgroundRefused(message),
+            400 if background_refused(&v) => JobError::BackgroundRefused(message),
             401 | 403 => JobError::WrongKey,
             404 => JobError::NotFound,
             402 | 429 => JobError::Quota,
@@ -176,12 +198,14 @@ impl MediaJobs for GeminiInteractions {
         }
         let secs = if request.background { SUBMIT_SECS } else { SYNC_SECS };
         let r = self.send(self.request(reqwest::Method::POST, "/interactions", secs).json(&create_body(request))).await?;
-        let (v, poll) = self.interaction(r, request.kind, sink).await?;
-        let remote_id = v.get("id").and_then(Value::as_str).map(str::to_string);
+        // From here the create was accepted: whatever goes wrong, the job may run and be billed (review M2).
+        let accepted = |why: String| JobError::Accepted { remote_id: None, why };
+        let (v, poll) = self.interaction(r, request.kind, sink).await.map_err(|e| accepted(e.plain("the provider")))?;
+        let remote_id = v.get("id").and_then(Value::as_str).and_then(checked_id).map(str::to_string);
         match (poll, remote_id) {
-            (Poll::Running, Some(id)) => Ok(Submitted::Started { remote_id: segment(&id)?.to_string() }),
-            (Poll::Running, None) => Err(JobError::Other("the provider started the job and gave no id to follow it".into())),
-            (poll, id) => Ok(Submitted::Finished { remote_id: id.and_then(|i| segment(&i).ok().map(str::to_string)), poll }),
+            (Poll::Running, Some(id)) => Ok(Submitted::Started { remote_id: id }),
+            (Poll::Running, None) => Err(accepted("it gave no id KAgent can follow".into())),
+            (poll, id) => Ok(Submitted::Finished { remote_id: id, poll }),
         }
     }
 

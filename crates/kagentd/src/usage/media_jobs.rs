@@ -52,6 +52,8 @@ pub struct JobSet {
     pub error: Option<String>,
     pub next_poll_at: Option<i64>,
     pub sync: Option<bool>,
+    /// Transient errors in a row (the download count of review S1).
+    pub attempts: Option<i64>,
 }
 
 /// Why a job could not be opened.
@@ -153,8 +155,8 @@ impl Counters {
         let c = self.conn.lock().unwrap();
         c.execute(
             "UPDATE media_jobs SET state=?3, remote_id=COALESCE(?4, remote_id), artifact=COALESCE(?5, artifact), error=COALESCE(?6, error),
-               next_poll_at=COALESCE(?7, next_poll_at), sync=COALESCE(?8, sync), updated_at=?9 WHERE id=?1 AND state=?2",
-            params![id, from, to, set.remote_id, set.artifact, set.error, set.next_poll_at, set.sync, now_ms],
+               next_poll_at=COALESCE(?7, next_poll_at), sync=COALESCE(?8, sync), updated_at=?9, attempts=COALESCE(?10, attempts) WHERE id=?1 AND state=?2",
+            params![id, from, to, set.remote_id, set.artifact, set.error, set.next_poll_at, set.sync, now_ms, set.attempts],
         )
         .map(|n| n == 1)
         .unwrap_or(false)

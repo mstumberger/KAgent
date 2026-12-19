@@ -22,6 +22,11 @@ pub const VIDEO_DEADLINE_MIN: i64 = 20;
 pub const MUSIC_DEADLINE_MIN: i64 = 10;
 /// The first wait before a poll.
 pub const FIRST_POLL_MS: i64 = 10_000;
+/// The longest a create may take (the adapter's own limit is 120 s); a job still `submitting` after this and a minute more was cut off
+/// on its way (a restart in between) and ends `lost`, counted as spent (review M1).
+pub const SUBMIT_SECS: i64 = 120;
+/// Transient errors in a row while the result is fetched before a job ends `paid_not_stored` (review S1).
+pub const MAX_DOWNLOAD_TRIES: i64 = 5;
 
 /// The adapter of a provider id; a test puts a fake here.
 pub type AdapterFn = Arc<dyn Fn(&Media, &str) -> Result<Arc<dyn MediaJobs>, String> + Send + Sync>;
@@ -99,6 +104,11 @@ impl Media {
         }
     }
 
+    /// The lock of one job.
+    pub fn job_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.job_locks.lock().unwrap().entry(id.to_string()).or_default().clone()
+    }
+
     pub fn now_ms(&self) -> i64 {
         self.usage.now().timestamp_millis()
     }
@@ -165,7 +175,16 @@ impl Media {
         self.usage.counters.job_hold(&row.id, hold.spend_id, hold.made_id, hold.micro, &hold.currency, hold.unpriced);
         (row.spend_id, row.made_id, row.micro, row.currency, row.unpriced) = (hold.spend_id, hold.made_id, hold.micro, hold.currency, hold.unpriced);
         let prompt = if s.instrumental { format!("{}\n\nInstrumental only, no vocals.", s.prompt) } else { s.prompt.clone() };
-        let mut request = JobRequest { kind: s.kind, model: s.model.clone(), prompt, seconds: s.seconds, aspect: s.aspect.clone(), image: s.image, background: true };
+        let request = JobRequest { kind: s.kind, model: s.model.clone(), prompt, seconds: s.seconds, aspect: s.aspect.clone(), image: s.image, background: true };
+        // The submit and every line of bookkeeping after it run in their own task: a tool call that times out or is stopped drops only its
+        // wait, never the request that may already be out nor the row that records it (review M1).
+        let me = self.clone();
+        let task = tokio::spawn(async move { me.submit_job(row, request, adapter).await });
+        task.await.unwrap_or_else(|e| Err(ToolOutput::error(&format!("the job's submit ended badly: {e}"))))
+    }
+
+    /// The submit of a job whose money is held; it runs to its end in its own task.
+    async fn submit_job(self: &Arc<Self>, row: JobRow, mut request: JobRequest, adapter: Arc<dyn MediaJobs>) -> Result<JobRow, ToolOutput> {
         let sink = sink_of(self, &row);
         match adapter.submit(&request, &sink).await {
             Ok(submitted) => Ok(self.submitted(&row, submitted, adapter.as_ref()).await),
@@ -181,7 +200,7 @@ impl Media {
                 tokio::spawn(async move { me.run_sync(&id, request, adapter).await });
                 Ok(self.usage.counters.job(&row.id).unwrap_or(row))
             }
-            Err(e) => Err(self.submit_failed(&row, e)),
+            Err(e) => Err(self.submit_failed(&row, e).await),
         }
     }
 
@@ -197,7 +216,8 @@ impl Media {
                 self.job_changed(&row.id);
             }
             Submitted::Finished { remote_id, poll } => {
-                let _guard = self.job_tick.lock().await;
+                let lock = self.job_lock(&row.id);
+                let _guard = lock.lock().await;
                 let set = JobSet { remote_id: remote_id.clone(), next_poll_at: Some(i64::MAX), ..Default::default() };
                 if self.usage.counters.job_move(&row.id, "submitting", "running", &set, now) {
                     if let Some(moved) = self.usage.counters.job(&row.id) {
@@ -210,16 +230,24 @@ impl Media {
     }
 
     /// A submit the provider refused, or one that got no answer: the job ends at once (section 9.2).
-    fn submit_failed(self: &Arc<Self>, row: &JobRow, e: JobError) -> ToolOutput {
+    async fn submit_failed(self: &Arc<Self>, row: &JobRow, e: JobError) -> ToolOutput {
         let word = self.provider_word(&row.provider);
         match e {
             JobError::Refused(code) => {
                 let spent = !row.model.to_lowercase().contains("lyria");
-                self.end(row, "submitting", "refused", Some(code.clone()), spent);
+                self.end(row, "submitting", "refused", Some(code.clone()), spent).await;
                 ToolOutput::not_done(&format!("{word} refused the prompt ({code})"), "change the request; do not try to get around the refusal")
             }
+            JobError::Accepted { remote_id, why } => {
+                // A 2xx KAgent could not use: the job may run, so it is lost and counted as spent; one cancel when its id is known.
+                self.end(row, "submitting", "lost", Some(format!("the provider took the job and its answer could not be used ({why}); it counts as spent")), true).await;
+                if let (Some(id), Ok(adapter)) = (remote_id, self.job_adapter(&row.provider)) {
+                    let _ = adapter.cancel(&id).await;
+                }
+                ToolOutput::not_done(&format!("{word} took the job and its answer could not be used ({why}); the estimate counts as spent"), "tell the owner; do not send it again at once")
+            }
             JobError::Unreachable { sent: true, why } => {
-                self.end(row, "submitting", "lost", Some(format!("no answer came ({why}); it may have been made, so it counts as spent")), true);
+                self.end(row, "submitting", "lost", Some(format!("no answer came ({why}); it may have been made, so it counts as spent")), true).await;
                 ToolOutput::not_done(&format!("{word} gave no answer ({why}); the job may have been made, so its estimate counts as spent"), "tell the owner; do not send it again at once")
             }
             e => {
@@ -229,7 +257,7 @@ impl Media {
                     JobError::Busy(_) | JobError::Unreachable { .. } => "try again in a minute",
                     _ => "tell the owner what the provider said",
                 };
-                self.end(row, "submitting", "failed", Some(e.plain(&word)), false);
+                self.end(row, "submitting", "failed", Some(e.plain(&word)), false).await;
                 ToolOutput::not_done(&e.plain(&word), next)
             }
         }
@@ -240,7 +268,7 @@ impl Media {
     pub async fn cancel_job(self: &Arc<Self>, id: &str) -> Result<JobRow, Option<String>> {
         let row = self.usage.counters.job(id).ok_or(None)?;
         for from in ["submitting", "running"] {
-            if row.state == from && self.end(&row, from, "cancelled", Some("cancelled by the owner".into()), true) {
+            if row.state == from && self.end(&row, from, "cancelled", Some("cancelled by the owner".into()), true).await {
                 if !row.remote_id.is_empty() {
                     if let Ok(adapter) = self.job_adapter(&row.provider) {
                         let _ = adapter.cancel(&row.remote_id).await;
@@ -252,25 +280,36 @@ impl Media {
         Err(Some(self.usage.counters.job(id).map(|r| r.state).unwrap_or(row.state)))
     }
 
-    /// The owner's Retry of a job the provider finished and KAgent could not keep: polled again at once.
+    /// The owner's Retry of a job the provider finished and KAgent could not keep: polled again at once, the download count from zero.
     pub fn retry_job(&self, id: &str) -> Result<JobRow, Option<String>> {
         let row = self.usage.counters.job(id).ok_or(None)?;
         let now = self.now_ms();
-        if row.remote_id.is_empty() || !self.usage.counters.job_move(id, "paid_not_stored", "downloading", &JobSet { next_poll_at: Some(now), ..Default::default() }, now) {
+        if row.remote_id.is_empty() || !self.usage.counters.job_move(id, "paid_not_stored", "downloading", &JobSet { next_poll_at: Some(now), attempts: Some(0), ..Default::default() }, now) {
             return Err(Some(row.state));
         }
         self.job_changed(id);
         self.usage.counters.job(id).ok_or(None)
     }
 
-    /// A conversation that is deleted cancels its open jobs first; their rows go with it.
+    /// A conversation that is deleted cancels its open jobs first; their rows go with it. A job being kept is waited for (its lock), a
+    /// `downloading` one ends `cancelled` with its money counted (it was paid), so no hold is left (review S2).
     pub async fn forget_session_jobs(self: &Arc<Self>, session: &str) {
         for row in self.usage.counters.jobs(Some(session)) {
-            if OPEN.contains(&row.state.as_str()) {
+            let lock = self.job_lock(&row.id);
+            let _guard = lock.lock().await;
+            let Some(row) = self.usage.counters.job(&row.id) else { continue };
+            if row.state == "downloading" {
+                self.end(&row, "downloading", "cancelled", Some("the conversation was deleted".into()), true).await;
+            } else if OPEN.contains(&row.state.as_str()) {
                 let _ = self.cancel_job(&row.id).await;
             }
             sink_of(self, &row).clear();
         }
         self.usage.counters.jobs_forget(session);
+        let gone: Vec<String> = self.job_locks.lock().unwrap().keys().filter(|id| self.usage.counters.job(id).is_none()).cloned().collect();
+        let mut locks = self.job_locks.lock().unwrap();
+        for id in gone {
+            locks.remove(&id);
+        }
     }
 }

@@ -225,6 +225,9 @@ async fn http_errors_map_to_classes_and_a_400_that_names_background_is_its_own()
         ("400 Bad Request", fixture("error_400_invalid.json"), JobError::Invalid("Invalid duration: 20s. Duration must be between 3s and 15s.".into())),
         ("400 Bad Request", r#"{"error":{"code":400,"message":"background is not supported for this model","status":"INVALID_ARGUMENT"}}"#.into(), JobError::BackgroundRefused("background is not supported for this model".into())),
         ("400 Bad Request", r#"{"error":{"code":400,"message":"Request blocked: safety","status":"INVALID_ARGUMENT"}}"#.into(), JobError::Refused("safety".into())),
+        // The documented field violation names `background`; a 400 that only mentions the word is an ordinary refusal (review NIT).
+        ("400 Bad Request", r#"{"error":{"code":400,"message":"Invalid value","status":"INVALID_ARGUMENT","details":[{"fieldViolations":[{"field":"background","description":"not supported"}]}]}}"#.into(), JobError::BackgroundRefused("Invalid value".into())),
+        ("400 Bad Request", r#"{"error":{"code":400,"message":"the background of the prompt is too long","status":"INVALID_ARGUMENT"}}"#.into(), JobError::Invalid("the background of the prompt is too long".into())),
         ("401 Unauthorized", "{}".into(), JobError::WrongKey),
         ("403 Forbidden", "{}".into(), JobError::WrongKey),
         ("429 Too Many Requests", "{}".into(), JobError::Quota),
@@ -237,10 +240,35 @@ async fn http_errors_map_to_classes_and_a_400_that_names_background_is_its_own()
     assert_eq!(g.poll("missing", JobKind::Video, &s).await.unwrap_err(), JobError::NotFound);
     assert!(JobError::Busy("503".into()).transient() && !JobError::WrongKey.transient());
     assert_eq!(GeminiInteractions::new(client(), &base, "").submit(&video("x"), &s).await.unwrap_err(), JobError::NoKey);
-    // An id that is not a plain word is refused before any request.
+    // An id with other characters stays one path segment: percent-encoded, never a way out of /interactions (review M2).
     let before = fake.seen().len();
-    assert!(g.poll("../../models?key=x", JobKind::Video, &s).await.is_err());
-    assert_eq!(fake.seen().len(), before);
+    assert_eq!(g.poll("../../models?key=x", JobKind::Video, &s).await.unwrap_err(), JobError::NotFound);
+    assert_eq!(fake.seen()[before].path, "/v1beta/interactions/..%2F..%2Fmodels%3Fkey%3Dx");
+    // An id KAgent cannot keep is refused before any request.
+    for bad in ["", "..", "a\nb"] {
+        assert!(g.poll(bad, JobKind::Video, &s).await.is_err(), "{bad:?}");
+    }
+    assert_eq!(fake.seen().len(), before + 1);
+}
+
+#[tokio::test]
+async fn an_accepted_create_is_followed_whatever_its_id_and_an_unreadable_one_is_said_to_be_sent() {
+    let fake = Fake::default();
+    let base = fake.start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let g = GeminiInteractions::new(client(), &base, KEY);
+    let s = sink(dir.path(), 1000, 100_000);
+    // An id with a slash (its form is not documented) is kept and encoded when it is polled (review M2).
+    fake.answer("POST", "/v1beta/interactions", "200 OK", json!({"id": "a/b", "status": "in_progress"}).to_string());
+    assert_eq!(g.submit(&video("x"), &s).await.unwrap(), Submitted::Started { remote_id: "a/b".into() });
+    fake.answer("GET", "/v1beta/interactions/a%2Fb", "200 OK", json!({"id": "a/b", "status": "in_progress"}).to_string());
+    assert_eq!(g.poll("a/b", JobKind::Video, &s).await.unwrap(), Poll::Running);
+    // A 2xx that is not JSON, and one that starts a job without an id: accepted, so the job may run and be billed.
+    for body in ["<html>ok</html>".to_string(), json!({"status": "in_progress"}).to_string()] {
+        fake.answer("POST", "/v1beta/interactions", "200 OK", body.clone());
+        assert!(matches!(g.submit(&video("x"), &s).await.unwrap_err(), JobError::Accepted { remote_id: None, .. }), "{body}");
+    }
+    assert!(files_in(dir.path()).is_empty());
 }
 
 #[tokio::test]

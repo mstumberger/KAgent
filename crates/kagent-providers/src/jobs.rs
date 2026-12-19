@@ -130,6 +130,9 @@ pub enum JobError {
     TooLarge(u64),
     /// No answer. `sent`: the request may have reached the provider (a timeout or a cut after the connection was made).
     Unreachable { sent: bool, why: String },
+    /// The create was accepted (a 2xx) and KAgent could not read or follow the answer: the job may run and be billed (review M2). The
+    /// id, when it was read, is for one best-effort cancel.
+    Accepted { remote_id: Option<String>, why: String },
     Other(String),
 }
 
@@ -152,6 +155,7 @@ impl JobError {
             Self::Invalid(why) => format!("{provider} did not take the request ({why})"),
             Self::TooLarge(cap) => format!("the answer of {provider} is larger than {} MB", cap / 1024 / 1024),
             Self::Unreachable { why, .. } => format!("{provider} is not reachable: {why}"),
+            Self::Accepted { why, .. } => format!("{provider} took the job and its answer could not be used ({why})"),
             Self::Other(why) => format!("{provider} said: {why}"),
         }
     }
