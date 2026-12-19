@@ -129,34 +129,11 @@ fn masked_empty(job: &SpeechJob) -> PathBuf {
     job.work.join(".masked-empty")
 }
 
-/// Whether systemd-run passes `argv` unchanged without `--expand-environment=no`: none of it has a `$` it would expand.
-pub(crate) fn scope_keeps(argv: &[String]) -> bool {
-    !argv.iter().any(|a| a.contains('$'))
-}
-
-/// `argv` inside a systemd user scope. systemd-run (254 and later) expands `$NAME` in the command it is given, also with `--scope`:
-/// where it knows `--expand-environment=no` (`expand_off`), that is passed and the scope is always used; where it does not, a command
-/// with a `$` goes without the scope (`None`; bwrap and prlimit still hold it).
-pub fn scoped_line(argv: Vec<String>, unit: &str, memory_mb: u32, tasks_max: u32, expand_off: bool) -> Option<Vec<String>> {
-    if !expand_off && !scope_keeps(&argv) {
-        return None;
-    }
-    let mut a = scoped_as(argv, unit, "KAgent local speech", memory_mb, tasks_max);
-    if expand_off {
-        a.insert(1, "--expand-environment=no".into());
-    }
-    Some(a)
-}
-
-/// Whether this systemd-run knows `--expand-environment` (read once from its `--help`).
-async fn expand_off_known() -> bool {
-    static KNOWN: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
-    *KNOWN
-        .get_or_init(|| async {
-            let out = crate::footprint::tokio_command("systemd-run").arg("--help").env_clear().envs(outer_env()).stdin(Stdio::null()).stderr(Stdio::null()).output().await;
-            out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("--expand-environment"))
-        })
-        .await
+/// `argv` inside a systemd user scope, built by the shared builder (`scoped_as`, through `sysrun`): `argv` reaches the scope unchanged,
+/// with `--expand-environment=no` where the installed systemd-run would expand it (training.md, the systemd-run rule). Whenever the probe
+/// found a scope, every speech run uses it, whatever its arguments hold.
+pub fn scoped_line(argv: Vec<String>, unit: &str, memory_mb: u32, tasks_max: u32) -> Vec<String> {
+    scoped_as(argv, unit, "KAgent local speech", memory_mb, tasks_max)
 }
 
 /// Run `job` under a proven bwrap and give its standard output; the process group ends with the call, whatever happens.
@@ -173,11 +150,9 @@ pub async fn run(probe: &Probe, job: &SpeechJob) -> Result<Vec<u8>, SpeechFail> 
     }
     let mut argv = command_line(job, &limits);
     let unit = format!("kagent-speech-{}", short_id());
-    let mut scoped = false;
-    if probe.scope {
-        if let Some(line) = scoped_line(argv.clone(), &unit, job.memory_mb, job.tasks_max, expand_off_known().await) {
-            (argv, scoped) = (line, true);
-        }
+    let scoped = probe.scope;
+    if scoped {
+        argv = scoped_line(argv, &unit, job.memory_mb, job.tasks_max);
     }
     crate::footprint::note_spawn(&job.program);
     let mut cmd = tokio::process::Command::new(&argv[0]);

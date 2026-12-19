@@ -41,16 +41,40 @@ fn job(r: &Rig, args: &[&str]) -> SpeechJob {
     SpeechJob { program: r.prog.clone(), args: args.iter().map(|s| s.to_string()).collect(), read_only: vec![r.prog.parent().unwrap().parent().unwrap().to_path_buf()], work: r.work.clone(), timeout: Duration::from_secs(20), stdout_cap: 1024 * 1024, file_cap: 1024 * 1024, memory_mb: 512, tasks_max: 64, threads: 1, masks: Vec::new() }
 }
 
+/// The cgroup (as the host sees it) of the running program whose command line names `prog`, looked for during 3 s.
+async fn cgroup_while_running(prog: &std::path::Path) -> Option<String> {
+    let want = prog.display().to_string();
+    for _ in 0..60 {
+        for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let cmd = std::fs::read(e.path().join("cmdline")).unwrap_or_default();
+            let cmd = String::from_utf8_lossy(&cmd);
+            if cmd.starts_with("/bin/sh\0") && cmd.contains(&want) {
+                if let Ok(c) = std::fs::read_to_string(e.path().join("cgroup")) {
+                    return Some(c);
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    None
+}
+
 fn text(out: &[u8]) -> String {
     String::from_utf8_lossy(out).into_owned()
 }
 
 #[tokio::test]
 async fn the_fixed_arguments_arrive_as_given_and_the_environment_is_cleared() {
-    let Some(r) = rig("args_env", "#!/bin/sh\nfor a in \"$@\"; do echo \"ARG:$a\"; done\nenv\n").await else { return };
-    let out = text(&run(&r.probe, &job(&r, &["-m", "a b; rm -rf ~", "$(id)", "-f"])).await.unwrap());
+    let Some(r) = rig("args_env", "#!/bin/sh\nfor a in \"$@\"; do echo \"ARG:$a\"; done\nenv\nsleep 1\n").await else { return };
+    let j = job(&r, &["-m", "a b; rm -rf ~", "$(id)", "$HOME", "${PATH}", "$$", "-f"]);
+    let (ran, cgroup) = tokio::join!(run(&r.probe, &j), cgroup_while_running(&r.prog));
+    let out = text(&ran.unwrap());
     let args: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("ARG:")).collect();
-    assert_eq!(args, ["-m", "a b; rm -rf ~", "$(id)", "-f"], "no shell: each argument as one, nothing expanded");
+    assert_eq!(args, ["-m", "a b; rm -rf ~", "$(id)", "$HOME", "${PATH}", "$$", "-f"], "no shell: each argument as one, nothing expanded");
+    // An argument with a `$` never takes the run out of its scope: where the probe found one, the program runs in it.
+    if r.probe.scope {
+        assert!(cgroup.as_deref().is_some_and(|c| c.contains("kagent-speech-")), "the run is in its scope: {cgroup:?}");
+    }
     let vars: Vec<&str> = out.lines().filter(|l| !l.starts_with("ARG:")).filter_map(|l| l.split_once('=').map(|(k, _)| k)).collect();
     for k in &vars {
         assert!(["PATH", "LANG", "PYTHONNOUSERSITE", "HOME", "PWD", "SHLVL", "_", "OLDPWD"].contains(k), "{k} came from outside: {out}");
@@ -153,13 +177,18 @@ fn prlimit_is_looked_for_in_system_folders_only() {
 }
 
 #[test]
-fn systemd_run_keeps_the_scope_with_expansion_off_and_drops_it_only_without() {
+fn the_scope_line_comes_from_the_shared_builder_with_the_command_unchanged() {
     let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    let dollar = a(&["bwrap", "--", "/usr/bin/whisper-cli", "-f", "/home/x/$HOME/in.wav"]);
-    let line = scoped_line(dollar.clone(), "u", 1, 1, true).unwrap();
-    assert_eq!((line[0].as_str(), line[1].as_str()), ("systemd-run", "--expand-environment=no"));
-    assert!(line.ends_with(&dollar), "{line:?}");
-    assert_eq!(scoped_line(dollar, "u", 1, 1, false), None, "an old systemd-run would expand $HOME: no scope");
-    let plain = a(&["bwrap", "--", "/usr/bin/whisper-cli"]);
-    assert!(!scoped_line(plain, "u", 1, 1, false).unwrap().iter().any(|x| x.starts_with("--expand")));
+    let dollar = a(&["bwrap", "--", "/usr/bin/whisper-cli", "-f", "/home/x/$HOME/in.wav", "${PATH}", "$$"]);
+    let line = scoped_line(dollar.clone(), "u", 1, 1);
+    assert_eq!(line, crate::sandbox::scoped_as(dollar.clone(), "u", "KAgent local speech", 1, 1), "the shared builder, nothing added");
+    assert_eq!(line[0], "systemd-run");
+    assert!(line.ends_with(&dollar), "the command after -- is unchanged: {line:?}");
+    let flags = line.iter().filter(|x| x.starts_with("--expand-environment")).count();
+    let want = usize::from(crate::sandbox::sysrun::installed() == crate::sandbox::sysrun::Expand::Flag);
+    assert_eq!(flags, want, "the flag at most once, as the installed systemd-run needs: {line:?}");
+    if want == 1 {
+        let dash = line.iter().position(|x| x == "--").unwrap();
+        assert_eq!(line[dash - 1], crate::sandbox::sysrun::NO_EXPAND, "right before --");
+    }
 }
