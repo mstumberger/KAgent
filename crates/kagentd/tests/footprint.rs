@@ -172,8 +172,7 @@ fn a_hidden_window_is_closed_and_nothing_looks_for_it() {
     std::fs::create_dir_all(&bin).unwrap();
     let pid_file = bin.join("browser.pid");
     let script = bin.join("brave-browser");
-    std::fs::write(&script, format!("#!/bin/sh\necho $$ > {}\nexec sleep 600\n", pid_file.display())).unwrap();
-    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&script, format!("#!/bin/sh\necho $$ > {}\nexec sleep 600\n", pid_file.display()));
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     let d = start_with(&[("PATH", path), ("KAGENT_DESKTOP", "other".into()), ("XDG_SESSION_TYPE", "tty".into())], &["DISPLAY", "WAYLAND_DISPLAY", "INVOCATION_ID"]);
     let Some(d) = d else {

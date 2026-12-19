@@ -276,8 +276,7 @@ fn hooks_of_the_repository_do_not_run_on_a_push() {
     std::fs::create_dir_all(&hooks).unwrap();
     for name in ["pre-push", "reference-transaction", "post-update"] {
         let h = hooks.join(name);
-        std::fs::write(&h, format!("#!/bin/sh\ntouch {m}\nexit 1\n")).unwrap();
-        std::fs::set_permissions(&h, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        crate::testkit::write_program(&h, format!("#!/bin/sh\ntouch {m}\nexit 1\n"));
     }
     // A hooks path of its own is overridden too.
     raw(&rig.project, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
@@ -292,8 +291,7 @@ fn the_remotes_own_words_come_back_cleaned() {
     let one = rig.round(1);
     // The remote's hook (of the bare repository, the receiving side) prints escape sequences and a bidirectional override.
     let hook = Path::new(&rig.remote).join("hooks/pre-receive");
-    std::fs::write(&hook, "#!/bin/sh\nprintf 'hello \\033[31mred\\033[0m \\033]0;title\\007 \\342\\200\\256gnp.exe\\n' >&2\nexit 0\n").unwrap();
-    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    crate::testkit::write_program(&hook, "#!/bin/sh\nprintf 'hello \\033[31mred\\033[0m \\033]0;title\\007 \\342\\200\\256gnp.exe\\n' >&2\nexit 0\n");
     let (_, out) = rig.approve(&rig.target(&one, None), &on()).unwrap();
     assert!(out.done, "{out:?}");
     // git shows a control character of the remote as `^[` itself; colour sequences it lets through are removed here, and so is the

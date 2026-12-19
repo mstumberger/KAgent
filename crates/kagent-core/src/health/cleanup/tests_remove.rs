@@ -1,6 +1,5 @@
 //! Removing (docs/specs/health.md section 7.3, 7.6): every path with fake programs in a temporary folder, and every refusal.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,8 +16,7 @@ fn fake_program(w: &World, name: &str, body: &str) {
     let bin = w.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let p = bin.join(name);
-    std::fs::write(&p, format!("#!/bin/sh\nprintf '%s\\n' \"{name} $*\" >> '{}'\n{body}\n", w.root.join("calls.log").display())).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::write_program(&p, format!("#!/bin/sh\nprintf '%s\\n' \"{name} $*\" >> '{}'\n{body}\n", w.root.join("calls.log").display()));
 }
 
 fn calls(w: &World) -> Vec<String> {

@@ -11,8 +11,7 @@ use super::tests::{rig, Rig};
 fn fake_python(dir: &std::path::Path, pip_exit: i32) -> std::path::PathBuf {
     let script = dir.join("fake-python");
     let log = dir.join("fake-python.log");
-    std::fs::write(&script, format!("#!/bin/sh\necho \"$@\" >> '{}'\nif [ \"$1\" = -m ] && [ \"$2\" = venv ]; then mkdir -p \"$3/bin\"; cp \"$0\" \"$3/bin/python\"; chmod +x \"$3/bin/python\"; echo \"created $3\"; exit 0; fi\nif [ \"$1\" = -m ] && [ \"$2\" = pip ] && [ \"$3\" = install ]; then echo \"Collecting $4\"; echo \"warning on stderr\" >&2; exit {pip_exit}; fi\nif [ \"$1\" = -m ] && [ \"$2\" = pip ] && [ \"$3\" = show ]; then echo \"Name: $4\"; exit 0; fi\nexit 2\n", log.display())).unwrap();
-    std::process::Command::new("chmod").args(["+x", &script.display().to_string()]).status().unwrap();
+    kagent_core::testkit::write_program(&script, format!("#!/bin/sh\necho \"$@\" >> '{}'\nif [ \"$1\" = -m ] && [ \"$2\" = venv ]; then mkdir -p \"$3/bin\"; cp \"$0\" \"$3/bin/python\"; chmod +x \"$3/bin/python\"; echo \"created $3\"; exit 0; fi\nif [ \"$1\" = -m ] && [ \"$2\" = pip ] && [ \"$3\" = install ]; then echo \"Collecting $4\"; echo \"warning on stderr\" >&2; exit {pip_exit}; fi\nif [ \"$1\" = -m ] && [ \"$2\" = pip ] && [ \"$3\" = show ]; then echo \"Name: $4\"; exit 0; fi\nexit 2\n", log.display()));
     script
 }
 
@@ -72,8 +71,7 @@ async fn a_failed_pip_leaves_no_half_made_environment_and_says_why() {
 async fn the_setup_can_be_cancelled_and_a_missing_python_is_a_clear_failure() {
     let r = rig();
     let slow = r.dir.path().join("slow-python");
-    std::fs::write(&slow, "#!/bin/sh\nsleep 30\n").unwrap();
-    std::process::Command::new("chmod").args(["+x", &slow.display().to_string()]).status().unwrap();
+    kagent_core::testkit::write_program(&slow, "#!/bin/sh\nsleep 30\n");
     use_python(&r, &slow);
     assert!(r.t.cancel_setup().is_err(), "nothing to cancel");
     r.t.setup_env().unwrap();

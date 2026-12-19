@@ -376,9 +376,7 @@ mod tests {
         let movie = d.path().join("a b.mkv");
         std::fs::write(&movie, "x").unwrap();
         let script = d.path().join("run.sh");
-        std::fs::write(&script, "#!/bin/sh").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testkit::write_program(&script, "#!/bin/sh");
         assert!(open_is_harmless("https://example.com"));
         assert!(open_is_harmless(&movie.display().to_string()));
         assert!(open_is_harmless(&d.path().display().to_string()));

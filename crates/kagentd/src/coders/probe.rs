@@ -115,13 +115,11 @@ pub fn probe(adapter: &dyn Adapter, binary_setting: &str) -> ToolState {
 #[cfg(test)]
 pub mod fake {
     //! A fake tool: a shell script that prints what a test wants. Never a real tool.
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
     pub fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        kagent_core::testkit::write_program(&path, format!("#!/bin/sh\n{body}\n"));
         path
     }
 }

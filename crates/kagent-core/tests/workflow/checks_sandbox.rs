@@ -69,9 +69,7 @@ async fn with_no_sandbox_on_the_machine_a_sandboxed_check_does_not_run_and_its_t
     script(&w.project, "ok.sh", "touch ran.txt; echo ran");
     let fake = tempfile::tempdir().unwrap();
     let bwrap = fake.path().join("bwrap");
-    std::fs::write(&bwrap, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&bwrap, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&bwrap, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n");
     w.engine.set_check_runner(Arc::new(SandboxRunner::new(Some(fake.path().as_os_str().to_owned()))));
     w.engine.approvals().unwrap().set_policy(&project(&w), SandboxMode::Sandboxed, &[], &[], chrono::Utc::now()).unwrap();
     w.model.script(IMPL, vec![say(REPORT)]);

@@ -78,7 +78,6 @@ mod tests {
     use super::*;
     use crate::tracker::evidence::sys::Sys;
     use crate::tracker::settings::TrackerSection;
-    use std::os::unix::fs::PermissionsExt;
 
     const JSON: &str = r#"[{"title":"Fix the parser","url":"https://github.test/acme/tool/pull/42","createdAt":"1970-01-12T13:50:00Z","updatedAt":"1970-01-12T15:00:00Z","repository":{"name":"tool","nameWithOwner":"acme/tool"},"state":"open"},
         {"title":"Old one","url":"https://github.test/acme/tool/pull/7","createdAt":"1969-12-01T00:00:00Z","updatedAt":"1969-12-02T00:00:00Z","repository":{"nameWithOwner":"acme/tool"},"state":"closed"}]"#;
@@ -95,8 +94,7 @@ mod tests {
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let p = bin.join("gh");
-        std::fs::write(&p, format!("#!/bin/sh\necho \"$*\" >> {}/calls\n{body}\n", dir.display())).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        kagent_core::testkit::write_program(&p, format!("#!/bin/sh\necho \"$*\" >> {}/calls\n{body}\n", dir.display()));
         Sys { home: dir.into(), path: Some(bin.into()), timeout: std::time::Duration::from_secs(5) }
     }
 

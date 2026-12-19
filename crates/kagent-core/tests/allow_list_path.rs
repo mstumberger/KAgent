@@ -19,14 +19,12 @@ use kagent_core::tool::{PrivilegeMethod, ToolRegistry};
 
 #[tokio::test]
 async fn a_planted_program_in_path_is_not_what_an_entry_runs() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let planted_dir = dir.path().join("bin");
     std::fs::create_dir(&planted_dir).unwrap();
     let marker = dir.path().join("planted-ran");
     let planted = planted_dir.join("hostname");
-    std::fs::write(&planted, format!("#!/bin/sh\ntouch {}\necho planted\n", marker.display())).unwrap();
-    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&planted, format!("#!/bin/sh\ntouch {}\necho planted\n", marker.display()));
     let old = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", format!("{}:{old}", planted_dir.display()));
 

@@ -19,11 +19,9 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 
 /// The project holds a gate that prints two steps and passes.
 fn put_gate(project: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(project.join("scripts")).unwrap();
     let path = project.join("scripts/gate.sh");
-    std::fs::write(&path, "#!/bin/sh\necho '[gate] hygiene    ok       0s  3 added lines'\necho '[gate] tests      ok       9s  12 tests passed'\necho '[gate] PASSED'\n").unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&path, "#!/bin/sh\necho '[gate] hygiene    ok       0s  3 added lines'\necho '[gate] tests      ok       9s  12 tests passed'\necho '[gate] PASSED'\n");
     git(project, &["add", "scripts/gate.sh"]);
     git(project, &["commit", "-q", "-m", "gate"]);
 }

@@ -47,8 +47,7 @@ impl FakeHelper {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("kagent-priv");
-        std::fs::write(&path, FAKE_HELPER).unwrap();
-        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        crate::testkit::write_program(&path, FAKE_HELPER);
         let h = Self { dir };
         h.answer("sim.json", &json!({"ok": true, "op": "package_upgrade", "stdout": APT_SIM, "dryRun": true}));
         let progress = [

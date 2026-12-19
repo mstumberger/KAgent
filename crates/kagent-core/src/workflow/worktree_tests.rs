@@ -126,9 +126,7 @@ fn the_projects_hooks_do_not_run_for_kagents_own_git_calls() {
     std::fs::create_dir_all(&hooks).unwrap();
     for hook in ["pre-commit", "commit-msg", "post-commit", "post-checkout"] {
         let path = hooks.join(hook);
-        std::fs::write(&path, format!("#!/bin/sh\necho ran >> '{}/hook-{hook}'\nexit 1\n", project)).unwrap();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut std::fs::metadata(&path).unwrap().permissions(), 0o755);
-        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        crate::testkit::write_program(&path, format!("#!/bin/sh\necho ran >> '{}/hook-{hook}'\nexit 1\n", project));
     }
     let base = inspect(&project).unwrap().sha;
     let (p1, _) = made(&project, 1, &base);

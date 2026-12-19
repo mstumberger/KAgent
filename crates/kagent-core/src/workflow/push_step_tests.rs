@@ -168,8 +168,7 @@ fn the_audit_holds_a_fixed_code_never_the_remotes_words() {
     let rig = Rig::new();
     let one = rig.round(1);
     let hook = std::path::Path::new(&rig.remote).join("hooks/pre-receive");
-    std::fs::write(&hook, "#!/bin/sh\necho 'SECRET-WORDS from the remote' >&2\nexit 1\n").unwrap();
-    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    crate::testkit::write_program(&hook, "#!/bin/sh\necho 'SECRET-WORDS from the remote' >&2\nexit 1\n");
     let mut run = run_of(&rig, &[&one]);
     run.pushes = prepare(&run, &on(), seam(&rig).as_ref()).0;
     let fp = run.pushes[0].fingerprint.clone();

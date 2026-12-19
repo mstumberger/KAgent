@@ -35,9 +35,7 @@ pub async fn chk(checks: &str, rounds: u32, iso: bool) -> Wf {
 /// A script the test writes into `dir`.
 pub fn script(dir: &Path, name: &str, body: &str) {
     let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&path, format!("#!/bin/sh\n{body}\n"));
 }
 
 /// The owner approves what the card of a waiting run shows.

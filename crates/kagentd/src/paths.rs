@@ -168,7 +168,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         for p in [rel.clone(), rel.join("bin"), rel.join(".kagent-release")] {
             if p.exists() {
-                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(if p.is_dir() { 0o755 } else { 0o644 })).unwrap();
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(if p.is_dir() { 0o755 } else { 0o644 })).unwrap(); // not a program: the mode of release folders
             }
         }
         (d, rel)
@@ -203,10 +203,10 @@ mod tests {
         assert_eq!(web_dist_of(&rel.join("bin/kagentd")), PathBuf::from("web/dist"), "and so no web files from there");
         let (_d2, rel2) = release(true);
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&rel2, std::fs::Permissions::from_mode(0o775)).unwrap();
+        std::fs::set_permissions(&rel2, std::fs::Permissions::from_mode(0o775)).unwrap(); // not a program
         assert_eq!(installed_release(&rel2.join("bin/kagentd")), None, "a release folder the group can write");
-        std::fs::set_permissions(&rel2, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::set_permissions(rel2.join("bin"), std::fs::Permissions::from_mode(0o757)).unwrap();
+        std::fs::set_permissions(&rel2, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
+        std::fs::set_permissions(rel2.join("bin"), std::fs::Permissions::from_mode(0o757)).unwrap(); // not a program
         assert_eq!(installed_release(&rel2.join("bin/kagentd")), None, "a bin folder others can write");
     }
 }

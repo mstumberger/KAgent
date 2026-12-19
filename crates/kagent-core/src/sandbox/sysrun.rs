@@ -44,12 +44,17 @@ pub fn installed() -> Expand {
 
 /// What the `systemd-run` at `program` (the one that will run) needs; asked once per path and process.
 pub fn installed_at(program: &str) -> Expand {
+    installed_at_within(program, PROBE_LIMIT)
+}
+
+/// `installed_at` where each question to the program may take at most `limit` (the per-path cache is the same).
+fn installed_at_within(program: &str, limit: Duration) -> Expand {
     static CACHE: OnceLock<Mutex<HashMap<String, Expand>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     if let Some(how) = cache.lock().unwrap().get(program) {
         return *how;
     }
-    let how = probe(program);
+    let how = probe_within(program, limit);
     *cache.lock().unwrap().entry(program.to_string()).or_insert(how)
 }
 
@@ -207,10 +212,8 @@ mod tests {
     }
 
     fn fake(dir: &std::path::Path, name: &str, body: &str) -> String {
-        use std::os::unix::fs::PermissionsExt;
         let p = dir.join(name);
-        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testkit::write_program(&p, format!("#!/bin/sh\n{body}\n"));
         p.display().to_string()
     }
 
@@ -219,12 +222,21 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let old = fake(d.path(), "old-systemd-run", "echo 'systemd 249 (249.11-0ubuntu3)'");
         let new = fake(d.path(), "new-systemd-run", "echo 'systemd 258 (258.1)'");
-        assert_eq!(installed_at(&old), Expand::Verbatim, "per path: the old one");
-        assert_eq!(installed_at(&new), Expand::Flag, "per path: the new one");
+        let patient = Duration::from_secs(60); // the answers are asked per path and cached; how long the machine takes is not the question
+        assert_eq!(installed_at_within(&old, patient), Expand::Verbatim, "per path: the old one");
+        assert_eq!(installed_at_within(&new, patient), Expand::Flag, "per path: the new one");
+        assert_eq!(installed_at_within(&old, Duration::from_millis(1)), Expand::Verbatim, "cached: not asked again");
         let hung = fake(d.path(), "hung-systemd-run", "exec sleep 30");
         let started = std::time::Instant::now();
         assert_eq!(probe_within(&hung, Duration::from_millis(300)), Expand::Flag, "a hung probe: the flag");
         assert!(started.elapsed() < Duration::from_secs(5), "the probe ended at its limit: {:?}", started.elapsed());
         assert_eq!(probe("/nonexistent/systemd-run"), Expand::Flag, "no answer at all: the flag");
+    }
+
+    #[test]
+    fn a_slow_answer_within_the_limit_is_still_read() {
+        let d = tempfile::tempdir().unwrap();
+        let slow = fake(d.path(), "slow-systemd-run", "sleep 1; echo 'systemd 249 (249.11-0ubuntu3)'");
+        assert_eq!(probe_within(&slow, Duration::from_secs(60)), Expand::Verbatim);
     }
 }
