@@ -389,3 +389,53 @@ async fn the_daemons_callers_reach_the_live_router_and_never_the_saved_address()
     assert_eq!(r.lm.router.st.lock().unwrap().in_flight, 0);
     r.lm.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_restart_that_waited_for_a_start_does_not_cut_a_request_that_began_meanwhile() {
+    let (r, _fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    put_model(&r, "x/tiny.gguf");
+    r.lm.ensure_router().await.unwrap();
+    let first = pid_of(&r).unwrap();
+    // A restart was decided (no request then); a request begins before it gets the start lock.
+    let hook = Hook(Arc::downgrade(&r.lm));
+    let flight = hook.begin();
+    r.lm.restart_router().await;
+    assert_eq!(pid_of(&r), Some(first), "the request in flight is not cut");
+    assert!(r.lm.router.st.lock().unwrap().pending_restart, "the restart waits for it");
+    drop(flight);
+    wait_for("the restart after the request", || pid_of(&r).is_some_and(|p| p != first) && state_of(&r) == RState::Running).await;
+    // The daemon's own requests count too: a Load holds a flight while it runs.
+    let second = pid_of(&r).unwrap();
+    let own = r.lm.router_flight();
+    assert_eq!(r.lm.router.st.lock().unwrap().in_flight, 1);
+    r.lm.restart_router().await;
+    assert_eq!(pid_of(&r), Some(second));
+    drop(own);
+    wait_for("the restart after the daemon's request", || pid_of(&r).is_some_and(|p| p != second) && state_of(&r) == RState::Running).await;
+    r.lm.router_load("tiny").await.unwrap();
+    assert_eq!(r.lm.router.st.lock().unwrap().in_flight, 0, "the Load's flight ended with it");
+    r.lm.shutdown().await;
+}
+
+#[tokio::test]
+async fn preset_ids_are_kept_per_file_and_a_gone_files_id_is_not_given_to_another() {
+    let (r, _fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    let a = put_model(&r, "one/qwen.gguf");
+    let b = put_model(&r, "two/qwen.gguf");
+    let ids = r.lm.library_ids(&r.lm.found());
+    let id_of = |ids: &[(String, PathBuf)], p: &Path| ids.iter().find(|(_, q)| q == p).map(|(i, _)| i.clone()).unwrap();
+    let (ia, ib) = (id_of(&ids, &a), id_of(&ids, &b));
+    assert!(ia != ib && [&ia, &ib].iter().any(|i| *i == "qwen"), "{ids:?}");
+    let hashed = if ia == "qwen" { &ib } else { &ia };
+    assert!(hashed.starts_with("qwen-") && hashed.len() == "qwen-".len() + 6, "a short hash of the path, not a number: {hashed}");
+    let file = r.lm.dirs.data.join("models/preset-ids.json");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    // The file that has the plain id goes: the other keeps its id, and the plain id is not in the library.
+    let (gone, kept, kept_id) = if ia == "qwen" { (&a, &b, ib.clone()) } else { (&b, &a, ia.clone()) };
+    std::fs::remove_file(gone).unwrap();
+    let ids = r.lm.library_ids(&r.lm.found());
+    assert_eq!(ids, vec![(kept_id, kept.clone())]);
+    let e = r.lm.router_load("qwen").await.unwrap_err();
+    assert!(matches!(&e, Refusal::Missing(m) if m.contains("not a model of the library")), "{e:?}");
+}

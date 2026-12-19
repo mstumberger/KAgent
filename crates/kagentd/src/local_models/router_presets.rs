@@ -42,12 +42,12 @@ fn size_mb(path: &Path) -> u64 {
     bytes / (1024 * 1024)
 }
 
-/// The presets for these files on this machine. Pure but for reading the files' headers and sizes.
-pub fn build(found: &[library::Found], machine: &Machine, devices: &[Device]) -> Built {
+/// The presets for these files on this machine, each with its stable id (`LocalModels::library_ids`, a later shard has none). Pure but
+/// for reading the files' headers and sizes.
+pub fn build(found: &[library::Found], ids: &[(String, PathBuf)], machine: &Machine, devices: &[Device]) -> Built {
     let mut out = Built::default();
-    let files: Vec<&library::Found> = found.iter().filter(|f| !presets::is_later_shard(&f.path)).collect();
-    let ids = presets::unique_ids(&files.iter().map(|f| presets::model_id(&f.path)).collect::<Vec<_>>());
-    for (f, id) in files.into_iter().zip(ids) {
+    for f in found {
+        let Some(id) = ids.iter().find(|(_, p)| *p == f.path).map(|(id, _)| id.clone()) else { continue };
         let header = match library::header_of(&f.path) {
             Ok(h) => h,
             Err(e) => {
@@ -94,7 +94,8 @@ impl LocalModels {
     pub(crate) async fn build_presets(&self, bin: &Path, have: &[Probed]) -> Built {
         let (machine, devices) = (self.machine().await, self.list_devices(bin, have).await);
         let found = self.found();
-        tokio::task::spawn_blocking(move || build(&found, &machine, &devices)).await.unwrap_or_default()
+        let ids = self.library_ids(&found);
+        tokio::task::spawn_blocking(move || build(&found, &ids, &machine, &devices)).await.unwrap_or_default()
     }
 }
 
@@ -104,6 +105,13 @@ mod tests {
     use kagent_core::platform::gpu::Gpu;
 
     const TINY: &[u8] = include_bytes!("fixtures/tiny.gguf");
+
+    /// `build` with the ids a fresh library gives.
+    fn built(found: &[library::Found], machine: &Machine, devices: &[Device]) -> Built {
+        let paths: Vec<PathBuf> = found.iter().filter(|f| !presets::is_later_shard(&f.path)).map(|f| f.path.clone()).collect();
+        let ids = super::super::preset_ids::stable_ids(&paths, &mut Default::default());
+        build(found, &ids.into_iter().zip(paths).collect::<Vec<_>>(), machine, devices)
+    }
 
     fn machine() -> Machine {
         let g = |free| Gpu { name: "NVIDIA GeForce RTX 3060".into(), vram_total_mb: 12288, vram_free_mb: free, source: "nvidia-smi".into() };
@@ -125,14 +133,14 @@ mod tests {
         let second = put(dir.path(), "Big-00002-of-00002.gguf", 8 * gb);
         let small = put(dir.path(), "small.gguf", gb);
         let devices = router_cards::parse_devices("  Vulkan0: NVIDIA GeForce RTX 3060 (12288 MiB, 10225 MiB free)\n  Vulkan1: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)\n");
-        let b = build(&[first, second, small], &machine(), &devices);
+        let b = built(&[first, second, small], &machine(), &devices);
         assert_eq!(b.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["big", "small"], "the second shard has no section: {:?}", b.notes);
         let big = &b.presets[0];
         assert_eq!((big.cards.device.clone(), big.cards.split.clone()), (vec!["Vulkan1".to_string(), "Vulkan0".to_string()], Some(vec![54, 46])), "18 GB needs both cards");
         assert_eq!(b.presets[1].cards.device, vec!["Vulkan1".to_string()], "a small one goes on the card with the most free memory");
         assert!(b.notes.is_empty(), "{:?}", b.notes);
         // Without the devices, the server places them and the page is told once.
-        let b = build(&[put(dir.path(), "a.gguf", gb), put(dir.path(), "b.gguf", gb)], &machine(), &[]);
+        let b = built(&[put(dir.path(), "a.gguf", gb), put(dir.path(), "b.gguf", gb)], &machine(), &[]);
         assert!(b.presets.iter().all(|p| p.cards.device.is_empty()));
         assert_eq!(b.notes, vec![router_cards::UNMATCHED.to_string()]);
     }
@@ -142,7 +150,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("broken.gguf");
         std::fs::write(&p, b"not a model").unwrap();
-        let b = build(&[library::Found { path: p, source: library::Source::Disk, has_projector: false }], &machine(), &[]);
+        let b = built(&[library::Found { path: p, source: library::Source::Disk, has_projector: false }], &machine(), &[]);
         assert!(b.presets.is_empty() && b.notes.len() == 1 && b.notes[0].contains("broken.gguf"), "{:?}", b.notes);
     }
 }

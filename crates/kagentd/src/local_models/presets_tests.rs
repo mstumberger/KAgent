@@ -47,12 +47,11 @@ fn a_one_card_model_without_defaults_gets_the_device_and_the_computed_keys_only(
 }
 
 #[test]
-fn ids_come_from_the_file_name_without_the_shard_suffix_and_are_unique() {
+fn ids_come_from_the_file_name_without_the_shard_suffix() {
     assert_eq!(model_id(Path::new(QWEN4)), "qwen4-35b-a3b-ud-iq4_xs");
     assert_eq!(model_id(Path::new("/m/Tiny Model+v2.Q4_K_M.gguf")), "tiny-model-v2.q4_k_m");
     assert_eq!(model_id(Path::new("/m/x-00001-of-x.gguf")), "x-00001-of-x", "not a shard suffix");
     assert!(is_later_shard(Path::new("/m/a-00002-of-00002.gguf")) && !is_later_shard(Path::new(QWEN4)) && !is_later_shard(Path::new("/m/a.gguf")));
-    assert_eq!(unique_ids(&["a".into(), "b".into(), "a".into(), "a".into()]), vec!["a", "b", "a-2", "a-3"]);
     assert_eq!(context_for(Some(4096)), 4096);
     assert_eq!(context_for(Some(0)), 8192);
 }
@@ -70,7 +69,17 @@ fn an_option_the_binary_lacks_is_named_once_and_a_path_that_could_break_the_file
     let brackets = ModelPreset { model: "/m/[x].gguf".into(), id: "x".into(), ..qwen4() };
     let w = write(&[bad, brackets], &probe(RECORDED_HELP));
     assert_eq!(w.text, "version = 1\n", "nothing of either reached the file");
-    assert_eq!(w.skipped.len(), 2, "{:?}", w.skipped);
+    assert!(w.skipped[0].ends_with("cannot be offered: its path has a line break") && w.skipped[1] == "/m/[x].gguf cannot be offered: its path has a bracket", "{:?}", w.skipped);
+    // What an INI parser could read as a comment, a quote or trimmed space: refused with the character named.
+    for (path, what) in [("/m/a;b.gguf", "a semicolon"), ("/m/a#b.gguf", "a hash sign"), ("/m/a\"b.gguf", "a quote"), ("/m/a.gguf ", "a space at its start or end"), (" /m/a.gguf", "a space at its start or end")] {
+        let w = write(&[ModelPreset { model: path.into(), ..qwen4() }], &probe(RECORDED_HELP));
+        assert_eq!(w.text, "version = 1\n", "{path}");
+        assert_eq!(w.skipped, vec![format!("{} cannot be offered: its path has {what}", path.escape_debug())]);
+    }
+    let mut hashed = qwen4();
+    hashed.defaults.override_tensor = Some("a=CPU # x".into());
+    let w = write(&[hashed], &probe(RECORDED_HELP));
+    assert_eq!((w.text.as_str(), w.skipped[0].as_str()), ("version = 1\n", "qwen4-35b-a3b-ud-iq4_xs cannot be offered: its --override-tensor has a hash sign"));
     // A value of the defaults with a line break leaves the whole section out.
     let mut odd = qwen4();
     odd.defaults.override_tensor = Some("a=CPU\n[evil]".into());

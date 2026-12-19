@@ -71,7 +71,7 @@ pub(crate) struct St {
     pub skipped: Vec<String>,
     pub crashes: Vec<Instant>,
     pub in_flight: usize,
-    pending_restart: bool,
+    pub pending_restart: bool,
     presets_text: String,
     pub rows: Vec<PresetRow>,
     key: Option<String>,
@@ -88,7 +88,7 @@ pub struct Router {
 }
 
 /// A request to the router is in flight while this lives.
-struct Flight(Weak<LocalModels>);
+pub(crate) struct Flight(Weak<LocalModels>);
 
 impl Drop for Flight {
     fn drop(&mut self) {
@@ -119,10 +119,21 @@ impl kagent_providers::router::LocalRouter for Hook {
     }
 
     fn begin(&self) -> InFlight {
-        if let Some(lm) = self.0.upgrade() {
+        InFlight(Box::new(LocalModels::flight_of(&self.0)))
+    }
+}
+
+impl LocalModels {
+    fn flight_of(me: &Weak<LocalModels>) -> Flight {
+        if let Some(lm) = me.upgrade() {
             lm.router.st.lock().unwrap().in_flight += 1;
         }
-        InFlight(Box::new(Flight(self.0.clone())))
+        Flight(me.clone())
+    }
+
+    /// A request of the daemon's own to the router (a Load, a measurement): in flight like a conversation's, so no restart cuts it.
+    pub(crate) fn router_flight(self: &Arc<Self>) -> Flight {
+        Self::flight_of(&Arc::downgrade(self))
     }
 }
 
@@ -339,11 +350,19 @@ impl LocalModels {
         self.emit_pulls();
     }
 
-    /// Stop and start again (the presets changed); waits for a start in progress.
+    /// Stop and start again (the presets changed); waits for a start in progress. A request that began while it waited is not cut:
+    /// the restart then waits for the last request to end.
     pub(crate) async fn restart_router(self: &Arc<Self>) {
         let _one = self.router.starting.lock().await;
-        if self.router.st.lock().unwrap().shut {
-            return;
+        {
+            let mut st = self.router.st.lock().unwrap();
+            if st.shut {
+                return;
+            }
+            if st.in_flight > 0 {
+                st.pending_restart = true;
+                return;
+            }
         }
         self.stop_router().await;
         if let Err(e) = self.start_router().await {

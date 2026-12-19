@@ -326,10 +326,15 @@ version made stays as the owner's and is not touched).
   router start. The format is the documented INI (facts 1): `version = 1`, then one section per model. Keys are the long option names
   without their dashes (the name the probe found), one `key = value` per line, a blank line between sections, the file ends with a newline.
 - **Which files**: every `.gguf` of the library whose header reads, except projector (`mmproj`) files and the shards after the first of a
-  split model (`-00002-of-00004.gguf` and on: the router loads the rest itself from the first). A path with a line break, `[` or `]` is
-  left out with the reason.
+  split model (`-00002-of-00004.gguf` and on: the router loads the rest itself from the first). A path (or a value) with a line break,
+  `[`, `]`, `;`, `#`, `"`, or a space at its start or end is left out, and the page lists it as "<path> cannot be offered: its path has
+  <a semicolon, a hash sign, a quote, ...>": an INI parser could read the rest of the line as a comment, a quoted string or trimmed text.
 - **Section name = the model id** the requests use: the file name without `.gguf` and without a shard suffix `-00001-of-0000N`,
-  lower-cased, every character other than `a-z 0-9 . _ -` made a hyphen; a second file with the same id gets `-2`, `-3`.
+  lower-cased, every character other than `a-z 0-9 . _ -` made a hyphen. **Stable**: the id a file is given is kept in
+  `<data>/models/preset-ids.json` (id to path, 0600) and stays with that file. A new file whose name is taken by another file gets the
+  name and 6 hex characters of the SHA-256 of its path (`qwen-3fa91c`, more characters if even that is taken), never a number by the
+  order found; new files are named in sorted order. An id whose file is gone stays reserved for it: requests to it are "not in the
+  library", and it never moves to another file.
 - **Keys, in this order** (only those with a value): `model` (the absolute path), `device`, `split-mode`, `tensor-split`, `n-gpu-layers`,
   `n-cpu-moe`, `fit`, `ctx-size`, `cache-type-k`, `cache-type-v`, `parallel`, `threads`, `flash-attn`, `override-tensor`, `load-mode`,
   `lazy-mode`, `reasoning`, `spec-type`, `spec-draft-n-max`, `jinja`. Values of a model's row: what the fit of section 8 computes
@@ -400,7 +405,9 @@ version made stays as the owner's and is not touched).
   can outlive a crashed daemon, holding its memory, until the next daemon start stops it by the check above.
 - **Presets changed** (a file added, forgotten, deleted or downloaded; the cards changed): the file is written again and the router is
   restarted only when no request to it is in flight; otherwise the restart waits for the last one to end. A request that arrives while a
-  restart is pending is served by the running router.
+  restart is pending is served by the running router. The restart checks again once it holds the start lock: a request that began while
+  it waited makes it wait for the last request too. In flight are the conversation's requests (13.5) and the daemon's own: a Load and
+  a speed measurement (section 14).
 - **Crash** (the process ends and KAgent did not stop it): restarted after 2 s, 10 s, then 30 s; at most 3 restarts in 10 minutes, then
   it stays `failed` with the last line of its stderr ("llama-server ended 4 times in 10 minutes: <line>"), the page shows it, and the next
   request or Load tries again from the start.

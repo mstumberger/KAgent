@@ -89,13 +89,14 @@ impl LocalModels {
         ours.then(|| self.path_of_preset(model)).flatten()
     }
 
-    async fn measure_answering(&self, provider: &str, model: &str, path: &str) -> Result<(), String> {
+    async fn measure_answering(self: &Arc<Self>, provider: &str, model: &str, path: &str) -> Result<(), String> {
         let (tps, memory) = if self.ollama_providers().iter().any(|p| p.id == provider) {
             let base = self.base();
             (ollama::timed_generate(&base, model, PROMPT).await?, ollama::loaded_mb(&base, model).await)
         } else {
             // The router: one short answer of the model, its own `timings` (local-models.md section 14). Its memory per model is not
             // documented, so none is recorded.
+            let _flight = self.router_flight();
             let a = self.router_access().ok_or("the router is not running")?;
             let c = reqwest::Client::builder().timeout(Duration::from_secs(300)).build().map_err(|e| e.to_string())?;
             let body = json!({"model": model, "messages": [{"role": "user", "content": PROMPT}], "max_tokens": 64, "temperature": 0, "stream": false});
@@ -113,6 +114,7 @@ impl LocalModels {
         if let Some(name) = self.ollama_name_of(raw) {
             self.measure_answering(&self.ollama_provider().map(|p| p.id).unwrap_or_default(), &name, raw).await.map_err(Refusal::Upstream)?;
         } else if let (Some(id), Some(_)) = (self.preset_of(raw), self.llama_binary()) {
+            let _flight = self.router_flight();
             self.ensure_router().await.map_err(Refusal::Upstream)?;
             let provider = self.providers.kagent_router().map(|p| p.id).unwrap_or_default();
             self.measure_answering(&provider, &id, raw).await.map_err(Refusal::Upstream)?;

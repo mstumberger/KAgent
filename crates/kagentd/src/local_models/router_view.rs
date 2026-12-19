@@ -11,7 +11,7 @@ use super::pull::{Outcome, Refusal};
 use super::router::RState;
 use super::router_proc::NOT_INSTALLED;
 use super::router_trust::Binary;
-use super::{library, presets, LocalModels};
+use super::LocalModels;
 
 /// A model of the router as the page shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,13 +46,6 @@ pub fn parse_models(list: &Value, paths: &[(String, PathBuf)]) -> Vec<ModelState
         .collect()
 }
 
-/// The preset ids of the library without reading a header: the files that get a section and their ids.
-pub fn preset_ids(found: &[library::Found]) -> Vec<(String, PathBuf)> {
-    let files: Vec<&library::Found> = found.iter().filter(|f| !presets::is_later_shard(&f.path)).collect();
-    let ids = presets::unique_ids(&files.iter().map(|f| presets::model_id(&f.path)).collect::<Vec<_>>());
-    ids.into_iter().zip(files.into_iter().map(|f| f.path.clone())).collect()
-}
-
 fn http() -> reqwest::Client {
     reqwest::Client::builder().timeout(Duration::from_secs(10)).build().unwrap_or_default()
 }
@@ -67,7 +60,7 @@ impl LocalModels {
     fn known_ids(&self) -> Vec<(String, PathBuf)> {
         let rows = self.router.st.lock().unwrap().rows.clone();
         if rows.is_empty() {
-            preset_ids(&self.found())
+            self.library_ids(&self.found())
         } else {
             rows.into_iter().map(|r| (r.id, r.path)).collect()
         }
@@ -129,6 +122,8 @@ impl LocalModels {
             Binary::Refused { why, .. } => return Err(Refusal::Conflict(why)),
             Binary::Missing => return Err(Refusal::Conflict(NOT_INSTALLED.into())),
         }
+        // In flight while it loads: a restart for changed presets waits for it.
+        let _flight = self.router_flight();
         let a = self.ensure_router().await.map_err(Refusal::Upstream)?;
         let root = kagent_providers::router::root_of(&a.base_url);
         let r = http().post(format!("{root}/models/load")).bearer_auth(&a.key).json(&json!({"model": model})).send().await.map_err(|e| Refusal::Upstream(format!("the router did not answer: {e}")))?;

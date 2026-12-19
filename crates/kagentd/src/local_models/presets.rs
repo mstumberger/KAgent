@@ -81,21 +81,6 @@ pub fn model_id(path: &Path) -> String {
     if id.is_empty() { "model".into() } else { id }
 }
 
-/// Ids made unique in order: a second `x` becomes `x-2`, a third `x-3`.
-pub fn unique_ids(ids: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for id in ids {
-        let mut candidate = id.clone();
-        let mut n = 2;
-        while out.contains(&candidate) {
-            candidate = format!("{id}-{n}");
-            n += 1;
-        }
-        out.push(candidate);
-    }
-    out
-}
-
 /// The lines of one section, `(option, value)`, in the order of the spec; only those with a value.
 fn lines(p: &ModelPreset) -> Vec<(Opt, String)> {
     let mut v: Vec<(Opt, String)> = vec![(Opt::Model, p.model.display().to_string())];
@@ -135,9 +120,24 @@ fn lines(p: &ModelPreset) -> Vec<(Opt, String)> {
     v
 }
 
-/// A value that could break out of its line or its section.
-fn unsafe_text(s: &str) -> bool {
-    s.contains(['\n', '\r', '\0'])
+/// What in `s` could break out of its line or its section, or be read otherwise by an INI parser (a comment, a quote, trimmed
+/// space): the words for the page, or `None` when it is safe.
+fn unsafe_text(s: &str) -> Option<&'static str> {
+    if s.contains(['\n', '\r', '\0']) {
+        Some("a line break")
+    } else if s.contains(['[', ']']) {
+        Some("a bracket")
+    } else if s.contains(';') {
+        Some("a semicolon")
+    } else if s.contains('#') {
+        Some("a hash sign")
+    } else if s.contains('"') {
+        Some("a quote")
+    } else if s.trim() != s {
+        Some("a space at its start or end")
+    } else {
+        None
+    }
 }
 
 /// The file for `presets` with only the options `available` (from `probe`). A model whose path cannot be written safely is left out
@@ -151,15 +151,15 @@ pub fn write(presets: &[ModelPreset], available: &[Probed]) -> Written {
     };
     for p in presets {
         let path = p.model.display().to_string();
-        if unsafe_text(&path) || path.contains(['[', ']']) || unsafe_text(&p.id) || p.id.contains(['[', ']']) {
-            note(format!("{} is left out of the presets: its path has a line break or a bracket", path.escape_debug()), &mut out.skipped);
+        if let Some(what) = unsafe_text(&path).or_else(|| unsafe_text(&p.id)) {
+            note(format!("{} cannot be offered: its path has {what}", path.escape_debug()), &mut out.skipped);
             continue;
         }
         let mut section = format!("\n[{}]\n", p.id);
         let mut whole = true;
         for (o, value) in lines(p) {
-            if unsafe_text(&value) {
-                note(format!("{} is left out of the presets: its {} has a line break", p.id, o.names()[0]), &mut out.skipped);
+            if let Some(what) = unsafe_text(&value) {
+                note(format!("{} cannot be offered: its {} has {what}", p.id, o.names()[0]), &mut out.skipped);
                 whole = false;
                 break;
             }
