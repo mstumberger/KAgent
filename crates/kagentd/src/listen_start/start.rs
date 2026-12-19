@@ -49,7 +49,8 @@ pub async fn at_daemon_start(st: Arc<AppState>) -> bool {
         return false;
     }
     loop {
-        match lock_step(crate::screen::live::is_locked().await, begun.elapsed()) {
+        // The microphone's own read, which fails closed: an unknown or fake lock state is waited out, never an unlocked screen.
+        match lock_step(crate::audio::lock::audio_locked().await != Some(false), begun.elapsed()) {
             Step::Start => break,
             Step::Wait => tokio::time::sleep(LOCK_POLL).await,
             Step::GiveUp => {
@@ -60,6 +61,13 @@ pub async fn at_daemon_start(st: Arc<AppState>) -> bool {
     }
     // Read again: the owner may have switched it off while the screen was locked.
     let Some(plan) = plan_of(&st) else { return false };
+    // Once per login: a restart of the daemon in the same login never opens the microphone (voice.md section 14.2).
+    let stamp_dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
+    let key = start.map(|t| t.to_string()).unwrap_or_default();
+    if !stamp_dir.as_deref().is_some_and(|d| login::once_per_login(d, &key)) {
+        tracing::info!("listen on start: not started, this login already started it (or there is no place for the stamp)");
+        return false;
+    }
     if st.windows.running().await {
         tracing::info!("listen on start: not started, KAgent's window is already open");
         return false;

@@ -72,8 +72,11 @@ pub async fn is_locked() -> bool {
         return std::path::Path::new(&file).exists();
     }
     let session = std::env::var("XDG_SESSION_ID").unwrap_or_else(|_| "self".into());
-    let out = kagent_core::footprint::tokio_command("loginctl").args(["show-session", &session, "-p", "LockedHint", "--value"]).output().await;
-    matches!(out, Ok(o) if String::from_utf8_lossy(&o.stdout).trim() == "yes")
+    // Only the system's `loginctl` (platform::trusted, never PATH); none, or no answer in 2 s, is "not locked" for these readers (the
+    // microphone's own read, `audio::lock`, fails closed).
+    let Some(program) = crate::audio::lock::loginctl_program() else { return false };
+    let run = kagent_core::footprint::tokio_command(program).args(["show-session", &session, "-p", "LockedHint", "--value"]).stdin(std::process::Stdio::null()).kill_on_drop(true).output();
+    matches!(tokio::time::timeout(std::time::Duration::from_secs(2), run).await, Ok(Ok(o)) if String::from_utf8_lossy(&o.stdout).trim() == "yes")
 }
 
 /// A JPEG of the longest side `FRAME_SIDE` made of a screenshot.

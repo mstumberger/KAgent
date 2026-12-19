@@ -33,7 +33,9 @@ pub fn session_id(text: &str) -> Option<String> {
 }
 
 async fn loginctl(args: &[&str]) -> Option<String> {
-    let out = kagent_core::footprint::tokio_command("loginctl").args(args).output().await.ok()?;
+    // Only the system's `loginctl` (platform::trusted; never PATH): a fake one could make a restart look like a login.
+    let program = crate::audio::lock::loginctl_program()?;
+    let out = kagent_core::footprint::tokio_command(program).args(args).stdin(std::process::Stdio::null()).kill_on_drop(true).output().await.ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -49,9 +51,28 @@ pub async fn session_start() -> Option<NaiveDateTime> {
     parse_session_start(&loginctl(&["show-session", &id, "-p", "Timestamp", "--value"]).await?)
 }
 
+/// The stamp of a login (S2 of the second review): `true` the first time `key` (the session's `Timestamp`) is seen in `dir`, `false` for
+/// every later start of the daemon in the same login, so a restart within the 5 minutes never turns the microphone on.
+pub fn once_per_login(dir: &std::path::Path, key: &str) -> bool {
+    let file = dir.join("kagent-listen-start");
+    if std::fs::read_to_string(&file).is_ok_and(|old| old.trim() == key) {
+        return false;
+    }
+    std::fs::write(&file, key).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_starts_the_listening_once() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(once_per_login(d.path(), "2026-12-19 08:15:02"), "the first start of the login");
+        assert!(!once_per_login(d.path(), "2026-12-19 08:15:02"), "a restart of the daemon in the same login");
+        assert!(once_per_login(d.path(), "2026-12-20 09:00:00"), "the next login");
+        assert!(!once_per_login(&d.path().join("missing"), "k"), "a stamp that cannot be written starts nothing");
+    }
 
     fn at(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap()
