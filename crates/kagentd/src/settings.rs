@@ -216,6 +216,7 @@ impl Settings {
             return Ok(s);
         }
         let mut s: Self = serde_json::from_slice(&std::fs::read(path)?)?;
+        s.rules = crate::home::settings::sound_rules(std::mem::take(&mut s.rules));
         s.validate_sections().map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         if s.migrate_tool_groups() {
             s.save(path)?;
@@ -305,7 +306,8 @@ impl Settings {
         if let Value::Object(m) = &mut merged {
             m.remove("schemaVersion");
         }
-        let next = serde_json::from_value::<Settings>(merged).map_err(|e| format!("invalid settings: {e}"))?;
+        let mut next = serde_json::from_value::<Settings>(merged).map_err(|e| format!("invalid settings: {e}"))?;
+        next.rules = crate::home::settings::sound_rules(std::mem::take(&mut next.rules));
         let editor = next.desktop_prefs().editor;
         if !editor.is_empty() && kagent_core::tools::editor::editor_id(&editor).is_none() {
             return Err(format!("invalid settings: unknown desktop.editor '{editor}'"));

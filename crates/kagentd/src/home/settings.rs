@@ -98,6 +98,12 @@ pub fn check_url(raw: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+/// The remembered rules without a `home` rule whose key does not end with `;` (section 6.1): such a key would cover every device whose id
+/// starts with it (`light.a` would cover `light.ab`), or every device at all. Applied wherever the rules are loaded or replaced.
+pub fn sound_rules(rules: Vec<kagent_core::permission::AllowRule>) -> Vec<kagent_core::permission::AllowRule> {
+    rules.into_iter().filter(|r| r.tool != super::tool::NAME || r.prefix.ends_with(';')).collect()
+}
+
 /// The origin of an address (`http://host:port`), empty when it is not one.
 pub fn origin_of(url: &str) -> String {
     check_url(url).map(|u| u.origin().ascii_serialization()).unwrap_or_default()

@@ -105,10 +105,11 @@ Known attributes (others are ignored): `friendly_name`, `device_class`, `unit_of
 | switch, fan, input_boolean | turn_on, turn_off, toggle | `<domain>`.same | none |
 | cover | open, close, stop | cover.open_cover, close_cover, stop_cover | none |
 | cover | set_position | cover.set_cover_position | `position` int 0-100, required |
-| climate | set_temperature | climate.set_temperature | `temperature` number 5..35, required (no range is documented and the value has no unit: 5 to 35 is KAgent's choice, degrees Celsius of a room; outside it is refused) |
+| climate | set_temperature | climate.set_temperature | `temperature` number, required, in the unit of this Home Assistant (`unit_system.temperature` of `GET /api/config`, read before the card and again before the call): `°C` 5 to 35, `°F` 41 to 95 (no range is documented: KAgent's choice, a room); any other unit, or a config that cannot be read, is refused with words and nothing is sent |
 | climate | set_hvac_mode | climate.set_hvac_mode | `hvac_mode` one of off, heat, cool, heat_cool, auto, dry, fan_only, required |
 | media_player | play, pause, stop, next, previous | media_play, media_pause, media_stop, media_next_track, media_previous_track | none |
 | media_player | volume_set | media_player.volume_set | `volume_level` number 0-1, required; above 0.6 the call asks even under a remembered rule (`always_ask`; KAgent's choice) |
+| media_player | volume_up, volume_down | media_player.volume_up, volume_down | none; `volume_up` on a player whose volume is already above 0.6 (read before the card) asks even under a remembered rule, like a loud `volume_set`; a player that gives no volume counts as loud |
 | media_player | volume_mute | media_player.volume_mute | `is_volume_muted` bool, required |
 | scene, script | turn_on | `<domain>`.turn_on | none |
 | button | press | button.press | none |
@@ -118,7 +119,8 @@ Known attributes (others are ignored): `friendly_name`, `device_class`, `unit_of
 | valve | open, close | valve.open_valve, valve.close_valve | none |
 | siren | turn_on, turn_off | siren.turn_on, siren.turn_off | none |
 
-`media_stop`, `media_previous_track` and the parameter of `volume_mute` are not on the pages the facts file read: not verified.
+`media_stop`, `media_previous_track`, `volume_up`, `volume_down` and the parameter of `volume_mute` are not on the pages the facts file
+read: not verified. The fake's `unit_system` with `°F` is written from the documentation's `°C` example, not recorded.
 A parameter the command does not take, a wrong type, a value out of range, a missing required one, a command the domain does not have, a
 domain outside the table, more than `maxEntities` ids, a repeated id or an id of the wrong shape: refused, and no request is made.
 
@@ -136,7 +138,8 @@ silently). Commands with no expected state (stop of a cover, next track, a scene
 
 Through the permission engine like any changing tool: a card in `ask`, allowed in `trusted` and `full`. An "Always allow" rule or a
 "this session" allowance covers ONE command on ONE device: its key is `home <command> <entity id>;`. The engine matches a remembered key
-by prefix, and no entity id holds `;`, so the rule of `light.a` covers neither `light.ab` nor a call that adds a device. A call on several
+by prefix, and no entity id holds `;`, so the rule of `light.a` covers neither `light.ab` nor a call that adds a device. A stored rule
+of `home` whose key does not end with `;` (written by hand, or by an older build) is dropped when the rules are loaded. A call on several
 devices is never covered by a remembered rule or allowance and offers no "Always" (`always_ask`): it is asked as the list it is, in `ask`
 and `trusted`, and out loud by voice (in `full` from the chat it is allowed like any action). An action that names a device the owner made
 an allowance for and one more asks again.
@@ -165,7 +168,9 @@ is sensitive as a whole.
   chat or by voice." An ordinary action of the same turn is refused there too unless the owner listed it (section 6.5).
 - The class is read again right before the call. Whether the card was a sensitive one is what the assessment of THAT action decided,
   carried to its call (never the shared cache of names and classes, which another call may fill in between): every assessment of the
-  action must have been sensitive, the call takes that record, and no record counts as an ordinary card. A device that is sensitive now
+  action must have been sensitive; right before its card (`precheck`) the record moves to that call (conversation and call id), so an
+  identical call of another conversation, or one asked later, never takes it; the call takes its own record, and no record counts as an
+  ordinary card. A device that is sensitive now
   while its card was an ordinary one ends the call before any change: "the device changed since you were asked: ask again".
 
 ### 6.3 Codes
@@ -184,10 +189,12 @@ in every mode, never remembered, never unattended).
 ### 6.5 Nothing unattended without the owner's list
 
 An ordinary `act` (not sensitive) is also refused from a place nobody watches: a scheduled task, a workflow, a subagent (its session or a
-call of a subagent's or a task's turn), an outside agent (`attended_only` on the assessment), before any card: "not executed: this is not
+call of a subagent's or a task's turn) (`attended_only` on the assessment), before any card: "not executed: this is not
 done from <place> unless the owner allowed it (an ordinary device is changed from there only when the owner lists it under "A task may
 switch these" in Settings -> Home Assistant)". The owner's explicit list `home.unattended` ("A task may switch these", default empty)
-lifts that for a call whose EVERY device is on it; a sensitive device never runs unattended, listed or not. Telegram is the owner writing:
+lifts that for a call whose EVERY device is on it; a sensitive device never runs unattended, listed or not. The list never reaches an
+outside agent: `home` is on the outside agents' NEVER list (section 1), listed devices or not. A hook that rewrites a call (hooks.md) is
+checked for its place again, so it cannot move a task's action onto a device that is not listed. Telegram is the owner writing:
 an ordinary device runs from there behind its normal asking.
 
 ### 6.6 Actions per turn
@@ -202,6 +209,9 @@ switch everything again and again, stops there.
 
 - A spoken yes: in voice a plain yes answers a card, also for a lock. Audio from a device KAgent just switched on (a speaker, a television)
   could say "yes". There is no defence against that in this item; the live voice's own echo handling is all there is.
+- The count of 6.6 starts again on anything that counts as the owner's message (`owner_turns`), and three of those are not always the
+  owner: any speech the live voice hears (a television included), a capture from the browser extension, and a comment on a diff. A loop
+  fed by audio from a device KAgent switched on could so go past `maxActsPerTurn`; each action still has its card where it would have one.
 - `http://*.local`: plain http is allowed for a name that is local by itself (section 2). A `.local` name is resolved by multicast DNS, which
   anyone on the home network can answer, so a device on the network could pose as Home Assistant and receive the token. Accepted: the
   default address of Home Assistant is `http://homeassistant.local:8123`; the owner who wants more uses https or an address.

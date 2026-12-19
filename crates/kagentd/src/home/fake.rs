@@ -36,6 +36,8 @@ pub struct Model {
     pub fault: Option<Fault>,
     /// Entities whose service calls answer 200 and change nothing (a wrong alarm code fails silently).
     pub silent: Vec<String>,
+    /// `unit_system.temperature` of `/api/config` (`None`: `°C`, the documentation's example; `°F` and others written from it, not recorded).
+    pub unit: Option<String>,
 }
 
 pub type Shared = Arc<Mutex<Model>>;
@@ -139,7 +141,7 @@ async fn handle(State(st): State<St>, req: Request<Body>) -> Response<Body> {
     let parts: Vec<&str> = path.trim_start_matches("/api/").split('/').collect();
     match (method.as_str(), path.as_str(), parts.as_slice()) {
         ("GET", "/api/", _) => reply(200, json!({"message": "API running."}).to_string()),
-        ("GET", "/api/config", _) => reply(200, json!({"location_name": "Home", "latitude": 52.37, "longitude": 4.89, "elevation": 0, "unit_system": {"length": "km", "mass": "g", "temperature": "°C", "volume": "L"}, "time_zone": "Europe/Amsterdam", "version": "2026.10.0", "components": ["api", "frontend", "http", "sun"], "state": "RUNNING"}).to_string()),
+        ("GET", "/api/config", _) => reply(200, json!({"location_name": "Home", "latitude": 52.37, "longitude": 4.89, "elevation": 0, "unit_system": {"length": "km", "mass": "g", "temperature": m.unit.clone().unwrap_or_else(|| "°C".into()), "volume": "L"}, "time_zone": "Europe/Amsterdam", "version": "2026.10.0", "components": ["api", "frontend", "http", "sun"], "state": "RUNNING"}).to_string()),
         ("GET", "/api/states", _) => reply(200, Value::Array(m.entities.values().cloned().collect()).to_string()),
         ("GET", "/api/services", _) => reply(200, json!([{"domain": "light", "services": {}}]).to_string()),
         ("GET", _, ["states", id]) => match m.entities.get(*id) {

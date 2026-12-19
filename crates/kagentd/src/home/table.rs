@@ -57,8 +57,9 @@ const LIGHT_ON: &[Param] = &[
     Param { name: "rgb_color", kind: Kind::Rgb, required: false },
 ];
 const POSITION: &[Param] = &[Param { name: "position", kind: Kind::Int(0, 100), required: true }];
-/// 5 to 35: KAgent's choice (no range is documented; a room in degrees Celsius), so a model cannot ask for 90 degrees.
-const TEMPERATURE: &[Param] = &[Param { name: "temperature", kind: Kind::Num(5.0, 35.0), required: true }];
+/// The table takes 5 to 95, what a room can be in either unit; the unit of this Home Assistant narrows it before the card and again before
+/// the call (`unit_refusal`).
+const TEMPERATURE: &[Param] = &[Param { name: "temperature", kind: Kind::Num(5.0, 95.0), required: true }];
 pub const HVAC_MODES: &[&str] = &["off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"];
 const HVAC: &[Param] = &[Param { name: "hvac_mode", kind: Kind::OneOf(HVAC_MODES), required: true }];
 const VOLUME: &[Param] = &[Param { name: "volume_level", kind: Kind::Num(0.0, 1.0), required: true }];
@@ -98,6 +99,8 @@ pub const TABLE: &[Action] = &[
     a!("media_player", "previous", "media_previous_track", "go back a track on", NONE, Nothing),
     a!("media_player", "volume_set", "volume_set", "set the volume of", VOLUME, Attr("volume_level", "volume_level")),
     a!("media_player", "volume_mute", "volume_mute", "mute or unmute", MUTE, Attr("is_volume_muted", "is_volume_muted")),
+    a!("media_player", "volume_up", "volume_up", "turn up the volume of", NONE, Nothing),
+    a!("media_player", "volume_down", "volume_down", "turn down the volume of", NONE, Nothing),
     a!("scene", "turn_on", "turn_on", "activate the scene", NONE, Nothing),
     a!("script", "turn_on", "turn_on", "run the script", NONE, Nothing),
     a!("button", "press", "press", "press", NONE, Changed),
@@ -255,4 +258,30 @@ pub fn sensitive(id: &str, class: Option<&str>) -> bool {
 /// The documented states of a change under way (section 5.2).
 pub fn transitional(state: &str) -> bool {
     matches!(state, "opening" | "closing" | "locking" | "unlocking" | "arming" | "pending" | "disarming" | "returning")
+}
+
+/// A room's temperature in the unit Home Assistant gives (`unit_system.temperature` of `/api/config`): `°C` 5 to 35, `°F` 41 to 95 (KAgent's
+/// choice, no range is documented). `None` for a unit KAgent does not know.
+pub fn temperature_range(unit: &str) -> Option<(f64, f64)> {
+    match unit {
+        "°C" => Some((5.0, 35.0)),
+        "°F" => Some((41.0, 95.0)),
+        _ => None,
+    }
+}
+
+/// Why a `set_temperature` is refused in this Home Assistant's unit (home-assistant.md section 5.1): out of the range of its unit, a unit
+/// KAgent does not know, or a config that cannot be read. `None` for every other action, and for a temperature in range.
+pub async fn unit_refusal(c: &super::client::Client, plan: &Plan) -> Option<String> {
+    let t = plan.data.get("temperature").and_then(Value::as_f64)?;
+    let config = match c.config().await {
+        Ok(v) => v,
+        Err(e) => return Some(format!("{}\nnot executed: the unit of the temperature could not be read from Home Assistant: {e}. Nothing was sent.", super::text::FENCE)),
+    };
+    let unit = config["unit_system"]["temperature"].as_str().unwrap_or("");
+    match temperature_range(unit) {
+        None => Some(format!("{}\nnot executed: this Home Assistant gives temperatures in '{}', a unit KAgent does not know (it knows °C and °F). Nothing was sent; tell the owner.", super::text::FENCE, crate::net::guard::clean::line(unit, 20))),
+        Some((lo, hi)) if !(lo..=hi).contains(&t) => Some(format!("not executed: temperature is a number from {lo} to {hi} in {unit}, the unit of this Home Assistant. Nothing was sent to Home Assistant.")),
+        Some(_) => None,
+    }
 }

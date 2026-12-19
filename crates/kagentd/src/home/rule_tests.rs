@@ -68,3 +68,19 @@ async fn a_cover_with_no_class_asks_every_time_in_full() {
     }
     assert!(w.posts().is_empty());
 }
+
+#[test]
+fn a_stored_home_rule_without_its_semicolon_is_dropped_when_the_rules_load() {
+    use kagent_core::permission::AllowRule;
+    let rule = |tool: &str, prefix: &str| AllowRule { tool: tool.into(), prefix: prefix.into() };
+    let kept = vec![rule("home", "home turn_on light.a;"), rule("shell", "ls")];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut s = crate::settings::Settings::defaults();
+    s.rules = vec![rule("home", "home"), rule("home", "home turn_on light.a;"), rule("home", "home turn_on light.a"), rule("shell", "ls")];
+    s.save(&path).unwrap();
+    assert_eq!(crate::settings::Settings::load(&path).unwrap().rules, kept, "a rule that covers every device, or `light.a` and `light.ab`, is gone");
+    let mut s = crate::settings::Settings::defaults();
+    s.patch(json!({"rules": [{"tool": "home", "prefix": "home turn_on"}, {"tool": "home", "prefix": "home turn_on light.a;"}, {"tool": "shell", "prefix": "ls"}]})).unwrap();
+    assert_eq!(s.rules, kept, "the same when the rules come from the page");
+}

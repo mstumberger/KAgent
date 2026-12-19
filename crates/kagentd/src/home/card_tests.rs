@@ -75,10 +75,11 @@ async fn an_error_of_home_assistant_is_fenced_like_a_result() {
 }
 
 #[test]
-fn a_temperature_is_between_5_and_35() {
+fn the_table_takes_a_temperature_a_room_can_have_in_either_unit() {
+    // The unit of Home Assistant narrows it further before the card (`carry_tests`).
     let t = |v: f64| check(&json!({"command": "set_temperature", "entity_ids": ["climate.hall"], "temperature": v}), 20);
-    assert!(t(5.0).is_ok() && t(21.5).is_ok() && t(35.0).is_ok());
-    assert!(t(4.5).is_err() && t(35.5).is_err() && t(70.0).is_err());
+    assert!(t(5.0).is_ok() && t(21.5).is_ok() && t(70.0).is_ok() && t(95.0).is_ok());
+    assert!(t(4.5).is_err() && t(95.5).is_err() && t(500.0).is_err());
 }
 
 #[tokio::test]

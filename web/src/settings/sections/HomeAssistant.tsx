@@ -135,7 +135,7 @@ export default function HomeAssistant({ title, description }: SectionProps) {
         <Field label="Ask every time for these too" hint="A switch or button that opens a garage, a gate or a door looks ordinary to KAgent. Listed here it is treated like a lock: asked every time, never remembered, never run unattended.">
           <textarea aria-label="Ask every time for these too" data-testid="home-sensitive" rows={3} spellCheck={false} value={marked} onChange={(e) => setMarked(e.target.value)} />
         </Field>
-        <Field label="A task may switch these" hint="Nothing in your home changes from a schedule, a workflow, a subagent or another agent, except the devices listed here. Locks, alarms and the devices above can never be listed.">
+        <Field label="A task may switch these" hint="Nothing in your home changes from a schedule, a workflow or a subagent, except the devices listed here. Locks, alarms and the devices above can never be listed. Other agents never get your home at all.">
           <textarea aria-label="A task may switch these" data-testid="home-unattended" rows={3} spellCheck={false} value={unattended} onChange={(e) => setUnattended(e.target.value)} />
         </Field>
         <div className="row">
