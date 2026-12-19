@@ -181,3 +181,25 @@ fn the_audit_holds_a_fixed_code_never_the_remotes_words() {
     let text = serde_json::to_string(&lines.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>()).unwrap();
     assert!(!text.contains("reason") && !text.contains("declined") && !text.contains("SECRET"), "{text}");
 }
+
+/// Second security review 2: a failed card guards (and may push) for a day after it failed or was reopened, then neither.
+#[test]
+fn a_failed_card_guards_for_a_day_then_waits_to_be_reopened() {
+    let rig = Rig::new();
+    let one = rig.round(1);
+    let run = run_of(&rig, &[&one]);
+    let mut e = prepare(&run, &on(), seam(&rig).as_ref()).0.remove(0);
+    let now = Utc::now();
+    assert!(waits(&e, now) && !stale(&e, now), "asking");
+    e.state = PushState::Failed;
+    e.failed_at = Some(now - chrono::Duration::hours(23));
+    assert!(waits(&e, now) && !stale(&e, now));
+    e.failed_at = Some(now - chrono::Duration::hours(25));
+    assert!(!waits(&e, now) && stale(&e, now));
+    e.failed_at = None;
+    assert!(stale(&e, now), "no time recorded: old");
+    let mut r = run.clone();
+    r.pushes = vec![e];
+    assert!(answer(&r, "T1", "x", true, &on(), seam(&rig).as_ref()).unwrap_err().contains("reopen its card"));
+    assert_eq!(rig.remote_tip(), None);
+}

@@ -66,7 +66,10 @@ impl Desk for FakeDesk {
         true
     }
     fn confirm_open(&self) -> bool {
-        self.confirm || self.standing.as_ref().is_some_and(|id| super::standing().contains(id))
+        self.confirm
+    }
+    fn standing_cards(&self) -> Vec<String> {
+        self.standing.iter().filter(|id| super::standing().contains(id)).cloned().collect()
     }
     async fn active(&self, _ctx: &ToolContext) -> Result<Option<Focused>, String> {
         if !self.active_known {
