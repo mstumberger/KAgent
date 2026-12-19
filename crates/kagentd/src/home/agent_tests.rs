@@ -62,7 +62,7 @@ pub async fn world_with(enabled: bool, mode: PermissionMode, rules: Vec<AllowRul
     let store = SessionStore::new(r._dir.path().join("sessions")).unwrap();
     let session = store.create("home").await.unwrap().id;
     let mut registry = ToolRegistry::new();
-    registry.register(Arc::new(super::tool::HomeTool::new(r.home.clone())));
+    registry.register(Arc::new(super::tool::HomeTool::new(r.home.clone()).with_sessions(store.clone())));
     let (events, _) = broadcast::channel(256);
     let model = Arc::new(Script::default());
     let cfg = AgentConfig { model_ref: "fake::brain".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 6, options: Default::default(), privilege: PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };

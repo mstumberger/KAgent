@@ -82,6 +82,11 @@ impl HomeTool {
         Self { contract, home, known: Default::default(), assessed: Default::default(), carried: Default::default(), acts: Default::default() }
     }
 
+    /// The tool that finds the conversation of a subagent's action in the session records, so its count is the conversation's (section 6.6).
+    pub fn with_sessions(self, sessions: kagent_core::session::SessionStore) -> Self {
+        Self { acts: super::budget::Budget::with_sessions(sessions), ..self }
+    }
+
     fn known(&self, id: &str) -> Option<Known> {
         self.known.lock().unwrap().get(id).cloned()
     }
@@ -315,7 +320,7 @@ impl Tool for HomeTool {
             Ok(c) => c,
             Err(e) => return Some(format!("not executed: {e}")),
         };
-        if let Err(why) = self.acts.take(&ctx.session_id, self.home.config().max_acts_per_turn, false) {
+        if let Err(why) = self.acts.take(&ctx.session_id, self.home.config().max_acts_per_turn, false).await {
             return Some(why);
         }
         if let Some(why) = table::unit_refusal(&c, &plan).await {
@@ -334,7 +339,7 @@ impl Tool for HomeTool {
             "state" => self.state(&input).await,
             "act" => {
                 return Ok(match table::check(&input, self.home.config().max_entities) {
-                    Ok(plan) => match self.acts.take(&ctx.session_id, self.home.config().max_acts_per_turn, true) {
+                    Ok(plan) => match self.acts.take(&ctx.session_id, self.home.config().max_acts_per_turn, true).await {
                         Ok(()) => {
                             let asked = self.carried.lock().unwrap().remove(&(ctx.session_id.clone(), ctx.call_id.clone())).unwrap_or(false);
                             self.act(&plan, asked).await

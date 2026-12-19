@@ -176,3 +176,5 @@ mod card_tests;
 mod hook_tests;
 #[cfg(test)]
 mod carry_tests;
+#[cfg(test)]
+mod budget_tests;

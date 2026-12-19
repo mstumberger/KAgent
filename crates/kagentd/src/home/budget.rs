@@ -1,12 +1,14 @@
 //! The count of a conversation's actions since the owner's last message (home-assistant.md section 6.6): a model that loops, or text
 //! that tells it to switch everything again and again, stops at `home.maxActsPerTurn` until the owner speaks or writes. And `Bounded`,
 //! the map the tool keeps its small records in: past its size it forgets the oldest entry, never all of them (a flood of conversations
-//! would otherwise reset every count).
+//! would otherwise reset every count). A subagent's actions count against the conversation that started it (section 6.6).
 
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::Mutex;
+
+use kagent_core::session::SessionStore;
 
 /// How many entries each of the tool's records keeps.
 pub const KEEP: usize = 2000;
@@ -60,18 +62,45 @@ impl<K: Eq + Hash + Clone, V> Bounded<K, V> {
     }
 }
 
+/// How many parents up the conversation of an action is looked for (a subagent cannot start subagents, so one is the most today).
+const MAX_PARENTS: usize = 8;
+
 #[derive(Default)]
 pub struct Budget {
     /// By conversation: the owner's turns seen (`tools::message::owner_turns`) and the actions since.
     acts: Mutex<Bounded<String, (u64, u32)>>,
+    /// The records of the sessions, to find the conversation a subagent belongs to; `None` (a test of the tool alone): each session counts
+    /// for itself.
+    sessions: Option<SessionStore>,
 }
 
 impl Budget {
-    /// Whether `session` may run one more action now; `count` takes it.
-    pub fn take(&self, session: &str, max: u32, count: bool) -> Result<(), String> {
-        let turns = kagent_core::tools::message::owner_turns(session);
+    pub fn with_sessions(sessions: SessionStore) -> Self {
+        Self { sessions: Some(sessions), ..Self::default() }
+    }
+
+    /// The conversation whose count an action of `session` takes (section 6.6): the top of its parents. A subagent's or a workflow worker's action
+    /// counts against the conversation that started it, so N subagents do not get N counts. A session with no parent (a chat, a
+    /// scheduled task) is its own; one whose record cannot be read is the key as far as it was followed.
+    async fn conversation(&self, session: &str) -> String {
+        let mut id = session.to_string();
+        let Some(store) = &self.sessions else { return id };
+        for _ in 0..MAX_PARENTS {
+            match store.meta(&id).await.ok().and_then(|m| m.parent) {
+                Some(parent) if parent != id && !parent.is_empty() => id = parent,
+                _ => break,
+            }
+        }
+        id
+    }
+
+    /// Whether `session` may run one more action now; `count` takes it. The count is its conversation's, and starts again on that
+    /// conversation's next owner turn.
+    pub async fn take(&self, session: &str, max: u32, count: bool) -> Result<(), String> {
+        let key = self.conversation(session).await;
+        let turns = kagent_core::tools::message::owner_turns(&key);
         let mut acts = self.acts.lock().unwrap();
-        let e = acts.update(session.to_string(), |old| old.filter(|(t, _)| *t == turns).unwrap_or((turns, 0)));
+        let e = acts.update(key, |old| old.filter(|(t, _)| *t == turns).unwrap_or((turns, 0)));
         if e.1 >= max {
             return Err(format!("not executed: {max} actions since the owner's last message (home.maxActsPerTurn). Nothing was sent to Home Assistant; tell the owner what is left and wait for their answer."));
         }
@@ -101,15 +130,15 @@ mod tests {
         assert_eq!(m.get(&KEEP), Some(&KEEP));
     }
 
-    #[test]
-    fn a_flood_of_conversations_does_not_reset_a_count() {
+    #[tokio::test]
+    async fn a_flood_of_conversations_does_not_reset_a_count() {
         let b = Budget::default();
         let s = format!("budget-{}", uuid::Uuid::new_v4());
-        b.take(&s, 1, true).unwrap();
-        assert!(b.take(&s, 1, false).is_err());
+        b.take(&s, 1, true).await.unwrap();
+        assert!(b.take(&s, 1, false).await.is_err());
         for i in 0..KEEP - 1 {
-            b.take(&format!("other-{i}"), 1, false).unwrap();
+            b.take(&format!("other-{i}"), 1, false).await.unwrap();
         }
-        assert!(b.take(&s, 1, false).is_err(), "still used up");
+        assert!(b.take(&s, 1, false).await.is_err(), "still used up");
     }
 }

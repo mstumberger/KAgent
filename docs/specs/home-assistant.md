@@ -205,12 +205,20 @@ executed: 10 actions since the owner's last message (home.maxActsPerTurn). Nothi
 and wait for their answer." The owner's next message starts the count again. A loop of the model, or a device's text that tells it to
 switch everything again and again, stops there.
 
+The count is the conversation's, not the session's: an `act` of a session that has a parent (a subagent or a workflow worker: the
+`parent` of its record, followed to the top) takes from the count of the top conversation, and only that conversation's owner turns start
+it again. So a model that starts subagents shares its `maxActsPerTurn` with them; it does not get one count per subagent on the devices of
+`home.unattended`. A session with no parent (a chat, a scheduled task, a workflow run) keeps its own count. A record that cannot be read
+ends the search: the count is that of the session reached so far (`home/budget.rs`).
+
 ### 6.7 Risks accepted in this item
 
 - A spoken yes: in voice a plain yes answers a card, also for a lock. Audio from a device KAgent just switched on (a speaker, a television)
   could say "yes". There is no defence against that in this item; the live voice's own echo handling is all there is.
 - The count of 6.6 starts again on anything that counts as the owner's message (`owner_turns`), and three of those are not always the
-  owner: any speech the live voice hears (a television included), a capture from the browser extension, and a comment on a diff. A loop
+  owner: any speech the live voice hears (a television included), a capture from the browser extension, and a comment on a diff. Two more
+  start it again and are the owner's by design: a Telegram message from the allowed chat (anyone who can write in that chat, `Via::Telegram`
+  in `Agent::start`), and Retry (`Agent::retry` starts a turn as typed text, so every press is a new owner turn). A loop
   fed by audio from a device KAgent switched on could so go past `maxActsPerTurn`; each action still has its card where it would have one.
 - `http://*.local`: plain http is allowed for a name that is local by itself (section 2). A `.local` name is resolved by multicast DNS, which
   anyone on the home network can answer, so a device on the network could pose as Home Assistant and receive the token. Accepted: the

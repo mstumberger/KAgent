@@ -402,7 +402,7 @@ async fn run() -> anyhow::Result<()> {
     registry.register(Arc::new(markets::tool::MarketTool::new(market_cell.clone())));
     // Home Assistant (home-assistant.md): reads `settings.home` from the same cell; the token from its keyring slot.
     let home = home::Home::new(settings_cell.clone(), secrets::TokenStore::slot(&paths.config, secrets::HOME_ASSISTANT));
-    registry.register(Arc::new(home::tool::HomeTool::new(home.clone())));
+    registry.register(Arc::new(home::tool::HomeTool::new(home.clone()).with_sessions(SessionStore::new(paths.sessions())?)));
     let usage_cell: usage::tool::UsageCell = Default::default();
     registry.register(Arc::new(usage::tool::UsageTool::new(usage_cell.clone())));
     // Tickets (tickets.md): the tool finds the store once it exists.
