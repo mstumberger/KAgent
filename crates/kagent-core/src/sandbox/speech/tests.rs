@@ -2,7 +2,6 @@
 //! a proven bwrap: on a machine without it each test prints that it did not run, as the escape tests do (`KAGENT_IT_SANDBOX=1` makes
 //! that a failure).
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -29,8 +28,7 @@ async fn rig(name: &str, script: &str) -> Option<Rig> {
     let bin = base.join("prog/bin");
     std::fs::create_dir_all(&bin).unwrap();
     let prog = bin.join("fake-engine");
-    std::fs::write(&prog, script).unwrap();
-    std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::write_program(&prog, script);
     let work = WorkDir::new(&base.join("run")).unwrap();
     let path = work.path.clone();
     std::mem::forget(work);

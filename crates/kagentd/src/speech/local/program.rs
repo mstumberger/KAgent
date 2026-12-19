@@ -246,7 +246,7 @@ mod tests {
 
     fn make(path: &Path, m: u32) {
         dirs(path.parent().unwrap());
-        std::fs::write(path, "#!/bin/sh\necho hi\n").unwrap();
+        kagent_core::testkit::write_program(path, "#!/bin/sh\necho hi\n");
         mode(path, m);
     }
 

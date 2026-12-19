@@ -34,15 +34,14 @@ fn script(path: &Path, body: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut at = path.parent().unwrap().to_path_buf();
     while at != std::env::temp_dir() && at.file_name().is_some_and(|n| !n.to_string_lossy().starts_with(".tmp")) {
-        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
         at = at.parent().unwrap().to_path_buf();
     }
     if at != std::env::temp_dir() {
         // The test's temporary folder itself is made with the umask: the user's only.
-        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap(); // not a program
     }
-    std::fs::write(path, body).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(path, body);
 }
 
 async fn sandbox_or_skip(name: &str) -> bool {
@@ -139,7 +138,9 @@ async fn create_audio_runs_the_fake_piper_with_the_text_in_a_file_and_keeps_a_wa
 async fn a_program_that_fails_its_checks_is_not_run() {
     let l = local().await;
     let prog = std::fs::canonicalize(l.r._dir.path()).unwrap().join("opt/whisper/bin/whisper-cli");
-    std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o777)).unwrap();
+    // The program as the helper wrote it, then made writable by group and others: the point of the test.
+    let made = std::fs::metadata(&prog).unwrap().permissions().mode();
+    std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(made | 0o022)).unwrap();
     let e = l.r.media.speech.transcribe(vec![1, 2], "audio/ogg", None, None).await.unwrap_err();
     assert!(e.plain().contains("The program of whisper.cpp on this machine") && e.plain().contains("other users"), "{}", e.plain());
     assert!(!l.root.join("run").exists(), "nothing was run");
