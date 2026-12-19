@@ -1,5 +1,5 @@
-//! The routes of the runtimes (local-models.md sections 12 to 14): register a file with Ollama, a llama-server
-//! on demand, and a measurement. Each is the owner's click.
+//! The routes of the runtimes (local-models.md sections 12 to 14): register a file with Ollama, the llama.cpp router's state, Load
+//! and Unload, and a measurement. Each change is the owner's click.
 
 use std::sync::Arc;
 
@@ -29,16 +29,24 @@ pub async fn unregister(State(st): State<Arc<AppState>>, Json(body): Json<Value>
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// `POST /api/local-models/library/serve {path, offload?}`: 202 with the server's state.
-pub async fn serve(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
-    let offload = body.get("offload").and_then(Value::as_bool).unwrap_or(false);
-    let v = st.local_models.start_server(path_of(&body)?, offload).await.map_err(http_error)?;
-    Ok((StatusCode::ACCEPTED, Json(v)).into_response())
+fn model_of(body: &Value) -> Result<&str, crate::server::HttpError> {
+    body.get("model").and_then(Value::as_str).filter(|m| !m.trim().is_empty()).ok_or_else(|| bad_request("model required: the id of a model of the router"))
 }
 
-/// `DELETE /api/local-models/library/serve`: 204.
-pub async fn stop(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
-    st.local_models.stop_server().await.map_err(http_error)?;
+/// `GET /api/local-models/router`: the router's state and its models (local-models.md section 13.7). Never starts it.
+pub async fn router(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    Ok((StatusCode::OK, Json(st.local_models.router_view().await)).into_response())
+}
+
+/// `POST /api/local-models/router/load {model}`: 202 once the router was asked to load it.
+pub async fn load(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    st.local_models.router_load(model_of(&body)?).await.map_err(http_error)?;
+    Ok(StatusCode::ACCEPTED.into_response())
+}
+
+/// `POST /api/local-models/router/unload {model}`: 204 once the model's process ended.
+pub async fn unload(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    st.local_models.router_unload(model_of(&body)?).await.map_err(http_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

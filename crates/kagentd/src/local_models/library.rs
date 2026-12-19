@@ -236,7 +236,7 @@ impl LocalModels {
         })
         .await
         .unwrap_or_default();
-        let server = Some(self.server_view()).filter(|v| !v.is_null());
+        let router = self.router_models().await;
         let rows: Vec<Value> = files
             .into_iter()
             .map(|(f, size, header)| {
@@ -254,7 +254,7 @@ impl LocalModels {
                     "sparse": sparse, "placement": place,
                     "ollama": {"registered": ollama_name.is_some(), "name": ollama_name},
                     "needsLlama": matches!(place.class, placement::Class::AllCards | placement::Class::Offload),
-                    "serving": server.as_ref().filter(|s| s["path"] == path_text.as_str()),
+                    "router": Self::router_row(&router, &f.path),
                     "measured": self.measured_of(&path_text),
                     "trained": crate::training::register::provenance_of(&f.path),
                 })
@@ -280,12 +280,12 @@ impl LocalModels {
         if real_mb != size_mb {
             return Err(Refusal::Conflict(format!("the file is {real_mb} MB, not {size_mb} MB: look at the library again before deleting")));
         }
-        // A model registered with Ollama is unregistered first, and a server that runs on it stopped.
+        // A model registered with Ollama is unregistered first, and the router's model of it unloaded (when it runs; nothing else).
         if self.ollama_name_of(raw).is_some() {
             self.unregister_ollama(raw).await?;
         }
-        if self.server.lock().unwrap().as_ref().is_some_and(|s| s.path == raw) {
-            let _ = self.stop_server().await;
+        if let (Some(id), Some(_)) = (self.preset_of(raw), self.router_access()) {
+            let _ = self.router_unload(&id).await;
         }
         std::fs::remove_file(&path).map_err(|e| Refusal::Upstream(format!("{} could not be deleted ({e})", path.display())))?;
         // The folders the download made go with the last file in them; the models folder stays.

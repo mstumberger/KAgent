@@ -186,6 +186,15 @@
   .lm-pull {
     justify-content: flex-start;
   }
+
+  /* A search, a file name or a folder takes the whole line; its controls wrap below it. */
+  .lm-dir {
+    flex-wrap: wrap;
+  }
+
+  .lm-dir input {
+    flex-basis: 100%;
+  }
 }
 
 .lm-gpus {

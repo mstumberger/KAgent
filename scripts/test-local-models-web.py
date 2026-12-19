@@ -73,11 +73,11 @@ async def main():
             results[f"{t}: the offload switch is there and off"] = await page.js("(() => { const s = [...document.querySelectorAll('.ui-row')].find(r => r.textContent.includes('Offload to RAM')); return !!s && s.querySelector('input[type=checkbox]') !== null && !s.querySelector('input[type=checkbox]').checked; })()")
             await page.shot(f"two-{theme}-1200x820")
 
-            # ---- no Ollama: how to start it, and nothing else
+            # ---- no Ollama: how to start it; the machine and the library stay (the llama.cpp router runs without Ollama)
             await show(theme, "noollama", build(reachable=False))
             t = f"{theme}/no Ollama"
-            results[f"{t}: the page says how to start Ollama"] = await page.js("document.body.textContent.includes('Ollama is not running') && document.body.textContent.includes('ollama serve') && document.body.textContent.includes('does not install it')")
-            results[f"{t}: no models, no machine card"] = await page.js("document.querySelectorAll('.lm-row').length === 0 && !document.querySelector('.ui-section').textContent.includes('This machine')")
+            results[f"{t}: the page says how to start Ollama"] = await page.js("document.body.textContent.includes('Ollama is not running') && document.body.textContent.includes('ollama serve') && document.body.textContent.includes('does not install either')")
+            results[f"{t}: no Ollama models, but the machine card (Ollama: Not running) and the library"] = await page.js("(() => { const s = document.querySelector('.ui-section').textContent; return document.querySelectorAll('.lm-row:not(.lm-file)').length === 0 && s.includes('This machine') && s.includes('Not running') && s.includes('Library'); })()")
 
         # ---- behaviour (dark): download, progress, cancel
         await show("dark", "behave", build(installed=["qwen2.5:7b-instruct"]))

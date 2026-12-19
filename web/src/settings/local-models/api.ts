@@ -1,5 +1,6 @@
 // The local models routes (local-models.md sections 1 and 3) and what they answer.
 import { api } from "../../api";
+import type { RouterView } from "./library-api";
 
 export type Job = "chat" | "vision" | "embedding" | "stt";
 export type Fit = "fits" | "tight" | "tooBig" | "slow";
@@ -70,6 +71,8 @@ export interface LlamaServer {
   missing: string[];
   /** What to install, when it is not. */
   hint: string | null;
+  /** The llama.cpp router KAgent runs with it (absent in an older daemon's answer). */
+  router?: RouterView;
 }
 
 export interface Installed {

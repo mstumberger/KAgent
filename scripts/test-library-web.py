@@ -2,7 +2,7 @@
 """The model library page in headless Chrome against a mocked API (local-models.md sections 9 to 14): the folder and the files
 with their headers, Add from disk, downloads from the Hub with progress, pause, resume and cancel, a delete that asks with the
 size, search of the Hub, the model dialog with the card as plain text, the token, the owner's list with its note about models
-with their refusals removed, registration with Ollama, llama-server on demand (installed or not) and the measured speed; dark and
+with their refusals removed, registration with Ollama, the llama.cpp router's Load and Unload (installed or not) with each model's status, and the measured speed; dark and
 light. The mock and the page driver are picker_web_lib.py. Screenshots go to /tmp/kagent-library-shots/. Run from the repo root
 after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere, so the owner's web/dist is left alone)."""
 import tempfile
@@ -186,11 +186,12 @@ async def main():
         await page.until("[...document.querySelector('.lm-hit').querySelectorAll('button')].some(b => b.textContent === 'In my list' && b.disabled)", "the hit says it is in the list")
         results["find: Add to my list posts the repository and the hit then says In my list"] = True
 
-        # ---- runtimes: Ollama registration, llama-server on demand (installed and not), measured speed
-        llama_missing = {"installed": False, "path": None, "options": [], "missing": [], "hint": "llama.cpp's llama-server is not installed. Install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing."}
-        llama_ok = {"installed": True, "path": "/usr/bin/llama-server", "options": ["--model"], "missing": ["--n-cpu-moe"], "hint": None}
-        big = dict(files[0], needsLlama=True, ollama={"registered": False, "name": None}, serving=None, measured=None)
-        small = dict(files[1], path="/home/me/models/a/b/small.gguf", name="small.gguf", source="downloaded", headerError=None, header=files[0]["header"], needsLlama=False, ollama={"registered": True, "name": "kagent/small"}, serving=None, measured={"tokensPerSecond": 12.4, "memoryMb": 8300, "at": "2026-11-29"})
+        # ---- runtimes: Ollama registration, the llama.cpp router (installed and not) with Load, Unload and the statuses, measured speed
+        router_view = lambda state: {"state": state, "port": 41000 if state == "running" else None, "error": None, "restarts": 0, "skipped": [], "models": []}
+        llama_missing = {"installed": False, "path": None, "options": [], "missing": [], "hint": "llama.cpp's llama-server is not installed. Install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing.", "router": router_view("notInstalled")}
+        llama_ok = {"installed": True, "path": "/usr/bin/llama-server", "options": ["--model"], "missing": ["--n-cpu-moe"], "hint": None, "router": router_view("stopped")}
+        big = dict(files[0], needsLlama=True, ollama={"registered": False, "name": None}, router={"id": "qwen3-coder-q4", "status": "unloaded", "failed": False, "exitCode": None}, measured=None)
+        small = dict(files[1], path="/home/me/models/a/b/small.gguf", name="small.gguf", source="downloaded", headerError=None, header=files[0]["header"], needsLlama=False, ollama={"registered": True, "name": "kagent/small"}, router={"id": "small", "status": "failed", "failed": True, "exitCode": 1}, measured={"tokensPerSecond": 12.4, "memoryMb": 8300, "at": "2026-11-29"})
         rt_lib = dict(lib, files=[big, small])
         for theme in ("dark", "light"):
             view = dict(build(), library=rt_lib)
@@ -198,13 +199,14 @@ async def main():
             await show(theme, "rt-missing", view)
             t = f"{theme}/runtimes"
             results[f"{t}: without llama-server the machine card says what to install and that KAgent installs nothing"] = await page.js("(() => { const p = document.querySelector('[data-runtime=\"llama-server\"]'); return !!p && p.textContent.includes('not installed') && p.textContent.includes('github.com/ggml-org/llama.cpp') && p.textContent.includes('KAgent installs nothing'); })()")
-            results[f"{t}: a file that needs llama-server says so and Start is disabled with the reason"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]'); const b = [...r.querySelectorAll('button')].find(x => x.textContent === 'Start with llama-server'); return !!r.querySelector('[data-needs=\"llama-server\"]') && b.disabled && b.title.includes('not installed'); })()")
+            results[f"{t}: a file that needs llama-server says so and Load is disabled with the reason"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]'); const b = [...r.querySelectorAll('button')].find(x => x.textContent === 'Load'); return !!r.querySelector('[data-needs=\"llama-server\"]') && b.disabled && b.title.includes('not installed'); })()")
+            results[f"{t}: a model that failed to load says so with its exit code"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"small.gguf\"]'); return !!r.querySelector('[data-router-status=failed]') && r.textContent.includes('llama.cpp: Failed to load') && r.textContent.includes('could not load small') && r.textContent.includes('code 1'); })()")
             results[f"{t}: a registered file shows its Ollama name and its measured speed, an unmeasured one says so"] = await page.js("(() => { const a = document.querySelector('.lm-file[data-file=\"small.gguf\"]').textContent; const b = document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent; return a.includes('Registered with Ollama as kagent/small') && a.includes('12.4 tokens/s') && a.includes('8.1 GB in memory') && b.includes('speed: not measured yet'); })()")
             await page.shot(f"runtimes-{theme}-1200x820")
         view = dict(build(), library=rt_lib)
         view["runtimes"] = {"llamaServer": llama_ok}
         await show("dark", "rt-ok", view)
-        results["runtimes: with llama-server installed the machine card says so"] = await page.js("document.body.textContent.includes('Installed, 1 options missing') && !document.querySelector('[data-runtime=\"llama-server\"]')")
+        results["runtimes: with llama-server installed the machine card says so and that the router starts at the first request"] = await page.js("document.body.textContent.includes('Installed, 1 options missing') && !document.querySelector('[data-runtime=\"llama-server\"]') && !!document.querySelector('[data-router=stopped]') && document.body.textContent.includes('it starts at the first local request')")
         await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Register with Ollama")
         await got('POST /api/local-models/library/ollama {"path": "/home/me/models/unsloth/Qwen3-Coder-GGUF/qwen3-coder-q4.gguf"}')
         await page.until("document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('Registered with Ollama as kagent/qwen3-coder-q4')", "registered")
@@ -214,14 +216,16 @@ async def main():
         results["runtimes: Register, then Measure speed, replace 'not measured yet' with the numbers"] = await page.js("!document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('not measured yet')")
         await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Unregister")
         await got('DELETE /api/local-models/library/ollama {"path": "/home/me/models/unsloth/Qwen3-Coder-GGUF/qwen3-coder-q4.gguf"}')
-        await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Start with llama-server")
-        await got('POST /api/local-models/library/serve {"path": "/home/me/models/unsloth/Qwen3-Coder-GGUF/qwen3-coder-q4.gguf", "offload": false}')
-        await page.until("document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('llama-server running on port 18080')", "the server runs")
-        results["runtimes: a started server shows its port and what an option it lacks costs"] = await page.js("document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('the experts cannot be put on the processor')")
-        await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Stop server")
-        await got("DELETE /api/local-models/library/serve")
-        await page.until("!document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('llama-server running')", "the server is stopped")
-        results["runtimes: Unregister, Start and Stop call their routes"] = True
+        await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Load")
+        await got('POST /api/local-models/router/load {"model": "qwen3-coder-q4"}')
+        await page.until("!!document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"] [data-router-status=loading]')", "the model is loading")
+        results["runtimes: Load shows Loading, and Unload waits while it loads"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]'); const b = [...r.querySelectorAll('button')].find(x => x.textContent === 'Unload'); return r.textContent.includes('llama.cpp: Loading') && !!b && b.disabled; })()")
+        await page.until("!!document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"] [data-router-status=loaded]')", "the page reads the status again until it is loaded", seconds=10)
+        results["runtimes: the page reads the status again every 2 s until the model is loaded"] = True
+        await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Unload")
+        await got('POST /api/local-models/router/unload {"model": "qwen3-coder-q4"}')
+        await page.until("!!document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"] [data-router-status=unloaded]')", "unloaded")
+        results["runtimes: Unregister, Load and Unload call their routes"] = True
 
         # ---- narrow
         for theme in ("dark", "light"):

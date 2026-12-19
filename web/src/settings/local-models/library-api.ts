@@ -31,14 +31,27 @@ export interface Measured {
   at: string;
 }
 
-export interface ServerState {
-  path: string;
-  alias: string;
-  port: number;
-  state: "starting" | "running" | "failed";
+/** A model of the llama.cpp router (local-models.md section 13.7). `failed`: it did not load; `exitCode` is its process's. */
+export type RouterModelStatus = "loaded" | "sleeping" | "loading" | "unloaded" | "failed";
+
+export interface RouterModel {
+  id: string;
+  path?: string | null;
+  status: RouterModelStatus;
+  failed: boolean;
+  exitCode: number | null;
+}
+
+export type RouterState = "notInstalled" | "stopped" | "starting" | "running" | "failed";
+
+/** `GET /api/local-models/router`. */
+export interface RouterView {
+  state: RouterState;
+  port: number | null;
   error: string | null;
+  restarts: number;
   skipped: string[];
-  pid: number;
+  models: RouterModel[];
 }
 
 export interface LibraryFile {
@@ -56,7 +69,8 @@ export interface LibraryFile {
   ollama?: { registered: boolean; name: string | null };
   /** Needs llama-server: split across cards, or part in RAM. */
   needsLlama?: boolean;
-  serving?: ServerState | null;
+  /** Its model in the router, when the router has one for it. */
+  router?: RouterModel | null;
   measured?: Measured | null;
 }
 
@@ -91,6 +105,12 @@ export const downloadsApi = {
   cancel: (id: string) => api.del<void>(`/api/local-models/downloads/${encodeURIComponent(id)}`),
 };
 
+export const routerApi = {
+  view: () => api.get<RouterView>("/api/local-models/router"),
+  load: (model: string) => api.post<void>("/api/local-models/router/load", { model }),
+  unload: (model: string) => api.post<void>("/api/local-models/router/unload", { model }),
+};
+
 export const libraryApi = {
   view: (offload = false) => api.get<LibraryView>(offload ? "/api/local-models/library?offload=1" : "/api/local-models/library"),
   add: (path: string) => api.post<{ path: string; found: number }>("/api/local-models/library/add", { path }),
@@ -98,8 +118,6 @@ export const libraryApi = {
   /** Deletes the file; `sizeMb` is the size the owner was shown. */
   register: (path: string) => api.post<{ name: string }>("/api/local-models/library/ollama", { path }),
   unregister: (path: string) => api.del<void>("/api/local-models/library/ollama", { path }),
-  serve: (path: string, offload = false) => api.post<ServerState>("/api/local-models/library/serve", { path, offload }),
-  stop: () => api.del<void>("/api/local-models/library/serve"),
   measure: (path: string) => api.post<Measured>("/api/local-models/library/measure", { path }),
   remove: (path: string, sizeMb: number) => api.del<void>("/api/local-models/library/file", { path, sizeMb }),
 };

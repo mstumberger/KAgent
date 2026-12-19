@@ -1,6 +1,7 @@
 // Card 1 of the Local models page (local-models.md sections 4 and 8): every graphics card with its
 // memory, their total, RAM, and Ollama's state.
-import { Badge, GroupCard, Row, Toggle } from "../ui";
+import { Badge, GroupCard, Row, Toggle, type BadgeTone } from "../ui";
+import type { RouterState, RouterView } from "./library-api";
 import { cardsOf, size, type Gpu, type LocalModelsView } from "./api";
 
 function Card({ gpu }: { gpu: Gpu }) {
@@ -19,6 +20,20 @@ function Card({ gpu }: { gpu: Gpu }) {
       </span>
     </div>
   );
+}
+
+const ROUTER_STATE: Record<RouterState, { label: string; tone: BadgeTone }> = {
+  notInstalled: { label: "Not installed", tone: "neutral" },
+  stopped: { label: "Router stopped: it starts at the first local request", tone: "neutral" },
+  starting: { label: "Router starting", tone: "accent" },
+  running: { label: "Router running", tone: "ok" },
+  failed: { label: "Router failed", tone: "bad" },
+};
+
+function RouterBadge({ router }: { router?: RouterView }) {
+  if (!router) return null;
+  const s = ROUTER_STATE[router.state] ?? { label: router.state, tone: "neutral" as BadgeTone };
+  return <Badge tone={s.tone}>{router.state === "running" && router.port ? `${s.label} on port ${router.port}` : s.label}</Badge>;
 }
 
 export default function Machine({ view, offload, onOffload }: { view: LocalModelsView; offload: boolean; onOffload: (on: boolean) => void }) {
@@ -51,12 +66,21 @@ export default function Machine({ view, offload, onOffload }: { view: LocalModel
         </Row>
       )}
       <Row label="Ollama" hint={ollama.baseUrl}>
-        <Badge tone="ok">Running{ollama.version ? ` ${ollama.version}` : ""}</Badge>
+        {ollama.reachable ? <Badge tone="ok">Running{ollama.version ? ` ${ollama.version}` : ""}</Badge> : <Badge tone="neutral">Not running</Badge>}
       </Row>
       {view.runtimes && (
         <Row label="llama-server (llama.cpp)" hint={view.runtimes.llamaServer.installed ? (view.runtimes.llamaServer.path ?? undefined) : undefined} stacked={!view.runtimes.llamaServer.installed}>
           {view.runtimes.llamaServer.installed ? (
-            <Badge tone="ok">Installed{view.runtimes.llamaServer.missing.length > 0 ? `, ${view.runtimes.llamaServer.missing.length} options missing` : ""}</Badge>
+            <span className="lm-router" data-router={view.runtimes.llamaServer.router?.state ?? "stopped"}>
+              <Badge tone="ok">Installed{view.runtimes.llamaServer.missing.length > 0 ? `, ${view.runtimes.llamaServer.missing.length} options missing` : ""}</Badge>{" "}
+              <RouterBadge router={view.runtimes.llamaServer.router} />
+              {view.runtimes.llamaServer.router?.error && (
+                <span className="lm-error" role="alert">
+                  {" "}
+                  {view.runtimes.llamaServer.router.error}
+                </span>
+              )}
+            </span>
           ) : (
             <p className="hint lm-llama-missing" data-runtime="llama-server">
               {view.runtimes.llamaServer.hint}
