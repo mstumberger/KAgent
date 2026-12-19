@@ -19,6 +19,8 @@ pub struct Rig {
     pub _srv: fake::Server,
     pub _dir: tempfile::TempDir,
     pub settings: Arc<std::sync::RwLock<crate::settings::Settings>>,
+    /// The rig's own conversation: the count of a turn's actions is per conversation.
+    pub session: String,
 }
 
 /// The tool over a fake with a few devices, switched on (or not), its token stored.
@@ -37,7 +39,7 @@ pub async fn rig(enabled: bool) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let (home, settings) = home_in(dir.path(), &srv.base, enabled);
     home.set_token(TOKEN).await.unwrap();
-    Rig { tool: HomeTool::new(home.clone()), home, m, _srv: srv, _dir: dir, settings }
+    Rig { tool: HomeTool::new(home.clone()), home, m, _srv: srv, _dir: dir, settings, session: format!("rig-{}", uuid::Uuid::new_v4()) }
 }
 
 pub fn ctx() -> ToolContext {
@@ -45,14 +47,26 @@ pub fn ctx() -> ToolContext {
 }
 
 impl Rig {
-    /// As the agent runs a call: `prime`, `precheck`, then the call when nothing refused it. The text, and whether it failed.
+    /// As the agent runs a call: `prime`, the assessment of its card, `precheck`, then the call when nothing refused it. The text, and
+    /// whether it failed.
     pub async fn run(&self, input: Value) -> (String, bool) {
         self.tool.prime(&input).await;
-        if let Some(why) = self.tool.precheck(&input, &ctx()).await {
+        let _card = self.tool.assess(&input);
+        if let Some(why) = self.tool.precheck(&input, &self.ctx()).await {
             return (why, true);
         }
-        let out = self.tool.call(input, ctx()).await.unwrap();
+        let out = self.tool.call(input, self.ctx()).await.unwrap();
         (out.content, out.is_error)
+    }
+
+    /// A context in the rig's conversation.
+    pub fn ctx(&self) -> ToolContext {
+        ToolContext { session_id: self.session.clone(), ..ctx() }
+    }
+
+    /// The owner spoke in the rig's conversation: a new turn.
+    pub fn owner_turn(&self) {
+        kagent_core::tools::message::owner_turn(&self.session);
     }
 
     pub fn seen(&self) -> Vec<String> {
@@ -79,6 +93,7 @@ async fn every_row_of_the_table_sends_exactly_its_documented_request() {
         let id = format!("{}.t", a.domain);
         r.m.lock().unwrap().add(&id, "off", json!({"friendly_name": "T", "device_class": ""}));
         r.m.lock().unwrap().seen.clear();
+        r.owner_turn();
         let mut input = json!({"action": "act", "entity_ids": [id], "command": a.command});
         let params = params_for(a.domain, a.command);
         for (k, v) in params.as_object().unwrap() {

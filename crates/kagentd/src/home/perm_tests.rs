@@ -30,7 +30,7 @@ async fn a_lock_asks_every_time_in_every_mode_past_any_rule() {
         assert!(w.posts().is_empty(), "{mode:?}: nothing ran without the owner's yes");
         // The owner's yes runs it, and the card says what it is.
         let (card, status, text) = w.call(act("yes", &["lock.front_door"], "unlock"), "turn", Answer::Click(true)).await;
-        assert_eq!(card.unwrap().summary, "Home Assistant: unlock Front door (lock.front_door)");
+        assert_eq!(card.unwrap().summary, r#"Home Assistant: unlock the lock lock.front_door named "Front door""#);
         assert_eq!(status, ToolCallStatus::Ok, "{text}");
         assert_eq!(w.posts(), [r#"lock/unlock {"entity_id":"lock.front_door"}"#]);
     }
@@ -99,7 +99,7 @@ async fn a_cover_that_became_a_garage_door_after_its_card_is_refused() {
     assert!(!tool.assess(&input).owner_only, "a blind is ordinary");
     w.r.m.lock().unwrap().add("cover.blind", "closed", json!({"friendly_name": "Blind", "device_class": "garage"}));
     let out = tool.call(input.clone(), super::tool_tests::ctx()).await.unwrap();
-    assert!(out.is_error && out.content.contains("is now a garage cover"), "{}", out.content);
+    assert!(out.is_error && out.content.contains("the device changed since you were asked"), "{}", out.content);
     assert!(w.posts().is_empty());
     // Never read: a cover counts as sensitive (its class is unknown).
     let fresh = super::tool::HomeTool::new(w.r.home.clone());

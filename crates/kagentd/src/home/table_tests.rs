@@ -42,7 +42,7 @@ fn everything_outside_the_table_is_refused_with_a_reason() {
         (json!({"entity_ids": ["light.a"], "command": "turn_on", "code": "1234"}), "code is not a parameter of any action"),
         (json!({"entity_ids": ["light.a"], "command": "turn_on", "service": "lock.unlock"}), "service is not a parameter"),
         (json!({"entity_ids": ["cover.a"], "command": "set_position"}), "needs position"),
-        (json!({"entity_ids": ["climate.a"], "command": "set_temperature", "temperature": 500}), "temperature is a number from -50 to 100"),
+        (json!({"entity_ids": ["climate.a"], "command": "set_temperature", "temperature": 500}), "temperature is a number from 5 to 35"),
         (json!({"entity_ids": ["climate.a"], "command": "set_hvac_mode", "hvac_mode": "turbo"}), "hvac_mode is one of"),
         (json!({"entity_ids": ["media_player.a"], "command": "volume_set", "volume_level": 2}), "volume_level is a number from 0 to 1"),
         (json!({"entity_ids": ["media_player.a"], "command": "volume_mute", "is_volume_muted": "yes"}), "true or false"),

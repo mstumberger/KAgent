@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use serde_json::{json, Value};
 
+use super::card::{self, class_of, fingerprint, ids_of};
 use super::client::{entity_ok, HaError};
 use super::table::{self, Plan};
 use super::text::{self, FENCE};
@@ -34,7 +35,15 @@ pub struct HomeTool {
     contract: ToolContract,
     home: Arc<Home>,
     known: Mutex<HashMap<String, Known>>,
+    /// What the cards of an action were asked about, by the action (`fingerprint`): sensitive or not. All its assessments must have
+    /// been sensitive for the call to count as asked as one; the call takes the entry (section 6.2).
+    assessed: Mutex<HashMap<String, bool>>,
+    /// The `act` calls of each conversation since the owner's last message (section 6.6).
+    acts: super::budget::Budget,
 }
+
+/// More than this volume (0 to 1) asks even under a remembered rule (KAgent's choice, section 5.1).
+const LOUD: f64 = 0.6;
 
 /// The sentence of a sensitive call's card (section 6.2).
 pub const SENSITIVE_REASON: &str = "a lock, alarm, door, gate, garage or other cover that is not a blind, valve, siren, scene, script, or a device the owner marked: asks every time, in every mode, and never runs unattended";
@@ -67,7 +76,7 @@ impl HomeTool {
         )
         .mutating(SideEffect::Network, Risk::Medium)
         .timeout(60_000, 120_000);
-        Self { contract, home, known: Mutex::new(HashMap::new()) }
+        Self { contract, home, known: Mutex::new(HashMap::new()), assessed: Mutex::new(HashMap::new()), acts: Default::default() }
     }
 
     fn known(&self, id: &str) -> Option<Known> {
@@ -96,10 +105,11 @@ impl HomeTool {
         }
     }
 
+    /// A device on the card (section 6.1): `card::label` with the name `prime` read.
     fn label(&self, id: &str) -> String {
         match self.known(id) {
-            Some(Known::Found { name, .. }) => format!("{name} ({id})"),
-            _ => id.to_string(),
+            Some(Known::Found { name, .. }) => card::label(id, Some(&name)),
+            _ => card::label(id, None),
         }
     }
 
@@ -164,10 +174,12 @@ impl HomeTool {
     async fn act(&self, plan: &Plan) -> ToolOutput {
         let c = match self.home.client().await {
             Ok(c) => c,
-            Err(e) => return ToolOutput::error(format!("not executed: {e}")),
+            Err(e) => return ToolOutput::error(format!("{FENCE}\nnot executed: {e}")),
         };
         // Every target is read first: an unknown one, or one that became sensitive since the card, ends the call before any change.
-        let asked_sensitive = self.plan_sensitive(plan);
+        // Whether the card was a sensitive one is what its assessment decided, never the shared cache, which another call may have
+        // filled since (a race): no assessment at all counts as an ordinary card.
+        let asked_sensitive = self.assessed.lock().unwrap().remove(&fingerprint(plan)).unwrap_or(false);
         let marked = self.home.config().sensitive;
         let mut before = Vec::new();
         for (id, _) in &plan.targets {
@@ -175,7 +187,7 @@ impl HomeTool {
                 Ok(Some(s)) => {
                     let class = class_of(&s);
                     if is_sensitive(id, Some(&class), &marked) && !asked_sensitive {
-                        return ToolOutput::error(format!("not executed: {id} is now a {class} cover, which asks every time: call again so the owner is asked"));
+                        return ToolOutput::error(format!("not executed: {id} is sensitive now (class '{class}'): the device changed since you were asked: ask again, so the owner is asked as for a sensitive device. Nothing was changed."));
                     }
                     self.remember_state(&s);
                     before.push(s);
@@ -184,7 +196,7 @@ impl HomeTool {
                     self.remember(id, Known::Missing);
                     return ToolOutput::error(format!("not executed: {id} is not an entity of this Home Assistant. Take the ids from `list`; nothing was changed."));
                 }
-                Err(e) => return ToolOutput::error(format!("not executed: {e}")),
+                Err(e) => return ToolOutput::error(format!("{FENCE}\nnot executed: {e}")),
             }
         }
         let asked = text::params_words(&plan.data);
@@ -249,18 +261,6 @@ fn is_sensitive(id: &str, class: Option<&str>, marked: &[String]) -> bool {
 /// Why an ordinary action is not done from a place nobody watches (section 6.5).
 pub const UNATTENDED_REASON: &str = "an ordinary device is changed from there only when the owner lists it under \"A task may switch these\" in Settings -> Home Assistant";
 
-/// The device class of a state, cleaned; empty when it has none.
-fn class_of(state: &Value) -> String {
-    state["attributes"]["device_class"].as_str().map(|c| crate::net::guard::clean::line(c, 40)).unwrap_or_default()
-}
-
-fn ids_of(input: &Value) -> Result<Vec<String>, HaError> {
-    let list = input.get("entity_ids").and_then(Value::as_array).filter(|l| !l.is_empty()).ok_or(HaError::Invalid("give entity_ids: entity ids from `list`".into()))?;
-    list.iter()
-        .map(|v| v.as_str().filter(|s| entity_ok(s)).map(str::to_string).ok_or_else(|| HaError::Invalid(format!("'{}' is not an entity id (domain.object_id, lowercase)", crate::net::guard::clean::line(&v.to_string(), 80)))))
-        .collect()
-}
-
 #[async_trait]
 impl Tool for HomeTool {
     fn contract(&self) -> &ToolContract {
@@ -276,8 +276,8 @@ impl Tool for HomeTool {
         let mut a = CallAssessment::from_contract(&self.contract, String::new(), NAME.into());
         match table::check(input, max) {
             Ok(plan) => {
-                let what = plan.targets.iter().map(|(id, _)| self.label(id)).collect::<Vec<_>>().join(", ");
                 let words = plan.targets.first().map_or("", |(_, a)| a.words);
+                let what = plan.targets.iter().map(|(id, _)| self.label(id)).collect::<Vec<_>>().join("; ");
                 let params = text::params_words(&plan.data);
                 a.summary = format!("Home Assistant: {words} {what}{}", if params.is_empty() { String::new() } else { format!(", {params}") });
                 // The engine matches a remembered rule by prefix: the key of one device ends with `;`, which no entity id holds, so a
@@ -294,7 +294,18 @@ impl Tool for HomeTool {
                     a.attended_only = true;
                     a.ask_reason = Some(UNATTENDED_REASON.into());
                 }
-                if self.plan_sensitive(&plan) {
+                if plan.data.get("volume_level").and_then(Value::as_f64).is_some_and(|v| v > LOUD) {
+                    a.always_ask = true;
+                }
+                let sensitive = self.plan_sensitive(&plan);
+                {
+                    let mut seen = self.assessed.lock().unwrap();
+                    if seen.len() > 2000 {
+                        seen.clear();
+                    }
+                    seen.entry(fingerprint(&plan)).and_modify(|s| *s = *s && sensitive).or_insert(sensitive);
+                }
+                if sensitive {
                     a.always_ask = true;
                     a.full_asks = true;
                     a.owner_only = true;
@@ -338,7 +349,7 @@ impl Tool for HomeTool {
     }
 
     /// Refused before any card: the switch off, an input outside the table, an entity Home Assistant does not have.
-    async fn precheck(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
+    async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         if !self.home.enabled() {
             return Some(off());
         }
@@ -352,10 +363,13 @@ impl Tool for HomeTool {
         if let Err(e) = self.home.client().await {
             return Some(format!("not executed: {e}"));
         }
+        if let Err(why) = self.acts.take(&ctx.session_id, self.home.config().max_acts_per_turn, false) {
+            return Some(why);
+        }
         plan.targets.iter().find(|(id, _)| self.known(id) == Some(Known::Missing)).map(|(id, _)| format!("not executed: {id} is not an entity of this Home Assistant. Take the ids from `list`; nothing was changed."))
     }
 
-    async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         if !self.home.enabled() {
             return Ok(ToolOutput::error(off()));
         }
@@ -365,7 +379,10 @@ impl Tool for HomeTool {
             "state" => self.state(&input).await,
             "act" => {
                 return Ok(match table::check(&input, self.home.config().max_entities) {
-                    Ok(plan) => self.act(&plan).await,
+                    Ok(plan) => match self.acts.take(&ctx.session_id, self.home.config().max_acts_per_turn, true) {
+                        Ok(()) => self.act(&plan).await,
+                        Err(why) => ToolOutput::error(why),
+                    },
                     Err(why) => ToolOutput::error(format!("not executed: {why}. Nothing was sent to Home Assistant.")),
                 });
             }
@@ -373,7 +390,8 @@ impl Tool for HomeTool {
         };
         Ok(match read {
             Ok(text) => ToolOutput::ok(text),
-            Err(e) => ToolOutput::error(e.to_string()),
+            // The words of an error can be Home Assistant's own (a refused request): fenced like a result (section 7).
+            Err(e) => ToolOutput::error(format!("{FENCE}\n{e}")),
         })
     }
 }

@@ -2,6 +2,8 @@
 //! owner switches it on, on the screen. The token is kept with the origin it was entered for (section 3) and never leaves this module
 //! except in the `Authorization` header of a request to that origin.
 
+pub mod budget;
+pub mod card;
 pub mod client;
 pub mod http;
 pub mod outcome;
@@ -168,3 +170,5 @@ mod voice_tests;
 mod rule_tests;
 #[cfg(test)]
 mod marks_tests;
+#[cfg(test)]
+mod card_tests;

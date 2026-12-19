@@ -38,6 +38,7 @@ export default function HomeAssistant({ title, description }: SectionProps) {
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [url, setUrl, urlDirty] = useDraft<string>(cfg.url ?? "");
   const [max, setMax, maxDirty] = useDraft<number>(cfg.maxEntities ?? 20);
+  const [acts, setActs, actsDirty] = useDraft<number>(cfg.maxActsPerTurn ?? 10);
   const [marked, setMarked, markedDirty] = useDraft<string>((cfg.sensitive ?? []).join("\n"));
   const [unattended, setUnattended, unattendedDirty] = useDraft<string>((cfg.unattended ?? []).join("\n"));
   const load = () => {
@@ -75,8 +76,11 @@ export default function HomeAssistant({ title, description }: SectionProps) {
         <Row label="Devices in one action" hint="At most this many devices change in one action, so a long list is always on the card you answer (1 to 100).">
           <input aria-label="Devices in one action" data-testid="home-max" type="number" min={1} max={100} value={max} onChange={(e) => setMax(Number(e.target.value))} />
         </Row>
+        <Row label="Actions per message" hint="At most this many actions between two of your messages, so a model that loops stops and asks you (1 to 100).">
+          <input aria-label="Actions per message" data-testid="home-acts" type="number" min={1} max={100} value={acts} onChange={(e) => setActs(Number(e.target.value))} />
+        </Row>
         <div className="row">
-          <button className="primary" data-testid="home-save" disabled={(!urlDirty && !maxDirty) || busy} onClick={() => run(save("home", { url: url.trim(), maxEntities: max }))}>
+          <button className="primary" data-testid="home-save" disabled={(!urlDirty && !maxDirty && !actsDirty) || busy} onClick={() => run(save("home", { url: url.trim(), maxEntities: max, maxActsPerTurn: acts }))}>
             Save
           </button>
         </div>

@@ -23,11 +23,13 @@ pub struct HomeSection {
     pub sensitive: Vec<String>,
     /// Entities an ordinary action may change from a place nobody watches (a task, a workflow, a subagent; section 6.5). Default none.
     pub unattended: Vec<String>,
+    /// At most this many `act` calls between two messages of the owner in one conversation (1 to 100; section 6.6).
+    pub max_acts_per_turn: u32,
 }
 
 impl Default for HomeSection {
     fn default() -> Self {
-        Self { enabled: false, url: String::new(), max_entities: 20, sensitive: Vec::new(), unattended: Vec::new() }
+        Self { enabled: false, url: String::new(), max_entities: 20, sensitive: Vec::new(), unattended: Vec::new(), max_acts_per_turn: 10 }
     }
 }
 
@@ -36,6 +38,9 @@ impl HomeSection {
         let bad = |message: String| SectionError::Invalid { key: KEY.into(), message };
         if !(1..=100).contains(&self.max_entities) {
             return Err(bad(format!("maxEntities must be between 1 and 100, not {}", self.max_entities)));
+        }
+        if !(1..=100).contains(&self.max_acts_per_turn) {
+            return Err(bad(format!("maxActsPerTurn must be between 1 and 100, not {}", self.max_acts_per_turn)));
         }
         for (key, list) in [("sensitive", &self.sensitive), ("unattended", &self.unattended)] {
             if list.len() > LIST_MAX {
@@ -127,7 +132,7 @@ mod tests {
     #[test]
     fn off_by_default_with_a_cap_and_typos_fail_loudly() {
         let mut s = Settings::defaults();
-        assert_eq!(s.home_config(), HomeSection { enabled: false, url: String::new(), max_entities: 20, sensitive: vec![], unattended: vec![] });
+        assert_eq!(s.home_config(), HomeSection { enabled: false, url: String::new(), max_entities: 20, sensitive: vec![], unattended: vec![], max_acts_per_turn: 10 });
         let err = s.patch(serde_json::json!({"home": {"enabled": true}})).unwrap_err().to_string();
         assert!(err.contains("set the address before switching it on"), "{err}");
         s.patch(serde_json::json!({"home": {"url": "http://homeassistant.local:8123", "enabled": true}})).unwrap();

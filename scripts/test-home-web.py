@@ -69,7 +69,7 @@ async def settings(env, results, theme):
     t = f"1200x820 {theme}"
     await env.size(1200, 820)
     STATE.update(token=False, **{"for": ""})
-    lib.STUB["settings"]["home"] = {"enabled": False, "url": "", "maxEntities": 20, "sensitive": [], "unattended": []}
+    lib.STUB["settings"]["home"] = {"enabled": False, "url": "", "maxEntities": 20, "sensitive": [], "unattended": [], "maxActsPerTurn": 10}
     await env.open(theme, hash=HASH, ready="[data-testid=home-url]")
     results[f"{t}: off by default, and the switch cannot be turned on without an address"] = await page.js("(() => { const s = document.querySelector('input[aria-label=\"Use Home Assistant\"]'); return !!s && s.disabled && !s.checked; })()")
     results[f"{t}: Test connection waits for a token"] = await page.js("document.querySelector('[data-testid=home-test]').disabled")
@@ -80,7 +80,7 @@ async def settings(env, results, theme):
     await page.until("!document.querySelector('[data-testid=home-save]').disabled", "Save after typing")
     await page.js("document.querySelector('[data-testid=home-save]').click()")
     await asyncio.sleep(0.4)
-    results[f"{t}: Save stores the address and the cap under home"] = 'PUT /api/settings {"home": {"maxEntities": 20, "url": "http://homeassistant.local:8123"}}' in calls()
+    results[f"{t}: Save stores the address and the cap under home"] = 'PUT /api/settings {"home": {"maxActsPerTurn": 10, "maxEntities": 20, "url": "http://homeassistant.local:8123"}}' in calls()
     await type_into(page, "[data-testid=home-token]", TOKEN)
     await page.js("document.querySelector('[data-testid=home-set-token]').click()")
     await page.until("!document.querySelector('[data-testid=home-test]').disabled", "the token stored")

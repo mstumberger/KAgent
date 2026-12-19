@@ -185,7 +185,7 @@ async fn reads_need_no_card_and_an_action_names_the_device_on_its_card() {
     call.input["brightness_pct"] = json!(40);
     let (card, status, text) = w.call(call, "turn", Answer::Click(true)).await;
     let card = card.expect("an action asks in ask mode");
-    assert_eq!(card.summary, "Home Assistant: turn on Kitchen lamp (light.kitchen), brightness 40 %");
+    assert_eq!(card.summary, r#"Home Assistant: turn on the light light.kitchen named "Kitchen lamp", brightness 40 %"#);
     assert!(card.can_remember && !card.privileged, "an ordinary action may be remembered");
     assert_eq!(card.rule_key, "home turn_on light.kitchen;");
     assert_eq!(status, ToolCallStatus::Ok, "{text}");

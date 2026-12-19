@@ -57,7 +57,8 @@ const LIGHT_ON: &[Param] = &[
     Param { name: "rgb_color", kind: Kind::Rgb, required: false },
 ];
 const POSITION: &[Param] = &[Param { name: "position", kind: Kind::Int(0, 100), required: true }];
-const TEMPERATURE: &[Param] = &[Param { name: "temperature", kind: Kind::Num(-50.0, 100.0), required: true }];
+/// 5 to 35: KAgent's choice (no range is documented; a room in degrees Celsius), so a model cannot ask for 90 degrees.
+const TEMPERATURE: &[Param] = &[Param { name: "temperature", kind: Kind::Num(5.0, 35.0), required: true }];
 pub const HVAC_MODES: &[&str] = &["off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"];
 const HVAC: &[Param] = &[Param { name: "hvac_mode", kind: Kind::OneOf(HVAC_MODES), required: true }];
 const VOLUME: &[Param] = &[Param { name: "volume_level", kind: Kind::Num(0.0, 1.0), required: true }];
