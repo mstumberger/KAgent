@@ -127,7 +127,7 @@ async fn no_media_job_starts_where_nobody_answers_its_card_and_telegram_still_as
     let out = kagent_core::model::CALL_SOURCE.scope(kagent_core::model::CallSource::Task, video(&r, &r.session, json!({"prompt": "x"}))).await;
     assert!(out.is_error && out.content.contains("not started from a task or schedule"), "{}", out.content);
     assert_eq!(submits(&r), 0);
-    // Telegram is the owner writing: the job runs there (inside the budget, as any call from there).
+    // Telegram is the owner writing: the job runs there.
     let telegram = r.media.sessions.create_with("g", SessionOrigin::Telegram, None).await.unwrap().id;
     assert!(!video(&r, &telegram, json!({"prompt": "x"})).await.is_error);
     assert_eq!(submits(&r), 1);
@@ -156,4 +156,17 @@ async fn the_job_settings_take_only_a_model_that_makes_that_kind_and_the_lists_f
     for key in ["videoModel", "musicModel"] {
         assert!(crate::settings_tool::keys::is_protected(key), "{key}");
     }
+}
+
+#[tokio::test]
+async fn an_approved_card_from_telegram_is_the_owners_answer_with_no_budget_set() {
+    // Review 3, S4 (decided): no media budget is needed from Telegram, with a known price or an unknown one.
+    let r = jrig().await;
+    let telegram = r.media.sessions.create_with("g", SessionOrigin::Telegram, None).await.unwrap().id;
+    let out = video(&r, &telegram, json!({"prompt": "x"})).await;
+    assert!(!out.is_error, "{}", out.content);
+    r.media.providers.update("gemini", |p| p.template_id = "nothing-known".into()).unwrap();
+    let out = video(&r, &telegram, json!({"prompt": "y"})).await;
+    assert!(!out.is_error, "price unknown, no budget: the card said so and the owner said yes: {}", out.content);
+    assert_eq!(submits(&r), 2);
 }

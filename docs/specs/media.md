@@ -440,12 +440,15 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   A result that arrived is kept or stays retryable (review 2, SH2), and the first download happens while the job is still `running`, so
   the same holds there: an answer KAgent could not keep on this machine (a full disk, a write or a rename that failed, too many results:
   `JobError::Storage`) ends `paid_not_stored`, never `failed`, and is never deleted at the provider; an answer cut while its body was read
-  (`JobError::Cut`) counts `attempts` and ends `paid_not_stored` after 5 in a row. A `running` poll resets the count. A `downloading` job
+  (`JobError::Cut`) is transient. While the job is `running` (no answer said `completed`), cuts and other transient errors only keep it
+  polling; they never end it early (review 3, S3, chosen: they count toward the 5 only in `downloading`), and the deadline decides. A
+  `running` poll resets the count. A `downloading` job
   (the result is paid: after a `completed` poll, or the owner's Retry) has a deadline of its own, 10 minutes, and at most 5 transient
   errors or polls that still say running in a row: then it ends `paid_not_stored` and the owner can retry it (the count starts again at 0).
 - **Deadline**: video 20 min, music 10 min after the submit. One last poll is made first: a job that finished in the last wait is kept as
-  any finished poll is (and an answer that could not be kept is `paid_not_stored`); only a job still running, or a poll that fails, is
-  cancelled at the provider and ends `timed_out`, spent.
+  any finished poll is (and an answer that could not be kept is `paid_not_stored`); an answer cut while its body was read (a 200 whose body
+  broke: it may be the result) ends `paid_not_stored`, retryable and not deleted (review 3, S3); only a job still running, a busy provider
+  (5xx) or no answer at all is cancelled at the provider and ends `timed_out`, spent. Any other answer is handled as on any poll.
 - **Money** (decision 4): `done`, `failed`, `cancelled`, `timed_out`, `lost`, `paid_not_stored` and an Omni `refused` settle the hold with
   the estimate (`estimated`); only a Lyria `refused` and a refusal of the submit release it. A job with an unknown price on a setup with no
   budget is an unpriced row at its end, as an image call is. Every ledger row of a job names the source of the turn that asked (`chat`,
@@ -503,8 +506,9 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - **No unattended media jobs in this version** (review 2, SH4, decided): nobody answers a card in a task, a workflow, a subagent or an
   outside agent, so the tools are `attended_only` and the agent refuses them there before any card; `start_job` refuses them again
   (`not done: a paid media job is not started from a task or schedule: it asks the owner every time, and nobody answers there; this version
-  runs no media job unattended.`), whatever budget is set. Telegram is the owner writing: the job is asked there, and `media.authorize`
-  (8.3, 8.8) holds as for any call from there. An outside agent never gets the tools (`NEVER` of agent-integration.md, and the group
+  runs no media job unattended.`), whatever budget is set. Telegram is the owner writing: the job is asked there on a card with its price (or `price unknown`), and an
+  approved card is the owner's answer, so from Telegram a job is attended and needs no media budget (review 3, S4, decided); the budget, if
+  one is set, and the conversation limits of `media.authorize` (8.3, 8.8) hold as from the chat. An outside agent never gets the tools (`NEVER` of agent-integration.md, and the group
   `media` is not eligible), so no proposal, pre-approved or not, can name them. A job counts in `media_made` like a picture.
 - **The provider's words are data**: every tool result that carries them (a refusal, an answer that could not be used, an error, the end of
   a job that ended at once) has them inside `<untrusted-provider-text>`; a marker's name inside them is broken in any case (review 2, SH6).

@@ -36,20 +36,31 @@ async fn a_disk_error_on_the_first_download_is_paid_not_stored_and_stays_at_the_
 }
 
 #[tokio::test]
-async fn an_answer_cut_while_it_is_read_is_counted_and_ends_paid_not_stored_after_five() {
+async fn a_running_job_is_never_ended_early_by_cuts_and_a_cut_at_the_deadline_stays_retryable() {
+    // Review 3, S3 (chosen: cuts and transient errors count toward the 5 only in `downloading`).
     let r = jrig().await;
     let row = r.start().await;
-    for _ in 0..4 {
-        r.fake.next(Next::Err(JobError::Cut("no answer in time".into())));
+    for i in 0..12 {
+        let e = if i % 2 == 0 { JobError::Cut("no answer in time".into()) } else { JobError::Unreachable { sent: true, why: "reset".into() } };
+        r.fake.next(Next::Err(e));
         poll_once(&r).await;
     }
-    assert_eq!(r.job(&row.id).state, "running", "four cuts are tried again");
-    r.fake.next(Next::Err(JobError::Cut("no answer in time".into())));
-    poll_once(&r).await;
+    assert_eq!(r.job(&row.id).state, "running", "no answer said it completed: the deadline decides");
+    // The last poll at the deadline is cut: it may be the result, so it is retryable and kept at the provider.
+    r.advance(20 * 60);
+    r.fake.next(Next::Err(JobError::Cut("the body broke".into())));
+    r.media.jobs_tick().await;
     let paid = r.job(&row.id);
-    assert_eq!(paid.state, "paid_not_stored");
-    assert!(paid.error.unwrap().contains("after 5 tries"));
-    assert_eq!(count(&r, "delete"), 0);
+    assert_eq!((paid.state.as_str(), paid.settled), ("paid_not_stored", 1));
+    assert_eq!((count(&r, "cancel"), count(&r, "delete")), (0, 0));
+    // No answer at all at the deadline: timed out, cancelled there.
+    let r = jrig().await;
+    let row = r.start().await;
+    r.advance(20 * 60);
+    r.fake.next(Next::Err(JobError::Unreachable { sent: true, why: "reset".into() }));
+    r.media.jobs_tick().await;
+    assert_eq!(r.job(&row.id).state, "timed_out");
+    assert_eq!(count(&r, "cancel"), 1);
 }
 
 #[tokio::test]

@@ -178,7 +178,10 @@ impl Media {
         if let Some(what) = self.rule_refusal(tool, session, provider, model).await {
             return Err(Refusal { what, next: "tell the owner: the project's rule is his to change in Settings -> Projects, or he picks an allowed model in Settings -> Models -> Media. Do not try another model to get around it".into() });
         }
-        let unattended = self.is_unattended(session).await;
+        // A paid media job asks the owner on a card every time and is refused before any card where nobody answers (`nobody_answers`):
+        // where it gets here, an approved card was the owner's answer, Telegram included, so it needs no media budget (review 3, S4).
+        let job = matches!(tool, "create_video" | "create_music");
+        let unattended = !job && self.is_unattended(session).await;
         let meta = SpendMeta { kind: tool.into(), provider: provider.into(), model: model.into(), source: current_source().as_str().into(), session: session.into() };
         // The calls of this conversation (media.md section 8.8): counted first; the row goes again when the money is refused.
         let counted = matches!(tool, "create_image" | "create_audio" | "create_video" | "create_music");

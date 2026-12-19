@@ -129,9 +129,10 @@ impl Media {
                 // The answer came and this machine could not keep it: never the provider's failure, never deleted there (review 2, SH2).
                 self.end(row, &row.state, "paid_not_stored", Some(format!("the result could not be kept on this machine ({why})")), true).await;
             }
-            Err(e) if e.transient() && (row.state == "downloading" || matches!(e, JobError::Cut(_))) && row.attempts + 1 >= tries => {
-                // A paid result that cannot be fetched is not tried for ever (review S1; a cut answer of a running job too, review 2): the
-                // owner can retry it on its card.
+            Err(e) if e.transient() && row.state == "downloading" && row.attempts + 1 >= tries => {
+                // A paid result that cannot be fetched is not tried for ever (review S1): the owner can retry it on its card. A `running`
+                // job is never ended early by cuts or other transient errors: no answer said it completed, so the deadline decides
+                // (review 3, S3).
                 self.end(row, &row.state, "paid_not_stored", Some(format!("the result could not be fetched after {tries} tries ({})", e.plain(&word))), true).await;
             }
             Err(e) if e.transient() => self.usage.counters.job_poll_later(&row.id, self.now_ms() + backoff_ms(row.polls + 1), row.polls + 1, row.attempts + 1),
@@ -179,9 +180,14 @@ impl Media {
             _ => None,
         };
         match last {
-            Some(Ok(Poll::Running)) | None => self.timed_out(row, minutes).await,
-            // A result that came and could not be kept stays retryable, as on any poll.
-            Some(Err(e)) if !matches!(e, JobError::Storage(_)) => self.timed_out(row, minutes).await,
+            // Still running, a busy provider or no answer at all: cancelled at the provider.
+            Some(Ok(Poll::Running)) | Some(Err(JobError::Busy(_) | JobError::Unreachable { .. })) | None => self.timed_out(row, minutes).await,
+            // A 200 whose body broke may be the result: retryable, and kept at the provider (review 3, S3).
+            Some(Err(JobError::Cut(why))) => {
+                sink_of(self, row).clear();
+                self.end(row, "running", "paid_not_stored", Some(format!("the answer at the deadline was cut while it was read ({why})")), true).await;
+            }
+            // Any other answer (a result, a refusal, a storage error, a 404) as on any poll.
             Some(polled) => self.handle_poll(row, polled).await,
         }
     }
