@@ -25,6 +25,7 @@ fn t(key: &str, title: &str, description: &str) -> Ticket {
         notes: vec![],
         history: vec![],
         out_of_line: vec![],
+        jira: None,
         created_at: now,
         updated_at: now,
     }

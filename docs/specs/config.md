@@ -917,6 +917,22 @@ Typed (`deny_unknown_fields`) and PROTECTED: `issues` is in `PROTECTED_KEYS`, so
 (0600, atomic): `{said: [id], refused: [id], starts: [time]}`, each list bounded (500, 500, the starts of the last hour): what the
 window was told once, which proposals the owner refused, and the plans `do` started in the last hour (the cap of 3). A file that cannot be read is never replaced by an empty one: the page says so, nothing new is announced and `do` starts nothing, until the owner sets it aside from the page (it becomes `ticket-signals.json.damaged-<time>`, kept).
 
+## 31c. settings.tickets.jiraMirror (v0.0.3, `tickets.md` section 16)
+
+```json
+"tickets": {"jiraMirror": {"enabled": false, "project": "KA", "issueType": "Task"}}
+```
+
+| Key | Rule |
+|---|---|
+| `tickets.jiraMirror.enabled` | boolean, default false: the ticket pane offers Mirror to Jira and its routes accept it; off: 403 `mirror_off` |
+| `tickets.jiraMirror.project` | a Jira project key `[A-Z][A-Z0-9]{1,9}`, required while enabled |
+| `tickets.jiraMirror.issueType` | 1..60 characters, no control character, default `Task` |
+
+Typed (`deny_unknown_fields`) and PROTECTED (`tickets.jiraMirror` is in `PROTECTED_KEYS`): the agent can neither switch the mirror on nor
+change its project. The Jira address and credential are `tracker.jira` (section of the time tracker). The ticket's record of its issue is
+its field `jira` in `<data>/tickets/<id>.json` (`tickets.md` 16.2).
+
 ## 32. settings.review and `<data>/review/` (v0.0.3, `factory.md` section 9)
 
 ```json

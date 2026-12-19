@@ -51,8 +51,22 @@ export interface Ticket {
   history: { at: string; by: "owner" | "agent"; what: string }[];
   /** Left out by the daemon while there is none. */
   outOfLine?: Mark[];
+  /** The ticket's Jira issue (tickets.md section 16.2); left out while there is none. */
+  jira?: JiraRecord;
   createdAt: string;
   updatedAt: string;
+}
+
+/** What a ticket keeps of its Jira issue (tickets.md section 16.2). */
+export interface JiraRecord {
+  state: "creating" | "mirrored";
+  label: string;
+  site: string;
+  project: string;
+  key?: string;
+  url?: string;
+  at: string;
+  sentDigest?: string;
 }
 
 /** A ticket that went off, said from facts (tickets.md section 15). */

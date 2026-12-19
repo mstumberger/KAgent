@@ -67,7 +67,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/context.md` | what a model request carries: the context view with its ring and card, keeping the context clean (reasoning and old payloads counted and shortened, the task note, a report once), limits that answer before they stop |
 | `docs/specs/training.md` | training: distill a skill into a local model, teacher and budget, sandboxed validator, trainer, evaluation and the offer (D1 to D4) |
 | `docs/specs/install.md` | the install script without root: what it puts where, the checks, the old binary kept and put back, the uninstall, the tests (A-a4) |
-| `docs/specs/tickets.md` | tickets per project: store, API, the `tickets` tool, list, board, detail pane (I1) |
+| `docs/specs/tickets.md` | tickets per project: store, API, the `tickets` tool, list, board, detail pane (I1); the Jira mirror of one ticket by the owner's click, its protected setting `tickets.jiraMirror` (I7, section 16) |
 | `docs/specs/factory.md` | the factory flow: a wish to finished work, intake (a ticket that is ready, checked by code), desk, build, return, learn; built in parts (part 1: tickets with `kind`, `ready`, context and the owner's answers) |
 | `docs/specs/whats-new.md` | what is new: `docs/WHATS-NEW.md` made from the history by `scripts/whats-new.py`, the corrections file, the skill `whats-new` that answers from it, the user guide `docs/GUIDE.md` (part 9) |
 | `docs/specs/diff.md` | the diff view: the daemon's diff (journal changes, git ranges), `DiffView` (I2) |

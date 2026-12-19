@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::shape::{self, classify, Kind};
 use super::time::Zone;
-use super::{id_ok, key_ok, with_retries, Backend, Clock, Issue, JiraError, Me, NewWorklog, Raw};
+use super::{id_ok, key_ok, no_issue_writes, with_retries, Backend, Clock, Issue, IssueText, JiraError, Me, NewIssue, NewWorklog, Raw};
 
 pub enum RunFail {
     Missing,
@@ -124,5 +124,19 @@ impl Backend for Acli {
     async fn delete_worklog(&self, issue: &str, id: &str) -> Result<(), JiraError> {
         let (key, id) = (key_ok(issue)?, id_ok(id)?);
         self.json(strings(&["jira", "workitem", "worklog", "delete", &key, id, "--yes", "--json"])).await.map(|_| ())
+    }
+
+    async fn get_issue(&self, key: &str) -> Result<IssueText, JiraError> {
+        let key = key_ok(key)?;
+        shape::issue_text(&self.json(strings(&["jira", "workitem", "view", &key, "--fields", "key,summary,status,description,labels", "--json"])).await?)
+    }
+
+    /// acli's command for this is not known (tickets.md section 16.6): never guessed.
+    async fn create_issue(&self, _issue: &NewIssue) -> Result<String, JiraError> {
+        Err(no_issue_writes())
+    }
+
+    async fn update_issue(&self, _key: &str, _summary: &str, _description: &str) -> Result<(), JiraError> {
+        Err(no_issue_writes())
     }
 }

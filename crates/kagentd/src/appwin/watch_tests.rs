@@ -11,7 +11,7 @@ fn the_script_connects_the_signal_and_matches_class_and_role() {
     for mode in [Mode::Compact, Mode::Full] {
         let s = kwin_watch_script(mode, PLACE, false);
         assert!(s.contains("workspace.windowAdded.connect(kagentPut);"), "{s}");
-        assert!(s.contains(r#"String(w.resourceClass) === "kagent-app" && String(w.windowRole) === "pop-up""#), "class AND role: {s}");
+        assert!(s.contains(&format!(r#"String(w.resourceClass) === "{}" && String(w.windowRole) === "pop-up""#, crate::appwin::class())), "class AND role: {s}");
         assert!(s.contains("if (!kagentMine(w)) return;"), "a normal Brave window of the profile is never touched");
         assert!(s.contains("for (var i = 0; i < list.length; i++) kagentPut(list[i]);"), "a window that already exists is handled too");
         assert!(s.contains("w.frameGeometry = {x: 10, y: 20, width: 340, height: 460};"), "{s}");

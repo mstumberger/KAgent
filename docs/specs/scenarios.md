@@ -914,6 +914,19 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    same kind replaces the mark; at most 20 marks; a file of the old format reads and is written without marks; the owner's Accept writes one note and
    changes no field, Dismiss writes none; no body (PUT, POST, the tool) carries marks; the tool reads marks and has no action that resolves them;
    an agent token on `/api/tickets/:key/align` is 401 or 403. The pane shows the block, the pill and the Accept and Dismiss buttons.
+9. **[auto]** S-tickets-I7, the Jira mirror (`tickets.md` section 16): off by default and every write refused while off; the setting is
+   protected from the `settings` tool; no `Origin`, a foreign `Origin`, an agent token, a capture key, no token and a body with an unknown
+   field are refused by the real daemon and the fake Jira sees nothing; the owner's click makes one issue, a second click, two at once and a
+   retry after a lost answer make no second; a marker left by a failed try is found by its label; the preview is the ticket's title,
+   description and done-when only, secrets taken out; an update needs the digest of both sides the owner saw; a refresh changes nothing;
+   MCP and acli say they cannot write; no backend deletes or transitions an issue. Web (`scripts/test-tickets-jira-web.py`): the
+   confirmation shows exactly what is sent, Confirm waits for the daemon's flag, the difference of Update, hostile text from Jira is inert.
+   After the security review: a change of the ticket while a confirmation is open closes it and nothing is sent (the daemon refuses the
+   old digest too); Server gets the description in a `{noformat}` block it cannot close; hidden characters are taken out and counted; the
+   label lookup is of the project; an update of an issue that is not the ticket's own is 409 `not_ours`; the mirror's writes are private
+   to `tickets::jira` by structure.
+10. The owner, with a real Jira Cloud site and REST: mirror one ticket, look at the issue in Jira (summary, description, label), update it,
+   refresh it. Not done by a builder (no real account).
 
 ## S-diff The diff view (diff.md)
 1. **[auto]** The line diff on fixed pairs (insert, delete, change, CRLF, identical, a middle over the cell limit) and the intra-line

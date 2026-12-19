@@ -168,3 +168,16 @@
 .rv-decided { margin: 0; font-size: 12.5px; color: var(--dim); }
 .rv-done summary { cursor: pointer; font-size: 13px; margin: 8px 0; }
 .rv-done .rv-f { opacity: 0.85; margin-bottom: 6px; }
+/* The Jira block of the pane (tickets.md section 16.8): text from Jira wraps and never widens the pane. */
+.tk-jira { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.tk-jira-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.tk-jira-title { font-weight: 600; font-size: 13px; }
+.tk-jira-head a { color: var(--ice); }
+.tk-jira-head .hint, .tk-jira-remote, .tk-jira-text { overflow-wrap: anywhere; min-width: 0; }
+.tk-jira-remote { margin: 6px 0 0; font-size: 12.5px; }
+.tk-jira-confirm { margin-top: 8px; border-top: 1px solid var(--rim); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tk-jira-confirm p { margin: 0; overflow-wrap: anywhere; }
+.tk-jira-text, .tk-jira-side pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; max-height: 240px; overflow: auto; }
+.tk-jira-diff { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; min-width: 0; }
+.tk-jira-side { min-width: 0; }
+.tk-jira-changed { background: color-mix(in srgb, var(--signal) 22%, transparent); }
