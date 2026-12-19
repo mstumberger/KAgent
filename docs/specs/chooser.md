@@ -28,9 +28,13 @@ dim with "free only inside OpenCode", `aria-disabled`, and a click or Enter does
 (`{input, output}` in USD per million tokens, shown as `$1.07 / $8.50` on a row that is not free, `<$0.01` below a cent). `free` is also
 true when the provider's own list says both prices are 0.
 
-**Local** is decided by one function, `kagent_providers::is_local_url(base_url)`: a loopback, private or link-local IP
-literal, or `localhost`. It moved out of the screen watch (which re-exports it) so the vision refusal, the provider view and
-the chooser share the one rule. The page never decides it from an address.
+**Local** is decided by one function over the provider, `kagent_providers::is_local(provider)` (the llama.cpp switch, stage A):
+- a provider of the template `llama-router` (`local-models.md` section 13) is local when it is KAgent's own router (`machine:
+  "kagent"`), when the owner ticked "This is my own machine" on it (`machine: "own"`), or when its address is loopback or `localhost`;
+  a router at a private address without the tick is NOT local (a LAN is not the owner's machine by itself);
+- every other provider: `kagent_providers::is_local_url(base_url)`, a loopback, private or link-local IP literal, or `localhost`.
+It moved out of the screen watch (which re-exports `is_local_url`) so the vision refusal, the provider view and the chooser share the one
+rule. The page never decides it from an address.
 
 ## 3. The two levels
 

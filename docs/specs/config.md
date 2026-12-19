@@ -745,9 +745,10 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 
 ## 22. The model library (v0.0.3, `local-models.md` sections 8 to 14)
 
-- `settings.models` (typed, `deny_unknown_fields`, a protected key of the `settings` tool): `{"dir": "", "idleMinutes": 10}`. `dir`
+- `settings.models` (typed, `deny_unknown_fields`, a protected key of the `settings` tool): `{"dir": "", "idleMinutes": 10, "routerAtStart": false}`. `dir`
   is absolute or `~/...`, no `..`; empty means `~/models`; layout `<dir>/<author>/<repo>/<file>`. `idleMinutes` (1 to 240) is how
-  long a llama-server KAgent started may sit idle.
+  long a model of the router stays loaded with nothing to do before it sleeps (`--sleep-idle-seconds`, `local-models.md` section 13.4).
+  `routerAtStart`: the router starts with the daemon instead of at the first local request.
 - `<config>/models/picks.json`: the owner's list, `{"schemaVersion": 1, "picks": [{"repo", "note", "license", "files":
   [{"file", "sizeMb", "label"}], "added"}]}`. Written by the page only; a damaged file reads as an empty list.
 - `<config>/hf.secret` (0600, or the keyring `app=kagent, kind=hub, id=huggingface`): the Hugging Face token the owner pastes. Under
@@ -755,8 +756,12 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 - `<data>/models/downloads.json`: the downloads that are not finished (`queued` and `downloading` read as `paused` at start);
   `<file>.part` next to the destination is what was downloaded so far.
 - `<data>/models/library.json` (paths added from disk), `registered.json` (file -> Ollama name), `measured.json` (file -> tokens
-  per second, memory, day), `servers.json` (the pid of the llama-server that runs, removed when it stops), `modelfiles/` (the
-  Modelfiles written for Ollama).
+  per second, memory, day), `modelfiles/` (the Modelfiles written for Ollama), and for the router of `local-models.md` section 13:
+  `presets.ini` (0600, rewritten before every start), `router.key` (0600, one line, the router's key: never logged, never on a command
+  line, never answered), `router.json` (the router's pid and port while it runs). `<data>/prompt-cache/`: the router's disk prompt cache,
+  capped by the sweep (`footprint.promptCacheMaxMb`).
+- A provider may hold `machine`: `kagent` (the daemon's own router, set by the daemon only; an add or patch that sends it is refused) or
+  `own` (the owner's tick "This is my own machine" on a `llama-router` provider). It decides "local" (`chooser.md` section 2).
 - `config/model-picks.seed.json` (shipped, read-only, `deny_unknown_fields`): the entries of the owner's first list that were found
   on the Hub on 2026-11-29, offered by a button on an empty list. `config/local-models.json` stays the neutral shipped list.
 

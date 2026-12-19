@@ -511,7 +511,7 @@ A window reads `GET /api/local-models` again when a pull leaves the list (the in
 ### 9.1 The model library (`local-models.md` sections 8 to 14)
 
 `GET /api/local-models` also answers `gpus` (every card, in order), `vramSumMb`, `ramFreeMb`, `modelsDir`
-(`{path, setting, isDefault, exists, freeMb}`), `runtimes.llamaServer` (`{installed, path, options, missing, hint, server}`) and,
+(`{path, setting, isDefault, exists, freeMb}`), `runtimes.llamaServer` (`{installed, path, options, missing, hint, router}`) and,
 on each `recommended` row, `placement` (`{class: oneCard|allCards|offload|cpu|tooBig, needMb, gpuMb, ramMb, offloadPossible, note}`)
 and `sparse`; `?offload=1` places any model partly in RAM. `gpu` stays the largest card. Every route below needs the daemon token;
 every refusal is the error shape of section 3 (400 invalid, 404 missing, 409 the state says no, 502 the Hub or Ollama failed).
@@ -519,12 +519,14 @@ None of them is reachable from a tool: a download, a registration or a server st
 
 | Method path | Request | Response |
 |---|---|---|
-| GET `/api/local-models/library[?offload=1]` | | `{dir, added, files: [{path, name, sizeMb, source: downloaded\|disk, header, headerError, sizeLabel, roles, hasProjector, sparse, placement, ollama: {registered, name}, needsLlama, serving, measured}]}` |
+| GET `/api/local-models/library[?offload=1]` | | `{dir, added, files: [{path, name, sizeMb, source: downloaded\|disk, header, headerError, sizeLabel, roles, hasProjector, sparse, placement, ollama: {registered, name}, needsLlama, router: {id, status, failed, exitCode} \| null, measured}]}` |
 | POST `/api/local-models/library/add` | `{path}` | 200 `{path, found}`: a `.gguf` file or a folder (three levels); 400 says why |
 | DELETE `/api/local-models/library/add` | `{path}` | 204: forgets an added path, the file stays |
-| DELETE `/api/local-models/library/file` | `{path, sizeMb}` | 204: a file under `models.dir`, after the owner saw its size (409 when it differs); unregisters it and stops its server first |
+| DELETE `/api/local-models/library/file` | `{path, sizeMb}` | 204: a file under `models.dir`, after the owner saw its size (409 when it differs); unregisters it first |
 | POST/DELETE `/api/local-models/library/ollama` | `{path, name?}` / `{path}` | 200 `{name}` / 204: register with Ollama through a Modelfile, or unregister (409 while a setting names it) |
-| POST/DELETE `/api/local-models/library/serve` | `{path, offload?}` / | 202 `{path, alias, port, state, error, skipped, pid}` / 204: start or stop the one llama-server; 409 when it is not installed |
+| GET `/api/local-models/router` | | `{state: notInstalled\|stopped\|starting\|running\|failed, port, error, restarts, skipped, models: [{id, path, status, failed, exitCode}]}` (`local-models.md` section 13.7); never starts the router or wakes a model |
+| POST `/api/local-models/router/load` | `{model}` | 202: starts the router when needed, then loads the preset; 404 not a preset, 409 llama-server not installed |
+| POST `/api/local-models/router/unload` | `{model}` | 204 once the model's process ended; 409 the router is not running or the model is not loaded |
 | POST `/api/local-models/library/measure` | `{path}` | 200 `{tokensPerSecond, memoryMb, at}` |
 | GET `/api/local-models/downloads` | | `{downloads: [Download]}` |
 | POST `/api/local-models/downloads` | `{repo, file}` | 202 `Download`; 400 a bad name, 409 gated without a token, no checksum, no space, already there, 404 not on the Hub |

@@ -746,6 +746,21 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 
   Review: the step is left out only when it wrote its own reason (`scripts/test-gate.sh` 8c); any other exit code is a failure.
 
+## Local runtime: llama.cpp instead of Ollama (v0.0.3; plan `plans/llama-cpp-switch.md`, local)
+
+Ollama is replaced completely by llama.cpp's `llama-server` in router mode (the owner's decision, 2026-12-18): KAgent runs one router and is its client; a router on another machine is the same provider type. One branch and one PR per part, stacked; Ollama keeps working until part E. Facts: `plans/facts-llama-server.md` (documentation of build b13435), `plans/facts-llama-router-observed.md` (the router as observed), `plans/llama-cpp-measurements.md` (speeds).
+
+- [x] Measure on the owner's machine (no product code): Qwen4-35B-A3B UD-IQ4_XS and Qwen3.8-27B on one and on two RTX 3060 12 GB, and the router's behaviour on a switch.
+  Measured (2026-12-18 and 2026-12-19, llama.cpp b13435, Vulkan): Qwen4 all on two cards about 61 tokens per second (28 on one card), 128k context loads, a warm cached turn 0.6 to 0.7 s; the router switches models on a request's `model` name with every per-model flag from a presets file. Not verified: answer quality, tool calls with KAgent's real prompt (two simple tools only), embeddings in the router, a router on another machine.
+- [ ] P0 `llama-server` installed on PATH (the owner's; KAgent installs nothing).
+- [ ] I Why the same command gives 61 or 36 tokens per second while other programs run: the cause named with a run that turns it on and off, and the setting that avoids it.
+- [ ] A The router as the local runtime (`specs/local-models.md` section 13 rewritten): the presets file written from the library and the machine's cards (the Vulkan card order is not nvidia-smi's), one router process with a key file, a memory margin, idle sleep and a disk prompt cache, the provider `local` with its wait for a model load and one retry, loaded / sleeping / loading / failed with Load and Unload on the Local models page, and the template for a router at another address.
+- [ ] B Models without Ollama: the catalog by Hub repository and file with the measured flags (Qwen4 UD-IQ4_XS first), downloads through KAgent's own downloader with shared shards linked, installed and removed as files, and embeddings (first the test whether the router serves them next to a chat model).
+- [ ] C The callers: screen watch and the markets reader through the provider layer, `keep_alive` and the keeper gone, the training host and eval through the router, health cleanup by model files, and a test that the prompt prefix stays the same between turns.
+- [ ] D Migration of an existing install: backup first, Ollama's models added to the library by path from its manifests, `ollama::` references rewritten or reported, the `ollama` provider disabled, memory embeddings kept only when proven equal.
+- [ ] E Ollama removed: the native adapter and its api type, pull, register and keeper, the fake and its seam, the texts of the window, the tests and scripts moved to a fake router, the docs and specs. The only one-way door.
+- [ ] Later: a CUDA build measured against Vulkan on the two cards (it only swaps the binary).
+
 ## v0.0.4
 
 Owner's decision of 2026-12-17: these security items are not built in v0.0.3.
