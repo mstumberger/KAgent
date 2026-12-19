@@ -103,3 +103,29 @@ async fn an_artifact_goes_to_telegram_only_on_a_call_and_only_to_the_paired_chat
     assert_eq!(files.iter().map(|f| (f.0, f.1.as_str(), f.3.as_str())).collect::<Vec<_>>(), vec![(77, "photo", "image/png"), (77, "voice", "audio/ogg")]);
     assert_eq!(send_to_telegram(&store, &bot, &meta.id, "nope").await.unwrap_err().0, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_file_over_telegrams_cap_is_not_sent_and_the_answer_says_where_it_is() {
+    use kagent_core::session::artifacts::{ArtifactKind, JobFile, MadeBy};
+    let dir = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(dir.path().join("s")).unwrap();
+    let meta = store.create("t").await.unwrap();
+    let mut film = b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2".to_vec();
+    film.resize(4096, 7);
+    let part = dir.path().join("x.part");
+    std::fs::write(&part, &film).unwrap();
+    let job = JobFile { expect: ArtifactKind::Video, made_by: MadeBy { provider: "gemini".into(), model: "omni".into() }, prompt: None, seconds: Some(6.0), aspect: None };
+    let video = store.put_artifact_file(&meta.id, &part, job).await.unwrap();
+    let api = FakeApi::new();
+    let bot = Bot::new(api.clone(), Arc::new(FakeAgent::default()), GateClock::new(), dir.path().join("c"));
+    bot.set_username("kagent_bot");
+    bot.pair(Pairing { bot_username: "kagent_bot".into(), chat_id: 77, user_id: 1, first_name: "O".into(), paired_at: "2026-11-29T10:00:00+00:00".into() }).unwrap();
+    // A cap of 1 KB stands for the 50 MB of the Bot API (a 51 MB file in a test would be RAM on this machine).
+    let e = super::send_within(&store, &bot, &meta.id, &video.id, 1024).await.unwrap_err();
+    assert_eq!(e.0, StatusCode::PAYLOAD_TOO_LARGE);
+    let (path, _, _) = store.artifact_path(&meta.id, &video.id).await.unwrap();
+    assert!(e.2.contains("this video is 1 MB") && e.2.contains(&path.display().to_string()), "{}", e.2);
+    assert!(api.files.lock().unwrap().is_empty(), "nothing was sent");
+    assert_eq!(super::send_within(&store, &bot, &meta.id, &video.id, 8192).await.unwrap()["as"], "document");
+    assert_eq!(super::TELEGRAM_MAX_BYTES, 50 * 1024 * 1024);
+}

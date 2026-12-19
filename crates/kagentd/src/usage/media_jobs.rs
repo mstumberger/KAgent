@@ -42,6 +42,8 @@ pub struct JobRow {
     pub created_at: i64,
     pub deadline_at: i64,
     pub updated_at: i64,
+    /// Who asked for it (`chat`, `voice`, `telegram`, `task`, ...: the call source of the ledger), for the unpriced row of its end.
+    pub source: String,
 }
 
 /// What a move of state sets besides the state; `None` keeps the column.
@@ -73,9 +75,25 @@ pub(super) fn init(conn: &Connection, now_ms: i64) -> rusqlite::Result<()> {
            remote_id TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, spend_id INTEGER, made_id INTEGER, micro INTEGER NOT NULL DEFAULT 0,
            currency TEXT NOT NULL DEFAULT '', unpriced INTEGER NOT NULL DEFAULT 0, settled INTEGER NOT NULL DEFAULT 0, sync INTEGER NOT NULL DEFAULT 0,
            prompt TEXT NOT NULL, params TEXT NOT NULL, artifact TEXT, error TEXT, attempts INTEGER NOT NULL DEFAULT 0, polls INTEGER NOT NULL DEFAULT 0,
-           next_poll_at INTEGER NOT NULL, created_at INTEGER NOT NULL, deadline_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+           next_poll_at INTEGER NOT NULL, created_at INTEGER NOT NULL, deadline_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+           source TEXT NOT NULL DEFAULT 'chat');
          CREATE INDEX IF NOT EXISTS media_jobs_session ON media_jobs(session);
          CREATE INDEX IF NOT EXISTS media_jobs_state ON media_jobs(state);",
+    )?;
+    // A table of an earlier build of this branch has no `source`.
+    let has_source = conn.prepare("SELECT source FROM media_jobs LIMIT 0").is_ok();
+    if !has_source {
+        conn.execute_batch("ALTER TABLE media_jobs ADD COLUMN source TEXT NOT NULL DEFAULT 'chat'")?;
+    }
+    // The unpriced jobs this start ends: their ledger row is written by `record_lost_unpriced` once the ledger's table is there.
+    conn.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS media_jobs_lost_unpriced(id TEXT PRIMARY KEY);
+         DELETE FROM media_jobs_lost_unpriced;",
+    )?;
+    conn.execute(
+        "INSERT INTO media_jobs_lost_unpriced(id) SELECT id FROM media_jobs
+         WHERE settled=0 AND unpriced=1 AND spend_id IS NULL AND (state='submitting' OR (state IN ('running','downloading') AND sync=1))",
+        [],
     )?;
     conn.execute(
         "UPDATE media_jobs SET state='lost', settled=CASE WHEN settled=0 THEN 1 ELSE settled END, updated_at=?1,
@@ -86,10 +104,23 @@ pub(super) fn init(conn: &Connection, now_ms: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// The unpriced row of the ledger for each unpriced job `init` ended (review 1): a job lost at a start counts like one lost while KAgent
+/// runs. Called after `media_spend::init`, on the same connection.
+pub(super) fn record_lost_unpriced(conn: &Connection, at: chrono::DateTime<chrono::Local>) -> rusqlite::Result<()> {
+    use super::store::Window;
+    conn.execute(
+        "INSERT INTO media_spend(day,month,currency,micro,state,estimated,kind,provider,model,source,session,at)
+         SELECT ?1, ?2, '', 0, 'done', 1, CASE WHEN j.kind='music' THEN 'create_music' ELSE 'create_video' END, j.provider, j.model, j.source, j.session, ?3
+         FROM media_jobs j JOIN media_jobs_lost_unpriced l ON l.id = j.id",
+        params![Window::Day.key(at), Window::Month.key(at), at.to_rfc3339()],
+    )?;
+    conn.execute_batch("DROP TABLE media_jobs_lost_unpriced")
+}
+
 /// The `WHERE` of the sweep of held ledger rows: the hold of a live job is kept.
 pub(super) const LIVE_HOLDS: &str = "SELECT spend_id FROM media_jobs WHERE state IN ('running','downloading') AND spend_id IS NOT NULL";
 
-const COLUMNS: &str = "id, session, kind, provider, model, remote_id, state, spend_id, made_id, micro, currency, unpriced, settled, sync, prompt, params, artifact, error, attempts, polls, next_poll_at, created_at, deadline_at, updated_at";
+const COLUMNS: &str = "id, session, kind, provider, model, remote_id, state, spend_id, made_id, micro, currency, unpriced, settled, sync, prompt, params, artifact, error, attempts, polls, next_poll_at, created_at, deadline_at, updated_at, source";
 
 fn row(r: &Row) -> rusqlite::Result<JobRow> {
     Ok(JobRow {
@@ -117,6 +148,7 @@ fn row(r: &Row) -> rusqlite::Result<JobRow> {
         created_at: r.get(21)?,
         deadline_at: r.get(22)?,
         updated_at: r.get(23)?,
+        source: r.get(24)?,
     })
 }
 
@@ -137,8 +169,8 @@ impl Counters {
             return Err(JobLimit::All(all));
         }
         tx.execute(
-            &format!("INSERT INTO media_jobs({COLUMNS}) VALUES(?1,?2,?3,?4,?5,'','submitting',NULL,NULL,0,'',0,0,0,?6,?7,NULL,NULL,0,0,?8,?9,?10,?9)"),
-            params![job.id, job.session, job.kind, job.provider, job.model, job.prompt, job.params, job.next_poll_at, job.created_at, job.deadline_at],
+            &format!("INSERT INTO media_jobs({COLUMNS}) VALUES(?1,?2,?3,?4,?5,'','submitting',NULL,NULL,0,'',0,0,0,?6,?7,NULL,NULL,0,0,?8,?9,?10,?9,?11)"),
+            params![job.id, job.session, job.kind, job.provider, job.model, job.prompt, job.params, job.next_poll_at, job.created_at, job.deadline_at, job.source],
         )
         .map_err(|_| JobLimit::Store)?;
         tx.commit().map_err(|_| JobLimit::Store)

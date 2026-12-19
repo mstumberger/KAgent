@@ -262,57 +262,6 @@ async fn the_runner_polls_on_time_and_a_finished_job_is_kept_once_and_deleted_at
 }
 
 #[tokio::test]
-async fn a_restart_of_the_store_and_the_runner_goes_on_with_the_job_and_keeps_its_hold() {
-    let r = jrig().await;
-    let row = r.start().await;
-    let dir = r.dir.path().to_path_buf();
-    let session = r.session.clone();
-    // The daemon stops: the service, its hub and its runner go; the files stay.
-    drop(r.media);
-    let fake = Arc::new(FakeJobs::default());
-    let media = open_over(&dir, fake.clone(), r.now.clone(), r.told.clone()).await;
-    let again = media.usage.counters.job(&row.id).unwrap();
-    assert_eq!((again.state.as_str(), again.remote_id.as_str()), ("running", "r1"));
-    let c = rusqlite::Connection::open(dir.join("usage.sqlite")).unwrap();
-    let state: String = c.query_row("SELECT state FROM media_spend WHERE id=?1", [row.spend_id.unwrap()], |x| x.get(0)).unwrap();
-    assert_eq!(state, "held", "the sweep at the open keeps the hold of a live job");
-    fake.next(Next::Done(mp4()));
-    *r.now.lock().unwrap() += chrono::Duration::seconds(30);
-    media.jobs_tick().await;
-    let done = media.usage.counters.job(&row.id).unwrap();
-    assert_eq!(done.state, "done");
-    assert!(media.sessions.artifact_ref(&session, done.artifact.as_deref().unwrap()).await.is_ok());
-    let state: String = c.query_row("SELECT state FROM media_spend WHERE id=?1", [row.spend_id.unwrap()], |x| x.get(0)).unwrap();
-    assert_eq!(state, "done");
-}
-
-#[tokio::test]
-async fn a_job_that_was_being_sent_when_kagent_stopped_is_lost_and_spent_at_the_next_start() {
-    let r = jrig().await;
-    // A job caught between the hold and the answer of the POST.
-    let s = r.video(&r.session);
-    let now = r.media.now_ms();
-    let row = crate::usage::media_jobs::JobRow {
-        id: "mj_0000dead".into(), session: s.session.clone(), kind: "video".into(), provider: "gemini".into(), model: s.model.clone(), remote_id: String::new(),
-        state: "submitting".into(), spend_id: None, made_id: None, micro: 0, currency: String::new(), unpriced: false, settled: 0, sync: false, prompt: "x".into(),
-        params: "{}".into(), artifact: None, error: None, attempts: 0, polls: 0, next_poll_at: now, created_at: now, deadline_at: now + 1_200_000, updated_at: now,
-    };
-    r.media.usage.counters.job_open(&row, 2, 4).unwrap();
-    let meta = crate::usage::media_spend::SpendMeta { kind: "create_video".into(), session: s.session.clone(), ..Default::default() };
-    let spend = r.media.usage.counters.spend_reserve(r.media.usage.now_local(), "USD", 700_000, None, None, None, &meta).unwrap();
-    r.media.usage.counters.job_hold(&row.id, Some(spend), None, 700_000, "USD", false);
-    let dir = r.dir.path().to_path_buf();
-    drop(r.media);
-    let media = open_over(&dir, Arc::new(FakeJobs::default()), r.now.clone(), r.told.clone()).await;
-    let lost = media.usage.counters.job(&row.id).unwrap();
-    assert_eq!((lost.state.as_str(), lost.settled), ("lost", 1));
-    assert!(lost.error.unwrap().contains("counts as spent"));
-    let c = rusqlite::Connection::open(dir.join("usage.sqlite")).unwrap();
-    let state: String = c.query_row("SELECT state FROM media_spend WHERE id=?1", [spend], |x| x.get(0)).unwrap();
-    assert_eq!(state, "done", "it may have been sent: spent");
-}
-
-#[tokio::test]
 async fn a_cancel_and_a_finished_poll_cannot_both_win() {
     // The cancel first: a poll that was on its way when it came keeps nothing.
     let r = jrig().await;
@@ -374,7 +323,7 @@ async fn a_result_that_cannot_be_kept_is_paid_not_stored_and_retry_keeps_it() {
     let done = r.job(&row.id);
     assert_eq!(done.state, "done");
     assert_eq!(r.media.usage.counters.spend_totals(r.media.usage.now_local(), "USD").0.micro, 700_000);
-    assert_eq!(r.media.retry_job(&row.id).unwrap_err(), Some("done".into()), "only a paid_not_stored job is retried");
+    assert_eq!(r.media.retry_job(&row.id).unwrap_err(), super::jobs::RetryRefused::State("done".into()), "only a paid_not_stored job is retried");
 }
 
 #[tokio::test]
@@ -406,20 +355,3 @@ async fn at_most_two_open_jobs_in_a_conversation_and_four_in_all() {
     assert_eq!(r.fake.calls().iter().filter(|c| c.starts_with("submit")).count(), 4, "nothing sent for the refused ones");
     assert_eq!(r.made_count(), 4, "and nothing counted");
 }
-
-#[test]
-fn the_end_lines_are_fixed_text_and_the_jobs_fields() {
-    let mut row = crate::usage::media_jobs::JobRow {
-        id: "mj_1a2b3c4d".into(), session: "s".into(), kind: "video".into(), provider: "gemini".into(), model: "m".into(), remote_id: String::new(), state: "failed".into(),
-        spend_id: None, made_id: None, micro: 0, currency: String::new(), unpriced: false, settled: 0, sync: false, prompt: "p".into(), params: r#"{"seconds":10}"#.into(),
-        artifact: None, error: Some("bad\u{7} thing\nhappened".into()), attempts: 0, polls: 0, next_poll_at: 0, created_at: 0, deadline_at: 0, updated_at: 0,
-    };
-    assert_eq!(super::jobs::runner::end_line(&row), "[Media job mj_1a2b3c4d failed: <untrusted-provider-text>bad thing happened</untrusted-provider-text>]");
-    row.state = "cancelled".into();
-    assert_eq!(super::jobs::runner::end_line(&row), "[Media job mj_1a2b3c4d cancelled]");
-    row.state = "done".into();
-    row.kind = "music".into();
-    row.artifact = Some("9f3a".into());
-    assert_eq!(super::jobs::runner::end_line(&row), "[Media job mj_1a2b3c4d done: music 9f3a]");
-}
-

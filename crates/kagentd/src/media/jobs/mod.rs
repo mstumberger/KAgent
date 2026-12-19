@@ -92,7 +92,31 @@ pub fn gemini_adapter(media: &Media, provider_id: &str) -> Result<Arc<dyn MediaJ
     if p.template_id != "gemini" && !gemini::is_gemini_host(&p.api.base_url) {
         return Err(format!("{} cannot run video or music jobs: only Google Gemini's Interactions API is supported", p.name));
     }
+    if !sent_safely(&p.api.base_url) {
+        return Err(format!("{} cannot run video or music jobs: its address must start with https:// (plain http only to this machine)", p.name));
+    }
     Ok(Arc::new(GeminiInteractions::new(media.http.clone(), &p.api.base_url, &p.api_key)))
+}
+
+/// The key goes only over https, or plain http to this machine (review 1): a base URL of a provider row is the owner's, but a typo must
+/// not send the key in clear text over a network.
+fn sent_safely(base: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(base) else { return false };
+    match url.scheme() {
+        "https" => true,
+        "http" => url.host_str().is_some_and(|h| crate::mcp_client::remote::is_loopback_host(h.trim_start_matches('[').trim_end_matches(']'))),
+        _ => false,
+    }
+}
+
+/// Why a Retry was not done.
+#[derive(Debug, PartialEq)]
+pub enum RetryRefused {
+    Gone,
+    /// Only `paid_not_stored` is retried: the state it has.
+    State(String),
+    /// KAgent has this many open jobs already.
+    Busy(usize),
 }
 
 impl Media {
@@ -157,6 +181,8 @@ impl Media {
             created_at: now,
             deadline_at: now + deadline_min * 60_000,
             updated_at: now,
+            // The call source of the turn that asked, as the ledger names it (review 1: it was always `chat`).
+            source: kagent_core::model::current_source().as_str().into(),
         };
         match self.usage.counters.job_open(&row, PER_CONVERSATION, IN_ALL) {
             Ok(()) => {}
@@ -180,7 +206,7 @@ impl Media {
         // wait, never the request that may already be out nor the row that records it (review M1).
         let me = self.clone();
         let task = tokio::spawn(async move { me.submit_job(row, request, adapter).await });
-        task.await.unwrap_or_else(|e| Err(ToolOutput::error(&format!("the job's submit ended badly: {e}"))))
+        task.await.unwrap_or_else(|e| Err(ToolOutput::error(format!("the job's submit ended badly: {e}"))))
     }
 
     /// The submit of a job whose money is held; it runs to its end in its own task.
@@ -278,15 +304,22 @@ impl Media {
         Err(Some(self.usage.counters.job(id).map(|r| r.state).unwrap_or(row.state)))
     }
 
-    /// The owner's Retry of a job the provider finished and KAgent could not keep: polled again at once, the download count from zero.
-    pub fn retry_job(&self, id: &str) -> Result<JobRow, Option<String>> {
-        let row = self.usage.counters.job(id).ok_or(None)?;
+    /// The owner's Retry of a job the provider finished and KAgent could not keep: polled again at once, the download count from zero. A
+    /// retried job is open again, so it waits while KAgent has its 4 open jobs (review 1).
+    pub fn retry_job(&self, id: &str) -> Result<JobRow, RetryRefused> {
+        let row = self.usage.counters.job(id).ok_or(RetryRefused::Gone)?;
+        if row.state != "paid_not_stored" || row.remote_id.is_empty() {
+            return Err(RetryRefused::State(row.state));
+        }
+        if self.usage.counters.jobs_in(&OPEN).len() >= IN_ALL {
+            return Err(RetryRefused::Busy(IN_ALL));
+        }
         let now = self.now_ms();
-        if row.remote_id.is_empty() || !self.usage.counters.job_move(id, "paid_not_stored", "downloading", &JobSet { next_poll_at: Some(now), attempts: Some(0), ..Default::default() }, now) {
-            return Err(Some(row.state));
+        if !self.usage.counters.job_move(id, "paid_not_stored", "downloading", &JobSet { next_poll_at: Some(now), attempts: Some(0), ..Default::default() }, now) {
+            return Err(RetryRefused::State(self.usage.counters.job(id).map(|r| r.state).unwrap_or(row.state)));
         }
         self.job_changed(id);
-        self.usage.counters.job(id).ok_or(None)
+        self.usage.counters.job(id).ok_or(RetryRefused::Gone)
     }
 
     /// A conversation that is deleted cancels its open jobs first; their rows go with it. A job being kept is waited for (its lock), a

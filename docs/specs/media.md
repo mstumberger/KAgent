@@ -409,16 +409,20 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - **Deadline**: video 20 min, music 10 min after the submit: the job is cancelled at the provider and ends `timed_out`, spent.
 - **Money** (decision 4): `done`, `failed`, `cancelled`, `timed_out`, `lost`, `paid_not_stored` and an Omni `refused` settle the hold with
   the estimate (`estimated`); only a Lyria `refused` and a refusal of the submit release it. A job with an unknown price on a setup with no
-  budget is an unpriced row at its end, as an image call is.
+  budget is an unpriced row at its end, as an image call is. Every ledger row of a job names the source of the turn that asked (`chat`,
+  `voice`, `task`, ...: the job row keeps it in `source`), never a fixed `chat` (review 1).
 - **Restart**: at the open of the store every `submitting` job, and every synchronous `running` one, becomes `lost` (spent: the hold is
-  settled with the estimate), and the sweep of held rows (section 8.3) skips the hold of every job still `running` or `downloading`, so the
+  settled with the estimate; an unpriced one writes its unpriced row then, once, as it would have at an end while KAgent ran), and the
+  sweep of held rows (section 8.3) skips the hold of every job still `running` or `downloading`, so the
   money of a live job stays held. The runner then goes on with those jobs; a `downloading` one is polled again (a stored interaction answers
   the result inline again). `.part` and `.body` files of a job are removed at the start and on every failure.
 - **Download once**: the answer of a `completed` poll is read with a cap (video: 140 MB of answer for at most 100 MB of video; music: 34 MB
-  for 24 MB) into `<artifacts dir>/<job>.body`, and the base64 of the result is decoded in pieces into `<job>.part`, never as a second copy
-  in memory. Then `running` -> `downloading`, the type check of 9.5, the rename into the artifact, `downloading` -> `done` with the
+  for 24 MB) into `<artifacts dir>/<job>.body`, and the base64 of the result is decoded in pieces into `<job>.part`. The JSON reader holds
+  the base64 text of one result in memory while it is decoded (at most the answer cap, 140 MB for a video); the decoded bytes go straight
+  to the file and are never held whole (review 1: the earlier "never a second copy in memory" was not true of the base64 text). Then `running` -> `downloading`, the type check of 9.5, the rename into the artifact, `downloading` -> `done` with the
   artifact id, the hold settled, and (decision 5) `DELETE` of the interaction at the provider. A store that fails is `paid_not_stored`: the
-  money counts, the interaction is kept, and the owner's Retry (`POST /api/media/jobs/:id/retry`) polls once more while the provider keeps it
+  money counts, the interaction is kept, and the owner's Retry (`POST /api/media/jobs/:id/retry`; 409 `busy` while KAgent has its 4 open
+  jobs, since a retried job is open again) polls once more while the provider keeps it
   (paid tier 55 days, free tier 1 day). No archive or container is unpacked or parsed beyond its first 16 bytes. A second poll of a `done`
   job stores nothing.
 - **Cancel**: the owner's `POST /api/media/jobs/:id/cancel` (a `submitting` or `running` job; a `downloading` one is already finished
@@ -438,7 +442,8 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   this conversation, as a reference image, refused when the model does not take images in.
 - `create_music {prompt, instrumental?}`: `prompt` 1 to 4000 characters; `instrumental: true` adds the line `Instrumental only, no vocals.`
   to the prompt (there is no field for it).
-- Both: group `media` (so off for voice by default, decision 10), mutating, side effect network, risk medium. **A cloud job asks every
+- Both: group `media` (so off for voice by default, decision 10: the default of `settings.voice.toolGroups` is `VoiceSection::default`
+  in `crates/kagentd/src/sections/voice.rs`, `desktop`, `tasks`, `system`, `network`; a test there checks it), mutating, side effect network, risk medium. **A cloud job asks every
   time** (review 1, M3, decided): `always_ask` and `full_asks`, so it asks in every mode, full control included, and no remembered Always,
   no allowance "for this conversation" and no tool override Allow answers it; the card offers Allow once and Deny only (no Always, no This
   session). This differs from `create_image` (which asks the first time in a conversation) on purpose: a job costs up to a dollar a call,
@@ -485,7 +490,9 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - **Fixed with X5**: the store read any `ftyp` file as `audio/mp4`, so an MP4 video put through it became an "audio" artifact. A job's
   result now goes through `put_artifact_file`; an upload keeps its path (an uploaded M4A stays audio).
 - The card: `<video controls preload="metadata">` in a 16:9 or 9:16 box from `aspect`; music uses the audio player. Save and Send to
-  Telegram as before; Telegram gets a video as `sendDocument` (no conversion; a refusal is the 502 of section 2.1).
+  Telegram as before; Telegram gets a video as `sendDocument` (no conversion; a refusal is the 502 of section 2.1). A file over 50 MB
+  (the Bot API's cap for an upload) is neither read nor sent: 413 `not sent: Telegram takes files up to 50 MB and this video is <n> MB;
+  open it on this machine: <path>` (review 1).
 - The job card (`web/src/components/MediaJobCard.tsx`) under the tool call: kind, state, the time since the start, Cancel while it is open,
   the error or the refusal, Retry on `paid_not_stored`; it listens to `mediaJob` and reads `GET /api/media/jobs/:id?session=<id>`; when
   `done` it draws the artifact card. The `::job{...}` marker is read only in a result of `create_video` or `create_music` (a marker in any
@@ -505,6 +512,8 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   holds; review S8).
 - The key: the header only; `reqwest::Error::without_url` on every error; a test greps the job row, the notice, the tool result, the job
   routes' answers and the error texts of a fake run for the key.
+- The key goes only over `https://`, or plain `http://` to this machine (loopback): a Gemini provider row with another address cannot run a
+  job (review 1).
 - **Rule for every future adapter that returns a URL**: https only, a host allow-list per provider in code, each redirect hop checked
   against it and against the web guard (no loopback or private address), the key sent only to the provider's own host and never after a
   redirect, a size cap while streaming, the type sniffed from the bytes. Gemini jobs use inline results only, so none of this runs today.

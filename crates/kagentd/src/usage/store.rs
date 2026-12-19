@@ -155,6 +155,7 @@ impl Counters {
         // The jobs first (media.md section 9.2): the sweep of held rows in `media_spend::init` keeps the hold of a live job.
         super::media_jobs::init(&conn, chrono::Utc::now().timestamp_millis())?;
         super::media_spend::init(&conn)?;
+        super::media_jobs::record_lost_unpriced(&conn, chrono::Local::now())?;
         super::spend_ledger::init(&conn)?;
         super::live_sessions::init(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })

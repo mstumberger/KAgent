@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
-use super::jobs::view;
+use super::jobs::{view, RetryRefused};
 use super::Media;
 use crate::server::{not_found, ApiResult, HttpError};
 use crate::AppState;
@@ -47,8 +47,9 @@ pub fn retry(media: &Media, id: &str, session: Option<&str>) -> ApiResult<Value>
     scoped(media, id, session)?;
     match media.retry_job(id) {
         Ok(row) => Ok(view(&row)),
-        Err(None) => Err(gone(id)),
-        Err(Some(state)) => Err(HttpError(StatusCode::CONFLICT, "conflict", format!("only a job that was paid and not stored can be retried; this one is {state}"))),
+        Err(RetryRefused::Gone) => Err(gone(id)),
+        Err(RetryRefused::State(state)) => Err(HttpError(StatusCode::CONFLICT, "conflict", format!("only a job that was paid and not stored can be retried; this one is {state}"))),
+        Err(RetryRefused::Busy(n)) => Err(HttpError(StatusCode::CONFLICT, "busy", format!("KAgent has {n} media jobs running, the most there can be; retry when one ends"))),
     }
 }
 

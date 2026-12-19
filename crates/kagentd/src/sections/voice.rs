@@ -177,6 +177,17 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Decision 10 of media jobs (media.md section 9.3): the paid media tools are off for voice by default. The default is the list of
+    /// `VoiceSection::default` above (`desktop`, `tasks`, `system`, `network`), and the media tools are the group `media` (`group_of`).
+    #[test]
+    fn the_media_tools_are_off_for_voice_by_default() {
+        let groups = Settings::defaults().voice_config().tool_groups;
+        for tool in ["create_video", "create_music", "create_image", "create_audio"] {
+            assert_eq!(kagent_core::tools::group_of(tool), "media", "{tool}");
+            assert!(!groups.iter().any(|g| g == "media"), "{tool} is in a default voice group: {groups:?}");
+        }
+    }
+
     /// voice.md section 3: group names are validated like `toolGroups`.
     #[test]
     fn voice_tool_groups_must_be_known_on_patch_and_on_load() {

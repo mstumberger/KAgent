@@ -969,7 +969,8 @@ An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title
   nosniff`, `Content-Disposition: inline; filename="<artifactId>.<ext>"`, `Accept-Ranges: bytes`, bearer token), streamed; `Range: bytes=`
   answers 206 with `Content-Range`, 416 outside the file (media.md section 9.5). `GET .../meta`: the JSON above.
 - `POST /api/sessions/:id/artifacts/:artifactId/telegram`: sends the file to the paired chat (`sendPhoto`, `sendVoice` for OGG and MP3,
-  else `sendDocument`); only the owner's click calls it. 409 when no chat is paired, 502 with Telegram's reason when it refuses.
+  else `sendDocument`); only the owner's click calls it. 409 when no chat is paired, 502 with Telegram's reason when it refuses, 413 for a
+  file over 50 MB (not read nor sent; the message names the file's path on this machine).
 - `GET /api/models` has `image` and the fields `makes`, `accepts`, `imagePrice`; `GET /api/providers` the capability fields of `models.md` section 19;
   `PUT /api/settings` takes `imageModel`.
 
@@ -986,7 +987,7 @@ ledger id is in it.
 | GET `/api/media/jobs?session=<id>` | | `{jobs: Job[]}`: the jobs of that conversation (all when `session` is left out), newest first, at most 200 |
 | GET `/api/media/jobs/:id?session=<id>` | | `Job`; 404 `no media job <id> in this conversation` (also when `session` is another conversation or left out) |
 | POST `/api/media/jobs/:id/cancel?session=<id>` | | `Job` as it is after the cancel; 409 `the job already ended (<state>)`; 404 as above |
-| POST `/api/media/jobs/:id/retry?session=<id>` | | `Job` (state `downloading`: the runner polls it at once); 409 unless the state is `paid_not_stored`; 404 as above |
+| POST `/api/media/jobs/:id/retry?session=<id>` | | `Job` (state `downloading`: the runner polls it at once); 409 unless the state is `paid_not_stored`, 409 `busy` while KAgent has its 4 open jobs; 404 as above |
 
 - `GET /api/models` gains the lists `video` and `music` (models whose effective outputs hold `video`, or `audio` and are not speech or live).
   `PUT /api/settings` takes `videoModel` and `musicModel` and refuses (400) a model that does not make that kind.

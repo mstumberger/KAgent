@@ -1,5 +1,6 @@
 //! Reading an interaction from the answer kept on disk: the JSON is walked once, and every string under a key `data` (the base64 of a
-//! result) is decoded in pieces straight into a file of the sink instead of being kept, so a 100 MB video is never a second copy in memory.
+//! result) is decoded in pieces straight into a file of the sink instead of being kept. The JSON reader holds the base64 text of one result
+//! while it is decoded (at most the answer cap); the decoded bytes are never held whole.
 //! The rest of the answer is small and becomes a `serde_json::Value` with `{"$file": n, "bytes": size}` where each `data` was. Then the
 //! interaction's status, its result and its block code are read from that value. Shapes are FROM DOCUMENTATION, NOT RECORDED.
 

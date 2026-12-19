@@ -78,11 +78,30 @@ pub async fn get_artifact_meta(State(st): State<Arc<AppState>>, Path((id, artifa
     serve_meta(st.agent.store(), &id, &artifact_id).await
 }
 
+/// The most a bot may upload to Telegram (Bot API: 50 MB for a file sent by multipart).
+pub const TELEGRAM_MAX_BYTES: u64 = 50 * 1024 * 1024;
+
 /// The file sent to the paired chat: `photo`, `voice` (OGG and MP3: Telegram plays those as voice notes) or `document`.
 pub async fn send_to_telegram(store: &SessionStore, bot: &Bot, session_id: &str, artifact_id: &str) -> ApiResult<Value> {
+    send_within(store, bot, session_id, artifact_id, TELEGRAM_MAX_BYTES).await
+}
+
+/// `send_to_telegram` with the cap `max`: a larger file (a video can be 100 MB) is not read nor sent, and the answer says where it is on
+/// this machine (review 1).
+pub(crate) async fn send_within(store: &SessionStore, bot: &Bot, session_id: &str, artifact_id: &str, max: u64) -> ApiResult<Value> {
     let Some(pairing) = bot.paired() else {
         return Err(HttpError(StatusCode::CONFLICT, "conflict", "Telegram is not set up: pair the bot in Settings -> Telegram first".into()));
     };
+    let (path, a, _) = store.artifact_path(session_id, artifact_id).await.map_err(http_error)?;
+    if a.bytes > max {
+        let mb = |b: u64| b.div_ceil(1024 * 1024);
+        let what = if a.kind == ArtifactKind::Video { "video" } else { "file" };
+        return Err(HttpError(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "too_large",
+            format!("not sent: Telegram takes files up to {} MB and this {what} is {} MB; open it on this machine: {}", mb(max), mb(a.bytes), path.display()),
+        ));
+    }
     let (bytes, a) = store.artifact_file(session_id, artifact_id).await.map_err(http_error)?;
     let (field, ext) = match (a.kind, a.mime.as_str()) {
         (ArtifactKind::Image, _) => ("photo", if a.mime == "image/png" { "png" } else { "jpg" }),

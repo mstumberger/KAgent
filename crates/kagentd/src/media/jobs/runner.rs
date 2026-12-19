@@ -238,7 +238,7 @@ impl Media {
                 c.spend_settle(id, fresh.micro, true);
             } else if fresh.unpriced {
                 let tool = if fresh.kind == "music" { "create_music" } else { "create_video" };
-                c.spend_unpriced(self.usage.now_local(), &SpendMeta { kind: tool.into(), provider: fresh.provider.clone(), model: fresh.model.clone(), source: "chat".into(), session: fresh.session.clone() });
+                c.spend_unpriced(self.usage.now_local(), &SpendMeta { kind: tool.into(), provider: fresh.provider.clone(), model: fresh.model.clone(), source: fresh.source.clone(), session: fresh.session.clone() });
             }
         } else {
             if let Some(id) = fresh.spend_id {
