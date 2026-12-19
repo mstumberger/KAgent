@@ -387,7 +387,9 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   the state it expects (`WHERE id=? AND state=?`): a cancel and a finished poll cannot both win. **An ended job never moves again**
   (review 2, MU1): every move names its `from` states and `from` is always an open state (`submitting`, `running`, `downloading`); the
   one way out of an end is the owner's Retry, `paid_not_stored` -> `downloading`. The store checks the pair `(from, to)` against this
-  table (`MOVES` in `usage/media_jobs.rs`, review 3), so a move off the table never happens, whatever a caller asks. The moves:
+  table (`MOVES` in `usage/media_jobs.rs`, review 3), so a move off the table never happens, whatever a caller asks. The one move outside
+  the table is the sweep at the open of the store (Restart, below): a synchronous `downloading` job becomes `lost` there in one SQL update,
+  as `submitting` and synchronous `running` ones do, since no task follows it after a restart (review 4, N2). The moves:
 
   | to | from |
   |---|---|
@@ -467,7 +469,8 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
   for 24 MB) into `<artifacts dir>/<job>.body`, and the base64 of the result is decoded in pieces into `<job>.part`. The JSON reader holds
   the base64 text of one result in memory while it is decoded (at most the answer cap, 140 MB for a video); the decoded bytes go straight
   to the file and are never held whole (review 1: the earlier "never a second copy in memory" was not true of the base64 text). **One
-  answer is decoded at a time** for the whole daemon (review 2): the gate holds only the decode, never the network (review 3, M1). The
+  answer is decoded at a time** for the whole daemon (review 2): the gate holds only the decode, never the network (review 3, M1), and its permit is held
+  by the decode's own blocking task, so it is let go only when the decode really ends (review 4). The
   body streams to `<job>.body` on disk with no wait, inside the request's own time limit, and only then does the job wait for the gate
   before the JSON reader runs, with no network timer running; so a create that waits for another job's download is never cut off after
   the provider accepted it. So the peak is about twice the answer cap, about 280 MB for a video, whatever the number of jobs. A result that comes
@@ -511,10 +514,13 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - **No unattended media jobs in this version** (review 2, SH4, decided): nobody answers a card in a task, a workflow, a subagent or an
   outside agent, so the tools are `attended_only` and the agent refuses them there before any card; `start_job` refuses them again
   (`not done: a paid media job is not started from a task or schedule: it asks the owner every time, and nobody answers there; this version
-  runs no media job unattended.`), whatever budget is set. A conversation whose origin cannot be read is
-  taken as one nobody watches (fail closed, review 3). Telegram is the owner writing: the job is asked there on a card with its price (or `price unknown`), and an
-  approved card is the owner's answer, so from Telegram a job is attended and needs no media budget (review 3, S4, decided); the budget, if
-  one is set, and the conversation limits of `media.authorize` (8.3, 8.8) hold as from the chat. An outside agent never gets the tools (`NEVER` of agent-integration.md, and the group
+  runs no media job unattended.`), whatever budget is set. A conversation whose record cannot be read gets
+  no paid job (fail closed, review 3), with its own words (review 4, S3): `not done: this conversation's record could not be read, so no
+  paid job is started; the daemon log has the reason.` and one line in the log. Telegram is the owner writing: the job is asked there on a card with its price (or `price unknown`), and an
+  approved card is the owner's answer, so from Telegram a job is attended and needs no media budget (review 3, S4, decided). No budget is
+  needed only from these three origins: a chat, a voice conversation and Telegram; an alert conversation keeps the rule of 8.3 (a known
+  price and a budget in its currency; review 4, S2, decided). The budget, if one is set, and the conversation limits of
+  `media.authorize` (8.3, 8.8) hold as from the chat. An outside agent never gets the tools (`NEVER` of agent-integration.md, and the group
   `media` is not eligible), so no proposal, pre-approved or not, can name them. A job counts in `media_made` like a picture.
 - **The provider's words are data**: every tool result that carries them (a refusal, an answer that could not be used, an error, the end of
   a job that ended at once) has them inside `<untrusted-provider-text>`; a marker's name inside them is broken in any case (review 2, SH6),

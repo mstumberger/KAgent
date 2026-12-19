@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use super::estimate::Estimate;
 use super::settings::Limits;
 use super::Media;
+use crate::media::jobs::Record;
 use crate::usage::media_spend::{Over, SpendMeta, Spent, Which};
 use crate::server::ApiResult;
 use crate::usage::UsageHub;
@@ -124,6 +125,14 @@ pub fn unattended_origin(origin: SessionOrigin) -> bool {
     matches!(origin, SessionOrigin::Task | SessionOrigin::Subagent | SessionOrigin::Run | SessionOrigin::Alert | SessionOrigin::Telegram)
 }
 
+/// Why no paid media job starts here (review 2, SH4; review 4, S3).
+pub enum NoJob {
+    /// A place nobody watches: `a task or schedule`, `a subagent`, `a workflow`, `an outside agent`.
+    From(&'static str),
+    /// The conversation's record could not be read.
+    Unreadable,
+}
+
 impl Media {
     /// Why the conversation's project may not send to the media `provider`'s `model` (a speech provider is `voice:<id>`).
     async fn rule_refusal(&self, tool: &str, session: &str, provider: &str, model: &str) -> Option<String> {
@@ -144,18 +153,24 @@ impl Media {
     /// Where nobody answers a paid media job's card (review 2, SH4; media.md section 9.3): a task, a subagent, a workflow, an outside
     /// agent. The same places the agent refuses an `attended_only` call from before any card, checked again when the job starts, so a
     /// path past the agent is refused too. Telegram is the owner writing: not one of them.
-    pub async fn nobody_answers(&self, session: &str) -> Option<&'static str> {
+    pub async fn nobody_answers(&self, session: &str) -> Option<NoJob> {
         match current_source() {
-            CallSource::Task => return Some("a task or schedule"),
-            CallSource::Subagent => return Some("a subagent"),
+            CallSource::Task => return Some(NoJob::From("a task or schedule")),
+            CallSource::Subagent => return Some(NoJob::From("a subagent")),
             _ => {}
         }
         if session.starts_with("agent:") {
-            return Some("an outside agent");
+            return Some(NoJob::From("an outside agent"));
         }
-        // A conversation whose origin cannot be read is taken as one nobody watches (fail closed, review 3).
-        let Ok(meta) = self.sessions.meta(session).await else { return Some("a conversation KAgent cannot read") };
-        kagent_core::permission::root::unattended_session(meta.origin).filter(|p| *p != "Telegram")
+        // A conversation whose record cannot be read gets no paid job (fail closed, review 3), with its own sentence (review 4, S3).
+        match crate::media::jobs::record(&self.sessions, session).await {
+            Record::Here(meta) => kagent_core::permission::root::unattended_session(meta.origin).filter(|p| *p != "Telegram").map(NoJob::From),
+            Record::Gone => Some(NoJob::Unreadable),
+            Record::Unreadable(why) => {
+                tracing::warn!("media jobs: the record of conversation {session} could not be read: {why}");
+                Some(NoJob::Unreadable)
+            }
+        }
     }
 
     async fn is_unattended(&self, session: &str) -> bool {
@@ -181,8 +196,12 @@ impl Media {
         }
         // A paid media job asks the owner on a card every time and is refused before any card where nobody answers (`nobody_answers`):
         // where it gets here, an approved card was the owner's answer, Telegram included, so it needs no media budget (review 3, S4).
+        // Only from a conversation the owner is at: a chat, a voice conversation or Telegram; an alert keeps the budget rule (review 3,
+        // S4; review 4, S2).
         let job = matches!(tool, "create_video" | "create_music");
-        let unattended = !job && self.is_unattended(session).await;
+        let attended_job = job
+            && matches!(crate::media::jobs::record(&self.sessions, session).await, Record::Here(m) if matches!(m.origin, SessionOrigin::Chat | SessionOrigin::Voice | SessionOrigin::Telegram));
+        let unattended = !attended_job && self.is_unattended(session).await;
         let meta = SpendMeta { kind: tool.into(), provider: provider.into(), model: model.into(), source: current_source().as_str().into(), session: session.into() };
         // The calls of this conversation (media.md section 8.8): counted first; the row goes again when the money is refused.
         let counted = matches!(tool, "create_image" | "create_audio" | "create_video" | "create_music");

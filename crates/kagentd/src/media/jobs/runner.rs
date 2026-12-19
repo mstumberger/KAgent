@@ -158,6 +158,8 @@ impl Media {
         }
         match self.sessions.put_artifact_file(&row.session, file, job).await {
             Ok(a) => {
+                #[cfg(test)]
+                after_put(&row.id).await;
                 // The delete at the provider (decision 5) is in the end, as for every end. An end that lost (the job was cancelled or its
                 // conversation deleted meanwhile) takes the artifact it just made away again (review 3, S2).
                 if !self.end_with(row, "downloading", "done", JobSet { artifact: Some(a.id.clone()), ..Default::default() }, true).await {
@@ -301,6 +303,18 @@ impl Media {
     fn tell_job_end(&self, row: &JobRow) {
         let Some(notify) = self.job_notify.get() else { return };
         notify(row.session.clone(), end_line(row));
+    }
+}
+
+/// A test holds a job here, after its artifact was put and before its end (review 4, N4: the end that loses takes the artifact away).
+#[cfg(test)]
+pub(crate) static AFTER_PUT: std::sync::Mutex<Option<(String, Arc<tokio::sync::Semaphore>)>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+async fn after_put(id: &str) {
+    let gate = AFTER_PUT.lock().unwrap().as_ref().filter(|(job, _)| job == id).map(|(_, g)| g.clone());
+    if let Some(gate) = gate {
+        let _ = gate.acquire().await;
     }
 }
 

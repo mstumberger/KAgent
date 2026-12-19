@@ -8,6 +8,8 @@ use std::time::Duration;
 use tokio::sync::Notify;
 
 use super::tests_jobs::{jrig, mp4, JRig, Next};
+use kagent_core::session::SessionOrigin;
+
 use crate::usage::media_jobs::JobSet;
 
 fn record_file(r: &JRig) -> PathBuf {
@@ -84,4 +86,48 @@ async fn a_job_a_poll_moved_meanwhile_is_still_cancelled() {
     let ended = r.media.forget_open(&seen).expect("the cancel is tried again on the row as it is now");
     assert_eq!(ended.state, "cancelled");
     assert_eq!(r.job(&seen.id).state, "cancelled");
+}
+
+#[tokio::test]
+async fn an_alert_conversation_still_needs_a_media_budget() {
+    // Review 4, S2 (decided): no budget is needed only from a chat, a voice conversation or Telegram.
+    let r = jrig().await;
+    let alert = r.media.sessions.create_with("a", SessionOrigin::Alert, None).await.unwrap().id;
+    let out = r.media.start_job(r.video(&alert), "create_video").await.unwrap_err();
+    assert!(out.content.contains("an unattended call may only spend inside a media budget"), "{}", out.content);
+    assert_eq!(calls(&r, "submit"), 0);
+    let telegram = r.media.sessions.create_with("g", SessionOrigin::Telegram, None).await.unwrap().id;
+    assert!(r.media.start_job(r.video(&telegram), "create_video").await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_end_that_loses_after_the_artifact_was_put_takes_the_artifact_away() {
+    // Review 4, N4: a Retry'd download whose job is cancelled between the put and the end keeps nothing.
+    let r = jrig().await;
+    let row = r.start().await;
+    r.fake.next(Next::Done(b"<html>no</html>".to_vec()));
+    r.advance(10);
+    r.media.jobs_tick().await;
+    assert_eq!(r.media.retry_job(&row.id).unwrap().state, "downloading");
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    *super::jobs::runner::AFTER_PUT.lock().unwrap() = Some((row.id.clone(), gate.clone()));
+    r.fake.next(Next::Done(mp4()));
+    let media = r.media.clone();
+    let tick = tokio::spawn(async move { media.jobs_tick().await });
+    let folder = r.media.sessions.artifacts_dir(&r.session);
+    let has_video = || std::fs::read_dir(&folder).map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().ends_with(".mp4"))).unwrap_or(false);
+    for _ in 0..300 {
+        if has_video() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(has_video(), "the artifact was put");
+    assert!(r.media.usage.counters.job_move(&row.id, "downloading", "cancelled", &JobSet::default(), 0), "cancelled meanwhile");
+    gate.add_permits(1);
+    tick.await.unwrap();
+    *super::jobs::runner::AFTER_PUT.lock().unwrap() = None;
+    let left: Vec<_> = std::fs::read_dir(&folder).map(|d| d.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
+    assert!(left.is_empty(), "nothing of the lost end is kept: {left:?}");
+    assert_eq!(r.job(&row.id).artifact, None);
 }

@@ -199,8 +199,14 @@ impl Media {
     /// Opens, pays for and submits a job; answers the row as it is after the submit, or the tool's refusal. `tool` is `create_video` or
     /// `create_music`.
     pub async fn start_job(self: &Arc<Self>, s: JobStart, tool: &str) -> Result<JobRow, ToolOutput> {
-        if let Some(place) = self.nobody_answers(&s.session).await {
-            return Err(ToolOutput::not_done(&format!("a paid media job is not started from {place}: it asks the owner every time, and nobody answers there; this version runs no media job unattended"), "tell the owner what you would make; he asks for it in the chat"));
+        match self.nobody_answers(&s.session).await {
+            Some(super::budget::NoJob::From(place)) => {
+                return Err(ToolOutput::not_done(&format!("a paid media job is not started from {place}: it asks the owner every time, and nobody answers there; this version runs no media job unattended"), "tell the owner what you would make; he asks for it in the chat"));
+            }
+            Some(super::budget::NoJob::Unreadable) => {
+                return Err(ToolOutput::not_done("this conversation's record could not be read, so no paid job is started; the daemon log has the reason", "tell the owner"));
+            }
+            None => {}
         }
         let adapter = self.job_adapter(&s.provider_id).map_err(|why| ToolOutput::not_done(&why, "tell the owner; he picks a Gemini model in Settings -> Models -> Defaults"))?;
         let now = self.now_ms();

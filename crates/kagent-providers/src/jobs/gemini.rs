@@ -175,10 +175,16 @@ impl GeminiInteractions {
         let out = self.keep_body(r, sink).await;
         let body_there = sink.body().exists();
         let (parsed, id) = if out.is_ok() || body_there {
-            // The gate holds only the decode (review 3, M1): the body is on disk already, so no network timer runs while this waits.
-            let _permit = sink.admit().await;
+            // The gate holds only the decode (review 3, M1): the body is on disk already, so no network timer runs while this waits. The
+            // permit goes into the blocking task, so it is held until the decode really ends, even when this future is dropped (review 4).
+            let permit = sink.admit().await;
             let s = sink.clone();
-            match tokio::task::spawn_blocking(move || walk::read_body(&s)).await {
+            match tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                walk::read_body(&s)
+            })
+            .await
+            {
                 Ok((parsed, id)) => (out.and(parsed), id),
                 Err(e) => (Err(JobError::Storage(e.to_string())), None),
             }

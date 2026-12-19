@@ -32,6 +32,6 @@ fn the_providers_words_carry_no_angle_bracket() {
 async fn a_conversation_whose_origin_cannot_be_read_gets_no_paid_job() {
     let r = jrig().await;
     let out = r.media.start_job(r.video("no-such-conversation"), "create_video").await.unwrap_err();
-    assert!(out.content.contains("not started from a conversation KAgent cannot read"), "{}", out.content);
+    assert!(out.content.contains("this conversation's record could not be read, so no paid job is started; the daemon log has the reason"), "{}", out.content);
     assert!(r.fake.calls().is_empty());
 }
