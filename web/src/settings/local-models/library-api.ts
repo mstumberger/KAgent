@@ -79,6 +79,8 @@ export interface Download {
   doneBytes: number;
   state: DownloadState;
   error?: string;
+  /** A download of local speech: it never resumes, so it is not paused either. */
+  capped?: boolean;
 }
 
 export const downloadsApi = {

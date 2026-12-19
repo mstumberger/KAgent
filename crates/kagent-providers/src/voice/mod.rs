@@ -7,6 +7,7 @@ pub mod adapter;
 pub mod catalog;
 pub mod deepgram;
 pub mod elevenlabs;
+pub mod local;
 pub mod multipart;
 pub mod openai;
 pub mod wav;

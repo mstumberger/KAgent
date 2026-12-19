@@ -12,7 +12,8 @@ const FILE: &str = include_str!("catalog.json");
 pub struct Entry {
     pub id: String,
     pub name: String,
-    /// The adapter: `openai` (absent), `deepgram`, `elevenlabs` (voice-providers.md section 2).
+    /// The adapter: `openai` (absent), `deepgram`, `elevenlabs` (voice-providers.md section 2), or a local engine KAgent runs: `whisper`,
+    /// `piper` (local-speech.md section 2.1).
     #[serde(default = "openai_api")]
     pub api: String,
     pub kinds: Vec<Kind>,
@@ -41,6 +42,11 @@ pub struct Entry {
     pub tts_price: Option<crate::price::Price>,
 }
 
+/// The `api` of the two local engines (local-speech.md section 2.1).
+pub fn is_engine_api(api: &str) -> bool {
+    matches!(api, "whisper" | "piper")
+}
+
 fn openai_api() -> String {
     "openai".into()
 }
@@ -53,6 +59,11 @@ struct File {
 impl Entry {
     pub fn does(&self, kind: Kind) -> bool {
         self.kinds.contains(&kind)
+    }
+
+    /// A program KAgent runs on this machine (local-speech.md), not an address: no key, no base, a fixed list of models and voices.
+    pub fn is_engine(&self) -> bool {
+        is_engine_api(&self.api)
     }
 
     pub fn models(&self, kind: Kind) -> &[String] {
@@ -87,24 +98,39 @@ mod tests {
     fn the_catalog_is_valid_and_ordered_free_and_local_first() {
         let list = all();
         let ids: Vec<&str> = list.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, ["local", "groq", "openai", "deepgram", "elevenlabs"]);
+        assert_eq!(ids, ["local", "local-whisper", "local-piper", "groq", "openai", "deepgram", "elevenlabs"]);
         for e in &list {
             assert!(!e.kinds.is_empty() && !e.name.is_empty() && e.key_url.starts_with("https://"), "{}", e.id);
             assert!(["yes", "partly", "no", "unknown"].contains(&e.slovenian.as_str()), "{}", e.id);
-            assert_eq!(e.base.is_none(), e.local, "only the local entry has no fixed address: {}", e.id);
+            assert_eq!(e.base.is_none(), e.local, "only the local entries have no fixed address: {}", e.id);
             assert!(e.base.as_deref().is_none_or(|b| b.starts_with("https://")), "a hosted provider is reached over https: {}", e.id);
             for kind in [Kind::Stt, Kind::Tts] {
                 assert_eq!(e.does(kind), !e.models(kind).is_empty(), "{} lists models for the kinds it does: {kind:?}", e.id);
             }
         }
-        assert_eq!(of_kind(Kind::Stt).len(), 5);
-        assert_eq!(of_kind(Kind::Tts).iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["local", "openai", "deepgram", "elevenlabs"], "Groq is speech to text only here");
+        assert_eq!(of_kind(Kind::Stt).len(), 6);
+        assert_eq!(of_kind(Kind::Tts).iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["local", "local-piper", "openai", "deepgram", "elevenlabs"], "Groq is speech to text only here");
         assert!(find("groq").is_some_and(|g| g.base.as_deref() == Some("https://api.groq.com/openai/v1") && g.api == "openai"));
         for e in &list {
-            assert!(["openai", "deepgram", "elevenlabs"].contains(&e.api.as_str()), "{}", e.id);
+            assert!(["openai", "deepgram", "elevenlabs", "whisper", "piper"].contains(&e.api.as_str()), "{}", e.id);
+            assert_eq!(e.is_engine(), e.id.starts_with("local-"), "{}", e.id);
             assert!(!e.voice_typed || e.voices.is_empty(), "a typed voice has no list: {}", e.id);
             assert!(e.stt_price.is_none() && e.tts_price.is_none(), "no price is shipped: {}", e.id);
         }
+    }
+
+    /// local-speech.md section 2.1: the two engines, local and free, no key, the fixed lists of the facts.
+    #[test]
+    fn the_local_engines_have_their_fixed_lists() {
+        let w = find("local-whisper").unwrap();
+        assert_eq!((w.api.as_str(), w.kinds.as_slice(), w.local, w.free, w.key_optional, w.base.as_deref()), ("whisper", &[Kind::Stt][..], true, true, true, None));
+        assert_eq!(w.stt_models, ["base", "tiny", "small", "medium"], "the multilingual models only, base first");
+        assert!(w.voices.is_empty() && w.tts_models.is_empty());
+        let p = find("local-piper").unwrap();
+        assert_eq!((p.api.as_str(), p.kinds.as_slice(), p.local, p.free, p.key_optional), ("piper", &[Kind::Tts][..], true, true, true));
+        assert_eq!(p.voices, ["sl_SI-artur-medium", "en_US-lessac-medium"]);
+        assert!(!p.voice_typed && w.slovenian == "unknown" && p.slovenian == "unknown");
+        assert!(!find("local").unwrap().is_engine(), "the local server is an address, not an engine");
     }
 
     #[test]

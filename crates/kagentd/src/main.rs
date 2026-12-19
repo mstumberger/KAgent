@@ -514,6 +514,8 @@ async fn run() -> anyhow::Result<()> {
     // The voice providers (voice-providers.md): their keys are read into memory now.
     let speech = speech::Speech::new(settings_arc.clone(), usage.clone(), paths.config.clone());
     speech.load_keys().await;
+    // The local engines (local-speech.md): files under <data>/speech/, nothing downloaded or run until the owner's click.
+    speech.set_local(speech::local::LocalSpeech::new(paths.config.clone(), paths.data.clone(), settings_arc.clone()));
     let media_svc = media::Media::new(providers.clone(), settings_arc.clone(), SessionStore::new(paths.sessions())?, usage.clone(), speech.clone(), web.transport.clone());
     let _ = media_svc.skills.set(skills.clone());
     let _ = media_svc.events.set(events.clone());
@@ -826,6 +828,10 @@ async fn run() -> anyhow::Result<()> {
     disk_cleanup_api::install(settings_arc.clone(), paths.clone());
     let ocr = ocr::Ocr::new(&paths.data, settings_arc.clone());
     ocr.connect(local_models.clone(), events.clone());
+    // The local speech engines download through the same machinery (local-speech.md section 5).
+    if let Some(local) = speech.local() {
+        local.connect(local_models.clone());
+    }
     ocr.passwords.connect(events.clone());
     agent.set_local_reader(ocr::reader::Reader::new(ocr.clone()));
     let open_cards: Arc<dyn Fn(&str) -> usize + Send + Sync> = {

@@ -4,7 +4,8 @@ import { recordPcm16, playPcm16 } from "../../voice/testAudio";
 import Select from "../Select";
 import { Badge, Row } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
-import { modelsOf, speechApi, type SpeechKind, type SpeechPick, type SpeechUsage, type VoiceProvider, type VoiceProviders } from "./api";
+import LocalEngine from "./LocalEngine";
+import { isEngine, modelsOf, speechApi, type SpeechKind, type SpeechPick, type SpeechUsage, type VoiceProvider, type VoiceProviders } from "./api";
 
 const KINDS = {
   stt: { title: "Speech to text", noun: "speech-to-text", provider: "sttProvider", model: "sttModel", url: "sttUrl" },
@@ -165,10 +166,16 @@ export default function KindBlock({ kind, providers, pick, usage, elevenlabs, re
                 </a>
               )}
               <a href={p.keyUrl} target="_blank" rel="noreferrer">
-                {p.local ? "Example server" : "Get a key"}
+                {isEngine(p) ? "Project page" : p.local ? "Example server" : "Get a key"}
               </a>
             </div>
-            {p.id === pick.provider && (
+            {p.id === pick.provider && isEngine(p) && (
+              <div className="sp-form">
+                <LocalEngine p={p} kind={kind} pick={pick} reload={reload} />
+                {used && <span className="hint">{`${used.today} requests today, ${used.month} this month (counted by KAgent).`}</span>}
+              </div>
+            )}
+            {p.id === pick.provider && !isEngine(p) && (
               <div className="sp-form">
                 {p.base === null && (
                   <Row label="Address" hint="The server's base address, for example http://127.0.0.1:8000/v1. Nothing leaves your machine or your network.">

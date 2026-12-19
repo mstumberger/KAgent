@@ -6,7 +6,7 @@ export type SpeechKind = "stt" | "tts";
 export interface VoiceProvider {
   id: string;
   name: string;
-  /** The adapter: `openai`, `deepgram` or `elevenlabs`. */
+  /** The adapter: `openai`, `deepgram` or `elevenlabs`; a local engine KAgent runs: `whisper` or `piper` (local-speech.md). */
   api: string;
   kinds: SpeechKind[];
   free: boolean;
@@ -73,7 +73,62 @@ export interface TtsTest {
   voice: string;
 }
 
+/** A licence as KAgent states it (local-speech.md section 3): its name, KAgent's line, the link. */
+export interface Licence {
+  name: string;
+  summary: string;
+  url: string;
+}
+
+export interface LocalFile {
+  name: string;
+  url: string;
+  host: string;
+  /** The size the project's page shows. */
+  documented: string;
+  maxBytes: number;
+  /** The published SHA-256, or null: none is published. */
+  sha256: string | null;
+  /** The SHA-256 recorded at the first download, if there was one. */
+  known: string | null;
+  /** A plain file KAgent did not record is at this path and nothing is pinned or recorded: Install replaces it. */
+  replaces: boolean;
+}
+
+export interface LocalChoice {
+  id: string;
+  licence: Licence;
+  files: LocalFile[];
+  installed: boolean;
+  /** A fingerprint is recorded for a file of this choice: the card offers to forget it, also when nothing is installed. */
+  fingerprint: boolean;
+  state: "installed" | "downloading" | "failed" | "notInstalled";
+  progress: number | null;
+  error: string | null;
+}
+
+export interface LocalEngine {
+  id: "whisper" | "piper";
+  provider: string;
+  name: string;
+  program: { what: string; path: string; install: string; ok: boolean; why: string };
+  projectUrl: string;
+  licence: Licence;
+  choices: LocalChoice[];
+}
+
+/** `GET /api/voice/local` (local-speech.md section 8). */
+export interface LocalView {
+  engines: LocalEngine[];
+  checksumNote: string;
+  sandbox: { ok: boolean; why: string };
+}
+
 export const speechApi = {
+  local: () => api.get<LocalView>("/api/voice/local"),
+  install: (engine: string, choice: string, licenceAccepted: boolean) => api.post<LocalView>(`/api/voice/local/${engine}/install`, { choice, licenceAccepted }),
+  remove: (engine: string, choice: string, forgetFingerprint: boolean) =>
+    api.del<LocalView & { freedBytes: number }>(`/api/voice/local/${engine}/${encodeURIComponent(choice)}${forgetFingerprint ? "?forgetFingerprint=true" : ""}`),
   get: () => api.get<VoiceProviders>("/api/voice/providers"),
   putKey: (id: string, key: string) => api.put<{ id: string; hasKey: boolean }>(`/api/voice/providers/${id}/key`, { key }),
   deleteKey: (id: string) => api.del<{ id: string; hasKey: boolean }>(`/api/voice/providers/${id}/key`),
@@ -83,3 +138,6 @@ export const speechApi = {
 
 /** The kind's models of a provider. */
 export const modelsOf = (p: VoiceProvider, kind: SpeechKind): string[] => (kind === "stt" ? p.sttModels : p.ttsModels);
+
+/** A local engine KAgent runs (local-speech.md): no key, no address, a fixed list. */
+export const isEngine = (p: VoiceProvider): boolean => p.api === "whisper" || p.api === "piper";

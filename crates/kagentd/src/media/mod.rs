@@ -22,6 +22,8 @@ mod tests_budget;
 #[cfg(test)]
 mod tests_conversation;
 #[cfg(test)]
+mod tests_local_speech;
+#[cfg(test)]
 mod tests_recipe;
 #[cfg(test)]
 mod tests_rule;
