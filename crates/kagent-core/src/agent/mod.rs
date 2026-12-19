@@ -70,6 +70,8 @@ pub use tap::{call_hash, CallTap, Permit, RequestGate, StreamTap, Streamed, Usag
 pub use turn::{TurnHandle, TurnResult};
 pub use crate::compact::is_capacity_error;
 pub const DEFAULT_TITLE: &str = "New session";
+/// Whether a gated tool group is on now (`Agent::set_group_gate`).
+pub type GroupGate = Arc<dyn Fn() -> bool + Send + Sync>;
 /// The sessions in memory, by id; shared with the background title task (`title.rs`).
 pub(crate) type Sessions = Arc<Mutex<std::collections::HashMap<String, Arc<SessionState>>>>;
 
@@ -93,6 +95,8 @@ pub struct Agent {
     /// Session titles refined in the background (see `title.rs`).
     refined: title::Refined,
     tool_groups: Mutex<Option<Vec<String>>>,
+    /// Groups behind a switch (`set_group_gate`).
+    group_gates: Mutex<Vec<(&'static str, GroupGate)>>,
     services: Option<Arc<crate::tool::ToolServices>>,
     compaction: Mutex<Option<CompactionSource>>,
     /// The subagents of this run and what a restricted session may do (`children.rs`).
@@ -157,6 +161,7 @@ impl Agent {
             sessions: Arc::new(Mutex::new(std::collections::HashMap::new())),
             refined: Default::default(),
             tool_groups: Mutex::new(None),
+            group_gates: Mutex::new(Vec::new()),
             services: deps.services,
             compaction: Mutex::new(None),
             children: Default::default(),

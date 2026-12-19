@@ -618,6 +618,8 @@ async fn run() -> anyhow::Result<()> {
         },
     });
     agent.set_tool_groups(Some(settings_arc.read().unwrap().tool_groups.clone()));
+    // Off, the tool of Home Assistant is neither offered nor run (home-assistant.md section 1): read at every check.
+    home::gate(&agent, home.clone());
     agent.set_routes(route_book.clone());
     agent.set_project_rules(Arc::new(project_rules::Policy { settings: settings_arc.clone(), providers: providers.clone() }));
     // The spend guard (spend.md): prices, caps and what was spent, all the daemon's own.

@@ -24,6 +24,8 @@ pub const NEVER: &[&str] = &[
     "todo_write", "todo_read", "plan_enter", "plan_exit", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message", "report_progress",
     "ask", "coder_run", "coder_sessions", "trace", "screen", "screen_watch", "widget_show", "clipboard", "windows", "open", "open_in_editor", "notify", "projects",
     "focus_context", "net_capture",
+    // home-assistant.md section 1: an outside agent never reads or changes the owner's home.
+    "home",
 ];
 
 /// The only tools a research run's token may call (coders.md section 14.4), each a read of this machine; a call still runs only when it

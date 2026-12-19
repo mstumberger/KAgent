@@ -17,6 +17,8 @@ use crate::startup::Startup;
 
 pub const DEFAULT_TOOL_GROUPS: &[&str] = &[
     "system", "kernel", "services", "files", "shell", "hardware", "skills", "change", "desktop", "security", "trace", "tasks", "agent", "coders", "memory", "web", "media",
+    // home-assistant.md section 1: on in the list, and still behind `home.enabled` (the agent's group gate).
+    "home",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

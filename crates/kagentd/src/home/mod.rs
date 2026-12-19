@@ -131,6 +131,11 @@ impl Home {
     }
 }
 
+/// The group `home` follows the switch: off, its tool is neither offered to a model nor run (the agent's group gate).
+pub fn gate(agent: &kagent_core::agent::Agent, home: Arc<Home>) {
+    agent.set_group_gate(tool::GROUP, Arc::new(move || home.enabled()));
+}
+
 /// What a token may look like: one line of visible characters, no spaces, not longer than `TOKEN_MAX`.
 pub fn check_token(token: &str) -> Result<&str, String> {
     let token = token.trim();
@@ -153,3 +158,7 @@ pub mod tests;
 mod table_tests;
 #[cfg(test)]
 pub mod tool_tests;
+#[cfg(test)]
+pub mod agent_tests;
+#[cfg(test)]
+mod perm_tests;
