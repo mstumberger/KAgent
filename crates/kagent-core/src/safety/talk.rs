@@ -16,6 +16,10 @@ pub const DEFAULT_HOTKEY: &str = "Meta+Space";
 
 /// The reason on the card of a launcher of Talk.
 pub const LAUNCHER_REASON: &str = "starts KAgent's microphone (Talk): asks every time, only where you are";
+/// The reason on the card of a recorder run from the shell.
+pub const RECORDER_REASON: &str = "records from the microphone: asks every time, only where you are";
+/// The reason on the card of the shell talking to KAgent's own D-Bus names or its tray item.
+pub const BUS_REASON: &str = "talks to KAgent's own D-Bus names or its tray (it could press Listen): asks every time, only where you are";
 /// What `open` answers for the Talk entry.
 pub const OPEN_REFUSED: &str = "not done: KAgent's Talk turns the microphone on, and only the owner starts it (the Listen button, the tray or the hotkey)";
 
@@ -31,11 +35,68 @@ fn is_talk_name(text: &str) -> bool {
     text.to_ascii_lowercase().replace([' ', '_'], "-").contains("kagent-talk")
 }
 
-/// The card's reason when `command` starts Talk, else none. The text is read as it stands: a name built at run time is not seen.
+/// The card's reason when `command` starts Talk, else none. Read as the text says and as the parsed command says (unquoted and unescaped
+/// words, the bodies of `sh -c`, wrappers and path prefixes); a name built at run time is not seen.
 pub fn launcher_reason(command: &str) -> Option<String> {
     let lower = command.to_ascii_lowercase();
     let overlay_talk = lower.contains("kagent-overlay") && lower.split_whitespace().any(|w| w.trim_matches(['\'', '"', ';', '&', '|']) == "--talk");
-    (is_talk_name(command) || overlay_talk).then(|| LAUNCHER_REASON.to_string())
+    let parsed = super::programs(command).iter().any(|p| {
+        let words = || std::iter::once(p.name.as_str()).chain(std::iter::once(p.written.as_str())).chain(p.args.iter().map(String::as_str));
+        words().any(is_talk_name) || (words().any(|w| w.to_ascii_lowercase().contains("kagent-overlay")) && p.args.iter().any(|a| a == "--talk"))
+    });
+    (is_talk_name(command) || overlay_talk || parsed).then(|| LAUNCHER_REASON.to_string())
+}
+
+/// The card's reason when `command` runs a program that records from the microphone, read on the parsed command; else none.
+pub fn recorder_reason(command: &str) -> Option<String> {
+    super::programs(command).iter().any(is_recorder).then(|| RECORDER_REASON.to_string())
+}
+
+fn is_recorder(p: &super::Program) -> bool {
+    let args: Vec<String> = p.args.iter().map(|a| a.to_ascii_lowercase()).collect();
+    let has = |w: &str| args.iter().any(|a| a == w);
+    let name = p.name.to_ascii_lowercase();
+    match name.as_str() {
+        "pw-record" | "arecord" | "parec" | "parecord" | "rec" | "pw-dump-record" => true,
+        "pw-cat" | "pacat" => has("--record") || has("-r") || args.iter().any(|a| a.starts_with("--record=")),
+        "ffmpeg" | "avconv" => {
+            // `-f pulse|alsa|pipewire` before an `-i`: the input is a capture device.
+            let mut fmt = false;
+            let mut hit = false;
+            let mut it = args.iter();
+            while let Some(a) = it.next() {
+                if a == "-f" {
+                    fmt = it.next().is_some_and(|f| matches!(f.as_str(), "pulse" | "alsa" | "pipewire"));
+                } else if a == "-i" {
+                    hit |= fmt;
+                    fmt = false;
+                }
+            }
+            hit
+        }
+        "sox" => has("-d") || has("--default-device") || args.windows(2).any(|w| w[0] == "-t" && matches!(w[1].as_str(), "alsa" | "pulseaudio" | "pulse" | "oss")),
+        n if n.starts_with("gst-launch") => args.iter().any(|a| ["pulsesrc", "pipewiresrc", "alsasrc", "autoaudiosrc"].iter().any(|s| a.contains(s))),
+        _ => false,
+    }
+}
+
+/// The card's reason when the shell talks to KAgent's own D-Bus names or its tray item; else none.
+pub fn bus_reason(command: &str) -> Option<String> {
+    super::programs(command)
+        .iter()
+        .any(|p| {
+            matches!(p.name.as_str(), "busctl" | "dbus-send" | "gdbus" | "qdbus" | "qdbus6" | "qdbus-qt5" | "qdbus-qt6")
+                && p.args.iter().any(|a| {
+                    let a = a.to_ascii_lowercase();
+                    a.contains("kagent") || a.contains("statusnotifieritem") || a.contains("dbusmenu")
+                })
+        })
+        .then(|| BUS_REASON.to_string())
+}
+
+/// Every reason the shell asks for the microphone's sake: a launcher, a recorder, KAgent's own bus.
+pub fn mic_reason(command: &str) -> Option<String> {
+    launcher_reason(command).or_else(|| recorder_reason(command)).or_else(|| bus_reason(command))
 }
 
 /// What `open` refuses: the target or the app is KAgent's Talk entry.
@@ -92,6 +153,66 @@ mod tests {
         }
         for ok in ["scripts/kagent-overlay.sh", "scripts/kagent-overlay.sh --toggle", "ls ~/.local/share/applications", "gtk-launch firefox", "echo talk"] {
             assert_eq!(launcher_reason(ok), None, "{ok}");
+        }
+    }
+
+    #[test]
+    fn a_recorder_run_from_the_shell_is_a_reason_in_every_spelling() {
+        for cmd in [
+            "pw-record /tmp/a.wav",
+            "pw-record --rate 16000 /tmp/a.wav &",
+            "/usr/bin/pw-record x.wav",
+            "pw-cat --record x.wav",
+            "pw-cat -r x.wav",
+            "arecord -d 5 x.wav",
+            "parec > x.raw",
+            "parecord x.wav",
+            "pacat --record > x",
+            "pacat -r > x",
+            "ffmpeg -f pulse -i default x.wav",
+            "ffmpeg -y -f alsa -i hw:0 x.wav",
+            "avconv -f pipewire -i x out.wav",
+            "rec x.wav",
+            "sox -d x.wav",
+            "sox -t alsa default x.wav",
+            "gst-launch-1.0 pulsesrc ! wavenc ! filesink location=x.wav",
+            "gst-launch-1.0 -e autoaudiosrc ! fakesink",
+            "sh -c 'pw-record x.wav'",
+            "env A=1 nice pw-record x.wav",
+            "bash -c \"arecord -f cd x.wav\"",
+            "echo hi && timeout 5 parec > /dev/null",
+            "'pw-record' x.wav",
+            "pw\\-record x.wav",
+        ] {
+            assert_eq!(recorder_reason(cmd).as_deref(), Some(RECORDER_REASON), "{cmd}");
+            assert!(mic_reason(cmd).is_some(), "{cmd}");
+        }
+        for ok in ["pw-cat --playback x.wav", "pacat --playback x", "ffmpeg -i in.wav out.mp3", "ffmpeg -f s16le -i - out.wav", "sox in.wav out.wav", "aplay x.wav", "echo pw-record", "pw-dump", "gst-launch-1.0 videotestsrc ! fakesink"] {
+            assert_eq!(recorder_reason(ok), None, "{ok}");
+        }
+    }
+
+    #[test]
+    fn the_shell_talking_to_kagents_bus_or_tray_is_a_reason() {
+        for cmd in [
+            "busctl --user call org.kagent.KRunner /x org.kagent.KRunner Run s hi",
+            "dbus-send --session --dest=org.kagent.KRunner /x org.kagent.KRunner.Run string:hi",
+            "busctl --user call org.kde.StatusNotifierItem-123-1 /MenuBar com.canonical.dbusmenu Event isvu 5 clicked s 0",
+            "qdbus org.kde.StatusNotifierItem-1-1 /MenuBar com.canonical.dbusmenu.Event 5 clicked 0 0",
+            "gdbus call --session --dest org.kagent.KRunner --object-path /x --method org.kagent.KRunner.Run hi",
+            "sh -c 'busctl --user introspect org.kagent.KRunner /'",
+        ] {
+            assert_eq!(bus_reason(cmd).as_deref(), Some(BUS_REASON), "{cmd}");
+        }
+        for ok in ["busctl --user list", "dbus-send --session --dest=org.freedesktop.Notifications /x y", "echo busctl org.kagent"] {
+            assert_eq!(bus_reason(ok), None, "{ok}");
+        }
+    }
+
+    #[test]
+    fn the_parsed_command_catches_escapes_and_quotes_of_a_launcher() {
+        for cmd in ["kagent\\-talk", "gtk-launch 'kagent-talk'", "gtk-launch kagent\\-talk.desktop", "scripts/kagent-overlay.sh '--talk'", "scripts/kagent-overlay.sh --ta''lk", "sh -c \"gtk-launch kagent-talk\""] {
+            assert!(launcher_reason(cmd).is_some(), "{cmd}");
         }
     }
 

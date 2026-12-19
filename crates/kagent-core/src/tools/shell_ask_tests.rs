@@ -257,3 +257,23 @@ fn a_launcher_of_talk_asks_in_every_mode_and_only_where_the_owner_is() {
     let a = Shell::new().assess(&json!({"command": "scripts/kagent-overlay.sh --toggle"}));
     assert!(!a.owner_only, "{a:?}");
 }
+
+/// M1 and S3 of the second review: a recorder run from the shell, and the shell talking to KAgent's bus, ask in every mode, only where the
+/// owner is, whatever the wrapper; from the shell and typed into a terminal.
+#[test]
+fn a_recorder_and_kagents_bus_ask_in_every_mode_and_only_where_the_owner_is() {
+    for (cmd, has) in [
+        ("pw-record /tmp/a.wav", "records from the microphone"),
+        ("sh -c 'arecord x.wav'", "records from the microphone"),
+        ("env A=1 /usr/bin/parec > /tmp/x", "records from the microphone"),
+        ("ffmpeg -f pulse -i default /tmp/x.wav", "records from the microphone"),
+        ("busctl --user call org.kagent.KRunner /x org.kagent.KRunner Run s hi", "KAgent's own D-Bus"),
+    ] {
+        asks(cmd, has);
+        assert!(Shell::new().assess(&json!({"command": cmd})).owner_only, "{cmd}");
+        let t = super::terminal::Terminal::new().assess(&json!({"action": "send", "target": "1", "text": cmd}));
+        assert!(t.full_asks && t.owner_only, "typed: {cmd}: {t:?}");
+    }
+    let a = Shell::new().assess(&json!({"command": "pw-cat --playback x.wav"}));
+    assert!(!a.owner_only, "{a:?}");
+}

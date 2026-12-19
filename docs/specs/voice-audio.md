@@ -56,14 +56,21 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
    every `/api` route outside `/api/agent/*`), and listen on start after its checks (`listen_start/start.rs`). A walk test fails on a
    fourth call site. Never a model's tool call, a task, a workflow, a hook, a subagent, the Telegram bot or the MCP server: they have no
    path to those three.
-   **Ways round it through a process a model can start, all named** (`safety/talk.rs`): (a) the shell, and text typed into a terminal: the Talk
-   launchers (`kagent-overlay.sh --talk`, the `kagent-talk` launcher, `gtk-launch`, `xdg-open` or `gio launch` of KAgent's Talk desktop
-   entry) are a card every time, in every mode, only where the owner is (`full_asks`, `owner_only`), never remembered, through the same
-   machinery as an install (`shell_ask.rs`; an allow-list entry does not answer it); (b) the `open` tool refuses KAgent's Talk entry, in
-   every spelling; (c) the `input` tool refuses the `voice.hotkey` combination and the default `Meta+Space`, with any alias of the
-   modifiers, in any order, and as the pieces of one `keys` text (`super space`); (d) the tray's D-Bus menu: another process on the
-   session bus can send the `Event` of its Listen item. NOT CAUGHT, stated here: that, a script that builds the launcher's name at run
-   time, and a hotkey typed as separate calls of the `input` tool one key each.
+   **Ways round it through a process a model can start, all named** (`safety/talk.rs`, one reason `mic_reason` used by the shell and by text
+   typed into a terminal): (a) the Talk launchers (`kagent-overlay.sh --talk`, the `kagent-talk` launcher, `gtk-launch`, `xdg-open` or
+   `gio launch` of KAgent's Talk desktop entry), read on the PARSED command (unquoted, unescaped words, the bodies of `sh -c`, env and path
+   prefixes) as well as on the text; (b) a RECORDER run directly from the shell: `pw-record`, `pw-cat --record|-r`, `arecord`, `parec`,
+   `parecord`, `pacat --record|-r`, `ffmpeg` or `avconv` with an input after `-f pulse|alsa|pipewire`, `rec`, `sox` with `-d` or an audio device,
+   `gst-launch` with `pulsesrc|pipewiresrc|alsasrc|autoaudiosrc`; (c) the shell talking to KAgent's own D-Bus names or its tray item
+   (`busctl`, `dbus-send`, `qdbus*`, `gdbus` with a word that names `kagent`, `StatusNotifierItem` or `dbusmenu`), which is how another
+   process would press the tray's Listen. All three are a card every time, in every mode including Full, only where the owner is
+   (`full_asks`, `owner_only`), never remembered, through the same machinery as an install (`shell_ask.rs`; an allow-list entry does not
+   answer them), and refused at execution the same way: there is no path round the card through `sh -c`, an env wrapper or a path prefix.
+   (d) the `open` tool refuses KAgent's Talk entry, in every spelling; (e) the `input` tool refuses the hotkeys (rule 12 below).
+   **NOT caught, stated here**: any indirection of the text matching (a copy or a link of a launcher or a recorder under another name, a
+   variable, a glob, an encoded name, a name built at run time), a program or a script the model writes and then runs (an interpreter
+   that opens the device through a library), and a D-Bus client library in such a script. A hostile program in a root-owned folder needs
+   root and is out of scope.
 2. **The `ui` tool cannot start the microphone.** `voice_start` is not in the tool's `action` enum and `call` answers an error for it
    (decision 4); `voice_stop` stays. Before, the tool asked the owner on a card (`ui/mic.rs`); with the daemon's audio a card is not enough,
    because the page would post to the daemon on a model's word.
@@ -121,6 +128,18 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
   waited more than 500 ms is never delivered: audio captured while the engine does not read (a reconnect) is dropped, not sent later in a
   burst. Control messages (the playback reports, the end) are never dropped.
 - **On stop** the recorder is closed and waited for before the player's task is: a sink whose close blocks does not keep the microphone open.
+
+### 4.2 The hotkeys the `input` tool refuses (rule 12)
+
+12. **The hotkeys of KAgent's own integration are the owner's.** The `input` tool refuses a `keys` text that is any of: the default
+    `Meta+Space`; the combination of `voice.hotkey`; the bindings `scripts/desktop-integrate.sh` installs, kept in ONE file that both read,
+    `assets/integration-hotkeys.txt` (the script takes the GNOME binding from it, the daemon includes it at build time: at least GNOME
+    `<Super><Alt>space`, so `super+alt+space`); and, on KDE, the key bound to KAgent's Talk action, read read-only from
+    `~/.config/kglobalshortcutsrc` (group `[services][kagent-talk.desktop]` or `[kagent-talk.desktop]`, key `_launch`, the first field of
+    each key) at every `input` call, with no program. When that file cannot be read or has no such group (the owner bound nothing, or
+    another place), nothing more is refused: the owner copies the key into `voice.hotkey`, and the checklist says so. Keys are
+    NORMALISED before they are compared: case, the aliases of the modifiers (`Super_L`, `Win`, `Mod4` and the others are `meta`), and
+    a keysym written in hex (`0xffeb`, `0x20`) or as `U0020` are the same key as its name, in any order and in pieces of one text.
 
 ## 5. The peer
 
