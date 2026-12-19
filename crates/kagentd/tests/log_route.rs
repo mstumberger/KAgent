@@ -10,9 +10,11 @@ use std::path::PathBuf;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
+
+mod common;
 
 const DAY: &str = "2026-11-27";
 
@@ -160,20 +162,9 @@ async fn only_the_owners_click_through_the_real_router_writes_and_every_other_do
     serve_jira(listener, jira.clone());
     let d = start(&home);
     let token_file = home.join("config/token");
-    let started = Instant::now();
     let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap();
-    let mut api = None;
-    while started.elapsed() < Duration::from_secs(60) {
-        if let Ok(token) = std::fs::read_to_string(&token_file) {
-            let a = Api { base: format!("http://127.0.0.1:{}", d.port), token: token.trim().to_string(), http: http.clone() };
-            if a.send(reqwest::Method::GET, "/api/state", Some(&a.token), None, Value::Null).await.0 == 200 {
-                api = Some(a);
-                break;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-    let api = api.expect("the daemon answered within a minute");
+    let token = common::ready_token(&http, d.port, &token_file, Duration::from_secs(60)).await.expect("the daemon answered within a minute");
+    let api = Api { base: format!("http://127.0.0.1:{}", d.port), token, http };
     let page = format!("http://127.0.0.1:{}", d.port);
 
     // The owner sets the backend up, logging still off.

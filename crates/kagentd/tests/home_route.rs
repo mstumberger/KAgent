@@ -10,9 +10,11 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
+
+mod common;
 
 const TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.DOOR-TEST-HOME-TOKEN-9876543210.sig";
 
@@ -139,20 +141,9 @@ async fn the_token_goes_in_by_the_owners_door_only_and_comes_out_nowhere() {
     serve(listener, seen.clone());
     let d = start(&home);
     let token_file = home.join("config/token");
-    let started = Instant::now();
     let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap();
-    let mut api = None;
-    while started.elapsed() < Duration::from_secs(60) {
-        if let Ok(token) = std::fs::read_to_string(&token_file) {
-            let a = Api { base: format!("http://127.0.0.1:{}", d.port), token: token.trim().to_string(), http: http.clone() };
-            if a.send(reqwest::Method::GET, "/api/state", Some(&a.token), Value::Null).await.0 == 200 {
-                api = Some(a);
-                break;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-    let api = api.expect("the daemon answered within a minute");
+    let token = common::ready_token(&http, d.port, &token_file, Duration::from_secs(60)).await.expect("the daemon answered within a minute");
+    let api = Api { base: format!("http://127.0.0.1:{}", d.port), token, http };
 
     // Off by default; a plain-http address that is not at home is refused; the loopback fake is taken.
     let view = api.owner(reqwest::Method::GET, "/api/home-assistant", Value::Null).await;
