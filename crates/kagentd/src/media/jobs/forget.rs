@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kagent_core::session::{SessionMeta, SessionStore};
+use kagent_core::session::{SessionOrigin, SessionStore};
 
 use super::{sink_of, Doomed};
 use crate::media::Media;
@@ -20,7 +20,8 @@ const END_TRIES: usize = 3;
 
 /// A conversation's record as KAgent read it (review 4, M1).
 pub enum Record {
-    Here(SessionMeta),
+    /// The record was read: the conversation's origin.
+    Here(SessionOrigin),
     /// The info file is not there: the conversation is gone. Only this counts as gone.
     Gone,
     /// The info file is there and could not be read or parsed (a read error, too many open files, a file an older KAgent cannot parse):
@@ -31,7 +32,7 @@ pub enum Record {
 /// The record of `session`: gone only when its info file is not found.
 pub async fn record(sessions: &SessionStore, session: &str) -> Record {
     match sessions.meta(session).await {
-        Ok(meta) => Record::Here(meta),
+        Ok(meta) => Record::Here(meta.origin),
         Err(e) if e.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) => Record::Gone,
         Err(e) => Record::Unreadable(e.to_string()),
     }

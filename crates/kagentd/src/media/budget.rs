@@ -164,7 +164,7 @@ impl Media {
         }
         // A conversation whose record cannot be read gets no paid job (fail closed, review 3), with its own sentence (review 4, S3).
         match crate::media::jobs::record(&self.sessions, session).await {
-            Record::Here(meta) => kagent_core::permission::root::unattended_session(meta.origin).filter(|p| *p != "Telegram").map(NoJob::From),
+            Record::Here(origin) => kagent_core::permission::root::unattended_session(origin).filter(|p| *p != "Telegram").map(NoJob::From),
             Record::Gone => Some(NoJob::Unreadable),
             Record::Unreadable(why) => {
                 tracing::warn!("media jobs: the record of conversation {session} could not be read: {why}");
@@ -200,7 +200,7 @@ impl Media {
         // S4; review 4, S2).
         let job = matches!(tool, "create_video" | "create_music");
         let attended_job = job
-            && matches!(crate::media::jobs::record(&self.sessions, session).await, Record::Here(m) if matches!(m.origin, SessionOrigin::Chat | SessionOrigin::Voice | SessionOrigin::Telegram));
+            && matches!(crate::media::jobs::record(&self.sessions, session).await, Record::Here(SessionOrigin::Chat | SessionOrigin::Voice | SessionOrigin::Telegram));
         let unattended = !attended_job && self.is_unattended(session).await;
         let meta = SpendMeta { kind: tool.into(), provider: provider.into(), model: model.into(), source: current_source().as_str().into(), session: session.into() };
         // The calls of this conversation (media.md section 8.8): counted first; the row goes again when the money is refused.
