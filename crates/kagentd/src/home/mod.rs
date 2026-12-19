@@ -4,7 +4,11 @@
 
 pub mod client;
 pub mod http;
+pub mod outcome;
 pub mod settings;
+pub mod table;
+pub mod text;
+pub mod tool;
 
 use std::sync::Arc;
 
@@ -145,3 +149,7 @@ pub mod fake;
 mod client_tests;
 #[cfg(test)]
 pub mod tests;
+#[cfg(test)]
+mod table_tests;
+#[cfg(test)]
+pub mod tool_tests;

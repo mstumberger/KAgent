@@ -166,6 +166,10 @@ pub struct CallAssessment {
     /// decision of 2026-12-16).
     #[serde(default)]
     pub full_asks: bool,
+    /// Never runs where no owner can answer (home-assistant.md section 6.2: a lock, an alarm, a door): refused from Telegram, an
+    /// outside agent, a task, a workflow and a subagent before any card, the places a root action is refused from.
+    #[serde(default)]
+    pub owner_only: bool,
     /// This call's own time limit, when it needs more than the tool's (an upgrade: 31 minutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
@@ -192,6 +196,7 @@ impl CallAssessment {
             kagent_says: false,
             guard_action: false,
             full_asks: false,
+            owner_only: false,
             timeout_ms: None,
         }
     }
