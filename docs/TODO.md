@@ -291,7 +291,10 @@ first three are done first.
   only those that compile and pass their tests in a sandbox, trains an adapter when
   the graphics card is free, measures the new model against its base on held-out
   tasks, and offers it for a job only when it is better.
-  Built: D1 to D4 on `v0.0.3-b` (`docs/specs/training.md`: a run with states and a budget, generation through any teacher, a sandboxed validator for Rust, the environment's setup and a QLoRA trainer on a shared card, held-out evaluation and the offer, the Training tab); no real teacher, environment, training or evaluation was run. D5 is not built.
+  Built: D1 to D4 on `v0.0.3-b` (`docs/specs/training.md`: a run with states and a budget, generation through any teacher, a sandboxed validator for Rust, the environment's setup and a QLoRA trainer on a shared card, held-out evaluation and the offer, the Training tab); no real teacher, environment, training or evaluation was run.
+  A-d5 (spec: `training.md` section 18): the owner's code as excerpts the teacher imitates (listed by git, screened for names, size, binaries
+  and secrets, a hosted teacher only after the owner's confirmation, the project's rule at Start and before each send) and datasets on disk with
+  a licence; not built: the download of a public dataset and the finer rules of the time window.
 - [x] Testing a model shows its result the way ZCode does: one toast per provider and
   model that goes from "Testing <provider> / <model>" to "<provider> / <model>
   connected" or "Failed to connect <provider> / <model>: <reason>", the reason as a

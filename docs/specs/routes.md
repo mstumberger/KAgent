@@ -288,7 +288,7 @@ refused ("the project rules cannot be read"); a request with no project is not a
 | `web_search`, `web_fetch`, MCP servers of others, the browser, chat apps, Google, the screen | asked first in a ruled conversation: the owner allows once (12.12.2) |
 | Media tools, the live voice model, pipeline speech | the provider rule on their model or speech provider (12.12.3) |
 | Telegram | nothing of a ruled project is sent (12.12.5) |
-| Training's teacher model (`training.md`) | carries no project (a skill, not a project); not covered |
+| Training's teacher model (`training.md`) | a request whose prompt carries an excerpt of the owner's code carries that folder as its project (`CALL_PROJECT`), and `model_refusal` of the folder is checked at Start and before each such request (`training.md` section 18.3); every other request of a run carries no project |
 | The provider's Test button on the Models page | the owner's own request, no project |
 
 The sentence, the end of the turn (the existing "No answer: ..." block with Try again and Choose another model):

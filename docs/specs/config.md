@@ -768,7 +768,7 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 
 ## 24. Training: training/ and settings.training (v0.0.3, `training.md`)
 
-`<data>/training/`: one folder per run `r-<yyyymmdd>-<hhmmss>-<4 hex>/` (`config.json`, `state.json`, `plan.json`, `samples.jsonl`, `attempts.jsonl`, `verdicts.jsonl`, `train.jsonl`, `heldout.jsonl`,
+`<data>/training/`: `datasets.json` (the datasets on disk the owner added, `training.md` section 18.4), one folder per run `r-<yyyymmdd>-<hhmmss>-<4 hex>/` (`config.json`, `state.json`, `sources.json`, `code.jsonl` (excerpts of the owner's code, section 18.2), `plan.json`, `samples.jsonl`, `attempts.jsonl`, `verdicts.jsonl`, `train.jsonl`, `heldout.jsonl`,
 `loss.jsonl`, `eval_rows.jsonl`, `eval.json`, `log.txt`, `train_config.json`, `train_qlora.py`, `pause`, `checkpoints/`, `out/`), the Python environment `env/` (with `ready.json`
 when complete), `cache/` (the pip and Hugging Face caches and one cargo target folder per validator slot) and `work/` (a private folder per check, removed at its end). Every
 file is written to a temporary name and renamed; a line of a `.jsonl` that does not parse is skipped. A trained model is under `models.dir`: `trained/<name>-v<N>/` with the
@@ -776,7 +776,8 @@ GGUF, the `adapter/` and `trained.json` (`{name, version, label, teacher, studen
 
 `settings.training` (a protected key: the agent cannot change it; unknown keys are refused): `defaultTeacher` (a model ref, default empty), `windowFrom` and `windowTo` (`HH:MM`,
 default `23:00` and `07:00`), `cargo` (a path, empty: discovered), `requireClippy` (default true), `compileSec` (10 to 3600, default 180), `testSec` (2 to 600, default 30), `memoryMb`
-(512 to 65536, default 6144), `tasksMax` (16 to 4096, default 256), `python` (default `python3`).
+(512 to 65536, default 6144), `tasksMax` (16 to 4096, default 256), `python` (default `python3`), `maxFileKb` (4 to 1024, default 64: a larger file of the owner's code is
+left out), `allowUnknownLicence` (default false: a dataset without a known licence is refused at Start).
 
 ## 25. settings.health.weekly and the built-in task (v0.0.3, `health.md` section 9)
 
