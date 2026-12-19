@@ -18,8 +18,6 @@ mod tests_pause;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::extract::ws::{Message as WsMsg, WebSocket};
-use futures::stream::SplitStream;
 use futures::StreamExt;
 use kagent_providers::voice::{wav, Kind};
 use serde_json::{json, Value};
@@ -30,8 +28,9 @@ use self::gate::{Decision, Gate};
 use self::vad::{Event, Segmenter};
 use self::voice::Ctl;
 use super::approve::{self, Card, VoiceCards};
+use super::peer::{Peer, PeerMsg};
 use super::brain::{self, Calls, FAILED, OK};
-use super::protocol::{self, FunctionCall};
+use super::protocol::FunctionCall;
 use super::session::status;
 use crate::speech::SpeechError;
 use crate::voice_levels::Who;
@@ -70,7 +69,7 @@ pub fn cannot_start(missing_stt: &str, missing_tts: &str, chat_model_ok: bool) -
 }
 
 /// One pipeline session on the socket. Returns the detail of the status the session ends with.
-pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStream<WebSocket>, out: mpsc::UnboundedSender<Value>, login: Option<Login>, greeting: Option<String>) -> String {
+pub(super) async fn run(st: Arc<AppState>, session: String, mut peer: Peer, out: mpsc::UnboundedSender<Value>, login: Option<Login>, greeting: Option<String>) -> String {
     if let Some(why) = cannot_start(&st.speech.missing(Kind::Stt), &st.speech.missing(Kind::Tts), brain::chat_model_usable(&st)) {
         status(&out, &st, &session, "error", &why);
         return String::new();
@@ -130,66 +129,54 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                 let held = pause::Held { quiet: pause::quiet(silent, &ctl), busy: calls.open(), holding: gate.holding(Instant::now()) };
                 side.tick(&st, &session, held, &ctl).await;
             }
-            b = b_rx.next() => match b {
-                Some(Ok(WsMsg::Text(t))) => {
-                    let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
-                    match v.get("type").and_then(Value::as_str) {
-                        Some("audio") => {
-                            let samples = protocol::decode_pcm16(v.get("data").and_then(Value::as_str).unwrap_or(""));
-                            st.levels.feed_pcm16(Who::User, &samples);
-                            seg.set_agent_speaking(ctl.speaking());
-                            if seg.in_speech() {
-                                last_voice = Instant::now();
-                            }
-                            for ev in seg.feed(&samples) {
-                                match ev {
-                                    // Barge-in: the owner speaks while KAgent does.
-                                    Event::SpeechStart => {
-                                        speech_began = Instant::now();
-                                        if ctl.speaking() {
-                                            ctl.interrupt();
-                                        }
-                                    }
-                                    Event::Dropped => {}
-                                    Event::Utterance(samples) => {
-                                        if lock.0.elapsed() >= LOCK_EVERY {
-                                            lock = (Instant::now(), crate::screen::live::is_locked().await);
-                                        }
-                                        if let Some(why) = lock_gate(lock.1) {
-                                            let _ = out.send(json!({"type": "ignored", "text": "", "why": why}));
-                                            continue;
-                                        }
-                                        last_voice = Instant::now();
-                                        ctl.timing.lock().unwrap().utterance_ended(Instant::now());
-                                        stt_busy += 1;
-                                        transcribe(st.clone(), samples, (speech_began, Instant::now()), heard_tx.clone());
-                                    }
+            b = peer.next() => match b {
+                Some(PeerMsg::Audio(samples)) => {
+                    st.levels.feed_pcm16(Who::User, &samples);
+                    seg.set_agent_speaking(ctl.speaking());
+                    if seg.in_speech() {
+                        last_voice = Instant::now();
+                    }
+                    for ev in seg.feed(&samples) {
+                        match ev {
+                            // Barge-in: the owner speaks while KAgent does.
+                            Event::SpeechStart => {
+                                speech_began = Instant::now();
+                                if ctl.speaking() {
+                                    ctl.interrupt();
                                 }
                             }
-                        }
-                        Some("text") => {
-                            let text = v.get("text").and_then(Value::as_str).unwrap_or("").to_string();
-                            last_voice = Instant::now();
-                            ctl.timing.lock().unwrap().utterance_ended(Instant::now());
-                            ctl.timing.lock().unwrap().stt_done(Instant::now());
-                            if heard(&st, &session, &text, &out, &mut said_tail, login.is_some(), &mut last_speech) {
-                                end_detail = "stopped by voice".into();
-                                break;
+                            Event::Dropped => {}
+                            Event::Utterance(samples) => {
+                                if lock.0.elapsed() >= LOCK_EVERY {
+                                    lock = (Instant::now(), crate::screen::live::is_locked().await);
+                                }
+                                if let Some(why) = lock_gate(lock.1) {
+                                    let _ = out.send(json!({"type": "ignored", "text": "", "why": why}));
+                                    continue;
+                                }
+                                last_voice = Instant::now();
+                                ctl.timing.lock().unwrap().utterance_ended(Instant::now());
+                                stt_busy += 1;
+                                transcribe(st.clone(), samples, (speech_began, Instant::now()), heard_tx.clone());
                             }
-                            // Typed words are never an echo.
-                            handle(&st, &session, &text, None, &gate, &cards, &calls, &ctl, &out);
                         }
-                        // The page's playback began after silence, or ended (web/src/voice/live.ts): measured, not reckoned.
-                        Some("playback") => {
-                            let chunk = v.get("chunk").and_then(Value::as_u64).unwrap_or(0);
-                            ctl.page_played(v.get("state").and_then(Value::as_str) == Some("start"), chunk, Instant::now());
-                        }
-                        Some("stop") => break,
-                        _ => {}
                     }
                 }
-                Some(Ok(WsMsg::Close(_))) | None | Some(Err(_)) => break,
-                _ => {}
+                Some(PeerMsg::Text(text)) => {
+                    last_voice = Instant::now();
+                    ctl.timing.lock().unwrap().utterance_ended(Instant::now());
+                    ctl.timing.lock().unwrap().stt_done(Instant::now());
+                    if heard(&st, &session, &text, &out, &mut said_tail, login.is_some(), &mut last_speech) {
+                        end_detail = "stopped by voice".into();
+                        break;
+                    }
+                    // Typed words are never an echo.
+                    handle(&st, &session, &text, None, &gate, &cards, &calls, &ctl, &out);
+                }
+                // The page's playback began after silence, or ended (web/src/voice/live.ts): measured, not reckoned.
+                Some(PeerMsg::Playback { started, chunk }) => ctl.page_played(started, chunk.unwrap_or(0), Instant::now()),
+                Some(PeerMsg::Stop) | Some(PeerMsg::Closed) | None => break,
+                Some(PeerMsg::Start { .. }) => {}
             },
             h = heard_rx.recv() => {
                 let Some(h) = h else { break };

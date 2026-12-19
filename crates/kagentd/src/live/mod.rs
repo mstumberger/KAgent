@@ -23,6 +23,7 @@ mod returns;
 mod root_runs;
 mod net_voice;
 mod noise;
+pub mod peer;
 mod pipeline;
 pub mod context;
 pub(crate) mod instruction;
@@ -50,6 +51,7 @@ use crate::sections::{VoiceBrain, VoiceEngine};
 use crate::voice_levels::Who;
 use crate::AppState;
 use crate::usage::live_meter::{self, LiveMeter};
+use peer::{Kind, Peer, PeerMsg};
 use protocol::{ServerEvent, SetupParams};
 use session::{flush_transcripts, resolve_target, send_up, status, BusyGuard};
 
@@ -79,7 +81,7 @@ pub async fn ws_live(
 }
 
 async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> anyhow::Result<()> {
-    let (mut b_tx, mut b_rx) = socket.split();
+    let (mut b_tx, b_rx) = socket.split();
     // Browser writer: everything for the browser goes through one channel.
     let (out, mut out_rx) = mpsc::unbounded_channel::<Value>();
     let writer = tokio::spawn(async move {
@@ -89,15 +91,28 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
             }
         }
     });
+    let result = run_session(st, session, peer::socket_peer(b_rx), out, Kind::Page).await;
+    let _ = writer.await;
+    result
+}
 
+/// One voice session of `kind`: the engines read `peer` and write their frames to `out` (the page's socket writer, or the daemon's
+/// audio, `audio/session.rs`). The session ends when `peer` says `Stop` or `Closed`, or ends.
+pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut peer: Peer, out: mpsc::UnboundedSender<Value>, kind: Kind) -> anyhow::Result<()> {
     let session = match session {
         Some(s) => s,
         None => st.agent.store().create_with("Voice session", kagent_core::session::SessionOrigin::Voice, None).await?.id,
     };
-    if !st.live_sessions.lock().unwrap().insert(session.clone()) {
+    let busy = {
+        let mut open = st.live_sessions.lock().unwrap();
+        let busy = open.contains_key(&session);
+        if !busy {
+            open.insert(session.clone(), kind);
+        }
+        busy
+    };
+    if busy {
         let _ = out.send(json!({"type": "status", "status": "error", "detail": "busy"}));
-        drop(out);
-        let _ = writer.await;
         return Ok(());
     }
     let _guard = BusyGuard(st.clone(), session.clone());
@@ -114,16 +129,12 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
     // A conversation of a ruled project talks only to voice models its rule allows (routes.md section 12.12.3).
     if let Some(why) = crate::project_rules::outside::voice_refusal(&st.settings, &st.providers, st.agent.store(), &session).await {
         status(&out, &st, &session, "error", &why);
-        drop(out);
-        let _ = writer.await;
         return Ok(());
     }
     // Which engine runs is read when the session connects (voice.md section 15.1).
     if st.settings.read().unwrap().voice_config().engine == VoiceEngine::Pipeline {
-        let detail = pipeline::run(st.clone(), session.clone(), b_rx, out.clone(), login_idle.map(|idle| pipeline::Login { idle }), greeting.take()).await;
+        let detail = pipeline::run(st.clone(), session.clone(), peer, out.clone(), login_idle.map(|idle| pipeline::Login { idle }), greeting.take()).await;
         status(&out, &st, &session, "idle", &detail);
-        drop(out);
-        let _ = writer.await;
         return Ok(());
     }
     let _ = out.send(json!({"type": "engine", "engine": "live"}));
@@ -272,63 +283,49 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                         }
                     }
                 }
-                b = b_rx.next() => match b {
-                    Some(Ok(WsMsg::Text(t))) => {
-                        let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
-                        match v.get("type").and_then(Value::as_str) {
-                            Some("audio") => {
-                                let data = v.get("data").and_then(Value::as_str).unwrap_or("");
-                                st.levels.feed_pcm16(Who::User, &protocol::decode_pcm16(data));
-                                if !send_up(&mut up_tx, UpMsg::Text(protocol::audio_input(data).to_string().into())).await {
-                                    continue 'conn;
-                                }
-                            }
-                            Some("text") => {
-                                let text = v.get("text").and_then(Value::as_str).unwrap_or("");
-                                user_buf.push_str(text);
-                                heard.push(text);
-                                if !text.trim().is_empty() {
-                                    hand_off::heard(&session);
-                                    asked.lock().unwrap().words(std::time::Instant::now());
-                                    settle();
-                                }
-                                last_speech = std::time::Instant::now();
-                                kagent_core::tools::message::owner_turn(&session);
-                                if !send_up(&mut up_tx, UpMsg::Text(protocol::text_input(text).to_string().into())).await {
-                                    continue 'conn;
-                                }
-                            }
-                            // The page played what it got to its end (web/src/voice/live.ts): a quick answer after it is no late transcript.
-                            Some("playback") if v.get("state").and_then(Value::as_str) == Some("end") => {
-                                if let Some(n) = v.get("chunk").and_then(Value::as_u64) {
-                                    let all = {
-                                        let mut a = asked.lock().unwrap();
-                                        a.played(n);
-                                        a.all_played()
-                                    };
-                                    // A spoken question or card is heard to its end: a quick yes after it is his answer (confirm.rs).
-                                    if all {
-                                        voice_confirm.played_all();
-                                    }
-                                }
-                            }
-                            Some("start") => {
-                                if let Some(vc) = v.get("voice").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                                    voice = vc.to_string();
-                                }
-                            }
-                            Some("stop") => {
-                                let _ = up_tx.send(UpMsg::Close(None)).await;
-                                break 'conn;
-                            }
-                            _ => {}
+                b = peer.next() => match b {
+                    Some(PeerMsg::Audio(samples)) => {
+                        st.levels.feed_pcm16(Who::User, &samples);
+                        if !send_up(&mut up_tx, UpMsg::Text(protocol::audio_input(&protocol::encode_pcm16(&samples)).to_string().into())).await {
+                            continue 'conn;
                         }
                     }
-                    Some(Ok(WsMsg::Close(_))) | None | Some(Err(_)) => {
+                    Some(PeerMsg::Text(text)) => {
+                        user_buf.push_str(&text);
+                        heard.push(&text);
+                        if !text.trim().is_empty() {
+                            hand_off::heard(&session);
+                            asked.lock().unwrap().words(std::time::Instant::now());
+                            settle();
+                        }
+                        last_speech = std::time::Instant::now();
+                        kagent_core::tools::message::owner_turn(&session);
+                        if !send_up(&mut up_tx, UpMsg::Text(protocol::text_input(&text).to_string().into())).await {
+                            continue 'conn;
+                        }
+                    }
+                    // The page played what it got to its end (web/src/voice/live.ts): a quick answer after it is no late transcript.
+                    Some(PeerMsg::Playback { started: false, chunk: Some(n) }) => {
+                        let all = {
+                            let mut a = asked.lock().unwrap();
+                            a.played(n);
+                            a.all_played()
+                        };
+                        // A spoken question or card is heard to its end: a quick yes after it is his answer (confirm.rs).
+                        if all {
+                            voice_confirm.played_all();
+                        }
+                    }
+                    Some(PeerMsg::Start { voice: Some(vc) }) => voice = vc,
+                    Some(PeerMsg::Stop) => {
                         let _ = up_tx.send(UpMsg::Close(None)).await;
                         break 'conn;
                     }
-                    _ => {}
+                    Some(PeerMsg::Closed) | None => {
+                        let _ = up_tx.send(UpMsg::Close(None)).await;
+                        break 'conn;
+                    }
+                    Some(_) => {}
                 },
                 u = up_rx.next() => {
                     last_seen = std::time::Instant::now();
@@ -541,7 +538,5 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
     }
     close_turn!();
     status(&out, &st, &session, "idle", &end_detail);
-    drop(out);
-    let _ = writer.await;
     Ok(())
 }

@@ -130,8 +130,8 @@ pub struct AppState {
     pub version: &'static str,
     pub levels: Arc<voice_levels::LevelHub>,
     pub services: Arc<kagent_core::tool::ToolServices>,
-    /// Sessions with an open live voice socket (one per session).
-    pub live_sessions: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// Sessions with an open voice connection (one per session): a page's socket or the daemon's own audio.
+    pub live_sessions: std::sync::Mutex<std::collections::HashMap<String, live::peer::Kind>>,
     /// The one-time marker and the session started at login (voice.md section 14).
     pub listen_start: Arc<listen_start::ListenStart>,
     pub alerts: Arc<watch::AlertManager>,
@@ -1019,7 +1019,7 @@ async fn run() -> anyhow::Result<()> {
     state.windows.set_notices(state.events.clone());
     let broker = state.agent.clone();
     let talking = state.clone();
-    appwin::closing::start(state.windows.clone(), state.ui.clone(), std::sync::Arc::new(move || broker.broker().pending().len()), std::sync::Arc::new(move || !talking.live_sessions.lock().unwrap().is_empty()));
+    appwin::closing::start(state.windows.clone(), state.ui.clone(), std::sync::Arc::new(move || broker.broker().pending().len()), std::sync::Arc::new(move || talking.live_sessions.lock().unwrap().values().any(|k| *k == live::peer::Kind::Page)));
     appwin::card_notice::start(state.clone());
     power_loop::start(&state);
     let audit_on_exit = audit.clone();
