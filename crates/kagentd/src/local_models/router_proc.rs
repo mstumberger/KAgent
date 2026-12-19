@@ -2,7 +2,7 @@
 //! pipes, the signals to its process group and the run record a crashed daemon leaves.
 
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
 
+use super::router_trust::{find_binary, is_our_router, Binary};
 use super::LocalModels;
 
 const HELP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -26,8 +27,16 @@ pub struct Record {
 }
 
 impl LocalModels {
+    /// The `llama-server` to run: its real absolute path, only when the owner or root alone can change it (section 13.1).
+    pub fn llama_lookup(&self) -> Binary {
+        find_binary(self.router_cfg.bin.as_deref(), self.router_cfg.search_path, std::env::var_os("PATH"), kagent_core::sandbox::grants::uid())
+    }
+
     pub fn llama_binary(&self) -> Option<PathBuf> {
-        self.router_cfg.bin.clone().or_else(|| self.router_cfg.search_path.then(|| kagent_core::tools::xdg::which("llama-server")).flatten())
+        match self.llama_lookup() {
+            Binary::Found(p) => Some(p),
+            _ => None,
+        }
     }
 
     /// `llama-server --help` of the installed binary, stdout and stderr together.
@@ -72,35 +81,28 @@ impl LocalModels {
         }
     }
 
-    /// At startup: a router (or an M3 server, `servers.json`) the last daemon left is stopped if it still is a `llama-server`.
+    /// At startup: the router the last daemon left is stopped (TERM, the stop wait, then KILL) only when it is exactly KAgent's router
+    /// (`is_our_router`); a reused pid or the owner's own llama-server is left alone. M3's `servers.json` is removed, nothing is stopped.
     pub async fn stop_leftover_router(&self) {
-        for file in [self.record_file(), self.router_dir().join("servers.json")] {
-            let Some(pid) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v["pid"].as_u64()) else { continue };
-            let pid = pid as u32;
-            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-            if pid > 1 && String::from_utf8_lossy(&cmdline).contains("llama-server") {
-                tracing::info!("stopping the llama-server (pid {pid}) a crashed daemon left");
-                crate::coders::runner::kill(pid).await;
-            }
-            let _ = std::fs::remove_file(file);
+        let _ = std::fs::remove_file(self.router_dir().join("servers.json"));
+        let file = self.record_file();
+        let Some(pid) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v["pid"].as_u64()) else { return };
+        let pid = pid as u32;
+        let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        if pid > 1 && is_our_router(&cmdline, &self.presets_file()) {
+            tracing::info!("stopping the llama.cpp router (pid {pid}) a crashed daemon left");
+            stop_group(pid, self.router_cfg.stop_wait).await;
         }
+        let _ = std::fs::remove_file(file);
     }
 }
 
-/// The router's key: kept in `file` (0600, one line of 64 hex characters), made when it is missing or not a key. A file with a wider
-/// mode is narrowed first. The key is never logged.
-pub fn ensure_key(file: &Path) -> std::io::Result<String> {
+/// A new key for this start in `file` (0600, one line of 64 hex characters, made with `create_new`): the old file is removed first, so
+/// a key never outlives the router it was made for. A symbolic link there is refused, never followed. The key is never logged.
+pub fn new_key(file: &Path) -> std::io::Result<String> {
     if let Ok(meta) = std::fs::symlink_metadata(file) {
         if meta.file_type().is_symlink() {
             return Err(std::io::Error::other(format!("{} is a symbolic link: it is not used as the router's key", file.display())));
-        }
-        if meta.permissions().mode() & 0o077 != 0 {
-            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600))?;
-        }
-        let text = std::fs::read_to_string(file)?;
-        let key = text.lines().next().unwrap_or("").trim().to_string();
-        if key.len() == 64 && key.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Ok(key);
         }
         std::fs::remove_file(file)?;
     }
@@ -169,23 +171,23 @@ pub async fn stop_group(pid: u32, wait: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn the_key_file_is_private_and_kept_and_a_wide_or_bad_one_is_fixed() {
+    fn the_key_file_is_private_and_a_new_key_is_made_at_every_start() {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("models/router.key");
-        let key = ensure_key(&f).unwrap();
-        assert_eq!(key.len(), 64);
+        let key = new_key(&f).unwrap();
+        assert!(key.len() == 64 && key.chars().all(|c| c.is_ascii_hexdigit()));
         assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(ensure_key(&f).unwrap(), key, "kept across starts");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), format!("{key}\n"));
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert_eq!(ensure_key(&f).unwrap(), key);
-        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600, "narrowed");
-        std::fs::write(&f, "short\n").unwrap();
-        let new = ensure_key(&f).unwrap();
-        assert!(new != key && new.len() == 64);
+        let next = new_key(&f).unwrap();
+        assert!(next != key && next.len() == 64, "rotated at the next start");
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600, "a wide old file is replaced by a private one");
         let link = dir.path().join("link.key");
         std::os::unix::fs::symlink(&f, &link).unwrap();
-        assert!(ensure_key(&link).is_err(), "a link is never followed");
+        assert!(new_key(&link).is_err(), "a link is never followed");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), format!("{next}\n"), "the link's target is untouched");
     }
 }

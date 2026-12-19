@@ -69,7 +69,7 @@ export interface LlamaServer {
   options: string[];
   /** Options this version lacks. */
   missing: string[];
-  /** What to install, when it is not. */
+  /** What to install when it is not there, or why the one found is not used (then `path` names it). */
   hint: string | null;
   /** The llama.cpp router KAgent runs with it (absent in an older daemon's answer). */
   router?: RouterView;

@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use super::pull::{Outcome, Refusal};
 use super::router::RState;
 use super::router_proc::NOT_INSTALLED;
+use super::router_trust::Binary;
 use super::{library, presets, LocalModels};
 
 /// A model of the router as the page shows it.
@@ -91,8 +92,14 @@ impl LocalModels {
             let st = self.router.st.lock().unwrap();
             (st.state, st.proc.as_ref().map(|p| p.port), st.error.clone(), st.crashes.len(), st.skipped.clone())
         };
-        if self.llama_binary().is_none() {
-            state = RState::NotInstalled;
+        let mut error = error;
+        match self.llama_lookup() {
+            Binary::Found(_) => {}
+            Binary::Missing => state = RState::NotInstalled,
+            Binary::Refused { why, .. } => {
+                state = RState::Failed;
+                error = Some(why);
+            }
         }
         let models: Vec<Value> = self.router_models().await.iter().map(ModelState::json).collect();
         json!({"state": state, "port": port, "error": error, "restarts": restarts, "skipped": skipped, "models": models})
@@ -100,8 +107,11 @@ impl LocalModels {
 
     /// `runtimes.llamaServer` of `GET /api/local-models`.
     pub async fn llama_info(&self) -> Value {
-        let Some(bin) = self.llama_binary() else {
-            return json!({"installed": false, "path": null, "options": [], "missing": [], "hint": NOT_INSTALLED, "router": self.router_view().await});
+        let bin = match self.llama_lookup() {
+            Binary::Found(b) => b,
+            // Refused: the page shows the path and the plain reason.
+            Binary::Refused { path, why } => return json!({"installed": false, "path": path, "options": [], "missing": [], "hint": why, "router": self.router_view().await}),
+            Binary::Missing => return json!({"installed": false, "path": null, "options": [], "missing": [], "hint": NOT_INSTALLED, "router": self.router_view().await}),
         };
         let have = super::llama_args::probe(&self.llama_help(&bin).await);
         let missing: Vec<&str> = super::llama_args::Opt::ALL.iter().filter(|o| !have.iter().any(|(h, _)| h == *o)).map(|o| o.names()[0]).collect();
@@ -114,8 +124,10 @@ impl LocalModels {
         if !self.known_ids().iter().any(|(id, _)| id == model) {
             return Err(Refusal::Missing(format!("{model} is not a model of the library")));
         }
-        if self.llama_binary().is_none() {
-            return Err(Refusal::Conflict(NOT_INSTALLED.into()));
+        match self.llama_lookup() {
+            Binary::Found(_) => {}
+            Binary::Refused { why, .. } => return Err(Refusal::Conflict(why)),
+            Binary::Missing => return Err(Refusal::Conflict(NOT_INSTALLED.into())),
         }
         let a = self.ensure_router().await.map_err(Refusal::Upstream)?;
         let root = kagent_providers::router::root_of(&a.base_url);

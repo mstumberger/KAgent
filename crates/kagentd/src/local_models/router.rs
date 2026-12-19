@@ -12,6 +12,7 @@ use serde::Serialize;
 use super::llama_args::{self, RouterSpec};
 use super::router_presets::PresetRow;
 use super::router_proc::{self, Record, NOT_INSTALLED};
+use super::router_trust::Binary;
 use super::{presets, LocalModels};
 
 /// What a test changes: the binary, the waits, and where the router's HTTP is.
@@ -29,11 +30,14 @@ pub struct Cfg {
     pub crash_window: Duration,
     /// Tests: the router's HTTP answers here (a loopback fake), not at the port the process was given.
     pub http_base: Option<String>,
+    /// Whether the socket listening on the port is held by the child `pid` (section 13.4). Tests whose HTTP is a fake in the test
+    /// process put a stand-in here; the daemon always uses `router_trust::port_is_childs`.
+    pub prove_port: fn(u32, u16) -> bool,
 }
 
 impl Default for Cfg {
     fn default() -> Self {
-        Self { bin: None, search_path: true, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None }
+        Self { bin: None, search_path: true, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs }
     }
 }
 
@@ -166,7 +170,11 @@ impl LocalModels {
             me.emit_pulls();
             Err(why)
         };
-        let Some(bin) = self.llama_binary() else { return fail(self, RState::NotInstalled, NOT_INSTALLED.into()) };
+        let bin = match self.llama_lookup() {
+            Binary::Found(b) => b,
+            Binary::Refused { why, .. } => return fail(self, RState::Failed, why),
+            Binary::Missing => return fail(self, RState::NotInstalled, NOT_INSTALLED.into()),
+        };
         let have = llama_args::probe(&self.llama_help(&bin).await);
         let built = self.build_presets(&bin, &have).await;
         let written = presets::write(&built.presets, &have);
@@ -175,7 +183,7 @@ impl LocalModels {
             std::fs::create_dir_all(&dir)?;
             std::fs::create_dir_all(self.cache_dir())?;
             kagent_core::atomic::write_with(&self.presets_file(), written.text.as_bytes(), kagent_core::atomic::Options::PRIVATE)?;
-            router_proc::ensure_key(&self.key_file())
+            router_proc::new_key(&self.key_file())
         })();
         let key = match prepared {
             Ok(k) => k,
@@ -250,6 +258,12 @@ impl LocalModels {
                 return fail(self, RState::Failed, format!("llama-server did not answer in {} s", self.router_cfg.ready_timeout.as_secs()));
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        // The port was free when chosen, but another program could have taken it before the child did: the key goes nowhere until
+        // the listening socket is proven to be the child's.
+        if !(self.router_cfg.prove_port)(pid, port) {
+            self.stop_router().await;
+            return fail(self, RState::Failed, format!("another program answers on port {port}: the router was stopped and its key was not used"));
         }
         let rows: Vec<kagent_providers::store::RouterModel> = built.rows.iter().map(|r| kagent_providers::store::RouterModel { id: r.id.clone(), roles: r.roles.iter().map(|s| s.to_string()).collect(), context: r.ctx }).collect();
         if let Err(e) = self.providers.put_kagent_router(&rows) {

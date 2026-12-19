@@ -26,6 +26,8 @@ const CRASHES: &str = "echo 'loading presets' >&2\necho 'boom: out of device mem
 
 /// The fake `llama-server`; the file its arguments are logged to.
 fn fake_bin(dir: &Path, behaviour: &str) -> (PathBuf, PathBuf) {
+    // Only the owner may change the folder of the binary (local-models.md section 13.1); a temporary folder follows the umask.
+    std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let log = dir.join("args.log");
     let bin = dir.join("llama-server");
     let help = dir.join("help.txt");
@@ -56,6 +58,9 @@ async fn router_rig(behaviour: &str, models: &[&str], load: Duration) -> (Rig, F
         m.router_cfg.stop_wait = Duration::from_millis(400);
         m.router_cfg.backoff = [Duration::from_millis(20); 3];
         m.router_cfg.http_base = Some(fake.base.clone());
+        // The HTTP is a fake in this test process, not the child's socket: the proof of the port is a stand-in here, and
+        // `the_key_is_not_used_when_another_program_holds_the_port` shows the refusal. `router_trust` tests the real proof.
+        m.router_cfg.prove_port = |_, _| true;
     }
     (r, fake, log, bins)
 }
@@ -248,19 +253,92 @@ async fn a_router_the_last_daemon_left_is_stopped_and_another_program_is_not() {
     let models = r.lm.dirs.data.join("models");
     std::fs::create_dir_all(&models).unwrap();
     use std::os::unix::process::CommandExt;
-    let mut child = std::process::Command::new(&bin).arg("--port").arg("1").process_group(0).spawn().unwrap();
-    std::fs::write(models.join("router.json"), serde_json::json!({"pid": child.id(), "port": 1}).to_string()).unwrap();
+    let _ = bin;
+    // A process whose argv[0] is a llama-server, with the arguments `presets` (bash renamed by `exec -a`; `; :` keeps bash running).
+    let spawn = |presets: &Path| {
+        std::process::Command::new("bash").arg("-c").arg("exec -a /opt/llama/llama-server bash -c 'sleep 30; :' x --models-preset \"$0\" --port 1").arg(presets).process_group(0).spawn().unwrap()
+    };
+    let wait_cmdline = |pid: u32| {
+        for _ in 0..200 {
+            if std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default().starts_with(b"/opt/llama/llama-server") {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the stand-in never renamed itself");
+    };
+    let record = |pid: u32| std::fs::write(models.join("router.json"), serde_json::json!({"pid": pid, "port": 1}).to_string()).unwrap();
+    // The owner's own llama-server with another presets file: left alone.
+    let mut own = spawn(&r.lm.dirs.data.join("elsewhere/presets.ini"));
+    wait_cmdline(own.id());
+    record(own.id());
     r.lm.stop_leftover_router().await;
-    let status = tokio::task::spawn_blocking(move || child.wait()).await.unwrap().unwrap();
-    assert!(status.code() == Some(0) || !status.success(), "it was stopped");
-    assert!(!models.join("router.json").exists());
+    assert!(kagent_core::tools::exec::group_alive(own.id()), "another presets file: not KAgent's router, not touched");
+    assert!(!models.join("router.json").exists(), "the record is removed either way");
+    own.kill().unwrap();
+    own.wait().unwrap();
+    // A program that is no llama-server at all (a reused pid), named in M3's servers.json too: left alone.
     let mut other = std::process::Command::new("sleep").arg("30").process_group(0).spawn().unwrap();
+    record(other.id());
     std::fs::write(models.join("servers.json"), serde_json::json!({"pid": other.id(), "port": 1}).to_string()).unwrap();
     r.lm.stop_leftover_router().await;
     assert!(kagent_core::tools::exec::group_alive(other.id()), "not a llama-server: not touched");
-    assert!(!models.join("servers.json").exists());
+    assert!(!models.join("servers.json").exists() && !models.join("router.json").exists());
     other.kill().unwrap();
     other.wait().unwrap();
+    // KAgent's router (its presets file in this data folder): stopped.
+    let mut ours = spawn(&r.lm.presets_file());
+    wait_cmdline(ours.id());
+    record(ours.id());
+    r.lm.stop_leftover_router().await;
+    let status = tokio::task::spawn_blocking(move || ours.wait()).await.unwrap().unwrap();
+    assert!(!status.success(), "it was stopped");
+    assert!(!models.join("router.json").exists());
+}
+
+#[tokio::test]
+async fn the_key_is_not_used_when_another_program_holds_the_port() {
+    let (mut r, fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    Arc::get_mut(&mut r.lm).unwrap().router_cfg.prove_port = |_, _| false;
+    put_model(&r, "x/tiny.gguf");
+    let e = r.lm.ensure_router().await.unwrap_err();
+    assert!(e.contains("another program answers on port"), "{e}");
+    assert_eq!(state_of(&r), RState::Failed);
+    assert!(r.lm.router_access().is_none(), "no access is handed out");
+    wait_for("the child stopped", || pid_of(&r).is_none()).await;
+    let key = std::fs::read_to_string(r.lm.key_file()).unwrap().trim().to_string();
+    assert!(fake.seen().iter().all(|(_, k)| *k != key), "nothing carried the key: {:?}", fake.seen());
+    assert!(r.providers.kagent_router().is_none(), "no provider for a router that was not proven");
+}
+
+#[tokio::test]
+async fn every_start_gets_a_new_key() {
+    let (r, _fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    put_model(&r, "x/tiny.gguf");
+    let first = r.lm.ensure_router().await.unwrap().key;
+    r.lm.restart_router().await;
+    let second = r.lm.ensure_router().await.unwrap().key;
+    assert!(first != second && second.len() == 64, "rotated");
+    assert_eq!(std::fs::read_to_string(r.lm.key_file()).unwrap().trim(), second);
+    r.lm.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_binary_others_can_change_is_refused_with_its_path_and_nothing_starts() {
+    let (r, fake, log, bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    put_model(&r, "x/tiny.gguf");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(bins.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
+    let e = r.lm.ensure_router().await.unwrap_err();
+    assert!(e.contains("is not used") && e.contains("can be written by others"), "{e}");
+    let info = r.lm.llama_info().await;
+    assert_eq!(info["installed"], false);
+    assert_eq!(info["path"], bins.path().join("llama-server").display().to_string());
+    assert!(info["hint"].as_str().unwrap().contains("can be written by others"));
+    assert_eq!(info["router"]["state"], "failed");
+    assert!(!log.exists(), "the binary never ran");
+    assert!(fake.seen().is_empty());
+    std::fs::set_permissions(bins.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 /// GATED: the real router (KAGENT_IT=1 and `llama-server` on PATH): it starts with KAgent's command line, answers `/health` and lists

@@ -26,6 +26,7 @@ pub mod router;
 pub mod router_cards;
 pub mod router_presets;
 pub mod router_proc;
+pub mod router_trust;
 pub mod router_view;
 pub mod picks;
 pub mod picks_http;

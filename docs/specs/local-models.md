@@ -307,7 +307,10 @@ version made stays as the owner's and is not touched).
 
 ### 13.1 Found and probed
 
-- Found with `kagent_core::tools::xdg::which("llama-server")` (PATH only). Not installed: `runtimes.llamaServer` says "llama.cpp's
+- Found once per start in the absolute entries of PATH (a relative entry is skipped), resolved to its real absolute path, which is the
+  one run. It is accepted only when the file and its folder are owned by the owner or by root and neither is group- or world-writable;
+  otherwise the page shows the path and the plain refusal ("<path> is not used: <its folder> can be written by others") and no router
+  starts. Not installed: `runtimes.llamaServer` says "llama.cpp's
   llama-server is not installed. Install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh.
   KAgent installs nothing.", no router starts, a request to the provider `local` fails with that sentence, and nothing else changes.
 - Every option is **probed** against `llama-server --help` of the installed binary (`llama_args::probe`): the first of its documented
@@ -379,14 +382,22 @@ version made stays as the owner's and is not touched).
   <data>/models/router.key --models-memory-margin 500 --sleep-idle-seconds <models.idleMinutes x 60; at most 60 on battery> --cache-disk
   <data>/prompt-cache --no-webui`. Never a key, never an address other than loopback.
 - **The key file** `<data>/models/router.key`: 32 random bytes as hex, one line, created with mode 0600 (never wider; a file found with
-  a wider mode is made 0600 before use), kept across restarts. The key is never on a command line, in a log line, an event, an answer
+  a wider mode is made 0600 before use), made new at **every start** (the old one is
+  never reused). The key is never on a command line, in a log line, an event, an answer
   of the API or an error message; the client reads it from the daemon when it sends (13.5).
 - **The prompt cache** `<data>/prompt-cache/` (the router refuses to start when the folder is missing, so it is made first). Its size
   is capped by the footprint sweep (`footprint.md` section 7.2, `footprint.promptCacheMaxMb`, default 4096).
 - In its own systemd scope and process group with the allow-listed environment (`coders::env`, as M3 did), stderr kept (the last 8000
   characters) for the failure's words. Ready when `GET /health` answers 200 (it does at once with nothing loaded; up to 30 s); `/health`
-  never says that a model is ready (13.6). A run record `<data>/models/router.json` `{pid, port}`; at the next daemon start a recorded pid
-  that is still a `llama-server` is stopped (TERM, then KILL).
+  never says that a model is ready (13.6). **The port is the child's**: the port is chosen free, closed and then bound by the child, so
+  another program could take it in between; after `/health`, the listening socket of 127.0.0.1:<port> (its inode in `/proc/net/tcp`)
+  must be held by the child or one of its descendants (`/proc/<pid>/fd`). When that cannot be proven the router is stopped and failed
+  ("another program answers on port <n>"), and no request with the key is sent. A run record `<data>/models/router.json` `{pid, port}`;
+  at the next daemon start a recorded pid is stopped (TERM, up to 40 s, then KILL) only when it is exactly KAgent's router: its argv[0]
+  ends in `llama-server` and its arguments carry `--models-preset <this data folder>/models/presets.ini`. Anything else (a reused pid,
+  the owner's own llama-server) is left alone; the record is removed either way. M3's `servers.json` is removed and nothing is stopped.
+- **A daemon crash**: the router runs in its own scope with no parent-death signal (no unsafe code and no new dependency for one), so it
+  can outlive a crashed daemon, holding its memory, until the next daemon start stops it by the check above.
 - **Presets changed** (a file added, forgotten, deleted or downloaded; the cards changed): the file is written again and the router is
   restarted only when no request to it is in flight; otherwise the restart waits for the last one to end. A request that arrives while a
   restart is pending is served by the running router.
