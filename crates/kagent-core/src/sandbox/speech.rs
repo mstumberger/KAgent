@@ -57,6 +57,8 @@ impl SpeechFail {
         match self {
             Self::NoSandbox(why) => why.clone(),
             Self::TimedOut(d) => format!("took longer than {} s and was stopped", d.as_secs()),
+            // In MB when the cap is whole megabytes, as the spec says it ("printed more than 1 MB"; review 2, N10).
+            Self::TooMuchOutput(n) if n % (1024 * 1024) == 0 => format!("printed more than {} MB and was stopped", n / (1024 * 1024)),
             Self::TooMuchOutput(n) => format!("printed more than {} KB and was stopped", n / 1024),
             Self::Failed { code, said } => format!("ended with {}{}", code.map_or("a signal".to_string(), |c| format!("code {c}")), if said.is_empty() { String::new() } else { format!("; the program said {UNTRUSTED_SAID}: {said}") }),
         }

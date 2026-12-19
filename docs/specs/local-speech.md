@@ -170,7 +170,9 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
   recorded, and the next Install of the choice clears the marks (review 2, N5).
 - A file at a catalog path that `installed.json` does not list (the daemon stopped between the rename and the record, or a file put
   there by hand): a link or anything but a plain file is refused; a plain file whose SHA-256 equals the pinned or recorded one is taken
-  as installed without a download; with nothing pinned or recorded it is downloaded over; with another hash recorded it is refused
+  as installed without a download; with nothing pinned or recorded it is downloaded over: **the owner's own copy placed there by hand
+  is overwritten** by the downloaded file (review 2, N9), and the card's Install panel says "replaces the file that is there" beside
+  that file (the view's `replaces: true`); with another hash recorded it is refused
   ("... differs from the file KAgent downloaded before: move it away first"). Only the exact catalog path is ever looked at (NIT 14). If the
   removed choice is the one set, speech of that kind is "not installed" until another is installed or picked.
 

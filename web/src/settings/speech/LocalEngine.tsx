@@ -58,6 +58,7 @@ function InstallPanel({ engine, choice, note, busy, onInstall }: { engine: Engin
             <li key={f.name}>
               <code>{f.name}</code>
               {` about ${f.documented} (at most ${mb(f.maxBytes)}), from ${f.host}`}
+              {f.replaces && <strong className="warn-text">{" - replaces the file that is there"}</strong>}
             </li>
           ))}
         </ul>

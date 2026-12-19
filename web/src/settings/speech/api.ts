@@ -91,6 +91,8 @@ export interface LocalFile {
   sha256: string | null;
   /** The SHA-256 recorded at the first download, if there was one. */
   known: string | null;
+  /** A plain file KAgent did not record is at this path and nothing is pinned or recorded: Install replaces it. */
+  replaces: boolean;
 }
 
 export interface LocalChoice {

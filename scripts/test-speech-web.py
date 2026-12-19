@@ -19,7 +19,7 @@ ENGINES = json.load(open("crates/kagentd/src/speech/local/engines.json"))["engin
 ENGINE_APIS = ("whisper", "piper")
 CHECKSUM_NOTE = "No published checksum: KAgent records the SHA-256 of what it downloads and refuses a different file later."
 ORDER = sorted(CATALOG, key=lambda e: (not e["local"], not e["free"]))
-STATE = {"keys": set(), "fail": None, "local": {}, "gets": 0, "known": set()}
+STATE = {"keys": set(), "fail": None, "local": {}, "gets": 0, "known": set(), "replaces": {"ggml-base.bin"}}
 # The documented hosts of ElevenLabs (voice-providers.md section 10.3), as the daemon answers them.
 REGIONS = [{"id": "", "host": "api.elevenlabs.io"}, {"id": "us", "host": "api.us.elevenlabs.io"}, {"id": "eu", "host": "api.eu.residency.elevenlabs.io"},
            {"id": "in", "host": "api.in.residency.elevenlabs.io"}, {"id": "sg", "host": "api.sg.residency.elevenlabs.io"}]
@@ -64,7 +64,7 @@ def local_view(v):
             if st["state"] == "downloading" and STATE["gets"] > 2:
                 st = STATE["local"][(e["id"], c["id"])] = {"state": "installed"}
                 STATE["known"].add((e["id"], c["id"]))
-            files = [{"name": f["name"], "url": e["repository"] + c.get("path", "") + f["name"], "host": "huggingface.co", "documented": f["documented"], "maxBytes": f["maxBytes"], "sha256": f["sha256"], "known": None} for f in c["files"]]
+            files = [{"name": f["name"], "url": e["repository"] + c.get("path", "") + f["name"], "host": "huggingface.co", "documented": f["documented"], "maxBytes": f["maxBytes"], "sha256": f["sha256"], "known": None, "replaces": f["name"] in STATE["replaces"]} for f in c["files"]]
             choices.append({"id": c["id"], "licence": c["licence"], "files": files, "installed": st["state"] == "installed", "fingerprint": (e["id"], c["id"]) in STATE["known"], "state": st["state"], "progress": st.get("progress"), "error": None})
         path = v.get("whisperProgram" if e["id"] == "whisper" else "piperProgram", "")
         engines.append({"id": e["id"], "provider": e["provider"], "name": e["name"], "program": {"what": e["program"], "path": path, "install": e["install"], "ok": bool(path), "why": ""}, "projectUrl": e["projectUrl"], "licence": e["licence"], "choices": choices})
@@ -266,6 +266,7 @@ async def local_engines(env, results, t, theme, w):
     results[f"{t}: the licences come first, then the tick, then the files, then the button"] = await page.js(order)
     results[f"{t}: the licences name MIT with their links"] = await page.js(f"(() => {{ const l = {loc}.querySelector('.sp-licences'); const a = [...l.querySelectorAll('a')]; return a.length === 2 && a.every(x => x.href.startsWith('https://') && x.target === '_blank') && l.textContent.includes('MIT'); }})()")
     results[f"{t}: the files: name, size, cap, host and no published checksum"] = await page.js(f"(() => {{ const f = {loc}.querySelector('.sp-files').textContent; return f.includes('ggml-base.bin') && f.includes('148 MB') && f.includes('at most 170 MB') && f.includes('from huggingface.co') && f.includes('No published checksum'); }})()")
+    results[f"{t}: a file at the catalog path that KAgent did not record: Install says it replaces it"] = await page.js(f"{loc}.querySelector('.sp-files').textContent.includes('ggml-base.bin about 148 MB') && {loc}.querySelector('.sp-files').textContent.includes('replaces the file that is there')")
     button = f"{loc}.querySelector('.sp-install button.primary')"
     results[f"{t}: Install waits for the tick"] = await page.js(f"{button}.disabled")
     await page.js(f"{loc}.querySelector('.sp-tick input').click()")

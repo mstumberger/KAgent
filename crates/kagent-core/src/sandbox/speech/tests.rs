@@ -75,7 +75,7 @@ async fn a_program_that_prints_100_mb_is_cut() {
     let started = Instant::now();
     let e = run(&r.probe, &job(&r, &[])).await.unwrap_err();
     assert_eq!(e, SpeechFail::TooMuchOutput(1024 * 1024));
-    assert!(e.plain().contains("printed more than 1024 KB"));
+    assert!(e.plain().contains("printed more than 1 MB"), "{}", e.plain());
     assert!(!r.work.join("finished").exists(), "the program was stopped, not left to finish");
     assert!(started.elapsed() < Duration::from_secs(15));
 }

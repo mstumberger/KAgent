@@ -91,6 +91,14 @@ impl LocalSpeech {
         if engine == "whisper" { v.whisper_program } else { v.piper_program }
     }
 
+    /// A plain file at the catalog path of `name` that `installed.json` does not list: with nothing pinned or recorded, Install downloads
+    /// over it, and the card says so (local-speech.md section 5, review 2 N9).
+    fn unrecorded_file(&self, engine: &str, choice: &str, name: &str) -> bool {
+        let Ok(dest) = self.store.dest(engine, choice, name) else { return false };
+        let recorded = self.store.installed().unwrap_or_default().iter().any(|c| c.engine == engine && c.choice == choice && c.files.iter().any(|f| f.name == name));
+        !recorded && std::fs::symlink_metadata(dest).is_ok_and(|m| m.is_file())
+    }
+
     /// Whether a choice is installed (its record is complete and its files are there with their sizes).
     pub fn installed(&self, engine: &str, choice: &str) -> bool {
         let Some(c) = self.engine(engine).and_then(|e| e.choice(choice)) else { return false };
@@ -132,7 +140,8 @@ impl LocalSpeech {
                             .map(|f| {
                                 let url = e.url(c, f);
                                 let host = reqwest::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
-                                json!({"name": f.name, "url": url, "host": host, "documented": f.documented, "maxBytes": f.max_bytes, "sha256": f.sha256, "known": self.store.known(&url).ok().flatten().map(|k| k.sha256)})
+                                                let known = self.store.known(&url).ok().flatten().map(|k| k.sha256);
+                                json!({"name": f.name, "url": url, "host": host, "documented": f.documented, "maxBytes": f.max_bytes, "sha256": f.sha256, "replaces": f.sha256.is_none() && known.is_none() && self.unrecorded_file(&e.id, &c.id, &f.name), "known": known})
                             })
                             .collect();
                         let mut v = self.choice_state(&e.id, &c.id);
@@ -202,6 +211,16 @@ pub(crate) mod tests {
         l.store.remember(&url, store::Known { sha256: "aa".into(), size: 1 }).unwrap();
         let tiny = l.view()["engines"][0]["choices"].as_array().unwrap().iter().find(|c| c["id"] == "tiny").cloned().unwrap();
         assert_eq!((tiny["fingerprint"].clone(), tiny["state"].clone()), (json!(true), json!("notInstalled")));
+        // N9: a plain file at a catalog path, not recorded, with no fingerprint: the card says Install replaces it.
+        let base_of = |v: &Value| v["engines"][0]["choices"].as_array().unwrap().iter().find(|c| c["id"] == "base").cloned().unwrap();
+        assert_eq!(base_of(&l.view())["files"][0]["replaces"], false);
+        let d = l.store.make_choice_dir("whisper", "base").unwrap();
+        std::fs::write(d.join("ggml-base.bin"), b"the owner's own copy").unwrap();
+        assert_eq!(base_of(&l.view())["files"][0]["replaces"], true);
+        let dt = l.store.make_choice_dir("whisper", "tiny").unwrap();
+        std::fs::write(dt.join("ggml-tiny.bin"), b"a copy").unwrap();
+        let tiny = l.view()["engines"][0]["choices"].as_array().unwrap().iter().find(|c| c["id"] == "tiny").cloned().unwrap();
+        assert_eq!(tiny["files"][0]["replaces"], false, "a recorded fingerprint decides instead (taken or refused, never replaced)");
     }
 
     #[test]
