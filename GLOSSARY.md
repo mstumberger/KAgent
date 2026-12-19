@@ -146,6 +146,11 @@ A file a model made (an image, audio, a video), kept with the conversation and i
 provenance.
 _Avoid_: attachment, output
 
+**Media job**:
+One paid call of a video or music model that runs longer than a tool call: submitted by the tool, polled by the daemon, kept across a
+restart, ending in an Artifact or a reason (media.md section 9).
+_Avoid_: render, task (a task is a scheduled automation)
+
 **Capture**:
 What the owner sends to KAgent from a web page with the browser extension: a selection, a link, an image, a block or the page, with its address. It is data
 (a quote with its source, untrusted page content for the model), never an instruction.

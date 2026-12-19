@@ -4,7 +4,7 @@ Status: v0.0.3. Plan: `plans/multimedia-models.md` (local, not committed). Depen
 dialog, Fetch models), `chooser.md`, `vision.md` (the image store: Artifacts reuse it and its rules),
 `voice-providers.md` (the speech providers that `create_audio` and `transcribe` call), `usage.md`, `agent-loop.md` section B,
 `bots.md`, `ui-performance.md`. The glossary word is **Artifact**: a file a model made, kept with the conversation and its
-provenance. Out of scope: long jobs, video, music (X5). Prices, budgets and recipes are section 8 (X6).
+provenance. Long jobs, video and music are section 9 (X5). Prices, budgets and recipes are section 8 (X6).
 
 ## 1. X1: capabilities on models
 
@@ -166,8 +166,11 @@ the recorded ones already in `crates/kagent-providers/tests/fixtures/`.
 ## 8. X6: prices, estimates, budgets and recipes (v0.0.3)
 
 Plan decision 3 of `plans/multimedia-models.md` ("the media budget") is taken here: the owner sets a limit per day and per month, per
-currency. A limit per conversation is section 8.8. Nothing in this section has a real-world price in it: a price is
-what the OWNER typed, or what a provider's own list said (`imagePrice`); the shipped templates carry the field and no value.
+currency. A limit per conversation is section 8.8. A price is what the OWNER typed, what a provider's own list said (`imagePrice`), or
+the template's `mediaPrices`. **Changed by X5 (2026-12-19, the owner's decision 2 of `plans/plan-media-jobs.md`)**: until then the shipped
+templates carried the field and no value; now the `gemini` template carries the documented prices of its video and music models (section
+9.7, from documentation, not recorded), so a video is not "price unknown" and an unattended job can run inside a budget. Every other
+template still carries none.
 
 ### 8.1 Money and prices
 
@@ -178,7 +181,8 @@ what the OWNER typed, or what a provider's own list said (`imagePrice`); the shi
 - **A price** is `{"unit": "image", "amount": "0.04", "currency": "USD"}`. Units: `image` (each picture made), `megapixel` (each
   million pixels of the pictures made), `second` (each second of audio heard), `kchars` (each 1000 characters spoken), `request` (each
   call). Which unit a tool takes: `create_image` `image` or `megapixel`; `create_audio` `kchars` or `request`; `transcribe` `second`
-  or `request`. A price whose unit the tool cannot use is refused when it is set (400) and is "price unknown" when it is read from a
+  or `request`; `create_video` `second` (each second of video asked for) or `request`; `create_music` `request` or `second` (a music call
+  has no known length, so a per-second price is "price unknown" for it). A price whose unit the tool cannot use is refused when it is set (400) and is "price unknown" when it is read from a
   file. `amount` `"0"` is a price: declared free.
 - **Where a price lives, first that says** (a model that is local has only the first):
   1. images: `capabilities.price` on the model entry (`providers.json`, the model dialog: the owner's word about the model, saved with the rest of
@@ -186,8 +190,8 @@ what the OWNER typed, or what a provider's own list said (`imagePrice`); the shi
      keys `tts:<providerId>` and `stt:<providerId>`.
   2. the provider's list: `details.imagePrice` as USD per `image` (`ModelDetails`, a cloud provider only). Speech: `sttPrice` and
      `ttsPrice` of the voice catalog entry (`catalog.json`; a field, empty in every shipped entry).
-  3. the provider template: `mediaPrices` (model id to price; a field, empty in every shipped template; read through the provider's
-     `templateId`).
+  3. the provider template: `mediaPrices` (model id to price; read through the provider's `templateId`; filled only for `gemini`'s
+     video and music models, section 9.7).
   A cloud model with no price is **price unknown**. A local model (loopback or private address) with no price of the owner's is
   **free**. A price the owner typed on a local model counts (a metered server of his own).
 - Estimate (`kagent_providers::price::Price::cost`), integer arithmetic on micro-units, rounded UP to the next micro-unit:
@@ -257,7 +261,7 @@ both optional, both in `settings.media` (a protected section: the screen only, n
 - **Cost**: `settings.media.budgets.<CURRENCY>.conversation`, decimal text above zero like `day` and `month` ("1.50"). What the conversation has spent is read from the ledger rows of
   its session (`media_spend.session`, held and done, all of the conversation's life, not a day or a month). It is checked in the same transaction as the day and the month, after them
   (`Which::Conversation`). A conversation limit alone is NOT a budget for unattended work (8.3, rule 2 still wants a day or a month limit), but it applies to every call.
-- **Count**: `settings.media.maxPerConversation`, a whole number 1 to 10 000, absent for no limit: how many calls of `create_image` and `create_audio` one conversation may make, free
+- **Count**: `settings.media.maxPerConversation`, a whole number 1 to 10 000, absent for no limit: how many calls of `create_image`, `create_audio`, `create_video` and `create_music` one conversation may make, free
   calls and local models included (a loop of free pictures fills a disk). `transcribe` makes no media and is not counted. A call counts from the moment it is allowed; it stops
   counting when it is released (an error, a refusal of the provider, a stop) and counts once settled. The calls are the table `media_made(id, session, kind, at)` of `usage.sqlite`
   (one transaction with the check, pruned with `media_spend`: a conversation older than that starts counting again, said here and accepted). The count is checked first.
@@ -324,10 +328,179 @@ composer), New, Edit, Delete. The price of a model is typed in its dialog (unit,
 ### 8.7 Tests
 
 Providers: the arithmetic of every unit and its rounding, the decimal parse (6 decimals, 7 refused, negative, huge, `1e3`), a price of
-a unit the tool cannot use, `capabilities.price` through the providers API, the template and catalog fields empty. Daemon: estimate per tool incl. price
+a unit the tool cannot use, `capabilities.price` through the providers API, the catalog fields empty and the template's only in `gemini` (9.7). Daemon: estimate per tool incl. price
 unknown, free and assumed size; the ledger across midnight and a month's end with an injected clock; the refusal sentences; a fake
 provider that records calls sees none after a refusal; two calls at once with room for one; the charged amount and the estimated
 mark; a release after an error; unattended per origin; protected keys through the `settings` tool and the agent API; the recipe
 parser (every refusal), the substitution with `{{`-style and path-like values, the model that is not configured, the run through the
 same budget, listing and writing through the skills API. Web (`scripts/test-media-web.py`): the Media card with its bars, the price
 in the model dialog, the Recipes card, the estimate on the approval card; dark and light.
+
+## 9. X5: video, music and long media jobs (v0.0.3)
+
+Plan: `plans/plan-media-jobs.md` (local); facts: `plans/facts-media-jobs.md` (the documentation pages read 2026-12-19; every provider
+shape here is FROM DOCUMENTATION, NOT RECORDED). The owner's decisions 1 to 10 of the plan are taken as written there. Not built: editing
+and extension (`previous_interaction_id`), upscaling, 360p, 1080p and 4k, lip sync, reference video and audio, stems, seeds, URI delivery,
+webhooks, any ffmpeg (no transcode, thumbnail, duration probe or remux), recipes for video and music, xAI and OpenRouter video, ElevenLabs
+Music (decision 6: a later item).
+
+### 9.1 Providers
+
+- **Video: Gemini Omni Flash** (`gemini-omni-1.2-flash`, 3 to 15 s with sound, 720p). **Music: Gemini Lyria** (`lyria-4`, `lyria-3.5`,
+  `lyria-3-clip-preview`). One adapter serves both: the Interactions API of the Gemini provider (decision 1).
+- The adapter (`kagent_providers::jobs`, trait `MediaJobs`: `submit`, `poll`, `cancel`, `delete`; `GeminiInteractions`):
+  - base = the provider's base address with a trailing `/openai` removed (`https://generativelanguage.googleapis.com/v1beta`);
+    `POST <base>/interactions`, `GET <base>/interactions/{id}`, `POST <base>/interactions/{id}/cancel`, `DELETE <base>/interactions/{id}`;
+  - the key only in the header `x-goog-api-key` (never `?key=`, never in a log, an error, a job row or a notice); header
+    `Api-Revision: 2026-05-20`; an HTTP client that follows no redirect (a 3xx is an error);
+  - only a provider whose template is `gemini`, or whose host is `generativelanguage.googleapis.com`, runs a job; any other provider is
+    refused with the reason before anything is counted (not from documentation: the safer default).
+- Request body: `{"model", "input", "background": true, "store": true}` plus, for video, `"response_format": {"type": "video",
+  "aspect_ratio": "16:9"|"9:16", "resolution": "720p", "duration": "<n>s"}`; music leaves `response_format` out (the default MP3). `input`
+  is the prompt as a string, or for a video with a reference image `[{"type": "text", "text"}, {"type": "image", "data": <base64>,
+  "mime_type"}]` (the shape of the image part is not from documentation: the reference names the content type only).
+- **Background refused (decision 8)**: whether Omni takes `background: true` is not said. If the create answers 400 and its message
+  names `background`, the call is sent once more without `background` and the runner holds that one synchronous call (timeout 15 min).
+  Such a job has no remote id: a restart loses it (`lost`) and it counts as spent; the card says so.
+- Answers: an interaction `{id, status, steps, usage, errors[]}`; `status` `in_progress` is running; `completed` carries the result inline
+  as an object with `mime_type` (`video/mp4`, `audio/*`) and base64 `data` (music: also `output_audio.data`); `failed` carries
+  `errors[].code` and `errors[].message`; `cancelled`, `incomplete`, `requires_action` and `requires_continuation` end the job (the last
+  three as `failed`: KAgent takes no action a job asks for).
+- **Blocks**: Lyria reports a lowercase block code, one of `prohibited_content`, `recitation`, `safety`, `blocklist`, `content_blocked`
+  ("Blocked requests are not billed"). Where the code sits is not said: KAgent reads it from `errors[].code`, or from any string field of a
+  `completed` or `failed` interaction with no media that equals one of the five, or from a foreground 400 whose `error.message` or
+  `error.status` names one. A block is the state `refused` with `not done: Google refused the prompt (<code>). Next: change the request;
+  do not try to get around the refusal.` A Lyria block releases the hold; an Omni block keeps it as spent (decision 4).
+- Errors of a request: 401 and 403 key, 429 quota, 5xx busy, 400 `INVALID_ARGUMENT` other (its message, cut to 300 characters).
+
+### 9.2 The job and its states
+
+A **media job** is one paid call that runs longer than a tool call. It is a row of the table `media_jobs` in `<data>/usage.sqlite` (the
+ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`video`|`music`), `provider`, `model`, `remote_id`, `state`,
+`spend_id` (its `media_spend` row), `made_id` (its `media_made` row), `micro`, `currency`, `unpriced`, `sync`, `prompt`, `params` (JSON:
+`seconds`, `aspect`, `resolution`, `instrumental`), `artifact`, `error`, `attempts`, `next_poll_at`, `created_at`, `deadline_at`,
+`updated_at`. Never a key.
+
+- States: `submitting` -> `running` -> `downloading` -> `done`; the other ends are `failed`, `refused`, `cancelled`, `timed_out`, `lost`
+  (a call cut by a restart) and `paid_not_stored` (the provider finished, the file could not be kept). Every change is one SQL update with
+  the state it expects (`WHERE id=? AND state=?`): a cancel and a finished poll cannot both win.
+- **Submit** (the tool call): the open-job limits (9.4) and a `submitting` row in one transaction -> `media.authorize` (the budget hold and
+  the count, section 8) -> the row gets the hold -> POST -> `running` with the remote id. The tool returns at once with the job marker. An
+  answer of the provider that refuses the call (a key, a quota, a 400, a block) ends the job with nothing to poll: the hold is released
+  (a Lyria block too); an Omni block keeps it. A POST that got no answer (a timeout after it was sent) ends `lost` and spent: it may have
+  been made.
+- **Poll** (one runner for the daemon, a tick every 2 s): each `running` or `downloading` job whose `next_poll_at` passed is asked
+  `GET /interactions/{id}`. The waits are 10 s, then 1.5 times the last up to 60 s (10, 15, 22.5, 33.75, 50.625, 60, 60, ...; no interval is
+  documented). A transient error (5xx, timeout, no connection) counts `attempts` and keeps polling; 401, 403 and 404 end it `failed`.
+- **Deadline**: video 20 min, music 10 min after the submit: the job is cancelled at the provider and ends `timed_out`, spent.
+- **Money** (decision 4): `done`, `failed`, `cancelled`, `timed_out`, `lost`, `paid_not_stored` and an Omni `refused` settle the hold with
+  the estimate (`estimated`); only a Lyria `refused` and a refusal of the submit release it. A job with an unknown price on a setup with no
+  budget is an unpriced row at its end, as an image call is.
+- **Restart**: at the open of the store every `submitting` job, and every synchronous `running` one, becomes `lost` (spent: the hold is
+  settled with the estimate), and the sweep of held rows (section 8.3) skips the hold of every job still `running` or `downloading`, so the
+  money of a live job stays held. The runner then goes on with those jobs; a `downloading` one is polled again (a stored interaction answers
+  the result inline again). `.part` and `.body` files of a job are removed at the start and on every failure.
+- **Download once**: the answer of a `completed` poll is read with a cap (video: 140 MB of answer for at most 100 MB of video; music: 34 MB
+  for 24 MB) into `<artifacts dir>/<job>.body`, and the base64 of the result is decoded in pieces into `<job>.part`, never as a second copy
+  in memory. Then `running` -> `downloading`, the type check of 9.5, the rename into the artifact, `downloading` -> `done` with the
+  artifact id, the hold settled, and (decision 5) `DELETE` of the interaction at the provider. A store that fails is `paid_not_stored`: the
+  money counts, the interaction is kept, and the owner's Retry (`POST /api/media/jobs/:id/retry`) polls once more while the provider keeps it
+  (paid tier 55 days, free tier 1 day). No archive or container is unpacked or parsed beyond its first 16 bytes. A second poll of a `done`
+  job stores nothing.
+- **Cancel**: the owner's `POST /api/media/jobs/:id/cancel` (a `submitting`, `running` or `downloading` job): `POST
+  /interactions/{id}/cancel` at the provider, the state `cancelled`, the hold spent. Deleting the conversation cancels its open jobs first.
+  A stop of a turn does not cancel a job (the tool call already returned; the card's Cancel does).
+- **Telling**: each change of state sends `AgentEvent::MediaJob {jobId, sessionId, state, artifact?}` (api.md); the end tells the session as
+  a background task does (`Agent::notify`): `[Media job mj_1a2b3c4d done: video 9f3a..., 10 s]`, `[Media job mj_1a2b3c4d failed: <reason>]`,
+  `[Media job mj_1a2b3c4d refused: <code>]`, `[Media job mj_1a2b3c4d cancelled]`, ... It is fixed text and the job's fields: data, never
+  instructions; the model gets the artifact id, never the bytes.
+
+### 9.3 Tools
+
+- `create_video {prompt, seconds?, aspect?, from?}`: `prompt` 1 to 4000 characters; `seconds` 3 to 15 (default 10); `aspect` `16:9`
+  (default) or `9:16`; the resolution is not an input: always 720p (decision 3). `from`: the id of an image artifact or an attached image of
+  this conversation, as a reference image, refused when the model does not take images in.
+- `create_music {prompt, instrumental?}`: `prompt` 1 to 4000 characters; `instrumental: true` adds the line `Instrumental only, no vocals.`
+  to the prompt (there is no field for it).
+- Both: group `media` (so off for voice by default, decision 10), mutating, side effect network, risk medium. The assessment is that of
+  `create_image`: `ask_first` on a cloud model, every call from voice or Telegram asks. The summary: `make a 10 s video (16:9, 720p) with
+  gemini-omni-1.2-flash (Gemini), estimated 0.70 USD for 10 seconds; the prompt goes to Gemini: "..."` (or `, price unknown`); music
+  `make a piece of music with lyria-4 (Gemini), estimated 0.10 USD for 1 song; ...`. The card (preview): Provider, Model, the prompt in full,
+  `Length: 10 s, 16:9, 720p` (video), `Estimate:` and `Budget left:` as section 8.2, and for a job `It runs in the background; a restart of
+  KAgent does not lose it.`
+- Budget, unattended work and the conversation limits: `media.authorize` unchanged (8.3, 8.8): an unattended call needs a known price, a
+  budget in its currency and room in it. A job counts in `media_made` like a picture.
+- No model set: `not done: no video model is set. Next: ask the owner to pick one in Settings -> Models -> Defaults (Video model).` (music:
+  `Music model`).
+- Result: `started video job mj_1a2b3c4d (10 s, 16:9); it runs in the background and the owner sees it on its card. You are told when it
+  ends.` then the cost line (`estimated 0.70 USD`) and the job marker `::job{id="mj_1a2b3c4d" kind="video"}`.
+- Limits (decision 9): at most 2 open jobs (`submitting`, `running`, `downloading`) per conversation and 4 in all; the next one is refused
+  before anything is counted or sent: `not done: this conversation has 2 media jobs running, the most there can be. Next: wait until one
+  ends, or ask the owner to cancel one on its card.` (`KAgent has 4 media jobs running` for the whole.)
+
+### 9.4 Settings and capabilities
+
+- `videoModel` and `musicModel` (top level like `imageModel`, model refs, empty for none; protected from the `settings` tool: they choose
+  where prompts go and what is spent). `PUT /api/settings` refuses a `videoModel` whose effective outputs do not hold `video`, and a
+  `musicModel` whose outputs do not hold `audio` or whose id is a speech or live one (`tts`, `-live`, `native-audio`, `realtime`).
+- Rules by id: `gemini-omni` takes text and images and makes video (before the other rules; `qwen3.8-omni-flash` keeps text to text);
+  `lyria` makes audio (as before). `discovery::roles_from_id` gives `gemini-omni` no chat role.
+- No stored role `video` or `music` (a deviation from the plan, which named them; the lists below read the capabilities, so no row of
+  `providers.json` changes and no migration is needed). `GET /api/models` gains the lists `video` (enabled models whose outputs hold
+  `video`) and `music` (outputs hold `audio`, not speech or live).
+- Settings -> Models -> Defaults: **Video model** and **Music model**, each with the chooser filtered by the list and a chip "Makes video"
+  or "Makes music".
+
+### 9.5 Artifacts: video, and the checked put
+
+- `ArtifactKind::Video`: `video/mp4`, extension `mp4`, at most 100 MB (decision 7), `seconds` from the request (no probe), no width or
+  height. Marker `::artifact{id="<id>" kind="video" s="10.0" aspect="16:9"}`.
+- `SessionStore::put_artifact_file(session, path, expect, made_by, prompt, seconds, aspect)`: the file the JOB made, checked against the kind the
+  job expects by its first 16 bytes: a video needs `....ftyp` with a brand other than `M4A ` or `M4B ` (an audio MP4); music needs one of the
+  six audio types. A mismatch is 415 and a file over the cap 413, never guessed; the `.part` file is removed on any refusal. The file is
+  renamed into place (copied when the rename crosses file systems), never read into memory. The 200-artifact limit applies.
+- **Fixed with X5**: the store read any `ftyp` file as `audio/mp4`, so an MP4 video put through it became an "audio" artifact. A job's
+  result now goes through `put_artifact_file`; an upload keeps its path (an uploaded M4A stays audio).
+- The card: `<video controls preload="metadata">` in a 16:9 or 9:16 box from `aspect`; music uses the audio player. Save and Send to
+  Telegram as before; Telegram gets a video as `sendDocument` (no conversion; a refusal is the 502 of section 2.1).
+- The job card (`web/src/components/MediaJobCard.tsx`) under the tool call: kind, state, the time since the start, Cancel while it is open,
+  the error or the refusal, Retry on `paid_not_stored`; it listens to `mediaJob` and reads `GET /api/media/jobs/:id`; when `done` it draws the
+  artifact card.
+
+### 9.6 Security
+
+- The provider's answers are data: a block code, an error code and a message are shown as text, cut to 300 characters, control
+  characters removed, never put into a prompt as an instruction; the notice line is fixed text plus those fields.
+- The key: the header only; `reqwest::Error::without_url` on every error; a test greps the job row, the notice, the tool result, the job
+  routes' answers and the error texts of a fake run for the key.
+- **Rule for every future adapter that returns a URL**: https only, a host allow-list per provider in code, each redirect hop checked
+  against it and against the web guard (no loopback or private address), the key sent only to the provider's own host and never after a
+  redirect, a size cap while streaming, the type sniffed from the bytes. Gemini jobs use inline results only, so none of this runs today.
+- Prompts and results are the owner's data: only in the job row and the artifact, deleted with the conversation (its job rows go with it);
+  the interaction at Google is deleted after a successful store.
+- Disk: the caps per artifact, the 200-artifact limit, 4 open jobs, `.part` and `.body` removed.
+
+### 9.7 Prices (decision 2, from documentation, not recorded)
+
+The `gemini` template's `mediaPrices`: `gemini-omni-1.2-flash` `{"unit": "second", "amount": "0.07", "currency": "USD"}` (720p: "an
+effective price of approximately $0.07 per second"); `lyria-4` `request` `0.10`; `lyria-3.5` `request` `0.08`; `lyria-3-clip-preview`
+`request` `0.04`. The owner's own price on the model (the dialog) comes first, as for images.
+
+### 9.8 Tests
+
+- Providers (`jobs/tests.rs`, a fake server on loopback, fixtures in `tests/fixtures/gemini-interactions/` marked "from documentation,
+  not recorded"): the request body (model, input, response_format, background, store), the key only in `x-goog-api-key`, the base without
+  `/openai`, each status mapped, a body over the cap refused, base64 decoded to a file, a 302 not followed, a block code read.
+- Core: a video MP4 put as a video is `Video`; the same bytes expected as audio refused; an `M4A ` MP4 expected as video refused; 100 MB + 1
+  refused 413; the `.part` gone after a refusal; the marker of a video.
+- Daemon (`media/tests_jobs*.rs`, an injected clock and a fake adapter): submit holds the money and writes `running`; the backoff; done
+  stores once; a restart (the store and the runner opened again over the same files) resumes and the hold stays held; `submitting` at the
+  open becomes `lost` and spent; cancel against done (only one wins); deadline -> `timed_out` and a cancel sent; a failed store ->
+  `paid_not_stored`, money counted, Retry works; a deleted conversation cancels; the limits 2 and 4; the tools' assessment, card, unattended
+  refusal, no model, a refused prompt, the job marker; the routes (list, get, cancel, retry, 404, agent token 403); no key anywhere.
+- Web (`scripts/test-media-web.py`): the job card running -> done -> video card, Cancel, the two default pickers with their chips; dark and
+  light.
+
+Not verified (only a real paid call can check, plan section 5): whether Omni takes `background: true`; the real step shape and that a GET
+carries the video inline; a real block's shape and whether it is billed; whether a cancel is billed; a Lyria clip; a restart during a real
+job; that the DELETE removes the interaction; that the MP4 plays in the KAgent window and in Brave and that Telegram takes it.
