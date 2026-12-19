@@ -357,3 +357,15 @@ async fn the_microphone_is_not_offered_to_a_telegram_turn() {
     assert_eq!(values, json!(["state", "voice_stop"]));
     assert_eq!(description, "the page: state; voice_stop");
 }
+
+/// Security review 3 (S3): text typed into a terminal without Enter is not forgotten when the turn ends; the next Enter still runs it.
+#[tokio::test]
+async fn typed_pieces_outlive_the_turn() {
+    let (r, _t) = rig_conduct(vec![say("ok")], 20).await;
+    kagent_core::tools::typed::resolve("conduct-loop-tab", "conduct-loop-tab-id");
+    let key = kagent_core::tools::typed::key("terminal", "conduct-loop-tab");
+    kagent_core::tools::typed::sent(&key, "apt ins", false);
+    assert_eq!(run(&r, "hello").await, TurnStatus::Completed);
+    assert_eq!(kagent_core::tools::typed::waiting(&key), "apt ins", "kept until Enter or a key that clears the line");
+}
+

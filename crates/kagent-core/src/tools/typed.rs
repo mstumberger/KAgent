@@ -1,8 +1,12 @@
-//! Text typed in pieces (tools.md section 5; security review 2 of #309, security work): `terminal` send and the `input` tool's `type`
-//! with no Enter leave text on the line, and a later Enter runs all of it. The text sent without Enter is kept per target and the
-//! joined text is checked when Enter is sent, the same check as the shell's (`shell_ask`). Bounded: the newest `MAX_CHARS` are kept;
-//! cleared on Enter, on a key that clears the line and at the end of the session's turn. Not caught: a command typed one key at a
-//! time through `key` actions (each key is a key name, not text).
+//! Text typed in pieces (tools.md section 5; security reviews 2 and 3 of #309, security work): `terminal` send and the `input` tool's
+//! `type` with no Enter leave text on the line, and a later Enter runs all of it. The text sent without Enter is kept per resolved
+//! target, and the joined text is checked when Enter is sent, with the same checks as the shell's (`shell_ask`) and the destructive
+//! check. A target is resolved when the terminal tab its words name was found (`resolve`, from `prime`); a target that is not (a
+//! window of `input`, a tab not found) cannot be told apart from the others, so its Enter joins all the waiting text, and an Enter on a
+//! resolved tab joins that tab's text and the unresolved text. The assessment of a call does not know its conversation, so the text
+//! is not kept per conversation: any conversation's pieces are joined (more cards, never fewer). Kept across turns until Enter or a key
+//! that clears the line; bounded (`MAX_CHARS` per target, `MAX_TARGETS` targets, the oldest dropped). Not caught: a command typed one
+//! key at a time through `key` actions (each key is a key name, not text).
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -11,66 +15,110 @@ use serde_json::Value;
 
 /// At most this much text waits per target.
 pub const MAX_CHARS: usize = 4096;
+/// At most this many targets wait (the oldest is dropped).
+const MAX_TARGETS: usize = 64;
 
+/// What waits: the targets in the order they were first typed into, each with its text. A key is `id:<id>` for a resolved target,
+/// `?<tool>:<words>` for one that is not.
+#[derive(Default)]
 struct Waiting {
-    session: String,
-    text: String,
+    targets: Vec<(String, String)>,
+    /// The tab each terminal target's words were last resolved to (`prime`).
+    resolved: HashMap<String, String>,
 }
 
-static WAITING: LazyLock<Mutex<HashMap<String, Waiting>>> = LazyLock::new(Default::default);
+static WAITING: LazyLock<Mutex<Waiting>> = LazyLock::new(Default::default);
 
 /// Characters that clear what is typed on the line: ctrl+c, ctrl+d, ctrl+u, escape.
 fn clears_line(text: &str) -> bool {
     text.contains(['\u{3}', '\u{4}', '\u{15}', '\u{1b}'])
 }
 
-/// The text waiting on `target`'s line.
-pub fn waiting(target: &str) -> String {
-    WAITING.lock().unwrap().get(target).map(|w| w.text.clone()).unwrap_or_default()
+/// The words `words` of a terminal call were resolved to the tab `id`.
+pub fn resolve(words: &str, id: &str) {
+    let mut w = WAITING.lock().unwrap();
+    if w.resolved.len() > 256 {
+        w.resolved.clear();
+    }
+    w.resolved.insert(words.to_string(), id.to_string());
 }
 
-/// What runs when `text` is sent to `target`: with Enter (or a newline in it) the waiting text and `text` together, else `text` alone.
-pub fn runs(target: &str, text: &str, enter: bool) -> String {
-    if enter || text.contains(['\n', '\r']) {
-        format!("{}{text}", waiting(target))
-    } else {
-        text.to_string()
+/// The key of a target: `tool` (`terminal`, `input`) and the words the call used.
+pub fn key(tool: &str, words: &str) -> String {
+    match (tool == "terminal").then(|| WAITING.lock().unwrap().resolved.get(words).cloned()).flatten() {
+        Some(id) => format!("id:{id}"),
+        None => format!("?{tool}:{words}"),
     }
 }
 
-/// `text` was sent to `target` by `session`, with or without Enter.
-pub fn sent(session: &str, target: &str, text: &str, enter: bool) {
-    let mut all = WAITING.lock().unwrap();
-    if clears_line(text) || enter {
-        all.remove(target);
-        return;
+/// The keys an Enter on `key` runs: the target's own and every unresolved one, or every one when `key` is not resolved.
+fn joins(key: &str, other: &str) -> bool {
+    other == key || other.starts_with('?') || key.starts_with('?')
+}
+
+/// The text waiting on exactly `key`.
+pub fn waiting(key: &str) -> String {
+    WAITING.lock().unwrap().targets.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()).unwrap_or_default()
+}
+
+/// What may run when `text` is sent to `key`: with Enter (or a newline in it) each waiting target an Enter there joins as a line of its
+/// own, `text` after `key`'s own, else `text` alone.
+pub fn runs(key: &str, text: &str, enter: bool) -> String {
+    if !(enter || text.contains(['\n', '\r'])) {
+        return text.to_string();
     }
+    let w = WAITING.lock().unwrap();
+    let mut lines: Vec<String> = w.targets.iter().filter(|(k, _)| joins(key, k)).map(|(k, t)| if k == key { format!("{t}{text}") } else { t.clone() }).collect();
+    if !w.targets.iter().any(|(k, _)| k == key) {
+        lines.push(text.to_string());
+    }
+    lines.join("\n")
+}
+
+/// The same pieces run together with no line between them: an unresolved target may be the same line as another (two names of one
+/// window), so both readings are checked.
+fn run_together(key: &str, text: &str, enter: bool) -> String {
+    runs(key, text, enter).replace('\n', "")
+}
+
+/// `text` was sent to `key`, with or without Enter.
+pub fn sent(key: &str, text: &str, enter: bool) {
+    let mut w = WAITING.lock().unwrap();
+    let targets = &mut w.targets;
     let tail = text.rsplit(['\n', '\r']).next().unwrap_or("");
-    let ran = tail.len() != text.len();
-    let w = all.entry(target.to_string()).or_insert_with(|| Waiting { session: session.to_string(), text: String::new() });
-    if ran {
-        w.text.clear();
+    if clears_line(text) || enter || tail.len() != text.len() {
+        // The line ran or was cleared: what an Enter there would have run is gone.
+        targets.retain(|(k, _)| !joins(key, k));
     }
-    w.text.push_str(tail);
-    w.session = session.to_string();
-    let n = w.text.chars().count();
-    if n > MAX_CHARS {
-        w.text = w.text.chars().skip(n - MAX_CHARS).collect();
-    }
-    if w.text.is_empty() {
-        all.remove(target);
+    if !(clears_line(text) || enter) && !tail.is_empty() {
+        let i = match targets.iter().position(|(k, _)| k == key) {
+            Some(i) => i,
+            None => {
+                if targets.len() >= MAX_TARGETS {
+                    targets.remove(0);
+                }
+                targets.push((key.to_string(), String::new()));
+                targets.len() - 1
+            }
+        };
+        let t = &mut targets[i].1;
+        t.push_str(tail);
+        let n = t.chars().count();
+        if n > MAX_CHARS {
+            *t = t.chars().skip(n - MAX_CHARS).collect();
+        }
     }
 }
 
-/// The turn of `session` ended: what it left waiting is forgotten.
-pub fn forget_session(session: &str) {
-    WAITING.lock().unwrap().retain(|_, w| w.session != session);
-}
-
-/// Mark `a` as asking every time when what `text` runs on `target` installs software or searches the whole disk.
-pub fn check(a: &mut crate::tool::CallAssessment, target: &str, text: &str, enter: bool) {
-    if let Some(why) = super::shell_ask::asks_every_time(&runs(target, text, enter), None, None) {
+/// Mark `a` as asking every time when what `text` runs on `key` installs software, searches the whole disk or feeds a shell text that
+/// cannot be read first, and as destructive when that text looks destructive (security review 3).
+pub fn check(a: &mut crate::tool::CallAssessment, key: &str, text: &str, enter: bool) {
+    let readings = [runs(key, text, enter), run_together(key, text, enter)];
+    if let Some(why) = readings.iter().find_map(|line| super::shell_ask::asks_every_time(line, None, None)) {
         super::shell_ask::ask_every_time(a, why);
+    }
+    if readings.iter().any(|line| crate::safety::looks_destructive(line)) {
+        *a = a.clone().destructive();
     }
 }
 
@@ -78,9 +126,9 @@ fn s<'a>(input: &'a Value, k: &str) -> &'a str {
     input.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
-/// The target of an `input` call: its window, or the focused one.
-fn input_target(input: &Value) -> String {
-    format!("input:{}", s(input, "window").trim())
+/// The key of an `input` call: its window, or the focused one; never resolved.
+fn input_key(input: &Value) -> String {
+    key("input", s(input, "window").trim())
 }
 
 /// Keys that press Enter, and keys that clear the line.
@@ -92,24 +140,23 @@ fn key_names(input: &Value) -> (bool, bool) {
     (enter, clear)
 }
 
-/// The `input` tool's check: `type` is checked as typed text (security review 2 of #309, the same as `terminal`), a key that
-/// presses Enter runs what waits on the line.
+/// The `input` tool's check: `type` is checked as typed text (the same as `terminal`), a key that presses Enter runs what waits.
 pub fn check_input(a: &mut crate::tool::CallAssessment, input: &Value) {
     match s(input, "action") {
-        "type" => check(a, &input_target(input), s(input, "text"), false),
-        "key" if key_names(input).0 => check(a, &input_target(input), "", true),
+        "type" => check(a, &input_key(input), s(input, "text"), false),
+        "key" if key_names(input).0 => check(a, &input_key(input), "", true),
         _ => {}
     }
 }
 
-/// An `input` call of `session` is made: the text it leaves on the line, or the line it runs or clears.
-pub fn input_sent(session: &str, input: &Value) {
+/// An `input` call is made: the text it leaves on the line, or the line it runs or clears.
+pub fn input_sent(input: &Value) {
     match s(input, "action") {
-        "type" => sent(session, &input_target(input), s(input, "text"), false),
+        "type" => sent(&input_key(input), s(input, "text"), false),
         "key" => {
             let (enter, clear) = key_names(input);
             if enter || clear {
-                sent(session, &input_target(input), "", true);
+                sent(&input_key(input), "", true);
             }
         }
         _ => {}
@@ -117,53 +164,5 @@ pub fn input_sent(session: &str, input: &Value) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn blank() -> crate::tool::CallAssessment {
-        let c = crate::tool::ToolContract::read_only("t", "t", serde_json::json!({}));
-        crate::tool::CallAssessment::from_contract(&c, "t".into(), "t".into())
-    }
-
-    #[test]
-    fn pieces_typed_without_enter_are_checked_together_when_enter_is_sent() {
-        let t = "terminal:typed-test-1";
-        sent("s", t, "apt ins", false);
-        sent("s", t, "tall carla", false);
-        assert_eq!(runs(t, "", true), "apt install carla");
-        assert_eq!(runs(t, " -y", false), " -y", "without Enter only the text itself");
-        let mut a = blank();
-        check(&mut a, t, "", true);
-        assert!(a.full_asks && a.ask_reason.as_deref().unwrap_or("").contains("carla"), "{a:?}");
-        sent("s", t, "", true);
-        assert_eq!(waiting(t), "", "Enter clears it");
-        sent("s", t, "apt install x", false);
-        sent("s", t, "\u{3}", false);
-        assert_eq!(waiting(t), "", "ctrl+c clears the line");
-        sent("s", t, "echo a\napt inst", false);
-        assert_eq!(waiting(t), "apt inst", "what a newline ran is gone");
-        sent("s", t, &"x".repeat(MAX_CHARS + 10), false);
-        assert_eq!(waiting(t).chars().count(), MAX_CHARS, "bounded");
-        forget_session("s");
-        assert_eq!(waiting(t), "", "the turn ended");
-    }
-
-    #[test]
-    fn the_input_tools_typing_and_its_enter_key_are_checked() {
-        let typed = serde_json::json!({"action": "type", "window": "typed-test-2", "text": "pip install --user x"});
-        let mut a = blank();
-        check_input(&mut a, &typed);
-        assert!(a.full_asks, "{a:?}");
-        let piece = serde_json::json!({"action": "type", "window": "typed-test-3", "text": "flatpak install flathub org.x"});
-        input_sent("s3", &serde_json::json!({"action": "type", "window": "typed-test-3", "text": "cd /tmp"}));
-        input_sent("s3", &serde_json::json!({"action": "key", "window": "typed-test-3", "keys": "ctrl+u"}));
-        let mut b = blank();
-        check_input(&mut b, &piece);
-        assert!(b.full_asks, "typing it is checked: {b:?}");
-        input_sent("s3", &serde_json::json!({"action": "type", "window": "typed-test-3", "text": "snap install y"}));
-        let mut c = blank();
-        check_input(&mut c, &serde_json::json!({"action": "key", "window": "typed-test-3", "keys": "Return"}));
-        assert!(c.full_asks, "Enter runs what waits: {c:?}");
-        forget_session("s3");
-    }
-}
+#[path = "typed_tests.rs"]
+mod tests;

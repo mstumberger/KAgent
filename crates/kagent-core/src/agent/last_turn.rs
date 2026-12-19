@@ -46,8 +46,6 @@ impl Agent {
 
     /// Written at the end of a turn, before `turnFinished` goes out.
     pub(super) async fn turn_ended(&self, session_id: &str, turn_id: &str, state: &SessionState, status: TurnStatus, error: Option<&str>) {
-        // Text a terminal or window was left with by this turn is not joined with a later turn's (tools.md section 5).
-        crate::tools::typed::forget_session(session_id);
         let status = match status {
             TurnStatus::Completed => LastStatus::Completed,
             TurnStatus::Failed => LastStatus::Failed,

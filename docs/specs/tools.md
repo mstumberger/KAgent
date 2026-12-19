@@ -381,9 +381,14 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   run` run a program, they install nothing), but `pipx run` asks: it downloads the package and runs it. Still asking, on purpose:
   `cargo install --path .`, `go install ./...`, `pip install --user`, and a plain `pip install x` outside a project environment. The typed `package` tool is unchanged (it asks through the
   root helper). Text typed into a terminal (`terminal` send) is checked the same way and is `full_asks` too: typing it is running
-  it. The `input` tool's `type` action is checked the same way. Text sent to the same terminal or window in pieces without Enter is
-  kept per target (at most 4096 characters, the newest kept) and the joined text is checked when Enter is sent; the piece buffer is
-  cleared on Enter, on a key that clears the line (`ctrl+c`, `ctrl+u`, `ctrl+d`, `escape`) and at the end of the turn. Not caught:
+  it. The `input` tool's `type` action is checked the same way. Text sent in pieces without Enter is kept per RESOLVED target (the
+  terminal tab the words were found to name, whatever words the call used; at most 4096 characters per target and 64 targets, the
+  newest kept) and the joined text is checked when Enter is sent, by the install, whole-disk and unread-input checks and by the
+  destructive check. A target that cannot be resolved to one tab (every window of `input`, a tab not found) cannot be told apart, so
+  its Enter joins all the waiting text, and an Enter on a resolved tab joins that tab's text and the unresolved text (security review
+  3). Both readings are checked: each target's text as a line of its own, and all of it run together (two names of one window are
+  one line). The check of a call does not know its conversation, so the pieces of every conversation are joined (more cards, never fewer).
+  The pieces are kept across turns, until Enter or a key that clears the line (`ctrl+c`, `ctrl+u`, `ctrl+d`, `escape`). Not caught:
   a command typed one key at a time through `key` actions. Such a card is never forwarded to Telegram nor asked there (`bots.md` section 4): it is answered on the desktop or by voice.
   Text a shell reads from its input is read too (security review 2): a program of `SHELLS` with no `-c` and no script file
   argument (`bash`, `bash -s`, `bash -`) runs its literal here-document (`bash <<'EOF'`, or `<<EOF` with no `$` or backtick in the

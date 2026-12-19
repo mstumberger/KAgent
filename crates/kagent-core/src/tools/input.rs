@@ -194,7 +194,7 @@ impl Tool for Input {
         if s(input, "action") == "type" && crate::safety::looks_destructive(s(input, "text")) { a.destructive() } else { a }
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
-        super::typed::input_sent(&ctx.session_id, &input);
+        super::typed::input_sent(&input);
         run(self.desk.as_ref(), &input, &ctx).await
     }
 }
