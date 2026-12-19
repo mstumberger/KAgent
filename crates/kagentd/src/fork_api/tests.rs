@@ -100,7 +100,7 @@ async fn a_fork_keeps_folder_and_model_so_the_project_rule_holds_and_leaves_the_
     assert!(!out.pinned, "pinned is off");
     assert!(!out.planning && out.todo.is_empty() && out.approved_plan.is_none(), "plan and todo start empty");
     // "Allow for this conversation" is kept by the engine under the id of the conversation: the fork's id has none.
-    let call = kagent_core::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: false, privileged: false, concurrency_safe: false, risk: Risk::Medium, summary: String::new(), rule_key: "shell ls".into(), destructive: false, ask_first: false, research: false, remote_asks: false, ask_reason: None, root_action: false, unsayable: false, kagent_says: false, guard_action: false, full_asks: false, owner_only: false, timeout_ms: None };
+    let call = kagent_core::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: false, privileged: false, concurrency_safe: false, risk: Risk::Medium, summary: String::new(), rule_key: "shell ls".into(), destructive: false, ask_first: false, research: false, remote_asks: false, ask_reason: None, root_action: false, unsayable: false, kagent_says: false, guard_action: false, full_asks: false, owner_only: false, attended_only: false, timeout_ms: None };
     r.agent.permissions().set_planning(&r.id, false);
     r.agent.permissions().add_session_rule(&r.id, kagent_core::permission::AllowRule { tool: "shell".into(), prefix: "shell ls".into() });
     assert!(matches!(r.agent.permissions().evaluate(&r.id, "shell", &call), kagent_core::permission::Decision::Allow { .. }), "the original has the allowance");

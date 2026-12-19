@@ -39,19 +39,30 @@ impl Agent {
 
     /// Why a root action may not even be asked here: Telegram, an outside agent, read-only mode, or a session nobody
     /// watches (a task, a workflow, a subagent). `None` for every other call.
-    /// The same places for a call that is `owner_only` (home-assistant.md section 6.2), with its own sentence.
+    /// The same places for a call that is `owner_only` (home-assistant.md section 6.2), with its own sentence, and for one that is
+    /// `attended_only` (section 6.5), except Telegram, where the owner writes.
     pub(crate) async fn root_refusal(&self, session_id: &str, call: &ToolCall, a: &CallAssessment, origin: Origin) -> Option<String> {
-        if !a.root_action && !a.owner_only {
+        if !a.root_action && !a.owner_only && !a.attended_only {
             return None;
         }
-        let sentence = |place: &str| if a.root_action { crate::permission::root::unattended(place) } else { crate::permission::root::owner_only(place, a.ask_reason.as_deref()) };
+        let sentence = |place: &str| {
+            if a.root_action {
+                crate::permission::root::unattended(place)
+            } else if a.owner_only {
+                crate::permission::root::owner_only(place, a.ask_reason.as_deref())
+            } else {
+                crate::permission::root::attended_only(place, a.ask_reason.as_deref())
+            }
+        };
+        // Telegram is the owner writing: only a root or an owner-only call is refused there (an `attended_only` one is asked as usual).
+        let strict = a.root_action || a.owner_only;
         if a.root_action {
             if let RootConfirm::Refused(why) = root_confirmation(self.permissions.mode(), origin) {
                 return Some(why);
             }
         }
         match origin {
-            Origin::Telegram => return Some(sentence("Telegram")),
+            Origin::Telegram if strict => return Some(sentence("Telegram")),
             Origin::Agent => return Some(sentence("an outside agent")),
             _ => {}
         }
@@ -62,7 +73,7 @@ impl Agent {
             return Some(sentence("a subagent"));
         }
         // A call of an unattended turn whatever its session says (`unattended_now`): only for these calls, the root path is as it was.
-        if a.owner_only && !a.root_action {
+        if !a.root_action {
             match crate::model::current_source() {
                 crate::model::CallSource::Subagent => return Some(sentence("a subagent")),
                 crate::model::CallSource::Task => return Some(sentence("a task or schedule")),
@@ -70,7 +81,7 @@ impl Agent {
             }
         }
         let place = self.store().meta(session_id).await.ok().and_then(|m| crate::permission::root::unattended_session(m.origin));
-        place.map(sentence)
+        place.filter(|p| strict || *p != "Telegram").map(sentence)
     }
 
     /// Refused before any card or spoken question: a root action from an unattended place, or what the tool refuses

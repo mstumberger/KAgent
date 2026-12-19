@@ -78,15 +78,16 @@ async fn nothing_sensitive_runs_where_nobody_is_there() {
         let (a, s) = (w.agent.clone(), w.session.clone());
         let (msg, status) = CALL_SOURCE.scope(source, async move { a.execute_call(&s, "turn", &act("t1", &["cover.garage"], "open"), &CancellationToken::new(), PrivilegeMethod::None).await }).await;
         assert!(status == ToolCallStatus::Denied && refused(&msg.content) && msg.content.contains(place), "{source:?}: {}", msg.content);
-        // An ordinary action of the same unattended turn still runs (the mode decides).
+        // An ordinary action of the same unattended turn is refused too, while the owner has not listed the device (security review,
+        // finding 3; marks_tests.rs has the list).
         let (a, s) = (w.agent.clone(), w.session.clone());
         let (msg, status) = CALL_SOURCE.scope(source, async move { a.execute_call(&s, "turn", &act("t2", &["light.kitchen"], "toggle"), &CancellationToken::new(), PrivilegeMethod::None).await }).await;
-        assert_eq!(status, ToolCallStatus::Ok, "{}", msg.content);
+        assert!(status == ToolCallStatus::Denied && msg.content.contains("unless the owner allowed it"), "{}", msg.content);
     }
     // Telegram: a turn of the owner's message there.
     let (cards, results) = w.turn(Via::Telegram, vec![act("g1", &["alarm_control_panel.home"], "disarm")], Answer::Click(true)).await;
     assert!(cards.is_empty() && results.last().is_some_and(|r| refused(r) && r.contains("Telegram")), "{results:?}");
-    assert!(w.posts().iter().all(|p| p.starts_with("light/")), "no lock, alarm or garage call: {:?}", w.posts());
+    assert!(w.posts().is_empty(), "nothing ran from there: {:?}", w.posts());
 }
 
 #[tokio::test]

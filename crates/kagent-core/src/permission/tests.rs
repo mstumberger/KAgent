@@ -23,6 +23,7 @@ fn call(read_only: bool, needs_approval: bool, privileged: bool) -> CallAssessme
         guard_action: false,
         full_asks: false,
         owner_only: false,
+        attended_only: false,
         timeout_ms: None,
     }
 }

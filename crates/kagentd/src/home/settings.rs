@@ -8,6 +8,8 @@ use crate::sections::SectionError;
 use crate::settings::Settings;
 
 pub const KEY: &str = "home";
+/// The most entity ids `sensitive` and `unattended` each hold.
+pub const LIST_MAX: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -17,11 +19,15 @@ pub struct HomeSection {
     pub url: String,
     /// At most this many entities in one action (1 to 100).
     pub max_entities: u32,
+    /// Entities the owner marks sensitive (a switch that drives a garage relay): treated like a lock (section 6.4).
+    pub sensitive: Vec<String>,
+    /// Entities an ordinary action may change from a place nobody watches (a task, a workflow, a subagent; section 6.5). Default none.
+    pub unattended: Vec<String>,
 }
 
 impl Default for HomeSection {
     fn default() -> Self {
-        Self { enabled: false, url: String::new(), max_entities: 20 }
+        Self { enabled: false, url: String::new(), max_entities: 20, sensitive: Vec::new(), unattended: Vec::new() }
     }
 }
 
@@ -30,6 +36,19 @@ impl HomeSection {
         let bad = |message: String| SectionError::Invalid { key: KEY.into(), message };
         if !(1..=100).contains(&self.max_entities) {
             return Err(bad(format!("maxEntities must be between 1 and 100, not {}", self.max_entities)));
+        }
+        for (key, list) in [("sensitive", &self.sensitive), ("unattended", &self.unattended)] {
+            if list.len() > LIST_MAX {
+                return Err(bad(format!("{key} holds at most {LIST_MAX} entity ids")));
+            }
+            if let Some(id) = list.iter().find(|id| !super::client::entity_ok(id)) {
+                return Err(bad(format!("{key}: '{}' is not an entity id (domain.object_id, lowercase)", crate::net::guard::clean::line(id, 80))));
+            }
+        }
+        // A sensitive domain never runs unattended; a cover may be listed (blinds at sunset), and is still refused while its class is not
+        // a harmless one (the class is read at the call).
+        if let Some(id) = self.unattended.iter().find(|id| self.sensitive.contains(id) || super::table::sensitive(id, Some(super::table::HARMLESS_COVERS[0]))) {
+            return Err(bad(format!("unattended: {id} asks every time, so it never runs unattended")));
         }
         if !self.url.is_empty() {
             check_url(&self.url).map_err(|e| bad(format!("url: {e}")))?;
@@ -108,7 +127,7 @@ mod tests {
     #[test]
     fn off_by_default_with_a_cap_and_typos_fail_loudly() {
         let mut s = Settings::defaults();
-        assert_eq!(s.home_config(), HomeSection { enabled: false, url: String::new(), max_entities: 20 });
+        assert_eq!(s.home_config(), HomeSection { enabled: false, url: String::new(), max_entities: 20, sensitive: vec![], unattended: vec![] });
         let err = s.patch(serde_json::json!({"home": {"enabled": true}})).unwrap_err().to_string();
         assert!(err.contains("set the address before switching it on"), "{err}");
         s.patch(serde_json::json!({"home": {"url": "http://homeassistant.local:8123", "enabled": true}})).unwrap();

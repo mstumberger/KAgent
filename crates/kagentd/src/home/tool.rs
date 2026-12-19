@@ -105,7 +105,8 @@ impl HomeTool {
 
     /// Whether the plan is sensitive as the card was asked about it.
     fn plan_sensitive(&self, plan: &Plan) -> bool {
-        plan.targets.iter().any(|(id, _)| table::sensitive(id, self.class_of(id).as_deref()))
+        let marked = self.home.config().sensitive;
+        plan.targets.iter().any(|(id, _)| is_sensitive(id, self.class_of(id).as_deref(), &marked))
     }
 
     async fn list(&self, input: &Value) -> Result<String, HaError> {
@@ -167,12 +168,13 @@ impl HomeTool {
         };
         // Every target is read first: an unknown one, or one that became sensitive since the card, ends the call before any change.
         let asked_sensitive = self.plan_sensitive(plan);
+        let marked = self.home.config().sensitive;
         let mut before = Vec::new();
         for (id, _) in &plan.targets {
             match c.state(id).await {
                 Ok(Some(s)) => {
                     let class = class_of(&s);
-                    if table::sensitive(id, Some(&class)) && !asked_sensitive {
+                    if is_sensitive(id, Some(&class), &marked) && !asked_sensitive {
                         return ToolOutput::error(format!("not executed: {id} is now a {class} cover, which asks every time: call again so the owner is asked"));
                     }
                     self.remember_state(&s);
@@ -239,6 +241,14 @@ impl HomeTool {
     }
 }
 
+/// Sensitive by the table (section 6.2) or because the owner marked it (`home.sensitive`, section 6.4).
+fn is_sensitive(id: &str, class: Option<&str>, marked: &[String]) -> bool {
+    table::sensitive(id, class) || marked.iter().any(|m| m == id)
+}
+
+/// Why an ordinary action is not done from a place nobody watches (section 6.5).
+pub const UNATTENDED_REASON: &str = "an ordinary device is changed from there only when the owner lists it under \"A task may switch these\" in Settings -> Home Assistant";
+
 /// The device class of a state, cleaned; empty when it has none.
 fn class_of(state: &Value) -> String {
     state["attributes"]["device_class"].as_str().map(|c| crate::net::guard::clean::line(c, 40)).unwrap_or_default()
@@ -279,6 +289,11 @@ impl Tool for HomeTool {
                 if ids.len() > 1 {
                     a.always_ask = true;
                 }
+                let listed = self.home.config().unattended;
+                if !plan.targets.iter().all(|(id, _)| listed.iter().any(|l| l == id)) {
+                    a.attended_only = true;
+                    a.ask_reason = Some(UNATTENDED_REASON.into());
+                }
                 if self.plan_sensitive(&plan) {
                     a.always_ask = true;
                     a.full_asks = true;
@@ -291,7 +306,9 @@ impl Tool for HomeTool {
                 // Refused before any card (`precheck`); a call that names a sensitive domain still counts as one where nobody is there.
                 a.summary = format!("Home Assistant: an action that is refused ({})", crate::net::guard::clean::line(&why, 120));
                 a.rule_key = format!("{NAME} refused");
-                let named = input.get("entity_ids").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).any(|id| table::sensitive(id, None))).unwrap_or(false);
+                let marked = self.home.config().sensitive;
+                let named = input.get("entity_ids").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).any(|id| is_sensitive(id, None, &marked))).unwrap_or(false);
+                a.attended_only = true;
                 if named {
                     a.always_ask = true;
                     a.full_asks = true;

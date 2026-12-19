@@ -26,6 +26,8 @@ interface TestResult {
 }
 
 const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** One entity id per line (commas and spaces also split), empty lines dropped. */
+const ids = (text: string) => text.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
 
 export default function HomeAssistant({ title, description }: SectionProps) {
   const cfg = useStore().state?.settings?.home ?? {};
@@ -36,6 +38,8 @@ export default function HomeAssistant({ title, description }: SectionProps) {
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [url, setUrl, urlDirty] = useDraft<string>(cfg.url ?? "");
   const [max, setMax, maxDirty] = useDraft<number>(cfg.maxEntities ?? 20);
+  const [marked, setMarked, markedDirty] = useDraft<string>((cfg.sensitive ?? []).join("\n"));
+  const [unattended, setUnattended, unattendedDirty] = useDraft<string>((cfg.unattended ?? []).join("\n"));
   const load = () => {
     api.get<HomeView>("/api/home-assistant").then(setView, () => setView(null));
   };
@@ -116,11 +120,25 @@ export default function HomeAssistant({ title, description }: SectionProps) {
           <Toggle title="Use Home Assistant" checked={on} disabled={!cfg.url} onChange={(enabled) => run(save("home", { enabled }))} />
         </Row>
         <ul className="hint" data-testid="home-boundary">
-          <li>Every action asks like any change, and says which device by its name and id.</li>
-          <li>Locks, the alarm, garage doors, doors, gates, valves, sirens, scenes and scripts ask every time, in every mode, and never run from a schedule, a workflow, a subagent or Telegram.</li>
+          <li>Every action asks like any change, and says which device by its kind, id and name.</li>
+          <li>Locks, the alarm, valves, sirens, scenes, scripts and every cover that is not a blind, curtain, shade, shutter, awning or damper ask every time, in every mode, and never run from a schedule, a workflow, a subagent or Telegram.</li>
+          <li>A switch or a button can drive a garage door too: KAgent cannot tell. Mark such devices below.</li>
           <li>No lock or alarm code is ever stored or sent: a device that needs one is done in Home Assistant itself.</li>
           <li>After every action KAgent reads the device again and tells you what it really is.</li>
         </ul>
+      </GroupCard>
+      <GroupCard title="Devices that need care" description="Entity ids from Home Assistant, one per line, like switch.garage_relay.">
+        <Field label="Ask every time for these too" hint="A switch or button that opens a garage, a gate or a door looks ordinary to KAgent. Listed here it is treated like a lock: asked every time, never remembered, never run unattended.">
+          <textarea aria-label="Ask every time for these too" data-testid="home-sensitive" rows={3} spellCheck={false} value={marked} onChange={(e) => setMarked(e.target.value)} />
+        </Field>
+        <Field label="A task may switch these" hint="Nothing in your home changes from a schedule, a workflow, a subagent or another agent, except the devices listed here. Locks, alarms and the devices above can never be listed.">
+          <textarea aria-label="A task may switch these" data-testid="home-unattended" rows={3} spellCheck={false} value={unattended} onChange={(e) => setUnattended(e.target.value)} />
+        </Field>
+        <div className="row">
+          <button className="primary" data-testid="home-save-lists" disabled={(!markedDirty && !unattendedDirty) || busy} onClick={() => run(save("home", { sensitive: ids(marked), unattended: ids(unattended) }))}>
+            Save lists
+          </button>
+        </div>
       </GroupCard>
     </SectionPage>
   );

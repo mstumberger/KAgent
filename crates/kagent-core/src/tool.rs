@@ -170,6 +170,10 @@ pub struct CallAssessment {
     /// outside agent, a task, a workflow and a subagent before any card, the places a root action is refused from.
     #[serde(default)]
     pub owner_only: bool,
+    /// Never runs from a place nobody watches (a task, a workflow, a subagent, an outside agent), but runs where the owner writes,
+    /// Telegram included, by the normal rules (home-assistant.md section 6.5: an ordinary device the owner did not list for that).
+    #[serde(default)]
+    pub attended_only: bool,
     /// This call's own time limit, when it needs more than the tool's (an upgrade: 31 minutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
@@ -197,6 +201,7 @@ impl CallAssessment {
             guard_action: false,
             full_asks: false,
             owner_only: false,
+            attended_only: false,
             timeout_ms: None,
         }
     }

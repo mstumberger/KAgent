@@ -198,7 +198,7 @@ impl Agent {
         // A subagent's summary carries the name of its job (its approval card).
         let assessment = self.named(session_id, tool.assess(&call.input));
         // What the lookup found can make the call one only the owner, present, may confirm (a garage door): asked again with it.
-        if assessment.owner_only {
+        if assessment.owner_only || assessment.attended_only {
             if let Some(why) = self.root_refusal(session_id, &call, &assessment, origin).await {
                 return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, assessment.summary, origin);
             }

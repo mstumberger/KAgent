@@ -25,6 +25,7 @@ fn shell(read_only: bool) -> CallAssessment {
         guard_action: false,
         full_asks: false,
         owner_only: false,
+        attended_only: false,
         timeout_ms: None,
     }
 }

@@ -61,7 +61,7 @@ lib.ROUTES.append(route)
 
 
 async def type_into(page, sel, value):
-    await page.js("(() => { const i = document.querySelector('" + sel + "'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, " + json.dumps(value) + "); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.js("(() => { const i = document.querySelector('" + sel + "'); const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), 'value').set; set.call(i, " + json.dumps(value) + "); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
 
 
 async def settings(env, results, theme):
@@ -69,7 +69,7 @@ async def settings(env, results, theme):
     t = f"1200x820 {theme}"
     await env.size(1200, 820)
     STATE.update(token=False, **{"for": ""})
-    lib.STUB["settings"]["home"] = {"enabled": False, "url": "", "maxEntities": 20}
+    lib.STUB["settings"]["home"] = {"enabled": False, "url": "", "maxEntities": 20, "sensitive": [], "unattended": []}
     await env.open(theme, hash=HASH, ready="[data-testid=home-url]")
     results[f"{t}: off by default, and the switch cannot be turned on without an address"] = await page.js("(() => { const s = document.querySelector('input[aria-label=\"Use Home Assistant\"]'); return !!s && s.disabled && !s.checked; })()")
     results[f"{t}: Test connection waits for a token"] = await page.js("document.querySelector('[data-testid=home-test]').disabled")
@@ -100,6 +100,15 @@ async def settings(env, results, theme):
     await page.js("document.querySelector('[data-testid=home-clear-token]').click()")
     await page.until("document.querySelector('[data-testid=home-test]').disabled", "the token cleared")
     results[f"{t}: Clear token calls its route"] = "DELETE /api/home-assistant/token" in calls()
+    # The owner's lists (security review, finding 3): one id per line, saved under home.
+    results[f"{t}: the page says a switch can drive a garage door and offers the two lists"] = "A switch or a button can drive a garage door too" in await page.js("document.body.innerText") and await page.js("!!document.querySelector('[data-testid=home-sensitive]') && !!document.querySelector('[data-testid=home-unattended]')")
+    lib.CALLS.clear()
+    await type_into(page, "[data-testid=home-sensitive]", "switch.garage_relay\nbutton.gate")
+    await type_into(page, "[data-testid=home-unattended]", "light.porch, cover.blind")
+    await page.until("!document.querySelector('[data-testid=home-save-lists]').disabled", "Save lists after typing")
+    await page.js("document.querySelector('[data-testid=home-save-lists]').click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: Save lists stores both lists as entity ids"] = 'PUT /api/settings {"home": {"sensitive": ["switch.garage_relay", "button.gate"], "unattended": ["light.porch", "cover.blind"]}}' in calls()
 
 
 async def chat(env, results, theme):
