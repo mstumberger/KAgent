@@ -56,6 +56,8 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Basics | `projects` | Projects | The projects the owner added and the folders found under the roots; a project's name, default coder profile, note, provider rule, sessions and tickets (section 24) | v0.0.3 |
 | Basics | `watchers` | Watchers | Quiet hours | S19 |
 | Basics | `web` | Web | The chain of search engines (order, switches), Brave key, SearXNG URL; the reader: on or off, the browser it found, "always use the reader for" sites, warmed sites with Forget, Clear the reader's profile (`web.md` sections 3.1, 8, 9) | S30, R1-R3 |
+| Basics | `about` | About | The mark and wordmark, the user guide, the link "What's new in vN" (a row of the sections table that was missing; section 26) | v0.0.3 |
+| Basics | `whats-new` | What's new | `whats-new.md` section 7: the versions, the features with steps and pictures, "Also in this version" (section 26) | v0.0.3 |
 | Agent capabilities | `skills` | Skills | `skills.md` section 9 | S20 |
 | Agent capabilities | `memory` | Memory | `memory.md` section 7 | S25 |
 | Agent capabilities | `agents` | Subagents | Profiles and concurrency (`agents.md`); the worker model with the model chooser and the line "Empty: a subagent runs on the model of its conversation.", and the minutes after which a silent subagent is reported (`agents.md` section 2a, T8) | S31 |
@@ -578,3 +580,13 @@ Needs review, with `MemoryDetail` beside or under it. Both pages read the list a
 
 Checked by `scripts/test-memory-web.py` (the tree, counts, folders, search and filter, links, reviewed, forget, delete) and
 `scripts/test-projects-settings-web.py` (the project's folder), dark and light at 1200x820.
+
+## 26. Settings -> What's new (v0.0.3, 2026-12-19, `whats-new.md` section 7)
+
+A section after About, in Basics; no main tab. `registry.ts` has the entry `whats-new` (icon `star` or the nearest existing one) with the component
+`sections/WhatsNew.tsx`; `ui.rs` `SECTIONS` holds `about` and `whats-new` (32 ids), and `test-whats-new-web.py` compares the registry with the
+daemon's list. The page reads `GET /api/whats-new` once when it opens: a version header with the badge "Installed", one card per feature
+(title, text, numbered steps, pictures that open larger on a click), then "Also in this version" by area. Text of the list is data: a string
+that fails the page's `isPlain()` is shown as plain text, never through the markdown renderer. About gets the link "What's new in vN". A
+one-time toast "KAgent vN is installed" with "See what's new" shows only when `kagent.whatsNew.seen` holds a different version (nothing stored:
+save it, no toast). The CSS lives in `web/src/whats-new.css`; the page fits 700x500 and 1200x820 in both skins.

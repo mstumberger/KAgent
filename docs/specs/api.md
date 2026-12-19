@@ -1168,3 +1168,12 @@ as text.
 | POST `/api/home-assistant/test` | | `{ok, version, location, entities, message}`: `GET /api/`, `/api/config`, `/api/states` of the configured origin only, no redirect followed; an error is cleaned and holds no token |
 
 The owner's routes only (the session token): an agent token and a capture key are refused, and the tool `home` is on the `NEVER` list of `/api/agent/call`.
+
+## 32. What is new (v0.0.3, `whats-new.md` section 7)
+
+| Route | Body | Answer |
+|---|---|---|
+| GET `/api/whats-new` | | `{installed, versions: [{version, summaries: [{area, text}], features: [{id, area, title, text, steps, pictures, notTried}], lines: [{area, text, notTried}]}]}`, newest version first, `installed` = `versions[0].version`; the embedded list, checked when it is read; 500 `whats_new_invalid` with the reason when the list is not valid |
+
+`GET /api/state` has `whatsNew`: the installed version (`"v0.0.3"`). The owner's token only (a read, no side effect); an agent token is
+refused. The pictures are files of the web build, `/whats-new/<name>.png`, served from the same origin as the page.

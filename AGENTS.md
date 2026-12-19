@@ -126,15 +126,17 @@ Passing the stage's scenarios is necessary, not sufficient. Before ticking a sta
   ~50-tool prompt once overflowed Ollama's silent 4k window and the model looped. Unit
   tests did not catch it.
 
-## After a merge (the owner's one command)
+## Every feature carries its entry (what is new)
 
-KAgent answers "what is new" from `docs/WHATS-NEW.md` (docs/specs/whats-new.md). Nothing runs at a merge by itself; after one, the owner
-runs, on the new head, with the ref of the last released version as `--base`:
+KAgent answers "what is new" from `docs/WHATS-NEW.md` and shows it in Settings -> What's new (docs/specs/whats-new.md). The source is the entry
+files in `docs/whats-new/<version>/`: a branch that adds a feature adds one `<id>.json` there (and its pictures under
+`web/public/whats-new/`), then runs
 
-    python3 scripts/whats-new.py --base <last released ref> --strict && python3 scripts/test-whats-new.py
+    python3 scripts/whats-new.py
 
-It rewrites `docs/WHATS-NEW.md` and `skills/whats-new/SKILL.md`. It fails and names the entry when `docs/whats-new-corrections.json` names a
-subject that is gone; fix or remove that line and run it again.
+which rewrites `docs/whats-new/list.json`, `docs/WHATS-NEW.md` and `skills/whats-new/SKILL.md`. Never edit those three by hand. The gate
+step `whats-new` (`python3 scripts/whats-new.py --check`) fails a feature without an entry or a stale file. A conflict in a generated file is
+fixed by running the generator again. `--draft --base <ref>` prints proposed lines from the history and writes nothing.
 
 ## Hard rules
 
