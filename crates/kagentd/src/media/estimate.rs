@@ -82,6 +82,15 @@ pub fn image_price(r: &ResolvedModel, local: bool, templates: &[Template]) -> Op
     templates.iter().find(|t| t.id == r.provider.template_id).and_then(|t| t.media_prices.get(&r.model.id)).cloned()
 }
 
+/// The price of a video or music model (media.md section 9.7), first that says: the owner's (`capabilities.price`), the template's
+/// `mediaPrices`. The list's `imagePrice` is a price of pictures and is not read here.
+pub fn media_price(r: &ResolvedModel, _local: bool, templates: &[Template]) -> Option<Price> {
+    if let Some(p) = &r.model.capabilities.price {
+        return Some(p.clone());
+    }
+    templates.iter().find(|t| t.id == r.provider.template_id).and_then(|t| t.media_prices.get(&r.model.id)).cloned()
+}
+
 /// The price of a speech provider: the owner's (`settings.media.speechPrices`), then the catalog entry's (a cloud provider only).
 pub fn speech_price(settings: &Settings, entry: &Entry, kind: Kind) -> Option<Price> {
     let key = format!("{}:{}", kind.as_str(), entry.id);

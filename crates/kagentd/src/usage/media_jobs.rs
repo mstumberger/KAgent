@@ -180,7 +180,7 @@ impl Counters {
     /// The jobs of `session` (all with `None`), newest first, at most 200.
     pub fn jobs(&self, session: Option<&str>) -> Vec<JobRow> {
         let c = self.conn.lock().unwrap();
-        let Ok(mut st) = c.prepare(&format!("SELECT {COLUMNS} FROM media_jobs WHERE ?1 IS NULL OR session=?1 ORDER BY created_at DESC, id LIMIT 200")) else { return Vec::new() };
+        let Ok(mut st) = c.prepare(&format!("SELECT {COLUMNS} FROM media_jobs WHERE ?1 IS NULL OR session=?1 ORDER BY created_at DESC, rowid DESC LIMIT 200")) else { return Vec::new() };
         st.query_map(params![session], row).map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 
@@ -188,7 +188,7 @@ impl Counters {
     pub fn jobs_in(&self, states: &[&str]) -> Vec<JobRow> {
         let c = self.conn.lock().unwrap();
         let list = states.iter().map(|s| format!("'{}'", s.replace('\'', ""))).collect::<Vec<_>>().join(",");
-        let Ok(mut st) = c.prepare(&format!("SELECT {COLUMNS} FROM media_jobs WHERE state IN ({list}) ORDER BY created_at")) else { return Vec::new() };
+        let Ok(mut st) = c.prepare(&format!("SELECT {COLUMNS} FROM media_jobs WHERE state IN ({list}) ORDER BY created_at, rowid")) else { return Vec::new() };
         st.query_map([], row).map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 

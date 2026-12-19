@@ -1,4 +1,4 @@
-//! Models that make things (media.md sections 3 and 4): the tools `create_image`, `create_audio` and `transcribe`, the services they
+//! Models that make things (media.md sections 3, 4 and 9): the tools `create_image`, `create_audio`, `transcribe`, `create_video` and `create_music`, the services they
 //! share and the cell the daemon fills once everything exists. Every result is an Artifact of the conversation; nothing here sends a
 //! file anywhere.
 
@@ -8,10 +8,13 @@ pub mod estimate;
 pub mod fetch;
 pub mod image;
 pub mod jobs;
+pub mod jobtool;
+pub mod music;
 pub mod recipe;
 pub mod recipe_run;
 pub mod recipes_api;
 pub mod settings;
+pub mod video;
 #[cfg(test)]
 mod fake;
 #[cfg(test)]
@@ -24,6 +27,8 @@ mod tests_budget;
 mod tests_jobs;
 #[cfg(test)]
 mod tests_jobs_more;
+#[cfg(test)]
+mod tests_jobtools;
 #[cfg(test)]
 mod tests_conversation;
 #[cfg(test)]

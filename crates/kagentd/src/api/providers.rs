@@ -42,7 +42,9 @@ const CONFIG_FIELDS: [&str; 12] = [
 pub fn named_models(s: &Settings) -> Vec<(&'static str, String)> {
     let vision = s.extra.get("visionModel").and_then(Value::as_str).unwrap_or("");
     let image = s.extra.get("imageModel").and_then(Value::as_str).unwrap_or("");
-    [("chatModel", s.chat_model.as_str()), ("fastModel", s.fast_model.as_str()), ("fallbackModel", s.fallback_model.as_str()), ("visionModel", vision), ("imageModel", image), ("liveModel", s.live_model.as_str())]
+    let video = s.extra.get("videoModel").and_then(Value::as_str).unwrap_or("");
+    let music = s.extra.get("musicModel").and_then(Value::as_str).unwrap_or("");
+    [("chatModel", s.chat_model.as_str()), ("fastModel", s.fast_model.as_str()), ("fallbackModel", s.fallback_model.as_str()), ("visionModel", vision), ("imageModel", image), ("videoModel", video), ("musicModel", music), ("liveModel", s.live_model.as_str())]
         .into_iter()
         .filter(|(_, r)| !r.is_empty())
         .map(|(key, r)| (key, r.to_string()))
@@ -111,7 +113,7 @@ pub fn update(store: &ProviderStore, settings: &Settings, id: &str, body: &Value
 /// models with role `chat`, `live` those with role `live`. Enabled models only. Each row says whether its
 /// provider is `local` and whether the model is `free` (chooser.md section 2).
 pub fn model_lists(store: &ProviderStore) -> Value {
-    let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new()), ("image", Vec::new()), ("embedding", embedding_models(store))].into_iter().collect();
+    let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new()), ("image", Vec::new()), ("video", Vec::new()), ("music", Vec::new()), ("embedding", embedding_models(store))].into_iter().collect();
     let names: BTreeMap<String, (String, bool)> = store.providers().providers.into_iter().map(|(id, p)| (id, (p.name, kagent_providers::is_local_url(&p.api.base_url)))).collect();
     for (pid, model, config) in store.enabled_models() {
         let (provider_name, local) = names.get(&pid).cloned().unwrap_or_else(|| (pid.clone(), false));
@@ -136,6 +138,13 @@ pub fn model_lists(store: &ProviderStore) -> Value {
         }
         if model.roles.iter().any(|r| r == "image") {
             out.get_mut("image").expect("a list above").push(view());
+        }
+        // Video and music read the capabilities, not a stored role (media.md section 9.4).
+        if model.makes_video() {
+            out.get_mut("video").expect("a list above").push(view());
+        }
+        if model.makes_music() {
+            out.get_mut("music").expect("a list above").push(view());
         }
     }
     Value::Object(out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect())
@@ -172,8 +181,18 @@ pub fn chat_model_valid(store: &ProviderStore, chat_model: &str) -> bool {
 /// `supportsImage` in its resolved config (vision.md section 2). A reference
 /// the providers do not know is not refused here.
 pub fn check_model_roles(store: &ProviderStore, patch: &Value) -> Result<(), HttpError> {
-    for key in ["chatModel", "fastModel", "fallbackModel", "visionModel", "imageModel", "liveModel"] {
+    for key in ["chatModel", "fastModel", "fallbackModel", "visionModel", "imageModel", "videoModel", "musicModel", "liveModel"] {
         let Some(r) = patch.get(key).and_then(Value::as_str).filter(|r| !r.is_empty()) else { continue };
+        if key == "videoModel" || key == "musicModel" {
+            // A job of media.md section 9.4 takes a model that makes that kind; a route is for text turns.
+            let video = key == "videoModel";
+            let makes = store.resolve(r).is_ok_and(|m| if video { m.model.makes_video() } else { m.model.makes_music() });
+            if !makes {
+                let what = if video { "make video; switch on Makes video in the model's dialog (Settings -> Models), or pick another" } else { "make music (a speech or live voice model does not); pick a music model such as lyria" };
+                return Err(bad_request(format!("{r} cannot {what}")));
+            }
+            continue;
+        }
         if key == "imageModel" {
             // The image job takes a model that makes images (media.md section 1); a route is for text turns.
             let makes = store.resolve(r).is_ok_and(|m| m.model.roles.iter().any(|x| x == "image") && m.model.makes_images());
@@ -264,7 +283,7 @@ pub fn clear_provider_refs(s: &mut Settings, id: &str) -> bool {
             changed = true;
         }
     }
-    for key in ["visionModel", "imageModel"] {
+    for key in ["visionModel", "imageModel", "videoModel", "musicModel"] {
         if s.extra.get(key).and_then(Value::as_str).is_some_and(|r| r.starts_with(&prefix)) {
             s.extra.insert(key.into(), Value::String(String::new()));
             changed = true;
