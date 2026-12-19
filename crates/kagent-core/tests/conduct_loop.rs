@@ -388,4 +388,3 @@ async fn the_mark_never_leaves_the_conversation() {
     let (log, _) = r.store.files(&r.session);
     assert!(!kagent_core::agent::daemon_words::holds_mark(&std::fs::read_to_string(log).unwrap(), &mark));
 }
-

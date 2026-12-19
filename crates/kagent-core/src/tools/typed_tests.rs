@@ -89,4 +89,3 @@ fn typing_a_write_into_kagents_own_folders_asks() {
     assert!(a.destructive, "{a:?}");
     sent("?terminal:typed-test-6", "", true);
 }
-
