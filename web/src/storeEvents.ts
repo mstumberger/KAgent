@@ -3,6 +3,7 @@
 import { api, type LastTurn, type StateView } from "./api";
 import { quiet } from "./router/quiet";
 import { events, type AgentEvent } from "./events";
+import { voice } from "./voice/controller";
 import { appendReasoning, appendText, clearStream, clearText } from "./stream";
 import { pushNotice } from "./components/toasts";
 import { setWaitingStatus, startWaiting, stopWaiting } from "./waiting";
@@ -136,6 +137,9 @@ export function handleEvent(ev: AgentEvent) {
       break;
     case "mediaJob":
       onMediaJob(ev);
+      break;
+    case "voiceFrame":
+      voice.onFrame(ev.sessionId, ev.frame);
       break;
     case "settingsChanged":
       // The event carries the whole settings (the answer of PUT /api/settings): no

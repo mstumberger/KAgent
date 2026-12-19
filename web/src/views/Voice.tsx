@@ -102,6 +102,11 @@ export default function Voice() {
         <div className="voice-engine" data-engine={engine}>
           {engine === "pipeline" ? "Pipeline voice" : "Live voice"}
         </div>
+        {v.daemonRunning && (
+          <div className="hint" data-testid="audio-in-kagent">
+            The microphone and the speaker are KAgent's (no window needed). {v.echoNote}
+          </div>
+        )}
         {engine === "live" && !liveModel && <div className="hint">Pick a live model in Voice settings (Gemini *-live; add a Gemini provider first).</div>}
         {engine === "pipeline" && (
           <details className="voice-details">

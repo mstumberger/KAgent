@@ -1,6 +1,8 @@
 // One voice session for the whole UI: the Voice tab, the overlay, the tray and the
 // agent's `ui` tool all drive this, so switching tabs no longer ends the call.
+import { api } from "../api";
 import { LiveClient, type LiveEvent, type LiveStatus } from "./live";
+import { assistantLevels, followLevels, userLevels } from "./levels";
 
 export interface Line {
   who: "user" | "assistant" | "tool";
@@ -12,6 +14,8 @@ const listeners = new Set<Listener>();
 let client: LiveClient | null = null;
 let sessionHook: ((id: string) => void) | null = null;
 let saidTimer: ReturnType<typeof setTimeout> | null = null;
+/** Stops the polling of the levels hub while a session of the daemon's audio runs. */
+let stopLevels: (() => void) | null = null;
 const SAID_MS = 6000;
 
 function readNum(key: string, dflt: number): number {
@@ -38,17 +42,23 @@ export const voice = {
   said: "",
   /** The engine of the session that runs (voice.md section 15.1), its speech providers, and the waits of the last answer (pipeline voice). */
   engine: "" as "" | "live" | "pipeline",
+  /** `voice.audio` of the settings: where the microphone and the speaker are (voice-audio.md). */
+  audio: "page" as "page" | "daemon",
+  /** A session whose audio is the daemon's runs (the daemon says so: the answer of start, `voiceFrame`, `GET /api/voice/state`). */
+  daemonRunning: false,
+  /** How the daemon's session hears itself: the sentence of the echo state, empty when none. */
+  echoNote: "",
   providers: { stt: "", tts: "" },
   timing: null as null | { sttMs: number; brainMs: number; ttsMs: number; totalMs: number },
 
   get active(): boolean {
-    return client?.active ?? false;
+    return (client?.active ?? false) || voice.daemonRunning;
   },
   get micAnalyser(): AnalyserNode | null {
-    return client?.micAnalyser ?? null;
+    return client?.micAnalyser ?? (voice.daemonRunning ? (userLevels as unknown as AnalyserNode) : null);
   },
   get playAnalyser(): AnalyserNode | null {
-    return client?.playAnalyser ?? null;
+    return client?.playAnalyser ?? (voice.daemonRunning ? (assistantLevels as unknown as AnalyserNode) : null);
   },
 
   subscribe(l: Listener): () => void {
@@ -62,7 +72,12 @@ export const voice = {
   },
 
   start(sessionId: string | null, voiceName?: string) {
-    if (client?.active) return;
+    if (client?.active || voice.daemonRunning) return;
+    // The audio is the daemon's: the page never asks for the microphone (voice-audio.md section 8).
+    if (voice.audio === "daemon") {
+      void startDaemon(sessionId);
+      return;
+    }
     // Same conversation: keep its transcript; another one: start clean.
     if (sessionId !== voice.sessionId) voice.lines = [];
     voice.sessionId = sessionId;
@@ -79,9 +94,10 @@ export const voice = {
   },
   stop() {
     client?.stop();
+    if (voice.daemonRunning) void api.post("/api/voice/stop").catch(() => {});
   },
   toggle(sessionId: string | null, voiceName?: string) {
-    if (client?.active) voice.stop();
+    if (client?.active || voice.daemonRunning) voice.stop();
     else voice.start(sessionId, voiceName);
   },
   sendText(text: string) {
@@ -100,6 +116,7 @@ export const voice = {
   setMuted(m: boolean) {
     voice.muted = m;
     client?.setMuted(m);
+    if (voice.daemonRunning) void api.post("/api/voice/mute", { on: m }).catch(() => {});
     changed();
   },
   setSettingsVolume(pct: number) {
@@ -113,7 +130,78 @@ export const voice = {
     client?.setVolume(voice.volume);
     changed();
   },
+  /** `voice.audio` of the settings (page or daemon). */
+  setAudio(mode: string | undefined) {
+    voice.audio = mode === "daemon" ? "daemon" : "page";
+  },
+  /** A frame of the daemon's session, from the `voiceFrame` event: what a socket would have said (voice-audio.md section 5). */
+  onFrame(sessionId: string, frame: LiveEvent) {
+    if (voice.audio !== "daemon") return;
+    if (frame.type === "status") {
+      setDaemonRunning(frame.status !== "idle" && frame.status !== "error");
+      if (frame.status === "error") setDaemonRunning(false);
+    } else if (!voice.daemonRunning) {
+      setDaemonRunning(true);
+    }
+    if (voice.sessionId !== sessionId) {
+      voice.lines = [];
+      voice.pending = [];
+      voice.sessionId = sessionId;
+      sessionHook?.(sessionId);
+    }
+    handle(frame);
+  },
+  /** At load: a session the tray started with no window is shown too. */
+  async syncDaemon() {
+    if (voice.audio !== "daemon") return;
+    try {
+      const s = await api.get<{ running: boolean; session: string | null; muted: boolean; detail: string }>("/api/voice/state");
+      if (s.running && !voice.daemonRunning) {
+        setDaemonRunning(true);
+        voice.status = "live";
+        voice.sessionId = s.session;
+        voice.echoNote = s.detail;
+        voice.muted = s.muted;
+        changed();
+      }
+    } catch {
+      // No state: nothing runs.
+    }
+  },
 };
+
+function setDaemonRunning(on: boolean) {
+  if (on === voice.daemonRunning) return;
+  voice.daemonRunning = on;
+  stopLevels?.();
+  stopLevels = on ? followLevels() : null;
+  if (!on) voice.echoNote = "";
+}
+
+/** Listen with the audio in the daemon: the page posts once and then only displays (status, transcript and timing come as `voiceFrame`). */
+async function startDaemon(sessionId: string | null) {
+  if (sessionId !== voice.sessionId) voice.lines = [];
+  voice.pending = [];
+  voice.thinking = false;
+  voice.timing = null;
+  voice.status = "connecting";
+  voice.detail = "";
+  setDaemonRunning(true);
+  changed();
+  try {
+    const r = await api.post<{ session: string; echo: string; detail: string }>("/api/voice/start", sessionId ? { session: sessionId } : {});
+    voice.echoNote = r.detail;
+    if (voice.sessionId !== r.session) {
+      voice.sessionId = r.session;
+      sessionHook?.(r.session);
+    }
+  } catch (e) {
+    setDaemonRunning(false);
+    voice.status = "error";
+    voice.detail = e instanceof Error ? e.message : String(e);
+  }
+  changed();
+}
 
 function changed() {
   voice.version++;
@@ -124,6 +212,7 @@ function handle(e: LiveEvent) {
   switch (e.type) {
     case "status":
       voice.status = e.status;
+      if (e.status === "idle" || e.status === "error") setDaemonRunning(false);
       voice.detail = e.detail ?? "";
       if (e.status === "idle") voice.engine = "";
       // A roll or a barge-in does not end the thinking; the end of the session does.
