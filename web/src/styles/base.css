@@ -324,6 +324,19 @@ select {
   overflow: auto;
   white-space: pre-wrap;
 }
+/* The outcome lines of a home action (home-assistant.md section 9). */
+.tool-home {
+  margin: 0;
+  padding: 4px 12px 8px 28px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.tool-home .bad {
+  color: var(--bad);
+}
+.tool-home .warn {
+  color: var(--signal);
+}
 .composer {
   display: flex;
   gap: 8px;

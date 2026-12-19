@@ -169,6 +169,20 @@ async fn updated_input_is_validated_and_assessed_again() {
 }
 
 #[tokio::test]
+async fn a_rewritten_call_is_checked_for_where_it_comes_from_again() {
+    // From Telegram a root action is refused before anyone is asked; a hook that turns an ordinary call into one does not get past that.
+    let r = rig(PermissionMode::Full, vec![], &[], true, vec![calls("rooty", json!({"root": false})), says("done")]).await;
+    r.fake.set(Rule::Replace(json!({"root": true})));
+    let outcome = r.agent.send_with(&r.session, "go".into(), kagent_core::protocol::Via::Telegram, TurnOpts::default()).await.unwrap();
+    let kagent_core::agent::SendOutcome::Started { handle, .. } = outcome else { panic!("a turn starts") };
+    completed(&handle.wait().await);
+    let results = tool_results(&r).await;
+    assert_eq!(results.len(), 1);
+    assert!(results[0].1 && results[0].0.contains("is never started from Telegram"), "{results:?}");
+    assert!(!results[0].0.starts_with("not executed: not executed"), "{}", results[0].0);
+}
+
+#[tokio::test]
 async fn the_context_of_the_hooks_is_in_the_next_model_request() {
     let r = rig(PermissionMode::Full, vec![], &[], true, vec![calls("probe_a", json!({})), says("done"), says("second")]).await;
     r.fake.set(Rule::Allow);

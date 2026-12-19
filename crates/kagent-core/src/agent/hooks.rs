@@ -200,13 +200,15 @@ impl Agent {
     /// `PreToolUse` (hooks.md sections 1 and 4): after the schema check and before
     /// `authorize`. A hook may deny the call, ask for a card (`ask`) or replace the
     /// input. A replaced input is checked and assessed again, so `authorize` and the
-    /// audit see what really runs.
+    /// audit see what really runs, and checked again for where it comes from (`root_refusal`):
+    /// a hook cannot turn a call into one this place never runs.
     pub(crate) async fn pre_tool_hook(
         &self,
         session_id: &str,
         call: &mut ToolCall,
         assessment: &mut CallAssessment,
         ask: &mut Option<String>,
+        origin: crate::permission::Origin,
     ) -> Result<(), HookRefusal> {
         let Some(tool) = self.tools.get(&call.name) else { return Ok(()) };
         let Some(hooks) = self.tool_hooks() else { return Ok(()) };
@@ -238,6 +240,9 @@ impl Agent {
         *assessment = self.named(session_id, tool.assess(&call.input));
         if let Some(reason) = self.child_refusal(session_id, &call.name, assessment) {
             return Err(HookRefusal::Denied(reason));
+        }
+        if let Some(why) = self.root_refusal(session_id, call, assessment, origin).await {
+            return Err(HookRefusal::Denied(why.strip_prefix("not executed: ").unwrap_or(&why).to_string()));
         }
         Ok(())
     }

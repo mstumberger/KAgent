@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::hooks::HookRefusal;
 use super::rule_doors::DoorGate;
-use super::Agent;
+use super::{Agent, GroupGate};
 use crate::permission::{AllowRule, ApprovalDecision, ApprovalKind, ApprovalRequest, Decision, Origin, PermissionMode};
 use crate::protocol::{AgentEvent, Message, ToolCall, ToolCallStatus};
 use crate::scheduler::parallel_groups;
@@ -18,6 +18,13 @@ use crate::tool::{CallAssessment, PrivilegeMethod, ResultKind, ToolContext};
 use crate::util::{budget_output, normalize_input, truncate_str, validate_schema};
 
 impl Agent {
+    /// Put a tool group behind a switch read at every check (an integration that is off: its tools are neither offered nor run).
+    pub fn set_group_gate(&self, group: &'static str, on: GroupGate) {
+        let mut gates = self.group_gates.lock().unwrap();
+        gates.retain(|(g, _)| *g != group);
+        gates.push((group, on));
+    }
+
     /// Restrict which tool groups are advertised to the model (tool budget).
     pub fn set_tool_groups(&self, groups: Option<Vec<String>>) {
         *self.tool_groups.lock().unwrap() = groups;
@@ -30,6 +37,11 @@ impl Agent {
         // The tools of an MCP server are not in `toolGroups`: their source says (the master switch, the server, the tool).
         if crate::tools::is_mcp(name) {
             return self.tools.source().is_some_and(|s| s.enabled(name));
+        }
+        // A group behind an integration's switch (home-assistant.md section 1): off, its tools are neither offered nor run.
+        let group = crate::tools::group_of(name);
+        if self.group_gates.lock().unwrap().iter().any(|(g, on)| *g == group && !on()) {
+            return false;
         }
         match self.tool_groups.lock().unwrap().as_ref() {
             Some(groups) if !groups.is_empty() => groups.iter().any(|g| g == crate::tools::group_of(name)),
@@ -174,7 +186,7 @@ impl Agent {
         let input = normalize_input(&contract.input_schema, call.input.clone());
         let call = ToolCall { input, ..call.clone() };
         // A root action from a place nobody watches is refused before anything else (priv-ops.md section 8).
-        if let Some(why) = self.root_refusal(session_id, &call, tool.assess(&call.input).root_action, origin).await {
+        if let Some(why) = self.root_refusal(session_id, &call, &tool.assess(&call.input), origin).await {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, tool.assess(&call.input).summary, origin);
         }
         // What the card says may need a lookup (an event to move, an upgrade's simulation): done before `assess`, not after. A lookup
@@ -185,6 +197,12 @@ impl Agent {
         }
         // A subagent's summary carries the name of its job (its approval card).
         let assessment = self.named(session_id, tool.assess(&call.input));
+        // What the lookup found can make the call one only the owner, present, may confirm (a garage door): asked again with it.
+        if assessment.owner_only || assessment.attended_only {
+            if let Some(why) = self.root_refusal(session_id, &call, &assessment, origin).await {
+                return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, assessment.summary, origin);
+            }
+        }
         // What a subagent's profile takes (agents.md section 2): enforced here, when the
         // call runs, so a tool the model remembered from elsewhere is refused too.
         if let Some(reason) = self.child_refusal(session_id, &call.name, &assessment) {
@@ -221,7 +239,7 @@ impl Agent {
         // `authorize`. It may end the call, ask for a card (`hook_ask`) or replace the input.
         let (mut call, mut assessment) = (call, assessment);
         let mut hook_ask = None;
-        if let Err(refusal) = self.pre_tool_hook(session_id, &mut call, &mut assessment, &mut hook_ask).await {
+        if let Err(refusal) = self.pre_tool_hook(session_id, &mut call, &mut assessment, &mut hook_ask, origin).await {
             let (status, msg) = match refusal {
                 HookRefusal::Denied(reason) => {
                     let status = if cancel.is_cancelled() { ToolCallStatus::Cancelled } else { ToolCallStatus::Denied };

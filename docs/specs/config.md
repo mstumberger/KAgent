@@ -975,3 +975,22 @@ The section is typed (`deny_unknown_fields`) and PROTECTED: `selfQueue` is in `P
 `<data>/self/state.json` (`lastWeekend`, `lastResult`), `<data>/self/builds.json` (`{day, count}`), `<data>/self/limit.json` (the last
 Claude Code limit seen: `{until, said}`), `<data>/self/checked.json` (the build runs checked after their end) and
 `<data>/self/guard/<key>.json` (the owner's refs and checkout when the self build of `<key>` started).
+
+## 34. settings.home (v0.0.3, `home-assistant.md` section 2)
+
+```json
+{"enabled": false, "url": "", "maxEntities": 20, "sensitive": [], "unattended": [], "maxActsPerTurn": 10}
+```
+
+| Key | Rule |
+|---|---|
+| `home.enabled` | boolean, default **false**; refused while `url` is empty; off, the tool `home` is neither offered nor run |
+| `home.url` | the origin of the owner's Home Assistant, `http(s)://host[:port]`, no path, query, fragment or user; plain `http` only for a loopback, private or local name (`web::guard::check_host`) |
+| `home.maxEntities` | 1..100, default 20: entities in one action |
+| `home.sensitive` | entity ids (at most 200) the owner marks: treated like a lock (`home-assistant.md` section 6.4) |
+| `home.unattended` | entity ids (at most 200), default empty: an ordinary action on them may run from a task, a workflow, a subagent or an outside agent (section 6.5); never a lock, alarm panel, valve, siren, scene, script or a marked device |
+| `home.maxActsPerTurn` | 1..100, default 10: `act` calls between two messages of the owner in one conversation (section 6.6) |
+
+Typed (`deny_unknown_fields`) and PROTECTED (`home` is in `PROTECTED_KEYS` of the `settings` tool). The token is not here: it is the secret slot
+`home-assistant` / `token` (the keyring, or `<config>/home-assistant.secret` 0600 under a test's `KAGENT_HOME`), kept as `<origin>\n<token>` and sent
+only to that origin; the file is in the token guard's credentials list.

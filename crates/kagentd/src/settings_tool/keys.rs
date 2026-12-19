@@ -101,6 +101,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "training",
     // health.md section 9.2: it lets an unattended run delete KAgent's own temp files; the other health.weekly keys are free.
     "health.weekly.cleanOwnTemp",
+    // home-assistant.md section 2: which server gets the owner's token, whether it is on, and how many devices one action may change.
+    "home",
 ];
 
 fn under(key: &str, prefix: &str) -> bool {
@@ -169,6 +171,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("agents", section::<crate::agent_api::settings::AgentsSection>(s, "agents")),
         ("tracker", section::<crate::tracker::settings::TrackerSection>(s, "tracker")),
         ("markets", section::<crate::markets::MarketsSection>(s, "markets")),
+        ("home", section::<crate::home::settings::HomeSection>(s, "home")),
         ("netguard", section::<crate::net::guard::settings::NetguardSection>(s, "netguard")),
         ("models", section::<crate::local_models::settings::ModelsSection>(s, "models")),
         ("health", section::<crate::health_weekly::HealthSection>(s, "health")),

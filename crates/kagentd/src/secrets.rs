@@ -163,6 +163,9 @@ pub const MCP_OAUTH: Slot = Slot { kind: "mcp-oauth", id: "tokens", label: "KAge
 /// The Jira API token or personal access token of the time tracker (time-tracker.md section 12.3), kept with the origin it was entered for.
 pub const JIRA: Slot = Slot { kind: "jira", id: "time-tracker", label: "KAgent Jira", file: "jira.secret" };
 
+/// The long-lived access token of Home Assistant (home-assistant.md section 3), kept with the origin it was entered for.
+pub const HOME_ASSISTANT: Slot = Slot { kind: "home-assistant", id: "token", label: "KAgent Home Assistant", file: "home-assistant.secret" };
+
 /// Where a secret is kept (bots.md section 1, calendar.md section 1, config.md section 11).
 pub enum TokenStore {
     /// The Secret Service, as `app=kagent, kind=<kind>, id=<id>`; the slot's file when none answers.

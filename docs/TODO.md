@@ -286,6 +286,29 @@ first three are done first.
   host, only if decided), (since built, T4: the Plasma widget's "Open" asks `POST /api/ui/window`, the stale Tauri shell `app/` is removed, its icons are in `assets/icons/`).
   Not verified: everything on a real KWin and Brave (`scenarios.md` S-window item 6).
 
+- [x] Home Assistant (A-ha, `specs/home-assistant.md`): see and control the devices of the owner's home from a chat and by voice, through the
+  owner's own Home Assistant (REST, a long-lived token in the keyring, one origin, no redirect), the tool `home` (`list`, `state`, `act` from a
+  fixed table) in a group behind `home.enabled`; sensitive actions (locks, alarm panels, garage/door/gate covers, valves, sirens, scenes,
+  scripts) ask every time and never run unattended; no code is ever stored or sent.
+  Built: `crates/kagentd/src/home/` (settings, client, fake server, table, tool, outcome), the agent's group gate and `owner_only` in
+  kagent-core, the Settings card, the outcome lines on the tool's card, `home` in live voice; tests: 33 in `home::` (the fake, the real agent with its permission engine, voice), `tests/home_route.rs` (the real
+  daemon's doors), `scripts/test-home-web.py` (29 checks).
+  Not verified: a real Home Assistant (every fixture is from documentation, not recorded: the state objects, `/api/config`, the services
+  and their answers, what a light that is off shows, `media_stop`, `media_previous_track` and `volume_mute`); a real lock or alarm that needs
+  a code; a real voice session (the live path is driven step by step in a test with a fake model). Later: a code field on the card that goes
+  only to the daemon, areas, the WebSocket API.
+  Built (security review, 2026-12-19): a remembered rule or allowance covers one command on one device (key ending in `;`), several devices
+  always ask; every cover is sensitive unless blind, curtain, shade, shutter, awning or damper; the owner's lists `home.sensitive` and
+  `home.unattended` (nothing changes unattended without the second, Telegram keeps its asking); the card says the kind and the id before the
+  device's own name (cut, without brackets, quotes or commas); the sensitivity of the card is carried to its call; `home.maxActsPerTurn`
+  (10); errors of Home Assistant fenced; a temperature 5 to 35 and a volume above 0.6 that asks. Tests: 46 in `home::`.
+  Built (second security review, 2026-12-19): a call a `PreToolUse` hook rewrites is checked for its place again (a root action and `home`);
+  the card's decision travels with its own call (conversation and call id), so identical calls never swap it; a temperature in the unit
+  of Home Assistant (°C 5 to 35, °F 41 to 95, another unit refused); `volume_up` and `volume_down` in the table, `volume_up` on a loud
+  player asks; the tool's records forget their oldest entry past 2000 instead of all; a stored `home` rule without its `;` is dropped
+  when the rules load. Tests: 53 in `home::`, one more in `tests/hooks`; `scripts/test-home-web.py` 35 checks.
+  Not defended (spec section 6.7): a spoken yes from a device's own audio; a `.local` name answered by another device on the network; the
+  count of actions starts again on any heard speech in voice, a capture from the extension and a diff comment.
 
 ## Hybrid harness
 

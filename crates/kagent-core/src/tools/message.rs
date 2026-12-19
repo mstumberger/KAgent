@@ -77,6 +77,12 @@ pub fn owner_turn(session: &str) {
     with(|s| *s.turns.entry(session.to_string()).or_default() += 1);
 }
 
+/// How many times the owner spoke or wrote in `session` so far (a count that only grows): a tool that counts per turn of the owner
+/// starts again when it changes (home-assistant.md section 6.6).
+pub fn owner_turns(session: &str) -> u64 {
+    with(|s| s.turns.get(session).copied().unwrap_or(0))
+}
+
 /// Why `send` is refused, or `None` when the owner answered after the text was typed.
 /// `text` is empty for "press Enter to send what is typed".
 fn send_refusal(session: &str, app: &str, text: &str) -> Option<ToolOutput> {

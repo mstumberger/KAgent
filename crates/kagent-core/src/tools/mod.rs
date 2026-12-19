@@ -107,6 +107,8 @@ pub fn group_of(name: &str) -> &'static str {
         "create_image" | "create_audio" | "transcribe" | "recipe_run" | "read_text" => "media",
         // Google Calendar (tools.md section 26), registered by the daemon like the web tools.
         "calendar_events" | "calendar_change" | "place_search" | "calendar_report" => "calendar",
+        // Home Assistant (home-assistant.md section 5), registered by the daemon; behind the switch `home.enabled`.
+        "home" => "home",
         "package" | "measure" | "undo_change" | "list_changes" => "change",
         "audio_control" | "bluetooth_control" | "wifi" | "display" | "windows" | "notify" | "open" => "desktop",
         // `widget_show` (tools.md section 22) is registered by the daemon like `ui` and `sessions`.

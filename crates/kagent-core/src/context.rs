@@ -159,14 +159,14 @@ pub fn request_history(stored: &[Message], summary: Option<HistorySummary<'_>>, 
 
 /// Tool groups in the order they are kept when the window is small: diagnosis first,
 /// then changes, then the rest.
-pub const GROUP_PRIORITY: [&str; 21] = ["system", "kernel", "services", "hardware", "skills", "tasks", "agent", "coders", "memory", "files", "web", "media", "calendar", "security", "change", "desktop", "shell", "trace", "network", "router", "other"];
+pub const GROUP_PRIORITY: [&str; 22] = ["system", "kernel", "services", "hardware", "skills", "tasks", "agent", "coders", "memory", "files", "web", "media", "calendar", "home", "security", "change", "desktop", "shell", "trace", "network", "router", "other"];
 
 pub fn spec_chars(t: &crate::tool::ToolSpec) -> usize {
     t.name.len() + t.description.len() + t.input_schema.to_string().len() + 40
 }
 
 /// Words that make a tool group relevant to the request (English and Slovenian stems).
-const GROUP_HINTS: [(&str, &[&str]); 20] = [
+const GROUP_HINTS: [(&str, &[&str]); 21] = [
     // The agent's own todo list, plan mode and subagents (a "todo" of the owner's is a task too).
     ("agent", &["todo", "to-do", "checklist", " plan", " agent", "subagent", "sub-agent", " worker", "in parallel", "delegate", "načrt", "seznam opravil", "podagent", "vzporedno", "ticket", "workflow", "usage limit", "local model"]),
     // A programming job for a coding tool (coders.md section 4).
@@ -175,6 +175,8 @@ const GROUP_HINTS: [(&str, &[&str]); 20] = [
     ("desktop", &["open", "launch", "start ", "play", "pause", "stop", "music", "song", "video", "movie", "film", "vlc", "spotify", "youtube", "browser", "tab", "website", "web page", "http", "url", "click", "type ", "window", "editor", "vs code", "vscode", "kate", "intellij", "pycharm", "project", "line ", "clipboard", "copy", "paste", "volume", "louder", "quieter", "mute", "bluetooth", "wifi", "wi-fi", "vpn", "dark mode", "light mode", "notif", "screen", "this file", "terminal", "console", "konsole", "claude code", "signal", "slack", "write to", "send to", "type into", "message", "screen", "can you see", "look at", "reboot", "restart the computer", "suspend", "lock the", "lock my", "transcript", "export", "konzol", "napiši", "pošlji", "sporočil", "zaslon", "poglej", "odpri", "zaženi", "predvajaj", "ustavi", "pavz", "glasb", "pesem", "brskal", "zavih", "klikni", "okn", "projekt", "vrstic", "odložišč", "glasn", "utišaj", "temn"]),
     ("media", &["make an image", "generate an image", "picture of", "draw me", "illustration of", "read it aloud", "say it aloud", "transcribe", "what does this say", "text in this image", "text in the image", "text from the image", "read the text", "ocr", "narisi mi", "preberi na glas", "prepisi", "preberi besedilo"]),
     ("calendar", &["calendar", "event", "meeting", "schedule", "koledar", "dogodek", "sestanek"]),
+    // The owner's home through Home Assistant (home-assistant.md section 5).
+    ("home", &["home assistant", "light", "lamp", "heating", "thermostat", "radiator", "blind", "curtain", "garage", "front door", "the door", "alarm", "vacuum", "the lock", "unlock", "in the house", "at home", "luč", "svetil", "ogrevanj", "termostat", "rolet", "garaž", "sesalnik", "odkleni", "zakleni", "doma"]),
     ("security", &["intrud", "hack", "honeytoken", "attack", "breach", "malware", "rootkit", "suspicious", "vdor", "napad", "sumljiv"]),
     ("trace", &["trace", "latency", "ebpf", "syscall", "who is writing", "what is writing", "retransmit", "stutter", " lag", "zatika"]),
     ("network", &["on my network", "network threat", "mining", "who is talking", "what is blocked", "live connections", "v omrežju", "omrežju"]),

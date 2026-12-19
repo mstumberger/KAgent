@@ -34,6 +34,16 @@ pub fn unattended(place: &str) -> String {
     format!("not executed: a root action (system update, upgrade, the root shell or a capture on this PC) is never started from {place}: nobody is there to confirm it. Tell the owner what you would run; he starts it from the chat or by voice.")
 }
 
+/// The sentence for a call that only the owner, present, may confirm (`CallAssessment::owner_only`), asked from a place nobody watches.
+pub fn owner_only(place: &str, why: Option<&str>) -> String {
+    format!("not executed: this is never done from {place}: nobody is there to confirm it{}. Tell the owner what you would do; he does it from the chat or by voice.", why.map(|w| format!(" ({w})")).unwrap_or_default())
+}
+
+/// The sentence for a call that runs only where the owner is (`CallAssessment::attended_only`), asked from a place nobody watches.
+pub fn attended_only(place: &str, why: Option<&str>) -> String {
+    format!("not executed: this is not done from {place} unless the owner allowed it{}. Tell the owner what you would do.", why.map(|w| format!(" ({w})")).unwrap_or_default())
+}
+
 /// The decision for a root action asked in `mode` from `origin` (the table of priv-ops.md section 8). In `full` from voice it is
 /// spoken whatever the command looks like (the owner's decision of 2026-12-16): what cannot be read out is said as KAgent's summary.
 pub fn root_confirmation(mode: PermissionMode, origin: Origin) -> RootConfirm {
