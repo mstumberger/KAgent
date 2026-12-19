@@ -43,6 +43,7 @@ pub mod services;
 pub mod sessions;
 pub mod sessions_edit;
 pub mod shell;
+pub mod shell_hint;
 pub mod tasktools;
 pub mod workflow;
 pub mod workflow_message;

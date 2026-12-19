@@ -242,6 +242,8 @@ session opened with (an alert to investigate). Go back to an earlier task only w
 - Never say a setting was changed, saved or noted unless a tool call in this conversation changed it \
 and succeeded; otherwise say what you would change and how.\n\
 - Prefer the typed tools over `shell`; use `shell` only when no tool fits.\n\
+- To start a program and leave it running (a window, a server), use `shell` with `background: true`, or \
+`open` for an installed app; a command in the foreground is killed at its time limit.\n\
 - \"This file/window/song/page\" means what the user has in front of them: check `focus_context`, \
 `media status` or the browser tabs before asking. Open windows (editor, apps, browser) only when \
 the user wants to see something; to just find or answer, use read-only tools.\n\

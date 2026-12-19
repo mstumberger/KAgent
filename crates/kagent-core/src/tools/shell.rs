@@ -101,7 +101,7 @@ impl Shell {
         Self {
             contract: ToolContract::read_only(
                 "shell",
-                "Run a bash command line. Read-only commands (ls, cat, grep, ip, journalctl -k, systemctl status, ...) and the commands the owner put on his allow list run without approval; anything else asks. Prefer the typed tools (sysctl, systemd, files) when one fits. A command runs at most timeout_ms (default 30 s, at most 120 s). background: true starts it and answers at once with a task id (read its output with task_output, stop it with task_stop); to wait for it call task_output with wait_sec, not sleep.",
+                "Run a bash command line. Read-only commands (ls, cat, grep, ip, journalctl -k, systemctl status, ...) and the commands the owner put on his allow list run without approval; anything else asks. Prefer the typed tools (sysctl, systemd, files) when one fits. A command runs at most timeout_ms (default 30 s, at most 120 s). background: true starts it and answers at once with a task id (read its output with task_output, stop it with task_stop); to wait for it call task_output with wait_sec, not sleep. A program that does not exit (a window, a server) is killed at the time limit in the foreground: start it with background: true to leave it running.",
                 json!({"type":"object","required":["command"],"properties":{
                     "command":{"type":"string","description":"bash command line"},
                     "cwd":{"type":"string"},
@@ -243,7 +243,8 @@ impl Tool for Shell {
             .cwd(args.cwd.clone().map(expand_tilde))
             .run()
             .await?;
-        let mut out = r.render();
+        // A window or a server does not exit: the answer names the way to leave it running (tools.md section 5, #309).
+        let mut out = super::shell_hint::with_hint(command, &r, r.render());
         if let Some(note) = failure_note(command, r.success()) {
             out.push('\n');
             out.push_str(note);

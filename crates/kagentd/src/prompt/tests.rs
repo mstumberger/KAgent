@@ -193,3 +193,10 @@ fn the_code_graph_rule_names_its_tools_and_is_guidance() {
     let m = machine();
     assert!(!build(&input(&m)).contains("code graph"), "not in block 1: it depends on the conversation's project");
 }
+
+/// agent-loop.md section I.4 (#309): the way to start a program and leave it running is named in one line.
+#[test]
+fn the_prompt_names_the_way_to_leave_a_program_running() {
+    let text = prompt("", false, "");
+    assert!(text.contains("- To start a program and leave it running (a window, a server), use `shell` with `background: true`, or `open` for an installed app; a command in the foreground is killed at its time limit.\n"), "{text}");
+}
