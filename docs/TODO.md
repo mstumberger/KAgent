@@ -485,6 +485,14 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   that helps a read-only toolchain folder. Not verified: the hint with real cargo and npm builds.
   Not built: a network allow-list by host; the fork bomb and memory hog tests are described, not
   run on this machine.
+  Built (2026-12-19, `training.md` the rule under Mechanisms): systemd-run no longer rewrites the
+  commands it wraps (it expanded `${VAR}`, a lone `$VAR` and `$$`): one builder
+  (`kagent_core::sandbox::sysrun`) adds `--expand-environment=no` for systemd 254 and later (asked of
+  the binary that runs, 2 s at most, the flag when it does not answer); older ones do not expand with
+  `--scope` and get the line as it is; the sandbox scope, the checks, a worker's command, the window, the reader,
+  coders, llama-server, the trainer, MCP servers and the code graph go through it; tested against
+  the real `systemd-run --user --scope` here (259). Not verified: a real systemd older than 254
+  (only a fake version answer was tested).
 - [x] H10 One task on several models: the owner runs one task once per worker, each in its own
   worktree from one base, with the engine's checks and a reviewer that does not see the worker
   names; the results side by side. Built: `specs/workflows.md` section 22; a comparison is a

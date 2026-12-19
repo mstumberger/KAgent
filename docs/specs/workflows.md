@@ -1738,7 +1738,9 @@ group kill and the time limit of section 16.4 still apply to `bwrap` itself.
 **Limits** (the same mechanisms as training, nothing new): inside, `prlimit --nproc=4096 --cpu=<time limit + 5> --fsize=4 GiB --core=0
 --nofile=4096` when `prlimit` exists (`RLIMIT_NPROC` is counted per user namespace on this kernel, so it bounds the check's own processes
 and threads); around it, when a systemd user manager answers (the probe's `scope`), `systemd-run --user --scope` with `MemoryMax=8192M`,
-`MemorySwapMax=0`, `TasksMax=4096`, stopped at the end. Without the scope there is no memory limit (the page says "no memory limit: the
+`MemorySwapMax=0`, `TasksMax=4096`, stopped at the end. The command is passed through unchanged; KAgent turns systemd's expansion
+off where it exists (systemd 254 and later; older ones do not expand with `--scope`; training.md, the rule under Mechanisms): a check or
+a worker's `bash -c` line with a `$` runs exactly as it was approved. Without the scope there is no memory limit (the page says "no memory limit: the
 systemd user manager is not reachable") and the process limit is `prlimit`'s alone. A fork bomb ends at the process limit; a memory hog is
 killed by the scope's limit. The time limit is the check's own (16.2).
 
