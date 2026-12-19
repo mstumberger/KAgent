@@ -77,7 +77,18 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
    (a test checks it). Unchanged: local whisper's per-request work file (`local-speech.md`).
 7. **The consent rules stay**: spoken confirmation, noise rule, repeat guard and the lock gate of `voice.md` section 15.3 run unchanged,
    because the engines are unchanged.
-8. **A busy daemon is not shared**: a second start while a session (of a page or of the daemon) is open answers 409 `busy`.
+8. **A busy daemon is not shared, and there is one microphone at a time**: the slot of the session is taken BEFORE the module is loaded or
+   the recorder started, so a second start is busy at once (`Daemon::reserve`; a start that fails frees it). A start while a page's
+   `/live` socket is open is busy, and a page's socket is refused while the daemon's audio runs ("KAgent's own microphone is in use by a
+   voice session of the daemon").
+10. **Only the session code can open the microphone.** The program types (`PwIo`, `PwSource`, the echo-module loader) are private to
+   `audio/` (`mod pw` and `mod aec` are not `pub`, their items are `pub(super)`); the one way in is `session::start`, which takes the token
+   by value. The walk test strips only `mod tests { .. }` blocks (a `#[cfg(test)]` line hides nothing), skips no file by name, counts every
+   line that names the token (an alias, a helper's return type, a comment) and requires EXACTLY the expected count per file (the tray 1,
+   listen on start 1, `audio/session.rs` 5, `audio/http.rs` 3), and fails on a program type named outside `audio/`; a test of the test
+   feeds it an alias, a helper and a use after a `cfg(test)` line.
+11. **The names are checked where they are used**: `session::start` and the argument builders (`capture_args`, `play_args`,
+    `aec_load_args`) refuse a device name that is not a plain node name, not only the settings door.
 9. **No silent switch** (decision 6): `voice.audio = daemon` with the programs missing shows the sentence and stays off.
 
 ## 5. The peer

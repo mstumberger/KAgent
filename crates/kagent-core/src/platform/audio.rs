@@ -66,8 +66,8 @@ pub fn check_device(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The capture command's arguments. The last one is `-`: the samples go to standard output and no file is named.
-pub fn capture_args(backend: Backend, target: &str) -> Vec<String> {
+/// The capture command's arguments (a target that is not a plain node name is refused here too: the name is checked where it is used). The last one is `-`: the samples go to standard output and no file is named.
+fn capture_raw(backend: Backend, target: &str) -> Vec<String> {
     let mut a: Vec<String> = match backend {
         Backend::PipeWire => ["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--latency", "20ms", "-P", PROPS].map(String::from).to_vec(),
         Backend::Pulse => ["--raw", "--rate=16000", "--channels=1", "--format=s16le", "--latency-msec=20", "--property=application.name=KAgent", "--property=media.name=KAgent voice"].map(String::from).to_vec(),
@@ -84,7 +84,7 @@ pub fn capture_args(backend: Backend, target: &str) -> Vec<String> {
 }
 
 /// The playback command's arguments for audio at `rate`: it reads standard input.
-pub fn play_args(backend: Backend, rate: u32, target: &str) -> Vec<String> {
+fn play_raw(backend: Backend, rate: u32, target: &str) -> Vec<String> {
     let mut a: Vec<String> = match backend {
         Backend::PipeWire => ["--raw".to_string(), "--rate".into(), rate.to_string(), "--channels".into(), "1".into(), "--format".into(), "s16".into(), "-P".into(), PROPS.into()].to_vec(),
         Backend::Pulse => vec!["--playback".into(), "--raw".into(), format!("--rate={rate}"), "--channels=1".into(), "--format=s16le".into(), "--property=application.name=KAgent".into(), "--property=media.name=KAgent voice".into()],
@@ -101,7 +101,7 @@ pub fn play_args(backend: Backend, rate: u32, target: &str) -> Vec<String> {
 }
 
 /// `pactl` arguments that load the echo-cancel module for the session, with the owner's devices as its masters when they are named.
-pub fn aec_load_args(mic: &str, speaker: &str) -> Vec<String> {
+fn aec_raw(mic: &str, speaker: &str) -> Vec<String> {
     let mut a: Vec<String> = ["load-module", "module-echo-cancel", "aec_method=webrtc"].map(String::from).to_vec();
     a.push(format!("source_name={AEC_SOURCE}"));
     a.push(format!("sink_name={AEC_SINK}"));
@@ -112,6 +112,25 @@ pub fn aec_load_args(mic: &str, speaker: &str) -> Vec<String> {
         a.push(format!("sink_master={speaker}"));
     }
     a
+}
+
+/// `capture_raw` for a checked target: a name that is not a plain node name is refused, whoever calls.
+pub fn capture_args(backend: Backend, target: &str) -> Result<Vec<String>, String> {
+    check_device(target)?;
+    Ok(capture_raw(backend, target))
+}
+
+/// `play_raw` for a checked target.
+pub fn play_args(backend: Backend, rate: u32, target: &str) -> Result<Vec<String>, String> {
+    check_device(target)?;
+    Ok(play_raw(backend, rate, target))
+}
+
+/// `aec_raw` for checked devices (they become words of the module's argument list).
+pub fn aec_load_args(mic: &str, speaker: &str) -> Result<Vec<String>, String> {
+    check_device(mic)?;
+    check_device(speaker)?;
+    Ok(aec_raw(mic, speaker))
 }
 
 /// The index `pactl load-module` prints (one number on a line).
@@ -142,13 +161,13 @@ mod tests {
 
     #[test]
     fn the_capture_arguments_end_with_stdout_and_name_no_path() {
-        let a = capture_args(Backend::PipeWire, "");
+        let a = capture_args(Backend::PipeWire, "").unwrap();
         assert_eq!(a.join(" "), "--raw --rate 16000 --channels 1 --format s16 --latency 20ms -P { application.name=KAgent media.name=\"KAgent voice\" } -");
         assert_eq!(a.last().unwrap(), "-");
-        let t = capture_args(Backend::PipeWire, "kagent_aec_source");
+        let t = capture_args(Backend::PipeWire, "kagent_aec_source").unwrap();
         assert_eq!(&t[t.len() - 3..], ["--target", "kagent_aec_source", "-"]);
         for b in [Backend::PipeWire, Backend::Pulse] {
-            for args in [capture_args(b, "dev.x"), play_args(b, 24_000, "dev.x")] {
+            for args in [capture_args(b, "dev.x").unwrap(), play_args(b, 24_000, "dev.x").unwrap()] {
                 assert!(args.iter().all(|x| !x.starts_with('/') && !x.contains(".wav") && !x.contains(".raw")), "no path: {args:?}");
             }
         }
@@ -156,17 +175,25 @@ mod tests {
 
     #[test]
     fn the_play_arguments_carry_the_rate_and_the_target() {
-        assert_eq!(play_args(Backend::PipeWire, 24_000, "").join(" "), "--raw --rate 24000 --channels 1 --format s16 -P { application.name=KAgent media.name=\"KAgent voice\" } -");
-        assert!(play_args(Backend::PipeWire, 16_000, "spk").join(" ").ends_with("--target spk -"));
+        assert_eq!(play_args(Backend::PipeWire, 24_000, "").unwrap().join(" "), "--raw --rate 24000 --channels 1 --format s16 -P { application.name=KAgent media.name=\"KAgent voice\" } -");
+        assert!(play_args(Backend::PipeWire, 16_000, "spk").unwrap().join(" ").ends_with("--target spk -"));
     }
 
     #[test]
     fn the_pulse_pair_has_its_own_arguments() {
-        let c = capture_args(Backend::Pulse, "mic1");
+        let c = capture_args(Backend::Pulse, "mic1").unwrap();
         assert!(c.contains(&"--rate=16000".to_string()) && c.contains(&"--device=mic1".to_string()) && !c.contains(&"-".to_string()), "{c:?}");
-        let p = play_args(Backend::Pulse, 24_000, "");
+        let p = play_args(Backend::Pulse, 24_000, "").unwrap();
         assert_eq!(p[0], "--playback");
         assert!(p.contains(&"--rate=24000".to_string()));
+    }
+
+    #[test]
+    fn the_argument_builders_refuse_a_bad_name_whoever_calls() {
+        for bad in ["-o", "a b", "x;y"] {
+            assert!(capture_args(Backend::PipeWire, bad).is_err() && play_args(Backend::Pulse, 16_000, bad).is_err(), "{bad}");
+            assert!(aec_load_args(bad, "").is_err() && aec_load_args("", bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -181,8 +208,8 @@ mod tests {
 
     #[test]
     fn the_echo_cancel_module_is_named_for_kagent_and_takes_the_owners_devices() {
-        assert_eq!(aec_load_args("", "").join(" "), "load-module module-echo-cancel aec_method=webrtc source_name=kagent_aec_source sink_name=kagent_aec_sink");
-        let a = aec_load_args("mic.1", "spk.2");
+        assert_eq!(aec_load_args("", "").unwrap().join(" "), "load-module module-echo-cancel aec_method=webrtc source_name=kagent_aec_source sink_name=kagent_aec_sink");
+        let a = aec_load_args("mic.1", "spk.2").unwrap();
         assert!(a.contains(&"source_master=mic.1".to_string()) && a.contains(&"sink_master=spk.2".to_string()));
     }
 

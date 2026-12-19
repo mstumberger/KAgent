@@ -82,7 +82,47 @@ pub struct Started {
     pub echo_sentence: String,
 }
 
+/// The one slot of the daemon's session, held from before the module is loaded and the recorder started: a second start is busy at once.
+/// Dropped without `commit` (a start that failed), it frees the slot.
+pub(super) struct Reservation<'a> {
+    daemon: &'a Daemon,
+    armed: bool,
+}
+
+impl Reservation<'_> {
+    /// What the session is once its conversation and its echo state are known.
+    pub(super) fn fill(&self, session: &str, echo: Echo) {
+        if let Some(r) = self.daemon.running.lock().unwrap().as_mut() {
+            r.session = session.to_string();
+            r.echo = echo;
+        }
+    }
+    /// The session task owns the slot from here (`Daemon::finished` frees it).
+    pub(super) fn commit(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            *self.daemon.running.lock().unwrap() = None;
+            self.daemon.ended.notify_waiters();
+        }
+    }
+}
+
 impl Daemon {
+    /// Take the one slot, or say it is busy.
+    pub(super) fn reserve(&self, ctl: &Control) -> Result<Reservation<'_>, StartError> {
+        let mut r = self.running.lock().unwrap();
+        if r.is_some() {
+            return Err(StartError::Busy);
+        }
+        *r = Some(Running { session: String::new(), cancel: ctl.cancel.clone(), muted: ctl.muted.clone(), echo: Echo::HalfDuplex { why: "starting".into() } });
+        Ok(Reservation { daemon: self, armed: true })
+    }
+
     pub fn running(&self) -> bool {
         self.running.lock().unwrap().is_some()
     }
@@ -156,7 +196,16 @@ pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<Strin
     if cfg.audio != VoiceAudio::Daemon {
         return Err(StartError::NotDaemon);
     }
-    if st.voice_audio.running() || !st.live_sessions.lock().unwrap().is_empty() {
+    // The microphone and the speaker are named by the owner's settings: checked again here, not only where they are saved.
+    for (what, name) in [("microphone", &cfg.mic_device), ("speaker", &cfg.speaker_device)] {
+        if let Err(why) = kagent_core::platform::audio::check_device(name) {
+            return Err(StartError::Programs(format!("The {what} name in Settings -> Voice is not usable: {why}")));
+        }
+    }
+    // The slot first, before anything is loaded or started: a second start is busy at once. A page session open now is busy too.
+    let ctl = Control::default();
+    let slot = st.voice_audio.reserve(&ctl)?;
+    if !st.live_sessions.lock().unwrap().is_empty() {
         return Err(StartError::Busy);
     }
     check_unlocked().await?;
@@ -171,19 +220,21 @@ pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<Strin
         }
         return Err(e);
     }
-    let (source, sink) = PwIo { programs }.open(&targets).await.map_err(StartError::Programs)?;
+    let (source, sink) = match (PwIo { programs }).open(&targets).await {
+        Ok(io) => io,
+        Err(e) => {
+            if let Some(a) = aec {
+                a.unload().await;
+            }
+            return Err(StartError::Programs(e));
+        }
+    };
     let id = match session {
         Some(s) => s,
         None => st.agent.store().create_with("Voice session", kagent_core::session::SessionOrigin::Voice, None).await.map_err(|e| StartError::Programs(format!("could not make the conversation: {e}")))?.id,
     };
-    let ctl = Control::default();
-    {
-        let mut r = st.voice_audio.running.lock().unwrap();
-        if r.is_some() {
-            return Err(StartError::Busy);
-        }
-        *r = Some(Running { session: id.clone(), cancel: ctl.cancel.clone(), muted: ctl.muted.clone(), echo: echo.clone() });
-    }
+    slot.fill(&id, echo.clone());
+    slot.commit();
     let started = Started { session: id.clone(), echo: echo.name().into(), echo_sentence: echo.sentence() };
     let events = st.events.clone();
     let sid = id.clone();

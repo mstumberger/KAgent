@@ -116,6 +116,11 @@ pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut 
         return Ok(());
     }
     let _guard = BusyGuard(st.clone(), session.clone());
+    // One microphone at a time: a page's socket is refused while the daemon's own audio runs (the daemon refuses the other way round).
+    if kind == Kind::Page && st.voice_audio.running() {
+        let _ = out.send(json!({"type": "status", "status": "error", "detail": "KAgent's own microphone is in use by a voice session of the daemon; stop it first (the tray's Stop listening)"}));
+        return Ok(());
+    }
     // The session started at login (voice.md section 14): it ends by itself after a time without speech of the owner.
     let login = st.listen_start.claim(std::time::Instant::now());
     let login_idle = login.as_ref().map(|l| l.plan.idle);

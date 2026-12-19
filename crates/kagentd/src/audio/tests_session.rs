@@ -1,0 +1,74 @@
+//! The one slot of the daemon's session, and the order of the closes on stop.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use kagent_core::testkit::write_program;
+use tokio::sync::mpsc;
+
+use super::bridge::{self, Control, Opts};
+use super::session::{Daemon, StartError};
+use super::Sink;
+
+#[test]
+fn a_second_start_is_busy_at_once_and_a_failed_start_frees_the_slot() {
+    let d = Daemon::default();
+    let ctl = Control::default();
+    let first = d.reserve(&ctl).expect("the first start takes the slot");
+    assert!(d.running(), "the slot is taken before anything is loaded or started");
+    assert_eq!(d.reserve(&Control::default()).err(), Some(StartError::Busy), "a second start is busy");
+    drop(first);
+    assert!(!d.running(), "a start that failed frees the slot");
+    let again = d.reserve(&Control::default()).expect("free again");
+    again.commit();
+    assert!(d.running(), "a committed slot stays until the session ends");
+    assert_eq!(d.reserve(&Control::default()).err(), Some(StartError::Busy));
+    assert!(d.stop(), "a stop reaches a session that is still starting");
+}
+
+struct StuckClose;
+
+#[async_trait]
+impl Sink for StuckClose {
+    async fn write(&mut self, _pcm: &[i16], _rate: u32) -> Result<(), String> {
+        Ok(())
+    }
+    async fn flush(&mut self) {}
+    async fn close(&mut self) {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// On stop the recorder's own close ends `pw-record` before the player's task is waited for: a player that never closes does not keep the
+/// microphone open.
+#[tokio::test]
+async fn the_recorder_is_closed_before_the_player_task_is_waited_for() {
+    let d = tempfile::tempdir().unwrap();
+    write_program(d.path().join("pw-record"), "#!/bin/sh\nd=$(dirname \"$0\")\necho $$ > \"$d/record.pid\"\nwhile true; do head -c 1280 /dev/zero; sleep 0.02; done\n");
+    write_program(d.path().join("pw-play"), "#!/bin/sh\nexec cat > /dev/null\n");
+    let programs = kagent_core::platform::audio::find(Some(d.path())).unwrap();
+    let source = super::pw::PwSource::start(&programs, "").unwrap();
+    let (_out, out_rx) = mpsc::unbounded_channel();
+    let ctl = Control::default();
+    let opts = Opts { half_duplex: false, locked: std::sync::Arc::new(|| Box::pin(async { Some(false) })), lock_every: Duration::from_secs(60) };
+    let b = bridge::start(Box::new(source), Box::new(StuckClose), out_rx, std::sync::Arc::new(|_| {}), ctl.clone(), opts);
+    for _ in 0..100 {
+        if d.path().join("record.pid").exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let pid = std::fs::read_to_string(d.path().join("record.pid")).unwrap().trim().to_string();
+    ctl.cancel.cancel();
+    let mut gone = false;
+    for _ in 0..50 {
+        if !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            gone = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(gone, "pw-record is still there while the player's close blocks");
+    assert!(!b.task.is_finished(), "the task is still waiting for the player: the recorder did not wait for it");
+    b.task.abort();
+}

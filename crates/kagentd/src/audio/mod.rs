@@ -5,7 +5,7 @@
 
 use async_trait::async_trait;
 
-pub mod aec;
+mod aec;
 pub mod bridge;
 pub mod duplex;
 pub mod http;
@@ -14,13 +14,15 @@ pub mod notice;
 #[cfg(test)]
 pub mod fake;
 pub mod play;
-pub mod pw;
+mod pw;
 pub mod session;
 pub mod tray;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_bridge;
+#[cfg(test)]
+mod tests_session;
 #[cfg(test)]
 mod tests_walk;
 

@@ -1,10 +1,16 @@
-//! Who may open the microphone (voice-audio.md section 4): the walk over the daemon's sources, and the settings that decide where the
-//! audio is.
+//! Who may open the microphone (voice-audio.md section 4, rule 1): the walk over the daemon's sources, and the settings that decide where the
+//! audio is. The token of the owner's gesture and the program types are named by pieces here, so this file is walked like any other.
 
 use std::path::{Path, PathBuf};
 
-/// The files that make an `OwnerStart`: its own module, the API route, the tray and listen on start.
-const MAY_MAKE: [&str; 4] = ["audio/session.rs", "audio/http.rs", "tray.rs", "listen_start/start.rs"];
+/// The token type, the program types: never written whole in this file.
+const TOKEN: &str = concat!("Owner", "Start");
+const PROGRAM_TYPES: [&str; 2] = [concat!("Pw", "Io"), concat!("Pw", "Source")];
+
+/// Outside `audio/`: the files that make the token, and the number of lines in each that name it. EXACT.
+const OUTSIDE: [(&str, usize); 2] = [("tray.rs", 1), ("listen_start/start.rs", 1)];
+/// Inside `audio/`: the session module (its definition and `start`) and the API route; no other file of `audio/` names the token.
+const INSIDE: [(&str, usize); 2] = [("audio/session.rs", 5), ("audio/http.rs", 3)];
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -17,36 +23,91 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The lines of `text` that make an `OwnerStart`, outside its test code.
-fn makers(text: &str) -> usize {
-    let code = text.split("#[cfg(test)]").next().unwrap_or("");
-    code.lines().filter(|l| !l.trim_start().starts_with("//") && l.contains(&["OwnerStart", "::new("].concat())).count()
+/// `text` without its `mod tests { .. }` blocks (brace matched, the braces of strings and comments counted: a block that is cut wrongly
+/// can only hide less than it should, never more, because it ends at the matching brace of the plain count).
+fn without_test_modules(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("mod tests {") {
+        out.push_str(&rest[..i]);
+        let mut depth = 0usize;
+        let mut end = rest.len();
+        for (k, c) in rest[i..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = i + k + 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether `line` holds `word` as an identifier (an alias, a helper's return type and a `use` are all lines that name it).
+fn names(line: &str, word: &str) -> bool {
+    line.match_indices(word).any(|(i, _)| {
+        let before = line[..i].chars().next_back().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+        let after = line[i + word.len()..].chars().next().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+        before && after
+    })
+}
+
+/// How many lines of the file name `word`, outside its `mod tests` blocks, comments included.
+fn count(text: &str, word: &str) -> usize {
+    without_test_modules(text).lines().filter(|l| names(l, word)).count()
 }
 
 #[test]
-fn only_the_owners_three_gestures_make_an_owner_start() {
+fn only_the_owners_gestures_name_the_token_and_nothing_outside_audio_names_the_program_types() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     walk(&src, &mut files);
-    let mut found = Vec::new();
+    let mut found: Vec<(String, usize)> = Vec::new();
     for f in files {
         let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
-        let name = rel.rsplit('/').next().unwrap_or("");
-        if name.starts_with("tests") || name.ends_with("_tests.rs") {
-            continue;
+        let text = std::fs::read_to_string(&f).unwrap();
+        if !rel.starts_with("audio/") {
+            for t in PROGRAM_TYPES {
+                assert_eq!(count(&text, t), 0, "{rel} names {t}: only `audio/` may (rule 1)");
+            }
         }
-        let n = makers(&std::fs::read_to_string(&f).unwrap());
+        let n = count(&text, TOKEN);
         if n > 0 {
             found.push((rel, n));
         }
     }
-    for (rel, n) in &found {
-        assert!(MAY_MAKE.contains(&rel.as_str()), "{rel} makes an OwnerStart ({n}x): only {MAY_MAKE:?} may (voice-audio.md section 4, rule 1)");
-    }
-    assert!(found.iter().any(|(r, _)| r == "audio/http.rs"), "the API route is one of them: {found:?}");
-    // The definition: one constructor, crate-private, in the session module.
+    found.sort();
+    let mut want: Vec<(String, usize)> = OUTSIDE.iter().chain(INSIDE.iter()).map(|(f, n)| (f.to_string(), *n)).collect();
+    want.sort();
+    assert_eq!(found, want, "the files that name the owner's token, with the number of lines (voice-audio.md section 4, rule 1)");
     let session = std::fs::read_to_string(src.join("audio/session.rs")).unwrap();
-    assert!(session.contains("pub struct OwnerStart(());") && session.contains("pub(crate) fn new() -> Self"), "a private field, one constructor");
+    assert!(session.contains(&format!("pub struct {TOKEN}(());")) && session.contains("pub(crate) fn new() -> Self"), "a private field, one constructor");
+}
+
+/// The test of the test: what a bypass would look like is caught.
+#[test]
+fn the_walk_catches_an_alias_a_helper_and_a_use_after_a_cfg_test_line() {
+    let t = TOKEN;
+    let aliased = format!("use crate::audio::session::{t} as Go;\nfn f() {{ let _ = Go::new(); }}\n");
+    assert_eq!(count(&aliased, t), 1, "the alias line names it");
+    let helper = format!("fn make() -> {t} {{ todo!() }}\n");
+    assert_eq!(count(&helper, t), 1);
+    let after_cfg = format!("#[cfg(test)]\nfn only_in_tests() {{}}\nfn sneaky() {{ let _ = {t}::new(); }}\n");
+    assert_eq!(count(&after_cfg, t), 1, "code after a cfg(test) line is still code");
+    let in_tests_mod = format!("fn real() {{}}\n#[cfg(test)]\nmod tests {{\n    fn t() {{ let _ = {t}::new(); }}\n}}\nfn sneaky() {{ let _ = {t}::new(); }}\n");
+    assert_eq!(count(&in_tests_mod, t), 1, "a tests module is stripped, what follows it is not");
+    assert_eq!(count(&format!("// the {t} word in a comment\n"), t), 1, "comments count too");
+    assert_eq!(count(&format!("fn f() {{ NotA{t}Really(); }}\n"), t), 0, "a longer identifier is another word");
+    let program = PROGRAM_TYPES[0];
+    assert_eq!(count(&format!("use crate::audio::pw::{program};\n"), program), 1);
 }
 
 #[test]

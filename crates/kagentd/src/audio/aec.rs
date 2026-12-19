@@ -16,7 +16,7 @@ const PACTL_WITHIN: Duration = Duration::from_secs(5);
 
 /// How a session hears itself, or does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Echo {
+pub(super) enum Echo {
     /// The module runs: barge-in works on speakers.
     Cancelled,
     /// No module: frames are silenced while KAgent speaks, so barge-in is off. `why` says what is missing.
@@ -24,7 +24,7 @@ pub enum Echo {
 }
 
 impl Echo {
-    pub fn name(&self) -> &'static str {
+    pub(super) fn name(&self) -> &'static str {
         match self {
             Echo::Cancelled => "cancel",
             Echo::HalfDuplex { .. } => "half-duplex",
@@ -32,7 +32,7 @@ impl Echo {
     }
 
     /// The sentence of the Voice view.
-    pub fn sentence(&self) -> String {
+    pub(super) fn sentence(&self) -> String {
         match self {
             Echo::Cancelled => "Echo cancellation is on.".into(),
             Echo::HalfDuplex { why } => format!("No echo cancellation ({why}): barge-in is off, headphones recommended."),
@@ -41,7 +41,7 @@ impl Echo {
 }
 
 /// The loaded module. Dropping it unloads it.
-pub struct Aec {
+pub(super) struct Aec {
     pactl: PathBuf,
     index: u32,
     unloaded: bool,
@@ -69,8 +69,8 @@ fn args(a: &[&str]) -> Vec<String> {
 
 impl Aec {
     /// Load the module for a session and wait until its two nodes are there.
-    pub async fn load(program: &Path, mic: &str, speaker: &str) -> Result<Aec, String> {
-        let out = pactl(program, &audio::aec_load_args(mic, speaker)).await?;
+    pub(super) async fn load(program: &Path, mic: &str, speaker: &str) -> Result<Aec, String> {
+        let out = pactl(program, &audio::aec_load_args(mic, speaker)?).await?;
         let index = audio::parse_module_index(&out).ok_or("pactl did not say which module it loaded")?;
         let aec = Aec { pactl: program.to_path_buf(), index, unloaded: false };
         let waited = tokio::time::Instant::now();
@@ -89,12 +89,12 @@ impl Aec {
     }
 
     #[cfg(test)]
-    pub fn index(&self) -> u32 {
+    pub(super) fn index(&self) -> u32 {
         self.index
     }
 
     /// Unload the module and wait for it.
-    pub async fn unload(mut self) {
+    pub(super) async fn unload(mut self) {
         self.unloaded = true;
         let _ = pactl(&self.pactl, &args(&["unload-module", &self.index.to_string()])).await;
     }
@@ -111,7 +111,7 @@ impl Drop for Aec {
 }
 
 /// The module and the echo state a session starts with: `enabled` is `voice.echoCancel`, `program` the `pactl` found, if any.
-pub async fn begin(program: Option<&Path>, enabled: bool, mic: &str, speaker: &str) -> (Option<Aec>, Echo) {
+pub(super) async fn begin(program: Option<&Path>, enabled: bool, mic: &str, speaker: &str) -> (Option<Aec>, Echo) {
     if !enabled {
         return (None, Echo::HalfDuplex { why: "turned off in Settings -> Voice".into() });
     }
@@ -126,7 +126,7 @@ pub async fn begin(program: Option<&Path>, enabled: bool, mic: &str, speaker: &s
 
 /// At the daemon's start: unload every echo-cancel module an earlier session of KAgent left (its arguments name `kagent_aec_`). Returns
 /// how many were unloaded.
-pub async fn sweep(program: &Path) -> usize {
+pub(super) async fn sweep(program: &Path) -> usize {
     let Ok(list) = pactl(program, &args(&["list", "short", "modules"])).await else { return 0 };
     let mut n = 0;
     for index in audio::leftover_modules(&list) {

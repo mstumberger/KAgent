@@ -78,7 +78,7 @@ async fn the_recorder_runs_with_the_exact_arguments_and_no_path() {
     let mut s = PwSource::start(&programs(d.path()), "kagent_aec_source").unwrap();
     let _ = s.next().await;
     let args = read(d.path().join("record.args"));
-    let want = audio::capture_args(Backend::PipeWire, "kagent_aec_source");
+    let want = audio::capture_args(Backend::PipeWire, "kagent_aec_source").unwrap();
     assert_eq!(args.lines().map(String::from).collect::<Vec<_>>(), want);
     assert_eq!(want.last().unwrap(), "-", "standard output");
     assert!(!want.iter().any(|a| a.starts_with('/') || a.starts_with('~') || [".raw", ".wav", ".pcm"].iter().any(|x| a.ends_with(x))), "no path in {want:?}");
@@ -116,7 +116,7 @@ async fn the_player_gets_the_samples_and_the_flush_kills_it_and_the_next_write_s
     let mut k = sink(d.path(), "");
     k.write(&[1, 2, 3, 4], 24_000).await.unwrap();
     until("the player has the samples", || std::fs::metadata(d.path().join("play.raw")).map(|m| m.len() == 8).unwrap_or(false)).await;
-    assert_eq!(read(d.path().join("play.args")).lines().map(String::from).collect::<Vec<_>>(), audio::play_args(Backend::PipeWire, 24_000, ""));
+    assert_eq!(read(d.path().join("play.args")).lines().map(String::from).collect::<Vec<_>>(), audio::play_args(Backend::PipeWire, 24_000, "").unwrap());
     let first = k.id().unwrap();
     let t = std::time::Instant::now();
     k.flush().await;
@@ -261,10 +261,10 @@ async fn the_programs_io_opens_a_source_and_a_sink_for_the_targets() {
     let io = super::pw::PwIo { programs: programs(d.path()) };
     let (mut source, mut sink) = io.open(&Targets { mic: "mic.1".into(), speaker: "spk.2".into() }).await.unwrap();
     assert_eq!(source.next().await.unwrap().len(), FRAME_SAMPLES);
-    assert_eq!(read(d.path().join("record.args")).lines().map(String::from).collect::<Vec<_>>(), audio::capture_args(Backend::PipeWire, "mic.1"));
+    assert_eq!(read(d.path().join("record.args")).lines().map(String::from).collect::<Vec<_>>(), audio::capture_args(Backend::PipeWire, "mic.1").unwrap());
     sink.write(&[1, 2], 16_000).await.unwrap();
     until("the player started", || d.path().join("play.args").exists()).await;
-    assert_eq!(read(d.path().join("play.args")).lines().map(String::from).collect::<Vec<_>>(), audio::play_args(Backend::PipeWire, 16_000, "spk.2"));
+    assert_eq!(read(d.path().join("play.args")).lines().map(String::from).collect::<Vec<_>>(), audio::play_args(Backend::PipeWire, 16_000, "spk.2").unwrap());
     source.close().await;
     sink.close().await;
 }

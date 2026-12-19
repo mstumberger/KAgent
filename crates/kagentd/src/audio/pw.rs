@@ -15,12 +15,12 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use super::{AudioIo, Sink, Source, Targets};
 
 /// A debug build runs no program but the ones in the folder of this seam (`seams.rs`), so a test never reaches the real microphone.
-pub const SEAM: &str = "KAGENT_AUDIO_BIN_DIR";
+pub(super) const SEAM: &str = "KAGENT_AUDIO_BIN_DIR";
 const DEBUG_REFUSAL: &str = "this is a debug build: audio programs run only from the folder named by KAGENT_AUDIO_BIN_DIR (tests), never the real ones";
 const STDERR_KEEP: usize = 2048;
 
 /// The programs of this machine: on `PATH` in a release build; in a debug build only in the seam's folder, and refused without it.
-pub fn locate() -> Result<Programs, String> {
+pub(super) fn locate() -> Result<Programs, String> {
     if cfg!(debug_assertions) {
         let dir = crate::seams::seam(SEAM).ok_or(DEBUG_REFUSAL)?;
         audio::find(Some(Path::new(&dir)))
@@ -29,8 +29,8 @@ pub fn locate() -> Result<Programs, String> {
     }
 }
 
-pub struct PwIo {
-    pub programs: Programs,
+pub(super) struct PwIo {
+    pub(super) programs: Programs,
 }
 
 #[async_trait]
@@ -76,7 +76,7 @@ fn said(tail: &Mutex<Vec<u8>>) -> String {
     kagent_core::util::truncate_str(&line, 200).to_string()
 }
 
-pub struct PwSource {
+pub(super) struct PwSource {
     child: Child,
     out: ChildStdout,
     buf: Vec<u8>,
@@ -85,8 +85,8 @@ pub struct PwSource {
 }
 
 impl PwSource {
-    pub fn start(p: &Programs, target: &str) -> Result<Self, String> {
-        let args = audio::capture_args(p.backend, target);
+    pub(super) fn start(p: &Programs, target: &str) -> Result<Self, String> {
+        let args = audio::capture_args(p.backend, target)?;
         let mut child = command(&p.record, &args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("could not start {}: {e}", p.record.display()))?;
         let out = child.stdout.take().ok_or("the microphone program has no output")?;
         let err = keep_stderr(&mut child);
@@ -94,7 +94,7 @@ impl PwSource {
         Ok(Self { child, out, buf: Vec::new(), err, name })
     }
     #[cfg(test)]
-    pub fn id(&self) -> Option<u32> {
+    pub(super) fn id(&self) -> Option<u32> {
         self.child.id()
     }
 }
@@ -138,19 +138,19 @@ struct Player {
     err: Arc<Mutex<Vec<u8>>>,
 }
 
-pub struct PwSink {
+pub(super) struct PwSink {
     programs: Programs,
     target: String,
     running: Option<Player>,
 }
 
 impl PwSink {
-    pub fn new(programs: Programs, target: &str) -> Self {
+    pub(super) fn new(programs: Programs, target: &str) -> Self {
         Self { programs, target: target.to_string(), running: None }
     }
     /// The player's process id, while one runs (tests).
     #[cfg(test)]
-    pub fn id(&self) -> Option<u32> {
+    pub(super) fn id(&self) -> Option<u32> {
         self.running.as_ref().and_then(|p| p.child.id())
     }
     async fn stop(&mut self) {
@@ -168,7 +168,7 @@ impl Sink for PwSink {
             self.stop().await;
         }
         if self.running.is_none() {
-            let args = audio::play_args(self.programs.backend, rate, &self.target);
+            let args = audio::play_args(self.programs.backend, rate, &self.target)?;
             let mut child = command(&self.programs.play, &args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| format!("could not start {}: {e}", self.programs.play.display()))?;
             let stdin = child.stdin.take().ok_or("the playback program has no input")?;
             let err = keep_stderr(&mut child);
