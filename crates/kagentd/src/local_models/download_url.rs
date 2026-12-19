@@ -51,7 +51,6 @@ impl LocalModels {
             Ok(m) if !(over && m.file_type().is_file()) => return Err(Refusal::Conflict(format!("{} is already there", dest.display()))),
             _ => {}
         }
-        let _ = std::fs::remove_file(super::download::part_path(&dest.to_string_lossy()));
         let dir = dest.parent().map(PathBuf::from).unwrap_or_default();
         let free = match &self.disk {
             Disk::Fixed(v) => *v,
@@ -62,7 +61,7 @@ impl LocalModels {
                 return Err(Refusal::Conflict(format!("not enough disk space for {file}: {free} MB are free in {} and up to {} MB are needed (the file and 10 % more)", dir.display(), need_bytes(cap).div_ceil(MB))));
             }
         }
-        let row = DownloadRow { id: download_id(group, file), repo: group.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: cap, sha256: sha256.unwrap_or_default().into(), done_bytes: 0, state: DlState::Queued, error: None, url: Some(url.into()), capped: true };
+        let row = DownloadRow { id: download_id(group, file), repo: group.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: cap, sha256: sha256.unwrap_or_default().into(), done_bytes: 0, state: DlState::Queued, error: None, url: Some(url.into()), capped: true, transfer: uuid::Uuid::new_v4().simple().to_string() };
         self.downloads.lock().unwrap().rows.push(row.clone());
         self.persist_downloads();
         self.emit_downloads();
@@ -108,6 +107,7 @@ impl LocalModels {
             error: None,
             url: Some(url.into()),
             capped: false,
+            transfer: String::new(),
         };
         self.downloads.lock().unwrap().rows.push(row.clone());
         self.persist_downloads();

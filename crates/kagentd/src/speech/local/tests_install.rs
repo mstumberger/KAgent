@@ -13,7 +13,7 @@ use crate::local_models::hub::Hub;
 use crate::local_models::pull::Refusal;
 use crate::local_models::tests::{rig, Rig};
 
-const TINY: &str = "/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin";
+pub(crate) const TINY: &str = "/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin";
 const ARTUR: &str = "/rhasspy/piper-voices/resolve/main/sl/sl_SI/artur/medium/";
 
 pub(crate) struct Setup {
@@ -24,7 +24,7 @@ pub(crate) struct Setup {
     pub root: std::path::PathBuf,
 }
 
-fn sha(b: &[u8]) -> String {
+pub(crate) fn sha(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 
@@ -41,7 +41,7 @@ pub(crate) async fn setup(edit: impl Fn(&mut Catalog)) -> Setup {
     Setup { _r: r, hub, local, root }
 }
 
-async fn wait(local: &LocalSpeech, engine: &str, choice: &str, want: &str) -> serde_json::Value {
+pub(crate) async fn wait(local: &LocalSpeech, engine: &str, choice: &str, want: &str) -> serde_json::Value {
     for _ in 0..800 {
         let v = local.choice_state(engine, choice);
         if v["state"] == want {
@@ -53,7 +53,7 @@ async fn wait(local: &LocalSpeech, engine: &str, choice: &str, want: &str) -> se
 }
 
 /// Every file under the speech folder (names relative to it), records excluded.
-fn files(root: &std::path::Path) -> Vec<String> {
+pub(crate) fn files(root: &std::path::Path) -> Vec<String> {
     let mut out = Vec::new();
     fn walk(d: &std::path::Path, root: &std::path::Path, out: &mut Vec<String>) {
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {

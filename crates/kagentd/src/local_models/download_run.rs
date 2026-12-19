@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use kagent_core::protocol::AgentEvent;
 
-use super::download::{part_path, DlState, DownloadRow, Stop, MB};
+use super::download::{row_part, DlState, DownloadRow, Stop, MB};
 use super::LocalModels;
 
 /// What a failed capped row (local speech) says it does next: it never resumes (local-speech.md section 5).
@@ -60,10 +60,32 @@ impl LocalModels {
             d.tokens.remove(id);
             d.stops.remove(id)
         };
+        // A transfer whose row is gone or is another start's changes no row (the newer start owns it) and keeps no part file.
+        let mine = self.downloads.lock().unwrap().rows.iter().any(|r| r.id == id && r.transfer == row.transfer);
+        if !mine && !matches!(end, End::Done) && stop != Some(Stop::Cancel) {
+            let _ = std::fs::remove_file(row_part(&row));
+            self.pump();
+            return;
+        }
         match (end, stop) {
+            // Cancelled, also while the file was checked or just moved into place: nothing of this start stays.
+            (end, Some(Stop::Cancel)) => {
+                let _ = std::fs::remove_file(row_part(&row));
+                if matches!(end, End::Done) && row.capped {
+                    let _ = std::fs::remove_file(&row.dest);
+                }
+                self.drop_if_mine(id, &row.transfer);
+            }
             (End::Done, _) => {
-                // The row as it is now: a capped row of a first download carries the hash that was computed.
-                let row = self.download_rows().into_iter().find(|r| r.id == id).unwrap_or(row);
+                // The row as it is now: a capped row of a first download carries the hash that was computed. A transfer whose row is
+                // gone or is another start's finishes nothing (its file is deleted, no hook runs).
+                let Some(row) = self.download_rows().into_iter().find(|r| r.id == id && r.transfer == row.transfer) else {
+                    if row.capped {
+                        let _ = std::fs::remove_file(&row.dest);
+                    }
+                    self.pump();
+                    return;
+                };
                 self.drop_download(id);
                 let text = format!("{} is downloaded and its checksum matches", row.file);
                 let _ = self.events.send(AgentEvent::keyed_notice("info", text, format!("model-download:{id}")));
@@ -72,14 +94,10 @@ impl LocalModels {
                     hook(row.clone());
                 }
             }
-            (_, Some(Stop::Cancel)) => {
-                let _ = std::fs::remove_file(part_path(&row.dest));
-                self.drop_download(id);
-            }
             (End::Stopped, _) | (_, Some(Stop::Pause)) => {
                 // A capped row (local speech) has no resume: a pause keeps nothing, the next try starts from zero.
                 if row.capped {
-                    let _ = std::fs::remove_file(part_path(&row.dest));
+                    let _ = std::fs::remove_file(row_part(&row));
                     self.note_progress(id, 0);
                 }
                 self.set_download(id, DlState::Paused, None)
@@ -87,7 +105,7 @@ impl LocalModels {
             (End::Failed(why), None) => {
                 // A capped row (local speech) leaves nothing behind: no resume, the next try starts from zero.
                 if row.capped {
-                    let _ = std::fs::remove_file(part_path(&row.dest));
+                    let _ = std::fs::remove_file(row_part(&row));
                     self.note_progress(id, 0);
                 }
                 tracing::warn!("download {id} failed: {why}");
@@ -99,7 +117,7 @@ impl LocalModels {
     }
 
     async fn transfer(self: &Arc<Self>, row: &DownloadRow, token: &CancellationToken) -> End {
-        let part = part_path(&row.dest);
+        let part = row_part(row);
         if let Some(dir) = part.parent() {
             if let Err(e) = tokio::fs::create_dir_all(dir).await {
                 return End::Failed(format!("the folder {} could not be made ({e})", dir.display()));
@@ -197,6 +215,12 @@ impl LocalModels {
             }
         }
         self.set_download(&row.id, DlState::Verifying, None);
+        let gate = self.verify_gate.lock().unwrap().clone();
+        if let Some(g) = gate {
+            if let Ok(p) = g.acquire().await {
+                p.forget();
+            }
+        }
         let p = part.clone();
         let hash = match tokio::task::spawn_blocking(move || sha256_file(&p)).await {
             Ok(Ok(h)) => h,
@@ -211,6 +235,12 @@ impl LocalModels {
                 return End::Failed("the file differs from its checksum (the published one, or the one of the first download) and was deleted".into());
             }
             return End::Failed(format!("the file did not match its checksum and was deleted ({} MB were downloaded); press Resume to download it again", row.size_bytes / MB));
+        }
+        // Only the transfer of the row in the list, not cancelled, puts its file in place.
+        let current = self.downloads.lock().unwrap().rows.iter().any(|r| r.id == row.id && r.transfer == row.transfer);
+        if token.is_cancelled() || !current {
+            let _ = tokio::fs::remove_file(&part).await;
+            return End::Stopped;
         }
         if let Err(e) = tokio::fs::rename(&part, &row.dest).await {
             return End::Failed(format!("the file could not be moved into place ({e})"));

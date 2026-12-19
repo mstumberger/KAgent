@@ -103,10 +103,13 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
     any link on that way, is owned by the user or root and not writable by group or others. A world-writable folder is accepted only
     with the sticky bit (as `/tmp`) and when the next step on the path is the user's or root's (security review 1, SHOULD 2 and 3). The
     file at the end is a regular file, executable, owned by the user or root, and not writable by group or others;
-  - for Piper (the `python3` of an environment): the environment's `pyvenv.cfg`, when there is one, and in `lib/python*/site-packages`
-    every entry whose name starts with `piper` and every file directly inside such a folder, are owned by the user or root and not
-    writable by group or others (SHOULD 4). Not checked: the rest of the environment (other packages Piper imports, such as
-    `onnxruntime`, `.pth` files, the Python standard library of the base interpreter). The environment is the owner's: a package he
+  - for Piper (the `python3` of an environment): the environment's `pyvenv.cfg`, when there is one; the package folders `lib` and
+    `lib64` (either may be a link, as a venv's `lib64 -> lib`: then the link is the user's or root's and every folder of its real path
+    passes the folder rule above), each `python*` folder in them and its `site-packages`; in each `site-packages` every `*.pth` file,
+    every entry whose name starts with `piper` and every file directly inside such a folder; all are owned by the user or root and not
+    writable by group or others (security review 1 SHOULD 4, review 2 S1: no one else can rename Piper away after the check or plant a
+    `.pth` file). Not checked: the rest of the environment (other packages Piper imports, such as `onnxruntime`, the Python standard
+    library of the base interpreter). The environment is the owner's: a package he
     installs is trusted as he installed it;
   - the folder bound read-only (the program's "root": the parent of a `bin` folder, else the program's own folder), and the root of
     the link's target when that is elsewhere, pass the grant rules of the sandbox (`sandbox/grants.rs` `check_grant`): never `/`, the
@@ -146,12 +149,20 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
   new file. The card says: "Leave it off: a later Install must bring the same file as the first time. Tick it only to accept a new
   version of the file from its project; the next Install then records the new file."
 - Where the files go: `<data>/speech/` (KAgent's data folder; made 0700, and checked to be owned by the user and not writable by
-  others before every install), `whisper/<file>` and `piper/<voice>/<file>`. Written to `<file>.part` and renamed after the checks.
+  others before every install), `whisper/<file>` and `piper/<voice>/<file>`. Written to `<file>.<id>.part` and renamed after the
+  checks, where `<id>` is new for every start of a download (security review 2, S3): a transfer still running after its row was
+  cancelled never touches the file of a newer start. Only the transfer of the row that is in the list, not cancelled, renames its
+  file into place and records it; a transfer whose row is gone or belongs to another start deletes its file and records nothing, and
+  a finished row without a hash is never recorded. Cancel (Remove, or Install again) stops a running transfer also while its file is
+  checked, and the row stays until the transfer has ended: an Install pressed again in that moment is refused ("... is already
+  downloading"), never started beside it.
   `<data>/speech/installed.json` lists what Install put there: per engine and choice the files with their size and SHA-256.
 - Remove (`DELETE`): cancels the choice's rows, deletes exactly the files of `installed.json` for that choice (and their `.part`), then
   the choice's folder only if it is empty (`remove_dir`, never a recursive delete): a file KAgent did not put there survives. A row
   that was still running is marked: if it finishes anyway (the transfer had passed the point where a cancel stops it), its file is
-  deleted and nothing is recorded, neither in `installed.json` nor in `known.json` (NIT 14).
+  deleted and nothing is recorded, neither in `installed.json` nor in `known.json` (NIT 14). Every file of the choice is marked, not
+  only the rows in the list (a transfer may be between the end of its row and its record), the mark is held while a finished file is
+  recorded, and the next Install of the choice clears the marks (review 2, N5).
 - A file at a catalog path that `installed.json` does not list (the daemon stopped between the rename and the record, or a file put
   there by hand): a link or anything but a plain file is refused; a plain file whose SHA-256 equals the pinned or recorded one is taken
   as installed without a download; with nothing pinned or recorded it is downloaded over; with another hash recorded it is refused
@@ -272,8 +283,9 @@ the form shows:
 - Licence lines are KAgent's summaries of the facts; the GPL paragraph is KAgent's reading, not legal advice. The `MODEL_CARD` of the
   lessac voice is not downloaded (the page read does not list it).
 - Without bwrap (only `unshare`), local speech does not run: KAgent's choice.
-- Piper's environment: only `pyvenv.cfg` and the `piper*` packages are checked for their owner and write bits (section 4); the other
-  packages and `.pth` files of the environment, and the base interpreter's library outside the system folders, are not.
+- Piper's environment: only `pyvenv.cfg`, the package folders, the `.pth` files and the `piper*` packages are checked for their owner
+  and write bits (section 4); the other packages of the environment, and the base interpreter's library outside the system folders,
+  are not.
 - Known limits found in security review 1 (NIT 17), left as they are: `web::Unchecked` (the egress that admits every address) is
   compiled into release builds too, used there only by the loopback form of the speech egress; that form is reached only through the
   debug seam `KAGENT_FAKE_SPEECH_HOST`, and `seams::seam` answers `None` (with a warning) in a release build, so a release daemon never

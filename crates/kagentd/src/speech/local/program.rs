@@ -155,29 +155,74 @@ pub fn check(typed: &str, what: &str, forbidden: &Forbidden, python: bool) -> Re
     Ok(Program { path, binds })
 }
 
-/// Piper's environment (the root of its `python3`): `pyvenv.cfg`, and in `lib/python*/site-packages` every entry named `piper*` and the
-/// files directly inside one, pass the owner and write rules. What else Python loads from the environment is not checked (section 10).
+/// Piper's environment (the root of its `python3`): `pyvenv.cfg`; the package folders `lib` and `lib64` (a link among them: the link the
+/// user's or root's and every folder of its real path), each `python*` folder in them and its `site-packages`; in each `site-packages`
+/// every `*.pth` file, every entry named `piper*` and the files directly inside one. All pass the owner and write rules (security
+/// reviews 1 and 2): no one else can rename Piper away after the check or plant a `.pth` file. What else Python loads from the
+/// environment is not checked (section 10).
 fn environment(root: &Path) -> Result<(), String> {
     let cfg = root.join("pyvenv.cfg");
     if let Ok(m) = std::fs::symlink_metadata(&cfg) {
         steady(&cfg, &m)?;
     }
-    let Ok(libs) = std::fs::read_dir(root.join("lib")) else { return Ok(()) };
-    for lib in libs.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("python")) {
-        let Ok(packages) = std::fs::read_dir(lib.path().join("site-packages")) else { continue };
-        for p in packages.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("piper")) {
-            let Ok(m) = std::fs::symlink_metadata(p.path()) else { continue };
-            steady(&p.path(), &m)?;
-            if m.is_dir() {
-                for inner in std::fs::read_dir(p.path()).into_iter().flatten().flatten() {
-                    if let Ok(im) = std::fs::symlink_metadata(inner.path()) {
-                        steady(&inner.path(), &im)?;
+    let mut seen = Vec::new();
+    for name in ["lib", "lib64"] {
+        let lib = root.join(name);
+        if !folder_ok(&lib)? {
+            continue;
+        }
+        let real = std::fs::canonicalize(&lib).map_err(|_| format!("{} cannot be read", lib.display()))?;
+        if seen.contains(&real) {
+            continue;
+        }
+        seen.push(real);
+        for py in std::fs::read_dir(&lib).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("python")) {
+            if !folder_ok(&py.path())? {
+                continue;
+            }
+            let packages = py.path().join("site-packages");
+            if !folder_ok(&packages)? {
+                continue;
+            }
+            for p in std::fs::read_dir(&packages).into_iter().flatten().flatten() {
+                let name = p.file_name().to_string_lossy().into_owned();
+                let Ok(m) = std::fs::symlink_metadata(p.path()) else { continue };
+                if name.ends_with(".pth") {
+                    steady(&p.path(), &m)?;
+                }
+                if !name.starts_with("piper") {
+                    continue;
+                }
+                steady(&p.path(), &m)?;
+                if m.is_dir() {
+                    for inner in std::fs::read_dir(p.path()).into_iter().flatten().flatten() {
+                        if let Ok(im) = std::fs::symlink_metadata(inner.path()) {
+                            steady(&inner.path(), &im)?;
+                        }
                     }
                 }
             }
         }
     }
     Ok(())
+}
+
+/// A folder of Piper's environment: missing is `false`; a real folder passes the owner and write rules; a link is the user's or root's
+/// and every folder of its real path passes `chain_of`; anything else is refused.
+fn folder_ok(path: &Path) -> Result<bool, String> {
+    let Ok(m) = std::fs::symlink_metadata(path) else { return Ok(false) };
+    if m.file_type().is_symlink() {
+        if !owned_ok(m.uid()) {
+            return Err(format!("{} is a link that is neither yours nor root's", path.display()));
+        }
+        chain_of(path)?;
+        return Ok(std::fs::metadata(path).is_ok_and(|t| t.is_dir()));
+    }
+    if !m.is_dir() {
+        return Ok(false);
+    }
+    steady(path, &m)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -324,5 +369,30 @@ mod tests {
         mode(&pkg.join("__main__.py"), 0o644);
         mode(&env.join("pyvenv.cfg"), 0o664);
         assert!(check(&typed, "Piper", &f, true).unwrap_err().contains("pyvenv.cfg"));
+        mode(&env.join("pyvenv.cfg"), 0o644);
+        // Security review 2, S1: the package folders above Piper, a .pth file, a real lib64 and a lib that is a link.
+        let site = env.join("lib/python3.12/site-packages");
+        for (folder, name) in [(env.join("lib"), "/lib"), (env.join("lib/python3.12"), "python3.12"), (site.clone(), "site-packages")] {
+            mode(&folder, 0o775);
+            assert!(check(&typed, "Piper", &f, true).unwrap_err().contains(name), "{name}");
+            mode(&folder, 0o755);
+        }
+        std::fs::write(site.join("evil.pth"), "import os").unwrap();
+        mode(&site.join("evil.pth"), 0o664);
+        assert!(check(&typed, "Piper", &f, true).unwrap_err().contains("evil.pth"));
+        mode(&site.join("evil.pth"), 0o644);
+        assert!(check(&typed, "Piper", &f, true).is_ok());
+        let other = env.join("lib64/python3.12/site-packages");
+        dirs(&other);
+        mode(&other, 0o777);
+        assert!(check(&typed, "Piper", &f, true).unwrap_err().contains("lib64"), "a real lib64 is looked at too");
+        std::fs::remove_dir_all(env.join("lib64")).unwrap();
+        // A lib that is a link: every folder of its real path is checked.
+        let real = home.join("shared-lib");
+        std::fs::rename(env.join("lib"), &real).unwrap();
+        std::os::unix::fs::symlink(&real, env.join("lib")).unwrap();
+        assert!(check(&typed, "Piper", &f, true).is_ok());
+        mode(&real, 0o775);
+        assert!(check(&typed, "Piper", &f, true).unwrap_err().contains("shared-lib"));
     }
 }

@@ -10,6 +10,8 @@ pub mod program;
 pub mod store;
 #[cfg(test)]
 mod tests_install;
+#[cfg(test)]
+mod tests_race;
 
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};

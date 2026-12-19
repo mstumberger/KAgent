@@ -58,6 +58,11 @@ pub struct DownloadRow {
     /// hash is known yet and the one computed is kept in the row (trust on first use).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub capped: bool,
+    /// The identity of this start of a capped row (security review 2 of local speech, S3): its part file is `<dest>.<transfer>.part`, so
+    /// a transfer still running after its row was cancelled never touches the file of a newer start, and only the transfer of the row in
+    /// the list finishes it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub transfer: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +97,17 @@ pub fn download_id(repo: &str, file: &str) -> String {
 /// What the free space must cover for `remaining` bytes: the bytes and 10 %.
 pub fn need_bytes(remaining: u64) -> u64 {
     remaining + remaining / 10
+}
+
+/// The part file of a row: `<dest>.<transfer>.part` for a capped row with an identity, else `<dest>.part`.
+pub fn row_part(row: &DownloadRow) -> PathBuf {
+    if row.capped && !row.transfer.is_empty() {
+        let mut p = PathBuf::from(&row.dest);
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        p.set_file_name(format!("{name}.{}.part", row.transfer));
+        return p;
+    }
+    part_path(&row.dest)
 }
 
 pub fn part_path(dest: &str) -> PathBuf {
@@ -162,6 +178,15 @@ impl LocalModels {
         self.emit_downloads();
     }
 
+    /// Drop the row `id` only when it is still the start `transfer` (a capped row's identity; empty for the others).
+    pub(super) fn drop_if_mine(&self, id: &str, transfer: &str) -> bool {
+        let mine = self.downloads.lock().unwrap().rows.iter().any(|r| r.id == id && r.transfer == transfer);
+        if mine {
+            self.drop_download(id);
+        }
+        mine
+    }
+
     pub(super) fn drop_download(&self, id: &str) {
         {
             let mut d = self.downloads.lock().unwrap();
@@ -186,7 +211,7 @@ impl LocalModels {
             r.done_bytes = std::fs::metadata(part_path(&r.dest)).map(|m| m.len()).unwrap_or(0).min(r.size_bytes);
             // A capped row never resumes: what an earlier run left is gone, and the row says it failed (the owner presses Install again).
             if r.capped {
-                let _ = std::fs::remove_file(part_path(&r.dest));
+                let _ = std::fs::remove_file(row_part(r));
                 r.done_bytes = 0;
                 if r.state == DlState::Paused {
                     r.state = DlState::Failed;
@@ -251,7 +276,7 @@ impl LocalModels {
                 )));
             }
         }
-        let row = DownloadRow { id: id.clone(), repo: repo.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: hub_file.size_bytes, sha256: sha, done_bytes: have, state: DlState::Queued, error: None, url: None, capped: false };
+        let row = DownloadRow { id: id.clone(), repo: repo.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: hub_file.size_bytes, sha256: sha, done_bytes: have, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new() };
         self.downloads.lock().unwrap().rows.push(row.clone());
         self.persist_downloads();
         self.emit_downloads();
@@ -318,10 +343,12 @@ impl LocalModels {
             d.stops.insert(id.to_string(), Stop::Cancel);
             d.tokens.get(id).cloned()
         };
+        // A running transfer (downloading or verifying) is stopped through its token and ends the row itself: the row stays until then,
+        // so no second start of the same file can begin while the first one still runs.
         match token {
-            Some(t) if row.state == DlState::Downloading => t.cancel(),
-            _ => {
-                let _ = std::fs::remove_file(part_path(&row.dest));
+            Some(t) => t.cancel(),
+            None => {
+                let _ = std::fs::remove_file(row_part(&row));
                 self.drop_download(id);
             }
         }

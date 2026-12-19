@@ -109,8 +109,10 @@ impl LocalSpeech {
     pub(super) fn finished(&self, row: &DownloadRow) {
         let mut parts = row.file.splitn(3, '/');
         let (Some(engine), Some(choice), Some(name)) = (parts.next(), parts.next(), parts.next()) else { return };
-        // Removed while it was still coming down: the file goes and nothing is recorded.
-        if self.removed.lock().unwrap().remove(&row.file) {
+        // Removed while it was still coming down, or a row without a hash (it can only be a transfer that did not finish as its row):
+        // the file goes and nothing is recorded. The mark is held while the file is recorded, so a Remove cannot fall in between.
+        let mut removed = self.removed.lock().unwrap();
+        if removed.remove(&row.file) || row.sha256.is_empty() {
             let _ = std::fs::remove_file(&row.dest);
             return;
         }
@@ -132,9 +134,12 @@ impl LocalSpeech {
     pub fn remove(&self, engine: &str, choice: &str, forget: bool) -> Outcome<u64> {
         let e = self.catalog.engine(engine).ok_or_else(|| Refusal::Missing(format!("no local engine '{engine}'")))?;
         let c = e.choice(choice).ok_or_else(|| Refusal::Missing(format!("{choice} is not one of the choices of {}", e.name)))?;
+        // Every file of the choice is marked (not only the rows in the list: a transfer may be between its row and its hook); the next
+        // Install clears the marks. Held until the files are deleted, so a finishing row records either before or not at all.
+        let mut removed = self.removed.lock().unwrap();
+        removed.extend(c.files.iter().map(|f| key(engine, choice, &f.name)));
         if let Some(lm) = self.lm.get() {
             for r in self.rows_of(engine, choice) {
-                self.removed.lock().unwrap().insert(r.file.clone());
                 let _ = lm.cancel_download(&r.id);
             }
         }
@@ -144,7 +149,9 @@ impl LocalSpeech {
             }
         }
         let names: Vec<&str> = c.files.iter().map(|f| f.name.as_str()).collect();
-        self.store.remove_choice(engine, choice, &names).map_err(Refusal::Conflict)
+        let freed = self.store.remove_choice(engine, choice, &names).map_err(Refusal::Conflict);
+        drop(removed);
+        freed
     }
 
     /// The state of a choice for the card: `installed`, `downloading` (with the progress), `failed` (with the sentence), `notInstalled`.
