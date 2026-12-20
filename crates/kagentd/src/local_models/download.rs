@@ -280,7 +280,14 @@ impl LocalModels {
             }
         }
         let row = DownloadRow { id: id.clone(), repo: repo.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: hub_file.size_bytes, sha256: sha, done_bytes: have, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new() };
-        self.downloads.lock().unwrap().rows.push(row.clone());
+        {
+            // Looked at again under the lock: two quick starts of the same file never queue it twice.
+            let mut d = self.downloads.lock().unwrap();
+            if d.rows.iter().any(|r| r.id == id) {
+                return Err(Refusal::Conflict(format!("{file} is already in the downloads")));
+            }
+            d.rows.push(row.clone());
+        }
         self.persist_downloads();
         self.emit_downloads();
         self.pump();

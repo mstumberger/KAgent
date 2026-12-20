@@ -99,7 +99,9 @@ impl LocalModels {
         let mut queued = Vec::new();
         let mut linked = Vec::new();
         for p in todo {
-            if self.link_checked(&p.sha, p.size, &p.dest).is_some() {
+            // The candidate is read whole before the link: off the request's thread.
+            let (lm, sha, size, dest) = (self.clone(), p.sha.clone(), p.size, p.dest.clone());
+            if tokio::task::spawn_blocking(move || lm.link_checked(&sha, size, &dest)).await.ok().flatten().is_some() {
                 linked.push(p.dest.clone());
                 continue;
             }
@@ -111,7 +113,14 @@ impl LocalModels {
             self.presets_changed();
             self.emit_downloads();
         } else {
-            self.downloads.lock().unwrap().rows.extend(queued.iter().cloned());
+            {
+                // Looked at again under the lock: a second start of the same shard while this one read the Hub is refused, never queued twice.
+                let mut d = self.downloads.lock().unwrap();
+                if let Some(q) = queued.iter().find(|q| d.rows.iter().any(|r| r.id == q.id)) {
+                    return Err(Refusal::Conflict(format!("{} is already in the downloads", q.file)));
+                }
+                d.rows.extend(queued.iter().cloned());
+            }
             self.persist_downloads();
             self.emit_downloads();
             self.pump();

@@ -1,7 +1,8 @@
 //! The lookup of checked model files (local-models.md section 13B.3): every file the downloader checked against the Hub's SHA-256, and
 //! every link made, kept in `<data>/models/shards.json` (0600). It is shared by every quantisation and repository, so a shard that two
 //! sets have in common (Qwen4's second shard, measured) comes down once and is HARD linked for the second set. A candidate is linked
-//! only when it is still the file that was checked, a regular file under the models folder reached through no link.
+//! only when it is still the file that was checked, a regular file under the models folder reached through no link, and its SHA-256
+//! read again just before the link equals the shard's.
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
@@ -55,6 +56,23 @@ pub fn inside(path: &Path, dir: &Path) -> bool {
         (Ok(real), Ok(real_dir)) => real == real_dir.join(rel),
         _ => false,
     }
+}
+
+/// Whether the folder `parent` (it may not exist yet) is the models folder or under it, reached through no link: written without `..`,
+/// and the nearest folder of it that exists is `dir` or `inside` it. Checked before any folder is created.
+fn folder_inside(parent: &Path, dir: &Path) -> bool {
+    let Ok(rel) = parent.strip_prefix(dir) else { return false };
+    if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+        return false;
+    }
+    let mut at = parent;
+    while std::fs::symlink_metadata(at).is_err() {
+        match at.parent() {
+            Some(up) if up.starts_with(dir) => at = up,
+            _ => return false,
+        }
+    }
+    at == dir || (std::fs::symlink_metadata(at).is_ok_and(|m| m.is_dir()) && inside(at, dir))
 }
 
 /// Whether a known file is still the one that was checked, and may be linked: inside the models folder, a regular file, the same size
@@ -116,22 +134,35 @@ impl LocalModels {
         self.load_known().files.iter().any(|k| k.path == path && k.sha256 == sha256 && k.size_bytes == size && usable(k, &dir))
     }
 
-    /// Put a hard link at `dest` (inside the models folder) to a checked file with this hash and size, when one is usable. Candidates that
-    /// are no longer usable leave the lookup. `None`: nothing was linked, the file must be downloaded.
+    /// Put a hard link at `dest` (inside the models folder) to a checked file with this hash and size, when one is usable and its SHA-256,
+    /// read again now, is still `sha256`. Candidates that are no longer usable leave the lookup. `None`: nothing was linked, the file must
+    /// be downloaded. It reads whole files: call it off the request's thread; the lookup is not held while a file is read.
     pub(crate) fn link_checked(&self, sha256: &str, size: u64, dest: &Path) -> Option<PathBuf> {
         let dir = self.models_dir();
-        if !dest.starts_with(&dir) || std::fs::symlink_metadata(dest).is_ok() {
+        let parent = dest.parent()?;
+        if !dest.starts_with(&dir) || std::fs::symlink_metadata(dest).is_ok() || !folder_inside(parent, &dir) {
             return None;
         }
-        let _one = LOCK.lock().unwrap();
-        let mut t = self.load_known();
-        let (good, stale): (Vec<Known>, Vec<Known>) = t.files.iter().filter(|k| k.sha256 == sha256 && k.size_bytes == size).cloned().partition(|k| usable(k, &dir));
-        if !stale.is_empty() {
-            t.files.retain(|k| !stale.contains(k));
-        }
+        let good: Vec<Known> = {
+            let _one = LOCK.lock().unwrap();
+            let mut t = self.load_known();
+            let (good, stale): (Vec<Known>, Vec<Known>) = t.files.iter().filter(|k| k.sha256 == sha256 && k.size_bytes == size).cloned().partition(|k| usable(k, &dir));
+            if !stale.is_empty() {
+                t.files.retain(|k| !stale.contains(k));
+                self.save_known(t);
+            }
+            good
+        };
+        let mut changed = Vec::new();
         let mut linked = None;
         for k in good {
-            let parent = dest.parent()?;
+            // Size and time are not proof: the candidate is read whole, and must still be the same file after.
+            let same = super::download_run::sha256_file(&k.path).is_ok_and(|h| h == sha256) && usable(&k, &dir);
+            if !same {
+                tracing::info!("{} changed since its check: it is not linked", k.path.display());
+                changed.push(k);
+                continue;
+            }
             if std::fs::create_dir_all(parent).is_err() || !inside(parent, &dir) {
                 break;
             }
@@ -143,11 +174,14 @@ impl LocalModels {
                 Err(e) => tracing::info!("{} could not be linked from {} ({e}): it is downloaded", dest.display(), k.path.display()),
             }
         }
-        if let (Some(_), Some((size_bytes, modified_ns))) = (&linked, now_of(dest)) {
-            t.files.retain(|k| k.path != dest);
-            t.files.push(Known { path: dest.to_path_buf(), sha256: sha256.to_string(), size_bytes, modified_ns });
-        }
-        if linked.is_some() || !stale.is_empty() {
+        if linked.is_some() || !changed.is_empty() {
+            let _one = LOCK.lock().unwrap();
+            let mut t = self.load_known();
+            t.files.retain(|k| !changed.contains(k));
+            if let (Some(_), Some((size_bytes, modified_ns))) = (&linked, now_of(dest)) {
+                t.files.retain(|k| k.path != dest);
+                t.files.push(Known { path: dest.to_path_buf(), sha256: sha256.to_string(), size_bytes, modified_ns });
+            }
             self.save_known(t);
         }
         linked

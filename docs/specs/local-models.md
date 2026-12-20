@@ -597,7 +597,8 @@ not say whether one router serves both).
 - **Each shard is one row** of the downloads (its own id, `dest`, size and hash, resume, pause, cancel, the check before the rename), in
   shard order. A shard already at its place is skipped when the lookup below knows it with the same hash and size; one there that KAgent did
   not download and check is refused ("<path> is already there and KAgent did not download it: delete it or use Add from disk"). A start
-  when every shard is in place is 409 "already in the library". A shard already in the downloads list is 409 as before.
+  when every shard is in place is 409 "already in the library". A shard already in the downloads list is 409 as before, and the list is
+  looked at again when the rows are added: two quick starts of the same file or shard never queue it twice (the second is 409).
 - **The lookup** (`<data>/models/shards.json`, 0600, written atomically): every file the downloader checked (its SHA-256 matched the Hub's,
   section 11) is recorded as `{path, sha256, sizeBytes, modifiedNs}`, and every link made. It is shared by all quantisations and all
   repositories: the Qwen4 IQ4_XS and UD-Q4_K_XL sets share their second shard (same size and hash, measured).
@@ -605,8 +606,10 @@ not say whether one router serves both).
   used only when ALL hold (else it is dropped from the lookup and the shard is downloaded): its recorded path is under `models.dir`
   literally (no `..`), it is a regular file and not a symbolic link (`symlink_metadata`), its real path (`canonicalize`) is the real path of
   `models.dir` joined with the same relative path (so no folder on the way is a link out of it), its size and modification time equal the
-  recorded ones (a file changed since its check is never trusted). Then a **hard link** is made at the shard's place (`dest_path`, inside
-  `models.dir`, created folders included): no path is followed, the data is shared, and deleting one name keeps the other's data. A hard
+  recorded ones, and **its SHA-256 read again now** equals the shard's (size and time are not proof: the file is read whole before the
+  link, off the request's thread, without holding the lookup). Then a **hard link** is made at the shard's place (`dest_path`, inside
+  `models.dir`): the nearest folder that exists on the way is checked to be inside `models.dir` before any folder is created, and the
+  created folder again after; no path is followed, the data is shared, and deleting one name keeps the other's data. A hard
   link that fails (another file system, a full disk) falls back to downloading that shard. The link is recorded in the lookup.
 - Every finished checked file is recorded; a file deleted by KAgent leaves the lookup (13B.4); an entry whose file is gone or changed is
   dropped the next time it is asked for.
@@ -616,15 +619,27 @@ not say whether one router serves both).
 - `DELETE /api/local-models/catalog {id, sizeMb}` (the owner's click; no tool and no `/api/agent/*` route reaches it): only an id of a
   llama entry (else 400). `sizeMb` must equal the size the page showed (the sum of the entry's files found, in MB), else 409, as section 11's
   delete. A setting that names the model (`<KAgent's router provider>::<preset id>`) refuses it with 409, as an Ollama removal does.
-- **Unload first**: when the router runs and the model has a preset, `POST /models/unload?wait=1` (13.7); its answer "model is not
-  running" is fine; any other failure stops the removal with 409/502 "<name> could not be unloaded from the router: <reason>; nothing was
+- **Refused whole, before anything changes** (409, nothing unloaded, nothing deleted):
+  - a file at one of the entry's places that is a symbolic link, not a regular file, reached through a folder that is a link, outside
+    `models.dir`, or not in the library scan: "<path> is reached through a link or is not a regular file of the models folder: nothing was
+    deleted". Remove answers 204 only when every file of the entry was removed (a hard-linked shard loses only this model's name).
+  - a download of the model in the downloads list (a row of the entry's repository and one of its files, a row whose `dest` is one of its
+    places, or a row with the SHA-256 the lookup holds for one of its files, a shard it shares): "<name> is still downloading: cancel the
+    download first".
+  - a request in flight while the model is loaded or loading in the router: "the model is answering a request; try again when it is done".
+    Stage A counts the requests in flight to the router as a whole (13.4), not per model, so any request in flight counts while this model
+    is loaded or loading; stage A's rule is used as it is.
+- **Unload first**: when the router runs and the model has a preset, `POST /models/unload?wait=1` (13.7); its answer of exactly "model is not
+  running" (the router's 400, facts file) is fine; any other failure stops the removal with 409/502 "<name> could not be unloaded from the router: <reason>; nothing was
   deleted". No router running: nothing to unload.
 - **Then delete**: only the entry's files that the library scan found at their computed places under `models.dir` (never by a pattern,
-  never a file added from disk, never a `.part`), one by one, each still a regular file under `models.dir`. A shard that is a hard link
+  never a file added from disk, never a `.part`), one by one, each checked again as above. A shard that is a hard link
   shared with another installed model loses only this model's name: the other model keeps its own name and so its data. The deleted paths
   leave the lookup; the folders the download made go with their last file, the models folder stays. Then the presets change (13.4) and the
   provider row is switched off (13.5).
 - No pull, no register, no Modelfile, no Ollama call for a llama entry, at install or remove.
+- Known item of stage A, not changed here: the library's own delete (`DELETE /api/local-models/library/file`, section 11) unloads the
+  router's model without looking at requests in flight, so it can cut a request that is answering.
 
 ### 13B.5 The page
 
