@@ -207,3 +207,51 @@ async fn free_space_is_counted_for_the_shards_that_come_down_only() {
     let v = install(&s, XL1).await;
     assert_eq!((v["rows"].as_array().unwrap().len(), v["linked"].as_array().unwrap().len()), (1, 1), "{v}");
 }
+
+#[tokio::test]
+async fn a_checked_file_rewritten_with_its_size_and_time_kept_is_read_again_and_not_linked() {
+    let s = setup(500_000, &[]).await;
+    install(&s, IQ1).await;
+    // Same size, the time put back to the recorded one: only reading the file again shows it changed.
+    let p = dest(&s.r.lm, IQ2);
+    let was = std::fs::metadata(&p).unwrap().modified().unwrap();
+    let mut other = s.shared.clone();
+    other[0] ^= 0xff;
+    std::fs::write(&p, &other).unwrap();
+    std::fs::OpenOptions::new().write(true).open(&p).unwrap().set_modified(was).unwrap();
+    let v = install(&s, XL1).await;
+    assert_eq!(v["linked"], json!([]), "a file whose SHA-256 changed is never linked: {v}");
+    assert_eq!(std::fs::read(dest(&s.r.lm, XL2)).unwrap(), s.shared, "downloaded instead");
+    assert!(!s.r.lm.known_files().iter().any(|k| k.path == p), "the changed file left the lookup");
+}
+
+#[tokio::test]
+async fn a_link_never_creates_a_folder_outside_the_models_folder() {
+    let s = setup(500_000, &[]).await;
+    install(&s, IQ1).await;
+    // The repository's folder is replaced by a link to an empty folder outside: the start must not create anything there.
+    let away = tempfile::tempdir().unwrap();
+    let repo_dir = s.r.lm.models_dir().join("acme");
+    std::fs::rename(&repo_dir, s.r.lm.models_dir().join("kept")).unwrap();
+    std::os::unix::fs::symlink(away.path(), &repo_dir).unwrap();
+    s.r.lm.record_checked(&s.r.lm.models_dir().join("kept/Big-GGUF/Big-IQ4-00002-of-00002.gguf"), &sha(&s.shared));
+    let linked = s.r.lm.link_checked(&sha(&s.shared), s.shared.len() as u64, &dest(&s.r.lm, XL2));
+    assert_eq!(linked, None);
+    assert_eq!(std::fs::read_dir(away.path()).unwrap().count(), 0, "no folder was made outside");
+}
+
+#[tokio::test]
+async fn two_quick_starts_of_the_same_shard_queue_it_once() {
+    let s = setup(500_000, &[]).await;
+    // Both pass the first look at the list while the Hub is asked; the second is refused when its rows are added.
+    let (a, b) = tokio::join!(s.r.lm.start_install(REPO, IQ1), s.r.lm.start_install(REPO, IQ1));
+    let ids: Vec<String> = s.r.lm.download_rows().into_iter().map(|r| r.id).collect();
+    let mut unique = ids.clone();
+    unique.dedup();
+    assert_eq!(ids, unique, "no shard is queued twice");
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert!(a.is_ok() != b.is_ok(), "one start is refused: {a:?} {b:?}");
+    let refused = if a.is_err() { a } else { b };
+    assert!(matches!(&refused, Err(Refusal::Conflict(m)) if m.contains("already in the downloads")), "{refused:?}");
+    settle(&s.r.lm, "both shards", |lm| lm.download_rows().is_empty()).await;
+}

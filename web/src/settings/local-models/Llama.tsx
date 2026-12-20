@@ -97,7 +97,7 @@ function LlamaRow({ m, view, downloads, actions }: { m: Recommended; view: Local
               Install
             </button>
           )}
-          {rows.length === 0 && m.installed && (
+          {rows.length === 0 && have > 0 && (
             <button type="button" className="danger" disabled={actions.busy || inUse} title={inUse ? "Set as something in Settings: choose another model for that first" : `Remove ${m.name} from this machine`} onClick={() => actions.remove(m)}>
               Remove
             </button>

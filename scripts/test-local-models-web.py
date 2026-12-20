@@ -186,7 +186,7 @@ async def main():
         results["llama/resume: Resume asks for the failed shard again"] = True
 
         await show("dark", "llama-partial", build(gpu="two12", partial={Q4: 1}))
-        results["llama/incomplete: one of two parts is named and Install downloads the rest"] = await page.js(f"{lrow(Q4)}.textContent.includes('Incomplete: 1 of 2 parts') && !!{lbtn(Q4, 'Install')}")
+        results["llama/incomplete: one of two parts is named, Install downloads the rest and Remove frees the part that is there"] = await page.js(f"{lrow(Q4)}.textContent.includes('Incomplete: 1 of 2 parts') && !!{lbtn(Q4, 'Install')} && !!{lbtn(Q4, 'Remove')}")
         await show("dark", "llama-installed", build(gpu="two12", installed=[Q4]))
         results["llama/installed: Installed with the router id and Remove"] = await page.js(f"{lrow(Q4)}.dataset.installed === '1' && {lrow(Q4)}.textContent.includes('router id qwen4-35b-a3b-ud-iq4_xs') && !!{lbtn(Q4, 'Remove')} && !{lbtn(Q4, 'Install')}")
         await page.js(f"{lbtn(Q4, 'Remove')}.click()")

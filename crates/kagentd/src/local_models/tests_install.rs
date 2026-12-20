@@ -132,3 +132,85 @@ async fn remove_deletes_only_the_entrys_files_and_a_shared_shard_keeps_the_other
     assert!(matches!(r.lm.remove_catalog("gemma3:4b", 0).await.unwrap_err(), Refusal::Invalid(_)));
     assert!(matches!(r.lm.remove_catalog("../x/y.gguf", 0).await.unwrap_err(), Refusal::Invalid(_)));
 }
+
+const IQ2_PLACE: &str = "Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf";
+
+#[tokio::test]
+async fn a_link_at_the_files_place_is_refused_whole_and_its_target_stays() {
+    let r = rig(gpu(12288, 12000), 64000).await;
+    let away = tempfile::tempdir().unwrap();
+    let target = away.path().join("mine.gguf");
+    std::fs::write(&target, TINY).unwrap();
+    let p = r.lm.models_dir().join("unsloth").join(IQ2_PLACE);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, &p).unwrap();
+    let e = r.lm.remove_catalog(IQ2, 0).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m.contains("reached through a link") && m.contains("nothing was deleted")), "{e:?}");
+    assert!(target.exists() && std::fs::symlink_metadata(&p).is_ok(), "neither the link nor its target is touched");
+}
+
+#[tokio::test]
+async fn a_folder_on_the_way_that_links_out_is_refused_whole_and_the_files_stay() {
+    let r = rig(gpu(12288, 12000), 64000).await;
+    // One shard sits in the models folder; the folder of the other model's files is a link to a folder outside.
+    let one = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", b"first");
+    let away = tempfile::tempdir().unwrap();
+    std::fs::write(away.path().join("Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"), b"second").unwrap();
+    let folder = r.lm.models_dir().join("unsloth/Qwen4-35B-A3B-GGUF");
+    std::fs::rename(&folder, away.path().join("moved")).unwrap();
+    std::os::unix::fs::symlink(away.path(), &folder).unwrap();
+    let e = r.lm.remove_catalog(QWEN4, 0).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m.contains("reached through a link")), "{e:?}");
+    assert!(away.path().join("Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf").exists(), "the file outside the models folder stays");
+    assert!(!one.exists() && away.path().join("moved").join(one.file_name().unwrap()).exists(), "and the one moved away too");
+}
+
+#[tokio::test]
+async fn a_place_that_is_not_a_regular_file_refuses_the_whole_removal() {
+    let r = rig(gpu(12288, 12000), 64000).await;
+    // The first shard is a regular file of the library; at the second place sits a folder, not a file: nothing is deleted.
+    let one = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", b"first");
+    std::fs::create_dir_all(one.parent().unwrap().join("Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf")).unwrap();
+    let e = r.lm.remove_catalog(QWEN4, 0).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m.contains("not a regular file")), "{e:?}");
+    assert!(one.exists(), "the first shard is not deleted when the second cannot be");
+}
+
+#[tokio::test]
+async fn a_download_of_the_model_or_of_a_shard_it_shares_refuses_the_removal() {
+    use super::download::{DlState, DownloadRow};
+    let r = rig(gpu(12288, 12000), 64000).await;
+    let one = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", b"first");
+    let two = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf", b"second");
+    r.lm.record_checked(&two, "cd");
+    let row = |repo: &str, file: &str, dest: &str, sha: &str| DownloadRow { id: format!("{repo}/{file}"), repo: repo.into(), file: file.into(), dest: dest.into(), size_bytes: 6, sha256: sha.into(), done_bytes: 3, state: DlState::Paused, error: None, url: None, capped: false, transfer: String::new() };
+    let cases = [
+        row("unsloth/Qwen4-35B-A3B-GGUF", "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf", "/elsewhere", "ab"),
+        row("unsloth/Qwen4-35B-A3B-GGUF", "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf", "/elsewhere", "cd"),
+    ];
+    for c in cases {
+        r.lm.downloads.lock().unwrap().rows = vec![c.clone()];
+        let e = r.lm.remove_catalog(QWEN4, 0).await.unwrap_err();
+        assert!(matches!(&e, Refusal::Conflict(m) if m.contains("cancel the download first")), "{c:?}: {e:?}");
+        assert!(one.exists() && two.exists());
+    }
+    r.lm.downloads.lock().unwrap().rows.clear();
+    r.lm.remove_catalog(QWEN4, 0).await.unwrap();
+    assert!(!one.exists() && !two.exists());
+}
+
+#[tokio::test]
+async fn a_request_in_flight_on_the_loaded_model_refuses_the_removal() {
+    let (r, fake, _log, _bins) = router_rig(STAYS, &[IQ2_PRESET], Duration::ZERO).await;
+    let p = place(&r.lm, IQ2_PLACE, TINY);
+    r.lm.ensure_router().await.unwrap();
+    fake.inner.lock().unwrap().models.insert(IQ2_PRESET.into(), "loaded".into());
+    let flight = r.lm.router_flight().await.unwrap();
+    let e = r.lm.remove_catalog(IQ2, 0).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m == "the model is answering a request; try again when it is done"), "{e:?}");
+    assert!(p.exists() && fake.status(IQ2_PRESET).as_deref() == Some("loaded"), "not unloaded, not deleted");
+    drop(flight);
+    r.lm.remove_catalog(IQ2, 0).await.unwrap();
+    assert!(!p.exists());
+    r.lm.stop_router().await;
+}

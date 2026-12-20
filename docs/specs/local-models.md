@@ -613,6 +613,10 @@ not say whether one router serves both).
   link that fails (another file system, a full disk) falls back to downloading that shard. The link is recorded in the lookup.
 - Every finished checked file is recorded; a file deleted by KAgent leaves the lookup (13B.4); an entry whose file is gone or changed is
   dropped the next time it is asked for.
+- **Trust on first use**, as section 11: the list names a repository and a file, not their content. Each file's size and SHA-256 come from
+  the Hub's answer at the start (branch `main`), and the download is checked against that answer, so a file the repository replaced
+  later (requantised, or by someone who took over the account) is downloaded, checked against its new hash and run with the measured flags
+  of the old one. Not built: a revision and a SHA-256 per file in the list entry, which the Hub's answer would then have to equal.
 
 ### 13B.4 Remove
 
@@ -647,12 +651,13 @@ not say whether one router serves both).
   Each row: the name, the id in mono, the size, "needs 2 x 12 GB" and the placement on this machine (`allCards`: "Split across 2 cards ..."),
   the note, and one of:
   - **Install** (a `POST /api/local-models/downloads {repo, file}`), disabled with the reason when the placement is `tooBig` ("This machine
-    has <cards>; it needs <needs>").
+    has <cards>; it needs <needs>"). This is the page's check only: the route starts a download of any repository and file the owner
+    asks for (section 11), so a model too big for this machine can still be downloaded through it.
   - **Progress**: the rows of the downloads whose repository is the entry's and whose file is one of its `files`; a bar of the bytes of all
     files (files already in place count as done), "<done> of <total>", and Cancel (cancels each of those rows). A paused or failed row says
     so with Resume (each paused or failed row of the entry) and its error.
   - **Installed** with the router's id, "Incomplete: k of N parts" when only some are there (Install then downloads the rest), and
-    **Remove** (a confirmation that names the size), disabled while a setting names it.
+    **Remove** (a confirmation that names the size) on both, an installed and an incomplete model, disabled while a setting names it.
 - When `llama-server` is not installed the card says so once (the hint of 13.1); Install still works (a download needs no binary).
 
 ### 13B.6 Tests (fakes and temporary folders only, no network)
@@ -675,7 +680,10 @@ not say whether one router serves both).
 
 ### 13B.7 Not verified
 
-- The repository and file paths of the entries against the live Hub (read from the measurement's folder layout).
+- The Hub paths of both entries (Qwen4 35B-A3B UD-IQ4_XS and Qwen3.8 27B UD-IQ2_XS): taken from the measurement's folder layout, not
+  checked against the live Hub, and no hash of theirs is in the list (trust on first use, 13B.3).
+- Whether the router's `/models/unload?wait=1` waits for requests in flight to that model (not in the facts file); remove refuses while
+  one may be in flight instead (13B.4).
 - A real download of a split model from the Hub (the fake Hub serves the shards), and a real router loading a split model whose second shard
   is a hard link (the measurement used a symbolic link to Ollama's blob, which loaded).
 - Embeddings through the router: not built, waits for the measurement.
