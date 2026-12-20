@@ -420,6 +420,8 @@ async fn run() -> anyhow::Result<()> {
     registry.register(Arc::new(media::audio::CreateAudio::new(media_cell.clone())));
     registry.register(Arc::new(media::audio::Transcribe::new(media_cell.clone())));
     registry.register(Arc::new(media::recipe_run::RecipeRun::new(media_cell.clone())));
+    registry.register(Arc::new(media::video::CreateVideo::new(media_cell.clone())));
+    registry.register(Arc::new(media::music::CreateMusic::new(media_cell.clone())));
     registry.register(Arc::new(ocr::tool::ReadText::new(read_text_cell.clone())));
     // Memory (memory.md): one store for the prompt, the tools and the API. The tools read the
     // settings from the cell the screen tool uses, set once the settings are loaded.
@@ -636,6 +638,22 @@ async fn run() -> anyhow::Result<()> {
         tracing::warn!("{cut} turn(s) were cut off by the last stop of the daemon");
     }
     mcp.start_all();
+    // Media jobs (media.md section 9.2): the end of a job tells its conversation as a background task does, and the runner goes on with the
+    // jobs a restart left.
+    {
+        let tell = agent.clone();
+        let _ = media_svc.job_notify.set(Arc::new(move |session: String, text: String| {
+            let tell = tell.clone();
+            tokio::spawn(async move {
+                // A conversation whose record is gone is not told: a line stored in it would make its log again (review 4, S1).
+                if matches!(media::jobs::record(tell.store(), &session).await, media::jobs::Record::Gone) {
+                    return;
+                }
+                let _ = tell.notify(&session, &text).await;
+            });
+        }));
+        media_svc.start_job_runner();
+    }
     code_graph.attach(&agent);
     code_graph.start_reaper();
     todo_access.attach(&agent);

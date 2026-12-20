@@ -1002,7 +1002,7 @@ and never gives a forecast. Off: it says market watch is off. Registered by the 
 
 ## 36. Media (group `media`, on for chat, off for voice by default; v0.0.3, X3 and X4; `media.md`)
 
-Three mutating tools, risk medium, side effect network. Every result is an Artifact of the conversation (`media.md` section 2): the result ends
+Mutating tools, risk medium, side effect network. Every result is an Artifact of the conversation (`media.md` section 2): the result ends
 with one `::artifact{...}` line per artifact, which the transcript draws as a card; the model gets the ids, never the bytes.
 
 - `create_image {prompt, size?, n? (1 to 4), from?}`: pictures with the model in `imageModel`. A cloud provider asks the first time in each
@@ -1017,6 +1017,15 @@ with one `::artifact{...}` line per artifact, which the transcript draws as a ca
 - `transcribe {audio, language?}`: an audio artifact of the conversation through the speech-to-text provider; answers `Transcript (language:
   en):` and the text, and `Low confidence: ...` when the provider heard little. Asks like `create_image` when the provider is not local.
 - All three count in `usage` (the image under the provider and model, speech and transcription under `voice:<id>`).
+- `create_video {prompt, seconds? (3 to 15, default 10), aspect? ("16:9"|"9:16"), from?}` and `create_music {prompt, instrumental?}` (v0.0.3,
+  X5, `media.md` section 9): a **media job** with the model in `videoModel` or `musicModel` (Gemini Omni Flash and Lyria through the
+  Interactions API only). Mutating, risk medium, side effect network; asked like `create_image` (the card names the provider, the model,
+  the length, the estimate and what is left of the budget, and that the job runs in the background); budget, unattended rules and the
+  conversation limits as `create_image`. Always 720p. The call returns at once: `started video job mj_1a2b3c4d (10 s, 16:9); it runs in the
+  background and the owner sees it on its card. You are told when it ends.`, the cost line and `::job{id="mj_1a2b3c4d" kind="video"}`; the
+  end comes to the conversation as `[Media job mj_1a2b3c4d done: video <artifactId>, 10 s]` (or failed, refused, cancelled, timed out,
+  lost, paid but not stored). At most 2 open jobs per conversation and 4 in all; a third is refused before anything is sent. A refused
+  prompt: `<Provider> refused the prompt (<code>)` with "change the request; do not try to get around the refusal".
 
 ## 37. Read text from an image (group `media`; v0.0.3, O1; `ocr.md` section 10)
 

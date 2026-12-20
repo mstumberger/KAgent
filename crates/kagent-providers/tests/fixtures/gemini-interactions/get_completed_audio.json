@@ -1,0 +1,21 @@
+{
+ "_source": "from documentation, not recorded: shapes after aistudio.google.com/docs/omni, /docs/music-generation and /api-reference/interactions-api read 2026-12-19 (plans/facts-media-jobs.md); ids, sizes and the bytes are made up",
+ "id": "v1_bXVzaWMtNjc4OQ",
+ "status": "completed",
+ "output_audio": {
+  "data": "SUQzAwAAAAAAAGZha2UgbXAzIGZyYW1lIGJ5dGVzZmFrZSBtcDMgZnJhbWUgYnl0ZXNmYWtlIG1wMyBmcmFtZSBieXRlcw=="
+ },
+ "steps": [
+  {
+   "type": "model_output",
+   "content": [
+    {
+     "type": "text",
+     "text": "A calm piano piece."
+    }
+   ]
+  }
+ ],
+ "created": "2026-12-19T10:00:00Z",
+ "updated": "2026-12-19T10:00:40Z"
+}

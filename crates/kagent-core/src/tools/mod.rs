@@ -109,7 +109,7 @@ pub fn group_of(name: &str) -> &'static str {
         // The web tools (tools.md section 20), registered by the daemon like the memory tools.
         "web_fetch" | "web_search" => "web",
         // Models that make pictures and speech, and hear (media.md): registered by the daemon like the web tools.
-        "create_image" | "create_audio" | "transcribe" | "recipe_run" | "read_text" => "media",
+        "create_image" | "create_audio" | "transcribe" | "recipe_run" | "read_text" | "create_video" | "create_music" => "media",
         // Google Calendar (tools.md section 26), registered by the daemon like the web tools.
         "calendar_events" | "calendar_change" | "place_search" | "calendar_report" => "calendar",
         // Home Assistant (home-assistant.md section 5), registered by the daemon; behind the switch `home.enabled`.

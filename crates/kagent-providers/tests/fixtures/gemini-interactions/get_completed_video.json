@@ -1,0 +1,23 @@
+{
+ "_source": "from documentation, not recorded: shapes after aistudio.google.com/docs/omni, /docs/music-generation and /api-reference/interactions-api read 2026-12-19 (plans/facts-media-jobs.md); ids, sizes and the bytes are made up",
+ "id": "v1_ChdpbnRlcmFjdGlvbi0xMjM0NTY",
+ "status": "completed",
+ "steps": [
+  {
+   "type": "model_output",
+   "content": [
+    {
+     "type": "video",
+     "mime_type": "video/mp4",
+     "data": "AAAAGGZ0eXBpc29tAAACAGlzb21pc28yAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "total_input_tokens": 12,
+  "total_output_tokens": 57920
+ },
+ "created": "2026-12-19T10:00:00Z",
+ "updated": "2026-12-19T10:01:30Z"
+}

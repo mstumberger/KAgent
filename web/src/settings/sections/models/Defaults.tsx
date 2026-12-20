@@ -13,7 +13,7 @@ import { useDraft } from "../../useDraft";
 import { useSettingPatch } from "../../useSettingPatch";
 import { unusableWhy } from "./present";
 
-type Pick = { label: string; key: "chatModel" | "fallbackModel" | "fastModel" | "visionModel" | "imageModel"; none: string; hint: string };
+type Pick = { label: string; key: "chatModel" | "fallbackModel" | "fastModel" | "visionModel" | "imageModel" | "videoModel" | "musicModel"; none: string; hint: string };
 
 const PICKS: Pick[] = [
   { label: "Default chat model", key: "chatModel", none: "(none)", hint: "Answers every conversation." },
@@ -21,9 +21,19 @@ const PICKS: Pick[] = [
   { label: "Fast", key: "fastModel", none: "(none)", hint: "A smaller model for the short jobs: it names new sessions and summarizes long conversations." },
   { label: "Vision", key: "visionModel", none: "(auto: the first Gemini flash model)", hint: 'Reads the screen for "what does this say?"' },
   { label: "Image model", key: "imageModel", none: "(none)", hint: "Makes pictures for create_image. A model that makes images: switch on Makes image in its dialog. Speech uses the voice providers (Settings -> Voice)." },
+  { label: "Video model", key: "videoModel", none: "(none)", hint: "Makes short videos for create_video, as a job in the background. A model that makes video: switch on Makes video in its dialog. Each video costs money: the card shows the estimate first." },
+  { label: "Music model", key: "musicModel", none: "(none)", hint: "Makes music for create_music, as a job in the background. A model that makes audio and is no speech or live voice model." },
 ];
 
-export default function Defaults({ chat, image = [], providers, routes = [] }: { chat: PickerModel[]; image?: PickerModel[]; providers: ProviderView[]; routes?: RouteListed[] }) {
+/** The jobs that take a model from their own list (media.md sections 1 and 9.4), no route; the word of a model that is not in it. */
+const OWN_LIST: Partial<Record<Pick["key"], { list: "image" | "video" | "music"; not: string }>> = {
+  imageModel: { list: "image", not: "does not make images" },
+  videoModel: { list: "video", not: "does not make video" },
+  musicModel: { list: "music", not: "does not make music" },
+};
+
+export default function Defaults({ chat, image = [], video = [], music = [], providers, routes = [] }: { chat: PickerModel[]; image?: PickerModel[]; video?: PickerModel[]; music?: PickerModel[]; providers: ProviderView[]; routes?: RouteListed[] }) {
+  const lists = { image, video, music };
   const settings = useStore().state?.settings;
   const { save } = useSettingPatch();
   const [temperature, setTemperature, temperatureDirty] = useDraft({ value: settings?.options?.temperature ?? null });
@@ -35,15 +45,18 @@ export default function Defaults({ chat, image = [], providers, routes = [] }: {
   };
 
   return (
-    <GroupCard title="Defaults" description="Which model does which job. Only a model with the chat role can be chosen for the text jobs, and one that makes images for the Image model; one that cannot be used says why. A route (below) can be chosen like a model.">
+    <GroupCard title="Defaults" description="Which model does which job. Only a model with the chat role can be chosen for the text jobs, and one that makes images, video or music for those jobs; one that cannot be used says why. A route (below) can be chosen like a model.">
       {PICKS.map(({ label, key, none, hint }) => {
         const current = settings?.[key] ?? "";
         // The vision job offers only models that read images (the daemon refuses the others).
         // A route of the job comes first (routes.md section 9): `vision` routes for the vision job, `chat` routes for the others.
         // The image job offers the models that make images (media.md section 1) and no route.
-        const models = key === "imageModel" ? image : withRoutes(key === "visionModel" ? chat.filter((m) => m.config.supportsImage) : chat, routes, key === "visionModel" ? "vision" : "chat");
-        const why = current ? unusableWhy(current, providers, key === "imageModel" ? "image" : "chat") : null;
-        const keptHint = (ref: string) => unusableWhy(ref, providers, key === "imageModel" ? "image" : "chat") ?? (key === "visionModel" ? "does not read images" : key === "imageModel" ? "does not make images" : "not in the list");
+        // Video and music offer the models the daemon lists for them, read from the capabilities (media.md section 9.4).
+        const own = OWN_LIST[key];
+        const models = own ? lists[own.list] : withRoutes(key === "visionModel" ? chat.filter((m) => m.config.supportsImage) : chat, routes, key === "visionModel" ? "vision" : "chat");
+        const judge = (ref: string) => (own && own.list !== "image" ? unusableWhy(ref, providers, null) ?? (models.some((m) => `${m.providerId}::${m.id}` === ref) ? null : own.not) : unusableWhy(ref, providers, key === "imageModel" ? "image" : "chat"));
+        const why = current ? judge(current) : null;
+        const keptHint = (ref: string) => judge(ref) ?? (key === "visionModel" ? "does not read images" : own ? own.not : "not in the list");
         return (
           <Row key={key} label={label} hint={hint}>
             <div className="dd-cell">

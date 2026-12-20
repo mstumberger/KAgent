@@ -52,9 +52,11 @@ pub(super) fn init(conn: &Connection) -> rusqlite::Result<()> {
          CREATE INDEX IF NOT EXISTS media_spend_day ON media_spend(day, currency);
          CREATE INDEX IF NOT EXISTS media_spend_month ON media_spend(month, currency);
          CREATE TABLE IF NOT EXISTS media_made(id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, session TEXT NOT NULL, kind TEXT NOT NULL, at TEXT NOT NULL);
-         CREATE INDEX IF NOT EXISTS media_made_session ON media_made(session);
-         UPDATE media_spend SET state='done', estimated=1 WHERE state='held';",
-    )
+         CREATE INDEX IF NOT EXISTS media_made_session ON media_made(session);",
+    )?;
+    // A hold left by a crash may have been sent: it becomes spent. The hold of a media job that is still running is kept (section 9.2).
+    conn.execute(&format!("UPDATE media_spend SET state='done', estimated=1 WHERE state='held' AND id NOT IN ({})", super::media_jobs::LIVE_HOLDS), [])?;
+    Ok(())
 }
 
 fn window_sum(c: &Connection, col: &str, key: &str, currency: &str) -> rusqlite::Result<Spent> {

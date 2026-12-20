@@ -438,9 +438,11 @@ The whole meta after the file was written, so a window applies it without readin
 
 ```json
 {"type":"backgroundTask","taskId":"bg_1a2b3c4d","sessionId":"...","status":"running|done|failed|killed"}
+{"type":"mediaJob","jobId":"mj_1a2b3c4d","sessionId":"...","state":"running|downloading|done|failed|...","artifact":"9f3a..."}
 {"type":"notice","level":"info|warn|error","text":"...","key":"provider:gemini:quota","sessionId":"...","kind":"error|recovery|info"}
 ```
 
+`mediaJob` goes out at every change of a media job's state (`media.md` section 9.2); `artifact` only with `done`.
 `backgroundTask` goes out at the start (`running`), on a stop (`killed`) and at the end (`done`,
 `failed`), before the notification of the task reaches its session; a killed task still tells
 no session. `notice` gained `key`, `sessionId` and `kind`, each left out when it has no value
@@ -963,11 +965,33 @@ An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title
 - `POST /api/sessions/:id/artifacts`: multipart field `file`, audio (WAV, MP3, OGG, WebM, M4A, FLAC) or a PDF document up to 40 MB (images go to `/images`); answers the
   artifact `{id, kind, mime, bytes, width?, height?, seconds?, madeBy: {provider, model}, prompt?, at, name?}`. 404 for no session, 413 over 24 MB,
   415 for another type, 409 when the conversation holds 200 artifacts.
-- `GET /api/sessions/:id/artifacts/:artifactId`: the file (`Content-Type` as stored, `Cache-Control: private`, bearer token). `GET .../meta`: the JSON above.
+- `GET /api/sessions/:id/artifacts/:artifactId`: the file (`Content-Type` as stored, `Cache-Control: private`, `X-Content-Type-Options:
+  nosniff`, `Content-Disposition: inline; filename="<artifactId>.<ext>"`, `Accept-Ranges: bytes`, bearer token), streamed; `Range: bytes=`
+  answers 206 with `Content-Range`, 416 outside the file (media.md section 9.5). `GET .../meta`: the JSON above.
 - `POST /api/sessions/:id/artifacts/:artifactId/telegram`: sends the file to the paired chat (`sendPhoto`, `sendVoice` for OGG and MP3,
-  else `sendDocument`); only the owner's click calls it. 409 when no chat is paired, 502 with Telegram's reason when it refuses.
+  else `sendDocument`); only the owner's click calls it. 409 when no chat is paired, 502 with Telegram's reason when it refuses, 413 for a
+  file over 50 MB (not read nor sent; the message names the file's path on this machine).
 - `GET /api/models` has `image` and the fields `makes`, `accepts`, `imagePrice`; `GET /api/providers` the capability fields of `models.md` section 19;
   `PUT /api/settings` takes `imageModel`.
+
+### 19.1 Media jobs (v0.0.3, `media.md` section 9)
+
+The owner's routes (the API token; an agent token gets 403 like on every owner route). A job is
+`{id, sessionId, kind: "video"|"music", provider, model, state, prompt, params: {seconds?, aspect?, resolution?, instrumental?}, artifact: string|null,
+error: string|null, sync: bool, estimate: string, createdAt, deadlineAt, updatedAt}` (`state` one of `submitting`, `running`, `downloading`, `done`,
+`failed`, `refused`, `cancelled`, `timed_out`, `lost`, `paid_not_stored`; `estimate` the cost text, e.g. `estimated 0.70 USD`). No key, remote id or
+ledger id is in it.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| GET `/api/media/jobs?session=<id>` | | `{jobs: Job[]}`: the jobs of that conversation (all when `session` is left out), newest first, at most 200 |
+| GET `/api/media/jobs/:id?session=<id>` | | `Job`; 404 `no media job <id> in this conversation` (also when `session` is another conversation or left out) |
+| POST `/api/media/jobs/:id/cancel?session=<id>` | | `Job` as it is after the cancel; 409 `the job already ended (<state>)`; 404 as above |
+| POST `/api/media/jobs/:id/retry?session=<id>` | | `Job` (state `downloading`: the runner polls it at once); 409 unless the state is `paid_not_stored`, 409 `busy` while KAgent has its 4 open jobs or the conversation its 2 (checked with the move in one transaction); 404 as above |
+
+- `GET /api/models` gains the lists `video` and `music` (models whose effective outputs hold `video`, or `audio` and are not speech or live).
+  `PUT /api/settings` takes `videoModel` and `musicModel` and refuses (400) a model that does not make that kind.
+
 ## 19b. Training (v0.0.3, `training.md` section 14)
 
 The owner's routes (the API token); no tool of the agent calls them. Errors as in section 1: 400 `invalid_input` (a config that breaks a rule: the message names it),

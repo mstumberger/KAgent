@@ -9,12 +9,20 @@ use serde::{Deserialize, Serialize};
 use super::images::{self, ImageError, MAX_SIDE};
 use super::SessionStore;
 
+mod sniff;
+pub use sniff::{audio_type, is_audio_mp4, is_pdf, is_video_mp4, wav_seconds};
+
+mod file_put;
+pub use file_put::JobFile;
+
 /// Artifacts in one conversation.
 pub const MAX_ARTIFACTS: usize = 200;
 /// Bytes of one audio file.
 pub const MAX_AUDIO_BYTES: usize = 24 * 1024 * 1024;
 /// Bytes of one PDF document (ocr.md section 12.6).
 pub const MAX_PDF_BYTES: usize = 40 * 1024 * 1024;
+/// Bytes of one video a media job made (media.md section 9.5).
+pub const MAX_VIDEO_BYTES: usize = 100 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -23,6 +31,8 @@ pub enum ArtifactKind {
     Audio,
     /// A PDF, kept as it came (ocr.md section 12.6): only `read_text` reads it.
     Document,
+    /// An MP4 video a media job made (media.md section 9.5), kept as it came.
+    Video,
 }
 
 /// Which model made it (`provider` is `upload` for a file the owner added).
@@ -59,6 +69,9 @@ pub struct ArtifactRef {
     /// The name of an uploaded file, as the owner knows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The aspect ratio a video was asked for (`16:9`, `9:16`): the card's box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aspect: Option<String>,
 }
 
 impl ArtifactRef {
@@ -68,6 +81,12 @@ impl ArtifactRef {
             ArtifactKind::Image => format!("::artifact{{id=\"{}\" kind=\"image\" w=\"{}\" h=\"{}\"}}", self.id, self.width.unwrap_or(0), self.height.unwrap_or(0)),
             ArtifactKind::Audio => format!("::artifact{{id=\"{}\" kind=\"audio\" s=\"{}\"}}", self.id, self.seconds.map(|s| format!("{s:.1}")).unwrap_or_default()),
             ArtifactKind::Document => format!("::artifact{{id=\"{}\" kind=\"document\" bytes=\"{}\"}}", self.id, self.bytes),
+            ArtifactKind::Video => format!(
+                "::artifact{{id=\"{}\" kind=\"video\" s=\"{}\" aspect=\"{}\"}}",
+                self.id,
+                self.seconds.map(|s| format!("{s:.1}")).unwrap_or_default(),
+                self.aspect.as_deref().unwrap_or("16:9")
+            ),
         }
     }
 }
@@ -80,6 +99,9 @@ pub enum ArtifactError {
     /// 415.
     #[error("only PNG, JPEG and WebP images, WAV, MP3, OGG, WebM, M4A and FLAC audio and PDF documents are accepted: convert the file and send it again")]
     UnsupportedType,
+    /// 415: a media job's file is not of the kind the job made (media.md section 9.5).
+    #[error("the provider sent a {got} file where {want} was expected: it is not kept")]
+    NotExpected { want: &'static str, got: &'static str },
     /// 400.
     #[error("the file could not be read ({0}): send another one")]
     Unreadable(String),
@@ -106,56 +128,11 @@ impl From<ImageError> for ArtifactError {
     }
 }
 
-/// A PDF by its first bytes (`%PDF-`), whatever the file is called.
-pub fn is_pdf(b: &[u8]) -> bool {
-    b.starts_with(b"%PDF-")
-}
-
-/// The audio type of a file by its first bytes: `(mime, extension)`; `None` when it is none of the six.
-pub fn audio_type(b: &[u8]) -> Option<(&'static str, &'static str)> {
-    if b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WAVE" {
-        Some(("audio/wav", "wav"))
-    } else if b.len() >= 4 && (&b[0..3] == b"ID3" || (b[0] == 0xFF && b[1] & 0xE0 == 0xE0)) {
-        Some(("audio/mpeg", "mp3"))
-    } else if b.len() >= 4 && &b[0..4] == b"OggS" {
-        Some(("audio/ogg", "ogg"))
-    } else if b.len() >= 4 && b[0..4] == [0x1A, 0x45, 0xDF, 0xA3] {
-        Some(("audio/webm", "webm"))
-    } else if b.len() >= 12 && &b[4..8] == b"ftyp" {
-        Some(("audio/mp4", "m4a"))
-    } else if b.len() >= 4 && &b[0..4] == b"fLaC" {
-        Some(("audio/flac", "flac"))
-    } else {
-        None
-    }
-}
-
-/// The length of a WAV file in seconds, from its header; `None` for another format or a header that does not say.
-pub fn wav_seconds(b: &[u8]) -> Option<f64> {
-    if b.len() < 44 || &b[0..4] != b"RIFF" || &b[8..12] != b"WAVE" {
-        return None;
-    }
-    let (mut at, mut rate_bytes, mut data) = (12usize, 0u32, None);
-    while at + 8 <= b.len() {
-        let size = u32::from_le_bytes(b[at + 4..at + 8].try_into().ok()?) as usize;
-        match &b[at..at + 4] {
-            b"fmt " if at + 20 <= b.len() => rate_bytes = u32::from_le_bytes(b[at + 16..at + 20].try_into().ok()?),
-            b"data" => {
-                data = Some(size.min(b.len().saturating_sub(at + 8)));
-                break;
-            }
-            _ => {}
-        }
-        at += 8 + size + (size & 1);
-    }
-    (rate_bytes > 0).then(|| data.map(|d| d as f64 / f64::from(rate_bytes))).flatten()
-}
-
-fn clean(id: &str) -> String {
+pub(crate) fn clean(id: &str) -> String {
     id.chars().filter(char::is_ascii_alphanumeric).collect()
 }
 
-fn ext_of(mime: &str) -> &'static str {
+pub(crate) fn ext_of(mime: &str) -> &'static str {
     match mime {
         "image/png" => "png",
         "image/jpeg" => "jpg",
@@ -166,6 +143,7 @@ fn ext_of(mime: &str) -> &'static str {
         "audio/mp4" => "m4a",
         "audio/flac" => "flac",
         "application/pdf" => "pdf",
+        "video/mp4" => "mp4",
         _ => "bin",
     }
 }
@@ -176,7 +154,7 @@ impl SessionStore {
         self.dir.join(format!("{}.artifacts", super::sanitize(session_id)))
     }
 
-    async fn artifact_count(&self, session_id: &str) -> usize {
+    pub(crate) async fn artifact_count(&self, session_id: &str) -> usize {
         let Ok(mut entries) = tokio::fs::read_dir(self.artifacts_dir(session_id)).await else { return 0 };
         let mut n = 0;
         while let Ok(Some(e)) = entries.next_entry().await {
@@ -222,6 +200,7 @@ impl SessionStore {
             prompt: prompt.map(|p| p.chars().take(4000).collect()),
             at: chrono::Local::now().to_rfc3339(),
             name: name.map(|n| n.chars().take(120).collect()),
+            aspect: None,
             mime: mime.clone(),
         };
         tokio::fs::write(dir.join(format!("{id}.{}", ext_of(&mime))), &bytes).await.map_err(io)?;
@@ -232,6 +211,18 @@ impl SessionStore {
     pub async fn artifact_ref(&self, session_id: &str, artifact_id: &str) -> Result<ArtifactRef, ArtifactError> {
         let raw = tokio::fs::read(self.artifacts_dir(session_id).join(format!("{}.json", clean(artifact_id)))).await.map_err(|_| ArtifactError::NotFound(artifact_id.to_string()))?;
         serde_json::from_slice(&raw).map_err(|e| ArtifactError::Io(e.to_string()))
+    }
+
+    /// Where the stored file is, with its description and its file name (`<id>.<ext>`, made here, never the owner's or a provider's
+    /// name): the route streams it from here instead of reading it into memory (review 1 of media jobs, S4).
+    pub async fn artifact_path(&self, session_id: &str, artifact_id: &str) -> Result<(std::path::PathBuf, ArtifactRef, String), ArtifactError> {
+        let artifact = self.artifact_ref(session_id, artifact_id).await?;
+        let name = format!("{}.{}", clean(&artifact.id), ext_of(&artifact.mime));
+        let path = self.artifacts_dir(session_id).join(&name);
+        if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            return Err(ArtifactError::NotFound(artifact_id.to_string()));
+        }
+        Ok((path, artifact, name))
     }
 
     /// The stored file and its description.

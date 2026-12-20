@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use super::estimate::Estimate;
 use super::settings::Limits;
 use super::Media;
+use crate::media::jobs::Record;
 use crate::usage::media_spend::{Over, SpendMeta, Spent, Which};
 use crate::server::ApiResult;
 use crate::usage::UsageHub;
@@ -81,6 +82,17 @@ impl Ticket {
         self.drop_hold();
     }
 
+    /// The hold handed over to a media job (media.md section 9.2), which settles or releases it by its ids after the tool call returned.
+    /// Nothing is released when the ticket goes.
+    pub fn detach(mut self) -> Hold {
+        let made = self.made.take();
+        match self.kind.take() {
+            Some(Kind::Held { id, currency, estimate }) => Hold { spend_id: Some(id), made_id: made, micro: estimate, currency, unpriced: false },
+            Some(Kind::Unpriced) => Hold { spend_id: None, made_id: made, micro: 0, currency: String::new(), unpriced: true },
+            None => Hold { spend_id: None, made_id: made, micro: 0, currency: String::new(), unpriced: false },
+        }
+    }
+
     fn drop_hold(&mut self) {
         if let Some(id) = self.made.take() {
             self.hub.counters.made_release(id);
@@ -97,9 +109,28 @@ impl Drop for Ticket {
     }
 }
 
+/// What a ticket held, by the ids of its ledger rows: kept in a media job's row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hold {
+    pub spend_id: Option<i64>,
+    pub made_id: Option<i64>,
+    pub micro: i64,
+    pub currency: String,
+    /// A call with no known price on a setup with no budget: an unpriced row is written when it is settled.
+    pub unpriced: bool,
+}
+
 /// A session that nobody watches: a task, a subagent, a workflow run, an alert investigation, Telegram (media.md section 8.3).
 pub fn unattended_origin(origin: SessionOrigin) -> bool {
     matches!(origin, SessionOrigin::Task | SessionOrigin::Subagent | SessionOrigin::Run | SessionOrigin::Alert | SessionOrigin::Telegram)
+}
+
+/// Why no paid media job starts here (review 2, SH4; review 4, S3).
+pub enum NoJob {
+    /// A place nobody watches: `a task or schedule`, `a subagent`, `a workflow`, `an outside agent`.
+    From(&'static str),
+    /// The conversation's record could not be read.
+    Unreadable,
 }
 
 impl Media {
@@ -116,6 +147,29 @@ impl Media {
                 outside::speech_refusal(&self.settings, &self.providers, &project, id, kind, "not sent")
             }
             None => outside::model_refusal(&self.providers, &project, &format!("{provider}::{model}")),
+        }
+    }
+
+    /// Where nobody answers a paid media job's card (review 2, SH4; media.md section 9.3): a task, a subagent, a workflow, an outside
+    /// agent. The same places the agent refuses an `attended_only` call from before any card, checked again when the job starts, so a
+    /// path past the agent is refused too. Telegram is the owner writing: not one of them.
+    pub async fn nobody_answers(&self, session: &str) -> Option<NoJob> {
+        match current_source() {
+            CallSource::Task => return Some(NoJob::From("a task or schedule")),
+            CallSource::Subagent => return Some(NoJob::From("a subagent")),
+            _ => {}
+        }
+        if session.starts_with("agent:") {
+            return Some(NoJob::From("an outside agent"));
+        }
+        // A conversation whose record cannot be read gets no paid job (fail closed, review 3), with its own sentence (review 4, S3).
+        match crate::media::jobs::record(&self.sessions, session).await {
+            Record::Here(origin) => kagent_core::permission::root::unattended_session(origin).filter(|p| *p != "Telegram").map(NoJob::From),
+            Record::Gone => Some(NoJob::Unreadable),
+            Record::Unreadable(why) => {
+                tracing::warn!("media jobs: the record of conversation {session} could not be read: {why}");
+                Some(NoJob::Unreadable)
+            }
         }
     }
 
@@ -140,10 +194,17 @@ impl Media {
         if let Some(what) = self.rule_refusal(tool, session, provider, model).await {
             return Err(Refusal { what, next: "tell the owner: the project's rule is his to change in Settings -> Projects, or he picks an allowed model in Settings -> Models -> Media. Do not try another model to get around it".into() });
         }
-        let unattended = self.is_unattended(session).await;
+        // A paid media job asks the owner on a card every time and is refused before any card where nobody answers (`nobody_answers`):
+        // where it gets here, an approved card was the owner's answer, Telegram included, so it needs no media budget (review 3, S4).
+        // Only from a conversation the owner is at: a chat, a voice conversation or Telegram; an alert keeps the budget rule (review 3,
+        // S4; review 4, S2).
+        let job = matches!(tool, "create_video" | "create_music");
+        let attended_job = job
+            && matches!(crate::media::jobs::record(&self.sessions, session).await, Record::Here(SessionOrigin::Chat | SessionOrigin::Voice | SessionOrigin::Telegram));
+        let unattended = !attended_job && self.is_unattended(session).await;
         let meta = SpendMeta { kind: tool.into(), provider: provider.into(), model: model.into(), source: current_source().as_str().into(), session: session.into() };
         // The calls of this conversation (media.md section 8.8): counted first; the row goes again when the money is refused.
-        let counted = matches!(tool, "create_image" | "create_audio");
+        let counted = matches!(tool, "create_image" | "create_audio" | "create_video" | "create_music");
         let max = self.settings.read().unwrap().media_config().max_per_conversation;
         let made = if counted {
             match self.usage.counters.made_reserve(self.usage.now_local(), max, &meta) {

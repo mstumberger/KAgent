@@ -31,6 +31,9 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "knownToolGroups",
     // media.md section 1: the provider that gets the prompts and the pictures of `create_image`; the owner picks it on the screen.
     "imageModel",
+    // media.md section 9.4: where the prompts of video and music jobs go and what they spend.
+    "videoModel",
+    "musicModel",
     // Decided in S44 (the spec's list is the minimum): what reaches the network or the
     // owner's browser, the router, the unit that starts the daemon, the watchers.
     "browser",
@@ -129,6 +132,8 @@ fn known_defaults() -> Value {
     json!({
         "visionModel": "",
         "imageModel": "",
+        "videoModel": "",
+        "musicModel": "",
         "startWidget": true,
         "desktop": {"editor": "", "projectRoots": []},
         "mcp": {"enabled": true},

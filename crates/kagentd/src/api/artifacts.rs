@@ -2,8 +2,13 @@
 //! description, send one to Telegram on the owner's click. The work is in functions over the session store and the bot, tested
 //! without a server (`artifacts/tests.rs`); the handlers wrap them.
 
+mod serve;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_serve;
+
+use serve::serve_file;
 
 use std::sync::Arc;
 
@@ -24,7 +29,7 @@ pub const UPLOAD_BODY_BYTES: usize = 41 * 1024 * 1024;
 pub fn http_error(e: ArtifactError) -> HttpError {
     let (status, code) = match &e {
         ArtifactError::TooLarge(..) => (StatusCode::PAYLOAD_TOO_LARGE, "too_large"),
-        ArtifactError::UnsupportedType => (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_type"),
+        ArtifactError::UnsupportedType | ArtifactError::NotExpected { .. } => (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_type"),
         ArtifactError::Unreadable(_) => (StatusCode::BAD_REQUEST, "invalid_input"),
         ArtifactError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
         ArtifactError::Full => (StatusCode::CONFLICT, "conflict"),
@@ -57,12 +62,6 @@ pub async fn post_artifact(State(st): State<Arc<AppState>>, Path(id): Path<Strin
     Ok((StatusCode::OK, Json(artifact)).into_response())
 }
 
-/// The file of an artifact, as `GET /api/sessions/:id/artifacts/:artifactId` serves it.
-pub async fn serve_file(store: &SessionStore, session_id: &str, artifact_id: &str) -> ApiResult<Response> {
-    let (bytes, artifact) = store.artifact_file(session_id, artifact_id).await.map_err(http_error)?;
-    Ok(([(header::CONTENT_TYPE, artifact.mime), (header::CACHE_CONTROL, "private".to_string())], bytes).into_response())
-}
-
 /// The description of an artifact, as `GET .../meta` serves it.
 pub async fn serve_meta(store: &SessionStore, session_id: &str, artifact_id: &str) -> ApiResult<Response> {
     let artifact = store.artifact_ref(session_id, artifact_id).await.map_err(http_error)?;
@@ -70,8 +69,8 @@ pub async fn serve_meta(store: &SessionStore, session_id: &str, artifact_id: &st
 }
 
 /// `GET /api/sessions/:id/artifacts/:artifactId`: the file.
-pub async fn get_artifact(State(st): State<Arc<AppState>>, Path((id, artifact_id)): Path<(String, String)>) -> ApiResult<Response> {
-    serve_file(st.agent.store(), &id, &artifact_id).await
+pub async fn get_artifact(State(st): State<Arc<AppState>>, Path((id, artifact_id)): Path<(String, String)>, headers: axum::http::HeaderMap) -> ApiResult<Response> {
+    serve_file(st.agent.store(), &id, &artifact_id, &headers).await
 }
 
 /// `GET /api/sessions/:id/artifacts/:artifactId/meta`.
@@ -79,11 +78,30 @@ pub async fn get_artifact_meta(State(st): State<Arc<AppState>>, Path((id, artifa
     serve_meta(st.agent.store(), &id, &artifact_id).await
 }
 
+/// The most a bot may upload to Telegram (Bot API: 50 MB for a file sent by multipart).
+pub const TELEGRAM_MAX_BYTES: u64 = 50 * 1024 * 1024;
+
 /// The file sent to the paired chat: `photo`, `voice` (OGG and MP3: Telegram plays those as voice notes) or `document`.
 pub async fn send_to_telegram(store: &SessionStore, bot: &Bot, session_id: &str, artifact_id: &str) -> ApiResult<Value> {
+    send_within(store, bot, session_id, artifact_id, TELEGRAM_MAX_BYTES).await
+}
+
+/// `send_to_telegram` with the cap `max`: a larger file (a video can be 100 MB) is not read nor sent, and the answer says where it is on
+/// this machine (review 1).
+pub(crate) async fn send_within(store: &SessionStore, bot: &Bot, session_id: &str, artifact_id: &str, max: u64) -> ApiResult<Value> {
     let Some(pairing) = bot.paired() else {
         return Err(HttpError(StatusCode::CONFLICT, "conflict", "Telegram is not set up: pair the bot in Settings -> Telegram first".into()));
     };
+    let (path, a, _) = store.artifact_path(session_id, artifact_id).await.map_err(http_error)?;
+    if a.bytes > max {
+        let mb = |b: u64| b.div_ceil(1024 * 1024);
+        let what = if a.kind == ArtifactKind::Video { "video" } else { "file" };
+        return Err(HttpError(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "too_large",
+            format!("not sent: Telegram takes files up to {} MB and this {what} is {} MB; open it on this machine: {}", mb(max), mb(a.bytes), path.display()),
+        ));
+    }
     let (bytes, a) = store.artifact_file(session_id, artifact_id).await.map_err(http_error)?;
     let (field, ext) = match (a.kind, a.mime.as_str()) {
         (ArtifactKind::Image, _) => ("photo", if a.mime == "image/png" { "png" } else { "jpg" }),
@@ -91,6 +109,8 @@ pub async fn send_to_telegram(store: &SessionStore, bot: &Bot, session_id: &str,
         (ArtifactKind::Audio, "audio/mpeg") => ("voice", "mp3"),
         (ArtifactKind::Audio, _) => ("document", "audio"),
         (ArtifactKind::Document, _) => ("document", "pdf"),
+        // No conversion (media.md section 9.5): Telegram gets the MP4 as a file.
+        (ArtifactKind::Video, _) => ("document", "mp4"),
     };
     let name = a.name.clone().unwrap_or_else(|| format!("{}.{ext}", &a.id[..8.min(a.id.len())]));
     bot.api().send_file(pairing.chat_id, field, &name, &a.mime, bytes).await.map_err(|e| HttpError(StatusCode::BAD_GATEWAY, "telegram_failed", format!("Telegram did not take the file: {e}")))?;

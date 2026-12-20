@@ -98,3 +98,69 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* A video (media.md section 9.5): the box is fixed from the aspect ratio before the file is loaded. */
+.artifact-video {
+  max-width: 100%;
+  background: var(--glass);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.artifact-video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  color-scheme: dark light;
+}
+
+/* A media job under its tool call (MediaJobCard.tsx). */
+.media-job {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  max-width: 340px;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-m);
+  background: var(--glass-2);
+  font-size: 13px;
+}
+.media-job-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.media-job-kind {
+  font-weight: 600;
+}
+.media-job-state {
+  color: var(--dim);
+}
+.media-job-bad .media-job-state {
+  color: var(--bad, var(--text));
+}
+.media-job-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.media-job-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+.media-job-note,
+.media-job-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+.media-job-error {
+  color: var(--text);
+}

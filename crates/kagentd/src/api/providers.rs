@@ -2,6 +2,7 @@
 //! functions over the store, tested without a server (`tests.rs`): a second daemon
 //! cannot run next to the owner's. The axum handlers wrap them.
 
+mod lists;
 mod reason;
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,10 @@ use kagent_core::model::ModelClient as _;
 use kagent_providers::store::{ProviderPatch, Refused};
 use kagent_providers::{ApiType, ProviderStore};
 
+pub use lists::{embedding_models, list_models};
+#[cfg(test)]
+pub use lists::{model_lists, route_list};
+
 use crate::server::{bad_request, not_found, ApiResult, HttpError};
 use crate::settings::Settings;
 use crate::AppState;
@@ -42,7 +47,9 @@ const CONFIG_FIELDS: [&str; 12] = [
 pub fn named_models(s: &Settings) -> Vec<(&'static str, String)> {
     let vision = s.extra.get("visionModel").and_then(Value::as_str).unwrap_or("");
     let image = s.extra.get("imageModel").and_then(Value::as_str).unwrap_or("");
-    [("chatModel", s.chat_model.as_str()), ("fastModel", s.fast_model.as_str()), ("fallbackModel", s.fallback_model.as_str()), ("visionModel", vision), ("imageModel", image), ("liveModel", s.live_model.as_str())]
+    let video = s.extra.get("videoModel").and_then(Value::as_str).unwrap_or("");
+    let music = s.extra.get("musicModel").and_then(Value::as_str).unwrap_or("");
+    [("chatModel", s.chat_model.as_str()), ("fastModel", s.fast_model.as_str()), ("fallbackModel", s.fallback_model.as_str()), ("visionModel", vision), ("imageModel", image), ("videoModel", video), ("musicModel", music), ("liveModel", s.live_model.as_str())]
         .into_iter()
         .filter(|(_, r)| !r.is_empty())
         .map(|(key, r)| (key, r.to_string()))
@@ -107,59 +114,6 @@ pub fn update(store: &ProviderStore, settings: &Settings, id: &str, body: &Value
     Ok(store.view(&p))
 }
 
-/// `GET /api/models` (models.md section 4): `chat`, `fast` and `vision` list the
-/// models with role `chat`, `live` those with role `live`. Enabled models only. Each row says whether its
-/// provider is `local` and whether the model is `free` (chooser.md section 2).
-pub fn model_lists(store: &ProviderStore) -> Value {
-    let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new()), ("image", Vec::new()), ("embedding", embedding_models(store))].into_iter().collect();
-    let names: BTreeMap<String, (String, bool)> = store.providers().providers.into_iter().map(|(id, p)| (id, (p.name, kagent_providers::is_local_url(&p.api.base_url)))).collect();
-    for (pid, model, config) in store.enabled_models() {
-        let (provider_name, local) = names.get(&pid).cloned().unwrap_or_else(|| (pid.clone(), false));
-        let details = model.details.as_ref();
-        let caps = model.effective_capabilities().0;
-        let free = kagent_providers::local::is_free_id(&model.id) || details.is_some_and(|d| d.free);
-        // A free model of OpenCode that has not answered this owner's key is listed and cannot be picked (models.md section 15).
-        let locked = details.is_some_and(|d| d.locked());
-        let price = details.and_then(|d| d.input_price.zip(d.output_price)).map(|(input, output)| json!({"input": input, "output": output}));
-        let view = || {
-            json!({"id": model.id, "name": model.name, "ref": format!("{pid}::{}", model.id), "providerId": pid, "providerName": provider_name, "local": local, "free": free,
-                   "locked": locked, "lockedReason": locked.then_some(kagent_providers::store::FREE_LOCKED), "price": price, "config": config,
-                   "makes": caps.output, "accepts": caps.input, "imagePrice": details.and_then(|d| d.image_price)})
-        };
-        if model.roles.iter().any(|r| r == "chat") {
-            for role in ["chat", "fast", "vision"] {
-                out.get_mut(role).expect("a list above").push(view());
-            }
-        }
-        if model.roles.iter().any(|r| r == "live") {
-            out.get_mut("live").expect("a list above").push(view());
-        }
-        if model.roles.iter().any(|r| r == "image") {
-            out.get_mut("image").expect("a list above").push(view());
-        }
-    }
-    Value::Object(out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect())
-}
-
-/// The models that can make vectors (models.md section 13): enabled models of enabled providers whose list says `embedding`, or, with
-/// no list, whose id reads as one (Ollama's `nomic-embed-text`). Each `{ref, id, name, providerId, providerName, local}`.
-pub fn embedding_models(store: &ProviderStore) -> Vec<Value> {
-    let mut out = Vec::new();
-    for pid in store.providers().order {
-        let Some(p) = store.provider(&pid).filter(|p| p.enabled) else { continue };
-        for m in p.models.iter().filter(|m| m.enabled) {
-            let is = match &m.details {
-                Some(d) => d.kind == "embedding",
-                None => m.roles.is_empty() && m.id.to_lowercase().contains("embed"),
-            };
-            if is {
-                out.push(json!({"ref": format!("{pid}::{}", m.id), "id": m.id, "name": m.name, "providerId": pid, "providerName": p.name, "local": kagent_providers::is_local_url(&p.api.base_url)}));
-            }
-        }
-    }
-    out
-}
-
 /// `chatModelValid` of `GET /api/state`: true only when the chat model can be used
 /// (models.md section 4).
 pub fn chat_model_valid(store: &ProviderStore, chat_model: &str) -> bool {
@@ -172,8 +126,18 @@ pub fn chat_model_valid(store: &ProviderStore, chat_model: &str) -> bool {
 /// `supportsImage` in its resolved config (vision.md section 2). A reference
 /// the providers do not know is not refused here.
 pub fn check_model_roles(store: &ProviderStore, patch: &Value) -> Result<(), HttpError> {
-    for key in ["chatModel", "fastModel", "fallbackModel", "visionModel", "imageModel", "liveModel"] {
+    for key in ["chatModel", "fastModel", "fallbackModel", "visionModel", "imageModel", "videoModel", "musicModel", "liveModel"] {
         let Some(r) = patch.get(key).and_then(Value::as_str).filter(|r| !r.is_empty()) else { continue };
+        if key == "videoModel" || key == "musicModel" {
+            // A job of media.md section 9.4 takes a model that makes that kind; a route is for text turns.
+            let video = key == "videoModel";
+            let makes = store.resolve(r).is_ok_and(|m| if video { m.model.makes_video() } else { m.model.makes_music() });
+            if !makes {
+                let what = if video { "make video; switch on Makes video in the model's dialog (Settings -> Models), or pick another" } else { "make music (a speech or live voice model does not); pick a music model such as lyria" };
+                return Err(bad_request(format!("{r} cannot {what}")));
+            }
+            continue;
+        }
         if key == "imageModel" {
             // The image job takes a model that makes images (media.md section 1); a route is for text turns.
             let makes = store.resolve(r).is_ok_and(|m| m.model.roles.iter().any(|x| x == "image") && m.model.makes_images());
@@ -264,7 +228,7 @@ pub fn clear_provider_refs(s: &mut Settings, id: &str) -> bool {
             changed = true;
         }
     }
-    for key in ["visionModel", "imageModel"] {
+    for key in ["visionModel", "imageModel", "videoModel", "musicModel"] {
         if s.extra.get(key).and_then(Value::as_str).is_some_and(|r| r.starts_with(&prefix)) {
             s.extra.insert(key.into(), Value::String(String::new()));
             changed = true;
@@ -379,22 +343,4 @@ pub async fn test_provider(State(st): State<Arc<AppState>>, Path(id): Path<Strin
         Err(_) => reason::failure(latency, "timed out after 30 s"),
     };
     Ok(super::ok_json(body))
-}
-
-pub async fn list_models(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
-    let mut lists = model_lists(&st.providers);
-    lists["routes"] = route_list(&st.settings.read().unwrap());
-    Ok(super::ok_json(lists))
-}
-
-/// The routes as `GET /api/models` lists them for the chooser (routes.md section 8): `{ref, name, job, entries: [{model, credential}]}`.
-pub fn route_list(settings: &Settings) -> Value {
-    Value::Array(
-        settings
-            .routing_config()
-            .routes
-            .into_iter()
-            .map(|(name, r)| json!({"ref": format!("route::{name}"), "name": name, "job": r.job, "entries": r.entries.iter().map(|e| json!({"model": e.model, "credential": e.credential})).collect::<Vec<_>>()}))
-            .collect(),
-    )
 }

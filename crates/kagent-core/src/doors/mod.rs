@@ -44,7 +44,7 @@ pub fn door_of(name: &str, input: &Value) -> Option<Door> {
         "home" => Inside,
         "sessions" | "session_search" | "memory_save" | "memory_search" | "memory_get" | "memory_forget" | "load_skill" | "skill_save" | "skill_delete" | "tickets"
         | "time" | "list_changes" | "undo_change" | "workflow_run" | "workflow_status" | "workflow_stop" | "workflow_answer" | "agent_run" | "agent_wait" | "agent_stop"
-        | "agent_list" | "agent_tell" | "coder_run" | "coder_sessions" | "create_image" | "create_audio" | "transcribe" | "recipe_run" => Own,
+        | "agent_list" | "agent_tell" | "coder_run" | "coder_sessions" | "create_image" | "create_audio" | "transcribe" | "recipe_run" | "create_video" | "create_music" => Own,
         "web_search" => Outside("the search query to the search engine"),
         "web_fetch" => Outside("the address to the site"),
         "browser" => Outside("addresses and typed text to the pages of your browser"),

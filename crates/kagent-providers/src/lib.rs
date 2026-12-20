@@ -8,6 +8,7 @@ pub mod config;
 pub mod discovery;
 pub mod embeddings;
 pub mod images;
+pub mod jobs;
 pub mod keepalive;
 pub mod listing;
 pub mod price;

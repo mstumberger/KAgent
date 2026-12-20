@@ -281,7 +281,7 @@ pub(super) async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext, mod
 }
 
 /// The bytes and type of a picture of the conversation: an artifact, else an image attached to a message.
-async fn picture_of(media: &Media, session: &str, id: &str) -> Option<(Vec<u8>, String)> {
+pub(super) async fn picture_of(media: &Media, session: &str, id: &str) -> Option<(Vec<u8>, String)> {
     if let Ok((bytes, a)) = media.sessions.artifact_file(session, id).await {
         return (a.kind == ArtifactKind::Image).then_some((bytes, a.mime));
     }

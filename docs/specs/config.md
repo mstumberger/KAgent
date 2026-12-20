@@ -719,6 +719,13 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
   `seconds`, `madeBy`, `prompt`, `at`, `name`), deleted with the session; at most 200 per session.
 - `settings.imageModel` (a model ref, empty for none; top level like `visionModel`; protected from the `settings` tool). The tool group `media`
   is a default group (`toolGroups`); `voice.toolGroups` does not hold it by default.
+- `settings.videoModel` and `settings.musicModel` (v0.0.3, `media.md` section 9.4): model refs, empty for none, top level like `imageModel`,
+  protected from the `settings` tool. A `videoModel` makes `video`; a `musicModel` makes `audio` and is no speech or live model.
+- `<data>/usage.sqlite` gets the table `media_jobs(id, session, kind, provider, model, remote_id, state, spend_id, made_id, micro, currency,
+  unpriced, sync, prompt, params, artifact, error, attempts, next_poll_at, created_at, deadline_at, updated_at)` (`media.md` section 9.2): no key.
+  At the open, a `submitting` job and a synchronous `running` one become `lost`, and the sweep of held `media_spend` rows skips the hold of a job
+  that is `running` or `downloading`. A job's rows go with its conversation. A video artifact is `<artifactId>.mp4` (kind `video`, at most 100 MB);
+  `<job>.part` and `<job>.body` in the artifacts folder are a job's download in progress, removed on failure and at the start.
 ## 20. Agent integration (v0.0.3, `agent-integration.md`)
 
 - `settings.agents` (a **protected** key): `{allow: {read: [group], propose: [group]}}`, the default of what an outside agent's token may call (read-only) and
@@ -808,7 +815,8 @@ default `23:00` and `07:00`), `cargo` (a path, empty: discovered), `requireClipp
   prefilled and the default is no budget.
 - A price is `{"unit": "image"|"megapixel"|"second"|"kchars"|"request", "amount": "0.04", "currency": "USD"}` (amount: decimal text, 0 to 1000000, at most 6
   decimals). It is kept on a model row as `capabilities.price` (`providers.json`; image models: per image or per megapixel), in `settings.media.speechPrices`
-  (speech), and as fields that no shipped file fills: `mediaPrices` on a provider template (model id to price) and `sttPrice`, `ttsPrice` on a voice catalog entry.
+  (speech), as `mediaPrices` on a provider template (model id to price; only the `gemini` template fills it, with the documented prices of its video and
+  music models, `media.md` section 9.7) and as `sttPrice`, `ttsPrice` on a voice catalog entry (no shipped entry fills them).
 - `<data>/usage.sqlite` gets the table `media_spend(id, day, month, currency, micro, state, estimated, kind, provider, model, source, session, at)`: money in
   whole micro-units (1/1 000 000 of a unit), `state` `held` or `done`; rows older than 13 months go with the counters; a `held` row left by a crash becomes
   `done`, marked estimated, at the next open.

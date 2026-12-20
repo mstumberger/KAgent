@@ -13,6 +13,7 @@ import { setContext } from "./contextUsage";
 import { onResume } from "./idle";
 import { onBackgroundTask } from "./components/work/state";
 import { onToolProgress } from "./rootProgress";
+import { onMediaJob } from "./mediaJobs";
 import { applyMeta, applySettings, getStore, openSession, patch, refreshModels, refreshSessions, refreshSkills, refreshState } from "./store";
 
 const set = patch;
@@ -132,6 +133,9 @@ export function handleEvent(ev: AgentEvent) {
     }
     case "backgroundTask":
       onBackgroundTask(ev.sessionId);
+      break;
+    case "mediaJob":
+      onMediaJob(ev);
       break;
     case "settingsChanged":
       // The event carries the whole settings (the answer of PUT /api/settings): no

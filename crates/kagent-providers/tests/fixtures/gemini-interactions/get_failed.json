@@ -1,0 +1,13 @@
+{
+ "_source": "from documentation, not recorded: shapes after aistudio.google.com/docs/omni, /docs/music-generation and /api-reference/interactions-api read 2026-12-19 (plans/facts-media-jobs.md); ids, sizes and the bytes are made up",
+ "id": "v1_ChdpbnRlcmFjdGlvbi1mYWlsZWQ",
+ "status": "failed",
+ "errors": [
+  {
+   "code": "https://generativelanguage.googleapis.com/errors/internal",
+   "message": "Generation failed.\u0007\nPlease try again."
+  }
+ ],
+ "created": "2026-12-19T10:00:00Z",
+ "updated": "2026-12-19T10:00:09Z"
+}

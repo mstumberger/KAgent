@@ -301,6 +301,9 @@ export interface Settings {
   fallbackModel?: string;
   visionModel?: string;
   imageModel?: string;
+  /** media.md section 9.4: the models of video and music jobs. */
+  videoModel?: string;
+  musicModel?: string;
   /** settings.media (media.md section 8.3): the budgets per currency, the prices of the speech providers. */
   media?: { budgets?: Record<string, { day?: string | null; month?: string | null; conversation?: string | null }>; speechPrices?: Record<string, MediaPrice>; maxPerConversation?: number | null };
   permissionMode: "read-only" | "ask" | "trusted" | "full";

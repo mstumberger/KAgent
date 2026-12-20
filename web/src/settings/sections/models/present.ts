@@ -69,7 +69,8 @@ export function rolesInUse(ref: string, settings?: Settings): string[] {
 }
 
 /** Why a model cannot take a text job, or null when it can: what the daemon decides for `usable` (models.md section 2). */
-export function unusableWhy(ref: string, providers: ProviderView[], role = "chat"): string | null {
+/** Why a model cannot do a job, or null. `role` null checks only that it is there and switched on (video and music are judged by the list). */
+export function unusableWhy(ref: string, providers: ProviderView[], role: string | null = "chat"): string | null {
   // A route is judged entry by entry on its card (routes.md section 9).
   if (ref.startsWith("route::")) return null;
   const [id, ...rest] = ref.split("::");
@@ -78,6 +79,6 @@ export function unusableWhy(ref: string, providers: ProviderView[], role = "chat
   if (!provider || !model) return "unknown model";
   if (!provider.enabled) return "provider switched off";
   if (!model.enabled) return "model switched off";
-  if (!model.roles.includes(role)) return role === "chat" ? "not a chat model" : "does not make images";
+  if (role !== null && !model.roles.includes(role)) return role === "chat" ? "not a chat model" : "does not make images";
   return null;
 }
