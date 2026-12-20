@@ -16,12 +16,21 @@ pub mod hub_http;
 pub mod library;
 pub mod llama_args;
 pub mod keeper;
-pub mod llama_server;
 pub mod library_http;
 pub mod manage;
 pub mod measure;
 pub mod ollama;
 pub mod placement;
+pub mod presets;
+pub mod router;
+pub mod router_cards;
+pub mod router_presets;
+pub mod preset_ids;
+pub mod router_binary;
+pub mod router_flight;
+pub mod router_proc;
+pub mod router_trust;
+pub mod router_view;
 pub mod picks;
 pub mod picks_http;
 pub mod pull;
@@ -41,6 +50,16 @@ mod tests_hub;
 mod tests_library;
 #[cfg(test)]
 mod tests_runtime;
+#[cfg(test)]
+mod tests_router;
+#[cfg(test)]
+mod tests_router_review;
+#[cfg(test)]
+mod tests_router_flights;
+#[cfg(test)]
+mod tests_reach;
+#[cfg(test)]
+pub(crate) mod fake_router;
 #[cfg(test)]
 mod tests_picks;
 #[cfg(test)]
@@ -151,11 +170,13 @@ pub struct LocalModels {
     /// The model and voice files of the local speech engines (local-speech.md section 5): only the catalog's exact addresses.
     pub(crate) speech_files: hub::Hub,
     pub(crate) downloads: Mutex<download::Downloads>,
-    /// The llama-server of section 13: its settings (tests change them) and the one that runs.
-    pub(crate) llama: llama_server::Runtime,
-    pub(crate) server: Mutex<Option<llama_server::Server>>,
+    /// The llama.cpp router of section 13: its settings (tests change them) and its state.
+    pub(crate) router_cfg: router::Cfg,
+    pub(crate) router: router::Router,
     /// Files being measured now (one measurement at a time per file).
     pub(crate) measuring: Mutex<std::collections::HashSet<String>>,
+    /// One reader and writer of `preset-ids.json` at a time (`preset_ids`).
+    pub(crate) ids_lock: Mutex<()>,
     pub(crate) providers: Arc<ProviderStore>,
     pub(crate) settings: Arc<RwLock<Settings>>,
     pub(crate) events: broadcast::Sender<AgentEvent>,
@@ -172,7 +193,7 @@ pub struct LocalModels {
 impl LocalModels {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
         let dirs = Dirs::resolve();
-        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), speech_files: hub::Hub::speech(), done_hook: Mutex::new(Vec::new()), downloads: Mutex::new(Default::default()), llama: Default::default(), server: Mutex::new(None), measuring: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()), verify_gate: Mutex::new(None) })
+        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), speech_files: hub::Hub::speech(), done_hook: Mutex::new(Vec::new()), downloads: Mutex::new(Default::default()), router_cfg: Default::default(), router: Default::default(), measuring: Mutex::new(Default::default()), ids_lock: Mutex::new(()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()), verify_gate: Mutex::new(None) })
     }
 
     /// Ollama's address: the Ollama provider's, else the default. The debug-only seam `KAGENT_FAKE_OLLAMA` (a base URL) beats both, so a

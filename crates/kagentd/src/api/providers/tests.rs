@@ -241,3 +241,14 @@ fn the_json_schema_switch_is_a_field_of_the_model_config() {
     assert_eq!(effective(&ok(put(false))), false);
     is(&refused(update(&s, &settings, "nvidia", &json!({"models": [{"id": m, "config": {"supportsJsonSchemas": true}}]}))), StatusCode::BAD_REQUEST, "invalid_input", "supportsJsonSchemas");
 }
+
+#[test]
+fn a_router_at_another_address_is_local_only_when_the_owner_ticks_own_machine() {
+    let (_d, s) = store();
+    let plain = ok(add(&s, &json!({"templateId": "llama-router", "name": "Box", "baseUrl": "https://box.example.net/v1"})));
+    assert_eq!((plain["local"].as_bool(), plain["router"].as_bool(), plain["machine"].is_null()), (Some(false), Some(true), true));
+    let own = ok(add(&s, &json!({"templateId": "llama-router", "name": "Desk", "baseUrl": "https://desk.example.net/v1", "machine": "own"})));
+    assert_eq!((own["local"].as_bool(), own["machine"].as_str()), (Some(true), Some("own")));
+    is(&refused(add(&s, &json!({"templateId": "llama-router", "baseUrl": "https://x.example.net/v1", "machine": "kagent"}))), StatusCode::BAD_REQUEST, "invalid_input", "machine");
+    is(&refused(add(&s, &json!({"templateId": "ollama", "machine": "own"}))), StatusCode::BAD_REQUEST, "invalid_input", "llama.cpp router");
+}

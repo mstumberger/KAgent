@@ -48,8 +48,10 @@ pub fn lookup(providers: &ProviderStore, model_ref: &str) -> Result<TeacherInfo,
     if r.locked() {
         return Err(format!("{} answers only from its own client", r.model.id));
     }
-    let local = kagent_providers::local::is_local_url(&r.provider.api.base_url);
-    let here = on_this_machine(&r.provider.api.base_url);
+    let local = kagent_providers::local::is_local(&r.provider);
+    // KAgent's own router is the daemon's child on this machine whatever address it has at the moment; a router the owner ticked as
+    // his own machine at a network address is local for the price, and still not this machine for the owner's code.
+    let here = on_this_machine(&r.provider.api.base_url) || r.provider.machine == Some(kagent_providers::config::Machine::Kagent);
     let details = r.model.details.as_ref();
     let price = details.and_then(|d| Some((d.input_price?, d.output_price?)));
     let free = details.is_some_and(|d| d.free);

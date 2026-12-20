@@ -63,10 +63,12 @@ impl ModelPort for RealModel {
             return Ok(None);
         }
         let fast = self.settings.read().unwrap().fast_model.clone();
-        let Ok(r) = self.providers.resolve(&fast) else { return Ok(None) };
-        if !r.provider.enabled || !r.model.enabled || kagent_providers::is_local_url(&r.provider.api.base_url) {
+        let Ok(mut r) = self.providers.resolve(&fast) else { return Ok(None) };
+        if !r.provider.enabled || !r.model.enabled || kagent_providers::is_local(&r.provider) {
             return Ok(None);
         }
+        // A cloud model only (a local one returned above), so this reaches nothing; kept so no caller skips it (local-models.md 13.5).
+        let _flight = self.providers.reach(&mut r).await.map_err(|e| format!("{e:#}"))?;
         openai_chat(&r.provider.api.base_url, &r.provider.api_key, &r.model.id, prompt).await.map(|t| Some((t, "cloud".into())))
     }
 }

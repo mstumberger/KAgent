@@ -88,7 +88,7 @@ fn todays_file() -> ProvidersFile {
             rows.push(r);
         }
     }
-    let mut p = ProviderEntry { id: "p".into(), name: "P".into(), template_id: String::new(), enabled: true, api: ApiConfig::default(), api_key: String::new(), api_key_ref: None, models: rows, models_fetched_at: None, last_error: String::new(), caching: None };
+    let mut p = ProviderEntry { id: "p".into(), name: "P".into(), template_id: String::new(), enabled: true, api: ApiConfig::default(), api_key: String::new(), api_key_ref: None, models: rows, models_fetched_at: None, last_error: String::new(), caching: None, machine: None };
     p.api.base_url = "http://127.0.0.1:1/v1".into();
     ProvidersFile { schema_version: 3, order: vec!["p".into()], providers: [("p".to_string(), p)].into_iter().collect(), credentials: Default::default() }
 }

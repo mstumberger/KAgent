@@ -15,6 +15,7 @@ use kagent_core::model::{HistoryRules, ModelClient, ModelDelta, ModelRequest, Mo
 use crate::adapters::{anthropic, gemini, ollama, openai_chat, openai_responses};
 
 mod adapter;
+mod router_turn;
 use adapter::Adapter;
 use crate::config::{ApiType, Auth};
 use crate::sse::SseParser;
@@ -67,8 +68,10 @@ impl ProvidersClient {
     }
 
     /// The limit for the start of an answer: `START_LIMIT` for a hosted provider, none (the request's own 600 s) for a local one.
+    /// A llama.cpp router may be loading the model: never less than `router::START_LIMIT` (local-models.md section 13.6).
     fn start_limit(&self, resolved: &ResolvedModel) -> Option<Duration> {
-        self.start_limit.or_else(|| (!crate::local::is_local_url(&resolved.provider.api.base_url)).then_some(START_LIMIT))
+        let limit = self.start_limit.or_else(|| (!crate::local::is_local_url(&resolved.provider.api.base_url)).then_some(START_LIMIT))?;
+        Some(if crate::local::is_router(&resolved.provider) { limit.max(crate::router::START_LIMIT) } else { limit })
     }
 
     /// Every request to a local Ollama model asks this which `keep_alive` to send (and is told when the request ends).
@@ -196,7 +199,7 @@ impl ProvidersClient {
         deltas: mpsc::UnboundedSender<ModelDelta>,
         cancel: CancellationToken,
     ) -> anyhow::Result<ModelResponse> {
-        let resolved = self.store.resolve(&request.model_ref)?;
+        let mut resolved = self.store.resolve(&request.model_ref)?;
         if !resolved.provider.enabled {
             anyhow::bail!("provider '{}' is disabled", resolved.provider.id);
         }
@@ -208,6 +211,14 @@ impl ProvidersClient {
                 anyhow::bail!(why);
             }
         }
+        // KAgent's own llama.cpp router is started when needed and reached where it answers now (local-models.md section 13.5).
+        let flight = tokio::select! {
+            r = self.store.reach(&mut resolved) => r?,
+            _ = cancel.cancelled() => anyhow::bail!("cancelled"),
+        };
+        crate::router::ensure_reached(&resolved.provider)?;
+        let router = crate::local::is_router(&resolved.provider);
+        let mut turn = router_turn::RouterTurn { flight, retried: false, deltas: deltas.clone(), cancel: cancel.clone() };
         let (mut body, mut reducer) = Self::build(&resolved, &request);
         // The keeper says how long a local Ollama model stays loaded; the native API takes it in the body, the `/v1` route does not (it
         // still counts the use, so that the model is let go after idle). The guard is held until this request is over.
@@ -240,6 +251,7 @@ impl ProvidersClient {
                     }
                 } => r,
                 _ = cancel.cancelled() => anyhow::bail!("cancelled"),
+                _ = self.watch_loading(router, &resolved, &deltas) => unreachable!("the watch never ends"),
             };
             let Some(sent) = sent else {
                 anyhow::bail!("{} did not start answering within {} s (timed out)", resolved.provider.name, start_limit.unwrap_or_default().as_secs());
@@ -274,6 +286,11 @@ impl ProvidersClient {
                         // OpenRouter answers 402 when the key's credit is spent (usage.md section 10): said so, and told to the fallback as a quota.
                         anyhow::bail!("{} is out of credit (HTTP 402): {}", resolved.provider.name, util::short(&detail));
                     }
+                    if router {
+                        if let router_turn::Next::Again = self.after_router_failure(&mut resolved, &mut turn, status, &detail).await? {
+                            continue;
+                        }
+                    }
                     if (status.as_u16() == 429 || status.is_server_error()) && attempt < 2 && started.elapsed() < RETRY_WINDOW {
                         tracing::warn!(attempt, %status, "model request failed, retrying: {}", util::short(&detail));
                         // The owner is told: a retry is otherwise a chat that says nothing.
@@ -281,6 +298,10 @@ impl ProvidersClient {
                         tokio::select! {
                             _ = tokio::time::sleep(Duration::from_millis(500 * (attempt as u64 + 1))) => {}
                             _ = cancel.cancelled() => anyhow::bail!("cancelled"),
+                        }
+                        // A router may answer elsewhere after the pause (a crash): never resent to an address nobody proved.
+                        if router {
+                            self.reach_again(&mut resolved, &mut turn).await?;
                         }
                     } else {
                         anyhow::bail!("provider error {status}: {}", util::short(&detail));
@@ -359,3 +380,5 @@ pub(crate) mod tests;
 mod tests_source;
 #[cfg(test)]
 mod tests_start;
+#[cfg(test)]
+mod tests_router;

@@ -3,7 +3,16 @@
 import { useState } from "react";
 import { Badge, GroupCard, Row, type BadgeTone } from "../ui";
 import { size, type LlamaServer, type PlaceClass } from "./api";
-import type { LibraryFile, LibraryView } from "./library-api";
+import type { LibraryFile, LibraryView, RouterModelStatus } from "./library-api";
+
+/** The status of a file's model in the llama.cpp router (local-models.md section 13.7). */
+const ROUTER: Record<RouterModelStatus, { label: string; tone: BadgeTone }> = {
+  loaded: { label: "Loaded", tone: "ok" },
+  sleeping: { label: "Sleeping", tone: "neutral" },
+  loading: { label: "Loading", tone: "accent" },
+  unloaded: { label: "Not loaded", tone: "neutral" },
+  failed: { label: "Failed to load", tone: "bad" },
+};
 
 const PLACE: Record<PlaceClass, { label: string; tone: BadgeTone }> = {
   oneCard: { label: "Fits one card", tone: "ok" },
@@ -20,8 +29,9 @@ export interface LibraryActions {
   forget: (path: string) => void;
   register: (path: string) => void;
   unregister: (path: string) => void;
-  serve: (path: string) => void;
-  stop: () => void;
+  /** Load the file's model in the llama.cpp router (it starts when needed). */
+  load: (model: string) => void;
+  unload: (model: string) => void;
   measure: (path: string) => void;
   /** Ask, then delete the file (the confirmation names its size). */
   remove: (f: LibraryFile) => void;
@@ -40,9 +50,11 @@ function FileRow({ f, actions, llama, ollamaUp }: { f: LibraryFile; actions: Lib
   const h = f.header;
   const place = PLACE[f.placement.class];
   const reg = f.ollama?.registered ?? false;
-  const serving = f.serving ?? null;
-  const canServe = !!llama?.installed && f.placement.class !== "tooBig" && !f.headerError;
-  const serveWhy = !llama?.installed ? "llama-server is not installed: see Local models, This machine" : f.placement.class === "tooBig" ? "It does not fit this machine" : f.headerError ? "The file's header could not be read" : "Start a llama-server for this file, on this machine only";
+  const rm = f.router ?? null;
+  const st = rm ? (ROUTER[rm.status] ?? { label: rm.status, tone: "neutral" as BadgeTone }) : null;
+  const up = rm?.status === "loaded" || rm?.status === "sleeping" || rm?.status === "loading";
+  const canLoad = !!llama?.installed && !!rm && !f.headerError;
+  const loadWhy = !llama?.installed ? "llama-server is not installed: see Local models, This machine" : !rm ? "Not in the router's presets: it does not fit this machine, or its header could not be read" : "Load it in the llama.cpp router now (the first request would load it too)";
   return (
     <div className="lm-row lm-file" data-file={f.name} data-source={f.source} data-place={f.placement.class}>
       <div className="lm-main">
@@ -70,7 +82,11 @@ function FileRow({ f, actions, llama, ollamaUp }: { f: LibraryFile; actions: Lib
         {f.placement.note && <p className="hint lm-place">{f.placement.note}</p>}
         <p className="lm-runtime">
           {reg && <Badge tone="ok">Registered with Ollama as {f.ollama?.name}</Badge>}{" "}
-          {serving && <Badge tone={serving.state === "failed" ? "bad" : serving.state === "running" ? "ok" : "accent"}>llama-server {serving.state}{serving.state === "running" ? ` on port ${serving.port}` : ""}</Badge>}{" "}
+          {rm && st && (
+            <span data-router-status={rm.status}>
+              <Badge tone={st.tone}>llama.cpp: {st.label}</Badge>
+            </span>
+          )}{" "}
           <Speed f={f} />
         </p>
         {f.needsLlama && !llama?.installed && (
@@ -78,16 +94,12 @@ function FileRow({ f, actions, llama, ollamaUp }: { f: LibraryFile; actions: Lib
             This needs llama-server (a split across cards, or part in RAM): it is not installed. Ollama can still try it.
           </p>
         )}
-        {serving?.error && (
+        {rm?.failed && (
           <p className="lm-error" role="alert">
-            {serving.error}
+            The llama.cpp router could not load {rm.id}
+            {rm.exitCode != null ? ` (its process ended with code ${rm.exitCode})` : ""}. Load tries again.
           </p>
         )}
-        {serving?.skipped?.map((s) => (
-          <p key={s} className="hint">
-            {s}
-          </p>
-        ))}
       </div>
       <div className="lm-side">
         <Badge tone={place.tone}>
@@ -103,16 +115,16 @@ function FileRow({ f, actions, llama, ollamaUp }: { f: LibraryFile; actions: Lib
               Unregister
             </button>
           )}
-          {serving && serving.state !== "failed" ? (
-            <button type="button" disabled={actions.busy} onClick={actions.stop}>
-              Stop server
+          {rm && up ? (
+            <button type="button" disabled={actions.busy || rm.status === "loading"} title="Free its memory now; the next request loads it again" onClick={() => actions.unload(rm.id)}>
+              Unload
             </button>
           ) : (
-            <button type="button" disabled={actions.busy || !canServe} title={serveWhy} onClick={() => actions.serve(f.path)}>
-              Start with llama-server
+            <button type="button" disabled={actions.busy || !canLoad} title={loadWhy} onClick={() => rm && actions.load(rm.id)}>
+              Load
             </button>
           )}
-          {(reg || serving?.state === "running") && (
+          {(reg || canLoad) && (
             <button type="button" disabled={actions.busy} title="Run one short answer and record tokens per second and memory" onClick={() => actions.measure(f.path)}>
               Measure speed
             </button>

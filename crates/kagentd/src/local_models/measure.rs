@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::pull::{Outcome, Refusal};
-use super::{library, llama_server, ollama, LocalModels};
+use super::{library, ollama, LocalModels};
 
 const PROMPT: &str = "Count from one to twenty in words.";
 
@@ -33,12 +33,6 @@ struct MeasuredFile {
     schema_version: u32,
     #[serde(default)]
     files: BTreeMap<String, Measured>,
-}
-
-fn rss_mb(pid: u32) -> Option<u64> {
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-    let kb: u64 = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?.split_whitespace().next()?.parse().ok()?;
-    Some(kb / 1024)
 }
 
 impl LocalModels {
@@ -91,37 +85,44 @@ impl LocalModels {
         if self.ollama_providers().iter().any(|p| p.id == provider) {
             return self.path_of_ollama_name(model);
         }
-        let s = self.server.lock().unwrap();
-        let running = s.as_ref().filter(|s| s.alias == model && s.state == llama_server::SrvState::Running)?;
-        let is_ours = self.providers.provider(provider).is_some_and(|p| p.name == llama_server::PROVIDER_NAME);
-        is_ours.then(|| running.path.clone())
+        let ours = self.providers.kagent_router().is_some_and(|p| p.id == provider);
+        ours.then(|| self.path_of_preset(model)).flatten()
     }
 
-    async fn measure_answering(&self, provider: &str, model: &str, path: &str) -> Result<(), String> {
+    async fn measure_answering(self: &Arc<Self>, provider: &str, model: &str, path: &str) -> Result<(), String> {
         let (tps, memory) = if self.ollama_providers().iter().any(|p| p.id == provider) {
             let base = self.base();
             (ollama::timed_generate(&base, model, PROMPT).await?, ollama::loaded_mb(&base, model).await)
         } else {
-            let (port, pid) = self.server.lock().unwrap().as_ref().map(|s| (s.port, s.pid)).ok_or("the server is gone")?;
+            // The router: one short answer of the model, its own `timings` (local-models.md section 14). Its memory per model is not
+            // documented, so none is recorded.
+            // In flight for the whole measurement (one flight, never two nested: a restart past its bound waits for this one);
+            // the router is started when the owner asked for the measurement and it does not run.
+            let _flight = self.router_flight().await?;
+            let a = match self.router_access() {
+                Some(a) => a,
+                None => self.ensure_router().await?,
+            };
             let c = reqwest::Client::builder().timeout(Duration::from_secs(300)).build().map_err(|e| e.to_string())?;
-            let v: Value = c.post(format!("http://127.0.0.1:{port}/completion")).json(&json!({"prompt": PROMPT, "n_predict": 64, "temperature": 0, "cache_prompt": false})).send().await.map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
-            (v["timings"]["predicted_per_second"].as_f64().ok_or("the server gave no timings")?, rss_mb(pid))
+            let body = json!({"model": model, "messages": [{"role": "user", "content": PROMPT}], "max_tokens": 64, "temperature": 0, "stream": false});
+            let v: Value = c.post(format!("{}/chat/completions", a.base_url)).bearer_auth(&a.key).json(&body).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+            (v["timings"]["predicted_per_second"].as_f64().ok_or("the router gave no timings")?, None)
         };
         self.store_measured(path, Measured { tokens_per_second: (tps * 10.0).round() / 10.0, memory_mb: memory, at: chrono::Local::now().format("%Y-%m-%d").to_string() });
         self.emit_pulls();
         Ok(())
     }
 
-    /// `POST /api/local-models/library/measure {path}`: the owner asks for it now (the model is started if it has to be).
-    pub async fn measure_now(&self, raw: &str) -> Outcome<Measured> {
+    /// `POST /api/local-models/library/measure {path}`: the owner asks for it now (the router is started if it has to be; the model
+    /// loads with the request).
+    pub async fn measure_now(self: &Arc<Self>, raw: &str) -> Outcome<Measured> {
         if let Some(name) = self.ollama_name_of(raw) {
             self.measure_answering(&self.ollama_provider().map(|p| p.id).unwrap_or_default(), &name, raw).await.map_err(Refusal::Upstream)?;
-        } else if self.server.lock().unwrap().as_ref().is_some_and(|s| s.path == raw && s.state == llama_server::SrvState::Running) {
-            let alias = self.server.lock().unwrap().as_ref().map(|s| s.alias.clone()).unwrap_or_default();
-            let provider = self.providers.providers().providers.values().find(|p| p.name == llama_server::PROVIDER_NAME).map(|p| p.id.clone()).unwrap_or_default();
-            self.measure_answering(&provider, &alias, raw).await.map_err(Refusal::Upstream)?;
+        } else if let (Some(id), Some(_)) = (self.preset_of(raw), self.llama_binary()) {
+            let provider = self.providers.kagent_router().map(|p| p.id).unwrap_or_default();
+            self.measure_answering(&provider, &id, raw).await.map_err(Refusal::Upstream)?;
         } else {
-            return Err(Refusal::Conflict("register the file with Ollama or start it with llama-server first".into()));
+            return Err(Refusal::Conflict("register the file with Ollama, or install llama-server so the router can run it, first".into()));
         }
         self.measured_of(raw).ok_or_else(|| Refusal::Upstream("nothing was measured".into()))
     }

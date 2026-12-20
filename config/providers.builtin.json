@@ -483,6 +483,19 @@
    "voices": []
   },
   {
+   "id": "llama-router",
+   "name": "llama.cpp router",
+   "api": {
+    "type": "openai-chat-completions",
+    "baseUrl": "http://127.0.0.1:9931/v1",
+    "headers": {}
+   },
+   "keyUrl": "",
+   "models": [],
+   "liveModels": [],
+   "voices": []
+  },
+  {
    "id": "groq",
    "name": "Groq",
    "api": {

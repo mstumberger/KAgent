@@ -131,7 +131,7 @@ pub fn rule_words(applied: &Applied, providers: &ProviderStore) -> String {
 pub fn allows(rule: &ProjectRule, provider: &ProviderEntry, credential: Option<&str>) -> bool {
     match rule.mode {
         RuleMode::Any => true,
-        RuleMode::LocalOnly => crate::local::is_local_url(&provider.api.base_url),
+        RuleMode::LocalOnly => crate::local::is_local(provider),
         RuleMode::Allow => rule.providers.iter().any(|entry| {
             let (pid, named) = crate::store::split_account(entry);
             pid == provider.id && named.is_none_or(|n| Some(n) == credential)

@@ -37,6 +37,7 @@ pub fn parse(answer: &Value, expected: usize) -> anyhow::Result<Vec<Vec<f32>>> {
 pub async fn embed(http: &reqwest::Client, provider: &ProviderEntry, model: &str, inputs: &[String]) -> anyhow::Result<Vec<Vec<f32>>> {
     anyhow::ensure!(!inputs.is_empty() && inputs.len() <= BATCH, "between 1 and {BATCH} inputs");
     anyhow::ensure!(provider.enabled, "provider '{}' is disabled", provider.id);
+    crate::router::ensure_reached(provider)?;
     let mut r = http.post(url(provider)).json(&body(model, inputs));
     if !provider.api_key.is_empty() {
         r = match Auth::of(&provider.api, ApiType::OpenaiChatCompletions) {
@@ -83,7 +84,7 @@ mod tests {
 
     #[test]
     fn the_request_is_the_openai_one() {
-        let p = ProviderEntry { id: "p".into(), name: "P".into(), template_id: String::new(), enabled: true, api: crate::config::ApiConfig { api_type: ApiType::OpenaiChatCompletions, base_url: "http://127.0.0.1:11434/v1/".into(), headers: Default::default(), auth: None, routing: None }, api_key: String::new(), api_key_ref: None, models: vec![], models_fetched_at: None, last_error: String::new(), caching: None };
+        let p = ProviderEntry { id: "p".into(), name: "P".into(), template_id: String::new(), enabled: true, api: crate::config::ApiConfig { api_type: ApiType::OpenaiChatCompletions, base_url: "http://127.0.0.1:11434/v1/".into(), headers: Default::default(), auth: None, routing: None }, api_key: String::new(), api_key_ref: None, models: vec![], models_fetched_at: None, last_error: String::new(), caching: None, machine: None };
         assert_eq!(url(&p), "http://127.0.0.1:11434/v1/embeddings");
         assert_eq!(body("nomic-embed-text", &["a".into(), "b".into()]), json!({"model": "nomic-embed-text", "input": ["a", "b"], "encoding_format": "float"}));
     }
@@ -91,7 +92,7 @@ mod tests {
     #[tokio::test]
     async fn embed_sends_the_key_as_a_bearer_and_reads_the_answer() {
         let (base, hits, seen) = crate::client::tests::serve_seen(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{ANSWER}", ANSWER.len())).await;
-        let p = ProviderEntry { api_key: "sekret".into(), api: crate::config::ApiConfig { base_url: base, ..Default::default() }, id: "p".into(), name: "P".into(), template_id: String::new(), enabled: true, api_key_ref: None, models: vec![], models_fetched_at: None, last_error: String::new(), caching: None };
+        let p = ProviderEntry { api_key: "sekret".into(), api: crate::config::ApiConfig { base_url: base, ..Default::default() }, id: "p".into(), name: "P".into(), template_id: String::new(), enabled: true, api_key_ref: None, models: vec![], models_fetched_at: None, last_error: String::new(), caching: None, machine: None };
         let v = embed(&reqwest::Client::new(), &p, "m", &["a".into(), "b".into()]).await.unwrap();
         assert_eq!(v.len(), 2);
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);

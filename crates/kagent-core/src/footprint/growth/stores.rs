@@ -13,7 +13,7 @@ const NOT_TRIMMED: [&str; 1] = ["window-profile"];
 /// Cache folders inside a profile (a cache is rebuilt; nothing else of a profile is touched).
 const CACHE_DIRS: [&str; 7] = ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnCache", "Service Worker/CacheStorage"];
 /// Folders the temp-file rule does not enter.
-const TMP_SKIP: [&str; 8] = ["models", "app-profile", "widget-profile", "widget-profile.retired", "reader-profile", "window-profile", "browser-profile", "worktrees"];
+const TMP_SKIP: [&str; 9] = ["models", "prompt-cache", "app-profile", "widget-profile", "widget-profile.retired", "reader-profile", "window-profile", "browser-profile", "worktrees"];
 
 pub(super) struct Rule<'a> {
     pub store: &'a str,
@@ -115,6 +115,11 @@ pub(super) fn trim_all(root: &Root, caps: &Caps, now: i64, report: &mut Report) 
         let rule = Rule { store: "session images", max_age: days(caps.image_days), max_bytes: None, guard: 0, keep: &is_image_file };
         apply(root, sessions_images(root), &rule, now, report);
     }
+    if let Some(d) = dir_or_skip(root, "prompt-cache", "prompt-cache", report) {
+        // The router's saved prompts: the oldest first; a prompt that goes is read again from the start next time.
+        let rule = Rule { store: "prompt-cache", max_age: None, max_bytes: Some(u64::from(caps.prompt_cache_max_mb) * MB), guard: HOUR, keep: &always };
+        apply(root, root.files(&d, 2), &rule, now, report);
+    }
     caches(root, caps, now, report);
     let mut tmps = root.files(root.path(), 0);
     for d in root.subdirs(root.path()) {
@@ -159,6 +164,7 @@ pub(super) fn measure(root: &Root, caps: &Caps) -> Vec<StoreInfo> {
         info(root, "logs", "logs", 0, Some(u64::from(caps.logs_max_mb) * MB), "the oldest file first", "a file of the last 24 hours"),
         info(root, "screenshots", "screenshots", 2, Some(SCREENSHOTS_MAX), "older than screenshotDays, then the oldest", "a file of the last hour"),
         info(root, "task-out", "task-out", 0, Some(TASK_OUT_MAX), "older than taskOutDays, then the oldest", "a file of the last hour"),
+        info(root, "prompt-cache", "prompt-cache", 2, Some(u64::from(caps.prompt_cache_max_mb) * MB), "the oldest saved prompt of the local models first", "a file of the last hour"),
     ];
     let images: u64 = sessions_images(root).iter().map(|e| e.len).sum();
     v.push(StoreInfo { id: "session-images", path: format!("{}/sessions/*.images", root.path().display()), bytes: images, cap: None, over: false, trims: "images of 64 KB or more older than imageDays", never: "the conversation, its artifacts" });

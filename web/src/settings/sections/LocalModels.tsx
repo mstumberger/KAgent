@@ -15,7 +15,7 @@ import Find, { type FindActions, type FindState } from "../local-models/Find";
 import { hubApi, picksApi, type Pick, type RepoView } from "../local-models/hub-api";
 import ModelDialog from "../local-models/ModelDialog";
 import Picks, { type PicksActions } from "../local-models/Picks";
-import { downloadsApi, libraryApi, type Download, type LibraryFile, type LibraryView } from "../local-models/library-api";
+import { downloadsApi, libraryApi, routerApi, type Download, type LibraryFile, type LibraryView } from "../local-models/library-api";
 import Machine from "../local-models/Machine";
 import type { Actions } from "../local-models/Row";
 import OcrCard from "../ocr/OcrCard";
@@ -106,6 +106,21 @@ export default function LocalModels({ title, description }: SectionProps) {
     };
   }, [read]);
 
+  // While a model of the router loads, its status is read again every 2 s (local-models.md section 13.7): the router sends no event.
+  const loading = lib?.files.some((f) => f.router?.status === "loading") ?? false;
+  useEffect(() => {
+    if (!loading) return;
+    const t = window.setInterval(() => {
+      void libraryApi.view(offload).then(
+        (files) => setLib(files),
+        () => undefined,
+      );
+    }, 2000);
+    return () => {
+      window.clearInterval(t);
+    };
+  }, [loading, offload]);
+
   /** One action of the page: a failure goes to the header. */
   const act = async (what: string, run: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -192,8 +207,8 @@ export default function LocalModels({ title, description }: SectionProps) {
     remove: (f) => setDeleting(f),
     register: (path) => void act("Register with Ollama", async () => void (await libraryApi.register(path)), "Registered with Ollama"),
     unregister: (path) => void act("Unregister", () => libraryApi.unregister(path), "Removed from Ollama"),
-    serve: (path) => void act("Start llama-server", () => libraryApi.serve(path, offload), "llama-server is starting"),
-    stop: () => void act("Stop", () => libraryApi.stop(), "llama-server stopped"),
+    load: (model) => void act("Load", () => routerApi.load(model), `${model} is loading`),
+    unload: (model) => void act("Unload", () => routerApi.unload(model), `${model} unloaded`),
     measure: (path) => void act("Measure speed", () => libraryApi.measure(path), "Speed measured"),
   };
 
@@ -215,7 +230,7 @@ export default function LocalModels({ title, description }: SectionProps) {
     <SectionPage title={title} description={description} actions={refresh}>
       {loadError && !view && <EmptyState title="Could not read this machine" hint={loadError} actions={refresh} />}
       {view && !view.ollama.reachable && (
-        <GroupCard title="Ollama is not running" description="The models run in Ollama. KAgent does not install it.">
+        <GroupCard title="Ollama is not running" description="Models registered with Ollama run in it; the files below run in llama.cpp without it. KAgent does not install either.">
           <div className="lm-help">
             <p>
               Nothing answered at <code>{view.ollama.baseUrl}</code>. Start Ollama, then press Refresh:
@@ -225,13 +240,17 @@ export default function LocalModels({ title, description }: SectionProps) {
           </div>
         </GroupCard>
       )}
-      {view?.ollama.reachable && (
+      {view && (
         <>
           <Machine view={view} offload={offload} onOffload={setOffload} />
           <Picks picks={picks} actions={picksActions} />
           <Find st={find} actions={findActions} />
           <Downloads downloads={downloads} actions={downloadActions} />
           {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} ollamaUp={view.ollama.reachable} />}
+        </>
+      )}
+      {view?.ollama.reachable && (
+        <>
           {JOBS.map((j) => (
             <Group key={j.job} {...j} view={view} actions={actions} />
           ))}

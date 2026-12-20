@@ -27,13 +27,15 @@ impl ProviderEmbedder {
 #[async_trait]
 impl Embedder for ProviderEmbedder {
     async fn embed(&self, model_ref: &str, inputs: &[String]) -> anyhow::Result<Vec<Vec<f32>>> {
-        let resolved = self.providers.resolve(model_ref)?;
+        let mut resolved = self.providers.resolve(model_ref)?;
         anyhow::ensure!(resolved.model.enabled, "model '{model_ref}' is switched off");
         // An embedding of a project is under its rule (routes.md section 12.5): a memory search inside a project's turn carries the
         // turn's project, the vector of a memory carries the memory's (memory.md section 12.2).
         if let Some(why) = kagent_core::model::current_project().and_then(|p| self.providers.refusal_of(&p, &resolved)) {
             anyhow::bail!(why);
         }
+        // KAgent's router: its live address and key for this request (local-models.md section 13.5).
+        let _flight = self.providers.reach(&mut resolved).await?;
         kagent_providers::embeddings::embed(&self.http, &resolved.provider, &resolved.model.id, inputs).await
     }
 }

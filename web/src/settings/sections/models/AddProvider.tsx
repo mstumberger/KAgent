@@ -26,12 +26,21 @@ export default function AddProvider({
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiType, setApiType] = useState("openai-chat-completions");
+  const [own, setOwn] = useState(false);
   const custom = pick?.id === "custom";
-  const local = !!pick && !custom && (pick.api.type === "ollama-native" || pick.api.baseUrl.includes("127.0.0.1"));
-  const ready = custom ? name.trim() !== "" && baseUrl.trim() !== "" : local || key.trim() !== "";
+  // A llama.cpp router somewhere else (local-models.md section 13.8): its address, its key if it has one, and the owner's word that it
+  // is their own machine. KAgent's own router is made by the daemon, not here.
+  const router = pick?.id === "llama-router";
+  const local = !!pick && !custom && !router && (pick.api.type === "ollama-native" || pick.api.baseUrl.includes("127.0.0.1"));
+  const ready = custom ? name.trim() !== "" && baseUrl.trim() !== "" : router ? baseUrl.trim() !== "" : local || key.trim() !== "";
+  const withKey = key.trim() ? { apiKey: key.trim() } : {};
   const add = () => {
     if (!pick) return;
-    onAdd(custom ? { templateId: pick.id, name: name.trim(), baseUrl: baseUrl.trim(), apiType, ...(key.trim() ? { apiKey: key.trim() } : {}) } : { templateId: pick.id, ...(key.trim() ? { apiKey: key.trim() } : {}) });
+    if (router) {
+      onAdd({ templateId: pick.id, baseUrl: baseUrl.trim(), ...(name.trim() ? { name: name.trim() } : {}), ...withKey, ...(own ? { machine: "own" as const } : {}) });
+      return;
+    }
+    onAdd(custom ? { templateId: pick.id, name: name.trim(), baseUrl: baseUrl.trim(), apiType, ...withKey } : { templateId: pick.id, ...withKey });
   };
   return (
     <div className="pv-add">
@@ -67,10 +76,27 @@ export default function AddProvider({
               </div>
             </>
           )}
+          {router && (
+            <>
+              <label className="pv-field">
+                <span>Name (optional)</span>
+                <input placeholder="llama.cpp on my desktop" value={name} onChange={(e) => setName(e.target.value)} />
+              </label>
+              <label className="pv-field">
+                <span>Base URL</span>
+                <input placeholder="http://192.168.1.20:8080/v1" value={baseUrl} autoFocus onChange={(e) => setBaseUrl(e.target.value)} />
+              </label>
+              <label className="pv-field pv-own">
+                <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} />
+                <span>This is my own machine</span>
+                <span className="hint">Ticked, its models count as local: free, and allowed where only local models are. Leave it off for a server someone else runs.</span>
+              </label>
+            </>
+          )}
           {(custom || !local) && (
             <label className="pv-field">
-              <span>API key{custom && " (optional)"}</span>
-              <input type="password" placeholder={custom ? "None needed by some servers" : "Paste the API key"} value={key} autoFocus={!custom} onChange={(e) => setKey(e.target.value)} />
+              <span>API key{(custom || router) && " (optional)"}</span>
+              <input type="password" placeholder={custom || router ? "None needed by some servers" : "Paste the API key"} value={key} autoFocus={!custom && !router} onChange={(e) => setKey(e.target.value)} />
               {pick.keyUrl && (
                 <a className="hint" href={pick.keyUrl} target="_blank" rel="noreferrer">
                   Get a key

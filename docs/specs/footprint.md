@@ -156,6 +156,7 @@ Code: `kagent_core::footprint::growth` (the sweep, pure over a folder and a cloc
 | `taskOutDays` | 14 | 0 to 3650 (0 = never) | the sweep: `task-out/` |
 | `logsMaxMb` | 50 | 5 to 2000 | the sweep: `logs/` |
 | `cacheMaxMb` | 200 | 10 to 5000 | the sweep: the caches of the window's browser profiles |
+| `promptCacheMaxMb` | 4096 | 256 to 100000 | the sweep: `prompt-cache/`, the llama.cpp router's disk prompt cache (`local-models.md` section 13.4) |
 | `auditRotateMb` | 50 | 1 to 1000 | the audit log: size at which the file is sealed |
 | `keepAliveMinutes` | 10 | 0 to 240 | the keep-alive of a conversation's requests to a local model (7.4) |
 | `unloadIdle` | true | | the explicit unload after idle (7.4) |
@@ -180,8 +181,9 @@ priority of the daemon's own blocking pool, never in a request. It is postponed 
 | `task-out/` (output of background shell tasks) | `taskOutDays` and 100 MB in all | files older than the days, then oldest first above the size | files written in the last hour (a task may still write) |
 | `sessions/<id>.images/` | `imageDays` | the image file (`.png`, `.jpg`, `.webp`) of 64 KB or more whose own age passes the days; its `.json` stays so a message says "image removed", the conversation text stays | the session, its text, `<id>.jsonl`, `<id>.meta.json`, `<id>.artifacts/` (files a model made or the owner added) |
 | `app-profile/`, `widget-profile/`, `reader-profile/` (the window's and the reader's browser) | `cacheMaxMb` per profile | the profile's cache folders (`Cache`, `Code Cache`, `GPUCache`, `GrShaderCache`, `ShaderCache`, `DawnCache`, `Service Worker/CacheStorage`, in the profile and in `Default/`) when their total is over the cap: all of them (a cache is rebuilt); skipped while the profile is in use (`SingletonLock` exists) | cookies, local storage, `Preferences`, everything that is not a cache folder; `browser-profile/` (the agent's browser, with the owner's logins) is not swept at all |
+| `prompt-cache/` (the llama.cpp router's `--cache-disk`, plain prompt tokens of the local models) | `promptCacheMaxMb` | the oldest file first until the total fits (a prompt is read again from the start next time) | a file written in the last hour (the router may be writing or reading it) |
 | `window-profile/` (the Tauri host's WebKit data, `shell.md` section 10.11) | none | nothing: WebKit's folder names are not known with certainty, so no sweep enters it (not even for `.tmp` files); the daemon makes it with mode 0700 | everything |
-| `*.tmp` (the leftovers of an atomic write) in `<data>/` and one folder below | 24 hours | files whose name ends in `.tmp` and older than 24 hours | anything else; `models/`, the profiles and `worktrees/` are not entered |
+| `*.tmp` (the leftovers of an atomic write) in `<data>/` and one folder below | 24 hours | files whose name ends in `.tmp` and older than 24 hours | anything else; `models/`, `prompt-cache/`, the profiles and `worktrees/` are not entered |
 | `*.sqlite-wal` (`net`, `markets`, `tracker`, `usage`) | 16 MB each | a checkpoint with truncate (`PRAGMA wal_checkpoint(TRUNCATE)`): the log folds into the database, no row is removed | the databases themselves |
 | `net.sqlite` | rows: 14 days (the module's own hourly prune, `config.md` section 5) | the module | |
 | `markets.sqlite` | rows: the module's own prune (`markets.md`) | the module | the owner's watchlist and rules |
@@ -237,7 +239,7 @@ call it and note which consumer asked, for the System page).
 | `scan` (the setuid walks of `/usr /opt` and `/home`) | `sentinel/persistence.rs` | postponed until mains; the first baseline is not (a baseline must exist) | `scan_gate` as before |
 | `weekly_check` (the weekly health check) | `tasks/store/claim.rs` | not started; its slot moves 30 minutes on, again and again until mains; "Run now" of the owner still runs it | at its slot |
 | `sweep` (7.2) | `footprint_growth.rs` | postponed until mains or 3 days overdue | every `sweepHours` |
-| `local_models` (keep-alive and idle stop) | `local_models/keeper.rs`, `llama_server.rs` | keep-alive 30 s instead of `keepAliveMinutes`; a llama-server KAgent started stops after 1 minute idle instead of `models.idleMinutes` | the settings |
+| `local_models` (keep-alive and idle stop) | `local_models/keeper.rs`, `local_models/router.rs` | keep-alive 30 s instead of `keepAliveMinutes`; the models of KAgent's llama.cpp router sleep after 1 minute idle instead of `models.idleMinutes` (read when the router starts) | the settings |
 
 Never slowed, on battery or idle: the journal reader and the honeytokens, the persistence diff of the cheap parts, the time tracker (its
 samples are the record), alerts and notices, the owner's own requests, the voice session, and any turn. A watch that is already running
@@ -274,7 +276,8 @@ recorded model (no timer when none is recorded: nothing polls), then:
 3. unloads with `POST /api/generate {"model": m, "keep_alive": 0}` (Ollama's documented unload; no prompt, no generation).
 Unload only runs when `unloadIdle` is true. The owner's "Unload" button of the Local models page is not changed. A scheduled task's end
 calls `keeper.task_ended(started)`: the models used since `started` are unloaded now, by the same three steps.
-The llama-server KAgent starts already stops itself when idle (`models.idleMinutes`, `llama_server.rs`); on battery the limit is 1 minute.
+The models of KAgent's llama.cpp router already sleep when idle (`--sleep-idle-seconds` from `models.idleMinutes`, `local_models/router.rs`,
+read when the router starts); on battery the limit is 1 minute.
 
 ### 7.5 Audit rotation
 

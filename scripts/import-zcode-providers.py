@@ -65,6 +65,18 @@ EXTRA_TEMPLATES = [
         "voices": [],
     },
     {
+        # A llama.cpp router at another address (local-models.md section 13.8): the owner types the address and the key. KAgent's
+        # own router is a provider of this template too, made by the daemon (section 13.5).
+        "id": "llama-router",
+        "name": "llama.cpp router",
+        "api": {"type": "openai-chat-completions", "baseUrl": "http://127.0.0.1:9931/v1",
+                "headers": {}},
+        "keyUrl": "",
+        "models": [],
+        "liveModels": [],
+        "voices": [],
+    },
+    {
         "id": "groq",
         "name": "Groq",
         "api": {"type": "openai-chat-completions", "baseUrl": "https://api.groq.com/openai/v1",

@@ -296,67 +296,251 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
   unregisters (`DELETE /api/delete`) and drops the row, 409 while a setting names it; the file stays.
   No Ollama running: the page says so and nothing else happens.
 
-## 13. A llama.cpp server on demand (M3)
+## 13. The llama.cpp router: KAgent's local runtime (v0.0.3, stage A)
 
-- Needed for what Ollama cannot do: part of a model in RAM with the experts of a sparse model on the
-  processor (`offload`), and an exact split across cards (`allCards`).
-- `runtimes.llamaServer` of `GET /api/local-models`: `{installed, path, version, options}`; found
-  with `kagent_core::tools::xdg::which("llama-server")` (PATH only). Not installed: the page says
-  "llama.cpp's llama-server is not installed. Install it from your distribution or build it from
-  github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing." and a model that needs
-  it offers no Start; nothing else changes.
-- `options`: each option the arguments need is **probed** against `llama-server --help` of the
-  installed version (as the coders' adapters probe theirs); an option the help does not mention is
-  left out and the row says which ("this llama-server has no --n-cpu-moe: the experts cannot be put
-  on the processor").
-- **Arguments** (`llama_args.rs`, a pure function `args(model, plan, port, probed) -> Vec<String>`,
-  tested). The names are **from documentation** (llama.cpp `tools/server/README.md`, read 2026-11-29 from
-  memory of its documented options, to be checked against the installed `--help` by the probe):
-  `-m <file>`, `--host 127.0.0.1`, `--port <p>`, `-c <ctx>` (`--ctx-size`), `-ngl <n>` (`--n-gpu-layers`;
-  `999` or `all` when everything fits), `--n-cpu-moe <n>` (`-ncmoe`: the experts of the first n layers stay
-  on the processor), `--tensor-split a,b` (`-ts`: the share of each card, proportional to its free
-  memory), `--split-mode layer` (`-sm`), `--main-gpu 0` (`-mg`), `--no-webui`, `-a <alias>`
-  (`--alias`), `--jinja` when the header has a chat template, `--parallel 1` (`-np`). Never `--api-key` on
-  the command line (it shows in the process list); the loopback port and the allow-listed environment are the protection.
-- **Process** (`llama_server.rs`): in its own systemd scope and process group (`coders.md` section 2:
-  `coders::env::command`, `coders::runner::{spawn, kill}`), with the allow-listed environment of
-  `coders::env::build` (no KAgent variable, no key, no token), on `127.0.0.1` and a free port, stderr
-  kept for the failure's words (last 2000 characters). Ready when `GET /health` answers 200 (up to
-  120 s; a process that exits first is a failure with its stderr). One server at a time per model, at
-  most 1 in total in this version (starting another stops the first).
-- **Provider**: a started server is offered as a model of an OpenAI-compatible local provider
-  `llama.cpp (KAgent)` (template `custom`, base `http://127.0.0.1:<port>/v1`, no key), created at the
-  first start that gets an answer; its base URL is rewritten at every start (the port changes) and its model row is
-  the alias (the file's name as for Ollama), with the roles of the header. It is not made the Brain or anything
-  else. A stopped server leaves its row: a call to it fails until it is started again.
-- **On demand** means on the owner's click on the file (`POST /api/local-models/library/serve {path, offload?}`): the
-  daemon does not start a server because a request names the model (that would put a start inside the provider
-  call; left for later). `offload: true` is the page's switch of section 8.
-- **Stop**: when idle (no slot busy for `settings.models.idleMinutes`, 1 to 240, default 10; checked every 30 s through
-  `GET /slots`; a server that cannot answer it is judged by its CPU time not moving), by the owner
-  (`POST/DELETE /api/local-models/library/serve {path}`), and at daemon shutdown (TERM to the
-  group, KILL after 2 s). A daemon that crashed leaves a run record `<data>/models/servers.json`;
-  at the next start a recorded pid that still is a `llama-server` of ours is stopped.
-- Where a model needs the server and it is not installed, or Ollama is not running, the row says
-  which is missing and the other runtime is offered when it can do the job.
+Plan: `plans/llama-cpp-switch.md` (local), stage A. Facts: `plans/facts-llama-server.md` (the documentation of build b13435) and
+`plans/facts-llama-router-observed.md` (the router as observed on the owner's machine). KAgent runs ONE `llama-server` in router mode
+(started without a model, with a presets file: one section per model) as its own child, and is its client. It stands next to Ollama:
+nothing of Ollama is removed or migrated in this stage. It replaces the single server of M3 that the owner started per file (its routes
+`POST/DELETE /api/local-models/library/serve` and the provider `llama.cpp (KAgent)` are gone; a provider row of that name an older
+version made stays as the owner's and is not touched).
+
+### 13.1 Found and probed
+
+- Looked up at every start, view and Load in the absolute entries of PATH (a relative entry is skipped), resolved through its links to
+  its real absolute path, which is the one run (`router_binary.rs`). It is accepted only when the real file, **every folder above it up to
+  `/`**, and every folder above the PATH entry it was found in (a link's own folder) belong to the owner or to root and can be written
+  neither by other users nor by a group, except the owner's own private group: the daemon user's primary group when `/etc/group` lists no
+  member of it but that user and no other user of `/etc/passwd` has it as primary group (a pure function over the two texts). A sticky
+  world-writable folder such as `/tmp` is refused like any other. Otherwise the page shows the path and the refusal, which names the exact
+  path, who can write it and the command: "<path> is not used: <folder> can be written by its group (gid 50); run: chmod g-w '<folder>'"
+  (or "by other users; run: chmod o-w", or both: "chmod go-w"; or "belongs to another user (uid N)"), and no router starts.
+- **The wrapper**: under systemd the router is started through `systemd-run --user --scope`. `systemd-run` comes through the same trusted
+  lookup; when none is found, or the one found is refused, the router starts without its own scope (what it already did when
+  `systemd-run` is not installed) and the refusal is logged. No program on the start path is found through `xdg::which`.
+- Not installed: `runtimes.llamaServer` says "llama.cpp's
+  llama-server is not installed. Install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh.
+  KAgent installs nothing.", no router starts, a request to the provider `local` fails with that sentence, and nothing else changes.
+- Every option is **probed** against `llama-server --help` of the installed binary (`llama_args::probe`): the first of its documented
+  names that the help shows is the one used. Router options: `--models-preset`, `--host`, `--port`, `--api-key-file` are required (without
+  one the router is not started and the page says which); `--models-memory-margin`, `--sleep-idle-seconds`, `--cache-disk`, `--no-webui`
+  are wanted (left out with what that costs). Per-model options (13.2): a key the help does not show is not written, and the page says
+  "this llama-server has no --<name>: <what that costs>".
+- `runtimes.llamaServer` of `GET /api/local-models`: `{installed, path, options, missing, hint, router}` (`router` is 13.7's state).
+
+### 13.2 The presets file (`llama_args.rs`, a pure writer)
+
+- `<data>/models/presets.ini`, mode 0600, written atomically from the library (section 9) and the machine's cards (13.3) before every
+  router start. The format is the documented INI (facts 1): `version = 1`, then one section per model. Keys are the long option names
+  without their dashes (the name the probe found), one `key = value` per line, a blank line between sections, the file ends with a newline.
+- **Which files**: every `.gguf` of the library whose header reads, except projector (`mmproj`) files and the shards after the first of a
+  split model (`-00002-of-00004.gguf` and on: the router loads the rest itself from the first). A path (or a value) with a line break,
+  `[`, `]`, `;`, `#`, `"`, `'`, `\`, or a space at its start or end is left out, and the page lists it as "<path> cannot be offered: its
+  path has <a semicolon, a hash sign, a quote, a backslash, ...>": an INI parser could read the rest of the line as a comment, a quoted
+  string, an escape or a line continuation, or trimmed text. A path that is not UTF-8 is left out too ("bytes that are not UTF-8"): it
+  would be written changed and name no file.
+- **Section name = the model id** the requests use: the file name without `.gguf` and without a shard suffix `-00001-of-0000N`,
+  lower-cased, every character other than `a-z 0-9 . _ -` made a hyphen. **Stable**: the id a file is given is kept in
+  `<data>/models/preset-ids.json` (id to path, 0600) and stays with that file. A new file whose name is taken by another file gets the
+  name and 6 hex characters of the SHA-256 of its path (`qwen-3fa91c`, more characters if even that is taken), never a number by the
+  order found; new files are named in sorted order. An id whose file is gone is "not in the library" and no other file answers to it,
+  with one exception: a plain id (no hash) comes back to a new file of the same name, the file moved or downloaded again. An id with a
+  hash belongs to its path only. A `preset-ids.json` that cannot be read is never reset in silence: it is kept as
+  `preset-ids.json.damaged`, the owner gets one notice, and the ids are made again from the paths alone (a name one file has is its id,
+  a name several files share gets the hash of each path), so a plain id is never guessed onto another file. The ids `x-2`, `x-3` of the
+  first build of this stage were never on master and no install has them: nothing maps them.
+- **Keys, in this order** (only those with a value): `model` (the absolute path), `device`, `split-mode`, `tensor-split`, `n-gpu-layers`,
+  `n-cpu-moe`, `fit`, `ctx-size`, `cache-type-k`, `cache-type-v`, `parallel`, `threads`, `flash-attn`, `override-tensor`, `load-mode`,
+  `lazy-mode`, `reasoning`, `spec-type`, `spec-draft-n-max`, `jinja`. Values of a model's row: what the fit of section 8 computes
+  (`n-gpu-layers` 99 when every layer fits, else the count; `n-cpu-moe` for a sparse model with part in RAM; the cards of 13.3, and
+  `fit = off` whenever KAgent wrote the cards), `ctx-size` = the header's context length up to 65536 (8192 when the header has none),
+  `parallel = 1`, `jinja = true` when the header has a chat template. The other keys (KV types, threads, flash attention, tensor
+  overrides, load and lazy mode, reasoning, speculation) come from the model's own defaults, which stage B's catalog fills; in this
+  stage no file has any, and the writer is tested with the measured Qwen4 section byte for byte:
+
+  ```ini
+  [qwen4-35b-a3b-ud-iq4_xs]
+  model = /m/unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+  device = Vulkan1,Vulkan0
+  split-mode = layer
+  tensor-split = 52,48
+  n-gpu-layers = 99
+  fit = off
+  ctx-size = 65536
+  cache-type-k = q4_0
+  cache-type-v = q4_0
+  parallel = 1
+  threads = 16
+  flash-attn = on
+  override-tensor = per_layer_token_embd=CPU
+  load-mode = none
+  lazy-mode = off
+  jinja = true
+  ```
+- The file never carries a key, a host or a port (the router controls those, facts 1).
+
+### 13.3 The cards: Vulkan's names, nvidia-smi's memory
+
+- The router's device names (`Vulkan0`, `CUDA1`, ...) are read from `llama-server --list-devices` (10 s limit). Its output format is
+  NOT documented (facts 6 says only "prints devices and exits"): a line `<Name>: <description> (<total> MiB, <free> MiB free)` is read,
+  anything else is skipped. This format is an assumption, not recorded, and stays in "not verified" until the real binary is run.
+- Vulkan numbers the cards in the opposite order to `nvidia-smi` on the owner's machine (measured): the order is never assumed. A device
+  is matched to a card of section 8 by its name: a description that is exactly the card's name first, then one that names it followed by
+  no other word (`NVIDIA RTX A2000 (Ampere)` names `NVIDIA RTX A2000`; `RTX 3060 Ti` never names `RTX 3060`), and among cards of the same
+  name by rank of free memory (the most free with the most free). A device that matches no card is not used.
+- One card (`oneCard`): `device = <the card with the most free memory>`. Several (`allCards`, `offload`): `device` lists the matched cards
+  with the most free memory first, `split-mode = layer`, `tensor-split` = each card's share of the free memory in whole percent (the
+  shares add up to 100). With nothing matched, no `device`, `split-mode` or `tensor-split` is written, `fit` is left to the server, and
+  the page says "the cards could not be matched to llama-server's devices: it places the model itself".
+- Pure functions (`router_cards.rs`), tested with the swapped order seen on the owner's machine (two RTX 3060, Vulkan0 = nvidia card 1).
+
+### 13.4 The process (`router.rs`)
+
+- **When**: at the first request to the provider `local` (13.5), or when the daemon starts if `settings.models.routerAtStart` is on
+  (default off; a protected key like the whole `models` section). A Load on the page (13.7) starts it too. Nothing starts it otherwise.
+- **Command line** (the probed names): `--models-preset <data>/models/presets.ini --host 127.0.0.1 --port <a free port> --api-key-file
+  <data>/models/router.key --models-memory-margin 500 --sleep-idle-seconds <models.idleMinutes x 60; at most 60 on battery> --cache-disk
+  <data>/prompt-cache --no-webui`. Never a key, never an address other than loopback. `models.idleMinutes` is read when the router
+  starts: a change takes effect at its next start (a restart for changed presets, a crash, the daemon's next start), not at once.
+- **The key file** `<data>/models/router.key`: 32 random bytes as hex, one line, made new at **every start** with mode 0600 (the old
+  file is removed first and never reused, so no wider mode is ever carried over). The key is never on a command line, in a log line, an event, an answer
+  of the API or an error message; the client reads it from the daemon when it sends (13.5).
+- **The prompt cache** `<data>/prompt-cache/` (the router refuses to start when the folder is missing, so it is made first). Its size
+  is capped by the footprint sweep (`footprint.md` section 7.2, `footprint.promptCacheMaxMb`, default 4096).
+- In its own systemd scope and process group with the allow-listed environment (`coders::env`, as M3 did), stderr kept (the last 8000
+  characters) for the failure's words. Ready when `GET /health` answers 200 (it does at once with nothing loaded; up to 30 s); `/health`
+  never says that a model is ready (13.6). **The port is the child's**: the port is chosen free, closed and then bound by the child, so
+  another program could take it in between; after `/health`, the listening socket of 127.0.0.1:<port> (its inode in `/proc/net/tcp`)
+  must be held by the child or one of its descendants (`/proc/<pid>/fd`). When that cannot be proven the router is stopped and failed
+  ("another program answers on port <n>"), and no request with the key is sent. A run record `<data>/models/router.json` `{pid, port}`;
+  at the next daemon start a recorded pid is stopped (TERM, up to 40 s, then KILL) only when it is exactly KAgent's router: its argv[0]
+  ends in `llama-server` and its arguments carry `--models-preset <this data folder>/models/presets.ini` (the same file under another
+  spelling, through a link or with a doubled slash, is the same file: both sides are resolved). Anything else (a reused pid,
+  the owner's own llama-server) is left alone; the record is removed either way. M3's `servers.json` is removed and nothing is stopped.
+- **A daemon crash**: the router runs in its own scope with no parent-death signal (no unsafe code and no new dependency for one), so it
+  can outlive a crashed daemon, holding its memory, until the next daemon start stops it by the check above.
+- **Presets changed** (a file added, forgotten, deleted or downloaded; the cards changed): the file is written again and the router is
+  restarted only when no request to it is in flight; otherwise the restart waits for the last one to end. A request that arrives while a
+  restart is pending is served by the running router. The restart checks again once it holds the start lock: a request that began while
+  it waited makes it wait for the last request too. In flight are the conversation's requests (13.5) and the daemon's own: a Load and
+  a speed measurement (section 14), each one flight (a request that asks again ends its flight before it takes the next).
+- **The bound**: a waiting restart cannot starve. 120 s after it was asked for, new requests wait at the gate (they are not counted in
+  flight) while the ones in flight finish; then the router restarts and the waiting requests go on. A request waits at the gate at most
+  300 s, then ends with "the local router is restarting for changed models and did not finish within 300 s; try again".
+- **A waiting restart ends** when the router starts with the new presets anyway (a crash restart) and when the router is stopped: a
+  stopped router never starts again by itself, and the models are not loaded again for nothing.
+- **Ended**: the moment the process is reaped its address is no longer handed out, before its last stderr words are read (a model
+  process that inherited stderr can hold the pipe open for up to the 2 s the words are waited for).
+- **Crash** (the process ends and KAgent did not stop it): restarted after 2 s, 10 s, then 30 s; at most 3 restarts in 10 minutes, then
+  it stays `failed` with the last line of its stderr ("llama-server ended 4 times in 10 minutes: <line>"), the page shows it, and the next
+  request or Load tries again from the start.
+- **Shutdown** (daemon stop, and before a restart): TERM to the process group, wait up to 40 s (a router waits for a load in progress,
+  31 s observed), then KILL; the run record is removed.
+- Idle: the router stays up; its models sleep after the idle time (`--sleep-idle-seconds`) and free the cards' memory; the first request
+  after that wakes the model (about 30 s observed).
+
+### 13.5 The provider `local`
+
+- Made by the daemon at the first router start (never by a template the owner picks): id `local` (or `local-2` ... when the owner has a
+  provider of that id), name "Local (llama.cpp)", template `llama-router`, API `openai-chat-completions`, `machine: "kagent"`, base URL
+  the placeholder `http://127.0.0.1:0/v1` (it cannot be dialled; a live port is **never saved**, and a file that holds one from an older
+  build is read as the placeholder), **no key stored** in `providers.json` or the keyring.
+- Its model rows are the preset ids, with the roles of the header (section 9) and `context_window` = the written `ctx-size`; a new
+  preset adds a row (on), a row whose file left the library is switched off, not deleted (a setting may name it). It is not made the Brain
+  or anything else by itself.
+- `machine: "kagent"` is set by the daemon only: a provider patch or an add that sends it is refused (400). A patch that changes its
+  `baseUrl`, `apiKey` or `headers` is refused too (400, "<field>: KAgent's own router gets its address and key from the daemon at every
+  request"): such a value would be shown and never used. The same value again is no change.
+- **Before every request** to a model of it, the caller asks the store (`ProviderStore::reach` for a resolved model,
+  `ProviderStore::reach_provider` for the provider's own calls such as Refresh), which asks the daemon (`kagent_providers::router::
+  LocalRouter`, set on the store): the router is started when it is not running and the answer is its base URL and key, which are used for
+  that request only. The request is counted as in flight until it ends (13.4's restart waits for it). Every caller that turns a model or a
+  provider into an address goes through it: the conversation client, embeddings, screen watch's local and cloud vision, the `screen` tool's
+  vision, `create_image`, the markets reader and the provider's Refresh. A test walks every file built into both crates (followed from each crate's root through its `mod` declarations; a module under
+  `#[cfg(test)]` is left out, never a file by its name), function by function: a function that reads a provider's address or key, or
+  calls a helper that returns or dials one (`api_base`, `models_url`, `embeddings_url`, `router::root_of`, `Auth::of`, `model_status`,
+  `watch_loading`, ...), reaches itself, or is on a list with its reason (a whole file that never dials KAgent's router, or one function
+  given a model its caller reached). One function that reaches does not clear the rest of its file. A new caller that skips it fails.
+- **Fail closed**: a request to KAgent's router that was not reached (it still has no key) is refused before anything is sent, with
+  "KAgent's local router was not reached for this request" (the embeddings, the model list and the conversation client check it).
+
+### 13.6 Client behaviour for a router (`kagent-providers/src/router.rs`)
+
+For every provider of template `llama-router` (KAgent's own and one at another address, 13.8):
+- **Waiting for a load is normal**: a request for a model that is not loaded blocks until it is (25 to 40 s observed, 69 s once). The wait
+  for the start of an answer is never shorter than 180 s (a loopback router keeps the request's own 600 s).
+- **"loading <model>"**: while a request waits for its first byte, `GET <root>/models` (with the key) is read every 2 s; when the model's
+  `status.value` is not `loaded`, the turn shows the status line "loading <model>" once. Reading stops when the answer starts; `/models` is
+  exempt from the idle count (facts 8), so this never keeps a model awake. `/slots` is never read (it does).
+- **One retry**: a 500 whose message has `proxy error` or `failed to load` is sent once more after 4 s (a dead model process is noticed by
+  the router a few seconds late, observed), whatever time has gone by; the status line says "the local model was not ready: asking again".
+  Before the retry KAgent's router is reached again (13.5): when it crashed and was started again, the retry goes to its new address with
+  its new key. A second failure is the error. The same holds for the general resend after a 429 or 5xx: KAgent's router is reached
+  again (the old flight ends first) before every resend, so a resend never goes to an address nobody proved.
+- **Unknown model**: only the router's own answer, a 400 whose message is `model '<id>' not found`, ends the request with "<model> is not
+  in the library of <provider> (HTTP 400)", never retried. Any other 404 says "<provider>: the address answered 404: <message>" (another
+  program on that address, a wrong path), never "not in the library".
+- Other answers follow the general rules (429 and other 5xx retried within 30 s).
+
+### 13.7 The page and the routes
+
+- `GET /api/local-models/router`: `{state: "notInstalled" | "stopped" | "starting" | "running" | "failed", port, error, restarts,
+  skipped: [string], models: [{id, path, status, failed, exitCode}]}`; `models` comes from the router's `GET /models` while it runs (status
+  `loaded`, `sleeping`, `loading`, `unloaded`, and `failed` when an unloaded row says `failed: true`), else from the presets with status
+  `unloaded`. Reading it never starts the router and never wakes a model. When the binary is refused (13.1) or gone while a router
+  started earlier still runs, `state` stays that router's and `error` carries the refusal; with nothing running it is `failed`
+  (`notInstalled` when gone).
+- `POST /api/local-models/router/load {model}`: starts the router when needed, then `POST /models/load`; 202. 404 for an id that is not
+  a preset. `POST /api/local-models/router/unload {model}`: `POST /models/unload?wait=1`; 204; 409 when the router is not running or the
+  model is not loaded. Both are the owner's clicks: no tool and no route of `/api/agent/*` reaches them.
+- The library row (section 9) shows the router status of its preset (`router: {id, status, failed, exitCode}`), and Load or Unload; a
+  `loading` row is read again every 2 s while the page is open. The Machine card shows the router's state, port and failure. The measured
+  speed (section 14) comes from the `timings` of the router's answer.
+- The page no longer depends on Ollama being reachable: the machine, the library, the router and the Hub are shown either way; only the
+  groups of the shipped list (which pull through Ollama) say that Ollama is not running.
+
+### 13.8 A router at another address
+
+- Template `llama-router` "llama.cpp router" in Add provider: the owner types the base URL (`http://<host>:<port>/v1`) and the key.
+  Fetch models lists its models (`GET <base>/models`, the OpenAI list the router answers with every preset). The client behaviour of
+  13.6 applies; KAgent writes no presets and starts nothing for it.
+- **Local** for pricing and the local-only features is decided by the provider's kind (`chooser.md` section 2): a router at another
+  address is local only when the owner ticks "This is my own machine" on that provider (`machine: "own"`), whatever its address. The
+  tick is for that host: a change of the base URL to another host clears it (another port of the same host keeps it), unless the same
+  change ticks it again.
+
+### 13.9 Not verified: the owner's checks with a real llama-server
+
+Everything above is tested against fakes. These need the real binary, and stay here until the owner has looked:
+- Whether the router passes its key to the per-model processes on their command line (`ps -eo args | grep llama-server` while a model
+  is loaded). If it does, the key is visible to every local user while a model runs.
+- Whether llama-server writes the key to stderr. Unknown, so KAgent does not rely on it: the last stderr line shown on the page and in
+  errors has the key's value replaced and goes through the secret redaction (`kagent_core::secrets::scrub`); a test makes a fake binary
+  print its key and checks that no error and no page shows it.
+- How the presets INI parser treats `;`, `#` and quotes in a value (KAgent refuses them, 13.2, so the answer only decides whether that
+  refusal is wider than needed).
+- The real output of `llama-server --list-devices` (13.3's format is assumed).
+- Deleting prompt-cache files under a running router (the footprint sweep does it, `footprint.md` section 7.2).
+- A self-built llama-server in a folder the owner's umask made group-writable (0775) is refused (13.1); `chmod g-w` on the folder and the
+  file is the fix the page's reason points to.
 
 ## 14. Measured speed (M3)
 
 After the first real answer of a model of the library (the usage module tells the library of every counted
 answer: provider and model), the daemon runs ONE short generation on the model that has just answered, which is
-loaded and warm (Ollama `POST /api/generate`, 64 tokens, `eval_count` and `eval_duration`; llama.cpp
-`POST /completion`, `timings.predicted_per_second`), and records `{tokensPerSecond, memoryMb, at}` for the file in `<data>/models/measured.json`
-(`memoryMb` is the model's resident size from Ollama's `GET /api/ps` `size`, or the server
-process's RSS). The row then shows "12.4 tokens/s, 8.1 GB in memory (measured 2026-11-29)" in place
+loaded and warm (Ollama `POST /api/generate`, 64 tokens, `eval_count` and `eval_duration`; the router of section 13
+`POST <root>/v1/chat/completions` with the model's id, 64 tokens, not streamed, `timings.predicted_per_second` of the answer), and records
+`{tokensPerSecond, memoryMb, at}` for the file in `<data>/models/measured.json` (`memoryMb` is the model's resident size from Ollama's
+`GET /api/ps` `size`; for the router it is `null`: its per-model memory field is not documented). The row then shows "12.4 tokens/s, 8.1 GB in memory (measured 2026-11-29)" in place
 of "speed: not measured yet". The estimates of the plan are never shown. `measured.json` is
 rewritten, not appended, and a later measurement of the same file replaces the earlier one. Only a file of the
-library that is registered (or served) and has no measurement is measured, once at a time; a model that is not
+library that is registered with Ollama (or a preset of the router) and has no measurement is measured, once at a time; a model that is not
 from the library never is. "Measure speed" on a row (`POST /api/local-models/library/measure {path}`) does it now.
 
 ## 15. The page (M1 to M3)
 
 Under the Machine card (cards, models folder, runtimes): a **Library** card (files in the folder and
-added from disk, with Register / Unregister / Start / Stop / Delete and Add from disk); a **Find
+added from disk, with Register / Unregister / Load / Unload (the router, section 13.7) / Delete and Add from disk); a **Find
 models** card (search box, sort, hits, "Open" for the dialog); **My list** (section 12), the
 verified note (once), and the shipped groups of section 4 unchanged. The dialog is a `Dialog` (wide)
 with the repository facts, the card text, the files table and the buttons Download (the chosen file;
@@ -367,14 +551,23 @@ in a "Downloads" card with progress, Pause, Resume and Cancel. `ui-settings.md` 
 
 No network: a fake Hub on loopback serves the recorded answers (`hub/fixtures/`, marked "recorded"
 with the date, trimmed) and a small fake file with `Range` support; a fake Ollama (`fake.rs`, extended
-with `/api/create`, `/api/ps`); a fake `llama-server` (a shell script that prints the documented
-`--help` and stays up). Pinned: the `nvidia-smi` samples (one, two, mixed cards; AMD; none) and the
+with `/api/create`, `/api/ps`); a fake router (`fake_router.rs`: a program written with `testkit::write_program` that prints the
+documented `--help` and the assumed `--list-devices` lines, and a loopback HTTP fake that speaks `/health`, `/models`, `/models/load`,
+`/models/unload`, a chat request that blocks while its model loads, a 500 `proxy error` then success, the 400 of an unknown model and
+the 401 without the key). Pinned: the `nvidia-smi` samples (one, two, mixed cards; AMD; none) and the
 placement table; the GGUF parser on a hand-made fixture and on a truncated one; the folder
 layout against `..`; free space refused before the first byte; an interrupted and resumed download has
 the right checksum; a wrong checksum is refused and the file deleted; a restart leaves rows `paused`; a
 gated repository asks for a token and the token is in no answer and no log; the card text is inert
 (no tool output, no prompt); no tool starts a download and `models.dir` is a protected key; the Modelfile
-text; the `llama-server` argument list per case; `llama-server` not installed; measured speed replaces
+text; the presets file per case (the Qwen4 section byte for byte), the cards matched in the swapped order, the router's command line (no
+key, loopback), the key file's mode, a restart that waits for a request in flight, the crash limit, TERM then KILL, the client's
+wait, status line, retry (at the address reached again) and unknown model (a 404 is not one); every caller of a provider's address reaching
+it first (a walk of the source, `tests_reach.rs`), the placeholder address never dialled; the binary refused when others can change it;
+the port proven to be the child's before the key is used; a new key per start; a leftover recognised exactly; stable preset ids; the
+characters a preset refuses; a restart that waited not cutting a request; the key never in a stderr line shown; `llama-server` not
+installed; gated (`KAGENT_IT=1` and the binary on PATH): the real router
+with two real models (a switch, a request during a load, a killed model process, no process left after shutdown); measured speed replaces
 "not measured yet". Web: `scripts/test-local-models-web.py` (dark and light) on the mock.
 
 ## 17. The verification of the owner's list (2026-11-29)

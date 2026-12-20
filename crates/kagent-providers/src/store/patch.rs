@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer};
 
-use crate::config::{ApiType, BuiltinCatalog, ModelConfigPatch, ModelEntry, ProviderEntry};
+use crate::config::{ApiType, BuiltinCatalog, Machine, ModelConfigPatch, ModelEntry, ProviderEntry};
 use crate::discovery::same_model;
 use crate::rules::resolve;
 
@@ -44,6 +44,13 @@ pub struct ProviderPatch {
     #[serde(default)]
     pub remove_models: Vec<String>,
     pub model_order: Option<Vec<String>>,
+    /// `"own"`: the owner's tick "This is my own machine" on a llama.cpp router; `null` clears it (chooser.md section 2).
+    #[serde(default, deserialize_with = "key_option_machine")]
+    pub machine: Option<Option<Machine>>,
+}
+
+fn key_option_machine<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<Machine>>, D::Error> {
+    Ok(Some(Option::<Machine>::deserialize(d)?))
 }
 
 fn key_option_type<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<ApiType>>, D::Error> {
@@ -105,6 +112,26 @@ fn repeated<T: PartialEq>(items: &[T]) -> Option<&T> {
 /// The entry as `patch` leaves it, or why the patch is refused.
 pub(super) fn plan(catalog: &BuiltinCatalog, entry: &ProviderEntry, patch: &ProviderPatch, named: &Named<'_>) -> Result<ProviderEntry, Refused> {
     let mut out = entry.clone();
+    if let Some(m) = patch.machine {
+        // `kagent` is the daemon's own router and is set by the daemon only: never by a patch, and never taken away by one.
+        if m == Some(Machine::Kagent) || entry.machine == Some(Machine::Kagent) {
+            return Err(Refused::Invalid("machine: only KAgent marks its own router".into()));
+        }
+        if m.is_some() && !crate::local::is_router(entry) {
+            return Err(Refused::Invalid("machine: \"This is my own machine\" is for a llama.cpp router".into()));
+        }
+        out.machine = m;
+    }
+    if entry.machine == Some(Machine::Kagent) {
+        // Its address and key are the live router's, given at every request (local-models.md section 13.5): a value saved here would
+        // only be shown, never used. An unchanged value (a form that sends everything) is no change.
+        let base = patch.base_url.as_deref().is_some_and(|b| b.trim() != entry.api.base_url);
+        let key = matches!(&patch.api_key, Some(Some(k)) if !k.is_empty()) || matches!(&patch.api_key, Some(None) if !entry.api_key.is_empty());
+        let headers = patch.headers.as_ref().is_some_and(|h| *h != entry.api.headers);
+        if let Some(field) = [(base, "baseUrl"), (key, "apiKey"), (headers, "headers")].into_iter().find_map(|(c, f)| c.then_some(f)) {
+            return Err(Refused::Invalid(format!("{field}: KAgent's own router gets its address and key from the daemon at every request")));
+        }
+    }
     if let Some(t) = patch.api_type {
         out.api.api_type = t;
     }
@@ -117,6 +144,11 @@ pub(super) fn plan(catalog: &BuiltinCatalog, entry: &ProviderEntry, patch: &Prov
     if let Some(base) = &patch.base_url {
         check_base_url(base).map_err(Refused::Invalid)?;
         out.api.base_url = base.trim().to_string();
+        // "This is my own machine" was said of a host: another host is not that machine, unless this patch ticks it again.
+        let host = |u: &str| reqwest::Url::parse(u.trim()).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+        if out.machine == Some(Machine::Own) && patch.machine.is_none() && host(&out.api.base_url) != host(&entry.api.base_url) {
+            out.machine = None;
+        }
     }
     match &patch.api_key {
         Some(Some(key)) if !key.is_empty() => out.api_key = key.clone(),

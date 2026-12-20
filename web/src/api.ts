@@ -245,6 +245,8 @@ export interface NewProvider {
   name?: string;
   baseUrl?: string;
   apiType?: string;
+  /** `own`: a llama.cpp router on the owner's own machine, so it counts as local (local-models.md section 13.8). */
+  machine?: "own";
 }
 
 export interface ProviderView {
@@ -350,6 +352,7 @@ export interface Settings {
     taskOutDays?: number;
     logsMaxMb?: number;
     cacheMaxMb?: number;
+    promptCacheMaxMb?: number;
     auditRotateMb?: number;
     keepAliveMinutes?: number;
     unloadIdle?: boolean;

@@ -39,8 +39,9 @@ pub struct RealHost {
 impl Host for RealHost {
     async fn loaded(&self) -> Vec<String> {
         let mut names = crate::local_models::ollama::loaded_names(&self.models.base()).await;
-        if let Some(path) = self.models.server_view().get("path").and_then(|p| p.as_str()) {
-            names.push(format!("llama-server: {path}"));
+        // The router's loaded or loading models hold the cards too (a sleeping one does not).
+        for m in self.models.router_models().await.into_iter().filter(|m| m.status == "loaded" || m.status == "loading") {
+            names.push(format!("llama-server: {}", m.id));
         }
         names
     }

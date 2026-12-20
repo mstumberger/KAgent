@@ -18,6 +18,8 @@ pub enum Api {
     Ollama,
     /// An OpenAI-compatible `/chat/completions` at `base` (LM Studio, llama.cpp on this machine).
     OpenAi { key: String },
+    /// A model of KAgent's own router: its live address and key are asked for at every look (`ProviderStore::reach`), never kept here.
+    KagentRouter { model_ref: String },
 }
 
 /// The local model that looks.
@@ -44,7 +46,10 @@ pub use kagent_providers::is_local_url;
 pub async fn local_model(providers: &ProviderStore, settings: &std::sync::RwLock<Settings>, lm: &LocalModels) -> Result<LocalModel, String> {
     let named = settings.read().unwrap().extra.get("visionModel").and_then(Value::as_str).unwrap_or("").to_string();
     if let Ok(r) = providers.resolve(&named) {
-        if r.provider.enabled && r.model.enabled && is_local_url(&r.provider.api.base_url) {
+        if r.provider.enabled && r.model.enabled && kagent_providers::is_local(&r.provider) {
+            if r.provider.machine == Some(kagent_providers::config::Machine::Kagent) {
+                return Ok(LocalModel { id: r.model.id, base: kagent_providers::router::UNREACHED.into(), api: Api::KagentRouter { model_ref: named } });
+            }
             let api = if r.api_type() == ApiType::OllamaNative || r.provider.template_id == "ollama" { Api::Ollama } else { Api::OpenAi { key: r.provider.api_key.clone() } };
             let base = if api == Api::Ollama { ollama::clean_base(&r.provider.api.base_url) } else { r.provider.api.base_url.clone() };
             return Ok(LocalModel { id: r.model.id, base, api });
@@ -80,7 +85,18 @@ pub async fn ask_local(model: &LocalModel, jpeg: &[u8], goal: &str) -> Result<St
             Ok(v.pointer("/message/content").and_then(Value::as_str).unwrap_or("").to_string())
         }
         Api::OpenAi { key } => openai(&model.base, key, &model.id, &prompt, &b64, 90).await,
+        // Fail closed: a look at KAgent's router goes through `look_router`, which reaches it first.
+        Api::KagentRouter { .. } => Err("KAgent's local router was not reached for this look".into()),
     }
+}
+
+/// A look at a model of KAgent's router: the router is started when needed, the frame goes to its live address with its key, and the
+/// request is in flight while it runs (local-models.md section 13.5).
+pub async fn look_router(providers: &ProviderStore, model_ref: &str, jpeg: &[u8], goal: &str) -> Result<String, String> {
+    let mut r = providers.resolve(model_ref).map_err(|e| format!("{e:#}"))?;
+    let _flight = providers.reach(&mut r).await.map_err(|e| format!("{e:#}"))?;
+    let live = LocalModel { id: r.model.id.clone(), base: r.provider.api.base_url.clone(), api: Api::OpenAi { key: r.provider.api_key.clone() } };
+    ask_local(&live, jpeg, goal).await
 }
 
 /// Ask a cloud model the same question about the same frame.

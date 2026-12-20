@@ -148,6 +148,18 @@ pub struct ProviderEntry {
     /// How the provider's prompt cache is used (context.md section 6.1); absent: by the provider (`ProviderEntry::caching`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caching: Option<Caching>,
+    /// Whose machine the provider runs on, when it is not decided by its address (`chooser.md` section 2): `kagent` is KAgent's
+    /// own llama.cpp router (set by the daemon only), `own` the owner's tick "This is my own machine" on a router at another address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<Machine>,
+}
+
+/// See `ProviderEntry::machine`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Machine {
+    Kagent,
+    Own,
 }
 
 fn default_true() -> bool {

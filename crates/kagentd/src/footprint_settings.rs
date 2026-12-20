@@ -22,6 +22,8 @@ pub struct FootprintSection {
     pub logs_max_mb: u32,
     /// Megabytes of cache a browser profile of the window may hold (10..=5000).
     pub cache_max_mb: u32,
+    /// Megabytes the llama.cpp router's disk prompt cache may hold (256..=100000; local-models.md section 13.4).
+    pub prompt_cache_max_mb: u32,
     /// Megabytes at which the audit log is sealed and a new file started (1..=1000).
     pub audit_rotate_mb: u32,
     /// Minutes a local model stays loaded after a conversation's request (0..=240).
@@ -42,7 +44,7 @@ pub struct FootprintSection {
 
 impl Default for FootprintSection {
     fn default() -> Self {
-        Self { sweep_hours: 24, screenshot_days: 7, image_days: 90, task_out_days: 14, logs_max_mb: 50, cache_max_mb: 200, audit_rotate_mb: 50, keep_alive_minutes: 10, unload_idle: true, battery_saver: true, window_keep_warm: false, window_close_after_secs: 0, window_flags: true, window_host: crate::appwin::tauri_host::WindowHost::Browser }
+        Self { sweep_hours: 24, screenshot_days: 7, image_days: 90, task_out_days: 14, logs_max_mb: 50, cache_max_mb: 200, prompt_cache_max_mb: 4096, audit_rotate_mb: 50, keep_alive_minutes: 10, unload_idle: true, battery_saver: true, window_keep_warm: false, window_close_after_secs: 0, window_flags: true, window_host: crate::appwin::tauri_host::WindowHost::Browser }
     }
 }
 
@@ -56,6 +58,7 @@ impl FootprintSection {
         range("taskOutDays", self.task_out_days, 0, 3650)?;
         range("logsMaxMb", self.logs_max_mb, 5, 2000)?;
         range("cacheMaxMb", self.cache_max_mb, 10, 5000)?;
+        range("promptCacheMaxMb", self.prompt_cache_max_mb, 256, 100_000)?;
         range("auditRotateMb", self.audit_rotate_mb, 1, 1000)?;
         range("keepAliveMinutes", self.keep_alive_minutes, 0, 240)?;
         range("windowCloseAfterSecs", self.window_close_after_secs, 0, 3600)
@@ -68,7 +71,7 @@ impl FootprintSection {
 
     /// The caps the sweep keeps to.
     pub fn caps(&self) -> kagent_core::footprint::growth::Caps {
-        kagent_core::footprint::growth::Caps { screenshot_days: self.screenshot_days, image_days: self.image_days, task_out_days: self.task_out_days, logs_max_mb: self.logs_max_mb, cache_max_mb: self.cache_max_mb }
+        kagent_core::footprint::growth::Caps { screenshot_days: self.screenshot_days, image_days: self.image_days, task_out_days: self.task_out_days, logs_max_mb: self.logs_max_mb, cache_max_mb: self.cache_max_mb, prompt_cache_max_mb: self.prompt_cache_max_mb }
     }
 }
 
@@ -89,7 +92,7 @@ mod tests {
         let c = FootprintSection::default();
         assert_eq!((c.sweep_hours, c.screenshot_days, c.image_days, c.keep_alive_minutes, c.unload_idle, c.battery_saver), (24, 7, 90, 10, true, true));
         assert!(c.validate().is_ok());
-        for (key, v) in [("sweepHours", 0), ("sweepHours", 169), ("logsMaxMb", 4), ("cacheMaxMb", 9), ("auditRotateMb", 0), ("keepAliveMinutes", 241), ("screenshotDays", 4000), ("windowCloseAfterSecs", 3601)] {
+        for (key, v) in [("sweepHours", 0), ("sweepHours", 169), ("logsMaxMb", 4), ("cacheMaxMb", 9), ("promptCacheMaxMb", 255), ("promptCacheMaxMb", 100_001), ("auditRotateMb", 0), ("keepAliveMinutes", 241), ("screenshotDays", 4000), ("windowCloseAfterSecs", 3601)] {
             let mut j = serde_json::to_value(FootprintSection::default()).unwrap();
             j[key] = json!(v);
             let s: FootprintSection = serde_json::from_value(j).unwrap();
@@ -105,6 +108,7 @@ mod tests {
     #[test]
     fn the_caps_are_the_sweeps() {
         let c = FootprintSection { screenshot_days: 3, ..Default::default() }.caps();
-        assert_eq!((c.screenshot_days, c.image_days, c.task_out_days, c.logs_max_mb, c.cache_max_mb), (3, 90, 14, 50, 200));
+        assert_eq!((c.screenshot_days, c.image_days, c.task_out_days, c.logs_max_mb, c.cache_max_mb, c.prompt_cache_max_mb), (3, 90, 14, 50, 200, 4096));
+        assert_eq!(FootprintSection { prompt_cache_max_mb: 512, ..Default::default() }.caps().prompt_cache_max_mb, 512, "the router's prompt cache cap reaches the sweep");
     }
 }

@@ -4669,6 +4669,9 @@ v0.0.3, the network guard (`specs/network-guard.md`)
 - [x] N11 the incident skill `network-incident`, scenarios, docs (section E, 2026-12-16)
 - [ ] N13 and N14 get their own specs (N12 dropped)
 
+v0.0.3, the local runtime: llama.cpp instead of Ollama (`docs/TODO.md`, `specs/local-models.md` section 13)
+- [x] A the router as the local runtime (section E, 2026-12-19; against a fake router only)
+
 ## G. Owner actions (things KAgent prints, you run)
 
 | Stage | Action |
@@ -6941,3 +6944,80 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
   known; `tsc -b` clean; on a fresh build: `test-training-web.py` 139 of 139 (95 before), `test-shell-web.py` 173 of 173. Red then green with
   each guard taken out: the check before each send, the confirmation at Start, the secrets scan of a file, the fence, the secret in an answer,
   the project of an excerpt cell (7 tests failed), the teacher's target without dataset rows, the skip by id on a resume.
+### 2026-12-19 - Local runtime A: the llama.cpp router (`specs/local-models.md` section 13)
+- **One router, KAgent's child**: `local_models/router.rs` starts `llama-server` in router mode at the first request to the provider `local`
+  (or with the daemon when `models.routerAtStart` is on), on 127.0.0.1 with a free port, `--models-preset`, `--api-key-file`,
+  `--models-memory-margin 500`, `--sleep-idle-seconds` from `idleMinutes` (a minute on battery) and `--cache-disk <data>/prompt-cache`. The
+  M3 single server (`llama_server.rs`, the serve and stop routes) is gone; Ollama is untouched.
+- **The key**: 64 hex characters in `<data>/models/router.key`, made with mode 0600 (a wider file is narrowed, a link refused), never on a
+  command line, never in `providers.json` or a log: the provider layer gets it from the daemon's hook (`LocalRouter`) at request time.
+- **The presets file** (`presets.rs`, `router_presets.rs`): one section per library file (a split model once, sized by all its shards),
+  written 0600 from the probed options; an option this binary lacks is left out and named once; a path with a line break or a bracket is
+  left out. The cards come from `--list-devices` matched by name and free memory (`router_cards.rs`), because Vulkan's order is not
+  nvidia-smi's; without a match no `device` key is written and the page says so.
+- **Restart, crash, stop**: a change of the presets restarts the router only when no request is in flight (else when the last one ends); a
+  crash is restarted after 2, 10 and 30 s, the fourth in 10 minutes marks it failed with its last line; a stop is TERM, up to 40 s (a load
+  in progress), then KILL; a router the last daemon left is stopped at start when it still is a `llama-server`.
+- **The client** (`kagent-providers/src/router.rs`): a router waits at least 180 s for the start of an answer, says "loading <model>" once
+  when `GET /models` says it is not loaded (never `/slots`, which keeps a model awake), asks once more after 4 s on `proxy error` or
+  `failed to load`, and names a model the router does not have. Local is decided by the provider (`is_local`): KAgent's router, a router the
+  owner marked "This is my own machine", else the address as before.
+- **The page**: `GET /api/local-models/router`, Load (202) and Unload (204, `?wait=1`); each library row carries the router's status
+  (loaded, sleeping, loading, failed with its exit code); the page reads it every 2 s while one loads, and no longer hides the machine and
+  the library when Ollama is not running. `footprint.promptCacheMaxMb` (256 to 100000, default 4096) caps `prompt-cache/`, oldest first.
+- Decisions (defaults taken): the router's HTTP in tests goes to a loopback fake through a test knob (`Cfg::http_base`) while its process is
+  a script; the format of `--list-devices` is assumed (`<Name>: <desc> (<total> MiB, <free> MiB free)`), not documented; a preset's id is
+  the file name without `.gguf` and shard suffix, lowercased (after the review: kept per file, a clash gets a hash of the path); the measured speed through the router records no
+  memory (the router does not say it per model); a deleted file's model is unloaded first when the router runs.
+- Not verified: a real `llama-server` (not on PATH; the gated `gated_the_real_router_starts_lists_its_presets_and_stops` needs `KAGENT_IT=1`
+  and the binary), a real model load, sleep, crash or the 40 s TERM wait of a real load, the real `--list-devices` output, a router on
+  another machine, the Local models page in a real browser against a real daemon (UI suites against the mock only).
+- Counts: `cargo test -p kagent-core -p kagentd -p kagent-providers --no-fail-fast` 4951 passed, 0 failed (3 ignored, as before); clippy the
+  gate's way 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist`: `test-library-web.py` 73 of 73, `test-local-models-web.py` 68 of
+  68, `test-providers-web.py` 139 of 139, `test-footprint-web.py` 33 of 33, `test-settings-layout-web.py` 129 of 129 (the Find and Download
+  rows now wrap at 360 px: they show without Ollama). Red then green with each guard taken out: the one retry, the unknown model, the
+  `machine` patch and add rules, the presets line-break check, the key file's mode, the restart while a request is in flight.
+- **After the review** (`plans/review-llama-router-1.md`, 1 MUST, 7 SHOULD, the NITs): no live port is saved (the provider's address is the
+  placeholder `http://127.0.0.1:0/v1`, an older file's port is read as it), and every caller that turns a model or a provider into an
+  address goes through `ProviderStore::reach` (the conversation client, embeddings, provider Refresh, screen watch local and cloud, the
+  `screen` tool, `create_image`, the markets reader); a request that still carries the placeholder fails closed; a walk of the source
+  (`local_models/tests_reach.rs`) fails on a new caller that skips it. The key goes only to the child: after `/health` the listening
+  socket must be the child's (`/proc/net/tcp` inode in its or a descendant's `/proc/<pid>/fd`), a new key at every start; a leftover is
+  stopped only when it is exactly KAgent's router (argv[0] `llama-server`, `--models-preset <data>/models/presets.ini`), TERM, 40 s, KILL;
+  a router can outlive a crashed daemon until the next start (no unsafe parent-death signal). `llama-server` is resolved to its real
+  absolute path in the absolute PATH entries and refused, with the path and the reason on the page, when others can change the file or
+  its folder. Stable preset ids (`preset-ids.json`); `;` `#` `"` and edge spaces refused in a preset; a restart that waited rechecks the
+  requests in flight, and a Load and a measurement count as in flight. NITs: the one retry reaches the router again first; only the
+  router's own `model '<id>' not found` is "not in the library", another 404 says the address answered 404; the "own machine" tick goes
+  with a change of host; cards match their exact name first; the last stderr line shown has the key removed and is scrubbed; client.rs
+  under 400 lines (`client/router_turn.rs`), and so the daemon's router (`local_models/router_flight.rs`, `tests_router_review.rs`); `models.idleMinutes` is read at start (spec); the owner's checks with a real binary in
+  local-models.md 13.9.
+- Decision after the review: the owner's umask here is 0002, so a temporary folder (and a self-built llama.cpp folder) is group-writable
+  and refused by the binary check as the review asked; tests make their fake binary's folder 0700.
+- Counts after the review: `cargo test -p kagent-core -p kagentd -p kagent-providers --no-fail-fast` 4970 passed, 0 failed (3 ignored);
+  clippy the gate's way 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist`: `test-local-models-web.py` 68 of 68,
+  `test-library-web.py` 73 of 73. Each new guard was taken out once and its test seen failing.
+- **After the second review** (`plans/review-llama-router-2.md`, 0 MUST, 6 SHOULD, 11 NITs): the binary and the `systemd-run` wrapper are
+  found only through one trusted lookup (`local_models/router_binary.rs`): absolute PATH entries, the real file, every folder above it up
+  to `/` and the folders above the PATH entry, writable by no other user and by no group but the owner's own private group (read from
+  `/etc/group` and `/etc/passwd` by a pure function); the refusal names the path, who can write it and the `chmod` to run; a refused or
+  missing `systemd-run` means no scope, as before. A waiting restart is ended by a crash restart and by a stop; after 120 s new requests
+  wait at a gate (at most 300 s, then an error) while the ones in flight finish; `LocalRouter::begin` is async and can fail; a request
+  that asks again ends its flight first. A damaged `preset-ids.json` is kept as `.damaged`, the owner gets one notice, ids are rebuilt
+  from the paths; a plain id comes back to a moved or downloaded-again file of the same name. Tests hold a Load and a measurement at a
+  fake router while a restart is asked for. The source walk follows `mod` declarations from each crate's root (no file is skipped by its
+  name), reads code without comments, strings and `#[cfg(test)]` items, and checks every function; the helpers that return an address
+  (`models_url`, `embeddings_url`, `router::root_of`, `Auth::of`, `model_status`, `watch_loading`, the adapters' URLs) count. NITs done:
+  the key file text in 13.4, `\`, `'` and non-UTF-8 paths refused in a preset, the address withdrawn the moment the process is reaped,
+  every resend after a 429 or 5xx reaches the router again, the page keeps a running router's state when the binary is refused later,
+  the loopback address in either byte order, a changed `baseUrl`, `apiKey` or `headers` refused on KAgent's own provider, a leftover's
+  presets path compared resolved, no blocking sleep in the leftover test.
+- Decisions after the second review: no install has the `x-2` style ids of the first build (`git grep` on master finds no preset ids), so
+  nothing maps them; the waits are 120 s (bound) and 300 s (gate); a patch that repeats the stored value of KAgent's provider is no change
+  (a form that sends every field keeps working). Left: `kagent-providers/src/store.rs` (487 lines) and `kagentd/src/api/providers.rs`
+  (415) stay over 400 (they were over before this branch; splitting them is its own change); the testprog guard failing on two commits of
+  the first review round cannot be fixed without rewriting history (every commit of this round passes it); `kill` in the stop of a process
+  group is still found through PATH.
+- Counts after the second review: `cargo test -p kagent-core -p kagentd -p kagent-providers --no-fail-fast` 4986 passed, 0 failed (3
+  ignored); clippy the gate's way 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist`: `test-local-models-web.py` 68 of 68,
+  `test-library-web.py` 73 of 73. Each new guard was taken out once and its test seen failing.

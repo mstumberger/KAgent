@@ -32,12 +32,14 @@ fn path_of(body: &Value) -> Result<&str, crate::server::HttpError> {
 pub async fn add(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let path = path_of(&body)?;
     let found = st.local_models.add_from_disk(path).map_err(bad_request)?;
+    st.local_models.presets_changed();
     Ok((StatusCode::OK, Json(json!({"path": path, "found": found}))).into_response())
 }
 
 /// `DELETE /api/local-models/library/add {path}`: 204; the file is not touched.
 pub async fn forget(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     st.local_models.forget_from_disk(path_of(&body)?).map_err(crate::server::not_found)?;
+    st.local_models.presets_changed();
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -46,5 +48,6 @@ pub async fn delete_file(State(st): State<Arc<AppState>>, Json(body): Json<Value
     let path = path_of(&body)?;
     let size = body.get("sizeMb").and_then(Value::as_u64).ok_or_else(|| bad_request("sizeMb required: the size the owner was shown"))?;
     st.local_models.delete_file(path, size).await.map_err(super::http::http_error)?;
+    st.local_models.presets_changed();
     Ok(StatusCode::NO_CONTENT.into_response())
 }

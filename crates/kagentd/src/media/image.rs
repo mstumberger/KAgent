@@ -8,7 +8,7 @@ use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, Too
 use kagent_providers::images::{Generated, ImageError, ImageMaker, ImageRequest, OpenAiImages, SIZES};
 use kagent_providers::price::Quantity;
 use kagent_providers::routing::api_base;
-use kagent_providers::{is_local_url, ApiType};
+use kagent_providers::ApiType;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -66,7 +66,7 @@ pub(super) fn plan(media: &Media, model: Option<&str>) -> Option<Plan> {
         return None;
     }
     let r = media.providers.resolve(&model_ref).ok()?;
-    let local = is_local_url(&r.provider.api.base_url);
+    let local = kagent_providers::is_local(&r.provider);
     Some(Plan { price: image_price(&r, local, media.providers.templates()), local, provider: r.provider.name.clone(), provider_id: r.provider.id.clone(), model: r.model.id.clone(), model_ref })
 }
 
@@ -204,7 +204,7 @@ pub(super) async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext, mod
     let Some(plan) = plan(media, model) else {
         return ToolOutput::not_done("no image model is set", "ask the owner to pick one in Settings -> Models -> Defaults (Image model)");
     };
-    let r = match media.providers.resolve(&plan.model_ref) {
+    let mut r = match media.providers.resolve(&plan.model_ref) {
         Ok(r) if r.provider.enabled && r.model.enabled && r.model.roles.iter().any(|x| x == "image") => r,
         _ => return ToolOutput::not_done(&format!("the image model {} is switched off or no longer makes images", plan.model_ref), "ask the owner to pick another in Settings -> Models -> Defaults"),
     };
@@ -228,6 +228,14 @@ pub(super) async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext, mod
     let ticket = match media.authorize("create_image", &estimate, &ctx.session_id, &plan.provider_id, &plan.model, &format!("{} ({})", plan.model, plan.provider)).await {
         Ok(t) => t,
         Err(refusal) => return refusal.output(),
+    };
+    // KAgent's router: its live address and key for this request (local-models.md section 13.5).
+    let _flight = match media.providers.reach(&mut r).await {
+        Ok(f) => f,
+        Err(e) => {
+            ticket.release();
+            return ToolOutput::not_done(&format!("{e:#}"), "try again, or ask the owner to look at Settings -> Local models");
+        }
     };
     let base = api_base(&r.provider.api, ApiType::OpenaiChatCompletions);
     let maker = OpenAiImages::new(media.http.clone(), &base, &r.provider.api_key);

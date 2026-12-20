@@ -132,25 +132,39 @@ def meta(sid, extra=None):
     return m
 
 
+# When a model the mock's router loads is loaded (`time.time()`), by its id.
+LOADED_AT = {}
+
+
 def local_models(method, path, body):
     """The local models routes of the mock (S47): None when the path is not one, else (status, body). Every change is in CALLS."""
     ref_of = lambda m: m.get("ref")
     lib = LOCAL.setdefault("library", {"dir": {"path": "/home/me/models", "setting": "", "isDefault": True, "exists": False, "freeMb": 61000}, "added": [], "files": []})
     if path == "/api/local-models/library" and method == "GET":
+        # A model of the router is loaded 3 s after its Load: only the page's own reads every 2 s while one loads can see it.
+        for f in lib["files"]:
+            r = f.get("router") or {}
+            if r.get("status") == "loading" and time.time() >= LOADED_AT.get(r["id"], 0):
+                r["status"] = "loaded"
         return 200, lib
-    if path.startswith("/api/local-models/library/") and path.rsplit("/", 1)[1] in ("ollama", "serve", "measure"):
+    if path in ("/api/local-models/router/load", "/api/local-models/router/unload") and method == "POST":
+        CALLS.append(f"{method} {path} {json.dumps(body)}")
+        row = next((f for f in lib["files"] if (f.get("router") or {}).get("id") == (body or {}).get("model")), None)
+        if row is None:
+            return 404, {"error": {"code": "not_found", "message": "not a model of the library"}}
+        if path.endswith("/load"):
+            row["router"] = dict(row["router"], status="loading", failed=False, exitCode=None)
+            LOADED_AT[row["router"]["id"]] = time.time() + 3
+            return 202, b""
+        row["router"] = dict(row["router"], status="unloaded")
+        return 204, b""
+    if path.startswith("/api/local-models/library/") and path.rsplit("/", 1)[1] in ("ollama", "measure"):
         kind = path.rsplit("/", 1)[1]
         CALLS.append(f"{method} {path}" + (f" {json.dumps(body)}" if body else ""))
-        row = next((f for f in lib["files"] if f["path"] == (body or {}).get("path")), None) or (next((f for f in lib["files"] if f.get("serving")), None) if kind == "serve" else None)
+        row = next((f for f in lib["files"] if f["path"] == (body or {}).get("path")), None)
         if kind == "ollama":
             row["ollama"] = {"registered": method == "POST", "name": "kagent/" + row["name"][:-5].lower() if method == "POST" else None}
             return (200, {"name": row["ollama"]["name"]}) if method == "POST" else (204, b"")
-        if kind == "serve":
-            if method == "POST":
-                row["serving"] = {"path": row["path"], "alias": "x", "port": 18080, "state": "running", "error": None, "skipped": ["this llama-server has no --n-cpu-moe: the experts cannot be put on the processor"], "pid": 4242}
-                return 202, row["serving"]
-            row["serving"] = None
-            return 204, b""
         row["measured"] = {"tokensPerSecond": 16.0, "memoryMb": 4096, "at": "2026-11-29"}
         return 200, row["measured"]
     if path == "/api/local-models/library/add" and method in ("POST", "DELETE"):

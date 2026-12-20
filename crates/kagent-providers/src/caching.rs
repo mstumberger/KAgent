@@ -44,7 +44,7 @@ mod tests {
     use crate::config::ApiConfig;
 
     fn provider(template: &str, base: &str, caching: Option<Caching>) -> ProviderEntry {
-        ProviderEntry { id: "p".into(), name: "P".into(), template_id: template.into(), enabled: true, api: ApiConfig { base_url: base.into(), ..Default::default() }, api_key: String::new(), api_key_ref: None, models: vec![], models_fetched_at: None, last_error: String::new(), caching }
+        ProviderEntry { id: "p".into(), name: "P".into(), template_id: template.into(), enabled: true, api: ApiConfig { base_url: base.into(), ..Default::default() }, api_key: String::new(), api_key_ref: None, models: vec![], models_fetched_at: None, last_error: String::new(), caching, machine: None }
     }
 
     #[test]

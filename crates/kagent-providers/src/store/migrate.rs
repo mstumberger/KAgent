@@ -73,6 +73,7 @@ fn fold(file: &mut ProvidersFile, templates: &[&str], new_template: &str, name: 
         models_fetched_at: None,
         last_error: String::new(),
         caching: None,
+        machine: None,
     };
     for id in &group {
         let old = &file.providers[id];

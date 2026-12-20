@@ -67,6 +67,6 @@ impl World for DaemonWorld {
         let model_ref = self.settings.read().unwrap().chat_model.clone();
         let (provider_id, model) = kagent_providers::store::split_ref(&model_ref)?;
         let p = self.providers.provider(provider_id)?;
-        Some(Brain { provider_id: p.id.clone(), provider: p.name.clone(), model: model.to_string(), local: kagent_providers::is_local_url(&p.api.base_url) })
+        Some(Brain { provider_id: p.id.clone(), provider: p.name.clone(), model: model.to_string(), local: kagent_providers::is_local(&p) })
     }
 }
