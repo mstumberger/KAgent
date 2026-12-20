@@ -123,6 +123,7 @@ export default function WhatsNewSection({ title, description }: SectionProps) {
     <SectionPage title={title} description={description}>
       {failed && <p className="ui-inline-bad">The list could not be read: {failed}</p>}
       {!whatsNew && !failed && <p className="hint">Reading the list...</p>}
+      {whatsNew && whatsNew.versions.length === 0 && <p className="hint">There is nothing to show for this build.</p>}
       {whatsNew?.versions.map((v) => (
         <Version key={v.version} v={v} installed={v.version === whatsNew.installed} enlarge={setBig} />
       ))}

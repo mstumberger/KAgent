@@ -14,7 +14,7 @@ fn list_with(f: Value) -> String {
 
 #[test]
 fn the_shipped_list_parses_newest_first_and_installed_is_the_first() {
-    let list = shipped().expect("docs/whats-new/list.json is valid");
+    let list = parse(LIST).expect("docs/whats-new/list.json is valid");
     assert_eq!(list.installed, list.versions[0].version);
     assert!(!list.versions[0].lines.is_empty(), "the first list's lines are in it");
     assert_eq!(installed(), Some(list.installed.as_str()));
@@ -23,12 +23,35 @@ fn the_shipped_list_parses_newest_first_and_installed_is_the_first() {
 #[test]
 fn every_picture_of_the_shipped_list_exists_in_the_web_folder() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/public/whats-new");
-    for v in &shipped().unwrap().versions {
+    for v in &parse(LIST).unwrap().versions {
         for f in &v.features {
             for p in &f.pictures {
                 assert!(dir.join(format!("{p}.png")).is_file(), "{p}.png is missing");
             }
         }
+    }
+}
+
+#[test]
+fn a_list_that_is_not_valid_is_served_empty_and_never_as_an_error() {
+    let http = list_with({ let mut f = feature(); f["text"] = json!("see http://x.example"); f });
+    let missing = list_with(json!({"id": "x"}));
+    for bad in ["{not json", "{}", missing.as_str(), http.as_str()] {
+        let l = read(bad);
+        assert!(l.versions.is_empty() && l.installed.is_empty(), "{bad}");
+    }
+    assert_eq!(read(&list_with(feature())).installed, "v0.0.3");
+    assert!(serde_json::to_value(read("x")).unwrap()["versions"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn the_text_the_generator_and_the_page_refuse_is_refused_here_too() {
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/fixtures/whats-new-hostile.json")).unwrap()).unwrap();
+    for row in fixture["refused"].as_array().unwrap() {
+        assert!(refusal(row["text"].as_str().unwrap(), 400).is_some(), "refused: {}", row["why"]);
+    }
+    for row in fixture["accepted"].as_array().unwrap() {
+        assert_eq!(refusal(row["text"].as_str().unwrap(), 400), None, "accepted: {}", row["why"]);
     }
 }
 
@@ -130,7 +153,7 @@ async fn the_route_takes_the_owners_token_and_answers_the_list_and_state_names_t
     let body: Value = res.json().await.unwrap();
     assert_eq!(body["installed"], body["versions"][0]["version"]);
     assert!(body["versions"][0]["features"].is_array() && body["versions"][0]["lines"][0]["notTried"].is_boolean(), "camelCase fields");
-    assert_eq!(serde_json::from_value::<WhatsNew>(body).unwrap(), *shipped().unwrap(), "the answer is the list");
+    assert_eq!(serde_json::from_value::<WhatsNew>(body).unwrap(), *shipped(), "the answer is the list");
     server.abort();
     // `/api/state` carries the installed version.
     let state = include_str!("../api.rs");

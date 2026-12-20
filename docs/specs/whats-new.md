@@ -31,7 +31,7 @@ branch sees many subjects where master later sees one, and the same refs would g
   line 400; 1 to 6 steps; 0 to 3 pictures.
 - Not verified: an entry or line with `notTried: true` is written with "(not tried for real yet)" at its end. That is the only wording for it.
 - Untrusted by rule (security): the files are repository text, still DATA. Every string of an entry is refused when it holds: a backtick, a
-  control character, `<`, `http` (any remote address), `![`, a line that starts with `::` (a widget directive), the em dash, or a word that
+  control or invisible character (C0, DEL, C1, soft hyphen, zero width, bidi marks and overrides, line and paragraph separators, tag characters: one table of code point ranges), `<`, `http` (any remote address), `![`, a line that starts with `::` (a widget directive), the em dash, or a word that
   fails `offenders()`. A picture is only a name `^[a-z0-9-]{1,64}$` that starts with the feature's id; the file is
   `web/public/whats-new/<name>.png` and must exist, and a picture no entry names is an error. The generator refuses all of this, the daemon
   refuses the structural part again when it reads the embedded list (section 7), and the page checks it a third time (section 7.3).
@@ -85,7 +85,7 @@ missing, so `ui show settings/about` was dropped).
 
 ### 7.2 The route and the list
 
-`GET /api/whats-new` (the owner's bearer token, read-only; `api.md` section 32). The daemon embeds `docs/whats-new/list.json` with
+`GET /api/whats-new` (the owner's bearer token, read-only, always 200; `api.md` section 32). The daemon embeds `docs/whats-new/list.json` with
 `include_str!`, so the list always belongs to the binary that serves it, `install.sh` needs no change and the release hash covers it. camelCase,
 `rename_all` and `deny_unknown_fields` on every struct:
 
@@ -98,10 +98,17 @@ Line     { area: String, text: String, notTried: bool }
 ```
 
 `/api/state` has `whatsNew: "v0.0.3"` (the installed version). The version of `Cargo.toml` is left alone: `installed` is the newest version of
-the list. Reading the list refuses (and the daemon does not start serving a half list: the route answers 500 `whats_new_invalid` with the
-reason, and a unit test proves the shipped list parses) a list that is not newest first, an `installed` that is not `versions[0]`, an
-unknown field, and the structural rules of section 2 (backtick, control character, `<`, `http`, `![`, a `::` line, the em dash, the length
-limits, the picture names and the id prefix). Every picture of the shipped list exists in `web/public/whats-new` (a test).
+the list. Reading the list refuses a list that is not newest first, an `installed` that is not `versions[0]`, an unknown field, and the structural rules of
+section 2 (the one table of refused text: backtick, control and invisible characters, `<`, `http`, `![`, `](`, a `::` start, the em dash, the
+length limits, the picture names and the id prefix). The daemon NEVER answers an error for the embedded list: a list that does not read at
+start is served as an empty one (`{installed: "", versions: []}`, `whatsNew: null`), with one line in the log, and the page says there is
+nothing to show. A cargo test parses the real embedded list, so such a build does not pass the gate. Every picture of the shipped list exists
+in `web/public/whats-new` (a test).
+
+The refused text is ONE table, held three times: `scripts/whats_new_entries.py` (`hostile`, `REFUSED_RANGES`), `whats_new::refusal` and the page's
+`isPlain`. `scripts/fixtures/whats-new-hostile.json` lists strings that are refused and strings that are not (boundaries of every range
+included), and a test of each language walks the same file (`test-whats-new-entries.py`, `whats_new::tests`, `test-whats-new-web.py`), so
+the three cannot drift. The plain-words check (`offenders()`) is the generator's alone.
 
 ### 7.3 The page
 

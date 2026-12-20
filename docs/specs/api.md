@@ -1173,7 +1173,7 @@ The owner's routes only (the session token): an agent token and a capture key ar
 
 | Route | Body | Answer |
 |---|---|---|
-| GET `/api/whats-new` | | `{installed, versions: [{version, summaries: [{area, text}], features: [{id, area, title, text, steps, pictures, notTried}], lines: [{area, text, notTried}]}]}`, newest version first, `installed` = `versions[0].version`; the embedded list, checked when it is read; 500 `whats_new_invalid` with the reason when the list is not valid |
+| GET `/api/whats-new` | | `{installed, versions: [{version, summaries: [{area, text}], features: [{id, area, title, text, steps, pictures, notTried}], lines: [{area, text, notTried}]}]}`, newest version first, `installed` = `versions[0].version`; the embedded list, checked when it is read; always 200: a list that is not valid is served empty (`installed` "", `versions` []) with one line in the log |
 
 `GET /api/state` has `whatsNew`: the installed version (`"v0.0.3"`). The owner's token only (a read, no side effect); an agent token is
 refused. The pictures are files of the web build, `/whats-new/<name>.png`, served from the same origin as the page.

@@ -26,9 +26,16 @@ LIST = {"installed": "v0.0.4", "versions": [
     {"version": "v0.0.3", "summaries": [], "features": [], "lines": [{"area": "Network", "text": "A guard for the home network.", "notTried": False}]}]}
 
 
+FIXTURE = json.load(open(os.path.join(HERE, "fixtures", "whats-new-hostile.json"), encoding="utf-8"))
+ROWS = [(f"h{i}", row, True) for i, row in enumerate(FIXTURE["refused"])] + [(f"a{i}", row, False) for i, row in enumerate(FIXTURE["accepted"])]
+FIXTURE_LIST = {"installed": "v0.0.9", "versions": [{"version": "v0.0.9", "summaries": [], "lines": [], "features": [
+    {"id": fid, "area": "Voice", "title": "Row", "text": row["text"], "steps": ["Do it."], "pictures": [], "notTried": False} for fid, row, _ in ROWS]}]}
+MODE = {"fixture": False}
+
+
 def whats_new_route(method, path, body):
     if path == "/api/whats-new" and method == "GET":
-        return 200, LIST
+        return 200, FIXTURE_LIST if MODE["fixture"] else LIST
     if path == "/whats-new/ex-page-1.png":
         return 200, PNG, "image/png"
     return None
@@ -124,6 +131,16 @@ async def main():
                 await env.open(theme, hash=HASH, ready=".wn-version")
                 await ready(page)
                 results[f"{t}: {w}x{h}: the page fits without sideways scrolling"] = await page.js("(() => { const p = document.querySelector('.ui-section-page'); return document.documentElement.scrollWidth <= window.innerWidth + 1 && (!p || p.scrollWidth <= p.clientWidth + 1); })()")
+        # The same strings the generator and the daemon walk: the page shows the refused ones as plain text and draws the others.
+        MODE["fixture"] = True
+        await env.open("dark", hash=HASH, ready=".wn-version")
+        await ready(page)
+        shown = await page.js("Object.fromEntries([...document.querySelectorAll('[data-feature]')].map(f => [f.dataset.feature, !!f.querySelector('.wn-text[data-plain-text], .wn-text [data-plain-text]')]))")
+        wrong = [row["why"] for fid, row, refused in ROWS if shown.get(fid) != refused]
+        results["the page treats the shared fixture of refused and accepted text as the generator and the daemon do"] = not wrong and len(shown) == len(ROWS)
+        if wrong:
+            print("WRONG", wrong)
+        MODE["fixture"] = False
         ROUTES.remove(whats_new_route)
         await page.send("Page.navigate", url="about:blank")
         errors = [e for e in page.errors if not ("404 (Not Found)" in e and e.endswith("/context"))]

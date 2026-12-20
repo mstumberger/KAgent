@@ -20,6 +20,14 @@ const AREAS: [&str; 11] = [
 ];
 const MORE: &str = "More";
 
+/// Control characters (C0, DEL, C1) and invisible ones (soft hyphen, zero width, bidi, line and paragraph separators, tags) as code point
+/// ranges: the same table as `REFUSED_RANGES` of `scripts/whats_new_entries.py` and `isPlain` of `web/src/whatsNew.ts`; the test walks
+/// `scripts/fixtures/whats-new-hostile.json` so the three cannot drift.
+const REFUSED_RANGES: [(u32, u32); 14] = [
+    (0x00, 0x1F), (0x7F, 0x9F), (0xAD, 0xAD), (0x600, 0x605), (0x61C, 0x61C), (0x6DD, 0x6DD), (0x70F, 0x70F), (0x180E, 0x180E),
+    (0x200B, 0x200F), (0x2028, 0x202E), (0x2060, 0x206F), (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0xE0000, 0xE007F),
+];
+
 const MAX_TITLE: usize = 60;
 const MAX_TEXT: usize = 300;
 const MAX_STEP: usize = 120;
@@ -85,8 +93,8 @@ pub fn refusal(text: &str, max: usize) -> Option<String> {
     if text.starts_with("::") {
         return Some("it starts with '::' (a widget directive)".into());
     }
-    if text.chars().any(|c| c.is_control()) {
-        return Some("it holds a control character or a line break".into());
+    if text.chars().any(|c| REFUSED_RANGES.iter().any(|&(lo, hi)| (lo..=hi).contains(&(c as u32)))) {
+        return Some("it holds a control or invisible character or a line break".into());
     }
     if text.chars().count() > max {
         return Some(format!("it is longer than {max} characters"));
@@ -176,13 +184,22 @@ pub fn parse(text: &str) -> Result<WhatsNew, String> {
     Ok(list)
 }
 
-/// The embedded list, read once.
-pub fn shipped() -> Result<&'static WhatsNew, &'static str> {
-    static READ: OnceLock<Result<WhatsNew, String>> = OnceLock::new();
-    READ.get_or_init(|| parse(LIST)).as_ref().map_err(String::as_str)
+/// What the daemon serves for the embedded text: the list when it is valid, else an empty one and one line in the log. The route never
+/// answers an error for it (a list that is not valid is a defect of the build, which a test of the shipped list catches first).
+fn read(text: &str) -> WhatsNew {
+    parse(text).unwrap_or_else(|why| {
+        tracing::warn!(target: "kagentd::whats_new", "the embedded list of what is new is not valid, serving an empty one: {why}");
+        WhatsNew { installed: String::new(), versions: Vec::new() }
+    })
 }
 
-/// The installed version for `GET /api/state` (`null` when the list is not valid: the page then shows nothing).
+/// The embedded list, read once.
+pub fn shipped() -> &'static WhatsNew {
+    static READ: OnceLock<WhatsNew> = OnceLock::new();
+    READ.get_or_init(|| read(LIST))
+}
+
+/// The installed version for `GET /api/state` (`null` when the list is empty: the page then shows nothing and says no notice).
 pub fn installed() -> Option<&'static str> {
-    shipped().ok().map(|l| l.installed.as_str())
+    Some(shipped().installed.as_str()).filter(|v| !v.is_empty())
 }

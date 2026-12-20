@@ -161,6 +161,13 @@ class Entries(unittest.TestCase):
                 t = self.tree(entries={"a-page": entry})
                 self.refused(t, needle)
 
+    def test_the_generator_walks_the_fixture_of_refused_text_like_the_daemon_and_the_page(self):
+        fixture = json.loads(pathlib.Path(HERE, "fixtures/whats-new-hostile.json").read_text(encoding="utf-8"))
+        for row in fixture["refused"]:
+            self.assertIsNotNone(ent.hostile(row["text"]), f"refused: {row['why']}")
+        for row in fixture["accepted"]:
+            self.assertIsNone(ent.hostile(row["text"]), f"accepted: {row['why']}")
+
     def test_an_id_that_is_not_a_valid_file_name_is_refused(self):
         for bad in ("Bad_Id", "version2" + "x" * 50):
             with self.subTest(bad):

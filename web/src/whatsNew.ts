@@ -28,12 +28,15 @@ export interface WhatsNew {
   versions: WhatsNewVersion[];
 }
 
-/** The structural rule of the daemon (`whats_new::refusal`): no markup, link, widget, remote address or line break. */
+/** Control and invisible characters as code point ranges: the same table as `REFUSED_RANGES` of the daemon and the generator. */
+const REFUSED = /[\u0000-\u001f\u007f-\u009f\u00ad\u0600-\u0605\u061c\u06dd\u070f\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/u;
+
+/** The structural rule of the daemon (`whats_new::refusal`) and the generator: no markup, link, widget, remote address, invisible character or line break. */
 export function isPlain(text: unknown): text is string {
   if (typeof text !== "string" || text.trim() === "") return false;
   if (/[`<\u2014]/.test(text) || text.includes("![") || text.includes("](")) return false;
   if (text.toLowerCase().includes("http") || text.startsWith("::")) return false;
-  return !/\p{Cc}/u.test(text);
+  return !REFUSED.test(text);
 }
 
 const PICTURE = /^[a-z0-9-]{1,64}$/;

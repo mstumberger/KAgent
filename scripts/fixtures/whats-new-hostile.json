@@ -1,0 +1,195 @@
+{
+ "about": "Strings the generator, the daemon and the page must treat alike (whats-new.md section 2). Walked by scripts/test-whats-new-entries.py, whats_new::tests and test-whats-new-web.py.",
+ "refused": [
+  {
+   "text": "",
+   "why": "empty"
+  },
+  {
+   "text": "   ",
+   "why": "blank"
+  },
+  {
+   "text": "a `b` c",
+   "why": "backtick"
+  },
+  {
+   "text": "a <b> c",
+   "why": "tag"
+  },
+  {
+   "text": "an ![x] c",
+   "why": "image"
+  },
+  {
+   "text": "a [x](y) c",
+   "why": "link"
+  },
+  {
+   "text": "a \u2014 b",
+   "why": "em dash"
+  },
+  {
+   "text": "see http://x.example",
+   "why": "http"
+  },
+  {
+   "text": "see HTTPS://x.example",
+   "why": "https upper case"
+  },
+  {
+   "text": "::widget{kind=x}",
+   "why": "widget directive"
+  },
+  {
+   "text": "a\nb",
+   "why": "line break"
+  },
+  {
+   "text": "a\tb",
+   "why": "tab"
+  },
+  {
+   "text": "a\u0000b",
+   "why": "nul"
+  },
+  {
+   "text": "a\u001fb",
+   "why": "last C0"
+  },
+  {
+   "text": "a\u007fb",
+   "why": "del"
+  },
+  {
+   "text": "a\u0080b",
+   "why": "first C1"
+  },
+  {
+   "text": "a\u0085b",
+   "why": "nel"
+  },
+  {
+   "text": "a\u009fb",
+   "why": "last C1"
+  },
+  {
+   "text": "a\u00adb",
+   "why": "soft hyphen"
+  },
+  {
+   "text": "a\u0600b",
+   "why": "arabic number sign"
+  },
+  {
+   "text": "a\u061cb",
+   "why": "arabic letter mark"
+  },
+  {
+   "text": "a\u180eb",
+   "why": "mongolian vowel separator"
+  },
+  {
+   "text": "a\u200bb",
+   "why": "zero width space"
+  },
+  {
+   "text": "a\u200fb",
+   "why": "right to left mark"
+  },
+  {
+   "text": "a\u2028b",
+   "why": "line separator"
+  },
+  {
+   "text": "a\u2029b",
+   "why": "paragraph separator"
+  },
+  {
+   "text": "a\u202eb",
+   "why": "bidi override"
+  },
+  {
+   "text": "a\u2060b",
+   "why": "word joiner"
+  },
+  {
+   "text": "a\u206fb",
+   "why": "last of the 2060 block"
+  },
+  {
+   "text": "a\ufeffb",
+   "why": "byte order mark"
+  },
+  {
+   "text": "a\ufff9b",
+   "why": "interlinear annotation"
+  },
+  {
+   "text": "a\udb40\udc01b",
+   "why": "language tag"
+  },
+  {
+   "text": "a\udb40\udc7fb",
+   "why": "last tag"
+  }
+ ],
+ "accepted": [
+  {
+   "text": "KAgent can talk.",
+   "why": "plain"
+  },
+  {
+   "text": "Zdravo, svet: \u010d\u0161\u017e",
+   "why": "accented letters"
+  },
+  {
+   "text": "a - b",
+   "why": "hyphen"
+  },
+  {
+   "text": "text with ::inside",
+   "why": "colons not at the start"
+  },
+  {
+   "text": " ::after a space",
+   "why": "a directive needs the start"
+  },
+  {
+   "text": "a\u00a0b",
+   "why": "no-break space"
+  },
+  {
+   "text": "a\u00a1b",
+   "why": "after the C1 block"
+  },
+  {
+   "text": "a\u2010b",
+   "why": "hyphen character"
+  },
+  {
+   "text": "a\u2027b",
+   "why": "just before the separators"
+  },
+  {
+   "text": "a\u202fb",
+   "why": "narrow no-break space, after the bidi block"
+  },
+  {
+   "text": "a\u2070b",
+   "why": "after the 2060 block"
+  },
+  {
+   "text": "a\ud83d\ude42b",
+   "why": "an emoji"
+  },
+  {
+   "text": "a\udb40\udd00b",
+   "why": "a variation selector, after the tags"
+  },
+  {
+   "text": "a\ufffcb",
+   "why": "object replacement, after the annotations"
+  }
+ ]
+}

@@ -59,6 +59,14 @@ BRANCH_SKIPPED_PREFIXES = SKIPPED_PREFIXES | {"Gate", "Review", "Hygiene"}
 NOT_A_FEATURE_REST = re.compile(r"^(?:spec(?:s| corrections)?|docs?|tests?|todo|milestone)\b", re.I)
 NOT_TRIED = "not tried for real yet"
 
+# Text refused in the three places (the generator, the daemon's `whats_new::refusal`, the page's `isPlain`); scripts/fixtures/whats-new-hostile.json is
+# walked by a test of each, so the three cannot drift. Control characters (C0, DEL, C1) and format characters (zero width, bidi, soft hyphen,
+# line and paragraph separators) as code point ranges, the same table everywhere.
+REFUSED_RANGES = [
+    (0x00, 0x1F), (0x7F, 0x9F), (0xAD, 0xAD), (0x600, 0x605), (0x61C, 0x61C), (0x6DD, 0x6DD), (0x70F, 0x70F), (0x180E, 0x180E),
+    (0x200B, 0x200F), (0x2028, 0x202E), (0x2060, 0x206F), (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0xE0000, 0xE007F),
+]
+
 HASH = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
 FILE = re.compile(r"\b[\w.-]+\.(?:rs|py|md|json|ts|tsx|js|yaml|yml|toml|sh|css|html|txt|lock|png|pptx|docx|service)\b")
 PATH = re.compile(r"(?:^|[\s(])(?:docs|crates|web|scripts|src|skills|plans|config|app|window|extension)/[\w./-]+|[\w-]+/[\w-]*[._\d][\w./-]*")
@@ -109,8 +117,8 @@ def hostile(text):
         return "it holds a remote address ('http')"
     if text.startswith("::"):
         return "it starts with '::' (a widget directive)"
-    if any(ord(c) < 32 or ord(c) == 127 for c in text):
-        return "it holds a control character or a line break"
+    if any(lo <= ord(c) <= hi for c in text for lo, hi in REFUSED_RANGES):
+        return "it holds a control or invisible character or a line break"
     found = offenders(text)
     if found:
         return f"it holds {found[0]!r} (a file, path, hash, branch or code in a plain sentence)"
