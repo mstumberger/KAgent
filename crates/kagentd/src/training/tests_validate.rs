@@ -185,6 +185,7 @@ fn sample(i: u32, solution: &str, tests: &str, heldout: bool) -> Sample {
         solution: solution.into(),
         explanation: "Because the exercise says so, and the trap is the obvious one.".into(),
         tests: tests.into(),
+        source: String::new(),
     }
 }
 

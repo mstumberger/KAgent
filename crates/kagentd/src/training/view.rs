@@ -64,6 +64,7 @@ impl Training {
         v["files"] = json!(self.files_of(id));
         v["topRejections"] = json!(top(&s.counts.rejections, 10));
         v["topDropped"] = json!(top(&s.counts.dropped, 10));
+        v["sources"] = std::fs::read_to_string(self.store.file(id, "sources.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
         Some(v)
     }
 

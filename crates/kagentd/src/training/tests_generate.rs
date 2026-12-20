@@ -148,7 +148,7 @@ async fn a_provider_that_asks_to_wait_is_waited_for_then_the_request_goes_again(
 
 #[tokio::test]
 async fn the_dollar_cap_pauses_the_run_and_a_paused_run_sends_nothing_more() {
-    let info = teacher::TeacherInfo { local: false, pricing: Pricing { local: false, per_million: Some((1.0, 1.0)) }, ..local_teacher() };
+    let info = teacher::TeacherInfo { local: false, on_this_machine: false, pricing: Pricing { local: false, per_million: Some((1.0, 1.0)) }, ..local_teacher() };
     let r = rig_stopping(|_, req| Ok(answer(variation(req), Some(0.4))), info);
     let mut c = config(50);
     c.budget.max_usd = Some(1.0);
@@ -246,7 +246,7 @@ async fn one_run_at_a_time_and_a_pause_sends_no_new_request_while_one_is_in_flig
 
 #[tokio::test]
 async fn a_hosted_teacher_needs_a_cap_and_a_price_for_dollars_before_the_run_is_made() {
-    let r = rig_with(Scripted::new(|_, _| anyhow::bail!("never called")), teacher::TeacherInfo { local: false, pricing: Pricing { local: false, per_million: None }, ..local_teacher() });
+    let r = rig_with(Scripted::new(|_, _| anyhow::bail!("never called")), teacher::TeacherInfo { local: false, on_this_machine: false, pricing: Pricing { local: false, per_million: None }, ..local_teacher() });
     let mut c = config(10);
     assert!(matches!(r.t.start(c.clone()), Err(crate::local_models::pull::Refusal::Invalid(m)) if m.contains("needs a cap")));
     c.budget.max_usd = Some(2.0);

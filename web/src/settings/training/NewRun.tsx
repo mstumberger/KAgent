@@ -5,6 +5,7 @@ import type { PickerModel } from "../../picker";
 import { Badge, Field, GroupCard, Row } from "../ui";
 import { minutes, trainingApi, type Estimate, type Overview, type RunConfig, type RunView, type TeacherInfo } from "./api";
 import { defaults } from "./presets";
+import Sources, { Confirmations, confirmed, SourcesSummary } from "./Sources";
 import Select from "../Select";
 
 const STEPS = ["Area and sources", "Teacher and budget", "Student and name", "When", "Summary"];
@@ -67,7 +68,8 @@ export default function NewRun({ view, models, preset, onStarted, onCancel }: { 
 
   const nameOk = NAME.test(cfg.name);
   const budgetOk = cfg.budget.samples >= (cfg.tryPipeline ? 20 : 10) && cfg.budget.samples <= (cfg.tryPipeline ? 20 : 20000) && cfg.budget.requestsPerMinute >= 1 && cfg.budget.concurrency >= 1 && cfg.budget.concurrency <= 8;
-  const ready = [true, !!cfg.teacher && !!teacher && budgetOk, !!cfg.student && nameOk, true, !!est && est.problems.length === 0];
+  const unconfirmed = !confirmed(cfg, teacher);
+  const ready = [true, !!cfg.teacher && !!teacher && budgetOk, !!cfg.student && nameOk, true, !!est && est.problems.length === 0 && !unconfirmed];
   const start = () => {
     setBusy(true);
     setError(null);
@@ -104,9 +106,7 @@ export default function NewRun({ view, models, preset, onStarted, onCancel }: { 
           <label className="tr-check">
             <input type="checkbox" checked readOnly aria-label="Shipped taxonomy" /> The shipped taxonomy of Rust: {view.taxonomy?.concepts.length ?? 0} concepts x {view.taxonomy?.taskTypes.length ?? 0} task types x {view.taxonomy?.difficulties.length ?? 0} difficulties x {view.taxonomy?.domains ?? 0} domains, drawn so the data is spread out.
           </label>
-          <label className="tr-check tr-off">
-            <input type="checkbox" disabled aria-label="Your own code" /> Your own code (not in this version)
-          </label>
+          <Sources cfg={cfg} set={set} teacher={teacher} />
           <p className="hint">About 15 % of the concepts are kept back as the held-out set that the training never sees.</p>
         </GroupCard>
       )}
@@ -114,7 +114,7 @@ export default function NewRun({ view, models, preset, onStarted, onCancel }: { 
       {step === 1 && (
         <GroupCard title="Teacher and budget" description="Any model KAgent can call writes the samples. A run can never spend more than its budget.">
           <Row label="Teacher" hint={view.settings.defaultTeacher ? "Your default teacher is chosen first." : "Set a default teacher below the list of runs, or choose one per run."}>
-            <ChooserField ariaLabel="Teacher" models={models} value={cfg.teacher} none={{ label: "(choose a teacher)" }} keptHint={() => "not in the list"} onChange={(teacher) => set({ teacher })} />
+            <ChooserField ariaLabel="Teacher" models={models} value={cfg.teacher} none={{ label: "(choose a teacher)" }} keptHint={() => "not in the list"} onChange={(teacher) => set({ teacher, code: cfg.code.map((f) => ({ ...f, sendToTeacher: null })) })} />
           </Row>
           {teacherError && <p className="ui-inline-bad">{teacherError}</p>}
           {teacher && (
@@ -129,6 +129,7 @@ export default function NewRun({ view, models, preset, onStarted, onCancel }: { 
               {teacher.terms}
             </p>
           )}
+          <Confirmations cfg={cfg} set={set} teacher={teacher} />
           <div className="tr-grid">
             <Field label="Samples" hint="How many to keep (10 to 20000).">
               <input type="number" aria-label="Samples" min={10} max={20000} value={cfg.budget.samples} disabled={cfg.tryPipeline} onChange={(e) => setBudget({ samples: Number(e.target.value) })} />
@@ -195,6 +196,7 @@ export default function NewRun({ view, models, preset, onStarted, onCancel }: { 
             </dd>
             <dt>Student</dt>
             <dd>{picked?.student.name ?? (cfg.student || "none chosen")}</dd>
+            <SourcesSummary cfg={cfg} teacher={teacher} />
             <dt>When</dt>
             <dd>{cfg.when === "now" ? "now" : `the night window, ${view.window.from} to ${view.window.to}`}</dd>
             <dt>Estimate</dt>
@@ -209,6 +211,11 @@ export default function NewRun({ view, models, preset, onStarted, onCancel }: { 
             </dd>
           </dl>
           {est?.terms && <p className="tr-terms">{est.terms}</p>}
+          {unconfirmed && (
+            <p className="ui-inline-bad" data-testid="problem">
+              The teacher is not on this machine: confirm each folder of your code at the teacher step, or choose a teacher on this machine.
+            </p>
+          )}
           {est?.problems.map((p) => (
             <p key={p} className="ui-inline-bad" data-testid="problem">
               {p}

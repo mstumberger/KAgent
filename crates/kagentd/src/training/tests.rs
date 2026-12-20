@@ -67,6 +67,8 @@ pub(crate) struct Scripted {
     pub calls: AtomicU32,
     pub f: ReplyFn,
     pub seen: Mutex<Vec<ModelRequest>>,
+    /// The project each request was made for (`current_project()` inside the call).
+    pub projects: Mutex<Vec<Option<String>>>,
     /// The first request waits for a permit (a test holds a request in flight).
     pub hold: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
 }
@@ -80,6 +82,7 @@ impl ModelClient for Scripted {
             h.acquire().await.unwrap().forget();
         }
         let out = (self.f)(n, &request);
+        self.projects.lock().unwrap().push(kagent_core::model::current_project());
         self.seen.lock().unwrap().push(request);
         out
     }
@@ -87,7 +90,7 @@ impl ModelClient for Scripted {
 
 impl Scripted {
     pub fn new(f: impl Fn(u32, &ModelRequest) -> anyhow::Result<ModelResponse> + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Self { calls: AtomicU32::new(0), f: Box::new(f), seen: Mutex::new(Vec::new()), hold: Mutex::new(None) })
+        Arc::new(Self { calls: AtomicU32::new(0), f: Box::new(f), seen: Mutex::new(Vec::new()), projects: Mutex::new(Vec::new()), hold: Mutex::new(None) })
     }
 
     pub fn count(&self) -> u32 {
@@ -96,7 +99,7 @@ impl Scripted {
 }
 
 pub(crate) fn local_teacher() -> teacher::TeacherInfo {
-    teacher::TeacherInfo { model_ref: "p::local".into(), name: "local".into(), tools: true, local: true, pricing: budget::Pricing { local: true, per_million: None } }
+    teacher::TeacherInfo { model_ref: "p::local".into(), name: "local".into(), tools: true, local: true, on_this_machine: true, pricing: budget::Pricing { local: true, per_million: None } }
 }
 
 pub(crate) fn rig_with(teacher: Arc<Scripted>, info: teacher::TeacherInfo) -> Rig {

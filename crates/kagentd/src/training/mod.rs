@@ -4,7 +4,12 @@
 
 pub mod budget;
 pub mod card;
+mod cells;
+pub mod code_source;
 pub mod control;
+mod dataset_import;
+mod dataset_rows;
+pub mod datasets;
 mod driver;
 pub mod estimate;
 mod eval;
@@ -18,6 +23,7 @@ pub mod scores;
 pub mod rust_check;
 pub mod sandbox;
 pub mod settings;
+pub mod sources_config;
 pub mod store;
 pub mod students;
 pub mod taxonomy;
@@ -70,7 +76,7 @@ pub struct Live {
 pub struct Training {
     pub(crate) store: Store,
     pub(crate) settings: Arc<RwLock<Settings>>,
-    #[allow(dead_code)] // read by the stages of the next commits
+    /// The owner's providers and their project rules (training.md section 18.3: an excerpt goes only where its folder's rule allows).
     pub(crate) providers: Arc<ProviderStore>,
     /// The model calls of the teacher: the daemon's own client (limits, usage and cost count), a scripted one in the tests.
     pub(crate) client: Arc<dyn ModelClient>,
@@ -118,6 +124,13 @@ impl Training {
     pub fn restore(&self) {
         for id in self.store.ids() {
             let Some(mut s) = self.store.state(&id) else { continue };
+            if s.state == RunState::Preparing {
+                s.state = RunState::Failed;
+                s.stage = None;
+                s.error = Some("KAgent was restarted while this run's sources were being prepared: start a new run".into());
+                let _ = self.store.save(&s);
+                continue;
+            }
             if s.state.is_live() || (s.state == RunState::Paused && s.pause.as_ref().is_some_and(Pause::is_automatic)) {
                 s.stage = s.stage.or(Some(types::Stage::Generating));
                 if s.state.is_live() {
@@ -185,7 +198,19 @@ impl Training {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_bounds;
+#[cfg(test)]
+mod tests_code;
+#[cfg(test)]
+mod tests_code_midrun;
+#[cfg(test)]
+mod tests_code_send;
+#[cfg(test)]
+mod tests_datasets;
+#[cfg(test)]
 mod tests_env;
+#[cfg(test)]
+mod tests_import;
 #[cfg(test)]
 mod tests_eval;
 #[cfg(test)]

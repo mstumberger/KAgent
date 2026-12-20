@@ -11,6 +11,7 @@ import Machine from "../training/Machine";
 import NewRun from "../training/NewRun";
 import { pipelineTry } from "../training/presets";
 import RunPage from "../training/RunPage";
+import SourceSettings from "../training/SourceSettings";
 import Runs from "../training/Runs";
 import { trainingApi, type Overview, type RunConfig } from "../training/api";
 import "../training/training.css";
@@ -73,6 +74,7 @@ export default function Training({ title, description }: SectionProps) {
               <ChooserField ariaLabel="Default teacher" models={models} value={view.settings.defaultTeacher} none={{ label: "(none: choose per run)" }} keptHint={() => "not in the list"} onChange={(value) => void save("training", { defaultTeacher: value }).then(read)} />
             </Row>
           </GroupCard>
+          <SourceSettings view={view} onChange={read} />
           <Machine view={view} onChange={read} />
         </>
       )}

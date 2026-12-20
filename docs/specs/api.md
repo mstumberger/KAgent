@@ -1000,7 +1000,7 @@ The owner's routes (the API token); no tool of the agent calls them. Errors as i
 | Route | Body / query | Answer |
 |---|---|---|
 | GET `/api/training` | | `{settings, window: {from, to}, validator: {available, sandbox: {mechanism, scope, tried[], missing}, cargo: {path, clippy} \| null, cargoMissing, requireClippy}, taxonomy, students: [{student, fit, offered, fitNote}], env, card: {loaded[], vramTotalMb, vramFreeMb, now, inWindow}, runs: [RunSummary], going}` |
-| GET `/api/training/teacher` | `?ref=<provider>::<model>` | `{teacher: {modelRef, name, tools, local}, priced, terms}`; `terms` (the one sentence) only for a hosted teacher; 400 for a ref that cannot be used |
+| GET `/api/training/teacher` | `?ref=<provider>::<model>` | `{teacher: {modelRef, name, tools, local, onThisMachine}, priced, terms}` (`onThisMachine`: training.md section 18.3, loopback only); `terms` (the one sentence) only for a hosted teacher; 400 for a ref that cannot be used |
 | POST `/api/training/estimate` | `{config}` | `{estimate: {requests, costUsd \| null, minutes: {generate, validate, train, evaluate, total}, diskGb, notes[]}, problems[], terms}` |
 | POST `/api/training/runs` | `{config}` | 201 `{run}`: makes the folder and starts the run; 409 while another is going |
 | GET `/api/training/runs/:id` | | `{run}`: the summary and `config`, `train {step, total, loss, checkpoint}`, `loss[{step, loss}]`, `eval`, `log[]`, `files[{name, bytes, dir}]`, `topRejections[]`, `topDropped[]` |
@@ -1011,9 +1011,13 @@ The owner's routes (the API token); no tool of the agent calls them. Errors as i
 | POST `/api/training/runs/:id/use` | `{job: "fast" \| "subagent:<profile>"}` | `{job, model, name}`; only for an offered model; `coder:<profile>` is 400 (no model setting) |
 | POST `/api/training/env/setup` | | 202 `{env}`: the click that makes the Python environment; 409 when it is ready or running |
 | DELETE `/api/training/env/setup` | | 202: stops the setup |
+| POST `/api/training/code/preview` | `{folder}` | `{folder, tracked, usable, notRead, files[] (at most 200), leftOut: {name, ignored, link, unreadable, size, binary, secret}}`: the checks and the scan of a folder of the owner's code (`training.md` section 18.3); never file content; 400 with the refusal |
+| GET `/api/training/datasets` | | `{datasets: [Dataset], licences: [{id, name}]}` |
+| POST `/api/training/datasets` | `{path, licence?}` | 201 `{dataset}`: `{id, name, path, files[], rows, sha256, licence, licenceFrom, origin, addedAt}`; 400 with the refusal (section 18.4) |
+| DELETE `/api/training/datasets/:id` | | 204; the registry entry only, the files are never deleted; 404 unknown |
 
-`RunConfig` is `{name, language: "rust", sources: ["taxonomy"], teacher, budget: {samples, maxUsd, maxRequests, requestsPerMinute, concurrency}, student, when: "now" \| "window", seed, tryPipeline}`;
-unknown keys are refused. A run's `state` is `generating`, `validating`, `training`, `evaluating`, `done`, `paused`, `failed` or `cancelled`; `pause` is `{kind, message}`
+`RunConfig` is `{name, language: "rust", sources: ["taxonomy", "code"?, "dataset"?], code: [{folder, sendToTeacher}], codeShare, datasets: [{id, max}], teacher, budget: {samples, maxUsd, maxRequests, requestsPerMinute, concurrency}, student, when: "now" \| "window", seed, tryPipeline}`;
+unknown keys are refused. A run's `state` is `preparing`, `generating`, `validating`, `training`, `evaluating`, `done`, `paused`, `failed` or `cancelled`; `pause` is `{kind, message}`
 with `kind` one of `owner`, `budget-dollars`, `budget-requests`, `restart`, `environment`, `window`, `card`, `sandbox`.
 
 ## 20. The agent routes (v0.0.3, `agent-integration.md` section 3)

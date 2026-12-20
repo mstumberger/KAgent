@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { Badge, Confirm, GroupCard, type BadgeTone } from "../ui";
 import LossCurve from "./LossCurve";
+import { RunSourcesCard } from "./Sources";
 import { stateWord, trainingApi, type RunView } from "./api";
 import Select from "../Select";
 
@@ -17,6 +18,8 @@ function Counts({ r }: { r: RunView }) {
     <>
       <dl className="tr-counts" data-testid="counts">
         <div><dt>Generated</dt><dd>{c.generated} of {r.config.budget.samples}</dd></div>
+        {c.fromCode > 0 && <div><dt>With your code</dt><dd>{c.fromCode}</dd></div>}
+        {c.imported > 0 && <div><dt>From datasets</dt><dd>{c.imported}</dd></div>}
         <div><dt>Accepted</dt><dd>{c.accepted}</dd></div>
         <div><dt>Rejected</dt><dd>{c.rejected}</dd></div>
         <div><dt>Skipped</dt><dd>{c.skipped}</dd></div>
@@ -146,9 +149,9 @@ export default function RunPage({ id, onBack, onChanged }: { id: string; onBack:
       });
   };
   if (!run) return <p className="hint">{error ?? "Reading the run..."}</p>;
-  const live = run.state === "generating" || run.state === "validating" || run.state === "training" || run.state === "evaluating";
+  const live = run.state === "preparing" || run.state === "generating" || run.state === "validating" || run.state === "training" || run.state === "evaluating";
   const auto = run.state === "paused" && (run.pause?.kind === "window" || run.pause?.kind === "card");
-  const canResume = (run.state === "paused" && !auto) || run.state === "failed";
+  const canResume = (run.state === "paused" && !auto) || (run.state === "failed" && run.stage !== null);
   const over = run.state === "done" || run.state === "cancelled" || run.state === "failed";
   return (
     <div className="tr-run" data-testid="run-page" data-state={run.state}>
@@ -170,6 +173,7 @@ export default function RunPage({ id, onBack, onChanged }: { id: string; onBack:
       <GroupCard title="Samples">
         <Counts r={run} />
       </GroupCard>
+      {run.sources && (run.sources.code.length > 0 || run.sources.datasets.length > 0) && <RunSourcesCard s={run.sources} />}
       <GroupCard title="Training" description={run.train.total > 0 ? `Step ${run.train.step} of ${run.train.total}${run.train.loss != null ? `, loss ${run.train.loss.toFixed(3)}` : ""}` : "Not started."}>
         {run.train.total > 0 && <progress aria-label="Training progress" max={run.train.total} value={run.train.step} />}
         <LossCurve points={run.loss} total={run.train.total} />

@@ -151,6 +151,12 @@ pub fn sensitive(path: &Path) -> bool {
     places().iter().any(|p| path.starts_with(p))
 }
 
+/// A folder that is or holds a sensitive place (`/home/o` holds `~/.ssh`), decided by the same list as `sensitive`: every protected place
+/// is a fixed path, so what lies below a folder needs no walk (a link below it is the caller's to refuse).
+pub fn holds_sensitive(path: &Path) -> bool {
+    places().iter().any(|p| p.starts_with(path))
+}
+
 /// A folder that holds a sensitive place (`under: /home/o` holds `~/.ssh`): allowed, the match refuses inside.
 pub(super) fn is_root_folder(path: &Path) -> bool {
     path == Path::new("/")
