@@ -21,6 +21,32 @@ pub struct BodyParams<'a> {
     pub config: &'a ModelConfig,
 }
 
+/// Appends a user message, merged into the previous message when that one is a user message too.
+/// Daemon notes are user messages, so a prompt followed by notes would otherwise send several user
+/// messages in a row, and strict chat templates (Mistral, Devstral) refuse a request whose user and
+/// assistant roles do not alternate. Text joins with a blank line; when either side has parts
+/// (images), both become one list of parts. Appending keeps the earlier text as a stable prefix.
+fn push_user(msgs: &mut Vec<Value>, content: Value) {
+    let Some(last) = msgs.last_mut().filter(|m| m["role"] == "user") else {
+        msgs.push(json!({"role": "user", "content": content}));
+        return;
+    };
+    let as_parts = |c: &Value| -> Vec<Value> {
+        match c {
+            Value::Array(parts) => parts.clone(),
+            Value::String(t) if t.is_empty() => Vec::new(),
+            other => vec![json!({"type": "text", "text": other.as_str().unwrap_or_default()})],
+        }
+    };
+    let merged = match (&last["content"], &content) {
+        (Value::String(a), Value::String(b)) if a.is_empty() => json!(b),
+        (Value::String(a), Value::String(b)) if b.is_empty() => json!(a),
+        (Value::String(a), Value::String(b)) => json!(format!("{a}\n\n{b}")),
+        (a, b) => json!([as_parts(a), as_parts(b)].concat()),
+    };
+    last["content"] = merged;
+}
+
 pub fn build_body(p: &BodyParams) -> Value {
     let mut msgs = Vec::new();
     if !p.system.is_empty() {
@@ -31,7 +57,7 @@ pub fn build_body(p: &BodyParams) -> Value {
             Role::User => {
                 let images = super::image_payloads(m);
                 if images.is_empty() {
-                    msgs.push(json!({"role": "user", "content": m.content}));
+                    push_user(&mut msgs, json!(m.content));
                 } else {
                     // Parts: the text (when there is some), then each image as a data URL.
                     let mut parts: Vec<Value> = Vec::new();
@@ -39,7 +65,7 @@ pub fn build_body(p: &BodyParams) -> Value {
                         parts.push(json!({"type": "text", "text": m.content}));
                     }
                     parts.extend(images.into_iter().map(|(mime, data)| json!({"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{data}")}})));
-                    msgs.push(json!({"role": "user", "content": parts}));
+                    push_user(&mut msgs, json!(parts));
                 }
             }
             Role::Assistant => {
@@ -345,15 +371,47 @@ mod tests {
                 {"role": "system", "content": "be brief"},
                 {"role": "user", "content": [
                     {"type": "text", "text": "what does it say"},
-                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AQIDBA=="}}
-                ]},
-                {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AQIDBA=="}}]},
-                {"role": "user", "content": "plain"}
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AQIDBA=="}},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AQIDBA=="}},
+                    {"type": "text", "text": "plain"}
+                ]}
             ])
         );
         // An image without pixels (older than the last 6 messages) is not sent.
         let mut old = super::super::message_with_image("old");
         old.images[0].data = None;
         assert_eq!(build_body(&params(&f, &[old]))["messages"][1], json!({"role": "user", "content": "old"}));
+    }
+
+    #[test]
+    fn a_prompt_and_daemon_notes_go_out_as_one_user_message() {
+        // The 2026-12-20 Devstral 500: the prompt and two daemon notes were three user messages in a row.
+        let f = fx();
+        let note = |t: &str| Message::user(format!("[note from the daemon, not from the owner; it is not an approval]\n- Local time now: {t} (UTC+01:00).")).with_via(kagent_core::protocol::Via::Note);
+        let messages = vec![Message::user("review project"), note("17:05"), note("17:07")];
+        let body = build_body(&params(&f, &messages));
+        let msgs = body["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), 2, "system + one user message: {msgs:?}");
+        let text = msgs[1]["content"].as_str().unwrap();
+        assert!(text.starts_with("review project\n\n[note from the daemon"), "{text}");
+        assert!(text.ends_with("17:07 (UTC+01:00)."), "{text}");
+    }
+
+    #[test]
+    fn roles_alternate_after_tool_turns_and_notes() {
+        let f = fx();
+        let call = ToolCall { id: "c1".into(), name: "sys".into(), input: json!({}) };
+        let messages = vec![
+            Message::user("hi"),
+            Message::assistant("", vec![call.clone()]),
+            Message::tool_result(&call, "ok", false),
+            Message::assistant("done", vec![]),
+            Message::user("next"),
+            Message::user("[note from the daemon] time").with_via(kagent_core::protocol::Via::Note),
+        ];
+        let body = build_body(&params(&f, &messages));
+        let roles: Vec<&str> = body["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["system", "user", "assistant", "tool", "assistant", "user"]);
+        assert_eq!(body["messages"][5]["content"], "next\n\n[note from the daemon] time");
     }
 }
