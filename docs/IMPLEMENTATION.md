@@ -4650,6 +4650,17 @@ Spec: `specs/voice-audio.md`. Security and privacy work: the daemon opens the ow
   script the model writes are NOT caught, and the spec says so); the GNOME binding is read from the shared file, not from `gsettings`; the KDE
   binding only from `~/.config/kglobalshortcutsrc` (nothing more is refused when it has none); `testkit` is the gate of the test hook (the
   crate's own dev-dependency turns it on for its integration tests); the listen-on-start stamp lives in `$XDG_RUNTIME_DIR` (no directory, no start).
+- **Security review 3 (1 MUST, 7 SHOULD, 10 nits), the last round, three commits** (`plans/review-voice-in-daemon-3.md`; spec first): loading an audio
+  module (`pactl`/`pacmd load-module`, `pw-cli`, `pw-loopback`, `pw-link`), a capture address given to any player (`pulse://`, `alsa://`, `av://pulse`...) and
+  ffmpeg's `jack|oss|sndio|openal` ask too, and the spec says plainly that the shell is NOT a sandbox against recording (the list is closed);
+  more wrappers are unwrapped (`pw-jack padsp pasuspender flatpak-spawn runuser unshare dbus-run-session systemd-inhibit`); the daemon runs the
+  trusted ENTRY (`/usr/bin/pw-record`), not `pw-cat`; one notice with a finite expiry, shown again after 30 s, none after the session; the
+  listen-on-start stamp is in KAgent's protected data area keyed by session id and start; the lock read tries the environment's session, falls back
+  to the Display session and asks `loginctl` once per question; `kglobalshortcutsrc` is read capped and lossy and a default KDE row is always refused.
+  Nits: done N1 (sox, clusters, gst tokens, the made-up program), N3 (exact attribute line), N4 (spec sentence; the copy case stays, debug only), N5
+  (the overlay says what to set), N6 (lock tests in `tests_lock.rs`, the Stop test waits for the module load), N8 (NixOS-like layout in the spec),
+  N9 (the key has the id); left with a reason: N2 (the D-Bus substrings also ask for harmless reads: acceptable), N7 (debug builds only), N10 (the
+  asset is read at build time inside the workspace; a packaged crate is not a goal).
 - **Not caught after review 2**: a copied or renamed recorder or launcher, a program or script the model writes, a D-Bus client library, a
   glob or variable that builds a name; the hotkey as separate calls (`xdotool key` presses and releases).
 - **Review decisions**: S7 leaves a child of ANY live `kagentd` alone (the review said "of this instance": ending another instance's audio is the

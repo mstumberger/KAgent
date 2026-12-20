@@ -250,4 +250,7 @@ Written with the plan; nothing below was run on real hardware:
 - [ ] After review 2: on KDE bind a key to "KAgent Talk", then ask KAgent to press it with the `input` tool: it is refused; `pw-record x.wav` from the shell asks (in Full mode too).
 - [ ] After review 2: restart the daemon twice within five minutes of a login with Listen on start and daemon audio: the microphone opens once (the stamp).
 - [ ] After review 2: with the window hidden, close the notification (or let it go): it comes back after 30 s; press Stop on it: the session ends.
+- [ ] After review 3: start a daemon session in a RELEASE build with the real `pw-record`/`pw-play` (links to `pw-cat`): the entry runs under its own name.
+- [ ] After review 3: with the window hidden, one notice appears and goes by itself in 10 s; it is shown again after 30 s; Stop on it ends the session.
+- [ ] After review 3: on KDE, bind your key to Talk and check the `input` tool refuses it (the file is read each call); a GNOME key changed by hand is not read.
 - [ ] Then, and only then, the default may change to `daemon`.

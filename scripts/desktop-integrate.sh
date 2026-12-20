@@ -129,4 +129,5 @@ X-Plasma-DBusRunner-Path=/runner
 DESK
 kquitapp6 krunner 2>/dev/null || true
 echo "KDE: added the KRunner plugin (Alt+Space: ka <question>)."
-echo "Bind a key to 'KAgent Talk' in System Settings -> Shortcuts for push-to-talk."
+kde_key=$(awk '$1 == "kde" { print $2 }' "$repo/assets/integration-hotkeys.txt")
+echo "Bind a key to 'KAgent Talk' in System Settings -> Shortcuts for push-to-talk (${kde_key:-Meta+Alt+Space} is the one KAgent's input tool never presses for a model)."

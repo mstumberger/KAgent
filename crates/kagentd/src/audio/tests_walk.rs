@@ -43,7 +43,8 @@ fn without_test_modules(text: &str) -> (String, usize) {
         // The attribute stands on the line before; a visibility (`pub(crate) mod tests`) may stand between.
         let before = rest[..i].trim_end();
         let before = before.strip_suffix("pub(crate)").or_else(|| before.strip_suffix("pub")).unwrap_or(before).trim_end();
-        let carries = before.ends_with("#[cfg(test)]");
+        // The attribute is the whole last line: a comment that holds it does not count.
+        let carries = before.lines().next_back().is_some_and(|l| l.trim() == "#[cfg(test)]");
         if !carries {
             bare += 1;
             out.push_str(&rest[..i + MT.len()]);
@@ -133,6 +134,8 @@ fn the_walk_catches_an_alias_a_helper_and_a_use_after_a_cfg_test_line() {
     assert_eq!(without_test_modules(&in_tests_mod).1, 0, "a real tests module is not");
     let in_string = format!("let s = \"fn x() {{}}\\n{MT}\\n}}\";\n");
     assert_eq!(without_test_modules(&in_string).1, 0, "the words inside a string are no module");
+    let commented = format!("// #[cfg(test)]\n{MT}\n    fn t() {{ let _ = {t}::new(); }}\n}}\n");
+    assert_eq!((count(&commented, t), without_test_modules(&commented).1), (1, 1), "a comment is no attribute");
     let visible = format!("#[cfg(test)]\npub(crate) {MT}\n    fn t() {{ let _ = {t}::new(); }}\n}}\n");
     assert_eq!((count(&visible, t), without_test_modules(&visible).1), (0, 0), "a visibility does not hide the attribute");
     assert_eq!(count(&format!("// the {t} word in a comment\n"), t), 1, "comments count too");

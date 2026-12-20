@@ -23,6 +23,8 @@ mod tests;
 #[cfg(test)]
 mod tests_bridge;
 #[cfg(test)]
+mod tests_lock;
+#[cfg(test)]
 mod tests_session;
 #[cfg(test)]
 mod tests_walk;

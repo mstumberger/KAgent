@@ -171,12 +171,6 @@ pub fn kde_bindings(rc: &str) -> Vec<String> {
     out
 }
 
-/// `~/.config/kglobalshortcutsrc`, read read-only; nothing when it cannot be read (the spec says so).
-fn kde_rc() -> String {
-    let base = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
-    base.and_then(|b| std::fs::read_to_string(b.join("kglobalshortcutsrc")).ok()).unwrap_or_default()
-}
-
 /// A keysym written in hex (`0xffeb`, `0x20`) or as `U0020`: the name the comparison knows, else the word as it stands.
 fn keysym(w: &str) -> String {
     let code = w.strip_prefix("0x").or_else(|| w.strip_prefix('u').filter(|h| h.len() >= 4)).and_then(|h| u32::from_str_radix(h, 16).ok());
@@ -223,7 +217,7 @@ pub fn key_refusal_with(keys: &str, kde_rc: &str) -> Option<String> {
 /// The refusal when the `keys` text of the `input` tool is a hotkey of Talk: the default, `voice.hotkey`, the integration's, the one KDE
 /// binds to Talk. Any chord of it (words separated by spaces), or all its pieces together (`super space`).
 pub fn key_refusal(keys: &str) -> Option<String> {
-    key_refusal_with(keys, &kde_rc())
+    key_refusal_with(keys, &crate::platform::shortcuts::kde_global_shortcuts())
 }
 
 #[cfg(test)]
@@ -362,7 +356,7 @@ mod tests {
 
     #[test]
     fn the_hotkeys_of_the_integration_and_of_kde_are_refused() {
-        assert_eq!(integration_hotkeys(), vec!["Super+Alt+space".to_string()], "the file both readers share");
+        assert_eq!(integration_hotkeys(), vec!["Super+Alt+space".to_string(), "Meta+Alt+Space".to_string()], "the file both readers share");
         for k in ["super+alt+space", "Super_L+Alt_L+space", "alt+super+SPACE"] {
             assert!(key_refusal_with(k, "").is_some(), "{k}");
         }
@@ -376,6 +370,9 @@ mod tests {
         }
         assert!(key_refusal_with("ctrl+q", rc).is_none(), "another action's key is not refused");
         assert!(key_refusal_with("meta+alt+t", "").is_none(), "no file: nothing more is refused");
+        // The default rows of the shared file are refused whatever the KDE file says (unreadable, empty, over the cap).
+        assert!(integration_hotkeys().contains(&"Meta+Alt+Space".to_string()), "{:?}", integration_hotkeys());
+        assert!(key_refusal_with("meta+alt+space", "").is_some() && key_refusal_with("super+alt+space", "").is_some());
     }
 
     #[test]

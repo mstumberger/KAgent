@@ -16,8 +16,20 @@ pub async fn audio_locked() -> Option<bool> {
         return Some(Path::new(&file).exists());
     }
     let program = loginctl()?;
-    read(&program, std::env::var("XDG_SESSION_ID").ok().as_deref()).await
+    // The callers of one tick share one read.
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, Option<bool>)>> = std::sync::Mutex::new(None);
+    if let Some((at, state)) = *LAST.lock().unwrap() {
+        if at.elapsed() < CACHE {
+            return state;
+        }
+    }
+    let state = read(&program, std::env::var("XDG_SESSION_ID").ok().as_deref()).await;
+    *LAST.lock().unwrap() = Some((std::time::Instant::now(), state));
+    state
 }
+
+/// How long one read serves every caller.
+const CACHE: Duration = Duration::from_secs(1);
 
 /// `loginctl`: in a debug build only the one in the seam folder of the audio programs (never the real one), else the one in the system's
 /// folders (`platform::trusted`, never `PATH`). Every caller of `loginctl` of the daemon uses this.
@@ -45,27 +57,43 @@ async fn ask(program: &Path, args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Ask `program` (a `loginctl`): the session in `session_env` if it is a plain id, else the user's `Display` session; the session must be
-/// this user's and graphical (`x11`, `wayland`, `mir`): any other, or no answer, is `None`. At most `WITHIN`.
+/// The properties `show-session` printed as `key=value` lines.
+fn props(text: &str) -> std::collections::HashMap<&str, &str> {
+    text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim(), v.trim())).collect()
+}
+
+/// The lock state of session `id` when it is this user's graphical session (`User` is `uid`, `Type` is `x11`, `wayland` or `mir`): one
+/// `loginctl` process with the three properties together. `None` when it is another's, not graphical, gone, or odd.
+async fn state(program: &Path, id: &str, uid: &str) -> Option<bool> {
+    let text = ask(program, &["show-session", id, "-p", "User", "-p", "Type", "-p", "LockedHint"]).await?;
+    let p = props(&text);
+    if p.get("User") != Some(&uid) || !matches!(p.get("Type").copied(), Some("x11" | "wayland" | "mir")) {
+        return None;
+    }
+    match p.get("LockedHint").copied() {
+        Some("yes") => Some(true),
+        Some("no") => Some(false),
+        _ => None,
+    }
+}
+
+/// Ask `program` (a `loginctl`): the session of `session_env` if it is a plain id and the owner's graphical session; else (a tty or ssh
+/// session, a stale or gone one) the user's `Display` session. Anything else, or no answer within `WITHIN`, is `None`.
 pub async fn read(program: &Path, session_env: Option<&str>) -> Option<bool> {
     tokio::time::timeout(WITHIN, async {
         let uid = std::fs::metadata("/proc/self").ok().map(|m| std::os::unix::fs::MetadataExt::uid(&m))?.to_string();
-        let id = match session_env.and_then(crate::listen_start::login::session_id) {
-            Some(id) => id,
-            None => crate::listen_start::login::session_id(&ask(program, &["show-user", &uid, "-p", "Display", "--value"]).await?)?,
-        };
-        let prop = |p: &'static str| {
-            let id = id.clone();
-            async move { ask(program, &["show-session", &id, "-p", p, "--value"]).await }
-        };
-        if prop("User").await?.trim() != uid || !matches!(prop("Type").await?.trim(), "x11" | "wayland" | "mir") {
+        let env = session_env.and_then(crate::listen_start::login::session_id);
+        if let Some(locked) = match &env {
+            Some(id) => state(program, id, &uid).await,
+            None => None,
+        } {
+            return Some(locked);
+        }
+        let display = crate::listen_start::login::session_id(&ask(program, &["show-user", &uid, "-p", "Display", "--value"]).await?)?;
+        if env.as_deref() == Some(display.as_str()) {
             return None;
         }
-        match prop("LockedHint").await?.trim() {
-            "yes" => Some(true),
-            "no" => Some(false),
-            _ => None,
-        }
+        state(program, &display, &uid).await
     })
     .await
     .ok()

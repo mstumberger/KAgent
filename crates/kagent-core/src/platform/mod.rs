@@ -13,6 +13,7 @@ pub mod own_window;
 pub mod packages;
 pub mod power;
 pub mod procmem;
+pub mod shortcuts;
 pub mod terminal;
 pub mod trusted;
 pub mod upgrade;

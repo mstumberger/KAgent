@@ -2,3 +2,4 @@
 # from it, and the daemon includes it at build time so the `input` tool refuses the same keys (docs/specs/voice-audio.md rule 12).
 # Format: <desktop> <binding in that desktop's own spelling>
 gnome <Super><Alt>space
+kde Meta+Alt+Space

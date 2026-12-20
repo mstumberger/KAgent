@@ -127,7 +127,7 @@ mod tests {
             std::fs::canonicalize(p).map_err(|e| e.to_string())
         });
         assert_eq!(found, Found::Trusted(entry.clone()), "the entry, not {}", d.path().join("real").display());
-        assert_eq!(seen.lock().unwrap().as_slice(), [entry.clone()], "the check was given the entry (it resolves the target itself)");
+        assert_eq!(seen.lock().unwrap().as_slice(), std::slice::from_ref(&entry), "the check was given the entry (it resolves the target itself)");
         // And the program that is run under that name prints that name.
         let out = std::process::Command::new(&entry).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "pw-record");

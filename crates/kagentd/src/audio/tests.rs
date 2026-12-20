@@ -391,65 +391,6 @@ async fn the_sweep_at_start_unloads_what_a_crash_left_and_only_that() {
     assert_eq!(calls(d.path()), ["list short modules", "unload-module 19"]);
 }
 
-/// A fake `loginctl`: `show_session` is what the question of the lock does; the session is this user's and x11 unless a test says otherwise.
-fn fake_loginctl(d: &Path, show_session: &str) {
-    fake_loginctl_of(d, show_session, "$(id -u)", "x11");
-}
-
-fn fake_loginctl_of(d: &Path, show_session: &str, user: &str, kind: &str) {
-    write_program(d.join("loginctl"), format!("#!/bin/sh\ncase \"$1\" in\n  show-user) echo c7 ;;\n  show-session) case \"$4\" in\n    User) echo {user} ;;\n    Type) echo {kind} ;;\n    LockedHint) {show_session} ;;\n  esac ;;\nesac\n"));
-}
-
-#[tokio::test]
-async fn the_lock_state_is_read_from_loginctl_and_fails_closed() {
-    use super::lock::read;
-    let d = tempfile::tempdir().unwrap();
-    let p = d.path().join("loginctl");
-    for (body, want) in [("echo yes", Some(true)), ("echo no", Some(false)), ("exit 1", None), ("echo", None), ("echo maybe", None)] {
-        fake_loginctl(d.path(), body);
-        assert_eq!(read(&p, Some("c3")).await, want, "{body}");
-        assert_eq!(read(&p, None).await, want, "{body}: with no session in the environment the user's Display session is asked");
-    }
-    assert_eq!(read(&d.path().join("missing"), Some("c3")).await, None, "no loginctl");
-    fake_loginctl(d.path(), "echo no");
-    assert_eq!(read(&p, Some("bad id; rm")).await, Some(false), "a bad id in the environment is not used: the Display session is");
-}
-
-/// S7 of the second review: the session must be this user's and graphical; a tty or ssh session (its `LockedHint` is always "no") and
-/// another user's are unknown, which counts as locked.
-#[tokio::test]
-async fn a_session_that_is_not_the_owners_or_not_graphical_is_an_unknown_lock() {
-    use super::lock::read;
-    let d = tempfile::tempdir().unwrap();
-    let p = d.path().join("loginctl");
-    for kind in ["tty", "unspecified", "web"] {
-        fake_loginctl_of(d.path(), "echo no", "$(id -u)", kind);
-        assert_eq!(read(&p, Some("c3")).await, None, "{kind}");
-    }
-    fake_loginctl_of(d.path(), "echo no", "0", "x11");
-    assert_eq!(read(&p, Some("c3")).await, None, "another user's session");
-    for kind in ["x11", "wayland", "mir"] {
-        fake_loginctl_of(d.path(), "echo no", "$(id -u)", kind);
-        assert_eq!(read(&p, Some("c3")).await, Some(false), "{kind}");
-    }
-}
-
-#[tokio::test]
-async fn a_loginctl_that_hangs_is_none_within_two_seconds_and_is_killed() {
-    use super::lock::read;
-    let d = tempfile::tempdir().unwrap();
-    fake_loginctl(d.path(), "echo $$ > \"$(dirname \"$0\")/pid\"; exec sleep 60");
-    let t = std::time::Instant::now();
-    assert_eq!(read(&d.path().join("loginctl"), Some("c3")).await, None);
-    assert!(t.elapsed() < Duration::from_secs(4));
-    let pid = read_pid(d.path());
-    assert!(gone(pid), "the hanging loginctl was killed");
-}
-
-fn read_pid(d: &Path) -> u32 {
-    read(d.join("pid")).trim().parse().unwrap()
-}
-
 /// A `pactl unload-module` that hangs does not hold a worker and is killed after 2 s: the drop returns at once.
 #[tokio::test]
 async fn a_hanging_unload_on_drop_blocks_nothing_and_is_killed() {

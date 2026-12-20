@@ -122,8 +122,15 @@ async fn a_stop_during_the_start_means_no_recorder_is_ever_spawned() {
     let d = start_rig();
     let ctl = Control::default();
     let cancel = ctl.cancel.clone();
+    let log = d.path().join("pactl.log");
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // The Stop comes once `load-module` has begun (it takes a second), however slow the runner is.
+        for _ in 0..500 {
+            if log.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         cancel.cancel();
     });
     let r = open_audio(&ctl, programs(d.path()), &true, "", "", &unlocked()).await;
