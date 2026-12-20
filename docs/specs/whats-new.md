@@ -35,6 +35,7 @@ branch sees many subjects where master later sees one, and the same refs would g
   fails `offenders()`. A picture is only a name `^[a-z0-9-]{1,64}$` that starts with the feature's id; the file is
   `web/public/whats-new/<name>.png` and must exist, and a picture no entry names is an error. The generator refuses all of this, the daemon
   refuses the structural part again when it reads the embedded list (section 7), and the page checks it a third time (section 7.3).
+- `docs/whats-new/<version>/no-entry/<name>.txt`: one plain sentence saying why a branch adds nothing a user sees (section 8.1); not part of the list.
 - `scripts/whats-new.py --draft --base <ref>` is the old history reading, kept as a helper: it prints proposed lines from the commit subjects
   and the "Built:" lines of `docs/TODO.md` (and `docs/whats-new-corrections.json` still shapes them) and WRITES NOTHING. The owner or an agent
   turns what is useful into an entry.
@@ -128,25 +129,45 @@ the registry ids equal the daemon's list, dark and light at 1200x820 and 700x500
 ## 8. The gate keeps the list current
 
 A new step `whats-new` of `scripts/gate.sh` (after `silenced`; `factory.md` section 11.2) runs `python3 scripts/whats-new.py --check --base
-$BASE` and `python3 scripts/test-whats-new.py`. `--check` does three things:
+$BASE` and `python3 scripts/test-whats-new.py`, `test-whats-new-entries.py` and `test-whats-new-shipped.py` (each under 400 lines). `--check` does three things:
 
 1. It builds the three files in memory from the entries and compares them with the committed ones; a difference fails with "run python3
    scripts/whats-new.py and commit".
 2. It validates every entry (section 2), the pictures (every one named exists, none is unnamed) and the budget (at most 30 pictures, each at
    most 110 KB, the folder at most 2.0 MB).
-3. The branch rule: when `git log BASE..HEAD` holds a subject that is a feature (its prefix is not in `SKIPPED_PREFIXES` and its rest is not
-   a fix or a test, `INTERNAL`), `git diff --name-only BASE` plus the untracked files must touch `docs/whats-new/`; otherwise it fails and names
-   the subject. A branch of fixes, tests and documents alone passes.
+3. The branch rule (below).
 
-Squash-safe: on master after a merge `BASE` is `HEAD`, so rule 3 has no commit to look at, and entries are files, which a squash does not
-change.
+### 8.1 The branch rule
+
+`--check --base REF` first finds the fork point, `git merge-base REF HEAD`: the rule looks at that commit and never at the moving tip of REF
+(a tip that gained an entry or a regenerated list after the branch left it cannot satisfy the rule). When no fork point is found (a shallow
+clone, a ref that is not an ancestor, a ref that does not exist) the check FAILS with "no common ancestor ... pass --base with a commit this
+branch grew from". It never passes for lack of a base.
+
+- A commit subject is a feature unless this repository's own forms say it is not: a prefix in `SKIPPED_PREFIXES` (Docs, Spec, Specs, Tests, Web
+  tests, TODO, Milestone, Merge fixes, Chooser test, Build, Licence, Core, S40) or Gate, Review or Hygiene; a rest that starts with spec
+  (also "spec for ...", "spec corrections ..."), docs, tests, TODO or milestone, alone or joined ("tests and docs after the second
+  review", "TODO and milestone", "docs and TODO", "tests, docs and TODO for K5"); a `Revert "..."` subject; a subject with no prefix.
+- A fix is NOT recognised from its words: this repository writes fixes in no one form ("Media jobs: a job's lock lives as long as anyone
+  holds it"). A branch of fixes says so with ONE explicit opt-out: the file `docs/whats-new/<version>/no-entry/<name>.txt` holding one plain
+  sentence (one line, at most 200 characters, checked like every other text, section 2) that says why the branch adds nothing a user sees. The
+  generator ignores that folder for the list. The gate line then says "no entry: <the sentence>", so the sentence is in the evidence of the pull
+  request.
+- A branch with a feature subject passes only when it ADDS or CHANGES an entry file `docs/whats-new/<version>/<id>.json` or adds a no-entry
+  file in the range fork point to HEAD plus the working tree (untracked files count, so a run before the commit passes; a gate run on a dirty
+  tree can pass while the commit lacks the file: commit it). A regenerated `list.json` or `WHATS-NEW.md`, or a change of `version.json`, never counts.
+- A stacked branch: the gate passes its own `--base` through to the check. For a branch above another feature branch the orchestrator gives the
+  tip of the branch below (`scripts/gate.sh --base <tip of the lower branch>`), so the lower branch's entry does not count for the upper one;
+  with the default base (master's fork point) a stack counts every entry of the range. The command of `AGENTS.md` is the gate.
+
+Squash-safe: on master after a merge the fork point is `HEAD` when master is the base, so rule 3 has no commit to look at, and entries are
+files, which a squash does not change.
 
 Branches that were opened before this one: the rule applies only to a tree that holds `docs/whats-new/`, which is every branch from this one
 upward. A feature branch stacked above this one carries its own entry file (a new `docs/whats-new/<version>/<id>.json`, its pictures and the
-three generated files made by running the generator). A tree without the folder (a branch below this one) is never half checked: the
-generator's `--check` says "no docs/whats-new in this tree: nothing to check" and passes, and the gate's step says the same on its line; a
-tree with the folder but without the script, or the reverse, fails with that reason. A conflict in a generated file between two branches is
-fixed by running the generator again, never by hand.
+three generated files made by running the generator). A tree without the folder is never half checked: `--check` says "no docs/whats-new in
+this tree: nothing to check" and passes, and so does the gate's step; a tree with the folder but without one of the scripts fails with that
+reason. A conflict in a generated file between two branches is fixed by running the generator again, never by hand.
 
 ## 9. The showcase (a later part)
 

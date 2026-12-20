@@ -115,7 +115,7 @@ step_silenced() {
 step_whats_new() {
   if [ ! -d docs/whats-new ]; then echo "no docs/whats-new in this tree: nothing to check"; COUNTS="no docs/whats-new in this tree"; return 0; fi
   local f
-  for f in scripts/whats-new.py scripts/whats_new_entries.py scripts/test-whats-new.py; do
+  for f in scripts/whats-new.py scripts/whats_new_entries.py scripts/test-whats-new.py scripts/test-whats-new-entries.py scripts/test-whats-new-shipped.py; do
     [ -f "$f" ] || { echo "docs/whats-new is in this tree but $f is not: the check cannot run half"; return 1; }
   done
   need_base || return 1
@@ -123,8 +123,13 @@ step_whats_new() {
   out=$(python3 scripts/whats-new.py --check --base "$BASE" 2>&1) || rc=1
   echo "$out"
   [ $rc = 0 ] || return 1
-  python3 scripts/test-whats-new.py >"$WORK/whats-new-tests.out" 2>&1 || { cat "$WORK/whats-new-tests.out"; return 1; }
-  COUNTS="$(sed 's/^whats-new: //' <<<"$out"), $(grep -Eo '^Ran [0-9]+ tests' "$WORK/whats-new-tests.out" | head -n 1)"
+  local t n=0
+  : >"$WORK/whats-new-tests.out"
+  for t in test-whats-new.py test-whats-new-entries.py test-whats-new-shipped.py; do
+    python3 "scripts/$t" >>"$WORK/whats-new-tests.out" 2>&1 || { cat "$WORK/whats-new-tests.out"; return 1; }
+  done
+  n=$(grep -Eo '^Ran [0-9]+ tests' "$WORK/whats-new-tests.out" | awk '{s+=$2} END{print s}')
+  COUNTS="$(sed 's/^whats-new: //' <<<"$out"), $n script tests"
 }
 step_format() { echo "left out: ${WHAT[format]}"; return 3; }
 step_clippy() {

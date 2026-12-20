@@ -53,6 +53,10 @@ SKIPPED_PREFIXES = {
     "Docs", "Spec", "Specs", "Tests", "Web tests", "TODO", "Milestone", "Merge fixes", "Chooser test", "Build", "Licence",
     "Core", "S40",
 }
+# The branch rule (docs/specs/whats-new.md section 8) knows this repository's own subjects: a prefix that is never a feature for the owner, and a
+# rest that is about the documents or the tests alone ("spec", "TODO and milestone", "tests and docs after the second review").
+BRANCH_SKIPPED_PREFIXES = SKIPPED_PREFIXES | {"Gate", "Review", "Hygiene"}
+NOT_A_FEATURE_REST = re.compile(r"^(?:spec(?:s| corrections)?|docs?|tests?|todo|milestone)\b", re.I)
 NOT_TRIED = "not tried for real yet"
 
 HASH = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
@@ -68,8 +72,10 @@ MD_PATH = "docs/WHATS-NEW.md"
 SKILL_PATH = "skills/whats-new/SKILL.md"
 PICTURES = "web/public/whats-new"
 ENTRY_DIR = "docs/whats-new"
-MAX_TITLE, MAX_TEXT, MAX_STEP, MAX_LINE = 60, 300, 120, 400
+MAX_TITLE, MAX_TEXT, MAX_STEP, MAX_LINE, MAX_NO_ENTRY = 60, 300, 120, 400, 200
+NO_ENTRY = "no-entry"
 MAX_PICTURES, MAX_PICTURE_BYTES, MAX_FOLDER_BYTES = 30, 110 * 1024, 2_000_000
+FEATURE_KEYS = ("id", "area", "title", "text", "steps", "pictures", "notTried")
 ID = re.compile(r"^[a-z0-9-]{1,48}$")
 PICTURE = re.compile(r"^[a-z0-9-]{1,64}$")
 VERSION = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
@@ -169,6 +175,24 @@ def _feature(where, fid, data):
             raise Failure(f"{where}: picture {p!r} is not a name of a-z, 0-9 and '-' that starts with the id '{fid}'")
 
 
+def no_entry(folder, where):
+    """{name: sentence} of the files `no-entry/<name>.txt` of a version folder: why a branch adds nothing a user sees. The list ignores them."""
+    out = {}
+    base = os.path.join(folder, NO_ENTRY)
+    if not os.path.isdir(base):
+        return out
+    for f in sorted(os.listdir(base)):
+        full = f"{where}/{NO_ENTRY}/{f}"
+        if not re.fullmatch(r"[a-z0-9-]{1,64}\.txt", f):
+            raise Failure(f"{full}: a name of a-z, 0-9 and '-' with .txt")
+        text = open(os.path.join(base, f), encoding="utf-8").read()
+        if text.endswith("\n"):
+            text = text[:-1]
+        _strings(full, text, MAX_NO_ENTRY)
+        out[f[:-4]] = text
+    return out
+
+
 def load(root):
     """[{version, summaries, features, lines}] newest first; raises Failure with the file and the reason."""
     base = os.path.join(root, ENTRY_DIR)
@@ -198,15 +222,16 @@ def load(root):
         for i, line in enumerate(meta["lines"]):
             _line(f"{where} line {i + 1}", line)
         features = []
+        no_entry(folder, where=f"{ENTRY_DIR}/{name}")
         for f in sorted(os.listdir(folder)):
-            if f == "version.json":
+            if f == "version.json" or f == NO_ENTRY:
                 continue
             if not f.endswith(".json"):
                 raise Failure(f"{ENTRY_DIR}/{name}/{f}: only entry files (.json) belong here")
             fid = f[:-5]
             data = _read(os.path.join(folder, f))
             _feature(f"{ENTRY_DIR}/{name}/{f}", fid, data)
-            features.append({"id": fid, **data})
+            features.append({k: (fid if k == "id" else data[k]) for k in FEATURE_KEYS})
         features.sort(key=lambda x: (ORDER.index(x["area"]), x["id"]))
         meta["summaries"].sort(key=lambda x: ORDER.index(x["area"]))
         versions.append({"version": name, "summaries": meta["summaries"], "features": features, "lines": meta["lines"]})
@@ -246,7 +271,11 @@ def by_area(version):
     """The entries of the newest version by area: (text, not_tried), features first (by id), then the lines."""
     out = {a: [] for a in ORDER}
     for f in version["features"]:
-        text = f"{f['title']}: {f['text']}"
+        body = f["text"]
+        first = body.split(" ", 1)[0]
+        if first[:1].isupper() and (len(first) == 1 or first[1:].islower()):  # follows a colon: "A page" reads "a page"; "KAgent" and "SSH" stay
+            body = body[:1].lower() + body[1:]
+        text = f"{f['title']}: {body}"
         out[f["area"]].append((text if text.endswith((".", "!", "?")) else text + ".", f["notTried"]))
     for line in version["lines"]:
         out[line["area"]].append((line["text"], line["notTried"]))
@@ -312,19 +341,45 @@ def write(root):
     return stats
 
 
+def is_feature(subject):
+    """Whether a commit subject of this repository is a feature for the owner. A fix is NOT told apart by its words (this repository writes
+    them in no one form): a branch of fixes says so with a file in no-entry/ (section 8)."""
+    if subject.startswith("Revert "):
+        return False
+    prefix, sep, rest = subject.partition(": ")
+    if not sep or prefix in BRANCH_SKIPPED_PREFIXES:
+        return False
+    return not NOT_A_FEATURE_REST.match(rest.strip())
+
+
+def fork_point(root, base):
+    """The commit the branch left `base` at. Never a moving tip: a failure says what to pass instead."""
+    try:
+        return git(root, "merge-base", base, "HEAD").strip()
+    except Failure as e:
+        raise Failure(f"no common ancestor of '{base}' and HEAD (a shallow clone or an unrelated ref?): pass --base with a commit this branch grew from ({e})")
+
+
+def entry_files(root, since):
+    """(entries, no_entry) the branch adds or changes since the fork point, committed or not (untracked included): paths that still exist."""
+    names = git(root, "diff", "--name-only", since, "--").splitlines() + git(root, "ls-files", "-o", "--exclude-standard").splitlines()
+    names = [n for n in dict.fromkeys(names) if os.path.isfile(os.path.join(root, n))]
+    entries = [n for n in names if re.fullmatch(rf"{ENTRY_DIR}/v\d+\.\d+\.\d+/(?!version\.json$)[a-z0-9-]+\.json", n)]
+    skips = [n for n in names if re.fullmatch(rf"{ENTRY_DIR}/v\d+\.\d+\.\d+/{NO_ENTRY}/[a-z0-9-]+\.txt", n)]
+    return entries, skips
+
+
 def branch_rule(root, base):
-    """The subject of a feature commit in base..HEAD when the tree touches nothing of docs/whats-new/, else None."""
-    subjects = [s for s in git(root, "log", "--format=%s", f"{base}..HEAD").splitlines() if s.strip()]
-    features = []
-    for s in subjects:
-        prefix, sep, rest = s.partition(": ")
-        if not sep or prefix in SKIPPED_PREFIXES or INTERNAL.search(rest):
-            continue
-        features.append(s)
-    if not features:
-        return None
-    touched = git(root, "diff", "--name-only", base, "--").splitlines() + git(root, "ls-files", "-o", "--exclude-standard").splitlines()
-    return None if any(t.startswith(ENTRY_DIR + "/") for t in touched) else features[0]
+    """(feature subject or None, the no-entry sentences). A feature subject comes back when the branch has one and adds no entry file and no
+    no-entry file of its own; the generated files and version.json do not count."""
+    since = fork_point(root, base)
+    subjects = [s for s in git(root, "log", "--format=%s", f"{since}..HEAD").splitlines() if s.strip()]
+    features = [s for s in subjects if is_feature(s)]
+    entries, skips = entry_files(root, since)
+    sentences = [open(os.path.join(root, n), encoding="utf-8").read().rstrip("\n") for n in skips]
+    if not features or entries or sentences:
+        return None, sentences if not entries else []
+    return features[0], []
 
 
 def check(root, base):
@@ -336,8 +391,10 @@ def check(root, base):
         full = os.path.join(root, path)
         if not os.path.exists(full) or open(full, encoding="utf-8").read() != content:
             raise Failure(f"{path} is not what the entries make: {RUN}")
-    late = branch_rule(root, base)
+    late, sentences = branch_rule(root, base)
     if late:
-        raise Failure(f"the branch has a feature ('{late}') and touches nothing of {ENTRY_DIR}/: add the entry file {ENTRY_DIR}/<version>/<id>.json, then {RUN}")
+        raise Failure(f"the branch has a feature ('{late}') and adds no entry file of its own: add {ENTRY_DIR}/<version>/<id>.json, or, when it adds nothing a user sees, "
+                      f"{ENTRY_DIR}/<version>/{NO_ENTRY}/<name>.txt with one plain sentence saying why; then {RUN}")
     versions = load(root)
-    return f"{sum(len(v['features']) for v in versions)} entries, {sum(len(v['lines']) for v in versions)} lines, {pics} pictures ({size} bytes)"
+    said = f"; no entry: {' | '.join(sentences)}" if sentences else ""
+    return f"{sum(len(v['features']) for v in versions)} entries, {sum(len(v['lines']) for v in versions)} lines, {pics} pictures ({size} bytes){said}"
