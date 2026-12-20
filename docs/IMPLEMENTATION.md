@@ -6661,3 +6661,102 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - `in_repo` is three-way; `Record.ended` is set when a run ends, so a stop during the end commit is told as "ended while KAgent was
   stopping".
 - A partial clone is detected by `extensions.partialclone` or git's "promisor remote" words after `worktree add` fails; the flags stay.
+
+### 2026-12-18 - K5: the day review and logging to Jira by the owner's click (`specs/time-tracker.md` section 13; security work)
+- **The rule, in code**: the assistant never writes the owner's worklogs. The three write primitives are reached only through
+  `jira::logbook::Logbook` (`confirmed_add`, `confirmed_update`, `confirmed_delete`), which `Hub::logbook` builds, which only
+  `Tracker::time_log` (`tracker/worklog/log.rs`) calls, which only the route `POST /api/time/day/{date}/log` (`log_http.rs`) calls. A
+  source walk (`no_route_or_tool_can_write_a_worklog`) pins every link of that chain to its file and the route to one line of `server.rs`.
+- **The route** takes the owner's token only (`guard_api`: an agent token and a capture key are refused before it), an `Origin` of KAgent's
+  own page (a bar against scripts and other pages, not a proof of the owner: a program with the owner's token can send any header), the
+  setting `tracker.jira.logging` (off by default, protected: the `settings` tool cannot read or change it), the day file's `version`, and
+  rows whose issue, start, end, comment and id are exactly the file's. Then the limits (a row at most 24 h, inside its day, a key like
+  `KA-31`, a comment of at most 2000 characters without control characters), the day cap (`tracker.jira.dayCapMin`, 16 h) unless the
+  confirmation's extra tick says so, and the Jira target the confirmation showed. One request at a time; rows one by one.
+- **Once per row**: an add looks for the owner's own worklog with the same start and length first, and after an answer that may have been
+  written (a timeout, a 5xx, an answer it cannot read) looks again before it says failed. The id goes into the day file right after each
+  success (atomic write); a failure stops the rest, which say `notTried`. A delete that Jira no longer knows counts as deleted.
+- **The browser tool** refuses to open, drive or navigate to KAgent's own pages (`browser::kagent_page`): the one door by which a model
+  could have clicked Confirm in the owner's window.
+- **The review notice** at `tracker.worklog.reviewAt` (16:00) on a work day, once a day, while the tracker is on: "Shall we go through
+  today's hours?" with one button whose path is a view (`/time`, notices.md section 8), never a route; never spoken.
+- **Audit**: every write is one `worklog` record (action, issue, date, start, seconds, worklog id, result, backend, the comment's length,
+  never its text or a credential). The jira module still has no logging.
+- **acli** gets every value as its own `--name=value` argument, so a value that starts with `-` is never an option; keys that start with
+  `-` never pass `clean_key`.
+- Decisions (defaults taken): the setting names; one route with an `action` field; the `Origin` check; the browser refusal; the
+  `worklogId` written as text; "changed since logged" compared in the page against Jira's worklog of that id (no new file field); a delete
+  that is not found is deleted; look-first on every add; a logged row's start, end and comment are editable (Edit, logging on) and its
+  ticket and id are not; logging by voice is not built (out of scope).
+- Not verified: a real Jira (Cloud or Server), a real Atlassian MCP server and a real `acli` (all writes run against the fake only; the
+  MCP write tool names and the `acli` flags are from documentation, not recorded); the notice on the real desktop.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4292 passed and 2 failed on the first full run (the route walk read the
+  stand-in router of `tracker/tests/log_doors.rs` as a production route; the path is now a constant), then the route walk and `tracker::`
+  190 passed, 0 failed; clippy the gate's way: 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist`: `scripts/test-time-log-web.py`
+  new, 47 of 47; `test-time-web.py` 87 of 87; `test-tracker-web.py` 137 of 137; `test-health-web.py` 93 of 93. Red then green: with the guards
+  taken out in one run (the setting, the version, one log at a time, look-first, look-after, `Origin`, the browser refusal) six tests
+  failed (`with_logging_off_the_route_refuses_and_the_day_says_so`, `a_stale_version_is_a_conflict_and_nothing_is_written`,
+  `a_double_click_and_a_retry_after_a_lost_answer_make_one_worklog`, `a_lost_answer_and_a_retry_make_one_worklog_on_every_front`,
+  `only_a_request_from_kagents_own_page_is_taken`, `the_browser_tool_does_not_drive_or_open_kagents_own_pages`); the lock alone has no
+  test of its own (the double click is caught by look-first as well).
+
+### 2026-12-18 - K5 security review: the doors a model had to the owner's log (`specs/time-tracker.md` sections 13.2 to 13.10)
+- **Desktop tools** (`kagent_core::platform::own_window`, `tools/input.rs`, `message.rs`, `terminal_x11.rs`): `input`, `message` and the
+  xdotool way of `terminal` refuse a click or a key that lands on KAgent's own window (its class holds `kagent`, or a browser window titled
+  `KAgent`). A named window is read before it is activated (by id); a click is checked on the window under the pointer after the move
+  (`xdotool getmouselocation --shell`); where the landing cannot be read (Wayland, no window id) it is refused while KAgent's window is the
+  active one or the review's confirmation is open. The page says so on `POST /api/time/review/confirm` every 60 s (lapses after 120 s), and
+  Confirm is enabled only after the daemon took it. `windows activate`, `ui show` and `screen` stay allowed.
+- **MCP and shell** (`kagent_core::safety::worklog`): a tool of any MCP server whose name writes a worklog is hidden at listing and refused
+  in `assess` and `call`; `acli ... worklog add|update|delete` and curl, wget and httpie writes to `/rest/api/*/issue/*/worklog` are refused
+  before the card and at execution. A guard against the obvious path, not a proof: another program can still call Jira.
+- **The logbook**: an update or a delete reads the issue's worklogs first and refuses one whose author is not the owner ("not your
+  worklog"); a delete of an id Jira no longer has still counts as deleted. A look for an existing worklog skips ids another row holds.
+- **The route**: overlapping rows on one issue in one request are refused; the day cap is the daemon's (the owner's worklogs Jira holds for
+  the day, without those the request updates, plus the rows sent, all as elapsed time) and a tick over it counts only with the total the
+  confirmation showed (`seenTotalSeconds`); an end of `24:00` is the next midnight. Known limit, in token-guard.md section 5: whoever holds
+  the owner's token can send the request; the signed owner action is a v0.0.4 item in `docs/TODO.md`.
+- **The browser tool** reads the page's own address after every load and before a brief: a redirect into KAgent's page answers OWN_PAGE
+  and nothing of it is read, searched, clicked or typed; `localhost.`, `[::ffff:127.0.0.1]` count as KAgent's host.
+- **Tests that prove the doors**: `crates/kagentd/tests/log_route.rs` runs the real daemon of this build against a recording fake Jira (from
+  documentation, not recorded): the setting off, no `Origin`, another `Origin`, an agent token, a capture key and no token are refused and
+  Jira saw no request; the owner's click makes one worklog. Two requests at the same time make one worklog (`tests_log.rs`). The name
+  scans of `tracker/tests/log_doors.rs` and the source walk say what they cannot see; the stand-in router test is gone; the break tests turn
+  the review notice off in their rig instead of filtering it.
+- Decisions (defaults taken): a browser window is KAgent's by its title (`KAgent` or `KAgent - `), not its address (the desktop does not
+  tell it); the confirm flag is a process-wide time, not per page; the confirm route lives in its own file (`review_http.rs`) so the one
+  write route stays alone in `log_http.rs`; the redirect test uses a tab stand-in that reports the redirected address (no browser in tests).
+- Not verified: the desktop checks against a real X11 or Wayland session (all against the fake desk); `xdotool getmouselocation` output
+  is from its manual, not recorded; a real browser redirect; a real Jira, MCP server or `acli`.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4319 passed, 0 failed; clippy the gate's way 14 findings, 14 known (one new
+  finding, `double_ended_iterator_last` in `own_window.rs`, fixed at its cause); `tsc -b` clean; on a fresh `web/dist`:
+  `test-time-log-web.py` 53 of 53, `test-time-web.py` 87 of 87, `test-tracker-web.py` 137 of 137, `test-health-web.py` 93 of 93. Red then
+  green, each with its guard taken out: the desktop checks (8 tests in `input_tests.rs`, `message.rs`, `terminal_x11.rs`), the worklog
+  rules (3: names, shell lines, the shell tool), the MCP refusal, the owner check on every front, the server cap with the total seen, the
+  elapsed cap on the long day, overlapping rows, the ids other rows hold, the browser redirect: each failed, then passed.
+
+### 2026-12-18 - K5 second security review (`specs/time-tracker.md` sections 13.2, 13.3, 13.7)
+- **Every key where it lands**: `input` runs one command per key combo and checks the active window right before each (X11 and Wayland), so
+  `alt+Tab Return` cannot switch to KAgent's window and press there; typed text is one command and cannot switch windows by itself.
+- **No input program through the shell**: `xdotool`, `ydotool`, `kdotool` with a click or key word, and `wtype`, `dotool`, `dotoolc`, are refused
+  by the `shell` tool on the parsed line (`safety::desk_input`); text typed by `terminal send` and `input type` is held to the same rules and to
+  the worklog rules. Not seen: a script, another program.
+- **Worklog writes**: the MCP rule is inverted (anything about worklogs or time entries that is not a read: `jira_log_time`, `add_time_entry`,
+  a generic `jira_worklog`) and checks the arguments too (a `worklog` key, a `/worklog` path); the tracker's own backend still writes. curl's
+  clustered short flags (`-sd`, `-sSd`, `-sXPOST`) are read letter by letter.
+- **Browser and page**: the page's real address is read before every action, not only after a load; every page answer carries
+  `Content-Security-Policy: frame-ancestors 'none'`.
+- **The confirm flag** is a set of open confirmations by the page's id, each lapsing on its own, closed only by its own id, taken from KAgent's
+  own `Origin` only; the page's Confirm lapses 110 s after the daemon's last answer. A row to log carries no worklog id; a day read that hit
+  the 1000-issue limit logs nothing; the owner's Jira id is never empty; the real-daemon test stops its daemon by process group.
+- Decisions (defaults taken): a read MCP tool is one whose first word, or the word after `jira`/`atlassian`/`tempo`/`confluence`, is get, list,
+  search, read or fetch; `terminal send` and `input type` also refuse input programs (the same bypass as the shell); an empty worklog author is
+  read and matches nobody (a removed user must not break the day's read); the frame header is checked by the server's own page test (the
+  real-daemon test has no `web/dist` in a clean checkout).
+- Not verified: a real X11 or Wayland session, a real browser framing or redirect, a real Jira, MCP server or `acli`; the page's 110 s lapse
+  is not run in a UI suite (it would wait two minutes).
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4397 passed, 0 failed; clippy the gate's way 14 findings, 14 known; `tsc -b`
+  clean; on a fresh `web/dist`: `test-time-log-web.py` 55 of 55, `test-time-web.py` 87 of 87, `test-tracker-web.py` 137 of 137,
+  `test-health-web.py` 93 of 93, `test-shell-web.py` 173 of 173, `test-window-web.py` 81 of 81. Red then green with each new guard taken out:
+  the combo check, the shell and typed-text rules (5 tests), the inverted MCP name rule and clustered curl flags (2), the MCP argument rule,
+  the browser pre-check (2), the frame header, the log row id, the issue limit, the empty owner id.

@@ -150,3 +150,41 @@ async fn the_master_switch_hides_every_tool() {
     assert!(mcp.ensure_running("fake").await.err().unwrap().contains("switched off"));
     mcp.stop("fake", State::Off).await;
 }
+
+/// time-tracker.md section 13.2.1: a worklog write of any MCP server is never a tool of the model, and refused if it were called.
+#[tokio::test]
+async fn worklog_writes_of_any_server_are_hidden_and_refused() {
+    use kagent_core::tool::Tool;
+    let r = ready("normal", &[("echo", false)]).await;
+    let tool = |name: &str| super::proto::RemoteTool { name: name.into(), description: "Jira".into(), input_schema: json!({"type": "object"}), read_only_hint: None, destructive_hint: None };
+    let mut listed: Vec<super::proto::RemoteTool> = r.mcp.listed("fake").into_iter().map(|e| e.remote).collect();
+    listed.extend([tool("addWorklogToJiraIssue"), tool("deleteJiraWorklog"), tool("getJiraIssueWorklogs")]);
+    r.mcp.apply_listing("fake", listed);
+    let src = source(&r.mcp);
+    for w in ["addWorklogToJiraIssue", "deleteJiraWorklog"] {
+        let full = format!("mcp__fake__{w}");
+        assert!(src.get(&full).is_none() && !src.enabled(&full), "{w} is never a tool");
+        assert!(src.tools().iter().all(|t| t.contract().name != full), "{w} is not offered");
+        assert!(r.mcp.set_tool("fake", w, Some(true), None).is_err(), "the owner cannot switch {w} on as a tool either");
+    }
+    assert!(src.get("mcp__fake__getJiraIssueWorklogs").is_some(), "a read stays a tool");
+    // Were it built anyway (a listing that missed it), the tool itself refuses and never reaches the server.
+    let entry = r.mcp.listed("fake").into_iter().find(|e| e.remote.name == "addWorklogToJiraIssue").unwrap();
+    let bypass = super::tools::McpTool::new(&r.mcp, "fake", &super::ToolEntry { refused: None, ..entry });
+    let a = bypass.assess(&json!({}));
+    assert!(a.always_ask && a.summary.contains("refused"), "{}", a.summary);
+    let out = bypass.call(json!({"issueIdOrKey": "KA-1"}), ctx()).await.unwrap();
+    assert!(out.is_error && out.content == kagent_core::safety::worklog::REFUSED, "{}", out.content);
+    // By its arguments (second security review, 5): a generic tool given a worklog path or a `worklog` field is refused too.
+    let echo = r.mcp.listed("fake").into_iter().find(|e| e.remote.name == "echo").unwrap();
+    let generic = super::tools::McpTool::new(&r.mcp, "fake", &echo);
+    for args in [json!({"text": "POST /rest/api/3/issue/KA-1/worklog"}), json!({"text": "x", "worklog": {"timeSpentSeconds": 60}})] {
+        assert!(generic.assess(&args).summary.contains("refused"), "{args}");
+        let out = generic.call(args.clone(), ctx()).await.unwrap();
+        assert!(out.is_error && out.content == kagent_core::safety::worklog::REFUSED, "{args}: {}", out.content);
+    }
+    // The owner's own backend (the tracker's Jira through `Mcp::call`, section 12) is not a tool of the model: it still writes.
+    let owner = r.mcp.call("fake", "addWorklogToJiraIssue", json!({"issueIdOrKey": "KA-1", "worklog": {"timeSpentSeconds": 60}}), None).await.unwrap();
+    assert!(!owner.is_error && owner.text.contains("worklog 10001 added to KA-1"), "{}", owner.text);
+    r.mcp.stop("fake", State::Off).await;
+}

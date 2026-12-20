@@ -6,10 +6,25 @@ import Icon from "./Icon";
 import { countRender } from "../perfCount";
 import { api } from "../api";
 import { dismiss, dismissAll, INFO_MS, notify, SHOWN, useToasts, type Toast } from "./toasts";
-import { openSession, setView, useStore } from "../store";
+import { openSession, setPlace, setView, showView, useStore } from "../store";
 import "./toasts.css";
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** A button whose path is not under /api/ opens a view of the window and posts nothing (notices.md section 8). */
+function press(a: { label: string; path: string; body?: unknown }, id: number) {
+  if (!a.path.startsWith("/api/")) {
+    showView(a.path.replace(/^\//, "").split("/")[0]);
+    const open = (a.body as { open?: unknown } | null)?.open;
+    if (typeof open === "string") setPlace(open);
+    dismiss(id);
+    return;
+  }
+  api.post(a.path, a.body).then(
+    () => dismiss(id),
+    (e) => notify(`${a.label} failed: ${e instanceof Error ? e.message : String(e)}`),
+  );
+}
 const ICON: Record<Toast["kind"], string> = { error: "alert", recovery: "check", info: "info" };
 
 function ToastItem({ toast, open }: { toast: Toast; open: boolean }) {
@@ -74,12 +89,7 @@ function ToastItem({ toast, open }: { toast: Toast; open: boolean }) {
               type="button"
               className="toast-link toast-action"
               onClick={() => {
-                const action = toast.action;
-                if (!action) return;
-                api.post(action.path, action.body).then(
-                  () => dismiss(toast.id),
-                  (e) => notify(`${action.label} failed: ${e instanceof Error ? e.message : String(e)}`),
-                );
+                if (toast.action) press(toast.action, toast.id);
               }}
             >
               {toast.action.label}
@@ -90,12 +100,7 @@ function ToastItem({ toast, open }: { toast: Toast; open: boolean }) {
               key={a.label}
               type="button"
               className="toast-link toast-action"
-              onClick={() => {
-                api.post(a.path, a.body).then(
-                  () => dismiss(toast.id),
-                  (e) => notify(`${a.label} failed: ${e instanceof Error ? e.message : String(e)}`),
-                );
-              }}
+              onClick={() => press(a, toast.id)}
             >
               {a.label}
             </button>

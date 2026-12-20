@@ -20,6 +20,7 @@ const CACHE_SECS: i64 = 60;
 pub struct Attend {
     pub asker: Asker,
     pub breaks: Breaks,
+    pub review: super::review::Review,
     cache: HashMap<String, (i64, Option<String>)>,
 }
 
@@ -28,6 +29,8 @@ pub struct Attend {
 pub enum Out {
     Ask(Question),
     Remind(Reminder),
+    /// The review notice of a day (time-tracker.md section 13.6): it only opens the Time view.
+    Review(chrono::NaiveDate),
 }
 
 /// The seconds of work recorded on the local day that `now` is in.
@@ -63,6 +66,7 @@ impl Attend {
         let mut outs: Vec<Out> = self.asker.observe(now, latest, current, &cfg.switch, tick.call, &decided).into_iter().map(Out::Ask).collect();
         let worked = || worked_secs(store, now);
         outs.extend(self.breaks.tick(now, local, tick.active, cfg, &worked).into_iter().map(Out::Remind));
+        outs.extend(self.review.due(local, cfg).map(Out::Review));
         outs
     }
 }

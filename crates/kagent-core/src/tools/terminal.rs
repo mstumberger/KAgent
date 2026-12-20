@@ -106,6 +106,11 @@ pub fn pick<'a>(terms: &'a [Term], query: &str) -> Result<&'a Term, String> {
     }
 }
 
+/// The refusal of text that, typed into a shell, would write a worklog or make desktop input (the shell tool's rules), or none.
+pub fn typed_refusal(text: &str) -> Option<&'static str> {
+    crate::safety::worklog::shell_writes_worklog(text).or_else(|| crate::safety::desk_input::shell_sends_input(text))
+}
+
 /// A command line that runs something as root (sudo/pkexec/su/doas), anywhere in it.
 pub fn is_sudo(text: &str) -> bool {
     text.split([';', '|', '&', '\n', '(', '`', '$'])
@@ -115,6 +120,8 @@ pub fn is_sudo(text: &str) -> bool {
 
 pub struct Terminal {
     contract: ToolContract,
+    /// The desktop of the xdotool way (a fake in tests): KAgent's own window is never typed into (time-tracker.md section 13.7.1).
+    desk: std::sync::Arc<dyn crate::platform::own_window::Desk>,
     /// The tab the target resolved to (found by `prime`), named in the question.
     pub(super) named: super::named_target::Named,
 }
@@ -133,8 +140,13 @@ impl Terminal {
                 }}),
             )
             .mutating(SideEffect::System, Risk::Medium),
+            desk: std::sync::Arc::new(crate::platform::own_window::RealDesk),
             named: Default::default(),
         }
+    }
+
+    pub fn with_desk(desk: std::sync::Arc<dyn crate::platform::own_window::Desk>) -> Self {
+        Self { desk, ..Self::new() }
     }
 }
 
@@ -179,8 +191,15 @@ impl Tool for Terminal {
         a
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
-        let terms = list(&ctx).await;
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
+        // Text typed into a terminal runs as a command: a worklog write (time-tracker.md section 13.2.2) and an input program (section
+        // 13.7.1) are refused as in the shell tool, before a terminal is even looked up.
+        if action == "send" {
+            if let Some(why) = typed_refusal(input.get("text").and_then(Value::as_str).unwrap_or("")) {
+                return Ok(ToolOutput::error(why));
+            }
+        }
+        let terms = list(&ctx).await;
         if action == "list" {
             return Ok(if terms.is_empty() { ToolOutput::ok("no Konsole tabs or tmux panes found (other terminals: use input with windows activate)") } else { ToolOutput::ok(terms.iter().map(Term::render).collect::<Vec<_>>().join("\n")) });
         }
@@ -206,26 +225,10 @@ impl Tool for Terminal {
             let first = exec(&ctx, &["qdbus6", svc, path, "org.kde.konsole.Session.sendText", if text.is_empty() { "\r" } else { text }]).run().await?;
             if !first.success() {
                 if first.render().contains("Security sensitive DBus API is disabled") {
-                    // Fallback: focus that Konsole window and type with xdotool.
+                    // Fallback: focus that Konsole window and type with xdotool (never into KAgent's own window).
                     let pid = svc.trim_start_matches("org.kde.konsole-");
-                    if super::xdg::which("xdotool").is_some() && pid.chars().all(|c| c.is_ascii_digit()) {
-                        let win = exec(&ctx, &["xdotool", "search", "--pid", pid]).run().await?.stdout.lines().last().unwrap_or("").to_string();
-                        if !win.is_empty() {
-                            let mut argv = vec!["xdotool".to_string(), "windowactivate".into(), "--sync".into(), win];
-                            if !text.is_empty() {
-                                argv.extend(["type".into(), "--delay".into(), "8".into(), "--".into(), text.to_string()]);
-                            }
-                            let mut r = exec(&ctx, &argv).run().await?;
-                            if r.success() && enter {
-                                // Separate command: `type` would type "key Return" as text.
-                                r = exec(&ctx, &super::focus::enter_cmd()).run().await?;
-                            }
-                            return Ok(if r.success() {
-                                ToolOutput::ok(format!("typed into the Konsole window of {} (its current tab) with xdotool{}", t.cwd, if enter { " and pressed Enter" } else { "" }))
-                            } else {
-                                ToolOutput::error(r.render())
-                            });
-                        }
+                    if let Some(out) = super::terminal_x11::type_into_konsole(self.desk.as_ref(), &ctx, pid, text, enter, &t.cwd).await? {
+                        return Ok(out);
                     }
                     return Ok(ToolOutput::error(
                         "Konsole blocks typing over D-Bus. The owner enables it once: Konsole -> Settings -> Configure Konsole -> General -> 'Enable the security sensitive parts of the DBus API' (then restart Konsole). Alternative: install xdotool, then KAgent types into the focused Konsole window.",
@@ -286,5 +289,20 @@ mod tests {
         assert!(tool.assess(&json!({"action": "list"})).read_only);
         let a = tool.assess(&json!({"action": "send", "target": "claude", "text": "hi"}));
         assert!(a.always_ask && !a.read_only);
+    }
+
+    /// Second security review, 3: text typed into a terminal is held to the shell tool's rules, before any terminal is looked up.
+    #[tokio::test]
+    async fn a_worklog_write_or_an_input_program_is_not_typed_into_a_terminal() {
+        let t = Terminal::new();
+        let ctx = ToolContext::standalone(std::time::Duration::from_secs(5), 16_000);
+        for (text, why) in [
+            ("acli jira workitem worklog add --key KA-1 --time 1h", crate::safety::worklog::REFUSED),
+            ("curl -sd @b.json https://x.atlassian.net/rest/api/3/issue/KA-1/worklog", crate::safety::worklog::REFUSED),
+            ("xdotool key Return", crate::safety::desk_input::REFUSED),
+        ] {
+            let out = t.call(json!({"action": "send", "target": "nowhere", "text": text}), ctx.clone()).await.unwrap();
+            assert!(out.is_error && out.content == why, "{text}: {}", out.content);
+        }
     }
 }

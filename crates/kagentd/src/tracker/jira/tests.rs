@@ -90,19 +90,38 @@ fn the_jira_module_logs_nothing() {
     }
 }
 
+/// time-tracker.md section 13.2: the write primitives are called by the logbook only, the logbook is made by the hub for the owner's log
+/// route only, and that route is the one `/time/` route that writes to Jira. A walk of names: it cannot see a function pointer, a wrapper
+/// inside an allowed file, or a tool that calls the route over HTTP. Those are covered by the door tests through the real daemon
+/// (`crates/kagentd/tests/log_route.rs`), the desktop tools' refusal of KAgent's window (section 13.7.1) and the MCP and shell refusals
+/// (sections 13.2.1 and 13.2.2).
 #[test]
 fn no_route_or_tool_can_write_a_worklog() {
     let all = sources();
-    for (path, text) in all.iter().filter(|(p, _)| !p.contains("/tracker/jira/")) {
-        for word in ["add_worklog", "update_worklog", "delete_worklog"] {
-            assert!(!text.contains(word) || path.ends_with("tests.rs"), "{path} mentions {word}: only the backends and their contract tests may");
+    let rel = |p: &str| p.rsplit_once("/src/").map(|(_, r)| r.to_string()).unwrap_or_default();
+    let tests = |r: &str| r.starts_with("tracker/jira/fake") || r.starts_with("tracker/jira/contract") || r.starts_with("tracker/jira/tests") || r.starts_with("tracker/worklog/tests_") || r == "tracker/tests/log_doors.rs";
+    let rules: [(&[&str], &[&str]); 3] = [
+        (&["add_worklog", "update_worklog", "delete_worklog"], &["tracker/jira/mod.rs", "tracker/jira/acli.rs", "tracker/jira/mcp.rs", "tracker/jira/rest.rs", "tracker/jira/logbook.rs"]),
+        (&["confirmed_add", "confirmed_update", "confirmed_delete", ".logbook(", "Logbook::new("], &["tracker/jira/logbook.rs", "tracker/jira/hub.rs", "tracker/worklog/log.rs"]),
+        (&["time_log(", "log_http::"], &["tracker/worklog/log.rs", "tracker/worklog/log_http.rs", "server.rs"]),
+    ];
+    for (path, text) in &all {
+        let r = rel(path);
+        for (words, allowed) in rules {
+            for word in words {
+                assert!(!text.contains(word) || allowed.contains(&r.as_str()) || tests(&r), "{r} mentions {word}: only {allowed:?} may");
+            }
         }
     }
     let reader = all.iter().find(|(p, _)| p.ends_with("jira/reader.rs")).unwrap();
     assert!(!reader.1.contains("add_worklog(") && !reader.1.contains("delete_worklog("), "the Reader has no write");
     let hub = all.iter().find(|(p, _)| p.ends_with("jira/hub.rs")).unwrap();
-    assert!(!hub.1.contains("pub fn backend") && !hub.1.contains("-> Result<Arc<dyn super::Backend>"), "the hub hands out a Reader, not a Backend");
+    for line in hub.1.lines().filter(|l| l.trim_start().starts_with("pub ")) {
+        assert!(!line.contains("dyn Backend") && !line.contains("dyn super::Backend"), "the hub hands out a Reader or a Logbook, never a Backend: {line}");
+    }
     let router = all.iter().find(|(p, _)| p.ends_with("/server.rs")).unwrap();
+    let writes: Vec<&str> = router.1.lines().filter(|l| l.contains("\"/time/") && l.contains("log_http")).collect();
+    assert_eq!(writes, [r#"        .route("/time/day/{date}/log", post(crate::tracker::worklog::log_http::post))"#], "one route, POST only");
     for line in router.1.lines().filter(|l| l.contains("\"/time/")) {
         let path = line.split('"').nth(1).unwrap_or("");
         assert!(!path.to_lowercase().contains("worklog") || path.ends_with("/jira/worklogs"), "{line}");
@@ -113,4 +132,16 @@ fn no_route_or_tool_can_write_a_worklog() {
 fn the_jira_credential_file_is_on_the_token_guards_list() {
     let guard = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../kagent-core/src/agent/hooks/protect.rs")).unwrap();
     assert!(guard.contains("jira.secret"));
+}
+
+/// Second security review, nit: an empty id of the owner is refused, so an empty author (a removed user) never matches it.
+#[test]
+fn the_owners_id_is_never_empty() {
+    use super::shape::{me, raw, Kind};
+    for kind in [Kind::Cloud, Kind::Server] {
+        assert!(me(kind, &serde_json::json!({"accountId": "", "name": " ", "key": ""})).is_err());
+    }
+    assert!(me(Kind::Cloud, &serde_json::json!({"accountId": "acc-me"})).is_ok());
+    let w = raw(Kind::Cloud, &serde_json::json!({"id": "1", "author": {"accountId": ""}, "started": "2026-11-27T09:00:00.000+0100", "timeSpentSeconds": 60})).unwrap();
+    assert_eq!(w.author, "", "read, and it matches nobody");
 }

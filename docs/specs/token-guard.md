@@ -137,6 +137,9 @@ random values from a loopback peer, not a compare; left as it is.
 
 ## 5. Known limits
 
+- The owner's actions on the page (an approval, logging the day to Jira, `time-tracker.md` section 13) are proved by the token only: a
+  program that holds it can send the same request, with any `Origin`. Signing them by a key of the native window is planned for v0.0.4.
+
 - A copy of the token that a command transforms before the output (`journalctl ... | sed
   's/0/x/g'`, `base64`) is not recognised by the redactor.
 - A script that reads the token and calls the API without naming the path or the port in

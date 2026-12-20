@@ -60,26 +60,38 @@ impl Reader {
     }
 
     pub async fn worklogs_day(&self, date: NaiveDate) -> Result<Vec<Worklog>, JiraError> {
-        self.between(date, date).await
+        self.between(date, date).await.map(|(w, _)| w)
+    }
+
+    /// The day's worklogs for a sum that must not come out short (the cap of the log route, time-tracker.md section 13.3): a read that hit
+    /// the limit of issues is an error, not a smaller sum.
+    pub async fn worklogs_day_whole(&self, date: NaiveDate) -> Result<Vec<Worklog>, JiraError> {
+        match self.between(date, date).await? {
+            (_, true) => Err(JiraError::Invalid(format!("the day has worklogs on {RANGE_ISSUES} issues or more: KAgent cannot count it, so it logs nothing; log this day in Jira"))),
+            (w, false) => Ok(w),
+        }
     }
 
     pub async fn worklogs_month(&self, year: i32, month: u32) -> Result<Vec<Worklog>, JiraError> {
         let first = NaiveDate::from_ymd_opt(year, month, 1).ok_or_else(|| JiraError::Invalid("no such month".into()))?;
         let next = if month == 12 { NaiveDate::from_ymd_opt(year + 1, 1, 1) } else { NaiveDate::from_ymd_opt(year, month + 1, 1) };
         let last = next.and_then(|n| n.pred_opt()).unwrap_or(first);
-        self.between(first, last).await
+        self.between(first, last).await.map(|(w, _)| w)
     }
 
     /// The owner's worklogs that start on a local day from `first` to `last`. Jira is asked about a day more on each side (its own days
     /// are in the zone of the site), and the answer is cut by the local date.
-    async fn between(&self, first: NaiveDate, last: NaiveDate) -> Result<Vec<Worklog>, JiraError> {
+    /// `true` with them: the search came back with as many issues as it may hold, so there may be more.
+    async fn between(&self, first: NaiveDate, last: NaiveDate) -> Result<(Vec<Worklog>, bool), JiraError> {
         let me = self.me().await?;
         let (from, to) = (first - Duration::days(1), last + Duration::days(1));
         let jql = format!("worklogAuthor = currentUser() AND worklogDate >= \"{}\" AND worklogDate <= \"{}\"", from.format("%Y-%m-%d"), to.format("%Y-%m-%d"));
         let (lo, _) = time::day_range(self.zone.as_ref(), first);
         let (_, hi) = time::day_range(self.zone.as_ref(), last);
         let mut out = Vec::new();
-        for issue in self.backend.search(&jql, RANGE_ISSUES).await? {
+        let found = self.backend.search(&jql, RANGE_ISSUES).await?;
+        let hit = found.len() >= RANGE_ISSUES;
+        for issue in found {
             for w in self.backend.issue_worklogs(&issue.key).await? {
                 if w.author == me.id && (lo..hi).contains(&w.start) {
                     out.push(Worklog { id: w.id, issue: issue.key.clone(), title: issue.title.clone(), start: w.start, seconds: w.seconds, comment: w.comment });
@@ -87,6 +99,6 @@ impl Reader {
             }
         }
         out.sort_by(|a, b| a.start.cmp(&b.start).then(a.id.cmp(&b.id)));
-        Ok(out)
+        Ok((out, hit))
     }
 }

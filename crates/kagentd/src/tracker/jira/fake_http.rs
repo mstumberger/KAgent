@@ -79,6 +79,9 @@ async fn handle(State(st): State<St>, req: Request<Body>) -> Response<Body> {
         ("POST", ["issue", key, "worklog"]) if m.has_issue(key) => {
             let text = shape::comment_text(&body["comment"]);
             let w = m.write(key, None, body["started"].as_str().unwrap_or(""), body["timeSpentSeconds"].as_i64().unwrap_or(0), &text);
+            if w.is_some() && m.lost() {
+                return reply(504, "{}");
+            }
             return w.map_or_else(|| reply(400, "{}"), |w| reply(201, &m.worklog_json(&w, kind).to_string()));
         }
         ("PUT", ["issue", key, "worklog", id]) => {

@@ -27,3 +27,7 @@
 @media (max-width: 720px) {
   .time-rows { display: block; overflow-x: auto; }
 }
+.time-review-comment { overflow-wrap: anywhere; max-width: 420px; }
+.time-confirm { border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.time-over { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+[data-testid=row-edit] { margin-left: 6px; }

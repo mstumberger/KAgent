@@ -90,20 +90,44 @@ fn a_file_that_changed_since_it_was_read_is_not_overwritten() {
     assert!(std::fs::read_to_string(&path).unwrap().contains("changed by the old script"));
 }
 
+/// time-tracker.md section 12.4 as K5 changed it (13.5): a logged row keeps its ticket and its id and stays; its times and comment may change.
 #[test]
-fn a_logged_row_cannot_be_changed_added_or_removed() {
+fn a_logged_row_keeps_its_ticket_and_id_and_is_not_removed() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "November/2026-11-27.json", FILE);
     let l = read(dir.path(), d("2026-11-27")).unwrap();
     let go = |rows: Vec<Row>| save(dir.path(), d("2026-11-27"), &l.version, rows);
-    let mut edited = l.file.rows.clone();
-    edited[1].comment = "padded".into();
-    assert!(go(edited).unwrap_err().contains("logged in Jira"));
+    let mut moved = l.file.rows.clone();
+    moved[1].issue = "KA-9".into();
+    assert!(go(moved).unwrap_err().contains("logged in Jira"), "its ticket");
+    let mut renumbered = l.file.rows.clone();
+    renumbered[1].worklog_id = Some(json!("424242"));
+    assert!(go(renumbered).unwrap_err().contains("logged in Jira"), "its id");
     assert!(go(vec![l.file.rows[0].clone()]).unwrap_err().contains("logged in Jira"), "removing it");
     let mut invented = l.file.rows.clone();
     invented[0].worklog_id = Some(json!("99999"));
     assert!(go(invented).unwrap_err().contains("logged in Jira"), "a row cannot claim a worklog");
     assert!(go(l.file.rows.clone()).is_ok(), "unchanged is fine");
+    let now = read(dir.path(), d("2026-11-27")).unwrap();
+    let mut edited = now.file.rows.clone();
+    edited[1].comment = "said better".into();
+    let saved = save(dir.path(), d("2026-11-27"), &now.version, edited).expect("an edit of a logged row's comment is kept: it is then changed since logged");
+    assert!(saved.file.rows[1].logged() && saved.file.rows[1].comment == "said better");
+}
+
+#[test]
+fn only_the_log_route_sets_or_takes_out_an_id_and_only_on_the_version_it_read() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "November/2026-11-27.json", FILE);
+    let l = read(dir.path(), d("2026-11-27")).unwrap();
+    assert_eq!(set_logged(dir.path(), d("2026-11-27"), "stale", 0, Some("7")).unwrap_err(), "conflict");
+    let a = set_logged(dir.path(), d("2026-11-27"), &l.version, 0, Some("7")).unwrap();
+    assert_eq!(a.file.rows[0].worklog_id, Some(json!("7")));
+    let b = set_logged(dir.path(), d("2026-11-27"), &a.version, 1, None).unwrap();
+    assert!(!b.file.rows[1].logged(), "a deleted worklog makes the row a proposal again");
+    assert!(set_logged(dir.path(), d("2026-11-27"), &b.version, 9, Some("1")).is_err());
+    let text = std::fs::read_to_string(dir.path().join("November/2026-11-27.json")).unwrap();
+    assert!(text.contains("kept as it is") && text.contains("\"color\": \"green\""), "the rest of the file stays");
 }
 
 #[test]

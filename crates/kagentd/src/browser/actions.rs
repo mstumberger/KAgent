@@ -42,6 +42,10 @@ impl Actions {
     /// of guessing it (small models otherwise invent page content).
     pub async fn brief(&self, t: &mut dyn TabTarget) -> String {
         tokio::time::sleep(Duration::from_millis(900)).await;
+        // A click or a key may have taken the tab to KAgent's page: nothing of it is read (time-tracker.md section 13.7).
+        if self.on_kagent(t).await {
+            return super::OWN_PAGE.to_string();
+        }
         match t.eval(&cdp::snapshot_js(40, 1_500)).await {
             Ok(v) => render_snapshot(&v),
             Err(_) => "page is still loading; use read".into(),
@@ -61,19 +65,42 @@ impl Actions {
         Ok(format!("searched for \"{query}\"\n{}", self.brief(t).await))
     }
 
-    /// What follows open or navigate: the new page, or a search in it.
-    pub async fn after_load(&self, t: &mut dyn TabTarget, input: &Value) -> Result<String> {
+    /// Where the tab is now, read from the page (a redirect is not in the tab's list yet): KAgent's page or not.
+    async fn on_kagent(&self, t: &mut dyn TabTarget) -> bool {
+        let port = crate::paths::port();
+        let here = t.eval("location.href").await.ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+        super::kagent_page(&here, port) || super::kagent_page(&t.info().url, port)
+    }
+
+    /// What follows open or navigate: the new page, or a search in it. `None`: the load ended on KAgent's own page (a redirect), and nothing
+    /// of it was read, searched, clicked or typed (time-tracker.md section 13.7).
+    pub async fn after_load(&self, t: &mut dyn TabTarget, input: &Value) -> Result<Option<String>> {
+        if self.on_kagent(t).await {
+            return Ok(None);
+        }
         let q = super::s(input, "search").trim();
-        if q.is_empty() { Ok(self.brief(t).await) } else { self.search_on(t, q).await }
+        if q.is_empty() { Ok(Some(self.brief(t).await)) } else { self.search_on(t, q).await.map(Some) }
     }
 
     /// One action in the tab `t` (all but status, launch, tabs, open, activate and close).
     pub async fn act(&self, action: &str, input: &Value, t: &mut dyn TabTarget) -> Result<ToolOutput> {
         let s = |k: &str| super::s(input, k);
+        // KAgent's own pages hold the owner's token: no action in one, and no way into one (time-tracker.md section 13.7).
+        let port = crate::paths::port();
+        if super::kagent_page(&t.info().url, port) || (action == "navigate" && super::kagent_page(s("url"), port)) {
+            return Ok(ToolOutput::error(super::OWN_PAGE));
+        }
+        // The tab's listed address is the last load's; a page can change its own location since. The real one is read before every action.
+        if self.on_kagent(t).await {
+            return Ok(ToolOutput::error(super::OWN_PAGE));
+        }
         let out = match action {
             "navigate" => {
                 t.call("Page.navigate", json!({"url": s("url").trim()})).await?;
-                self.after_load(t, input).await?
+                match self.after_load(t, input).await? {
+                    Some(page) => page,
+                    None => return Ok(ToolOutput::error(super::OWN_PAGE)),
+                }
             }
             "back" => {
                 t.eval("history.back()").await?;
@@ -137,3 +164,112 @@ impl Actions {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::browser::target::TabInfo;
+
+    /// A tab that records what was asked of it and answers nothing useful.
+    struct Tab(String, Vec<String>);
+
+    #[async_trait]
+    impl TabTarget for Tab {
+        async fn call(&mut self, method: &str, _: Value) -> Result<Value> {
+            self.1.push(method.to_string());
+            Ok(json!({}))
+        }
+        async fn events(&mut self, _: Duration) -> Vec<Value> {
+            Vec::new()
+        }
+        fn info(&self) -> TabInfo {
+            TabInfo { id: "T1".into(), title: "t".into(), url: self.0.clone() }
+        }
+    }
+
+    /// time-tracker.md section 13.7: the page of KAgent holds the owner's token, so the agent can press none of its buttons (a log to Jira).
+    #[tokio::test]
+    async fn the_browser_tool_does_not_drive_or_open_kagents_own_pages() {
+        let port = crate::paths::port();
+        let dir = tempfile::tempdir().unwrap();
+        let a = Actions::new(dir.path());
+        for own in [format!("http://127.0.0.1:{port}/time"), format!("http://localhost:{port}/"), format!("http://[::1]:{port}/settings"), format!("http://LOCALHOST:{port}/time")] {
+            assert!(crate::browser::kagent_page(&own, port), "{own}");
+            for (action, input) in [("click", json!({"text": "Confirm"})), ("read", json!({})), ("eval", json!({"script": "localStorage.getItem('kagent.token')"})), ("type", json!({"selector": "input", "text": "x"})), ("key", json!({"key": "Enter"}))] {
+                let mut tab = Tab(own.clone(), Vec::new());
+                let out = a.act(action, &input, &mut tab).await.unwrap();
+                assert!(out.is_error && out.content.contains("KAgent's own pages"), "{action} in {own}: {}", out.content);
+                assert!(tab.1.is_empty(), "{action}: nothing was sent to the tab");
+            }
+            let mut other = Tab("https://example.com/".into(), Vec::new());
+            let out = a.act("navigate", &json!({"url": own}), &mut other).await.unwrap();
+            assert!(out.is_error && other.1.is_empty(), "no navigation into it: {}", out.content);
+        }
+        for not_own in ["https://example.com/", "http://127.0.0.1:1/x", "https://127.0.0.1.example.com/", "about:blank", "not a url"] {
+            assert!(!crate::browser::kagent_page(not_own, port), "{not_own}");
+        }
+        let mut other = Tab("https://example.com/".into(), Vec::new());
+        assert!(!a.act("scroll", &json!({"pixels": 10}), &mut other).await.unwrap().is_error);
+        assert_eq!(other.1, ["Runtime.evaluate", "Runtime.evaluate"], "another page is driven as before, after its address was read");
+    }
+
+    /// A tab whose page a redirect takes to KAgent's (`.2`: it is there now; a navigation takes it there): its address in the list is still
+    /// the one asked for, the page says where it is.
+    struct Redirected(String, Vec<String>, bool);
+
+    #[async_trait]
+    impl TabTarget for Redirected {
+        async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+            self.1.push(format!("{method} {}", params.get("expression").and_then(Value::as_str).unwrap_or("")));
+            if method == "Page.navigate" {
+                self.2 = true;
+            }
+            Ok(json!({"result": {"value": if self.2 { self.0.as_str() } else { "https://example.com/r" }}}))
+        }
+        async fn events(&mut self, _: Duration) -> Vec<Value> {
+            Vec::new()
+        }
+        fn info(&self) -> TabInfo {
+            TabInfo { id: "T2".into(), title: "t".into(), url: "https://example.com/r".into() }
+        }
+    }
+
+    /// time-tracker.md section 13.7 (security review, 5): a page that redirects into KAgent's is read for its address first, and nothing
+    /// of it is read, searched, clicked or typed.
+    #[tokio::test]
+    async fn a_redirect_into_kagents_page_is_refused_before_anything_of_it_is_read() {
+        let port = crate::paths::port();
+        let dir = tempfile::tempdir().unwrap();
+        let a = Actions::new(dir.path());
+        for own in [format!("http://127.0.0.1:{port}/time"), format!("http://localhost.:{port}/"), format!("http://[::ffff:127.0.0.1]:{port}/time")] {
+            assert!(crate::browser::kagent_page(&own, port), "{own}");
+            for input in [json!({"url": "https://example.com/r"}), json!({"url": "https://example.com/r", "search": "Confirm"})] {
+                let mut tab = Redirected(own.clone(), Vec::new(), false);
+                let out = a.act("navigate", &input, &mut tab).await.unwrap();
+                assert!(out.is_error && out.content.contains("KAgent's own pages"), "{own}: {}", out.content);
+                assert_eq!(tab.1, ["Runtime.evaluate location.href", "Page.navigate ", "Runtime.evaluate location.href"], "{own}: only its address was read");
+            }
+            let mut tab = Redirected(own.clone(), Vec::new(), true);
+            let brief = a.brief(&mut tab).await;
+            assert!(brief.contains("KAgent's own pages"), "a click that landed there is not read either: {brief}");
+        }
+    }
+
+    /// Second security review, 6: a page that moved itself to KAgent's address after its load (its listed address is still the old one) is
+    /// refused before any action; only its address was read.
+    #[tokio::test]
+    async fn the_real_address_is_read_before_every_action() {
+        let port = crate::paths::port();
+        let dir = tempfile::tempdir().unwrap();
+        let a = Actions::new(dir.path());
+        let own = format!("http://127.0.0.1:{port}/time");
+        for (action, input) in [("click", json!({"text": "Confirm"})), ("read", json!({})), ("eval", json!({"script": "1"})), ("type", json!({"selector": "input", "text": "x"})), ("key", json!({"key": "Enter"})), ("scroll", json!({})), ("back", json!({}))] {
+            let mut tab = Redirected(own.clone(), Vec::new(), true);
+            let out = a.act(action, &input, &mut tab).await.unwrap();
+            assert!(out.is_error && out.content.contains("KAgent's own pages"), "{action}: {}", out.content);
+            assert_eq!(tab.1, ["Runtime.evaluate location.href"], "{action}: only its address was read");
+        }
+    }
+}
