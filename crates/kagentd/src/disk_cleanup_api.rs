@@ -52,6 +52,9 @@ pub fn keep_from(settings: &Value, models_dir: PathBuf, paths: &Paths) -> Keep {
         own_dirs: vec![paths.config.clone(), paths.data.clone()],
         ocr_root: Some(paths.data.join("ocr")),
         ocr_in_use: matches!(images, "textFirst" | "textOnly"),
+        // The router's preset ids (local-models.md section 13.2): read, never written here; a file that cannot be read gives none.
+        presets: std::fs::read(paths.data.join("models/preset-ids.json")).ok().and_then(|b| serde_json::from_slice::<std::collections::BTreeMap<String, PathBuf>>(&b).ok()).unwrap_or_default().into_iter().collect(),
+        prompt_cache: Some(paths.data.join("prompt-cache")),
     }
 }
 

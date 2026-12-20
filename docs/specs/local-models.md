@@ -768,7 +768,7 @@ provider, pull, register, keeper or adapter is removed here.
 ### 13C.6 Health cleanup by model files (`health.md` section 7.2)
 
 - KAgent's models folder is listed **per model file**, not per top-level folder: every `.gguf` that is not a projector, to the library's
-  depth (3), never through a link. A single file is one item (id `models:file:<path relative to models.dir>`), moved to the trash; its
+  depth (3), never through a link. A single file is one item (id `models:own:<path relative to models.dir>`, so a file at the top keeps the id it had), moved to the trash; its
   folder must be inside `models.dir` (resolved, no link on the way). A split model is ONE item named by its first shard with the size of
   all its shards, `listOnly` with "a model of N parts: remove it on the Local models page (Remove), which removes every part". A top-level
   entry of `models.dir` with no model file inside is one item as before (`models:own:<name>`).

@@ -1,5 +1,5 @@
-//! Models (docs/specs/health.md section 7.2, group `models`): Ollama's, the Hugging Face hub cache, KAgent's own downloads and OCR engines,
-//! and other programs' model folders. The model KAgent's settings name is `inUse` and cannot be ticked.
+//! Models (docs/specs/health.md section 7.2, group `models`): Ollama's, the Hugging Face hub cache, KAgent's own downloads by model file
+//! (`own_models`) and OCR engines, and other programs' model folders. The model KAgent's settings name is `inUse` and cannot be ticked.
 
 use std::path::{Path, PathBuf};
 
@@ -65,7 +65,7 @@ pub fn named_in_strings(keep: &Keep, name: &str) -> Option<String> {
     (n.len() >= 4 && keep.settings_strings.iter().any(|s| s.contains(&n) || (stem.len() >= 4 && s.contains(&stem)))).then(|| format!("in use by KAgent: {name} appears in the settings"))
 }
 
-fn trash_item(cx: &Cx, holders: &Holders, id: String, kind: &str, title: String, path: &Path, parent: &Path, in_use: Option<String>) -> Item {
+pub(super) fn trash_item(cx: &Cx, holders: &Holders, id: String, kind: &str, title: String, path: &Path, parent: &Path, in_use: Option<String>) -> Item {
     let meta = std::fs::symlink_metadata(path);
     let size = walk::size_of(path, Some(cx.budget.within(8)));
     let mut item = Item::new(id, kind, title, size.bytes).path(path).used(scan::newest_use(path, 2, &cx.budget));
@@ -93,7 +93,7 @@ pub fn trash_parents(cx: &Cx) -> Vec<PathBuf> {
     v
 }
 
-fn children(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn children(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))).collect()).unwrap_or_default();
     v.sort();
     v
@@ -115,18 +115,9 @@ fn folder_items(cx: &Cx) -> Vec<Item> {
         items.push(trash_item(cx, &holders, format!("models:hf:{}", name_of(&p)), "Hugging Face", title, &p, &cx.dirs.hf_hub, in_use));
         seen.push(p);
     }
-    // KAgent's own downloaded models.
-    if !cx.keep.models_dir.as_os_str().is_empty() {
-        for p in children(&cx.keep.models_dir) {
-            if cx.budget.stop().is_some() || seen.contains(&p) {
-                continue;
-            }
-            let n = name_of(&p);
-            let in_use = named_in_strings(&cx.keep, &n);
-            items.push(trash_item(cx, &holders, format!("models:own:{n}"), "KAgent's own download", clean_text(&n, 100), &p, &cx.keep.models_dir, in_use));
-            seen.push(p);
-        }
-    }
+    // KAgent's own downloaded models, by model file (local-models.md section 13C.6), and the llama.cpp prompt cache.
+    items.extend(super::own_models::items(cx, &holders, &seen));
+    items.extend(super::own_models::prompt_cache(cx));
     // KAgent's OCR engines.
     if let Some(root) = &cx.keep.ocr_root {
         for (dir, title) in [("lit", "OCR engine (program)"), ("models", "OCR model package"), ("tessdata", "OCR language data")] {
@@ -189,7 +180,7 @@ pub fn in_use_now(cx: &Cx, parent: &Path, name: &str) -> Option<String> {
     } else if Some(parent) == cx.keep.ocr_root.as_deref() {
         cx.keep.ocr_in_use.then(|| "in use by KAgent: vision.images reads images with the OCR engine".to_string())
     } else {
-        named_in_strings(&cx.keep, name)
+        named_in_strings(&cx.keep, name).or_else(|| super::own_models::preset_in_use(&cx.keep, &parent.join(name)))
     }
 }
 
