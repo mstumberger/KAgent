@@ -6,7 +6,7 @@ import { events } from "../../events";
 import type { SectionProps } from "../registry";
 import { Confirm, EmptyState, GroupCard, SectionPage } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
-import { localModelsApi, size, type LocalModelsView, type Recommended } from "../local-models/api";
+import { localModelsApi, size, type LocalModelsView, type Pull, type Recommended } from "../local-models/api";
 import Group from "../local-models/Group";
 import { JOBS } from "../local-models/jobs";
 import Library, { type LibraryActions } from "../local-models/Library";
@@ -40,43 +40,44 @@ export default function LocalModels({ title, description }: SectionProps) {
   const [openRepo, setOpenRepo] = useState<{ id: string; view: RepoView | null; error: string | null } | null>(null);
   const known = useRef<string[]>([]);
 
-  const read = useCallback(async () => {
-    try {
-      const next = await localModelsApi.view(offload);
-      known.current = next.pulls.map((p) => p.id);
-      setView(next);
-      setLib(await libraryApi.view(offload).catch(() => null));
-      setDownloads(await downloadsApi.list().catch(() => []));
-      setPicks(await picksApi.list(offload).catch(() => []));
-      setLoadError(null);
-    } catch (e) {
-      setLoadError(reason(e));
-    }
-  }, [offload]);
+  // Reads of the page overlap (an event's read, an action's read, Refresh): what a read returns is used only when no
+  // read that started later was used first, and pulls seen in an event are kept over a read that started before it.
+  // Otherwise a slow read that began before a Retry put the failed row back over the running one.
+  const seq = useRef<{ started: number; used: number; event: number; eventPulls: Pull[] }>({ started: 0, used: 0, event: 0, eventPulls: [] });
+  const [reading, setReading] = useState(0);
+  const read = useCallback(
+    async (alive: () => boolean = () => true) => {
+      const my = ++seq.current.started;
+      setReading((n) => n + 1);
+      try {
+        const next = await localModelsApi.view(offload);
+        const files = await libraryApi.view(offload).catch(() => null);
+        const dl = await downloadsApi.list().catch(() => [] as Download[]);
+        const mine = await picksApi.list(offload).catch(() => [] as Pick[]);
+        if (!alive() || my < seq.current.used) return;
+        seq.current.used = my;
+        const pulls = my <= seq.current.event ? seq.current.eventPulls : next.pulls;
+        known.current = pulls.map((p) => p.id);
+        setPicks(mine);
+        dlIds.current = dl.map((d) => d.id);
+        setDownloads(dl);
+        setView({ ...next, pulls });
+        setLib(files);
+        setLoadError(null);
+      } catch (e) {
+        if (alive() && my >= seq.current.used) setLoadError(reason(e));
+      } finally {
+        setReading((n) => n - 1);
+      }
+    },
+    [offload],
+  );
 
   // The machine when the page opens; the downloads as the daemon reports them, and the whole
   // answer again when a download is over (the installed models changed).
   useEffect(() => {
     let open = true;
-    const load = () =>
-      localModelsApi.view(offload).then(
-        async (next) => {
-          const files = await libraryApi.view(offload).catch(() => null);
-          const dl = await downloadsApi.list().catch(() => [] as Download[]);
-          const mine = await picksApi.list(offload).catch(() => [] as Pick[]);
-          if (!open) return;
-          setPicks(mine);
-          dlIds.current = dl.map((d) => d.id);
-          setDownloads(dl);
-          known.current = next.pulls.map((p) => p.id);
-          setView(next);
-          setLib(files);
-          setLoadError(null);
-        },
-        (e) => {
-          if (open) setLoadError(reason(e));
-        },
-      );
+    const load = () => read(() => open);
     void load();
     const off = events.on((ev) => {
       if (ev.type === "modelDownloadsChanged" && open) {
@@ -89,6 +90,8 @@ export default function LocalModels({ title, description }: SectionProps) {
         return;
       }
       if (ev.type !== "localModelsChanged" || !open) return;
+      seq.current.event = seq.current.started;
+      seq.current.eventPulls = ev.pulls;
       // A server started, stopped or measured while no pull runs: the library and the machine again.
       if (ev.pulls.length === 0 && known.current.length === 0) void load();
       const ids = ev.pulls.map((p) => p.id);
@@ -101,7 +104,7 @@ export default function LocalModels({ title, description }: SectionProps) {
       open = false;
       off();
     };
-  }, [offload]);
+  }, [read]);
 
   /** One action of the page: a failure goes to the header. */
   const act = async (what: string, run: () => Promise<unknown>, done?: string) => {
@@ -203,7 +206,7 @@ export default function LocalModels({ title, description }: SectionProps) {
   };
 
   const refresh = (
-    <button type="button" disabled={busy} onClick={() => void read()}>
+    <button type="button" disabled={busy} aria-busy={reading > 0} onClick={() => void read()}>
       Refresh
     </button>
   );

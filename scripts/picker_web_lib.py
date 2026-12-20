@@ -53,6 +53,10 @@ UPLOADS = []
 # The local models page (S47; set with `reset(local=<the view of GET /api/local-models>)`): the view the mock answers and changes
 # as the page downloads, cancels, removes and sets a model. Empty: the routes fall through to the daemon.
 LOCAL = {}
+# One GET of the local models routes whose body the mock holds until the suite releases it (`hold`, `held`, `release`): a read of the
+# page that started before an action answers, with what was true when it was asked, after the action's own read, the order a loaded
+# machine gives. The headers go out at once with no-store, so the browser does not make a second read of the same address wait for it.
+HOLD = {"path": None, "arrived": threading.Event(), "go": threading.Event()}
 # Settings -> General -> Root (api.md section 29): the mock answers it itself, never the test daemon, so no suite reaches a
 # root helper; a suite changes it in place.
 ROOT_VIEW = {"helper": "missing", "privilege": "sudo", "info": None, "expectedApi": 2, "daemonVersion": "test", "older": False, "rootShell": "unknown",
@@ -95,6 +99,8 @@ def reset(**kw):
     SETTING_PUTS.clear()
     LOCAL.clear()
     LOCAL.update(json.loads(json.dumps(kw["local"])) if kw.get("local") else {})
+    HOLD["go"].set()
+    HOLD["path"] = None
     WATCH.clear()
     WATCH.update(watch=json.loads(json.dumps(kw.get("watch"))), model=kw.get("watch_model") or {"model": "gemma3:4b", "server": "http://127.0.0.1:11434", "refusal": None})
     STUB["settings"].pop("screenWatch", None)
@@ -1043,12 +1049,18 @@ class Mock(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send(self, status, body, ctype="application/json"):
+    def send(self, status, body, ctype="application/json", held=False):
         body = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        if held:
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        if held:
+            self.wfile.flush()
+            HOLD["arrived"].set()
+            HOLD["go"].wait(30)
         try:
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
@@ -1175,14 +1187,27 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, settings)
         if path == "/api/settings" and method == "PUT" and "screenWatch" in (body or {}):
             CALLS.append(f"PUT /api/settings {json.dumps(body)}")
+        if path == "/__hold":
+            HOLD["arrived"].clear()
+            HOLD["go"].clear()
+            HOLD["path"] = body["path"]
+            return self.send(200, {"ok": True})
+        if path == "/__held":
+            return self.send(200, {"held": HOLD["arrived"].wait(15)})
+        if path == "/__release":
+            HOLD["go"].set()
+            return self.send(200, {"ok": True})
         if path == "/__local":
             # The mock's view changes while the page runs (a download makes progress): merged into the view.
             LOCAL.update(body)
             return self.send(200, {"ok": True})
         if LOCAL and path.startswith("/api/local-models"):
+            held = method == "GET" and path == HOLD["path"]
+            if held:
+                HOLD["path"] = None
             out = local_models(method, path, body)
             if out:
-                return self.send(out[0], out[1], "application/json")
+                return self.send(out[0], out[1], "application/json", held)
         if LOCAL and path == "/api/settings" and method == "PUT":
             local_settings(body)
         if path.startswith(("/api/changes", "/api/diff", "/api/ui/tools/open_in_editor")):
@@ -1562,6 +1587,20 @@ def reads():
 def local(**body):
     """Change the local models view of the mock while the page runs (S47)."""
     urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/__local", data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"})).read()
+
+
+def hold(path):
+    """The next GET of this local models route waits until `release()` (S47)."""
+    urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/__hold", data=json.dumps({"path": path}).encode(), method="POST", headers={"Content-Type": "application/json"})).read()
+
+
+async def held():
+    """True once the held request has arrived (waits up to 15 s for it)."""
+    return json.loads((await asyncio.to_thread(lambda: urllib.request.urlopen(f"http://127.0.0.1:{PORT}/__held", timeout=30).read())))["held"]
+
+
+def release():
+    urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/__release", data=b"{}", method="POST", headers={"Content-Type": "application/json"})).read()
 
 
 def watch(**body):
