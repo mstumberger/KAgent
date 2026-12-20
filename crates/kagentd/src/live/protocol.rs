@@ -288,10 +288,22 @@ pub fn decode_pcm16(b64: &str) -> Vec<i16> {
     bytes.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]])).collect()
 }
 
+/// Samples -> base64 little-endian PCM16 (what `audio_input` and the `audio` frame carry).
+pub fn encode_pcm16(samples: &[i16]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(samples.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use kagent_core::tool::ToolSpec;
+
+    #[test]
+    fn pcm16_round_trips_through_base64() {
+        let s = [0i16, 1, -1, i16::MAX, i16::MIN, 1234];
+        assert_eq!(decode_pcm16(&encode_pcm16(&s)), s);
+    }
 
     #[test]
     fn schema_conversion() {

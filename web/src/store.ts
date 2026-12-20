@@ -143,6 +143,8 @@ export async function refreshState() {
     const state = await api.get<StateView>("/api/state");
     patch({ state, approvals: state.pendingApprovals, running: new Set(state.running) });
     voice.setSettingsVolume(state.settings.voice?.volume ?? 100);
+    voice.setAudio(state.settings.voice?.audio);
+    void voice.syncDaemon();
   } catch (e) {
     notify(`state failed: ${String(e)}`);
   }
@@ -152,6 +154,7 @@ export async function refreshState() {
 export function applySettings(settings: StateView["settings"]) {
   if (store.state) patch({ state: { ...store.state, settings } });
   voice.setSettingsVolume(settings.voice?.volume ?? 100);
+  voice.setAudio(settings.voice?.audio);
 }
 
 export async function refreshSessions() {

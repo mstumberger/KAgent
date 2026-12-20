@@ -57,7 +57,7 @@ function uiState() {
     project: s.activeSession ? (s.metas[s.activeSession]?.project ?? null) : null,
     running: [...s.running],
     approvalsPending: s.state?.pendingApprovals?.length ?? s.approvals.length,
-    voice: { status: voice.status, detail: voice.detail, muted: voice.muted, volume: voice.volume, transcriptTail: voice.lines.slice(-6) },
+    voice: { status: voice.daemonRunning ? "daemon" : voice.status, detail: voice.detail, muted: voice.muted, volume: voice.volume, transcriptTail: voice.lines.slice(-6) },
     theme: document.documentElement.dataset.theme,
     themePref: document.documentElement.dataset.themePref,
     // compact = the small widget layout of KAgent's own window (app).

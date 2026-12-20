@@ -43,13 +43,15 @@ pub async fn at_daemon_start(st: Arc<AppState>) -> bool {
     if plan_of(&st).is_none() {
         return false;
     }
-    let start = login::session_start().await;
+    let identity = login::session_identity().await;
+    let start = identity.as_ref().map(|(_, t)| *t);
     if !login::within_login_window(start, chrono::Local::now().naive_local(), login::LOGIN_WINDOW) {
         tracing::info!("listen on start: not started, the daemon did not start within 5 minutes of the login ({start:?})");
         return false;
     }
     loop {
-        match lock_step(crate::screen::live::is_locked().await, begun.elapsed()) {
+        // The microphone's own read, which fails closed: an unknown or fake lock state is waited out, never an unlocked screen.
+        match lock_step(crate::audio::lock::audio_locked().await != Some(false), begun.elapsed()) {
             Step::Start => break,
             Step::Wait => tokio::time::sleep(LOCK_POLL).await,
             Step::GiveUp => {
@@ -60,9 +62,33 @@ pub async fn at_daemon_start(st: Arc<AppState>) -> bool {
     }
     // Read again: the owner may have switched it off while the screen was locked.
     let Some(plan) = plan_of(&st) else { return false };
+    // Once per login: a restart of the daemon in the same login never opens the microphone (voice.md section 14.2).
+    // The stamp lives in KAgent's own data folder (refused to the model's file and shell tools) and is keyed by the session's id and start.
+    let data = crate::paths::Paths::resolve().data;
+    let key = identity.as_ref().map(|(id, t)| format!("{id} {t}")).unwrap_or_default();
+    if !login::once_per_login(&data, &key) {
+        tracing::info!("listen on start: not started, this login already started it (or its stamp cannot be kept)");
+        return false;
+    }
     if st.windows.running().await {
         tracing::info!("listen on start: not started, KAgent's window is already open");
         return false;
+    }
+    // The daemon's own audio: the same plan and the same checks, then the session starts with no window (voice-audio.md section 4).
+    let audio = st.settings.read().unwrap().voice_config().audio;
+    if crate::audio::tray::login_plan(audio) == crate::audio::tray::LoginPlan::Daemon {
+        let now = Instant::now();
+        let marker = st.listen_start.issue(plan, now);
+        st.listen_start.consume(&marker, now);
+        tracing::info!("listen on start: starting the session in the daemon, no window");
+        return match crate::audio::session::start(&st, crate::audio::session::OwnerStart::new(), None).await {
+            Ok(_) => true,
+            Err(e) => {
+                st.listen_start.disarm();
+                crate::audio::notice::refused(&st, &e.sentence()).await;
+                false
+            }
+        };
     }
     let mode = if st.settings.read().unwrap().start_widget() { Mode::Compact } else { Mode::Full };
     let marker = st.listen_start.issue(plan, Instant::now());

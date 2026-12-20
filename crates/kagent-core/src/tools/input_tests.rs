@@ -198,3 +198,16 @@ async fn a_click_refused_for_a_waiting_card_names_the_run_and_does_not_send_the_
     assert!(!out.content.contains("windows activate"), "{}", out.content);
     assert!(d.inputs().is_empty());
 }
+
+/// S1: the hotkey of KAgent's Talk is refused before anything runs, in any spelling, also as the pieces of one `keys` text.
+#[tokio::test]
+async fn the_hotkey_of_talk_is_refused_and_nothing_is_typed() {
+    let d = Arc::new(FakeDesk::x11());
+    for keys in ["super+space", "Meta+Space", "space+Super_L", "super space", "super+alt+space", "0xffeb+0x20"] {
+        let out = go(&d, json!({"action": "key", "keys": keys})).await;
+        assert!(out.is_error && out.content.contains("starts KAgent's Talk"), "{keys}: {}", out.content);
+    }
+    assert!(d.inputs().is_empty() && d.ran().is_empty(), "nothing ran");
+    let out = go(&d, json!({"action": "key", "keys": "ctrl+c"})).await;
+    assert!(!out.content.contains("starts KAgent's Talk"), "{}", out.content);
+}

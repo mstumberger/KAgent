@@ -323,7 +323,7 @@ export interface Settings {
   persona: { name: string; address: string; language: string };
   startup?: { autostart: boolean; greeting: { enabled: boolean; text: string; spoken?: boolean } };
   /** Who thinks in a voice session (voice.md section 1). */
-  voice?: { brain?: VoiceBrain; toolGroups?: string[]; context?: boolean; vocabulary?: boolean; pauseMedia?: boolean; volume?: number; listenOnStart?: boolean; listenOnStartIdleMinutes?: number; engine?: "live" | "pipeline"; sttProvider?: string; sttModel?: string; sttUrl?: string; ttsProvider?: string; ttsModel?: string; ttsVoice?: string; ttsUrl?: string };
+  voice?: { brain?: VoiceBrain; toolGroups?: string[]; context?: boolean; vocabulary?: boolean; pauseMedia?: boolean; volume?: number; listenOnStart?: boolean; listenOnStartIdleMinutes?: number; engine?: "live" | "pipeline"; sttProvider?: string; sttModel?: string; sttUrl?: string; ttsProvider?: string; ttsModel?: string; ttsVoice?: string; ttsUrl?: string; audio?: "page" | "daemon"; micDevice?: string; speakerDevice?: string; echoCancel?: boolean };
   /** settings.browser: the DevTools port and binary of KAgent's own window (empty = detect); `backend` (S27): `own` = that window, `attach` = the owner's running browser, with `attachProfile` = its user data folder (empty: the first found) and `attachTrust` `strict` | `normal` (browser.md). */
   browser?: { port?: number; binary?: string; backend?: "own" | "attach"; attachProfile?: string; attachTrust?: "strict" | "normal" };
   /** settings.extension (extension.md section 3): whether the browser extension may reach the daemon. */

@@ -10,6 +10,11 @@ pub fn apply(a: &mut crate::tool::CallAssessment, command: &str, cwd: Option<&st
         if let Some(why) = asks_every_time(command, shell_cwd(cwd).as_deref(), project.as_deref()) {
             ask_every_time(a, why);
         }
+        // KAgent's own Talk, a recorder, or KAgent's own bus: the microphone is the owner's (voice-audio.md section 4, rule 1).
+        if let Some(why) = crate::safety::talk::mic_reason(command) {
+            ask_every_time(a, why);
+            a.owner_only = true;
+        }
     }
 }
 
@@ -22,6 +27,7 @@ pub fn asks_every_time(command: &str, cwd: Option<&str>, project: Option<&str>) 
     crate::platform::installs::install_reason_in(command, crate::platform::venv::Place { cwd, project })
         .or_else(|| crate::safety::wide_search::reason_in(command, cwd))
         .or_else(|| crate::safety::programs(command).iter().any(|p| p.unread_input).then(|| UNREAD_INPUT.to_string()))
+        .or_else(|| crate::safety::talk::mic_reason(command))
 }
 
 /// The shell's working folder for a call: its `cwd`, or the daemon's own folder, where a call without one runs.

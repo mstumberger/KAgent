@@ -243,3 +243,43 @@ async fn the_shell_takes_the_project_from_the_turn() {
     let a = crate::model::CALL_PROJECT.scope(Some(p.clone()), async { Shell::new().assess(&input) }).await;
     assert!(!a.full_asks, "the project's own environment: {a:?}");
 }
+
+/// S1 (voice-audio.md section 4, rule 1): a launcher of KAgent's Talk is a card in every mode and only where the owner is, from the shell
+/// and typed into a terminal; it is never read-only and the allow list does not answer it.
+#[test]
+fn a_launcher_of_talk_asks_in_every_mode_and_only_where_the_owner_is() {
+    for cmd in ["scripts/kagent-overlay.sh --talk", "gtk-launch kagent-talk", "xdg-open ~/.local/share/applications/kagent-talk.desktop", "kagent-talk"] {
+        asks(cmd, "starts KAgent's microphone");
+        assert!(Shell::new().assess(&json!({"command": cmd})).owner_only, "{cmd}");
+        let t = super::terminal::Terminal::new().assess(&json!({"action": "send", "target": "1", "text": cmd}));
+        assert!(t.full_asks && t.owner_only, "typed: {cmd}: {t:?}");
+    }
+    let a = Shell::new().assess(&json!({"command": "scripts/kagent-overlay.sh --toggle"}));
+    assert!(!a.owner_only, "{a:?}");
+}
+
+/// M1 and S3 of the second review: a recorder run from the shell, and the shell talking to KAgent's bus, ask in every mode, only where the
+/// owner is, whatever the wrapper; from the shell and typed into a terminal.
+#[test]
+fn a_recorder_and_kagents_bus_ask_in_every_mode_and_only_where_the_owner_is() {
+    for (cmd, has) in [
+        ("pw-record /tmp/a.wav", "records from the microphone"),
+        ("sh -c 'arecord x.wav'", "records from the microphone"),
+        ("env A=1 /usr/bin/parec > /tmp/x", "records from the microphone"),
+        ("ffmpeg -f pulse -i default /tmp/x.wav", "records from the microphone"),
+        ("pactl load-module module-simple-protocol-tcp source=@DEFAULT_SOURCE@ record=true port=4713", "records from the microphone"),
+        ("cvlc pulse:// --sout file/wav:/tmp/a.wav", "records from the microphone"),
+        ("pw-jack arecord x.wav", "records from the microphone"),
+        ("flatpak-spawn --host pw-record x", "records from the microphone"),
+        ("busctl --user call org.kagent.KRunner /x org.kagent.KRunner Run s hi", "KAgent's own D-Bus"),
+    ] {
+        asks(cmd, has);
+        assert!(Shell::new().assess(&json!({"command": cmd})).owner_only, "{cmd}");
+        let t = super::terminal::Terminal::new().assess(&json!({"action": "send", "target": "1", "text": cmd}));
+        assert!(t.full_asks && t.owner_only, "typed: {cmd}: {t:?}");
+    }
+    for ok in ["pw-cat --playback x.wav", "pactl list short sources", "pactl set-sink-volume 0 40%", "mpv movie.mkv"] {
+        let a = Shell::new().assess(&json!({"command": ok}));
+        assert!(!a.owner_only, "{ok}: {a:?}");
+    }
+}

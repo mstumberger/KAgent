@@ -1,0 +1,5 @@
+# The key combinations KAgent's own desktop integration installs. ONE file for two readers: scripts/desktop-integrate.sh takes the binding
+# from it, and the daemon includes it at build time so the `input` tool refuses the same keys (docs/specs/voice-audio.md rule 12).
+# Format: <desktop> <binding in that desktop's own spelling>
+gnome <Super><Alt>space
+kde Meta+Alt+Space

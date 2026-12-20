@@ -55,6 +55,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/hooks.md` | hooks (S32) |
 | `docs/specs/widgets.md` | inline HTML widgets (S33) |
 | `docs/specs/voice-providers.md` | speech-to-text and text-to-speech providers, keys, the Speech card; pipeline voice is `voice.md` section 15, Telegram voice notes `bots.md` section 3.1 (v0.0.3) |
+| `docs/specs/voice-audio.md` | voice audio in the daemon: the daemon records the microphone and plays the answer through PipeWire's programs, echo cancellation for the session, the safety rules of an open microphone, the owner's checklist (A-r6, v0.0.3) |
 | `docs/specs/local-speech.md` | local speech engines: whisper.cpp and Piper as programs the owner installs and KAgent runs in the sandbox, models and voices installed by the owner's click (licence first, checked downloads), Remove (V2, v0.0.3) |
 | `docs/specs/voice-control.md` | the `settings` tool, voice and volume by voice, calls from voice (S44) |
 | `docs/specs/calendar.md` | Google Calendar, places, the morning report (S45) |

@@ -308,6 +308,10 @@ impl Tool for Open {
         if t.starts_with('-') || app_name.starts_with('-') {
             return Ok(ToolOutput::error("invalid target"));
         }
+        // KAgent's own Talk is the owner's (voice-audio.md section 4, rule 1).
+        if let Some(why) = crate::safety::talk::open_refusal(&t, &app_name) {
+            return Ok(ToolOutput::error(why));
+        }
         // A bare word target is an application name.
         let looks_like_app = !t.is_empty() && !t.contains('/') && !t.contains(':') && !t.starts_with('~');
         let target = if looks_like_app && app_name.is_empty() {
@@ -384,5 +388,20 @@ mod tests {
         assert!(!open_is_harmless(&script.display().to_string()));
         assert!(!open_is_harmless("steam://run/1"));
         assert!(!open_is_harmless("relative.txt"));
+    }
+}
+
+#[cfg(test)]
+mod talk_tests {
+    use super::*;
+
+    /// S1: `open` refuses KAgent's own Talk entry, by name, by app and by file.
+    #[tokio::test]
+    async fn open_refuses_the_talk_entry() {
+        let t = Open::new();
+        for input in [json!({"app": "KAgent Talk"}), json!({"target": "kagent-talk"}), json!({"app": "kagent-talk.desktop"}), json!({"target": "/home/me/.local/share/applications/kagent-talk.desktop"})] {
+            let out = t.call(input.clone(), ToolContext::standalone(std::time::Duration::from_secs(2), 1000)).await.unwrap();
+            assert!(out.is_error && out.content == crate::safety::talk::OPEN_REFUSED, "{input}: {}", out.content);
+        }
     }
 }

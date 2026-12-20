@@ -333,7 +333,7 @@ the router's remembered place.
 - **Who decides.** "Hidden" is the daemon's mode (`AppWindows::mode`), set by `set_mode_with` for every way of hiding. Nothing else hides a
   window; the page's Hide button posts `/api/ui/window`. The loop sleeps until the deadline (`hidden_since + windowCloseAfterSecs`) or until
   the daemon notifies a change of the window; it polls nothing. A window hidden for good (`windowKeepWarm`) is left alone.
-- **Not while a voice session lives in the page.** The audio (microphone, playback, echo cancellation) is the page's until R6, so a
+- **Not while a voice session lives in the page.** With `voice.audio = page` the audio (microphone, playback, echo cancellation) is the page's, and with `voice.audio = daemon` it is the daemon's (R6, `voice-audio.md`): a daemon session does not hold the window, it is closed as for any hidden window. A
   hidden window with a voice session (`ui.voice().status` not `idle` or `error`, reported by the page) is asked again every 30 s and closed when the session ends.
 - **A reopen** restores: the mode and the place of the window (`window.json`: `compact`, `full`, `mode`, as when it was hidden), the
   view and the conversation (the address; below), and the unsent composer text. The address the daemon opens has `?resume`: a page that

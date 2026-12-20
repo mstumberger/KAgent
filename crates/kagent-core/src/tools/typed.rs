@@ -116,6 +116,9 @@ pub fn check(a: &mut crate::tool::CallAssessment, key: &str, text: &str, enter: 
     let readings = [runs(key, text, enter), run_together(key, text, enter)];
     if let Some(why) = readings.iter().find_map(|line| super::shell_ask::asks_every_time(line, None, None)) {
         super::shell_ask::ask_every_time(a, why);
+        if readings.iter().any(|line| crate::safety::talk::mic_reason(line).is_some()) {
+            a.owner_only = true;
+        }
     }
     // A write into KAgent's own folders (its settings, the conversations of `<data>/sessions`, whose stored note would come back marked)
     // asks in every mode, as from the shell (security review 3, S7 iv).

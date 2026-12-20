@@ -19,6 +19,8 @@ export type AgentEvent =
   | { type: "alertUpdated"; alert: unknown }
   | { type: "changeRecorded"; change: unknown }
   | { type: "liveStatus"; sessionId: string; status: string; detail: string }
+  /** A frame of a voice session whose audio is the daemon's (voice-audio.md section 5): what `/live` would have sent. */
+  | { type: "voiceFrame"; sessionId: string; frame: import("./voice/live").LiveEvent }
   | { type: "uiCommand"; command: string; args: unknown }
   | { type: "skillsChanged"; count: number }
   | { type: "todoUpdated"; sessionId: string; items: import("./api").TodoItem[] }

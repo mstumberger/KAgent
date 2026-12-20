@@ -13,7 +13,10 @@ if ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
   # depends on the build folder. The build folder only when nothing is installed.
   bin="$HOME/.local/bin/kagentd"
   [ -x "$bin" ] || bin="$(command -v kagentd || echo "$repo/target/release/kagentd")"
-  [ -x "$bin" ] || bin="$repo/target/debug/kagentd"
+  # A debug build honours the test seams of the audio and the lock (voice-audio.md section 4.1): it is never the fallback of this script
+  # unless the owner says so.
+  [ -x "$bin" ] || { if [ "${KAGENT_ALLOW_DEBUG_DAEMON:-}" = 1 ]; then bin="$repo/target/debug/kagentd"; fi; }
+  [ -x "$bin" ] || { echo "kagent-overlay: no installed or release kagentd; set KAGENT_ALLOW_DEBUG_DAEMON=1 to use target/debug" >&2; exit 1; }
   nohup "$bin" serve >/dev/null 2>&1 &
   for _ in $(seq 40); do (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break; sleep 0.2; done
 fi

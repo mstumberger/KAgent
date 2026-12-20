@@ -2,6 +2,7 @@
 //! subcommands arrive with their stages (S6 audit, S8 sudoers, S12 mcp).
 
 mod agent_api;
+mod audio;
 // The client of the agent routes, shared with the `kagent` binary (used here by `kagentd mcp`).
 #[allow(dead_code)]
 mod agent_cli;
@@ -130,10 +131,12 @@ pub struct AppState {
     pub version: &'static str,
     pub levels: Arc<voice_levels::LevelHub>,
     pub services: Arc<kagent_core::tool::ToolServices>,
-    /// Sessions with an open live voice socket (one per session).
-    pub live_sessions: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// Sessions with an open voice connection (one per session): a page's socket or the daemon's own audio.
+    pub live_sessions: std::sync::Mutex<std::collections::HashMap<String, live::peer::Kind>>,
     /// The one-time marker and the session started at login (voice.md section 14).
     pub listen_start: Arc<listen_start::ListenStart>,
+    /// The voice session whose audio is the daemon's, if one runs (voice-audio.md).
+    pub voice_audio: audio::session::Daemon,
     pub alerts: Arc<watch::AlertManager>,
     pub sentinel: Arc<sentinel::Sentinel>,
     pub net: Arc<net::Net>,
@@ -963,6 +966,7 @@ async fn run() -> anyhow::Result<()> {
         import_jobs: Default::default(),
         live_sessions: Default::default(),
         listen_start: Default::default(),
+        voice_audio: Default::default(),
         services,
         levels,
         agent,
@@ -974,6 +978,7 @@ async fn run() -> anyhow::Result<()> {
         version: VERSION,
     });
 
+    kagent_core::safety::talk::set_hotkeys(&state.settings.read().unwrap().voice_hotkeys());
     let _ = settings_host.set(Arc::new(settings_apply::Host(state.clone())));
 
     // KRunner (Alt+Space "ka ..."): keep the connection alive for the daemon's lifetime.
@@ -981,6 +986,7 @@ async fn run() -> anyhow::Result<()> {
     // A daemon under KAGENT_HOME (tests) claims no session bus name: the owner's daemon may hold it (`instance.rs`).
     let _krunner = if instance::krunner_wanted(instance::second(), kagent_core::platform::desktop() == kagent_core::platform::Desktop::Kde) { krunner::serve(state.clone()).await } else { None };
     tracing::info!("platform: {}", kagent_core::platform::summary());
+    tokio::spawn(audio::session::sweep_at_start());
     tasks::start(state.clone());
     state.bots.start(state.notifier.clone(), state.alerts.clone());
     state.calendar.start();
@@ -1019,7 +1025,7 @@ async fn run() -> anyhow::Result<()> {
     state.windows.set_notices(state.events.clone());
     let broker = state.agent.clone();
     let talking = state.clone();
-    appwin::closing::start(state.windows.clone(), state.ui.clone(), std::sync::Arc::new(move || broker.broker().pending().len()), std::sync::Arc::new(move || !talking.live_sessions.lock().unwrap().is_empty()));
+    appwin::closing::start(state.windows.clone(), state.ui.clone(), std::sync::Arc::new(move || broker.broker().pending().len()), std::sync::Arc::new(move || live::peer::page_open(&talking.live_sessions.lock().unwrap())));
     appwin::card_notice::start(state.clone());
     power_loop::start(&state);
     let audit_on_exit = audit.clone();
@@ -1029,7 +1035,10 @@ async fn run() -> anyhow::Result<()> {
     let mcp_on_exit = state.mcp.clone();
     let code_graph_on_exit = state.code_graph.clone();
     let net_on_exit = state.net.clone();
+    let audio_on_exit = state.clone();
     let r = server::serve(state).await;
+    // The microphone and the speaker are closed with the daemon, and the echo-cancel module is unloaded (voice-audio.md section 4).
+    audio_on_exit.voice_audio.stop_and_wait(std::time::Duration::from_secs(3)).await;
     // A DNS session of the router's sniffer ends with KAgent (FastTrack is off while it runs; network-guard.md section 23.4).
     net_on_exit.dns_shutdown().await;
     // The reader's browser is closed with the daemon (web.md section 8).

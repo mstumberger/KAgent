@@ -151,9 +151,10 @@ impl Host for Live {
     }
 }
 
-/// A voice session lives in the page: its status is not `idle` or `error` (the page reports it every few seconds).
+/// A voice session lives in the page: its status is not `idle` or `error` (the page reports it every few seconds). A page that only shows
+/// a session of the daemon's own audio (`voice.audio = daemon`, voice-audio.md section 8) reports `daemon`: that session does not hold the window.
 pub fn voice_is_active(voice: &serde_json::Value) -> bool {
-    voice.get("status").and_then(serde_json::Value::as_str).is_some_and(|s| s != "idle" && s != "error")
+    voice.get("status").and_then(serde_json::Value::as_str).is_some_and(|s| !matches!(s, "idle" | "error" | "daemon"))
 }
 
 /// Whether a hidden window must be left alone because the page is needed (pure, tested): a voice session lives in it (its microphone
@@ -187,6 +188,8 @@ mod tests {
         for status in ["live", "connecting", "listening"] {
             assert!(page_needed(false, &json!({"status": status}), false, 0), "{status}");
         }
+        assert!(!page_needed(false, &json!({"status": "daemon"}), true, 0), "a page that only shows the daemon's session does not keep the window");
+        assert!(!page_needed(false, &json!({"status": "daemon"}), false, 0));
         assert!(page_needed(false, &live, true, 3));
         assert!(page_needed(false, &idle, true, 1), "a card waits: the owner answers it in the page");
         assert!(!page_needed(false, &idle, false, 1), "the browser's window is closed as before: the card is the daemon's");

@@ -159,6 +159,8 @@ D-Bus (KRunner): service `org.kagent.KRunner`, path `/runner`, interface
 
 ## 5. WebSocket `/live?ticket=<ticket>&session=<id>` (S10)
 
+With `voice.audio = daemon` the daemon is the peer instead of a page: `POST /api/voice/start`, `/stop`, `/mute`, `GET /api/voice/state`, `/devices` and the `/ws` event `voiceFrame` (`voice-audio.md` section 6).
+
 The ticket: `POST /api/socket-ticket {"socket": "live", "session": "<id>"}` (`session` left out for a new voice session),
 bound to that socket and that session; the same Origin rule and refusals as `/ws`. A page that still sends `?token=` gets
 `{"type":"status","status":"error","detail":"<reload the page>"}` and the close code 4001.

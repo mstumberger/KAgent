@@ -4,6 +4,7 @@
 //! with real os-release samples.
 
 pub mod active;
+pub mod audio;
 pub mod desktop;
 pub mod dirs;
 pub mod gpu;
@@ -12,7 +13,9 @@ pub mod own_window;
 pub mod packages;
 pub mod power;
 pub mod procmem;
+pub mod shortcuts;
 pub mod terminal;
+pub mod trusted;
 pub mod upgrade;
 pub mod venv;
 
