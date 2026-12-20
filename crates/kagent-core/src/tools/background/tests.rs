@@ -5,7 +5,7 @@
 //! Each test sleeps for its own number of seconds (`sleep 47`, `48`, `49`): the tests of
 //! this file run at the same time, and `exec.rs` counts the `sleep 60` of its own test.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use serde_json::{json, Value};
 
@@ -15,10 +15,15 @@ use crate::tools::shell::Shell;
 use crate::tools::tasktools::{TaskOutput, TaskStop};
 use tokio_util::sync::CancellationToken;
 
-const SLEEP: &str = "sleep 47";
-const SLEEP_ONCE: &str = "sleep 48";
-const SLEEP_TOOL: &str = "sleep 49";
-const SLEEP_EXIT: &str = "sleep 46";
+/// A sleep of this test run only (`sleep 47.<pid>`): a `sleep 47` of another run anywhere on the machine is not counted.
+fn own(command: &str) -> String {
+    format!("{command}.{}", std::process::id())
+}
+
+static SLEEP: LazyLock<String> = LazyLock::new(|| own("sleep 47"));
+static SLEEP_ONCE: LazyLock<String> = LazyLock::new(|| own("sleep 48"));
+static SLEEP_TOOL: LazyLock<String> = LazyLock::new(|| own("sleep 49"));
+static SLEEP_EXIT: LazyLock<String> = LazyLock::new(|| own("sleep 46"));
 /// A command whose process group ignores TERM (the shell's trap is inherited by `sleep`).
 /// Not its only command: alone, bash replaces itself by `sleep` and the group has no leader.
 const STUBBORN: &str = "trap '' TERM; sleep 46; echo done";
@@ -32,14 +37,14 @@ async fn shutdown_kills_what_runs_and_waits_for_nothing() {
     bg.shutdown().await;
     assert!(before.elapsed() < Duration::from_secs(1), "nothing runs: no wait");
 
-    let plain = bg.start("s", SLEEP_EXIT, None).await.unwrap().id;
-    until(5, "the command runs", || running_count(SLEEP_EXIT) == 1).await;
+    let plain = bg.start("s", SLEEP_EXIT.as_str(), None).await.unwrap().id;
+    until(5, "the command runs", || running_count(SLEEP_EXIT.as_str()) == 1).await;
     let stubborn = bg.start("s", STUBBORN, None).await.unwrap().id;
     until(5, "the stubborn command runs", || running_count(&format!("bash -c {STUBBORN}")) == 1).await;
     let started = Instant::now();
     bg.shutdown().await;
     assert!(started.elapsed() >= Duration::from_millis(1900) && started.elapsed() < Duration::from_secs(4), "it waits the 2 s only for the group that ignored TERM: {:?}", started.elapsed());
-    assert_eq!(running_count(SLEEP_EXIT), 0, "sleep died of TERM");
+    assert_eq!(running_count(SLEEP_EXIT.as_str()), 0, "sleep died of TERM");
     assert_eq!(running_count(&format!("bash -c {STUBBORN}")), 0, "the stubborn group died of KILL");
     for id in [plain, stubborn] {
         assert_eq!(bg.info(&id).unwrap().status, TaskStatus::Killed);
@@ -125,17 +130,17 @@ async fn at_most_twenty_tasks_run_and_stop_all_kills_them() {
     let bg = Background::new(dir.path());
     let mut ids = Vec::new();
     for _ in 0..MAX_RUNNING {
-        ids.push(bg.start("s", SLEEP, None).await.expect("a task starts").id);
+        ids.push(bg.start("s", SLEEP.as_str(), None).await.expect("a task starts").id);
     }
     assert_eq!(bg.running(), MAX_RUNNING);
-    let refused = bg.start("s", SLEEP, None).await.expect_err("the 21st task is refused");
+    let refused = bg.start("s", SLEEP.as_str(), None).await.expect_err("the 21st task is refused");
     assert!(refused.contains("too many background tasks: 20 are running"), "{refused}");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), MAX_RUNNING, "nothing was started for the refused one");
 
-    until(5, "the twenty commands run", || running_count(SLEEP) >= MAX_RUNNING).await;
+    until(5, "the twenty commands run", || running_count(SLEEP.as_str()) >= MAX_RUNNING).await;
     assert_eq!(bg.stop_all(), MAX_RUNNING, "every running task is stopped");
     // TERM, then KILL after 2 s (exec.rs): gone well before that.
-    until(4, "the killed commands are gone", || running_count(SLEEP) == 0).await;
+    until(4, "the killed commands are gone", || running_count(SLEEP.as_str()) == 0).await;
     assert_eq!(bg.running(), 0, "a stopped task frees its slot at once");
     until(4, "the killed tasks are recorded", || ids.iter().all(|id| bg.info(id).is_some_and(|i| i.status == TaskStatus::Killed))).await;
     assert_eq!(bg.stop_all(), 0, "nothing runs any more");
@@ -177,10 +182,10 @@ async fn a_task_tells_its_session_how_it_ended_unless_it_was_killed() {
     assert!(told.lock().unwrap()[1].1.starts_with(&format!("[Task {} finished, exit 0]\n", ok.id)));
 
     // Stopped on purpose: no word to the session, and it is `killed`.
-    let killed = bg.start("sess-3", SLEEP_ONCE, None).await.unwrap();
-    until(5, "the command runs", || running_count(SLEEP_ONCE) == 1).await;
+    let killed = bg.start("sess-3", SLEEP_ONCE.as_str(), None).await.unwrap();
+    until(5, "the command runs", || running_count(SLEEP_ONCE.as_str()) == 1).await;
     assert!(bg.stop(&killed.id));
-    until(4, "the killed command is gone", || running_count(SLEEP_ONCE) == 0).await;
+    until(4, "the killed command is gone", || running_count(SLEEP_ONCE.as_str()) == 0).await;
     let (info, _) = ended(&bg, &killed.id).await;
     assert_eq!(info.status, TaskStatus::Killed, "not `failed` although it died of a signal");
     assert!(info.head().starts_with(&format!("[Task {} killed, after", killed.id)), "{}", info.head());
@@ -223,13 +228,13 @@ async fn the_shell_tool_starts_a_task_and_the_task_tools_read_and_stop_it() {
     assert!(out.is_error && out.content.contains("no background task 'bg_00000000'"), "{}", out.content);
 
     // `task_stop` kills a running task.
-    let out = shell.call(json!({"command": SLEEP_TOOL, "background": true}), ctx("sess-tools")).await.unwrap();
+    let out = shell.call(json!({"command": SLEEP_TOOL.as_str(), "background": true}), ctx("sess-tools")).await.unwrap();
     let id = serde_json::from_str::<Value>(&out.content).unwrap()["taskId"].as_str().unwrap().to_string();
-    until(5, "the command runs", || running_count(SLEEP_TOOL) == 1).await;
+    until(5, "the command runs", || running_count(SLEEP_TOOL.as_str()) == 1).await;
     let stop = TaskStop::new(bg.clone());
     let out = stop.call(json!({"task_id": id}), ctx("sess-tools")).await.unwrap();
     assert!(out.content.contains("killed"), "{}", out.content);
-    until(4, "the killed command is gone", || running_count(SLEEP_TOOL) == 0).await;
+    until(4, "the killed command is gone", || running_count(SLEEP_TOOL.as_str()) == 0).await;
     assert_eq!(ended(&bg, &id).await.0.status, TaskStatus::Killed);
     assert!(stop.call(json!({"task_id": id}), ctx("sess-tools")).await.unwrap().is_error, "not running any more");
 
@@ -241,9 +246,9 @@ async fn the_shell_tool_starts_a_task_and_the_task_tools_read_and_stop_it() {
     assert!(!shell.assess(&json!({"command": "rm x", "background": true})).read_only);
 }
 
-const SLEEP_LIST_A: &str = "sleep 45";
-const SLEEP_LIST_B: &str = "sleep 44";
-const SLEEP_SINK: &str = "sleep 43";
+static SLEEP_LIST_A: LazyLock<String> = LazyLock::new(|| own("sleep 45"));
+static SLEEP_LIST_B: LazyLock<String> = LazyLock::new(|| own("sleep 44"));
+static SLEEP_SINK: LazyLock<String> = LazyLock::new(|| own("sleep 43"));
 
 #[tokio::test]
 async fn list_gives_running_first_then_ended_newest_first_for_one_session() {
@@ -255,25 +260,25 @@ async fn list_gives_running_first_then_ended_newest_first_for_one_session() {
     ended(&bg, &second.id).await;
     // The supervisor queues an ended task a moment after its status is final.
     until(5, "both are recorded as ended", || bg.list("s").len() == 2 && bg.0.ended.lock().unwrap().len() == 2).await;
-    let a = bg.start("s", SLEEP_LIST_A, None).await.unwrap();
+    let a = bg.start("s", SLEEP_LIST_A.as_str(), None).await.unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
-    let b = bg.start("s", SLEEP_LIST_B, None).await.unwrap();
+    let b = bg.start("s", SLEEP_LIST_B.as_str(), None).await.unwrap();
     let other = bg.start("other", "true", None).await.unwrap();
     ended(&bg, &other.id).await;
 
     let list = bg.list("s");
     let ids: Vec<&str> = list.iter().map(|t| t.id.as_str()).collect();
     assert_eq!(ids, [a.id.as_str(), b.id.as_str(), second.id.as_str(), first.id.as_str()], "running in the order they started, then the one that ended last");
-    assert_eq!(list.iter().map(|t| t.command.as_str()).collect::<Vec<_>>(), [SLEEP_LIST_A, SLEEP_LIST_B, "echo hi", "true"]);
+    assert_eq!(list.iter().map(|t| t.command.as_str()).collect::<Vec<_>>(), [SLEEP_LIST_A.as_str(), SLEEP_LIST_B.as_str(), "echo hi", "true"]);
     assert!(list.iter().all(|t| t.session_id == "s"), "only the tasks of that session");
     assert!(list[0].started_at < list[1].started_at);
     assert_eq!((list[2].status, list[2].exit_code), (TaskStatus::Done, Some(0)));
     let json = serde_json::to_value(&list[0]).unwrap();
-    assert_eq!((json["status"].as_str(), json["sessionId"].as_str(), json["command"].as_str()), (Some("running"), Some("s"), Some(SLEEP_LIST_A)));
+    assert_eq!((json["status"].as_str(), json["sessionId"].as_str(), json["command"].as_str()), (Some("running"), Some("s"), Some(SLEEP_LIST_A.as_str())));
     assert!(json["startedAt"].as_str().is_some_and(|t| t.ends_with('Z')) && json["exitCode"].is_null(), "{json}");
     assert_eq!(bg.list("other").len(), 1);
     assert!(bg.list("nobody").is_empty());
-    assert_eq!(bg.view(&a.id).unwrap().command, SLEEP_LIST_A);
+    assert_eq!(bg.view(&a.id).unwrap().command, SLEEP_LIST_A.as_str());
     assert!(bg.view("bg_00000000").is_none());
     bg.stop_all();
 
@@ -283,7 +288,7 @@ async fn list_gives_running_first_then_ended_newest_first_for_one_session() {
         ended(&bg, &t.id).await;
     }
     assert_eq!(bg.list("many").len(), views::LIST_MAX);
-    until(4, "the sleepers are gone", || running_count(SLEEP_LIST_A) + running_count(SLEEP_LIST_B) == 0).await;
+    until(4, "the sleepers are gone", || running_count(SLEEP_LIST_A.as_str()) + running_count(SLEEP_LIST_B.as_str()) == 0).await;
 }
 
 #[tokio::test]
@@ -307,10 +312,10 @@ async fn the_sink_hears_running_at_the_start_killed_on_a_stop_and_the_end_status
     let failed = bg.start("s2", "exit 3", None).await.unwrap();
     until(10, "the failure is heard", || heard.lock().unwrap().iter().any(|(id, _, s)| *id == failed.id && *s == TaskStatus::Failed)).await;
 
-    let killed = bg.start("s3", SLEEP_SINK, None).await.unwrap();
-    until(5, "the command runs", || running_count(SLEEP_SINK) == 1).await;
+    let killed = bg.start("s3", SLEEP_SINK.as_str(), None).await.unwrap();
+    until(5, "the command runs", || running_count(SLEEP_SINK.as_str()) == 1).await;
     assert!(bg.stop(&killed.id));
-    until(4, "the killed command is gone", || running_count(SLEEP_SINK) == 0).await;
+    until(4, "the killed command is gone", || running_count(SLEEP_SINK.as_str()) == 0).await;
     ended(&bg, &killed.id).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let of_killed: Vec<TaskStatus> = heard.lock().unwrap().iter().filter(|(id, session, _)| *id == killed.id && session == "s3").map(|(_, _, s)| *s).collect();

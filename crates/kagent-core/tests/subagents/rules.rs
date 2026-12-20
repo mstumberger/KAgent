@@ -115,11 +115,13 @@ async fn a_background_task_tells_its_session_through_the_agent() {
     assert!(text.starts_with(&format!("[Task {id} failed, exit 3, after")) && text.contains("line-one") && text.contains("line-two"), "{text}");
 
     // A task that is stopped tells nobody.
-    let started: Value = serde_json::from_str(&run_tool(&r, &r.session, "shell", json!({"command": "sleep 45", "background": true})).await.0).unwrap();
+    // This run's own command: a `sleep 45` of another test run anywhere on the machine is not counted.
+    let sleeper = format!("sleep 45.{}", std::process::id());
+    let started: Value = serde_json::from_str(&run_tool(&r, &r.session, "shell", json!({"command": sleeper, "background": true})).await.0).unwrap();
     let killed = started["taskId"].as_str().unwrap().to_string();
-    until(5, "the command runs", || running("sleep 45") == 1).await;
+    until(5, "the command runs", || running(&sleeper) == 1).await;
     assert_eq!(run_tool(&r, &r.session, "task_stop", json!({"task_id": killed})).await.0, format!("[Task {killed} killed]"));
-    until(4, "the killed command is gone", || running("sleep 45") == 0).await;
+    until(4, "the killed command is gone", || running(&sleeper) == 0).await;
 
     rp.notify_one();
     let result = handle.wait().await;
