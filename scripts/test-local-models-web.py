@@ -3,12 +3,12 @@
 
 The mock and the page driver are picker_web_lib.py (its local models routes answer the view, a download, a cancel, a removal and
 the "Use for ..." save). Checks: each fit chip, the Recommended badge, a running download with progress, Cancel, a failed one
-with Retry, Remove, "Use for vision", the no-GPU state and the no-Ollama state; dark and light at 1200x820 and 700x500. Screenshots
+with Retry (a read that began before it does not put the failed row back), Remove, "Use for vision", the no-GPU state and the no-Ollama state; dark and light at 1200x820 and 700x500. Screenshots
 go to /tmp/kagent-s47-shots/ (the library, the Hub and the runtimes are in test-library-web.py). Run from the repo root after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere,
 so the owner's web/dist is left alone)."""
 import tempfile
 import asyncio, json, sys
-from picker_web_lib import Env, calls, configure, local, report
+from picker_web_lib import Env, calls, configure, held, hold, local, release, report
 from library_web_lib import CARDS, FITS, HASH, RECOMMENDED, SHIPPED, build, btn, got, place, press, row
 
 
@@ -102,16 +102,24 @@ async def main():
         await page.js(f"window.__emit({json.dumps({'type': 'localModelsChanged', 'pulls': queued})})")
         await page.until(f"{row('Embedding', 'bge-m3')}.textContent.includes('Waiting')", "the queued row")
         results["queue: a waiting download says so and can be cancelled"] = await page.js(f"!!{btn('Embedding', 'bge-m3', 'Cancel')}")
+        idle = "document.querySelector('.ui-section-actions button[aria-busy]').getAttribute('aria-busy') === 'false'"
+        await page.until(idle, "no read of the page running")
         failed = [{"id": "bge-m3", "state": "failed", "doneMb": 0, "totalMb": 1200, "error": "pull model manifest: Get registry: connection reset"}]
         local(pulls=failed)
+        # The read the failed event starts (a pull left the list) answers only after Retry's own read, as on a loaded machine.
+        hold("/api/local-models/downloads")
         await page.js(f"window.__emit({json.dumps({'type': 'localModelsChanged', 'pulls': failed})})")
         await page.until(f"{row('Embedding', 'bge-m3')}.textContent.includes('Download failed')", "the failed row")
         results["failed: the error stays on the row with Retry and Dismiss"] = await page.js(f"{row('Embedding', 'bge-m3')}.textContent.includes('connection reset') && !!{btn('Embedding', 'bge-m3', 'Retry')} && !!{btn('Embedding', 'bge-m3', 'Dismiss')}")
         await page.shot("behave-failed")
+        results["failed: the read of the failed event is still out when Retry is pressed"] = await held()
         before = len(calls())
         await page.js(f"{btn('Embedding', 'bge-m3', 'Retry')}.click()")
         await page.until(f"!!{row('Embedding', 'bge-m3')}.querySelector('[role=progressbar]')", "Retry running")
         results["failed: Retry posts the same id again"] = calls()[before:][0] == 'POST /api/local-models/pull {"id": "bge-m3"}'
+        release()
+        await page.until(idle, "every read of the page answered")
+        results["failed: the older read does not put the failed row back over the running Retry"] = await page.js(f"!!{row('Embedding', 'bge-m3')}.querySelector('[role=progressbar]') && !{row('Embedding', 'bge-m3')}.textContent.includes('Download failed')")
 
         # ---- Use for vision, then Remove is blocked while the setting names it
         await show("dark", "use", build(installed=["gemma3:4b"]))
