@@ -35,13 +35,13 @@ fn repo() -> (tempfile::TempDir, String) {
 }
 
 fn hosted() -> teacher::TeacherInfo {
-    teacher::TeacherInfo { model_ref: "custom::big".into(), name: "Far / big".into(), local: false, pricing: Pricing { local: false, per_million: None }, ..local_teacher() }
+    teacher::TeacherInfo { model_ref: "custom::big".into(), name: "Far / big".into(), local: false, on_this_machine: false, pricing: Pricing { local: false, per_million: None }, ..local_teacher() }
 }
 
 fn code_config(folder: &str, confirmed: bool, samples: u32) -> RunConfig {
     RunConfig {
         sources: vec!["taxonomy".into(), "code".into()],
-        code: vec![CodeFolder { folder: folder.into(), send_to_teacher: confirmed }],
+        code: vec![CodeFolder { folder: folder.into(), send_to_teacher: confirmed.then(|| "custom::big".into()) }],
         code_share: 50,
         teacher: "custom::big".into(),
         budget: BudgetConfig { samples, max_usd: None, max_requests: Some(200), requests_per_minute: 600, concurrency: 1 },
@@ -70,7 +70,7 @@ async fn a_hosted_teacher_without_the_confirmation_is_refused_and_with_it_the_ru
     let (_d, folder) = repo();
     let r = rig(hosted());
     let err = r.t.start(code_config(&folder, false, 10)).unwrap_err();
-    assert!(matches!(&err, Refusal::Invalid(m) if *m == format!("the teacher Far / big is not on this machine: confirm that excerpts of {folder} may be sent to it, or choose a local teacher")), "{err:?}");
+    assert!(matches!(&err, Refusal::Invalid(m) if *m == format!("the teacher Far / big is not on this machine: confirm that excerpts of {folder} may be sent to it, or choose a teacher on this machine")), "{err:?}");
     assert!(r.t.store.ids().is_empty(), "a refused run makes no folder");
     let s = r.t.start(code_config(&folder, true, 10)).unwrap();
     r.t.wait_idle().await;
@@ -170,7 +170,8 @@ async fn a_confirmation_taken_back_before_resume_sends_no_excerpt_and_drops_the_
     let before = r.teacher.count() as usize;
     assert!(r.teacher.seen.lock().unwrap().iter().any(carries_code), "an excerpt went while confirmed");
     let mut config = r.t.store.config(&s.id).unwrap();
-    config.code[0].send_to_teacher = false;
+    // Taken back by confirming another teacher instead: a confirmation belongs to the teacher it was given for.
+    config.code[0].send_to_teacher = Some("custom::other".into());
     store::write_atomic(&r.t.store.file(&s.id, "config.json"), &serde_json::to_string(&config).unwrap()).unwrap();
     let mut b = config.budget.clone();
     b.max_requests = Some(200);
@@ -183,4 +184,43 @@ async fn a_confirmation_taken_back_before_resume_sends_no_excerpt_and_drops_the_
     assert!(st.counts.dropped.get("code-refused").copied().unwrap_or(0) >= 1, "{:?}", st.counts.dropped);
     let log = r.t.store.log_tail(&s.id, 400).join("\n");
     assert!(log.contains("was not sent") && log.contains("src/"));
+}
+
+#[tokio::test]
+async fn a_teacher_on_the_network_is_not_on_this_machine_and_needs_the_confirmation() {
+    let (_d, folder) = repo();
+    let lan = teacher::TeacherInfo { name: "Box / lan".into(), local: true, on_this_machine: false, ..hosted() };
+    let r = rig(lan);
+    let err = r.t.start(code_config(&folder, false, 10)).unwrap_err();
+    assert!(matches!(&err, Refusal::Invalid(m) if m.starts_with("the teacher Box / lan is not on this machine")), "a LAN or VPN teacher is refused without the confirmation: {err:?}");
+    assert!(r.t.store.ids().is_empty());
+    let s = r.t.start(code_config(&folder, true, 10)).unwrap();
+    r.t.wait_idle().await;
+    let sources: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(r.t.store.file(&s.id, "sources.json")).unwrap()).unwrap();
+    assert_eq!(sources["code"][0]["sentTo"], "Box / lan", "the run says the excerpts left this machine");
+}
+
+#[tokio::test]
+async fn a_confirmation_for_another_teacher_is_no_confirmation() {
+    let (_d, folder) = repo();
+    let r = rig(hosted());
+    let mut c = code_config(&folder, true, 10);
+    c.code[0].send_to_teacher = Some("custom::small".into());
+    let err = r.t.start(c).unwrap_err();
+    assert!(matches!(&err, Refusal::Invalid(m) if m.starts_with("the teacher Far / big is not on this machine")), "{err:?}");
+    assert!(r.t.store.ids().is_empty());
+}
+
+#[tokio::test]
+async fn the_check_before_a_send_judges_the_teacher_the_request_goes_to() {
+    let (_d, folder) = repo();
+    let r = rig(hosted());
+    let mut c = code_config(&folder, true, 10);
+    c.budget.max_requests = Some(1);
+    let s = r.t.start(c).unwrap();
+    r.t.wait_idle().await;
+    let excerpts: Vec<code_source::Excerpt> = r.t.store.read_lines(&s.id, "code.jsonl");
+    assert!(r.t.may_send(&s.id, &excerpts[0], "custom::big").is_ok(), "the run's teacher, confirmed");
+    let err = r.t.may_send(&s.id, &excerpts[0], "custom::other").unwrap_err();
+    assert_eq!(err, "the teacher changed since the stage began", "a request going to another model than the run's teacher sends nothing");
 }

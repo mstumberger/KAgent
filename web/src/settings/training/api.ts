@@ -15,7 +15,8 @@ export interface BudgetConfig {
 /** A folder of the owner's code in a run (training.md section 18.1). */
 export interface CodeFolder {
   folder: string;
-  sendToTeacher: boolean;
+  /** The ref of the teacher the owner confirmed this folder for, or null (a confirmation belongs to that teacher only). */
+  sendToTeacher: string | null;
 }
 
 export interface RunDataset {
@@ -144,7 +145,7 @@ export interface Overview {
 }
 
 export interface TeacherInfo {
-  teacher: { modelRef: string; name: string; tools: boolean; local: boolean };
+  teacher: { modelRef: string; name: string; tools: boolean; local: boolean; onThisMachine: boolean };
   priced: boolean;
   terms: string | null;
 }

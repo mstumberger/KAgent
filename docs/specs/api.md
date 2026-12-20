@@ -1000,7 +1000,7 @@ The owner's routes (the API token); no tool of the agent calls them. Errors as i
 | Route | Body / query | Answer |
 |---|---|---|
 | GET `/api/training` | | `{settings, window: {from, to}, validator: {available, sandbox: {mechanism, scope, tried[], missing}, cargo: {path, clippy} \| null, cargoMissing, requireClippy}, taxonomy, students: [{student, fit, offered, fitNote}], env, card: {loaded[], vramTotalMb, vramFreeMb, now, inWindow}, runs: [RunSummary], going}` |
-| GET `/api/training/teacher` | `?ref=<provider>::<model>` | `{teacher: {modelRef, name, tools, local}, priced, terms}`; `terms` (the one sentence) only for a hosted teacher; 400 for a ref that cannot be used |
+| GET `/api/training/teacher` | `?ref=<provider>::<model>` | `{teacher: {modelRef, name, tools, local, onThisMachine}, priced, terms}` (`onThisMachine`: training.md section 18.3, loopback only); `terms` (the one sentence) only for a hosted teacher; 400 for a ref that cannot be used |
 | POST `/api/training/estimate` | `{config}` | `{estimate: {requests, costUsd \| null, minutes: {generate, validate, train, evaluate, total}, diskGb, notes[]}, problems[], terms}` |
 | POST `/api/training/runs` | `{config}` | 201 `{run}`: makes the folder and starts the run; 409 while another is going |
 | GET `/api/training/runs/:id` | | `{run}`: the summary and `config`, `train {step, total, loss, checkpoint}`, `loss[{step, loss}]`, `eval`, `log[]`, `files[{name, bytes, dir}]`, `topRejections[]`, `topDropped[]` |

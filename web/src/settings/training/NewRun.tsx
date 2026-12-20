@@ -5,7 +5,7 @@ import type { PickerModel } from "../../picker";
 import { Badge, Field, GroupCard, Row } from "../ui";
 import { minutes, trainingApi, type Estimate, type Overview, type RunConfig, type RunView, type TeacherInfo } from "./api";
 import { defaults } from "./presets";
-import Sources, { Confirmations, hosted, SourcesSummary } from "./Sources";
+import Sources, { Confirmations, confirmed, SourcesSummary } from "./Sources";
 import Select from "../Select";
 
 const STEPS = ["Area and sources", "Teacher and budget", "Student and name", "When", "Summary"];
@@ -68,7 +68,7 @@ export default function NewRun({ view, models, preset, onStarted, onCancel }: { 
 
   const nameOk = NAME.test(cfg.name);
   const budgetOk = cfg.budget.samples >= (cfg.tryPipeline ? 20 : 10) && cfg.budget.samples <= (cfg.tryPipeline ? 20 : 20000) && cfg.budget.requestsPerMinute >= 1 && cfg.budget.concurrency >= 1 && cfg.budget.concurrency <= 8;
-  const unconfirmed = hosted(teacher) && cfg.code.some((f) => !f.sendToTeacher);
+  const unconfirmed = !confirmed(cfg, teacher);
   const ready = [true, !!cfg.teacher && !!teacher && budgetOk, !!cfg.student && nameOk, true, !!est && est.problems.length === 0 && !unconfirmed];
   const start = () => {
     setBusy(true);
@@ -114,7 +114,7 @@ export default function NewRun({ view, models, preset, onStarted, onCancel }: { 
       {step === 1 && (
         <GroupCard title="Teacher and budget" description="Any model KAgent can call writes the samples. A run can never spend more than its budget.">
           <Row label="Teacher" hint={view.settings.defaultTeacher ? "Your default teacher is chosen first." : "Set a default teacher below the list of runs, or choose one per run."}>
-            <ChooserField ariaLabel="Teacher" models={models} value={cfg.teacher} none={{ label: "(choose a teacher)" }} keptHint={() => "not in the list"} onChange={(teacher) => set({ teacher })} />
+            <ChooserField ariaLabel="Teacher" models={models} value={cfg.teacher} none={{ label: "(choose a teacher)" }} keptHint={() => "not in the list"} onChange={(teacher) => set({ teacher, code: cfg.code.map((f) => ({ ...f, sendToTeacher: null })) })} />
           </Row>
           {teacherError && <p className="ui-inline-bad">{teacherError}</p>}
           {teacher && (
@@ -213,7 +213,7 @@ export default function NewRun({ view, models, preset, onStarted, onCancel }: { 
           {est?.terms && <p className="tr-terms">{est.terms}</p>}
           {unconfirmed && (
             <p className="ui-inline-bad" data-testid="problem">
-              The teacher is not on this machine: confirm each folder of your code at the teacher step, or choose a local teacher.
+              The teacher is not on this machine: confirm each folder of your code at the teacher step, or choose a teacher on this machine.
             </p>
           )}
           {est?.problems.map((p) => (

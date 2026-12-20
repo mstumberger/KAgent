@@ -43,7 +43,7 @@ mod tests {
     use super::*;
 
     fn teacher(local: bool, price: Option<(f64, f64)>) -> TeacherInfo {
-        TeacherInfo { model_ref: "p::m".into(), name: "m".into(), tools: true, local, pricing: Pricing { local, per_million: price } }
+        TeacherInfo { model_ref: "p::m".into(), name: "m".into(), tools: true, local, on_this_machine: local, pricing: Pricing { local, per_million: price } }
     }
 
     #[test]

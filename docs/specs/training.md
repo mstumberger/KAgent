@@ -311,7 +311,7 @@ New fields of `config.json`, each with a default, so an older `config.json` stil
 | Field | Meaning |
 |---|---|
 | `sources` | each of `"taxonomy"`, `"code"`, `"dataset"` at most once; `"taxonomy"` must be there |
-| `code` | `[{folder, sendToTeacher}]` (`deny_unknown_fields`), at most 8; `folder` is an absolute path, made canonical at Start; `sendToTeacher` is the owner's confirmation for a hosted teacher |
+| `code` | `[{folder, sendToTeacher}]` (`deny_unknown_fields`), at most 8; `folder` is an absolute path, made canonical at Start; `sendToTeacher` is the owner's confirmation for a teacher that is not on this machine: the teacher's ref (`<provider>::<model>`) it was given for, or null. A confirmation given for another teacher is no confirmation |
 | `codeShare` | the percent of the teacher's train cells that carry an excerpt: 10, 20, 30, 40 or 50 when `code` is used, else 0 |
 | `datasets` | `[{id, max}]`, at most 4; `id` is `ds-` and 8 hex digits of the registry; `max` (1 to 20000) is how many rows are taken |
 
@@ -336,7 +336,7 @@ for an imported row. The counts gain `fromCode` (kept samples that carried an ex
 
 - `sources.json`, written once at Start and shown on the run's page: `{code: [{folder, tracked, files, leftOut: {name, ignored, link, unreadable,
   size, binary, secret}, sentTo}], datasets: [{id, name, path, sha256, rows, licence, licenceFrom}]}`. `tracked` is the number of tracked `.rs`
-  files, `files` the number that can be used, `sentTo` the teacher's name when the teacher is hosted, else null.
+  files, `files` the number that can be used, `sentTo` the teacher's name when the teacher is not on this machine (section 18.3), else null.
 - `code.jsonl`: the excerpts, one per line, `{n, folder, path, text}` (`path` relative to the folder). It holds the owner's code: it stays in the
   run's folder, which is under `<data>` and so never a source itself.
 - `imports.jsonl`: a line `{dataset, kept}` per dataset whose import is complete (section 18.4), so a resumed run does not read it again.
@@ -370,15 +370,24 @@ for an imported row. The counts gain `fromCode` (kept samples that carried an ex
 - A git call that fails (git missing, an exit code that is no answer) fails the scan, never a partial list: "git could not list the files of
   <path> (<error>)".
 
-**At Start**, for each folder, after its checks: when the teacher is not on this machine (`!local`), `sendToTeacher` must be true, else "the teacher
-<name> is not on this machine: confirm that excerpts of <path> may be sent to it, or choose a local teacher". Then, for any teacher,
+**On this machine** (training's own rule, `teacher::on_this_machine(base_url)`, security work): the teacher's base URL is a loopback address
+(127.0.0.0/8, `::1`, an IPv4-mapped loopback), the name `localhost` or `*.localhost`, or a unix socket (`unix:`). Anything else, a LAN or VPN
+address (10/8, 172.16/12, 192.168/16, fc00::/7, link-local) and every name that needs a lookup included, is **not on this machine**: the
+excerpts of the owner's code would leave it. This differs on purpose from `local` (`kagent_providers::local::is_local_url`, routes.md), which
+also counts this network and decides the price, the terms line and a `localOnly` project; it is not used for the owner's code. The teacher's
+view (`GET /api/training/teacher`) carries both, `local` and `onThisMachine`.
+
+**At Start**, for each folder, after its checks: when the teacher is not on this machine, `sendToTeacher` must equal the teacher's ref, else "the
+teacher <name> is not on this machine: confirm that excerpts of <path> may be sent to it, or choose a teacher on this machine". Then, for any teacher,
 `project_rules::outside::model_refusal(providers, folder, teacher)`: its sentence is the 400, unchanged (a `localOnly` project refuses a hosted
 teacher). Then the scan, and `code.jsonl` and `sources.json` are written; the folders are stored canonical in `config.json`.
 
 **At generation**, a train cell with `index % 10 < codeShare / 10` carries an excerpt; a held-out cell never does. The excerpts are used in turn:
 the `k`-th cell that carries one gets excerpt `k % (number of excerpts)` (`index % (number of excerpts)` would use only every tenth excerpt).
-**Just before each request of such a cell** (the first and the repair), all of this is checked again, from the run's `config.json` as it is then:
-the teacher is local or the folder is in `code` with `sendToTeacher`; the folder is not a protected place; `model_refusal` is none; and
+**Just before each request of such a cell** (the first and the repair), all of this is checked again, from the run's `config.json` as it is then,
+against the teacher the request actually goes to (the stage's teacher; the teacher's client walks no route and falls back to no other model, so
+it is the one model of the stage): that teacher is still `config.teacher`, else "the teacher changed since the stage began"; it is looked up
+again, and it is on this machine or the folder is in `code` with `sendToTeacher` equal to its ref; the folder is not a protected place; `model_refusal` is none; and
 `find_secret(excerpt)` is none. A failure sends nothing: the cell is dropped with the reason `code-refused`, and the log names only the excerpt's
 relative path (scrubbed). The request runs inside `CALL_PROJECT.scope(Some(folder))`, so the provider layer applies the folder's rule too; a
 request that layer refuses (`not sent: project ...`) is dropped as `code-refused` as well. The first check runs before the budget's gate counts
@@ -465,10 +474,11 @@ gathered; it is not built, and nothing here reaches the network. A dataset is a 
 
 - New run, step "Area and sources": **Your own code**: a folder field, **Check folder** (the preview: the counts left out by reason and the
   number of usable files), the folders added, each with the checkbox "Send excerpts of this folder to <teacher> (it leaves this machine)" when the
-  teacher is hosted, and the share of the prompts (10 to 50 %). **Datasets**: the registered ones, each with its licence badge or "unknown
+  teacher is not on this machine (`onThisMachine`, section 18.3; a teacher on the network is named "<teacher>, another machine on your network"
+  when it is `local`); a tick confirms that folder for that teacher's ref only, and choosing another teacher clears every tick, and the share of the prompts (10 to 50 %). **Datasets**: the registered ones, each with its licence badge or "unknown
   licence" in the warning style, a checkbox to use it in the run and its `max`; **Add dataset** with a path and an optional licence.
-- The summary step says, under "Your code", "A hosted teacher would see: <folders>", "Nothing leaves this machine" (a local teacher) or "None"
-  (no folder), and the datasets with their rows and licences.
+- The summary step says, under "Your code", "The teacher would see: <folders> (it is not on this machine)", "Nothing leaves this machine" (a
+  teacher on this machine by the rule of section 18.3) or "None" (no folder), and the datasets with their rows and licences.
 - Settings, the Training section: `maxFileKb` and `allowUnknownLicence`.
 - A run's page: a Sources block from `sources.json` (per folder the counts and where it was sent; per dataset its licence and rows).
 

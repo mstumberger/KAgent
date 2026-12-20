@@ -13,13 +13,21 @@ pub const MAX_DATASETS: usize = 4;
 /// The most rows one dataset gives a run.
 pub const MAX_ROWS: u32 = 20_000;
 
-/// A folder of the owner's code. `send_to_teacher` is the owner's confirmation that excerpts may go to a hosted teacher.
+/// A folder of the owner's code. `send_to_teacher` is the owner's confirmation that excerpts may go to a teacher that is not on this
+/// machine: the ref of the teacher it was given for (training.md section 18.1). A confirmation for another teacher is none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CodeFolder {
     pub folder: String,
     #[serde(default)]
-    pub send_to_teacher: bool,
+    pub send_to_teacher: Option<String>,
+}
+
+impl CodeFolder {
+    /// Whether the owner confirmed this folder for the teacher `model_ref`.
+    pub fn confirmed_for(&self, model_ref: &str) -> bool {
+        self.send_to_teacher.as_deref() == Some(model_ref)
+    }
 }
 
 /// A dataset of the registry and how many of its rows the run takes.
@@ -89,7 +97,7 @@ mod tests {
     use crate::training::types::tests::test_config;
 
     fn with_code() -> RunConfig {
-        RunConfig { sources: vec!["taxonomy".into(), "code".into()], code: vec![CodeFolder { folder: "/home/o/src/app".into(), send_to_teacher: false }], code_share: 20, ..test_config() }
+        RunConfig { sources: vec!["taxonomy".into(), "code".into()], code: vec![CodeFolder { folder: "/home/o/src/app".into(), send_to_teacher: None }], code_share: 20, ..test_config() }
     }
 
     fn with_dataset() -> RunConfig {
@@ -125,13 +133,13 @@ mod tests {
     #[test]
     fn folders_share_and_datasets_are_refused_with_the_words_of_the_spec() {
         let mut c = with_code();
-        c.code = (0..9).map(|i| CodeFolder { folder: format!("/src/{i}"), send_to_teacher: false }).collect();
+        c.code = (0..9).map(|i| CodeFolder { folder: format!("/src/{i}"), send_to_teacher: None }).collect();
         assert_eq!(refusal(c), "code names at most 8 folders");
         let mut c = with_code();
         c.code[0].folder = "src/app".into();
         assert_eq!(refusal(c), "the folder src/app is not an absolute path");
         let mut c = with_code();
-        c.code.push(CodeFolder { folder: "/home/o/src/app/".into(), send_to_teacher: true });
+        c.code.push(CodeFolder { folder: "/home/o/src/app/".into(), send_to_teacher: Some("p::m".into()) });
         assert_eq!(refusal(c), "the folder /home/o/src/app/ is named twice");
         for share in [0, 5, 15, 60] {
             let c = RunConfig { code_share: share, ..with_code() };
@@ -163,7 +171,7 @@ mod tests {
         assert!(c.code.is_empty() && c.datasets.is_empty() && c.code_share == 0);
         assert!(c.validate().is_ok());
         let text = serde_json::to_string(&with_code()).unwrap();
-        assert!(text.contains("\"sendToTeacher\":false") && text.contains("\"codeShare\":20"));
+        assert!(text.contains("\"sendToTeacher\":null") && text.contains("\"codeShare\":20"));
         assert!(serde_json::from_str::<RunConfig>(&text).is_ok());
         assert!(serde_json::from_str::<RunConfig>(&text.replace("sendToTeacher", "sendTeacher")).is_err(), "a typo in a folder fails loudly");
         let ds = serde_json::to_string(&with_dataset()).unwrap();

@@ -65,7 +65,7 @@ enum Failure {
 async fn request(ctx: &Ctx, messages: &[Message], with_tools: bool, code: Option<&Excerpt>) -> Result<kagent_core::model::ModelResponse, Failure> {
     let mut last = String::new();
     for _attempt in 0..3 {
-        if let Some(why) = code.and_then(|e| ctx.hub.may_send(&ctx.id, e).err()) {
+        if let Some(why) = code.and_then(|e| ctx.hub.may_send(&ctx.id, e, &ctx.info.model_ref).err()) {
             return Err(Failure::Refused(why));
         }
         let ticket = loop {
@@ -86,7 +86,7 @@ async fn request(ctx: &Ctx, messages: &[Message], with_tools: bool, code: Option
                 }
             }
         };
-        if let Some(why) = code.and_then(|e| ctx.hub.may_send(&ctx.id, e).err()) {
+        if let Some(why) = code.and_then(|e| ctx.hub.may_send(&ctx.id, e, &ctx.info.model_ref).err()) {
             ctx.gate.release(ticket);
             return Err(Failure::Refused(why));
         }

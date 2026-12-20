@@ -1,7 +1,7 @@
 """The sources of a training run in the web page (docs/specs/training.md section 18.7), a part of test-training-web.py.
 
 The mock answers the preview of a folder of the owner's code and the datasets on disk; nothing is read from this machine. Checks: the code folder with
-its check, its refusal and its counts; the datasets with their licences; the confirmation for a hosted teacher; the summary's "A hosted teacher would
+its check, its refusal and its counts; the datasets with their licences; the confirmation for a teacher that is not on this machine (hosted, or on the network), tied to that teacher; the summary's "The teacher would
 see"; Start's config; the Settings card of the sources; a run's Sources block."""
 import asyncio, json
 import picker_web_lib as lib
@@ -105,7 +105,7 @@ async def new_run(env, results, theme, open_page, pick, started):
         await asyncio.sleep(0.2)
     await page.until("!!document.querySelector('[data-testid=estimate]') && document.querySelector('[data-testid=estimate]').textContent.includes('about')", "the summary")
     results[f"{t}: unconfirmed, the summary says what is missing and Start is off"] = await page.js(f"[...document.querySelectorAll('[data-testid=problem]')].some(p => p.textContent.includes('confirm each folder of your code')) && {button('Start')}.disabled")
-    results[f"{t}: the summary says what a hosted teacher would see, and the dataset with its licence"] = await page.js(f"document.querySelector('[data-testid=leaves]').textContent === 'A hosted teacher would see: {APP}' && document.querySelector('[data-testid=summary-datasets]').textContent.includes('tasks.jsonl, 1000 rows, MIT')")
+    results[f"{t}: the summary says what a hosted teacher would see, and the dataset with its licence"] = await page.js(f"document.querySelector('[data-testid=leaves]').textContent === 'The teacher would see: {APP} (it is not on this machine)' && document.querySelector('[data-testid=summary-datasets]').textContent.includes('tasks.jsonl, 1000 rows, MIT')")
     await page.shot(f"sources-summary-{theme}")
     for _ in range(6):
         if await page.js("!!document.querySelector('[data-testid=code-confirm] input')"):
@@ -113,6 +113,13 @@ async def new_run(env, results, theme, open_page, pick, started):
         await page.js(f"{button('Back')}.click()")
         await asyncio.sleep(0.3)
     await page.until("!!document.querySelector('[data-testid=code-confirm] input')", "the teacher step")
+    await page.js("document.querySelector('[data-testid=code-confirm] input').click()")
+    await pick(page, "lanbox::qwen3:32b")
+    await page.until("!!document.querySelector('[data-testid=code-confirm]') && document.querySelector('[data-testid=code-confirm]').textContent.includes('Lan')", "the network teacher's confirmation")
+    results[f"{t}: a teacher on the network is not this machine: the confirmation names it as another machine, and the tick for the first teacher is gone"] = await page.js(f"(() => {{ const c = document.querySelector('[data-testid=code-confirm]'); return c.textContent.includes('Send excerpts of {APP} to qwen3:32b, another machine on your network (it leaves this machine)') && !c.querySelector('input').checked; }})()")
+    await pick(page, "anthropic::claude-opus-4-6")
+    await page.until("!!document.querySelector('[data-testid=code-confirm]') && document.querySelector('[data-testid=code-confirm]').textContent.includes('claude-opus-4-6')", "the hosted teacher's confirmation")
+    results[f"{t}: back to the first teacher, the folder must be confirmed again"] = await page.js("!document.querySelector('[data-testid=code-confirm] input').checked")
     await page.js("document.querySelector('[data-testid=code-confirm] input').click()")
     for _ in range(3):
         await page.js(f"{button('Next')}.click()")
@@ -123,7 +130,7 @@ async def new_run(env, results, theme, open_page, pick, started):
     await page.js(f"{button('Start')}.click()")
     await page.until("!!document.querySelector('[data-testid=run-page]')", "the run page")
     body = started()[-1] if started() else {}
-    results[f"{t}: Start posts the sources, the confirmed folder, the share and the dataset with its rows"] = body.get("sources") == ["taxonomy", "code", "dataset"] and body.get("code") == [{"folder": APP, "sendToTeacher": True}] and body.get("codeShare") == 20 and body.get("datasets") == [{"id": "ds-0a1b2c3d", "max": 1000}]
+    results[f"{t}: Start posts the sources, the confirmed folder, the share and the dataset with its rows"] = body.get("sources") == ["taxonomy", "code", "dataset"] and body.get("code") == [{"folder": APP, "sendToTeacher": "anthropic::claude-opus-4-6"}] and body.get("codeShare") == 20 and body.get("datasets") == [{"id": "ds-0a1b2c3d", "max": 1000}]
     # A local teacher: nothing to confirm, nothing leaves.
     await open_page(env, theme, envs="ready", default_teacher="ollama::qwen3:8b")
     reset()

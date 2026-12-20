@@ -99,7 +99,7 @@ impl Scripted {
 }
 
 pub(crate) fn local_teacher() -> teacher::TeacherInfo {
-    teacher::TeacherInfo { model_ref: "p::local".into(), name: "local".into(), tools: true, local: true, pricing: budget::Pricing { local: true, per_million: None } }
+    teacher::TeacherInfo { model_ref: "p::local".into(), name: "local".into(), tools: true, local: true, on_this_machine: true, pricing: budget::Pricing { local: true, per_million: None } }
 }
 
 pub(crate) fn rig_with(teacher: Arc<Scripted>, info: teacher::TeacherInfo) -> Rig {

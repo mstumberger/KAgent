@@ -15,7 +15,7 @@ from picker_web_lib import Env, calls, report
 
 HASH = "&view=settings&section=training"
 MODELS = [lib.model("anthropic", "Anthropic", "claude-opus-4-6", [], True), lib.model("gemini", "Google Gemini", "models/gemini-3.8-flash", [], True),
-          lib.model("ollama", "Ollama", "qwen3:8b", local=True)]
+          lib.model("ollama", "Ollama", "qwen3:8b", local=True), lib.model("lanbox", "Lan box", "qwen3:32b", local=True)]
 STUDENTS = [
     {"student": {"id": "qwen2.5-coder-1.5b", "name": "Qwen2.5 Coder 1.5B Instruct", "params": "1.5B", "needMb": 3000, "downloadGb": 1.5, "ggufGb": 1.1, "ollama": "qwen2.5-coder:1.5b", "tiny": True, "note": "Small: for trying the pipeline."}, "fit": "fits", "offered": True, "fitNote": ""},
     {"student": {"id": "qwen2.5-coder-7b", "name": "Qwen2.5 Coder 7B Instruct", "params": "7B", "needMb": 7800, "downloadGb": 5.5, "ggufGb": 4.7, "ollama": "qwen2.5-coder:7b", "tiny": False, "note": "The first choice."}, "fit": "fits", "offered": True, "fitNote": ""},
@@ -83,9 +83,10 @@ def route(method, path, body):
         return 200, overview()
     if path == "/api/training/teacher":
         ref = urllib.parse.parse_qs(lib.QUERY["v"])["ref"][0]
-        local, priced = ref.startswith("ollama::"), not ref.startswith("gemini::")
+        # `lanbox` is on this network (local for the price and the terms) but not on this machine (training.md section 18.3).
+        local, priced = ref.startswith(("ollama::", "lanbox::")), not ref.startswith("gemini::")
         terms = None if local else "Some providers' terms forbid training a model on their model's output. Check this provider's terms: it is for you to decide, and KAgent does not block it."
-        return 200, {"teacher": {"modelRef": ref, "name": ref.split("::")[1], "tools": not local, "local": local}, "priced": priced or local, "terms": terms}
+        return 200, {"teacher": {"modelRef": ref, "name": ref.split("::")[1], "tools": not local, "local": local, "onThisMachine": ref.startswith("ollama::")}, "priced": priced or local, "terms": terms}
     if path == "/api/training/estimate" and method == "POST":
         c = body["config"]
         b = c["budget"]

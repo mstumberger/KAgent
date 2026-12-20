@@ -37,8 +37,8 @@ impl Training {
         let (mut excerpts, mut entries, mut seen) = (Vec::new(), Vec::new(), HashSet::new());
         for f in config.code.iter_mut() {
             let canonical = code_source::check_folder(&f.folder).map_err(Refusal::Invalid)?;
-            if !info.local && !f.send_to_teacher {
-                return Err(Refusal::Invalid(format!("the teacher {} is not on this machine: confirm that excerpts of {} may be sent to it, or choose a local teacher", info.name, f.folder)));
+            if !info.on_this_machine && !f.confirmed_for(&info.model_ref) {
+                return Err(Refusal::Invalid(format!("the teacher {} is not on this machine: confirm that excerpts of {} may be sent to it, or choose a teacher on this machine", info.name, f.folder)));
             }
             let shown = canonical.display().to_string();
             if let Some(why) = model_refusal(&self.providers, &shown, &config.teacher) {
@@ -48,7 +48,7 @@ impl Training {
                 return Err(Refusal::Invalid(format!("the folder {} is named twice", f.folder)));
             }
             let scan = code_source::scan(&f.folder, max_kb, config.seed).map_err(Refusal::Invalid)?;
-            entries.push(json!({"folder": shown, "tracked": scan.tracked, "files": scan.files.len(), "leftOut": scan.left_out, "sentTo": (!info.local).then(|| info.name.clone())}));
+            entries.push(json!({"folder": shown, "tracked": scan.tracked, "files": scan.files.len(), "leftOut": scan.left_out, "sentTo": (!info.on_this_machine).then(|| info.name.clone())}));
             for mut e in scan.excerpts {
                 e.n = excerpts.len() as u32;
                 excerpts.push(e);
@@ -58,22 +58,26 @@ impl Training {
         Ok(Prepared { excerpts, entries })
     }
 
-    /// The checks again, just before a request that carries `excerpt`, from the run's config as it is now: the folder is still a source of
-    /// the run, confirmed for a hosted teacher, still the canonical top of a repository and no protected place, its project's rule allows
-    /// the teacher, and the excerpt holds no secret. `Err` says why nothing is sent.
-    pub(crate) fn may_send(&self, id: &str, excerpt: &Excerpt) -> Result<(), String> {
+    /// The checks again, just before a request that carries `excerpt` to the teacher `to` (the model the request goes to), from the run's
+    /// config as it is now: `to` is still the run's teacher, the folder is still a source of the run, confirmed for `to` unless `to` is on
+    /// this machine, still the canonical top of a repository and no protected place, its project's rule allows `to`, and the excerpt holds
+    /// no secret. `Err` says why nothing is sent.
+    pub(crate) fn may_send(&self, id: &str, excerpt: &Excerpt, to: &str) -> Result<(), String> {
         let config = self.store.config(id).ok_or("the run's config cannot be read")?;
+        if config.teacher != to {
+            return Err("the teacher changed since the stage began".into());
+        }
         let entry = config.code.iter().find(|c| c.folder == excerpt.folder).ok_or("its folder is no longer a source of the run")?;
-        let info = (self.teachers)(&config.teacher).map_err(|e| format!("the teacher cannot be used: {e}"))?;
-        if !info.local && !entry.send_to_teacher {
-            return Err(format!("the teacher {} is not on this machine and excerpts of this folder are not confirmed", info.name));
+        let info = (self.teachers)(to).map_err(|e| format!("the teacher cannot be used: {e}"))?;
+        if !info.on_this_machine && !entry.confirmed_for(to) {
+            return Err(format!("the teacher {} is not on this machine and excerpts of this folder are not confirmed for it", info.name));
         }
         match code_source::check_folder(&excerpt.folder) {
             Ok(c) if c == Path::new(&excerpt.folder) => {}
             Ok(_) => return Err("its folder leads elsewhere now".into()),
             Err(why) => return Err(why),
         }
-        if let Some(why) = model_refusal(&self.providers, &excerpt.folder, &config.teacher) {
+        if let Some(why) = model_refusal(&self.providers, &excerpt.folder, to) {
             return Err(why);
         }
         if kagent_core::secrets::find_secret(&excerpt.text).is_some() {
