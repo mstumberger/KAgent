@@ -91,3 +91,13 @@ async fn start_holds_the_slot_before_it_reads_and_a_failed_reading_ends_the_run_
     let dataset = RunConfig { sources: vec!["taxonomy".into(), "dataset".into()], datasets: vec![RunDataset { id: "ds-0000abcd".into(), max: 5 }], ..test_config() };
     assert!(matches!(r.t.start(dataset), Err(Refusal::Invalid(m)) if m == "no dataset ds-0000abcd: add it first"), "a missing dataset is still refused before the run is made");
 }
+
+#[test]
+fn a_file_whose_path_holds_a_secret_is_left_out() {
+    let d = repo(1, 0);
+    let named = format!("src/sk-{}.rs", "q7w8e9r0".repeat(3));
+    std::fs::write(d.path().join(&named), "pub fn g() {}\n").unwrap();
+    git(d.path(), "add", &["--", &named]);
+    let s = scan(d.path().to_str().unwrap(), 64, 1).unwrap();
+    assert_eq!((s.files.len(), s.left_out.secret), (1, 1), "the path would go into the prompt: the file is left out");
+}

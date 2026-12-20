@@ -6893,6 +6893,27 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
   the combo check, the shell and typed-text rules (5 tests), the inverted MCP name rule and clustered curl flags (2), the MCP argument rule,
   the browser pre-check (2), the frame header, the log row id, the issue limit, the empty owner id.
 
+### 2026-12-20 - A-d5 Training sources after the security review (`specs/training.md` sections 18.1 to 18.4)
+- **On this machine** is loopback only (127.0.0.0/8, ::1, an IPv4-mapped loopback, `localhost`, `*.localhost`, a unix socket), by
+  `training::teacher::on_this_machine`, not routes.md's `is_local_url`: a LAN or VPN teacher needs the confirmation and is named. A confirmation
+  (`sendToTeacher`) is the teacher's ref; the page clears the ticks when the teacher changes; the check before each send judges the teacher the
+  request goes to.
+- **A dataset is checked again when it is read**: the run's own record in `sources.json` (per-file SHA-256 from Start), the licence with the
+  setting as it is then, links, protected places; a failure imports nothing from it (`dataset: changed`, `licence`, `link`, `protected`) and the
+  run goes on. The id includes the content hash; re-adding a path replaces its old record, so the old id is refused. A lone file takes only a
+  `<file>.LICENSE` sibling; a row equal to a held-out sample or an evaluation task is dropped. The import record is `importedDatasets` in the state.
+- **The fence** has a random marker per request; an excerpt or path holding the fence's words or the marker, after folding case, whitespace,
+  zero-width and look-alike characters, is refused. A folder or dataset that is, is inside or holds a protected place is refused
+  (`allowlist::holds_sensitive` over the fixed list, not a walk: every protected place is a fixed path).
+- **Bounded reading**: the scan shuffles by name and reads until 200 usable files; a `.json` dataset is at most 16 MB, a dataset at most 64 files.
+  Start does the cheap checks, makes the run, holds the slot as `preparing` and reads off the executor; a failure ends the run `failed` with the
+  refusal. `code.jsonl` is 0600, a path with a secret is left out, a provider's error is scrubbed and cut in the log.
+- Not verified: a real LAN teacher, a real dataset changed between Start and import, a home folder of the owner's real layout beyond the list.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4800 passed, 0 failed (4782 before). Each guard taken out was seen failing (two
+  batches, 25 tests red); clippy 14 findings, 14 known; `tsc -b` clean; on a fresh build `test-training-web.py` 143 of 143 (139 before), `test-shell-web.py` 173 of 173.
+- Left: the protected-place check at import has no test of its own (the same `protected` as Start, which is tested); the scrub of a provider's
+  error and the tests' git environment have no failing test (a fake provider does not echo, and a test cannot prove the owner's config unread).
+
 ### 2026-12-20 - A-d5 Training sources: the owner's code and datasets on disk (`specs/training.md` section 18)
 - **The owner's code is style, never a row**: a share of the teacher's train cells (10 to 50 %, by tens) carries one excerpt of the owner's `.rs`
   files inside a fence (`<<<OWNER CODE path=...` to `OWNER CODE>>>`, the end marker inside an excerpt written `OWNER CODE>>]`) after a note that it

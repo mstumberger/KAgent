@@ -90,7 +90,7 @@ impl Training {
         if let Some(why) = model_refusal(&self.providers, &excerpt.folder, to) {
             return Err(why);
         }
-        if kagent_core::secrets::find_secret(&excerpt.text).is_some() {
+        if kagent_core::secrets::find_secret(&excerpt.text).or_else(|| kagent_core::secrets::find_secret(&excerpt.path)).is_some() {
             return Err("the excerpt holds a secret".into());
         }
         Ok(())

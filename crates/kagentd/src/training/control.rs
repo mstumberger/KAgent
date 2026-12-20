@@ -89,6 +89,8 @@ impl Training {
     fn write_sources(&self, id: &str, code: &super::cells::Prepared, datasets: &[serde_json::Value]) -> std::io::Result<()> {
         if !code.excerpts.is_empty() {
             self.store.rewrite(id, "code.jsonl", &code.excerpts)?;
+            // The owner's code: readable by the owner only.
+            std::fs::set_permissions(self.store.file(id, "code.jsonl"), <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o600))?;
         }
         let sources = serde_json::json!({"code": code.entries, "datasets": datasets});
         super::store::write_atomic(&self.store.file(id, "sources.json"), &serde_json::to_string_pretty(&sources).unwrap_or_default())

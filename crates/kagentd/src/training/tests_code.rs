@@ -7,7 +7,7 @@ use std::path::Path;
 use super::code_source::{check_folder, cut, name_denied, scan, LeftOut};
 
 fn git(dir: &Path, sub: &str, args: &[&str]) {
-    let out = kagent_core::gitsafe::command(dir, sub, args).unwrap().output().unwrap();
+    let out = kagent_core::gitsafe::command(dir, sub, args).unwrap().env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert!(out.status.success(), "git {sub} failed: {}", String::from_utf8_lossy(&out.stderr));
 }
 

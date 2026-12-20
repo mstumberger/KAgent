@@ -229,6 +229,10 @@ pub fn scan(folder: &str, max_kb: u32, seed: u64) -> Result<Scan, String> {
     let mut usable: Vec<(String, String)> = Vec::new();
     let mut rest = order.into_iter();
     for rel in rest.by_ref() {
+        if kagent_core::secrets::find_secret(&rel).is_some() {
+            left.secret += 1;
+            continue;
+        }
         match read_one(&root, &rel, max_bytes) {
             Ok(text) => {
                 usable.push((rel, cut(&text, MAX_EXCERPT_CHARS)));

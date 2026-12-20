@@ -21,7 +21,8 @@ def bad(message):
 
 
 def refused_on_purpose(error):
-    """The browser logs every 400 it is answered; the two this module asks for (a protected folder, a .csv dataset) are not page errors."""
+    """The browser logs every 400 it is answered; the two this module asks for in each theme (a protected folder, a .csv dataset) are not page
+    errors. The suite counts them: exactly two per theme."""
     return "status of 400 (Bad Request)" in error and error.rstrip().endswith(("/api/training/code/preview", "/api/training/datasets"))
 
 
@@ -115,7 +116,7 @@ async def new_run(env, results, theme, open_page, pick, started):
     await page.until("!!document.querySelector('[data-testid=code-confirm] input')", "the teacher step")
     await page.js("document.querySelector('[data-testid=code-confirm] input').click()")
     await pick(page, "lanbox::qwen3:32b")
-    await page.until("!!document.querySelector('[data-testid=code-confirm]') && document.querySelector('[data-testid=code-confirm]').textContent.includes('Lan')", "the network teacher's confirmation")
+    await page.until("!!document.querySelector('[data-testid=code-confirm]') && document.querySelector('[data-testid=code-confirm]').textContent.includes('another machine')", "the network teacher's confirmation")
     results[f"{t}: a teacher on the network is not this machine: the confirmation names it as another machine, and the tick for the first teacher is gone"] = await page.js(f"(() => {{ const c = document.querySelector('[data-testid=code-confirm]'); return c.textContent.includes('Send excerpts of {APP} to qwen3:32b, another machine on your network (it leaves this machine)') && !c.querySelector('input').checked; }})()")
     await pick(page, "anthropic::claude-opus-4-6")
     await page.until("!!document.querySelector('[data-testid=code-confirm]') && document.querySelector('[data-testid=code-confirm]').textContent.includes('claude-opus-4-6')", "the hosted teacher's confirmation")

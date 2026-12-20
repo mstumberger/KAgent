@@ -382,7 +382,10 @@ async def main():
             await run_pages(env, results, theme)
             await sources_pages(env, results, theme)
             await narrow(env, results, theme)
-        results["no page errors"] = not [e for e in env.page.errors if "favicon" not in str(e) and not tsw.refused_on_purpose(str(e))]
+        errors = [str(e) for e in env.page.errors if "favicon" not in str(e)]
+        asked = [e for e in errors if tsw.refused_on_purpose(e)]
+        # Exactly the two refusals the sources checks ask for in each theme (a protected folder, a .csv dataset), and nothing else.
+        results["no page errors"] = len(errors) == len(asked) == 2 * 2
     return report(results)
 
 

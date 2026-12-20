@@ -156,6 +156,8 @@ async fn one(ctx: Arc<Ctx>, cell: Cell) -> Result_ {
         Err(Failure::Stopped) => return Result_::Stopped,
         Err(Failure::Refused(why)) => return refused(&ctx, &cell, code.as_ref(), &why),
         Err(Failure::Failed(m)) => {
+            // A provider may echo part of the request in its error: scrubbed and cut short.
+            let m: String = kagent_core::secrets::scrub(&m).chars().take(200).collect();
             ctx.hub.store.log(&ctx.id, &format!("cell {}: {m}", cell.index));
             return Result_::Dropped("error".into());
         }

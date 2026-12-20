@@ -339,7 +339,7 @@ for an imported row. The counts gain `fromCode` (kept samples that carried an ex
   size, binary, secret}, notRead, sentTo}], datasets: [{id, name, path, files: [{rel, sha256}], sha256, rows, licence, licenceFrom}]}`. `tracked` is the number of tracked `.rs`
   files, `files` the number that can be used, `sentTo` the teacher's name when the teacher is not on this machine (section 18.3), else null.
 - `code.jsonl`: the excerpts, one per line, `{n, folder, path, text}` (`path` relative to the folder). It holds the owner's code: it stays in the
-  run's folder, which is under `<data>` and so never a source itself.
+  run's folder, which is under `<data>` and so never a source itself, and it is written readable by the owner only (mode 0600).
 - `import-<id>.jsonl`: the staging file of a dataset's import (section 18.4), removed when the import ends.
 
 ### 18.3 The owner's code
@@ -365,7 +365,8 @@ for an imported row. The counts gain `fromCode` (kept samples that carried an ex
 - **Link**: a symlink (`symlink_metadata`) or a file whose canonical path is not under the folder: `link`. A tracked file that is gone or cannot
   be read: `unreadable`.
 - **Size**: above `maxFileKb`: `size`. **Binary**: a NUL byte or invalid UTF-8: `binary`.
-- **Secret**: `secrets::find_secret` finds something: the whole file is left out, counted as `secret`. It is never scrubbed and sent (fail closed).
+- **Secret**: `secrets::find_secret` finds something in the file or in its relative path (the path goes into the prompt): the whole file is
+  left out, counted as `secret`. It is never scrubbed and sent (fail closed).
 - **Excerpts**: the files that pass the name and ignore checks are shuffled by the run's seed and read in that order (the link, size, binary
   and secret checks) until 200 are usable: a refused file is replaced by the next, the rest are not read and are counted as `notRead`, and only
   the excerpt of a usable file is kept, cut at a line boundary to at most 6000 characters. The scan never holds the text of every file.
@@ -398,10 +399,11 @@ the `k`-th cell that carries one gets excerpt `k % (number of excerpts)` (`index
 against the teacher the request actually goes to (the stage's teacher; the teacher's client walks no route and falls back to no other model, so
 it is the one model of the stage): that teacher is still `config.teacher`, else "the teacher changed since the stage began"; it is looked up
 again, and it is on this machine or the folder is in `code` with `sendToTeacher` equal to its ref; the folder is not a protected place; `model_refusal` is none; and
-`find_secret(excerpt)` is none. A failure sends nothing: the cell is dropped with the reason `code-refused`, and the log names only the excerpt's
+`find_secret` finds nothing in the excerpt's text or path. A failure sends nothing: the cell is dropped with the reason `code-refused`, and the log names only the excerpt's
 relative path (scrubbed). The request runs inside `CALL_PROJECT.scope(Some(folder))`, so the provider layer applies the folder's rule too; a
 request that layer refuses (`not sent: project ...`) is dropped as `code-refused` as well. The first check runs before the budget's gate counts
-the request, the second right after the gate lets it go.
+the request, the second right after the gate lets it go. When a request fails (not refused), the log line of the cell carries the provider's
+error scrubbed by `secrets::scrub` and cut at 200 characters: a provider may echo part of the request.
 A cell without an excerpt carries no project.
 
 **The prompt** (`prompts::code_block`), after the cell's lines and before the style contract:
@@ -515,7 +517,9 @@ gathered; it is not built, and nothing here reaches the network. A dataset is a 
 - The summary step says, under "Your code", "The teacher would see: <folders> (it is not on this machine)", "Nothing leaves this machine" (a
   teacher on this machine by the rule of section 18.3) or "None" (no folder), and the datasets with their rows and licences.
 - Settings, the Training section: `maxFileKb` and `allowUnknownLicence`.
-- A run's page: a Sources block from `sources.json` (per folder the counts and where it was sent; per dataset its licence and rows).
+- A run's page: a Sources block from `sources.json` (per folder the counts and where it was sent; per dataset its licence and rows). A run that
+  is `preparing` shows that state and Cancel; a run that failed while preparing has no Resume (it never had a stage).
+- The preview of a folder adds "<n> not read (200 are enough)" when the scan stopped early.
 
 ### 18.8 Tests
 
@@ -526,7 +530,13 @@ without the confirmation is refused with the exact text; a `localOnly` project r
 `current_project()` (the folder for excerpt cells, none otherwise); held-out cells carry no excerpt; an injected instruction stays inside the
 fence; an answer that echoes a secret is dropped as `secret`; a confirmation removed before Resume drops the cell as `code-refused`. Datasets: each
 refusal; the licence from the owner, a file and a card; an unknown licence refused, and allowed by the setting; imported rows validated, never held
-out, not counted toward `budget.samples`; a resume imports nothing twice. Web: `scripts/test-training-web.py`.
+out, not counted toward `budget.samples`; a resume imports nothing twice. After the security review (`tests_code_midrun.rs`, `tests_import.rs`,
+`tests_bounds.rs`): only loopback and a unix socket are this machine; a confirmation for another teacher is none; the check before a send judges the
+teacher the request goes to, looks it up again and checks the folder again; a provider-layer refusal is `code-refused`; every folded variant of the
+fence's words is refused; a home folder is refused; at import a changed file, a file turned into a link or a licence gone imports nothing; a row
+equal to a held-out sample or an evaluation task is dropped; a lone file never takes its folder's licence; the scan of 208 files reads until 200
+are usable; 65 files or a `.json` over 16 MB are refused; Start answers `preparing` and a failed reading ends the run with its refusal;
+`code.jsonl` is 0600; a path with a secret is left out. Every guard was taken out once and its test seen failing. Web: `scripts/test-training-web.py`.
 
 Not verified by these tests: a real repository of the owner's, a real hosted teacher receiving excerpts, a real dataset and its licence file
 or card, and training on mixed sources.
