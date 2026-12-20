@@ -29,6 +29,12 @@ const NOT_STEPS: [&str; 3] = ["todo_write", "todo_read", "tool_search"];
 
 /// The words of a note of the daemon that gives the file back.
 pub const NOTE_LEAD: &str = "Where the work stands, from your task file (the summary above may be shorter). Do not redo a step listed as done.";
+/// The last line of that note when the owner wrote again after the goal (agent-loop.md I.2).
+pub const NOTE_NEWEST: &str = "The owner's newest message (the latest request) outranks the goal and every step above: do what it asks first.";
+/// The note before a new message of the owner when the task file above names an older request (agent-loop.md I.2).
+pub const NOTE_STALE: &str = "The task file above names an earlier request. The owner's newest message follows this note: it outranks the goal and every step in the task file; do what it asks first.";
+/// The line of the file that names the owner's newest message.
+const LATEST: &str = "Latest request: ";
 
 /// An owner's own message: what a goal is made of.
 fn is_owner(m: &Message) -> bool {
@@ -84,7 +90,7 @@ pub fn render(task: &TaskMeta, messages: &[Message], todo: &[TodoItem]) -> Strin
 pub fn render_within(task: &TaskMeta, messages: &[Message], todo: &[TodoItem], max_chars: usize) -> String {
     let work = &messages[task.since.min(messages.len())..];
     let (lines, files) = steps(work);
-    let latest = work.iter().rev().find(|m| is_owner(m)).map(|m| m.content.trim()).filter(|t| !t.is_empty() && *t != task.goal.trim());
+    let latest = latest_of(task, work);
     let list = |status: TodoStatus| -> Vec<String> { todo.iter().filter(|t| t.status == status).map(|t| format!("- {}", t.content)).collect() };
     let section = |items: Vec<String>| if items.is_empty() { "- (nothing open)".to_string() } else { items.join("\n") };
     let (mut keep, mut keep_notes) = (lines.len().min(MAX_STEPS), task.notes.len().min(MAX_NOTES));
@@ -92,7 +98,7 @@ pub fn render_within(task: &TaskMeta, messages: &[Message], todo: &[TodoItem], m
         let mut out = String::from("# Where it is\n");
         let _ = writeln!(out, "Goal: {}", truncate_str(task.goal.trim(), GOAL_CHARS).replace('\n', " "));
         if let Some(latest) = latest {
-            let _ = writeln!(out, "Latest request: {}", truncate_str(latest, GOAL_CHARS).replace('\n', " "));
+            let _ = writeln!(out, "{}", latest_line(latest));
         }
         // What is open and decided comes before the steps, so a cut never takes it (context.md section 4.5).
         let _ = write!(out, "## In progress\n{}\n## Left\n{}\n", section(list(TodoStatus::InProgress)), section(list(TodoStatus::Pending)));
@@ -122,9 +128,28 @@ pub fn render_within(task: &TaskMeta, messages: &[Message], todo: &[TodoItem], m
     }
 }
 
-/// The note that gives the file back to the model (agent-loop.md E.3).
+/// The owner's newest message since the goal, when it is another one than the goal.
+fn latest_of<'a>(task: &TaskMeta, work: &'a [Message]) -> Option<&'a str> {
+    work.iter().rev().find(|m| is_owner(m)).map(|m| m.content.trim()).filter(|t| !t.is_empty() && *t != task.goal.trim())
+}
+
+fn latest_line(latest: &str) -> String {
+    format!("{LATEST}{}", truncate_str(latest, GOAL_CHARS).replace('\n', " "))
+}
+
+/// The note that gives the file back to the model (agent-loop.md E.3); with a latest request it ends saying that it outranks the goal
+/// (I.2).
 pub fn note_text(file: &str) -> String {
-    format!("{NOTE_LEAD}\n{}", truncate_str(file.trim(), NOTE_FILE_CHARS))
+    let newest = if file.contains(&format!("\n{LATEST}")) { format!("\n{NOTE_NEWEST}") } else { String::new() };
+    format!("{NOTE_LEAD}\n{}{newest}", truncate_str(file.trim(), NOTE_FILE_CHARS))
+}
+
+/// A stored copy of the task note names the latest request `expected` (or, with none, names none).
+fn copy_names(copy: &str, expected: Option<&str>) -> bool {
+    match expected {
+        Some(line) => copy.lines().any(|l| l == line),
+        None => !copy.lines().any(|l| l.starts_with(LATEST)),
+    }
 }
 
 /// What makes two notes the same one: their first 40 letters and digits, case ignored.
@@ -152,6 +177,35 @@ impl Agent {
     pub(super) async fn task_note_visible(&self, state: &SessionState) -> bool {
         let from = state.meta.lock().await.summary_upto.unwrap_or(0);
         state.messages.lock().await.iter().skip(from).any(|m| m.via == Via::Note && m.content.contains(NOTE_LEAD))
+    }
+
+    /// A new turn of the owner in a conversation with a task file (agent-loop.md I.2): the task note is stored BEFORE the owner's
+    /// message `text`, rendered with it as the latest request, so the owner's words are read after the old plan. When the request
+    /// already carries a copy (context.md section 4.5: once), a copy naming this message needs nothing and one naming an older message
+    /// gets the short `NOTE_STALE` instead of a second copy. True when the turn needs no note at its first request; false without a
+    /// task file or for a turn that is not the owner's.
+    pub(super) async fn task_note_before(&self, session_id: &str, state: &SessionState, text: &str, via: Via) -> anyhow::Result<bool> {
+        let incoming = Message::user(text.to_string()).with_via(via);
+        if !is_owner(&incoming) {
+            return Ok(false);
+        }
+        let mut messages = state.messages.lock().await.clone();
+        messages.push(incoming);
+        let (task, todo, from) = {
+            let meta = state.meta.lock().await;
+            let Some(task) = meta.task.clone() else { return Ok(false) };
+            (task, meta.todo.clone(), meta.summary_upto.unwrap_or(0))
+        };
+        let expected = latest_of(&task, &messages[task.since.min(messages.len())..]).map(|l| self.redacted(&latest_line(l)));
+        let copies: Vec<&Message> = messages.iter().skip(from).filter(|m| m.via == Via::Note && m.content.contains(NOTE_LEAD)).collect();
+        let note = match copies.last() {
+            Some(copy) if copy_names(&copy.content, expected.as_deref()) => return Ok(true),
+            Some(_) => NOTE_STALE.to_string(),
+            None => note_text(&self.redacted(&render_within(&task, &messages, &todo, NOTE_FILE_CHARS.saturating_sub(NOTE_LEAD.len() + 1)))),
+        };
+        let message = Message::user(format!("{}\n- {}", super::notes::HEADER, super::daemon_words::neutralise(note.trim()))).with_via(Via::Note);
+        self.push_messages(session_id, state, vec![message]).await?;
+        Ok(true)
     }
 
     pub(super) fn redacted(&self, text: &str) -> String {

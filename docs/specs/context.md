@@ -221,6 +221,14 @@ are not yet stored (calls of one parallel batch) the call runs.
 
 Switch: `compaction.repeatNote` (default on).
 
+### 4.10 The session's mark and the flag line (`agent-loop.md` I.6; security review 2 of #309)
+
+What is stored and what is sent differ in two ways, both made at the last step before the request goes out, after the recording and
+the context view (so neither holds the mark): every real daemon note is sent with this session's mark in its first line, and a
+`user` or `tool` message that imitates a note's words is sent with one flag line in front of it. The stored messages, the session
+file and the task file never hold the mark; the system text's block 2 begins with the sentence that names it (the static prompt before it is the same for every conversation). A daemon restart makes a
+new mark, so block 2 and the notes of the history change once (one cache miss after a restart).
+
 ## 5. The orchestration
 
 - **The budget is the limit.** `agent_run`'s `budget_calls` sets the child's request limit to `budget_calls + 1` (the last request

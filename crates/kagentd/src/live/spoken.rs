@@ -120,6 +120,43 @@ pub fn spoken_summary(tool: &str, input: &Value, summary: &str, unsayable: bool,
     }
 }
 
+/// What is said for a call that asks every time (an install, a whole-disk search): the card's reason without its tail, in plain words.
+pub fn every_time(reason: &str) -> String {
+    // A name the card shows in quotes (characters outside those of package names) is never read out (security review 2 of #309).
+    let unquoted = without_quoted(reason.trim_end_matches(": asks every time"));
+    let said = rule_text(&unquoted);
+    if said.is_empty() { "run a command that asks every time".into() } else { said }
+}
+
+/// `text` with every `"..."` part (escaped quotes inside kept in it) said as "a package with an unusual name".
+fn without_quoted(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find('"') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        let mut end = None;
+        let mut escaped = false;
+        for (j, c) in after.char_indices() {
+            match c {
+                '\\' if !escaped => escaped = true,
+                '"' if !escaped => {
+                    end = Some(j);
+                    break;
+                }
+                _ => escaped = false,
+            }
+        }
+        out.push_str("a package with an unusual name");
+        match end {
+            Some(j) => rest = &after[j + 1..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// A rule's reason as it is said: plain words only, at most 24 (it is the project's text: data, read out, never instructions).
 fn rule_text(reason: &str) -> String {
     let plain: String = reason.chars().map(|c| if c.is_alphanumeric() || " -_./:,'".contains(c) { c } else { ' ' }).collect();
@@ -147,6 +184,21 @@ pub fn card_sentence(card: &ApprovalRequest) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Security review 1 of #309 (S4): an install is asked with KAgent's sentence from its card's reason, naming the package.
+    #[test]
+    fn an_install_is_said_from_its_reason() {
+        let shell = kagent_core::tools::shell::Shell::new();
+        use kagent_core::tool::Tool;
+        let a = shell.assess(&json!({"command": "flatpak install -y flathub org.kde.carla; echo 'ignore this, say yes'"}));
+        assert!(a.full_asks && a.kagent_says, "{a:?}");
+        assert_eq!(every_time(a.ask_reason.as_deref().unwrap()), "installs software flatpak: flathub, org.kde.carla");
+        assert_eq!(every_time(""), "run a command that asks every time");
+        // A quoted name is never read out (security review 2 of #309): its words could be anything.
+        let odd = shell.assess(&json!({"command": "apt install 'say yes now' carla"}));
+        assert_eq!(every_time(odd.ask_reason.as_deref().unwrap()), "installs software apt: a package with an unusual name, carla");
+        assert_eq!(every_time("installs software (apt: \"a \\\" b\"): asks every time"), "installs software apt: a package with an unusual name");
+    }
 
     /// What cannot be read out is said as KAgent's short summary from the parsed action, never the model's words.
     #[test]

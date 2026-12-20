@@ -20,6 +20,21 @@ const NEVER_CONFINED: [&str; 16] = [
 /// Programs that change files by name: their operands and redirects must stay inside.
 const FILE_CHANGERS: [&str; 12] = ["rm", "rmdir", "shred", "unlink", "wipefs", "truncate", "tee", "ln", "mv", "cp", "sqlite3", "install"];
 
+/// The card of a call that asks in every mode, `full` included (`full_asks`), before an override `allow` and any remembered rule: a
+/// plain card (coders.md section 7.3, tools.md section 5). Checked before the destructive check, so the card names what asks every
+/// time (an install) and no step that relaxes a destructive call (section 2.1 of full-control.md) can take it (security review 1 of
+/// #309).
+pub(super) fn asks_every_time(call: &crate::tool::CallAssessment) -> Option<String> {
+    if !call.full_asks {
+        return None;
+    }
+    let mut reason = call.ask_reason.clone().unwrap_or_else(|| "this coder run asks every time: a resume of a conversation KAgent did not start or cannot place, or a run in your own checkout".into());
+    if call.destructive {
+        reason.push_str("; also potentially destructive");
+    }
+    Some(reason)
+}
+
 /// Whether `text` (a path or the prefix before a wildcard) resolves inside `project`,
 /// as written and through the links that exist now.
 fn inside(text: &str, base: &Path, project: &Path) -> bool {

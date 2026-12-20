@@ -335,6 +335,94 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   Approved, it runs as written as the owner's user (`bash -c`), not through the root helper:
   `sudo` then asks for its own password or fails without a terminal. The approval's audit
   record keeps the card's reason (`reason`).
+- A program that does not exit (#309, agent conduct; `agent-loop.md` section I). A window or a server never ends by itself: in
+  the foreground it is killed at the time limit. When the time limit killed the command (`[timed out]`), or a program of the line
+  runs through `timeout` (on the parsed command: the prefix, not a word `timeout` in an argument) and the line's exit code is 124,
+  the answer ends with one plain line. What the output prints is not read (security review 1 of #309: a program's text decides
+  nothing), so `timeout 5 x || echo "exit: $?"`, which exits 0, gets no hint; the fourth-call rule (`agent-loop.md` I.3) covers its
+  loop (`tools/shell_hint.rs`, `NOT_EXITED`):
+  `This program did not exit and was killed at the time limit. To start a program and leave it running (a window, a server),
+  call shell again with background: true (read its output with task_output, stop it with task_stop), or use open for an
+  installed app.` The description says the same in one sentence. No new launch tool: `background: true` already starts a
+  program in its own process group that outlives the turn (agents.md section 4), and `open` launches installed apps.
+- Installs ask in every mode (#309; security). A line that installs software (`platform/installs.rs`, on the parsed programs of
+  `safety::programs`: pipes, chains, `bash -c`, after `sudo`/`env`/`timeout` prefixes, `$(...)`, backticks and `<(...)` in any
+  word, and the command of a wrapper: `systemd-run`, `flock`, `script -c`, `env -S`, `find -exec`/`-execdir`/`-ok`, `coproc`,
+  `chroot`, `unbuffer`, `strace`, `ltrace`, `firejail`, `torsocks`, `proxychains`; a named fd before a redirect, `{fd}>f`,
+  is not the program) is `full_asks`: a card in every mode,
+  `full` and `trusted` included, before any allow-list entry, session allowance, remembered rule or `allow` override; never
+  read-only. A destructive part of the same line that is confined to the project (`full-control.md` section 2.1) does not take
+  the card away, and the engine checks `full_asks` before the destructive check, so the card names the install (`... ; also
+  potentially destructive`). The card offers no Always and no "for this conversation". Its card names the manager and the
+  packages, a name with characters outside `[A-Za-z0-9._+:@/=-]` in quotes: `installs software (apt-get: carla): asks every
+  time`. Installs are (one table, `install_of`): `apt`, `apt-get`, `aptitude` `install|reinstall`; `dpkg -i|--install`; `rpm`
+  `-i|-U|-F` (first letter of a cluster: `-ivh`, not the query `-qi`) or `--install|--upgrade|--freshen|--reinstall`; `dnf`,
+  `dnf5`, `yum`, `microdnf` `install|reinstall|localinstall|groupinstall|in|group install`; `zypper install|in|source-install|si`;
+  `pacman`, `yay`, `paru` with `-S` (not the queries `-Ss`, `-Si`, `-Sl`, `-Sg`, `-Sp`) or `-U`; `flatpak`, `snap`, `pipx`, `brew`,
+  `conda`, `mamba`, `micromamba` `install`; `pkcon install|install-local`; `pkg`, `eopkg` `install|it`; `apk add`; `emerge`,
+  `xbps-install`, `cpanm` with any package; `nix-env -i`, `nix profile install|add`; `uv tool install`, `uv pip install`, `dotnet
+  tool install`; any `pip`/`pip3`/`python -m pip` `install` (with or without `--user`, `-r requirements.txt` too); `npm`/`pnpm`/`bun`
+  `install|i|add` with `-g`/`--global`, `yarn global add`; and as their first word (the later words are often a program's own: `go
+  test -run install` is not one) `cargo install` (`cargo +nightly install` too), `go install`, `gem install`, `luarocks install`, `opam
+  install`, `deno install`. Upgrades install software too and count the same (security review 2): `pkcon update|upgrade-system`,
+  `flatpak update|upgrade`, `snap refresh`, `pipx upgrade|upgrade-all|inject`, `npm`/`pnpm` `update|upgrade` with `-g`, `npm
+  i --location=global`, `brew upgrade`, `cargo binstall`, `rustup toolchain install` (and `rustup install`), `dpkg --unpack`. For the system managers the verb is any plain word up to `--`, since an option before it may take a value
+  (`apt-get -o X=y install p`, `dnf -c f install p`, `zypper --root /r in p`); fail closed, a package named `install` in a query reads
+  as an install. Every manager is recognised whatever this machine uses (a `dnf` line on Ubuntu is still an install attempt). Not an
+  install: `npm install` without `-g` (the project's own dependencies). Decided in security reviews 2 and 3: a `pip`, `pip3` or
+  `python` of a virtual environment inside the conversation's PROJECT (its `meta.project`, never the working folder the call names)
+  installs into that project's own environment and does not ask: the program word is a path, resolved lexically against the shell's
+  working folder, that lies under the project root (neither `/` nor the home folder), and a folder between it and the root holds a
+  `pyvenv.cfg` whose real location (one read of the disk) is under the root's too, so a symlinked environment that lives outside is
+  not inside (`.venv/bin/pip install x`, `./venv/bin/python -m pip install x`). It asks with no project, outside a turn, with no known
+  working folder (text typed into a terminal or a window), when the line has `cd`, `pushd` or `popd`, for a path that leaves the
+  project (`../x/bin/pip`, `{cwd: "/usr/bin", command: "./pip3 install x"}`), and for a bare `pip` found on `PATH`. `uv pip install` asks only with `--system`; `uv add` and
+  `uv sync` do not ask. The verb search stops at `run` (`flatpak run app install`, `snap run`, `npm run`, `cargo run`, `go run`, `uv
+  run` run a program, they install nothing), but `pipx run` asks: it downloads the package and runs it. Still asking, on purpose:
+  `cargo install --path .`, `go install ./...`, `pip install --user`, and a plain `pip install x` outside a project environment. The typed `package` tool is unchanged (it asks through the
+  root helper). Text typed into a terminal (`terminal` send) is checked the same way and is `full_asks` too: typing it is running
+  it. The `input` tool's `type` action is checked the same way. Text sent in pieces without Enter is kept per RESOLVED target (the
+  terminal tab the words were found to name, whatever words the call used; at most 4096 characters per target and 64 targets, the
+  newest kept) and the joined text is checked when Enter is sent, by the install, whole-disk and unread-input checks and by the
+  destructive check. A target that cannot be resolved to one tab (every window of `input`, a tab not found) cannot be told apart, so
+  its Enter joins all the waiting text, and an Enter on a resolved tab joins that tab's text and the unresolved text (security review
+  3). Both readings are checked: each target's text as a line of its own, and all of it run together (two names of one window are
+  one line). The check of a call does not know its conversation, so the pieces of every conversation are joined (more cards, never fewer).
+  The pieces are kept across turns, until Enter or a key that clears the line (`ctrl+c`, `ctrl+u`, `ctrl+d`, `escape`). Not caught:
+  a command typed one key at a time through `key` actions. Such a card is never forwarded to Telegram nor asked there (`bots.md` section 4): it is answered on the desktop or by voice.
+  Text a shell reads from its input is read too (security review 2): a program of `SHELLS` with no `-c` and no script file
+  argument (`bash`, `bash -s`, `bash -`) runs its literal here-document (`bash <<'EOF'`, or `<<EOF` with no `$` or backtick in the
+  body), its literal here-string (`bash <<< 'apt install x'`) and a literal `echo '...' | sh` / `printf '...' | sh`, and those lines
+  are walked as commands. Any other input to such a shell (`curl x | sh`, `cat f | bash`, a here-document with `$` in it, `bash <<<
+  "$x"`) is `full_asks` with the reason `runs text that cannot be read first: asks every time`. Text that is built rather than
+  written is such input too (security review 3): a `printf` whose format has a `%` or a backslash other than `\n`, or that has more
+  than one argument (`printf '%s install x' apt | sh`, `printf 'apt\040install x' | sh`); an `echo` with any backslash (`echo -e
+  'apt\x20install x' | bash`); any ANSI-C quoted word `$'...'` (`bash <<< $'apt\x20install x'`); and an input redirect of the shell
+  (`sh < file`, `bash 0<f`, `bash < <(curl x)`). A shell option cluster that ends in `o` or `O` takes the next word as its value
+  (`curl x | bash -eo pipefail` reads its input). Not walked, named: other interpreters reading their input or code from the line
+  (`curl x | python3`, `python -c`, `perl -e`, `node -e`), and a script file (`sh file`, `source file`, `. file`). The options of a wrapper are its own:
+  `flock` takes `-c`/`--command` only before the lock file (`flock /tmp/l apt-get -c /etc/apt.conf install p` runs `apt-get`);
+  `watch` (a prefix) joins its words and reads them as a command line (`watch -x` runs them as words); a cluster of a wrapper's short options
+  that ends in one taking a value takes the next word (`strace -fo out P`); `-m pip` is found among any of the interpreter's options
+  (`python3 -I -m pip install x`).
+  Known limit: it reads the parsed line, it is not a sandbox; `eval "..."`, a variable as the program (`$a install x`), a script
+  file that installs, text built at run time (`$(printf 'ap%s' t) install x`, `${x//a/b} install y`), a program that is not listed above as a manager or a wrapper, and an installer run by another
+  program (a Makefile) are not seen (as for the input programs, time-tracker.md section 13.7.1). The command line of a remote or a
+  container is not walked either (security review 2): `ssh host apt install x`, `docker exec c apt install x`, `podman run i pip
+  install x`, `kubectl exec p -- ...` install on another machine or in a container, not on this one, and do not ask as installs.
+- A search of the whole disk asks in every mode (#309). `find`, `fd`/`fdfind`, `du`, `tree`, `ls -R`, `rg`, `ag` and `grep`/`egrep`/
+  `fgrep` with `-r`/`-R`/`--recursive`/`-d recurse`/`--directories=recurse` whose path is `/` is `full_asks` and not read-only. The path
+  is normalised lexically, never through the disk (`//`, `/.`, `/home/../`, `/usr/..`, `~/../..`, a top-level `/*` are `/`); a walker
+  that names no path searches its working folder: the call's `cwd` (the daemon's folder when it has none), moved by a `cd` or
+  `pushd` earlier in the line (`cd / && find . -name x`). With the
+  reason `searches the whole disk from /: it rarely finishes within the time limit; a search of the project or a named folder
+  (/usr, /opt, ~) does`. A card, not a refusal: a refusal would take a capability from the owner, and with `background: true` such
+  a search can finish. `/usr`, `/opt`, `~` and the project are not whole-disk roots. Not whole-disk (security review 2, decided): a
+  shallow listing, `find / -maxdepth N` and `tree -L N /` with N at most 2; the pattern of `grep`, `rg` and `ag` is not a path (their
+  first plain word, unless `-e`/`-f`/`--regexp`/`--file` give the pattern, or `rg --files`), so `grep -r / src` and `rg / src` search
+  `src`; only their real path arguments count, any plain word after the pattern, and with none they search the working folder
+  (`rg .env` run in `/` is whole-disk). `ag -C` and `ag --context` take the next word as their value only when it is a number. Not seen (security review 2): a path that reaches `/` through the disk, as
+  `find /proc/self/root -name x` or a symlink that points to `/` (`find ~/root-link/ -name x`); the path is read lexically only.
 - Tests: >= 10 RO and >= 10 MUT cases (`ls -la | grep x` RO; `ls > f` MUT; `sed -i`
   MUT; `systemctl restart x` MUT; `find / -delete` MUT; `echo $(id)` MUT).
 
@@ -533,7 +621,7 @@ refused within 10 minutes of boot.
 
 | Tool | Assess | Input | What |
 |---|---|---|---|
-| `ui` | `logs/state/snapshot` RO; others MUT low, no approval | `{action: logs\|state\|snapshot\|show\|voice_start\|voice_stop\|theme\|orb\|reload, errors_only?, view?, session?, value?}` | the web UI reports console errors/warnings, uncaught errors, unhandled rejections and React crashes (error boundary, with component stack) plus its state (tab id, view, voice status/mute/volume/transcript tail, approvals, theme and its choice `themePref`, size) to `POST /api/ui/report`; `theme` takes `dark`, `light` or `auto` (follow the system) every 2 s when changed, 10 s heartbeat; tabs silent for 30 s count as closed. `snapshot` asks open tabs for `document.body.innerText` over the event stream (`uiCommand`), answered on `POST /api/ui/snapshot/{id}` within 4 s. Commands never reach approvals. |
+| `ui` | `logs/state/snapshot` RO; `voice_start` asks every time (`full_asks`, `owner_only`, `voice-control.md` section 4.1); others MUT low, no approval | `{action: logs\|state\|snapshot\|show\|voice_start\|voice_stop\|theme\|orb\|reload, errors_only?, view?, session?, value?}` | the web UI reports console errors/warnings, uncaught errors, unhandled rejections and React crashes (error boundary, with component stack) plus its state (tab id, view, voice status/mute/volume/transcript tail, approvals, theme and its choice `themePref`, size) to `POST /api/ui/report`; `theme` takes `dark`, `light` or `auto` (follow the system) every 2 s when changed, 10 s heartbeat; tabs silent for 30 s count as closed. `snapshot` asks open tabs for `document.body.innerText` over the event stream (`uiCommand`), answered on `POST /api/ui/snapshot/{id}` within 4 s. Commands never reach approvals, except `voice_start`, which turns the microphone on: a card in every mode with no Always, refused and not offered where the owner is not (Telegram, an outside agent, a task, a workflow, a subagent), and its answer says how many open pages it was sent to (`voice_start sent to N open pages`), or that none is open. |
 | `terminal` | `list` RO; `send` always asks (medium) | `{action: list\|send, target?, text?, enter?}` | Konsole tabs (D-Bus `org.kde.konsole-*/Sessions/N`: foreground program, cwd, title) and tmux panes; target = id or words matching program/folder/title ("claude KAgent"); ambiguous matches are errors. Konsole needs "Enable the security sensitive parts of the DBus API" (Configure Konsole -> General), else falls back to xdotool on that Konsole window. Never types sudo/pkexec/su/doas/run0 into a shell (clipboard instead). Enter is sent as a separate `\r` (TUIs like Claude Code) |
 | `system_power` | reboot/poweroff always ask (high); suspend asks; lock/cancel no approval | `{action: reboot\|poweroff\|suspend\|lock\|cancel, minutes?}` | systemd-logind (`systemctl reboot [--when=+Nmin]`, `loginctl lock-session`), no root |
 | `sessions` | `list/read` RO; `export`, `archive` and `move` MUT low, no approval | `{action: list\|read\|export\|archive\|move, session?, path?}` | chat + voice history incl. tool calls as Markdown; export default `~/Documents/KAgent/<date>-<title>.md` (`<date>` is the day of the last message; the description of the tool says the same), every `read` and every export starts with a head (below); `archive` and `move` (to a folder, or none) of another conversation: see below |

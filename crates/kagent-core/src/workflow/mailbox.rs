@@ -152,7 +152,9 @@ impl Engine {
                 if let Some(answer) = q.answer {
                     // A relayed owner text comes first, marked by the engine (workflows.md section 25.5).
                     if let Some(owner) = &q.owner_text {
-                        return Ok(format!("{}{to_owner}", relay::render(owner, &answer)));
+                        let relayed = format!("{}{to_owner}", relay::render(owner, &answer));
+                        self.agent.relayed_to(session, &relayed); // sent with the worker's note mark (agent-loop.md I.6)
+                        return Ok(relayed);
                     }
                     let who = if q.answered_by.as_deref() == Some("owner") { "the owner" } else { "orchestrator" };
                     return Ok(format!("[from {who}] {answer}{to_owner}"));
@@ -308,6 +310,9 @@ impl Engine {
                     Some(owner) => relay::render(owner, &own),
                     None => format!("[from orchestrator] {own}"),
                 };
+                if m.owner_text.is_some() {
+                    self.agent.relayed_to(session, &text); // sent with the worker's note mark (agent-loop.md I.6)
+                }
                 let s = session.clone();
                 tokio::spawn(async move {
                     let _ = agent.send(&s, text, Via::Agent).await;

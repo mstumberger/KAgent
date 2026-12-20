@@ -18,8 +18,17 @@ pub fn forward_rule(card: &ApprovalRequest, allow_privileged: bool) -> Result<()
     if card.destructive {
         return Err("a destructive call never comes from Telegram");
     }
+    every_time(card)?;
     if card.privileged && !allow_privileged {
         return Err("a root action is not forwarded while allowPrivileged is off");
+    }
+    Ok(())
+}
+
+/// An install or a search of the whole disk (tools.md section 5) is answered on the desktop or by voice, never here.
+fn every_time(card: &ApprovalRequest) -> Result<(), &'static str> {
+    if kagent_core::tools::shell_ask::card_asks_every_time(&card.tool, &card.input) {
+        return Err("an install or a search of the whole disk is answered on the desktop or by voice");
     }
     Ok(())
 }
@@ -33,6 +42,7 @@ pub fn ask_here_rule(card: &ApprovalRequest, allow_privileged: bool) -> Result<(
     if card.kind == ApprovalKind::Question {
         return Err("a question is answered on the desktop only");
     }
+    every_time(card)?;
     if card.privileged && !allow_privileged {
         return Err("a root action is not forwarded while allowPrivileged is off");
     }
@@ -140,6 +150,24 @@ mod tests {
         let question = Err("a question is answered on the desktop only");
         assert_eq!(forward_rule(&card(ApprovalKind::Question, false, false), true), question, "a question has its own buttons in the window");
         assert_eq!(ask_here_rule(&card(ApprovalKind::Question, false, false), true), question);
+    }
+
+    /// Security review 1 of #309: an install or a whole-disk search, in the shell or typed into a terminal, is never answered from
+    /// Telegram, neither forwarded nor asked here.
+    #[test]
+    fn an_install_card_is_never_answered_from_telegram() {
+        let why = Err("an install or a search of the whole disk is answered on the desktop or by voice");
+        for (tool, input) in [
+            ("shell", json!({"command": "flatpak install -y flathub org.x"})),
+            ("shell", json!({"command": "find . -name x", "cwd": "/"})),
+            ("terminal", json!({"action": "send", "target": "1", "text": "apt-get install x"})),
+        ] {
+            let mut c = card(ApprovalKind::Tool, false, false);
+            c.tool = tool.into();
+            c.input = input;
+            assert_eq!(forward_rule(&c, true), why, "{tool}");
+            assert_eq!(ask_here_rule(&c, true), why, "{tool}");
+        }
     }
 
     #[test]

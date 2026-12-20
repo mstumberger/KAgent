@@ -4,10 +4,16 @@
 //! each rebooted the PC without asking. The daemon enforces this; the model cannot skip it.
 
 mod lex;
+mod lex_fd;
+mod lex_here;
+mod search_args;
+mod stdin;
 mod programs;
 mod root;
 mod scan;
+mod wrappers;
 pub mod desk_input;
+pub mod wide_search;
 pub mod worklog;
 
 pub use programs::{programs, Program};

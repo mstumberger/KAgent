@@ -4507,6 +4507,64 @@ compile there: their types did not exist).
 - **Not verified**: the guard on a real Wayland session, a real remote; the note across a real daemon restart (tested with a temp data
   folder).
 
+### #309 Agent conduct with a weak model (2026-12-19, `agent-loop.md` section I, `tools.md` section 5, `allow-list.md` J and K; security work)
+
+- **Why**: the owner's session of 2026-12-19 (mode `full`, empty allow list): installs and three `find /` ran without a card (in
+  `full` nothing but destructive, root and `full_asks` asks; `find /` without a redirect was read-only in every mode), a window
+  program was run nine times as `timeout N <program>` with the answer "exit code: 124" and nothing more, and the owner's two messages
+  were each a new turn whose task note put his words in the middle of the old plan (the third turn got no note: the copy it carried
+  named the message before).
+- **Decisions**: no new `launch` tool: `shell` with `background: true` already starts a program in its own process group that outlives
+  the turn, and `open` launches installed apps; the hint and the prompt name them. A whole-disk search is a card, not a refusal (a
+  refusal would take a capability from the owner; in the background it can finish); roots are `/` and its spellings only (`/usr`
+  finished in the session). Installs: every manager is recognised whatever the machine has; `pip install --user` and `npm -g` count,
+  a project's `pip install -r` and `npm install` do not. `silentRounds` is a protected key of the `settings` tool. A stale carried copy
+  gets a short note instead of a second copy (context.md 4.5 keeps one copy). `safety::programs` no longer reads a redirect's target
+  as an argument (`2>&1` was read as the package "1"); an operator ends a target, so odd text hides no program. The same-call rule
+  exempts polling tools and live voice, and a file edit clears it.
+- **Not verified**: a real weak model; the card on the real page; pipeline voice and Telegram with the new notes (unit tests only).
+- **Security review 1** (same day): a confined `rm` chained to an install took the full-control step with no card; `full_asks` is
+  now checked before the destructive check and that step never takes it, and its card offers no Always. More forms are seen: an
+  option before the verb, `$(...)` in an argument, wrappers (`systemd-run`, `flock`, `script -c`, `env -S`, `find -exec`, `coproc`,
+  ...), `{fd}>`, more managers (any `pip install`, `cargo`, `go`, `gem`, `uv`, `rpm`, `pkcon`, ...), the working folder and lexical
+  paths for whole-disk searches; text typed into a terminal is checked the same way; such a card never goes to Telegram. The
+  fourth-call rule keys on the exact call (only a `timeout` duration is generalised) and the same output; a change that worked clears
+  it. Tool results have the daemon's own words marked as quoted data. The hint reads the parsed `timeout` and the exit code only
+  (the owner's `|| echo "exit: $?"` form gets no hint now; the fourth-call rule covers its loop). `ui voice_start` (the microphone)
+  asks every time, only where the owner is, and is not offered to Telegram, tasks, subagents or outside agents; an install asked in
+  a live call is said in KAgent's words. Still not caught: `eval`, a variable as the program, a script file, text built at run time,
+  an installer run by another program.
+- **Security review 2** (same day): the tool results are no longer rewritten. Every real note of the daemon carries a mark made per
+  conversation at its first request (12 hex characters, in memory only, never in a tool result, a file or the stored session); the
+  system prompt names it. Outside text that imitates a note (matched after removing zero-width characters, folding look-alike letters
+  and collapsing spaces) gets one line in front saying it is data, its bytes unchanged; a tool result holding the mark loses it and
+  the leak is logged; text a model wrote that goes into a note (the task file, titles, recalled memories) has the note header
+  neutralised. An owner's message relayed to a worker as its next turn (an interrupt) is marked like a note. The fourth-call rule
+  compares the exact text; only the daemon's time-out trailers are generalised. Literal text fed to a shell (a here-document, a
+  here-string, `echo '...' | sh`) is walked, any other input to a shell asks every time; text typed into a terminal or window in
+  pieces is joined and checked on Enter; `flock`, `watch`, `strace` option clusters and `python -I -m pip` are read; upgrades
+  install too. Decided against false cards: a project's own environment (`.venv/bin/pip`), `uv add`/`uv sync`, a `run` verb (but
+  `pipx run`), `find / -maxdepth 2`, `tree -L 2 /` and a grep pattern of `/` do not ask. A proposal of an outside agent that
+  installs says so on the owner's card; a quoted package name is never read out by voice. Defaults taken: `flock -c` is read
+  among its options and right after the lock file; a working folder of `/` or the home folder is no project; the mark sentence starts
+  block 2 of the system prompt (block 1 stays the same for every conversation); the typed-piece buffer is keyed by target and cleared
+  per conversation at the end of its turn. Still not caught: keys sent one by one, `ssh` and container command lines, a path that
+  reaches `/` through `/proc/self/root` or a symlink, a loop of two calls that take turns, and a live voice session's notes (no
+  mark: it has no turn of the loop).
+- **Security review 3** (same day): a project's own Python environment is the conversation's project (`meta.project`), never the
+  working folder a call names: a virtual environment (`pyvenv.cfg`, its real place under the project) and no `cd` in the line, else
+  it asks; text typed into a terminal or a window never counts. Text built by `printf` (a `%`, an escape, more than one argument), an
+  `echo` with a backslash, an ANSI-C `$'...'` word and an input redirect of a shell (`sh < f`) are not read as literal: they ask; a
+  shell option cluster ending in `o` takes a value (`bash -eo pipefail`). Typed pieces are kept per resolved terminal tab across
+  turns until Enter or a line-clearing key; an unresolved target joins all waiting text (of every conversation: the check does not
+  know the conversation), both readings checked, the destructive and protected-folder checks too. Only the owner's words are marked:
+  a lead model's `agent_tell` is `[from your lead agent]`, unmarked; the workflow relay is marked when the engine relayed it. The
+  mark is taken out of every message (folded), a call holding it is refused, an answer holding it is stored with `[mark removed]`.
+  The owner's own messages are never flagged; a summary or an imported quote is. The live voice model's tool results are flagged.
+  `<data>/sessions` is written only with a card (it already was for the file tools and the shell; now for typed text too).
+  Not done as written: a relayed text is remembered while its worker lives (bounded to 256), not cleared once sent, because the same
+  stored message is sent again at every request and would then be flagged as an imitation of the owner.
+
 ## F. Progress
 
 - [x] S0 compile drafts

@@ -189,15 +189,15 @@ impl Tool for Input {
         };
         let target = s(input, "window").trim();
         let into = if target.is_empty() { self.named.get(input).unwrap_or_else(|| "the focused window".to_string()) } else { format!("'{target}'") };
-        let a = CallAssessment::from_contract(&self.contract, format!("{what} into {into}"), format!("input {} {target}", s(input, "action")).trim().to_string());
-        // Typing a destructive command (into a terminal) is the same as running it.
+        let mut a = CallAssessment::from_contract(&self.contract, format!("{what} into {into}"), format!("input {} {target}", s(input, "action")).trim().to_string());
+        super::typed::check_input(&mut a, input); // typing an install, a whole-disk search or a destructive command is running it
         if s(input, "action") == "type" && crate::safety::looks_destructive(s(input, "text")) { a.destructive() } else { a }
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        super::typed::input_sent(&input);
         run(self.desk.as_ref(), &input, &ctx).await
     }
 }
-
 
 /// What an input call does on X11, in order (pure): `before` (activate the named window by its id, move the pointer), then the check of
 /// where it lands, then `act` (type, press, click), each an xdotool command without the program's name.

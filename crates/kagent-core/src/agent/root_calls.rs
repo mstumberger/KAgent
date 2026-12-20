@@ -107,3 +107,17 @@ impl Agent {
         (true, spoken)
     }
 }
+
+/// Whether a card may offer "always" or "for this conversation": not a call that asks every time (`always_ask`, `full_asks`), a root,
+/// destructive or root action, one a hook or a project's rule asks for (`asked`), nor one from an outside agent or Telegram.
+pub(crate) fn rememberable(call: &ToolCall, a: &CallAssessment, asked: bool, origin: Origin) -> bool {
+    !a.always_ask
+        && !a.full_asks
+        && !a.privileged
+        && !a.destructive
+        && !a.root_action
+        && !asked
+        && origin != Origin::Agent
+        && origin != Origin::Telegram
+        && super::listed::shell_rememberable(call)
+}

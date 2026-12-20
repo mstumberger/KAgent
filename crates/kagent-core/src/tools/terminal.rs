@@ -170,7 +170,10 @@ impl Tool for Terminal {
         let ctx = ToolContext::standalone(std::time::Duration::from_secs(10), 64_000);
         let terms = list(&ctx).await;
         match pick(&terms, input.get("target").and_then(Value::as_str).unwrap_or("")) {
-            Ok(t) => self.named.set(input, super::named_target::term(t)),
+            Ok(t) => {
+                super::typed::resolve(input.get("target").and_then(Value::as_str).unwrap_or(""), &t.id);
+                self.named.set(input, super::named_target::term(t));
+            }
             Err(e) => self.named.set(input, format!("no tab yet: {e}")),
         }
     }
@@ -188,6 +191,9 @@ impl Tool for Terminal {
         if crate::safety::looks_destructive(text) {
             a = a.destructive();
         }
+        // So is typing an install or a search of the whole disk: a card in every mode, as in the shell (security review 1 of #309), on
+        // what Enter runs, the pieces sent before it without Enter too (review 2). The terminal's folder is not known here.
+        super::typed::check(&mut a, &super::typed::key("terminal", target), text, input.get("enter").and_then(Value::as_bool).unwrap_or(true));
         a
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -195,9 +201,12 @@ impl Tool for Terminal {
         // Text typed into a terminal runs as a command: a worklog write (time-tracker.md section 13.2.2) and an input program (section
         // 13.7.1) are refused as in the shell tool, before a terminal is even looked up.
         if action == "send" {
-            if let Some(why) = typed_refusal(input.get("text").and_then(Value::as_str).unwrap_or("")) {
+            let text = input.get("text").and_then(Value::as_str).unwrap_or("");
+            if let Some(why) = typed_refusal(text) {
                 return Ok(ToolOutput::error(why));
             }
+            let target = input.get("target").and_then(Value::as_str).unwrap_or("");
+            super::typed::sent(&super::typed::key("terminal", target), text, input.get("enter").and_then(Value::as_bool).unwrap_or(true));
         }
         let terms = list(&ctx).await;
         if action == "list" {

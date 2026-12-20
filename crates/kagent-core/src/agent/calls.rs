@@ -173,6 +173,7 @@ impl Agent {
             );
             return self.finish(session_id, turn_id, call, ToolCallStatus::Denied, msg, started, "disabled tool".into(), origin);
         }
+        if let Some(why) = self.mark_refusal(session_id, call) { return self.finish(session_id, turn_id, call, ToolCallStatus::Denied, why, started, "the mark never leaves the conversation".into(), origin); }
         // A spoken request starts no worker, plan or run (factory.md section 4.1): refused before anything runs, declared or not.
         if let Some(why) = crate::permission::voice_work::refusal(&call.name, origin, turn_id == "live") {
             return self.finish(session_id, turn_id, call, ToolCallStatus::Denied, why.to_string(), started, "refused from voice".into(), origin);
@@ -276,6 +277,10 @@ impl Agent {
         }
         if let Some(note) = self.repeat_answer(session_id, turn_id, &call, assessment.read_only).await {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Ok, note, started, assessment.summary, origin);
+        }
+        // No fourth identical call with the same kind of result in a turn (agent-loop.md I.3): before the card and the precheck.
+        if let Some(why) = self.same_call_refusal(session_id, turn_id, &call, assessment.read_only) {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::NotDone, why, started, assessment.summary, origin);
         }
 
         let requested_timeout = call.input.get("timeout_ms").and_then(Value::as_u64);
@@ -432,8 +437,10 @@ impl Agent {
         // Full control (full-control.md section 2.1): a destructive call confined to the
         // conversation's project folder runs without a card, for the agent and for its
         // subagents alike. It never overturns a denial, an override `ask`, a hook of the
-        // owner's, a root action, or any origin but the chat.
+        // owner's, a root action, a call that asks in every mode (`full_asks`: an install next to a confined `rm`, security review 1
+        // of #309), or any origin but the chat.
         if matches!(decision, Decision::Ask { .. })
+            && !assessment.full_asks
             && self.permissions.mode() == PermissionMode::Full
             && origin == Origin::Chat
             && !assessment.privileged
@@ -503,15 +510,7 @@ impl Agent {
             privileged: assessment.privileged,
             destructive: assessment.destructive,
             // A hook that asks is asked every time, and so is an outside agent's call: there is nothing to remember.
-            can_remember: !assessment.always_ask
-                && !assessment.privileged
-                && !assessment.destructive
-                && !assessment.root_action
-                && hook_ask.is_none()
-                && rule_ask.is_none()
-                && origin != Origin::Agent
-                && origin != Origin::Telegram
-                && super::listed::shell_rememberable(call),
+            can_remember: super::root_calls::rememberable(call, assessment, hook_ask.is_some() || rule_ask.is_some(), origin),
             rule_key: assessment.rule_key.clone(),
             preview,
             agent: caller.as_ref().map(|c| crate::permission::AgentAsk { name: c.name.clone(), reason: c.reason.clone(), token_id: String::new(), proposal_id: String::new() }),
@@ -631,6 +630,7 @@ impl Agent {
             }
         }
         self.live_end(session_id, &call.name, &summary, status);
+        self.conduct_record(session_id, turn_id, call, status, &content);
         let _ = self.events.send(AgentEvent::ToolCallFinished {
             session_id: session_id.into(),
             turn_id: turn_id.into(),
@@ -641,7 +641,7 @@ impl Agent {
             duration_ms: started.elapsed().as_millis() as u64,
         });
         let is_error = status.is_failure();
-        (Message::tool_result(call, content, is_error), status)
+        (Message::tool_result(call, self.without_mark(session_id, &call.name, content), is_error), status)
     }
 
 }

@@ -234,3 +234,26 @@ fn a_stored_entry_is_checked_again_on_load() {
     moved.args = vec![Pattern::Path { under: dir.path().join("gone").to_string_lossy().to_string() }];
     assert!(recheck(&moved).is_err(), "a folder that is gone");
 }
+
+/// #309: an install (class J) and a search of the whole disk (class K) are never allow-listable, and the card offers no Always.
+#[test]
+fn classes_j_and_k_installs_and_whole_disk_searches_are_refused() {
+    for (p, args) in [
+        ("apt-get", vec![lit("install"), lit("-y"), lit("carla")]),
+        ("apt", vec![lit("install"), Pattern::Name {}]),
+        ("dnf", vec![lit("install"), lit("carla")]),
+        ("pacman", vec![lit("-S"), lit("carla")]),
+        ("flatpak", vec![lit("install"), lit("flathub"), lit("org.kde.carla")]),
+        ("snap", vec![lit("install"), lit("carla")]),
+    ] {
+        if super::resolve_program(p).is_err() {
+            continue;
+        }
+        let why = refused(p, args);
+        assert!(why.contains("class J") && why.contains("installs software"), "{p}: {why}");
+    }
+    let why = refused("find", vec![lit("/"), lit("-name"), lit("carla")]);
+    assert!(why.contains("class K"), "{why}");
+    assert!(literal_entry("find / -name carla").is_err());
+    assert!(literal_entry("find /usr -name carla").is_ok(), "a named folder may be listed");
+}

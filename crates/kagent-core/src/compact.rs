@@ -191,7 +191,8 @@ pub fn should_compact(h: &History<'_>, t: &Trigger) -> Plan {
 /// The messages a summary is made of: the notes of the daemon are left out (agent-loop.md C.1), they
 /// were about the moment they were written. The owner's messages to a worker are kept (steering.md section 3).
 pub fn without_notes(messages: &[Message]) -> Vec<Message> {
-    messages.iter().filter(|m| m.via != crate::protocol::Via::Note || m.content.starts_with(crate::agent::notes::STEER_PREFIX)).cloned().collect()
+    let kept = |m: &Message| m.via != crate::protocol::Via::Note || m.content.starts_with(crate::agent::notes::STEER_PREFIX) || m.content.starts_with(crate::agent::daemon_words::LEAD_PREFIX);
+    messages.iter().filter(|m| kept(m)).cloned().collect()
 }
 
 /// The cut of a compaction by hand or on a capacity error (compaction.md sections 1
@@ -264,14 +265,23 @@ pub async fn summarize_counted(model: Arc<dyn ModelClient>, model_ref: &str, old
     Ok((text.to_string(), response.usage))
 }
 
-/// The synthetic user message a compacted request starts with (compaction.md section 4).
+/// The first words of the synthetic summary message.
+const SUMMARY_LEAD: &str = "Conversation so far (summary of the first ";
+
+/// Whether a user message is a summary or an imported quote, never the owner's own words (agent-loop.md I.6).
+pub fn is_summary(text: &str) -> bool {
+    text.starts_with(SUMMARY_LEAD) || text.starts_with(crate::session::imported::QUOTE_MARK)
+}
+
+/// The synthetic user message a compacted request starts with (compaction.md section 4). The summary request is made without the
+/// note mark, so a note the model copied into the summary is data: its header is neutralised (security review 3).
 pub fn summary_message(summary: &str, upto: usize, context_tokens: usize) -> String {
     // The quote of an imported conversation brings its own words (session/imported.rs).
     if summary.starts_with(crate::session::imported::QUOTE_MARK) {
         return summary.to_string();
     }
     let cap = if context_tokens > 0 && context_tokens < WIDE_WINDOW_TOKENS { SMALL_WINDOW_SUMMARY_CHARS } else { usize::MAX };
-    format!("Conversation so far (summary of the first {upto} messages):\n{}", cut_summary(summary.trim(), cap))
+    format!("{SUMMARY_LEAD}{upto} messages):\n{}", crate::agent::daemon_words::neutralise(cut_summary(summary.trim(), cap)))
 }
 
 /// Cut to at most `max_chars`, after the last sentence end of the second half; else at a character boundary.

@@ -52,6 +52,11 @@ impl Tool for ShellProbe {
         self.spans.lock().unwrap().push(command);
         Ok(ToolOutput::ok("ran"))
     }
+
+    /// The real shell's judgement of the line (an install, a whole-disk search, a destructive part), never its run.
+    fn assess(&self, input: &Value) -> kagent_core::tool::CallAssessment {
+        kagent_core::tools::shell::Shell::new().assess(input)
+    }
 }
 
 struct Rig {
@@ -223,4 +228,33 @@ async fn a_subagent_without_a_project_uses_its_parents_in_full() {
     }
     assert!(!emitted.iter().any(|e| matches!(e, AgentEvent::ApprovalRequested(_))), "no card for the child: {emitted:?}");
     assert_eq!(*r.spans.lock().unwrap(), vec![command.to_string()], "the child's build ran");
+}
+
+/// Security review 1 of #309 (M1): a confined `rm` chained to an install or to a whole-disk search took the full-control step and
+/// ran with no card. `full_asks` wins: the card is raised, it names the install or the search, and it cannot be remembered.
+#[tokio::test]
+async fn an_install_or_a_whole_disk_search_next_to_a_confined_rm_asks_in_full() {
+    for (command, names) in [
+        ("rm -rf ./build && flatpak install -y flathub org.x", "installs software (flatpak: flathub, org.x)"),
+        ("rm ./a; find / -name x", "searches the whole disk from /"),
+        ("rm -rf ./build && pip install --user x", "installs software (pip: x)"),
+        ("rm -rf ./build; npm i -g x", "installs software (npm: x)"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Schranz");
+        std::fs::create_dir_all(project.join("build")).unwrap();
+        let input = json!({"command": command, "cwd": project.display().to_string()});
+        let r = rig(PermissionMode::Full, Some(&project), vec![calls(input), says("ok")]).await;
+        let mut events = r.events.resubscribe();
+        let outcome = r.agent.send_with(&r.session, "go".into(), Via::Text, TurnOpts::default()).await.unwrap();
+        let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
+        let card = next_card(&mut events).await;
+        assert!(card.reason.starts_with(names), "{command}: {}", card.reason);
+        assert!(card.reason.ends_with("; also potentially destructive"), "{command}: {}", card.reason);
+        assert!(!card.can_remember, "{command}: an install is asked every time");
+        assert!(r.broker.resolve(&card.request_id, kagent_core::permission::ApprovalDecision::Deny { reason: Some("no".into()) }, kagent_core::permission::ApprovalVia::Click));
+        let result = handle.wait().await;
+        assert_eq!(result.status, TurnStatus::Completed, "{:?}", result.error);
+        assert!(r.spans.lock().unwrap().is_empty(), "{command}: nothing ran");
+    }
 }

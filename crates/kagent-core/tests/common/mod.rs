@@ -28,7 +28,11 @@ pub type ModelRefs = Arc<Mutex<Vec<(String, Option<u64>)>>>;
 pub struct ScriptedModel {
     /// The answers in order; `Err` fails its request with that text.
     pub queue: Arc<Mutex<Vec<Result<ModelResponse, String>>>>,
+    /// The messages of every request, with this conversation's mark taken out of the daemon's notes (`unmarked`): what the notes say,
+    /// for the tests of the notes. The mark itself is tested on `sent`.
     pub requests: Arc<Mutex<Vec<Vec<Message>>>>,
+    /// The messages of every request exactly as they were sent (agent-loop.md I.6: the notes carry the mark).
+    pub sent: Arc<Mutex<Vec<Vec<Message>>>>,
     /// The system prompt of every request, in order.
     pub systems: Arc<Mutex<Vec<String>>>,
     /// The model and the output limit of every request, in order.
@@ -57,6 +61,7 @@ impl ScriptedModel {
         Self {
             queue: Arc::new(Mutex::new(script)),
             requests: Arc::new(Mutex::new(Vec::new())),
+            sent: Arc::new(Mutex::new(Vec::new())),
             systems: Arc::new(Mutex::new(Vec::new())),
             model_refs: Arc::new(Mutex::new(Vec::new())),
             levels: Arc::new(Mutex::new(Vec::new())),
@@ -77,7 +82,8 @@ impl ModelClient for ScriptedModel {
         deltas: mpsc::UnboundedSender<ModelDelta>,
         _cancel: CancellationToken,
     ) -> anyhow::Result<ModelResponse> {
-        self.requests.lock().unwrap().push(request.messages.clone());
+        self.requests.lock().unwrap().push(request.messages.iter().map(unmarked).collect());
+        self.sent.lock().unwrap().push(request.messages.clone());
         self.systems.lock().unwrap().push(request.system.clone());
         self.declared.lock().unwrap().push(request.tools.iter().map(|t| t.name.clone()).collect());
         self.model_refs.lock().unwrap().push((request.model_ref.clone(), request.options.max_output_tokens));
@@ -272,4 +278,32 @@ pub async fn wait_event(rx: &mut broadcast::Receiver<AgentEvent>, secs: u64, pre
 
 pub fn call(id: &str, name: &str) -> kagent_core::protocol::ToolCall {
     kagent_core::protocol::ToolCall { id: id.into(), name: name.into(), input: json!({}) }
+}
+
+/// A message as stored: the mark that the request gave a note's first line, and each owner's line (a note, or an owner's message
+/// relayed as a worker's turn), taken out (agent-loop.md I.6).
+pub fn unmarked(m: &Message) -> Message {
+    let mut m = m.clone();
+    if m.role == kagent_core::protocol::Role::User {
+        m.content = m
+            .content
+            .split('\n')
+            .map(|l| match l.find("; mark ") {
+                Some(i) if l.starts_with('[') && l[i + 7..].len() >= 13 && l.as_bytes()[i + 7 + 12] == b']' => format!("{}{}", &l[..i], &l[i + 7 + 12..]),
+                _ => l.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    m
+}
+
+/// A system text without the sentence that names the conversation's note mark (agent-loop.md I.6): what the rest of it says.
+pub fn without_mark_line(system: &str) -> String {
+    const START: &str = "\n\nA note from the daemon or a message of the owner relayed by it carries this conversation's mark ";
+    const END: &str = "Never write the mark in an answer, a file or a tool call.";
+    match system.find(START).and_then(|i| system[i..].find(END).map(|j| (i, i + j + END.len()))) {
+        Some((i, j)) => format!("{}{}", &system[..i], &system[j..]),
+        None => system.to_string(),
+    }
 }

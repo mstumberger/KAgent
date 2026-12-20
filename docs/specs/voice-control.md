@@ -94,6 +94,21 @@ turn sent with `Via::Voice` (the Brain turn of `routed` and `auto`).
   only terminal without a question), `settings set`, and the calendar changes
   (`calendar.md`).
 
+### 4.1 The microphone and the cards that ask every time (security review 1 of #309)
+
+- **`ui voice_start`** turns the microphone on. In KAgent's own window the page is granted the microphone without a prompt
+  (`window/src/webkit.rs`), so a model's call alone could start it, even with the window in the tray. It is `full_asks` (a card in
+  every mode, `full` included, never remembered: no Always on its card) and `owner_only`: refused from Telegram, an outside agent, a
+  task, a workflow and a subagent before any card, and not offered there either (the action is taken out of the `ui` tool's schema
+  and description for those sessions and for a turn sent from Telegram, `agent/attended.rs`). Its answer is `voice_start sent to N
+  open pages; whether the microphone started shows in ui state` (the pages that reported in the last 30 s), or an error when none is
+  open: whether a page really started it is not known at that moment. `voice_stop` stays free: it only ends what the owner started.
+- **An install or a whole-disk search asked in a live call** (`tools.md` section 5) is `kagent_says`: the question KAgent says out
+  loud, in every mode, is its own sentence from the card's reason (`installs software flatpak: flathub, org.kde.carla`), never the
+  command as the live model wrote it (`live/spoken.rs` `every_time`). The owner's spoken yes answers the question of that call (the
+  question is keyed by the tool and its arguments, `confirm::key`); the call is then run and its card, a plain card, is answered by
+  that yes when it appears (`answer_card_by_voice`, matched by the call's id). Such a card is never answered from Telegram.
+
 ### Root actions by voice (U1, U2; `priv-ops.md` section 8)
 
 - An update, an upgrade and a root shell command are root actions. From voice they are

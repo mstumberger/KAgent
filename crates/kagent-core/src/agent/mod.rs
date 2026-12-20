@@ -22,6 +22,10 @@ pub mod cache;
 mod calls;
 pub mod outside;
 pub mod children;
+mod attended;
+pub mod conduct;
+pub mod daemon_words;
+pub mod note_mark;
 mod config;
 pub mod context_view;
 pub mod declare;
@@ -144,6 +148,7 @@ pub struct Agent {
     pub(crate) folders: folders::Folders,
     /// Calls whose card only a click answers (`root_calls.rs`, network-guard.md section 13.5).
     click_only: Mutex<std::collections::HashSet<String>>,
+    pub(crate) conduct: conduct::ConductState, // agent-loop.md section I, `attended.rs`
 }
 
 impl Agent {
@@ -187,23 +192,8 @@ impl Agent {
             child_memory: Mutex::new(None),
             click_only: Mutex::new(std::collections::HashSet::new()),
             folders: Default::default(),
+            conduct: Default::default(),
         })
-    }
-
-    /// Where `settings.compaction` and the fast model are read before each request. Unset: the defaults, no fast model.
-    pub fn set_compaction_source(&self, source: CompactionSource) {
-        *self.compaction.lock().unwrap() = Some(source);
-    }
-
-    pub(crate) fn compaction_config(&self) -> crate::compact::CompactionConfig {
-        let source = self.compaction.lock().unwrap().clone();
-        source.map_or_else(Default::default, |read| read())
-    }
-
-    /// `compaction_config` for a request to `model_ref`: a model with a price has the paid line (compaction.md section 1).
-    pub(crate) fn compaction_for(&self, model_ref: &str) -> crate::compact::CompactionConfig {
-        let paid = self.spend_source().is_some_and(|s| s.paid(model_ref));
-        self.compaction_config().for_model(paid)
     }
 
     pub fn tools(&self) -> &Arc<ToolRegistry> {
@@ -367,6 +357,7 @@ impl Agent {
         let mut pause = paused::TurnPause::begin(state, &input);
         // "Continue" after the request limit: the go-on note, stored by this turn at its first request (context.md section 5).
         let mut go_on = input.after_limit.then(limit::continue_note);
+        let task_given = self.turn_opening(session_id, state, &input).await?;
         // A retry goes on from the stored history: the owner's message is already there.
         if !input.resume {
             let images = self.describe_for_brain(session_id, &config.model_ref, input.images, cancel).await?;
@@ -379,7 +370,7 @@ impl Agent {
         self.recall_note(session_id, state).await?;
         let mut iteration = 0usize;
         // A turn that went on from a task file (a restart, a cancel, open items) is given the file at its first request.
-        if state.meta.lock().await.task.is_some() {
+        if state.meta.lock().await.task.is_some() && !task_given {
             state.task_note_due.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         let mut turn_calls = 0usize;
@@ -497,6 +488,7 @@ impl Agent {
                     return Err(anyhow::anyhow!(said));
                 }
             }
+            let request = self.marked(session_id, request); // the notes' mark and the flag lines (agent-loop.md I.6), sent only
             let (tx, mut rx) = mpsc::unbounded_channel::<ModelDelta>();
             let events = self.events.clone();
             let (sid, tid) = (session_id.to_string(), turn_id.to_string());
@@ -595,15 +587,19 @@ impl Agent {
                 iteration -= 1;
                 continue;
             }
+            let said = self.answer_without_mark(session_id, response.text); // the mark never leaves the conversation (agent-loop.md I.6)
             if let Some((recorder, declared, shown)) = recording.as_ref() {
-                recorder.step(session_id, declared.clone(), shown.clone(), crate::recording::RecResponse { text: response.text.clone(), tool_calls: calls.clone() });
+                recorder.step(session_id, declared.clone(), shown.clone(), crate::recording::RecResponse { text: said.clone(), tool_calls: self.calls_without_mark(session_id, &calls) });
             }
-            let mut assistant = Message::assistant(response.text, calls.clone()).with_via(input.via);
+            let spoke = !said.trim().is_empty();
+            let mut assistant = Message::assistant(said, self.calls_without_mark(session_id, &calls)).with_via(input.via);
             assistant.provider_state = response.provider_state;
             if last && turn_spend.ending.is_none() && !cancel.is_cancelled() {
                 return Err(self.limit_answer((session_id, turn_id), state, input.via, assistant, &wrap, &text).await);
             }
             self.push_messages(session_id, state, vec![assistant]).await?;
+            // Words after silent rounds (agent-loop.md I.1): the `quiet` note goes with the next request.
+            self.conduct_round(session_id, turn_id, spoke, !calls.is_empty());
 
             if calls.is_empty() {
                 if last {

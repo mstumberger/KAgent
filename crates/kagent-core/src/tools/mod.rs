@@ -43,6 +43,11 @@ pub mod services;
 pub mod sessions;
 pub mod sessions_edit;
 pub mod shell;
+pub mod shell_ask;
+pub mod typed;
+pub mod shell_hint;
+#[cfg(test)]
+mod shell_ask_tests;
 pub mod tasktools;
 pub mod workflow;
 pub mod workflow_message;

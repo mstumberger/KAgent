@@ -1,0 +1,79 @@
+//! Actions offered only where the owner is (security review 1 of #309, V1): `ui voice_start` turns the microphone on. A session
+//! nobody watches (a task, a workflow, a subagent), an outside agent's and a turn the owner sent from Telegram are not offered it: the
+//! action is taken out of the tool's schema and description there. It is refused there too when it runs (`owner_only`).
+
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use super::Agent;
+use crate::protocol::Via;
+use crate::tool::ToolSpec;
+
+/// `(tool, action)`: offered only where the owner is.
+const ATTENDED_ACTIONS: [(&str, &str); 1] = [("ui", "voice_start")];
+
+/// The sessions whose running turn came from Telegram.
+#[derive(Default)]
+pub(crate) struct Places(Mutex<HashSet<String>>);
+
+/// `spec` without `action`: out of the `action` enum, and out of the description (`voice_start / voice_stop` reads `voice_stop`).
+pub fn without_action(mut spec: ToolSpec, action: &str) -> ToolSpec {
+    if let Some(values) = spec.input_schema.pointer_mut("/properties/action/enum").and_then(|v| v.as_array_mut()) {
+        values.retain(|v| v.as_str() != Some(action));
+    }
+    for form in [format!("{action} / "), format!(" / {action}"), format!("{action}, "), format!(", {action}"), action.to_string()] {
+        spec.description = spec.description.replace(&form, "");
+    }
+    spec
+}
+
+impl Agent {
+    /// A turn starts: where it came from is kept, and a new turn of the owner with a task file gets the file first, then his message,
+    /// read last (agent-loop.md I.2). Whether the task note was given.
+    pub(crate) async fn turn_opening(&self, session_id: &str, state: &super::state::SessionState, input: &super::state::TurnInput) -> anyhow::Result<bool> {
+        self.mark_place(session_id, input.via);
+        Ok(!input.resume && self.task_note_before(session_id, state, &input.text, input.via).await?)
+    }
+
+    /// A turn of `session_id` starts with an input that came `via`.
+    pub(crate) fn mark_place(&self, session_id: &str, via: Via) {
+        let mut remote = self.conduct.places.0.lock().unwrap();
+        if via == Via::Telegram {
+            remote.insert(session_id.to_string());
+        } else {
+            remote.remove(session_id);
+        }
+    }
+
+    /// Whether the owner is where `session_id` runs: not a task, a workflow, a subagent, an outside agent or a Telegram turn.
+    pub(crate) fn attended_here(&self, session_id: &str) -> bool {
+        !self.unattended_now(session_id) && !session_id.starts_with("agent:") && !self.conduct.places.0.lock().unwrap().contains(session_id)
+    }
+
+    /// `spec` as `session_id` is offered it.
+    pub(crate) fn offer(&self, session_id: &str, spec: ToolSpec) -> ToolSpec {
+        let hidden: Vec<&str> = ATTENDED_ACTIONS.iter().filter(|(t, _)| *t == spec.name).map(|(_, a)| *a).collect();
+        if hidden.is_empty() || self.attended_here(session_id) {
+            return spec;
+        }
+        hidden.into_iter().fold(spec, without_action)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_action_is_taken_out_of_the_schema_and_the_description() {
+        let spec = ToolSpec {
+            name: "ui".into(),
+            description: "show: switch the view; voice_start / voice_stop; theme: dark".into(),
+            input_schema: json!({"type": "object", "properties": {"action": {"type": "string", "enum": ["show", "voice_start", "voice_stop"]}}}),
+        };
+        let got = without_action(spec, "voice_start");
+        assert_eq!(got.description, "show: switch the view; voice_stop; theme: dark");
+        assert_eq!(got.input_schema["properties"]["action"]["enum"], json!(["show", "voice_stop"]));
+    }
+}

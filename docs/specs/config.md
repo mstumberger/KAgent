@@ -47,6 +47,7 @@ All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
   "mcpToolGroups": ["system","kernel","services","files","hardware"],
   "privilege": "sudo",
   "maxIterations": 40,
+  "silentRounds": 8,
   "approvalTimeoutSec": 600,
   "options": {"reasoningLevel": null, "maxOutputTokens": null, "temperature": null},
   "persona": {"name": "KAgent", "address": "", "language": "auto"},
@@ -68,6 +69,10 @@ All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
 - `rules`: the Always-allow rules of the tools other than `shell`. A rule of tool `shell` allows nothing
   since U3: the shell tool has the allow list (`allow-list.md`, stored in `<config>/allow-list.json`); the
   old shell rules were carried over once, the old value is in `<config>/allow-list-rules-backup.json`.
+- `maxIterations`: the model requests one turn may make (`context.md` section 5). `silentRounds` (default 8, 0 to 100, 0 = off): after
+  this many tool rounds in a row in one turn with no text to the owner, the daemon adds a note asking for one or two sentences on what
+  the agent is doing and why (`agent-loop.md` section I.1). Shown with `maxIterations` in Settings -> Tools, card "Limits". Not a key
+  of the `settings` tool: the agent cannot turn off its own reminder.
 - `toolOverrides`: tool -> `allow | ask | deny` (applied after mode, before rules;
   never relaxes PRIV/always_ask).
 - `mcpToolGroups`: since the agent integration (v0.0.3) only the default of what an agent token may READ when

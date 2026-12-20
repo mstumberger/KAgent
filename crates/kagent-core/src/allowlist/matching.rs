@@ -30,6 +30,13 @@ pub fn match_command(entries: &[Entry], command: &str, cwd: Option<&str>) -> Res
     if let Some(why) = crate::safety::destructive_reason(command) {
         return Err(format!("{why}: destructive asks every time"));
     }
+    // An install and a search of the whole disk ask every time (allow-list.md classes J and K).
+    if let Some(why) = crate::platform::installs::install_reason(command) {
+        return Err(why);
+    }
+    if crate::safety::wide_search::whole_disk(command) {
+        return Err(format!("{}: asks every time", crate::safety::wide_search::REASON));
+    }
     if protect::protected_command(command, cwd) || protect::credential_command(command, cwd) || protect::own_api(command) {
         return Err("it touches KAgent's own configuration, a credential or KAgent's API".into());
     }

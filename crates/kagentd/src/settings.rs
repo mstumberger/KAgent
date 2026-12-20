@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use kagent_core::permission::{AllowRule, PermissionMode, ToolOverride};
+use kagent_core::permission::{AllowRule, PermissionMode};
 use kagent_core::tool::PrivilegeMethod;
 
 use crate::sections::{closest, fields_of, BrowserSection, CompactionSection, SectionError, SkillsSection, TasksSection, VoiceSection};
@@ -55,6 +55,9 @@ pub struct Settings {
     pub privilege: PrivilegeMethodSerde,
     #[serde(default = "default_iterations")]
     pub max_iterations: usize,
+    /// Tool rounds in a row without a word to the owner before the daemon asks for one (agent-loop.md I.1); 0 = off.
+    #[serde(default = "limits::default_silent_rounds")]
+    pub silent_rounds: usize,
     #[serde(default = "default_approval_timeout")]
     pub approval_timeout_sec: u64,
     #[serde(default)]
@@ -67,6 +70,9 @@ pub struct Settings {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
+
+mod limits;
+pub use limits::read_by;
 
 fn default_schema() -> u32 {
     1
@@ -172,21 +178,6 @@ fn check_tool_groups(patch: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// `toolOverrides` in a patch may only be `allow`, `ask` or `deny`; `null` removes the
-/// tool's override (the recursive merge cannot drop a key).
-fn check_tool_overrides(patch: &Value) -> Result<(), String> {
-    let Some(overrides) = patch.get("toolOverrides").and_then(Value::as_object) else { return Ok(()) };
-    for (tool, value) in overrides {
-        if value.is_null() {
-            continue;
-        }
-        if ToolOverride::parse(value.as_str().unwrap_or("")).is_none() {
-            return Err(format!("invalid settings: toolOverrides.{tool} must be allow, ask or deny"));
-        }
-    }
-    Ok(())
-}
-
 /// Parse `toolOverrides`; unknown values are ignored with a warning.
 pub fn parse_overrides(raw: &BTreeMap<String, String>) -> std::collections::HashMap<String, kagent_core::permission::ToolOverride> {
     raw.iter()
@@ -263,7 +254,7 @@ impl Settings {
         // Only what the patch names is checked: an entry already in the file (a hand
         // edit) must not block an unrelated update.
         check_tool_groups(&patch)?;
-        check_tool_overrides(&patch)?;
+        limits::check_tool_overrides(&patch)?;
         // The folders of provider rules are saved canonical (routes.md section 12.2).
         let mut patch = patch;
         crate::project_rules::canonical_patch(&mut patch)?;
@@ -313,6 +304,7 @@ impl Settings {
             return Err(format!("invalid settings: unknown desktop.editor '{editor}'"));
         }
         next.validate_sections().map_err(|e| e.to_string())?;
+        limits::check_silent_rounds(next.silent_rounds)?;
         // The code graph is switched on only with a checkout that holds its server (mcp-client.md section 10.2).
         if patch.get(crate::code_graph::setup::KEY).is_some() {
             let cg = next.section::<crate::code_graph::setup::CodeGraphSection>(crate::code_graph::setup::KEY).map_err(|e| e.to_string())?;

@@ -194,15 +194,14 @@ impl PermissionEngine {
         if let Some(reason) = crate::plan::plan_denial(self.is_planning(session_id), tool, call) {
             return Decision::Deny { reason: reason.into() };
         }
+        // Asked in every mode, `full` included, before the destructive check and every override or rule (`full::asks_every_time`).
+        if let Some(reason) = full::asks_every_time(call) {
+            return Decision::Ask { reason };
+        }
         // Destructive: asks in every mode (full control too), before overrides and rules.
         if call.destructive {
             // A root shell command says so on its card: "runs as ROOT and looks destructive: <reason>".
             let reason = call.ask_reason.clone().filter(|_| call.root_action).unwrap_or_else(|| "potentially destructive: needs your explicit confirmation".into());
-            return Decision::Ask { reason };
-        }
-        // Asked in every mode, `full` included, before an override `allow` and any remembered rule; a plain card (coders.md section 7.3).
-        if call.full_asks {
-            let reason = call.ask_reason.clone().unwrap_or_else(|| "this coder run asks every time: a resume of a conversation KAgent did not start or cannot place, or a run in your own checkout".into());
             return Decision::Ask { reason };
         }
         // An outside agent's call asks in every mode: before `full`, before an override `allow` and before any

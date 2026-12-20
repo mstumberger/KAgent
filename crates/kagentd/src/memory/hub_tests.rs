@@ -146,7 +146,8 @@ async fn the_config_source_is_asked_with_the_message_of_the_turn() {
             SendOutcome::Queued => panic!("no turn is running"),
         }
         let systems = captured.lock().unwrap();
-        let system = systems.last().unwrap();
+        // Without the sentence of the conversation's note mark that the request adds (agent-loop.md I.6).
+        let system = systems.last().unwrap().replace(&kagent_core::agent::note_mark::system_line(&agent.note_mark(&session)), "");
         assert!(system.starts_with(recall::HEADING) && system.ends_with(MEMORY_RULE), "{system}");
         assert_eq!(system.contains("- printer: The printer is in the hallway."), recalled, "recalled by the words of the message: {system}");
     }

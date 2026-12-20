@@ -7,12 +7,14 @@ pub mod active;
 pub mod desktop;
 pub mod dirs;
 pub mod gpu;
+pub mod installs;
 pub mod own_window;
 pub mod packages;
 pub mod power;
 pub mod procmem;
 pub mod terminal;
 pub mod upgrade;
+pub mod venv;
 
 use std::sync::OnceLock;
 

@@ -18,6 +18,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "mcpToolGroups",
     "privilege",
     "approvalTimeoutSec",
+    // agent-loop.md I.1: the reminder to say what it is doing; the agent does not turn off its own reminder.
+    "silentRounds",
     "hooks",
     "telegram",
     "calendar.enabled",

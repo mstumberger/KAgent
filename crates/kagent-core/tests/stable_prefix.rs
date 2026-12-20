@@ -80,7 +80,9 @@ async fn the_request_says_where_the_static_system_ends_and_where_the_previous_re
     let systems = r.model.systems.lock().unwrap().clone();
     let requests = r.model.requests.lock().unwrap().clone();
     let (fixed, session) = layouts[0].split_system(&systems[0]);
-    assert_eq!((fixed, session), ("STATIC\n", "Today: Saturday 2026-12-12.\n"), "block 1 the static prompt, block 2 the session's");
+    // Block 2 begins with the sentence of the conversation's note mark (agent-loop.md I.6); block 1 is the same for every conversation.
+    let mark_line = kagent_core::agent::note_mark::system_line(&r.agent.note_mark(&r.session));
+    assert_eq!((fixed, session), ("STATIC\n", format!("{mark_line}Today: Saturday 2026-12-12.\n").as_str()), "block 1 the static prompt, block 2 the session's");
     assert_eq!(layouts[0].previous_end, None, "the first request of a session has none");
     assert_eq!(layouts[1].previous_end, Some(requests[0].len() - 1), "the second request knows where the first ended");
     assert_eq!(layouts[2].previous_end, Some(requests[1].len() - 1), "and the first request of the next turn too");

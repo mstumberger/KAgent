@@ -81,11 +81,17 @@ pub fn hold() -> Step {
 pub struct Seen {
     /// `parent`, or the description of the subagent's job.
     pub tag: String,
+    /// The system text without the sentence of the note mark (`common::without_mark_line`); `raw_system` as it was sent.
     pub system: String,
+    pub raw_system: String,
     pub model_ref: String,
     /// The names of the tools the request offered.
     pub tools: Vec<String>,
+    /// The `action` values the request's `ui` tool offered (`null` if it had none).
+    pub ui_actions: Value,
     pub last_user: String,
+    /// Every user message as it was sent (with the note mark), one per line block.
+    pub raw_users: String,
 }
 
 /// The description of the job in the block of a subagent's system prompt; `parent` else.
@@ -132,13 +138,18 @@ impl JobModel {
 impl ModelClient for JobModel {
     async fn complete(&self, request: ModelRequest, deltas: mpsc::UnboundedSender<ModelDelta>, cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
         let tag = tag_of(&request);
-        let last_user = request.messages.iter().rev().find(|m| m.role == Role::User).map_or_else(String::new, |m| m.content.clone());
+        // What the notes say, without the mark the request gave them (it is tested on `raw_system` and in conduct_loop.rs).
+        let last_user = request.messages.iter().rev().find(|m| m.role == Role::User).map_or_else(String::new, |m| crate::common::unmarked(m).content);
+        let raw_users = request.messages.iter().filter(|m| m.role == Role::User).map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n");
         self.seen.lock().unwrap().push(Seen {
             tag: tag.clone(),
-            system: request.system.clone(),
+            system: crate::common::without_mark_line(&request.system),
+            raw_system: request.system.clone(),
             model_ref: request.model_ref.clone(),
             tools: request.tools.iter().map(|t| t.name.clone()).collect(),
+            ui_actions: request.tools.iter().find(|t| t.name == "ui").map_or(Value::Null, |t| t.input_schema["properties"]["action"]["enum"].clone()),
             last_user,
+            raw_users,
         });
         let step = self.queue.lock().unwrap().get_mut(&tag).and_then(|steps| steps.pop_front());
         let _ = deltas.send(ModelDelta::Text(format!("request of {tag}")));

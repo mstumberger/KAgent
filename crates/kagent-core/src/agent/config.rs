@@ -98,3 +98,21 @@ pub struct AgentDeps {
     pub config: ConfigSource,
     pub on_rules_changed: Option<RuleSink>,
 }
+
+impl super::Agent {
+    /// Where `settings.compaction` and the fast model are read before each request. Unset: the defaults, no fast model.
+    pub fn set_compaction_source(&self, source: CompactionSource) {
+        *self.compaction.lock().unwrap() = Some(source);
+    }
+
+    pub(crate) fn compaction_config(&self) -> crate::compact::CompactionConfig {
+        let source = self.compaction.lock().unwrap().clone();
+        source.map_or_else(Default::default, |read| read())
+    }
+
+    /// `compaction_config` for a request to `model_ref`: a model with a price has the paid line (compaction.md section 1).
+    pub(crate) fn compaction_for(&self, model_ref: &str) -> crate::compact::CompactionConfig {
+        let paid = self.spend_source().is_some_and(|s| s.paid(model_ref));
+        self.compaction_config().for_model(paid)
+    }
+}
