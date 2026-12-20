@@ -115,6 +115,7 @@ export interface RunView extends RunSummary {
   files: { name: string; bytes: number; dir: boolean }[];
   topRejections: { reason: string; count: number }[];
   topDropped: { reason: string; count: number }[];
+  sources: RunSources | null;
 }
 
 export interface Student {
@@ -168,6 +169,8 @@ export interface LeftOut {
 export interface CodePreview {
   folder: string;
   tracked: number;
+  /** The files that can be used; `files` names at most 200 of them. */
+  usable: number;
   files: string[];
   leftOut: LeftOut;
 }

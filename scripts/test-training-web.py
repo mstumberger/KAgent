@@ -5,11 +5,12 @@ The mock and the page driver are picker_web_lib.py; this suite adds the `/api/tr
 trained, fetched or executed. Checks: the machine card (the sandbox, the toolchain, the environment and its one click, the night window), the list of runs, the
 steps of a new run (the teacher with the terms line for a hosted one only, the budget, the students filtered by the card, the name, when, the summary with its
 estimate and its refusals), Start, a run's page (live counts and reasons, the loss curve, Pause, Resume, Cancel, the before and after table, the offer, "Use this model
-for..."), and the first-use path "Try the pipeline". Dark and light at 1200x820, and 700x500; screenshots go to /tmp/kagent-v003-training-web-shots/. Run from the repo
+for..."), and the first-use path "Try the pipeline"; the sources of a run (training_sources_web.py). Dark and light at 1200x820, and 700x500; screenshots go to /tmp/kagent-v003-training-web-shots/. Run from the repo
 root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`) and the two port variables."""
 import tempfile
 import asyncio, copy, json, re, sys, urllib.parse
 import picker_web_lib as lib
+import training_sources_web as tsw
 from picker_web_lib import Env, calls, report
 
 HASH = "&view=settings&section=training"
@@ -48,7 +49,7 @@ def view(r, **kw):
 def reset(runs=None, sandbox=True, envs="none", default_teacher=""):
     S.clear()
     S.update(runs={r["id"]: copy.deepcopy(r) for r in (runs or [])}, sandbox=sandbox, env=envs, env_reads=0, started=[])
-    lib.STUB["settings"]["training"] = {"defaultTeacher": default_teacher, "windowFrom": "23:00", "windowTo": "07:00", "requireClippy": True}
+    lib.STUB["settings"]["training"] = {"defaultTeacher": default_teacher, "windowFrom": "23:00", "windowTo": "07:00", "requireClippy": True, "maxFileKb": 64, "allowUnknownLicence": False}
 
 
 def overview():
@@ -134,6 +135,7 @@ def route(method, path, body):
 
 
 lib.ROUTES.append(route)
+lib.ROUTES.append(tsw.route)
 LIVE = summary("r-20261129-140000-bbbb", "rust-coder-v1", "generating", stage="generating", counts=dict(COUNTS, requests=52, generated=40, accepted=0, dropped={"duplicate": 3, "not-json": 2}), spend={"usd": 0.42, "unpriced": 0})
 TRAINING = summary("r-20261129-130000-cccc", "rust-coder-v2", "training", stage="training", counts=dict(COUNTS, requests=380, generated=300, accepted=214, rejected=70, skipped=0, rejections={"error[E0425]: cannot find value": 31, "needs a dependency: serde": 22, "test failed: tests::edge": 12, "timed out (tests)": 5}, trainAccepted=180, heldoutAccepted=34))
 PAUSED_BUDGET = summary("r-20261129-120000-dddd", "rust-coder-v3", "paused", stage="generating", pause={"kind": "budget-dollars", "message": "the cap of $5.00 would be crossed (spent $4.9100)"}, counts=dict(COUNTS, requests=210, generated=190), spend={"usd": 4.91, "unpriced": 0})
@@ -209,7 +211,7 @@ async def new_run(env, results, theme):
     await open_page(env, theme, envs="ready")
     await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'New run').click()")
     await page.until("!!document.querySelector('[data-testid=new-run]')", "the steps")
-    results[f"{t}: five steps, the first is Area and sources with the shipped taxonomy"] = await page.js("[...document.querySelectorAll('.tr-steps li')].length === 5 && document.querySelector('.tr-steps li.on').textContent.includes('Area and sources') && document.body.textContent.includes('24 concepts') && !!document.querySelector('[aria-label=\"Your own code\"]').disabled")
+    results[f"{t}: five steps, the first is Area and sources with the shipped taxonomy"] = await page.js("[...document.querySelectorAll('.tr-steps li')].length === 5 && document.querySelector('.tr-steps li.on').textContent.includes('Area and sources') && document.body.textContent.includes('24 concepts') && !!document.querySelector('[aria-label=\"Code folder\"]')")
     await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Next').click()")
     await page.until("!!document.querySelector('[aria-label=Teacher]')", "the teacher step")
     results[f"{t}: Next waits for a teacher"] = await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Next').disabled")
@@ -340,6 +342,19 @@ async def run_pages(env, results, theme):
     results[f"{t}: confirmed, it cancels once"] = [c.split(" ")[:2] for c in calls()[before:] if "/cancel" in c] == [["POST", "/api/training/runs/r-20261129-140000-bbbb/cancel"]]
 
 
+async def sources_pages(env, results, theme):
+    async def open_run(r, **extra):
+        await open_page(env, theme, runs=[r])
+        S["extra"] = {r["id"]: extra}
+        await env.page.js(f"document.querySelector('[data-id={r['id']}] button').click()")
+        await env.page.until("!!document.querySelector('[data-testid=run-page]')", "the run page")
+        await asyncio.sleep(0.3)
+
+    await tsw.new_run(env, results, theme, open_page, pick, lambda: S["started"])
+    await tsw.settings_card(env, results, theme, open_page)
+    await tsw.run_block(env, results, theme, open_run, DONE)
+
+
 async def narrow(env, results, theme):
     page = env.page
     t = f"{theme} 700x500"
@@ -364,8 +379,9 @@ async def main():
             await new_run(env, results, theme)
             await try_pipeline(env, results, theme)
             await run_pages(env, results, theme)
+            await sources_pages(env, results, theme)
             await narrow(env, results, theme)
-        results["no page errors"] = not [e for e in env.page.errors if "favicon" not in str(e)]
+        results["no page errors"] = not [e for e in env.page.errors if "favicon" not in str(e) and not tsw.refused_on_purpose(str(e))]
     return report(results)
 
 
