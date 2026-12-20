@@ -18,7 +18,7 @@ use crate::AppState;
 /// provider is `local` and whether the model is `free` (chooser.md section 2).
 pub fn model_lists(store: &ProviderStore) -> Value {
     let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new()), ("image", Vec::new()), ("video", Vec::new()), ("music", Vec::new()), ("embedding", embedding_models(store))].into_iter().collect();
-    let names: BTreeMap<String, (String, bool)> = store.providers().providers.into_iter().map(|(id, p)| (id, (p.name, kagent_providers::is_local(&p)))).collect();
+    let names: BTreeMap<String, (String, bool)> = store.providers().providers.into_iter().map(|(id, p)| { let local = kagent_providers::is_local(&p); (id, (p.name, local)) }).collect();
     for (pid, model, config) in store.enabled_models() {
         let (provider_name, local) = names.get(&pid).cloned().unwrap_or_else(|| (pid.clone(), false));
         let details = model.details.as_ref();
