@@ -167,12 +167,13 @@ async def main():
         results["llama/install: Install posts the repository and the first shard, and the row shows progress with Cancel"] = await page.js(f"!!{lbtn(Q4, 'Cancel')} && !{lbtn(Q4, 'Install')}")
         two = [{"id": "dl-a", "repo": "unsloth/Qwen4-35B-A3B-GGUF", "file": Q4.split("/", 2)[2], "dest": "/m/a", "sizeBytes": 20 * 2**30, "sha256": "ab" * 32, "doneBytes": 20 * 2**30, "state": "verifying"},
                {"id": "dl-b", "repo": "unsloth/Qwen4-35B-A3B-GGUF", "file": Q4S2, "dest": "/m/b", "sizeBytes": 10 * 2**30, "sha256": "cd" * 32, "doneBytes": 0, "state": "queued"}]
+        # The mock answers with the same two rows before the event says so: a read that starts after the event must not bring the old list back.
+        local(downloads=two)
         await page.js(f"window.__emit({json.dumps({'type': 'modelDownloadsChanged', 'downloads': two})})")
         await page.until(f"{lrow(Q4)}.querySelector('[role=progressbar]').getAttribute('aria-valuenow') === '67'", "two shards: 20 of 30 GB")
         results["llama/progress: the bar counts every shard (20 of 30 GB)"] = await page.js(f"{lrow(Q4)}.textContent.includes('20.0 GB of 30.0 GB')")
         await page.js("document.querySelector('[aria-label=\"Models for llama.cpp\"]').scrollIntoView()")
         await page.shot("llama-progress")
-        local(downloads=two)
         await page.js(f"{lbtn(Q4, 'Cancel')}.click()")
         await got("DELETE /api/local-models/downloads/dl-b")
         results["llama/cancel: Cancel stops every shard of the model"] = "DELETE /api/local-models/downloads/dl-a" in calls() and "DELETE /api/local-models/downloads/dl-b" in calls()
