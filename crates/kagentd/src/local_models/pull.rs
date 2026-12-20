@@ -130,6 +130,9 @@ impl LocalModels {
     /// `POST /api/local-models/pull {id}`.
     pub async fn pull(self: &Arc<Self>, id: &str) -> Outcome<()> {
         let entry = self.entry(id).ok_or_else(|| Refusal::Invalid(format!("{id} is not on the list of recommended models: KAgent downloads only those (Settings -> Local models). Add other models in Ollama itself, then Fetch models in Settings -> Models.")))?.clone();
+        if entry.is_llama() {
+            return Err(Refusal::Invalid(format!("{} is installed with Install on the Local models page (from the Hub), not through Ollama", entry.name)));
+        }
         if !entry.downloadable() {
             return Err(Refusal::Invalid(format!("{} cannot be downloaded: KAgent cannot use a local speech model yet", entry.name)));
         }

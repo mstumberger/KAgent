@@ -1,0 +1,110 @@
+//! The llama entries of the shipped list (local-models.md section 13B.1): the check, the files of a split model, and the flags that
+//! reach the presets.
+
+use std::path::{Path, PathBuf};
+
+use kagent_core::platform::gpu::Gpu;
+
+use super::*;
+use crate::local_models::fit::{shipped, Entry};
+use crate::local_models::llama_args::probe;
+use crate::local_models::llama_args::tests::RECORDED_HELP;
+use crate::local_models::presets::{self, Cards, ModelPreset};
+use crate::local_models::{router_presets, Machine};
+
+const QWEN4: &str = "unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
+
+fn qwen4() -> Entry {
+    shipped().into_iter().find(|e| e.id == QWEN4).expect("the Qwen4 entry is shipped")
+}
+
+#[test]
+fn the_shipped_llama_entries_pass_the_check_and_qwen4_comes_first() {
+    let all: Vec<Entry> = serde_json::from_str::<serde_json::Value>(include_str!("../../../../config/local-models.json")).unwrap()["models"].as_array().unwrap().iter().map(|v| serde_json::from_value(v.clone()).unwrap()).collect();
+    assert_eq!(all.len(), shipped().len(), "no shipped entry is left out by the check");
+    let llama: Vec<&Entry> = all.iter().filter(|e| e.is_llama()).collect();
+    assert!(llama.len() >= 2);
+    assert_eq!(llama[0].id, QWEN4, "Qwen4 is the first llama entry");
+    for e in &llama {
+        assert_eq!(check(e), Ok(()), "{}", e.id);
+        assert!(!e.downloadable(), "{}: a llama entry is never pulled through Ollama", e.id);
+    }
+    let q = qwen4();
+    assert_eq!((q.context, q.needs.as_deref(), q.tools), (65536, Some("2 x 12 GB"), true));
+    assert_eq!(q.flags.as_ref().and_then(|f| f.spec_type.clone()), None, "MTP is off by default");
+}
+
+#[test]
+fn the_id_is_the_repository_and_the_file_and_a_split_model_is_all_its_shards() {
+    assert_eq!(hub_name(QWEN4), Some(("unsloth/Qwen4-35B-A3B-GGUF", "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf")));
+    assert_eq!(hub_name("a/b"), None);
+    assert_eq!(hub_name("a//x.gguf"), None);
+    assert_eq!(files("UD-IQ4_XS/M-00001-of-00002.gguf"), vec!["UD-IQ4_XS/M-00001-of-00002.gguf", "UD-IQ4_XS/M-00002-of-00002.gguf"]);
+    assert_eq!(files("M.gguf"), vec!["M.gguf"]);
+    let d = dests(Path::new("/m"), "unsloth/Qwen4-35B-A3B-GGUF", "UD-IQ4_XS/M-00001-of-00002.gguf").unwrap();
+    assert_eq!(d, vec![PathBuf::from("/m/unsloth/Qwen4-35B-A3B-GGUF/M-00001-of-00002.gguf"), PathBuf::from("/m/unsloth/Qwen4-35B-A3B-GGUF/M-00002-of-00002.gguf")]);
+}
+
+#[test]
+fn a_hostile_entry_is_refused() {
+    let base = qwen4();
+    let with = |f: &dyn Fn(&mut Entry)| {
+        let mut e = base.clone();
+        f(&mut e);
+        check(&e)
+    };
+    assert_eq!(with(&|_| {}), Ok(()));
+    for id in ["../x/M.gguf", "a/../M.gguf", "a/b/../M.gguf", "a/b/.hidden.gguf", "a/b/M.txt", "a/b c/M.gguf", "a/b/M;rm.gguf", "a/b/M-00002-of-00002.gguf", "a/b", "a/b/x\nM.gguf"] {
+        assert!(with(&|e| e.id = id.into()).is_err(), "{id:?}");
+    }
+    for v in ["q4_0; rm", "q4 0", "q4_0\n[x]", "a#b", "\"q\"", "x".repeat(65).as_str()] {
+        assert!(with(&|e| e.flags.as_mut().unwrap().cache_type_k = Some(v.into())).is_err(), "{v:?}");
+    }
+    assert!(with(&|e| e.needs = None).is_err());
+    assert!(with(&|e| e.needs = Some("2 x 12 GB; rm".into())).is_err());
+    assert!(with(&|e| e.context = 0).is_err());
+    assert!(with(&|e| e.context = 1 << 20).is_err());
+    let mut ollama = shipped().into_iter().find(|e| e.engine == "ollama").unwrap();
+    assert_eq!(check(&ollama), Ok(()));
+    ollama.flags = Some(Default::default());
+    assert!(check(&ollama).is_err(), "an Ollama entry with flags fails");
+    // An unknown flag fails the file.
+    assert!(serde_json::from_str::<Flags>(r#"{"device": "Vulkan0"}"#).is_err(), "the cards are never in the catalog");
+}
+
+#[test]
+fn the_entrys_flags_and_context_write_the_measured_qwen4_section_byte_for_byte() {
+    let e = qwen4();
+    let path = "/m/unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
+    let p = ModelPreset { id: presets::model_id(Path::new(path)), model: path.into(), cards: Cards { device: vec!["Vulkan1".into(), "Vulkan0".into()], split: Some(vec![52, 48]) }, gpu_layers: None, cpu_moe: None, ctx: e.context, jinja: true, defaults: e.flags.unwrap().defaults() };
+    let w = presets::write(&[p], &probe(RECORDED_HELP));
+    let want = "version = 1\n\n[qwen4-35b-a3b-ud-iq4_xs]\nmodel = /m/unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf\ndevice = Vulkan1,Vulkan0\nsplit-mode = layer\ntensor-split = 52,48\nn-gpu-layers = 99\nfit = off\nctx-size = 65536\ncache-type-k = q4_0\ncache-type-v = q4_0\nparallel = 1\nthreads = 16\nflash-attn = on\noverride-tensor = per_layer_token_embd=CPU\nload-mode = none\nlazy-mode = off\njinja = true\n";
+    assert_eq!(w.text, want);
+}
+
+const TINY: &[u8] = include_bytes!("fixtures/tiny.gguf");
+
+#[test]
+fn only_the_file_at_the_entrys_place_gets_its_flags() {
+    let dir = tempfile::tempdir().unwrap();
+    let place = dir.path().join("unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf");
+    let elsewhere = dir.path().join("other/Qwen3.8-27B-UD-IQ2_XS.gguf");
+    for p in [&place, &elsewhere] {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, TINY).unwrap();
+    }
+    let e = shipped().into_iter().find(|e| e.id == "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf").unwrap();
+    // A context the tiny file's header does not have (it says 32768, as the entry does), so the entry's is seen to win.
+    assert_eq!(library::header_of(&place).unwrap().context_length, Some(e.context));
+    let cat = vec![CatalogFile { path: place.clone(), defaults: e.flags.clone().unwrap().defaults(), ctx: 20000 }];
+    let found: Vec<library::Found> = [&place, &elsewhere].iter().map(|p| library::Found { path: (*p).clone(), source: library::Source::Downloaded, has_projector: false }).collect();
+    let ids = vec![("a".to_string(), place.clone()), ("b".to_string(), elsewhere.clone())];
+    let g = Gpu { name: "NVIDIA GeForce RTX 3060".into(), vram_total_mb: 12288, vram_free_mb: 12000, source: "nvidia-smi".into() };
+    let machine = Machine { gpus: vec![g], ram_total_mb: 64000, ram_free_mb: 48000 };
+    let b = router_presets::build(&found, &ids, &machine, &[], &cat);
+    assert_eq!(b.presets.len(), 2, "{:?}", b.notes);
+    assert_eq!((b.presets[0].ctx, b.presets[0].defaults.cache_type_k.as_deref(), b.presets[0].defaults.threads), (20000, Some("q8_0"), Some(16)));
+    assert_eq!(b.rows[0].ctx, 20000, "the provider's context window is the entry's");
+    assert_eq!(b.presets[1].defaults, presets::Defaults::default(), "the same name elsewhere keeps the header's defaults");
+    assert_eq!(b.presets[1].ctx, 32768, "and the header's context");
+}

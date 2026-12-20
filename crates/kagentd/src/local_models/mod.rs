@@ -3,6 +3,7 @@
 //! models, and only when the owner asks. `fit.rs` holds the pure rules, `ollama.rs` the calls
 //! to Ollama, `http.rs` the routes and `tool.rs` the `local_models` tool.
 
+pub mod catalog;
 pub mod download;
 pub(crate) mod download_run;
 pub mod download_url;
@@ -293,7 +294,7 @@ impl LocalModels {
                 let r = have.and_then(|i| self.model_ref(&i.id));
                 json!({
                     "id": e.id, "name": e.name, "jobs": e.jobs, "sizeMb": e.size_mb, "vramMb": e.vram_mb, "context": e.context,
-                    "tools": e.tools, "languages": e.languages, "note": e.note, "engine": e.engine,
+                    "tools": e.tools, "languages": e.languages, "note": e.note, "engine": e.engine, "needs": e.needs,
                     "downloadable": e.downloadable(), "fit": f, "fitNote": fit::in_use_note(e.vram_mb, gpu.as_ref()),
                     "sparse": placement::is_sparse(&e.id, None),
                     "placement": placement::place(e.vram_mb, &machine.gpus, machine.ram_free_mb, ram, (offload || placement::is_sparse(&e.id, None)) && e.downloadable()),

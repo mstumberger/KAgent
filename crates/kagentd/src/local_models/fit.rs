@@ -43,13 +43,24 @@ pub struct Entry {
     pub tools: bool,
     pub languages: Vec<String>,
     pub note: String,
-    /// `ollama` (downloadable) or `whisper` (listed only).
+    /// `ollama` (pulled through Ollama), `llama` (downloaded from the Hub, run in KAgent's router: section 13B) or `whisper` (listed only).
     pub engine: String,
+    /// A llama entry: what the machine must have, in words ("2 x 12 GB").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<String>,
+    /// A llama entry: its measured flags, the model's defaults in the router's presets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flags: Option<super::catalog::Flags>,
 }
 
 impl Entry {
+    /// Pulled through Ollama (and so recommended by section 2's rule).
     pub fn downloadable(&self) -> bool {
         self.engine == "ollama"
+    }
+    /// Downloaded from the Hub and run in KAgent's router (local-models.md section 13B).
+    pub fn is_llama(&self) -> bool {
+        self.engine == "llama"
     }
     pub fn has(&self, job: Job) -> bool {
         self.jobs.contains(&job)
@@ -64,9 +75,18 @@ struct File {
     models: Vec<Entry>,
 }
 
-/// The shipped list (`config/local-models.json`, read-only).
+/// The shipped list (`config/local-models.json`, read-only). An entry that fails the check of section 13B.1 is left out with a log line.
 pub fn shipped() -> Vec<Entry> {
-    serde_json::from_str::<File>(include_str!("../../../../config/local-models.json")).expect("config/local-models.json is well formed").models
+    let all = serde_json::from_str::<File>(include_str!("../../../../config/local-models.json")).expect("config/local-models.json is well formed").models;
+    all.into_iter()
+        .filter(|e| match super::catalog::check(e) {
+            Ok(()) => true,
+            Err(why) => {
+                tracing::warn!("an entry of the local models list is left out: {why}");
+                false
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -153,8 +173,8 @@ mod tests {
         assert_eq!(ids.len(), list.len(), "every id is unique");
         for e in &list {
             assert!(!e.jobs.is_empty() && e.size_mb > 0 && e.vram_mb > 0, "{}", e.id);
-            assert!(e.engine == "ollama" || e.engine == "whisper", "{}", e.id);
-            assert_eq!(e.downloadable(), !e.has(Job::Stt), "{}: only speech models are not downloadable", e.id);
+            assert!(e.engine == "ollama" || e.engine == "whisper" || e.engine == "llama", "{}", e.id);
+            assert_eq!(e.downloadable(), !e.has(Job::Stt) && !e.is_llama(), "{}: only Ollama's entries are pulled", e.id);
         }
     }
 

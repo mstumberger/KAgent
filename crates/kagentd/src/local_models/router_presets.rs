@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::llama_args::{self, Probed};
-use super::presets::{self, Defaults, ModelPreset};
+use super::catalog::CatalogFile;
+use super::presets::{self, ModelPreset};
 use super::router_cards::{self, Device};
 use super::{library, placement, LocalModels, Machine};
 
@@ -42,9 +43,10 @@ fn size_mb(path: &Path) -> u64 {
     bytes / (1024 * 1024)
 }
 
-/// The presets for these files on this machine, each with its stable id (`LocalModels::library_ids`, a later shard has none). Pure but
+/// The presets for these files on this machine, each with its stable id (`LocalModels::library_ids`, a later shard has none). A file
+/// that is the first file of a llama entry of the list gets the entry's flags and context (local-models.md section 13B.2). Pure but
 /// for reading the files' headers and sizes.
-pub fn build(found: &[library::Found], ids: &[(String, PathBuf)], machine: &Machine, devices: &[Device]) -> Built {
+pub fn build(found: &[library::Found], ids: &[(String, PathBuf)], machine: &Machine, devices: &[Device], catalog: &[CatalogFile]) -> Built {
     let mut out = Built::default();
     for f in found {
         let Some(id) = ids.iter().find(|(_, p)| *p == f.path).map(|(id, _)| id.clone()) else { continue };
@@ -72,9 +74,10 @@ pub fn build(found: &[library::Found], ids: &[(String, PathBuf)], machine: &Mach
                 Default::default()
             }
         };
-        let ctx = presets::context_for(header.context_length);
+        let entry = catalog.iter().find(|c| c.path == f.path);
+        let ctx = entry.map(|c| c.ctx).unwrap_or_else(|| presets::context_for(header.context_length));
         out.rows.push(PresetRow { id: id.clone(), path: f.path.clone(), roles: library::guess_roles(Some(&header), f.has_projector), ctx });
-        out.presets.push(ModelPreset { id, model: f.path.clone(), cards, gpu_layers: plan.gpu_layers, cpu_moe: plan.cpu_moe, ctx, jinja: header.has_chat_template, defaults: Defaults::default() });
+        out.presets.push(ModelPreset { id, model: f.path.clone(), cards, gpu_layers: plan.gpu_layers, cpu_moe: plan.cpu_moe, ctx, jinja: header.has_chat_template, defaults: entry.map(|c| c.defaults.clone()).unwrap_or_default() });
     }
     out
 }
@@ -95,7 +98,8 @@ impl LocalModels {
         let (machine, devices) = (self.machine().await, self.list_devices(bin, have).await);
         let found = self.found();
         let ids = self.library_ids(&found);
-        tokio::task::spawn_blocking(move || build(&found, &ids, &machine, &devices)).await.unwrap_or_default()
+        let catalog = self.catalog_files();
+        tokio::task::spawn_blocking(move || build(&found, &ids, &machine, &devices, &catalog)).await.unwrap_or_default()
     }
 }
 
@@ -110,7 +114,7 @@ mod tests {
     fn built(found: &[library::Found], machine: &Machine, devices: &[Device]) -> Built {
         let paths: Vec<PathBuf> = found.iter().filter(|f| !presets::is_later_shard(&f.path)).map(|f| f.path.clone()).collect();
         let ids = super::super::preset_ids::stable_ids(&paths, &mut Default::default());
-        build(found, &ids.into_iter().zip(paths).collect::<Vec<_>>(), machine, devices)
+        build(found, &ids.into_iter().zip(paths).collect::<Vec<_>>(), machine, devices, &[])
     }
 
     fn machine() -> Machine {
