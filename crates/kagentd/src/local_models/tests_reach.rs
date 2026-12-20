@@ -64,7 +64,8 @@ const NEVER_DIALS: [(&str, &str); 23] = [
 
 /// Functions in other files that read an address or a key without reaching, each with the reason: they are given a model that their
 /// caller reached, or they compare and dial nothing.
-const GIVEN_REACHED: [(&str, &str, &str); 10] = [
+const GIVEN_REACHED: [(&str, &str, &str); 11] = [
+    ("kagentd/src/training/teacher.rs", "lookup", "compares the address to decide whether the teacher is on this machine, dials nothing"),
     ("kagent-providers/src/client.rs", "start_limit", "reads the host of the model `stream` reached, to pick a time limit"),
     ("kagent-providers/src/client.rs", "is_local_ollama", "reads the host of the model `stream` reached, for keep_alive"),
     ("kagent-providers/src/client.rs", "endpoint", "the address of the model `stream` reached"),
