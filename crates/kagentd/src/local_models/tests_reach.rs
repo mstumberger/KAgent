@@ -125,7 +125,9 @@ fn every_caller_that_dials_a_provider_reaches_kagents_router_first() {
         }
     }
     assert!(bad.is_empty(), "these read a provider's address or key without ProviderStore::reach: {bad:#?}");
-    for must in ["kagent-providers/src/client.rs", "kagent-providers/src/discovery.rs", "kagent-providers/src/embeddings.rs", "kagentd/src/api/providers.rs", "kagentd/src/markets/model.rs", "kagentd/src/media/image.rs", "kagentd/src/memory/embedder.rs", "kagentd/src/screen.rs", "kagentd/src/screen_watch/env.rs", "kagentd/src/screen_watch/vision.rs", "kagentd/src/local_models/router_view.rs"] {
+    for must in ["kagent-providers/src/client.rs", "kagent-providers/src/discovery.rs", "kagent-providers/src/embeddings.rs", "kagentd/src/api/providers.rs", "kagentd/src/markets/model.rs", "kagentd/src/media/image.rs", "kagentd/src/memory/embedder.rs", "kagentd/src/screen.rs", "kagentd/src/screen_watch/env.rs", "kagentd/src/local_models/router_view.rs"] {
+        // screen_watch/vision.rs left this list in stage C: its look at a router model goes through `ProvidersClient` (client.rs, above),
+        // which reaches; it no longer turns a router model into an address itself (local-models.md section 13C.2).
         assert!(dialers.iter().any(|d| d == must), "{must} reaches: {dialers:#?}");
     }
     // An entry of the lists that no longer reads an address without reaching is taken off.

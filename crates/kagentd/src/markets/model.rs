@@ -5,6 +5,8 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use kagent_core::model::{ModelOptions, ModelRequest};
+use kagent_core::protocol::Message;
 use kagent_providers::ProviderStore;
 use serde_json::{json, Value};
 
@@ -37,6 +39,28 @@ pub async fn openai_chat(base: &str, key: &str, model: &str, prompt: &str) -> Re
     Ok(v.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or("").to_string())
 }
 
+/// The classification object of markets.md section 6, as a JSON schema for the router.
+pub fn classification_schema() -> Value {
+    json!({"type": "object", "properties": {
+        "event_type": {"type": "string"}, "assets": {"type": "array", "items": {"type": "string"}},
+        "direction": {"type": "string", "enum": ["negative", "positive", "unclear"]}, "scope": {"type": "string", "enum": ["asset", "sector", "market"]},
+        "novelty": {"type": "string", "enum": ["new", "follow-up"]}, "confidence": {"type": "number"}
+    }, "required": ["event_type", "direction"]})
+}
+
+/// A model of KAgent's router through the provider layer (local-models.md section 13C.3): the answer's text, read tolerantly by the caller.
+pub async fn router_chat(providers: &Arc<ProviderStore>, model_ref: &str, prompt: &str) -> Result<String, String> {
+    let request = ModelRequest {
+        model_ref: model_ref.to_string(),
+        system: String::new(),
+        messages: vec![Message::user(prompt)],
+        tools: Vec::new(),
+        options: ModelOptions { max_output_tokens: Some(160), temperature: Some(0.0), response_schema: Some(classification_schema()), ..Default::default() },
+        layout: Default::default(),
+    };
+    crate::local_models::ask::ask_router(providers, request).await
+}
+
 async fn post(url: &str, key: Option<&str>, body: &Value, secs: u64) -> Result<Value, String> {
     let mut req = client(secs).post(url).json(body);
     if let Some(k) = key.filter(|k| !k.is_empty()) {
@@ -57,6 +81,10 @@ impl ModelPort for RealModel {
         if cfg.local_model {
             if let Some((base, id)) = self.local.text_pick().await {
                 return ollama_chat(&base, &id, prompt).await.map(|t| Some((t, "local".into())));
+            }
+            // Ollama's first until stage E, then a chat row of KAgent's router (local-models.md section 13C.3).
+            if let Some(model_ref) = self.local.router_pick("chat", false) {
+                return router_chat(&self.providers, &model_ref, prompt).await.map(|t| Some((t, "local".into())));
             }
         }
         if !cfg.cloud_headlines {

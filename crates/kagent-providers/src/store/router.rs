@@ -77,6 +77,8 @@ impl ProviderStore {
                     Some(row) => {
                         row.enabled = true;
                         row.config.context_window = Some(m.context);
+                        // The router takes a JSON schema (local-models.md section 13C.1); an owner's value on the row wins.
+                        row.config.supports_json_schema.get_or_insert(true);
                     }
                     None => p.models.push(ModelEntry {
                         id: m.id.clone(),
@@ -84,7 +86,7 @@ impl ProviderStore {
                         enabled: true,
                         roles: m.roles.clone(),
                         smart: true,
-                        config: ModelConfigPatch { context_window: Some(m.context), ..Default::default() },
+                        config: ModelConfigPatch { context_window: Some(m.context), supports_json_schema: Some(true), ..Default::default() },
                         api_type: None,
                         details: None,
                         capabilities: Default::default(),
@@ -117,6 +119,10 @@ mod tests {
         assert_eq!(again.api.base_url, "http://127.0.0.1:0/v1", "a live port is never saved");
         let state: Vec<(String, bool)> = again.models.iter().map(|m| (m.id.clone(), m.enabled)).collect();
         assert_eq!(state, vec![("a".into(), false), ("b".into(), true), ("c".into(), true)]);
+        assert!(again.models.iter().all(|m| m.config.supports_json_schema == Some(true)), "the router takes a JSON schema");
+        s.update(&p.id, |p| p.models[1].config.supports_json_schema = Some(false)).unwrap();
+        let owner = s.put_kagent_router(&rows(&["b", "c"])).unwrap();
+        assert_eq!(owner.models[1].config.supports_json_schema, Some(false), "the owner's value on the row wins");
         let on_disk = std::fs::read_to_string(dir.path().join("providers.json")).unwrap();
         assert!(on_disk.contains("\"machine\": \"kagent\""), "{on_disk}");
     }

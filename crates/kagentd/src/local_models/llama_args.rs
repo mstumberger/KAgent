@@ -14,6 +14,7 @@ use super::placement::{Class, OVERHEAD_MB};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Opt {
     Model,
+    Mmproj,
     Host,
     Port,
     Ctx,
@@ -47,8 +48,8 @@ pub enum Opt {
 }
 
 impl Opt {
-    pub const ALL: [Opt; 31] = [
-        Opt::Model, Opt::Host, Opt::Port, Opt::Ctx, Opt::Ngl, Opt::NCpuMoe, Opt::TensorSplit, Opt::SplitMode, Opt::MainGpu, Opt::NoWebui, Opt::Alias, Opt::Jinja, Opt::Parallel,
+    pub const ALL: [Opt; 32] = [
+        Opt::Model, Opt::Mmproj, Opt::Host, Opt::Port, Opt::Ctx, Opt::Ngl, Opt::NCpuMoe, Opt::TensorSplit, Opt::SplitMode, Opt::MainGpu, Opt::NoWebui, Opt::Alias, Opt::Jinja, Opt::Parallel,
         Opt::Device, Opt::Fit, Opt::CacheTypeK, Opt::CacheTypeV, Opt::Threads, Opt::FlashAttn, Opt::OverrideTensor, Opt::LoadMode, Opt::LazyMode, Opt::Reasoning, Opt::SpecType, Opt::SpecDraftNMax,
         Opt::ModelsPreset, Opt::ApiKeyFile, Opt::ModelsMemoryMargin, Opt::SleepIdleSeconds, Opt::CacheDisk, Opt::ListDevices,
     ];
@@ -57,6 +58,7 @@ impl Opt {
     pub fn names(self) -> &'static [&'static str] {
         match self {
             Opt::Model => &["--model", "-m"],
+            Opt::Mmproj => &["--mmproj", "-mm"],
             Opt::Host => &["--host"],
             Opt::Port => &["--port"],
             Opt::Ctx => &["--ctx-size", "-c"],
@@ -98,6 +100,7 @@ impl Opt {
     /// What it costs when the installed version lacks it.
     pub fn cost(self) -> &'static str {
         match self {
+            Opt::Mmproj => "a model's projector is not loaded, it cannot read images",
             Opt::Ctx => "the context length is the server's own default",
             Opt::Ngl => "the layers on the graphics cards are the server's own choice",
             Opt::NCpuMoe => "the experts cannot be put on the processor",

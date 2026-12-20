@@ -7,6 +7,7 @@ use std::time::Duration;
 use super::llama_args::{self, Probed};
 use super::catalog::{self, CatalogFile};
 use super::presets::{self, ModelPreset};
+use super::projector;
 use super::router_cards::{self, Device};
 use super::{library, placement, LocalModels, Machine};
 
@@ -85,8 +86,23 @@ pub fn build(found: &[library::Found], ids: &[(String, PathBuf)], machine: &Mach
         };
         let entry = catalog.iter().find(|c| c.path == f.path);
         let ctx = entry.map(|c| c.ctx).unwrap_or_else(|| presets::context_for(header.context_length));
-        out.rows.push(PresetRow { id: id.clone(), path: f.path.clone(), roles: library::guess_roles(Some(&header), f.has_projector), ctx });
-        out.presets.push(ModelPreset { id, model: f.path.clone(), cards, gpu_layers: plan.gpu_layers, cpu_moe: plan.cpu_moe, ctx, jinja: header.has_chat_template, defaults: entry.map(|c| c.defaults.clone()).unwrap_or_default() });
+        // Vision only with the projector in the preset (local-models.md section 13C.1).
+        let mmproj = match projector::projector_of(&f.path, f.source, &id) {
+            projector::Projector::Use(p) => Some(p),
+            projector::Projector::Note(n) => {
+                if !out.notes.contains(&n) {
+                    out.notes.push(n);
+                }
+                None
+            }
+            projector::Projector::None => None,
+        };
+        let mut roles = library::guess_roles(Some(&header), mmproj.is_some());
+        if mmproj.is_none() {
+            roles.retain(|r| *r != "vision");
+        }
+        out.rows.push(PresetRow { id: id.clone(), path: f.path.clone(), roles, ctx });
+        out.presets.push(ModelPreset { id, model: f.path.clone(), mmproj, cards, gpu_layers: plan.gpu_layers, cpu_moe: plan.cpu_moe, ctx, jinja: header.has_chat_template, defaults: entry.map(|c| c.defaults.clone()).unwrap_or_default() });
     }
     out
 }
@@ -156,6 +172,22 @@ mod tests {
         let b = built(&[put(dir.path(), "a.gguf", gb), put(dir.path(), "b.gguf", gb)], &machine(), &[]);
         assert!(b.presets.iter().all(|p| p.cards.device.is_empty()));
         assert_eq!(b.notes, vec![router_cards::UNMATCHED.to_string()]);
+    }
+
+    #[test]
+    fn a_projector_next_to_the_model_is_written_after_it_and_only_then_the_row_reads_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let gb = 1024 * 1024 * 1024;
+        let plain = built(&[put(dir.path(), "eyes.gguf", gb)], &machine(), &[]);
+        assert!(plain.presets[0].mmproj.is_none() && !plain.rows[0].roles.contains(&"vision"), "{:?}", plain.rows[0].roles);
+        let proj = dir.path().join("mmproj-eyes-f16.gguf");
+        std::fs::write(&proj, b"GGUF").unwrap();
+        let b = built(&[put(dir.path(), "eyes.gguf", gb)], &machine(), &[]);
+        assert_eq!(b.presets[0].mmproj.as_deref(), Some(proj.as_path()));
+        assert!(b.rows[0].roles.contains(&"vision"), "{:?}", b.rows[0].roles);
+        let text = presets::write(&b.presets, &llama_args::probe(llama_args::tests::RECORDED_HELP)).text;
+        let model = format!("model = {}\nmmproj = {}\n", dir.path().join("eyes.gguf").display(), proj.display());
+        assert!(text.contains(&model), "the projector right after the model: {text}");
     }
 
     #[test]
