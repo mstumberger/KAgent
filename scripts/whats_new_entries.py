@@ -11,7 +11,7 @@ import os
 import re
 import subprocess
 
-# What the owner sees as areas, in this order. A prefix of a commit subject belongs to one of them (used by --draft).
+# What the owner sees as areas, in this order. The daemon holds the same names (`AREAS` of crates/kagentd/src/whats_new/mod.rs): change both. A prefix of a commit subject belongs to one of them (used by --draft).
 AREAS = {
     "Voice": ["Voice", "Pipeline voice", "Voice providers", "Voice confirm", "Live test"],
     "Chat and conversations": [

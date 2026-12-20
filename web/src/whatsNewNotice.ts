@@ -17,17 +17,26 @@ function save(version: string) {
   try {
     localStorage.setItem(SEEN_KEY, version);
   } catch {
-    // no storage: the notice then comes again at the next start, which is harmless
+    // no storage: nothing is remembered, so the next read is "first run" and no toast ever shows (never a repeated one)
   }
 }
 
 /** `open` shows the page (the store passes it, so this file needs nothing of the store). */
+/** `a` is an older version than `b` (numbers, not text: v0.0.10 is newer than v0.0.9); a stored text that is no version counts as not older. */
+function older(a: string, b: string): boolean {
+  const n = (v: string) => (/^v(\d+)\.(\d+)\.(\d+)$/.exec(v) ?? []).slice(1).map(Number);
+  const [x, y] = [n(a), n(b)];
+  if (y.length !== 3) return false;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+}
+
 export function noticeWhatsNew(installed: unknown, open: () => void) {
   if (typeof installed !== "string" || !/^v\d+\.\d+\.\d+$/.test(installed)) return;
   const seen = read();
   if (seen === installed) return;
   save(installed);
-  if (seen === null) return;
+  if (seen === null || older(installed, seen)) return; // a first run, or a downgrade: remembered, no toast
   pushNotice({
     level: "info",
     kind: "info",

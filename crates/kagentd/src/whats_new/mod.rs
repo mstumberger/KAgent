@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 /// Made by `scripts/whats-new.py` from `docs/whats-new/<version>/`; `include_str!` ties it to the binary that serves it.
 const LIST: &str = include_str!("../../../../docs/whats-new/list.json");
 
-/// The areas of the list, in the order of the generator (`scripts/whats_new_entries.py`).
+/// The areas of the list, in the order of the generator: `ORDER` of `scripts/whats_new_entries.py` (a new area is added in both; the test that parses the
+/// shipped list fails when only the generator knows it).
 const AREAS: [&str; 11] = [
     "Voice", "Chat and conversations", "Models and providers", "Tickets and the desk", "Workflows and coding agents", "Window and look",
     "Settings and safety", "The machine", "Network", "Time, calendar and markets", "Other programs",

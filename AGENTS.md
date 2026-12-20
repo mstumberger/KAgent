@@ -71,7 +71,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/install.md` | the install script without root: what it puts where, the checks, the old binary kept and put back, the uninstall, the tests (A-a4) |
 | `docs/specs/tickets.md` | tickets per project: store, API, the `tickets` tool, list, board, detail pane (I1); the Jira mirror of one ticket by the owner's click, its protected setting `tickets.jiraMirror` (I7, section 16) |
 | `docs/specs/factory.md` | the factory flow: a wish to finished work, intake (a ticket that is ready, checked by code), desk, build, return, learn; built in parts (part 1: tickets with `kind`, `ready`, context and the owner's answers) |
-| `docs/specs/whats-new.md` | what is new: `docs/WHATS-NEW.md` made from the history by `scripts/whats-new.py`, the corrections file, the skill `whats-new` that answers from it, the user guide `docs/GUIDE.md` (part 9) |
+| `docs/specs/whats-new.md` | what is new: the entry files in `docs/whats-new/`, the list, `docs/WHATS-NEW.md` and the skill `whats-new` made from them by `scripts/whats-new.py`, the page Settings -> What's new, the gate step and its branch rule (`--draft` and the corrections file only propose lines), the user guide `docs/GUIDE.md` (part 9) |
 | `docs/specs/diff.md` | the diff view: the daemon's diff (journal changes, git ranges), `DiffView` (I2) |
 | `docs/specs/fork.md` | fork a conversation at a message, edit a sent message, the name dialog, forks under the original (v0.0.3) |
 | `docs/specs/steering.md` | see, correct and interrupt a running subagent; `agent_tell` (I3) |
@@ -134,9 +134,15 @@ files in `docs/whats-new/<version>/`: a branch that adds a feature adds one `<id
 
     python3 scripts/whats-new.py
 
-which rewrites `docs/whats-new/list.json`, `docs/WHATS-NEW.md` and `skills/whats-new/SKILL.md`. Never edit those three by hand. The gate
-step `whats-new` (`python3 scripts/whats-new.py --check`) fails a feature without an entry or a stale file. A conflict in a generated file is
-fixed by running the generator again. `--draft --base <ref>` prints proposed lines from the history and writes nothing.
+which rewrites `docs/whats-new/list.json`, `docs/WHATS-NEW.md` and `skills/whats-new/SKILL.md`. Never edit those three by hand. A branch with a
+feature subject (anything but spec, docs, tests, TODO, milestone, Gate, Review, Hygiene) must add or change an entry file of its own; the
+generated files and `version.json` do not count. A branch that adds nothing a user sees (a fix, a refactor) says so with ONE file
+`docs/whats-new/<version>/no-entry/<name>.txt` holding one plain sentence (at most 200 characters) saying why; the gate prints it.
+
+Run it with the gate, `scripts/gate.sh --only whats-new` (the same check, with the fork point found by `git merge-base`). On a stacked branch
+pass the tip of the branch below, `scripts/gate.sh --only whats-new --base <tip of the lower branch>`, so the lower branch's entry does not count
+for the upper one. A base that cannot be found fails; it never passes. A conflict in a generated file is fixed by running the generator again.
+`--draft --base <ref>` prints proposed lines from the history and writes nothing.
 
 ## Hard rules
 

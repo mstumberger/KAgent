@@ -125,6 +125,10 @@ async def main():
             await page.until("!!document.querySelector('.wn-version')", "the page after a reload")
             await asyncio.sleep(1.0)
             results[f"{t}: after a reload there is no toast"] = await page.js("!document.querySelector('.toast')")
+            # A downgrade (the stored version is newer than the installed one) is remembered and stays quiet.
+            await env.open(theme, hash="&view=chat", ready="#sidebar-toggle", init=SEED.replace("'v0.0.1'", "'v9.0.0'"))
+            await asyncio.sleep(1.0)
+            results[f"{t}: a stored version newer than the installed one gives no toast and is replaced"] = await page.js("!document.querySelector('.toast')") and await page.js(STORED) == state_version
             # Sizes.
             for w, h in ((700, 500), (1200, 820)):
                 await env.size(w, h)
