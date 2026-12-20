@@ -63,6 +63,7 @@ pub(super) async fn router_rig(behaviour: &str, models: &[&str], load: Duration)
         // The HTTP is a fake in this test process, not the child's socket: the proof of the port is a stand-in here, and
         // `the_key_is_not_used_when_another_program_holds_the_port` shows the refusal. `router_trust` tests the real proof.
         m.router_cfg.prove_port = |_, _| true;
+        m.router_cfg.trust_root = Some(bins.path().to_path_buf());
     }
     (r, fake, log, bins)
 }

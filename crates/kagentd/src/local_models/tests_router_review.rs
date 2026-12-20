@@ -46,11 +46,11 @@ async fn a_binary_others_can_change_is_refused_with_its_path_and_nothing_starts(
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(bins.path(), std::fs::Permissions::from_mode(0o777)).unwrap(); // not a program
     let e = r.lm.ensure_router().await.unwrap_err();
-    assert!(e.contains("is not used") && e.contains("can be written by others"), "{e}");
+    assert!(e.contains("is not used") && e.contains("by other users") && e.contains("run: chmod "), "{e}");
     let info = r.lm.llama_info().await;
     assert_eq!(info["installed"], false);
     assert_eq!(info["path"], bins.path().join("llama-server").display().to_string());
-    assert!(info["hint"].as_str().unwrap().contains("can be written by others"));
+    assert!(info["hint"].as_str().unwrap().contains("by other users"));
     assert_eq!(info["router"]["state"], "failed");
     assert!(!log.exists(), "the binary never ran");
     assert!(fake.seen().is_empty());

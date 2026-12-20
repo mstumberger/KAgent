@@ -12,7 +12,7 @@ use serde::Serialize;
 use super::llama_args::{self, RouterSpec};
 use super::router_presets::PresetRow;
 use super::router_proc::{self, Record, NOT_INSTALLED};
-use super::router_trust::Binary;
+use super::router_binary::{self, Binary};
 pub use super::router_flight::Hook;
 use super::{presets, LocalModels};
 
@@ -34,11 +34,14 @@ pub struct Cfg {
     /// Whether the socket listening on the port is held by the child `pid` (section 13.4). Tests whose HTTP is a fake in the test
     /// process put a stand-in here; the daemon always uses `router_trust::port_is_childs`.
     pub prove_port: fn(u32, u16) -> bool,
+    /// Tests: the check of the folders above a program stops at this temporary folder (`/tmp` itself is open to everyone). The daemon
+    /// walks to `/`.
+    pub trust_root: Option<std::path::PathBuf>,
 }
 
 impl Default for Cfg {
     fn default() -> Self {
-        Self { bin: None, search_path: true, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs }
+        Self { bin: None, search_path: true, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs, trust_root: None }
     }
 }
 
@@ -163,7 +166,20 @@ impl LocalModels {
             Err(e) => return fail(self, RState::Failed, e),
         };
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        let systemd_run = crate::appwin::scope::under_systemd().then(|| kagent_core::tools::xdg::which("systemd-run")).flatten();
+        // The wrapper comes through the same trusted lookup as the binary; without a trusted one the router runs without a scope, as it
+        // does when systemd-run is not installed (local-models.md section 13.1).
+        let systemd_run = if crate::appwin::scope::under_systemd() {
+            match router_binary::find_binary("systemd-run", None, true, std::env::var_os("PATH"), &router_binary::Owner::of_this_process(), self.router_cfg.trust_root.as_deref()) {
+                Binary::Found(p) => Some(p),
+                Binary::Refused { why, .. } => {
+                    tracing::warn!("the llama.cpp router starts without its own scope: {why}");
+                    None
+                }
+                Binary::Missing => None,
+            }
+        } else {
+            None
+        };
         let argv = crate::coders::env::command(&bin.display().to_string(), &args.args, false, &shell, systemd_run.as_deref().map(|p| (p, "KAgent llama.cpp router")));
         let env = crate::coders::env::build(std::env::vars(), &[]);
         let mut child = match crate::coders::runner::spawn(&argv, &env, &dir) {

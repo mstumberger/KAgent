@@ -1,62 +1,8 @@
-//! What the router's process must prove before KAgent trusts it (local-models.md sections 13.1 and 13.4): the binary is one only the
-//! owner or root can change, the port answering is held by the child KAgent started, and a leftover process is exactly KAgent's router.
+//! What the router's process must prove before KAgent trusts it (local-models.md section 13.4): the port answering is held by the
+//! child KAgent started, and a leftover process is exactly KAgent's router. The binary's own checks are in `router_binary.rs`.
 //! Everything is read from files (`/proc`, the file system): no unsafe code, no helper program.
 
-use std::ffi::OsString;
-use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
-
-/// The `llama-server` found, refused with the reason, or not there.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Binary {
-    Found(PathBuf),
-    Refused { path: PathBuf, why: String },
-    Missing,
-}
-
-/// `configured` (the tests' binary) or `llama-server` in the absolute entries of `path_var`, resolved to its real absolute path and
-/// accepted only when the file and its folder belong to `me` or root and neither can be written by the group or others.
-pub fn find_binary(configured: Option<&Path>, search: bool, path_var: Option<OsString>, me: u32) -> Binary {
-    let candidate = match configured {
-        Some(p) => Some(p.to_path_buf()),
-        None if search => path_var.and_then(|v| std::env::split_paths(&v).filter(|d| d.is_absolute()).map(|d| d.join("llama-server")).find(|p| p.is_file())),
-        None => None,
-    };
-    let Some(candidate) = candidate else { return Binary::Missing };
-    match trusted(&candidate, me) {
-        Ok(real) => Binary::Found(real),
-        Err(why) => Binary::Refused { path: candidate, why },
-    }
-}
-
-fn trusted(candidate: &Path, me: u32) -> Result<PathBuf, String> {
-    let shown = candidate.display();
-    let real = std::fs::canonicalize(candidate).map_err(|e| format!("{shown} is not used: it cannot be resolved ({e})"))?;
-    let meta = std::fs::metadata(&real).map_err(|e| format!("{shown} is not used: {e}"))?;
-    if !meta.is_file() {
-        return Err(format!("{shown} is not used: it is not a file"));
-    }
-    if let Some(why) = loose(&meta, me) {
-        return Err(format!("{shown} is not used: it {why}"));
-    }
-    let folder = real.parent().ok_or_else(|| format!("{shown} is not used: it has no folder"))?;
-    let fmeta = std::fs::metadata(folder).map_err(|e| format!("{shown} is not used: {e}"))?;
-    if let Some(why) = loose(&fmeta, me) {
-        return Err(format!("{shown} is not used: its folder {} {why}", folder.display()));
-    }
-    Ok(real)
-}
-
-/// Why a file or folder could be changed by someone other than the owner or root.
-fn loose(meta: &std::fs::Metadata, me: u32) -> Option<&'static str> {
-    if meta.uid() != me && meta.uid() != 0 {
-        return Some("belongs to another user");
-    }
-    if meta.mode() & 0o022 != 0 {
-        return Some("can be written by others");
-    }
-    None
-}
+use std::path::Path;
 
 /// The inode of the socket listening on 127.0.0.1:`port`, from the text of `/proc/net/tcp`.
 pub fn listen_inode(tcp: &str, port: u16) -> Option<u64> {

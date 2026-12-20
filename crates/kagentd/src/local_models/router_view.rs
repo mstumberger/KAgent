@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use super::pull::{Outcome, Refusal};
 use super::router::RState;
 use super::router_proc::NOT_INSTALLED;
-use super::router_trust::Binary;
+use super::router_binary::Binary;
 use super::LocalModels;
 
 /// A model of the router as the page shows it.

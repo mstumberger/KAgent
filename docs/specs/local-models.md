@@ -307,10 +307,18 @@ version made stays as the owner's and is not touched).
 
 ### 13.1 Found and probed
 
-- Found once per start in the absolute entries of PATH (a relative entry is skipped), resolved to its real absolute path, which is the
-  one run. It is accepted only when the file and its folder are owned by the owner or by root and neither is group- or world-writable;
-  otherwise the page shows the path and the plain refusal ("<path> is not used: <its folder> can be written by others") and no router
-  starts. Not installed: `runtimes.llamaServer` says "llama.cpp's
+- Looked up at every start, view and Load in the absolute entries of PATH (a relative entry is skipped), resolved through its links to
+  its real absolute path, which is the one run (`router_binary.rs`). It is accepted only when the real file, **every folder above it up to
+  `/`**, and every folder above the PATH entry it was found in (a link's own folder) belong to the owner or to root and can be written
+  neither by other users nor by a group, except the owner's own private group: the daemon user's primary group when `/etc/group` lists no
+  member of it but that user and no other user of `/etc/passwd` has it as primary group (a pure function over the two texts). A sticky
+  world-writable folder such as `/tmp` is refused like any other. Otherwise the page shows the path and the refusal, which names the exact
+  path, who can write it and the command: "<path> is not used: <folder> can be written by its group (gid 50); run: chmod g-w '<folder>'"
+  (or "by other users; run: chmod o-w", or both: "chmod go-w"; or "belongs to another user (uid N)"), and no router starts.
+- **The wrapper**: under systemd the router is started through `systemd-run --user --scope`. `systemd-run` comes through the same trusted
+  lookup; when none is found, or the one found is refused, the router starts without its own scope (what it already did when
+  `systemd-run` is not installed) and the refusal is logged. No program on the start path is found through `xdg::which`.
+- Not installed: `runtimes.llamaServer` says "llama.cpp's
   llama-server is not installed. Install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh.
   KAgent installs nothing.", no router starts, a request to the provider `local` fails with that sentence, and nothing else changes.
 - Every option is **probed** against `llama-server --help` of the installed binary (`llama_args::probe`): the first of its documented

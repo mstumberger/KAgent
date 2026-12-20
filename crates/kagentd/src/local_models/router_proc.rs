@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
 
-use super::router_trust::{find_binary, is_our_router, Binary};
+use super::router_binary::{find_binary, Binary, Owner};
+use super::router_trust::is_our_router;
 use super::LocalModels;
 
 const HELP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -29,7 +30,7 @@ pub struct Record {
 impl LocalModels {
     /// The `llama-server` to run: its real absolute path, only when the owner or root alone can change it (section 13.1).
     pub fn llama_lookup(&self) -> Binary {
-        find_binary(self.router_cfg.bin.as_deref(), self.router_cfg.search_path, std::env::var_os("PATH"), kagent_core::sandbox::grants::uid())
+        find_binary("llama-server", self.router_cfg.bin.as_deref(), self.router_cfg.search_path, std::env::var_os("PATH"), &Owner::of_this_process(), self.router_cfg.trust_root.as_deref())
     }
 
     pub fn llama_binary(&self) -> Option<PathBuf> {
