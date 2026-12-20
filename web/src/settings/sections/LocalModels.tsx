@@ -10,6 +10,7 @@ import { localModelsApi, size, type LocalModelsView, type Pull, type Recommended
 import Group from "../local-models/Group";
 import { JOBS } from "../local-models/jobs";
 import Library, { type LibraryActions } from "../local-models/Library";
+import Llama, { type LlamaActions } from "../local-models/Llama";
 import Downloads, { type DownloadActions } from "../local-models/Downloads";
 import Find, { type FindActions, type FindState } from "../local-models/Find";
 import { hubApi, picksApi, type Pick, type RepoView } from "../local-models/hub-api";
@@ -29,6 +30,7 @@ export default function LocalModels({ title, description }: SectionProps) {
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Recommended | null>(null);
+  const [removingLlama, setRemovingLlama] = useState<Recommended | null>(null);
   const [offload, setOffload] = useState(false);
   const [lib, setLib] = useState<LibraryView | null>(null);
   const [downloads, setDownloads] = useState<Download[]>([]);
@@ -220,6 +222,14 @@ export default function LocalModels({ title, description }: SectionProps) {
     cancel: (id) => void act("Cancel", () => downloadsApi.cancel(id)),
   };
 
+  const llamaActions: LlamaActions = {
+    busy,
+    install: (repo, file) => void act("Install", () => downloadsApi.start(repo, file), "Download started"),
+    cancel: (ids) => void act("Cancel", () => Promise.all(ids.map((id) => downloadsApi.cancel(id)))),
+    resume: (ids) => void act("Resume", () => Promise.all(ids.map((id) => downloadsApi.resume(id)))),
+    remove: (m) => setRemovingLlama(m),
+  };
+
   const refresh = (
     <button type="button" disabled={busy} aria-busy={reading > 0} onClick={() => void read()}>
       Refresh
@@ -247,6 +257,7 @@ export default function LocalModels({ title, description }: SectionProps) {
           <Find st={find} actions={findActions} />
           <Downloads downloads={downloads} actions={downloadActions} />
           {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} ollamaUp={view.ollama.reachable} />}
+          <Llama view={view} downloads={downloads} llama={view.runtimes?.llamaServer ?? null} actions={llamaActions} />
         </>
       )}
       {view?.ollama.reachable && (
@@ -300,6 +311,20 @@ export default function LocalModels({ title, description }: SectionProps) {
             const f = deleting;
             setDeleting(null);
             void act("Delete", () => libraryApi.remove(f.path, f.sizeMb), `${f.name} deleted`);
+          }}
+        />
+      )}
+      {removingLlama && (
+        <Confirm
+          title={`Remove ${removingLlama.name}?`}
+          body={`${removingLlama.name} (${size(removingLlama.installedMb ?? removingLlama.sizeMb)}) is unloaded from llama.cpp and its ${(removingLlama.paths ?? []).length > 1 ? `${(removingLlama.paths ?? []).length} files are` : "file is"} deleted from this machine. You can install it again later.`}
+          confirmLabel="Remove"
+          danger
+          onCancel={() => setRemovingLlama(null)}
+          onConfirm={() => {
+            const m = removingLlama;
+            setRemovingLlama(null);
+            void act("Remove", () => localModelsApi.removeCatalog(m.id, m.installedMb ?? 0), `${m.name} removed`);
           }}
         />
       )}

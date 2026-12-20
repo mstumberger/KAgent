@@ -213,6 +213,17 @@
   margin: 2px 0 0;
 }
 
+/* A llama entry: why Install is not offered, under the buttons (local-models.md section 13B.5). */
+.lm-why {
+  margin: 4px 0 0;
+  max-width: 260px;
+  text-align: right;
+}
+
+.lm-llama-hint {
+  margin: 0 0 8px;
+}
+
 .lm-dir {
   display: flex;
   gap: 8px;
