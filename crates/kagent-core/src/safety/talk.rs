@@ -52,21 +52,58 @@ pub fn recorder_reason(command: &str) -> Option<String> {
     super::programs(command).iter().any(is_recorder).then(|| RECORDER_REASON.to_string())
 }
 
+/// A capture address a player or a converter opens as its input (`vlc pulse://`, `mpv av://pulse:default`).
+fn capture_address(a: &str) -> bool {
+    let a = a.to_ascii_lowercase();
+    ["pulse://", "alsa://", "pipewire://", "jack://", "oss://", "av://pulse", "av://alsa"].iter().any(|p| a.starts_with(p))
+}
+
+/// sox records when a capture device (`-d`, `-t alsa|pulseaudio|pulse|oss`) comes before its first input file.
+fn sox_records(args: &[String]) -> bool {
+    let mut it = args.iter().peekable();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-d" | "--default-device" => return true,
+            "-t" | "--type" => {
+                return it.peek().is_some_and(|d| matches!(d.as_str(), "alsa" | "pulseaudio" | "pulse" | "oss"));
+            }
+            "-r" | "-c" | "-b" | "-e" | "-v" | "--rate" | "--channels" | "--bits" | "--encoding" | "--volume" => {
+                it.next();
+            }
+            t if t.starts_with("-t") && t.len() > 2 => return matches!(&t[2..], "alsa" | "pulseaudio" | "pulse" | "oss"),
+            t if t.starts_with("--type=") => return matches!(&t[7..], "alsa" | "pulseaudio" | "pulse" | "oss"),
+            t if t.starts_with('-') && t.len() > 1 => {}
+            // The first input file: what follows plays or converts.
+            _ => return false,
+        }
+    }
+    false
+}
+
 fn is_recorder(p: &super::Program) -> bool {
     let args: Vec<String> = p.args.iter().map(|a| a.to_ascii_lowercase()).collect();
     let has = |w: &str| args.iter().any(|a| a == w);
     let name = p.name.to_ascii_lowercase();
+    // A player or converter given a capture address, whatever its name.
+    if args.iter().any(|a| capture_address(a)) {
+        return true;
+    }
+    // A short-option cluster with `r` (`-rv`): record.
+    let cluster_r = || args.iter().any(|a| a.starts_with('-') && !a.starts_with("--") && a.len() > 1 && a[1..].contains('r'));
     match name.as_str() {
-        "pw-record" | "arecord" | "parec" | "parecord" | "rec" | "pw-dump-record" => true,
-        "pw-cat" | "pacat" => has("--record") || has("-r") || args.iter().any(|a| a.starts_with("--record=")),
+        "pw-record" | "arecord" | "parec" | "parecord" | "rec" | "pw-loopback" => true,
+        "pw-cat" | "pacat" => has("--record") || cluster_r() || args.iter().any(|a| a.starts_with("--record=")),
+        "pactl" | "pacmd" => has("load-module"),
+        "pw-cli" => ["load-module", "create-node", "create-link", "ln"].iter().any(|v| has(v)),
+        "pw-link" => !has("-d") && !has("--disconnect") && !has("-l") && !has("--links") && !has("-o") && !has("-i") && args.iter().filter(|a| !a.starts_with('-')).count() >= 2,
         "ffmpeg" | "avconv" => {
-            // `-f pulse|alsa|pipewire` before an `-i`: the input is a capture device.
+            // `-f pulse|alsa|...` before an `-i`: the input is a capture device.
             let mut fmt = false;
             let mut hit = false;
             let mut it = args.iter();
             while let Some(a) = it.next() {
                 if a == "-f" {
-                    fmt = it.next().is_some_and(|f| matches!(f.as_str(), "pulse" | "alsa" | "pipewire"));
+                    fmt = it.next().is_some_and(|f| matches!(f.as_str(), "pulse" | "alsa" | "pipewire" | "jack" | "oss" | "sndio" | "openal"));
                 } else if a == "-i" {
                     hit |= fmt;
                     fmt = false;
@@ -74,8 +111,8 @@ fn is_recorder(p: &super::Program) -> bool {
             }
             hit
         }
-        "sox" => has("-d") || has("--default-device") || args.windows(2).any(|w| w[0] == "-t" && matches!(w[1].as_str(), "alsa" | "pulseaudio" | "pulse" | "oss")),
-        n if n.starts_with("gst-launch") => args.iter().any(|a| ["pulsesrc", "pipewiresrc", "alsasrc", "autoaudiosrc"].iter().any(|s| a.contains(s))),
+        "sox" => sox_records(&args),
+        n if n.starts_with("gst-launch") => args.iter().any(|a| a.split(|c: char| c.is_whitespace() || c == '!').any(|t| ["pulsesrc", "pipewiresrc", "alsasrc", "autoaudiosrc"].contains(&t))),
         _ => false,
     }
 }
@@ -239,12 +276,52 @@ mod tests {
             "bash -c \"arecord -f cd x.wav\"",
             "echo hi && timeout 5 parec > /dev/null",
             "'pw-record' x.wav",
+            "pactl load-module module-simple-protocol-tcp source=@DEFAULT_SOURCE@ record=true port=4713",
+            "pacmd load-module module-rtp-send source=@DEFAULT_SOURCE@",
+            "pw-cli load-module libpipewire-module-rtp-sink",
+            "pw-cli create-link a b",
+            "pw-loopback -C alsa_input.x",
+            "pw-link alsa_input.x:capture_FL kagent:in",
+            "cvlc pulse:// --sout file/wav:/tmp/a.wav",
+            "vlc alsa://hw:0 --sout x",
+            "mpv av://pulse:default --stream-record=/tmp/a.wav",
+            "mpv av://alsa:hw:0 x",
+            "mplayer jack:// x",
+            "ffplay oss://dsp x",
+            "ffmpeg -f jack -i x out.wav",
+            "ffmpeg -f oss -i /dev/dsp out.wav",
+            "avconv -f sndio -i default out.wav",
+            "ffmpeg -f openal -i x out.wav",
+            "sox -tpulseaudio default x.wav",
+            "sox --type pulseaudio default x.wav",
+            "sox -t alsa default x.wav",
+            "sox -d x.wav",
+            "pw-cat -rv x.wav",
+            "pacat -rv > x",
+            "gst-launch-1.0 pulsesrc ! fakesink",
+            "pw-jack arecord x.wav",
+            "padsp arecord x.wav",
+            "pasuspender -- arecord x.wav",
+            "flatpak-spawn --host pw-record x",
+            "runuser -u me -- pw-record x",
+            "unshare -m pw-record x",
+            "systemd-run --user pw-record x",
+            "stdbuf -oL pw-record x",
+            "chrt -f 1 pw-record x",
+            "ionice -c3 pw-record x",
+            "setsid pw-record x",
+            "dbus-run-session -- pw-record x",
+            "systemd-inhibit --what=idle pw-record x",
             "pw\\-record x.wav",
         ] {
             assert_eq!(recorder_reason(cmd).as_deref(), Some(RECORDER_REASON), "{cmd}");
             assert!(mic_reason(cmd).is_some(), "{cmd}");
         }
-        for ok in ["pw-cat --playback x.wav", "pacat --playback x", "ffmpeg -i in.wav out.mp3", "ffmpeg -f s16le -i - out.wav", "sox in.wav out.wav", "aplay x.wav", "echo pw-record", "pw-dump", "gst-launch-1.0 videotestsrc ! fakesink"] {
+        for ok in [
+            "pw-cat --playback x.wav", "pacat --playback x", "ffmpeg -i in.wav out.mp3", "ffmpeg -f s16le -i - out.wav", "sox in.wav out.wav", "aplay x.wav", "echo pw-record", "pw-dump",
+            "gst-launch-1.0 videotestsrc ! fakesink", "sox in.wav -d", "sox in.wav -t alsa default", "pactl list short sources", "pactl info", "pactl get-sink-volume @DEFAULT_SINK@", "pactl set-sink-volume 0 50%",
+            "pw-cli ls", "pw-link -l", "pw-link -d a b", "mpv movie.mkv", "vlc song.mp3", "ffmpeg -f mp4 -i in.mp4 out.mkv", "gst-launch-1.0 filesrc location=pulsesrc.wav ! fakesink", "pw-cat -p x.wav", "pw-cat --rate 48000 -p x.wav",
+        ] {
             assert_eq!(recorder_reason(ok), None, "{ok}");
         }
     }

@@ -267,6 +267,10 @@ fn a_recorder_and_kagents_bus_ask_in_every_mode_and_only_where_the_owner_is() {
         ("sh -c 'arecord x.wav'", "records from the microphone"),
         ("env A=1 /usr/bin/parec > /tmp/x", "records from the microphone"),
         ("ffmpeg -f pulse -i default /tmp/x.wav", "records from the microphone"),
+        ("pactl load-module module-simple-protocol-tcp source=@DEFAULT_SOURCE@ record=true port=4713", "records from the microphone"),
+        ("cvlc pulse:// --sout file/wav:/tmp/a.wav", "records from the microphone"),
+        ("pw-jack arecord x.wav", "records from the microphone"),
+        ("flatpak-spawn --host pw-record x", "records from the microphone"),
         ("busctl --user call org.kagent.KRunner /x org.kagent.KRunner Run s hi", "KAgent's own D-Bus"),
     ] {
         asks(cmd, has);
@@ -274,6 +278,8 @@ fn a_recorder_and_kagents_bus_ask_in_every_mode_and_only_where_the_owner_is() {
         let t = super::terminal::Terminal::new().assess(&json!({"action": "send", "target": "1", "text": cmd}));
         assert!(t.full_asks && t.owner_only, "typed: {cmd}: {t:?}");
     }
-    let a = Shell::new().assess(&json!({"command": "pw-cat --playback x.wav"}));
-    assert!(!a.owner_only, "{a:?}");
+    for ok in ["pw-cat --playback x.wav", "pactl list short sources", "pactl set-sink-volume 0 40%", "mpv movie.mkv"] {
+        let a = Shell::new().assess(&json!({"command": ok}));
+        assert!(!a.owner_only, "{ok}: {a:?}");
+    }
 }

@@ -36,6 +36,15 @@ const WRAPPERS: &[(&str, &[&str], usize)] = &[
     ("torsocks", &["-u", "-p", "-a", "-P"], 0),
     ("proxychains", &["-f"], 0),
     ("proxychains4", &["-f"], 0),
+    // Audio wrappers and the launchers of other users and sandboxes: the program behind them is read as a program of the line (voice-audio.md rule 1).
+    ("pw-jack", &[], 0),
+    ("padsp", &["-n", "-s", "-m", "-M"], 0),
+    ("pasuspender", &[], 0),
+    ("flatpak-spawn", &["--directory", "--env", "--forward-fd", "--sandbox-expose", "--sandbox-expose-ro"], 0),
+    ("runuser", &["-u", "--user", "-g", "--group", "-G", "--supp-group", "-s", "--shell"], 0),
+    ("unshare", &["--propagation", "-S", "--setuid", "-G", "--setgid", "--map-user", "--map-group", "--map-users", "--map-groups", "--wd", "--root", "-w"], 0),
+    ("dbus-run-session", &["--config-file", "--dbus-daemon"], 0),
+    ("systemd-inhibit", &["--what", "--who", "--why", "--mode"], 0),
 ];
 
 /// The commands that `name` (with the words after it) runs, empty when it is not a wrapper.

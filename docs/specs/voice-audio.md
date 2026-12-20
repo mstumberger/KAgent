@@ -59,13 +59,26 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
    **Ways round it through a process a model can start, all named** (`safety/talk.rs`, one reason `mic_reason` used by the shell and by text
    typed into a terminal): (a) the Talk launchers (`kagent-overlay.sh --talk`, the `kagent-talk` launcher, `gtk-launch`, `xdg-open` or
    `gio launch` of KAgent's Talk desktop entry), read on the PARSED command (unquoted, unescaped words, the bodies of `sh -c`, env and path
-   prefixes) as well as on the text; (b) a RECORDER run directly from the shell: `pw-record`, `pw-cat --record|-r`, `arecord`, `parec`,
-   `parecord`, `pacat --record|-r`, `ffmpeg` or `avconv` with an input after `-f pulse|alsa|pipewire`, `rec`, `sox` with `-d` or an audio device,
-   `gst-launch` with `pulsesrc|pipewiresrc|alsasrc|autoaudiosrc`; (c) the shell talking to KAgent's own D-Bus names or its tray item
+   prefixes) as well as on the text;
+   (b) a RECORDER or a capture run directly from the shell, on the parsed command: `pw-record`, `pw-cat --record|-r` (also in a cluster, `-rv`),
+   `arecord`, `parec`, `parecord`, `pacat --record|-r`, `ffmpeg` or `avconv` with an input after `-f pulse|alsa|pipewire|jack|oss|sndio|openal`,
+   `rec`, `sox` whose first input is `-d` or `-t alsa|pulseaudio|pulse|oss` (`sox in.wav -d` plays and does not ask), `gst-launch` with the
+   element `pulsesrc|pipewiresrc|alsasrc|autoaudiosrc`; LOADING AN AUDIO MODULE that can capture or send the microphone (`pactl` or `pacmd`
+   `load-module`, `pw-cli load-module|create-node|create-link|ln`, `pw-loopback`, `pw-link` making a link); and a player or converter (any
+   program) given a capture address (`pulse://`, `alsa://`, `pipewire://`, `jack://`, `oss://`, `av://pulse`, `av://alsa`). Reading is left
+   alone: `pactl list|info|get-*|set-sink-volume`, `pw-cli ls`, ffmpeg, mpv and vlc on files.
+   (c) the shell talking to KAgent's own D-Bus names or its tray item
    (`busctl`, `dbus-send`, `qdbus*`, `gdbus` with a word that names `kagent`, `StatusNotifierItem` or `dbusmenu`), which is how another
    process would press the tray's Listen. All three are a card every time, in every mode including Full, only where the owner is
    (`full_asks`, `owner_only`), never remembered, through the same machinery as an install (`shell_ask.rs`; an allow-list entry does not
    answer them), and refused at execution the same way: there is no path round the card through `sh -c`, an env wrapper or a path prefix.
+   The wrappers the parser unwraps include `env nice nohup time exec xargs command builtin stdbuf timeout ionice chrt taskset setsid watch`
+   and `systemd-run flock unbuffer chroot strace ltrace firejail torsocks proxychains pw-jack padsp pasuspender flatpak-spawn runuser
+   unshare dbus-run-session systemd-inhibit`; the recorder behind any of them is recognised.
+   **THE SHELL IS NOT A SANDBOX AGAINST RECORDING.** The families above are the ones caught; ANY OTHER PROGRAM with access to the audio
+   server (a media player with another address spelling, a script, a program the model writes or builds, a program that talks to PipeWire or
+   PulseAudio through a library) is NOT caught, and `full` mode means the owner trusts the model with the shell. The list is closed: more
+   families are not added after this review.
    (d) the `open` tool refuses KAgent's Talk entry, in every spelling; (e) the `input` tool refuses the hotkeys (rule 12 below).
    **NOT caught, stated here**: any indirection of the text matching (a copy or a link of a launcher or a recorder under another name, a
    variable, a glob, an encoded name, a name built at run time), a program or a script the model writes and then runs (an interpreter
