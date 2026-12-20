@@ -688,6 +688,14 @@ def tickets_route(method, path, body):
                 return err(400, "expected {build: single | team}")
             view.update(ticketBuild=body["build"])
         return 200, view
+    # The Jira mirror's view of a ticket (tickets.md section 16.3): off unless a suite's own route says otherwise (test-tickets-jira-web.py).
+    m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/jira", path)
+    if m and method == "GET":
+        t = next((x for x in TICKETS["tickets"] if x["key"] == m.group(1)), None)
+        if not t:
+            return err(404, f"no ticket {m.group(1)}")
+        return 200, {"enabled": False, "project": "", "issueType": "Task", "site": "", "backend": None, "canWrite": False, "why": "no Jira backend is connected: Settings -> Time tracker -> Jira",
+                     "preview": {"summary": t["title"], "description": t.get("description", ""), "digest": "0000000000000000", "removed": False}, "jira": None}
     m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/comments", path)
     if m and method == "POST":
         # The owner's line comments on a ticket's diff become one note of the ticket (diff.md section 10).

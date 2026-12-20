@@ -164,6 +164,17 @@ async def checks(env, results, theme):
     results[f"{t}: the open confirmation is told to the daemon and cleared when it closes"] = flags()[:1] == ["CONFIRM true"] and flags()[-1] == "CONFIRM false"
     ids = STATE.get("confirm_ids", [])
     results[f"{t}: the close takes back only its own word (the same id as the open)"] = len(ids) >= 2 and bool(ids[0][0]) and ids[-1] == (ids[0][0], False)
+    # Another action while the confirmation is open is another confirmation: a new word with a new id, the first one taken back.
+    STATE["confirm_ids"] = []
+    await page.js(f"{q('review-log')}.click()")
+    await asyncio.sleep(0.3)
+    await page.js(f"{q('review-delete')}.click()")
+    await asyncio.sleep(0.3)
+    ids = STATE["confirm_ids"]
+    opens = [i for i, o in ids if o]
+    results[f"{t}: switching the action while open says a new word with a new id and takes the first back"] = len(set(opens)) == 2 and (opens[0], False) in ids
+    await page.js(f"{q('confirm-cancel')}.click()")
+    await asyncio.sleep(0.2)
     await page.js(f"{q('review-log')}.click()")
     await asyncio.sleep(0.1)
     await page.js(f"{q('confirm-go')}.click()")

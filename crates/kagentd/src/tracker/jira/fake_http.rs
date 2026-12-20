@@ -73,7 +73,17 @@ async fn handle(State(st): State<St>, req: Request<Body>) -> Response<Body> {
             Kind::Cloud => json!({"accountId": ME_CLOUD, "displayName": "Me Tester", "emailAddress": "me@example.test"}),
             Kind::Server => json!({"name": ME_SERVER, "key": "JIRAUSER1", "displayName": "Me Tester", "emailAddress": "me@example.test"}),
         }),
-        ("GET", ["issue", key]) => m.issue_json(key),
+        ("GET", ["issue", key]) => m.issue_json_of(key, kind),
+        ("POST", ["issue"]) => {
+            let Some(key) = m.create_issue(&body["fields"]) else { return reply(400, "{\"errorMessages\":[\"bad issue\"]}") };
+            if m.lost() {
+                return reply(504, "{}");
+            }
+            return reply(201, &json!({"id": "10050", "key": key, "self": format!("http://elsewhere.example/rest/api/3/issue/{key}")}).to_string());
+        }
+        ("PUT", ["issue", key]) => {
+            return if m.update_issue(key, &body["fields"]) { Response::builder().status(204).body(Body::empty()).unwrap() } else { reply(404, "{}") };
+        }
         ("GET", ["search"]) | ("GET", ["search", "jql"]) => Some(m.search_page(&query(&q, "jql").unwrap_or_default(), query(&q, "nextPageToken").as_deref(), kind, query(&q, "startAt").and_then(|s| s.parse().ok()).unwrap_or(0))),
         ("GET", ["issue", key, "worklog"]) if m.has_issue(key) => Some(m.worklog_page(key, query(&q, "startAt").and_then(|s| s.parse().ok()).unwrap_or(0), kind)),
         ("POST", ["issue", key, "worklog"]) if m.has_issue(key) => {

@@ -28,7 +28,7 @@ use crate::tickets::{By, Create, Kind, State, Ticket, Tickets};
 /// A ticket for the pure functions (no store).
 pub fn ticket(key: &str) -> Ticket {
     let now = Utc::now();
-    Ticket { key: key.into(), project: Some("/p/kagent".into()), title: "Add a parser test".into(), description: "add a parser test".into(), state: State::Todo, priority: Default::default(), labels: vec![], parent: None, links: vec![], assignee: None, done_when: vec!["cargo test parser passes".into()], kind: Some(Kind::Project), ready: true, context: None, notes: vec![], history: vec![], out_of_line: vec![], created_at: now, updated_at: now }
+    Ticket { key: key.into(), project: Some("/p/kagent".into()), title: "Add a parser test".into(), description: "add a parser test".into(), state: State::Todo, priority: Default::default(), labels: vec![], parent: None, links: vec![], assignee: None, done_when: vec!["cargo test parser passes".into()], kind: Some(Kind::Project), ready: true, context: None, notes: vec![], history: vec![], out_of_line: vec![], jira: None, created_at: now, updated_at: now }
 }
 
 /// Run tokens without agent routes: the desk's research run gets one, and nothing here reaches the routes (the routes are tested in

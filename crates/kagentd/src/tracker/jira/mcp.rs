@@ -10,7 +10,7 @@ use tokio::sync::Mutex;
 
 use super::shape::{self, classify, Kind};
 use super::time::Zone;
-use super::{id_ok, key_ok, with_retries, Backend, Clock, Issue, JiraError, Me, NewWorklog, Raw, MAX_PAGES, PAGE};
+use super::{id_ok, key_ok, no_issue_writes, with_retries, Backend, Clock, Issue, IssueText, JiraError, Me, NewIssue, NewWorklog, Raw, MAX_PAGES, PAGE};
 
 pub enum Fail {
     /// The tool answered with an error (its text).
@@ -144,5 +144,20 @@ impl Backend for McpJira {
         let (key, id) = (key_ok(issue)?, id_ok(id)?);
         let cloud = self.cloud_id().await?;
         self.tool("deleteJiraWorklog", json!({"cloudId": cloud, "issueIdOrKey": key, "worklogId": id})).await.map(|_| ())
+    }
+
+    async fn get_issue(&self, key: &str) -> Result<IssueText, JiraError> {
+        let key = key_ok(key)?;
+        let cloud = self.cloud_id().await?;
+        shape::issue_text(&self.tool("getJiraIssue", json!({"cloudId": cloud, "issueIdOrKey": key, "fields": ["summary", "status", "description", "labels"]})).await?)
+    }
+
+    /// The server's tool for this is not known (tickets.md section 16.6): never guessed.
+    async fn create_issue(&self, _issue: &NewIssue) -> Result<String, JiraError> {
+        Err(no_issue_writes())
+    }
+
+    async fn update_issue(&self, _key: &str, _summary: &str, _description: &str) -> Result<(), JiraError> {
+        Err(no_issue_writes())
     }
 }

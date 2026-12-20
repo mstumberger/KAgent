@@ -65,7 +65,7 @@ fn comments_read_from_an_atlassian_document_and_plain_text() {
     assert!(shape::raw(Kind::Cloud, &serde_json::json!({"id": 1, "started": "2026-01-01T00:00:00.000+0000", "timeSpentSeconds": 60})).is_err(), "no author is malformed");
 }
 
-fn sources() -> Vec<(String, String)> {
+pub(crate) fn sources() -> Vec<(String, String)> {
     let mut out = Vec::new();
     fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
         for e in std::fs::read_dir(dir).unwrap().flatten() {

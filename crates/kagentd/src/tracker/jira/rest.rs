@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::shape::{self, Kind};
 use super::time::Zone;
-use super::{id_ok, key_ok, with_retries, Backend, Clock, Issue, JiraError, Me, NewWorklog, Raw, MAX_PAGES, PAGE};
+use super::{id_ok, key_ok, project_ok, with_retries, Backend, Clock, Issue, IssueText, JiraError, Me, NewIssue, NewWorklog, Raw, MAX_PAGES, PAGE};
 
 /// An answer is read up to this many bytes.
 const BODY_CAP: usize = 8 << 20;
@@ -177,5 +177,25 @@ impl Backend for Rest {
     async fn delete_worklog(&self, issue: &str, id: &str) -> Result<(), JiraError> {
         let (key, id) = (key_ok(issue)?, id_ok(id)?);
         self.send(Method::DELETE, &format!("issue/{key}/worklog/{id}"), &[], None).await.map(|_| ())
+    }
+
+    async fn get_issue(&self, key: &str) -> Result<IssueText, JiraError> {
+        let key = key_ok(key)?;
+        let mut issue = shape::issue_text(&self.send(Method::GET, &format!("issue/{key}"), &[("fields", "summary,status,description,labels".into())], None).await?)?;
+        if self.kind == shape::Kind::Server {
+            issue.description = shape::unblock(&issue.description);
+        }
+        Ok(issue)
+    }
+
+    async fn create_issue(&self, issue: &NewIssue) -> Result<String, JiraError> {
+        project_ok(&issue.project)?;
+        super::label_ok(&issue.label)?;
+        shape::created_key(&self.send(Method::POST, "issue", &[], Some(&shape::issue_body(self.kind, issue))).await?)
+    }
+
+    async fn update_issue(&self, key: &str, summary: &str, description: &str) -> Result<(), JiraError> {
+        let key = key_ok(key)?;
+        self.send(Method::PUT, &format!("issue/{key}"), &[], Some(&shape::update_body(self.kind, summary, description))).await.map(|_| ())
     }
 }

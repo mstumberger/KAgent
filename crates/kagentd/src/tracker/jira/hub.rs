@@ -14,6 +14,7 @@ use super::rest::Rest;
 use super::shape::Kind;
 use super::time::{LocalZone, Zone};
 use super::logbook::Logbook;
+use super::mirror::Mirror;
 use super::{Backend, Clock, JiraError, RealClock, Reader};
 use crate::secrets::TokenStore;
 use crate::tracker::evidence::sys::Sys;
@@ -55,6 +56,15 @@ impl McpDir for RealDir {
 /// The origin of an address: `https://host:port`.
 pub fn origin_of(address: &str) -> String {
     reqwest::Url::parse(address).map(|u| u.origin().ascii_serialization()).unwrap_or_default()
+}
+
+/// The REST target in words: the origin and the context path (a Server at `https://h/jira` is not the one at `https://h/other`), no
+/// trailing slash, no query, no fragment, no user.
+pub fn site_of(address: &str) -> String {
+    match reqwest::Url::parse(address) {
+        Ok(u) if u.has_host() => format!("{}{}", u.origin().ascii_serialization(), u.path().trim_end_matches('/')),
+        _ => String::new(),
+    }
 }
 
 /// The backend built for one configuration (its key), and the reader over it. Private: the backend never leaves the hub.
@@ -205,12 +215,36 @@ impl Hub {
         Ok(Logbook::new(self.built(cfg).await?.0))
     }
 
+    /// The issue writes, for the owner's ticket mirror routes only (tickets.md section 16.6; a test reads the sources for every caller).
+    /// Only the ticket mirror can make a `Pass` (`tickets::jira`), so only it gets the issue writes.
+    pub async fn mirror(&self, cfg: &JiraSection, _pass: &crate::tickets::jira::Pass) -> Result<Mirror, JiraError> {
+        Ok(Mirror::new(self.built(cfg).await?.0))
+    }
+
+    /// The address of an issue in the browser: `<the REST address>/browse/<key>`, built from the setting and a checked key, never taken
+    /// from an answer; empty for the other backends (their site's address is not known).
+    pub async fn issue_url(&self, cfg: &JiraSection, key: &str) -> String {
+        match (self.choice(cfg).await.0, super::key_ok(key)) {
+            (Some("rest"), Ok(k)) if k == key => match reqwest::Url::parse(&cfg.address) {
+                Ok(mut u) => {
+                    let path = format!("{}/browse/{k}", u.path().trim_end_matches('/'));
+                    u.set_path(&path);
+                    u.set_query(None);
+                    u.set_fragment(None);
+                    u.to_string()
+                }
+                Err(_) => String::new(),
+            },
+            _ => String::new(),
+        }
+    }
+
     /// Where a write goes, in words (section 13.4): the origin of the REST address, the MCP server, acli; empty when nothing is connected.
     pub async fn site(&self, cfg: &JiraSection) -> String {
         match self.choice(cfg).await.0 {
             Some("mcp") => format!("MCP server {}", cfg.mcp_server),
             Some("acli") => "acli (its own login)".into(),
-            Some(_) => origin_of(&cfg.address),
+            Some(_) => site_of(&cfg.address),
             None => String::new(),
         }
     }

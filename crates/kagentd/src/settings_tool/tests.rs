@@ -552,3 +552,6 @@ mod checks;
 
 #[path = "tests_rules.rs"]
 mod rules;
+
+#[path = "tests_mirror.rs"]
+mod mirror;

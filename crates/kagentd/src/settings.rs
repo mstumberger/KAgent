@@ -366,6 +366,7 @@ impl Settings {
         self.section::<crate::coders::CodersSection>("coders")?.validate()?;
         self.section::<crate::tickets::desk::settings::DeskSection>("desk")?.validate()?;
         self.section::<crate::tickets::signals::settings::IssuesSection>("issues")?.validate()?;
+        self.section::<crate::tickets::jira::settings::TicketsSection>("tickets")?.validate()?;
         self.section::<crate::review::settings::ReviewSection>("review")?.validate()?;
         self.section::<crate::self_queue::settings::SelfSection>("selfQueue")?.validate()?;
         self.section::<crate::hooks::config::HooksSection>("hooks")?.validate()?;

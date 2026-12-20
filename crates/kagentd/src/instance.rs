@@ -18,10 +18,11 @@ pub fn class_for(second: bool, pid: u32) -> String {
     if second { format!("{OWNER_CLASS}-test-{pid}") } else { OWNER_CLASS.to_string() }
 }
 
-/// The class of this daemon's app window, fixed for its life.
+/// The class of this daemon's app window, fixed for its life. A test process has a test class too, KAGENT_HOME or not: the window code
+/// looks the class up in the desktop's real client list, and the owner's open window must never be what a test finds (or acts on).
 pub fn window_class() -> &'static str {
     static CLASS: OnceLock<String> = OnceLock::new();
-    CLASS.get_or_init(|| class_for(second(), std::process::id()))
+    CLASS.get_or_init(|| class_for(second() || cfg!(test), std::process::id()))
 }
 
 /// Whether the tray icon is registered (pure): never for a second instance, never with `KAGENT_NO_TRAY`.
@@ -61,9 +62,17 @@ mod tests {
         assert!(!krunner_wanted(true, true), "a daemon under KAGENT_HOME claims no session bus name");
     }
 
+    /// A test process never has the owner's window class, with or without KAGENT_HOME: the window tests read the desktop's real client
+    /// list, and an open KAgent window of the owner made them see "a window runs" (two `appwin::host_switch` tests failed while it was open).
+    #[test]
+    fn a_test_process_never_has_the_owners_window_class() {
+        assert_ne!(window_class(), OWNER_CLASS);
+        assert!(window_class().starts_with("kagent-app-test-"), "{}", window_class());
+    }
+
     #[test]
     fn the_scripts_of_this_process_name_only_its_own_class() {
-        // `cargo test` runs without KAGENT_HOME: the class of this process is the owner's, and every script uses it.
+        // Every script of this process uses its own class (a test class: see the test above).
         let c = window_class();
         assert!(crate::appwin::kwin_close_script().contains(&format!("!== \"{c}\"")));
         assert!(crate::appwin::argv("/b", std::path::Path::new("/p"), "http://x", true, false).contains(&format!("--class={c}")));
