@@ -13,7 +13,10 @@ use crate::tool::ToolSpec;
 /// `(tool, action)`: offered only where the owner is. Empty in the daemon; a test sets it.
 static ATTENDED_ACTIONS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
-/// Set the actions that are offered only where the owner is (a test's; the daemon sets none).
+/// Set the actions that are offered only where the owner is. A test hook: it exists only in a test build or with the `testkit` feature, never
+/// in a release build, and it is hidden from the docs (the daemon sets none).
+#[doc(hidden)]
+#[cfg(any(test, feature = "testkit"))]
 pub fn set_attended_actions(list: &[(&str, &str)]) {
     *ATTENDED_ACTIONS.lock().unwrap() = list.iter().map(|(t, a)| (t.to_string(), a.to_string())).collect();
 }

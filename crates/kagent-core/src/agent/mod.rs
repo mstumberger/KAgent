@@ -23,6 +23,8 @@ mod calls;
 pub mod outside;
 pub mod children;
 mod attended;
+#[doc(hidden)]
+#[cfg(any(test, feature = "testkit"))]
 pub use attended::set_attended_actions;
 pub mod conduct;
 pub mod daemon_words;

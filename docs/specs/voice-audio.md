@@ -104,7 +104,7 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
    voice session of the daemon").
 9. **Only the session code can open the microphone.** The program types (`PwIo`, `PwSource`, the echo-module loader) are private to
    `audio/` (`mod pw` and `mod aec` are not `pub`, their items are `pub(super)`); the one way in is `session::start`, which takes the token
-   by value. The walk test strips only `mod tests { .. }` blocks (a `#[cfg(test)]` line hides nothing), skips no file by name, counts every
+   by value. The walk test strips only a `mod tests { .. }` block that carries `#[cfg(test)]` on the line before it (a bare `mod tests` is compiled into release: it is counted, and the walk fails on it; a `#[cfg(test)]` line alone hides nothing), skips no file by name, counts every
    line that names the token (an alias, a helper's return type, a comment) and requires EXACTLY the expected count per file (listen on start 1,
    `audio/session.rs` 5, `audio/http.rs` 3, `audio/tray.rs` 2), and fails on a program type named outside `audio/`; a test of the test
    feeds it an alias, a helper and a use after a `cfg(test)` line.
@@ -130,6 +130,12 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
 - **Listen on start runs once per login**: a stamp (`kagent-listen-start` in `$XDG_RUNTIME_DIR`) holds the session's `Timestamp`; a second start
   of the daemon in the same login (a restart within the 5 minutes) finds it and does not open the microphone (`voice.md` section 14.2: a
   manual restart never turns the microphone on).
+- **How the seam is gated** (`seams.rs`): `seam(name)` returns the variable only when `debug_assertions` is on; a RELEASE build ignores
+  `KAGENT_AUDIO_BIN_DIR` and `KAGENT_FAKE_LOCKED` (with one warning) and no profile turns debug assertions on in release. So in a release
+  build the programs and the lock come from the system's folders, a daemon under `KAGENT_HOME` refuses daemon audio (`allowed_here`), and
+  the sweep does not run. In a DEBUG build the seam folder is refused when a program in it is a root-owned system program (a link to the
+  real `pw-record` would open the real microphone); the overlay script (`scripts/kagent-overlay.sh`) no longer falls back to
+  `target/debug/kagentd` (only with `KAGENT_ALLOW_DEBUG_DAEMON=1`), so the owner's daemon is not a debug build that honours the seam.
 - **A second daemon** (another `KAGENT_HOME`) does not run daemon audio: a start is refused ("This is a second KAgent daemon ...") and it does not
   sweep, because the node names are fixed and its sweep would break the first one's session. A test's daemon with the fake programs of the
   seam (`KAGENT_AUDIO_BIN_DIR`, debug builds) is the exception.
@@ -217,4 +223,7 @@ Written with the plan; nothing below was run on real hardware:
 - [ ] After the review: the lock is read on your session when the daemon runs under systemd --user (no `XDG_SESSION_ID`): lock the screen during a daemon session and the mic closes; unplug or break `loginctl` and a start is refused.
 - [ ] After the review: with the window hidden the notification shows; with it visible it goes; Stop on it ends the session.
 - [ ] After the review: `pw-record` and `pw-play` of your system are accepted (root-owned, in root-owned folders); on a layout where they are not (a user install) the start says so with the path.
+- [ ] After review 2: on KDE bind a key to "KAgent Talk", then ask KAgent to press it with the `input` tool: it is refused; `pw-record x.wav` from the shell asks (in Full mode too).
+- [ ] After review 2: restart the daemon twice within five minutes of a login with Listen on start and daemon audio: the microphone opens once (the stamp).
+- [ ] After review 2: with the window hidden, close the notification (or let it go): it comes back after 30 s; press Stop on it: the session ends.
 - [ ] Then, and only then, the default may change to `daemon`.

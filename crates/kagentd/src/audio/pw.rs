@@ -23,7 +23,14 @@ const STDERR_KEEP: usize = 2048;
 pub(super) fn locate() -> Result<Programs, String> {
     if cfg!(debug_assertions) {
         let dir = crate::seams::seam(SEAM).ok_or(DEBUG_REFUSAL)?;
-        audio::find(Some(Path::new(&dir)))
+        let p = audio::find(Some(Path::new(&dir)))?;
+        // A link in the seam folder to a real system program would open the real microphone: refused.
+        for prog in [Some(&p.record), Some(&p.play), p.pactl.as_ref()].into_iter().flatten() {
+            if std::fs::canonicalize(prog).and_then(std::fs::metadata).is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0) {
+                return Err(format!("{} is a system program: the seam folder holds fake programs only", prog.display()));
+            }
+        }
+        Ok(p)
     } else {
         audio::find(None)
     }

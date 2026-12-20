@@ -104,7 +104,7 @@ async fn a_stop_during_the_start_means_no_recorder_is_ever_spawned() {
     // Control: no Stop, the recorder starts.
     let d = start_rig();
     let ctl = Control::default();
-    let opened = open_audio(&ctl, programs(d.path()), &true, "", "", &unlocked()).await.ok().expect("a start nobody stopped opens");
+    let opened = open_audio(&ctl, programs(d.path()), &true, "", "", &unlocked()).await.expect("a start nobody stopped opens");
     for _ in 0..100 {
         if d.path().join("record.pid").exists() {
             break;

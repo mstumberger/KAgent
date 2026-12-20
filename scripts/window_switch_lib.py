@@ -324,7 +324,9 @@ def run(root, tmp, results, shots, xwd_png):
         before = (d.fake.conns, d.fake.open)
         answer = json.dumps(d.tool(action="voice_start", target="app"))
         time.sleep(1.5)
-        results["ui voice_start is refused: an error comes back and the fake page opened no session"] = '"error"' in answer and (d.fake.conns, d.fake.open) == before and d.fake.open == 0
+        # The tool's schema has no `voice_start`: the call is refused as an unknown value, and the list it names does not hold it.
+        refused = "must be one of" in answer and "voice_start" not in answer.split("must be one of")[-1]
+        results["ui voice_start is refused by the tool's own schema and the fake page opened no session"] = refused and (d.fake.conns, d.fake.open) == before and d.fake.open == 0
     finally:
         d.stop()
         for p in d.host_pids() if d.p.poll() is None else []:

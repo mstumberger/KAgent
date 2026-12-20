@@ -4634,6 +4634,24 @@ Spec: `specs/voice-audio.md`. Security and privacy work: the daemon opens the ow
   daemon part moved to `audio/tray.rs`; `attended.rs` has no entry (its machinery takes a list a test sets); `window_switch_lib.py` checks the
   refusal.
 - **Review counts**: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4760 passed, 0 failed; clippy the gate's way 14 findings, 14 known; `tsc -b` clean; `test-voice-daemon.py` 22 of 22; on a fresh `web/dist`: `test-voice-daemon-web.py` 26 of 26, `test-listen-web.py` 59 of 59, `test-speech-web.py` 177 of 177. Each fix was taken out once and its test failed (13 in kagentd, 5 in kagent-core on the first pass, the age limit on a second).
+- **Security review 2 (2 MUST, 12 SHOULD), fixed in five more commits** (`plans/review-voice-in-daemon-2.md`; spec first in every part): a recorder run
+  from the shell (`pw-record`, `arecord`, `parec`, `ffmpeg -f pulse ...`, `sox -d`, `gst-launch ... pulsesrc`, on the PARSED command) and the shell
+  talking to KAgent's own D-Bus names or tray ask every time in every mode (`safety/talk.rs` `mic_reason`, same mechanism as the launchers);
+  `input` refuses the hotkeys of the integration (`assets/integration-hotkeys.txt`, read by `scripts/desktop-integrate.sh` too: GNOME
+  `Super+Alt+Space`), the key KDE binds to Talk (read-only from `kglobalshortcutsrc`) and normalises hex keysyms; programs only from the system's
+  folders, never `PATH`, root-owned with every folder above the entry and its target (`platform::trusted`), every `loginctl` caller through it;
+  the lock read needs the owner's graphical session; listen on start waits on the fail-closed read and runs once per login (a stamp);
+  a Stop during the start aborts it (`open_audio`); a notification that expires or is closed comes back (`--expire-time 0`, 30 s apart);
+  the sweep logs what it signalled and a debug build reads no real `/proc`; the walk test strips only `#[cfg(test)] mod tests` and fails on a bare one;
+  a debug seam folder holding links to system programs is refused; the overlay script has no debug fallback; `set_attended_actions` exists only in
+  test builds or with `testkit`; `window_switch_lib.py` asserts the schema's refusal.
+- **Review 2 counts**: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4772 passed (one run: `recording_loop` failed once on the order of two parallel read-only calls, a flake that is not from this work and passes alone; the walk test's own fix was run alone, 4 of 4); clippy the gate's way 14 findings, 14 known; `tsc -b` clean; `test-voice-daemon.py` 22 of 22; fresh `web/dist`: `test-voice-daemon-web.py` 26 of 26, `test-listen-web.py` 59 of 59, `test-speech-web.py` 177 of 177. Each fix was taken out once and its tests failed (13 tests across the five parts).
+- **Review 2 decisions**: the shell's recorder match is on parsed program names and options (a copy, a link under another name, an interpreter or a
+  script the model writes are NOT caught, and the spec says so); the GNOME binding is read from the shared file, not from `gsettings`; the KDE
+  binding only from `~/.config/kglobalshortcutsrc` (nothing more is refused when it has none); `testkit` is the gate of the test hook (the
+  crate's own dev-dependency turns it on for its integration tests); the listen-on-start stamp lives in `$XDG_RUNTIME_DIR` (no directory, no start).
+- **Not caught after review 2**: a copied or renamed recorder or launcher, a program or script the model writes, a D-Bus client library, a
+  glob or variable that builds a name; the hotkey as separate calls (`xdotool key` presses and releases).
 - **Review decisions**: S7 leaves a child of ANY live `kagentd` alone (the review said "of this instance": ending another instance's audio is the
   worse mistake); no `pre_exec`/parent-death signal (it needs `unsafe`); a second daemon with a test's fake programs (the debug seam) may run
   daemon audio, so the daemon test works; the Talk launcher card is `owner_only` for the shell and a terminal.

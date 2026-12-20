@@ -163,6 +163,20 @@ fn a_debug_build_runs_only_the_programs_of_the_seam_folder() {
     std::env::remove_var(SEAM);
 }
 
+/// S8 of the second review: a debug build refuses a seam folder whose programs are links to the real system ones.
+#[test]
+fn the_seam_folder_may_hold_fake_programs_only_never_links_to_system_ones() {
+    let _g = crate::seams::test_guard();
+    let d = tempfile::tempdir().unwrap();
+    for name in ["pw-record", "pw-play"] {
+        std::os::unix::fs::symlink("/bin/sh", d.path().join(name)).unwrap();
+    }
+    std::env::set_var(SEAM, d.path());
+    let e = super::pw::locate().unwrap_err();
+    assert!(e.contains("is a system program"), "{e}");
+    std::env::remove_var(SEAM);
+}
+
 #[test]
 fn the_pacer_keeps_at_most_200_ms_queued_after_a_write() {
     let t0 = Instant::now();

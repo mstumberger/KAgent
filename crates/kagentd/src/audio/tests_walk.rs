@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 /// The token type, the program types: never written whole in this file.
 const TOKEN: &str = concat!("Owner", "Start");
+/// The start of a tests module, never written whole in this file (this file is walked like any other).
+const MT: &str = concat!("mod ", "tests {");
 const PROGRAM_TYPES: [&str; 2] = [concat!("Pw", "Io"), concat!("Pw", "Source")];
 
 /// Outside `audio/`: the files that make the token, and the number of lines in each that name it. EXACT.
@@ -24,12 +26,30 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `text` without its `mod tests { .. }` blocks (brace matched, the braces of strings and comments counted: a block that is cut wrongly
-/// can only hide less than it should, never more, because it ends at the matching brace of the plain count).
-fn without_test_modules(text: &str) -> String {
+/// `text` without its `#[cfg(test)]` tests-module blocks (brace matched), and how many tests-module blocks there are WITHOUT the
+/// attribute on the line before: those are compiled into release, so they are kept (and counted) and the walk fails on them.
+fn without_test_modules(text: &str) -> (String, usize) {
     let mut out = String::new();
+    let mut bare = 0;
     let mut rest = text;
-    while let Some(i) = rest.find("mod tests {") {
+    while let Some(i) = rest.find(MT) {
+        // A module stands at the start of its line (after a visibility); the text of a string or a comment that holds the words is no module.
+        let line = &rest[rest[..i].rfind('\n').map_or(0, |n| n + 1)..i];
+        if !matches!(line.trim(), "" | "pub" | "pub(crate)") {
+            out.push_str(&rest[..i + MT.len()]);
+            rest = &rest[i + MT.len()..];
+            continue;
+        }
+        // The attribute stands on the line before; a visibility (`pub(crate) mod tests`) may stand between.
+        let before = rest[..i].trim_end();
+        let before = before.strip_suffix("pub(crate)").or_else(|| before.strip_suffix("pub")).unwrap_or(before).trim_end();
+        let carries = before.ends_with("#[cfg(test)]");
+        if !carries {
+            bare += 1;
+            out.push_str(&rest[..i + MT.len()]);
+            rest = &rest[i + MT.len()..];
+            continue;
+        }
         out.push_str(&rest[..i]);
         let mut depth = 0usize;
         let mut end = rest.len();
@@ -49,7 +69,7 @@ fn without_test_modules(text: &str) -> String {
         rest = &rest[end..];
     }
     out.push_str(rest);
-    out
+    (out, bare)
 }
 
 /// Whether `line` holds `word` as an identifier (an alias, a helper's return type and a `use` are all lines that name it).
@@ -63,7 +83,7 @@ fn names(line: &str, word: &str) -> bool {
 
 /// How many lines of the file name `word`, outside its `mod tests` blocks, comments included.
 fn count(text: &str, word: &str) -> usize {
-    without_test_modules(text).lines().filter(|l| names(l, word)).count()
+    without_test_modules(text).0.lines().filter(|l| names(l, word)).count()
 }
 
 #[test]
@@ -75,6 +95,7 @@ fn only_the_owners_gestures_name_the_token_and_nothing_outside_audio_names_the_p
     for f in files {
         let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
         let text = std::fs::read_to_string(&f).unwrap();
+        assert_eq!(without_test_modules(&text).1, 0, "{rel} has a tests module without `#[cfg(test)]` before it: it is compiled into release (rule 9)");
         if !rel.starts_with("audio/") {
             for t in PROGRAM_TYPES {
                 assert_eq!(count(&text, t), 0, "{rel} names {t}: only `audio/` may (rule 1)");
@@ -103,8 +124,17 @@ fn the_walk_catches_an_alias_a_helper_and_a_use_after_a_cfg_test_line() {
     assert_eq!(count(&helper, t), 1);
     let after_cfg = format!("#[cfg(test)]\nfn only_in_tests() {{}}\nfn sneaky() {{ let _ = {t}::new(); }}\n");
     assert_eq!(count(&after_cfg, t), 1, "code after a cfg(test) line is still code");
-    let in_tests_mod = format!("fn real() {{}}\n#[cfg(test)]\nmod tests {{\n    fn t() {{ let _ = {t}::new(); }}\n}}\nfn sneaky() {{ let _ = {t}::new(); }}\n");
+    let in_tests_mod = format!("fn real() {{}}\n#[cfg(test)]\n{MT}\n    fn t() {{ let _ = {t}::new(); }}\n}}\nfn sneaky() {{ let _ = {t}::new(); }}\n");
     assert_eq!(count(&in_tests_mod, t), 1, "a tests module is stripped, what follows it is not");
+    // S6 of the second review: a `mod tests` with no attribute is compiled into release: counted, and flagged.
+    let bare = format!("fn real() {{}}\n{MT}\n    pub fn go() {{ let _ = {t}::new(); }}\n}}\n");
+    assert_eq!(count(&bare, t), 1, "a bare tests module hides nothing");
+    assert_eq!(without_test_modules(&bare).1, 1, "and it is flagged");
+    assert_eq!(without_test_modules(&in_tests_mod).1, 0, "a real tests module is not");
+    let in_string = format!("let s = \"fn x() {{}}\\n{MT}\\n}}\";\n");
+    assert_eq!(without_test_modules(&in_string).1, 0, "the words inside a string are no module");
+    let visible = format!("#[cfg(test)]\npub(crate) {MT}\n    fn t() {{ let _ = {t}::new(); }}\n}}\n");
+    assert_eq!((count(&visible, t), without_test_modules(&visible).1), (0, 0), "a visibility does not hide the attribute");
     assert_eq!(count(&format!("// the {t} word in a comment\n"), t), 1, "comments count too");
     assert_eq!(count(&format!("fn f() {{ NotA{t}Really(); }}\n"), t), 0, "a longer identifier is another word");
     let program = PROGRAM_TYPES[0];
