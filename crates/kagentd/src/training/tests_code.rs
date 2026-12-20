@@ -100,6 +100,9 @@ fn a_folder_that_is_missing_protected_or_not_the_top_of_a_repository_is_refused(
     assert_eq!(check_folder(f.to_str().unwrap()).unwrap_err(), format!("the folder {} does not exist or is not a folder", f.display()));
     let protected = |p: &str| format!("the folder {p} is a protected place (KAgent's own data, credentials, keys): it is never a source");
     assert_eq!(check_folder("/root").unwrap_err(), protected("/root"));
+    let home = std::env::var("HOME").unwrap();
+    assert_eq!(check_folder(&home).unwrap_err(), protected(&home), "a folder that holds ~/.ssh is refused");
+    assert_eq!(check_folder("/").unwrap_err(), protected("/"));
     let link = tmp.path().join("looks-fine");
     std::os::unix::fs::symlink("/root", &link).unwrap();
     assert_eq!(check_folder(link.to_str().unwrap()).unwrap_err(), protected(link.to_str().unwrap()), "the canonical path decides too");

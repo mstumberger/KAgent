@@ -54,6 +54,8 @@ fn each_refusal_of_a_path_has_the_words_of_the_spec() {
     let link = d.path().join("innocent");
     std::os::unix::fs::symlink("/root", &link).unwrap();
     assert!(inspect(link.to_str().unwrap(), None).unwrap_err().contains("is a protected place"), "the canonical path decides too");
+    let home = std::env::var("HOME").unwrap();
+    assert_eq!(inspect(&home, None).unwrap_err(), format!("the dataset {home} is a protected place (KAgent's own data, credentials, keys): it is never a source"), "a folder that holds a protected place");
     let missing = d.path().join("nope.jsonl");
     assert_eq!(inspect(missing.to_str().unwrap(), None).unwrap_err(), format!("the dataset {} does not exist", missing.display()));
     std::fs::write(d.path().join("t.csv"), "a,b\n").unwrap();

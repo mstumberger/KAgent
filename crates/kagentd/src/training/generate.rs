@@ -144,7 +144,12 @@ fn refused(ctx: &Ctx, cell: &Cell, code: Option<&Excerpt>, why: &str) -> Result_
 async fn one(ctx: Arc<Ctx>, cell: Cell) -> Result_ {
     let with_tools = ctx.info.tools;
     let code = super::cells::excerpt_for(&cell, ctx.code_share, &ctx.excerpts).cloned();
-    let shown = code.as_ref().map(|e| (e.path.as_str(), e.text.as_str()));
+    // A fence of this request's own: the excerpt cannot know its marker, and one that holds the fence's words in any variant is refused.
+    let marker = prompts::fence_marker();
+    if let Some(why) = code.as_ref().and_then(|e| prompts::fence_refusal(&e.path, &e.text, &marker)) {
+        return refused(&ctx, &cell, code.as_ref(), why);
+    }
+    let shown = code.as_ref().map(|e| (e.path.as_str(), e.text.as_str(), marker.as_str()));
     let first = Message::user(prompts::user_prompt(&cell, &ctx.tax, cell.index, with_tools, shown));
     let resp = match request(&ctx, std::slice::from_ref(&first), with_tools, code.as_ref()).await {
         Ok(r) => r,

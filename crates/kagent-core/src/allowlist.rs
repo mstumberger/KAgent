@@ -14,7 +14,7 @@ mod words;
 pub use check::{check_entry, literal_entry, recheck, MAX_ARGS, MAX_ENTRIES, MAX_REST};
 pub use matching::{match_command, Matched};
 pub use program::{resolve_program, FIXED_PATH};
-pub use refuse::{program_refusal, sensitive};
+pub use refuse::{holds_sensitive, program_refusal, sensitive};
 pub use state::{AllowListState, AllowSink, ListedRun, LISTED};
 pub use words::{entry_words, pattern_words};
 

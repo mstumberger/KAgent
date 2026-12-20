@@ -83,9 +83,10 @@ pub fn check_folder(folder: &str) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
-/// A protected place (KAgent's own config and data, credentials, root's files).
+/// A protected place (KAgent's own config and data, credentials, root's files), or a folder inside one or holding one (training.md
+/// section 18.3): a folder of the owner's code or a dataset is none of them.
 pub fn protected(path: &Path) -> bool {
-    kagent_core::allowlist::sensitive(path)
+    kagent_core::allowlist::sensitive(path) || kagent_core::allowlist::holds_sensitive(path)
 }
 
 /// Whether a tracked path is left out by its name: a control character, a key or secret file's name, a credentials folder.
@@ -94,7 +95,7 @@ pub fn name_denied(rel: &str) -> bool {
         return true;
     }
     let parts: Vec<&str> = rel.split('/').collect();
-    if parts.iter().any(|p| matches!(*p, ".ssh" | ".gnupg" | ".aws")) {
+    if parts.iter().any(|p| matches!(*p, ".ssh" | ".gnupg" | ".aws" | ".password-store" | "keyrings" | ".kube" | ".docker" | ".codex" | ".netrc" | ".git-credentials")) {
         return true;
     }
     let base = parts.last().copied().unwrap_or("").to_lowercase();
