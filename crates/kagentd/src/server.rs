@@ -385,6 +385,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/local-models/router/unload", post(crate::local_models::runtime_http::unload))
         .route("/local-models/library/measure", post(crate::local_models::runtime_http::measure))
         .route("/local-models/library/file", delete(crate::local_models::library_http::delete_file))
+        .route("/local-models/catalog", delete(crate::local_models::library_http::remove_catalog))
         .route("/local-models/downloads", get(crate::local_models::download_http::list).post(crate::local_models::download_http::start))
         .route("/local-models/downloads/{id}", delete(crate::local_models::download_http::cancel))
         .route("/local-models/downloads/{id}/pause", post(crate::local_models::download_http::pause))

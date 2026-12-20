@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::llama_args::{self, Probed};
-use super::catalog::CatalogFile;
+use super::catalog::{self, CatalogFile};
 use super::presets::{self, ModelPreset};
 use super::router_cards::{self, Device};
 use super::{library, placement, LocalModels, Machine};
@@ -50,6 +50,15 @@ pub fn build(found: &[library::Found], ids: &[(String, PathBuf)], machine: &Mach
     let mut out = Built::default();
     for f in found {
         let Some(id) = ids.iter().find(|(_, p)| *p == f.path).map(|(id, _)| id.clone()) else { continue };
+        // A split model is loaded only with all of its shards next to the first (local-models.md section 13B.2).
+        let parts = catalog::files(f.path.file_name().and_then(|n| n.to_str()).unwrap_or(""));
+        if parts.len() > 1 {
+            let have = parts.iter().filter(|n| f.path.parent().is_some_and(|d| found.iter().any(|g| g.path == d.join(n)))).count();
+            if have < parts.len() {
+                out.notes.push(format!("{} is not in the presets: {have} of {} parts are there", f.path.display(), parts.len()));
+                continue;
+            }
+        }
         let header = match library::header_of(&f.path) {
             Ok(h) => h,
             Err(e) => {

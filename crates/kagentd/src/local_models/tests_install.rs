@@ -1,0 +1,134 @@
+//! A llama entry on this machine (local-models.md sections 13B.2 and 13B.4): installed only with every file in the library, a split
+//! model with a missing shard has no preset, and remove unloads first, then deletes exactly the entry's files.
+
+use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::pull::Refusal;
+use super::tests::{gpu, rig};
+use super::tests_router::{router_rig, STAYS};
+use super::{library, router_presets, LocalModels, Machine};
+
+const QWEN4: &str = "unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
+const IQ2: &str = "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf";
+const IQ2_PRESET: &str = "qwen3.8-27b-ud-iq2_xs";
+const TINY: &[u8] = include_bytes!("fixtures/tiny.gguf");
+
+fn place(lm: &LocalModels, name: &str, bytes: &[u8]) -> PathBuf {
+    let p = lm.models_dir().join("unsloth").join(name);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, bytes).unwrap();
+    p
+}
+
+fn row<'a>(v: &'a Value, id: &str) -> &'a Value {
+    v["recommended"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap()
+}
+
+#[tokio::test]
+async fn installed_is_every_file_in_the_library_and_nothing_is_asked_of_ollama() {
+    let r = rig(gpu(12288, 12000), 64000).await;
+    let v = r.lm.view().await;
+    let q = row(&v, QWEN4);
+    assert_eq!((q["engine"].as_str(), q["installed"].as_bool(), q["have"].as_u64(), q["parts"].as_u64(), q["needs"].as_str()), (Some("llama"), Some(false), Some(0), Some(2), Some("2 x 12 GB")));
+    assert_eq!((q["repo"].as_str(), q["file"].as_str(), q["downloadable"].as_bool()), (Some("unsloth/Qwen4-35B-A3B-GGUF"), Some("UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"), Some(true)));
+    assert_eq!(q["files"].as_array().unwrap().len(), 2);
+    assert_eq!(q["recommendedFor"], serde_json::json!([]), "a llama entry is never recommended");
+    place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", b"one");
+    let v = r.lm.view().await;
+    assert_eq!((row(&v, QWEN4)["installed"].as_bool(), row(&v, QWEN4)["have"].as_u64()), (Some(false), Some(1)), "one shard of two is incomplete");
+    place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf", b"two");
+    let v = r.lm.view().await;
+    assert_eq!((row(&v, QWEN4)["installed"].as_bool(), row(&v, QWEN4)["have"].as_u64()), (Some(true), Some(2)));
+    // The pull route is Ollama's: a llama entry is refused in words, and Ollama is never asked.
+    let e = r.lm.pull(QWEN4).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Invalid(m) if m.contains("not through Ollama")), "{e:?}");
+}
+
+#[test]
+fn a_split_model_with_a_missing_shard_gets_no_preset_and_a_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("Big-00001-of-00002.gguf");
+    std::fs::write(&first, TINY).unwrap();
+    let found = vec![library::Found { path: first.clone(), source: library::Source::Downloaded, has_projector: false }];
+    let g = kagent_core::platform::gpu::Gpu { name: "NVIDIA GeForce RTX 3060".into(), vram_total_mb: 12288, vram_free_mb: 12000, source: "nvidia-smi".into() };
+    let machine = Machine { gpus: vec![g], ram_total_mb: 64000, ram_free_mb: 48000 };
+    let b = router_presets::build(&found, &[("big".into(), first.clone())], &machine, &[], &[]);
+    assert!(b.presets.is_empty());
+    assert_eq!(b.notes, vec![format!("{} is not in the presets: 1 of 2 parts are there", first.display())]);
+}
+
+#[tokio::test]
+async fn remove_unloads_from_the_router_first_then_deletes_the_file() {
+    let (r, fake, _log, _bins) = router_rig(STAYS, &[IQ2_PRESET], Duration::ZERO).await;
+    let p = place(&r.lm, "Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf", TINY);
+    r.lm.record_checked(&p, "ab");
+    r.lm.ensure_router().await.unwrap();
+    fake.inner.lock().unwrap().models.insert(IQ2_PRESET.into(), "loaded".into());
+    let wrong = r.lm.remove_catalog(IQ2, 7).await.unwrap_err();
+    assert!(matches!(&wrong, Refusal::Conflict(m) if m.contains("look at the page again")), "{wrong:?}");
+    // Named by a setting: refused, nothing unloaded.
+    r.settings.write().unwrap().chat_model = format!("local::{IQ2_PRESET}");
+    let used = r.lm.remove_catalog(IQ2, 0).await.unwrap_err();
+    assert!(matches!(&used, Refusal::Conflict(m) if m.contains("chatModel")), "{used:?}");
+    assert!(!fake.seen().iter().any(|(w, _)| w.contains("unload")));
+    r.settings.write().unwrap().chat_model.clear();
+    r.lm.remove_catalog(IQ2, 0).await.unwrap();
+    assert!(fake.seen().iter().any(|(w, _)| w == "POST /models/unload wait=1"), "{:?}", fake.seen());
+    assert_eq!(fake.status(IQ2_PRESET).as_deref(), Some("unloaded"));
+    assert!(!p.exists() && !p.parent().unwrap().exists(), "the file and the folder the download made are gone");
+    assert!(r.lm.models_dir().exists(), "the models folder stays");
+    assert!(r.lm.known_files().is_empty(), "the deleted file left the lookup");
+    let again = r.lm.remove_catalog(IQ2, 0).await.unwrap_err();
+    assert!(matches!(again, Refusal::Missing(_)));
+    r.lm.stop_router().await;
+}
+
+#[tokio::test]
+async fn a_failed_unload_stops_the_removal_and_not_running_is_fine() {
+    let (r, fake, _log, _bins) = router_rig(STAYS, &[IQ2_PRESET], Duration::ZERO).await;
+    let p = place(&r.lm, "Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf", TINY);
+    r.lm.ensure_router().await.unwrap();
+    fake.inner.lock().unwrap().fail_unload = true;
+    let e = r.lm.remove_catalog(IQ2, 0).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Upstream(m) if m.contains("could not be unloaded") && m.contains("nothing was deleted")), "{e:?}");
+    assert!(p.exists(), "nothing was deleted");
+    fake.inner.lock().unwrap().fail_unload = false;
+    // Not loaded: the router answers "model is not running", which is fine.
+    r.lm.remove_catalog(IQ2, 0).await.unwrap();
+    assert!(!p.exists());
+    r.lm.stop_router().await;
+}
+
+#[tokio::test]
+async fn remove_deletes_only_the_entrys_files_and_a_shared_shard_keeps_the_other_model() {
+    let r = rig(gpu(12288, 12000), 64000).await;
+    let one = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", b"first shard");
+    let two = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf", b"shared shard");
+    // Another quantisation's second shard is a hard link to the same data; a part file and another file sit in the folder too.
+    let other = one.parent().unwrap().join("Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf");
+    std::fs::hard_link(&two, &other).unwrap();
+    let part = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf.part", b"coming");
+    let note = place(&r.lm, "Qwen4-35B-A3B-GGUF/notes.gguf", b"mine");
+    let ino = std::fs::metadata(&other).unwrap().ino();
+    r.lm.record_checked(&two, "aa");
+    r.lm.record_checked(&other, "aa");
+    // A file of the same name added from disk is not the entry's.
+    let away = tempfile::tempdir().unwrap();
+    let added = away.path().join("Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf");
+    std::fs::write(&added, b"elsewhere").unwrap();
+    r.lm.add_from_disk(&added.to_string_lossy()).unwrap();
+    r.lm.remove_catalog(QWEN4, 0).await.unwrap();
+    assert!(!one.exists() && !two.exists());
+    assert_eq!(std::fs::read(&other).unwrap(), b"shared shard", "the other model keeps its shard");
+    assert_eq!(std::fs::metadata(&other).unwrap().ino(), ino);
+    assert!(part.exists() && note.exists() && added.exists(), "never by a pattern, never a file added from disk");
+    let known = r.lm.known_files();
+    assert_eq!(known.iter().map(|k| k.path.clone()).collect::<Vec<_>>(), vec![other.clone()], "only the deleted names left the lookup");
+    // An Ollama id and an unknown id are refused.
+    assert!(matches!(r.lm.remove_catalog("gemma3:4b", 0).await.unwrap_err(), Refusal::Invalid(_)));
+    assert!(matches!(r.lm.remove_catalog("../x/y.gguf", 0).await.unwrap_err(), Refusal::Invalid(_)));
+}
