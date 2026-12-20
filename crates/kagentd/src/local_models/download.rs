@@ -225,7 +225,7 @@ impl LocalModels {
     }
 
     /// The free space of the models folder's disk in MB; `None` when it cannot be told.
-    async fn models_free_mb(&self) -> Option<u64> {
+    pub(super) async fn models_free_mb(&self) -> Option<u64> {
         match &self.disk {
             Disk::Fixed(v) => *v,
             Disk::Probe => library::free_mb_at(&self.models_dir()).await,

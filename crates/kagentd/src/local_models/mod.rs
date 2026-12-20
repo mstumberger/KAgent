@@ -6,6 +6,7 @@
 pub mod catalog;
 pub mod download;
 pub(crate) mod download_run;
+pub(crate) mod download_split;
 pub mod download_url;
 pub mod download_http;
 pub mod fit;
@@ -38,11 +39,14 @@ pub mod pull;
 pub mod register;
 pub mod runtime_http;
 pub mod settings;
+pub mod shards;
 pub mod tool;
 pub mod vision;
 
 #[cfg(test)]
 mod tests_download;
+#[cfg(test)]
+mod tests_split;
 #[cfg(test)]
 mod tests_keeper;
 #[cfg(test)]

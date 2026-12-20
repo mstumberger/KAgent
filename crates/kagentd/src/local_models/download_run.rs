@@ -86,6 +86,10 @@ impl LocalModels {
                     self.pump();
                     return;
                 };
+                // A model file of the Hub that passed its check: the lookup of checked files knows it (local-models.md section 13B.3).
+                if row.url.is_none() && !row.capped {
+                    self.record_checked(std::path::Path::new(&row.dest), &row.sha256);
+                }
                 self.drop_download(id);
                 let text = format!("{} is downloaded and its checksum matches", row.file);
                 let _ = self.events.send(AgentEvent::keyed_notice("info", text, format!("model-download:{id}")));

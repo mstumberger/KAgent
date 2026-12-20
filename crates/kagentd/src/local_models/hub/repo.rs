@@ -35,6 +35,18 @@ pub struct HubFile {
     pub quantisation: Option<String>,
     /// `Some(n)`: a set of n parts `-00001-of-0000n`; the size is the sum.
     pub parts: Option<u32>,
+    /// The parts of a set, in order, each with its own size and hash (local-models.md section 13B.3); empty for one file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shards: Vec<Shard>,
+}
+
+/// One part of a split set as the Hub lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shard {
+    pub file: String,
+    pub size_bytes: u64,
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -157,13 +169,14 @@ pub fn parse_repo(v: &Value) -> Result<Repo, String> {
         }
         let lower = name.to_ascii_lowercase();
         let kind = if lower.contains("mmproj") { Kind::Projector } else if lower.contains("imatrix") { Kind::Imatrix } else { Kind::Model };
-        singles.push(HubFile { quantisation: quantisation_of(&name), file: name, size_bytes: size, sha256: sha, kind, parts: None });
+        singles.push(HubFile { quantisation: quantisation_of(&name), file: name, size_bytes: size, sha256: sha, kind, parts: None, shards: Vec::new() });
     }
     for (key, mut parts, total) in sets {
         parts.sort_by_key(|p| p.0);
         let first = parts[0].1.clone();
         let size = parts.iter().map(|p| p.2).sum();
-        singles.push(HubFile { quantisation: quantisation_of(&key), file: first, size_bytes: size, sha256: None, kind: Kind::Model, parts: Some(total.max(parts.len() as u32)) });
+        let shards = parts.iter().map(|(_, file, size_bytes, sha256)| Shard { file: file.clone(), size_bytes: *size_bytes, sha256: sha256.clone() }).collect();
+        singles.push(HubFile { quantisation: quantisation_of(&key), file: first, size_bytes: size, sha256: None, kind: Kind::Model, parts: Some(total.max(parts.len() as u32)), shards });
     }
     singles.sort_by(|a, b| a.size_bytes.cmp(&b.size_bytes).then_with(|| a.file.cmp(&b.file)));
     Ok(Repo {
@@ -230,6 +243,7 @@ mod tests {
         let r = parse_repo(&v).unwrap();
         let set = r.files.iter().find(|f| f.parts.is_some()).unwrap();
         assert_eq!((set.file.as_str(), set.size_bytes, set.parts, set.quantisation.as_deref(), set.sha256.clone()), ("M-Q4_K_M-00001-of-00002.gguf", 400, Some(2), Some("Q4_K_M"), None));
+        assert_eq!(set.shards.iter().map(|s| (s.file.as_str(), s.size_bytes, s.sha256.as_deref())).collect::<Vec<_>>(), vec![("M-Q4_K_M-00001-of-00002.gguf", 300, Some("bb")), ("M-Q4_K_M-00002-of-00002.gguf", 100, Some("aa"))], "each shard keeps its own size and hash, in order");
         assert_eq!(r.file("M-Q2_K.gguf").unwrap().sha256.as_deref(), Some("cc"), "lower-cased");
         assert_eq!(r.file("M.imatrix.gguf").unwrap().kind, Kind::Imatrix);
         assert_eq!(r.files.len(), 3);
