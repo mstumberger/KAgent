@@ -213,7 +213,7 @@ def local_models(method, path, body):
         CALLS.append(f"POST {path} {json.dumps(body)}")
         row = {"id": "dl-" + str(len(dls) + 1), "repo": body["repo"], "file": body["file"], "dest": f"/home/me/models/{body['repo']}/{body['file']}", "sizeBytes": 5_000_000_000, "sha256": "ab" * 32, "doneBytes": 0, "state": "downloading"}
         dls.append(row)
-        return 202, row
+        return 202, {"rows": [row], "linked": []}
     md = re.fullmatch(r"/api/local-models/downloads/([^/]+)(/pause|/resume)?", path)
     if md:
         CALLS.append(f"{method} {path}")
@@ -245,6 +245,14 @@ def local_models(method, path, body):
     if mc and method == "DELETE":
         CALLS.append(f"DELETE {path}")
         LOCAL["pulls"] = [p for p in LOCAL["pulls"] if p["id"] != urllib.parse.unquote(mc.group(1))]
+        return 204, b""
+    if path == "/api/local-models/catalog" and method == "DELETE":
+        # A llama entry (local-models.md section 13B.4): unloaded, then its files deleted.
+        CALLS.append(f"DELETE {path} {json.dumps(body)}")
+        m = next((x for x in LOCAL["recommended"] if x["id"] == body.get("id")), None)
+        if not m or m.get("engine") != "llama":
+            return 400, {"error": {"code": "invalid_input", "message": "not a llama.cpp model of the list"}}
+        m.update(installed=False, have=0, paths=[], installedMb=0, preset=None)
         return 204, b""
     mr = re.fullmatch(r"/api/local-models/(.+)", path)
     if mr and method == "DELETE":

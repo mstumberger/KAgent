@@ -99,7 +99,8 @@ export interface Download {
 
 export const downloadsApi = {
   list: () => api.get<{ downloads: Download[] }>("/api/local-models/downloads").then((r) => r.downloads),
-  start: (repo: string, file: string) => api.post<Download>("/api/local-models/downloads", { repo, file }),
+  /** One row per file to fetch (every shard of a split model) and the shards already on disk that were linked (local-models.md 13B.3). */
+  start: (repo: string, file: string) => api.post<{ rows: Download[]; linked: string[] }>("/api/local-models/downloads", { repo, file }),
   pause: (id: string) => api.post<void>(`/api/local-models/downloads/${encodeURIComponent(id)}/pause`),
   resume: (id: string) => api.post<void>(`/api/local-models/downloads/${encodeURIComponent(id)}/resume`),
   cancel: (id: string) => api.del<void>(`/api/local-models/downloads/${encodeURIComponent(id)}`),
