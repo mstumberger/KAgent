@@ -148,8 +148,9 @@ fn danger_count(d: &Arc<AtomicUsize>) -> Arc<AtomicUsize> {
     d.clone()
 }
 
+/// The origin of an extension id: `chrome-extension://` for a Chrome id, `moz-extension://` for a Firefox UUID.
 pub fn origin(id: &str) -> String {
-    format!("chrome-extension://{id}")
+    super::auth::origin_for(id)
 }
 
 impl Rig {

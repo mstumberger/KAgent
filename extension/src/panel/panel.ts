@@ -3,6 +3,7 @@
 
 import { bytes, el, kb } from "../shared/dom.ts";
 import { MAX_BLOCKS, MAX_TEXT_BYTES, type Action, type Block, type CaptureBody, type Draft, type Projects, type SendResult, type ToWorker } from "../shared/types.ts";
+import { ext } from "../shared/ext.ts";
 
 type ProjectsReply = { ok: true; body: Projects } | { ok: false; code: string; message: string };
 
@@ -15,7 +16,7 @@ const ACTIONS: [Action, string][] = [
 ];
 
 async function ask<T>(m: ToWorker): Promise<T> {
-  return (await chrome.runtime.sendMessage(m)) as T;
+  return (await ext.runtime.sendMessage(m)) as T;
 }
 
 async function main(): Promise<void> {
@@ -24,13 +25,13 @@ async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const draftId = params.get("draft") ?? "";
   const tabId = Number(params.get("tab") ?? "NaN");
-  const kept = (await chrome.storage.session.get(`draft:${draftId}`))[`draft:${draftId}`] as { draft: Draft; tabId: number } | undefined;
+  const kept = (await ext.storage.session.get(`draft:${draftId}`))[`draft:${draftId}`] as { draft: Draft; tabId: number } | undefined;
   if (!kept) {
     app.append(el("h1", { text: "Send to KAgent" }), el("p", { text: "This capture is gone. Use the extension again on the page." }));
     return;
   }
   const draft = kept.draft;
-  const defaults = ((await chrome.storage.local.get("defaults"))["defaults"] ?? {}) as { action?: Action; project?: string; lastProject?: string };
+  const defaults = ((await ext.storage.local.get("defaults"))["defaults"] ?? {}) as { action?: Action; project?: string; lastProject?: string };
   const pr = await ask<ProjectsReply>({ type: "projects" });
   const info: Projects | null = pr.ok ? pr.body : null;
 
@@ -97,10 +98,10 @@ async function main(): Promise<void> {
   }
 
   const pick = el("button", { text: "Pick a part of the page", onclick: () => {
-    void chrome.storage.session.set({ [`draft:${draftId}`]: { draft: { ...draft, markdown: text.value, blocks }, tabId: kept.tabId } });
+    void ext.storage.session.set({ [`draft:${draftId}`]: { draft: { ...draft, markdown: text.value, blocks }, tabId: kept.tabId } });
     void ask({ type: "startPicker", tabId: kept.tabId, draftId }).then(() => window.close());
   } });
-  const options = el("button", { text: "Options", onclick: () => void chrome.runtime.openOptionsPage() });
+  const options = el("button", { text: "Options", onclick: () => void ext.runtime.openOptionsPage() });
 
   send.addEventListener("click", () => {
     const body: CaptureBody = { kind: blocks.length && !text.value.trim() ? "blocks" : draft.kind, title: title.value.trim() || draft.title, url: draft.url, action: action.value as Action };
@@ -125,7 +126,7 @@ async function main(): Promise<void> {
         status.className = "status ok";
         status.append(r.message);
         if (r.url) status.append(" ", el("a", { href: r.url, target: "_blank", rel: "noopener noreferrer", text: "Open in KAgent" }));
-        void chrome.storage.local.set({ defaults: { ...defaults, lastProject: project.value } });
+        void ext.storage.local.set({ defaults: { ...defaults, lastProject: project.value } });
       } else {
         status.className = r.status === "queued" ? "status warn" : "status err";
         status.append(r.message);

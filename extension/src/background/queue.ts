@@ -3,6 +3,7 @@
 
 import { QUEUE_LIMIT, type Answer, type CaptureBody, type SendResult } from "../shared/types.ts";
 import { sendCapture } from "./daemon.ts";
+import { ext } from "../shared/ext.ts";
 
 interface Queued {
   body: CaptureBody;
@@ -14,14 +15,14 @@ const RETRY_MS = 60_000;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 async function read(): Promise<Queued[]> {
-  const got = await chrome.storage.local.get("queue");
+  const got = await ext.storage.local.get("queue");
   return Array.isArray(got["queue"]) ? (got["queue"] as Queued[]) : [];
 }
 
 async function write(items: Queued[]): Promise<void> {
-  await chrome.storage.local.set({ queue: items });
-  await chrome.action.setBadgeText({ text: items.length ? String(items.length) : "" });
-  await chrome.action.setBadgeBackgroundColor({ color: "#b45309" });
+  await ext.storage.local.set({ queue: items });
+  await ext.action.setBadgeText({ text: items.length ? String(items.length) : "" });
+  await ext.action.setBadgeBackgroundColor({ color: "#b45309" });
 }
 
 export async function count(): Promise<number> {
@@ -82,6 +83,6 @@ export async function clearQueue(): Promise<void> {
 
 export async function restoreBadge(): Promise<void> {
   const items = await read();
-  await chrome.action.setBadgeText({ text: items.length ? String(items.length) : "" });
+  await ext.action.setBadgeText({ text: items.length ? String(items.length) : "" });
   if (items.length) schedule();
 }

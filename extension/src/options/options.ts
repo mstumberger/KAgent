@@ -2,9 +2,10 @@
 
 import { el } from "../shared/dom.ts";
 import { DEFAULTS, type Action, type Defaults, type Status, type ToWorker } from "../shared/types.ts";
+import { ext } from "../shared/ext.ts";
 
 async function ask<T>(m: ToWorker): Promise<T> {
-  return (await chrome.runtime.sendMessage(m)) as T;
+  return (await ext.runtime.sendMessage(m)) as T;
 }
 
 async function main(): Promise<void> {
@@ -12,7 +13,7 @@ async function main(): Promise<void> {
   if (!app) return;
   const draw = async (): Promise<void> => {
     const st = await ask<Status>({ type: "status" });
-    const d = { ...DEFAULTS, ...(((await chrome.storage.local.get("defaults"))["defaults"] as Partial<Defaults> | undefined) ?? {}) };
+    const d = { ...DEFAULTS, ...(((await ext.storage.local.get("defaults"))["defaults"] as Partial<Defaults> | undefined) ?? {}) };
     app.textContent = "";
 
     const code = el("input", { type: "text", inputmode: "numeric", maxlength: "6", placeholder: "6-digit code", "aria-label": "Pairing code", autocomplete: "off" });
@@ -48,7 +49,7 @@ async function main(): Promise<void> {
       el("h2", { text: "Defaults" }),
       el("label", {}, "Action in the panel", action),
       el("label", {}, "Project for Quick ticket (a project's name; empty is the Inbox)", project),
-      el("div", { class: "row" }, el("button", { text: "Save", onclick: () => void chrome.storage.local.set({ defaults: { ...d, action: action.value, project: project.value.trim() } }).then(() => { saved.textContent = "Saved."; }) }), saved),
+      el("div", { class: "row" }, el("button", { text: "Save", onclick: () => void ext.storage.local.set({ defaults: { ...d, action: action.value, project: project.value.trim() } }).then(() => { saved.textContent = "Saved."; }) }), saved),
     );
 
     const shortcut = el(

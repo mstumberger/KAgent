@@ -1050,7 +1050,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    Markdown, title, URL, text-fragment link, key, origin and a clientId and draws the toast; a page's script finds no key, no extension API and nothing inside the shadow root; the panel (fields, size, projects, the cloud provider line and its check, the posted capture);
    the picker (hover, click, arrow keys, Enter, Escape, a synthetic click ignored, the page's click handler never runs); the queue (one kept, the count on the icon, sent when the stand-in is back, 50 kept and the 51st refused).
 8. **[auto]** `scripts/test-extension-web.py`, dark and light: the pairing card (empty list, the code and its countdown, the code leaves after a pairing, the list, Revoke asks first and revokes, the switch disables Show a code), 700x500.
-9. The owner (not verified by the stage agent: the extension was never loaded in his real browser): load `extension/dist` unpacked in Brave (`extension/README.md`), pair it, select text on a page and use Send to KAgent and Quick ticket; pick a table with the picker; Ask now with a cloud Brain and read the
+9. The owner (not verified by the stage agent: the extension was never loaded in his real browser): load `extension/dist/chrome` unpacked in Brave (Firefox: `extension/dist/firefox` as a temporary add-on) (`extension/README.md`), pair it, select text on a page and use Send to KAgent and Quick ticket; pick a table with the picker; Ask now with a cloud Brain and read the
    provider line; stop the daemon, capture, start it and see the queue empty; revoke the key and see the extension refused.
 
 

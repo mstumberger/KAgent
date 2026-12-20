@@ -5,6 +5,7 @@ import { DAEMON, pair, projects } from "./daemon.ts";
 import { clearKey, getDefaults, getKey, setKey } from "./keys.ts";
 import { IDS, make } from "./menus.ts";
 import { clearQueue, count, flush, restoreBadge, send } from "./queue.ts";
+import { ext, selfId } from "../shared/ext.ts";
 
 const PANEL = "panel.html";
 
@@ -13,15 +14,15 @@ function isWeb(url: string | undefined): boolean {
 }
 
 async function flash(text: string): Promise<void> {
-  await chrome.action.setBadgeText({ text });
+  await ext.action.setBadgeText({ text });
   setTimeout(() => void restoreBadge(), 3000);
 }
 
 /** Put the content script into the tab the owner is using it in (`activeTab`), and ask it for what is on the page. */
 async function collect(tabId: number, ctx: { selectionText?: string; linkUrl?: string; srcUrl?: string; wantImage?: boolean }): Promise<Draft | null> {
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"], world: "ISOLATED" });
-    const draft = await chrome.tabs.sendMessage(tabId, { type: "collect", ctx: { selectionText: ctx.selectionText ?? "", linkUrl: ctx.linkUrl ?? "", srcUrl: ctx.srcUrl ?? "", wantImage: ctx.wantImage ?? false } } satisfies ToContent);
+    await ext.scripting.executeScript({ target: { tabId }, files: ["content.js"], world: "ISOLATED" });
+    const draft = await ext.tabs.sendMessage(tabId, { type: "collect", ctx: { selectionText: ctx.selectionText ?? "", linkUrl: ctx.linkUrl ?? "", srcUrl: ctx.srcUrl ?? "", wantImage: ctx.wantImage ?? false } } satisfies ToContent);
     return draft as Draft;
   } catch {
     return null;
@@ -30,18 +31,18 @@ async function collect(tabId: number, ctx: { selectionText?: string; linkUrl?: s
 
 async function keepDraft(draft: Draft, tabId: number): Promise<string> {
   const id = crypto.randomUUID();
-  await chrome.storage.session.set({ [`draft:${id}`]: { draft, tabId } });
+  await ext.storage.session.set({ [`draft:${id}`]: { draft, tabId } });
   return id;
 }
 
 async function openPanel(draftId: string, tabId: number): Promise<void> {
-  await chrome.windows.create({ url: chrome.runtime.getURL(`${PANEL}?draft=${draftId}&tab=${tabId}`), type: "popup", width: 460, height: 720 });
+  await ext.windows.create({ url: ext.runtime.getURL(`${PANEL}?draft=${draftId}&tab=${tabId}`), type: "popup", width: 460, height: 720 });
 }
 
 async function toast(tabId: number | null, text: string, url: string): Promise<void> {
   if (tabId === null) return;
   try {
-    await chrome.tabs.sendMessage(tabId, { type: "toast", text, url } satisfies ToContent);
+    await ext.tabs.sendMessage(tabId, { type: "toast", text, url } satisfies ToContent);
   } catch {
     await flash("OK");
   }
@@ -82,8 +83,8 @@ async function panelFor(tab: chrome.tabs.Tab | undefined, ctx: Parameters<typeof
 }
 
 async function startPicker(tabId: number, draftId: string): Promise<void> {
-  await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"], world: "ISOLATED" });
-  await chrome.tabs.sendMessage(tabId, { type: "pick", draftId } satisfies ToContent);
+  await ext.scripting.executeScript({ target: { tabId }, files: ["content.js"], world: "ISOLATED" });
+  await ext.tabs.sendMessage(tabId, { type: "pick", draftId } satisfies ToContent);
 }
 
 /** What a click on a menu entry does. The listener below and the `menu` message (our own pages only: the headless test) both come here. */
@@ -103,26 +104,26 @@ async function runMenu(id: string, ctx: { selectionText: string; linkUrl: string
   }
 }
 
-chrome.contextMenus.onClicked.addListener((info, tab) => {
+ext.contextMenus.onClicked.addListener((info, tab) => {
   void runMenu(String(info.menuItemId), { selectionText: info.selectionText ?? "", linkUrl: info.linkUrl ?? "", srcUrl: info.srcUrl ?? "" }, tab);
 });
 
-chrome.action.onClicked.addListener((tab) => {
+ext.action.onClicked.addListener((tab) => {
   void flush();
   void panelFor(tab, {}, "page");
 });
 
-chrome.runtime.onInstalled.addListener(() => {
+ext.runtime.onInstalled.addListener(() => {
   make();
   void restoreBadge();
 });
-chrome.runtime.onStartup.addListener(() => {
+ext.runtime.onStartup.addListener(() => {
   void restoreBadge();
   void flush();
 });
 
 async function status(): Promise<Status> {
-  return { paired: (await getKey()) !== null, extensionId: chrome.runtime.id, daemon: DAEMON, queued: await count() };
+  return { paired: (await getKey()) !== null, extensionId: selfId(), daemon: DAEMON, queued: await count() };
 }
 
 async function handle(m: ToWorker): Promise<unknown> {
@@ -130,7 +131,7 @@ async function handle(m: ToWorker): Promise<unknown> {
     case "send": {
       const r: SendResult = await send(m.body);
       const d = await getDefaults();
-      if (r.status === "sent" && m.body.project !== undefined) await chrome.storage.local.set({ defaults: { ...DEFAULTS, ...d, lastProject: m.body.project } });
+      if (r.status === "sent" && m.body.project !== undefined) await ext.storage.local.set({ defaults: { ...DEFAULTS, ...d, lastProject: m.body.project } });
       await toast(m.tabId, r.status === "sent" ? r.message : r.status === "queued" ? `Kept: ${r.message}` : `Not sent: ${r.message}`, r.status === "sent" ? r.url : "");
       return r;
     }
@@ -153,13 +154,13 @@ async function handle(m: ToWorker): Promise<unknown> {
       await startPicker(m.tabId, m.draftId);
       return { ok: true };
     case "picked": {
-      const got = await chrome.storage.session.get(`draft:${m.draftId}`);
+      const got = await ext.storage.session.get(`draft:${m.draftId}`);
       const kept = got[`draft:${m.draftId}`] as { draft: Draft; tabId: number } | undefined;
       if (!kept) return { ok: false };
       const blocks: Block[] = m.blocks;
       kept.draft.blocks = blocks;
       kept.draft.kind = kept.draft.selection || kept.draft.markdown ? kept.draft.kind : "blocks";
-      await chrome.storage.session.set({ [`draft:${m.draftId}`]: kept });
+      await ext.storage.session.set({ [`draft:${m.draftId}`]: kept });
       await openPanel(m.draftId, kept.tabId);
       return { ok: true };
     }
@@ -174,11 +175,11 @@ async function handle(m: ToWorker): Promise<unknown> {
 }
 
 /** Messages from our own pages (the panel, the options) and from the content script of a tab; nothing else can reach the worker. */
-chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (sender.id !== chrome.runtime.id) return;
+ext.runtime.onMessage.addListener((message, sender, respond) => {
+  if (sender.id !== ext.runtime.id) return;
   const m = message as ToWorker;
   // A page of ours (panel, options) has an address under the extension's own; the content script has the web page's.
-  const fromPage = !!sender.url?.startsWith(chrome.runtime.getURL(""));
+  const fromPage = !!sender.url?.startsWith(ext.runtime.getURL(""));
   const fromContent = !fromPage && sender.tab !== undefined;
   const contentTypes = new Set(["picked", "pickCancelled"]);
   if (!(contentTypes.has(m.type) ? fromContent : fromPage)) return;

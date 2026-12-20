@@ -2,6 +2,7 @@
 
 import type { Answer, CaptureBody, Projects } from "../shared/types.ts";
 import { getKey } from "./keys.ts";
+import { selfId } from "../shared/ext.ts";
 
 /** The daemon's address: fixed at build time; a test build may add one spare port. */
 export const DAEMON = __DAEMON__;
@@ -17,7 +18,7 @@ async function call<T>(path: string, init: { method: string; body?: unknown; key
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
     // Chrome sends no `Origin` with an extension's own GET: the id header stands in for it there (docs/specs/extension.md section 4.1).
-    const headers: Record<string, string> = { "content-type": "application/json", "x-kagent-extension": chrome.runtime.id };
+    const headers: Record<string, string> = { "content-type": "application/json", "x-kagent-extension": selfId() };
     if (init.key) headers["authorization"] = `Bearer ${init.key}`;
     const res = await fetch(`${DAEMON}${path}`, {
       method: init.method,
@@ -46,7 +47,7 @@ async function call<T>(path: string, init: { method: string; body?: unknown; key
 }
 
 export async function pair(code: string, name: string): Promise<Reply<{ key: string }>> {
-  return call("/api/capture/pair", { method: "POST", body: { code: code.trim(), extensionId: chrome.runtime.id, name } });
+  return call("/api/capture/pair", { method: "POST", body: { code: code.trim(), extensionId: selfId(), name } });
 }
 
 async function withKey<T>(path: string, method: string, body?: unknown): Promise<Reply<T>> {
