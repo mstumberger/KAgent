@@ -162,6 +162,15 @@ mechanism: the user manager does not enforce it, and the probe shows that. If no
 and the page says: "No way to cut the network was found. Install `bubblewrap` (`bwrap`) or allow unprivileged user namespaces; KAgent
 will not run model-written code without it." Every sample then gets no verdict and the run pauses with kind `sandbox`.
 
+**The command is passed through unchanged; KAgent turns systemd's expansion off.** Since systemd 254 `systemd-run` can expand
+`${VAR}`, a `$VAR` that stands alone and `$$` in the arguments it runs (with `--scope` it does that itself, from its own environment);
+with `--scope` that is off by default in 254 to 257 and on from 258 (systemd's NEWS). A command with a `$` would then run as something
+else than what was asked or approved. One place builds every `systemd-run` line (`sandbox::sysrun`), and asks the binary that will run
+(`--version`, else `--help`; at most 2 seconds each, once per path): 254 and later get `--expand-environment=no` before `--`; an older
+one does not expand with `--scope` and gets the line as it is, nothing added and no `$` changed. One that does not answer, or answers
+too late, gets the flag: an old one then refuses the unknown option and the run fails where it can be seen, never altered. The scope's
+probe runs through the same place.
+
 ### Rust (`rust_check.rs`)
 
 A sample is written as a crate `sample` (edition 2021, no dependencies, `src/lib.rs`, or `src/main.rs` when the solution has a

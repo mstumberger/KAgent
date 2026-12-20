@@ -181,7 +181,9 @@ JSON is kept as plain text for the log (the stderr tail and the plain output of 
   made with `coders.loginShell`, which is the owner's terminal environment and so the owner's own.
   The token guard (`token-guard.md`) applies: a test greps the child's environment.
 - **A systemd scope of its own** per run (`systemd-run --user --scope`, when the daemon runs under
-  systemd), as the app window's browser has one; the process leads its own process group.
+  systemd), as the app window's browser has one; the process leads its own process group. The command is passed through
+  unchanged; KAgent turns systemd's expansion off from systemd 254, and below it there is none with `--scope` (training.md,
+  the rule under Mechanisms).
 - **Ended with its process group** on Stop, on the kill switch, on the delete of the parent, at the
   time limit and at daemon exit (TERM, KILL after 2 s).
 - **Flags that skip the tool's own permission checks** (`--dangerously-skip-permissions`, `--mode
