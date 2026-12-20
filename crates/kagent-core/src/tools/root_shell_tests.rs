@@ -63,11 +63,11 @@ async fn off_is_refused_before_any_card_and_on_runs_the_one_string() {
     assert!(text.contains("uid=0(root)"));
     assert_eq!(h.requests().last().unwrap(), &json!({"op": "shell_root", "command": cmd}), "one string, nothing added");
     assert!(services.journal.list(5).iter().any(|c| c.privileged && c.tool == "shell" && c.op["command"] == cmd), "journaled as a root change");
-    // From voice in full: a sayable command may be confirmed by voice; an unsayable one is a card.
+    // From voice in full: any command may be confirmed by voice, an unsayable one by KAgent's summary (2026-12-16).
     let (card, ..) = run_from(&agent, &events, &chat, call("id -u"), Origin::Voice, Some((ApprovalDecision::Deny { reason: None }, ApprovalVia::Click))).await;
     assert!(card.unwrap().voice_ok);
     let (card, ..) = run_from(&agent, &events, &chat, call(cmd), Origin::Voice, Some((ApprovalDecision::Deny { reason: None }, ApprovalVia::Click))).await;
-    assert!(!card.unwrap().voice_ok, "quotes and $: not said out loud");
+    assert!(card.unwrap().voice_ok, "quotes and $: said as KAgent's summary, the card shows the command");
     // Never from Telegram or an outside agent, on or not.
     for origin in [Origin::Telegram, Origin::Agent] {
         let (card, status, _) = run_from(&agent, &events, &chat, call("id -u"), origin, click.clone()).await;
@@ -88,10 +88,11 @@ async fn off_is_refused_before_any_card_and_on_runs_the_one_string() {
     assert!(card.is_none() && text.contains("older than this KAgent") && text.contains("reinstalls"), "{text}");
 }
 
-/// Security review F1: in a live session the model speaks the question, so a root shell command it wrote is never
-/// confirmed by voice: its card takes only a click, in `full` too. Pipeline voice (a turn with `Via::Voice`) keeps it.
+/// Security review F1 and the owner's decision of 2026-12-16: in a live session the model speaks the question; in `full` the
+/// owner accepted that risk: the question is KAgent's sentence from the parsed command, its card shows the command, and his
+/// spoken yes answers it, but only while the mode is `full`. Pipeline voice (a turn with `Via::Voice`) the same.
 #[tokio::test]
-async fn a_live_root_shell_card_is_click_only() {
+async fn a_live_root_shell_card_takes_a_spoken_yes_in_full_only() {
     let h = FakeHelper::new();
     h.answer("info.json", &json!({"ok": true, "op": "info", "info": {"api": 2, "version": "0.0.3", "ops": ["shell_root"], "rootShell": true}}));
     let journal = tempfile::tempdir().unwrap();
@@ -108,8 +109,9 @@ async fn a_live_root_shell_card_is_click_only() {
             break r;
         }
     };
-    assert!(card.root_action && !card.voice_ok, "the live model's root command: click only");
-    assert!(!agent.broker().resolve(&card.request_id, ApprovalDecision::AllowOnce, ApprovalVia::Voice), "a spoken confirm does not answer it");
+    assert!(card.root_action && card.voice_ok, "the live model's root command in full: a spoken yes");
+    assert!(!agent.broker().resolve(&card.request_id, ApprovalDecision::AllowOnce, ApprovalVia::Voice), "not without the mode of the moment");
+    assert!(!agent.broker().resolve_spoken(&card.request_id, ApprovalDecision::AllowOnce, false), "the mode left full: a click");
     assert!(agent.broker().resolve(&card.request_id, ApprovalDecision::Deny { reason: None }, ApprovalVia::Click));
     assert_eq!(running.await.unwrap().1, ToolCallStatus::Denied);
     // The same command in a Brain turn of voice: KAgent's own voice reads the card, so it may be confirmed by voice.

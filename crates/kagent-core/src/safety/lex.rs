@@ -13,6 +13,8 @@ pub struct Word {
     pub expand: bool,
     /// Some part of it was quoted or escaped.
     pub quoted: bool,
+    /// The command texts of its `$(...)` and backticks, as written.
+    pub subs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,8 +32,9 @@ pub enum Redir {
 #[derive(Debug, Clone)]
 pub enum Tok {
     Word(Word),
-    /// `;`, newline, `&`, `&&`, `||`, `|`, `(`, `)`: a new command starts after it.
-    Op,
+    /// `;`, newline, `&`, `&&`, `||`, `|`, `(`, `)`: a new command starts after it. `pipe`: it is `|` or `|&` (the next command
+    /// reads what this one writes).
+    Op { pipe: bool },
     Redir(Redir),
 }
 
@@ -77,7 +80,8 @@ impl Lexer<'_> {
 
     fn op(&mut self, len: usize) {
         self.flush();
-        self.toks.push(Tok::Op);
+        let pipe = self.at(0) == Some('|') && self.at(1) != Some('|');
+        self.toks.push(Tok::Op { pipe });
         self.i += len;
     }
 
@@ -186,10 +190,12 @@ impl Lexer<'_> {
         match self.at(1) {
             Some('(') => {
                 let start = self.i + 2;
+                let mut sub = None;
                 match close_paren(&self.c, start) {
                     Some(end) => {
                         let inner: String = self.c[start..end].iter().collect();
                         self.nested(&inner);
+                        sub = Some(inner);
                         self.i = end + 1;
                     }
                     None => {
@@ -200,6 +206,7 @@ impl Lexer<'_> {
                 let w = self.word();
                 w.text.push_str("$(...)");
                 w.expand = true;
+                w.subs.extend(sub);
             }
             Some('{') => {
                 let end = self.c[self.i..].iter().position(|&c| c == '}').map(|n| self.i + n);
@@ -242,17 +249,20 @@ impl Lexer<'_> {
         while j < self.c.len() && self.c[j] != '`' {
             j += if self.c[j] == '\\' { 2 } else { 1 };
         }
+        let mut sub = None;
         if j >= self.c.len() {
             self.out.odd = true;
             self.i = self.c.len();
         } else {
             let inner: String = self.c[start..j].iter().collect();
             self.nested(&inner);
+            sub = Some(inner);
             self.i = j + 1;
         }
         let w = self.word();
         w.text.push_str("`...`");
         w.expand = true;
+        w.subs.extend(sub);
     }
 
     /// `<(...)` is read; `>(...)` writes to a command: odd (fail closed).

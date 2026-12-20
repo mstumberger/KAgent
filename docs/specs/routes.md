@@ -491,6 +491,10 @@ cover: allow it once?`. A denial, or a place where no card can be raised (a rese
 
     not executed: project acme allows only local providers; web_search would send the search query to the search engine, which the rule does not cover (the owner can allow it once on its card)
 
+Amendment 2026-12-16, night (the owner's decision, `voice.md` section 12): in `full`, from the owner's own voice session, such a card
+is said out loud when it appears and his plain spoken yes allows it once; the broker takes that yes only when the daemon passes the mode
+`full` at that moment. Everywhere else (other modes, Telegram, a stored rule) the click stays the only allow.
+
 A card of a ruled conversation never goes to Telegram (12.12.5).
 
 **Which conversation's rule.** The conversation's own folder, else the nearest parent's (at most 8 parents up). A record on the way that

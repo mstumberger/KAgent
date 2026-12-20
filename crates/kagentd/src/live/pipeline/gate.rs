@@ -116,7 +116,7 @@ mod tests {
     use super::*;
 
     fn card(summary: &str, strong: bool) -> Card {
-        Card { strong, summary: summary.into() }
+        Card { strong, summary: summary.into(), full: false, about: String::new() }
     }
 
     fn run(text: &str) -> Decision {

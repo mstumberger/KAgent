@@ -118,7 +118,7 @@ async fn in_full_mode_a_plain_sure_by_voice_allows_a_resume_and_silence_does_not
     for words in ["sure", "ok", "do it", "lahko"] {
         assert_eq!(classify_for(words, strong(&card), action_of(&card)), Some(Answer::Yes), "live voice: {words}");
     }
-    assert_eq!(voice_of(Engine::Pipeline, &card), Voice::Plain);
+    assert_eq!(voice_of(Engine::Pipeline, &card, false), Voice::Plain);
     assert_eq!(answer(Voice::Plain, "sure"), Some(Answer::Yes));
     assert_eq!(classify_for("", strong(&card), action_of(&card)), None, "no answer: it does not run");
     assert_eq!(answer(Voice::Plain, "what is the weather"), None);

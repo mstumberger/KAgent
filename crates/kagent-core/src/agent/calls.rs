@@ -453,7 +453,7 @@ impl Agent {
         if caller.as_ref().is_some_and(|c| c.no_card) {
             return Err(format!("a research run raises no card ({reason})"));
         }
-        let root_card = self.root_card(assessment, origin);
+        let root_card = self.root_card(assessment, origin, rule_ask.is_some());
         let request = ApprovalRequest {
             request_id: uuid::Uuid::new_v4().to_string(),
             session_id: session_id.into(),
@@ -485,8 +485,9 @@ impl Agent {
             preview,
             agent: caller.as_ref().map(|c| crate::permission::AgentAsk { name: c.name.clone(), reason: c.reason.clone(), token_id: String::new(), proposal_id: String::new() }),
             root_action: root_card.0,
-            // A rule's card is the owner's click only (routes.md section 12.12.2): no spoken yes, Telegram or stored rule allows it.
-            voice_ok: root_card.1 && rule_ask.is_none(),
+            // A rule's card is the owner's click (routes.md section 12.12.2), or in `full` from voice his spoken yes; never
+            // Telegram or a stored rule.
+            voice_ok: root_card.1,
             click_only: rule_ask.is_some(),
         };
         let can_remember = request.can_remember;

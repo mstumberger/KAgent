@@ -424,6 +424,32 @@ async def main():
             checks["heard last: an approve to a newer question does not approve the card said before it"] = proposal_state(d) == "pending_approval"
             await until(lambda: len([t for t in S["tts"] if "note-d" in t]) >= 2, "the card said again after the newer question", 25)
             api("POST", f"/api/approvals/{card_of(d)}", {"decision": "deny"})
+
+            # 5d. Full mode (voice.md section 12, the owner's decision of 2026-12-16, and the review of 2026-12-17): only the cards of
+            # the owner's own KAgent work take the plain yes; a card of an outside agent keeps its word (approve), and its privileged card
+            # stays a click.
+            settle_state(); page.got.clear()
+            api("PUT", "/api/settings", {"permissionMode": "full"})
+            e = propose({"tool": "write_file", "input": {"path": f"{files}/note-e.txt", "content": "x"}})
+            await until(lambda: any(" wants to " in t and "note-e" in t for t in S["tts"]), "the outside agent's card said in full", 15)
+            said = [t for t in S["tts"] if " wants to " in t and "note-e" in t]
+            checks["full: an outside agent's card keeps its word"] = said[-1].endswith("Say approve, or no.")
+            await asyncio.sleep(HEARD_IT)
+            await page.say("Sure, go ahead.")
+            await until(lambda: "Sure, go ahead." in chat_texts(), "the plain yes taken as words for the Brain", 10)
+            checks["full: a plain yes does not approve an outside agent's card"] = proposal_state(e) == "pending_approval"
+            await until(lambda: len([t for t in S["tts"] if "note-e" in t]) >= 2, "the card said again at a later pause", 25)
+            await asyncio.sleep(HEARD_IT)
+            await page.say("approve")
+            await until(lambda: not waiting(e), "the card approved by its word", 10)
+            checks["full: its own word approves it"] = proposal_state(e) == "approved"
+            settle_state(); page.got.clear()
+            f = propose({"tool": "systemd", "input": {"action": "restart", "unit": "nginx.service"}})
+            await until(lambda: any(" wants to " in t and "nginx" in t for t in S["tts"]), "the privileged card said in full", 15)
+            said = [t for t in S["tts"] if " wants to " in t and "nginx" in t]
+            checks["full: an outside agent's privileged card stays a click"] = "a spoken answer does not count" in said[-1]
+            api("POST", f"/api/approvals/{card_of(f)}", {"decision": "deny"})
+            api("PUT", "/api/settings", {"permissionMode": "ask"})
         finally:
             shutil.rmtree(files, ignore_errors=True)
 

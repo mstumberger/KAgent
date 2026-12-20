@@ -259,6 +259,8 @@ async fn a_rules_card_is_allowed_by_a_click_only_and_denied_from_anywhere() {
                     seen.push((format!("{via:?} {yes:?}"), broker.resolve(&card.request_id, yes, via)));
                 }
             }
+            // A rule's card of a typed turn is not one his voice was asked: a spoken yes in full does not allow it either.
+            seen.push(("spoken in full".into(), broker.resolve_spoken(&card.request_id, ApprovalDecision::AllowOnce, true)));
             let deny_via = if round == 0 { ApprovalVia::Voice } else { ApprovalVia::Telegram };
             assert!(broker.resolve(&card.request_id, ApprovalDecision::Deny { reason: None }, deny_via), "a no from {deny_via:?} denies");
         }

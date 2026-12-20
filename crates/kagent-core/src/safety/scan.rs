@@ -33,7 +33,7 @@ const MAX_DEPTH: usize = 8;
 const ALLOWED: &[&str] = &["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"];
 
 /// Programs whose `-c` cluster (`-lc`, `-ec`) takes a command string.
-const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "fish", "busybox"];
+pub(super) const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "fish", "busybox"];
 
 pub fn scan(cmd: &str) -> Scan {
     scan_at(cmd, 0)
@@ -58,7 +58,7 @@ pub(super) fn scan_at(cmd: &str, depth: usize) -> Scan {
     while let Some(t) = it.next() {
         match t {
             Tok::Word(w) => words.push(w),
-            Tok::Op => command(&std::mem::take(&mut words), depth, &mut out),
+            Tok::Op { .. } => command(&std::mem::take(&mut words), depth, &mut out),
             Tok::Redir(kind) => match it.peek() {
                 Some(Tok::Word(_)) => {
                     let Some(Tok::Word(target)) = it.next() else { unreachable!() };

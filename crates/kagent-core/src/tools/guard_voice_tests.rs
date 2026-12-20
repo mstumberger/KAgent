@@ -33,7 +33,8 @@ impl Tool for GuardProbe {
     }
 }
 
-/// One call with `turn` from `origin`, its card answered by `via` (a refused answer is then denied by a click).
+/// One call with `turn` from `origin`, its card answered by `via` (a refused answer is then denied by a click). A spoken answer goes
+/// through `resolve_spoken` with the mode of the moment, as the daemon does.
 async fn run(agent: &Arc<crate::agent::Agent>, events: &tokio::sync::broadcast::Sender<AgentEvent>, session: &str, call: ToolCall, turn: &str, origin: Origin, via: ApprovalVia) -> (Option<ApprovalRequest>, ToolCallStatus) {
     let mut rx = events.subscribe();
     let (a, s, t) = (agent.clone(), session.to_string(), turn.to_string());
@@ -41,7 +42,8 @@ async fn run(agent: &Arc<crate::agent::Agent>, events: &tokio::sync::broadcast::
     let mut card = None;
     while !running.is_finished() {
         if let Ok(Ok(AgentEvent::ApprovalRequested(r))) = tokio::time::timeout(Duration::from_millis(10), rx.recv()).await {
-            if !agent.broker().resolve(&r.request_id, ApprovalDecision::AllowOnce, via) {
+            let taken = if via == ApprovalVia::Voice { agent.broker().resolve_spoken(&r.request_id, ApprovalDecision::AllowOnce, agent.permissions().mode() == crate::permission::PermissionMode::Full) } else { agent.broker().resolve(&r.request_id, ApprovalDecision::AllowOnce, via) };
+            if !taken {
                 agent.broker().resolve(&r.request_id, ApprovalDecision::Deny { reason: Some("test".into()) }, ApprovalVia::Click);
             }
             card = Some(r);
@@ -66,16 +68,16 @@ async fn a_guard_change_from_voice_is_confirmed_like_a_root_action() {
         let card = card.expect("a card in every mode");
         assert!(card.root_action && !card.privileged && !card.can_remember, "{mode:?}");
         assert_eq!((card.voice_ok, status), (full, if full { ToolCallStatus::Ok } else { ToolCallStatus::Denied }), "{mode:?}");
-        // Not sayable (a prefix, an ambiguous name): click only, in full too.
+        // Not sayable (a prefix, an ambiguous name), marked click only by the live path, or a Brain turn of voice: a click outside
+        // full; in full the owner's plain spoken yes (his decision of 2026-12-16; KAgent says its summary).
+        let want = |c: Option<ApprovalRequest>, status| assert_eq!((c.unwrap().voice_ok, status), (full, if full { ToolCallStatus::Ok } else { ToolCallStatus::Denied }), "{mode:?}");
         let (card, status) = run(&agent, &events, &s, call("c2", true), "live", Origin::Voice, ApprovalVia::Voice).await;
-        assert!(!card.unwrap().voice_ok && status == ToolCallStatus::Denied, "{mode:?}");
-        // Marked click only by the live path (the owner did not name the target): the broker refuses the voice.
+        want(card, status);
         agent.click_only("c3");
         let (card, status) = run(&agent, &events, &s, call("c3", false), "live", Origin::Voice, ApprovalVia::Voice).await;
-        assert!(!card.unwrap().voice_ok && status == ToolCallStatus::Denied, "{mode:?}");
-        // A Brain turn of voice (routed, auto's think, pipeline): click only.
+        want(card, status);
         let (card, status) = run(&agent, &events, &s, call("c4", false), "turn", Origin::Voice, ApprovalVia::Voice).await;
-        assert!(card.unwrap().root_action && status == ToolCallStatus::Denied, "{mode:?}");
+        want(card, status);
         // From chat: the plain card of an always_ask call as before (full in chat lets it through), never a root card.
         let (card, status) = run(&agent, &events, &s, call("c5", false), "turn", Origin::Chat, ApprovalVia::Click).await;
         assert!(card.is_none_or(|c| !c.root_action && !c.voice_ok) && status == ToolCallStatus::Ok, "{mode:?}");

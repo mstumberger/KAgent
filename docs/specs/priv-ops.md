@@ -414,6 +414,21 @@ enforces it on the card (`ApprovalRequest.rootAction`, `voiceOk`):
   record carries the origin, and the change journal records the run (privileged) with
   the operation and its result.
 
+**Amendment 2026-12-16, night: in `full` a plain spoken yes is enough (the owner's decision; `voice.md` section 12, the amendment of
+the same night).** From the owner's own voice session in `full`, live and pipeline, every root action of sections 6, 7 and 9 is asked
+out loud and any plain yes of `approve.rs` YES and YES_PHRASES confirms it: the STRONG list is no longer demanded, and "yes" no longer
+needs the action's word. A root shell command, in live voice too, is asked out loud: when it is sayable KAgent's own read-back of the
+command, otherwise a short summary KAgent makes from the parsed command ("a command with apt as root, 6 words; the full text is on
+the screen"), never the model's words; its card with the exact command is up before the question, as for an update (the run whose card
+went up first). `root_confirmation(full, voice)` is `Spoken` whatever `unsayable` says; `unsayable` now only chooses what is said. The
+broker takes a spoken yes on a root card only when the daemon passes the mode `full` at that moment (`PermissionBroker::resolve_spoken`):
+a switch out of `full` counts at once, also for a card that went up in `full`. What stays: 30 s from the card, the yes answers only the
+question asked last and never words said before it, a "not" or a "no" anywhere is a no, two root cards waiting are answered on the
+screen, never from Telegram, tasks, workflows, subagents or outside agents. In `full` a word or two that is neither a yes nor a no (his
+name, a misheard word) does not void the question, and a second yes is not "other words"; anything longer still voids it. The threat of
+F1 above (a model that says something harmless while a hostile command waits) is the owner's accepted risk in `full`: the question is
+KAgent's sentence from the parsed command, and the card shows the exact text. Outside `full` the table above is unchanged.
+
 ### 8.1 Threat model, in plain words
 
 - **A model asks for an upgrade it should not** (a prompt injection in a web page, a

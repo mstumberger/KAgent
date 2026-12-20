@@ -54,7 +54,7 @@ fn captures_sent(h: &FakeHelper) -> usize {
 }
 
 #[tokio::test]
-async fn a_click_only_and_never_from_unattended_places() {
+async fn a_click_or_in_full_a_spoken_yes_and_never_from_unattended_places() {
     let yes_click = Some((ApprovalDecision::AllowOnce, ApprovalVia::Click));
     let yes_voice = Some((ApprovalDecision::AllowOnce, ApprovalVia::Voice));
     for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
@@ -69,10 +69,11 @@ async fn a_click_only_and_never_from_unattended_places() {
         assert!(card.root_action && !card.voice_ok && !card.can_remember && card.privileged, "{mode:?}");
         assert_eq!(status, ToolCallStatus::Ok, "{mode:?}: {text}");
         assert!(text.starts_with(FENCE), "{text}");
-        // Voice: a spoken yes never answers it, in full neither; the owner's click does.
+        // Voice: a spoken yes answers it only in full (the owner's decision of 2026-12-16); the owner's click always does.
+        let full = mode == PermissionMode::Full;
         let (card, status, _) = run_from(&agent, &events, &chat, capture(), Origin::Voice, yes_voice.clone()).await;
-        assert!(!card.expect("a card by voice").voice_ok, "{mode:?}");
-        assert_eq!(status, ToolCallStatus::Denied, "{mode:?}: a spoken yes does not answer it");
+        assert_eq!(card.expect("a card by voice").voice_ok, full, "{mode:?}");
+        assert_eq!(status, if full { ToolCallStatus::Ok } else { ToolCallStatus::Denied }, "{mode:?}: a spoken yes in full only");
         let (_, status, _) = run_from(&agent, &events, &chat, capture(), Origin::Voice, yes_click.clone()).await;
         assert_eq!(status, ToolCallStatus::Ok, "{mode:?}: the click does");
         let before = captures_sent(&h);

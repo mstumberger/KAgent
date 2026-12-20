@@ -172,6 +172,11 @@ impl HeardLast {
         self.played = self.played.max(chunk);
     }
 
+    /// The page reported that it played every audio message it got to its end.
+    pub fn all_played(&self) -> bool {
+        self.played >= self.chunks
+    }
+
     /// The question his words answer now.
     pub fn answers(&self) -> Option<&Question> {
         match &self.asking {
