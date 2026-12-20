@@ -61,7 +61,7 @@ pub fn validate_sources(c: &RunConfig) -> Result<(), String> {
             return Err(format!("the folder {} is named twice", f.folder));
         }
     }
-    let share_ok = if c.code.is_empty() { c.code_share == 0 } else { (10..=50).contains(&c.code_share) && c.code_share % 10 == 0 };
+    let share_ok = if c.code.is_empty() { c.code_share == 0 } else { (10..=50).contains(&c.code_share) && c.code_share.is_multiple_of(10) };
     if !share_ok {
         return Err(format!("codeShare is 10, 20, 30, 40 or 50 when code is used, else 0, not {}", c.code_share));
     }

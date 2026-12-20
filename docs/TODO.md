@@ -295,6 +295,12 @@ first three are done first.
   A-d5 (spec: `training.md` section 18): the owner's code as excerpts the teacher imitates (listed by git, screened for names, size, binaries
   and secrets, a hosted teacher only after the owner's confirmation, the project's rule at Start and before each send) and datasets on disk with
   a licence; not built: the download of a public dataset and the finer rules of the time window.
+  Built: A-d5 on `v003/314-training-sources` (the run config's `code`, `codeShare` and `datasets`, `maxFileKb`, `allowUnknownLicence`, the code
+  scan and its preview, excerpts in a fence in a share of the train cells with the checks at Start and before each send, the dataset registry with
+  licences from the owner, a file or a card, the import at generation, the page's sources, confirmations, summary and Settings card).
+  Not verified: a real repository, a real hosted teacher receiving excerpts, a `localOnly` project in the running daemon, a real dataset with its
+  licence file or card, the licence phrases against every published text, training on mixed sources. The item stays open for the download and
+  the time window.
 - [x] Testing a model shows its result the way ZCode does: one toast per provider and
   model that goes from "Testing <provider> / <model>" to "<provider> / <model>
   connected" or "Failed to connect <provider> / <model>: <reason>", the reason as a

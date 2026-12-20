@@ -6892,3 +6892,31 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
   `test-health-web.py` 93 of 93, `test-shell-web.py` 173 of 173, `test-window-web.py` 81 of 81. Red then green with each new guard taken out:
   the combo check, the shell and typed-text rules (5 tests), the inverted MCP name rule and clustered curl flags (2), the MCP argument rule,
   the browser pre-check (2), the frame header, the log row id, the issue limit, the empty owner id.
+
+### 2026-12-20 - A-d5 Training sources: the owner's code and datasets on disk (`specs/training.md` section 18)
+- **The owner's code is style, never a row**: a share of the teacher's train cells (10 to 50 %, by tens) carries one excerpt of the owner's `.rs`
+  files inside a fence (`<<<OWNER CODE path=...` to `OWNER CODE>>>`, the end marker inside an excerpt written `OWNER CODE>>]`) after a note that it
+  is data to imitate, not a request. Held-out cells never carry one, so the evaluation stays comparable with D4.
+- **What is read**: only files `git ls-files` lists, through `gitsafe::command` (no new git starter); a name of a key or credentials file, a
+  `secret`, `credential` or `token` name, a path with a control character, an ignored tracked file (`check-ignore --stdin -z --no-index`: `-z` is refused without `--stdin`, found when the first
+  version failed every scan), a link or a path that
+  leads out, a file over `maxFileKb`, a binary and a file with a secret are left out whole and counted. A git call that fails fails the scan.
+- **Where it may go**: a hosted teacher needs the owner's confirmation per folder; the folder's project rule (`model_refusal`) is checked for every
+  teacher at Start and again just before each request that carries an excerpt (before the gate counts it and right after), together with the
+  confirmation, the folder's place and a secrets scan of the excerpt; the request runs in `CALL_PROJECT` of the folder, so the provider layer
+  applies the rule too. A failure sends nothing and drops the cell as `code-refused`. Every answer of every source with a secret is dropped.
+- **Datasets on disk**: `.jsonl` or `.json` (an array), a file or a folder two levels deep; a protected place, a link that leads out, no usable row
+  are refused; the licence is the owner's (an id of the shipped list), a licence file's phrase, or a card's `license:`; Start checks the registry,
+  the SHA-256 and the licence (`allowUnknownLicence`). Rows are imported before the teacher's cells as `d<5 digits>` train samples that do not
+  count toward the teacher's target; a resume imports nothing twice (the record of a finished import is written before its counts).
+- Decisions (defaults taken): the owner's defaults of the plan's section 9; the excerpts are used in turn (`index % len` would use every tenth
+  only); `codeShare` in tens; `leftOut` also counts `link` and `unreadable`; the rule is checked for a local teacher too; a dataset that changed
+  since it was added is refused at Start; a `.json` over 128 MB is refused; a provider-layer rule refusal of an excerpt cell is `code-refused`.
+- Not built: the download of a public dataset (no facts file about the Hub's API), the finer rules of the time window, Parquet.
+- Not verified: a real repository, a real hosted teacher receiving excerpts, a real `localOnly` project in the running daemon, a real dataset and its
+  licence file or card (the card fixture is written by hand, not from documentation), the licence phrases against every published text, training
+  on mixed sources.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 4782 passed, 0 failed (4758 before); clippy the gate's way 14 findings, 14
+  known; `tsc -b` clean; on a fresh build: `test-training-web.py` 139 of 139 (95 before), `test-shell-web.py` 173 of 173. Red then green with
+  each guard taken out: the check before each send, the confirmation at Start, the secrets scan of a file, the fence, the secret in an answer,
+  the project of an excerpt cell (7 tests failed), the teacher's target without dataset rows, the skip by id on a resume.

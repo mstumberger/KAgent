@@ -291,7 +291,10 @@ mechanism; a missing toolchain is skipped; the offer rule on fixed numbers; prot
 
 Teacher refs, not vendors; a pause on a `window` or `card` is the only automatic continue; a run that was live when the daemon stopped comes back
 paused; the margins of section 12 are 20 tasks, 5 points and 10 points; the evaluation registers the model for the measure and
-unregisters it when it is not offered; the held-out set and the general tasks are answered by the base and the trained model one after the other, one request at a time (the card is one); a dollar estimate before a request is the price on the prompt and on the output cap, so a cap is a true bound when the price is listed (and 1.5 times the largest answer so far when only reported costs exist); open: a coder profile as a job, and the real trainer, which has not been run.
+unregisters it when it is not offered; the held-out set and the general tasks are answered by the base and the trained model one after the other, one request at a time (the card is one); a dollar estimate before a request is the price on the prompt and on the output cap, so a cap is a true bound when the price is listed (and 1.5 times the largest answer so far when only reported costs exist); open: a coder profile as a job, and the real trainer, which has not been run. D5: the owner's code is style context, never a training row; only `.rs`
+files; a file with a secret is left out whole; the owner may state a licence by hand (`owner`); code and dataset samples are never held out;
+Parquet is not read; the confirmation is asked only for a hosted teacher, the project's rule is checked for every teacher; the download of a
+dataset and the finer rules of the time window are separate items.
 
 ## 18. Sources (D5)
 
@@ -336,6 +339,7 @@ for an imported row. The counts gain `fromCode` (kept samples that carried an ex
   files, `files` the number that can be used, `sentTo` the teacher's name when the teacher is hosted, else null.
 - `code.jsonl`: the excerpts, one per line, `{n, folder, path, text}` (`path` relative to the folder). It holds the owner's code: it stays in the
   run's folder, which is under `<data>` and so never a source itself.
+- `imports.jsonl`: a line `{dataset, kept}` per dataset whose import is complete (section 18.4), so a resumed run does not read it again.
 
 ### 18.3 The owner's code
 
@@ -354,26 +358,31 @@ for an imported row. The counts gain `fromCode` (kept samples that carried an ex
   `id_ed25519*`, `id_ecdsa*`, `*.gpg`, `*.kdbx`, `*.tfstate`, a name holding `secret`, `credential` or `token` (any case), or a part of the path
   `.ssh`, `.gnupg` or `.aws`: left out, counted as `name`. This runs over every tracked file.
 - Only `*.rs` files go on; the others are not counted.
-- **Ignored**: what `git check-ignore --no-index -- <names>` reports (batches of 200) is left out, counted as `ignored` (a file tracked before it
-  was ignored).
+- **Ignored**: what `git check-ignore --stdin -z --no-index` reports for the names (given on its standard input, NUL separated) is left
+  out, counted as `ignored` (a file tracked before it was ignored).
 - **Link**: a symlink (`symlink_metadata`) or a file whose canonical path is not under the folder: `link`. A tracked file that is gone or cannot
   be read: `unreadable`.
 - **Size**: above `maxFileKb`: `size`. **Binary**: a NUL byte or invalid UTF-8: `binary`.
 - **Secret**: `secrets::find_secret` finds something: the whole file is left out, counted as `secret`. It is never scrubbed and sent (fail closed).
 - **Excerpts**: of the files that are left, at most 200, shuffled by the run's seed; each is cut at a line boundary to at most 6000 characters.
 - No usable file: "no file of <path> can be used: <n> tracked .rs files, all left out (<counts>)", where `<counts>` names the counts that are not
-  zero, as `name 3, secret 1`.
+  zero, as `name 3, secret 1` (`none` when every count is zero).
+- A git call that fails (git missing, an exit code that is no answer) fails the scan, never a partial list: "git could not list the files of
+  <path> (<error>)".
 
 **At Start**, for each folder, after its checks: when the teacher is not on this machine (`!local`), `sendToTeacher` must be true, else "the teacher
 <name> is not on this machine: confirm that excerpts of <path> may be sent to it, or choose a local teacher". Then, for any teacher,
 `project_rules::outside::model_refusal(providers, folder, teacher)`: its sentence is the 400, unchanged (a `localOnly` project refuses a hosted
 teacher). Then the scan, and `code.jsonl` and `sources.json` are written; the folders are stored canonical in `config.json`.
 
-**At generation**, a train cell with `index % 10 < codeShare / 10` carries excerpt `n = index % (number of excerpts)`; a held-out cell never does.
+**At generation**, a train cell with `index % 10 < codeShare / 10` carries an excerpt; a held-out cell never does. The excerpts are used in turn:
+the `k`-th cell that carries one gets excerpt `k % (number of excerpts)` (`index % (number of excerpts)` would use only every tenth excerpt).
 **Just before each request of such a cell** (the first and the repair), all of this is checked again, from the run's `config.json` as it is then:
 the teacher is local or the folder is in `code` with `sendToTeacher`; the folder is not a protected place; `model_refusal` is none; and
 `find_secret(excerpt)` is none. A failure sends nothing: the cell is dropped with the reason `code-refused`, and the log names only the excerpt's
-relative path (scrubbed). The request runs inside `CALL_PROJECT.scope(Some(folder))`, so the provider layer applies the folder's rule too.
+relative path (scrubbed). The request runs inside `CALL_PROJECT.scope(Some(folder))`, so the provider layer applies the folder's rule too; a
+request that layer refuses (`not sent: project ...`) is dropped as `code-refused` as well. The first check runs before the budget's gate counts
+the request, the second right after the gate lets it go.
 A cell without an excerpt carries no project.
 
 **The prompt** (`prompts::code_block`), after the cell's lines and before the style contract:
@@ -432,15 +441,17 @@ you allow datasets without a known licence (Settings, Training)".
 **At generation**, before the first teacher cell, each dataset of the run gives its first `max` usable rows in file order as samples
 `{id: "d<5 digits>", source: "dataset:<id>", cell.heldout: false}`; the `i`-th dataset of the run numbers its rows from `i * 20000`. A row is dropped
 and counted in `dropped` as `dataset: schema` (the fields or the bounds), `dataset: secret` (`find_secret` in a field) or `dataset: duplicate` (the
-instruction's hash is already in the run). A resumed run skips a row whose id is already in `samples.jsonl`. Imported rows count in `imported`
+instruction's hash is already in the run). A finished import writes its line in `imports.jsonl` first and then the counts; a resumed run without that line skips a row
+whose id is already in `samples.jsonl` and counts the whole dataset then (the counts of a stop before the line were never made, so nothing is
+counted twice; a stop between the line and the counts leaves them low). Imported rows count in `imported`
 and `train`, **not** in `generated` and not toward `budget.samples`: the teacher's target counts only samples whose `source` does not start with
 `dataset:`. Validation and the two files are as for any sample; a held-out hash is never in `train.jsonl` (a teacher's sample whose instruction a
 dataset row already has is a `duplicate`).
 
 ### 18.5 Routes
 
-- `POST /api/training/code/preview {folder}`: the checks and the scan; `{folder, tracked, files: [rel], leftOut}` (the canonical folder, the relative
-  paths of the usable files, at most 200). It never answers file content.
+- `POST /api/training/code/preview {folder}`: the checks and the scan; `{folder, tracked, usable, files: [rel], leftOut}` (the canonical folder, the number
+  of usable files and the relative paths of at most 200 of them). It never answers file content.
 - `GET /api/training/datasets`: `{datasets, licences: [{id, name}]}`.
 - `POST /api/training/datasets {path, licence?}`: 201 `{dataset}`.
 - `DELETE /api/training/datasets/<id>`: 204; only the registry entry goes, the files are never deleted; 404 for an unknown id.
@@ -456,7 +467,8 @@ gathered; it is not built, and nothing here reaches the network. A dataset is a 
   number of usable files), the folders added, each with the checkbox "Send excerpts of this folder to <teacher> (it leaves this machine)" when the
   teacher is hosted, and the share of the prompts (10 to 50 %). **Datasets**: the registered ones, each with its licence badge or "unknown
   licence" in the warning style, a checkbox to use it in the run and its `max`; **Add dataset** with a path and an optional licence.
-- The summary step says "A hosted teacher would see: <folders>" or "Nothing leaves this machine", and the datasets with their licences.
+- The summary step says, under "Your code", "A hosted teacher would see: <folders>", "Nothing leaves this machine" (a local teacher) or "None"
+  (no folder), and the datasets with their rows and licences.
 - Settings, the Training section: `maxFileKb` and `allowUnknownLicence`.
 - A run's page: a Sources block from `sources.json` (per folder the counts and where it was sent; per dataset its licence and rows).
 
