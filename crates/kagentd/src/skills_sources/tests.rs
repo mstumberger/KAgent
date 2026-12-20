@@ -345,8 +345,7 @@ async fn real_git_clones_fetches_and_checks_out_with_the_command_lines_of_the_sp
 
     // A hook planted in the clone never runs.
     let hook = dir.join(".git/hooks/post-checkout");
-    std::fs::write(&hook, "#!/bin/sh\ntouch hook-ran\n").unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&hook, "#!/bin/sh\ntouch hook-ran\n");
 
     // A change upstream, then the sync lines.
     std::fs::write(repo.join("skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: second\n---\nSecond body.\n").unwrap();

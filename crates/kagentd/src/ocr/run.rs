@@ -148,13 +148,11 @@ async fn drain(r: &mut (impl AsyncRead + Unpin)) -> Vec<u8> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     /// A shell script `name` with `body` in `dir`, as a stand-in for a helper program.
     pub fn script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
         let p = dir.join(name);
-        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        kagent_core::testkit::write_program(&p, format!("#!/bin/sh\n{body}\n"));
         p
     }
 

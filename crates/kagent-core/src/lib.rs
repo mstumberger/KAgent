@@ -28,6 +28,8 @@ pub mod scheduler;
 pub mod secrets;
 pub mod session;
 pub mod skills;
+#[cfg(any(test, feature = "testkit"))]
+pub mod testkit;
 pub mod todo;
 pub mod unasked;
 pub mod tool;

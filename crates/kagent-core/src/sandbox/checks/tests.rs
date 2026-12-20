@@ -77,9 +77,7 @@ async fn without_bwrap_or_with_a_broken_one_the_state_is_not_available() {
     let st = probe(Some(d.path().as_os_str().to_owned())).await;
     assert!(!st.available && st.reason.contains("not installed"), "{st:?}");
     let fake = d.path().join("bwrap");
-    std::fs::write(&fake, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::write_program(&fake, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n");
     let st = probe(Some(d.path().as_os_str().to_owned())).await;
     assert!(!st.available && st.reason.contains("Permission denied"), "{st:?}");
     assert!(outer_line(&st, &job(d.path(), false), "u").is_err(), "nothing can be built without a proven sandbox");

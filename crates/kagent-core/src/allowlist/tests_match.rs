@@ -116,11 +116,9 @@ fn integers_names_and_the_trailing_list() {
 
 #[test]
 fn another_program_or_a_planted_one_never_matches() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let planted = dir.path().join("ls");
-    std::fs::write(&planted, "#!/bin/sh\necho planted\n").unwrap();
-    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::write_program(&planted, "#!/bin/sh\necho planted\n");
     assert!(match_command(&ls_la(), &format!("{} -la", planted.display()), None).is_err());
     assert!(match_command(&ls_la(), "./ls -la", Some(&dir.path().to_string_lossy())).is_err());
     assert!(match_command(&ls_la(), "cat -la", None).is_err());

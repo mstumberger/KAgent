@@ -192,12 +192,10 @@ mod tests {
     /// A stand-in browser that makes a folder in its `TMPDIR`, as Chrome does, and ends at once.
     #[tokio::test]
     async fn a_browser_that_ends_at_start_leaves_nothing_in_its_temp_folder() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let record = dir.path().join("tmpdir.txt");
         let script = dir.path().join("fake-chrome");
-        std::fs::write(&script, format!("#!/bin/sh\nmkdir \"$TMPDIR/.org.chromium.Chromium.AbCdEf\"\necho \"$TMPDIR\" > '{}'\nexit 1\n", record.display())).unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        kagent_core::testkit::write_program(&script, format!("#!/bin/sh\nmkdir \"$TMPDIR/.org.chromium.Chromium.AbCdEf\"\necho \"$TMPDIR\" > '{}'\nexit 1\n", record.display()));
         let err = start_headless(script.to_str().unwrap(), &dir.path().join("profile")).await.err().unwrap();
         assert!(err.contains("ended at once"), "{err}");
         let tmp = PathBuf::from(std::fs::read_to_string(&record).unwrap().trim());

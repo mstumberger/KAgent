@@ -1,7 +1,6 @@
 //! The owner's side of the reader (web.md section 9): the window for a human check, the
 //! warmed sites, forgetting, clearing the profile.
 
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,8 +24,7 @@ fn script_browser(dir: &Path) -> String {
     let path = dir.join("fake-browser.sh");
     let fifo = dir.join("close");
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
-    std::fs::write(&path, format!("#!/bin/sh\nread _ < '{}'\n", fifo.display())).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&path, format!("#!/bin/sh\nread _ < '{}'\n", fifo.display()));
     path.display().to_string()
 }
 

@@ -169,11 +169,9 @@ fn class_h_values_that_are_not_plain_words_are_refused() {
 
 #[test]
 fn a_program_that_could_be_replaced_by_someone_else_is_refused() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let planted = dir.path().join("ls");
-    std::fs::write(&planted, "#!/bin/sh\necho planted\n").unwrap();
-    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::write_program(&planted, "#!/bin/sh\necho planted\n");
     let why = refused(&planted.to_string_lossy(), vec![]);
     assert!(why.contains("not owned by root"), "{why}");
     // A folder that comes first in a search path and holds a planted `ls`: refused, never skipped for /usr/bin.

@@ -52,9 +52,8 @@ pub async fn rig(name: &str) -> Option<Rig> {
     write(&home.join(".config/BraveSoftware/Brave-Browser/Default/Cookies"), "SECRET-COOKIE\n");
     write(&home.join(".local/share/kagent/audit.jsonl"), "SECRET-AUDIT\n");
     write(&home.join(".cargo/credentials.toml"), "SECRET-CRATES-TOKEN\n");
-    write(&home.join(".cargo/bin/fakecargo"), "#!/bin/sh\necho FAKECARGO_RAN\n");
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(home.join(".cargo/bin/fakecargo"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(home.join(".cargo/bin")).unwrap();
+    kagent_core::testkit::write_program(home.join(".cargo/bin/fakecargo"), "#!/bin/sh\necho FAKECARGO_RAN\n");
     let bus = base.join("run/user/1000/bus");
     std::fs::create_dir_all(bus.parent().unwrap()).unwrap();
     let socket = std::os::unix::net::UnixListener::bind(&bus).unwrap();

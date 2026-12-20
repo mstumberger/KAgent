@@ -87,12 +87,10 @@ async fn a_missing_toolchain_missing_clippy_or_missing_sandbox_is_skipped_and_ne
 /// A toolchain that is only a script: it records the subcommand of every call in `$CARGO_TARGET_DIR/calls`, answers `clippy` the way
 /// the test says and succeeds at everything else, so what the validator does with clippy is decided by the test alone.
 fn fake_toolchain(dir: &std::path::Path, clippy_says: &str, has_clippy: bool) -> Toolchain {
-    use std::os::unix::fs::PermissionsExt;
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let script = format!("#!/bin/bash\necho \"$1\" >> \"$CARGO_TARGET_DIR/calls\"\nif [ \"$1\" = clippy ]; then\n{clippy_says}\nfi\nexit 0\n");
-    std::fs::write(bin.join("cargo"), script).unwrap();
-    std::fs::set_permissions(bin.join("cargo"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(bin.join("cargo"), script);
     Toolchain { cargo: bin.join("cargo"), sysroot: dir.to_path_buf(), has_clippy }
 }
 

@@ -1,7 +1,6 @@
 //! Evidence through a whole `Tracker` (time-tracker.md section 11): the pipeline, the run, the stores and the privacy rules, on fake
 //! `git`, `gh` and `pactl` programs on a temporary `PATH` and a temporary home. Nothing of the machine is read.
 
-use std::os::unix::fs::PermissionsExt;
 
 use serde_json::{json, Value};
 
@@ -27,8 +26,7 @@ fn ten() -> i64 {
 fn fake_program(bin: &std::path::Path, name: &str, body: &str) {
     std::fs::create_dir_all(bin).unwrap();
     let p = bin.join(name);
-    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&p, format!("#!/bin/sh\n{body}\n"));
 }
 
 struct Home {

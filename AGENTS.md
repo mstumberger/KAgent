@@ -111,6 +111,9 @@ Passing the stage's scenarios is necessary, not sufficient. Before ticking a sta
   match/rule types so typos fail loudly.
 - **Tests assert intended behaviour**, not whatever the code currently returns. If a
   test pins a surprising value, stop and check the spec.
+- **Fake programs in tests are written with `kagent_core::testkit::write_program`**, never with `fs::write` plus a mode: a test process that holds
+  a write descriptor of a script it then runs gets "Text file busy" (ETXTBSY) when another test thread forks in between. A guard test
+  (`crates/kagent-core/tests/testprog_guard.rs`) fails on a test that sets an exec mode itself (a folder's mode: end the line with `// not a program`).
 - **Think about the real model**: context window, prompt freshness, local-server
   limits. Run the gated Ollama scenario when a stage touches the loop or prompt.
 - Files over ~400 lines: split by concern in the same session.

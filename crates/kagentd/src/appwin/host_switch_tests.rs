@@ -1,4 +1,3 @@
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -13,8 +12,7 @@ use crate::appwin::tauri_host::{Chosen, BINARY};
 /// A stand-in host: it exits at once (`quick`) or runs until its input ends.
 fn stand_in(dir: &Path, quick: bool) -> std::path::PathBuf {
     let host = dir.join(BINARY);
-    std::fs::write(&host, if quick { "#!/bin/sh\nexit 3\n" } else { "#!/bin/sh\ncat > /dev/null\n" }).unwrap();
-    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&host, if quick { "#!/bin/sh\nexit 3\n" } else { "#!/bin/sh\ncat > /dev/null\n" });
     host
 }
 

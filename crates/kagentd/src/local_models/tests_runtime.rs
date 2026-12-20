@@ -2,7 +2,6 @@
 //! server on demand, its stop, and the measured speed (local-models.md sections 12 to 14). Nothing here
 //! reaches a real Ollama or starts a real model server.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,8 +27,7 @@ fn fake_server(dir: &Path, behaviour: &str) -> (PathBuf, PathBuf) {
     let log = dir.join("args.log");
     let bin = dir.join("llama-server");
     let script = format!("#!/bin/bash\nif [ \"$1\" = \"--help\" ]; then\ncat <<'EOF'\n{HELP}EOF\nexit 0\nfi\necho \"$@\" > '{}'\n{behaviour}\n", log.display());
-    std::fs::write(&bin, script).unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&bin, script);
     (bin, log)
 }
 

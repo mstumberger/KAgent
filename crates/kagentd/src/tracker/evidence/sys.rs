@@ -115,8 +115,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let script = |name: &str, body: &str| {
             let p = dir.path().join(name);
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            kagent_core::testkit::write_program(&p, format!("#!/bin/sh\n{body}\n"));
         };
         script("fine", "echo hello");
         script("bad", "exit 3");

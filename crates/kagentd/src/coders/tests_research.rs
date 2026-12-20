@@ -89,9 +89,7 @@ say(dict({{"type": "result", "subtype": "success", "is_error": False, "num_turns
         end = end.to_string(),
     );
     let path = dir.join("fake-claude");
-    std::fs::write(&path, script).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(&path, script);
     path
 }
 

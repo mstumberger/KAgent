@@ -107,8 +107,7 @@ async fn copy_takes_files_only_and_a_link_takes_the_folder_whose_target_stays_on
     let (tool, imported_root, outside) = (home.path().join("tool"), home.path().join("config/skills-imported"), home.path().join("outside"));
     let gamma = skill(&tool, "gamma", "with scripts and links");
     std::fs::create_dir_all(gamma.join("scripts")).unwrap();
-    std::fs::write(gamma.join("scripts/check.sh"), "#!/bin/sh\necho ok\n").unwrap();
-    std::fs::set_permissions(gamma.join("scripts/check.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    kagent_core::testkit::write_program(gamma.join("scripts/check.sh"), "#!/bin/sh\necho ok\n");
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::write(outside.join("secret.txt"), "not part of the skill").unwrap();
     std::os::unix::fs::symlink(&outside, gamma.join("link-out")).unwrap();
