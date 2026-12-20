@@ -95,7 +95,7 @@ async fn a_restart_that_waited_for_a_start_does_not_cut_a_request_that_began_mea
     let first = pid_of(&r).unwrap();
     // A restart was decided (no request then); a request begins before it gets the start lock.
     let hook = Hook(Arc::downgrade(&r.lm));
-    let flight = hook.begin();
+    let flight = hook.begin().await.unwrap();
     r.lm.restart_router().await;
     assert_eq!(pid_of(&r), Some(first), "the request in flight is not cut");
     assert!(r.lm.router.st.lock().unwrap().pending_restart, "the restart waits for it");
@@ -103,7 +103,7 @@ async fn a_restart_that_waited_for_a_start_does_not_cut_a_request_that_began_mea
     wait_for("the restart after the request", || pid_of(&r).is_some_and(|p| p != first) && state_of(&r) == RState::Running).await;
     // The daemon's own requests count too: a Load holds a flight while it runs.
     let second = pid_of(&r).unwrap();
-    let own = r.lm.router_flight();
+    let own = r.lm.router_flight().await.unwrap();
     assert_eq!(r.lm.router.st.lock().unwrap().in_flight, 1);
     r.lm.restart_router().await;
     assert_eq!(pid_of(&r), Some(second));
@@ -152,4 +152,104 @@ async fn the_last_line_of_stderr_never_shows_the_key_on_the_page_or_in_an_error(
     let view = r.lm.router_view().await.to_string();
     assert!(view.contains("starting with api key") && !view.contains(&key) && !hexrun(&view), "{view}");
     r.lm.shutdown().await;
+}
+
+/// A router whose restart waits for `flight`; `bound` and `gate` are the waits of section 13.4.
+async fn rig_with(bound: Duration, gate: Duration) -> (super::tests::Rig, super::fake_router::FakeRouter, PathBuf, tempfile::TempDir) {
+    let (mut r, fake, log, bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    {
+        let m = Arc::get_mut(&mut r.lm).unwrap();
+        m.router_cfg.restart_bound = bound;
+        m.router_cfg.gate_wait = gate;
+    }
+    put_model(&r, "x/tiny.gguf");
+    r.lm.ensure_router().await.unwrap();
+    (r, fake, log, bins)
+}
+
+fn pending(r: &super::tests::Rig) -> bool {
+    r.lm.router.st.lock().unwrap().pending_restart
+}
+
+#[tokio::test]
+async fn a_crash_restart_and_a_stop_end_a_waiting_restart() {
+    let (r, _fake, _log, _bins) = rig_with(Duration::from_secs(600), Duration::from_secs(5)).await;
+    let first = pid_of(&r).unwrap();
+    let flight = r.lm.router_flight().await.unwrap();
+    r.lm.restart_router().await;
+    assert!(pending(&r));
+    // The router crashes: it comes back with the current presets, and the waiting restart is done with that.
+    std::process::Command::new("kill").args(["-KILL", &first.to_string()]).status().unwrap();
+    wait_for("the crash restart", || pid_of(&r).is_some_and(|p| p != first) && state_of(&r) == RState::Running).await;
+    assert!(!pending(&r), "the crash restart ended it");
+    let second = pid_of(&r).unwrap();
+    drop(flight);
+    r.lm.restart_if_due().await;
+    assert_eq!(pid_of(&r), Some(second), "no second restart, no models loaded again for nothing");
+    // A stop ends it too, and a stopped router is not started again by the end of a request.
+    let flight = r.lm.router_flight().await.unwrap();
+    r.lm.restart_router().await;
+    assert!(pending(&r));
+    r.lm.stop_router().await;
+    assert!(!pending(&r), "the stop ended it");
+    drop(flight);
+    r.lm.restart_if_due().await;
+    assert_eq!((state_of(&r), pid_of(&r)), (RState::Stopped, None), "a stopped router stays stopped");
+    r.lm.shutdown().await;
+}
+
+#[tokio::test]
+async fn under_steady_load_a_waiting_restart_holds_new_requests_at_its_bound_and_then_happens() {
+    let (r, _fake, _log, _bins) = rig_with(Duration::from_millis(50), Duration::from_secs(10)).await;
+    let first = pid_of(&r).unwrap();
+    let old = r.lm.router_flight().await.unwrap();
+    r.lm.restart_router().await;
+    // Before the bound a new request goes in at once.
+    let early = r.lm.router_flight().await.unwrap();
+    drop(early);
+    wait_for("the bound", || r.lm.router.st.lock().unwrap().pending_since.is_some_and(|t| t.elapsed() >= Duration::from_millis(50))).await;
+    assert!(tokio::time::timeout(Duration::from_millis(300), r.lm.router_flight()).await.is_err(), "past the bound a new request waits");
+    let lm = r.lm.clone();
+    let waiting = tokio::spawn(async move { lm.router_flight().await.map(|_| ()) });
+    assert_eq!(pid_of(&r), Some(first), "the request in flight is not cut");
+    drop(old);
+    waiting.await.unwrap().unwrap();
+    wait_for("the restart", || pid_of(&r).is_some_and(|p| p != first) && state_of(&r) == RState::Running).await;
+    assert!(!pending(&r));
+    r.lm.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_request_at_the_gate_ends_with_an_error_when_the_restart_takes_too_long() {
+    let (r, _fake, _log, _bins) = rig_with(Duration::ZERO, Duration::from_millis(200)).await;
+    let held = r.lm.router_flight().await.unwrap();
+    r.lm.restart_router().await;
+    let e = r.lm.router_flight().await.err().expect("refused at the gate");
+    assert!(e.contains("did not finish within"), "{e}");
+    drop(held);
+    r.lm.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_damaged_id_list_is_kept_aside_told_once_and_rebuilt_from_the_paths() {
+    let (r, _fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    let a = put_model(&r, "one/qwen.gguf");
+    let g = put_model(&r, "gemma.gguf");
+    let file = r.lm.dirs.data.join("models/preset-ids.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"{\"qwen\": \"/somewhere/qwen.gguf\", trunc").unwrap();
+    let mut events = r.lm.events.subscribe();
+    let ids = r.lm.library_ids(&r.lm.found());
+    assert!(ids.contains(&("qwen".to_string(), a.clone())) && ids.contains(&("gemma".to_string(), g.clone())), "{ids:?}");
+    assert_eq!(std::fs::read(r.lm.dirs.data.join("models/preset-ids.json.damaged")).unwrap(), b"{\"qwen\": \"/somewhere/qwen.gguf\", trunc");
+    assert!(serde_json::from_slice::<serde_json::Value>(&std::fs::read(&file).unwrap()).is_ok(), "written again whole");
+    let mut notices = 0;
+    let _ = r.lm.library_ids(&r.lm.found());
+    while let Ok(e) = events.try_recv() {
+        if let kagent_core::protocol::AgentEvent::Notice { text, .. } = e {
+            assert!(text.contains("kept as") && text.contains("preset-ids.json.damaged"), "{text}");
+            notices += 1;
+        }
+    }
+    assert_eq!(notices, 1, "told once");
 }

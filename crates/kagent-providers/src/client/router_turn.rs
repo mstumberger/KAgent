@@ -56,6 +56,8 @@ impl ProvidersClient {
                 }
                 // The router may have been started again meanwhile (a crash): its new address and key, and a new flight before the
                 // old one ends.
+                // The old flight ends first: a restart that waits at its bound must not wait for this request while it waits at the gate.
+                turn.flight = None;
                 turn.flight = tokio::select! {
                     r = self.store.reach(resolved) => r?,
                     _ = turn.cancel.cancelled() => anyhow::bail!("cancelled"),

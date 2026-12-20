@@ -130,7 +130,7 @@ async fn a_change_of_the_presets_restarts_the_router_only_when_no_request_is_in_
     r.lm.ensure_router().await.unwrap();
     let first = pid_of(&r).unwrap();
     let hook = Hook(Arc::downgrade(&r.lm));
-    let flight = hook.begin();
+    let flight = hook.begin().await.unwrap();
     put_model(&r, "y/other.gguf");
     r.lm.presets_changed();
     wait_for("the pending restart", || r.lm.router.st.lock().unwrap().in_flight == 1 && std::fs::read_to_string(&log).unwrap().lines().count() == 1).await;

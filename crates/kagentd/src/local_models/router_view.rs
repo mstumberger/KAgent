@@ -123,7 +123,7 @@ impl LocalModels {
             Binary::Missing => return Err(Refusal::Conflict(NOT_INSTALLED.into())),
         }
         // In flight while it loads: a restart for changed presets waits for it.
-        let _flight = self.router_flight();
+        let _flight = self.router_flight().await.map_err(Refusal::Upstream)?;
         let a = self.ensure_router().await.map_err(Refusal::Upstream)?;
         let root = kagent_providers::router::root_of(&a.base_url);
         let r = http().post(format!("{root}/models/load")).bearer_auth(&a.key).json(&json!({"model": model})).send().await.map_err(|e| Refusal::Upstream(format!("the router did not answer: {e}")))?;

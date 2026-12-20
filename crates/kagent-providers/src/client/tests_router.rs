@@ -112,10 +112,10 @@ impl LocalRouter for Hook {
         Ok(later.then(|| self.then.lock().unwrap().clone()).flatten().unwrap_or_else(|| self.access.clone()))
     }
 
-    fn begin(&self) -> InFlight {
+    async fn begin(&self) -> anyhow::Result<InFlight> {
         self.begun.fetch_add(1, Ordering::SeqCst);
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        InFlight(Box::new(Guard(self.in_flight.clone())))
+        Ok(InFlight(Box::new(Guard(self.in_flight.clone()))))
     }
 }
 

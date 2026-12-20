@@ -36,8 +36,8 @@ pub struct InFlight(pub Box<dyn Send + Sync>);
 pub trait LocalRouter: Send + Sync {
     /// The router runs (it is started when it does not) and answers here.
     async fn ensure(&self) -> anyhow::Result<Access>;
-    /// A request begins.
-    fn begin(&self) -> InFlight;
+    /// A request begins; it may wait while the router restarts, and fails when that takes too long.
+    async fn begin(&self) -> anyhow::Result<InFlight>;
 }
 
 /// The saved address of KAgent's router: it cannot be dialled. The live port is never saved (local-models.md section 13.5).
@@ -50,7 +50,7 @@ pub(crate) async fn reach_entry(store: &crate::ProviderStore, provider: &mut cra
         return Ok(None);
     }
     let hook = store.local_router().ok_or_else(|| anyhow::anyhow!("{}: KAgent's local router is not available here", provider.name))?;
-    let flight = hook.begin();
+    let flight = hook.begin().await.map_err(|e| anyhow::anyhow!("{}: {e:#}", provider.name))?;
     let access = hook.ensure().await.map_err(|e| anyhow::anyhow!("{}: {e:#}", provider.name))?;
     provider.api.base_url = access.base_url;
     provider.api_key = access.key;

@@ -341,8 +341,12 @@ version made stays as the owner's and is not touched).
   lower-cased, every character other than `a-z 0-9 . _ -` made a hyphen. **Stable**: the id a file is given is kept in
   `<data>/models/preset-ids.json` (id to path, 0600) and stays with that file. A new file whose name is taken by another file gets the
   name and 6 hex characters of the SHA-256 of its path (`qwen-3fa91c`, more characters if even that is taken), never a number by the
-  order found; new files are named in sorted order. An id whose file is gone stays reserved for it: requests to it are "not in the
-  library", and it never moves to another file.
+  order found; new files are named in sorted order. An id whose file is gone is "not in the library" and no other file answers to it,
+  with one exception: a plain id (no hash) comes back to a new file of the same name, the file moved or downloaded again. An id with a
+  hash belongs to its path only. A `preset-ids.json` that cannot be read is never reset in silence: it is kept as
+  `preset-ids.json.damaged`, the owner gets one notice, and the ids are made again from the paths alone (a name one file has is its id,
+  a name several files share gets the hash of each path), so a plain id is never guessed onto another file. The ids `x-2`, `x-3` of the
+  first build of this stage were never on master and no install has them: nothing maps them.
 - **Keys, in this order** (only those with a value): `model` (the absolute path), `device`, `split-mode`, `tensor-split`, `n-gpu-layers`,
   `n-cpu-moe`, `fit`, `ctx-size`, `cache-type-k`, `cache-type-v`, `parallel`, `threads`, `flash-attn`, `override-tensor`, `load-mode`,
   `lazy-mode`, `reasoning`, `spec-type`, `spec-draft-n-max`, `jinja`. Values of a model's row: what the fit of section 8 computes
@@ -417,7 +421,12 @@ version made stays as the owner's and is not touched).
   restarted only when no request to it is in flight; otherwise the restart waits for the last one to end. A request that arrives while a
   restart is pending is served by the running router. The restart checks again once it holds the start lock: a request that began while
   it waited makes it wait for the last request too. In flight are the conversation's requests (13.5) and the daemon's own: a Load and
-  a speed measurement (section 14).
+  a speed measurement (section 14), each one flight (a request that asks again ends its flight before it takes the next).
+- **The bound**: a waiting restart cannot starve. 120 s after it was asked for, new requests wait at the gate (they are not counted in
+  flight) while the ones in flight finish; then the router restarts and the waiting requests go on. A request waits at the gate at most
+  300 s, then ends with "the local router is restarting for changed models and did not finish within 300 s; try again".
+- **A waiting restart ends** when the router starts with the new presets anyway (a crash restart) and when the router is stopped: a
+  stopped router never starts again by itself, and the models are not loaded again for nothing.
 - **Crash** (the process ends and KAgent did not stop it): restarted after 2 s, 10 s, then 30 s; at most 3 restarts in 10 minutes, then
   it stays `failed` with the last line of its stderr ("llama-server ended 4 times in 10 minutes: <line>"), the page shows it, and the next
   request or Load tries again from the start.

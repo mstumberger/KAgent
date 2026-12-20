@@ -37,11 +37,15 @@ pub struct Cfg {
     /// Tests: the check of the folders above a program stops at this temporary folder (`/tmp` itself is open to everyone). The daemon
     /// walks to `/`.
     pub trust_root: Option<std::path::PathBuf>,
+    /// A restart for changed presets waits for the requests in flight at most this long; then new requests wait at the gate.
+    pub restart_bound: Duration,
+    /// How long a request waits at the gate before it ends with an error.
+    pub gate_wait: Duration,
 }
 
 impl Default for Cfg {
     fn default() -> Self {
-        Self { bin: None, search_path: true, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs, trust_root: None }
+        Self { bin: None, search_path: true, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs, trust_root: None, restart_bound: Duration::from_secs(120), gate_wait: Duration::from_secs(300) }
     }
 }
 
@@ -67,6 +71,18 @@ pub(crate) struct Proc {
     stopping: Arc<AtomicBool>,
 }
 
+impl St {
+    pub(crate) fn clear_pending(&mut self) {
+        self.pending_restart = false;
+        self.pending_since = None;
+    }
+
+    pub(crate) fn mark_pending(&mut self) {
+        self.pending_restart = true;
+        self.pending_since.get_or_insert_with(Instant::now);
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct St {
     pub state: RState,
@@ -76,11 +92,13 @@ pub(crate) struct St {
     pub crashes: Vec<Instant>,
     pub in_flight: usize,
     pub pending_restart: bool,
-    presets_text: String,
+    /// When the waiting restart was asked for (`Cfg::restart_bound` counts from here).
+    pub pending_since: Option<Instant>,
+    pub(crate) presets_text: String,
     pub rows: Vec<PresetRow>,
     key: Option<String>,
     /// The daemon is stopping: nothing starts again.
-    shut: bool,
+    pub(crate) shut: bool,
 }
 
 /// The one router of this daemon.
@@ -88,7 +106,9 @@ pub(crate) struct St {
 pub struct Router {
     pub(crate) st: Mutex<St>,
     /// One start (or restart) at a time.
-    starting: tokio::sync::Mutex<()>,
+    pub(crate) starting: tokio::sync::Mutex<()>,
+    /// Woken when a waiting restart is done (or dropped): the requests held at the gate go on.
+    pub(crate) gate: tokio::sync::Notify,
 }
 
 impl LocalModels {
@@ -126,7 +146,7 @@ impl LocalModels {
     }
 
     /// Start the router (the caller holds `starting`).
-    async fn start_router(self: &Arc<Self>) -> Result<Access, String> {
+    pub(crate) async fn start_router(self: &Arc<Self>) -> Result<Access, String> {
         let fail = |me: &Self, state: RState, why: String| {
             let mut st = me.router.st.lock().unwrap();
             st.state = state;
@@ -203,7 +223,10 @@ impl LocalModels {
             st.presets_text = written.text;
             st.rows = built.rows.clone();
             st.key = Some(key.clone());
+            // These presets are the new ones: a restart that waited for them is done (a crash restart too).
+            st.clear_pending();
         }
+        self.router.gate.notify_waiters();
         {
             let (exited, me) = (exited.clone(), Arc::downgrade(self));
             tokio::spawn(async move {
@@ -306,8 +329,11 @@ impl LocalModels {
         let p = {
             let mut st = self.router.st.lock().unwrap();
             st.state = RState::Stopped;
+            // A stopped router never starts again by itself: a waiting restart ends here.
+            st.clear_pending();
             st.proc.take()
         };
+        self.router.gate.notify_waiters();
         let Some(p) = p else { return };
         p.stopping.store(true, Ordering::SeqCst);
         if !p.exited.load(Ordering::SeqCst) && !router_proc::stop_group(p.pid, self.router_cfg.stop_wait).await {
@@ -315,53 +341,6 @@ impl LocalModels {
         }
         self.write_record(None);
         self.emit_pulls();
-    }
-
-    /// Stop and start again (the presets changed); waits for a start in progress. A request that began while it waited is not cut:
-    /// the restart then waits for the last request to end.
-    pub(crate) async fn restart_router(self: &Arc<Self>) {
-        let _one = self.router.starting.lock().await;
-        {
-            let mut st = self.router.st.lock().unwrap();
-            if st.shut {
-                return;
-            }
-            if st.in_flight > 0 {
-                st.pending_restart = true;
-                return;
-            }
-        }
-        self.stop_router().await;
-        if let Err(e) = self.start_router().await {
-            tracing::warn!("the llama.cpp router did not start again: {e}");
-        }
-    }
-
-    /// A file came or went, or the cards changed: when the router runs and its presets differ, it is restarted now if no request is in
-    /// flight, else when the last one ends.
-    pub fn presets_changed(self: &Arc<Self>) {
-        let me = self.clone();
-        tokio::spawn(async move {
-            if me.router.st.lock().unwrap().state != RState::Running {
-                return;
-            }
-            let Some(bin) = me.llama_binary() else { return };
-            let have = llama_args::probe(&me.llama_help(&bin).await);
-            let text = presets::write(&me.build_presets(&bin, &have).await.presets, &have).text;
-            let now = {
-                let mut st = me.router.st.lock().unwrap();
-                if text == st.presets_text || st.state != RState::Running {
-                    return;
-                }
-                if st.in_flight > 0 {
-                    st.pending_restart = true;
-                }
-                st.in_flight == 0
-            };
-            if now {
-                me.restart_router().await;
-            }
-        });
     }
 
     /// The idle time before a model sleeps: the setting, at most a minute on battery (footprint.md section 7.3).

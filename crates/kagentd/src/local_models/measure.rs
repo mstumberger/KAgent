@@ -96,8 +96,13 @@ impl LocalModels {
         } else {
             // The router: one short answer of the model, its own `timings` (local-models.md section 14). Its memory per model is not
             // documented, so none is recorded.
-            let _flight = self.router_flight();
-            let a = self.router_access().ok_or("the router is not running")?;
+            // In flight for the whole measurement (one flight, never two nested: a restart past its bound waits for this one);
+            // the router is started when the owner asked for the measurement and it does not run.
+            let _flight = self.router_flight().await?;
+            let a = match self.router_access() {
+                Some(a) => a,
+                None => self.ensure_router().await?,
+            };
             let c = reqwest::Client::builder().timeout(Duration::from_secs(300)).build().map_err(|e| e.to_string())?;
             let body = json!({"model": model, "messages": [{"role": "user", "content": PROMPT}], "max_tokens": 64, "temperature": 0, "stream": false});
             let v: Value = c.post(format!("{}/chat/completions", a.base_url)).bearer_auth(&a.key).json(&body).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
@@ -114,8 +119,6 @@ impl LocalModels {
         if let Some(name) = self.ollama_name_of(raw) {
             self.measure_answering(&self.ollama_provider().map(|p| p.id).unwrap_or_default(), &name, raw).await.map_err(Refusal::Upstream)?;
         } else if let (Some(id), Some(_)) = (self.preset_of(raw), self.llama_binary()) {
-            let _flight = self.router_flight();
-            self.ensure_router().await.map_err(Refusal::Upstream)?;
             let provider = self.providers.kagent_router().map(|p| p.id).unwrap_or_default();
             self.measure_answering(&provider, &id, raw).await.map_err(Refusal::Upstream)?;
         } else {
