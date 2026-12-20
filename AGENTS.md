@@ -85,6 +85,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/mcp-client.md` | KAgent as an MCP client: servers as local commands, their tools through the permission engine (v0.0.3) |
 | `docs/specs/import.md` | import of past sessions of other agents as conversations (v0.0.3) |
 | `docs/specs/routes.md` | routes (an ordered list of models for a job), rotation on a limit, named credentials, the reserve for unattended work (v0.0.3) |
+| `docs/specs/home-assistant.md` | Home Assistant: the setting and its token, the REST client, the `home` tool and its fixed table of actions, sensitive actions (locks, alarms, doors) that ask every time and never run unattended, the Settings card, voice (A-ha) |
 | `docs/specs/markets.md` | market watch: feeds, watchlist, prices, classification, urgency rules, alerts, the `market` tool (F1 to F3) |
 | `docs/specs/network-guard.md` | the network guard: threats on the LAN through the MikroTik router, the safety rules S-01 to S-32, never-block set, caps, kill switch, registry, router write allowlist, untrusted router text, detection rules, tools, routes, live voice, the view, sniffer DNS and capture through the helper (N0 to N11) |
 | `docs/specs/ocr.md` | local OCR: the measurement (O0, sections 1-9; test set in `scripts/ocr-bench/`) and what was decided and built, both engines, install, `read_text`, `vision.images` (O1, O2; section 10) |

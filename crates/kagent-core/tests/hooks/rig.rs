@@ -102,6 +102,24 @@ impl Tool for Echo {
     }
 }
 
+/// A tool whose call is a root action when its input says `{"root": true}` (what the unattended check reads), and that says it ran.
+pub struct Rooty(pub ToolContract);
+
+#[async_trait]
+impl Tool for Rooty {
+    fn contract(&self) -> &ToolContract {
+        &self.0
+    }
+    fn assess(&self, input: &Value) -> CallAssessment {
+        let mut a = CallAssessment::from_contract(&self.0, "rooty".into(), "rooty".into());
+        a.root_action = input.get("root").and_then(Value::as_bool).unwrap_or(false);
+        a
+    }
+    async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        Ok(ToolOutput::ok("ran"))
+    }
+}
+
 // ------------------------------------------------------------------ harness
 
 pub struct Rig {
@@ -133,6 +151,7 @@ pub async fn rig(mode: PermissionMode, rules: Vec<AllowRule>, overrides: &[(&str
     tools.register(Arc::new(ProbeTool { contract: destructive, name: "probe_d", spans: spans.clone(), sleep: Duration::ZERO }));
     tools.register(Arc::new(Echo(ToolContract::read_only("echo", "answers with its input", json!({"type": "object", "properties": {"text": {"type": "string"}, "n": {"type": "integer", "minimum": 0}}})))));
     tools.register(Arc::new(Shell::new()));
+    tools.register(Arc::new(Rooty(ToolContract::read_only("rooty", "a root action when asked", json!({"type": "object", "properties": {"root": {"type": "boolean"}}})).mutating(SideEffect::System, kagent_core::tool::Risk::Medium))));
     let model = crate::common::ScriptedModel::new(responses);
     let cfg = config();
     let permissions = Arc::new(PermissionEngine::new(mode, rules));

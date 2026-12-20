@@ -35,6 +35,16 @@ The owner's day at a glance, delivered at a set time: today's events, when to le
 for the first one, tomorrow's first event, and KAgent's own tasks for the day.
 _Avoid_: daily digest, briefing, agenda
 
+**Home Assistant**:
+The owner's own home automation server, reached at one address with a token; the tool
+`home` lists, reads and changes its devices from a fixed table (`home-assistant.md`).
+_Avoid_: smart home hub, HA (in specs)
+
+**Sensitive action**:
+An action of `home` on a lock, an alarm panel, a valve, a siren, a scene, a script or a
+garage, door or gate cover: it asks every time, offers no Always, and never runs where
+the owner cannot be asked.
+
 ## Work
 
 **Worker**:

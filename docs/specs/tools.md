@@ -954,3 +954,14 @@ The capture lives in `<data>/ocr/tmp/` and is removed at once. The text is fence
 `screen {action: "find", text, target?: "window"|"monitor"|"desktop", window?}` (section 15): up to 5 boxes `{text, x, y, width, height, confidence}` in screen
 coordinates of the lines that hold the text, best first. Same rules and asking as above. It never clicks: the model passes a box's centre to the click tool,
 which asks as every click does.
+
+## 38. Home Assistant (group `home`, behind `home.enabled`; v0.0.3, A-ha; `home-assistant.md`)
+
+| Tool | Assess | Input | What |
+|---|---|---|---|
+| `home` | `list` and `state` RO, no card; `act` mutating (network, medium), its card names each device by kind and id first, then its cleaned name; a remembered rule covers one command on one device (key `home <command> <id>;`), several devices always ask; a sensitive entity (lock, alarm panel, valve, siren, scene, script, every cover not of a harmless class, a device in `home.sensitive`) makes the call `always_ask`, `full_asks` and `owner_only` (risk high); an ordinary one not on `home.unattended` is `attended_only`; a volume above 0.6, and `volume_up` on a player above 0.6 or of no known volume, is `always_ask`; a temperature is checked in the unit of the owner's Home Assistant (°C 5 to 35, °F 41 to 95, any other unit refused); a hook's rewritten call is checked for its place again; at most `home.maxActsPerTurn` actions per owner message | `{action: "list"\|"state"\|"act", domain?, name?, limit?, entity_ids?, command?, brightness_pct?, color_temp_kelvin?, rgb_color?, position?, temperature?, hvac_mode?, volume_level?, is_volume_muted?}` | `list`: one line per entity (id, name, state, known attributes) and "N more"; `state`: every known attribute of 1 to 10 entities; `act`: one service call per entity from the fixed table of `home-assistant.md` section 5.1, each state read again: "asked X; now Y: done / still changing / NOT DONE" |
+
+Off (or no address): the group's gate keeps the tool out of every model's tools and refuses a call (`Agent::set_group_gate`). An input outside the
+table (a command, a parameter, a range, an unknown or repeated entity, more than `home.maxEntities`) is refused before any request. Every answer starts
+with the untrusted fence of `home-assistant.md` section 7. The live model gets it whatever `voice.toolGroups` holds, like `settings`. Never to an outside
+agent (the `NEVER` list of `agent_api/allow.rs`), whatever `home.unattended` lists. No code, template, event, conversation or config call exists.

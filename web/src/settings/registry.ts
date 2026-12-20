@@ -24,6 +24,7 @@ import Workflows from "./sections/Workflows";
 import Hooks from "./sections/Hooks";
 import TasksSection from "./sections/Tasks";
 import Telegram from "./sections/Telegram";
+import HomeAssistant from "./sections/HomeAssistant";
 import CalendarSection from "./sections/Calendar";
 import LocalModels from "./sections/LocalModels";
 import Mcp from "./sections/Mcp";
@@ -279,6 +280,15 @@ export const SECTIONS: Section[] = [
     keywords: ["calendar", "google", "events", "meeting", "schedule", "oauth", "maps", "places", "morning report", "koledar"],
     icon: "calendar",
     component: CalendarSection,
+  },
+  {
+    id: "home-assistant",
+    title: "Home Assistant",
+    group: "Agent capabilities",
+    description: "Your own Home Assistant: see and control lights, heating, covers and more from a chat or by voice. Off until you switch it on.",
+    keywords: ["home assistant", "smart home", "lights", "heating", "thermostat", "lock", "alarm", "garage", "blinds", "token", "hass", "dom", "luči"],
+    icon: "box",
+    component: HomeAssistant,
   },
   {
     id: "hooks",

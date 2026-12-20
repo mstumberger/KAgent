@@ -28,6 +28,7 @@ export function ToolCard({ m, sessionId }: { m: Message; sessionId?: string | nu
         <span className="tool-state">{TOOL_RESULT_LABEL[kind]}</span>
         <span className="tool-toggle">{open ? "hide output" : "output"}</span>
       </button>
+      {m.toolName === "home" && <HomeOutcome text={text} />}
       {open && <pre className="tool-body">{text.slice(0, 4000)}</pre>}
     </div>
   );
@@ -41,6 +42,25 @@ export function ToolCard({ m, sessionId }: { m: Message; sessionId?: string | nu
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * What an action of the `home` tool did, readable without opening the output (home-assistant.md section 9): its outcome lines
+ * ("- Kitchen lamp (light.kitchen): asked turn on; now on: done."), at most 20, as plain text. The names come from devices on the
+ * network: React escapes them, nothing is markup.
+ */
+function HomeOutcome({ text }: { text: string }) {
+  const lines = text.split("\n").filter((l) => l.startsWith("- ")).slice(0, 20);
+  if (lines.length === 0) return null;
+  return (
+    <ul className="tool-home" data-testid="home-outcome">
+      {lines.map((l, i) => (
+        <li key={i} className={/NOT DONE/.test(l) ? "bad" : /still changing/.test(l) ? "warn" : undefined}>
+          {l.slice(2, 300)}
+        </li>
+      ))}
+    </ul>
   );
 }
 

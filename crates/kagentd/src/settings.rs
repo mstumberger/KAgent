@@ -17,6 +17,8 @@ use crate::startup::Startup;
 
 pub const DEFAULT_TOOL_GROUPS: &[&str] = &[
     "system", "kernel", "services", "files", "shell", "hardware", "skills", "change", "desktop", "security", "trace", "tasks", "agent", "coders", "memory", "web", "media",
+    // home-assistant.md section 1: on in the list, and still behind `home.enabled` (the agent's group gate).
+    "home",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -214,6 +216,7 @@ impl Settings {
             return Ok(s);
         }
         let mut s: Self = serde_json::from_slice(&std::fs::read(path)?)?;
+        s.rules = crate::home::settings::sound_rules(std::mem::take(&mut s.rules));
         s.validate_sections().map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         if s.migrate_tool_groups() {
             s.save(path)?;
@@ -303,7 +306,8 @@ impl Settings {
         if let Value::Object(m) = &mut merged {
             m.remove("schemaVersion");
         }
-        let next = serde_json::from_value::<Settings>(merged).map_err(|e| format!("invalid settings: {e}"))?;
+        let mut next = serde_json::from_value::<Settings>(merged).map_err(|e| format!("invalid settings: {e}"))?;
+        next.rules = crate::home::settings::sound_rules(std::mem::take(&mut next.rules));
         let editor = next.desktop_prefs().editor;
         if !editor.is_empty() && kagent_core::tools::editor::editor_id(&editor).is_none() {
             return Err(format!("invalid settings: unknown desktop.editor '{editor}'"));
@@ -375,6 +379,7 @@ impl Settings {
         self.section::<crate::agent_api::settings::AgentsSection>("agents")?.validate()?;
         self.section::<crate::tracker::settings::TrackerSection>("tracker")?.validate()?;
         self.section::<crate::markets::MarketsSection>("markets")?.validate()?;
+        self.section::<crate::home::settings::HomeSection>(crate::home::settings::KEY)?.validate()?;
         self.section::<crate::net::guard::settings::NetguardSection>("netguard")?.validate()?;
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::media::settings::MediaSection>("media")?.validate()?;
