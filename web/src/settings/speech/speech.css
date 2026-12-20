@@ -59,3 +59,42 @@
 .sp-bad {
   color: var(--bad);
 }
+
+/* A local engine (local-speech.md section 8): the licences come first, then the files and the button. */
+.sp-local,
+.sp-install,
+.sp-licences,
+.sp-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sp-install {
+  padding: 8px 10px;
+  border: 1px dashed var(--line, rgba(128, 128, 128, 0.35));
+  border-radius: 8px;
+}
+
+.sp-licence {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sp-files ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.sp-tick,
+.sp-installed,
+.sp-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sp-install > button {
+  align-self: flex-start;
+}

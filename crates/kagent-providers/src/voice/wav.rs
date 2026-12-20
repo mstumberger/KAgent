@@ -24,33 +24,51 @@ pub fn from_pcm16(pcm: &[u8], rate: u32) -> Vec<u8> {
 /// The PCM16 mono samples (as bytes) and the rate of a WAV file; `None` when it is not 16-bit mono PCM. A data chunk that claims more than the
 /// file has (a streamed WAV with an unknown length) is read to the end.
 pub fn to_pcm16(wav: &[u8]) -> Option<(Vec<u8>, u32)> {
+    pcm16(wav).ok().flatten().map(|p| (p.pcm, p.rate))
+}
+
+/// A 16-bit mono PCM WAV: its samples, and the sample rate and the byte rate read from the SAME `fmt ` chunk.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Pcm16 {
+    pub pcm: Vec<u8>,
+    pub rate: u32,
+    pub byte_rate: u32,
+}
+
+/// One parser for a WAV (security review 2 of local speech, N1): `Ok(None)` when it is not a WAV or not 16-bit mono PCM; `Err` for a
+/// WAV with more than one `fmt ` chunk before its data (its fields could then come from two chunks); else the samples with the sample
+/// rate and the byte rate of its one `fmt ` chunk.
+pub fn pcm16(wav: &[u8]) -> Result<Option<Pcm16>, &'static str> {
     if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
-        return None;
+        return Ok(None);
     }
     let mut at = 12;
-    let mut rate = None;
+    let mut fmt: Option<Option<(u32, u32)>> = None;
     while at + 8 <= wav.len() {
         let id = &wav[at..at + 4];
-        let size = u32::from_le_bytes(wav[at + 4..at + 8].try_into().ok()?) as usize;
+        let size = u32::from_le_bytes(wav[at + 4..at + 8].try_into().map_err(|_| "the WAV is cut")?) as usize;
         let body = at + 8;
-        if id == b"fmt " && body + 16 <= wav.len() {
-            let format = u16::from_le_bytes(wav[body..body + 2].try_into().ok()?);
-            let channels = u16::from_le_bytes(wav[body + 2..body + 4].try_into().ok()?);
-            let bits = u16::from_le_bytes(wav[body + 14..body + 16].try_into().ok()?);
-            if format != 1 || channels != 1 || bits != 16 {
-                return None;
+        if id == b"fmt " {
+            if fmt.is_some() {
+                return Err("the WAV has more than one format chunk");
             }
-            rate = Some(u32::from_le_bytes(wav[body + 4..body + 8].try_into().ok()?));
+            let le16 = |o: usize| wav.get(body + o..body + o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+            let le32 = |o: usize| wav.get(body + o..body + o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            fmt = Some(match (le16(0), le16(2), le32(4), le32(8), le16(14)) {
+                (Some(1), Some(1), Some(rate), Some(byte_rate), Some(16)) => Some((rate, byte_rate)),
+                _ => None,
+            });
         } else if id == b"data" {
+            let Some(Some((rate, byte_rate))) = fmt else { return Ok(None) };
             let mut end = body.saturating_add(size).min(wav.len());
             if (end - body) % 2 == 1 {
                 end -= 1;
             }
-            return Some((wav[body..end].to_vec(), rate?));
+            return Ok(Some(Pcm16 { pcm: wav[body..end].to_vec(), rate, byte_rate }));
         }
         at = body.saturating_add(size).saturating_add(size & 1);
     }
-    None
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -64,6 +82,14 @@ mod tests {
         assert_eq!(wav.len(), 44 + pcm.len());
         assert_eq!(&wav[0..4], b"RIFF");
         assert_eq!(to_pcm16(&wav), Some((pcm, 16_000)));
+        assert_eq!(pcm16(&wav).unwrap().unwrap().byte_rate, 32_000);
+        assert_eq!(pcm16(b"OggS"), Ok(None));
+        // Two fmt chunks: the second could carry the rate and the first the byte rate; refused (N1).
+        let mut two = wav[..36].to_vec();
+        two.extend_from_slice(&wav[12..36]);
+        two.extend_from_slice(&wav[36..]);
+        assert!(pcm16(&two).is_err(), "two format chunks");
+        assert_eq!(to_pcm16(&two), None);
     }
 
     #[test]

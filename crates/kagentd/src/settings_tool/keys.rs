@@ -54,6 +54,9 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "voice.ttsProvider",
     "voice.ttsUrl",
     "voice.elevenlabsRegion",
+    // local-speech.md section 4: which program runs as the local speech engines.
+    "voice.whisperProgram",
+    "voice.piperProgram",
     "watchers.enabled",
     "watchers.disabled",
     // workflows.md section 3.4: how many runs of agents that change files go on unattended.

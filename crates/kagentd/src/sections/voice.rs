@@ -48,6 +48,10 @@ pub struct VoiceSection {
     /// The host of ElevenLabs for both kinds: `""` (api.elevenlabs.io) or `us`, `eu`, `in`, `sg` (voice-providers.md section 10.3).
     /// Protected key: it decides where what is said goes.
     pub elevenlabs_region: String,
+    /// The absolute path of the `whisper-cli` the owner installed, and of the `python3` of an environment with `piper-tts`
+    /// (local-speech.md section 4). Checked in full before every run. Protected keys: they decide which program runs.
+    pub whisper_program: String,
+    pub piper_program: String,
 }
 
 /// Which engine a voice session runs.
@@ -82,6 +86,8 @@ impl Default for VoiceSection {
             tts_voice: String::new(),
             tts_url: String::new(),
             elevenlabs_region: String::new(),
+            whisper_program: String::new(),
+            piper_program: String::new(),
         }
     }
 }
@@ -112,11 +118,40 @@ impl VoiceSection {
         if catalog::find(&self.tts_provider).is_some_and(|e| e.api == "elevenlabs") && !self.tts_voice.trim().is_empty() {
             elevenlabs::check_voice_id(&self.tts_voice).map_err(|why| bad(format!("ttsVoice: {why}")))?;
         }
+        // The local engines (local-speech.md sections 2.1 and 4): the model and the voice from the fixed lists, the programs as absolute paths.
+        if let Some(e) = catalog::find(&self.stt_provider).filter(|e| e.api == "whisper") {
+            if !self.stt_model.trim().is_empty() && !e.stt_models.iter().any(|m| m == self.stt_model.trim()) {
+                return Err(bad(format!("sttModel '{}' is not a model of {}: one of {}", self.stt_model, e.name, e.stt_models.join(", "))));
+            }
+        }
+        if let Some(e) = catalog::find(&self.tts_provider).filter(|e| e.api == "piper") {
+            if !self.tts_voice.trim().is_empty() && !e.voices.iter().any(|v| v == self.tts_voice.trim()) {
+                return Err(bad(format!("ttsVoice '{}' is not a voice of {}: one of {}", self.tts_voice, e.name, e.voices.join(", "))));
+            }
+        }
+        for (key, path) in [("whisperProgram", &self.whisper_program), ("piperProgram", &self.piper_program)] {
+            check_program_path(path).map_err(|why| bad(format!("{key}: {why}")))?;
+        }
         match self.tool_groups.iter().find(|g| !known_groups().contains(&g.as_str())) {
             Some(group) => Err(SectionError::Invalid { key: "voice".into(), message: format!("toolGroups must name tool groups: unknown tool group '{group}'") }),
             None => Ok(()),
         }
     }
+}
+
+/// The shape of a program path on a patch (empty, or absolute, at most 1000 characters, no control character); the rest is checked before
+/// every run (`speech::local::program`).
+pub fn check_program_path(path: &str) -> Result<(), String> {
+    if path.is_empty() {
+        return Ok(());
+    }
+    if path.chars().count() > 1000 || path.chars().any(char::is_control) {
+        return Err("a path of at most 1000 characters, without control characters".into());
+    }
+    if !path.starts_with('/') {
+        return Err(format!("'{path}' is not an absolute path"));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -174,7 +209,7 @@ mod tests {
         let v = s.voice_config();
         assert_eq!((v.brain, v.tool_groups.clone(), v.context, v.vocabulary, v.pause_media), (VoiceBrain::Auto, vec!["tasks".to_string()], false, false, true));
         assert_eq!(serde_json::to_value(&v).unwrap(), json!({"brain": "auto", "toolGroups": ["tasks"], "context": false, "vocabulary": false, "pauseMedia": true, "announceCards": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10,
-            "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": "", "elevenlabsRegion": ""}), "the names of config.md section 11");
+            "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": "", "elevenlabsRegion": "", "whisperProgram": "", "piperProgram": ""}), "the names of config.md section 11");
         // The speech settings are read back as they were set (voice-providers.md section 4).
         s.patch(json!({"voice": {"engine": "pipeline", "sttProvider": "groq", "sttModel": "whisper-large-v3", "ttsProvider": "local", "ttsModel": "kokoro", "ttsVoice": "af_heart", "ttsUrl": "http://127.0.0.1:8880/v1"}})).unwrap();
         let v = s.voice_config();
@@ -198,6 +233,29 @@ mod tests {
         // Another provider's voice is its own business: OpenAI's names are not checked as ElevenLabs ids.
         s.patch(json!({"voice": {"ttsProvider": "deepgram", "ttsVoice": ""}})).unwrap();
         s.patch(json!({"voice": {"ttsProvider": "local", "ttsUrl": "http://127.0.0.1:8880/v1", "ttsVoice": "af.heart voice"}})).unwrap();
+    }
+
+    /// local-speech.md sections 2.1 and 4: the fixed lists of the local engines, and program paths that are absolute.
+    #[test]
+    fn the_local_engines_take_their_fixed_lists_and_absolute_programs() {
+        let mut s = Settings::defaults();
+        s.patch(json!({"voice": {"sttProvider": "local-whisper", "sttModel": "small", "ttsProvider": "local-piper", "ttsVoice": "sl_SI-artur-medium", "whisperProgram": "/usr/bin/whisper-cli", "piperProgram": "/home/o/piper/bin/python3"}})).unwrap();
+        let v = s.voice_config();
+        assert_eq!((v.stt_model.as_str(), v.tts_voice.as_str(), v.whisper_program.as_str(), v.piper_program.as_str()), ("small", "sl_SI-artur-medium", "/usr/bin/whisper-cli", "/home/o/piper/bin/python3"));
+        for (patch, key) in [
+            (json!({"sttModel": "large-v3"}), "sttModel"),
+            (json!({"sttModel": "../../x"}), "sttModel"),
+            (json!({"ttsVoice": "de_DE-thorsten-medium"}), "ttsVoice"),
+            (json!({"whisperProgram": "whisper-cli"}), "whisperProgram"),
+            (json!({"piperProgram": "~/piper/bin/python3"}), "piperProgram"),
+            (json!({"whisperProgram": "/usr/bin/x\nrm"}), "whisperProgram"),
+            (json!({"whisperProgram": format!("/{}", "a".repeat(1000))}), "whisperProgram"),
+        ] {
+            let err = s.patch(json!({"voice": patch})).unwrap_err();
+            assert!(err.contains(key), "{patch}: {err}");
+        }
+        assert_eq!(s.voice_config(), v, "a refused patch changes nothing");
+        s.patch(json!({"voice": {"whisperProgram": "", "sttModel": ""}})).unwrap();
     }
 
     #[test]

@@ -101,7 +101,7 @@ async fn a_transcript_has_the_language_and_a_note_when_the_provider_heard_little
     speak_with(&r, "local");
     let a = r.media.sessions.put_artifact(&r.session, b"OggS\0\x02xxxxxxxxxxxxxxxx".to_vec(), MadeBy::upload(), None, Some("note.ogg".into())).await.unwrap();
     let out = hear(&r, json!({"audio": a.id, "language": "en"})).await;
-    assert!(!out.is_error && out.content == "Transcript (language: en):\nopen the browser", "{}", out.content);
+    assert!(!out.is_error && out.content == format!("{}\nTranscript (language: en):\nopen the browser", super::audio::UNTRUSTED_AUDIO), "{}", out.content);
     let seen = &requests_to(&r, "/audio/transcriptions")[0];
     assert!(seen.text().contains("name=\"language\"\r\n\r\nen") && seen.text().contains("filename=\"audio.ogg\""), "{}", seen.text());
     assert_eq!(counted(&r, "stt:"), 1);

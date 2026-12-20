@@ -55,7 +55,7 @@ function DownloadRow({ d, actions }: { d: Download; actions: DownloadActions }) 
       </div>
       <div className="lm-side">
         <div className="lm-actions">
-          {d.state === "downloading" && (
+          {d.state === "downloading" && !d.capped && (
             <button type="button" disabled={actions.busy} onClick={() => actions.pause(d.id)}>
               Pause
             </button>

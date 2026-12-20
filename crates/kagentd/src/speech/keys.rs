@@ -97,6 +97,10 @@ mod tests {
     #[test]
     fn every_catalog_provider_has_a_slot_and_a_key_is_one_plain_token() {
         for e in kagent_providers::voice::catalog::all() {
+            if e.is_engine() {
+                assert!(slot(&e.id).is_none(), "a local engine has no key: {}", e.id);
+                continue;
+            }
             let s = slot(&e.id).unwrap_or_else(|| panic!("{} has no slot", e.id));
             assert_eq!((s.kind, s.id), ("voice", e.id.as_str()));
             assert_eq!(s.file, format!("voice-{}.secret", e.id));

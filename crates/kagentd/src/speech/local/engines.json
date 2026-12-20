@@ -1,0 +1,53 @@
+{
+  "engines": [
+    {
+      "id": "whisper",
+      "provider": "local-whisper",
+      "name": "whisper.cpp",
+      "program": "whisper-cli",
+      "projectUrl": "https://github.com/ggml-org/whisper.cpp",
+      "install": "whisper.cpp publishes no Linux program to download: install it with your package manager, or build it with the project's instructions (cmake -B build, then cmake --build build -j --config Release; the program is build/bin/whisper-cli). Then type the absolute path of whisper-cli here.",
+      "licence": {"name": "MIT", "summary": "MIT: free to use, change and pass on with the licence notice.", "url": "https://github.com/ggml-org/whisper.cpp"},
+      "repository": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/",
+      "choices": [
+        {"id": "base", "licence": {"name": "MIT (model card)", "summary": "MIT according to the model card on Hugging Face (the models page itself states no licence).", "url": "https://huggingface.co/ggerganov/whisper.cpp"}, "files": [{"name": "ggml-base.bin", "documented": "148 MB", "maxBytes": 178257920, "sha256": null}]},
+        {"id": "tiny", "licence": {"name": "MIT (model card)", "summary": "MIT according to the model card on Hugging Face (the models page itself states no licence).", "url": "https://huggingface.co/ggerganov/whisper.cpp"}, "files": [{"name": "ggml-tiny.bin", "documented": "77.7 MB", "maxBytes": 94371840, "sha256": null}]},
+        {"id": "small", "licence": {"name": "MIT (model card)", "summary": "MIT according to the model card on Hugging Face (the models page itself states no licence).", "url": "https://huggingface.co/ggerganov/whisper.cpp"}, "files": [{"name": "ggml-small.bin", "documented": "488 MB", "maxBytes": 587202560, "sha256": null}]},
+        {"id": "medium", "licence": {"name": "MIT (model card)", "summary": "MIT according to the model card on Hugging Face (the models page itself states no licence).", "url": "https://huggingface.co/ggerganov/whisper.cpp"}, "files": [{"name": "ggml-medium.bin", "documented": "1.53 GB", "maxBytes": 1887436800, "sha256": null}]}
+      ]
+    },
+    {
+      "id": "piper",
+      "provider": "local-piper",
+      "name": "Piper",
+      "program": "python3 with piper-tts",
+      "projectUrl": "https://github.com/OHF-Voice/piper1-gpl",
+      "install": "Piper publishes no Linux program to download, only Python packages: make an environment (python3 -m venv ~/piper-env), install it there (~/piper-env/bin/pip install piper-tts), then type the absolute path of that environment's python3 here (for example /home/you/piper-env/bin/python3). KAgent runs it as python3 -m piper_tts.",
+      "licence": {"name": "GPL-3.0", "summary": "Piper is GPL-3.0. KAgent does not include, link, ship or download Piper: you install it, and KAgent starts it as a separate program and exchanges files with it (text in, a WAV out). That is not linking, so KAgent's own licence does not change. Piper's licence applies to Piper itself: if you pass Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.)", "url": "https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md"},
+      "repository": "https://huggingface.co/rhasspy/piper-voices/resolve/main/",
+      "choices": [
+        {
+          "id": "sl_SI-artur-medium",
+          "path": "sl/sl_SI/artur/medium/",
+          "licence": {"name": "CC BY 4.0 (training data)", "summary": "CC BY 4.0 according to its model card (dataset ppisljar/artur_studio_tts): use with attribution. Piper grants no licence of its own over voices.", "url": "https://huggingface.co/rhasspy/piper-voices/tree/main/sl/sl_SI"},
+          "files": [
+            {"name": "sl_SI-artur-medium.onnx", "documented": "63.2 MB", "maxBytes": 83886080, "sha256": null},
+            {"name": "sl_SI-artur-medium.onnx.json", "documented": "4.97 kB", "maxBytes": 65536, "sha256": null},
+            {"name": "MODEL_CARD", "documented": "329 bytes", "maxBytes": 65536, "sha256": null}
+          ]
+        },
+        {
+          "id": "en_US-lessac-medium",
+          "path": "en/en_US/lessac/medium/",
+          "licence": {"name": "Research only (Lessac corpus)", "summary": "Research and exploration of speech technologies only: the Lessac corpus it is made from allows no commercial use or redistribution, and the Piper project holds no such permission.", "url": "https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md"},
+          "files": [
+            {"name": "en_US-lessac-medium.onnx", "documented": "63.2 MB", "maxBytes": 83886080, "sha256": null},
+            {"name": "en_US-lessac-medium.onnx.json", "documented": "4.89 kB", "maxBytes": 65536, "sha256": null}
+          ]
+        }
+      ]
+    }
+  ],
+  "redirectHosts": ["cas-bridge.xethub.hf.co"],
+  "redirectPatterns": [{"prefix": "cdn-lfs", "domain": "huggingface.co"}, {"prefix": "cdn-lfs", "domain": "hf.co"}]
+}

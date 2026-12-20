@@ -136,10 +136,29 @@ async fn a_key_is_never_in_an_answer_of_the_api_or_in_a_test_output() {
     let answer = super::http::view(&r.speech, &r.settings, r.usage.speech_view()).to_string();
     assert!(!answer.contains("very_secret") && !answer.contains("local-secret"), "{answer}");
     let has: Vec<(String, bool)> = serde_json::from_str::<serde_json::Value>(&answer).unwrap()["providers"].as_array().unwrap().iter().map(|p| (p["id"].as_str().unwrap().to_string(), p["hasKey"].as_bool().unwrap())).collect();
-    let want: Vec<(String, bool)> = [("local", true), ("groq", true), ("openai", false), ("deepgram", false), ("elevenlabs", false)].iter().map(|(id, k)| (id.to_string(), *k)).collect();
+    let want: Vec<(String, bool)> = [("local", true), ("local-whisper", false), ("local-piper", false), ("groq", true), ("openai", false), ("deepgram", false), ("elevenlabs", false)].iter().map(|(id, k)| (id.to_string(), *k)).collect();
     assert_eq!(has, want);
     // The message of a failed request, with the key in the provider's own error text, is the same sentence with no body in it.
     r.fake.script.lock().unwrap().stt = (500, r#"{"error":{"message":"bad request from sk-local-secret"}}"#.into());
     let said = r.speech.transcribe(vec![1, 2], "audio/wav", None, None).await.unwrap_err().plain();
     assert!(said.contains("500") && said.contains("<key>") && !said.contains("sk-local-secret"), "{said}");
+}
+
+/// local-speech.md section 7: the two local engines are off until installed, and say where the owner installs them.
+#[tokio::test]
+async fn a_local_engine_is_refused_until_it_is_installed() {
+    let r = rig().await;
+    r.settings.write().unwrap().patch(json!({"voice": {"sttProvider": "local-whisper", "ttsProvider": "local-piper", "ttsVoice": ""}})).unwrap();
+    for attached in [false, true] {
+        if attached {
+            r.speech.set_local(super::local::LocalSpeech::with(super::local::engines::Catalog::shipped(), r._dir.path().join("data/speech"), r.settings.clone()));
+        }
+        let heard = r.speech.transcribe(vec![1, 2], "audio/wav", None, None).await.unwrap_err();
+        let said = r.speech.speak("hello", AudioFormat::Pcm).await.unwrap_err();
+        for e in [heard, said] {
+            assert!(matches!(e, SpeechError::NotSet(_)) && e.plain().contains("is not installed") && e.plain().contains("Settings -> Voice (Speech)"), "{e}");
+        }
+    }
+    assert!(r.fake.requests().is_empty(), "nothing was asked of any server");
+    assert!(!r._dir.path().join("data/speech").exists(), "nothing was written");
 }

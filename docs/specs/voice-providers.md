@@ -12,7 +12,10 @@ Test row each, the counters. V3 (pipeline voice, `voice.md` section 15) and T2 (
 
 Built (V4, part 1, A-v4): Deepgram and ElevenLabs, each for speech to text and text to speech, batch requests (section 10).
 
-Not built: V2, local engines that KAgent downloads and runs (only "a local server at this address" exists: the owner starts it); the
+Built (V2): local engines, whisper.cpp for speech to text and Piper for text to speech, as programs the owner installs and KAgent
+runs in the sandbox; KAgent downloads only their model and voice files, on the owner's click, licence first (`local-speech.md`).
+
+Not built: the
 rest of V4: more providers (Azure, AssemblyAI, Google, Cartesia) and a second live voice; the streaming and WebSocket variants of
 Deepgram and ElevenLabs. A provider that streams audio in
 (streaming speech to text) is not used: an utterance is sent whole.

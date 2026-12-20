@@ -147,7 +147,9 @@ pub struct LocalModels {
     /// GitHub's release files (the OCR helper and language data): downloads that carry a `url`.
     pub(crate) external: hub::Hub,
     /// Called with the row of every download that finished and passed its checksum.
-    pub(crate) done_hook: Mutex<Option<download_url::DoneHook>>,
+    pub(crate) done_hook: Mutex<Vec<download_url::DoneHook>>,
+    /// The model and voice files of the local speech engines (local-speech.md section 5): only the catalog's exact addresses.
+    pub(crate) speech_files: hub::Hub,
     pub(crate) downloads: Mutex<download::Downloads>,
     /// The llama-server of section 13: its settings (tests change them) and the one that runs.
     pub(crate) llama: llama_server::Runtime,
@@ -163,12 +165,14 @@ pub struct LocalModels {
     pub(crate) hardware: Hardware,
     pub(crate) disk: Disk,
     pub(crate) pulls: Mutex<Pulls>,
+    /// Tests only: a transfer waits here for a permit once its row is `verifying`, so a test can act in that moment.
+    pub(crate) verify_gate: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
 }
 
 impl LocalModels {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
         let dirs = Dirs::resolve();
-        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), done_hook: Mutex::new(None), downloads: Mutex::new(Default::default()), llama: Default::default(), server: Mutex::new(None), measuring: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
+        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), speech_files: hub::Hub::speech(), done_hook: Mutex::new(Vec::new()), downloads: Mutex::new(Default::default()), llama: Default::default(), server: Mutex::new(None), measuring: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()), verify_gate: Mutex::new(None) })
     }
 
     /// Ollama's address: the Ollama provider's, else the default. The debug-only seam `KAGENT_FAKE_OLLAMA` (a base URL) beats both, so a
