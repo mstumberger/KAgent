@@ -243,6 +243,9 @@ The adapter and the GGUF are moved to `models.dir/trained/<name>-v<N>/` with `tr
 (`{name, version, teacher, student, samples:{accepted, heldout, rejected, skipped}, scores, trainedAt, run}`). The model library's listing adds
 `trained: {...}` to such a file ("trained here"). To be measured the model must be served, so it is registered with the local runtime under
 the name `kagent/<name>-v<N>` (`register_ollama`) for the evaluation; if it is not offered it is unregistered again (the file stays).
+With `llama-server` installed the model is served by KAgent's router instead: the file is in the library, so it has a preset of its own,
+its ref is `<router provider>::<preset id>`, and "unregister" unloads it (`local-models.md` section 13C.5). The base is a router model
+whose id is the student's `id` when there is one, else the student's Ollama tag.
 
 ## 12. Evaluation and the offer (`D4`)
 

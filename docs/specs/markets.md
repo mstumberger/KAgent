@@ -115,7 +115,8 @@ names of common tickers (it is used for matching only; an owner's own aliases co
 
 - **Model** (`classify.rs`, `model.rs`): a local model first. The installed Ollama model is chosen from the shipped local-models list (a `chat` model
   that is installed, the recommended one first, else any installed non-embedding model); call `POST /api/chat` with `format: "json"`, temperature 0,
-  4096 context, 160 tokens. No local model and `cloudHeadlines` on: the fast model of the settings when it is not local, as an OpenAI-compatible
+  4096 context, 160 tokens; else a `chat` model of KAgent's llama.cpp router (the smallest first), asked through the provider layer with
+  the classification as a JSON schema (`local-models.md` section 13C.3). No local model and `cloudHeadlines` on: the fast model of the settings when it is not local, as an OpenAI-compatible
   call. Neither: no model call (types and matching come from code).
 - **Prompt**: instructions, then the headline between `<headline>` marks, nothing else: no watchlist, holdings, amounts or summary. The headline is
   sanitised (control characters out, the marks themselves out, 300 characters) and the prompt says the headline is data. Answer, JSON only:
