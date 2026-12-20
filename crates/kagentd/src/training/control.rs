@@ -27,7 +27,8 @@ impl Training {
         }
     }
 
-    /// `POST /api/training/runs`: check the config, make the folder, start the worker.
+    /// `POST /api/training/runs`: the cheap checks, then the folder and the slot, then the scan of the code and the reading of the datasets
+    /// off the async executor while the run is `preparing` (training.md section 18.3); a failure there ends the run with its refusal.
     pub fn start(self: &Arc<Self>, mut config: RunConfig) -> Outcome<State> {
         config.validate().map_err(Refusal::Invalid)?;
         if super::taxonomy::shipped(&config.language).is_none() {
@@ -38,13 +39,9 @@ impl Training {
         if let Some(id) = self.live_id() {
             return Err(Refusal::Conflict(format!("the run {id} is going: one run at a time (pause or cancel it first)")));
         }
-        let code = self.prepare_code(&mut config, &info)?;
-        let datasets = self.prepare_datasets(&config)?;
-        let state = self.store.create(&config).map_err(|e| Refusal::Upstream(format!("the run's folder could not be made ({e})")))?;
-        if let Err(e) = self.write_sources(&state.id, &code, &datasets) {
-            let _ = self.store.remove(&state.id);
-            return Err(Refusal::Upstream(format!("the run's sources could not be written ({e})")));
-        }
+        self.check_code(&mut config, &info)?;
+        self.datasets_known(&config)?;
+        let mut state = self.store.create(&config).map_err(|e| Refusal::Upstream(format!("the run's folder could not be made ({e})")))?;
         let live = match self.claim(&state.id) {
             Ok(l) => l,
             Err(e) => {
@@ -52,9 +49,40 @@ impl Training {
                 return Err(e);
             }
         };
+        state.state = RunState::Preparing;
+        let _ = self.store.save(&state);
         self.states.lock().unwrap().insert(state.id.clone(), state.clone());
-        self.spawn(live, state.id.clone());
+        let (me, id) = (self.clone(), state.id.clone());
+        tokio::spawn(async move {
+            let (hub, run) = (me.clone(), id.clone());
+            let prepared = tokio::task::spawn_blocking(move || hub.prepare_sources(&run, &config, &info)).await.unwrap_or_else(|_| Err("the preparation of the sources stopped".into()));
+            match prepared {
+                Ok(()) => {
+                    me.update(&id, |s| s.state = RunState::Generating);
+                    super::driver::drive(me.clone(), live, id.clone()).await;
+                }
+                Err(why) => {
+                    me.store.log(&id, &format!("the run was not started: {why}"));
+                    let cancelled = live.cancelled.load(Ordering::SeqCst);
+                    me.update(&id, |s| {
+                        s.state = if cancelled { RunState::Cancelled } else { RunState::Failed };
+                        s.stage = None;
+                        s.error = Some(why);
+                    });
+                }
+            }
+            me.release(&id);
+        });
         Ok(state)
+    }
+
+    /// The part of Start that reads files: the scan of the code, the datasets read and hashed again, `code.jsonl` and `sources.json`.
+    fn prepare_sources(&self, id: &str, config: &RunConfig, info: &super::teacher::TeacherInfo) -> Result<(), String> {
+        let code = self.scan_code(config, info)?;
+        let datasets = self.prepare_datasets(config).map_err(|r| match r {
+            Refusal::Invalid(m) | Refusal::Conflict(m) | Refusal::Missing(m) | Refusal::Upstream(m) => m,
+        })?;
+        self.write_sources(id, &code, &datasets).map_err(|e| format!("the run's sources could not be written ({e})"))
     }
 
     /// `code.jsonl` and `sources.json` of a new run (training.md section 18.2).
@@ -98,6 +126,10 @@ impl Training {
             config.budget = b;
             config.validate().map_err(Refusal::Invalid)?;
             super::store::write_atomic(&self.store.file(id, "config.json"), &serde_json::to_string_pretty(&config).unwrap_or_default()).map_err(|e| Refusal::Upstream(e.to_string()))?;
+        }
+        let config = self.store.config(id).ok_or_else(|| Refusal::Missing("the run has no config".into()))?;
+        if (!config.code.is_empty() || !config.datasets.is_empty()) && !self.store.file(id, "sources.json").exists() {
+            return Err(Refusal::Conflict("this run's sources were never prepared: start a new run".into()));
         }
         let live = self.claim(id)?;
         let stage = s.stage.unwrap_or(Stage::Generating);

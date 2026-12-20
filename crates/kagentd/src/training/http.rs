@@ -51,7 +51,7 @@ pub async fn code_preview(State(st): State<Arc<AppState>>, Json(body): Json<Valu
     let max_kb = st.training.settings.read().unwrap().training_config().max_file_kb;
     let scan = tokio::task::spawn_blocking(move || super::code_source::scan(&folder, max_kb, 0)).await.map_err(|_| bad_request("the scan of the folder stopped"))?.map_err(bad_request)?;
     let files: Vec<&String> = scan.files.iter().take(super::code_source::MAX_EXCERPTS).collect();
-    Ok(ok_json(json!({"folder": scan.folder.display().to_string(), "tracked": scan.tracked, "usable": scan.files.len(), "files": files, "leftOut": scan.left_out})))
+    Ok(ok_json(json!({"folder": scan.folder.display().to_string(), "tracked": scan.tracked, "usable": scan.files.len(), "notRead": scan.not_read, "files": files, "leftOut": scan.left_out})))
 }
 
 /// `GET /api/training/datasets`: the registry and the licences KAgent knows (training.md section 18.5).

@@ -11,6 +11,8 @@ pub use super::sources_config::{CodeFolder, RunDataset};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RunState {
+    /// Start's scan of the code and reading of the datasets, before the first stage (training.md section 18.3).
+    Preparing,
     Generating,
     Validating,
     Training,
@@ -24,7 +26,7 @@ pub enum RunState {
 impl RunState {
     /// A run that holds the one slot (training.md section 3).
     pub fn is_live(self) -> bool {
-        matches!(self, Self::Generating | Self::Validating | Self::Training | Self::Evaluating)
+        matches!(self, Self::Preparing | Self::Generating | Self::Validating | Self::Training | Self::Evaluating)
     }
 
     pub fn is_over(self) -> bool {

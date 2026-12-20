@@ -1,7 +1,7 @@
 // The training routes (training.md section 14) and what they answer.
 import { api } from "../../api";
 
-export type RunState = "generating" | "validating" | "training" | "evaluating" | "done" | "paused" | "failed" | "cancelled";
+export type RunState = "preparing" | "generating" | "validating" | "training" | "evaluating" | "done" | "paused" | "failed" | "cancelled";
 export type Stage = "generating" | "validating" | "training" | "evaluating";
 
 export interface BudgetConfig {
@@ -172,6 +172,8 @@ export interface CodePreview {
   tracked: number;
   /** The files that can be used; `files` names at most 200 of them. */
   usable: number;
+  /** Files not read: enough usable ones were found before them. */
+  notRead: number;
   files: string[];
   leftOut: LeftOut;
 }

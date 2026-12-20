@@ -59,8 +59,10 @@ pub struct Scan {
     pub folder: PathBuf,
     /// The tracked `.rs` files.
     pub tracked: u32,
-    /// The relative paths of the files that can be used, in git's order.
+    /// The relative paths of the files that will be used (at most `MAX_EXCERPTS`), sorted.
     pub files: Vec<String>,
+    /// The files that passed the name and ignore checks but were not read: `MAX_EXCERPTS` usable files were found before them.
+    pub not_read: u32,
     pub left_out: LeftOut,
     /// At most `MAX_EXCERPTS`, shuffled by the seed.
     pub excerpts: Vec<Excerpt>,
@@ -213,14 +215,27 @@ pub fn scan(folder: &str, max_kb: u32, seed: u64) -> Result<Scan, String> {
     let tracked = rs.len() as u32;
     let skip = ignored(&root, &rs).map_err(|e| format!("git could not list the files of {folder} ({e})"))?;
     let max_bytes = u64::from(max_kb) * 1024;
-    let mut usable: Vec<(String, String)> = Vec::new();
+    let mut order: Vec<String> = Vec::new();
     for rel in rs {
         if skip.contains(&rel) {
             left.ignored += 1;
-            continue;
+        } else {
+            order.push(rel);
         }
+    }
+    // Chosen by name first (the run's seed), then read in that order until enough are usable: a refused file is replaced by the next, and
+    // only the cut excerpt of a usable one is kept (training.md section 18.3).
+    order.shuffle(&mut StdRng::seed_from_u64(seed ^ 0x434f_4445));
+    let mut usable: Vec<(String, String)> = Vec::new();
+    let mut rest = order.into_iter();
+    for rel in rest.by_ref() {
         match read_one(&root, &rel, max_bytes) {
-            Ok(text) => usable.push((rel, text)),
+            Ok(text) => {
+                usable.push((rel, cut(&text, MAX_EXCERPT_CHARS)));
+                if usable.len() >= MAX_EXCERPTS {
+                    break;
+                }
+            }
             Err("link") => left.link += 1,
             Err("size") => left.size += 1,
             Err("binary") => left.binary += 1,
@@ -231,9 +246,10 @@ pub fn scan(folder: &str, max_kb: u32, seed: u64) -> Result<Scan, String> {
     if usable.is_empty() {
         return Err(format!("no file of {folder} can be used: {tracked} tracked .rs files, all left out ({})", left.named()));
     }
-    let files: Vec<String> = usable.iter().map(|(r, _)| r.clone()).collect();
-    usable.shuffle(&mut StdRng::seed_from_u64(seed ^ 0x434f_4445));
+    let not_read = rest.count() as u32;
+    let mut files: Vec<String> = usable.iter().map(|(r, _)| r.clone()).collect();
+    files.sort();
     let shown = root.display().to_string();
-    let excerpts = usable.into_iter().take(MAX_EXCERPTS).zip(0u32..).map(|((path, text), n)| Excerpt { n, folder: shown.clone(), path, text: cut(&text, MAX_EXCERPT_CHARS) }).collect();
-    Ok(Scan { folder: root, tracked, files, left_out: left, excerpts })
+    let excerpts = usable.into_iter().zip(0u32..).map(|((path, text), n)| Excerpt { n, folder: shown.clone(), path, text }).collect();
+    Ok(Scan { folder: root, tracked, files, not_read, left_out: left, excerpts })
 }

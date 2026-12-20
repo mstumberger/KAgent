@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::dataset_rows::{each_row, MAX_JSON_FILE};
+use super::dataset_rows::{each_row, MAX_FILES, MAX_JSON_FILE};
 use super::types::RunConfig;
 use super::Training;
 use crate::local_models::pull::Refusal;
@@ -102,7 +102,7 @@ fn sha_file(p: &Path) -> std::io::Result<String> {
 
 fn too_big(p: &Path) -> Option<String> {
     let big = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) && std::fs::metadata(p).is_ok_and(|m| m.len() > MAX_JSON_FILE);
-    big.then(|| format!("{} is above 128 MB: a .json file is read whole, so give it as .jsonl", name_of(p)))
+    big.then(|| format!("{} is above 16 MB: a .json file is read whole, so give it as .jsonl", name_of(p)))
 }
 
 /// The data files of a folder, two levels deep, relative to it. A link that leads outside the folder refuses the whole dataset; a link
@@ -128,6 +128,9 @@ fn files_of(dir: &Path, shown: &str) -> Result<Vec<String>, String> {
                     return Err(why);
                 }
                 out.push(p.strip_prefix(dir).unwrap_or(&p).to_string_lossy().to_string());
+                if out.len() > MAX_FILES {
+                    return Err(format!("the dataset {shown} holds more than {MAX_FILES} data files: join them into fewer .jsonl files"));
+                }
             }
         }
     }
@@ -292,6 +295,15 @@ impl Training {
             return Err(Refusal::Missing(format!("no dataset {id}")));
         }
         self.save_registry(r)
+    }
+
+    /// The cheap check of Start, before the run is made: each dataset of the run is in the registry.
+    pub(crate) fn datasets_known(&self, config: &RunConfig) -> Result<(), Refusal> {
+        let registry = self.registry();
+        match config.datasets.iter().find(|rd| !registry.datasets.iter().any(|d| d.id == rd.id)) {
+            Some(rd) => Err(Refusal::Invalid(format!("no dataset {}: add it first", rd.id))),
+            None => Ok(()),
+        }
     }
 
     /// The checks of Start for each dataset of the run: in the registry, unchanged, and with a known licence unless the owner allows

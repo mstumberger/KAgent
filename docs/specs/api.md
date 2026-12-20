@@ -1011,13 +1011,13 @@ The owner's routes (the API token); no tool of the agent calls them. Errors as i
 | POST `/api/training/runs/:id/use` | `{job: "fast" \| "subagent:<profile>"}` | `{job, model, name}`; only for an offered model; `coder:<profile>` is 400 (no model setting) |
 | POST `/api/training/env/setup` | | 202 `{env}`: the click that makes the Python environment; 409 when it is ready or running |
 | DELETE `/api/training/env/setup` | | 202: stops the setup |
-| POST `/api/training/code/preview` | `{folder}` | `{folder, tracked, usable, files[] (at most 200), leftOut: {name, ignored, link, unreadable, size, binary, secret}}`: the checks and the scan of a folder of the owner's code (`training.md` section 18.3); never file content; 400 with the refusal |
+| POST `/api/training/code/preview` | `{folder}` | `{folder, tracked, usable, notRead, files[] (at most 200), leftOut: {name, ignored, link, unreadable, size, binary, secret}}`: the checks and the scan of a folder of the owner's code (`training.md` section 18.3); never file content; 400 with the refusal |
 | GET `/api/training/datasets` | | `{datasets: [Dataset], licences: [{id, name}]}` |
 | POST `/api/training/datasets` | `{path, licence?}` | 201 `{dataset}`: `{id, name, path, files[], rows, sha256, licence, licenceFrom, origin, addedAt}`; 400 with the refusal (section 18.4) |
 | DELETE `/api/training/datasets/:id` | | 204; the registry entry only, the files are never deleted; 404 unknown |
 
 `RunConfig` is `{name, language: "rust", sources: ["taxonomy", "code"?, "dataset"?], code: [{folder, sendToTeacher}], codeShare, datasets: [{id, max}], teacher, budget: {samples, maxUsd, maxRequests, requestsPerMinute, concurrency}, student, when: "now" \| "window", seed, tryPipeline}`;
-unknown keys are refused. A run's `state` is `generating`, `validating`, `training`, `evaluating`, `done`, `paused`, `failed` or `cancelled`; `pause` is `{kind, message}`
+unknown keys are refused. A run's `state` is `preparing`, `generating`, `validating`, `training`, `evaluating`, `done`, `paused`, `failed` or `cancelled`; `pause` is `{kind, message}`
 with `kind` one of `owner`, `budget-dollars`, `budget-requests`, `restart`, `environment`, `window`, `card`, `sandbox`.
 
 ## 20. The agent routes (v0.0.3, `agent-integration.md` section 3)

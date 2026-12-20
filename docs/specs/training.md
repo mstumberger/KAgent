@@ -54,13 +54,14 @@ Under `models.dir` (`local-models.md`): `trained/<name>-v<N>/` holds `<name>-v<N
 
 At Start a run needs the training section's validator to exist or it pauses at the validating stage (`sandbox`); a hosted teacher needs a cap (section 5). Training needs at least 20 accepted samples of the train concepts (5 for a try of the pipeline), else the run fails and says how many passed.
 
-**States**: `generating`, `validating`, `training`, `evaluating`, `done`, `paused`, `failed`, `cancelled`. `state.json`
+**States**: `preparing` (Start reads the run's sources, section 18.3), `generating`, `validating`, `training`, `evaluating`, `done`, `paused`,
+`failed`, `cancelled`. `state.json`
 also keeps `stage` (the stage a paused or failed run continues at), `pause` (`{kind, message}`), `error`, the counts
 (requests, generated, duplicates, dropped by reason, accepted, rejected by reason, skipped, train and held-out counts),
 the spend, the training progress and the result. Pause kinds: `owner`, `budget-dollars`, `budget-requests`, `restart`,
 `environment` (not set up), `window` (waiting for the night), `card` (the card is in use), `sandbox`.
 
-**One at a time**: while a run is `generating`, `validating`, `training` or `evaluating`, Start and Resume of another are
+**One at a time**: while a run is `preparing`, `generating`, `validating`, `training` or `evaluating`, Start and Resume of another are
 refused (409). Paused runs wait; they hold nothing.
 
 **Resume**: `owner`, `budget-*` and `restart` pauses and a `failed` run continue only on the owner's click (`budget-*` with
@@ -335,7 +336,7 @@ for an imported row. The counts gain `fromCode` (kept samples that carried an ex
 ### 18.2 The run's files
 
 - `sources.json`, written once at Start and shown on the run's page: `{code: [{folder, tracked, files, leftOut: {name, ignored, link, unreadable,
-  size, binary, secret}, sentTo}], datasets: [{id, name, path, files: [{rel, sha256}], sha256, rows, licence, licenceFrom}]}`. `tracked` is the number of tracked `.rs`
+  size, binary, secret}, notRead, sentTo}], datasets: [{id, name, path, files: [{rel, sha256}], sha256, rows, licence, licenceFrom}]}`. `tracked` is the number of tracked `.rs`
   files, `files` the number that can be used, `sentTo` the teacher's name when the teacher is not on this machine (section 18.3), else null.
 - `code.jsonl`: the excerpts, one per line, `{n, folder, path, text}` (`path` relative to the folder). It holds the owner's code: it stays in the
   run's folder, which is under `<data>` and so never a source itself.
@@ -365,7 +366,9 @@ for an imported row. The counts gain `fromCode` (kept samples that carried an ex
   be read: `unreadable`.
 - **Size**: above `maxFileKb`: `size`. **Binary**: a NUL byte or invalid UTF-8: `binary`.
 - **Secret**: `secrets::find_secret` finds something: the whole file is left out, counted as `secret`. It is never scrubbed and sent (fail closed).
-- **Excerpts**: of the files that are left, at most 200, shuffled by the run's seed; each is cut at a line boundary to at most 6000 characters.
+- **Excerpts**: the files that pass the name and ignore checks are shuffled by the run's seed and read in that order (the link, size, binary
+  and secret checks) until 200 are usable: a refused file is replaced by the next, the rest are not read and are counted as `notRead`, and only
+  the excerpt of a usable file is kept, cut at a line boundary to at most 6000 characters. The scan never holds the text of every file.
 - No usable file: "no file of <path> can be used: <n> tracked .rs files, all left out (<counts>)", where `<counts>` names the counts that are not
   zero, as `name 3, secret 1` (`none` when every count is zero).
 - A git call that fails (git missing, an exit code that is no answer) fails the scan, never a partial list: "git could not list the files of
@@ -381,7 +384,13 @@ view (`GET /api/training/teacher`) carries both, `local` and `onThisMachine`.
 **At Start**, for each folder, after its checks: when the teacher is not on this machine, `sendToTeacher` must equal the teacher's ref, else "the
 teacher <name> is not on this machine: confirm that excerpts of <path> may be sent to it, or choose a teacher on this machine". Then, for any teacher,
 `project_rules::outside::model_refusal(providers, folder, teacher)`: its sentence is the 400, unchanged (a `localOnly` project refuses a hosted
-teacher). Then the scan, and `code.jsonl` and `sources.json` are written; the folders are stored canonical in `config.json`.
+teacher). These cheap checks, and "no dataset <id>: add it first" (section 18.4), answer 400 before anything is made; the folders are stored
+canonical in `config.json`. Then the run is made and holds the one slot, in the state `preparing`, and Start answers. The scan of each folder
+and the reading of each dataset (section 18.4) run off the daemon's async executor (`spawn_blocking`); then `code.jsonl` and `sources.json`
+are written and the run goes on to `generating`. A failure there ends the run: `failed`, no stage, its refusal as the run's `error` and the log
+line "the run was not started: <refusal>". Resume of a run with code or datasets but no `sources.json` is refused (409) with "this run's
+sources were never prepared: start a new run"; a run that was `preparing` when KAgent stopped comes back `failed` with "KAgent was restarted
+while this run's sources were being prepared: start a new run".
 
 **At generation**, a train cell with `index % 10 < codeShare / 10` carries an excerpt; a held-out cell never does. The excerpts are used in turn:
 the `k`-th cell that carries one gets excerpt `k % (number of excerpts)` (`index % (number of excerpts)` would use only every tenth excerpt).
@@ -420,7 +429,9 @@ temporary name and renamed). The checks, in this order (400, word for word):
 3. "the dataset <path> does not exist"
 4. A file `.jsonl` or `.json`, or a folder of them (looked into two levels deep; other files there are not read), else "only .jsonl and .json
    files are read (one JSON object per line, or an array of objects); <name> is not one". A folder without any: "no .jsonl or .json file is in
-   <name>". A `.json` file above 128 MB: "<name> is above 128 MB: a .json file is read whole, so give it as .jsonl".
+   <name>". A `.json` file above 16 MB: "<name> is above 16 MB: a .json file is read whole, so give it as .jsonl". More than 64 data files:
+   "the dataset <path> holds more than 64 data files: join them into fewer .jsonl files". JSON nesting is bounded by the parser's own limit
+   (128 levels).
 5. A symlink in the folder that leads outside it: "the dataset <path> holds a link that leads outside it: it is not read".
 6. Rows (below); none usable: "no row of <name> has an instruction and a solution (fields read: instruction, prompt, question, problem;
    solution, output, response, completion, answer, code)".
@@ -452,7 +463,8 @@ among `solution`, `output`, `response`, `completion`, `answer`, `code`, the code
 `test` and `explanation` or `rationale` are optional. The bounds of a teacher's sample apply (an instruction of 20 to 8000 characters, a solution
 of 10 to 24000 without a fence, the explanation and the tests within their limits).
 
-**At Start**, for each dataset of the run: "no dataset <id>: add it first" when the registry does not have it; it is inspected again (all the
+**At Start**, for each dataset of the run: "no dataset <id>: add it first" when the registry does not have it (a 400, before the run is made);
+then, while the run is `preparing` (section 18.3; a failure ends it with the refusal), it is inspected again (all the
 checks above), and "the dataset <name> changed since it was added (its SHA-256 differs): add it again so its licence and rows are read anew" when
 the files changed; and with `licence: null` and `allowUnknownLicence` off: "the dataset <name> has no known licence: KAgent does not use it unless
 you allow datasets without a known licence (Settings, Training)". The run keeps its own record of each dataset in `sources.json` (`{id, name,
@@ -482,8 +494,8 @@ dataset row already has is a `duplicate`).
 
 ### 18.5 Routes
 
-- `POST /api/training/code/preview {folder}`: the checks and the scan; `{folder, tracked, usable, files: [rel], leftOut}` (the canonical folder, the number
-  of usable files and the relative paths of at most 200 of them). It never answers file content.
+- `POST /api/training/code/preview {folder}`: the checks and the scan; `{folder, tracked, usable, notRead, files: [rel], leftOut}` (the canonical
+  folder, the number of files that will be used, at most 200, the files not read, and their relative paths). It never answers file content.
 - `GET /api/training/datasets`: `{datasets, licences: [{id, name}]}`.
 - `POST /api/training/datasets {path, licence?}`: 201 `{dataset}`.
 - `DELETE /api/training/datasets/<id>`: 204; only the registry entry goes, the files are never deleted; 404 for an unknown id.

@@ -10,7 +10,9 @@ use serde_json::Value;
 pub const MAX_LINES: usize = 200_000;
 pub const MAX_LINE: usize = 256 * 1024;
 /// A `.json` file is read whole: above this it is refused (`.jsonl` is read a line at a time).
-pub const MAX_JSON_FILE: u64 = 128 * 1024 * 1024;
+pub const MAX_JSON_FILE: u64 = 16 * 1024 * 1024;
+/// The most data files one dataset holds.
+pub const MAX_FILES: usize = 64;
 const INSTRUCTION: [&str; 4] = ["instruction", "prompt", "question", "problem"];
 const SOLUTION: [&str; 6] = ["solution", "output", "response", "completion", "answer", "code"];
 

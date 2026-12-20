@@ -149,9 +149,9 @@ export default function RunPage({ id, onBack, onChanged }: { id: string; onBack:
       });
   };
   if (!run) return <p className="hint">{error ?? "Reading the run..."}</p>;
-  const live = run.state === "generating" || run.state === "validating" || run.state === "training" || run.state === "evaluating";
+  const live = run.state === "preparing" || run.state === "generating" || run.state === "validating" || run.state === "training" || run.state === "evaluating";
   const auto = run.state === "paused" && (run.pause?.kind === "window" || run.pause?.kind === "card");
-  const canResume = (run.state === "paused" && !auto) || run.state === "failed";
+  const canResume = (run.state === "paused" && !auto) || (run.state === "failed" && run.stage !== null);
   const over = run.state === "done" || run.state === "cancelled" || run.state === "failed";
   return (
     <div className="tr-run" data-testid="run-page" data-state={run.state}>

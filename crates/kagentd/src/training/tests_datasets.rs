@@ -39,6 +39,15 @@ fn with_dataset(id: &str, max: u32, samples: u32) -> RunConfig {
     RunConfig { sources: vec!["taxonomy".into(), "dataset".into()], datasets: vec![RunDataset { id: id.into(), max }], budget: BudgetConfig { samples, max_usd: None, max_requests: None, requests_per_minute: 600, concurrency: 1 }, ..test_config() }
 }
 
+/// A run whose reading of its sources fails at Start: it is made, then it ends `failed` with the refusal, and nothing more runs.
+async fn failed(r: &Rig, config: RunConfig) -> String {
+    let s = r.t.start(config).unwrap();
+    r.t.wait_idle().await;
+    let st = r.t.state(&s.id).unwrap();
+    assert_eq!((st.state, st.stage), (super::types::RunState::Failed, None));
+    st.error.unwrap()
+}
+
 fn invalid(e: Refusal) -> String {
     match e {
         Refusal::Invalid(m) => m,
@@ -142,11 +151,10 @@ async fn start_refuses_an_unknown_a_changed_and_an_unlicensed_dataset_unless_all
     assert_eq!(invalid(r.t.start(with_dataset("ds-0000abcd", 5, 10)).unwrap_err()), "no dataset ds-0000abcd: add it first");
     let path = dataset(d.path(), "tasks.jsonl", 6);
     let ds = r.t.add_dataset(&path, None).unwrap();
-    assert_eq!(invalid(r.t.start(with_dataset(&ds.id, 5, 10)).unwrap_err()), "the dataset tasks.jsonl has no known licence: KAgent does not use it unless you allow datasets without a known licence (Settings, Training)");
+    assert_eq!(failed(&r, with_dataset(&ds.id, 5, 10)).await, "the dataset tasks.jsonl has no known licence: KAgent does not use it unless you allow datasets without a known licence (Settings, Training)");
     r.t.settings.write().unwrap().patch(json!({"training": {"allowUnknownLicence": true}})).unwrap();
     std::fs::write(&path, rows(7)).unwrap();
-    assert_eq!(invalid(r.t.start(with_dataset(&ds.id, 5, 10)).unwrap_err()), "the dataset tasks.jsonl changed since it was added (its SHA-256 differs): add it again so its licence and rows are read anew");
-    assert!(r.t.store.ids().is_empty(), "a refused run makes no folder");
+    assert_eq!(failed(&r, with_dataset(&ds.id, 5, 10)).await, "the dataset tasks.jsonl changed since it was added (its SHA-256 differs): add it again so its licence and rows are read anew");
     let renewed = r.t.add_dataset(&path, None).unwrap();
     assert!(renewed.id != ds.id && r.t.datasets_list().len() == 1, "a changed dataset added again is a new record, and the old one is gone");
     assert_eq!(invalid(r.t.start(with_dataset(&ds.id, 5, 10)).unwrap_err()), format!("no dataset {}: add it first", ds.id));

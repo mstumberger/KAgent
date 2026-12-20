@@ -82,7 +82,7 @@ function CodeFolders({ cfg, set, teacher }: { cfg: RunConfig; set: Patch; teache
       {preview && (
         <div className="tr-cell" data-testid="code-preview">
           <span>
-            {preview.usable} of {preview.tracked} tracked .rs files can be used; {leftOutWords(preview.leftOut)}.
+            {preview.usable} of {preview.tracked} tracked .rs files can be used; {leftOutWords(preview.leftOut)}{preview.notRead > 0 ? `; ${preview.notRead} not read (${preview.usable} are enough)` : ""}.
           </span>
           <button className="primary" onClick={() => add(preview)}>
             Add folder

@@ -124,6 +124,13 @@ impl Training {
     pub fn restore(&self) {
         for id in self.store.ids() {
             let Some(mut s) = self.store.state(&id) else { continue };
+            if s.state == RunState::Preparing {
+                s.state = RunState::Failed;
+                s.stage = None;
+                s.error = Some("KAgent was restarted while this run's sources were being prepared: start a new run".into());
+                let _ = self.store.save(&s);
+                continue;
+            }
             if s.state.is_live() || (s.state == RunState::Paused && s.pause.as_ref().is_some_and(Pause::is_automatic)) {
                 s.stage = s.stage.or(Some(types::Stage::Generating));
                 if s.state.is_live() {
@@ -190,6 +197,8 @@ impl Training {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_bounds;
 #[cfg(test)]
 mod tests_code;
 #[cfg(test)]

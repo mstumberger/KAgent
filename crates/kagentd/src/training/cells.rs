@@ -31,10 +31,10 @@ pub struct Prepared {
 }
 
 impl Training {
-    /// The checks of Start for each folder of the run, in the spec's order; the folders become canonical in `config`.
-    pub(crate) fn prepare_code(&self, config: &mut RunConfig, info: &TeacherInfo) -> Result<Prepared, Refusal> {
-        let max_kb = self.settings.read().unwrap().training_config().max_file_kb;
-        let (mut excerpts, mut entries, mut seen) = (Vec::new(), Vec::new(), HashSet::new());
+    /// The cheap checks of Start for each folder of the run, in the spec's order, before the run is made; the folders become canonical in
+    /// `config`. The scan comes after (`scan_code`).
+    pub(crate) fn check_code(&self, config: &mut RunConfig, info: &TeacherInfo) -> Result<(), Refusal> {
+        let mut seen = HashSet::new();
         for f in config.code.iter_mut() {
             let canonical = code_source::check_folder(&f.folder).map_err(Refusal::Invalid)?;
             if !info.on_this_machine && !f.confirmed_for(&info.model_ref) {
@@ -47,13 +47,23 @@ impl Training {
             if !seen.insert(shown.clone()) {
                 return Err(Refusal::Invalid(format!("the folder {} is named twice", f.folder)));
             }
-            let scan = code_source::scan(&f.folder, max_kb, config.seed).map_err(Refusal::Invalid)?;
-            entries.push(json!({"folder": shown, "tracked": scan.tracked, "files": scan.files.len(), "leftOut": scan.left_out, "sentTo": (!info.on_this_machine).then(|| info.name.clone())}));
+            f.folder = shown;
+        }
+        Ok(())
+    }
+
+    /// The scan of each folder of a run whose folders `check_code` made canonical: the excerpts and the lines of `sources.json`. It reads
+    /// files: it runs off the async executor, after the run holds the slot.
+    pub(crate) fn scan_code(&self, config: &RunConfig, info: &TeacherInfo) -> Result<Prepared, String> {
+        let max_kb = self.settings.read().unwrap().training_config().max_file_kb;
+        let (mut excerpts, mut entries) = (Vec::new(), Vec::new());
+        for f in &config.code {
+            let scan = code_source::scan(&f.folder, max_kb, config.seed)?;
+            entries.push(json!({"folder": f.folder, "tracked": scan.tracked, "files": scan.files.len(), "notRead": scan.not_read, "leftOut": scan.left_out, "sentTo": (!info.on_this_machine).then(|| info.name.clone())}));
             for mut e in scan.excerpts {
                 e.n = excerpts.len() as u32;
                 excerpts.push(e);
             }
-            f.folder = shown;
         }
         Ok(Prepared { excerpts, entries })
     }
