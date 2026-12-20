@@ -525,13 +525,14 @@ None of them is reachable from a tool: a download, a registration or a server st
 | POST `/api/local-models/library/add` | `{path}` | 200 `{path, found}`: a `.gguf` file or a folder (three levels); 400 says why |
 | DELETE `/api/local-models/library/add` | `{path}` | 204: forgets an added path, the file stays |
 | DELETE `/api/local-models/library/file` | `{path, sizeMb}` | 204: a file under `models.dir`, after the owner saw its size (409 when it differs); unregisters it first |
+| DELETE `/api/local-models/catalog` | `{id, sizeMb}` | 204: a llama entry of the list (local-models.md section 13B.4): unloaded from the router first, then its files deleted; 400 not a llama entry, 404 not installed, 409 the size differs, a setting names it, the router could not unload it (nothing deleted) |
 | POST/DELETE `/api/local-models/library/ollama` | `{path, name?}` / `{path}` | 200 `{name}` / 204: register with Ollama through a Modelfile, or unregister (409 while a setting names it) |
 | GET `/api/local-models/router` | | `{state: notInstalled\|stopped\|starting\|running\|failed, port, error, restarts, skipped, models: [{id, path, status, failed, exitCode}]}` (`local-models.md` section 13.7); never starts the router or wakes a model |
 | POST `/api/local-models/router/load` | `{model}` | 202: starts the router when needed, then loads the preset; 404 not a preset, 409 llama-server not installed |
 | POST `/api/local-models/router/unload` | `{model}` | 204 once the model's process ended; 409 the router is not running or the model is not loaded |
 | POST `/api/local-models/library/measure` | `{path}` | 200 `{tokensPerSecond, memoryMb, at}` |
 | GET `/api/local-models/downloads` | | `{downloads: [Download]}` |
-| POST `/api/local-models/downloads` | `{repo, file}` | 202 `Download`; 400 a bad name, 409 gated without a token, no checksum, no space, already there, 404 not on the Hub |
+| POST `/api/local-models/downloads` | `{repo, file}` | 202 `{rows: [Download], linked: [path]}`: one row per file to fetch, every shard of a split model (`file` names the first), and the shards already on disk that were hard linked (local-models.md section 13B.3); 400 a bad name, 409 gated without a token, no checksum, no space, already there, a set the Hub lists incomplete, 404 not on the Hub |
 | POST `/api/local-models/downloads/:id/pause`, `/resume` | | 204 |
 | DELETE `/api/local-models/downloads/:id` | | 204: stops and deletes the `.part` |
 | GET `/api/local-models/hub/search` | `?q=&sort=downloads\|recent&cursor=` | `{items: [{id, author, downloads, likes, createdAt, license}], next, direct}` |

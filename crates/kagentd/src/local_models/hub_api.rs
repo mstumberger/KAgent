@@ -102,14 +102,19 @@ impl LocalModels {
             }
             let place = placement::place(placement::need_for_file(size_mb), &machine.gpus, machine.ram_free_mb, machine.ram_total_mb, offload_ok);
             let dest = library::dest_path(&dir, &repo.id, &f.file);
-            let reason = match (f.parts, &f.sha256, f.size_bytes, &dest) {
-                (Some(n), ..) => Some(format!("Split into {n} parts: download them with another tool and use Add from disk")),
-                (_, None, ..) => Some("The Hub publishes no checksum for this file, so it could not be verified".to_string()),
-                (_, _, 0, _) => Some("The Hub gives no size for this file".to_string()),
+            // A split set downloads as all of its shards (section 13B.3): each needs its own hash and size.
+            let hashed = if f.parts.is_some() { !f.shards.is_empty() && f.shards.iter().all(|s| s.sha256.is_some()) } else { f.sha256.is_some() };
+            let sized = if f.parts.is_some() { f.shards.iter().all(|s| s.size_bytes > 0) } else { f.size_bytes > 0 };
+            let reason = match (hashed, sized, &dest) {
+                (false, ..) => Some("The Hub publishes no checksum for this file, so it could not be verified".to_string()),
+                (_, false, _) => Some("The Hub gives no size for this file".to_string()),
                 (.., Err(e)) => Some(e.clone()),
                 _ => None,
             };
-            let exists = dest.as_ref().is_ok_and(|d| d.exists());
+            let exists = match f.parts {
+                Some(_) => super::catalog::dests(&dir, &repo.id, &f.file).is_ok_and(|all| all.iter().all(|d| d.exists())),
+                None => dest.as_ref().is_ok_and(|d| d.exists()),
+            };
             files.push(json!({
                 "file": f.file, "sizeMb": size_mb, "quantisation": f.quantisation, "sha256": f.sha256, "parts": f.parts,
                 "placement": place, "downloadable": reason.is_none() && !exists, "reason": reason, "exists": exists,

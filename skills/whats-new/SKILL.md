@@ -51,6 +51,7 @@ Chat now remembers more and wastes less: memory in folders, projects, forks, pic
 
 Many more models and providers, ordered by route, with limits, cost and local models you download.
 
+- Local models without Ollama: the Local models page lists models that run in llama.cpp, such as Qwen4 for two 12 GB cards, with the settings they were measured with; Install downloads every part from the Hub, checks each one, reuses a part that is already on disk, and Remove unloads the model first (not tried for real yet).
 - A ring, a card and a page show what you have used of each provider, with limits, cost of every request and reports you can export.
 - A guard asks or stops before money is spent, with a price per model and an estimate before a call.
 - Several providers and several named keys per provider are supported, including OpenRouter and OpenCode with their own model lists, prompt caching for Anthropic, and any model that speaks a known interface.

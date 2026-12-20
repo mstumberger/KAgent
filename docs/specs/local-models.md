@@ -208,8 +208,8 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
     files, which are listed apart as "companion files". Each row: `file`, `sizeMb`, `quantisation`
     (read from the name: `Q4_K_M`, `IQ3_XXS`, `BF16` ...; "unknown" otherwise), `sha256` (the LFS
     hash the Hub gives), `placement` (section 8), `parts` (a split set `-00001-of-00004` counts as
-    one row with `parts: 4`, the sum as its size, **not downloadable in this version**: the row says
-    "split into 4 parts: download them with another tool and use Add from disk"). One row is
+    one row with `parts: 4`, the sum as its size; since stage B it downloads as all of its shards, section 13B.3, and carries `shards`:
+    each shard's `file`, `sizeBytes` and `sha256`). One row is
     `recommended` for this machine: the largest file that fits one card, else all cards, whose
     quantisation is not a full-precision one (`F16`, `BF16`, `F32`); none: no row is recommended.
   - **Licence**: `cardData.license`, else the `license:` tag. `warning` is set when it is unknown
@@ -523,6 +523,170 @@ Everything above is tested against fakes. These need the real binary, and stay h
 - Deleting prompt-cache files under a running router (the footprint sweep does it, `footprint.md` section 7.2).
 - A self-built llama-server in a folder the owner's umask made group-writable (0775) is refused (13.1); `chmod g-w` on the folder and the
   file is the fix the page's reason points to.
+
+## 13B. Models without Ollama (v0.0.3, stage B)
+
+Plan: `plans/llama-cpp-switch.md` (local), stage B. Facts: `plans/llama-cpp-measurements.md` (the measured flags and files) and the two facts
+files of section 13. The shipped list of section 2 gains entries that run in the router of section 13: downloaded from the Hub through the
+downloader of section 11, found by the library scan of section 9, given their measured flags in the presets of 13.2, and removed by KAgent.
+Ollama entries stay and work as before. Nothing of Ollama is removed or migrated (stages D and E); embeddings through the router are **not
+built yet: they wait for a measurement** with a real embedding model next to a chat model in one router (plan stage B, the router facts do
+not say whether one router serves both).
+
+### 13B.1 The entries (`config/local-models.json`, `engine: "llama"`)
+
+```json
+{"id": "unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
+ "name": "Qwen4 35B-A3B (UD-IQ4_XS)", "jobs": ["chat"], "sizeMb": 30553, "vramMb": 20400, "context": 65536,
+ "tools": true, "languages": ["en"], "note": "...", "engine": "llama", "needs": "2 x 12 GB",
+ "flags": {"cache-type-k": "q4_0", "cache-type-v": "q4_0", "threads": 16, "flash-attn": "on",
+           "override-tensor": "per_layer_token_embd=CPU", "load-mode": "none", "lazy-mode": "off"}}
+```
+
+- **The id is the Hub repository and the file**: the first two parts are the repository (`author/name`), the rest is the file's path in it
+  (a folder of the repository included). A split model is named by its FIRST shard (`-00001-of-0000N`).
+- `needs`: what the machine must have, in words, shown on the row ("2 x 12 GB"); `vramMb` is what the placement of section 8 judges.
+- `flags`: the model's measured defaults, the keys of 13.2 that the fit does not compute (`cache-type-k`, `cache-type-v`, `threads`,
+  `flash-attn`, `override-tensor`, `load-mode`, `lazy-mode`, `reasoning`, `spec-type`, `spec-draft-n-max`), named as the preset keys.
+  `deny_unknown_fields`: another key fails the file. The cards (`device`, `split-mode`, `tensor-split`, `fit`) are never in the catalog:
+  they are the machine's (13.3), because Vulkan's order differs per machine (measured). MTP (`spec-type`) is off by default (plan: it helps
+  only after long prompts); the measured Qwen4 command with `-ts 52,48` gets its split from 13.3, not from the entry.
+- `context`: the preset's `ctx-size` for this model; 65536 for Qwen4 (plan default: speed does not change with it, 131072 leaves the desktop's
+  card at 11.0 to 11.5 GB).
+- First content, from the measurements only (nothing guessed):
+  - Qwen4 35B-A3B UD-IQ4_XS, two shards (20,516,282,464 and 11,520,258,240 bytes, measured), needs 2 x 12 GB, the flags above (the measured
+    winning command, without the cards and without MTP), context 65536, first in the list of llama entries.
+  - Qwen3.8 27B UD-IQ2_XS (one file, 7,625,883,648 bytes), needs 1 x 12 GB, `cache-type-k`/`cache-type-v` `q8_0`, `threads` 16, `flash-attn`
+    `on`, context 32768 (the largest measured on one card; 65536 was not measured for it).
+  - The repository and file paths are read from the folder layout of the measurement (`<author>/<repo>/[<folder>/]<file>`, the files'
+    size and SHA-256 matched the Hub's API then). **Not verified** against the Hub by this stage: a path that is wrong fails at Install
+    with "<repo> has no file <file>", before any byte is written.
+- **The entries are data** (security): at load every llama entry is checked and one that fails is left out of the list with a log line (a
+  test pins that the shipped file has none that fails): the repository passes `valid_repo_id` (section 10), every part of the file's path
+  passes `safe_part` and `dest_path` (section 9), the file ends in `.gguf` and is not a later shard, `needs` is at most 40 characters of
+  letters, digits, spaces, `x` and `.`, every flag value is at most 64 characters of `A-Z a-z 0-9 _ = , . -`, and `context` is 1 to 262144.
+  The presets writer of 13.2 still refuses a value with a hostile character on its own (the check is not relied on alone). An Ollama entry
+  that carries `needs` or `flags` fails the same way.
+- A llama entry is never "Recommended" (section 2's rule is for Ollama's pulls) and is never pulled: `POST /api/local-models/pull` with its
+  id is 400 "<name> is installed with Install on the Local models page (from the Hub), not through Ollama".
+
+### 13B.2 Installed
+
+- **Installed** = every file of the entry is found by the library scan (section 9) at its place under `models.dir`:
+  `dest_path(models.dir, repo, file)` for a single file, and for a split model the same folder with each shard's name
+  (`-0000k-of-0000N`, k = 1..N). Nothing is asked of Ollama or of the router. A model with some shards only is "incomplete" (the row says
+  how many of N are there) and is not installed.
+- The router's presets (13.2) give a file of the library that is the first file of a llama entry the entry's `flags` (as the model's
+  defaults) and its `context` as `ctx-size`; the fit still computes the layers and the cards. Only the exact path under `models.dir`
+  matches: a file of the same name elsewhere (added from disk) keeps the header's defaults.
+- A split model whose later shards are not all in the library gets no section, with the note "<path> is not in the presets: <k> of <N>
+  parts are there" (the router would fail to load it). This holds for every split file, not only catalog entries.
+- `GET /api/local-models`: each llama row of `recommended` carries `engine: "llama"`, `repo`, `file`, `files` (the repository paths of every
+  shard, or the one file), `parts` (N or null), `needs`, `have` (how many files are found), `installed`, `paths` (the files under
+  `models.dir`), `preset` (the router's id of its first file when it has one) and `placement` (section 8, from `vramMb`). `downloadable` is
+  true for a llama entry (it is installable), `fit` and `recommendedFor` stay as section 2 computes them (never recommended).
+
+### 13B.3 Download: a split model is all of its shards, a shard on disk is linked
+
+- **Install** is `POST /api/local-models/downloads {repo, file}` of section 11, the owner's click, unchanged for a single file. A file of the
+  Hub that is a split set (`parts: N`) is now downloadable: the start looks the repository up again (`blobs=true`) and takes the set's shards
+  from that answer, each with its own size and SHA-256 (`shards` on the row of section 10). Refused before anything is written: a shard
+  without a hash ("the Hub publishes no checksum for <shard>"), a shard without a size, a set whose shards are not all listed ("<file> is a
+  set of N parts and the Hub lists <k>"), a gated repository without a token, and too little disk for the shards that must come down (their
+  sum and 10 %).
+- **Each shard is one row** of the downloads (its own id, `dest`, size and hash, resume, pause, cancel, the check before the rename), in
+  shard order. A shard already at its place is skipped when the lookup below knows it with the same hash and size; one there that KAgent did
+  not download and check is refused ("<path> is already there and KAgent did not download it: delete it or use Add from disk"). A start
+  when every shard is in place is 409 "already in the library". A shard already in the downloads list is 409 as before, and the list is
+  looked at again when the rows are added: two quick starts of the same file or shard never queue it twice (the second is 409).
+- **The lookup** (`<data>/models/shards.json`, 0600, written atomically): every file the downloader checked (its SHA-256 matched the Hub's,
+  section 11) is recorded as `{path, sha256, sizeBytes, modifiedNs}`, and every link made. It is shared by all quantisations and all
+  repositories: the Qwen4 IQ4_XS and UD-Q4_K_XL sets share their second shard (same size and hash, measured).
+- **Linked, not downloaded**: before a shard becomes a row, the lookup is asked for a file with the shard's SHA-256 and size. A candidate is
+  used only when ALL hold (else it is dropped from the lookup and the shard is downloaded): its recorded path is under `models.dir`
+  literally (no `..`), it is a regular file and not a symbolic link (`symlink_metadata`), its real path (`canonicalize`) is the real path of
+  `models.dir` joined with the same relative path (so no folder on the way is a link out of it), its size and modification time equal the
+  recorded ones, and **its SHA-256 read again now** equals the shard's (size and time are not proof: the file is read whole before the
+  link, off the request's thread, without holding the lookup). Then a **hard link** is made at the shard's place (`dest_path`, inside
+  `models.dir`): the nearest folder that exists on the way is checked to be inside `models.dir` before any folder is created, and the
+  created folder again after; no path is followed, the data is shared, and deleting one name keeps the other's data. A hard
+  link that fails (another file system, a full disk) falls back to downloading that shard. The link is recorded in the lookup.
+- Every finished checked file is recorded; a file deleted by KAgent leaves the lookup (13B.4); an entry whose file is gone or changed is
+  dropped the next time it is asked for.
+- **Trust on first use**, as section 11: the list names a repository and a file, not their content. Each file's size and SHA-256 come from
+  the Hub's answer at the start (branch `main`), and the download is checked against that answer, so a file the repository replaced
+  later (requantised, or by someone who took over the account) is downloaded, checked against its new hash and run with the measured flags
+  of the old one. Not built: a revision and a SHA-256 per file in the list entry, which the Hub's answer would then have to equal.
+
+### 13B.4 Remove
+
+- `DELETE /api/local-models/catalog {id, sizeMb}` (the owner's click; no tool and no `/api/agent/*` route reaches it): only an id of a
+  llama entry (else 400). `sizeMb` must equal the size the page showed (the sum of the entry's files found, in MB), else 409, as section 11's
+  delete. A setting that names the model (`<KAgent's router provider>::<preset id>`) refuses it with 409, as an Ollama removal does.
+- **Refused whole, before anything changes** (409, nothing unloaded, nothing deleted):
+  - a file at one of the entry's places that is a symbolic link, not a regular file, reached through a folder that is a link, outside
+    `models.dir`, or not in the library scan: "<path> is reached through a link or is not a regular file of the models folder: nothing was
+    deleted". Remove answers 204 only when every file of the entry was removed (a hard-linked shard loses only this model's name).
+  - a download of the model in the downloads list (a row of the entry's repository and one of its files, a row whose `dest` is one of its
+    places, or a row with the SHA-256 the lookup holds for one of its files, a shard it shares): "<name> is still downloading: cancel the
+    download first".
+  - a request in flight while the model is loaded or loading in the router: "the model is answering a request; try again when it is done".
+    Stage A counts the requests in flight to the router as a whole (13.4), not per model, so any request in flight counts while this model
+    is loaded or loading; stage A's rule is used as it is.
+- **Unload first**: when the router runs and the model has a preset, `POST /models/unload?wait=1` (13.7); its answer of exactly "model is not
+  running" (the router's 400, facts file) is fine; any other failure stops the removal with 409/502 "<name> could not be unloaded from the router: <reason>; nothing was
+  deleted". No router running: nothing to unload.
+- **Then delete**: only the entry's files that the library scan found at their computed places under `models.dir` (never by a pattern,
+  never a file added from disk, never a `.part`), one by one, each checked again as above. A shard that is a hard link
+  shared with another installed model loses only this model's name: the other model keeps its own name and so its data. The deleted paths
+  leave the lookup; the folders the download made go with their last file, the models folder stays. Then the presets change (13.4) and the
+  provider row is switched off (13.5).
+- No pull, no register, no Modelfile, no Ollama call for a llama entry, at install or remove.
+- Known item of stage A, not changed here: the library's own delete (`DELETE /api/local-models/library/file`, section 11) unloads the
+  router's model without looking at requests in flight, so it can cut a request that is answering.
+
+### 13B.5 The page
+
+- A card **"Models for llama.cpp"** below the Library, shown whether or not Ollama runs; llama entries are not in the Ollama job groups.
+  Each row: the name, the id in mono, the size, "needs 2 x 12 GB" and the placement on this machine (`allCards`: "Split across 2 cards ..."),
+  the note, and one of:
+  - **Install** (a `POST /api/local-models/downloads {repo, file}`), disabled with the reason when the placement is `tooBig` ("This machine
+    has <cards>; it needs <needs>"). This is the page's check only: the route starts a download of any repository and file the owner
+    asks for (section 11), so a model too big for this machine can still be downloaded through it.
+  - **Progress**: the rows of the downloads whose repository is the entry's and whose file is one of its `files`; a bar of the bytes of all
+    files (files already in place count as done), "<done> of <total>", and Cancel (cancels each of those rows). A paused or failed row says
+    so with Resume (each paused or failed row of the entry) and its error.
+  - **Installed** with the router's id, "Incomplete: k of N parts" when only some are there (Install then downloads the rest), and
+    **Remove** (a confirmation that names the size) on both, an installed and an incomplete model, disabled while a setting names it.
+- When `llama-server` is not installed the card says so once (the hint of 13.1); Install still works (a download needs no binary).
+
+### 13B.6 Tests (fakes and temporary folders only, no network)
+
+- The shipped file parses, every llama entry passes the check, ids are unique, the Qwen4 entry is the first llama entry with its flags; the
+  check refuses a hostile repository, file, folder (`..`), flag value (`;`, a space, a line break), `needs` and context, and an Ollama entry
+  with flags.
+- The presets: a found file at the entry's place gets the entry's flags and context (the Qwen4 section of 13.2 byte for byte from the
+  entry); the same file name elsewhere does not; a split set with a missing shard gets no section and a note.
+- Against the fake Hub (`hub/fake.rs`): a split set downloads as one row per shard with each shard's hash, both checked, both in place; a
+  shard with a wrong hash fails and is deleted while the other stays; a shard already downloaded for another quantisation is hard linked (no
+  request for it to the fake Hub, same inode) and recorded; a lookup entry whose file changed, is a symbolic link, or lies outside
+  `models.dir` is not linked and the shard is downloaded; a shard without a hash refuses the whole set; free space is counted for the
+  shards that come down only.
+- Installed and remove: installed only with every shard; remove unloads through the fake router first and stops when the unload fails;
+  "model is not running" is fine; a linked shard shared with another installed model keeps that model whole; only the entry's files go (a
+  `.part`, a file added from disk and another file in the folder stay); the size check; the setting check; an Ollama id is refused.
+- Web (`scripts/test-local-models-web.py`, a mocked API): the llama card without Ollama, Install posts the repository and file, progress
+  over two shards, Cancel, Installed with Remove and its confirmation, Incomplete, Install disabled on one card, dark and light.
+
+### 13B.7 Not verified
+
+- The Hub paths of both entries (Qwen4 35B-A3B UD-IQ4_XS and Qwen3.8 27B UD-IQ2_XS): taken from the measurement's folder layout, not
+  checked against the live Hub, and no hash of theirs is in the list (trust on first use, 13B.3).
+- Whether the router's `/models/unload?wait=1` waits for requests in flight to that model (not in the facts file); remove refuses while
+  one may be in flight instead (13B.4).
+- A real download of a split model from the Hub (the fake Hub serves the shards), and a real router loading a split model whose second shard
+  is a hard link (the measurement used a symbolic link to Ollama's blob, which loaded).
+- Embeddings through the router: not built, waits for the measurement.
 
 ## 14. Measured speed (M3)
 

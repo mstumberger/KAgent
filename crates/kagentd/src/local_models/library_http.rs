@@ -51,3 +51,12 @@ pub async fn delete_file(State(st): State<Arc<AppState>>, Json(body): Json<Value
     st.local_models.presets_changed();
     Ok(StatusCode::NO_CONTENT.into_response())
 }
+
+/// `DELETE /api/local-models/catalog {id, sizeMb}`: 204. A llama entry of the list: unloaded from the router, then its files deleted
+/// (local-models.md section 13B.4). `sizeMb` is the size the owner was shown.
+pub async fn remove_catalog(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let id = body.get("id").and_then(Value::as_str).ok_or_else(|| bad_request("id required: an id of the list"))?;
+    let size = body.get("sizeMb").and_then(Value::as_u64).ok_or_else(|| bad_request("sizeMb required: the size the owner was shown"))?;
+    st.local_models.remove_catalog(id, size).await.map_err(super::http::http_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}

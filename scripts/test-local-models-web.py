@@ -32,11 +32,11 @@ async def main():
             results[f"{t}: the page is the Local models section"] = await page.js("document.querySelector('.settings').dataset.section === 'local-models' && document.querySelector('.ui-section-head h2').textContent === 'Local models'")
             results[f"{t}: the machine card names the card, its free memory, RAM and Ollama"] = await page.js("(() => { const t = document.body.textContent; return t.includes('NVIDIA GeForce RTX 3060') && t.includes('9.3 GB free of 12.0 GB') && t.includes('62.5 GB') && t.includes('Running 0.9.1'); })()")
             results[f"{t}: the four jobs are groups"] = await page.js("['Chat','Vision','Embedding','Speech to text'].every(g => document.querySelector(`[aria-label=\"${g}\"]`))")
-            chips = await page.js("[...document.querySelectorAll('.lm-row')].map(r => r.dataset.fit + ':' + r.querySelector('.ui-badge span').textContent)")
+            chips = await page.js("[...document.querySelectorAll('.lm-row[data-fit]')].map(r => r.dataset.fit + ':' + r.querySelector('.ui-badge span').textContent)")
             results[f"{t}: a chip per row says Fits or Tight"] = all(c in ("fits:Fits", "tight:Tight") for c in chips) and "tight:Tight" in chips and "fits:Fits" in chips
             results[f"{t}: Recommended sits first in Chat (Llama 3.1)"] = await page.js("document.querySelector('[aria-label=\"Chat\"] .lm-row').dataset.id === 'llama3.1:8b' && document.querySelector('[aria-label=\"Chat\"] .lm-row').textContent.includes('Recommended')")
             results[f"{t}: Recommended sits first in Vision (Gemma 3 4B) and Embedding (BGE-M3)"] = await page.js("document.querySelector('[aria-label=\"Vision\"] .lm-row').dataset.id === 'gemma3:4b' && document.querySelector('[aria-label=\"Embedding\"] .lm-row').dataset.id === 'bge-m3'")
-            results[f"{t}: only the picks carry the badge"] = await page.js("[...document.querySelectorAll('.lm-row')].filter(r => r.textContent.includes('Recommended')).length === 3")
+            results[f"{t}: only the picks carry the badge"] = await page.js("[...document.querySelectorAll('.lm-row[data-fit]')].filter(r => r.textContent.includes('Recommended')).length === 3")
             results[f"{t}: a tight model says what the other programs hold"] = await page.js(f"{row('Chat', 'qwen2.5:14b-instruct')}.textContent.includes('2738 MB are in use by other programs')")
             results[f"{t}: an installed chat model offers fallback and Brain, and Remove"] = await page.js(f"!!{btn('Chat', 'qwen2.5:7b-instruct', 'Use as fallback')} && !!{btn('Chat', 'qwen2.5:7b-instruct', 'Use as Brain')} && !!{btn('Chat', 'qwen2.5:7b-instruct', 'Remove')} && !{btn('Chat', 'qwen2.5:7b-instruct', 'Download')}")
             results[f"{t}: a chat model without tools is not offered as the Brain"] = await page.js(f"!!{btn('Chat', 'gemma3:4b', 'Use as fallback')} && !{btn('Chat', 'gemma3:4b', 'Use as Brain')}")
@@ -77,7 +77,7 @@ async def main():
             await show(theme, "noollama", build(reachable=False))
             t = f"{theme}/no Ollama"
             results[f"{t}: the page says how to start Ollama"] = await page.js("document.body.textContent.includes('Ollama is not running') && document.body.textContent.includes('ollama serve') && document.body.textContent.includes('does not install either')")
-            results[f"{t}: no Ollama models, but the machine card (Ollama: Not running) and the library"] = await page.js("(() => { const s = document.querySelector('.ui-section').textContent; return document.querySelectorAll('.lm-row:not(.lm-file)').length === 0 && s.includes('This machine') && s.includes('Not running') && s.includes('Library'); })()")
+            results[f"{t}: no Ollama models, but the machine card (Ollama: Not running), the library and the models for llama.cpp"] = await page.js("(() => { const s = document.querySelector('.ui-section').textContent; return document.querySelectorAll('.lm-row:not(.lm-file):not(.lm-llama)').length === 0 && document.querySelectorAll('.lm-llama').length === 2 && s.includes('This machine') && s.includes('Not running') && s.includes('Library'); })()")
 
         # ---- behaviour (dark): download, progress, cancel
         await show("dark", "behave", build(installed=["qwen2.5:7b-instruct"]))
@@ -141,6 +141,63 @@ async def main():
         await page.js("document.querySelector('.ui-confirm button.danger').click()")
         await page.until(f"!!{btn('Chat', 'qwen2.5:7b-instruct', 'Download')}", "the row offers Download after Remove")
         results["remove: the confirmed removal deletes the model by id"] = "DELETE /api/local-models/qwen2.5%3A7b-instruct" in calls()
+
+        # ---- the models for llama.cpp (local-models.md section 13B.5): their own card, with or without Ollama
+        Q4 = "unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+        Q4S2 = "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"
+        IQ2 = "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf"
+        lrow = lambda mid: f"document.querySelector('[aria-label=\"Models for llama.cpp\"] .lm-llama[data-id=\"{mid}\"]')"
+        lbtn = lambda mid, text: f"[...{lrow(mid)}.querySelectorAll('button')].find(b => b.textContent.startsWith({json.dumps(text)}))"
+        for theme in ("dark", "light"):
+            await show(theme, "llama-one", build())
+            t = f"{theme}/llama on one card"
+            results[f"{t}: the card lists both llama entries and they are not in the Ollama groups"] = await page.js(f"!!{lrow(Q4)} && !!{lrow(IQ2)} && !document.querySelector('[aria-label=\"Chat\"] .lm-row[data-id^=\"unsloth/\"]')")
+            results[f"{t}: Qwen4 says what it needs and Install is disabled with the reason"] = await page.js(f"{lrow(Q4)}.textContent.includes('needs 2 x 12 GB') && {lbtn(Q4, 'Install')}.disabled && {lbtn(Q4, 'Install')}.title.includes('it needs 2 x 12 GB') && {lrow(Q4)}.textContent.includes('This machine has one card of 12.0 GB')")
+            results[f"{t}: a model for one card can be installed"] = await page.js(f"{lbtn(IQ2, 'Install')}.disabled === false")
+            await page.js("document.querySelector('[aria-label=\"Models for llama.cpp\"]').scrollIntoView()")
+            await page.shot(f"llama-one-{theme}")
+            await show(theme, "llama-noollama", build(reachable=False))
+            results[f"{theme}/llama without Ollama: the card is still there"] = await page.js(f"!!{lrow(Q4)} && document.body.textContent.includes('Ollama is not running')")
+
+        await show("dark", "llama-two", build(gpu="two12"))
+        results["llama/two cards: Qwen4 is split across both and can be installed"] = await page.js(f"{lrow(Q4)}.querySelector('[data-place=allCards]').textContent.includes('Split across 2 cards') && {lbtn(Q4, 'Install')}.disabled === false")
+        await page.js(f"{lbtn(Q4, 'Install')}.click()")
+        await got('POST /api/local-models/downloads {"repo": "unsloth/Qwen4-35B-A3B-GGUF", "file": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"}')
+        await page.until(f"!!{lrow(Q4)}.querySelector('[role=progressbar]')", "the progress after Install")
+        results["llama/install: Install posts the repository and the first shard, and the row shows progress with Cancel"] = await page.js(f"!!{lbtn(Q4, 'Cancel')} && !{lbtn(Q4, 'Install')}")
+        two = [{"id": "dl-a", "repo": "unsloth/Qwen4-35B-A3B-GGUF", "file": Q4.split("/", 2)[2], "dest": "/m/a", "sizeBytes": 20 * 2**30, "sha256": "ab" * 32, "doneBytes": 20 * 2**30, "state": "verifying"},
+               {"id": "dl-b", "repo": "unsloth/Qwen4-35B-A3B-GGUF", "file": Q4S2, "dest": "/m/b", "sizeBytes": 10 * 2**30, "sha256": "cd" * 32, "doneBytes": 0, "state": "queued"}]
+        # The mock answers with the same two rows before the event says so: a read that starts after the event must not bring the old list back.
+        local(downloads=two)
+        await page.js(f"window.__emit({json.dumps({'type': 'modelDownloadsChanged', 'downloads': two})})")
+        await page.until(f"{lrow(Q4)}.querySelector('[role=progressbar]').getAttribute('aria-valuenow') === '67'", "two shards: 20 of 30 GB")
+        results["llama/progress: the bar counts every shard (20 of 30 GB)"] = await page.js(f"{lrow(Q4)}.textContent.includes('20.0 GB of 30.0 GB')")
+        await page.js("document.querySelector('[aria-label=\"Models for llama.cpp\"]').scrollIntoView()")
+        await page.shot("llama-progress")
+        await page.js(f"{lbtn(Q4, 'Cancel')}.click()")
+        await got("DELETE /api/local-models/downloads/dl-b")
+        results["llama/cancel: Cancel stops every shard of the model"] = "DELETE /api/local-models/downloads/dl-a" in calls() and "DELETE /api/local-models/downloads/dl-b" in calls()
+        paused = [dict(two[1], state="failed", error="the connection broke off after 12 MB; Resume continues from there")]
+        local(downloads=paused)
+        await page.js(f"window.__emit({json.dumps({'type': 'modelDownloadsChanged', 'downloads': paused})})")
+        await page.until(f"!!{lbtn(Q4, 'Resume')}", "Resume on a failed shard")
+        results["llama/failed: the shard's error shows with Resume"] = await page.js(f"{lrow(Q4)}.textContent.includes('the connection broke off') && {lrow(Q4)}.textContent.includes('stopped by a failure')")
+        await page.js(f"{lbtn(Q4, 'Resume')}.click()")
+        await got("POST /api/local-models/downloads/dl-b/resume")
+        results["llama/resume: Resume asks for the failed shard again"] = True
+
+        await show("dark", "llama-partial", build(gpu="two12", partial={Q4: 1}))
+        results["llama/incomplete: one of two parts is named, Install downloads the rest and Remove frees the part that is there"] = await page.js(f"{lrow(Q4)}.textContent.includes('Incomplete: 1 of 2 parts') && !!{lbtn(Q4, 'Install')} && !!{lbtn(Q4, 'Remove')}")
+        await show("dark", "llama-installed", build(gpu="two12", installed=[Q4]))
+        results["llama/installed: Installed with the router id and Remove"] = await page.js(f"{lrow(Q4)}.dataset.installed === '1' && {lrow(Q4)}.textContent.includes('router id qwen4-35b-a3b-ud-iq4_xs') && !!{lbtn(Q4, 'Remove')} && !{lbtn(Q4, 'Install')}")
+        await page.js(f"{lbtn(Q4, 'Remove')}.click()")
+        await page.until("!!document.querySelector('.ui-confirm')", "the confirmation")
+        results["llama/remove: the confirmation names the size and both files"] = await page.js("document.body.textContent.includes('Remove Qwen4 35B-A3B (UD-IQ4_XS)?') && document.body.textContent.includes('29.8 GB') && document.body.textContent.includes('2 files are deleted')")
+        await page.shot("llama-remove")
+        await page.js("document.querySelector('.ui-confirm button.danger').click()")
+        await got('DELETE /api/local-models/catalog {"id": "' + Q4 + '", "sizeMb": 30553}')
+        await page.until(f"!!{lbtn(Q4, 'Install')}", "Install again after Remove")
+        results["llama/remove: Remove deletes by id with the size shown, and the row offers Install again"] = True
 
         # ---- narrow
         for theme in ("dark", "light"):

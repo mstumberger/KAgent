@@ -22,6 +22,8 @@ pub struct Inner {
     pub seen: Vec<(String, String)>,
     /// When set, a load and a chat request wait here for a permit (`FakeRouter::release`) before they answer.
     pub hold: Option<Arc<tokio::sync::Semaphore>>,
+    /// Every unload answers a 500 (a router that cannot stop the model).
+    pub fail_unload: bool,
 }
 
 #[derive(Clone)]
@@ -97,6 +99,9 @@ async fn unload(State(st): State<St>, h: HeaderMap, Query(q): Query<BTreeMap<Str
     note(&st, &format!("POST /models/unload wait={}", q.get("wait").map_or("", String::as_str)), &h);
     let model = b["model"].as_str().unwrap_or_default();
     let mut g = st.lock().unwrap();
+    if g.fail_unload {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "proxy error: Could not establish connection");
+    }
     match g.models.get_mut(model) {
         Some(s) if s == "loaded" || s == "sleeping" => {
             *s = "unloaded".into();
@@ -135,7 +140,7 @@ async fn chat(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Respo
 
 impl FakeRouter {
     pub async fn start(models: &[&str], load_time: Duration) -> Self {
-        let inner = Arc::new(Mutex::new(Inner { models: models.iter().map(|m| (m.to_string(), "unloaded".to_string())).collect(), load_time, seen: Vec::new(), hold: None }));
+        let inner = Arc::new(Mutex::new(Inner { models: models.iter().map(|m| (m.to_string(), "unloaded".to_string())).collect(), load_time, seen: Vec::new(), hold: None, fail_unload: false }));
         let app = Router::new().route("/health", get(health)).route("/models", get(list_models)).route("/models/load", post(load)).route("/models/unload", post(unload)).route("/v1/chat/completions", post(chat)).route("/v1/models", get(v1_models)).route("/v1/embeddings", post(embeddings)).with_state(inner.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());

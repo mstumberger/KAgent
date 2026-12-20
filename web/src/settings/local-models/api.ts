@@ -45,7 +45,7 @@ export interface Recommended {
   tools: boolean;
   languages: string[];
   note: string;
-  engine: "ollama" | "whisper";
+  engine: "ollama" | "whisper" | "llama";
   downloadable: boolean;
   fit: Fit;
   /** "<n> MB are in use by other programs at the moment". */
@@ -60,6 +60,19 @@ export interface Recommended {
   /** Absent in an older daemon's answer. */
   placement?: Placement;
   sparse?: boolean;
+  /** A llama entry (local-models.md section 13B.2): what the machine must have, in words. */
+  needs?: string | null;
+  /** A llama entry: the Hub repository and the file (the first shard of a split model). */
+  repo?: string;
+  file?: string;
+  /** A llama entry: the repository paths of every file (each shard), the number of parts (null for one file), how many are found. */
+  files?: string[];
+  parts?: number | null;
+  have?: number;
+  /** A llama entry: its files under the models folder, their size in MB, and the router's id of its first file. */
+  paths?: string[];
+  installedMb?: number;
+  preset?: string | null;
 }
 
 /** `llama-server` as this machine has it (local-models.md section 13). */
@@ -105,6 +118,8 @@ export const localModelsApi = {
   pull: (id: string) => api.post<{ id: string; pulls: Pull[] }>("/api/local-models/pull", { id }),
   cancel: (id: string) => api.del<void>(`/api/local-models/pull/${encodeURIComponent(id)}`),
   remove: (id: string) => api.del<void>(`/api/local-models/${encodeURIComponent(id)}`),
+  /** A llama entry: unloaded from the router, then its files deleted; `sizeMb` is the size the owner was shown. */
+  removeCatalog: (id: string, sizeMb: number) => api.del<void>("/api/local-models/catalog", { id, sizeMb }),
 };
 
 /** 3300 -> "3.2 GB", 274 -> "274 MB". */

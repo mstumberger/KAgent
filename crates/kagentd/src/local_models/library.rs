@@ -288,6 +288,8 @@ impl LocalModels {
             let _ = self.router_unload(&id).await;
         }
         std::fs::remove_file(&path).map_err(|e| Refusal::Upstream(format!("{} could not be deleted ({e})", path.display())))?;
+        // A deleted file is no longer one to link (local-models.md section 13B.3).
+        self.forget_checked(std::slice::from_ref(&path));
         // The folders the download made go with the last file in them; the models folder stays.
         let mut up = path.parent().map(Path::to_path_buf);
         while let Some(d) = up.filter(|d| *d != dir && d.starts_with(&dir)) {

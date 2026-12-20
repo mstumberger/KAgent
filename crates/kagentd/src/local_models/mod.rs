@@ -3,8 +3,11 @@
 //! models, and only when the owner asks. `fit.rs` holds the pure rules, `ollama.rs` the calls
 //! to Ollama, `http.rs` the routes and `tool.rs` the `local_models` tool.
 
+pub mod catalog;
+pub mod catalog_install;
 pub mod download;
 pub(crate) mod download_run;
+pub(crate) mod download_split;
 pub mod download_url;
 pub mod download_http;
 pub mod fit;
@@ -37,11 +40,16 @@ pub mod pull;
 pub mod register;
 pub mod runtime_http;
 pub mod settings;
+pub mod shards;
 pub mod tool;
 pub mod vision;
 
 #[cfg(test)]
 mod tests_download;
+#[cfg(test)]
+mod tests_split;
+#[cfg(test)]
+mod tests_install;
 #[cfg(test)]
 mod tests_keeper;
 #[cfg(test)]
@@ -284,23 +292,31 @@ impl LocalModels {
             })
             .collect();
 
+        let found = if self.list.iter().any(|e| e.is_llama()) { self.downloaded_paths() } else { Vec::new() };
         let recommended: Vec<Value> = self
             .list
             .iter()
             .zip(&fits)
             .map(|(e, f)| {
-                let have = installed_all.iter().find(|i| ollama::same_id(&e.id, &i.id));
+                let have = installed_all.iter().find(|i| ollama::same_id(&e.id, &i.id) && !e.is_llama());
                 let r = have.and_then(|i| self.model_ref(&i.id));
-                json!({
+                let mut row = json!({
                     "id": e.id, "name": e.name, "jobs": e.jobs, "sizeMb": e.size_mb, "vramMb": e.vram_mb, "context": e.context,
-                    "tools": e.tools, "languages": e.languages, "note": e.note, "engine": e.engine,
-                    "downloadable": e.downloadable(), "fit": f, "fitNote": fit::in_use_note(e.vram_mb, gpu.as_ref()),
+                    "tools": e.tools, "languages": e.languages, "note": e.note, "engine": e.engine, "needs": e.needs,
+                    "downloadable": e.downloadable() || e.is_llama(), "fit": f, "fitNote": fit::in_use_note(e.vram_mb, gpu.as_ref()),
                     "sparse": placement::is_sparse(&e.id, None),
-                    "placement": placement::place(e.vram_mb, &machine.gpus, machine.ram_free_mb, ram, (offload || placement::is_sparse(&e.id, None)) && e.downloadable()),
+                    "placement": placement::place(e.vram_mb, &machine.gpus, machine.ram_free_mb, ram, (offload || placement::is_sparse(&e.id, None)) && (e.downloadable() || e.is_llama())),
                     "recommendedFor": Job::ALL.iter().filter(|j| picks.get(j) == Some(&e.id)).collect::<Vec<_>>(),
                     "installed": have.is_some(), "installedId": have.map(|i| i.id.clone()),
                     "ref": r, "usedFor": r.as_deref().map(|r| self.named_as(r)).unwrap_or_default(),
-                })
+                });
+                // A llama entry: installed is in the library, not in Ollama (section 13B.2).
+                if e.is_llama() {
+                    if let (Some(row), Value::Object(extra)) = (row.as_object_mut(), self.llama_fields(e, &found)) {
+                        row.extend(extra);
+                    }
+                }
+                row
             })
             .collect();
 

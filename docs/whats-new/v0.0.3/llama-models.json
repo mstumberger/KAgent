@@ -1,0 +1,14 @@
+{
+ "area": "Models and providers",
+ "title": "Local models without Ollama",
+ "text": "The Local models page lists models that run in llama.cpp, such as Qwen4 for two 12 GB cards, with the settings they were measured with; Install downloads every part from the Hub, checks each one, reuses a part that is already on disk, and Remove unloads the model first.",
+ "steps": [
+  "Open Settings, then Local models.",
+  "In Models for llama.cpp, read what the model needs and whether it fits this machine.",
+  "Press Install and follow the progress on the row.",
+  "When the row says Installed, choose the model in Settings, then Models.",
+  "To free the disk, press Remove and confirm the size."
+ ],
+ "pictures": [],
+ "notTried": true
+}
