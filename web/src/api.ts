@@ -477,6 +477,8 @@ export interface StateView {
   /** The full path of the running daemon: `kagentd` is on no PATH after an install (the unit and the packages name the file). */
   daemonPath?: string;
   alertsOpen: number;
+  /** The installed version of the list of what is new, "v0.0.3" (whats-new.md section 7.4); absent or null from an older daemon. */
+  whatsNew?: string | null;
   /** thinkMedianMs: the median of the last 5 brain turns of a voice session (null: none yet). */
   voice?: { thinkMedianMs: number | null };
 }

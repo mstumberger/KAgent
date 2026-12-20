@@ -10,6 +10,7 @@ import { voice } from "./voice/controller";
 import { resolveView, type View } from "./nav";
 import * as picker from "./picker";
 import { notify } from "./components/toasts";
+import { noticeWhatsNew } from "./whatsNewNotice";
 import { quiet } from "./router/quiet";
 import { reuseMessages } from "./messages";
 import { forgetSession } from "./components/work/state";
@@ -145,6 +146,7 @@ export async function refreshState() {
     voice.setSettingsVolume(state.settings.voice?.volume ?? 100);
     voice.setAudio(state.settings.voice?.audio);
     void voice.syncDaemon();
+    noticeWhatsNew(state.whatsNew, () => showView("settings", "whats-new"));
   } catch (e) {
     notify(`state failed: ${String(e)}`);
   }
