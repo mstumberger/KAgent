@@ -39,8 +39,9 @@ impl Training {
             return Err(Refusal::Conflict(format!("the run {id} is going: one run at a time (pause or cancel it first)")));
         }
         let code = self.prepare_code(&mut config, &info)?;
+        let datasets = self.prepare_datasets(&config)?;
         let state = self.store.create(&config).map_err(|e| Refusal::Upstream(format!("the run's folder could not be made ({e})")))?;
-        if let Err(e) = self.write_sources(&state.id, &code) {
+        if let Err(e) = self.write_sources(&state.id, &code, &datasets) {
             let _ = self.store.remove(&state.id);
             return Err(Refusal::Upstream(format!("the run's sources could not be written ({e})")));
         }
@@ -57,11 +58,11 @@ impl Training {
     }
 
     /// `code.jsonl` and `sources.json` of a new run (training.md section 18.2).
-    fn write_sources(&self, id: &str, code: &super::cells::Prepared) -> std::io::Result<()> {
+    fn write_sources(&self, id: &str, code: &super::cells::Prepared, datasets: &[serde_json::Value]) -> std::io::Result<()> {
         if !code.excerpts.is_empty() {
             self.store.rewrite(id, "code.jsonl", &code.excerpts)?;
         }
-        let sources = serde_json::json!({"code": code.entries, "datasets": []});
+        let sources = serde_json::json!({"code": code.entries, "datasets": datasets});
         super::store::write_atomic(&self.store.file(id, "sources.json"), &serde_json::to_string_pretty(&sources).unwrap_or_default())
     }
 

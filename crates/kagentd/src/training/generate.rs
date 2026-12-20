@@ -191,7 +191,9 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
     let attempts: Vec<Attempt> = hub.store.read_lines(id, "attempts.jsonl");
     let mut seen: HashSet<String> = samples.iter().map(|s| s.hash.clone()).collect();
     let attempted: HashSet<u32> = attempts.iter().map(|a| a.index).collect();
-    let mut kept = samples.len() as u32;
+    // The datasets' rows first (training.md section 18.4); they do not count toward the teacher's target.
+    super::dataset_rows::import(hub, id, &config, &samples, &mut seen);
+    let mut kept = samples.iter().filter(|s| !s.source.starts_with("dataset:")).count() as u32;
     let excerpts: Vec<Excerpt> = if config.code.is_empty() { Vec::new() } else { hub.store.read_lines(id, "code.jsonl") };
     let ctx = Arc::new(Ctx { id: id.to_string(), hub: hub.clone(), live: live.clone(), gate, info, tax, excerpts, code_share: config.code_share });
     let mut cells = ctx.tax.sample(target.saturating_mul(3).saturating_add(10), config.seed).into_iter().filter(|c| !attempted.contains(&c.index));

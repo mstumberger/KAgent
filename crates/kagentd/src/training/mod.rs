@@ -7,6 +7,8 @@ pub mod card;
 mod cells;
 pub mod code_source;
 pub mod control;
+mod dataset_rows;
+pub mod datasets;
 mod driver;
 pub mod estimate;
 mod eval;
@@ -191,6 +193,8 @@ mod tests;
 mod tests_code;
 #[cfg(test)]
 mod tests_code_send;
+#[cfg(test)]
+mod tests_datasets;
 #[cfg(test)]
 mod tests_env;
 #[cfg(test)]

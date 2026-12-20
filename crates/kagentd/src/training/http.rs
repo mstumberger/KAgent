@@ -54,6 +54,27 @@ pub async fn code_preview(State(st): State<Arc<AppState>>, Json(body): Json<Valu
     Ok(ok_json(json!({"folder": scan.folder.display().to_string(), "tracked": scan.tracked, "usable": scan.files.len(), "files": files, "leftOut": scan.left_out})))
 }
 
+/// `GET /api/training/datasets`: the registry and the licences KAgent knows (training.md section 18.5).
+pub async fn datasets(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    let licences: Vec<Value> = super::datasets::licences().into_iter().map(|l| json!({"id": l.id, "name": l.name})).collect();
+    Ok(ok_json(json!({"datasets": st.training.datasets_list(), "licences": licences})))
+}
+
+/// `POST /api/training/datasets {path, licence?}`: 201 with the dataset.
+pub async fn dataset_add(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let path = body.get("path").and_then(Value::as_str).unwrap_or("").to_string();
+    let licence = body.get("licence").and_then(Value::as_str).map(String::from);
+    let t = st.training.clone();
+    let d = tokio::task::spawn_blocking(move || t.add_dataset(&path, licence.as_deref())).await.map_err(|_| bad_request("the reading of the dataset stopped"))?.map_err(http_error)?;
+    Ok((StatusCode::CREATED, Json(json!({"dataset": d}))).into_response())
+}
+
+/// `DELETE /api/training/datasets/<id>`: the registry entry only; the files are never deleted.
+pub async fn dataset_remove(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    st.training.remove_dataset(&id).map_err(http_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 /// `POST /api/training/env/setup`: the owner's click on "Set up the training environment".
 pub async fn env_setup(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     st.training.setup_env().map_err(http_error)?;
