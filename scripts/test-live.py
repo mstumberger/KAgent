@@ -115,9 +115,14 @@ class Chat(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        last = (body.get("messages") or [{}])[-1]
+        messages = body.get("messages") or []
+        # The daemon's notes (a user message headed "[note from the daemon"; agent-loop.md H.2a stores one after the owner's message when
+        # the owner stopped the work before) are not what the owner said: the answer goes by the last message that is not a note.
+        is_note = lambda m: str(m.get("content", "")).startswith("[note from the daemon")
+        last = ([m for m in messages if not is_note(m)] or [{}])[-1]
         text = last.get("content") if isinstance(last.get("content"), str) else ""
-        state["chat_requests"].append({"role": last.get("role"), "text": text})
+        notes = [m["content"] for m in messages if is_note(m)]
+        state["chat_requests"].append({"role": last.get("role"), "text": text, "notes": notes})
         if last.get("role") == "user" and "slow" in text:
             state["gate"].wait(20)  # released when "stop" was said; a cancelled turn drops the answer
             answer = ("text", "Slow answer.")
@@ -832,6 +837,8 @@ async def main():
             "routed: the think events say thinking": said[:2] == [("k1", "started"), ("k1", "ok")],
             # check 2
             "routed: a stop phrase gives cancelled": answers.get("k3") == {"reply": "", "status": "cancelled"},
+            # The spoken stop is the owner's Stop (agent-loop.md H.2a): the next request carries the pause note, and the task gets tools.
+            "routed: the spoken stop pauses the stopped work, the next turn is told": any("card" in r["text"] and any("The owner stopped the previous turn" in n for n in r["notes"]) for r in state["chat_requests"]),
             "routed: the cancelled brain turn stored no answer": answers.get("k2") == {"reply": "", "status": "cancelled"} and not any("Slow answer" in c for _, c, _, _ in stored),
             # check 3
             "routed: a pending card answered by voice gives handled": answers.get("k5") == {"reply": "", "status": "handled"}

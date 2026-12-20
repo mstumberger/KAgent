@@ -95,6 +95,33 @@ impl ModelClient for ScriptedModel {
     }
 }
 
+/// The scripted model; the request with the number in `hold` (from 0) says it arrived (`reached`) and waits until `gate` is notified.
+#[derive(Clone)]
+pub struct Held {
+    pub inner: ScriptedModel,
+    pub hold: Arc<Mutex<Option<usize>>>,
+    pub reached: Arc<tokio::sync::Notify>,
+    pub gate: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl ModelClient for Held {
+    async fn complete(&self, request: ModelRequest, deltas: mpsc::UnboundedSender<ModelDelta>, cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
+        let n = self.inner.requests.lock().unwrap().len();
+        if *self.hold.lock().unwrap() == Some(n) {
+            self.reached.notify_one();
+            self.gate.notified().await;
+        }
+        self.inner.complete(request, deltas, cancel).await
+    }
+}
+
+impl Held {
+    pub fn new(script: Vec<Result<ModelResponse, String>>) -> Self {
+        Self { inner: ScriptedModel::scripted(script), hold: Arc::new(Mutex::new(None)), reached: Arc::new(tokio::sync::Notify::new()), gate: Arc::new(tokio::sync::Notify::new()) }
+    }
+}
+
 // ------------------------------------------------------------------ test tools
 
 #[derive(Default)]

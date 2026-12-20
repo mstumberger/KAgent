@@ -62,16 +62,29 @@ impl Agent {
         privilege: PrivilegeMethod,
         origin: Origin,
     ) -> Vec<Message> {
+        self.execute_calls_with_status(session_id, turn_id, calls, cancel, privilege, origin).await.into_iter().map(|(m, _)| m).collect()
+    }
+
+    /// `execute_calls_from` with the status of each call (a refusal is counted by it, not by its words: context.md section 5).
+    pub(crate) async fn execute_calls_with_status(
+        &self,
+        session_id: &str,
+        turn_id: &str,
+        calls: &[ToolCall],
+        cancel: &CancellationToken,
+        privilege: PrivilegeMethod,
+        origin: Origin,
+    ) -> Vec<(Message, ToolCallStatus)> {
         let safe: Vec<bool> = calls
             .iter()
             .map(|c| self.tools.get(&c.name).map(|t| t.assess(&c.input).concurrency_safe).unwrap_or(true))
             .collect();
-        let mut results: Vec<Option<Message>> = vec![None; calls.len()];
+        let mut results: Vec<Option<(Message, ToolCallStatus)>> = vec![None; calls.len()];
         for group in parallel_groups(&safe) {
             let futures = group.iter().map(|&i| self.execute_call_from(session_id, turn_id, &calls[i], cancel, privilege, origin));
             let outs = futures::future::join_all(futures).await;
-            for (&i, (msg, _)) in group.iter().zip(outs) {
-                results[i] = Some(msg);
+            for (&i, done) in group.iter().zip(outs) {
+                results[i] = Some(done);
             }
         }
         results.into_iter().map(|m| m.expect("every call has a result")).collect()

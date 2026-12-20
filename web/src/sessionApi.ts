@@ -15,6 +15,8 @@ export interface LastTurn {
   class?: "quota" | "key" | "busy" | "down" | "other";
   model: string;
   at: string;
+  /** The work the owner stopped is still paused after this turn (agent-loop.md H.2a). */
+  paused?: boolean;
 }
 
 export interface SessionMeta {

@@ -34,6 +34,10 @@ pub(crate) struct SessionState {
     pub asked: Mutex<String>,
     /// What the last answered model request carried (context.md section 2); a compaction drops it.
     pub context: Mutex<Option<super::context_view::ContextUsage>>,
+    /// Work the owner stopped (agent-loop.md H.2a), for the running turn: set when it begins, decided by the owner's words.
+    pub pause: Mutex<super::paused::Pause>,
+    /// The owner stopped the running turn (`Agent::stop_by_owner`, stop-all): its end pauses the work (agent-loop.md H.2a).
+    pub owner_stop: std::sync::atomic::AtomicBool,
 }
 
 /// What starts a turn, and what waits in the queue behind a running one.
@@ -48,6 +52,8 @@ pub(crate) struct TurnInput {
     pub images: Vec<crate::protocol::ImageRef>,
     /// A turn on the stored history: the owner's message is already there and is not appended again (`Agent::retry`).
     pub resume: bool,
+    /// "Continue" after the request limit (`Agent::retry`): the turn stores the go-on note at its first request (context.md section 5).
+    pub after_limit: bool,
 }
 
 /// What `take` did with a sent input.
@@ -70,6 +76,8 @@ impl SessionState {
             task_note_due: std::sync::atomic::AtomicBool::new(false),
             asked: Mutex::new(String::new()),
             context: Mutex::new(None),
+            pause: Mutex::new(Default::default()),
+            owner_stop: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -190,8 +198,14 @@ impl Agent {
         for s in sessions {
             // Cancel but leave the token in place: the turn task clears it once it has
             // actually unwound, so no new turn can start on top of a dying one.
+            // The owner's kill switch: the work of their conversations is paused (agent-loop.md H.2a), and only where a running
+            // turn is cancelled here; the mark goes on before the cancel, so the turn's end sees it.
+            let pausable = super::paused::pausable(&s.meta.lock().await.origin);
             if let Some(t) = s.running.lock().unwrap().as_ref() {
                 if !t.is_cancelled() {
+                    if pausable {
+                        s.owner_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                     t.cancel();
                     n += 1;
                 }
@@ -396,6 +410,7 @@ mod tests {
             system_suffix: suffix.map(str::to_string),
             images: Vec::new(),
             resume: false,
+            after_limit: false,
         };
         let s = state();
         assert!(s.is_idle());
@@ -423,7 +438,7 @@ mod tests {
     #[test]
     fn an_idle_session_starts_a_new_turn() {
         let s = state();
-        let one = TurnInput { text: "one".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false };
+        let one = TurnInput { text: "one".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false };
         let Taken::Turn(_) = s.take(&one) else { panic!() };
         assert!(s.settle(TurnResult::failed("done")).is_none());
         assert!(s.is_idle());

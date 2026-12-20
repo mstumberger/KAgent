@@ -322,7 +322,8 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                     turn = None;
                 }
             }
-            AgentEvent::TextDelta { session_id, turn_id, text } if session_id == session && turn.as_deref() == Some(turn_id.as_str()) && !muted => {
+            // The daemon's account at the request limit is for the page: the speech says the short line when the turn ends.
+            AgentEvent::TextDelta { session_id, turn_id, text } if session_id == session && turn.as_deref() == Some(turn_id.as_str()) && !muted && !kagent_core::agent::is_limit_account(&text) => {
                 ctl.timing.lock().unwrap().first_token(Instant::now());
                 for piece in chunker.push(&text) {
                     ctl.say(piece);
@@ -366,7 +367,14 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                     }
                     TurnStatus::Failed if !muted => {
                         let why = error.as_deref().filter(|e| !e.is_empty()).unwrap_or("the turn failed");
-                        ctl.say(brain::sorry(why));
+                        // At the request limit the model's words that streamed are said first (the end of a sentence still in the
+                        // chunker too), then the short line in place of the account (context.md section 5).
+                        if kagent_core::agent::short_ending(why).is_some() {
+                            for piece in chunker.finish() {
+                                ctl.say(piece);
+                            }
+                        }
+                        ctl.say(brain::failed_line(why));
                         ctl.done();
                     }
                     _ if muted => {}
