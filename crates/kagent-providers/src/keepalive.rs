@@ -1,6 +1,7 @@
 //! How long a local Ollama model stays loaded after a request (docs/specs/footprint.md section 7.4). The provider layer knows nothing of
 //! settings, power or the clock: it asks a `KeepAlive` (the daemon's keeper) for every request to a local Ollama model, sends what it
-//! answers where the API takes it (the native `/api/chat` field), and drops the guard when the request ends.
+//! answers where the API takes it (the native `/api/chat` field), and drops the guard when the request ends. A request to a llama.cpp
+//! router never asks it (local-models.md section 13C.4): the router's models sleep by its own idle time.
 
 use std::sync::Arc;
 

@@ -158,3 +158,33 @@ async fn the_v1_route_and_a_hosted_provider_get_no_field_and_a_hosted_one_is_not
     store.update("ollama", |p| p.api.base_url = "https://api.example.com/v1".into()).unwrap();
     assert!(!ProvidersClient::is_local_ollama(&store.resolve("ollama::m").unwrap()));
 }
+
+#[tokio::test]
+async fn a_router_model_never_asks_the_keeper_and_never_carries_keep_alive_whatever_its_api() {
+    let keeper = Arc::new(Keeper { asked: Default::default(), ended: Default::default(), answer: Some("600s".into()) });
+    // A router at a loopback address, once through the OpenAI route and once even with the native API type set on it.
+    for (native, answer) in [(false, sse_answer("")), (true, ndjson_answer())] {
+        let (base, _, seen) = super::tests::serve_seen(answer).await;
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_at(dir.path(), &base);
+        store
+            .update("ollama", |p| {
+                p.template_id = crate::local::ROUTER_TEMPLATE.into();
+                if native {
+                    p.api.api_type = ApiType::OllamaNative;
+                }
+            })
+            .unwrap();
+        assert!(!ProvidersClient::is_local_ollama(&store.resolve("ollama::m").unwrap()));
+        let client = ProvidersClient::new(store).with_keep_alive(keeper.clone());
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let mut req = request_for("ollama::m");
+        req.options.keep_alive = Some("30s".into());
+        client.complete(req, tx, CancellationToken::new()).await.unwrap();
+        let seen = seen.lock().unwrap();
+        assert!(seen.iter().any(|s| s.starts_with("POST")), "native={native}: {seen:?}");
+        assert!(seen.iter().all(|s| !s.contains("keep_alive")), "native={native}: {seen:?}");
+    }
+    assert!(keeper.asked.lock().unwrap().is_empty(), "the keeper was never asked");
+    assert_eq!(keeper.ended.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
