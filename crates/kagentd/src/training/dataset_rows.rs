@@ -1,17 +1,11 @@
 //! The rows of a dataset on disk (training.md section 18.4): read with bounds, the fields found under their usual names, the bounds of a
-//! teacher's sample, a secret in any field dropped; and the import of a run's datasets as samples before the teacher's cells. A row is
-//! data: its text is never read as an instruction to KAgent.
+//! teacher's sample, a secret in any field dropped (the import is `dataset_import.rs`). A row is data: its text is never read as an
+//! instruction to KAgent.
 
-use std::collections::{BTreeMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-use super::taxonomy::instruction_hash;
-use super::types::{Cell, RunConfig, Sample};
-use super::Training;
 
 pub const MAX_LINES: usize = 200_000;
 pub const MAX_LINE: usize = 256 * 1024;
@@ -90,10 +84,17 @@ fn bounded_line(reader: &mut impl BufRead, buf: &mut Vec<u8>) -> std::io::Result
 }
 
 /// Every row of a `.jsonl` or `.json` file in order, to `f`; `f` answers false to stop.
-pub fn each_row(path: &Path, mut f: impl FnMut(Result<Row, RowDrop>) -> bool) -> std::io::Result<()> {
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+pub fn each_row(path: &Path, f: impl FnMut(Result<Row, RowDrop>) -> bool) -> std::io::Result<()> {
+    let json = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    each_row_in(&mut std::fs::File::open(path)?, json, f)
+}
+
+/// Every row read from `input` (a `.json` array when `json`, else one object per line), to `f`; `f` answers false to stop. What is not
+/// read of `input` stays in it (the import hashes the rest).
+pub fn each_row_in(input: &mut impl Read, json: bool, mut f: impl FnMut(Result<Row, RowDrop>) -> bool) -> std::io::Result<()> {
+    if json {
         let mut text = String::new();
-        std::fs::File::open(path)?.take(MAX_JSON_FILE + 1).read_to_string(&mut text)?;
+        input.take(MAX_JSON_FILE + 1).read_to_string(&mut text)?;
         let rows = match serde_json::from_str::<Value>(&text) {
             Ok(Value::Array(items)) => items,
             _ => {
@@ -108,7 +109,7 @@ pub fn each_row(path: &Path, mut f: impl FnMut(Result<Row, RowDrop>) -> bool) ->
         }
         return Ok(());
     }
-    let mut reader = BufReader::new(std::fs::File::open(path)?);
+    let mut reader = BufReader::new(input);
     let mut buf = Vec::new();
     for _ in 0..MAX_LINES {
         let (done, fits) = bounded_line(&mut reader, &mut buf)?;
@@ -124,84 +125,6 @@ pub fn each_row(path: &Path, mut f: impl FnMut(Result<Row, RowDrop>) -> bool) ->
         }
     }
     Ok(())
-}
-
-/// A line of `imports.jsonl`: a dataset whose import is complete.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Imported {
-    dataset: String,
-    kept: u32,
-}
-
-/// Before the teacher's cells: each dataset of the run gives its first `max` usable rows as samples (`d<5 digits>`, never held out, not
-/// counted toward the teacher's target). A resumed run skips a row whose id is in `samples.jsonl`, and a dataset whose import is complete.
-pub(super) fn import(hub: &Training, id: &str, config: &RunConfig, samples: &[Sample], seen: &mut HashSet<String>) {
-    let existing: HashSet<&str> = samples.iter().map(|s| s.id.as_str()).collect();
-    let done: Vec<Imported> = hub.store.read_lines(id, "imports.jsonl");
-    let registry = hub.datasets_list();
-    for (i, rd) in config.datasets.iter().enumerate() {
-        if done.iter().any(|d| d.dataset == rd.id) {
-            continue;
-        }
-        let Some(ds) = registry.iter().find(|d| d.id == rd.id) else {
-            hub.store.log(id, &format!("the dataset {} is no longer in the registry: nothing imported from it", rd.id));
-            continue;
-        };
-        let base = i as u32 * super::sources_config::MAX_ROWS;
-        let (mut kept, mut added) = (0u32, 0u32);
-        let mut drops: BTreeMap<String, u32> = BTreeMap::new();
-        let source = format!("dataset:{}", ds.id);
-        for file in ds.files.iter() {
-            let path = ds.root().join(file);
-            let read = each_row(&path, |row| {
-                if kept >= rd.max {
-                    return false;
-                }
-                let r = match row {
-                    Ok(r) => r,
-                    Err(d) => {
-                        *drops.entry(if d == RowDrop::Secret { "dataset: secret" } else { "dataset: schema" }.into()).or_default() += 1;
-                        return true;
-                    }
-                };
-                let sid = format!("d{:05}", base + kept);
-                if existing.contains(sid.as_str()) {
-                    kept += 1;
-                    return true;
-                }
-                let hash = instruction_hash(&r.instruction);
-                if !seen.insert(hash.clone()) {
-                    *drops.entry("dataset: duplicate".into()).or_default() += 1;
-                    return true;
-                }
-                let cell = Cell { index: base + kept, concept: "dataset".into(), task_type: "implement".into(), difficulty: String::new(), domain: String::new(), heldout: false };
-                let sample = Sample { id: sid, cell, instruction: r.instruction, solution: r.solution, explanation: r.explanation, tests: r.tests, hash, source: source.clone() };
-                if hub.store.append(id, "samples.jsonl", &sample).is_ok() {
-                    kept += 1;
-                    added += 1;
-                }
-                true
-            });
-            if let Err(e) = read {
-                hub.store.log(id, &format!("the dataset {} could not be read: {e}", ds.name));
-            }
-            if kept >= rd.max {
-                break;
-            }
-        }
-        // The record first, then the counts: a run that stopped before the record counted nothing of this dataset, so the read that
-        // follows counts all of it (the rows kept before, skipped by their id, included) and nothing is counted twice.
-        let _ = hub.store.append(id, "imports.jsonl", &Imported { dataset: rd.id.clone(), kept });
-        hub.update(id, |s| {
-            s.counts.imported += kept;
-            s.counts.train += kept;
-            for (k, n) in &drops {
-                *s.counts.dropped.entry(k.clone()).or_default() += n;
-            }
-        });
-        hub.store.log(id, &format!("imported {kept} rows of the dataset {} ({added} read now)", ds.name));
-    }
 }
 
 #[cfg(test)]

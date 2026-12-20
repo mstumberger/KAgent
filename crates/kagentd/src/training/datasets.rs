@@ -1,5 +1,6 @@
 //! Datasets on disk (training.md section 18.4): the registry `<data>/training/datasets.json`, the checks of a path, the licence (the
-//! owner's, a licence file, the card), and the checks again at Start. A dataset's files are never written or deleted by KAgent.
+//! owner's, a licence file that belongs to the dataset, the card), and the checks again at Start; the import checks again on its own
+//! (`dataset_import.rs`). A dataset's files are never written or deleted by KAgent.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -38,6 +39,14 @@ pub fn licences() -> Vec<LicenceEntry> {
     serde_json::from_str::<LicenceFile>(LICENCES).ok().filter(|f| f.schema_version == 1).map(|f| f.licences).unwrap_or_default()
 }
 
+/// A data file of a dataset, relative to its root, with its SHA-256 as inspected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DataFile {
+    pub rel: String,
+    pub sha256: String,
+}
+
 /// A dataset of the registry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,8 +55,8 @@ pub struct Dataset {
     pub name: String,
     /// The canonical path of the file or the folder.
     pub path: String,
-    /// The data files, relative to `root()`.
-    pub files: Vec<String>,
+    /// The data files, relative to `root()`, each with its SHA-256.
+    pub files: Vec<DataFile>,
     pub rows: u32,
     pub sha256: String,
     pub licence: Option<String>,
@@ -130,18 +139,45 @@ fn normal(text: &str) -> String {
     text.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The licence found beside the data: a licence file whose text holds a known phrase, else the `license:` of a card's front matter.
-fn found_licence(dir: &Path, known: &[LicenceEntry]) -> Option<(String, String)> {
+/// Whether `name` is a licence file of the dataset at `canonical` (training.md section 18.4): for a folder, `LICENSE`, `LICENCE` or `COPYING`,
+/// bare or `.md` or `.txt`; for a file `<file>`, `<file>.LICENSE` or `<file>.LICENCE` beside it. Any case.
+fn licence_name(name: &str, single: Option<&str>) -> bool {
+    let up = name.to_uppercase();
+    match single {
+        Some(file) => [".LICENSE", ".LICENCE"].iter().any(|s| up == format!("{}{s}", file.to_uppercase())),
+        None => ["LICENSE", "LICENCE", "COPYING"].iter().any(|b| up == *b || up == format!("{b}.MD") || up == format!("{b}.TXT")),
+    }
+}
+
+/// The licence of the dataset at `canonical` (a folder or one file), read from its files as they are now: a licence file of its own whose
+/// text holds a known phrase (two files naming two licences answer nothing), else, for a folder, the `license:` of its card's front matter.
+pub fn licence_now(canonical: &Path) -> Option<(String, String)> {
+    found_licence(canonical, &licences())
+}
+
+fn found_licence(canonical: &Path, known: &[LicenceEntry]) -> Option<(String, String)> {
+    let single = (!canonical.is_dir()).then(|| name_of(canonical));
+    let dir = if single.is_some() { canonical.parent()? } else { canonical };
     let mut names: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file())).map(|e| e.file_name().to_string_lossy().to_string()).collect();
     names.sort();
-    for name in names.iter().filter(|n| ["LICENSE", "LICENCE", "COPYING"].iter().any(|p| n.to_uppercase().starts_with(p))) {
+    let (mut found, mut two): (Option<(String, String)>, bool) = (None, false);
+    for name in names.iter().filter(|n| licence_name(n, single.as_deref())) {
         let Ok(file) = std::fs::File::open(dir.join(name)) else { continue };
         let mut text = String::new();
         let _ = std::io::Read::read_to_string(&mut std::io::Read::take(file, 65_536), &mut text);
         let text = normal(&text);
         if let Some(l) = known.iter().find(|l| l.phrases.iter().any(|p| text.contains(&normal(p)))) {
-            return Some((l.id.clone(), format!("file:{name}")));
+            match &found {
+                Some((other, _)) if *other != l.id => two = true,
+                Some(_) => {}
+                None => found = Some((l.id.clone(), format!("file:{name}"))),
+            }
         }
+    }
+    // Two files naming two licences answer nothing: the card decides, for a folder.
+    let found = found.filter(|_| !two);
+    if found.is_some() || single.is_some() {
+        return found;
     }
     let readme = dir.join("README.md");
     if !std::fs::symlink_metadata(&readme).is_ok_and(|m| m.is_file()) {
@@ -186,31 +222,33 @@ pub fn inspect(path: &str, owner_licence: Option<&str>) -> Result<Dataset, Strin
         vec![name.clone()]
     };
     let root = if canonical.is_dir() { canonical.clone() } else { canonical.parent().map(Path::to_path_buf).unwrap_or_default() };
-    let (mut rows, mut sums, mut last) = (0u32, String::new(), String::new());
-    for f in &files {
-        let p = root.join(f);
+    let (mut rows, mut sums, mut data) = (0u32, String::new(), Vec::new());
+    for f in files {
+        let p = root.join(&f);
         each_row(&p, |r| {
             rows += u32::from(r.is_ok());
             true
         })
         .map_err(|e| format!("the dataset {path} cannot be read ({e})"))?;
-        last = sha_file(&p).map_err(|e| format!("the dataset {path} cannot be read ({e})"))?;
-        sums.push_str(&format!("{f} {last}\n"));
+        let sha256 = sha_file(&p).map_err(|e| format!("the dataset {path} cannot be read ({e})"))?;
+        sums.push_str(&format!("{f} {sha256}\n"));
+        data.push(DataFile { rel: f, sha256 });
     }
     if rows == 0 {
         return Err(format!("no row of {name} has an instruction and a solution (fields read: instruction, prompt, question, problem; solution, output, response, completion, answer, code)"));
     }
-    let sha256 = if canonical.is_dir() { format!("{:x}", Sha256::digest(sums.as_bytes())) } else { last };
+    let sha256 = format!("{:x}", Sha256::digest(sums.as_bytes()));
     let known = licences();
     let (licence, licence_from) = match owner_licence.map(str::trim).filter(|l| !l.is_empty()) {
         Some(x) => {
             let l = known.iter().find(|l| l.id.eq_ignore_ascii_case(x)).ok_or_else(|| format!("\"{x}\" is not a licence KAgent knows (an SPDX id of the list, for example MIT or Apache-2.0)"))?;
             (Some(l.id.clone()), Some("owner".to_string()))
         }
-        None => found_licence(&root, &known).map_or((None, None), |(l, from)| (Some(l), Some(from))),
+        None => found_licence(&canonical, &known).map_or((None, None), |(l, from)| (Some(l), Some(from))),
     };
-    let id = format!("ds-{}", &format!("{:x}", Sha256::digest(canonical.to_string_lossy().as_bytes()))[..8]);
-    Ok(Dataset { id, name, path: canonical.display().to_string(), files, rows, sha256, licence, licence_from, origin: "disk".into(), added_at: Utc::now() })
+    // The id is of the place and the content: a changed dataset added again is a new record.
+    let id = format!("ds-{}", &format!("{:x}", Sha256::digest(format!("{}\n{sha256}", canonical.to_string_lossy()).as_bytes()))[..8]);
+    Ok(Dataset { id, name, path: canonical.display().to_string(), files: data, rows, sha256, licence, licence_from, origin: "disk".into(), added_at: Utc::now() })
 }
 
 impl Training {
@@ -237,7 +275,8 @@ impl Training {
         let d = inspect(path, licence).map_err(Refusal::Invalid)?;
         let _one = WRITE.lock().unwrap_or_else(|e| e.into_inner());
         let mut r = self.registry();
-        r.datasets.retain(|x| x.id != d.id);
+        // Adding a path again replaces the record of that path (its id changes with its content).
+        r.datasets.retain(|x| x.id != d.id && x.path != d.path);
         r.datasets.push(d.clone());
         self.save_registry(r)?;
         Ok(d)
@@ -256,7 +295,7 @@ impl Training {
     }
 
     /// The checks of Start for each dataset of the run: in the registry, unchanged, and with a known licence unless the owner allows
-    /// datasets without one. The lines of `sources.json`.
+    /// datasets without one. The lines of `sources.json`: the run's own record of each dataset, which the import reads (never the registry).
     pub(crate) fn prepare_datasets(&self, config: &RunConfig) -> Result<Vec<Value>, Refusal> {
         let allow = self.settings.read().unwrap().training_config().allow_unknown_licence;
         let registry = self.registry();
@@ -271,7 +310,7 @@ impl Training {
             if now.licence.is_none() && !allow {
                 return Err(Refusal::Invalid(format!("the dataset {} has no known licence: KAgent does not use it unless you allow datasets without a known licence (Settings, Training)", d.name)));
             }
-            out.push(json!({"id": d.id, "name": d.name, "path": d.path, "sha256": now.sha256, "rows": now.rows, "licence": now.licence, "licenceFrom": now.licence_from}));
+            out.push(json!({"id": d.id, "name": d.name, "path": d.path, "files": now.files, "sha256": now.sha256, "rows": now.rows, "licence": now.licence, "licenceFrom": now.licence_from}));
         }
         Ok(out)
     }

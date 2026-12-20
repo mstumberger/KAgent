@@ -254,6 +254,9 @@ pub struct State {
     pub train: TrainProgress,
     #[serde(default)]
     pub model: Option<ModelResult>,
+    /// The datasets whose import is over (done or refused), written in the same update as their counts (training.md section 18.4).
+    #[serde(default)]
+    pub imported_datasets: Vec<String>,
 }
 
 /// One cell of the plan: what one request to the teacher asks for.

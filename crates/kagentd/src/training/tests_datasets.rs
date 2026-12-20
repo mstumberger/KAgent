@@ -81,19 +81,36 @@ fn the_licence_comes_from_the_owner_a_licence_file_or_the_card() {
     let path = dataset(d.path(), "tasks.jsonl", 4);
     let plain = inspect(&path, None).unwrap();
     assert_eq!((plain.licence.as_deref(), plain.licence_from.as_deref(), plain.rows), (None, None, 4));
-    assert!(plain.id.starts_with("ds-") && plain.id.len() == 11 && plain.files == vec!["tasks.jsonl".to_string()]);
+    assert!(plain.id.starts_with("ds-") && plain.id.len() == 11 && plain.files.iter().map(|f| f.rel.as_str()).collect::<Vec<_>>() == ["tasks.jsonl"]);
     let owner = inspect(&path, Some("mit")).unwrap();
     assert_eq!((owner.licence.as_deref(), owner.licence_from.as_deref()), (Some("MIT"), Some("owner")));
-    // A card's front matter (written by hand after the plan, not from documentation and not recorded; the real card format is not verified).
+    // A lone file in a shared folder takes neither the folder's licence file nor its card.
     std::fs::write(d.path().join("README.md"), "---\nlanguage:\n- en\nlicense: apache-2.0\n---\n# Tasks\n").unwrap();
-    let card = inspect(&path, None).unwrap();
+    std::fs::write(d.path().join("LICENSE"), MIT).unwrap();
+    std::fs::write(d.path().join("LICENSE-node.txt"), MIT).unwrap();
+    assert_eq!(inspect(&path, None).unwrap().licence, None, "the folder's LICENSE is not the file's");
+    std::fs::write(d.path().join("tasks.jsonl.LICENSE"), MIT).unwrap();
+    let own = inspect(&path, None).unwrap();
+    assert_eq!((own.licence.as_deref(), own.licence_from.as_deref()), (Some("MIT"), Some("file:tasks.jsonl.LICENSE")), "a sibling named for the file");
+    // A folder: its LICENSE before its card (a card's front matter written by hand after the plan, not from documentation and not recorded).
+    let f = tempfile::tempdir().unwrap();
+    dataset(f.path(), "a.jsonl", 2);
+    std::fs::write(f.path().join("README.md"), "---\nlanguage:\n- en\nlicense: apache-2.0\n---\n# Tasks\n").unwrap();
+    let folder = f.path().to_str().unwrap();
+    let card = inspect(folder, None).unwrap();
     assert_eq!((card.licence.as_deref(), card.licence_from.as_deref()), (Some("Apache-2.0"), Some("card")));
-    std::fs::write(d.path().join("LICENSE"), "MIT License\n\nPermission is hereby granted, free of charge, to any person\nobtaining a copy of this software\n").unwrap();
-    let file = inspect(&path, None).unwrap();
+    std::fs::write(f.path().join("LICENSE-THIRD-PARTY"), MIT).unwrap();
+    assert_eq!(inspect(folder, None).unwrap().licence_from.as_deref(), Some("card"), "only exact names are licence files");
+    std::fs::write(f.path().join("LICENSE"), MIT).unwrap();
+    let file = inspect(folder, None).unwrap();
     assert_eq!((file.licence.as_deref(), file.licence_from.as_deref()), (Some("MIT"), Some("file:LICENSE")), "a licence file is read before the card");
-    std::fs::write(d.path().join("LICENSE"), "GNU LESSER GENERAL PUBLIC LICENSE\n  Version 3, 29 June 2007\n").unwrap();
-    assert_eq!(inspect(&path, None).unwrap().licence.as_deref(), Some("LGPL-3.0"), "the lesser licence before the general one");
+    std::fs::write(f.path().join("LICENSE"), "GNU LESSER GENERAL PUBLIC LICENSE\n  Version 3, 29 June 2007\n").unwrap();
+    assert_eq!(inspect(folder, None).unwrap().licence.as_deref(), Some("LGPL-3.0"), "the lesser licence before the general one");
+    std::fs::write(f.path().join("COPYING.txt"), MIT).unwrap();
+    assert_eq!(inspect(folder, None).unwrap().licence_from.as_deref(), Some("card"), "two files naming two licences answer nothing");
 }
+
+const MIT: &str = "MIT License\n\nPermission is hereby granted, free of charge, to any person\nobtaining a copy of this software\n";
 
 #[test]
 fn a_folder_is_read_two_levels_deep_and_added_removed_and_replaced_in_the_registry() {
@@ -105,7 +122,7 @@ fn a_folder_is_read_two_levels_deep_and_added_removed_and_replaced_in_the_regist
     std::fs::write(d.path().join("a/arr.json"), format!("[{}]", rows(1).trim())).unwrap();
     dataset(&d.path().join("a/b/c"), "deep.jsonl", 5);
     let added = r.t.add_dataset(d.path().to_str().unwrap(), None).unwrap();
-    assert_eq!(added.files, vec!["a/arr.json".to_string(), "a/one.json.jsonl".into(), "top.jsonl".into()], "the third level is not read");
+    assert_eq!(added.files.iter().map(|f| f.rel.as_str()).collect::<Vec<_>>(), ["a/arr.json", "a/one.json.jsonl", "top.jsonl"], "the third level is not read");
     assert_eq!(added.rows, 4);
     assert_eq!(r.t.datasets_list().len(), 1);
     let again = r.t.add_dataset(d.path().to_str().unwrap(), Some("CC0-1.0")).unwrap();
@@ -128,8 +145,10 @@ async fn start_refuses_an_unknown_a_changed_and_an_unlicensed_dataset_unless_all
     std::fs::write(&path, rows(7)).unwrap();
     assert_eq!(invalid(r.t.start(with_dataset(&ds.id, 5, 10)).unwrap_err()), "the dataset tasks.jsonl changed since it was added (its SHA-256 differs): add it again so its licence and rows are read anew");
     assert!(r.t.store.ids().is_empty(), "a refused run makes no folder");
-    r.t.add_dataset(&path, None).unwrap();
-    let s = r.t.start(with_dataset(&ds.id, 5, 10)).unwrap();
+    let renewed = r.t.add_dataset(&path, None).unwrap();
+    assert!(renewed.id != ds.id && r.t.datasets_list().len() == 1, "a changed dataset added again is a new record, and the old one is gone");
+    assert_eq!(invalid(r.t.start(with_dataset(&ds.id, 5, 10)).unwrap_err()), format!("no dataset {}: add it first", ds.id));
+    let s = r.t.start(with_dataset(&renewed.id, 5, 10)).unwrap();
     r.t.wait_idle().await;
     let sources: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(r.t.store.file(&s.id, "sources.json")).unwrap()).unwrap();
     assert_eq!((sources["datasets"][0]["rows"].as_u64(), sources["datasets"][0]["licence"].is_null()), (Some(7), true));
@@ -158,8 +177,8 @@ async fn imported_rows_are_train_samples_not_counted_toward_the_target_and_a_res
     assert!(imported.iter().all(|x| !x.cell.heldout && x.id.starts_with('d') && x.id.len() == 6));
     // A resume after a stop before the record was written (the counts come after it, so they were not made either): the rows with an id
     // already in samples.jsonl are skipped, and the dataset is counted once.
-    std::fs::remove_file(r.t.store.file(&s.id, "imports.jsonl")).unwrap();
     r.t.update(&s.id, |st| {
+        st.imported_datasets.clear();
         st.counts.imported -= 8;
         st.counts.train -= 8;
         st.counts.dropped.retain(|k, _| !k.starts_with("dataset:"));

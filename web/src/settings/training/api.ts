@@ -181,7 +181,8 @@ export interface Dataset {
   id: string;
   name: string;
   path: string;
-  files: string[];
+  /** Each data file, relative to the dataset's folder, with its SHA-256. */
+  files: { rel: string; sha256: string }[];
   rows: number;
   sha256: string;
   licence: string | null;

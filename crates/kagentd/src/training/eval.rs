@@ -22,7 +22,8 @@ pub struct Task {
     pub id: String,
     pub concept: String,
     pub instruction: String,
-    #[allow(dead_code)] // the reference solution: the tests check that every shipped task is solvable
+    /// The reference solution: the tests check that every shipped task is solvable; a dataset row equal to it is dropped (training.md
+    /// section 18.4).
     pub solution: String,
     pub tests: String,
 }

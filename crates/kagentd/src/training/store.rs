@@ -72,6 +72,7 @@ impl Store {
             spend: Spend::default(),
             train: TrainProgress::default(),
             model: None,
+            imported_datasets: Vec::new(),
         };
         write_atomic(&self.file(&id, "config.json"), &serde_json::to_string_pretty(config).unwrap_or_default())?;
         self.save(&state)?;

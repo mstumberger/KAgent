@@ -9,8 +9,8 @@ from picker_web_lib import calls
 
 APP = "/home/me/src/app"
 DATASETS = [
-    {"id": "ds-0a1b2c3d", "name": "tasks.jsonl", "path": "/home/me/data/tasks.jsonl", "files": ["tasks.jsonl"], "rows": 480, "sha256": "ab" * 32, "licence": "MIT", "licenceFrom": "file:LICENSE", "origin": "disk", "addedAt": "2026-12-19T10:00:00Z"},
-    {"id": "ds-99887766", "name": "scraped", "path": "/home/me/data/scraped", "files": ["a.jsonl"], "rows": 1200, "sha256": "cd" * 32, "licence": None, "licenceFrom": None, "origin": "disk", "addedAt": "2026-12-19T11:00:00Z"},
+    {"id": "ds-0a1b2c3d", "name": "tasks.jsonl", "path": "/home/me/data/tasks.jsonl", "files": [{"rel": "tasks.jsonl", "sha256": "ab" * 32}], "rows": 480, "sha256": "ab" * 32, "licence": "MIT", "licenceFrom": "file:LICENSE", "origin": "disk", "addedAt": "2026-12-19T10:00:00Z"},
+    {"id": "ds-99887766", "name": "scraped", "path": "/home/me/data/scraped", "files": [{"rel": "a.jsonl", "sha256": "cd" * 32}], "rows": 1200, "sha256": "cd" * 32, "licence": None, "licenceFrom": None, "origin": "disk", "addedAt": "2026-12-19T11:00:00Z"},
 ]
 LICENCES = [{"id": "MIT", "name": "MIT License"}, {"id": "Apache-2.0", "name": "Apache License 2.0"}, {"id": "CC0-1.0", "name": "Creative Commons Zero v1.0 Universal"}]
 S = {"datasets": []}
@@ -43,7 +43,7 @@ def route(method, path, body):
         p = body.get("path", "")
         if not p.endswith((".jsonl", ".json")):
             return bad(f"only .jsonl and .json files are read (one JSON object per line, or an array of objects); {p.rsplit('/', 1)[-1]} is not one")
-        d = {"id": "ds-12345678", "name": p.rsplit("/", 1)[-1], "path": p, "files": [p.rsplit("/", 1)[-1]], "rows": 30, "sha256": "ef" * 32, "licence": body.get("licence"), "licenceFrom": "owner" if body.get("licence") else None, "origin": "disk", "addedAt": "2026-12-20T09:00:00Z"}
+        d = {"id": "ds-12345678", "name": p.rsplit("/", 1)[-1], "path": p, "files": [{"rel": p.rsplit("/", 1)[-1], "sha256": "ef" * 32}], "rows": 30, "sha256": "ef" * 32, "licence": body.get("licence"), "licenceFrom": "owner" if body.get("licence") else None, "origin": "disk", "addedAt": "2026-12-20T09:00:00Z"}
         S["datasets"].append(d)
         return 201, {"dataset": d}
     return None

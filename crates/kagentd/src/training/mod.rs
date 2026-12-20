@@ -7,6 +7,7 @@ pub mod card;
 mod cells;
 pub mod code_source;
 pub mod control;
+mod dataset_import;
 mod dataset_rows;
 pub mod datasets;
 mod driver;
@@ -197,6 +198,8 @@ mod tests_code_send;
 mod tests_datasets;
 #[cfg(test)]
 mod tests_env;
+#[cfg(test)]
+mod tests_import;
 #[cfg(test)]
 mod tests_eval;
 #[cfg(test)]

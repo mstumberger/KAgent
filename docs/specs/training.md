@@ -335,11 +335,11 @@ for an imported row. The counts gain `fromCode` (kept samples that carried an ex
 ### 18.2 The run's files
 
 - `sources.json`, written once at Start and shown on the run's page: `{code: [{folder, tracked, files, leftOut: {name, ignored, link, unreadable,
-  size, binary, secret}, sentTo}], datasets: [{id, name, path, sha256, rows, licence, licenceFrom}]}`. `tracked` is the number of tracked `.rs`
+  size, binary, secret}, sentTo}], datasets: [{id, name, path, files: [{rel, sha256}], sha256, rows, licence, licenceFrom}]}`. `tracked` is the number of tracked `.rs`
   files, `files` the number that can be used, `sentTo` the teacher's name when the teacher is not on this machine (section 18.3), else null.
 - `code.jsonl`: the excerpts, one per line, `{n, folder, path, text}` (`path` relative to the folder). It holds the owner's code: it stays in the
   run's folder, which is under `<data>` and so never a source itself.
-- `imports.jsonl`: a line `{dataset, kept}` per dataset whose import is complete (section 18.4), so a resumed run does not read it again.
+- `import-<id>.jsonl`: the staging file of a dataset's import (section 18.4), removed when the import ends.
 
 ### 18.3 The owner's code
 
@@ -420,17 +420,22 @@ temporary name and renamed). The checks, in this order (400, word for word):
 6. Rows (below); none usable: "no row of <name> has an instruction and a solution (fields read: instruction, prompt, question, problem;
    solution, output, response, completion, answer, code)".
 
-A dataset is `{id, name, path, files: [rel], rows, sha256, licence, licenceFrom, origin, addedAt}`: `id` is `ds-` and the first 8 hex digits of the
-SHA-256 of the canonical path; `name` its base name; `rows` the usable rows; `sha256` that of the file, or for a folder that of the lines
-`<rel> <sha256>` of its files in order; `origin` is `disk`. Adding the same path again replaces the entry.
+A dataset is `{id, name, path, files: [{rel, sha256}], rows, sha256, licence, licenceFrom, origin, addedAt}`: `id` is `ds-` and the first 8 hex
+digits of the SHA-256 of the canonical path and the content's `sha256` (a line each), so a changed dataset added again is a new record with a new
+id; `name` its base name; `files` each data file with its own SHA-256; `rows` the usable rows; `sha256` that of the lines `<rel> <sha256>` of its
+files in order; `origin` is `disk`. Adding a path again replaces the record of that path: the old id is gone from the registry, and a new run
+that names it is refused ("no dataset <id>: add it first"); a run that was started with it keeps its own record (below).
 
 **The licence**, the first that answers:
 
 1. The owner's `licence`: an id of the shipped `training/data/licences.json` (any case), else "\"<x>\" is not a licence KAgent knows (an SPDX id
    of the list, for example MIT or Apache-2.0)". Recorded with `licenceFrom: "owner"`.
-2. A file `LICENSE*`, `LICENCE*` or `COPYING*` beside the dataset (in its folder; for a folder, in the folder), whose text (lower case, white space
-   collapsed) holds a phrase of a licence of the list, in the list's order: `file:<name>`.
-3. The `license:` line of the YAML front matter of a `README.md` there, one value equal to an id of the list (any case): `card`.
+2. A licence file that belongs to the dataset, whose text (lower case, white space collapsed) holds a phrase of a licence of the list, in the
+   list's order: `file:<name>`. For a folder dataset it is in that folder and named exactly `LICENSE`, `LICENCE` or `COPYING`, bare or with `.md`
+   or `.txt` (any case). For a single file `<file>` it is a sibling named `<file>.LICENSE` or `<file>.LICENCE` (any case): a lone file in a shared
+   folder (Downloads) never takes that folder's licence. Two files naming two different licences answer nothing (the next rule decides).
+3. For a folder dataset only, the `license:` line of the YAML front matter of a `README.md` in it, one value equal to an id of the list (any
+   case): `card`.
 4. Else `licence: null`, shown as "unknown licence".
 
 `licences.json` (`deny_unknown_fields`): `{schemaVersion, licences: [{id, name, phrases}]}`, about 15 SPDX ids. Its phrases are short lines of
@@ -445,14 +450,27 @@ of 10 to 24000 without a fence, the explanation and the tests within their limit
 **At Start**, for each dataset of the run: "no dataset <id>: add it first" when the registry does not have it; it is inspected again (all the
 checks above), and "the dataset <name> changed since it was added (its SHA-256 differs): add it again so its licence and rows are read anew" when
 the files changed; and with `licence: null` and `allowUnknownLicence` off: "the dataset <name> has no known licence: KAgent does not use it unless
-you allow datasets without a known licence (Settings, Training)".
+you allow datasets without a known licence (Settings, Training)". The run keeps its own record of each dataset in `sources.json` (`{id, name,
+path, files: [{rel, sha256}], sha256, rows, licence, licenceFrom}`, as inspected at Start); the import reads that record, never the registry.
+
+**At import** (security work), every check runs again on the files as they are then, from the run's record: the path is still the same canonical
+place and no protected place; each file is still a regular file (no symlink) under it and no protected place; the licence rule with the setting as
+it is then (the owner's statement of the record counts; otherwise the licence files and card are read again); and each file's SHA-256, computed
+over the bytes the import reads (the rest of the file after the last row taken included), equals the record's. The rows are written to a
+staging file of the run first and reach `samples.jsonl` only when every hash matched. A failure imports nothing from that dataset, logs why and
+counts one `dropped` reason: `dataset: changed` (a hash differs, a file is gone), `dataset: licence` (no known licence and the setting off),
+`dataset: link` (a symlink or a file outside), `dataset: protected`. The run goes on with its other sources, and the dataset is not tried again on
+a resume.
 
 **At generation**, before the first teacher cell, each dataset of the run gives its first `max` usable rows in file order as samples
 `{id: "d<5 digits>", source: "dataset:<id>", cell.heldout: false}`; the `i`-th dataset of the run numbers its rows from `i * 20000`. A row is dropped
-and counted in `dropped` as `dataset: schema` (the fields or the bounds), `dataset: secret` (`find_secret` in a field) or `dataset: duplicate` (the
-instruction's hash is already in the run). A finished import writes its line in `imports.jsonl` first and then the counts; a resumed run without that line skips a row
-whose id is already in `samples.jsonl` and counts the whole dataset then (the counts of a stop before the line were never made, so nothing is
-counted twice; a stop between the line and the counts leaves them low). Imported rows count in `imported`
+and counted in `dropped` as `dataset: schema` (the fields or the bounds), `dataset: secret` (`find_secret` in a field), `dataset: held-out` (the
+normalised hash, lower case and white space collapsed, of its instruction or of its solution equals that of a held-out sample already in the run
+or of an evaluation task, `eval::general()`) or `dataset: duplicate` (the instruction's hash is already in the run). The "beats its base" decision
+(section 12) assumes no other overlap: a dataset row close to, but not equal to, a held-out or evaluation task is not found, and the held-out
+samples the teacher writes after the import are compared by instruction only (a `duplicate`). A finished import (or a refused one) is recorded in
+the run's `state.json` (`importedDatasets`) in the same write as its counts, so a resume neither reads it again nor counts it twice; a resumed run
+that had not finished it skips a row whose id is already in `samples.jsonl` and counts the whole dataset then. Imported rows count in `imported`
 and `train`, **not** in `generated` and not toward `budget.samples`: the teacher's target counts only samples whose `source` does not start with
 `dataset:`. Validation and the two files are as for any sample; a held-out hash is never in `train.jsonl` (a teacher's sample whose instruction a
 dataset row already has is a `duplicate`).
