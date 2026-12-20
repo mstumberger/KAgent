@@ -39,8 +39,8 @@ async fn loginctl(args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The start of the owner's graphical session: the one in `XDG_SESSION_ID`, else the user's `Display` session.
-pub async fn session_start() -> Option<NaiveDateTime> {
+/// The owner's graphical session as `loginctl` gives it: its id and its start. The id of `XDG_SESSION_ID`, else the user's `Display` session.
+pub async fn session_identity() -> Option<(String, NaiveDateTime)> {
     let id = match std::env::var("XDG_SESSION_ID").ok().and_then(|v| session_id(&v)) {
         Some(id) => id,
         None => {
@@ -48,18 +48,29 @@ pub async fn session_start() -> Option<NaiveDateTime> {
             session_id(&loginctl(&["show-user", &uid, "-p", "Display", "--value"]).await?)?
         }
     };
-    parse_session_start(&loginctl(&["show-session", &id, "-p", "Timestamp", "--value"]).await?)
+    let start = parse_session_start(&loginctl(&["show-session", &id, "-p", "Timestamp", "--value"]).await?)?;
+    Some((id, start))
 }
 
-/// The stamp of a login (S2 of the second review): `true` the first time `key` (the session's `Timestamp`) is seen in `dir`, `false` for
-/// every later start of the daemon in the same login, so a restart within the 5 minutes never turns the microphone on.
+/// The stamp of a login: `true` the first time `key` (the session's id and `Timestamp`) is seen in `dir`, `false` for every later start of the
+/// daemon in the same login, so a restart within the 5 minutes never turns the microphone on. `dir` is KAgent's own data folder, which the
+/// model's file and shell tools are refused. A stamp that cannot be read or written, or a link in its place, is `false`: nothing starts.
 pub fn once_per_login(dir: &std::path::Path, key: &str) -> bool {
-    let file = dir.join("kagent-listen-start");
-    if std::fs::read_to_string(&file).is_ok_and(|old| old.trim() == key) {
+    let file = dir.join(STAMP);
+    if std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
         return false;
+    }
+    match std::fs::read_to_string(&file) {
+        Ok(old) if old.trim() == key => return false,
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return false,
     }
     std::fs::write(&file, key).is_ok()
 }
+
+/// The stamp's file name in the data folder.
+pub const STAMP: &str = "listen-start.stamp";
 
 #[cfg(test)]
 mod tests {
@@ -72,6 +83,16 @@ mod tests {
         assert!(!once_per_login(d.path(), "2026-12-19 08:15:02"), "a restart of the daemon in the same login");
         assert!(once_per_login(d.path(), "2026-12-20 09:00:00"), "the next login");
         assert!(!once_per_login(&d.path().join("missing"), "k"), "a stamp that cannot be written starts nothing");
+        assert!(once_per_login(d.path(), "7 2026-12-20 09:00:00"), "the id is part of the key");
+        assert!(once_per_login(d.path(), "8 2026-12-20 09:00:00"), "another session of the same time is another login");
+        // A link in the stamp's place is refused, and what it points to is left alone.
+        let other = tempfile::tempdir().unwrap();
+        let target = other.path().join("token");
+        std::fs::write(&target, "secret").unwrap();
+        std::fs::remove_file(d.path().join(STAMP)).unwrap();
+        std::os::unix::fs::symlink(&target, d.path().join(STAMP)).unwrap();
+        assert!(!once_per_login(d.path(), "9 2026-12-21 09:00:00"));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "secret");
     }
 
     fn at(s: &str) -> NaiveDateTime {

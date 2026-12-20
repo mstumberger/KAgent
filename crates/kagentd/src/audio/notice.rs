@@ -16,7 +16,7 @@ const STOP: &str = "stop";
 
 /// The notification with its Stop action (`notify-send -A`, `--wait`: it prints the action's name when one is pressed).
 pub fn listening_argv() -> Vec<String> {
-    ["notify-send", "-a", "KAgent", "--urgency", "normal", "-A", "stop=Stop", "--expire-time", "0", "--wait", "--", "KAgent is listening", "The microphone is on and no window is shown. Press Stop, or use the tray, to end it."].map(String::from).to_vec()
+    ["notify-send", "-a", "KAgent", "--urgency", "normal", "-A", "stop=Stop", "--expire-time", "10000", "--wait", "--", "KAgent is listening", "The microphone is on and no window is shown. Press Stop, or use the tray, to end it."].map(String::from).to_vec()
 }
 
 /// A notification that ended without the owner pressing Stop (it expired on its own, or he closed it) is shown again, but not sooner than
@@ -148,11 +148,12 @@ mod tests {
         assert_eq!(a[sep + 1], "KAgent is listening", "the text follows `--`: never an option");
     }
 
-    /// S5 of the second review: the notification does not expire by itself, and one that ended without Stop comes back, not at once.
+    /// S5 of the second review: the notification expires by itself soon, and one that ended without Stop comes back, not at once.
     #[test]
     fn the_notification_stays_until_the_owner_acts_and_comes_back_after_it_went() {
         let a = listening_argv();
-        assert!(a.windows(2).any(|w| w == ["--expire-time", "0"]), "{a:?}");
+        assert!(a.windows(2).any(|w| w == ["--expire-time", "10000"]), "a finite expiry: no notice is left standing: {a:?}");
+        assert!(!a.windows(2).any(|w| w == ["--expire-time", "0"]) && !a.iter().any(|x| x.starts_with("--replace-id") || x == "--print-id"), "{a:?}");
         let now = std::time::Instant::now();
         assert!(reshow_due(None, now), "never shown: shown");
         assert!(!reshow_due(Some(now), now), "it just went: not a flood");

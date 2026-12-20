@@ -43,7 +43,8 @@ pub async fn at_daemon_start(st: Arc<AppState>) -> bool {
     if plan_of(&st).is_none() {
         return false;
     }
-    let start = login::session_start().await;
+    let identity = login::session_identity().await;
+    let start = identity.as_ref().map(|(_, t)| *t);
     if !login::within_login_window(start, chrono::Local::now().naive_local(), login::LOGIN_WINDOW) {
         tracing::info!("listen on start: not started, the daemon did not start within 5 minutes of the login ({start:?})");
         return false;
@@ -62,10 +63,11 @@ pub async fn at_daemon_start(st: Arc<AppState>) -> bool {
     // Read again: the owner may have switched it off while the screen was locked.
     let Some(plan) = plan_of(&st) else { return false };
     // Once per login: a restart of the daemon in the same login never opens the microphone (voice.md section 14.2).
-    let stamp_dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
-    let key = start.map(|t| t.to_string()).unwrap_or_default();
-    if !stamp_dir.as_deref().is_some_and(|d| login::once_per_login(d, &key)) {
-        tracing::info!("listen on start: not started, this login already started it (or there is no place for the stamp)");
+    // The stamp lives in KAgent's own data folder (refused to the model's file and shell tools) and is keyed by the session's id and start.
+    let data = crate::paths::Paths::resolve().data;
+    let key = identity.as_ref().map(|(id, t)| format!("{id} {t}")).unwrap_or_default();
+    if !login::once_per_login(&data, &key) {
+        tracing::info!("listen on start: not started, this login already started it (or its stamp cannot be kept)");
         return false;
     }
     if st.windows.running().await {

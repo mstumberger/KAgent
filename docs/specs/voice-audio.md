@@ -93,12 +93,15 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
 4. **Visible.** The tray shows the daemon session as listening (from the daemon's own state; tooltip "KAgent: microphone on (no
    window)"). The capture node names itself KAgent in the desktop's microphone indicator. The desktop notification "KAgent is
    listening" with the action Stop is shown WHENEVER no KAgent window is visible (not merely "no window process"): at the start, and
-   also when the window is hidden or closed during the session; it goes when a window is visible again; a dismissed one is not shown
-   again until a window has been visible. If it cannot be shown (desktop notifications off, no trusted `notify-send`, it fails to start)
-   the session still runs (the tray shows it), a warning is logged and the session view says "no notification could be shown". The
-   notification stays until the owner acts (`--expire-time 0`): one that EXPIRES on its own (a server that ignores it) is not a dismissal and
-   is shown again at the next attempt; only an answer other than Stop dismisses it. Desktop notifications switched on during a session are
-   used from then on (the sentence is said again when they go off).
+   also when the window is hidden or closed during the session. It is ONE notice with a finite expiry (`--expire-time 10000`): none is left
+   standing, so a killed `notify-send` (a window showing, the session ending) leaves at most a notice that goes by itself within 10 s;
+   its Stop does nothing then and the owner sees the tray (listening or not) and the session view. The installed `notify-send` is not
+   documented here to take `--print-id` or `--replace-id`, so it is not replaced in place: one that ends without Stop (it expired, or it was
+   closed: `notify-send --wait` cannot tell them apart) comes back after 30 s while no window is visible and the session runs, never
+   while one is still up, and nothing is shown again once the session has ended. If it cannot be shown (desktop notifications off, no
+   trusted `notify-send`, it fails to start) the session still runs (the tray shows it), a warning is logged and the session view says "no
+   notification could be shown". Desktop notifications switched on during a session are used from then on (the sentence is said again
+   when they go off).
 5. **Hard stop**, each ends the capture child within 1 s: the tray's Stop listening; `POST /api/voice/stop`; `POST /api/stop-all` and the
    tray's Stop all; the stop phrases; the session task's drop; the daemon's shutdown; **the screen lock** (decision 3: the session ends, the
    microphone closes; a start while locked is refused); a capture child that exits. **The lock check fails closed** (`audio/lock.rs`, not
@@ -133,22 +136,27 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
   found, and its fully resolved target (`pw-record` is often a link to `pw-cat`: the names need not match), must both be owned by root
   and not writable by the group or by others, and so must EVERY folder above each of them up to `/`. A link is accepted only when it
   passes all that. One that does not is refused with its path in the sentence, not skipped for the next folder; for `loginctl` that is an
-  unreadable lock (locked), for `notify-send` no notification. The debug seam folder (`KAGENT_AUDIO_BIN_DIR`, tests only) is not checked.
+  unreadable lock (locked), for `notify-send` no notification. The debug seam folder (`KAGENT_AUDIO_BIN_DIR`, tests only) is not trusted-checked; a debug build only refuses a seam program that is a link to a root-owned one (a copy or a wrapper script is not caught: debug builds only).
   EVERY caller of `loginctl` goes through this lookup: the lock reads of the microphone, `listen_start/login.rs` (the start of the login) and
   `screen/live.rs` (the other readers' lock).
-- **The lock read does not trust `XDG_SESSION_ID` alone** (`audio/lock.rs`): the session (the variable's, else the user's `Display` session)
-  must be the owner's (`User` is this uid) and graphical (`Type` is `x11`, `wayland` or `mir`); a session of another user, an ssh or tty
-  session (whose `LockedHint` is always `no`), or no answer, is `None`, which counts as locked. Listen on start waits on the same fail-closed
-  read, so an unknown or fake lock state does not open the microphone.
-- **Listen on start runs once per login**: a stamp (`kagent-listen-start` in `$XDG_RUNTIME_DIR`) holds the session's `Timestamp`; a second start
-  of the daemon in the same login (a restart within the 5 minutes) finds it and does not open the microphone (`voice.md` section 14.2: a
-  manual restart never turns the microphone on).
-- **How the seam is gated** (`seams.rs`): `seam(name)` returns the variable only when `debug_assertions` is on; a RELEASE build ignores
-  `KAGENT_AUDIO_BIN_DIR` and `KAGENT_FAKE_LOCKED` (with one warning) and no profile turns debug assertions on in release. So in a release
-  build the programs and the lock come from the system's folders, a daemon under `KAGENT_HOME` refuses daemon audio (`allowed_here`), and
-  the sweep does not run. In a DEBUG build the seam folder is refused when a program in it is a root-owned system program (a link to the
-  real `pw-record` would open the real microphone); the overlay script (`scripts/kagent-overlay.sh`) no longer falls back to
-  `target/debug/kagentd` (only with `KAGENT_ALLOW_DEBUG_DAEMON=1`), so the owner's daemon is not a debug build that honours the seam.
+  The daemon RUNS the entry it found (`/usr/bin/pw-record`), not the resolved target: `pw-cat` chooses record or playback from the name
+  it is called by, so running the target would run it with no mode. Both are checked. No `--record` or `--playback` flag is passed: it is
+  not documented here from a real `--help` (the plan's list of seen flags has none), and the program name decides. Owner's checklist: start a
+  daemon session in a release build with the real programs. A layout whose programs are not in the fixed system folders (NixOS-like,
+  `/run/current-system/sw/bin`) reads them as missing: daemon audio refuses and names what it looked for, the lock reads as locked;
+  `voice.audio = page` is unaffected.
+- **The lock read does not trust `XDG_SESSION_ID` alone** (`audio/lock.rs`): one `loginctl show-session <id> -p User -p Type -p LockedHint`
+  per read (the three properties together, read by key), 2 s at most. The session of the variable counts only when it is the owner's
+  (`User` is this uid) and graphical (`Type` is `x11`, `wayland` or `mir`); one that is not (a tty or ssh session, whose `LockedHint` is
+  always `no`), or one that is gone, falls back to the user's `Display` session (the lookup used when the variable is missing, one more
+  `loginctl` for `show-user`); only if that is not usable either is the answer `None`, which counts as locked. The answer is kept for 1 s,
+  so the callers of one tick share one read. Listen on start waits on the same fail-closed read, so an unknown or fake lock state does not
+  open the microphone.
+- **Listen on start runs once per login**: a stamp in KAgent's own data area (`<data>/listen-start.stamp`, the place the file and shell tools
+  already refuse to the model, `allowlist::refuse::sensitive`) holds the login session's id and its `Timestamp` as `loginctl` gives them; a
+  second start of the daemon in the same login (a restart within the 5 minutes) finds it and does not open the microphone (`voice.md`
+  section 14.2: a manual restart never turns the microphone on). A stamp area that is missing or cannot be written means listen on start
+  does not run. What is left: the owner turned the setting on, and the screen must be unlocked (the fail-closed read).
 - **A second daemon** (another `KAGENT_HOME`) does not run daemon audio: a start is refused ("This is a second KAgent daemon ...") and it does not
   sweep, because the node names are fixed and its sweep would break the first one's session. A test's daemon with the fake programs of the
   seam (`KAGENT_AUDIO_BIN_DIR`, debug builds) is the exception.
@@ -175,8 +183,11 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
     `assets/integration-hotkeys.txt` (the script takes the GNOME binding from it, the daemon includes it at build time: at least GNOME
     `<Super><Alt>space`, so `super+alt+space`); and, on KDE, the key bound to KAgent's Talk action, read read-only from
     `~/.config/kglobalshortcutsrc` (group `[services][kagent-talk.desktop]` or `[kagent-talk.desktop]`, key `_launch`, the first field of
-    each key) at every `input` call, with no program. When that file cannot be read or has no such group (the owner bound nothing, or
-    another place), nothing more is refused: the owner copies the key into `voice.hotkey`, and the checklist says so. Keys are
+    each key) at every `input` call, with no program; the file is read through `kagent_core::platform::shortcuts` with a cap of 1 MiB
+    and as lossy UTF-8, so one bad byte does not turn the refusal off. A file over the cap, unreadable, or without such a group is the
+    "cannot be read" case: nothing more is refused from it, but the default KDE binding of the shared file (`Meta+Alt+Space`) and every
+    other row of it are still refused; the owner copies his own key into `voice.hotkey`, and the checklist says so. A GNOME binding the owner
+    changed by hand in Settings is NOT read (only the one the integration installs is refused). Keys are
     NORMALISED before they are compared: case, the aliases of the modifiers (`Super_L`, `Win`, `Mod4` and the others are `meta`), and
     a keysym written in hex (`0xffeb`, `0x20`) or as `U0020` are the same key as its name, in any order and in pieces of one text.
 

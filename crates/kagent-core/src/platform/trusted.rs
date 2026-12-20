@@ -12,7 +12,7 @@ pub enum Found {
     Missing,
     /// There is one and it is not the system's: the sentence names the path and says why.
     Untrusted(String),
-    /// The resolved path of the program.
+    /// The program as found (the entry, not the resolved target; both were checked).
     Trusted(PathBuf),
 }
 
@@ -60,12 +60,18 @@ pub fn check(entry: &Path) -> Result<PathBuf, String> {
     Ok(real)
 }
 
-/// The first program called `name` in `dirs`, checked.
+/// The first program called `name` in `dirs`, checked: the ENTRY as found is returned (`/usr/bin/pw-record`), not its resolved target, so a
+/// multi-call program (`pw-cat`) sees the name it is called by. Both the entry and the target pass `check`.
 pub fn find_in(dirs: &[&Path], name: &str) -> Found {
+    find_by(dirs, name, check)
+}
+
+/// `find_in` with the check given (a test's).
+pub fn find_by(dirs: &[&Path], name: &str, check: impl Fn(&Path) -> Result<PathBuf, String>) -> Found {
     match dirs.iter().map(|d| d.join(name)).find(|p| p.is_file()) {
         None => Found::Missing,
         Some(p) => match check(&p) {
-            Ok(real) => Found::Trusted(real),
+            Ok(_) => Found::Trusted(p),
             Err(why) => Found::Untrusted(why),
         },
     }
@@ -108,6 +114,25 @@ mod tests {
 
     /// S1 of the second review: a link in the user's own folder to a system program (an interpreter) is refused, and so is a program in a
     /// folder that is not the system's; `PATH` is not consulted.
+    /// S1 of the third review: what runs is the entry as found, so `pw-cat` sees `pw-record`; the entry's target is checked too.
+    #[test]
+    fn the_entry_is_what_is_returned_not_its_target() {
+        let d = tempfile::tempdir().unwrap();
+        crate::testkit::write_program(d.path().join("real"), "#!/bin/sh\nbasename \"$0\"\n");
+        std::os::unix::fs::symlink("real", d.path().join("pw-record")).unwrap();
+        let entry = d.path().join("pw-record");
+        let seen = std::sync::Mutex::new(Vec::new());
+        let found = find_by(&[d.path()], "pw-record", |p| {
+            seen.lock().unwrap().push(p.to_path_buf());
+            std::fs::canonicalize(p).map_err(|e| e.to_string())
+        });
+        assert_eq!(found, Found::Trusted(entry.clone()), "the entry, not {}", d.path().join("real").display());
+        assert_eq!(seen.lock().unwrap().as_slice(), [entry.clone()], "the check was given the entry (it resolves the target itself)");
+        // And the program that is run under that name prints that name.
+        let out = std::process::Command::new(&entry).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "pw-record");
+    }
+
     #[test]
     fn a_link_in_a_folder_of_the_user_to_a_system_program_is_refused() {
         let d = tempfile::tempdir().unwrap();
