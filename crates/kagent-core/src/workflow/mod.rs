@@ -54,6 +54,7 @@ pub mod writeset_check;
 pub mod usage;
 mod worker;
 pub mod worktree;
+pub mod coder_tree;
 #[cfg(test)]
 mod worktree_tests;
 #[cfg(test)]

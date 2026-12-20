@@ -41,7 +41,7 @@ pub const REQUEST_TIMEOUT_PREFIX: &str = "the model did not answer in ";
 pub const WORKER_REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
 /// Tools only a worker of a run has: offered to it, and refused to every other session when they run.
 pub const WORKER_ONLY: [&str; 2] = ["report_progress", "ask"];
-pub use external::{coder_job_text, report_line, CoderEnd, CoderJob, CoderLauncher, CoderMeta, CoderMode, CoderProfile, CoderRequest, CoderTool, JOB_RULES};
+pub use external::{coder_job_text, report_line, CoderEnd, CoderJob, CoderLauncher, CoderIsolation, CoderMeta, CoderMode, CoderProfile, CoderRequest, CoderTool, JOB_RULES};
 pub use steer::{TellError, MAX_MESSAGE_CHARS};
 
 /// The built-in profiles (agents.md section 1).

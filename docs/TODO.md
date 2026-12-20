@@ -94,9 +94,23 @@ first three are done first.
 - [ ] Coding agents (S35 to S39, `specs/coders.md`): Claude Code and Codex as agents of
   KAgent, then as workers of a workflow, with worktrees and stacked pull requests
   pushed by a run after the owner approved that step.
-  Built: S35 on one runner with Claude Code, Antigravity and OpenCode, the tool `coder_run`, the page Settings -> Coding agents and the coder step of a workflow (v0.0.3); worktrees per workflow task (W5); S36 (2026-12-05): the Codex adapter (from the documentation and source facts, fixtures not recorded) and the owner's coder profiles on the Coders page (JSON files made from fixed flag and environment tables, renaming or deleting one a workflow or a project rule names is refused); S37 (2026-12-16): the history of Claude Code and Codex conversations (the tool `coder_sessions`, the History card), `resume` on `coder_run` under today's limits, and "Open in a terminal" by the owner's click; not built: the handover skill (S37 item 5), worktrees and review of `coder_run` (S38), scheduled coder runs (S39); no real run of any tool has been made, and Codex was not installed on the machine S36 was built on (scenario S36 item 4 is the owner's).
+  Built: S35 on one runner with Claude Code, Antigravity and OpenCode, the tool `coder_run`, the page Settings -> Coding agents and the coder step of a workflow (v0.0.3); worktrees per workflow task (W5); S36 (2026-12-05): the Codex adapter (from the documentation and source facts, fixtures not recorded) and the owner's coder profiles on the Coders page (JSON files made from fixed flag and environment tables, renaming or deleting one a workflow or a project rule names is refused); S37 (2026-12-16): the history of Claude Code and Codex conversations (the tool `coder_sessions`, the History card), `resume` on `coder_run` under today's limits, and "Open in a terminal" by the owner's click; not built: the handover skill (S37 item 5), scheduled coder runs (S39); no real run of any tool has been made, and Codex was not installed on the machine S36 was built on (scenario S36 item 4 is the owner's).
   Reviewed (S37, 2026-12-16): a resume of a conversation KAgent did not start asks in every mode (a plain spoken yes answers it, the owner's decision), Claude Code continues it as a copy, the start checks it again.
   Not verified (S37): a real resume of `claude` or `codex`, a real terminal window (Konsole, GNOME Terminal, xterm flags from their documentation), real session files (fixtures from documentation, not recorded), `--fork-session` and `--model default` on a resume, Codex's `writable_roots` field.
+  Built (S38, A-s38, 2026-12-18): an edit run of `coder_run` in a git repository works in its own worktree and branch (`.kagent/worktrees/coder-<tag>`, `kagent/coder/<tag>`, W5's git module; `coders.worktree`, default on; `worktree: true|false` on the call), KAgent commits what it left on that branch only and never merges, pushes or removes; the review block (commits, changed files with counts, status, stat, the diff range) in the report, on `GET /api/coders/:id/review` and over the ended run's session; the notice at a run's end (`coders.notifyAfterMin`, `notifyDesktop`, `notifyTelegram`; done after N minutes, a failure always, no output in it) and the card Worktrees and notices; `coder_sessions {action: worktrees}`.
+  Not verified (S38): a real coding agent in a worktree, a real desktop notification and Telegram message (fake tools and a fake sink only), a repository with submodules, LFS or a clean filter.
+  Reviewed (S38 security review, 2026-12-18): `worktree: false` while the setting is on is said on the card and has its own rule key (`coder_run in-place ...`); `coders.maxWorktrees` (default 10) caps the worktrees of a project and a run that left nothing loses its worktree and branch (W5's non-forced cleanup, then `update-ref -d` at the base); a symlinked `.kagent` is refused, a filter program other than Git LFS's refuses the worktree (LFS gets pointers), every git call carries `gc.auto=0` and `maintenance.auto=false`; a restart commits and names a left worktree to the parent; the notice goes after the end is recorded (a Stop during the end commit sends none), failures of one conversation within a minute are combined, a task's run is not noticed; names lose bidi and zero-width characters, show line breaks as `\n`, are cut to 100 characters on `| ` lines; the fake git of the tests runs as `/bin/sh <script>` (the "Text file busy" flake).
+  Not verified (S38 review): a real `notify-send` with `--`, a real Git LFS checkout with `GIT_LFS_SKIP_SMUDGE=1` (git-lfs not run in tests), the size walk on a real build folder.
+  Reviewed (S38 second security review, 2026-12-18): the threat model in `coders.md` 8.0 (KAgent's own git after a run never runs what the run planted); one guard read from the folder of each call before every `status`, `add`, `worktree add` and `worktree remove` (filters and LFS extensions except Git LFS's exact three commands, `includeIf "onbranch:"`, `core.worktree`, `core.bare`), so review, list, cleanup, end commit and recovery skip and say so; the cap counts from `worktree list --porcelain` only; every git call carries `protocol.allow=never`, `GIT_NO_LAZY_FETCH=1`, `log.showSignature=false` (`--no-show-signature` on log and show); in a git project every reason for no worktree is an error that names `worktree: false`, and the in-place call asks in every mode (`full_asks`); the profile name `in-place` is reserved; an empty run with ignored files keeps its worktree; the new folder's real path is checked after `worktree add`; the cap message names `git worktree prune`; held failure notices are never lost, old entries are dropped, the combined notice names the conversation and no folder, and its tests decide the time without sleeping; a run's record is deleted after the end commit. Said, not built (`coders.md` 8.6): a `setsid` survivor, a branch reset to its base, the coder's own git while it runs.
+  Reviewed (S38 third review, 2026-12-18): the guard tests what git does (`rev-parse --is-bare-repository`, the real path of
+  `--show-toplevel` against the folder git finds) instead of `core.bare`/`core.worktree` keys, so a linked worktree of a bare clone and a
+  submodule checkout work (gitsafe accepts a submodule's git folder that names the checkout back) and a planted `config.worktree` is
+  refused; the guard stands before W5's working-tree calls (write-set `status`, task diff route and every working-tree diff, checks'
+  `status`, reviewer's changed files and `git diff HEAD`, the self queue's bar); LFS with `--skip-smudge`; a partial clone says to
+  fetch first; only git's "not a git repository" counts as a plain folder; the worktree folder is checked against the project's real
+  path; the slow-git test's sleeper is always killed; a run that ended while KAgent was stopping is not called interrupted.
+  Not verified (S38 third review): nested submodules, a submodule with `worktree.useRelativePaths`, git-lfs's own run with `--skip`.
+  Not verified (S38 second review): `core.bare` and `includeIf "onbranch:"` against every git version (tested on the machine's git only), git-lfs's own run of the exact commands.
 - [ ] GitHub Copilot as a provider, with the API format chosen per model (not decided).
 - [ ] Agent integration: expose KAgent via CLI/MCP + publish thin SKILL.md wrapper
   (Agensi / other skill marketplaces). KAgent stays a local daemon; an agent can ask,
@@ -524,8 +538,6 @@ router enforces. One branch and one PR for the feature, a commit per stage.
 - [x] N11 The incident skill, scenarios, docs.
   Built: the bundled skill `network-incident` (look first, contain only with the owner's yes, the lockdown his own button, check it comes
   back, keep the evidence, say what is not known); the owner's scenarios in `scenarios.md`. Not verified: the skill with a real model.
-- [ ] N13 npm supply-chain scanner (own spec). N14 process guard (own spec).
-- [ ] The router password in Secret Service instead of `<config>/router.secret` (G7).
 
 ## System updates, the root shell and an allow list (`plans/root-updates-allow-list.md`)
 
@@ -662,3 +674,13 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 - [x] `scripts/gate.sh` has a `window` step for the Tauri host crate (tests and clippy), left out with the reason when the GTK and WebKit headers are missing (`factory.md` section 11.2). Not verified: a machine without the headers (a stand-in `pkg-config` that finds none was used).
 
   Review: the step is left out only when it wrote its own reason (`scripts/test-gate.sh` 8c); any other exit code is a failure.
+
+## v0.0.4
+
+Owner's decision of 2026-12-17: these security items are not built in v0.0.3.
+
+- [ ] N13 npm supply-chain scanner (own spec). N14 process guard (own spec).
+- [ ] The router password in Secret Service instead of `<config>/router.secret` (G7).
+- [ ] Persistence watch: process attribution of honeytoken hits through eBPF (needs a
+  streaming op in the root helper; today a best-effort `/proc` fd scan).
+- [ ] Decoy SSH keys, tripwires and a hardening check (plan `plans/compromise-hardening.md`, local); needs the owner's yes.

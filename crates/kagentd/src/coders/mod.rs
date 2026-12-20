@@ -22,7 +22,9 @@ pub mod probe;
 mod recheck;
 mod profiles;
 mod recovery;
+pub mod notice;
 pub mod research;
+pub mod review;
 pub mod runner;
 pub mod settings;
 pub mod terminal;
@@ -100,6 +102,9 @@ pub struct Coders {
     pub(crate) index: index::Index,
     /// Where the terminals are looked for: `None` is `PATH` (a test names its own folder of fakes).
     terminal_dir: RwLock<Option<PathBuf>>,
+    /// The desktop and Telegram channels of the notice at a run's end (`notice.rs`): the daemon's `Notifier`, a test's fake.
+    pub(crate) notifier: OnceLock<notice::Sink>,
+    pub(crate) bursts: Arc<notice::Bursts>,
     #[cfg(test)]
     /// A test fires a run's timeout itself (no clock): the run waits on this instead of its deadline.
     pub(crate) timeout_now: Mutex<Option<Arc<tokio::sync::Notify>>>,
@@ -111,7 +116,7 @@ impl Coders {
         let research_place = RwLock::new(ResearchPlace::default_for(&data));
         // A test never reads the owner's folders of the tools.
         let index = index::Index::new(if cfg!(test) { index::Roots { claude: data.join("no-claude"), codex: data.join("no-codex") } } else { index::Roots::from_env() });
-        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), run_tokens: OnceLock::new(), research_place, index, terminal_dir: RwLock::new(None), #[cfg(test)] timeout_now: Mutex::new(None) });
+        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), run_tokens: OnceLock::new(), research_place, index, terminal_dir: RwLock::new(None), notifier: OnceLock::new(), bursts: Arc::default(), #[cfg(test)] timeout_now: Mutex::new(None) });
         adapters::register_all(&coders);
         coders
     }
@@ -282,6 +287,14 @@ impl CoderLauncher for Coders {
 
     fn default_profile(&self) -> String {
         self.settings().default_profile
+    }
+
+    fn worktree_default(&self) -> bool {
+        self.settings().worktree
+    }
+
+    fn max_worktrees(&self) -> usize {
+        self.settings().max_worktrees as usize
     }
 
     fn resolve_project(&self, wanted: &str, session: Option<&Path>) -> Result<PathBuf, String> {

@@ -12,6 +12,7 @@ import { useWide } from "../components/panes/useWide";
 import PaneHandle from "../components/panes/PaneHandle";
 import AgentsCard from "../components/AgentsCard";
 import OpenTerminal from "../settings/coders/OpenTerminal";
+import RunReview from "../settings/coders/RunReview";
 import { agentCards, placeAgents } from "../components/agents";
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useStick } from "../components/useStick";
@@ -255,6 +256,8 @@ export default function Chat() {
         <WorkPanel sessionId={s.activeSession} slot={wide ? workSlot : null} />
 
         {subagent ? (
+          <>
+          {info.coder?.review && <RunReview review={info.coder.review} />}
           <div className="agent-readonly" role="note">
             <span>
               Read-only: this is the session of the {info.coder ? <>coding agent ({info.coder.tool}, profile {info.coder.profile})</> : "subagent"} <strong>{info.title}</strong>. Its answer arrives in the session that started it.
@@ -267,6 +270,7 @@ export default function Chat() {
               </button>
             )}
           </div>
+          </>
         ) : (
         <>
         <UsageLine sessionId={s.activeSession} />

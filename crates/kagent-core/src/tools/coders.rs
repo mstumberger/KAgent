@@ -15,7 +15,7 @@ use super::agents::{lines_of, text_or_lines, wait_for, AgentAccess};
 use crate::agent::children::brief::Brief;
 use super::coder_sessions::{resolve_resume, resume_card};
 use crate::agent::children::history::{find_session, is_session_prefix, CoderSession, Resume};
-use crate::agent::children::{self, CoderMode, CoderRequest, MAX_DESCRIPTION_CHARS, MAX_OUTPUT_CHARS};
+use crate::agent::children::{self, CoderIsolation, CoderMode, CoderRequest, MAX_DESCRIPTION_CHARS, MAX_OUTPUT_CHARS};
 use crate::safety::looks_destructive;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
@@ -63,7 +63,8 @@ impl CoderRun {
                 "project":{"type":"string","description":"the project name, as the projects tool lists it; left out: the folder of this conversation. A folder that is not a project needs the owner's explicit approval"},
                 "profile":{"type":"string","description":"claude-plan, claude-edit, claude-research (this machine, no project), agy-plan, agy-edit, opencode-plan or opencode-edit; default the owner's default"},
                 "background":{"type":"boolean","description":"true (default): the report comes later; false: wait up to 120 s for it"},
-                "resume":{"type":"string","description":"continue an earlier conversation of Claude Code or Codex (its id from coder_sessions, or 8 or more of its first characters): it runs in that conversation's own folder, with a profile of its tool"}
+                "resume":{"type":"string","description":"continue an earlier conversation of Claude Code or Codex (its id from coder_sessions, or 8 or more of its first characters): it runs in that conversation's own folder, with a profile of its tool"},
+                "worktree":{"type":"boolean","description":"an edit run works on its own branch in its own worktree of the git repository (left out: the owner's setting decides, on by default); false: in the project folder itself"}
             }}),
         )
         .mutating(SideEffect::Workspace, Risk::Medium);
@@ -97,7 +98,12 @@ struct RunArgs {
     background: Option<bool>,
     #[serde(default)]
     resume: Option<String>,
+    #[serde(default)]
+    worktree: Option<bool>,
 }
+
+/// The card of an edit run that leaves the worktree out while the setting is on.
+const IN_PLACE_CARD: &str = " - in your own checkout, no worktree";
 
 /// The assessment of a call (coders.md section 4). Every run asks the first time in a conversation (the tool sees the folder),
 /// and always from voice and from an outside agent; one that skips the tool's own checks, or whose profile is not known, always
@@ -136,8 +142,18 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
         (Some(wanted), None) => summary.push_str(&format!(" - resumes {} in folder unknown", if is_session_prefix(wanted) { wanted } else { "an id that is not valid" })),
         _ => {}
     }
-    let mut a = CallAssessment::from_contract(contract, summary, format!("coder_run {name} {project}"));
+    // `worktree: false` on an edit run while `coders.worktree` is on turns the owner's protection off (coders.md section 8.1): said on
+    // the card, and a key of its own that the ordinary rule (a prefix) does not cover.
+    let writes = profile.as_ref().is_some_and(|p| p.mode == CoderMode::Edit);
+    let in_place = writes && resume.is_none() && input.get("worktree").and_then(Value::as_bool) == Some(false) && launcher.is_some_and(|l| l.worktree_default());
+    if in_place {
+        summary.push_str(IN_PLACE_CARD);
+    }
+    let key = if in_place { format!("coder_run in-place {name} {project}") } else { format!("coder_run {name} {project}") };
+    let mut a = CallAssessment::from_contract(contract, summary, key);
     a.ask_first = true;
+    // A run in the owner's own checkout asks in every mode, full control and an override `allow` too (coders.md section 8.1).
+    a.full_asks = in_place;
     match profile {
         Some(p) if !p.skip_permissions => {
             a.risk = if p.mode == CoderMode::Edit { Risk::Medium } else { Risk::Low };
@@ -278,7 +294,9 @@ impl Tool for CoderRun {
                 Err(reason) => return Ok(ToolOutput::error(reason)),
             }
         };
-        let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile: profile.clone(), project, model: None, resume };
+        // coders.md section 8.1: the call decides, else the owner's setting; the core keeps a plan, research or resumed run in its folder.
+        let isolation = isolation_for(args.worktree, launcher.worktree_default());
+        let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile: profile.clone(), project, model: None, resume, isolation };
         let started = match agent.start_coder(request).await {
             Ok(view) => view,
             Err(e) => return Ok(ToolOutput::error(format!("the coder run was not started: {e:#}"))),
@@ -292,10 +310,27 @@ impl Tool for CoderRun {
             return Ok(ToolOutput::json(&json!({"agentId": started.id, "status": started.status.label(), "title": started.title, "profile": started.profile, "note": note})));
         }
         let mut out = json!({"agentId": started.id, "status": started.status.label(), "title": started.title, "profile": started.profile});
+        if let Some(coder) = agent.store().meta(&started.id).await.ok().and_then(|m| m.coder) {
+            out["worktree"] = json!(coder.worktree);
+            out["branch"] = json!(coder.branch);
+            if coder.dirty_project {
+                out["note"] = json!("the project had uncommitted changes: the run started without them, on its own branch");
+            }
+        }
         if let Some(next) = next_step(&profile) {
             out["next"] = Value::String(next);
         }
         Ok(ToolOutput::json(&out))
+    }
+}
+
+/// The isolation a call asks for: `worktree` on the call, else `coders.worktree` (coders.md section 8.1).
+pub fn isolation_for(worktree: Option<bool>, setting: bool) -> CoderIsolation {
+    match worktree {
+        Some(true) => CoderIsolation::Required,
+        Some(false) => CoderIsolation::None,
+        None if setting => CoderIsolation::IfRepo,
+        None => CoderIsolation::None,
     }
 }
 
@@ -311,108 +346,5 @@ pub fn next_step(profile: &children::CoderProfile) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::{Path, PathBuf};
-
-    use super::*;
-    use crate::agent::children::{CoderJob, CoderLauncher, CoderProfile, CoderTool};
-
-    struct Launcher;
-
-    impl CoderLauncher for Launcher {
-        fn profiles(&self) -> Vec<CoderProfile> {
-            let p = |name: &str, mode, skip| CoderProfile { name: name.into(), description: String::new(), tool: CoderTool::Claude, mode, model: String::new(), skip_permissions: skip };
-            vec![p("claude-plan", CoderMode::Plan, false), p("claude-edit", CoderMode::Edit, false), p("claude-yolo", CoderMode::Edit, true), p("claude-research", CoderMode::Research, false)]
-        }
-        fn default_profile(&self) -> String {
-            "claude-edit".into()
-        }
-        fn resolve_project(&self, _: &str, _: Option<&Path>) -> Result<PathBuf, String> {
-            Err("not used".into())
-        }
-        fn outside_projects(&self, wanted: &str) -> bool {
-            wanted.starts_with('/')
-        }
-        fn admit(&self, _: &CoderProfile) -> Result<(), String> {
-            Ok(())
-        }
-        fn start(&self, _: CoderJob) -> Result<(), String> {
-            Ok(())
-        }
-        fn stop(&self, _: &str) {}
-    }
-
-    fn assess(input: Value) -> CallAssessment {
-        let tool = CoderRun::new(AgentAccess::default());
-        assess_call(tool.contract(), Some(&Launcher), &input, None)
-    }
-
-    #[test]
-    fn every_run_asks_first_and_its_risk_follows_the_mode() {
-        let plan = assess(json!({"description": "look", "prompt": "read it", "project": "app", "profile": "claude-plan"}));
-        assert!((plan.ask_first, plan.needs_approval, plan.read_only, plan.always_ask, plan.destructive) == (true, true, false, false, false));
-        assert_eq!((plan.risk, plan.rule_key.as_str(), plan.research), (Risk::Low, "coder_run claude-plan app", true));
-        let edit = assess(json!({"description": "add a test", "prompt": ["a", "b"], "project": "app"}));
-        assert_eq!((edit.risk, edit.rule_key.as_str(), edit.always_ask, edit.research), (Risk::Medium, "coder_run claude-edit app", false, false), "the default profile");
-        assert!(edit.summary.contains("claude-edit") && edit.summary.contains("add a test") && edit.summary.contains("app"), "{}", edit.summary);
-    }
-
-    #[test]
-    fn a_profile_that_skips_the_tools_checks_or_is_unknown_always_asks_with_a_high_risk() {
-        for profile in ["claude-yolo", "claude-nothing"] {
-            let a = assess(json!({"description": "d", "prompt": "p", "project": "app", "profile": profile}));
-            assert!(a.always_ask && a.ask_first && a.risk == Risk::High && !a.research, "{profile}: {a:?}");
-        }
-    }
-
-    #[test]
-    fn a_folder_outside_the_projects_and_a_destructive_job_ask_in_every_mode() {
-        assert!(assess(json!({"description": "d", "prompt": "p", "project": "/srv/other"})).destructive);
-        assert!(assess(json!({"description": "d", "prompt": "rm -rf build && git push --force", "project": "app"})).destructive);
-        assert!(!assess(json!({"description": "d", "prompt": "add a unit test", "project": "app"})).destructive);
-        let a = assess(json!({"description": "d", "prompt": "p"}));
-        assert!(a.summary.contains("this conversation's folder") && !a.destructive);
-    }
-
-    #[test]
-    fn a_plan_run_says_that_the_edit_profile_of_the_same_tool_carries_the_plan_out() {
-        let profiles = Launcher.profiles();
-        let next = next_step(&profiles[0]).expect("a plan profile");
-        assert!(next.contains("changes nothing") && next.contains("claude-edit") && next.contains("`known`") && next.contains("not you"), "{next}");
-        assert!(next_step(&profiles[1]).is_none(), "an edit run has no next step");
-    }
-
-    #[test]
-    fn a_research_run_reads_this_machine_asks_first_and_says_where_its_reads_go() {
-        let a = assess(json!({"description": "why is it slow", "prompt": "find out why the machine is slow since yesterday", "profile": "claude-research"}));
-        assert!((a.ask_first, a.research, a.always_ask, a.destructive) == (true, true, false, false), "{a:?}");
-        assert_eq!((a.risk, a.rule_key.as_str()), (Risk::Low, "coder_run claude-research this machine"));
-        assert!(a.summary.contains("this machine") && a.summary.ends_with(RESEARCH_CARD) && RESEARCH_CARD.contains("goes to Anthropic"), "{}", a.summary);
-        let next = next_step(&Launcher.profiles()[3]).unwrap();
-        assert!(next.contains("changes nothing") && next.contains("your own tools") && next.contains("never by Claude Code"), "{next}");
-        assert!(DESCRIPTION.contains("claude-research") && DESCRIPTION.contains("this computer"), "{DESCRIPTION}");
-    }
-
-    #[test]
-    fn the_description_sends_project_research_and_plans_to_a_coder() {
-        assert!(DESCRIPTION.contains("what was built lately") && DESCRIPTION.contains("Plan first, then build") && DESCRIPTION.contains("research outside a project (agent_run)"), "{DESCRIPTION}");
-        assert!(!DESCRIPTION.contains("plain research"), "research about a project is a coder's job");
-    }
-
-    #[test]
-    fn a_resume_that_does_not_resolve_asks_in_every_mode_with_its_folder_unknown() {
-        // coders.md section 7.3 (review of 2026-12-16): a stored rule or full control never lets it through.
-        let a = assess(json!({"description": "d", "prompt": "p", "profile": "claude-edit", "resume": "0199a213-81c0-7800-8aa1-bbab2a035a53"}));
-        let engine = crate::permission::PermissionEngine::new(crate::permission::PermissionMode::Full, vec![crate::permission::AllowRule { tool: "coder_run".into(), prefix: String::new() }]);
-        assert!(matches!(engine.evaluate_from("s", "coder_run", &a, crate::permission::Origin::Chat), crate::permission::Decision::Ask { .. }), "{a:?}");
-        assert!(!a.destructive && !a.unsayable && a.always_ask && a.risk == Risk::High, "a plain yes answers it by voice (the owner, 2026-12-16): {a:?}");
-        assert!(a.summary.contains("folder unknown") && !a.summary.contains("this conversation's folder"), "{}", a.summary);
-    }
-
-    #[test]
-    fn without_a_launcher_the_call_still_assesses_as_the_highest_bar() {
-        let tool = CoderRun::new(AgentAccess::default());
-        let a = assess_call(tool.contract(), None, &json!({"description": "d", "prompt": "p"}), None);
-        assert!(a.always_ask && a.ask_first && a.risk == Risk::High);
-    }
-}
+#[path = "coders_tests.rs"]
+mod tests;

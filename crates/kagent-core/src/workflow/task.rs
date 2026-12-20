@@ -162,6 +162,10 @@ impl Engine {
         let ran = self.ran_in(task, &out.session).await;
         // The diff check before the round is accepted: a shell command can write too. Nothing is committed or checked then.
         let outside = self.outside(run, &task.id, head.as_deref()).await;
+        // The folder could not be read without running a program of the repository: nothing is accepted or committed.
+        if let Some(why) = &outside.not_read {
+            return Err(Stop::Failed(format!("the diff check of the round did not run: {why}")));
+        }
         if !outside.is_empty() {
             return self.refuse_round(run, task, round, out.text, outside, cancel);
         }

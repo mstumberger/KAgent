@@ -434,23 +434,25 @@ Settings section `coders`, typed like the others:
 
 | Key | Values |
 |---|---|
-| `coders.defaultProfile` | a profile name (`^[a-z0-9][a-z0-9-]{0,63}$`), default `claude-edit`; a name that is no profile when `coder_run` runs is an error of the call, not of the settings |
+| `coders.defaultProfile` | a profile name (`^[a-z0-9][a-z0-9-]{0,63}$`, never `in-place`: reserved for the rule key of `coders.md` section 8.1), default `claude-edit`; a name that is no profile when `coder_run` runs is an error of the call, not of the settings |
 | `coders.timeoutMin` | 1..1440 |
 | `coders.launchesPerMinute` | 1..30 |
 | `coders.loginShell` | boolean: the tool runs through a login shell (`coders.md` section 1) |
 | `coders.research` | boolean, default `true`: machine research by Claude Code (`coders.md` section 14); off, a research run is refused before its card |
 | `coders.researchPerDay` | 1..100, default 10: research runs a local day, counted in `<data>/coders/research-count.json` (`{"day", "count"}`) over restarts |
 | `coders.claudeBinary`, `coders.agyBinary`, `coders.opencodeBinary`, `coders.codexBinary` | empty (the name on `PATH`) or an absolute path (else 400, and refused on load); `codexBinary` from S36 |
+| `coders.worktree` | boolean (S38; default true): an `edit` run in a project that is the root of a git repository with a commit works in its own worktree (`coders.md` section 8.1) |
+| `coders.notifyDesktop`, `coders.notifyTelegram` | boolean (S38; default true and false): the channels of the notice at a run's end (`coders.md` section 8.4) |
+| `coders.maxWorktrees` | 1..50 (security review 2026-12-18; default 10): a project with this many coder worktrees gets no new one, the call is an error that says how to list and remove them (`coders.md` section 8.1); else 400, and refused on load |
+| `coders.notifyAfterMin` | 0..120 (S38; default 2): a run that ended `done` is noticed after at least this many minutes, 0 always; a failure always; else 400, and refused on load |
 
 Every `coders.*` key is protected in the `settings` tool (`settings_tool/keys.rs`). There is no key
 that skips a tool's own permission checks; that flag belongs to a profile file the owner makes (S36).
-| `coders.notifyDesktop`, `coders.notifyTelegram` | boolean (S38; default true and false) |
-| `coders.notifyAfterMin` | 0..120 (S38; default 2) |
 
 Paths: a run record `<data>/coders/<childId>.json` for each running coder run (`id`, `pid`, `startedAt`,
 `daemonPid`, `parent`, `title`, `profile`, `project`, `command`), removed when it ended (`coders.md`
 section 2); the profiles of the owner
-`<config>/coders/<name>.json` (S36, typed; `coders.md` section 3.1), a folder protected like `<config>/agents`. `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is the Codex tool's own login file: KAgent never opens it and the agent may not read it (`token-guard.md` section 1).
+`<config>/coders/<name>.json` (S36, typed; `coders.md` section 3.1), a folder protected like `<config>/agents`. A profile may not be named `in-place` (reserved for the rule key, `coders.md` section 8.1): such a file is refused with its reason. `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is the Codex tool's own login file: KAgent never opens it and the agent may not read it (`token-guard.md` section 1).
 
 Session meta: the session of a coder run carries `coder`; every other session has none (`tool` is
 `claude`, `agy` or `opencode`; `sessionId` is the tool's own conversation id, set when its stream says it):
@@ -461,8 +463,9 @@ Session meta: the session of a coder run carries `coder`; every other session ha
 ```
 `resume` (S37): the whole id of the conversation the run continues (`coders.md` section 7.3), else null; a resumed run has that id as
 `sessionId` from its start.
-S38 adds `branch` (string or null), `worktree` (the folder, or null) and `files` (the
-files the tool edited).
+S38 adds `worktree` (the run's folder `<project>/.kagent/worktrees/coder-<tag>`, or null), `branch` (`kagent/coder/<tag>`, or null),
+`base` (the commit it started from, or null), `dirtyProject` (boolean) and `review` (the `CoderReview` of api.md section 6, or null until
+the run ended; `coders.md` section 8.3). All optional: a meta file from before loads.
 
 ## 12. Phase 6 session fields (S41-S43)
 

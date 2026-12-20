@@ -471,10 +471,13 @@ and 5 are the owner's, item 5 needs the handover skill, not built.)
 
 ## S38 worktree, review, notifications
 1. **[auto]** A run with `worktree: true` in a temporary repository: the checkout and
-   the branch exist during the run, the report names them, nothing is removed after.
-2. **[auto]** The review: the files of the run, the branch, the status and the stat.
-3. **[auto]** Notifications: after `notifyAfterMin` for `done`, always for a failure;
-   the two channels by their keys.
+   the branch exist during the run, the report names them, KAgent's commit holds what it left, nothing is removed after; two runs at
+   once get two; the owner's checkout is byte-identical before and after; a run by `coders.worktree` in a folder that is no
+   repository works there as before (`coders/tests_worktree.rs`).
+2. **[auto]** The review: the files of the run, the branch, the commits, the changed files with counts, the status, the stat and the
+   diff range; hostile names are data (`coders/tests_worktree.rs`).
+3. **[auto]** Notifications: after `notifyAfterMin` for `done`, always for a failure, never after Stop;
+   the two channels by their keys; no report text (`coders/tests_notice.rs`).
 4. The owner: a job with `worktree: true` leaves its branch for a look; the review
    block is in the header of its session.
 

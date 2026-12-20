@@ -58,7 +58,7 @@ fn profile() -> CoderProfile {
 }
 
 fn req(parent: &str, description: &str) -> CoderRequest {
-    CoderRequest { parent: parent.into(), description: description.into(), prompt: "add a test".into(), profile: profile(), project: "/tmp".into(), model: None, resume: None }
+    CoderRequest { parent: parent.into(), description: description.into(), prompt: "add a test".into(), profile: profile(), project: "/tmp".into(), model: None, resume: None, isolation: Default::default() }
 }
 
 fn done(text: &str) -> CoderEnd {

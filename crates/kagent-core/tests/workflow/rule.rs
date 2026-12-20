@@ -102,7 +102,7 @@ async fn a_coder_worker_runs_only_with_an_explicit_allow_and_is_refused_again_wh
     // Refused again by `start_coder` itself (a rule set after the run started, or the `coder_run` tool).
     let parent = w.store.create("t").await.unwrap().id;
     let profile = w.agent.coder_profile("claude-edit").unwrap();
-    let req = CoderRequest { parent, description: "job".into(), prompt: "do it".into(), profile, project: w.project.clone(), model: None, resume: None };
+    let req = CoderRequest { parent, description: "job".into(), prompt: "do it".into(), profile, project: w.project.clone(), model: None, resume: None, isolation: Default::default() };
     let e = w.agent.start_coder(req).await.unwrap_err();
     assert!(format!("{e:#}").starts_with("not started: project acme"), "{e:#}");
     assert!(fake.started.lock().unwrap().is_empty());

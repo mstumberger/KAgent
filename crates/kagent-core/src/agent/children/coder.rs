@@ -75,15 +75,35 @@ impl Agent {
                 anyhow::bail!(super::history::ALREADY_RUNNING);
             }
         }
+        // A worktree is for a run that may write, in the folder it names (coders.md section 8.1).
+        let isolation = if research || req.profile.mode.reads_only() { CoderIsolation::None } else { req.isolation };
+        if resume_id.is_some() && isolation == CoderIsolation::Required {
+            anyhow::bail!("a resumed conversation works in its own folder: it cannot have a worktree (leave out worktree)");
+        }
+        let isolation = if resume_id.is_some() { CoderIsolation::None } else { isolation };
         // The tool is installed and supported, and the rate cap: nothing exists yet when this fails.
         launcher.admit(&req.profile).map_err(anyhow::Error::msg)?;
+        let tree = make_tree(&req.project, isolation, launcher.max_worktrees()).await?;
+        let folder = tree.as_ref().map_or_else(|| req.project.clone(), |t| std::path::PathBuf::from(&t.path));
         let state = self.state(&req.parent).await?;
         let digest = if state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
         let mut meta = self.store.create_with(description, SessionOrigin::Subagent, Some(req.parent.clone())).await?;
         // The run works in this folder (sidebar.md section 4.2: the card shows it), before anything is written.
-        meta.project = (!research).then(|| req.project.to_string_lossy().to_string());
+        meta.project = (!research).then(|| folder.to_string_lossy().to_string());
         // A resumed conversation keeps its id (Claude Code reopens it under the same id): the run uses it from the start.
-        meta.coder = Some(CoderMeta { tool: req.profile.tool, session_id: resume_id.clone(), profile: req.profile.name.clone(), project: req.project.to_string_lossy().to_string(), resume: resume_id });
+        meta.coder = Some(CoderMeta {
+            tool: req.profile.tool,
+            session_id: resume_id.clone(),
+            profile: req.profile.name.clone(),
+            project: req.project.to_string_lossy().to_string(),
+            resume: resume_id,
+            worktree: tree.as_ref().map(|t| t.path.clone()),
+            branch: tree.as_ref().map(|t| t.branch.clone()),
+            base: tree.as_ref().map(|t| t.base.clone()),
+            dirty_project: tree.as_ref().is_some_and(|t| t.dirty_project),
+            lfs: tree.as_ref().is_some_and(|t| t.lfs),
+            review: None,
+        });
         self.store.save_meta(&meta).await?;
         let id = meta.id;
         if let Some(created) = created {
@@ -97,7 +117,7 @@ impl Agent {
         let project = req.project.to_string_lossy();
         let memory = self.child_memory().map(|m| m.coder_block((!research).then_some(project.as_ref()), &req.profile.name)).unwrap_or_default();
         let text = coder_job_text(&digest, prompt, &memory);
-        let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: req.project, text, model: req.model.filter(|m| !m.trim().is_empty()), sandbox: None, resume };
+        let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: folder, text, model: req.model.filter(|m| !m.trim().is_empty()), sandbox: None, resume };
         let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt), decisions: false, watched: false }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job), watch: Default::default() };
         let (run_now, view) = self.children.insert(child);
         if run_now {
@@ -107,6 +127,17 @@ impl Agent {
         }
         // A start that failed ended the child already.
         Ok(self.children.get(&id).map_or(view, |(_, view, _, _)| view))
+    }
+
+    /// What the run left (coders.md section 8.3), on `coder.review`: the page and `GET /api/coders/:id/review` read it.
+    pub async fn coder_review(&self, id: &str, review: crate::workflow::coder_tree::CoderReview) {
+        let Ok(state) = self.state(id).await else { return };
+        let mut meta = state.meta.lock().await;
+        if let Some(coder) = meta.coder.as_mut() {
+            coder.review = Some(review);
+            let _ = self.store.save_meta(&meta).await;
+            let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: id.into(), meta: Box::new(meta.clone()) });
+        }
     }
 
     /// The process of a child that has its slot starts; one that cannot start ends as failed (the queue goes on where the
@@ -203,4 +234,26 @@ impl Agent {
     pub fn coder_runs(&self) -> Vec<(String, ChildView)> {
         self.children.coder_views()
     }
+}
+
+/// The worktree of a run (coders.md sections 8.1 and 8.2), made off the async threads, and why a run the setting meant for one has
+/// none: none for `None`, none for `IfRepo` in a folder that cannot have one (with the reason when it is a filter program of the
+/// repository), an error for `Required` there.
+async fn make_tree(project: &std::path::Path, isolation: CoderIsolation, max: usize) -> anyhow::Result<Option<crate::workflow::coder_tree::CoderTree>> {
+    use crate::workflow::coder_tree;
+    if isolation == CoderIsolation::None {
+        return Ok(None);
+    }
+    let folder = project.to_string_lossy().to_string();
+    let made = tokio::task::spawn_blocking(move || {
+        // Only a folder that is no git repository at all runs in place by the setting. In a repository every reason for no worktree
+        // is an error of the call (coders.md section 8.1): the run never goes to the owner's checkout without the in-place card.
+        if isolation == CoderIsolation::IfRepo && !coder_tree::in_repo(&folder)? {
+            return Ok(None);
+        }
+        coder_tree::create(&folder, max, coder_tree::new_tag).map(Some)
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!("the worktree could not be made: {e}"))?;
+    made.map_err(|e: String| anyhow::anyhow!("no worktree: {e}; call again with `worktree: false` to run in your own checkout"))
 }

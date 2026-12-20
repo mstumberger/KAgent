@@ -10,6 +10,8 @@ use super::runner::Record;
 use super::Coders;
 
 const INTERRUPTED: &str = "(interrupted: KAgent was stopped while this run went on)";
+/// A run that had ended when KAgent stopped during its end commit or review: it was not interrupted.
+const ENDED: &str = "(ended while KAgent was stopping)";
 
 impl Coders {
     /// Read the records and settle each. How many runs were found.
@@ -35,8 +37,14 @@ impl Coders {
                 }
             }
             let seconds = (chrono::Utc::now() - record.started_at).num_seconds().max(0).min(timeout as i64);
-            let _ = agent.append_external(&record.id, vec![Message::assistant(INTERRUPTED, vec![])]).await;
-            let text = format!("[Agent \"{}\" failed in {seconds} s]\nagent {}, profile {}\n[{}]", record.title, record.id, record.profile, INTERRUPTED.trim_matches(['(', ')']));
+            let said = if record.ended { ENDED } else { INTERRUPTED };
+            let _ = agent.append_external(&record.id, vec![Message::assistant(said, vec![])]).await;
+            let head = if record.ended { format!("[Agent \"{}\" ended while KAgent was stopping]", record.title) } else { format!("[Agent \"{}\" failed in {seconds} s]", record.title) };
+            let mut text = format!("{head}\nagent {}, profile {}\n[{}]", record.id, record.profile, said.trim_matches(['(', ')']));
+            // A run in its own worktree: KAgent's commit and the review, so the parent knows where the work is (coders.md section 8.5).
+            if let Some(lines) = super::review::after_restart(&agent, &record.id).await {
+                text = format!("{text}\n{lines}");
+            }
             let _ = agent.append_external(&record.parent, vec![Message::user(text).with_via(Via::Agent)]).await;
             let _ = std::fs::remove_file(&path);
             tokio::time::sleep(Duration::from_millis(1)).await;

@@ -56,7 +56,7 @@ impl Engine {
     /// Start the coder of a step: its session (a child of the run's session), or why it did not start.
     pub(super) async fn start_coder_worker(self: &Arc<Self>, role: Role, worker: &WorkerRef, pins: Option<&super::pins::Pins>, run_session: &str, project: &str, description: String, prompt: String, created: Box<dyn FnOnce(&str) + Send>) -> Result<String, Stop> {
         let profile = self.coder_profile_pinned(role, worker, pins).map_err(|e| Stop::Failed(format!("the {} could not start: {e}", role.word())))?;
-        let request = CoderRequest { parent: run_session.to_string(), description, prompt, profile, project: PathBuf::from(project), model: None, resume: None };
+        let request = CoderRequest { parent: run_session.to_string(), description, prompt, profile, project: PathBuf::from(project), model: None, resume: None, isolation: Default::default() };
         match self.agent.start_coder_tagged(request, Some(created)).await {
             Ok(view) => Ok(view.id),
             Err(e) => Err(Stop::Failed(format!("the {} could not start: {e:#}", role.word()))),

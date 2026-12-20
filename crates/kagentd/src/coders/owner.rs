@@ -15,8 +15,9 @@ use super::settings::valid_profile_name;
 /// At most this many profiles of the owner.
 pub const MAX_PROFILES: usize = 50;
 const MAX_FILE: u64 = 16 * 1024;
-/// Names the routes of `/api/coders/...` use themselves.
-const RESERVED: [&str; 2] = ["test", "terminal"];
+/// Names the routes of `/api/coders/...` use themselves, and `in-place`, the marker of the rule key of a run in the owner's own
+/// checkout (coders.md section 8.1): a profile of that name would stand where the marker stands.
+const RESERVED: [&str; 3] = ["test", "terminal", "in-place"];
 /// The sentence the owner confirms to make a profile that skips the tool's own checks.
 pub const SKIP_SENTENCE: &str = "I understand this tool can do anything I can";
 const EFFORT: &[&str] = &["low", "medium", "high", "xhigh", "max"];
@@ -85,7 +86,7 @@ impl OwnerProfile {
             return Err(format!("name '{}': lower case letters, digits and hyphens, at most 64, starting with a letter or digit", self.name));
         }
         if RESERVED.contains(&self.name.as_str()) || shipped.contains(&self.name) {
-            return Err(format!("name '{}' is taken by a shipped profile or a route", self.name));
+            return Err(format!("name '{}' is taken by a shipped profile or a route, or reserved", self.name));
         }
         let d = self.description.trim().chars().count();
         if d == 0 || d > 500 || self.description.chars().any(char::is_control) {
