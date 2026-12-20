@@ -54,10 +54,11 @@ async fn a_frame_never_goes_to_a_model_that_is_not_local_checked_at_the_look() {
     put_model(&r, "x/eyes.gguf");
     r.providers.set_local_router(Arc::new(Hook(Arc::downgrade(&r.lm))));
     let p = r.providers.put_kagent_router(&rows(&[("eyes", &["vision"])])).unwrap();
-    // The same ref, now a router at an address that is not this machine and not ticked as the owner's.
+    // The same ref, now a router at an address that is not this machine and not ticked as the owner's (a discard-only address, so
+    // even a broken guard would send nothing to a real host).
     r.providers.update(&p.id, |p| {
         p.machine = None;
-        p.api.base_url = "https://gpu.example.com/v1".into();
+        p.api.base_url = "http://[100::1]:9/v1".into();
     }).unwrap();
     let e = vision::look_router(&r.providers, "local::eyes", b"jpeg", "a goal").await.unwrap_err();
     assert_eq!(e, "Screen watch sends frames to a local model only: local::eyes is not local");

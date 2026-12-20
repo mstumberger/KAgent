@@ -79,6 +79,8 @@ impl ProviderStore {
                         row.config.context_window = Some(m.context);
                         // The router takes a JSON schema (local-models.md section 13C.1); an owner's value on the row wins.
                         row.config.supports_json_schema.get_or_insert(true);
+                        // A row reads images only with its projector (the `vision` role); the vision model's picker lists such rows.
+                        row.config.supports_image.get_or_insert(m.roles.iter().any(|r| r == "vision"));
                     }
                     None => p.models.push(ModelEntry {
                         id: m.id.clone(),
@@ -86,7 +88,7 @@ impl ProviderStore {
                         enabled: true,
                         roles: m.roles.clone(),
                         smart: true,
-                        config: ModelConfigPatch { context_window: Some(m.context), supports_json_schema: Some(true), ..Default::default() },
+                        config: ModelConfigPatch { context_window: Some(m.context), supports_json_schema: Some(true), supports_image: Some(m.roles.iter().any(|r| r == "vision")), ..Default::default() },
                         api_type: None,
                         details: None,
                         capabilities: Default::default(),
@@ -120,6 +122,10 @@ mod tests {
         let state: Vec<(String, bool)> = again.models.iter().map(|m| (m.id.clone(), m.enabled)).collect();
         assert_eq!(state, vec![("a".into(), false), ("b".into(), true), ("c".into(), true)]);
         assert!(again.models.iter().all(|m| m.config.supports_json_schema == Some(true)), "the router takes a JSON schema");
+        let eyes = s.put_kagent_router(&[RouterModel { id: "eyes".into(), roles: vec!["chat".into(), "vision".into()], context: 8192 }]).unwrap();
+        let image = |p: &ProviderEntry, id: &str| p.models.iter().find(|m| m.id == id).unwrap().config.supports_image;
+        assert_eq!((image(&eyes, "eyes"), image(&eyes, "b")), (Some(true), Some(false)), "only a row with its projector reads images");
+        s.put_kagent_router(&rows(&["b", "c"])).unwrap();
         s.update(&p.id, |p| p.models[1].config.supports_json_schema = Some(false)).unwrap();
         let owner = s.put_kagent_router(&rows(&["b", "c"])).unwrap();
         assert_eq!(owner.models[1].config.supports_json_schema, Some(false), "the owner's value on the row wins");

@@ -712,7 +712,8 @@ provider, pull, register, keeper or adapter is removed here.
   (an architecture that ends in `vl` without one cannot read an image in llama.cpp). A binary without `--mmproj` gets no `mmproj` key
   and the page says "this llama-server has no --mmproj: a model's projector is not loaded, it cannot read images".
 - KAgent's router rows get `supportsJsonSchema: true` when the row has no value of its own (the router takes `response_format` with a
-  JSON schema, facts 3): an owner's value on the row wins.
+  JSON schema, facts 3), and `supportsImage` true exactly when the row has the `vision` role (so the Vision picker of Settings -> Models,
+  which lists only models that read images, offers it): an owner's value on the row wins.
 
 ### 13C.2 Screen watch (`screen_watch/vision.rs`)
 
