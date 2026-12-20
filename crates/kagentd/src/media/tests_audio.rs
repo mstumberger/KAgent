@@ -145,3 +145,31 @@ async fn a_cloud_provider_asks_the_first_time_and_a_local_one_does_not() {
     assert!(a.summary.contains("on this machine") && !a.needs_approval && !a.ask_first, "{}", a.summary);
     assert!(matches!(PermissionEngine::new(PermissionMode::Ask, vec![]).evaluate_from("s1", "create_audio", &a, Origin::Chat), Decision::Allow { .. }));
 }
+
+/// `provider` (Deepgram or ElevenLabs) answers at the fake, with a fake key and a voice id.
+fn hosted(r: &Rig, provider: &str) {
+    r.media.speech.base_for_test(provider, &r.fake.base.replace("/v1", ""));
+    r.media.speech.keys().cache_for_test(provider, "FAKE-NOT-A-REAL-KEY-media-tests");
+    r.media.settings.write().unwrap().patch(json!({"voice": {"ttsProvider": provider, "ttsUrl": "", "ttsVoice": if provider == "elevenlabs" { "abc" } else { "" }}})).unwrap();
+}
+
+#[tokio::test]
+async fn a_refused_elevenlabs_or_deepgram_call_is_not_asked_again_as_pcm() {
+    for (provider, path, status, body) in [("elevenlabs", "/v1/text-to-speech/abc", 422, r#"{"detail":[{"msg":"unknown model"}]}"#), ("deepgram", "/v1/speak", 400, r#"{"err_msg":"unknown model"}"#)] {
+        let r = rig().await;
+        hosted(&r, provider);
+        r.fake.script.lock().unwrap().tts = (status, body.as_bytes().to_vec());
+        let out = speech(&r, json!({"text": "Hello"})).await;
+        assert!(out.is_error && out.content.contains("unknown model"), "{provider}: {}", out.content);
+        assert_eq!(requests_to(&r, path).len(), 1, "{provider}: one request, no second one as PCM");
+    }
+}
+
+#[tokio::test]
+async fn a_voice_the_provider_cannot_use_is_said_not_dropped() {
+    let r = rig().await;
+    hosted(&r, "deepgram");
+    let out = speech(&r, json!({"text": "Hello", "voice": "nova"})).await;
+    assert!(out.is_error && out.content.starts_with("not done: ") && out.content.contains("Deepgram") && out.content.contains("part of the model"), "{}", out.content);
+    assert!(requests_to(&r, "/v1/speak").is_empty(), "nothing was asked");
+}

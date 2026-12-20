@@ -40,7 +40,10 @@ pub fn view(speech: &super::Speech, settings: &std::sync::RwLock<crate::settings
         Kind::Stt => json!({"provider": v.stt_provider, "model": v.stt_model, "url": v.stt_url, "missing": speech.missing(Kind::Stt)}),
         Kind::Tts => json!({"provider": v.tts_provider, "model": v.tts_model, "voice": v.tts_voice, "url": v.tts_url, "missing": speech.missing(Kind::Tts)}),
     };
-    json!({"providers": providers, "stt": section(Kind::Stt), "tts": section(Kind::Tts), "engine": v.engine, "usage": usage})
+    // The documented hosts of ElevenLabs, for its Region row (voice-providers.md section 10.3).
+    let regions: Vec<Value> = kagent_providers::voice::elevenlabs::REGIONS.iter().map(|(id, host)| json!({"id": id, "host": host.trim_start_matches("https://")})).collect();
+    let elevenlabs = json!({"region": v.elevenlabs_region, "regions": regions});
+    json!({"providers": providers, "stt": section(Kind::Stt), "tts": section(Kind::Tts), "engine": v.engine, "usage": usage, "elevenlabs": elevenlabs})
 }
 
 /// `GET /api/voice/providers`.

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use kagent_providers::voice::catalog;
+use kagent_providers::voice::{catalog, elevenlabs};
 use kagent_providers::voice::openai::check_base;
 use kagent_providers::voice::Kind;
 
@@ -45,6 +45,9 @@ pub struct VoiceSection {
     pub tts_model: String,
     pub tts_voice: String,
     pub tts_url: String,
+    /// The host of ElevenLabs for both kinds: `""` (api.elevenlabs.io) or `us`, `eu`, `in`, `sg` (voice-providers.md section 10.3).
+    /// Protected key: it decides where what is said goes.
+    pub elevenlabs_region: String,
 }
 
 /// Which engine a voice session runs.
@@ -78,6 +81,7 @@ impl Default for VoiceSection {
             tts_model: String::new(),
             tts_voice: String::new(),
             tts_url: String::new(),
+            elevenlabs_region: String::new(),
         }
     }
 }
@@ -100,6 +104,13 @@ impl VoiceSection {
             if !url.is_empty() {
                 check_base(url).map_err(|why| bad(format!("{}Url: {why}", kind.as_str())))?;
             }
+        }
+        if elevenlabs::host(&self.elevenlabs_region).is_none() {
+            return Err(bad(format!("elevenlabsRegion '{}' is not one of \"\", us, eu, in, sg", self.elevenlabs_region)));
+        }
+        // The ElevenLabs voice is a path segment of its URL: checked here and again before a request.
+        if catalog::find(&self.tts_provider).is_some_and(|e| e.api == "elevenlabs") && !self.tts_voice.trim().is_empty() {
+            elevenlabs::check_voice_id(&self.tts_voice).map_err(|why| bad(format!("ttsVoice: {why}")))?;
         }
         match self.tool_groups.iter().find(|g| !known_groups().contains(&g.as_str())) {
             Some(group) => Err(SectionError::Invalid { key: "voice".into(), message: format!("toolGroups must name tool groups: unknown tool group '{group}'") }),
@@ -163,12 +174,30 @@ mod tests {
         let v = s.voice_config();
         assert_eq!((v.brain, v.tool_groups.clone(), v.context, v.vocabulary, v.pause_media), (VoiceBrain::Auto, vec!["tasks".to_string()], false, false, true));
         assert_eq!(serde_json::to_value(&v).unwrap(), json!({"brain": "auto", "toolGroups": ["tasks"], "context": false, "vocabulary": false, "pauseMedia": true, "announceCards": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10,
-            "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": ""}), "the names of config.md section 11");
+            "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": "", "elevenlabsRegion": ""}), "the names of config.md section 11");
         // The speech settings are read back as they were set (voice-providers.md section 4).
         s.patch(json!({"voice": {"engine": "pipeline", "sttProvider": "groq", "sttModel": "whisper-large-v3", "ttsProvider": "local", "ttsModel": "kokoro", "ttsVoice": "af_heart", "ttsUrl": "http://127.0.0.1:8880/v1"}})).unwrap();
         let v = s.voice_config();
         assert_eq!((v.engine, v.stt_provider.as_str(), v.stt_model.as_str(), v.tts_provider.as_str(), v.tts_model.as_str(), v.tts_voice.as_str(), v.tts_url.as_str()), (VoiceEngine::Pipeline, "groq", "whisper-large-v3", "local", "kokoro", "af_heart", "http://127.0.0.1:8880/v1"));
         assert!(s.patch(json!({"voice": {"engine": "both"}})).is_err(), "an unknown engine is refused");
+    }
+
+    #[test]
+    fn the_elevenlabs_region_is_a_documented_host_and_its_voice_a_plain_id() {
+        let mut s = Settings::defaults();
+        s.patch(json!({"voice": {"elevenlabsRegion": "eu", "ttsProvider": "elevenlabs", "ttsVoice": "21m00Tcm4TlvDq8ikWAM", "sttProvider": "deepgram"}})).unwrap();
+        let v = s.voice_config();
+        assert_eq!((v.elevenlabs_region.as_str(), v.tts_voice.as_str(), v.stt_provider.as_str()), ("eu", "21m00Tcm4TlvDq8ikWAM", "deepgram"));
+        for region in ["de", "api.evil.example", "EU"] {
+            assert!(s.patch(json!({"voice": {"elevenlabsRegion": region}})).unwrap_err().contains("elevenlabsRegion"), "{region}");
+        }
+        for voice in ["../../v1/user", "a/b", "a b", "a.b"] {
+            assert!(s.patch(json!({"voice": {"ttsVoice": voice}})).unwrap_err().contains("ttsVoice"), "{voice}");
+        }
+        assert_eq!(s.voice_config().tts_voice, "21m00Tcm4TlvDq8ikWAM", "a refused patch changes nothing");
+        // Another provider's voice is its own business: OpenAI's names are not checked as ElevenLabs ids.
+        s.patch(json!({"voice": {"ttsProvider": "deepgram", "ttsVoice": ""}})).unwrap();
+        s.patch(json!({"voice": {"ttsProvider": "local", "ttsUrl": "http://127.0.0.1:8880/v1", "ttsVoice": "af.heart voice"}})).unwrap();
     }
 
     #[test]

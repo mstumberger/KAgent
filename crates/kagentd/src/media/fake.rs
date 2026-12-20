@@ -69,6 +69,10 @@ async fn answer(State(f): State<Fake>, uri: Uri, headers: HeaderMap, body: Bytes
         let (status, text) = script.stt.clone();
         return (StatusCode::from_u16(status).unwrap(), text).into_response();
     }
+    if path == "/v1/speak" || path.starts_with("/v1/text-to-speech/") {
+        let (status, audio) = script.tts.clone();
+        return (StatusCode::from_u16(status).unwrap(), audio).into_response();
+    }
     if path.ends_with("/audio/speech") {
         if script.refuse_mp3 && String::from_utf8_lossy(&body).contains("\"mp3\"") {
             return (StatusCode::BAD_REQUEST, r#"{"error":{"message":"unsupported response_format mp3"}}"#).into_response();

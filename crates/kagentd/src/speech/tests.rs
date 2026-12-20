@@ -136,7 +136,8 @@ async fn a_key_is_never_in_an_answer_of_the_api_or_in_a_test_output() {
     let answer = super::http::view(&r.speech, &r.settings, r.usage.speech_view()).to_string();
     assert!(!answer.contains("very_secret") && !answer.contains("local-secret"), "{answer}");
     let has: Vec<(String, bool)> = serde_json::from_str::<serde_json::Value>(&answer).unwrap()["providers"].as_array().unwrap().iter().map(|p| (p["id"].as_str().unwrap().to_string(), p["hasKey"].as_bool().unwrap())).collect();
-    assert_eq!(has, [("local".to_string(), true), ("groq".to_string(), true), ("openai".to_string(), false)]);
+    let want: Vec<(String, bool)> = [("local", true), ("groq", true), ("openai", false), ("deepgram", false), ("elevenlabs", false)].iter().map(|(id, k)| (id.to_string(), *k)).collect();
+    assert_eq!(has, want);
     // The message of a failed request, with the key in the provider's own error text, is the same sentence with no body in it.
     r.fake.script.lock().unwrap().stt = (500, r#"{"error":{"message":"bad request from sk-local-secret"}}"#.into());
     let said = r.speech.transcribe(vec![1, 2], "audio/wav", None, None).await.unwrap_err().plain();
