@@ -6,6 +6,8 @@ fn the_listening_socket_is_found_by_port_and_traced_to_the_child_or_its_descenda
     assert_eq!(listen_inode(tcp, 8080), Some(4242));
     assert_eq!(listen_inode(tcp, 8081), None, "not listening");
     assert_eq!(listen_inode(tcp, 8082), None, "not on loopback");
+    // A big-endian machine prints the same address the other way round.
+    assert_eq!((loopback_hex(false), loopback_hex(true)), ("0100007F", "7F000001"));
     // A process table: 100 (the child) -> 101 (its child, holding the socket); 200 is someone else.
     let proc_root = tempfile::tempdir().unwrap();
     for (pid, ppid, socket) in [(100u32, 1u32, None), (101, 100, Some(4242u64)), (200, 1, Some(9999))] {
@@ -44,4 +46,13 @@ fn only_kagents_own_router_is_recognised_as_a_leftover() {
     assert!(!is_our_router(&cmd(&["/bin/sh", "/usr/bin/llama-server", "--models-preset", "/data/kagent/models/presets.ini"]), presets), "argv[0] is not llama-server");
     assert!(!is_our_router(&cmd(&["/usr/bin/not-llama-server-x", "--models-preset", "/data/kagent/models/presets.ini"]), presets));
     assert!(!is_our_router(b"", presets));
+    assert!(is_our_router(&cmd(&["llama-server", "--models-preset", "/data/kagent//models/presets.ini"]), presets), "a doubled slash");
+    // The data folder reached through a link: the same file.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("models")).unwrap();
+    std::fs::write(dir.path().join("models/presets.ini"), "version = 1\n").unwrap();
+    std::os::unix::fs::symlink(dir.path().join("models"), dir.path().join("link")).unwrap();
+    let through = dir.path().join("link/presets.ini").display().to_string();
+    assert!(is_our_router(&cmd(&["llama-server", "--models-preset", &through]), &dir.path().join("models/presets.ini")), "through a link");
+    assert!(!is_our_router(&cmd(&["llama-server", "--models-preset", &dir.path().join("models/other.ini").display().to_string()]), &dir.path().join("models/presets.ini")));
 }

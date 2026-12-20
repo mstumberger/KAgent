@@ -42,6 +42,18 @@ impl ProvidersClient {
         .await
     }
 
+    /// Before a request to the router is sent again: the router may have been started again meanwhile (a crash), so its address and
+    /// key are reached again. The old flight ends first: a restart past its bound must not wait for this request while it waits at the
+    /// gate.
+    pub(super) async fn reach_again(&self, resolved: &mut ResolvedModel, turn: &mut RouterTurn) -> anyhow::Result<()> {
+        turn.flight = None;
+        turn.flight = tokio::select! {
+            r = self.store.reach(resolved) => r?,
+            _ = turn.cancel.cancelled() => anyhow::bail!("cancelled"),
+        };
+        crate::router::ensure_reached(&resolved.provider)
+    }
+
     /// A failed answer of the router: a model process that was not ready is asked once more, after a pause and at the address the
     /// router answers now; the router's own unknown-model answer is "not in the library"; any other 404 says the address answered 404.
     pub(super) async fn after_router_failure(&self, resolved: &mut ResolvedModel, turn: &mut RouterTurn, status: reqwest::StatusCode, detail: &str) -> anyhow::Result<Next> {
@@ -54,15 +66,7 @@ impl ProvidersClient {
                     _ = tokio::time::sleep(crate::router::RETRY_PAUSE) => {}
                     _ = turn.cancel.cancelled() => anyhow::bail!("cancelled"),
                 }
-                // The router may have been started again meanwhile (a crash): its new address and key, and a new flight before the
-                // old one ends.
-                // The old flight ends first: a restart that waits at its bound must not wait for this request while it waits at the gate.
-                turn.flight = None;
-                turn.flight = tokio::select! {
-                    r = self.store.reach(resolved) => r?,
-                    _ = turn.cancel.cancelled() => anyhow::bail!("cancelled"),
-                };
-                crate::router::ensure_reached(&resolved.provider)?;
+                self.reach_again(resolved, turn).await?;
                 Ok(Next::Again)
             }
             Failure::RetryOnce => anyhow::bail!("provider error {status}: {}", util::short(detail)),

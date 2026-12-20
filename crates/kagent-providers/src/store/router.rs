@@ -148,4 +148,21 @@ mod tests {
         assert!(refused(s.patch(&ollama.id, &patch(serde_json::json!({"machine": "own"})), &[])), "the tick is for a llama.cpp router");
         assert_eq!(s.provider(&mine.id).unwrap().machine, Some(Machine::Kagent));
     }
+
+    #[test]
+    fn kagents_own_router_takes_no_address_key_or_headers_from_a_patch() {
+        use crate::store::{ProviderPatch, Refused};
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let patch = |v: serde_json::Value| serde_json::from_value::<ProviderPatch>(v).unwrap();
+        let mine = s.put_kagent_router(&[]).unwrap();
+        for (body, field) in [(serde_json::json!({"baseUrl": "http://127.0.0.1:9999/v1"}), "baseUrl"), (serde_json::json!({"apiKey": "sk-x"}), "apiKey"), (serde_json::json!({"headers": {"x-a": "b"}}), "headers")] {
+            let r = s.patch(&mine.id, &patch(body), &[]);
+            assert!(matches!(&r, Err(Refused::Invalid(m)) if m.starts_with(&format!("{field}: KAgent's own router"))), "{field}: {r:?}");
+        }
+        // The same values again, and a name, are fine: a form that sends every field does not fail.
+        let same = serde_json::json!({"baseUrl": mine.api.base_url, "apiKey": "", "headers": {}, "name": "Mine"});
+        assert_eq!(s.patch(&mine.id, &patch(same), &[]).unwrap().name, "Mine");
+        assert_eq!(s.provider(&mine.id).unwrap().api.base_url, "http://127.0.0.1:0/v1");
+    }
 }

@@ -68,6 +68,8 @@ pub(crate) struct Proc {
     pub port: u16,
     stderr: Arc<Mutex<String>>,
     exited: Arc<AtomicBool>,
+    /// Set the moment the process is reaped, before its last words are read: its address is not handed out from then on.
+    dead: Arc<AtomicBool>,
     stopping: Arc<AtomicBool>,
 }
 
@@ -121,7 +123,7 @@ impl LocalModels {
     pub(crate) fn router_access(&self) -> Option<Access> {
         let st = self.router.st.lock().unwrap();
         match (&st.proc, &st.key, st.state) {
-            (Some(p), Some(k), RState::Running) if !p.exited.load(Ordering::SeqCst) => Some(Access { base_url: format!("{}/v1", self.router_base(p.port)), key: k.clone() }),
+            (Some(p), Some(k), RState::Running) if !p.dead.load(Ordering::SeqCst) => Some(Access { base_url: format!("{}/v1", self.router_base(p.port)), key: k.clone() }),
             _ => None,
         }
     }
@@ -212,12 +214,13 @@ impl LocalModels {
         let err_pipe = router_proc::drain(child.stderr.take(), Some(stderr.clone()));
         router_proc::drain(child.stdout.take(), None);
         let exited = Arc::new(AtomicBool::new(false));
+        let dead = Arc::new(AtomicBool::new(false));
         self.write_record(Some(&Record { pid, port }));
         // The process is recorded before its exit is watched: an exit at once is still a crash of this process.
         {
             let mut st = self.router.st.lock().unwrap();
             st.state = RState::Starting;
-            st.proc = Some(Proc { pid, port, stderr: stderr.clone(), exited: exited.clone(), stopping: Arc::new(AtomicBool::new(false)) });
+            st.proc = Some(Proc { pid, port, stderr: stderr.clone(), exited: exited.clone(), dead: dead.clone(), stopping: Arc::new(AtomicBool::new(false)) });
             st.error = None;
             st.skipped = args.skipped.into_iter().chain(written.skipped).chain(built.notes).collect();
             st.presets_text = written.text;
@@ -228,9 +231,11 @@ impl LocalModels {
         }
         self.router.gate.notify_waiters();
         {
-            let (exited, me) = (exited.clone(), Arc::downgrade(self));
+            let (exited, dead, me) = (exited.clone(), dead.clone(), Arc::downgrade(self));
             tokio::spawn(async move {
                 let _ = child.wait().await;
+                // A model process that inherited stderr can keep the pipe open: the address goes now, not after the drain.
+                dead.store(true, Ordering::SeqCst);
                 // Its last words are read to the end before they are reported.
                 if let Some(h) = err_pipe {
                     let _ = tokio::time::timeout(Duration::from_secs(2), h).await;

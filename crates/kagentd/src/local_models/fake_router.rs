@@ -20,6 +20,8 @@ pub struct Inner {
     pub load_time: Duration,
     /// `(method and path, the bearer key or "")` of each request.
     pub seen: Vec<(String, String)>,
+    /// When set, a load and a chat request wait here for a permit (`FakeRouter::release`) before they answer.
+    pub hold: Option<Arc<tokio::sync::Semaphore>>,
 }
 
 #[derive(Clone)]
@@ -36,6 +38,14 @@ fn key_of(h: &HeaderMap) -> String {
 
 fn note(st: &St, what: &str, h: &HeaderMap) {
     st.lock().unwrap().seen.push((what.to_string(), key_of(h)));
+}
+
+/// A held request waits for its permit.
+async fn wait_held(st: &St) {
+    let hold = st.lock().unwrap().hold.clone();
+    if let Some(h) = hold {
+        h.acquire().await.unwrap().forget();
+    }
 }
 
 fn error(status: StatusCode, message: &str) -> Response {
@@ -72,6 +82,7 @@ async fn list_models(State(st): State<St>, h: HeaderMap) -> Response {
 
 async fn load(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Response {
     note(&st, "POST /models/load", &h);
+    wait_held(&st).await;
     let model = b["model"].as_str().unwrap_or_default().to_string();
     let Some(wait) = begin_load(&st, &model) else { return error(StatusCode::NOT_FOUND, "model not found") };
     let st2 = st.clone();
@@ -110,6 +121,7 @@ async fn embeddings(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) ->
 
 async fn chat(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Response {
     note(&st, "POST /v1/chat/completions", &h);
+    wait_held(&st).await;
     let model = b["model"].as_str().unwrap_or_default().to_string();
     let Some(wait) = begin_load(&st, &model) else { return error(StatusCode::BAD_REQUEST, &format!("model '{model}' not found")) };
     tokio::time::sleep(wait).await;
@@ -123,7 +135,7 @@ async fn chat(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Respo
 
 impl FakeRouter {
     pub async fn start(models: &[&str], load_time: Duration) -> Self {
-        let inner = Arc::new(Mutex::new(Inner { models: models.iter().map(|m| (m.to_string(), "unloaded".to_string())).collect(), load_time, seen: Vec::new() }));
+        let inner = Arc::new(Mutex::new(Inner { models: models.iter().map(|m| (m.to_string(), "unloaded".to_string())).collect(), load_time, seen: Vec::new(), hold: None }));
         let app = Router::new().route("/health", get(health)).route("/models", get(list_models)).route("/models/load", post(load)).route("/models/unload", post(unload)).route("/v1/chat/completions", post(chat)).route("/v1/models", get(v1_models)).route("/v1/embeddings", post(embeddings)).with_state(inner.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -135,6 +147,18 @@ impl FakeRouter {
 
     pub fn status(&self, model: &str) -> Option<String> {
         self.inner.lock().unwrap().models.get(model).cloned()
+    }
+
+    /// From now on a load and a chat request wait until `release`.
+    pub fn hold(&self) {
+        self.inner.lock().unwrap().hold = Some(Arc::new(tokio::sync::Semaphore::new(0)));
+    }
+
+    /// One held request (or the next one) goes on.
+    pub fn release(&self) {
+        if let Some(h) = &self.inner.lock().unwrap().hold {
+            h.add_permits(1);
+        }
     }
 
     pub fn seen(&self) -> Vec<(String, String)> {

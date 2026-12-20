@@ -6997,3 +6997,27 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - Counts after the review: `cargo test -p kagent-core -p kagentd -p kagent-providers --no-fail-fast` 4970 passed, 0 failed (3 ignored);
   clippy the gate's way 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist`: `test-local-models-web.py` 68 of 68,
   `test-library-web.py` 73 of 73. Each new guard was taken out once and its test seen failing.
+- **After the second review** (`plans/review-llama-router-2.md`, 0 MUST, 6 SHOULD, 11 NITs): the binary and the `systemd-run` wrapper are
+  found only through one trusted lookup (`local_models/router_binary.rs`): absolute PATH entries, the real file, every folder above it up
+  to `/` and the folders above the PATH entry, writable by no other user and by no group but the owner's own private group (read from
+  `/etc/group` and `/etc/passwd` by a pure function); the refusal names the path, who can write it and the `chmod` to run; a refused or
+  missing `systemd-run` means no scope, as before. A waiting restart is ended by a crash restart and by a stop; after 120 s new requests
+  wait at a gate (at most 300 s, then an error) while the ones in flight finish; `LocalRouter::begin` is async and can fail; a request
+  that asks again ends its flight first. A damaged `preset-ids.json` is kept as `.damaged`, the owner gets one notice, ids are rebuilt
+  from the paths; a plain id comes back to a moved or downloaded-again file of the same name. Tests hold a Load and a measurement at a
+  fake router while a restart is asked for. The source walk follows `mod` declarations from each crate's root (no file is skipped by its
+  name), reads code without comments, strings and `#[cfg(test)]` items, and checks every function; the helpers that return an address
+  (`models_url`, `embeddings_url`, `router::root_of`, `Auth::of`, `model_status`, `watch_loading`, the adapters' URLs) count. NITs done:
+  the key file text in 13.4, `\`, `'` and non-UTF-8 paths refused in a preset, the address withdrawn the moment the process is reaped,
+  every resend after a 429 or 5xx reaches the router again, the page keeps a running router's state when the binary is refused later,
+  the loopback address in either byte order, a changed `baseUrl`, `apiKey` or `headers` refused on KAgent's own provider, a leftover's
+  presets path compared resolved, no blocking sleep in the leftover test.
+- Decisions after the second review: no install has the `x-2` style ids of the first build (`git grep` on master finds no preset ids), so
+  nothing maps them; the waits are 120 s (bound) and 300 s (gate); a patch that repeats the stored value of KAgent's provider is no change
+  (a form that sends every field keeps working). Left: `kagent-providers/src/store.rs` (487 lines) and `kagentd/src/api/providers.rs`
+  (415) stay over 400 (they were over before this branch; splitting them is its own change); the testprog guard failing on two commits of
+  the first review round cannot be fixed without rewriting history (every commit of this round passes it); `kill` in the stop of a process
+  group is still found through PATH.
+- Counts after the second review: `cargo test -p kagent-core -p kagentd -p kagent-providers --no-fail-fast` 4986 passed, 0 failed (3
+  ignored); clippy the gate's way 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist`: `test-local-models-web.py` 68 of 68,
+  `test-library-web.py` 73 of 73. Each new guard was taken out once and its test seen failing.

@@ -131,8 +131,10 @@ fn unsafe_text(s: &str) -> Option<&'static str> {
         Some("a semicolon")
     } else if s.contains('#') {
         Some("a hash sign")
-    } else if s.contains('"') {
+    } else if s.contains(['"', '\'']) {
         Some("a quote")
+    } else if s.contains('\\') {
+        Some("a backslash")
     } else if s.trim() != s {
         Some("a space at its start or end")
     } else {
@@ -151,7 +153,9 @@ pub fn write(presets: &[ModelPreset], available: &[Probed]) -> Written {
     };
     for p in presets {
         let path = p.model.display().to_string();
-        if let Some(what) = unsafe_text(&path).or_else(|| unsafe_text(&p.id)) {
+        // A path that is not UTF-8 would be written changed (`display`) and point at no file.
+        let not_utf8 = p.model.to_str().is_none().then_some("bytes that are not UTF-8");
+        if let Some(what) = not_utf8.or_else(|| unsafe_text(&path)).or_else(|| unsafe_text(&p.id)) {
             note(format!("{} cannot be offered: its path has {what}", path.escape_debug()), &mut out.skipped);
             continue;
         }

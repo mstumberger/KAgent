@@ -6,11 +6,16 @@ use std::path::Path;
 
 /// The inode of the socket listening on 127.0.0.1:`port`, from the text of `/proc/net/tcp`.
 pub fn listen_inode(tcp: &str, port: u16) -> Option<u64> {
-    let want = format!("0100007F:{port:04X}");
+    let want = format!("{}:{port:04X}", loopback_hex(cfg!(target_endian = "big")));
     tcp.lines().skip(1).find_map(|line| {
         let f: Vec<&str> = line.split_whitespace().collect();
         (f.len() > 9 && f[1].eq_ignore_ascii_case(&want) && f[3] == "0A").then(|| f[9].parse().ok()).flatten()
     })
+}
+
+/// 127.0.0.1 as `/proc/net/tcp` prints it: the address as a number in the machine's own byte order.
+pub fn loopback_hex(big_endian: bool) -> &'static str {
+    if big_endian { "7F000001" } else { "0100007F" }
 }
 
 /// `pid` and every process below it, from the parent field of `<proc>/<n>/stat`.
@@ -57,8 +62,10 @@ pub fn is_our_router(cmdline: &[u8], presets: &Path) -> bool {
     if Path::new(first).file_name().is_none_or(|n| n != "llama-server") {
         return false;
     }
-    let want = presets.display().to_string();
-    args.windows(2).any(|w| w[0] == "--models-preset" && w[1] == want) || args.iter().any(|a| a.strip_prefix("--models-preset=") == Some(want.as_str()))
+    // The same file under another spelling (a link, a doubled or trailing slash) is the same file.
+    let real = std::fs::canonicalize(presets).ok();
+    let same = |a: &str| Path::new(a) == presets || real.as_ref().is_some_and(|r| std::fs::canonicalize(a).is_ok_and(|x| x == *r));
+    args.windows(2).any(|w| w[0] == "--models-preset" && same(&w[1])) || args.iter().any(|a| a.strip_prefix("--models-preset=").is_some_and(same))
 }
 
 #[cfg(test)]

@@ -335,8 +335,10 @@ version made stays as the owner's and is not touched).
   without their dashes (the name the probe found), one `key = value` per line, a blank line between sections, the file ends with a newline.
 - **Which files**: every `.gguf` of the library whose header reads, except projector (`mmproj`) files and the shards after the first of a
   split model (`-00002-of-00004.gguf` and on: the router loads the rest itself from the first). A path (or a value) with a line break,
-  `[`, `]`, `;`, `#`, `"`, or a space at its start or end is left out, and the page lists it as "<path> cannot be offered: its path has
-  <a semicolon, a hash sign, a quote, ...>": an INI parser could read the rest of the line as a comment, a quoted string or trimmed text.
+  `[`, `]`, `;`, `#`, `"`, `'`, `\`, or a space at its start or end is left out, and the page lists it as "<path> cannot be offered: its
+  path has <a semicolon, a hash sign, a quote, a backslash, ...>": an INI parser could read the rest of the line as a comment, a quoted
+  string, an escape or a line continuation, or trimmed text. A path that is not UTF-8 is left out too ("bytes that are not UTF-8"): it
+  would be written changed and name no file.
 - **Section name = the model id** the requests use: the file name without `.gguf` and without a shard suffix `-00001-of-0000N`,
   lower-cased, every character other than `a-z 0-9 . _ -` made a hyphen. **Stable**: the id a file is given is kept in
   `<data>/models/preset-ids.json` (id to path, 0600) and stays with that file. A new file whose name is taken by another file gets the
@@ -400,9 +402,8 @@ version made stays as the owner's and is not touched).
   <data>/models/router.key --models-memory-margin 500 --sleep-idle-seconds <models.idleMinutes x 60; at most 60 on battery> --cache-disk
   <data>/prompt-cache --no-webui`. Never a key, never an address other than loopback. `models.idleMinutes` is read when the router
   starts: a change takes effect at its next start (a restart for changed presets, a crash, the daemon's next start), not at once.
-- **The key file** `<data>/models/router.key`: 32 random bytes as hex, one line, created with mode 0600 (never wider; a file found with
-  a wider mode is made 0600 before use), made new at **every start** (the old one is
-  never reused). The key is never on a command line, in a log line, an event, an answer
+- **The key file** `<data>/models/router.key`: 32 random bytes as hex, one line, made new at **every start** with mode 0600 (the old
+  file is removed first and never reused, so no wider mode is ever carried over). The key is never on a command line, in a log line, an event, an answer
   of the API or an error message; the client reads it from the daemon when it sends (13.5).
 - **The prompt cache** `<data>/prompt-cache/` (the router refuses to start when the folder is missing, so it is made first). Its size
   is capped by the footprint sweep (`footprint.md` section 7.2, `footprint.promptCacheMaxMb`, default 4096).
@@ -413,7 +414,8 @@ version made stays as the owner's and is not touched).
   must be held by the child or one of its descendants (`/proc/<pid>/fd`). When that cannot be proven the router is stopped and failed
   ("another program answers on port <n>"), and no request with the key is sent. A run record `<data>/models/router.json` `{pid, port}`;
   at the next daemon start a recorded pid is stopped (TERM, up to 40 s, then KILL) only when it is exactly KAgent's router: its argv[0]
-  ends in `llama-server` and its arguments carry `--models-preset <this data folder>/models/presets.ini`. Anything else (a reused pid,
+  ends in `llama-server` and its arguments carry `--models-preset <this data folder>/models/presets.ini` (the same file under another
+  spelling, through a link or with a doubled slash, is the same file: both sides are resolved). Anything else (a reused pid,
   the owner's own llama-server) is left alone; the record is removed either way. M3's `servers.json` is removed and nothing is stopped.
 - **A daemon crash**: the router runs in its own scope with no parent-death signal (no unsafe code and no new dependency for one), so it
   can outlive a crashed daemon, holding its memory, until the next daemon start stops it by the check above.
@@ -427,6 +429,8 @@ version made stays as the owner's and is not touched).
   300 s, then ends with "the local router is restarting for changed models and did not finish within 300 s; try again".
 - **A waiting restart ends** when the router starts with the new presets anyway (a crash restart) and when the router is stopped: a
   stopped router never starts again by itself, and the models are not loaded again for nothing.
+- **Ended**: the moment the process is reaped its address is no longer handed out, before its last stderr words are read (a model
+  process that inherited stderr can hold the pipe open for up to the 2 s the words are waited for).
 - **Crash** (the process ends and KAgent did not stop it): restarted after 2 s, 10 s, then 30 s; at most 3 restarts in 10 minutes, then
   it stays `failed` with the last line of its stderr ("llama-server ended 4 times in 10 minutes: <line>"), the page shows it, and the next
   request or Load tries again from the start.
@@ -444,14 +448,19 @@ version made stays as the owner's and is not touched).
 - Its model rows are the preset ids, with the roles of the header (section 9) and `context_window` = the written `ctx-size`; a new
   preset adds a row (on), a row whose file left the library is switched off, not deleted (a setting may name it). It is not made the Brain
   or anything else by itself.
-- `machine: "kagent"` is set by the daemon only: a provider patch or an add that sends it is refused (400).
+- `machine: "kagent"` is set by the daemon only: a provider patch or an add that sends it is refused (400). A patch that changes its
+  `baseUrl`, `apiKey` or `headers` is refused too (400, "<field>: KAgent's own router gets its address and key from the daemon at every
+  request"): such a value would be shown and never used. The same value again is no change.
 - **Before every request** to a model of it, the caller asks the store (`ProviderStore::reach` for a resolved model,
   `ProviderStore::reach_provider` for the provider's own calls such as Refresh), which asks the daemon (`kagent_providers::router::
   LocalRouter`, set on the store): the router is started when it is not running and the answer is its base URL and key, which are used for
   that request only. The request is counted as in flight until it ends (13.4's restart waits for it). Every caller that turns a model or a
   provider into an address goes through it: the conversation client, embeddings, screen watch's local and cloud vision, the `screen` tool's
-  vision, `create_image`, the markets reader and the provider's Refresh. A test walks the source of both crates, so a new caller that reads
-  a provider's address or key without reaching (and is not on its list of non-dialling uses, each with its reason) fails.
+  vision, `create_image`, the markets reader and the provider's Refresh. A test walks every file built into both crates (followed from each crate's root through its `mod` declarations; a module under
+  `#[cfg(test)]` is left out, never a file by its name), function by function: a function that reads a provider's address or key, or
+  calls a helper that returns or dials one (`api_base`, `models_url`, `embeddings_url`, `router::root_of`, `Auth::of`, `model_status`,
+  `watch_loading`, ...), reaches itself, or is on a list with its reason (a whole file that never dials KAgent's router, or one function
+  given a model its caller reached). One function that reaches does not clear the rest of its file. A new caller that skips it fails.
 - **Fail closed**: a request to KAgent's router that was not reached (it still has no key) is refused before anything is sent, with
   "KAgent's local router was not reached for this request" (the embeddings, the model list and the conversation client check it).
 
@@ -466,7 +475,8 @@ For every provider of template `llama-router` (KAgent's own and one at another a
 - **One retry**: a 500 whose message has `proxy error` or `failed to load` is sent once more after 4 s (a dead model process is noticed by
   the router a few seconds late, observed), whatever time has gone by; the status line says "the local model was not ready: asking again".
   Before the retry KAgent's router is reached again (13.5): when it crashed and was started again, the retry goes to its new address with
-  its new key. A second failure is the error.
+  its new key. A second failure is the error. The same holds for the general resend after a 429 or 5xx: KAgent's router is reached
+  again (the old flight ends first) before every resend, so a resend never goes to an address nobody proved.
 - **Unknown model**: only the router's own answer, a 400 whose message is `model '<id>' not found`, ends the request with "<model> is not
   in the library of <provider> (HTTP 400)", never retried. Any other 404 says "<provider>: the address answered 404: <message>" (another
   program on that address, a wrong path), never "not in the library".
@@ -477,7 +487,9 @@ For every provider of template `llama-router` (KAgent's own and one at another a
 - `GET /api/local-models/router`: `{state: "notInstalled" | "stopped" | "starting" | "running" | "failed", port, error, restarts,
   skipped: [string], models: [{id, path, status, failed, exitCode}]}`; `models` comes from the router's `GET /models` while it runs (status
   `loaded`, `sleeping`, `loading`, `unloaded`, and `failed` when an unloaded row says `failed: true`), else from the presets with status
-  `unloaded`. Reading it never starts the router and never wakes a model.
+  `unloaded`. Reading it never starts the router and never wakes a model. When the binary is refused (13.1) or gone while a router
+  started earlier still runs, `state` stays that router's and `error` carries the refusal; with nothing running it is `failed`
+  (`notInstalled` when gone).
 - `POST /api/local-models/router/load {model}`: starts the router when needed, then `POST /models/load`; 202. 404 for an id that is not
   a preset. `POST /api/local-models/router/unload {model}`: `POST /models/unload?wait=1`; 204; 409 when the router is not running or the
   model is not loaded. Both are the owner's clicks: no tool and no route of `/api/agent/*` reaches them.

@@ -122,6 +122,16 @@ pub(super) fn plan(catalog: &BuiltinCatalog, entry: &ProviderEntry, patch: &Prov
         }
         out.machine = m;
     }
+    if entry.machine == Some(Machine::Kagent) {
+        // Its address and key are the live router's, given at every request (local-models.md section 13.5): a value saved here would
+        // only be shown, never used. An unchanged value (a form that sends everything) is no change.
+        let base = patch.base_url.as_deref().is_some_and(|b| b.trim() != entry.api.base_url);
+        let key = matches!(&patch.api_key, Some(Some(k)) if !k.is_empty()) || matches!(&patch.api_key, Some(None) if !entry.api_key.is_empty());
+        let headers = patch.headers.as_ref().is_some_and(|h| *h != entry.api.headers);
+        if let Some(field) = [(base, "baseUrl"), (key, "apiKey"), (headers, "headers")].into_iter().find_map(|(c, f)| c.then_some(f)) {
+            return Err(Refused::Invalid(format!("{field}: KAgent's own router gets its address and key from the daemon at every request")));
+        }
+    }
     if let Some(t) = patch.api_type {
         out.api.api_type = t;
     }

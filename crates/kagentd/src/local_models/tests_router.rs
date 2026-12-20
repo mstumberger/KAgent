@@ -261,19 +261,11 @@ async fn a_router_the_last_daemon_left_is_stopped_and_another_program_is_not() {
     let spawn = |presets: &Path| {
         std::process::Command::new("bash").arg("-c").arg("exec -a /opt/llama/llama-server bash -c 'sleep 30; :' x --models-preset \"$0\" --port 1").arg(presets).process_group(0).spawn().unwrap()
     };
-    let wait_cmdline = |pid: u32| {
-        for _ in 0..200 {
-            if std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default().starts_with(b"/opt/llama/llama-server") {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("the stand-in never renamed itself");
-    };
+    let renamed = |pid: u32| std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default().starts_with(b"/opt/llama/llama-server");
     let record = |pid: u32| std::fs::write(models.join("router.json"), serde_json::json!({"pid": pid, "port": 1}).to_string()).unwrap();
     // The owner's own llama-server with another presets file: left alone.
     let mut own = spawn(&r.lm.dirs.data.join("elsewhere/presets.ini"));
-    wait_cmdline(own.id());
+    wait_for("the stand-in renamed itself", || renamed(own.id())).await;
     record(own.id());
     r.lm.stop_leftover_router().await;
     assert!(kagent_core::tools::exec::group_alive(own.id()), "another presets file: not KAgent's router, not touched");
@@ -291,7 +283,7 @@ async fn a_router_the_last_daemon_left_is_stopped_and_another_program_is_not() {
     other.wait().unwrap();
     // KAgent's router (its presets file in this data folder): stopped.
     let mut ours = spawn(&r.lm.presets_file());
-    wait_cmdline(ours.id());
+    wait_for("the stand-in renamed itself", || renamed(ours.id())).await;
     record(ours.id());
     r.lm.stop_leftover_router().await;
     let status = tokio::task::spawn_blocking(move || ours.wait()).await.unwrap().unwrap();

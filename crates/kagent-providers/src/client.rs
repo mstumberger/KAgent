@@ -299,6 +299,10 @@ impl ProvidersClient {
                             _ = tokio::time::sleep(Duration::from_millis(500 * (attempt as u64 + 1))) => {}
                             _ = cancel.cancelled() => anyhow::bail!("cancelled"),
                         }
+                        // A router may answer elsewhere after the pause (a crash): never resent to an address nobody proved.
+                        if router {
+                            self.reach_again(&mut resolved, &mut turn).await?;
+                        }
                     } else {
                         anyhow::bail!("provider error {status}: {}", util::short(&detail));
                     }

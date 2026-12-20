@@ -71,11 +71,16 @@ fn an_option_the_binary_lacks_is_named_once_and_a_path_that_could_break_the_file
     assert_eq!(w.text, "version = 1\n", "nothing of either reached the file");
     assert!(w.skipped[0].ends_with("cannot be offered: its path has a line break") && w.skipped[1] == "/m/[x].gguf cannot be offered: its path has a bracket", "{:?}", w.skipped);
     // What an INI parser could read as a comment, a quote or trimmed space: refused with the character named.
-    for (path, what) in [("/m/a;b.gguf", "a semicolon"), ("/m/a#b.gguf", "a hash sign"), ("/m/a\"b.gguf", "a quote"), ("/m/a.gguf ", "a space at its start or end"), (" /m/a.gguf", "a space at its start or end")] {
+    for (path, what) in [("/m/a;b.gguf", "a semicolon"), ("/m/a#b.gguf", "a hash sign"), ("/m/a\"b.gguf", "a quote"), ("/m/it's.gguf", "a quote"), ("/m/a\\b.gguf", "a backslash"), ("/m/a.gguf\\", "a backslash"), ("/m/a.gguf ", "a space at its start or end"), (" /m/a.gguf", "a space at its start or end")] {
         let w = write(&[ModelPreset { model: path.into(), ..qwen4() }], &probe(RECORDED_HELP));
         assert_eq!(w.text, "version = 1\n", "{path}");
         assert_eq!(w.skipped, vec![format!("{} cannot be offered: its path has {what}", path.escape_debug())]);
     }
+    // A path that is not UTF-8 is refused, never written changed.
+    let raw = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"/m/caf\xe9.gguf");
+    let w = write(&[ModelPreset { model: raw.into(), ..qwen4() }], &probe(RECORDED_HELP));
+    assert_eq!(w.text, "version = 1\n");
+    assert!(w.skipped[0].ends_with("cannot be offered: its path has bytes that are not UTF-8"), "{:?}", w.skipped);
     let mut hashed = qwen4();
     hashed.defaults.override_tensor = Some("a=CPU # x".into());
     let w = write(&[hashed], &probe(RECORDED_HELP));

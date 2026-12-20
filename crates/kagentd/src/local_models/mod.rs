@@ -55,6 +55,8 @@ mod tests_router;
 #[cfg(test)]
 mod tests_router_review;
 #[cfg(test)]
+mod tests_router_flights;
+#[cfg(test)]
 mod tests_reach;
 #[cfg(test)]
 pub(crate) mod fake_router;

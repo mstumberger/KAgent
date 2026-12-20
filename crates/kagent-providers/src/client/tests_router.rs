@@ -279,6 +279,21 @@ async fn the_one_retry_goes_to_the_address_the_router_answers_at_after_a_crash()
 }
 
 #[tokio::test]
+async fn a_busy_router_is_reached_again_before_it_is_asked_again() {
+    // A general 503 (not one of the router's own answers) is asked again after a pause: by then the router may answer elsewhere.
+    let (old, f_old) = fake(vec![Answer { load: Duration::ZERO, raw: error("503 Service Unavailable", "busy") }]).await;
+    let (new, f_new) = fake(vec![Answer { load: Duration::ZERO, raw: sse_answer("") }]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, hook) = store_with_router(dir.path(), &old);
+    *hook.then.lock().unwrap() = Some(Access { base_url: format!("{new}/v1"), key: "the-new-key".into() });
+    let client = ProvidersClient::new(store);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    assert_eq!(client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap().text, "hello");
+    assert_eq!((f_old.chats.load(Ordering::SeqCst), f_new.chats.load(Ordering::SeqCst)), (1, 1), "the resend went to the address reached again");
+    assert_eq!((hook.begun.load(Ordering::SeqCst), hook.in_flight.load(Ordering::SeqCst)), (2, 0), "one flight at a time, both ended");
+}
+
+#[tokio::test]
 async fn a_404_from_the_address_is_not_called_a_missing_model() {
     let (root, _f) = fake(vec![Answer { load: Duration::ZERO, raw: error("404 Not Found", "model 'm' not found") }]).await;
     let dir = tempfile::tempdir().unwrap();

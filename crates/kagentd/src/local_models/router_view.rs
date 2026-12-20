@@ -88,9 +88,13 @@ impl LocalModels {
         let mut error = error;
         match self.llama_lookup() {
             Binary::Found(_) => {}
-            Binary::Missing => state = RState::NotInstalled,
+            // A router started before the binary was refused (or removed) still runs: its state stays, the reason is shown.
+            Binary::Missing if port.is_none() => state = RState::NotInstalled,
+            Binary::Missing => {}
             Binary::Refused { why, .. } => {
-                state = RState::Failed;
+                if port.is_none() {
+                    state = RState::Failed;
+                }
                 error = Some(why);
             }
         }
