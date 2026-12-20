@@ -91,6 +91,7 @@ Claude Code, Codex and others do the work in their own copies of the project, pl
 
 KAgent has its own window and a new look.
 
+- What's new in the app: A page in Settings lists what changed in each version, with steps to try every feature, and a short notice tells you when a new version is installed (not tried for real yet).
 - KAgent has its own window: no frame, with its own bar, one place for the widget and for the main window, a switch between them without a flash, and a tray icon (not tried for real yet).
 - The window is closed when it is hidden and opened again where it was, so it costs nothing while you do not use it.
 - The side menu lists conversations and projects, can select several at once, and the side menu and the right panes are resized by their edge.

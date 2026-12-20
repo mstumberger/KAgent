@@ -117,7 +117,12 @@ branch: merging and releasing stay yours.
 
 ## 9. What is new
 
-Ask "what is new in KAgent?" or "kaj je novega?" in a chat or by voice. KAgent answers from the list that ships with it
+Open Settings and pick **What's new** (it sits right after About, and About links to it). The newest version is at the top with the badge
+"Installed". Each feature is a card with a short text, the steps to try it and, where there is one, a picture you can click to enlarge.
+Under "Also in this version" stand the changes that have no card yet. The first time you start a newer version, a short notice says so and
+has a button that opens the page; a fresh profile shows no notice.
+
+You can also ask "what is new in KAgent?" or "kaj je novega?" in a chat or by voice. KAgent answers from the same list
 ([WHATS-NEW.md](WHATS-NEW.md)), names the version the list is for, and says "not in my list" for what it does not hold. A line that
 ends with "not tried for real yet" was built and tested against stand-ins only. Settings, About links to this guide.
 
