@@ -61,6 +61,20 @@ pub enum ForEach {
 #[serde(rename_all = "snake_case")]
 pub enum Do {
     Summary,
+    /// Push each done task's branch, on the owner's approval of each push (workflows.md section 30).
+    Push,
+    /// Open a pull request for each pushed branch, on the owner's approval (section 30.9).
+    PullRequest,
+}
+
+impl Do {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Summary => "summary",
+            Self::Push => "push",
+            Self::PullRequest => "pull_request",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +126,9 @@ pub struct Step {
     /// A task's `actions` may include `commit` (section 25.6). Implementer only; absent: no worker commits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<bool>,
+    /// The NAME of the remote a `do: push` step pushes to (workflows.md section 30.4); default `origin`. Never a URL or a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,10 +214,11 @@ impl Definition {
                 return Err(format!("{at}.id: `{}` is used by an earlier step", s.id));
             }
             seen.push(&s.id);
-            if self.steps[..i].iter().any(|o| o.role == s.role) {
+            // The orchestrator has one step per `do` (workflows.md section 30.4); every other role one step.
+            if self.steps[..i].iter().any(|o| o.role == s.role && (s.role != Role::Orchestrator || o.r#do == s.r#do)) {
                 return Err(format!("{at}.role: a second {} step; a workflow has one step per role", s.role.word()));
             }
-            if self.steps[..i].iter().any(|o| rank(o.role) > rank(s.role)) {
+            if self.steps[..i].iter().any(|o| rank(o.role) > rank(s.role) || (o.role == Role::Orchestrator && s.role == Role::Orchestrator && do_rank(o.r#do) > do_rank(s.r#do))) {
                 return Err(format!("{at}.role: {} comes after a later role; the order is planner, implementer, reviewer, orchestrator", s.role.word()));
             }
             self.check_step(s, &at, known_profile)?;
@@ -299,13 +317,12 @@ impl Definition {
                 None => return Err(format!("{at}.on_changes.back_to: no step '{}'", o.back_to)),
             }
         }
-        if let Some(d) = &s.r#do {
-            if s.role != Role::Orchestrator || *d != Do::Summary {
-                return Err(format!("{at}.do: only the orchestrator step has `do: summary`"));
-            }
-        } else if s.role == Role::Orchestrator {
-            return Err(format!("{at}.do: the orchestrator step needs `do: summary`"));
+        if s.r#do.is_some() && s.role != Role::Orchestrator {
+            return Err(format!("{at}.do: only the orchestrator step has `do`"));
+        } else if s.r#do.is_none() && s.role == Role::Orchestrator {
+            return Err(format!("{at}.do: the orchestrator step needs `do: summary` (or `push`, `pull_request`)"));
         }
+        super::push_def::check_step(self, s, at)?;
         if let Some(o) = &s.output {
             if o != "plan" || s.role != Role::Planner {
                 return Err(format!("{at}.output: only `plan` on the planner step"));
@@ -358,6 +375,11 @@ impl Definition {
         self.step(Role::Implementer).is_some_and(|s| s.commit == Some(true))
     }
 
+    /// The step with `do: <d>`, if any.
+    pub fn doing(&self, d: Do) -> Option<&Step> {
+        self.steps.iter().find(|s| s.r#do == Some(d))
+    }
+
     /// Does the owner approve the plan?
     pub fn gated(&self) -> bool {
         self.step(Role::Planner).is_some_and(|s| s.gate == Some(Gate::Owner))
@@ -374,6 +396,15 @@ pub(super) fn parse_budget(raw: Option<Value>) -> Result<super::budget::Budget, 
     match raw {
         None | Some(Value::Null) => Ok(Default::default()),
         Some(v) => serde_json::from_value(v).map_err(|e| format!("budget: {e}")),
+    }
+}
+
+/// The order of the orchestrator's steps: push, pull request, summary.
+fn do_rank(d: Option<Do>) -> u8 {
+    match d {
+        Some(Do::Push) => 0,
+        Some(Do::PullRequest) => 1,
+        _ => 2,
     }
 }
 

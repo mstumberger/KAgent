@@ -9,6 +9,7 @@ pub mod defs;
 pub mod http;
 pub mod key;
 pub mod pins;
+pub mod push;
 pub mod schedule;
 pub mod scorecard;
 pub mod settings;
@@ -16,6 +17,8 @@ pub mod tickets;
 
 #[cfg(test)]
 mod pins_tests;
+#[cfg(test)]
+mod push_tests;
 #[cfg(test)]
 mod budget_tests;
 #[cfg(test)]
@@ -170,9 +173,25 @@ impl Runs {
         self.engine.set_config(cfg);
     }
 
-    /// The definitions now, and the files that are not valid.
+    /// `workflows.push` (workflows.md section 30.3).
+    pub fn set_push(&self, push: kagent_core::workflow::push_names::PushPolicy) {
+        let mut cfg = self.engine.config();
+        cfg.push = push;
+        self.engine.set_config(cfg);
+    }
+
+    /// The definitions now, and the files that are not valid. A file with a push step while pushing is off is not valid (section 30.3).
     pub fn workflows(&self) -> (Vec<(Definition, bool)>, Vec<InvalidWorkflow>) {
         let (hub, coders) = (self.profiles.clone(), self.coders.clone());
-        catalog(&self.dir, &move |kind, p| known_profile(&hub, &coders, kind, p))
+        let (defs, mut invalid) = catalog(&self.dir, &move |kind, p| known_profile(&hub, &coders, kind, p));
+        let push = self.engine.config().push;
+        let mut ok = Vec::new();
+        for (d, shipped) in defs {
+            match kagent_core::workflow::push_def::setting_problem(&d, &push) {
+                Some(reason) => invalid.push(InvalidWorkflow { file: format!("{}.yaml", d.name), reason }),
+                None => ok.push((d, shipped)),
+            }
+        }
+        (ok, invalid)
     }
 }

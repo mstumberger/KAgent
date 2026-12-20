@@ -20,6 +20,8 @@ pub struct FakeDesk {
     /// The window under the pointer after a move.
     pub pointer: Option<String>,
     pub confirm: bool,
+    /// A standing confirmation (`own_window::standing`) this desk counts as open while it is there: the real desk counts every one.
+    pub standing: Option<String>,
     /// What `xdotool search` finds: the words after `search`, joined by a space, and the ids.
     pub found: HashMap<String, Vec<String>>,
     pub ran: Mutex<Vec<Vec<String>>>,
@@ -37,7 +39,7 @@ impl FakeDesk {
         let mut windows = HashMap::new();
         windows.insert(OWN.to_string(), Focused { class: "kagent-app".into(), title: "KAgent".into(), pid: 11 });
         windows.insert(OTHER.to_string(), Focused { class: "konsole".into(), title: "bash".into(), pid: 22 });
-        Self { session: Session::X11, windows, active: Some(OTHER.into()), active_known: true, pointer: Some(OTHER.into()), confirm: false, found: HashMap::new(), ran: Mutex::new(Vec::new()), key_switches_to: None, switched: Mutex::new(false) }
+        Self { session: Session::X11, windows, active: Some(OTHER.into()), active_known: true, pointer: Some(OTHER.into()), confirm: false, standing: None, found: HashMap::new(), ran: Mutex::new(Vec::new()), key_switches_to: None, switched: Mutex::new(false) }
     }
 
     pub fn find(mut self, by: &[&str], ids: &[&str]) -> Self {
@@ -65,6 +67,9 @@ impl Desk for FakeDesk {
     }
     fn confirm_open(&self) -> bool {
         self.confirm
+    }
+    fn standing_cards(&self) -> Vec<String> {
+        self.standing.iter().filter(|id| super::standing().contains(id)).cloned().collect()
     }
     async fn active(&self, _ctx: &ToolContext) -> Result<Option<Focused>, String> {
         if !self.active_known {

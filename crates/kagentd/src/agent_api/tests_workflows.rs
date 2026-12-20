@@ -165,3 +165,30 @@ async fn an_agent_token_cannot_start_stop_keep_or_read_a_comparison_by_any_surfa
     assert_eq!(res["isError"], true);
     assert_eq!(r.ran("write_file"), 0);
 }
+
+/// workflows.md section 30.8: nothing answers a push card but the owner's own route: no agent route, no tool (the names that could do it
+/// are not callable), nothing in MCP, and the owner's route does not take an agent token.
+#[tokio::test]
+async fn an_agent_token_cannot_approve_a_push_by_any_surface() {
+    let r = rig().await;
+    let t = r.token_with("w", json!({"read": ["files", "system"], "propose": ["files"]}));
+    for path in ["/api/agent/runs/run_x/pushes/T1", "/api/agent/runs/run_x/pulls/T1", "/api/agent/pushes"] {
+        for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
+            let res = r.req(method.clone(), path, &t).json(&json!({"fingerprint": "x", "approve": true})).send().await.unwrap();
+            assert_eq!(res.status(), 404, "{method} {path}");
+        }
+    }
+    for path in ["/api/runs/run_x/pushes/T1", "/api/runs/run_x/pulls/T1"] {
+        let res = r.req(reqwest::Method::POST, path, &t).json(&json!({"fingerprint": "x", "approve": true})).send().await.unwrap();
+        assert!(res.status() == 401 || res.status() == 403 || res.status() == 404, "{path}: {}", res.status());
+    }
+    for tool in ["workflow_push", "workflow_answer", "git_push", "settings"] {
+        let (s, b) = r.post(&t, "/api/agent/call", json!({"tool": tool, "input": {"run": "run_x", "task": "T1", "approve": true}})).await;
+        assert!(s == 403 || s == 404, "{tool}: {s} {b}");
+        assert!(b["ok"] != true, "{tool}: {b}");
+    }
+    let (d, (tx, _rx)) = (daemon(&r, &r.token("claude-code")), tokio::sync::mpsc::unbounded_channel());
+    let listed = crate::mcp::handle(&d, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &tx).await.unwrap();
+    let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+    assert!(names.iter().all(|n| !n.contains("push") && !n.contains("pull")), "{names:?}");
+}

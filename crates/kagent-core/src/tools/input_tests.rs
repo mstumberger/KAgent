@@ -155,3 +155,46 @@ async fn typed_text_is_held_to_the_shell_rules() {
     }
     assert!(d.ran().is_empty(), "nothing ran");
 }
+
+/// Security review of the push step, 3: while a run's push card waits for the owner's click, a click of a model that lands where nobody
+/// can say (Wayland's pointer) is refused, as with an open confirmation; once the card is answered, it is made.
+#[tokio::test]
+async fn on_wayland_a_click_is_refused_while_a_push_card_waits() {
+    let id = "push:run_inp00001:T1";
+    let card: Arc<crate::platform::own_window::Standing> = Arc::new(move || vec![id.to_string()]);
+    crate::platform::own_window::add_standing(&card);
+    let desk = || {
+        let mut d = FakeDesk::x11();
+        d.session = Session::Wayland;
+        d.active = Some(OTHER.into());
+        d.standing = Some(id.into());
+        Arc::new(d)
+    };
+    let d = desk();
+    let out = go(&d, json!({"action": "click"})).await;
+    assert!(out.is_error && out.content.contains("a push card of run run_inp00001 (task T1) waits"), "{}", out.content);
+    assert!(d.inputs().is_empty(), "nothing was clicked");
+    drop(card);
+    let d = desk();
+    let out = go(&d, json!({"action": "click"})).await;
+    assert!(!out.is_error, "the card was answered: {}", out.content);
+}
+
+/// Second security review 2: when only a waiting push card guards the window, the refusal names the run and the page, and does not tell
+/// the model to activate another window (that cannot help).
+#[tokio::test]
+async fn a_click_refused_for_a_waiting_card_names_the_run_and_does_not_send_the_model_elsewhere() {
+    let id = "push:run_inp00002:T4";
+    let card: Arc<crate::platform::own_window::Standing> = Arc::new(move || vec![id.to_string()]);
+    crate::platform::own_window::add_standing(&card);
+    let mut d = FakeDesk::x11();
+    d.session = Session::Wayland;
+    d.active = Some(OTHER.into());
+    d.standing = Some(id.into());
+    let d = Arc::new(d);
+    let out = go(&d, json!({"action": "click"})).await;
+    assert!(out.is_error, "{}", out.content);
+    assert!(out.content.contains("a push card of run run_inp00002 (task T4) waits for the owner") && out.content.contains("run's page"), "{}", out.content);
+    assert!(!out.content.contains("windows activate"), "{}", out.content);
+    assert!(d.inputs().is_empty());
+}

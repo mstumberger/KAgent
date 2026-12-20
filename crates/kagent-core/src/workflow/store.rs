@@ -10,6 +10,11 @@ pub struct RunStore {
 }
 
 impl RunStore {
+    /// The folder of the runs (`<data>/runs`).
+    pub fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self { dir: dir.into() }
     }
@@ -108,7 +113,7 @@ mod tests {
             over: Vec::new(),
             warned: Vec::new(),
             compare: None,
-            joined: None, self_branch: None, pins: None, worker_sandbox: None,
+            joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None,
             created_at: now,
             updated_at: now,
         }

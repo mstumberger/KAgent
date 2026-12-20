@@ -4458,6 +4458,55 @@ compile there: their types did not exist).
 - **Not verified**: a real Gemini Live session (when its audio, turn ends and transcripts arrive against each other), a real page's
   playback report, a real microphone in pipeline voice.
 
+### A-push: the push step and the pull request step (2026-12-18, `workflows.md` section 30, security work)
+
+- **Built**: `gitsafe/push.rs` (the one transport: the exact argv, the lease, https and ssh for that call only, the output cleaned and cut,
+  a `cfg(test)` seam for a test home and the file protocol that is an empty enum in the daemon's build); `gitsafe::argv` refuses every
+  transport; `workflow/push_names.rs` (the setting, reference-name rules, the destination from ids, protected patterns, remote names, URLs),
+  `push_config.rs` (the effective config with scopes from the worktree and the project), `push.rs` (the facts and the push bound to the
+  fingerprint), `push_step.rs` (cards, answers, audit lines), `push_run.rs`, `forge.rs`, `pull_run.rs`; the owner's routes
+  `POST /api/runs/:id/pushes/:task` and `/pulls/:task`; the run page's Push section and Settings -> Workflows -> Push.
+- **Decisions**: the approval is the owner's route only, never the permission engine (`full_asks` was the brief's idea): the engine's
+  answer could come from a remembered rule, Full mode or a voice yes, and a push must not; voice is not built for it. The push step runs
+  after the run ended `done`, so it holds no run slot and no worker of the run can change the config meanwhile. The first push carries a
+  lease too (`<branch>:` = must not exist), stricter than none. A new commit that is not a fast-forward of what KAgent pushed is refused
+  before git runs. The push runs in the project's root; the config is checked from the root and the worktree, and any transport key of
+  the `local` or `worktree` scope refuses (the owner's global and system config decide). The built-in protected list is fixed and the
+  owner's list adds to it. No forge is built: the engine's forge is `None`.
+- **Not verified**: a real remote over ssh or https, a real forge, a real credential helper or ssh agent.
+
+### A-push security review (2026-12-18, `workflows.md` sections 30.6 to 30.10)
+
+- **Fixed**: (1, 2) a worker could add a hidden second address through `remotes/<name>` or `branches/<name>`, or point the remote to a
+  lookalike host: the run records `pushAddress` when it starts, the push goes to that literal URL, and the config must hold exactly one
+  `remote.<name>.url` with no old remote file and no remote section named like an address; (3) a waiting card is a standing confirmation
+  of the own-window guard (`own_window::add_standing`, asked from the runs' state); (4) an approval waits while another run of the project is
+  active; (5) the audit has `code`, never the reason's words; (6) the pull request card shows the body; (7) the command is quoted, a base
+  or head that is not a plain branch name is `refused`. Nits: more transports refused, `GIT_TRACE*` and `GIT_CURL_VERBOSE` removed from the
+  push, an ssh login that is not a plain name refused, `host/path` cut at 120 on the card.
+- **Decisions**: a `failed` card counts as waiting for the guard too (it has the Push button). The other-run check uses `is_active` (a
+  paused or parked run has no worker running). The remaining window between the check and the push (a program that rewrites how git runs
+  in that moment) is stated in 30.6 as narrowed, not closed.
+- **Not verified**: the guard on a real Wayland session, a real remote over ssh or https.
+
+### A-push second security review (2026-12-19, `workflows.md` sections 30.6 and 30.8)
+
+- **Fixed**: (1) a run with a push or pull request step does not start while another run of the project is active (its worker could
+  have changed the remote just before the address is recorded), and every start holds the push lock from that check to the run's
+  insertion, so no run starts between an approval's check and its push; the card says "first push to this address" or "the address
+  differs from the last push of this project" (`<data>/push-addresses.json`, written after each push). (2) A refusal caused only by a
+  waiting card names the run and the page and sends the model nowhere else; a `failed` card guards for 24 hours after `failedAt`, then its
+  Push is refused and disabled until the owner reopens it (`POST /api/runs/:id/pushes/:task/reopen`). Nits: `waiting_cards` reads the runs
+  under their locks without cloning them, `urlHash` says it adds no integrity, 30.6 states the `includeIf` effect of a local remote URL.
+- **Window host tests**: two `appwin::host_switch` tests failed whenever the owner's KAgent window was open. `cargo test` runs without
+  KAGENT_HOME, so the test process had the owner's window class `kagent-app`, and `AppWindows::running()` found the owner's real window
+  in the X11 client list (the browser counted as running, no host started). A test process now always has a test class
+  (`instance::window_class`, `cfg!(test)`); the script tests compare against this process's class.
+- **Decisions**: an address changed before the run started stays recorded as it is (stated in 30.6 as left open; the card's host/path
+  and its note are the defence). A run without a push step may still start beside a push run: the push's approval waits for it.
+- **Not verified**: the guard on a real Wayland session, a real remote; the note across a real daemon restart (tested with a temp data
+  folder).
+
 ## F. Progress
 
 - [x] S0 compile drafts
