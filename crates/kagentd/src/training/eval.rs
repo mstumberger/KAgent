@@ -87,8 +87,9 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
     if let Some(p) = hub.gate(&config, &student, false).await {
         return StageEnd::Pause(p);
     }
-    let Some(base_ref) = hub.host.ref_of(&student.ollama) else {
-        return StageEnd::Fail(format!("the base model {} is not in the local runtime: install it (ollama pull {}), then Resume", student.ollama, student.ollama));
+    // A router model named as the student first, else its Ollama tag (local-models.md section 13C.5).
+    let Some(base_ref) = hub.host.ref_of(&student.id).or_else(|| hub.host.ref_of(&student.ollama)) else {
+        return StageEnd::Fail(format!("the base model {} is not in the local runtime: add its GGUF to the library as {}.gguf, or run ollama pull {}, then Resume", student.name, student.id, student.ollama));
     };
     let gguf = std::path::PathBuf::from(&model.gguf);
     let trained_ref = match model.ollama_name.as_deref().and_then(|n| hub.host.ref_of(n)) {

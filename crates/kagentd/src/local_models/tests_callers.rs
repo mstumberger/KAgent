@@ -98,6 +98,40 @@ async fn the_markets_reader_asks_the_smallest_router_chat_model_with_the_schema_
     r.lm.shutdown().await;
 }
 
+/// What the training's host (`RealHost`, training.md section 11) does with the router: serve a trained file under its preset id, find the
+/// base by the student's id, unserve it. Named here through `LocalModels`: no file outside the training module names it.
+#[tokio::test]
+async fn a_trained_model_is_served_by_the_router_under_its_preset_and_unserving_unloads_it_and_keeps_the_file() {
+    let (r, fake, _log, _bins) = router_rig(STAYS, &["other", "rust-coder-v1", "qwen2.5-coder-7b"], Duration::ZERO).await;
+    put_model(&r, "x/other.gguf");
+    r.providers.set_local_router(Arc::new(Hook(Arc::downgrade(&r.lm))));
+    r.lm.ensure_router().await.unwrap();
+    let before = super::tests_router::pid_of(&r);
+    // The router ran before the training placed its file: serving it restarts the router once, so its provider has the row.
+    let gguf = put_model(&r, "trained/rust-coder-v1/rust-coder-v1.gguf");
+    assert_eq!(r.lm.router_row_ref("rust-coder-v1"), None);
+    let (id, model_ref) = r.lm.router_serve(&gguf).await.unwrap();
+    assert_eq!((id.as_str(), model_ref.as_str()), ("rust-coder-v1", "local::rust-coder-v1"));
+    assert_ne!(super::tests_router::pid_of(&r), before, "restarted for the new preset");
+    assert_eq!(r.lm.router_row_ref("rust-coder-v1").as_deref(), Some("local::rust-coder-v1"), "the offer finds it by its name");
+    assert!(r.lm.router_serve(&r.lm.models_dir().join("nowhere.gguf")).await.unwrap_err().ends_with("is not in the library"));
+    assert_eq!(r.lm.router_row_ref("qwen2.5-coder-7b"), None, "no base in the library yet");
+    put_model(&r, "bases/qwen2.5-coder-7b.gguf");
+    r.lm.restart_router().await;
+    assert_eq!(r.lm.router_row_ref("qwen2.5-coder-7b").as_deref(), Some("local::qwen2.5-coder-7b"), "the base by the student's id");
+    // The evaluation's request goes to the router with the preset id.
+    let req = kagent_core::model::ModelRequest { model_ref: model_ref.clone(), system: String::new(), messages: vec![kagent_core::protocol::Message::user("fn add")], tools: Vec::new(), options: Default::default(), layout: Default::default() };
+    assert_eq!(super::ask::ask_router(&r.providers, req).await.unwrap(), "hello");
+    assert_eq!(fake.bodies().last().unwrap()["model"], "rust-coder-v1");
+    assert_eq!(fake.status("rust-coder-v1").as_deref(), Some("loaded"));
+    r.lm.router_unserve(&gguf).await.unwrap();
+    assert_eq!(fake.status("rust-coder-v1").as_deref(), Some("unloaded"));
+    assert!(fake.seen().iter().any(|(w, _)| w == "POST /models/unload wait=1"));
+    assert!(gguf.is_file(), "the file stays");
+    r.lm.router_unserve(&gguf).await.expect("not running is fine");
+    r.lm.shutdown().await;
+}
+
 #[test]
 fn the_schemas_name_the_fields_the_readers_read() {
     assert_eq!(vision::look_schema()["required"], json!(["met"]));

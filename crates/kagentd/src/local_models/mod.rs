@@ -34,6 +34,7 @@ pub mod preset_ids;
 pub mod router_binary;
 pub mod router_flight;
 pub mod router_proc;
+pub mod router_serve;
 pub mod router_trust;
 pub mod router_view;
 pub mod picks;

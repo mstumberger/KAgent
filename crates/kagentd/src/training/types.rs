@@ -229,6 +229,7 @@ pub struct TrainProgress {
 pub struct ModelResult {
     pub dir: String,
     pub gguf: String,
+    /// Its name in the local runtime: an Ollama name, or the preset id of KAgent's router (local-models.md section 13C.5).
     pub ollama_name: Option<String>,
     pub offered: bool,
     pub reasons: Vec<String>,
