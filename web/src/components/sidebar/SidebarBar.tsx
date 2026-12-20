@@ -13,13 +13,7 @@ import { toggleSidebar } from "./store";
 import { useNarrow } from "./useNarrow";
 import "../sidebar-bar.css";
 
-/** What the window buttons do: the app window only (a browser tab has none). */
-export interface WindowActions {
-  shrink: () => void;
-  hide: () => void;
-}
-
-export default function SidebarBar({ rail, win }: { rail: boolean; win?: WindowActions }) {
+export default function SidebarBar({ rail }: { rail: boolean }) {
   const s = useStore();
   const narrow = useNarrow();
   const running = (s.state?.running?.length ?? 0) > 0;
@@ -39,16 +33,6 @@ export default function SidebarBar({ rail, win }: { rail: boolean; win?: WindowA
           <Icon name="sidebar" size={15} />
         </button>
         <NavButtons />
-        {win && (
-          <div className="sb-win" role="group" aria-label="Window">
-            <button type="button" className="sb-icon-btn" title="Shrink to the small always-on-top widget" aria-label="Shrink to widget" onClick={win.shrink}>
-              <Icon name="shrink" size={15} />
-            </button>
-            <button type="button" className="sb-icon-btn" title="Hide to the tray (keeps listening)" aria-label="Hide to tray" onClick={win.hide}>
-              <Icon name="tray" size={15} />
-            </button>
-          </div>
-        )}
       </div>
       <div className={`sb-status${rail ? " rail" : ""}`} role="group" aria-label="Status">
         {running &&

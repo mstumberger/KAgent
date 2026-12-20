@@ -8,7 +8,8 @@ import { installDiagnostics } from "./diag";
 import ResizeEdges from "./components/ResizeEdges";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Toasts from "./components/Toasts";
-import WinBar from "./components/WinBar";
+import WinBar, { WindowControlsContext, type WindowControls } from "./components/WinBar";
+import { useNarrow } from "./components/sidebar/useNarrow";
 import SidePane from "./components/work/SidePane";
 import { usePane } from "./components/work/state";
 import { countRender } from "./perfCount";
@@ -51,6 +52,7 @@ export default function App() {
   const s = useStore();
   countRender("App");
   const pane = usePane();
+  const narrow = useNarrow();
   const [compact, setCompact] = useState(initialCompact);
   // The main window maximized by the window manager, as the daemon last answered (shell.md section 10.9).
   const [maximized, setMaximized] = useState(false);
@@ -189,17 +191,21 @@ export default function App() {
     );
   }
 
-  // The main window has no system frame (shell.md section 10.9): the page's bar (WinBar) moves, maximizes and closes it, and the
-  // resize edges resize it. Its other controls are at the top of the sidebar; the window buttons (Shrink to widget, Hide to tray) in KAgent's own window only.
-  const win = isApp ? { shrink: () => switchLayout("compact"), hide: () => void api.post("/api/ui/window", { mode: "hidden" }) } : undefined;
+  // The main window has no system frame (shell.md section 10.9): the page's window buttons (WinBar.tsx, one group at the
+  // top right: in the strip of the view, or in the side pane's header while the pane is open) shrink, minimize, maximize and close it, and the
+  // resize edges resize it. A tab and the widget have none.
+  const win: WindowControls | null = isApp
+    ? { shrink: () => switchLayout("compact"), close: () => void api.post("/api/ui/window", { mode: "hidden" }), maximized, toggleMax, minimize: tauri ? hostMinimize : undefined }
+    : null;
   return (
+    <WindowControlsContext.Provider value={win}>
     <div className="app">
       {isApp && !maximized && <ResizeEdges />}
       <div className="shell">
-      <Sidebar win={win} />
+      <Sidebar />
       <main className={pane ? "with-pane" : ""}>
         <div className="view">
-        {isApp && <WinBar close={win?.hide} maximized={maximized} toggleMax={toggleMax} minimize={tauri ? hostMinimize : undefined} />}
+        {isApp && !(pane && !narrow) && <WinBar />}
         <ErrorBoundary key={s.view} name={s.view} resetKey={s.view === "settings" ? s.settingsSection : s.placeId}>
         {s.view === "chat" && <Chat />}
         {s.view === "voice" && <Voice />}
@@ -220,5 +226,6 @@ export default function App() {
       </div>
       <Toasts />
     </div>
+    </WindowControlsContext.Provider>
   );
 }

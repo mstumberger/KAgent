@@ -3,6 +3,7 @@
 // Escape with the focus inside closes the active tab.
 import PaneHandle from "../panes/PaneHandle";
 import Icon from "../Icon";
+import { WindowButtons, useWindowDrag } from "../WinBar";
 import { useStore } from "../../store";
 import { useNarrow } from "../sidebar/useNarrow";
 import OutputPane from "./OutputPane";
@@ -16,6 +17,7 @@ export default function SidePane() {
   const s = useStore();
   const w = useWork();
   const overlay = useNarrow();
+  const drag = useWindowDrag();
   const { tabs, active } = tabsOf(w, s.activeSession);
   if (s.view !== "chat" || !active) return null;
   const body = active.kind === "subagent" ? <SubagentPane key={active.key} tab={active} /> : active.kind === "plan" ? <PlanPane key={active.key} tab={active} /> : <OutputPane key={active.key} tab={active} />;
@@ -34,7 +36,7 @@ export default function SidePane() {
         }}
       >
         {tabs.length === 1 ? (
-          <div className="side-head">
+          <div className="side-head" {...drag}>
             <span className="side-icon" aria-hidden="true">
               <Icon name={ICON[active.kind]} size={14} />
             </span>
@@ -44,9 +46,10 @@ export default function SidePane() {
             <button type="button" className="side-close" aria-label="Close" onClick={() => closeTab(active.key)}>
               <Icon name="close" size={13} />
             </button>
+            {!overlay && <WindowButtons />}
           </div>
         ) : (
-          <div className="side-head side-tabs" role="tablist">
+          <div className="side-head side-tabs" role="tablist" {...drag}>
             {tabs.map((t) => (
               <div key={t.key} className={`side-tab${t.key === active.key ? " active" : ""}`} data-key={t.key}>
                 <button type="button" role="tab" aria-selected={t.key === active.key} className="side-tab-main" title={t.title} onClick={() => activate(owner, t.key)}>
@@ -58,6 +61,7 @@ export default function SidePane() {
                 </button>
               </div>
             ))}
+            {!overlay && <WindowButtons />}
           </div>
         )}
         <div className="side-body">{body}</div>

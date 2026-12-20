@@ -13,7 +13,7 @@ import SessionList from "./sidebar/SessionList";
 import Icon from "./Icon";
 import { PermissionRow } from "./PermissionPicker";
 import ThemeSwitch from "./ThemeSwitch";
-import SidebarBar, { type WindowActions } from "./sidebar/SidebarBar";
+import SidebarBar from "./sidebar/SidebarBar";
 import SettingsMenu from "../settings/SettingsMenu";
 import SiMark from "../brand/SiMark";
 import { readAppliedSkin, subscribeAppliedSkin } from "../skin";
@@ -34,7 +34,6 @@ interface BodyProps {
   foot?: boolean;
   /** The top bar and the status row (the sidebar of the full layout, not the drawer or the widget's sheet). */
   bar?: boolean;
-  win?: WindowActions;
   /** The sidebar of the window (inline or drawer): while Settings is open it shows the settings menu with Back (ui-settings.md section 22). */
   takeOver?: boolean;
   /** The head of the side menu in the si skin (the mark and the wordmark); not in the widget's sheet. */
@@ -56,7 +55,7 @@ function SidebarBrand({ rail }: { rail: boolean }) {
 }
 
 /** The content of the sidebar: the frame below and the widget's sheet both draw it. */
-export function SidebarBody({ rail = false, onView = showFromSidebar, foot = false, bar = false, win, takeOver = false, brand = false }: BodyProps) {
+export function SidebarBody({ rail = false, onView = showFromSidebar, foot = false, bar = false, takeOver = false, brand = false }: BodyProps) {
   const s = useStore();
   const skin = useSyncExternalStore(subscribeAppliedSkin, readAppliedSkin, readAppliedSkin);
   const [query, setQuery] = useState("");
@@ -75,7 +74,7 @@ export function SidebarBody({ rail = false, onView = showFromSidebar, foot = fal
   if (takeOver && !rail && s.view === "settings") {
     return (
       <>
-        {bar && <SidebarBar rail={rail} win={win} />}
+        {bar && <SidebarBar rail={rail} />}
         <div className="sb-top">
           <button type="button" className="sb-back" aria-label="Back from settings" title="Back (Escape)" onClick={leaveSettings}>
             <Icon name="back" size={14} />
@@ -89,7 +88,7 @@ export function SidebarBody({ rail = false, onView = showFromSidebar, foot = fal
 
   return (
     <>
-      {bar && <SidebarBar rail={rail} win={win} />}
+      {bar && <SidebarBar rail={rail} />}
       {brand && skin === "si" && <SidebarBrand rail={rail} />}
       <div className="sb-top">
         {rail ? (
@@ -177,7 +176,7 @@ function Drawer() {
   );
 }
 
-export default function Sidebar({ win }: { win?: WindowActions }) {
+export default function Sidebar() {
   const s = useStore();
   countRender("Sidebar");
   const narrow = useNarrow();
@@ -191,7 +190,7 @@ export default function Sidebar({ win }: { win?: WindowActions }) {
   return (
     <>
       <aside id="sidebar" className={`sidebar inline${rail ? " rail" : ""}${narrow ? " narrow" : ""}`} aria-label="Sidebar">
-        <SidebarBody rail={rail} foot bar brand win={win} takeOver />
+        <SidebarBody rail={rail} foot bar brand takeOver />
       </aside>
       <PaneHandle name="sidebar" cssVar="--sb-w" def={240} min={240} edge="right" label="Width of the side menu" />
       {narrow && s.sidebarDrawer && <Drawer />}

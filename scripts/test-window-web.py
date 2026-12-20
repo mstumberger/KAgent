@@ -71,7 +71,7 @@ async def frame(env, results, theme):
     await page.until("!!document.querySelector('.winbar')", "the bar")
     await asyncio.sleep(0.4)
     results[f"{t}: the page knows the host before its first paint (html data-host)"] = await page.js("document.documentElement.dataset.host") == "tauri"
-    results[f"{t}: the bar holds Minimize, Maximize and Close window, in that order"] = await page.js("[...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join()") == "Minimize,Maximize,Close window"
+    results[f"{t}: the bar holds Shrink to widget, Minimize, Maximize and Close window, in that order"] = await page.js("[...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join()") == "Shrink to widget,Minimize,Maximize,Close window"
     results[f"{t}: the bar runs across the top of the view"] = await page.js("(() => { const b = document.querySelector('.winbar').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect(); return b.top < 8 && b.width >= v.width - 2 && b.height >= 24; })()")
     results[f"{t}: the eight edges are 6 px wide and the corners 12 px"] = await page.js("""(() => { const r = (c) => document.querySelector('.rz-' + c).getBoundingClientRect(); const e = ['n','s'].every(c => Math.round(r(c).height) === 6) && ['e','w'].every(c => Math.round(r(c).width) === 6);
         const k = ['ne','nw','se','sw'].every(c => Math.round(r(c).width) === 12 && Math.round(r(c).height) === 12); return document.querySelectorAll('.rz').length === 8 && e && k; })()""")
@@ -167,7 +167,7 @@ async def commands(env, results, theme):
     await env.size(1200, 820)
     await env.open(theme, query="?app", init=HOST + " (() => { const real = window.__TAURI_INTERNALS__.invoke; window.__all = new Set(); window.__TAURI_INTERNALS__.invoke = (c, a) => { window.__all.add(c); return real(c, a); }; })();", **DATA)
     await page.until("!!document.querySelector('.winbar')", "the bar")
-    for sel in (".winbar-min", ".winbar-max", ".winbar-max", ".rz-se", ".winbar", ".sb-win [aria-label='Shrink to widget']"):
+    for sel in (".winbar-min", ".winbar-max", ".winbar-max", ".rz-se", ".winbar", "[aria-label='Shrink to widget']"):
         if await page.js(f"!!document.querySelector({json.dumps(sel)})"):
             cx, cy = await page.center(sel)
             await press(page, cx, cy)
@@ -184,7 +184,7 @@ async def without_host(env, results, theme):
     await env.size(1200, 820)
     await env.open(theme, query="?app", **DATA)
     await page.until("!!document.querySelector('.winbar')", "the browser window's bar")
-    results[f"{t}: the browser's app window has Maximize and Close, no Minimize, no host mark, and the daemon's own edges"] = await page.js("""(() => [...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join() === 'Maximize,Close window'
+    results[f"{t}: the browser's app window has Shrink, Maximize and Close, no Minimize, no host mark, and the daemon's own edges"] = await page.js("""(() => [...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join() === 'Shrink to widget,Maximize,Close window'
         && !document.documentElement.dataset.host && document.querySelectorAll('.rz').length === 8 && getComputedStyle(document.querySelector('.rz-n')).height === '5px'
         && getComputedStyle(document.querySelector('.app')).borderTopLeftRadius === '0px')()""")
     await clear(page)
@@ -200,6 +200,76 @@ async def without_host(env, results, theme):
     results[f"{t}: an object with no invoke is no host"] = await page.js("!document.documentElement.dataset.host && !document.querySelector('.winbar-min')")
 
 
+PANE = dict(sessions={"s1": {"title": "Free the disk", "updatedAt": "2026-11-27T09:00:00Z"}, "c1": {"title": "Disk usage", "updatedAt": "2026-11-27T07:00:00Z", "origin": "subagent", "parent": "s1"}},
+            messages={"c1": [{"role": "user", "content": "Find what uses the disk"}, {"role": "assistant", "content": "du says /var holds 12 GB"}]})
+LABELS = "[...document.querySelectorAll('.winbtns button')].map(b => b.getAttribute('aria-label')).join()"
+# The group's place: where its right edge and top are, and what holds it.
+PLACE = "(() => { const g = document.querySelectorAll('.winbtns'); const r = g[0].getBoundingClientRect(); return {n: g.length, right: Math.round(innerWidth - r.right), top: Math.round(r.top), parent: g[0].parentElement.className.split(' ')[0]}; })()"
+
+
+async def open_pane(env, page):
+    await page.js("window.__emit({type:'subagentUpdated', sessionId:'s1', child:{id:'c1', title:'Disk usage', profile:'explore', startedAt:'2026-11-27T10:00:00Z'}, status:'running'})")
+    await page.until("!!document.querySelector('.agent-card')", "the subagent card")
+    await page.js("document.querySelector('.agent-card[data-child=c1] .agent-open').click()")
+    await page.until("!!document.querySelector('aside.side-pane')", "the pane")
+    await asyncio.sleep(0.3)
+
+
+async def buttons(env, results, theme):
+    """shell.md section 10.13: ONE group of window buttons at the window's top right, in the strip or in the side pane's header."""
+    t, page = theme, env.page
+    await env.size(1200, 820)
+    await env.open(theme, query="?app", **PANE)
+    p = await page.js(PLACE)
+    results[f"{t}: pane closed: one group in the strip, at the window's top right corner (right edge within 12 px)"] = p["n"] == 1 and p["parent"] == "winbar" and p["right"] <= 12 and p["top"] < 12
+    results[f"{t}: the order is Shrink to widget, Maximize, Close window (no Minimize without the host)"] = await page.js(LABELS) == "Shrink to widget,Maximize,Close window"
+    results[f"{t}: the buttons are 16 px icons, 28 px wide, 2 px apart (Shrink has a wider gap to the rest)"] = await page.js("""(() => { const b = [...document.querySelectorAll('.winbtns button')]; const r = b.map(x => x.getBoundingClientRect());
+        return b.every(x => Math.round(x.getBoundingClientRect().width) === 28 && x.querySelector('svg').getAttribute('width') === '16') && Math.round(r[2].left - r[1].right) === 2 && r[1].left - r[0].right > 2; })()""")
+    results[f"{t}: no window button in the sidebar, expanded"] = await page.js("!document.querySelector('aside#sidebar .winbtns, aside#sidebar .sb-win')")
+    await open_pane(env, page)
+    p = await page.js(PLACE)
+    results[f"{t}: pane open: one group, the last item of the pane's header, right edge within 12 px of the window's"] = p["n"] == 1 and p["parent"] == "side-head" and p["right"] <= 12 and p["top"] < 40 and await page.js("!!document.querySelector('aside.side-pane .side-head > .winbtns:last-child') && !document.querySelector('.winbar')")
+    results[f"{t}: pane open: the order is unchanged"] = await page.js(LABELS) == "Shrink to widget,Maximize,Close window"
+    lib.CALLS.clear()
+    x, y = await page.js("(() => { const r = document.querySelector('.side-title').getBoundingClientRect(); return [r.right - 6, r.y + r.height / 2]; })()")
+    await press(page, x, y)
+    await asyncio.sleep(0.3)
+    results[f"{t}: pane open: the empty part of the pane's header drags the window"] = 'POST /api/ui/frame {"drag": "move"}' in calls()
+    await asyncio.sleep(0.5)
+    lib.CALLS.clear()
+    cx, cy = await page.center(".winbtns .winbar-close")
+    await press(page, cx, cy)
+    await asyncio.sleep(0.3)
+    results[f"{t}: pane open: Close window starts no drag and asks the daemon to hide the window"] = calls() == ['POST /api/ui/window {"mode": "hidden"}']
+    await page.click(".side-close")
+    await asyncio.sleep(0.3)
+    p = await page.js(PLACE)
+    results[f"{t}: pane closed again: the one group is back in the strip"] = p["n"] == 1 and p["parent"] == "winbar"
+    await open_pane(env, page)
+    await env.size(700, 600)
+    await asyncio.sleep(0.4)
+    p = await page.js(PLACE)
+    results[f"{t}: the pane as an overlay (700 px): one group, in the strip, not in the pane"] = p["n"] == 1 and p["parent"] == "winbar" and await page.js("!document.querySelector('aside.side-pane .winbtns')")
+    await env.size(1200, 820)
+    await env.open(theme, query="?app", **PANE)
+    await page.js("[...document.querySelectorAll('aside#sidebar button, aside#sidebar a')].find(b => b.textContent.trim() === 'Settings').click()")
+    await page.until("!!document.querySelector('.settings-page, .settings')", "Settings")
+    p = await page.js(PLACE)
+    results[f"{t}: Settings (it takes over the sidebar): the group is still at the top right"] = p["n"] == 1 and p["right"] <= 12 and p["top"] < 12 and await page.js("!document.querySelector('aside#sidebar .winbtns')")
+    # the host: Minimize joins, between Shrink and Maximize
+    await env.open(theme, query="?app", init=HOST, **PANE)
+    await page.until("!!document.querySelector('.winbtns')", "the group")
+    results[f"{t}: the fake Tauri host adds Minimize: Shrink to widget, Minimize, Maximize, Close window"] = await page.js(LABELS) == "Shrink to widget,Minimize,Maximize,Close window"
+    await open_pane(env, page)
+    p = await page.js(PLACE)
+    results[f"{t}: the host, pane open: Minimize is in the pane's header too, still one group"] = p["n"] == 1 and p["parent"] == "side-head" and await page.js(LABELS) == "Shrink to widget,Minimize,Maximize,Close window"
+    # a browser tab: none
+    await env.open(theme, query="", **PANE)
+    results[f"{t}: a browser tab has no window buttons"] = await page.js("!document.querySelector('.winbtns, .winbar')")
+    await open_pane(env, page)
+    results[f"{t}: a browser tab with the pane open has none either"] = await page.js("!document.querySelector('.winbtns, .winbar')")
+
+
 async def main():
     results = {}
     async with Env("kagent-window-test", SHOTS) as env:
@@ -208,6 +278,7 @@ async def main():
             await widget(env, results, theme)
             await commands(env, results, theme)
             await without_host(env, results, theme)
+            await buttons(env, results, theme)
         errors = [e for e in env.page.errors if "404" not in e and "409" not in e and "401" not in e]
         results["no console errors"] = not errors
         if errors:

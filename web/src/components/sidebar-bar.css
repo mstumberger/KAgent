@@ -21,11 +21,6 @@
 .sb-bar .nav-buttons .icon-tab:disabled {
   opacity: 0.4;
 }
-.sb-win {
-  display: inline-flex;
-  gap: 2px;
-  margin-left: auto;
-}
 .sb-status {
   display: flex;
   flex-wrap: wrap;
@@ -43,7 +38,6 @@
 /* the rail: one column of icon buttons */
 .sb-bar.rail,
 .sb-bar.rail .nav-buttons,
-.sb-bar.rail .sb-win,
 .sb-status.rail,
 .sb-status.rail .voice-chip {
   flex-direction: column;
@@ -51,10 +45,6 @@
 }
 .sb-bar.rail {
   padding: 8px 6px 0;
-}
-.sb-bar.rail .sb-win {
-  margin-left: 0;
-  margin-top: 4px;
 }
 .sb-status.rail {
   padding: 4px 6px 0;
