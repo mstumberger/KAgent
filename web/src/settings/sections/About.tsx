@@ -5,12 +5,14 @@ import type { SectionProps } from "../registry";
 import { GroupCard, SectionPage } from "../ui";
 import SiMark from "../../brand/SiMark";
 import { readAppliedSkin, subscribeAppliedSkin } from "../../skin";
+import { showView, useStore } from "../../store";
 
 /** The guide lives in the repository (docs/GUIDE.md); the page is the one on the main line. */
 const GUIDE_URL = "https://github.com/mstumberger/KAgent/blob/master/docs/GUIDE.md";
 
 export default function About({ title, description }: SectionProps) {
   const skin = useSyncExternalStore(subscribeAppliedSkin, readAppliedSkin, readAppliedSkin);
+  const installed = useStore().state?.whatsNew;
   return (
     <SectionPage title={title} description={description}>
       <GroupCard>
@@ -33,6 +35,20 @@ export default function About({ title, description }: SectionProps) {
             Open the user guide
           </a>
           . To hear what changed in this version, ask KAgent "what is new".
+        </p>
+      </GroupCard>
+      <GroupCard title="What's new" description="The features of this version, with the steps to try each one.">
+        <p className="hint">
+          <a
+            href="/settings/whats-new"
+            data-whats-new-link
+            onClick={(e) => {
+              e.preventDefault();
+              showView("settings", "whats-new");
+            }}
+          >
+            {installed ? `What's new in ${installed}` : "What's new"}
+          </a>
         </p>
       </GroupCard>
     </SectionPage>

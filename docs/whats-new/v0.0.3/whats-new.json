@@ -1,0 +1,12 @@
+{
+ "area": "Window and look",
+ "title": "What's new in the app",
+ "text": "A page in Settings lists what changed in each version, with steps to try every feature, and a short notice tells you when a new version is installed.",
+ "steps": [
+  "Open Settings and pick What's new.",
+  "Read the newest version at the top: it carries the badge Installed.",
+  "Follow the steps of a feature to try it."
+ ],
+ "pictures": [],
+ "notTried": true
+}

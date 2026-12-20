@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of scripts/whats-new.py and of the files it makes (docs/specs/whats-new.md section 5).
+"""Tests of scripts/whats-new.py, scripts/whats_new_entries.py and of the files they make (docs/specs/whats-new.md section 5).
 
 No network, no model, no root. A throwaway git repository is made under a folder of its own; nothing of the real
 checkout is changed. Run from anywhere:
@@ -32,6 +32,7 @@ def run(*cmd, cwd):
     return done.stdout
 
 
+
 class Repo:
     """A repository with a base commit and a branch of commits on top of it."""
 
@@ -52,8 +53,11 @@ class Repo:
         pathlib.Path(self.corr).write_text(json.dumps({"version": "v9.9.9", **(corrections or {})}))
 
     def make(self, *extra):
-        argv = ["--repo", self.dir, "--base", "base", "--head", "HEAD", "--corrections", self.corr, "--out", "WN.md", "--skill", "SKILL.md", *extra]
+        """The draft from the history (--draft prints it and writes nothing); its output is kept in WN.md for the tests to read."""
+        argv = ["--draft", "--repo", self.dir, "--base", "base", "--head", "HEAD", "--corrections", self.corr, *extra]
         done = subprocess.run([sys.executable, SCRIPT, *argv], capture_output=True, text=True)
+        if done.returncode == 0:
+            pathlib.Path(self.dir, "WN.md").write_text(done.stdout, encoding="utf-8")
         return done
 
     def read(self, name="WN.md"):
@@ -94,12 +98,18 @@ class Generator(unittest.TestCase):
         for gone in ("a page", "a spec", "a test", "the mic"):
             self.assertNotIn(gone, text)
 
-    def test_two_runs_give_the_same_files(self):
+    def test_two_drafts_give_the_same_text(self):
         r = self.repo(["Voice: a", "Tickets: b", "Window: c"])
         r.make()
-        first = (r.read(), r.read("SKILL.md"))
+        first = r.read()
         r.make()
-        self.assertEqual(first, (r.read(), r.read("SKILL.md")))
+        self.assertEqual(first, r.read())
+
+    def test_a_draft_writes_nothing_into_the_repository(self):
+        r = self.repo(["Voice: a"])
+        self.assertEqual(r.make().returncode, 0)
+        self.assertEqual(run("git", "status", "--porcelain", cwd=r.dir).strip().replace("?? corr.json", "").replace("?? WN.md", "").strip(), "")
+        self.assertFalse(os.path.exists(os.path.join(r.dir, "docs")))
 
     def test_a_sentence_with_a_file_a_path_a_hash_or_a_code_is_not_written(self):
         r = self.repo(["Voice: edits docs/TODO.md", "Voice: see main.rs", "Voice: commit abcdef1234 fixed it", "Voice: stage S40 done", "Voice: call hand_off", "Voice: a plain one"])
@@ -159,7 +169,7 @@ class Generator(unittest.TestCase):
         r = self.repo(["Voice: a"], corrections={"skip": ["Voice: a"]})
         self.assertEqual(r.make().returncode, 0)
         pathlib.Path(r.corr).write_text(json.dumps({"version": "v9.9.9", "skip": ["Voice: a"]}))
-        done = subprocess.run([sys.executable, SCRIPT, "--repo", r.dir, "--base", "HEAD", "--head", "HEAD", "--corrections", r.corr, "--out", "WN.md", "--skill", ""], capture_output=True, text=True)
+        done = subprocess.run([sys.executable, SCRIPT, "--draft", "--repo", r.dir, "--base", "HEAD", "--head", "HEAD", "--corrections", r.corr], capture_output=True, text=True)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("Voice: a", done.stderr)
 
@@ -190,59 +200,6 @@ class Generator(unittest.TestCase):
         self.assertNotIn("A new item on disk", r.read(), "the head commit does not hold it yet")
         self.assertEqual(r.make("--todo-worktree").returncode, 0)
         self.assertIn("A new item on disk (not tried for real yet).", r.read())
-
-    def test_the_skill_holds_the_text_of_the_file_and_names_its_triggers(self):
-        r = self.repo(["Voice: a", "Window: b"], corrections={"summary": {"Voice": "S."}})
-        r.make()
-        skill = r.read("SKILL.md")
-        self.assertTrue(skill.startswith("---\nname: whats-new\ndescription: "))
-        self.assertTrue(skill.endswith(r.read()))
-        head = skill.split("---\n")[1]
-        self.assertIn("kaj je novega", head)
-        self.assertIn("v9.9.9", head)
-        self.assertLess(len(head), 600, "the short index stays short")
-
-
-class Shipped(unittest.TestCase):
-    """The files of this checkout."""
-
-    def read(self, path):
-        return pathlib.Path(ROOT, path).read_text(encoding="utf-8")
-
-    def test_the_shipped_skill_holds_the_text_of_the_list(self):
-        skill = self.read("skills/whats-new/SKILL.md")
-        self.assertTrue(skill.endswith(self.read("docs/WHATS-NEW.md")))
-        self.assertTrue(skill.startswith("---\nname: whats-new\n"))
-        description = skill.split("\n")[2]
-        self.assertLess(len(description), 700, "its line in the skills index")
-        version = json.loads(self.read("docs/whats-new-corrections.json"))["version"]
-        self.assertIn(version, description)
-
-    def test_no_sentence_of_the_list_holds_a_file_a_hash_or_a_code(self):
-        for line in self.read("docs/WHATS-NEW.md").splitlines():
-            if line.startswith("- "):
-                self.assertEqual(wn.offenders(line), [], line)
-                self.assertNotIn("`", line)
-                self.assertNotIn("\u2014", line)
-
-    def test_every_area_has_a_summary_and_lines(self):
-        text = self.read("docs/WHATS-NEW.md")
-        for area in wn.ORDER:
-            if f"## {area}\n" in text:
-                section = text.split(f"## {area}\n")[1].split("\n## ")[0].strip("\n").split("\n")
-                self.assertFalse(section[0].startswith("- "), f"{area} starts with its summary")
-                self.assertTrue(any(l.startswith("- ") for l in section), area)
-
-    def test_every_link_and_image_of_the_pages_exists(self):
-        for page in ("docs/GUIDE.md", "docs/WHATS-NEW.md", "README.md"):
-            path = os.path.join(ROOT, page)
-            self.assertTrue(os.path.exists(path), f"{page} is missing")
-            text = self.read(page)
-            for target in re.findall(r"!?\[[^\]]*\]\(([^)\s]+)\)", text):
-                if re.match(r"[a-z]+:", target) or target.startswith("#"):
-                    continue
-                file = os.path.normpath(os.path.join(os.path.dirname(path), target.split("#")[0]))
-                self.assertTrue(os.path.exists(file), f"{page}: {target}")
 
 
 class Guide(unittest.TestCase):

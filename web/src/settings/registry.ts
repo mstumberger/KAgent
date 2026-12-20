@@ -33,6 +33,7 @@ import UsageSection from "./sections/Usage";
 import OutsideAgents from "./sections/OutsideAgents";
 import Training from "./sections/Training";
 import About from "./sections/About";
+import WhatsNew from "./sections/WhatsNew";
 
 export type SectionGroup = "Basics" | "Agent capabilities" | "Channels";
 
@@ -208,6 +209,15 @@ export const SECTIONS: Section[] = [
     keywords: ["about", "brand", "mark", "logo", "System Interface", "KAgent", "version"],
     icon: "box",
     component: About,
+  },
+  {
+    id: "whats-new",
+    title: "What's new",
+    group: "Basics",
+    description: "What changed in this version of KAgent, with the steps to try it.",
+    keywords: ["what is new", "what's new", "release", "version", "changes", "new features", "kaj je novega"],
+    icon: "list",
+    component: WhatsNew,
   },
   {
     id: "skills",

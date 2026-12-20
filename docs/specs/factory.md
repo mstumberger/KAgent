@@ -1210,6 +1210,7 @@ last, and its own report is printed when it fails even after another failure (it
 |---|---|---|
 | `hygiene` | `git diff --check` against the base; no em dash in an added line (any file) | files looked at |
 | `silenced` | no silenced check in an added line of code (11.3) | files looked at |
+| `whats-new` | `python3 scripts/whats-new.py --check --base BASE` and `python3 scripts/test-whats-new.py` (`whats-new.md` section 8): the list is current, every entry is valid, a feature branch carries its entry. Passes with its own line ("no docs/whats-new in this tree") on a tree without the folder | entries, pictures |
 | `format` | **left out**: the repository's style is long lines that `rustfmt` cannot keep (every configuration tried, `max_width` up to 1000 and `use_small_heuristics = "Max"`, still rewrites more than a thousand places); the line says so | |
 | `clippy` | `cargo clippy --workspace --all-targets` with every finding an error: the findings of all crates are listed once (`--cap-lints warn`, because a crate that fails to lint hides the ones behind it) and compared with `scripts/gate-known.txt` (11.4) | findings, known |
 | `tests` | `cargo test --workspace --no-fail-fast` | tests passed |

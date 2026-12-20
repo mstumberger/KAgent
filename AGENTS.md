@@ -71,7 +71,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/install.md` | the install script without root: what it puts where, the checks, the old binary kept and put back, the uninstall, the tests (A-a4) |
 | `docs/specs/tickets.md` | tickets per project: store, API, the `tickets` tool, list, board, detail pane (I1); the Jira mirror of one ticket by the owner's click, its protected setting `tickets.jiraMirror` (I7, section 16) |
 | `docs/specs/factory.md` | the factory flow: a wish to finished work, intake (a ticket that is ready, checked by code), desk, build, return, learn; built in parts (part 1: tickets with `kind`, `ready`, context and the owner's answers) |
-| `docs/specs/whats-new.md` | what is new: `docs/WHATS-NEW.md` made from the history by `scripts/whats-new.py`, the corrections file, the skill `whats-new` that answers from it, the user guide `docs/GUIDE.md` (part 9) |
+| `docs/specs/whats-new.md` | what is new: the entry files in `docs/whats-new/`, the list, `docs/WHATS-NEW.md` and the skill `whats-new` made from them by `scripts/whats-new.py`, the page Settings -> What's new, the gate step and its branch rule (`--draft` and the corrections file only propose lines), the user guide `docs/GUIDE.md` (part 9) |
 | `docs/specs/diff.md` | the diff view: the daemon's diff (journal changes, git ranges), `DiffView` (I2) |
 | `docs/specs/fork.md` | fork a conversation at a message, edit a sent message, the name dialog, forks under the original (v0.0.3) |
 | `docs/specs/steering.md` | see, correct and interrupt a running subagent; `agent_tell` (I3) |
@@ -126,15 +126,23 @@ Passing the stage's scenarios is necessary, not sufficient. Before ticking a sta
   ~50-tool prompt once overflowed Ollama's silent 4k window and the model looped. Unit
   tests did not catch it.
 
-## After a merge (the owner's one command)
+## Every feature carries its entry (what is new)
 
-KAgent answers "what is new" from `docs/WHATS-NEW.md` (docs/specs/whats-new.md). Nothing runs at a merge by itself; after one, the owner
-runs, on the new head, with the ref of the last released version as `--base`:
+KAgent answers "what is new" from `docs/WHATS-NEW.md` and shows it in Settings -> What's new (docs/specs/whats-new.md). The source is the entry
+files in `docs/whats-new/<version>/`: a branch that adds a feature adds one `<id>.json` there (and its pictures under
+`web/public/whats-new/`), then runs
 
-    python3 scripts/whats-new.py --base <last released ref> --strict && python3 scripts/test-whats-new.py
+    python3 scripts/whats-new.py
 
-It rewrites `docs/WHATS-NEW.md` and `skills/whats-new/SKILL.md`. It fails and names the entry when `docs/whats-new-corrections.json` names a
-subject that is gone; fix or remove that line and run it again.
+which rewrites `docs/whats-new/list.json`, `docs/WHATS-NEW.md` and `skills/whats-new/SKILL.md`. Never edit those three by hand. A branch with a
+feature subject (anything but spec, docs, tests, TODO, milestone, Gate, Review, Hygiene) must add or change an entry file of its own; the
+generated files and `version.json` do not count. A branch that adds nothing a user sees (a fix, a refactor) says so with ONE file
+`docs/whats-new/<version>/no-entry/<name>.txt` holding one plain sentence (at most 200 characters) saying why; the gate prints it.
+
+Run it with the gate, `scripts/gate.sh --only whats-new` (the same check, with the fork point found by `git merge-base`). On a stacked branch
+pass the tip of the branch below, `scripts/gate.sh --only whats-new --base <tip of the lower branch>`, so the lower branch's entry does not count
+for the upper one. A base that cannot be found fails; it never passes. A conflict in a generated file is fixed by running the generator again.
+`--draft --base <ref>` prints proposed lines from the history and writes nothing.
 
 ## Hard rules
 

@@ -56,6 +56,8 @@ pub async fn get_state(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
         "daemonPath": kagent_core::tools::privop::kagentd_path(),
         "platform": {"desktop": kagent_core::platform::desktop().name(), "wayland": kagent_core::platform::wayland(), "packages": kagent_core::platform::package_manager().name()},
         "alertsOpen": st.alerts.open_count(),
+        // The installed version of the list of what is new (whats-new.md section 7.4): the page tells a new version from a seen one.
+        "whatsNew": crate::whats_new::installed(),
         // The median of the last 5 brain turns of a voice session, in ms (null: none yet).
         "voice": {"thinkMedianMs": crate::live::think_median_ms()},
     })))
