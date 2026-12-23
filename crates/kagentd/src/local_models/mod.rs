@@ -21,6 +21,7 @@ pub mod library;
 pub mod llama_args;
 pub mod keeper;
 pub mod library_http;
+pub mod library_scan;
 pub mod manage;
 pub mod measure;
 pub mod migrate;
@@ -72,6 +73,10 @@ mod tests_router_review;
 mod tests_router_flights;
 #[cfg(test)]
 pub(crate) mod tests_reach;
+#[cfg(test)]
+mod tests_models_reach;
+#[cfg(test)]
+mod tests_models_folder;
 #[cfg(test)]
 mod tests_callers;
 #[cfg(test)]

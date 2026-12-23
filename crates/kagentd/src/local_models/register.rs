@@ -91,8 +91,10 @@ impl LocalModels {
         if installed.iter().any(|i| ollama::same_id(&name, &i.id)) {
             return Err(Refusal::Conflict(format!("Ollama already has a model called {name}")));
         }
-        let header = library::header_of(&path).ok();
-        let text = modelfile(&path, header.as_ref().and_then(|h| h.context_length));
+        // Only a file the models folder admits, by its real path (models-folder.md section 3).
+        let real = self.models_root().map_err(|u| Refusal::Conflict(u.to_string()))?.admit(&path, kagent_core::models_folder::Want::File).map_err(|r| Refusal::Invalid(r.to_string()))?.real;
+        let header = library::header_of(&real).ok();
+        let text = modelfile(&real, header.as_ref().and_then(|h| h.context_length));
         let mf = self.dirs.data.join("models").join("modelfiles").join(format!("{}.Modelfile", name.replace('/', "__").replace(':', "_")));
         if let Some(dir) = mf.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Refusal::Upstream(format!("the Modelfile could not be written ({e})")))?;

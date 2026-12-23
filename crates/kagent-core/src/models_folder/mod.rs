@@ -171,7 +171,7 @@ impl ModelsRoot {
     /// that exists (the parent is never created).
     pub fn make_default(path: &Path) -> std::io::Result<()> {
         use std::os::unix::fs::DirBuilderExt;
-        match std::fs::DirBuilder::new().mode(0o700).create(path) {
+        match std::fs::DirBuilder::new().mode(0o700).create(path) { // not a program
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
             other => other,
         }

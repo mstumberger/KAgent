@@ -102,7 +102,7 @@ fn only_the_file_at_the_entrys_place_gets_its_flags() {
     let ids = vec![("a".to_string(), place.clone()), ("b".to_string(), elsewhere.clone())];
     let g = Gpu { name: "NVIDIA GeForce RTX 3060".into(), vram_total_mb: 12288, vram_free_mb: 12000, source: "nvidia-smi".into() };
     let machine = Machine { gpus: vec![g], ram_total_mb: 64000, ram_free_mb: 48000 };
-    let b = router_presets::build(&found, &ids, &machine, &[], &cat);
+    let b = router_presets::build(&router_presets::test_root(dir.path()), &found, &ids, &machine, &[], &cat);
     assert_eq!(b.presets.len(), 2, "{:?}", b.notes);
     assert_eq!((b.presets[0].ctx, b.presets[0].defaults.cache_type_k.as_deref(), b.presets[0].defaults.threads), (20000, Some("q8_0"), Some(16)));
     assert_eq!(b.rows[0].ctx, 20000, "the provider's context window is the entry's");
@@ -172,7 +172,7 @@ fn the_presets_of_a_vulkan_build_have_no_batch_sizes_and_no_speculation() {
     let machine = Machine { gpus: vec![g], ram_total_mb: 64000, ram_free_mb: 48000 };
     let text = |cuda: bool| {
         let cat = vec![CatalogFile { path: places[0].clone(), defaults: e.flags_for(cuda).defaults(), ctx: e.context }];
-        let b = router_presets::build(&found, &ids, &machine, &[], &cat);
+        let b = router_presets::build(&router_presets::test_root(dir.path()), &found, &ids, &machine, &[], &cat);
         assert_eq!(b.presets.len(), 1, "{:?}", b.notes);
         presets::write(&b.presets, &probe(RECORDED_HELP)).text
     };

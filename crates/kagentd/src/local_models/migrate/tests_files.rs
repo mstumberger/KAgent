@@ -201,3 +201,17 @@ fn a_blob_whose_size_differs_from_the_manifest_is_refused() {
     let r = files::link_one(&blobs, &wrong, &t.models.join("from-ollama/m/m.gguf"), &t.models, &io(&stop, files::hard_link));
     assert!(matches!(&r, Err(Fail::Bad(m)) if m.contains("the manifest says")), "{r:?}");
 }
+
+#[test]
+fn the_migration_never_creates_the_models_folder() {
+    let t = setup();
+    let blobs = std::fs::canonicalize(t.store.blobs()).unwrap();
+    let stop = AtomicBool::new(false);
+    // The disk of the models folder is not mounted: nothing is made at its place, by a link or by a copy.
+    std::fs::remove_dir_all(&t.models).unwrap();
+    let target = t.models.join("from-ollama/m/m.gguf");
+    for r in [files::link_one(&blobs, &t.blob, &target, &t.models, &io(&stop, files::hard_link)), files::copy_one(&blobs, &t.blob, &target, &t.models, &io(&stop, exdev))] {
+        assert!(matches!(&r, Err(Fail::Bad(m)) if m.contains("is not there: nothing is moved into it")), "{r:?}");
+    }
+    assert!(!t.models.exists());
+}

@@ -9,6 +9,8 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
+use kagent_core::models_folder::Want;
+
 use super::LocalModels;
 
 /// One reader and writer of the lookup at a time.
@@ -138,7 +140,9 @@ impl LocalModels {
     /// read again now, is still `sha256`. Candidates that are no longer usable leave the lookup. `None`: nothing was linked, the file must
     /// be downloaded. It reads whole files: call it off the request's thread; the lookup is not held while a file is read.
     pub(crate) fn link_checked(&self, sha256: &str, size: u64, dest: &Path) -> Option<PathBuf> {
-        let dir = self.models_dir();
+        // The destination and every candidate through the models folder (models-folder.md section 3).
+        let root = self.models_root().ok()?;
+        let dir = root.path().to_path_buf();
         let parent = dest.parent()?;
         if !dest.starts_with(&dir) || std::fs::symlink_metadata(dest).is_ok() || !folder_inside(parent, &dir) {
             return None;
@@ -157,13 +161,13 @@ impl LocalModels {
         let mut linked = None;
         for k in good {
             // Size and time are not proof: the candidate is read whole, and must still be the same file after.
-            let same = super::download_run::sha256_file(&k.path).is_ok_and(|h| h == sha256) && usable(&k, &dir);
+            let same = root.admit(&k.path, Want::File).is_ok() && super::download_run::sha256_file(&k.path).is_ok_and(|h| h == sha256) && usable(&k, &dir);
             if !same {
                 tracing::info!("{} changed since its check: it is not linked", k.path.display());
                 changed.push(k);
                 continue;
             }
-            if std::fs::create_dir_all(parent).is_err() || !inside(parent, &dir) {
+            if root.destination(dest).is_err() || !inside(parent, &dir) {
                 break;
             }
             match std::fs::hard_link(&k.path, dest) {

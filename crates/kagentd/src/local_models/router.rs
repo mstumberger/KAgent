@@ -168,6 +168,10 @@ impl LocalModels {
             Binary::Refused { why, .. } => return fail(self, RState::Failed, why),
             Binary::Missing => return fail(self, RState::NotInstalled, NOT_INSTALLED.into()),
         };
+        // No model is loaded from anywhere but a ready models folder (models-folder.md section 2); the default ~/models is made here.
+        if let Err(u) = self.models_root_to_write() {
+            return fail(self, RState::Failed, u.to_string());
+        }
         let have = llama_args::probe(&self.llama_help(&bin).await);
         let built = self.build_presets(&bin, &have).await;
         let written = presets::write(&built.presets, &have);

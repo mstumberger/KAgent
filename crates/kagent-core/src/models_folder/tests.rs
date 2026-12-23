@@ -153,11 +153,11 @@ fn a_file_others_can_write_is_refused_with_the_chmod_sentence() {
     let w = why(r.admit(&f, Want::File));
     assert!(w.contains("can be written by other users; run: chmod o-w"), "{w}");
     std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
-    std::fs::set_permissions(dir.join("a"), std::fs::Permissions::from_mode(0o757)).unwrap();
+    std::fs::set_permissions(dir.join("a"), std::fs::Permissions::from_mode(0o757)).unwrap(); // not a program
     assert!(why(r.admit(&f, Want::File)).contains("chmod o-w"), "a folder on the way counts");
-    std::fs::set_permissions(dir.join("a"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(dir.join("a"), std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
     assert!(r.admit(&f, Want::File).is_ok());
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap(); // not a program
     let u = ModelsRoot::first_sight(&dir, &me()).unwrap_err();
     assert!(matches!(&u.why, Why::Unsafe(w) if w.contains("chmod")), "{u}");
 }
@@ -167,7 +167,7 @@ fn a_private_group_may_write() {
     let (_t, dir, _r, pin) = root();
     let gid = std::fs::metadata(&dir).unwrap().gid();
     for p in [dir.clone(), dir.join("a"), dir.join("a/b"), dir.join("a/b/m.gguf")] {
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o775)).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o775)).unwrap(); // not a program
     }
     let private = Owner { private_gid: Some(gid), ..shared() };
     let r = ModelsRoot::open(&dir, &pin, &private).unwrap();

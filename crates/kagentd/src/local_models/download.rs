@@ -97,6 +97,9 @@ pub fn download_id(repo: &str, file: &str) -> String {
     format!("dl-{}", h[..5].iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
+/// The note of a queued model file while the models folder is not ready.
+pub const WAITING: &str = "waiting for the models folder";
+
 /// What the free space must cover for `remaining` bytes: the bytes and 10 %.
 pub fn need_bytes(remaining: u64) -> u64 {
     remaining + remaining / 10
@@ -241,7 +244,9 @@ impl LocalModels {
         if !file.to_ascii_lowercase().ends_with(".gguf") {
             return Err(Refusal::Invalid("only .gguf files are downloaded".into()));
         }
-        let dest = library::dest_path(&self.models_dir(), repo, file).map_err(Refusal::Invalid)?;
+        // Nothing is downloaded when the models folder is not ready (models-folder.md section 2); the default folder is made by the transfer.
+        let root = self.models_root_to_queue().map_err(|u| Refusal::Conflict(u.to_string()))?;
+        let dest = library::dest_path(&root, repo, file).map_err(Refusal::Invalid)?;
         let id = download_id(repo, file);
         if let Some(r) = self.download_rows().iter().find(|r| r.id == id) {
             return Err(Refusal::Conflict(format!("{file} is already in the downloads ({:?})", r.state).to_lowercase()));
@@ -294,16 +299,21 @@ impl LocalModels {
         Ok(row)
     }
 
-    /// Start queued rows while fewer than two are running.
+    /// Start queued rows while fewer than two are running. A model file of the Hub waits while the models folder is not ready
+    /// (models-folder.md section 2): it stays queued with the note, and the next pump after the folder is back starts it.
     pub(super) fn pump(self: &Arc<Self>) {
+        let ready = self.models_root_to_queue().is_ok();
         loop {
             let next = {
                 let mut d = self.downloads.lock().unwrap();
                 let active = d.rows.iter().filter(|r| matches!(r.state, DlState::Downloading | DlState::Verifying)).count();
+                for r in d.rows.iter_mut().filter(|r| r.state == DlState::Queued && r.url.is_none()) {
+                    r.error = (!ready).then(|| WAITING.to_string());
+                }
                 if active >= MAX_ACTIVE {
                     None
                 } else {
-                    d.rows.iter_mut().find(|r| r.state == DlState::Queued).map(|r| {
+                    d.rows.iter_mut().find(|r| r.state == DlState::Queued && (ready || r.url.is_some())).map(|r| {
                         r.state = DlState::Downloading;
                         r.id.clone()
                     })

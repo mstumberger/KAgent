@@ -56,7 +56,7 @@ fn a_split_model_with_a_missing_shard_gets_no_preset_and_a_note() {
     let found = vec![library::Found { path: first.clone(), source: library::Source::Downloaded, has_projector: false }];
     let g = kagent_core::platform::gpu::Gpu { name: "NVIDIA GeForce RTX 3060".into(), vram_total_mb: 12288, vram_free_mb: 12000, source: "nvidia-smi".into() };
     let machine = Machine { gpus: vec![g], ram_total_mb: 64000, ram_free_mb: 48000 };
-    let b = router_presets::build(&found, &[("big".into(), first.clone())], &machine, &[], &[]);
+    let b = router_presets::build(&router_presets::test_root(dir.path()), &found, &[("big".into(), first.clone())], &machine, &[], &[]);
     assert!(b.presets.is_empty());
     assert_eq!(b.notes, vec![format!("{} is not in the presets: 1 of 2 parts are there", first.display())]);
 }
@@ -116,9 +116,10 @@ async fn remove_deletes_only_the_entrys_files_and_a_shared_shard_keeps_the_other
     let ino = std::fs::metadata(&other).unwrap().ino();
     r.lm.record_checked(&two, "aa");
     r.lm.record_checked(&other, "aa");
-    // A file of the same name added from disk is not the entry's.
-    let away = tempfile::tempdir().unwrap();
-    let added = away.path().join("Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf");
+    // A file of the same name added from disk is not the entry's (added from a folder inside the models folder: models-folder.md section 3).
+    let away = r.lm.models_dir().join("away");
+    std::fs::create_dir_all(&away).unwrap();
+    let added = away.join("Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf");
     std::fs::write(&added, b"elsewhere").unwrap();
     r.lm.add_from_disk(&added.to_string_lossy()).unwrap();
     r.lm.remove_catalog(QWEN4, 0).await.unwrap();

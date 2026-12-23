@@ -98,7 +98,11 @@ impl Work {
                 }
             }
         }
-        let dir = self.lm.models_dir();
+        // Nothing is moved when the models folder is not ready (models-folder.md section 2).
+        let dir = match self.lm.models_root_to_write() {
+            Ok(root) => root.path().to_path_buf(),
+            Err(u) => return Err(End::State(super::run::State::Failed, Some(u.to_string()))),
+        };
         for i in 0..self.p.models.len() {
             if self.cancelled() {
                 return Err(End::State(super::run::State::Cancelled, None));
@@ -207,6 +211,8 @@ impl Work {
                 lm.save_run(&a, true);
             };
             let io = Io { cancel: &a.cancel, progress: &progress, link };
+            // The target through the models folder: its folders made only below the root, never through a link (models-folder.md section 3).
+            lm.models_root().map_err(|u| Fail::Bad(u.to_string()))?.destination(&job.target).map_err(|r| Fail::Bad(r.to_string()))?;
             if copy { files::copy_one(&job.blobs, &job.blob, &job.target, &job.dir, &io) } else { files::link_one(&job.blobs, &job.blob, &job.target, &job.dir, &io) }
         })
         .await

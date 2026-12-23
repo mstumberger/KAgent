@@ -8,11 +8,11 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use kagent_core::models_folder::Want;
+
 use super::{gguf, placement, settings::expand, LocalModels};
 
 const MB: u64 = 1024 * 1024;
-/// How deep a folder is searched: `<dir>/<author>/<repo>/<file>`.
-const DEPTH: usize = 3;
 
 /// One part of a path under the folder: a Hub name part, never a way out of the folder.
 pub fn safe_part(part: &str) -> Result<&str, String> {
@@ -55,67 +55,8 @@ pub async fn free_mb_at(path: &Path) -> Option<u64> {
     super::pull::parse_df_free_mb(&String::from_utf8_lossy(&out.stdout))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Source {
-    /// Under the models folder.
-    Downloaded,
-    /// A file or folder the owner pointed at.
-    Disk,
-}
-
-/// A model file found on disk.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Found {
-    pub path: PathBuf,
-    pub source: Source,
-    /// A projector (`mmproj`) file sits next to it: the model reads images.
-    pub has_projector: bool,
-}
-
-fn is_gguf(p: &Path) -> bool {
-    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gguf"))
-}
-
-fn is_projector(p: &Path) -> bool {
-    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().contains("mmproj"))
-}
-
-fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut entries: Vec<_> = rd.flatten().collect();
-    entries.sort_by_key(|e| e.file_name());
-    for e in entries {
-        let p = e.path();
-        let Ok(t) = e.file_type() else { continue };
-        if t.is_dir() && depth < DEPTH {
-            walk(&p, depth + 1, out);
-        } else if t.is_file() && is_gguf(&p) {
-            out.push(p);
-        }
-    }
-}
-
-/// Every `.gguf` under `dir` (a folder, depth 3) or `dir` itself (a file); projector files are not models.
-pub fn scan(root: &Path, source: Source) -> Vec<Found> {
-    let mut files = Vec::new();
-    if root.is_file() {
-        if is_gguf(root) {
-            files.push(root.to_path_buf());
-        }
-    } else {
-        walk(root, 0, &mut files);
-    }
-    let projectors: Vec<PathBuf> = files.iter().filter(|p| is_projector(p)).cloned().collect();
-    files
-        .into_iter()
-        .filter(|p| !is_projector(p))
-        .map(|p| {
-            let has_projector = projectors.iter().any(|m| m.parent() == p.parent());
-            Found { path: p, source, has_projector }
-        })
-        .collect()
-}
+pub use super::library_scan::{scan, Found, Source};
+use super::library_scan::is_gguf;
 
 /// The paths the owner added from disk (`<data>/models/library.json`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -205,18 +146,28 @@ impl LocalModels {
         json!({"path": dir, "setting": setting, "isDefault": setting.trim().is_empty(), "exists": dir.is_dir(), "freeMb": free})
     }
 
-    /// Every model file: the folder's and the added ones, each once.
+    /// Every model file: the folder's and the added ones, each once, each admitted by the models folder (`models-folder.md` section 3):
+    /// nothing when the folder is not ready, and an added path outside it is never offered.
     pub fn found(&self) -> Vec<Found> {
-        let mut all = scan(&self.models_dir(), Source::Downloaded);
+        let Ok(root) = self.models_root() else { return Vec::new() };
+        let admitted = |f: &Found| root.admit(&f.path, Want::File).is_ok();
+        let mut all: Vec<Found> = scan(root.path(), Source::Downloaded).into_iter().filter(admitted).collect();
         for p in AddedFile::load(&self.library_file()).paths {
             let path = expand(&p, self.home().as_deref());
-            for f in scan(&path, Source::Disk) {
+            for f in scan(&path, Source::Disk).into_iter().filter(admitted) {
                 if !all.iter().any(|a| a.path == f.path) {
                     all.push(f);
                 }
             }
         }
         all
+    }
+
+    /// The added paths that are not used: outside the models folder (or the folder is not ready).
+    fn added_outside(&self, paths: &[String]) -> Vec<String> {
+        let root = self.models_root().ok();
+        let want = |p: &Path| if p.is_dir() { Want::Folder } else { Want::File };
+        paths.iter().filter(|p| root.as_ref().is_none_or(|r| { let path = expand(p, self.home().as_deref()); r.admit(&path, want(&path)).is_err() })).cloned().collect()
     }
 
     /// `GET /api/local-models/library`.
@@ -260,7 +211,7 @@ impl LocalModels {
                 })
             })
             .collect();
-        json!({"dir": self.models_dir_view().await, "added": paths, "files": rows})
+        json!({"dir": self.models_dir_view().await, "outside": self.added_outside(&paths), "added": paths, "files": rows})
     }
 
     /// `DELETE /api/local-models/library/file {path, sizeMb}`: a file under the models folder, after the
@@ -301,7 +252,8 @@ impl LocalModels {
         Ok(())
     }
 
-    /// `POST /api/local-models/library/add {path}`: a GGUF file, or a folder with some.
+    /// `POST /api/local-models/library/add {path}`: a GGUF file, or a folder with some, inside the models folder only
+    /// (`models-folder.md` section 3).
     pub fn add_from_disk(&self, raw: &str) -> Result<usize, String> {
         let path = expand(raw.trim(), self.home().as_deref());
         if !path.is_absolute() {
@@ -310,7 +262,9 @@ impl LocalModels {
         if !path.exists() {
             return Err(format!("{} does not exist", path.display()));
         }
-        let found = scan(&path, Source::Disk);
+        let root = self.models_root().map_err(|u| u.to_string())?;
+        root.admit(&path, if path.is_dir() { Want::Folder } else { Want::File }).map_err(|r| r.to_string())?;
+        let found: Vec<Found> = scan(&path, Source::Disk).into_iter().filter(|f| root.admit(&f.path, Want::File).is_ok()).collect();
         if found.is_empty() {
             return Err(if path.is_file() { format!("{} is not a .gguf file", path.display()) } else { format!("no .gguf file under {} (three levels are searched)", path.display()) });
         }
@@ -349,27 +303,6 @@ mod tests {
         for (repo, file) in [("../b", "x.gguf"), ("a/..", "x.gguf"), ("a/b", ".."), ("a/b", "../x.gguf"), ("a/b", "x/.."), ("a", "x.gguf"), ("a/b/c", "x.gguf"), ("a/b", ".hidden.gguf"), ("/a/b", "x.gguf"), ("a/b", ""), ("a/b", "x\u{0}.gguf"), ("a/b", "x;rm.gguf")] {
             assert!(dest_path(d, repo, file).is_err(), "{repo} {file}");
         }
-    }
-
-    #[test]
-    fn a_folder_is_scanned_three_levels_deep_and_projectors_are_not_models() {
-        let d = tempfile::tempdir().unwrap();
-        let deep = d.path().join("a/b");
-        std::fs::create_dir_all(&deep).unwrap();
-        std::fs::write(deep.join("m-Q4.gguf"), b"x").unwrap();
-        std::fs::write(deep.join("m.mmproj-f16.gguf"), b"x").unwrap();
-        std::fs::write(deep.join("notes.txt"), b"x").unwrap();
-        std::fs::write(d.path().join("top.GGUF"), b"x").unwrap();
-        let too_deep = d.path().join("a/b/c/d");
-        std::fs::create_dir_all(&too_deep).unwrap();
-        std::fs::write(too_deep.join("lost.gguf"), b"x").unwrap();
-        let found = scan(d.path(), Source::Downloaded);
-        let names: Vec<_> = found.iter().map(|f| f.path.file_name().unwrap().to_str().unwrap().to_string()).collect();
-        assert_eq!(names, vec!["m-Q4.gguf", "top.GGUF"], "{names:?}");
-        assert!(found[0].has_projector && !found[1].has_projector);
-        assert_eq!(scan(&deep.join("m-Q4.gguf"), Source::Disk).len(), 1, "a file is itself");
-        assert!(scan(&deep.join("notes.txt"), Source::Disk).is_empty());
-        assert!(scan(&d.path().join("missing"), Source::Disk).is_empty());
     }
 
     #[test]

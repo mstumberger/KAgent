@@ -47,7 +47,9 @@ impl LocalModels {
             return Err(Refusal::Invalid("only .gguf files are downloaded".into()));
         }
         let names = catalog::files(file);
-        let dests = catalog::dests(&self.models_dir(), repo, file).map_err(Refusal::Invalid)?;
+        // Nothing is downloaded when the models folder is not ready (models-folder.md section 2).
+        let root = self.models_root_to_queue().map_err(|u| Refusal::Conflict(u.to_string()))?;
+        let dests = catalog::dests(&root, repo, file).map_err(Refusal::Invalid)?;
         let rows = self.download_rows();
         if let Some(name) = names.iter().find(|n| rows.iter().any(|r| r.id == download_id(repo, n))) {
             return Err(Refusal::Conflict(format!("{name} is already in the downloads")));
