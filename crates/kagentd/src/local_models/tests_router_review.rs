@@ -10,7 +10,7 @@ use kagent_providers::router::LocalRouter;
 
 use super::pull::Refusal;
 use super::router::{Hook, RState};
-use super::tests_router::{pid_of, put_model, router_rig, state_of, wait_for, SAYS_KEY, STAYS};
+use super::tests_router::{logged, pid_of, put_model, router_rig, state_of, wait_for, wait_logged, SAYS_KEY, STAYS};
 
 #[tokio::test]
 async fn the_key_is_not_used_when_another_program_holds_the_port() {
@@ -254,4 +254,23 @@ async fn a_damaged_id_list_is_kept_aside_told_once_and_rebuilt_from_the_paths() 
         }
     }
     assert_eq!(notices, 1, "told once");
+}
+
+/// The router counts as ready when its HTTP answers; here that HTTP is the fake in the test process, so `ensure_router` can return before
+/// the child has run its first line. A test that reads what the child logged must wait for it (the gate-run failure of 2026-12-22: the log
+/// file was read before the child had created it). The child here holds back its launch line until the gate file exists.
+#[tokio::test]
+async fn ensure_router_may_return_before_the_child_has_logged_so_a_reader_waits_for_it() {
+    let (r, _fake, log, bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    put_model(&r, "x/tiny.gguf");
+    let gate = bins.path().join("gate");
+    let help = bins.path().join("help.txt");
+    let script = format!("#!/bin/bash\nif [ \"$1\" = \"--help\" ]; then cat '{}'; exit 0; fi\nif [ \"$1\" = \"--list-devices\" ]; then printf '%s' 'Available devices:\n  Vulkan0: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)\n'; exit 0; fi\nwhile [ ! -e '{}' ]; do sleep 0.02; done\necho \"$@\" >> '{}'\n{STAYS}\n", help.display(), gate.display(), log.display());
+    kagent_core::testkit::write_program(&bins.path().join("llama-server"), script);
+    r.lm.ensure_router().await.unwrap();
+    assert!(logged(&log).is_empty() && !log.exists(), "ready (its HTTP answers) while the child has not logged: reading the log now finds no file");
+    std::fs::write(&gate, "").unwrap();
+    let args = wait_logged(&log, 1).await;
+    assert!(args.contains("--models-preset"), "{args}");
+    r.lm.shutdown().await;
 }
