@@ -475,6 +475,20 @@
      "notTried": true
     },
     {
+     "id": "handover-skill",
+     "area": "Workflows and coding agents",
+     "title": "Hand a coding task to another coding agent",
+     "text": "KAgent can hand unfinished work from Claude Code to Codex, or back, or pick it up again in a new run. It reads where the first coder stopped, writes a short note (what is done with evidence, what is open, the branch, what to leave alone) and starts the other coder with it. Nothing is pushed.",
+     "steps": [
+      "Start a coding task with Claude Code from a chat and let it stop half way.",
+      "Ask KAgent: hand this coding task over to Codex.",
+      "Read the note KAgent shows and approve the card of the new run.",
+      "Check the report of the second coder when it arrives."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "runs-steering",
      "area": "Workflows and coding agents",
      "title": "Runs, and a word to a worker",
