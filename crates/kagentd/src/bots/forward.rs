@@ -57,11 +57,16 @@ impl ToChat {
             match events.recv().await {
                 Ok(AgentEvent::ApprovalRequested(card)) => {
                     let me = self.clone();
-                    let (again, copy) = (self.clone(), card.clone());
-                    tokio::spawn(async move { again.unanswered(copy).await });
+                    if self.bots.section().notify_unanswered {
+                        let (again, early, cancel) = (self.clone(), super::unanswered_wait::Early::of(&card), self.bots.unanswered.watch(&card.request_id));
+                        tokio::spawn(async move { again.unanswered(early, cancel).await });
+                    }
                     tokio::spawn(async move { me.approval(card).await });
                 }
-                Ok(AgentEvent::ApprovalResolved { request_id, .. }) => self.bots.bot.card_gone(&request_id),
+                Ok(AgentEvent::ApprovalResolved { request_id, .. }) => {
+                    self.bots.unanswered.resolved(&request_id);
+                    self.bots.bot.card_gone(&request_id);
+                }
                 Ok(AgentEvent::RunUpdated { run_id, .. }) => {
                     if self.bots.served().is_some() {
                         let (bot, follow) = (self.bots.bot.clone(), Follow::IfSettingSays(self.bots.section().notify_runs));

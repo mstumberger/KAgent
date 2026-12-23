@@ -8,7 +8,7 @@ use kagent_core::permission::AgentAsk;
 const PLANTED: &str = "ZZ-plant-9731";
 
 fn is_line(text: &str) -> bool {
-    text.starts_with("A card from ")
+    text.starts_with("A card ")
 }
 
 fn lines(r: &Rig) -> Vec<String> {
@@ -172,4 +172,81 @@ async fn the_limit_has_bounds_and_the_keys_are_taken_by_the_bots_route() {
     ok(r.bots.patch(json!({"unansweredAfterMin": 1, "notifyUnanswered": true})));
     ok(r.bots.patch(json!({"unansweredAfterMin": 1440})));
     assert_eq!(r.bots.section().unanswered_after_min, 1440);
+}
+
+fn told(r: &Rig) -> Vec<String> {
+    r.api.texts().into_iter().filter(|t| is_line(t) || t.starts_with("and ") || t.contains(" wait for you in KAgent.") || t.contains(" waits for you in KAgent.")).collect()
+}
+
+/// Let the sleeps that wait go on, twice (the limit of the cards, then the gathering), the way a person would watch the clock.
+async fn pass(r: &Rig) {
+    r.settle().await;
+    r.clock.release();
+    r.settle().await;
+}
+
+#[tokio::test]
+async fn a_steady_stream_of_cards_is_told_at_most_six_messages_an_hour_five_minutes_apart_and_the_rest_is_counted() {
+    let r = rig().await.paired(json!({"notifyUnanswered": true, "unansweredAfterMin": 1})).await;
+    r.clock.hold(true);
+    // Round 1: 60 cards at once -> 3 lines and the count of the other 57.
+    for n in 0..60 {
+        raise(&r, card(&format!("steady-a{n:02}-xxxxxxxx"), false, false));
+    }
+    pass(&r).await;
+    pass(&r).await;
+    assert!(r.api.until(|s| s.text.starts_with("and 57 more cards")).await, "{:?}", told(&r));
+    assert_eq!(told(&r).len(), 4);
+    // Round 2, one minute later: the gathering waits for the five minutes (240 s more), then only 2 of the 6 messages of the hour are left.
+    for n in 0..5 {
+        raise(&r, card(&format!("steady-b{n}-xxxxxxxx"), false, false));
+    }
+    pass(&r).await;
+    assert!(r.clock.sleeps().contains(&Duration::from_secs(240)), "{:?}", r.clock.sleeps());
+    assert_eq!(told(&r).len(), 4, "nothing before the five minutes are over");
+    pass(&r).await;
+    assert!(r.api.until(|s| s.text == "and 4 more cards wait for you in KAgent.").await, "{:?}", told(&r));
+    assert_eq!(told(&r).len(), 6, "{:?}", told(&r));
+    // Round 3: the hour's budget is used, so the cards are held, not dropped: the wait ends when the first message is an hour old.
+    for n in 0..3 {
+        raise(&r, card(&format!("steady-c{n}-xxxxxxxx"), false, false));
+    }
+    pass(&r).await;
+    pass(&r).await;
+    assert_eq!(told(&r).len(), 6, "no seventh message in the hour: {:?}", told(&r));
+    // Every waiting card moves the shared fake clock by its own sleep, so only the range is exact: the rest of the hour, well over half of it.
+    let wait = *r.clock.sleeps().last().unwrap();
+    assert!(wait > Duration::from_secs(1800) && wait < Duration::from_secs(3600), "{:?}", r.clock.sleeps());
+    pass(&r).await;
+    assert!(r.api.until(|s| s.text.contains("id steady-c")).await, "{:?}", told(&r));
+    r.settle().await;
+    assert_eq!(told(&r).len(), 9, "the three held cards go out when the hour has room: {:?}", told(&r));
+}
+
+#[tokio::test]
+async fn a_card_answered_while_it_waits_ends_its_wait_and_keeps_nothing() {
+    let r = rig().await.paired(json!({"notifyUnanswered": true})).await;
+    r.clock.hold(true);
+    for n in 0..20 {
+        raise(&r, card(&format!("live-{n}-xxxxxxxx"), false, false));
+    }
+    r.settle().await;
+    assert_eq!(r.bots.unanswered.waiting(), 20, "one live wait per card that waits");
+    r.agent.pending.lock().unwrap().clear();
+    for n in 0..20 {
+        r.events.send(AgentEvent::ApprovalResolved { request_id: format!("live-{n}-xxxxxxxx"), decision: "allowOnce".into() }).unwrap();
+    }
+    r.settle().await;
+    assert!(eventually(|| r.bots.unanswered.waiting() == 0).await, "the waits ended without the clock moving: {}", r.bots.unanswered.waiting());
+    assert!(told(&r).is_empty());
+}
+
+#[tokio::test]
+async fn a_card_whose_kind_cannot_be_told_is_named_as_a_card_without_a_kind() {
+    let r = rig().await.paired(json!({"notifyUnanswered": true})).await;
+    r.agent.sources.lock().unwrap().push(("s1".into(), Source::Unknown));
+    raise(&r, card("req-unknown-1", false, false));
+    assert!(r.api.until(|s| is_line(&s.text)).await);
+    r.settle().await;
+    assert_eq!(lines(&r), ["A card has waited over 15 min for your answer (id req-unkn). Answer it in KAgent; nothing happens until you do."]);
 }

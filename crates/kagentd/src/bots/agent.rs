@@ -189,17 +189,7 @@ impl BotAgent for DaemonAgent {
     }
 
     async fn source_of(&self, session: &str) -> Source {
-        let store = self.agent.store();
-        let Ok(meta) = store.meta(session).await else { return Source::Conversation };
-        match meta.origin {
-            SessionOrigin::Task => Source::Task,
-            SessionOrigin::Run => Source::Worker,
-            SessionOrigin::Subagent => match &meta.parent {
-                Some(parent) if store.meta(parent).await.is_ok_and(|p| p.origin == SessionOrigin::Run) => Source::Worker,
-                _ => Source::Subagent,
-            },
-            _ => Source::Conversation,
-        }
+        super::unanswered_source::source_in(self.agent.store(), session).await
     }
 
     fn transcriber(&self) -> Option<Arc<dyn Transcriber>> {

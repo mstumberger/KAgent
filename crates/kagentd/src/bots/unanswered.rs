@@ -3,11 +3,13 @@
 //! What is here: the kinds a line names, the text of the lines, the small file of the cards already told (so a restart never repeats a
 //! line), the gathering of a burst, and the wait of one card (`ToChat::unanswered`). Time is the bot's `Clock`, never a loop of sleeps.
 
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use tokio_util::sync::CancellationToken;
 
 use super::settings::write_private;
 
@@ -17,6 +19,14 @@ pub const MAX_LINES: usize = 3;
 pub const GATHER: Duration = Duration::from_secs(20);
 /// The ids told that are remembered.
 const KEPT: usize = 500;
+/// Two gatherings are at least this far apart: cards that come in between wait for the next one (bots.md section 4.1, "Bursts").
+pub const MIN_BETWEEN: Duration = Duration::from_secs(5 * 60);
+/// Of all gatherings together at most this many messages go out in a rolling hour, the closing "and N more" line included.
+pub const MAX_PER_HOUR: usize = 6;
+/// The hour of `MAX_PER_HOUR`.
+const HOUR: Duration = Duration::from_secs(3600);
+/// Cards held for the next gathering; more are only counted.
+const QUEUE_MAX: usize = 16;
 
 /// Who raised the card, as a kind and nothing more: no name is ever sent (bots.md section 4.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +38,8 @@ pub enum Source {
     Task,
     /// The owner's own conversation (the window, voice, an alert investigation).
     Conversation,
+    /// It cannot be told (the record of the session could not be read): the line names no kind rather than a guess.
+    Unknown,
 }
 
 impl Source {
@@ -38,6 +50,7 @@ impl Source {
             Self::Worker => "a worker",
             Self::Task => "a scheduled task",
             Self::Conversation => "a conversation",
+            Self::Unknown => "",
         }
     }
 }
@@ -45,12 +58,20 @@ impl Source {
 /// The line of one card: its kind, how long, its short id. Nothing of the card's content.
 pub fn line(source: Source, minutes: u32, id: &str) -> String {
     let short: String = id.chars().take(8).collect();
+    if source == Source::Unknown {
+        return format!("A card has waited over {minutes} min for your answer (id {short}). Answer it in KAgent; nothing happens until you do.");
+    }
     format!("A card from {} has waited over {minutes} min for your answer (id {short}). Answer it in KAgent; nothing happens until you do.", source.phrase())
 }
 
 /// The line after the ones sent.
 pub fn more_line(n: usize) -> String {
     if n == 1 { "and 1 more card waits for you in KAgent.".into() } else { format!("and {n} more cards wait for you in KAgent.") }
+}
+
+/// The closing line when no line of a card is sent before it (the budget of the hour is nearly used).
+pub fn waiting_line(n: usize) -> String {
+    if n == 1 { "1 card waits for you in KAgent.".into() } else { format!("{n} cards wait for you in KAgent.") }
 }
 
 /// A card at its limit, waiting for the gathering to end.
@@ -64,18 +85,29 @@ pub struct Waiting {
 }
 
 /// The messages of one gathering: the sentence of the window once for all ruled cards, then a line per card, at most `MAX_LINES` in all,
-/// then one "and N more" line.
-pub fn compose(batch: &[Waiting]) -> Vec<String> {
-    let mut out = Vec::new();
-    if batch.iter().any(|w| w.ruled) {
-        out.push(super::agent::CARD_IN_WINDOW.to_string());
+/// then one "and N more" line that counts the rest, `extra` (cards that were only counted) included. At most `budget` messages (at least 1):
+/// when more would be needed the last one is a closing line that counts every card without a line. Nothing of a card's content is in a count.
+pub fn compose(batch: &[Waiting], extra: usize, budget: usize) -> Vec<String> {
+    let mut lines: Vec<(String, usize)> = Vec::new();
+    let ruled = batch.iter().filter(|w| w.ruled).count();
+    if ruled > 0 {
+        lines.push((super::agent::CARD_IN_WINDOW.to_string(), ruled));
     }
-    let plain: Vec<&Waiting> = batch.iter().filter(|w| !w.ruled).collect();
-    let room = MAX_LINES.saturating_sub(out.len());
-    out.extend(plain.iter().take(room).map(|w| line(w.source, w.minutes, &w.id)));
-    if plain.len() > room {
-        out.push(more_line(plain.len() - room));
+    let room = MAX_LINES.saturating_sub(lines.len());
+    lines.extend(batch.iter().filter(|w| !w.ruled).take(room).map(|w| (line(w.source, w.minutes, &w.id), 1)));
+    let total = batch.len() + extra;
+    let more = total - lines.iter().map(|l| l.1).sum::<usize>();
+    let mut out: Vec<String> = lines.iter().map(|l| l.0.clone()).collect();
+    if more > 0 {
+        out.push(more_line(more));
     }
+    if out.len() <= budget.max(1) {
+        return out;
+    }
+    let keep = budget.max(1).saturating_sub(1).min(lines.len());
+    let rest = total - lines[..keep].iter().map(|l| l.1).sum::<usize>();
+    let mut out: Vec<String> = lines[..keep].iter().map(|l| l.0.clone()).collect();
+    out.push(if keep == 0 { waiting_line(rest) } else { more_line(rest) });
     out
 }
 
@@ -91,15 +123,30 @@ struct Saved {
 pub enum Submit {
     /// Told before (in this run of the daemon or an earlier one): nothing more.
     Duplicate,
-    /// Marked as told and queued; `gather` when the caller is the one that ends the gathering.
-    Queued { gather: bool },
+    /// Marked as told and queued; `gather` when the caller is the one that ends the gathering, after `wait` (the pause of a gathering, or
+    /// longer when the last gathering was less than `MIN_BETWEEN` ago).
+    Queued { gather: bool, wait: Duration },
+}
+
+/// The end of a gathering.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Take {
+    /// These messages go out now (they are already counted against the hour).
+    Send(Vec<String>),
+    /// The hour's budget is used: nothing is dropped, ask again after this long.
+    Wait(Duration),
 }
 
 #[derive(Default)]
 struct State {
     saved: Saved,
     queue: Vec<Waiting>,
+    /// Cards that came while the queue was full: only counted, told in the "and N more" line. Lost on a restart, on purpose.
+    extra: usize,
     gathering: bool,
+    last_end: Option<Instant>,
+    /// When each message of the rolling hour was sent (at most `MAX_PER_HOUR`).
+    sent: VecDeque<Instant>,
 }
 
 #[derive(Default)]
@@ -107,6 +154,8 @@ pub struct Unanswered {
     /// Empty: nothing is written (a bot made without a folder).
     path: PathBuf,
     state: Mutex<State>,
+    /// A cancel token per card that waits for its limit, so a card answered meanwhile ends its wait at once.
+    waits: Mutex<HashMap<String, CancellationToken>>,
 }
 
 impl Unanswered {
@@ -114,16 +163,21 @@ impl Unanswered {
         let path = config_dir.join("telegram-unanswered.json");
         let saved = match std::fs::read(&path) {
             Ok(raw) => serde_json::from_slice(&raw).unwrap_or_else(|e| {
-                tracing::warn!("{}: not read, so no card is known as told: {e}", path.display());
+                // A file that cannot be read is put aside, never overwritten by the next card.
+                let aside = path.with_extension(format!("json.damaged-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())));
+                tracing::warn!("{}: not read ({e}), kept as {}; no card is known as told", path.display(), aside.display());
+                if let Err(e) = std::fs::rename(&path, &aside) {
+                    tracing::warn!("{}: not set aside: {e}", path.display());
+                }
                 Saved::default()
             }),
             Err(_) => Saved::default(),
         };
-        Self { path, state: Mutex::new(State { saved, ..State::default() }) }
+        Self { path, state: Mutex::new(State { saved, ..State::default() }), waits: Mutex::default() }
     }
 
     /// Mark the card as told (written before anything is sent, so a failed send is not repeated) and queue it.
-    pub fn submit(&self, waiting: Waiting) -> Submit {
+    pub fn submit(&self, waiting: Waiting, now: Instant) -> Submit {
         let mut state = self.state.lock().unwrap();
         if state.saved.told.contains(&waiting.id) {
             return Submit::Duplicate;
@@ -137,72 +191,70 @@ impl Unanswered {
                 tracing::warn!("telegram: the cards told could not be saved: {e:#}");
             }
         }
-        state.queue.push(waiting);
+        if state.queue.len() < QUEUE_MAX {
+            state.queue.push(waiting);
+        } else {
+            state.extra = state.extra.saturating_add(1);
+        }
         let gather = !state.gathering;
         state.gathering = true;
-        Submit::Queued { gather }
+        let wait = GATHER.max(state.last_end.map_or(Duration::ZERO, |end| (end + MIN_BETWEEN).saturating_duration_since(now)));
+        Submit::Queued { gather, wait }
     }
 
-    /// The end of a gathering: what waited.
-    pub fn take(&self) -> Vec<Waiting> {
+    /// The end of a gathering: the messages of what waited, within what is left of the hour's budget, or how long to wait for it.
+    pub fn take(&self, now: Instant) -> Take {
+        let mut state = self.state.lock().unwrap();
+        while state.sent.front().is_some_and(|at| now.saturating_duration_since(*at) >= HOUR) {
+            state.sent.pop_front();
+        }
+        let budget = MAX_PER_HOUR.saturating_sub(state.sent.len());
+        if budget == 0 {
+            let oldest = state.sent.front().copied().unwrap_or(now);
+            return Take::Wait((oldest + HOUR).saturating_duration_since(now).max(Duration::from_secs(1)));
+        }
+        let (batch, extra) = (std::mem::take(&mut state.queue), std::mem::take(&mut state.extra));
+        state.gathering = false;
+        let texts = compose(&batch, extra, budget);
+        if !texts.is_empty() {
+            state.last_end = Some(now);
+            state.sent.extend(texts.iter().map(|_| now));
+        }
+        Take::Send(texts)
+    }
+
+    /// Nobody is paired any more: nothing waits for a chat.
+    pub fn discard(&self) {
         let mut state = self.state.lock().unwrap();
         state.gathering = false;
-        std::mem::take(&mut state.queue)
+        state.extra = 0;
+        state.queue.clear();
+    }
+
+    /// A card starts its wait: the token that ends it early.
+    pub fn watch(&self, id: &str) -> CancellationToken {
+        let token = CancellationToken::new();
+        self.waits.lock().unwrap().insert(id.to_string(), token.clone());
+        token
+    }
+
+    /// The card was answered: its wait ends at once (the wait removes itself with `done`).
+    pub fn resolved(&self, id: &str) {
+        if let Some(token) = self.waits.lock().unwrap().get(id) {
+            token.cancel();
+        }
+    }
+
+    /// The wait of the card is over, whatever the way.
+    pub fn done(&self, id: &str) {
+        self.waits.lock().unwrap().remove(id);
+    }
+
+    /// How many cards are waiting for their limit.
+    pub fn waiting(&self) -> usize {
+        self.waits.lock().unwrap().len()
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn w(id: &str, ruled: bool) -> Waiting {
-        Waiting { id: id.into(), source: Source::Subagent, minutes: 15, ruled }
-    }
-
-    #[test]
-    fn the_line_names_a_kind_the_time_and_a_short_id_only() {
-        assert_eq!(
-            line(Source::OutsideAgent, 15, "0123456789abcdef"),
-            "A card from an outside agent has waited over 15 min for your answer (id 01234567). Answer it in KAgent; nothing happens until you do."
-        );
-        for (source, phrase) in [(Source::Subagent, "a subagent"), (Source::Worker, "a worker"), (Source::Task, "a scheduled task"), (Source::Conversation, "a conversation")] {
-            assert!(line(source, 1, "x").contains(&format!("from {phrase} has")));
-        }
-    }
-
-    #[test]
-    fn a_burst_is_three_messages_and_one_more_line() {
-        let batch: Vec<Waiting> = (0..6).map(|n| w(&format!("id{n}"), false)).collect();
-        let out = compose(&batch);
-        assert_eq!(out.len(), 4, "{out:?}");
-        assert_eq!(out[3], "and 3 more cards wait for you in KAgent.");
-        assert_eq!(compose(&batch[..4])[3], "and 1 more card waits for you in KAgent.");
-        assert_eq!(compose(&batch[..3]).len(), 3, "no more line when all fit");
-        let mixed = [w("a", true), w("b", true), w("c", false), w("d", false), w("e", false)];
-        let out = compose(&mixed);
-        assert_eq!(out[0], super::super::agent::CARD_IN_WINDOW, "all ruled cards are one sentence");
-        assert_eq!(out.len(), 4, "{out:?}");
-        assert!(out[1].contains("id c") && out[2].contains("id d"), "{out:?}");
-        assert_eq!(out[3], "and 1 more card waits for you in KAgent.");
-    }
-
-    #[test]
-    fn a_card_is_told_once_also_after_a_restart_and_the_list_is_bounded_and_private() {
-        let dir = tempfile::tempdir().unwrap();
-        let first = Unanswered::load(dir.path());
-        assert_eq!(first.submit(w("r1", false)), Submit::Queued { gather: true });
-        assert_eq!(first.submit(w("r2", false)), Submit::Queued { gather: false }, "one gathering at a time");
-        assert_eq!(first.submit(w("r1", false)), Submit::Duplicate);
-        assert_eq!(first.take().len(), 2);
-        let again = Unanswered::load(dir.path());
-        assert_eq!(again.submit(w("r1", false)), Submit::Duplicate, "a restart does not tell it again");
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(dir.path().join("telegram-unanswered.json")).unwrap().permissions().mode() & 0o777, 0o600);
-        for n in 0..KEPT + 20 {
-            again.submit(w(&format!("n{n}"), false));
-        }
-        let raw: Saved = serde_json::from_slice(&std::fs::read(dir.path().join("telegram-unanswered.json")).unwrap()).unwrap();
-        assert_eq!(raw.told.len(), KEPT);
-        assert_eq!(raw.told.last().unwrap(), &format!("n{}", KEPT + 19));
-    }
-}
+mod tests;
