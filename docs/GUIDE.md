@@ -323,6 +323,15 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![The models listed on the Disk page](../web/public/whats-new/llama-callers-1.png)
 
+- **One folder for models**: Settings, Local models, **Models folder**. It shows where KAgent keeps every model and whether it is ready. To
+  use another disk, make sure the folder already exists there (KAgent never makes it), type its full path, press **Save folder** and confirm.
+  KAgent then loads, downloads and keeps models only in that folder; if the disk is not mounted it says so, loads nothing and downloads
+  nothing, and **Check again** finds it when the disk is back.
+- **Move old files**: models KAgent downloaded before, or into the folder you used before, are not loaded until they are moved ("not loaded
+  until you move them" in the Library). Press **Look what would move**, read the list (what moves, what is kept and why, the room needed), then
+  **Start**. A file leaves the old place only after the new one is proven the same; **Cancel** stops after the file being moved. Files of
+  other programs in the folder are never moved or removed.
+
 ## When something goes wrong
 
 - A voice session says "Voice error": open Settings, Voice, and check that a live model is chosen and its provider has a key.

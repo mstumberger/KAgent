@@ -752,7 +752,7 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 - `settings.models` (typed, `deny_unknown_fields`, a protected key of the `settings` tool): `{"dir": "", "idleMinutes": 10, "routerAtStart": false}`. `dir`
   is absolute or `~/...`, no `..`; empty means `~/models`; layout `<dir>/<author>/<repo>/<file>` (becomes `<dir>/kagent/...` in part 4 of
   `models-folder.md`). It is THE models folder: nothing is loaded or written outside it, the refused values and the four states are
-  `models-folder.md` sections 1 and 2; its pin is `<data>/models/root.json` (0600, `{schemaVersion, path, real, dev, ino, pinnedAt}`). `idleMinutes` (1 to 240) is how
+  `models-folder.md` sections 1 and 2 (changed on the Models folder card of Settings, Local models: section 9); its pin is `<data>/models/root.json` (0600, `{schemaVersion, path, real, dev, ino, pinnedAt}`). `idleMinutes` (1 to 240) is how
   long a model of the router stays loaded with nothing to do before it sleeps (`--sleep-idle-seconds`, `local-models.md` section 13.4).
   `routerAtStart`: the router starts with the daemon instead of at the first local request.
 - `<config>/models/picks.json`: the owner's list, `{"schemaVersion": 1, "picks": [{"repo", "note", "license", "files":

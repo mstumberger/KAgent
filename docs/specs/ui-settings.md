@@ -278,14 +278,15 @@ replaces the pulls, so the bars move without a request.
 
 ### 13.1 The model library on the page (v0.0.3)
 
-Cards, in order, under the Machine card (`settings/local-models/`: `Machine`, `Picks`, `Find`, `Downloads`, `Library`, `ModelDialog`,
-`library-api.ts`, `hub-api.ts`): the Machine card lists every graphics card with its own bar, "All cards together: N GB", free RAM,
+Cards, in order, under the Machine card (`settings/local-models/`: `Machine`, `Picks`, `Find`, `Downloads`, `FolderCard`, `MoveCard`, `Library`, `ModelDialog`,
+`library-api.ts`, `hub-api.ts`, `folder-api.ts`): the Machine card lists every graphics card with its own bar, "All cards together: N GB", free RAM,
 the switch "Offload to RAM", Ollama and `llama-server` (installed, or what to install: KAgent installs nothing); **My list**
 (the owner's file, with the note about models with their refusals removed once, dismissed in `localStorage`
 `kagent.lm.refusalNote`, and "Add the verified suggestions" on an empty list); **Find models** (search box, sort, hits with
 licence, downloads and likes, More results, the token field as a password input); **Download from Hugging Face** (a repository
-and a file typed by name, and the downloads with bar, Pause, Resume, Cancel); **Library** (the folder with its free space and
-Save, Add from disk, each file with its header, where it fits, Register with Ollama or Unregister, Start with llama-server or
+and a file typed by name, and the downloads with bar, Pause, Resume, Cancel); **Models folder** (above the Library: the folder in use, its state in words, Change with a confirm, Check again, Use the folder that is there
+now, and Move from the old folder with its plan, Start, progress and Cancel: `models-folder.md` section 9); **Library** (the files outside
+the layout listed as not loaded, Add from disk, each file with its header, where it fits, Register with Ollama or Unregister, Start with llama-server or
 Stop server, Measure speed, Forget or Delete); then the shipped groups of section 13.
 
 **Set up llama.cpp** (`settings/local-models/Setup.tsx`, `setup-api.ts`; `local-models.md` section 13F.9): beside the llama.cpp models. Before

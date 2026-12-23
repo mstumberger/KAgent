@@ -324,8 +324,50 @@ name, never the owner's own service). After the run it starts again when `models
 
 ## 9. The page (part 9)
 
-Library card, first row "Models folder": path, state, free space, Change (with a confirm naming what stops). Not ready: a red row with
-the sentence, "Check again", and for `changed` "Use the folder that is there now" (re-pin after a confirm naming the new device).
+The **Models folder** card of Settings, Local models (`settings/local-models/FolderCard.tsx`, `MoveCard.tsx`, `folder-api.ts`), above the
+Library card. It replaces the old "Folder for models" row of the Library card: the folder changes only through
+`POST /api/local-models/folder`, which runs the same checks as a save of `models.dir` (section 8). Everything the daemon says (a path, a
+sentence, a file name, a reason) is shown as plain text, never as markup; long paths wrap anywhere.
+
+**What is shown.** The folder in use (the daemon's `path`), "The default, in your home folder." or "The folder you chose.", a badge with the
+state, the free space of its disk when ready, one sentence of the page saying what the state means and what the owner can do, and the
+daemon's `message` under it when there is one. No model path outside the folder is ever offered anywhere on the page.
+
+| State | Badge | What the page says |
+|---|---|---|
+| `ready` | Ready | KAgent loads, downloads and keeps models only in this folder. |
+| `missing` | Not available | Nothing is at this path. If it is on another disk, mount the disk, then press Check again. Until then no model is loaded and nothing is downloaded. Button: Check again. |
+| `changed` | Not the folder you chose | Something else is at this path now (another disk, or an empty folder where the disk should be). If the right disk is mounted, press Check again; if this really is the folder to use, press Use the folder that is there now (a confirm, then `POST .../folder/repin`). Buttons: Check again, Use the folder that is there now. |
+| `unsafe` | Not usable | The folder does not pass the safety check; the daemon's sentence below says why (for permissions, which `chmod`). Fix it or choose another folder. Button: Check again. |
+
+**Change folder.** A text field and "Save folder". The only check in the page is "a full path": it starts with `/` or `~/` (else Save stays
+off and says so). Save opens a confirm: "KAgent will load, download and keep models only in <path>. The llama.cpp router stops and starts
+again from the new folder. Models in the old folder are not used until you move them." After the confirm the page sends the path; a refusal
+(400, 409) is shown as the daemon wrote it and nothing changes. The folder must exist: the page says KAgent never makes it.
+
+**Move from the old folder** (the owner's steps; the daemon's rules are section 8.1):
+
+1. "Look what would move" (off while the folder is not ready or a Move runs) reads the plan: the number of files and bytes, for every file
+   its from, to, size and how (`rename`: no byte copied; `copy`: to another disk), the files that are NOT moved with the reason, the bytes
+   to copy against the free space ("Not enough room ... Nothing moves" when `enoughRoom` is false), the folder before when there is one, a
+   note when the router runs and will stop, and the sentence in `busy` when the daemon would refuse a start (then Start is off; "nothing to
+   move" is one of them).
+2. "Start" sends the `planId` shown. A 409 (the list changed, something is busy) shows the daemon's sentence with "Look again".
+3. While the run is `running` the page reads `GET .../move/status` every 2 s (the timer is cleared when the run ends or the card goes away)
+   and shows the file being moved, how many are moved, and every file with its step and, for a file that was not moved, its reason.
+   "Cancel" (only while running) asks the run to stop after the file it is moving.
+4. At the end: "N moved, M not moved", each not moved file with why. The library and the folder are read again.
+
+**Not in the layout.** The Library card lists `notInLayout` (KAgent's own files outside `kagent/`) with: "These files of KAgent are not in the
+folder's layout (`kagent/`), so they are not loaded until you move them." They disappear after the Move.
+
+**Known gap.** The trust rule (section 6) does not detect a POSIX ACL that lets another user write; the page cannot show what the guard does
+not know. Detecting it needs `getxattr`.
+
+**Checked by** `scripts/test-models-folder-web.py` (a real daemon on a temporary KAGENT_HOME; the models folder is a throwaway folder in the
+home folder, because a temporary folder is refused): the card and its state, a refused path, missing, changed and the owner's click, the
+plan of a fake old-layout file, a plan gone stale (409), Start and the result, Cancel with nothing running (409), 900 px. A `busy` sentence
+is produced by "nothing to move"; a busy sentence from a running download or training run is not produced by the suite.
 
 ## 10. Tests
 

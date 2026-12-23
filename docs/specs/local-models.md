@@ -166,7 +166,8 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
   (`df -Pk`, as section 3) and a field to change it. It is THE models folder: nothing is loaded or
   written outside it, and a configured folder is never created (only the default `~/models`, at the
   first download): `models-folder.md` (the checks, the pin and its four states, the guard `admit`).
-  Add from disk accepts only a path inside it (`models-folder.md` section 3).
+  Add from disk accepts only a path inside it (`models-folder.md` section 3). The page changes it on the **Models folder** card, not in the
+  Library (`models-folder.md` section 9); files of the old layout are listed there as not loaded until the Move brings them in.
 - Layout: `<dir>/<author>/<repo>/<file>`. Every part is checked: no `..`, no `/` inside a part, no
   leading dot, nothing but the characters of a Hub name; a file name that fails is refused before any
   byte is written.
@@ -1716,7 +1717,7 @@ from the library never is. "Measure speed" on a row (`POST /api/local-models/lib
 
 ## 15. The page (M1 to M3)
 
-Under the Machine card (cards, models folder, runtimes): a **Library** card (files in the folder and
+Under the Machine card (cards, models folder, runtimes): the **Models folder** card (`models-folder.md` section 9) and a **Library** card (files in the folder and
 added from disk, with Register / Unregister / Load / Unload (the router, section 13.7) / Delete and Add from disk); a **Find
 models** card (search box, sort, hits, "Open" for the dialog); **My list** (section 12), the
 verified note (once), and the shipped groups of section 4 unchanged. The dialog is a `Dialog` (wide)
