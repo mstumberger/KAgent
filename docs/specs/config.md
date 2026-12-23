@@ -28,6 +28,7 @@
 | logs | `<data>/logs/kagentd.log` (daily rotation, 7 files) | `RUST_LOG` |
 | sealed audit | `<data>/audit.<UTC yyyymmddThhmmssZ>.jsonl` | the audit file sealed at `footprint.auditRotateMb`; never deleted (`footprint.md` section 7.5) |
 | last sweep | `<data>/footprint-sweep.json` | the report of the last growth sweep (`footprint.md` section 7.2) |
+| Ollama migrations | `<data>/migrations/ollama-<yyyymmdd-hhmmss>/` (0700): `plan.json`, `journal.jsonl` (write-ahead), `backup/` (0600 copies of settings.json, providers.json, preset-ids.json, shards.json and the profiles and workflows the run touched; kept until the owner deletes it), `report.json`; `<data>/migrations/ollama.lock` while a run is active | `local-models.md` section 13D |
 
 All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
 

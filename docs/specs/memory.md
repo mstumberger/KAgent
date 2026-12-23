@@ -207,6 +207,8 @@ Plan: `models.md` section 13 (the embeddings client). Memory recall for the prom
   32 inputs; a failure is logged and leaves them stale). A memory that is gone loses its vector.
 - Search: the keyword hits first (as before), then, while the limit allows, the memories whose cosine with the query is at least 0.45,
   best first. An embedding that fails is logged and the keyword hits stand.
+- Moving Ollama's models to llama.cpp (`local-models.md` section 13D) never touches `memory.embeddingModel` or `memory-vectors.json`:
+  embeddings stay on Ollama until `scripts/embed-compare.py` shows the router gives the same vectors.
 - `GET /api/memory/embedding` answers `{model, known, candidates: [{ref, id, name, providerId, providerName, local}], index: {total, indexed, stale}}`.
   Settings -> Memory has the row "Search by meaning": a dropdown of "None" and the candidates, and the count of indexed and stale memories
   (read again every 3 seconds while some are stale).
