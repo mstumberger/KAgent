@@ -266,7 +266,7 @@ async fn ensure_router_may_return_before_the_child_has_logged_so_a_reader_waits_
     let gate = bins.path().join("gate");
     let help = bins.path().join("help.txt");
     let script = format!("#!/bin/bash\nif [ \"$1\" = \"--help\" ]; then cat '{}'; exit 0; fi\nif [ \"$1\" = \"--list-devices\" ]; then printf '%s' 'Available devices:\n  Vulkan0: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)\n'; exit 0; fi\nwhile [ ! -e '{}' ]; do sleep 0.02; done\necho \"$@\" >> '{}'\n{STAYS}\n", help.display(), gate.display(), log.display());
-    kagent_core::testkit::write_program(&bins.path().join("llama-server"), script);
+    kagent_core::testkit::write_program(bins.path().join("llama-server"), script);
     r.lm.ensure_router().await.unwrap();
     assert!(logged(&log).is_empty() && !log.exists(), "ready (its HTTP answers) while the child has not logged: reading the log now finds no file");
     std::fs::write(&gate, "").unwrap();
