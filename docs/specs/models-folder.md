@@ -165,15 +165,53 @@ it is accepted. Detecting it needs `getxattr` (no `libc` dependency today).
 
 ## 7. No duplication (part 6)
 
-Before a byte is fetched, a file with the Hub's size and SHA-256 already in the folder (a `shards.json` row, else a bounded search of
-`.gguf` files of exactly that size, each hashed once) is HARD linked to the destination; `EXDEV` downloads. A read-only "Find
-duplicate model files" list on the Disk page (part 10) groups files by size then SHA-256; nothing is deleted or linked from it.
+**Identity.** Two files are the same when they have the Hub's size AND the Hub's SHA-256, read from the bytes of the file. Never the name,
+never the size alone (a file of the same size and another hash is a different file and is downloaded).
+
+Before a byte of a Hub file is fetched (one file, and each shard of a set), `LocalModels::link_existing` (`local_models/dedupe.rs`) asks the
+folder, in this order, and stops at the first match:
+
+1. The lookup `<data>/models/shards.json` (`link_checked`): a row with that hash and size whose file is still as recorded (size and time)
+   and passes the guard; its hash is read AGAIN just before the link.
+2. A bounded search of the folder (the scan of section 4: 20,000 entries, 2 seconds) for regular `.gguf` files of EXACTLY that size, that
+   the lookup holds no usable row of: each admitted by the guard, read whole once (at most 6 per start), and recorded with its hash. The
+   file must have the same size and time after it was read. A file recorded as another program's has `origin: foreign`; a file under
+   `<root>/kagent/` without a row is recorded as KAgent's own download. A row is trusted only while the file's size and time hold; a file
+   that changed is read again.
+
+A match is HARD linked to the destination (`<root>/kagent/hf/...`, through `destination`): 0 bytes are fetched, the other program's file is
+not touched, and KAgent's Remove deletes only its own name. `origin: foreign` rows record a HASH only: `recorded_files()` (the library)
+and the Disk page's own list skip them, so a file of another program never becomes "KAgent's". When the link cannot be made (`EXDEV`: a
+subfolder that is another file system, or a file that cannot be read) the file is downloaded as before. A single file that was linked
+has no row to show (rows leave the list when done), so the start answers `{"rows": [], "linked": [<dest>]}`, as a split set does.
+
+The disk check counts the bytes of a file only when no file known to the lookup could be linked for it (a file found by the search is
+counted as a download: the check is cautious, never wrong the other way). A read-only "Find duplicate model files" list on the Disk page
+(part 10) groups files by size then SHA-256; nothing is deleted or linked from it.
 
 ## 8. A change of the folder, and Move (parts 7 and 8)
 
-A save while a download, migration, Move, OCR or speech install or training runs is refused (409). An accepted change stops the
-router; the presets are written from the new folder at the next start. Move (journaled, rename on one file system, else copy, fsync,
-SHA-256, rename, delete the old) brings KAgent's files from the old folder; foreign files are never moved.
+**The change (part 7).** Only the owner's page changes `models.dir`: the `settings` tool refuses the key, an agent token gets 403 on every
+`/api` route, no workflow, hook or Telegram command can. `POST /api/local-models/folder {path}` and `PUT /api/settings` run the same
+`apply_quiet`:
+
+1. `folder_http::asked_dir`: only a patch that names a `models.dir` unlike the one now is a change.
+2. `folder_http::precheck` (before anything is saved): a training run or an OCR install that runs, a download that is not failed (this
+   includes speech and OCR files), or a migration that runs: **409**. Then `LocalModels::check_folder_change`: the text and the value
+   (`ModelsSection::validate`, section 1) and the LIVE checks: the folder exists, is a folder after resolving links and passes the trust
+   rule (`ModelsRoot::first_sight`); **400** with "choose a folder that exists: <the sentence>" otherwise. A missing folder is never made;
+   only the default `~/models` may be missing.
+3. The save. Then `after_folder_change`: the first sight pins the new folder (`root.json`), the router STOPS (the models it loaded unload;
+   the presets are written from the new folder at the next start) and starts again at once when `models.routerAtStart` is set, llama-server
+   is installed and the folder is ready. Speech and OCR see the new folder at their next run. The models in the old folder are not used any
+   more.
+
+`POST /api/local-models/folder/repin {confirm: true}` is the owner's click on "Use the folder that is there now" for state `changed`: it
+pins the folder as it is (same busy checks), stops the router and starts it again as above. `GET /api/local-models/folder` answers
+`{path, state, message, freeMb}`.
+
+**Move (part 8)** brings KAgent's files from the old folder: journaled, a rename on one file system, else copy, fsync, SHA-256, rename, delete
+the old; foreign files are never moved. Not built yet.
 
 ## 9. The page (part 9)
 

@@ -532,6 +532,9 @@ None of them is reachable from a tool: a download, a registration or a server st
 | POST `/api/local-models/router/load` | `{model}` | 202: starts the router when needed, then loads the preset; 404 not a preset, 409 llama-server not installed |
 | POST `/api/local-models/router/unload` | `{model}` | 204 once the model's process ended; 409 the router is not running or the model is not loaded |
 | POST `/api/local-models/library/measure` | `{path}` | 200 `{tokensPerSecond, memoryMb, at}` |
+| GET `/api/local-models/folder` | | `{path, state, message, freeMb}`: `state` is `ready`, `missing`, `changed` or `unsafe` (models-folder.md section 2); `message` is the one sentence when it is not ready |
+| POST `/api/local-models/folder` | `{path}` | 200 the new state. The owner's change of `models.dir` through the one way to change settings (the same checks as `PUT /api/settings`): 400 a refused value or a folder that does not exist, is not a folder or is not safe (KAgent never makes it), 409 a download, a migration, a training run or an OCR install is going. The router stops and starts again from the new folder (`models.routerAtStart`). Agent tokens get 403 |
+| POST `/api/local-models/folder/repin` | `{confirm: true}` | 200 the new state. Use the folder that is there now (`changed`: another disk at the same path); 409 busy as above, or the folder is not usable |
 | GET `/api/local-models/downloads` | | `{downloads: [Download]}` |
 | POST `/api/local-models/downloads` | `{repo, file}` | 202 `{rows: [Download], linked: [path]}`: one row per file to fetch, every shard of a split model (`file` names the first), and the shards already on disk that were hard linked (local-models.md section 13B.3); 400 a bad name, 409 gated without a token, no checksum, no space, already there, a set the Hub lists incomplete, 404 not on the Hub |
 | POST `/api/local-models/downloads/:id/pause`, `/resume` | | 204 |

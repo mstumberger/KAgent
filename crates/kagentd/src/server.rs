@@ -380,6 +380,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/local-models/hub/token", get(crate::local_models::hub_http::token_state).put(crate::local_models::hub_http::token_set).delete(crate::local_models::hub_http::token_clear))
         .route("/local-models/picks", get(crate::local_models::picks_http::list).post(crate::local_models::picks_http::add).put(crate::local_models::picks_http::note).delete(crate::local_models::picks_http::remove))
         .route("/local-models/picks/seed", post(crate::local_models::picks_http::seed))
+        .route("/local-models/folder", get(crate::local_models::folder_http::state).post(crate::local_models::folder_http::change))
+        .route("/local-models/folder/repin", post(crate::local_models::folder_http::repin))
         .route("/local-models/library", get(crate::local_models::library_http::list))
         .route("/local-models/library/add", post(crate::local_models::library_http::add).delete(crate::local_models::library_http::forget))
         .route("/local-models/library/ollama", post(crate::local_models::runtime_http::register).delete(crate::local_models::runtime_http::unregister))

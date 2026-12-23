@@ -12,6 +12,7 @@ pub(crate) mod download_run;
 pub(crate) mod download_split;
 pub mod download_url;
 pub mod download_http;
+pub mod folder_http;
 pub mod fit;
 pub mod gguf;
 pub mod http;
@@ -98,6 +99,8 @@ pub(crate) mod tests;
 mod tests_pull;
 #[cfg(test)]
 mod tests_dedupe;
+#[cfg(test)]
+mod tests_folder;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};

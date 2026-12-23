@@ -66,6 +66,12 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
     let wants_autostart = patch.get("startup").and_then(|v| v.get("autostart")).and_then(Value::as_bool);
     // A read-only calendar cannot be the default (calendar.md section 2): refused here, where the account can be asked.
     st.calendar.check_default(&patch).await.map_err(bad_request)?;
+    // A change of the models folder (models-folder.md section 8): nothing busy, the folder exists and is safe, before anything is saved.
+    let folder_now = st.settings.read().unwrap().models_config().dir;
+    let new_folder = crate::local_models::folder_http::asked_dir(&patch, &folder_now);
+    if let Some(dir) = &new_folder {
+        crate::local_models::folder_http::precheck(st, dir).await?;
+    }
     let path = crate::paths::Paths::resolve().settings();
     patch_and_save(&st.settings, &st.providers, &path, patch, |s| {
         st.agent.permissions().set_mode(s.permission_mode);
@@ -81,6 +87,10 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
         st.net.set_blocking(crate::net::guard::settings::blocking(s));
         st.net.set_detect(crate::net::guard::settings::detect(s));
     })?;
+    // The router stops and starts again from the new models folder, which is pinned.
+    if new_folder.is_some() {
+        st.local_models.after_folder_change().await;
+    }
     // The built-in weekly health check follows `health.weekly` (health.md section 9.1).
     crate::health_weekly::after_settings(st);
     // The self queue's built-in task follows `selfQueue` (factory.md section 10.1).
