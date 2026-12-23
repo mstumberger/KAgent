@@ -1,0 +1,1 @@
+A security fix: a file write through a link that leads out of the home folder is refused; nothing new to see.
