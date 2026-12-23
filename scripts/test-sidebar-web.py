@@ -174,7 +174,7 @@ async def main():
         await type_text("other")
         results["attach: typing filters the projects by name or path"] = await page.js("[...document.querySelectorAll('.attach [role=option]')].map(r => r.title).join()") == OT
         before = len(calls())
-        await page.js("document.querySelector('.attach [role=option]').click()")
+        await page.click_when(".attach [role=option]", ".attach [role=option]")
         await page.until(f"{section_of('Why is the fan loud')} === 'other'", "the group of the folder")
         results["attach: a pick sends one PUT and the session moves to the group of the folder"] = len(calls()) == before + 1 and calls()[-1] == f'PUT /api/sessions/s4/project {{"path": "{OT}"}}' and not await page.js("!!document.querySelector('.attach')")
         results["attach: the group has the session, and the others stay"] = await page.js(LABELS) == ["Pinned", "KAgent", "other", "This machine"] and await page.js(f"{ROWS}.filter(x => x === 'Why is the fan loud').length") == 1
@@ -214,7 +214,7 @@ async def main():
         await pick("Delete")
         await page.until(f"!{row('Old chat')}", "delete")
         # Since the shell (shell.md section 5) the row goes at once and the DELETE is sent when the Undo toast ends (closing it ends it).
-        await page.js("document.querySelector('.toast-close').click()")
+        await page.click_when(".toast-close", ".toast-close")
         for _ in range(50):
             if calls() and calls()[-1] == "DELETE /api/sessions/s6":
                 break
@@ -456,7 +456,7 @@ async def main():
             results[f"{t}: the permission picker stays in the widget, as a dropdown"] = await page.js("!!document.querySelector('.widget-top .dd-trigger[aria-label=\"Permission level\"]') && !document.querySelector('.sb-foot')")
             results[f"{t}: a Sessions button in the top, before the hide button"] = await page.js("(() => { const b = [...document.querySelectorAll('.widget-top button')].map(x => x.getAttribute('aria-label')); return b.indexOf('Sessions') >= 0 && b.indexOf('Sessions') < b.indexOf('Hide to tray'); })()") or await page.js("!!document.querySelector('.widget-top [aria-label=Sessions]')")
             await page.shot(f"widget-{theme}")
-            await page.js("document.querySelector('.widget-top [aria-label=Sessions]').click()")
+            await page.click_when(".widget-top [aria-label=Sessions]", ".widget-top [aria-label=Sessions]")
             await page.until("!!document.querySelector('.sheet')", "the sessions sheet")
             results[f"{t}: the sheet Sessions has New session, the search, the switch, the list and the eleven views"] = await page.js("(() => { const d = document.querySelector('.sheet'); return d.getAttribute('aria-label') === 'Sessions' && !!d.querySelector('.sb-new') && !!d.querySelector('input[type=search]') && d.querySelectorAll('.sb-switch button').length === 2 && d.querySelectorAll('.sb-item').length >= 6 && d.querySelectorAll('.sb-nav-item').length === 11; })()")
             await asyncio.sleep(0.3)
@@ -470,7 +470,7 @@ async def main():
             await page.js(f"{row('Unit tests for the loop')}.querySelector('.sb-row-main').click()")
             await asyncio.sleep(0.4)
             results[f"{t}: a session opens from the sheet and the sheet closes"] = not await page.js("!!document.querySelector('.sheet')") and opened()[n:] == ["s2"]
-            await page.js("document.querySelector('.widget-top [aria-label=Sessions]').click()")
+            await page.click_when(".widget-top [aria-label=Sessions]", ".widget-top [aria-label=Sessions]")
             await page.until("!!document.querySelector('.sheet')", "the sheet again")
             await page.js("[...document.querySelectorAll('.sheet .sb-nav-item')].find(b => b.textContent.startsWith('Tasks')).click()")
             await page.until("!!document.querySelector('aside#sidebar')", "the full layout")
