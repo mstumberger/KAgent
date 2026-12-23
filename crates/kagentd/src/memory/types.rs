@@ -178,6 +178,9 @@ pub struct MemoryView {
     /// The file an imported instruction file was made from (memory.md section 11.1): `{from, path, hash, at}`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
+    /// Of a held memory with its content: the hash of the text shown, which the accept must send back (memory.md section 11.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
 }
 
 impl MemoryView {
@@ -199,6 +202,7 @@ impl MemoryView {
             withheld: None,
             content: content.then(|| m.body.clone()),
             origin: m.origin.clone(),
+            content_hash: (content && m.held()).then(|| m.body_hash()),
         }
     }
 }

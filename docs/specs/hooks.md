@@ -81,7 +81,8 @@ spawned and the call path is unchanged.
 
 ## 5. Protecting the configuration (same stage)
 
-- `write_file` and `edit_file` on `<config>/settings.json`, `<config>/agents/*`,
+- `write_file` and `edit_file` on `<config>/settings.json`, `<config>/agents/*`, `<config>/memory/*` (the memory files: a held import's
+  `reviewed` and `source` live there, `memory.md` section 11.1; reads are not refused),
   `<config>/telegram.json`, `<data>/audit.jsonl`, `<data>/scorecard.jsonl` and `<data>/tasks.json` are
   `destructive` in every mode (the gate that asks in `full` too, the finding of S27:
   `always_ask` is let through by `full`) and never rememberable; the card says

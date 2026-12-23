@@ -249,8 +249,13 @@ cannot save over it ("the name '<name>' cannot be used: choose another name"), r
 routes read it (`owner_all`/`owner_get`: the Memory page and the import); Accept (`PUT {reviewed: true}`) or an edit makes it `source: user` with its origin and
 project kept, and `memory_get` then says "imported from <agent> file <path>, accepted by the owner"; Reject is Delete or Forget. The page's own search goes
 through `all()` and does not find a held one (it is listed under Needs review). A source walk (`memory/held_walk_tests.rs`) fails on a new caller of the raw
-reader or of `owner_*`. Not covered (decision F6, first option): the memory folder is not a protected file (`token-guard.md`), so a model with file tools can
-open a held file under `<config>/memory/` as it can open the original instruction file; such a read is untrusted tool output. The capture candidate keeps its
+reader or of `owner_*`, and keeps `MemoryHub::store` and `MemoryHub::update` (which hand a held memory to their caller) private to `memory/`.
+**Accept names the text the owner saw**: the view of a held memory carries `contentHash` (`sha256:` of its text), the page sends it back as `expect`, and the
+daemon refuses an accept or an edit of a held memory without it (400) or with a hash that is not the text on disk now (409, under the store's lock, nothing
+changed): a write between the page's read and the press is never accepted unseen. **Writes**: `<config>/memory` is a protected folder (`hooks.md` section 5): `write_file`,
+`edit_file` and a shell redirect or in-place edit into it ask for a card in every mode, so a model cannot lift the hold by editing `reviewed` or `source`; the
+memory tools write through the daemon, not through the file tools, and are not affected. Not covered (decision F6, first option): READS of the folder are not
+refused, so a model with file tools can open a held file under `<config>/memory/` as it can open the original instruction file; such a read is untrusted tool output. The capture candidate keeps its
 weaker rules above (`memory_get` reads it; the note's re-check does not look at it).
 
 ## 12. A project's rule also covers its memories (v0.0.3, security work, a follow-up to `routes.md` section 12)

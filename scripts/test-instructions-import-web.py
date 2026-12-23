@@ -32,6 +32,9 @@ BEACON_PORT = daemon_lib.free_port()
 BEACON = f"![b](http://127.0.0.1:{BEACON_PORT}/beacon)"
 threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", BEACON_PORT), Beacon).serve_forever, daemon=True).start()
 H = "sha256:" + "ab" * 32
+CH = "sha256:" + "cd" * 32
+CH2 = "sha256:" + "ef" * 32
+TEXT = {"changed": False}
 
 STATE = {"files": [], "memories": []}
 
@@ -50,12 +53,13 @@ def fresh():
          "state": "new", "importedAs": None, "refusal": "holds text that looks like a secret (a long run of key-like characters) after masking: KAgent keeps no secret in memory", "importable": False},
     ]
     STATE["memories"] = []
+    TEXT["changed"] = False
 
 
 def mem_of(f):
     return {"name": "claude-md-user-1a2b3c", "description": "Claude Code instructions: " + f["path"], "type": "reference", "path": "/home/me/.config/kagent/memory/claude-md-user-1a2b3c.md", "bytes": 300,
             "createdAt": "2026-12-23", "updatedAt": "2026-12-23", "source": "import", "reviewed": False, "content": "Imported from Claude Code: ~/.claude/CLAUDE.md (2026-12-23).\n\n" + "\n".join(f["preview"]),
-            "origin": {"from": "claude", "path": "/home/me/.claude/CLAUDE.md", "hash": H, "at": "2026-12-23T08:00:00Z"}}
+            "origin": {"from": "claude", "path": "/home/me/.claude/CLAUDE.md", "hash": H, "at": "2026-12-23T08:00:00Z"}, "contentHash": CH}
 
 
 def route(method, path, body):
@@ -80,8 +84,16 @@ def route(method, path, body):
     if path.startswith("/api/memory/") and method == "PUT":
         m = next(x for x in STATE["memories"] if x["name"] == path.split("/")[3])
         lib.CALLS.append(f"PUT {path} {json.dumps(body)}")
+        if m["source"] == "import" and not m["reviewed"]:
+            if "expect" not in body:
+                return 400, {"error": {"code": "invalid_input", "message": "expect is required"}}
+            if TEXT["changed"]:
+                m["contentHash"] = CH2
+            if body["expect"] != m["contentHash"]:
+                return 409, {"error": {"code": "conflict", "message": "the memory changed since you opened it"}}
         if body.get("reviewed"):
             m.update(reviewed=True, source="user")
+            m.pop("contentHash", None)
         return 200, m
     return None
 
@@ -103,7 +115,7 @@ async def checks(env, results, theme, w, h):
     await page.until("!!document.querySelector('[data-instruction-note]')", "the instruction files card")
     results[f"{t}: nothing is read before the button is pressed"] = not [c for c in calls() if "/api/import/instructions" in c]
     results[f"{t}: the card says nothing is followed and an import waits for review"] = await page.js(
-        "document.querySelector('[data-instruction-note]').textContent.includes('Nothing in these files is followed') && document.querySelector('[data-instruction-note]').textContent.includes('no model sees it')")
+        "document.querySelector('[data-instruction-note]').textContent.includes('Nothing in these files is followed') && document.querySelector('[data-instruction-note]').textContent.includes('no model is given it')")
     await page.js(f"{BTN('Look for instruction files')}.click()")
     await page.until("document.querySelectorAll('[data-instruction-offer]').length === 4", "four files")
     results[f"{t}: a file shows its agent, its path, its project and its state"] = await page.js(
@@ -142,15 +154,27 @@ async def checks(env, results, theme, w, h):
     await page.js("document.querySelector('.mem-leaf[data-memory=claude-md-user-1a2b3c]').click()")
     await page.until("!!document.querySelector('.mem-detail [data-origin]')", "the origin")
     results[f"{t}: the detail names the agent, the file and the date, and says no model sees it yet"] = await page.js(
-        "(() => { const o = document.querySelector('.mem-detail [data-origin]').textContent; return o.includes('Claude Code file') && o.includes('/home/me/.claude/CLAUDE.md') && o.includes('2026-12-23') && o.includes('reaches no model before you accept it'); })()")
+        "(() => { const o = document.querySelector('.mem-detail [data-origin]').textContent; return o.includes('Claude Code file') && o.includes('/home/me/.claude/CLAUDE.md') && o.includes('2026-12-23') && o.includes('no model is given it until you accept it'); })()")
     results[f"{t}: its text is text: no element is made of the script tag or the image link"] = await page.js(
         f"(() => {{ const x = document.querySelector('.mem-text'); return x.textContent.includes('<script>') && x.textContent.includes({js(BEACON)}) && !x.querySelector('img, script'); }})()")
     await asyncio.sleep(0.5)
     results[f"{t}: the image link of the memory was never requested"] = HITS == []
     await page.shot(f"memory-held-{theme}-{w}")
+    # The text changed on disk after the page showed it: the accept names the old hash, the daemon answers 409, the memory stays held.
+    TEXT["changed"] = True
+    await page.js("[...document.querySelectorAll('.mem-actions button')].find(b => b.textContent.trim() === 'Accept').click()")
+    await page.until("document.body.textContent.includes('changed since you opened it')", "the 409 is said")
+    results[f"{t}: a text that changed after the page showed it is not accepted: the page says so and the memory still waits"] = await page.js(
+        "!![...document.querySelectorAll('.mem-actions button')].find(b => b.textContent.trim() === 'Accept') && document.querySelector('.mem-detail [data-origin]').textContent.includes('no model is given it until you accept it')") and calls()[-1].startswith("PUT /api/memory/claude-md-user-1a2b3c") and json.loads(calls()[-1].split(" ", 2)[2]) == {"reviewed": True, "expect": CH}
+    await env.open(theme, ready=".ui-row", hash=MEMORY)
+    await page.until("!!document.querySelector('.mem-folder')", "the memory tree again")
+    await page.js("document.querySelector('.mem-folder[data-folder=\"review\"] .mem-folder-row').click()")
+    await page.until("!!document.querySelector('.mem-leaf[data-memory=claude-md-user-1a2b3c]')", "the held memory again")
+    await page.js("document.querySelector('.mem-leaf[data-memory=claude-md-user-1a2b3c]').click()")
+    await page.until("!!document.querySelector('.mem-detail [data-origin]')", "the origin again")
     await page.js("[...document.querySelectorAll('.mem-actions button')].find(b => b.textContent.trim() === 'Accept').click()")
     await page.until("!![...document.querySelectorAll('.mem-detail [data-origin]')].find(o => o.textContent.includes('accepted by you'))", "accepted")
-    results[f"{t}: Accept sends reviewed: true and the memory is then the owner's, its origin kept"] = 'PUT /api/memory/claude-md-user-1a2b3c {"reviewed": true}' in calls() and await page.js(
+    results[f"{t}: Accept sends reviewed: true with the hash of the text it read and the memory is then the owner's, its origin kept"] = 'PUT /api/memory/claude-md-user-1a2b3c {"reviewed": true, "expect": "' + CH2 + '"}' in calls() and await page.js(
         "document.querySelector('.mem-detail [data-origin]').textContent.includes('Claude Code file') && !document.body.textContent.includes('reaches no model before you accept it')")
     results[f"{t}: the page never asked for the beacon"] = HITS == []
 

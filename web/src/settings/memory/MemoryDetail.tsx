@@ -76,7 +76,7 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report, known
   const save = async (draft: MemoryDraft) => {
     setServerError(undefined);
     try {
-      const saved = await memoryApi.update(memory.name, { description: draft.description, type: draft.type, content: draft.content });
+      const saved = await memoryApi.update(memory.name, { description: draft.description, type: draft.type, content: draft.content, expect: memory.contentHash });
       onPatch(saved);
       setEditing(false);
       report(`Saved ${saved.name}`);
@@ -156,7 +156,7 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report, known
             <span className="hint">Imported from</span>
             <span>
               {ORIGIN_LABEL[memory.origin.from] ?? memory.origin.from} file <code>{memory.origin.path}</code>, {memory.origin.hash.slice(0, 15)}, {memory.origin.at.slice(0, 10)}
-              {memory.reviewed ? ", accepted by you" : ": it waits for your review and reaches no model before you accept it"}
+              {memory.reviewed ? ", accepted by you" : ": it waits for your review and no model is given it until you accept it"}
             </span>
           </div>
         )}
@@ -200,7 +200,7 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report, known
             title="It becomes your memory and is recalled from now on"
             onClick={() =>
               void run("Accept", async () => {
-                onPatch(await memoryApi.update(memory.name, { reviewed: true }));
+                onPatch(await memoryApi.update(memory.name, { reviewed: true, expect: memory.contentHash }));
                 return `Accepted ${memory.name}`;
               })
             }

@@ -20,7 +20,7 @@ use crate::AppState;
 /// How many memories a search answers at most.
 pub const MAX_RESULTS: usize = 10;
 const NEW_FIELDS: [&str; 4] = ["name", "description", "type", "content"];
-const EDIT_FIELDS: [&str; 4] = ["description", "type", "content", "reviewed"];
+const EDIT_FIELDS: [&str; 5] = ["description", "type", "content", "reviewed", "expect"];
 
 /// `GET /api/memory`.
 #[derive(Debug, Serialize)]
@@ -176,7 +176,17 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
     // Any change but the flag makes the memory the owner's (memory.md section 1).
     let edits = description.is_some() || r#type.is_some() || content.is_some();
     let r#type = match &r#type { Some(t) => type_of(t, None)?, None => current.r#type };
+    let expect = optional(body, "expect")?.map(str::to_string);
     hub.update(name, move |m| {
+        // A held memory is accepted or changed only as the owner SAW it: the page sends the hash of the text it showed, and a file that
+        // changed since (a write by a file tool, another process) is refused under the store's lock, nothing changed (memory.md 11.1).
+        if m.held() {
+            match expect.as_deref() {
+                Some(h) if h == m.body_hash() => {}
+                Some(_) => return Err(MemoryError::Exists(format!("'{}' changed since you opened it: open it again and read it before you accept it", m.name))),
+                None => return Err(MemoryError::Invalid("expect is required for an imported file that waits: the hash of the text you saw (contentHash)".into())),
+            }
+        }
         if edits {
             m.source = MemorySource::User;
             m.reviewed = true;

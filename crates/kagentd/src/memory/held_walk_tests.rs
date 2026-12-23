@@ -112,3 +112,23 @@ fn the_walk_sees_a_new_reader() {
     let mod_rs = strip_test(&mask(&std::fs::read_to_string(root.join("memory/mod.rs")).unwrap()));
     assert_eq!(users(&mod_rs, &RAW_READERS), ["owner_all"], "a function is named by its reader, its signature is no use");
 }
+
+/// Whether the first `fn <name>(` of `src` is private (no `pub` of any kind): private to `memory/mod.rs` is visible in `memory/` and below.
+fn private_fn(src: &str, name: &str) -> bool {
+    let line = src.lines().find(|l| l.contains(&format!("fn {name}("))).unwrap_or_else(|| panic!("no fn {name}"));
+    !line.trim_start().starts_with("pub")
+}
+
+/// The hub's `store()` hands out the store, whose `update`, `forget` and `save` pass a held memory to their caller, and the hub's own `update`
+/// does the same: outside `memory/` neither can be named, so a new tool cannot read or change a held memory past the owner's routes.
+#[test]
+fn the_hubs_store_and_its_update_are_private_to_the_memory_module() {
+    let hub = strip_test(&mask(&std::fs::read_to_string(src_root().join("memory/mod.rs")).unwrap()));
+    for name in ["store", "update"] {
+        assert!(private_fn(&hub, name), "MemoryHub::{name} must stay private to memory/ (memory.md section 11.1)");
+    }
+    // The check itself: a public one is seen as public.
+    assert!(!private_fn("    pub fn store(&self) -> &Arc<MemoryStore> {", "store"));
+    assert!(!private_fn("    pub(crate) fn update(&self, name: &str) {", "update"));
+    assert!(private_fn("    fn update(&self, name: &str) {", "update"));
+}

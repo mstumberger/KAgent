@@ -86,6 +86,12 @@ impl Memory {
         self.source == MemorySource::Import && !self.reviewed
     }
 
+    /// `sha256:<hex>` of the body: the owner's accept names the text the page showed (memory.md section 11.1).
+    pub fn body_hash(&self) -> String {
+        use sha2::{Digest, Sha256};
+        format!("sha256:{}", Sha256::digest(self.body.as_bytes()).iter().map(|b| format!("{b:02x}")).collect::<String>())
+    }
+
     /// Whether recall, search, the index and the vocabulary may use it: current, and not a candidate.
     pub fn recalled(&self, today: NaiveDate) -> bool {
         !self.superseded(today) && !self.candidate()

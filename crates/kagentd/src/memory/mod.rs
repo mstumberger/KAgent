@@ -214,7 +214,7 @@ impl MemoryHub {
     }
 
     /// The store: private to `memory/`, so no other module can write past the hub (memory.md section 11.1, the walk of `held_walk_tests.rs`).
-    pub fn store(&self) -> &Arc<MemoryStore> {
+    fn store(&self) -> &Arc<MemoryStore> {
         &self.store
     }
 
@@ -299,7 +299,7 @@ impl MemoryHub {
 
     /// Change one memory under the store's lock; `edit` sees its current state, a held memory too: private to `memory/`, so only the
     /// owner's route calls it (a walk test keeps it so).
-    pub fn update(&self, name: &str, edit: impl FnMut(&mut Memory) -> Result<(), MemoryError>) -> Result<Memory, MemoryError> {
+    fn update(&self, name: &str, edit: impl FnMut(&mut Memory) -> Result<(), MemoryError>) -> Result<Memory, MemoryError> {
         let memory = self.store.update(name, edit)?;
         self.changed(&memory.name, false);
         Ok(memory)

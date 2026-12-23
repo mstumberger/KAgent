@@ -286,7 +286,8 @@ async fn the_agent_cannot_save_over_replace_or_forget_a_held_memory() {
 #[tokio::test]
 async fn accepting_makes_it_an_ordinary_memory_and_keeps_its_origin() {
     let h = held();
-    let accepted = http::edit(&h.hub, HELD_ACME, &json!({"reviewed": true})).unwrap();
+    let seen = h.hub.owner_get(HELD_ACME).unwrap().body_hash();
+    let accepted = http::edit(&h.hub, HELD_ACME, &json!({"reviewed": true, "expect": seen})).unwrap();
     assert_eq!((accepted.source, accepted.reviewed), (MemorySource::User, true));
     assert_eq!(accepted.origin, Some(origin("/home/o/.claude/CLAUDE.md")), "the origin is kept");
     assert_eq!(accepted.project.as_deref(), Some(h.acme.as_str()), "the project is kept");
@@ -307,7 +308,38 @@ async fn accepting_makes_it_an_ordinary_memory_and_keeps_its_origin() {
 #[test]
 fn an_edit_by_the_owner_accepts_a_held_memory_and_keeps_its_origin() {
     let h = held();
-    let edited = http::edit(&h.hub, HELD, &json!({"content": "The owner's own words now."})).unwrap();
+    let seen = h.hub.owner_get(HELD).unwrap().body_hash();
+    let edited = http::edit(&h.hub, HELD, &json!({"content": "The owner's own words now.", "expect": seen})).unwrap();
     assert_eq!((edited.source, edited.reviewed, edited.origin.is_some()), (MemorySource::User, true, true));
     assert!(h.hub.get(HELD).is_some());
+}
+
+#[test]
+fn accepting_names_the_text_the_owner_saw() {
+    let h = held();
+    let view = |name: &str| super::MemoryView::of(&h.hub.owner_get(name).unwrap(), &h.hub.store().path(name), true);
+    let seen = view(HELD).content_hash.expect("a held memory's view carries the hash of its text");
+    assert_eq!(seen, h.hub.owner_get(HELD).unwrap().body_hash());
+    // Old clients, which send no hash: refused for a held memory, nothing changed.
+    let err = http::edit(&h.hub, HELD, &json!({"reviewed": true})).unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST, "{}", err.2);
+    // The file changed on disk after the page showed it (a write by a file tool, another process): 409, nothing changed.
+    let file = h.hub.store().path(HELD);
+    let before = std::fs::read_to_string(&file).unwrap();
+    let swapped = before.replace(CANARY, "CANARY-swapped-0f3a");
+    assert_ne!(swapped, before);
+    std::fs::write(&file, &swapped).unwrap();
+    let err = http::edit(&h.hub, HELD, &json!({"reviewed": true, "expect": seen})).unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::CONFLICT, "{}", err.2);
+    assert!(h.hub.owner_get(HELD).unwrap().held(), "still held");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), swapped, "the file is as the change left it");
+    // The hash of the new text is what an owner who read it sends.
+    let now = h.hub.owner_get(HELD).unwrap().body_hash();
+    assert_ne!(now, seen);
+    http::edit(&h.hub, HELD, &json!({"reviewed": true, "expect": now})).unwrap();
+    assert!(!h.hub.owner_get(HELD).unwrap().held());
+    // An ordinary memory's edit needs no hash.
+    h.hub.save(&NewMemory { name: "plain".into(), description: String::new(), r#type: MemoryType::Reference, body: "text".into(), source: MemorySource::User, project: None, origin: None }, None, SaveMode::Create).unwrap();
+    http::edit(&h.hub, "plain", &json!({"description": "changed"})).unwrap();
+    assert!(super::MemoryView::of(&h.hub.owner_get("plain").unwrap(), &h.hub.store().path("plain"), true).content_hash.is_none());
 }
