@@ -82,6 +82,36 @@ pub fn need_of(path: &[Value]) -> Need {
     }
 }
 
+/// The route a settings path is inside (`routing.routes.<name>...`).
+fn route_name(path: &[Value]) -> Option<&str> {
+    match path {
+        [Value::String(a), Value::String(b), Value::String(name), ..] if a == "routing" && b == "routes" => Some(name),
+        _ => None,
+    }
+}
+
+fn rank(n: Need) -> u8 {
+    match n {
+        Need::Chat => 0,
+        Need::Vision => 1,
+        Need::Other => 2,
+        Need::Embedding => 3,
+    }
+}
+
+/// What the entries of a route must be: the strongest of the places that name `route::<name>` (a `visionModel` makes them vision
+/// places) and of the route's own `job`. A route nothing names is a chat place.
+fn route_need(settings: &Value, name: &str) -> Need {
+    let want = format!("route::{name}");
+    let mut need = if settings["routing"]["routes"][name]["job"] == "vision" { Need::Vision } else { Need::Chat };
+    super::apply_refs::strings(settings, &mut Vec::new(), &mut |path, text| {
+        if text == want && route_name(path).is_none() && rank(need_of(path)) > rank(need) {
+            need = need_of(path);
+        }
+    });
+    need
+}
+
 /// Every reference of the settings to one of `providers` (the `projectRules` section holds provider ids, not refs, and is not walked).
 pub fn in_settings(settings: &Value, providers: &[String]) -> Vec<Found> {
     fn walk(v: &Value, path: &mut Vec<Value>, providers: &[String], out: &mut Vec<Found>) {
@@ -113,6 +143,13 @@ pub fn in_settings(settings: &Value, providers: &[String]) -> Vec<Found> {
     }
     let mut out = Vec::new();
     walk(settings, &mut Vec::new(), providers, &mut out);
+    for f in &mut out {
+        if let Place::Settings { path } = &f.place {
+            if let Some(name) = route_name(path) {
+                f.need = route_need(settings, name);
+            }
+        }
+    }
     out
 }
 

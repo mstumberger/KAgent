@@ -33,6 +33,8 @@ mod tests_journal;
 #[cfg(test)]
 mod tests_lock;
 #[cfg(test)]
+mod tests_places;
+#[cfg(test)]
 mod tests_plan;
 #[cfg(test)]
 mod tests_store;
@@ -56,11 +58,24 @@ pub struct Cfg {
     pub link: fn(&Path, &Path) -> std::io::Result<()>,
     /// Tests only: the run stops once as if the daemon was killed right after this step (no `end` line, the lock stays).
     pub kill_after: Mutex<Option<&'static str>>,
+    /// Tests only: runs once between the settings snapshot of a step and its write (a change the owner makes in that window).
+    #[cfg(test)]
+    pub between: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+}
+
+impl Cfg {
+    /// Tests only: the owner's change that lands between the snapshot and the write.
+    #[cfg(test)]
+    pub(crate) fn run_between(&self) {
+        if let Some(f) = self.between.lock().unwrap().take() {
+            f();
+        }
+    }
 }
 
 impl Default for Cfg {
     fn default() -> Self {
-        Self { store: if cfg!(test) { Some(Vec::new()) } else { None }, poll: Duration::from_secs(2), load_wait: Duration::from_secs(180), link: files::hard_link, kill_after: Mutex::new(None) }
+        Self { store: if cfg!(test) { Some(Vec::new()) } else { None }, poll: Duration::from_secs(2), load_wait: Duration::from_secs(180), link: files::hard_link, kill_after: Mutex::new(None), #[cfg(test)] between: Mutex::new(None) }
     }
 }
 

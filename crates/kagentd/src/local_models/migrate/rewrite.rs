@@ -44,6 +44,26 @@ pub fn patch_of(before: &Value, after: &Value) -> Value {
     Value::Object(out)
 }
 
+/// The part of `patch` that may still be written: a top-level key goes only when its value in `now` is the value in `before` (what the
+/// plan read), so a change the owner made meanwhile is never overwritten. Answers the patch and the keys that were left.
+pub fn keep_unchanged(before: &Value, now: &Value, patch: Value) -> (Value, Vec<String>) {
+    let mut out = Map::new();
+    let mut left = Vec::new();
+    for (k, v) in patch.as_object().into_iter().flatten() {
+        if before.get(k) == now.get(k) {
+            out.insert(k.clone(), v.clone());
+        } else {
+            left.push(k.clone());
+        }
+    }
+    (Value::Object(out), left)
+}
+
+/// The top-level key of a settings path as `refs::path_text` writes it (`routing.routes.x.entries[0].model` is `routing`).
+pub fn top_key(at: &str) -> &str {
+    at.split(['.', '[']).next().unwrap_or(at)
+}
+
 /// Rewrite line `line` (1-based) of `file` from `model: <old>` to `model: <new>` (its indent and quotes kept). Refused when the line is
 /// not that line any more. The file is written atomically with its mode kept; a link is never written through.
 pub fn file_line(file: &Path, line: usize, old: &str, new: &str) -> Result<(), String> {
@@ -99,6 +119,21 @@ mod tests {
         assert_eq!(get(&v, &path), Some(&json!("local::a")));
         assert!(!set_if(&mut v, &[json!("nope"), json!(3)], "x", "y"));
         assert_eq!(patch_of(&before, &v), json!({"routing": v["routing"]}), "only the key that changed, whole");
+    }
+
+    #[test]
+    fn a_key_the_owner_changed_meanwhile_is_not_written() {
+        let before = json!({"chatModel": "ollama::a", "visionModel": "ollama::v", "routing": {"routes": {}}});
+        let mut after = before.clone();
+        after["chatModel"] = json!("local::a");
+        after["visionModel"] = json!("local::v");
+        let patch = patch_of(&before, &after);
+        let mut now = before.clone();
+        now["chatModel"] = json!("openai::mine");
+        let (kept, left) = keep_unchanged(&before, &now, patch);
+        assert_eq!(kept, json!({"visionModel": "local::v"}));
+        assert_eq!(left, vec!["chatModel".to_string()]);
+        assert_eq!((top_key("routing.routes.x.entries[0].model"), top_key("agents[1]"), top_key("chatModel")), ("routing", "agents", "chatModel"));
     }
 
     #[test]

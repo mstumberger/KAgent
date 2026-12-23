@@ -160,7 +160,9 @@ async fn an_ollama_that_is_not_on_this_machine_is_not_migrated() {
     assert_eq!((row["local"].as_bool(), row["disableAfter"].as_bool()), (Some(false), Some(false)));
     assert!(row["keptBy"].to_string().contains("not on this machine"));
     let ours = v["providers"].as_array().unwrap().iter().find(|x| x["id"] == "ollama").unwrap();
-    assert_eq!(ours["disableAfter"], true, "nothing names the local one");
+    // Nothing names the local one, but the embedding model of its rows stays on Ollama: it stays on, and the preview says which.
+    assert_eq!(ours["disableAfter"], false, "{ours}");
+    assert!(ours["keptBy"].to_string().contains("model nomic-embed-text:latest stays on Ollama"), "{ours}");
 }
 
 #[tokio::test]

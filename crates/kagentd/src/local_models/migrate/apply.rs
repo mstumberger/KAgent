@@ -258,7 +258,12 @@ impl Work {
             })
             .collect();
         let dir = self.a.dir.join("backup");
-        r.restore = self.backed.iter().map(|(name, orig)| format!("cp -p '{}' '{}'", dir.join(name).display(), orig.display())).collect();
+        r.restore = self.backed.iter().map(|(name, orig)| format!("cp -p {} {}", sh_quote(&dir.join(name).display().to_string()), sh_quote(&orig.display().to_string()))).collect();
         r
     }
+}
+
+/// A word for `sh`: in single quotes, a `'` inside written `'\''` (a file name of the owner may hold one).
+pub fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
 }

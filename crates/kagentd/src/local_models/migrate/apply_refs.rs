@@ -94,7 +94,27 @@ impl Work {
         }
         if !settings_seqs.is_empty() {
             let patch = rewrite::patch_of(&before, &after);
-            match self.host.write_settings(patch).await {
+            #[cfg(test)]
+            self.lm.migrations.cfg.run_between();
+            // A key the owner changed since the snapshot is left as it is.
+            let (patch, changed) = rewrite::keep_unchanged(&before, &self.settings_value(), patch);
+            let mut kept: Vec<(u64, usize)> = Vec::new();
+            for (seq, k) in settings_seqs {
+                let top = match &found[k].0.place {
+                    Place::Settings { path } => path.first().and_then(Value::as_str).unwrap_or_default().to_string(),
+                    Place::File { .. } => String::new(),
+                };
+                if changed.contains(&top) {
+                    self.j.failed(seq, "ref", json!({"error": "changed meanwhile"})).map_err(jfail)?;
+                    out[k]["result"] = json!("left");
+                    out[k]["why"] = json!("changed meanwhile: the setting was changed while the move ran, so it was left as it is");
+                } else {
+                    kept.push((seq, k));
+                }
+            }
+            let settings_seqs = kept;
+            let written = if settings_seqs.is_empty() { Ok(()) } else { self.host.write_settings(patch).await };
+            match written {
                 Ok(()) => {
                     for (seq, _) in &settings_seqs {
                         self.j.done(*seq, "ref", json!({})).map_err(jfail)?;
@@ -133,7 +153,10 @@ impl Work {
         }
         let added: Vec<Value> = rows.iter().map(|r| json!({"folder": r.folder, "added": router})).collect();
         let seq = self.j.intent("rules", json!({"rules": added})).map_err(jfail)?;
-        match self.host.write_settings(json!({crate::project_rules::KEY: value})).await {
+        #[cfg(test)]
+        self.lm.migrations.cfg.run_between();
+        let written = if self.settings_value().get(crate::project_rules::KEY) == s.get(crate::project_rules::KEY) { self.host.write_settings(json!({crate::project_rules::KEY: value})).await } else { Err("changed meanwhile: the project rules were changed while the move ran, so they were left as they are".to_string()) };
+        match written {
             Ok(()) => {
                 self.j.done(seq, "rules", json!({})).map_err(jfail)?;
                 self.report.project_rules = added;
@@ -167,12 +190,33 @@ impl Work {
         v
     }
 
+    /// The models of the provider's rows that stay on Ollama after this run: a model that failed, cannot be moved, is an embedding model,
+    /// or has no file here. They keep the provider on, or they would vanish from the chooser.
+    fn models_that_stay(&self, p: &kagent_providers::config::ProviderEntry) -> Vec<String> {
+        let mut v = Vec::new();
+        for row in &p.models {
+            let text = match self.p.models.iter().position(|m| refs::names(&row.id, &m.name)) {
+                None => Some("no file of it on this machine".to_string()),
+                Some(i) => {
+                    let (m, o) = (&self.p.models[i], &self.outs[i]);
+                    let moved = m.action.moves() && o.ready && o.loaded != Some(false) && !o.failed;
+                    (!moved).then(|| o.reason.clone().or_else(|| m.reason.clone()).unwrap_or_else(|| "it was not moved".into()))
+                }
+            };
+            if let Some(why) = text {
+                v.push(format!("model {} stays on Ollama ({why})", row.id));
+            }
+        }
+        v
+    }
+
     /// Step 8: each migrated Ollama provider off when nothing names it; nothing is deleted from `providers.json`.
     pub fn provider(&mut self) -> Result<(), End> {
         let mut rows = Vec::new();
         for id in self.lm.local_ollama_ids() {
             let Some(p) = self.lm.providers.provider(&id) else { continue };
-            let kept = self.naming(&id);
+            let mut kept = self.naming(&id);
+            kept.extend(self.models_that_stay(&p));
             if !kept.is_empty() || !p.enabled {
                 rows.push(json!({"id": id, "disabled": false, "keptBy": kept}));
                 continue;

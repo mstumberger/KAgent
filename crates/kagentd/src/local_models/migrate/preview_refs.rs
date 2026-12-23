@@ -77,6 +77,12 @@ pub fn fill(lm: &LocalModels, p: &mut Preview, ids: &[String]) {
                     }
                 }
             }
+            // A model of its rows that stays on Ollama keeps it on, or it would vanish from the chooser.
+            for row in &o.models {
+                if !p.models.iter().any(|m| m.action.moves() && refs::names(&row.id, &m.name)) {
+                    kept.push(format!("model {} stays on Ollama (no file of it moves)", row.id));
+                }
+            }
         } else {
             kept.push("not migrated: not on this machine".into());
         }

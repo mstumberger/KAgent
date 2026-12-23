@@ -928,6 +928,8 @@ Reads only; changes nothing. For each model of the store:
     quoted); `at` is `agents/<name>.md:<line>` or `workflows/<name>.yaml:<line>`.
   - Matching is exact: the provider id equal, and the model equal to the store's name or equal through `:latest` (`ollama::same_id`).
     `qwen2.5:7b` never matches `qwen2.5:7b-instruct`, and a ref inside free text is not one.
+  - A route entry (`routing.routes.<name>.entries[i].model`) is a place of the strongest kind among the places that name the route
+    (`route::<name>`: `visionModel` makes it a vision place) and of the route's own `job` (`vision`); with none it is a chat place.
   - `new` is `<router id>::<presetId>` when the model can be moved and the place can take it: `visionModel` needs `kind` vision (a
     separate projector); the chat places need a chat template. Otherwise `new` is null and `why` says why ("no file on this machine",
     "a model with a merged projector reads no images in llama.cpp", "the file has no chat template").
@@ -978,16 +980,21 @@ attempt (apply, continue, undo) starts with a `begin` line and ends with an `end
 5. **Load test** of each model a reference will point at: `POST /models/load`, `GET /models` every 2 s until `loaded` (at most 180 s)
    or `failed`; a chat model then gets one chat request with `max_tokens: 1`; then `unload?wait=1` unless it was loaded before. A
    model that fails keeps every reference on Ollama, and the report says why (an old-format file, a merged projector).
-6. **References**: one is rewritten only when its model passed steps 3 to 5 and the router row has what the place needs (`visionModel`:
-   the `vision` role and `supportsImage`; chat places: `chat` and a chat template). Never `memory.embeddingModel`.
+6. **References**: one is rewritten only when its model passed steps 3 to 5 and the router row has the role the place needs (a vision
+   place: the `vision` role and `supportsImage`, so a vision route's entry too; chat places: `chat` and a chat template); otherwise it is
+   left and listed in the report with the reason. Never `memory.embeddingModel`.
    - Settings go through the owner's settings path (`settings_apply::apply`: the role checks, the settings lock, the save, the
      after-change steps, `settingsChanged`), with a patch that holds the whole rewritten value of each top-level key that changed.
+     **Right before the write the settings are read again and a top-level key is written only when its value is still the one the plan
+     read**; one the owner changed meanwhile is left, reported "changed meanwhile", and the others go on (undo does the same).
    - Profiles and workflows: only the line found, written atomically with its mode kept.
    - Each change is journaled `{at, path, old, new}` (`path` the settings path as a list of keys and indexes).
 7. **Project rules**: the router id is added right after the Ollama id in each `providers` list that names it. Journaled.
-8. **Provider**: a migrated Ollama provider is turned off (`enabled = false`) only when no string of the settings and no line of a
-   profile or workflow still names `<id>::`. Otherwise it stays on and the report names what keeps it (the embedding model, a ref without
-   a file). Nothing is deleted from `providers.json`. Journaled `{provider, enabledBefore}`.
+8. **Provider**: a migrated Ollama provider is turned off (`enabled = false`) only when no string of the settings (routes and the
+   embedding model included) and no line of a profile or workflow still names `<id>::`, and every model row of it moved. Otherwise it
+   stays on and the report names what keeps it: the place that still names it, and each model that stays on Ollama (a model that failed
+   the load test, cannot be moved, is an embedding model, or has no file here). Nothing is deleted from `providers.json`. Journaled
+   `{provider, enabledBefore}`.
 9. `done`: `report.json`, a notice "N models moved to llama.cpp; M references kept on Ollama", the lock removed.
 
 ### 13D.4 Undo, cancel, continue, an interrupted run (`undo.rs`)
@@ -1002,7 +1009,7 @@ attempt (apply, continue, undo) starts with a `begin` line and ends with an `end
   owner ticks "also delete the last copy" (stage E's one-way door): a link whose `nlink` is 1 (Ollama's own copy is gone), and a COPY
   unless Ollama's blob `blobs/sha256-<sha256>` still exists as a regular file of the journaled size. The `shards.json` entries the run
   added are removed; the router restarts when idle (presets changed). The backup stays; the report lists the `cp` commands that restore it
-  by hand. Undo of a run older than the newest is a 409 ("undo the newer run first").
+  by hand (every path quoted for `sh`: a `'` in a file name is written `'\''`). Undo of a run older than the newest is a 409 ("undo the newer run first").
 - **The journal is data when it is read back.** Before undo removes a `target` it must lie inside `<models.dir>/from-ollama` (the `inside`
   check of the files step: no `..`, no link on the way, not the folder itself) and end in `.gguf`; before it rewrites a journal-named
   `file` that file must be one of the profile or workflow files KAgent lists (`<config>/agents/*.md`, `<config>/workflows/*.y(a)ml`).

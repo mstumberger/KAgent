@@ -54,6 +54,21 @@ impl LocalModels {
         // 2. The settings go back in one patch, through the owner's settings path.
         let mut failed = None;
         let patch = rewrite::patch_of(&settings_before, &settings);
+        #[cfg(test)]
+        self.migrations.cfg.run_between();
+        // A key the owner changed since the snapshot is left as it is.
+        let (patch, changed) = rewrite::keep_unchanged(&settings_before, &self.settings_json(), patch);
+        for o in out.iter_mut().filter(|o| o["result"] == "undone") {
+            let key = match o["kind"].as_str() {
+                Some("ref") => rewrite::top_key(o["what"].as_str().unwrap_or_default()).to_string(),
+                Some("rules") => crate::project_rules::KEY.to_string(),
+                _ => continue,
+            };
+            if changed.contains(&key) {
+                o["result"] = json!("left");
+                o["why"] = json!("changed meanwhile: the setting was changed while the undo ran, so it was left as it is");
+            }
+        }
         if patch.as_object().is_some_and(|o| !o.is_empty()) {
             let seq = j.intent("undo-settings", json!({"keys": patch.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>())}));
             let written = host.write_settings(patch).await;
