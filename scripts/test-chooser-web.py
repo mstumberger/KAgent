@@ -51,7 +51,7 @@ async def composer(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h}"
     await env.open(theme, ready=".mm-trigger", **CFG)
-    await page.js("document.querySelector('.mm-trigger').click()")
+    await page.click_when(".mm-trigger", ".mm-trigger")
     await page.until("!!document.querySelector('.mc')", "the chooser")
     results[f"{t}: the composer's menu is the chooser, with the search box focused"] = await page.js(f"{ACTIVE} === document.querySelector('.mc-search input')")
     results[f"{t}: the first level lists the providers in order, with no Recent yet"] = await page.js(PROVIDERS) == ["Anthropic", "Google Gemini", "Ollama", "OpenCode Zen"]
@@ -61,13 +61,13 @@ async def composer(env, results, theme, w, h):
     results[f"{t}: Ollama is tagged local, OpenCode Zen (all free) is tagged free"] = await page.js("(() => { const tags = (p) => [...document.querySelector(`.mc-provider[data-provider=${p}]`).querySelectorAll('.mc-tag')].map(x => x.textContent); return tags('ollama').join() === 'local' && tags('zen').join() === 'free' && tags('anthropic').length === 0; })()")
     results[f"{t}: the Default row names the default model and holds the check"] = await page.js("(() => { const r = document.querySelector('.mc-none'); return r.querySelector('.pop-hint').textContent === 'gemini-3.8-flash' && r.getAttribute('aria-selected') === 'true'; })()")
     await page.shot(f"chooser-two-levels-{theme}-{w}x{h}")
-    await page.js("document.querySelector('.mc-provider[data-provider=zen]').click()")
+    await page.click_when(".mc-provider[data-provider=zen]", ".mc-provider[data-provider=zen]")
     await asyncio.sleep(0.1)
     results[f"{t}: a click on a provider shows its models, with a free badge"] = await page.js(ROWS) == ["big-pickle-free", "minimax-m2.5-free"] and await page.js("document.querySelectorAll('.mc-model .mc-tag.free').length") == 2
-    await page.js("document.querySelector('.mc-provider[data-provider=ollama]').click()")
+    await page.click_when(".mc-provider[data-provider=ollama]", ".mc-provider[data-provider=ollama]")
     await asyncio.sleep(0.1)
     results[f"{t}: a model row shows its context, an image icon and its levels"] = await page.js("(() => { const r = [...document.querySelectorAll('.mc-model')]; const g = r.find(x => x.textContent.includes('gemma3')), l = r.find(x => x.textContent.includes('llama3')); return g.querySelector('.mc-ctx').textContent === '8192' && !!g.querySelector('.mm-image') && l.querySelector('.mc-ctx').textContent === '131.1k' && !l.querySelector('.mm-image'); })()")
-    await page.js("document.querySelector('.mc-provider[data-provider=anthropic]').click()")
+    await page.click_when(".mc-provider[data-provider=anthropic]", ".mc-provider[data-provider=anthropic]")
     await asyncio.sleep(0.1)
     results[f"{t}: reasoning levels show on the row"] = await page.js("[...document.querySelectorAll('.mc-model')].find(x => x.textContent.includes('opus')).querySelector('.mc-levels').textContent") == "3 levels"
 
@@ -110,19 +110,19 @@ async def composer(env, results, theme, w, h):
 
     # ---- pick, Recent
     before = len(calls())
-    await page.js("document.querySelector('.mc-provider[data-provider=anthropic]').click()")
+    await page.click_when(".mc-provider[data-provider=anthropic]", ".mc-provider[data-provider=anthropic]")
     await page.js("[...document.querySelectorAll('.mc-model')].find(x => x.textContent.includes('haiku')).click()")
     await page.until(f"{TRIGGER} === 'claude-haiku-4-5'", "the pick")
     results[f"{t}: a click on a model sends one PUT and closes the menu"] = calls()[before:] == ['PUT /api/sessions/s1/model {"model": "anthropic::claude-haiku-4-5"}'] and await page.js("!document.querySelector('.mc')")
     results[f"{t}: Escape-less close returns nothing odd: the trigger shows the model"] = True
     for name in ("claude-opus-4-6", "models/gemini-3.8-pro", "big-pickle-free", "gemma3:4b", "llama3.1:8b"):
         ref = next(m["ref"] for m in M if m["id"] == name)
-        await page.js("document.querySelector('.mm-trigger').click()")
+        await page.click_when(".mm-trigger", ".mm-trigger")
         await page.until("!!document.querySelector('.mc')", "reopen")
         await page.js(f"document.querySelector('.mc-provider[data-provider={ref.split('::')[0]}]').click()")
         await page.js(f"document.querySelector('.mc-model[data-ref={json.dumps(ref)}]').click()")
         await asyncio.sleep(0.2)
-    await page.js("document.querySelector('.mm-trigger').click()")
+    await page.click_when(".mm-trigger", ".mm-trigger")
     await page.until("!!document.querySelector('.mc')", "reopen for Recent")
     results[f"{t}: Recent is first and holds the last 5 picks, newest first (the sixth fell off)"] = (await page.js(PROVIDERS))[0] == "Recent" and await page.js("document.querySelector('.mc-provider').click() || true") and await page.js(ROWS) == ["llama3.1:8b", "gemma3:4b", "big-pickle-free", "gemini-3.8-pro", "claude-opus-4-6"]
     await page.shot(f"chooser-recent-{theme}-{w}x{h}")
@@ -131,10 +131,10 @@ async def composer(env, results, theme, w, h):
     await page.send("Page.reload")
     await page.until("!!document.querySelector('.mm-trigger')", "reload")
     await asyncio.sleep(0.4)
-    await page.js("document.querySelector('.mm-trigger').click()")
+    await page.click_when(".mm-trigger", ".mm-trigger")
     await page.until("!!document.querySelector('.mc')", "reopen after reload")
     results[f"{t}: Recent is kept in this browser (it survives a reload)"] = (await page.js(PROVIDERS))[0] == "Recent"
-    await page.js("document.querySelector('.mm-trigger').click()")
+    await page.click_when(".mm-trigger", ".mm-trigger")
 
 
 async def keyboard(env, results, theme, w, h):
@@ -167,11 +167,11 @@ async def keyboard(env, results, theme, w, h):
     await page.key("Enter", "Enter", 13)
     await page.until(f"{TRIGGER}.includes('gemini-3.8-pro')", "Enter picks")
     results[f"{t}: Enter on a model picks it with one PUT and closes the menu"] = calls()[before:] == ['PUT /api/sessions/s1/model {"model": "gemini::models/gemini-3.8-pro"}'] and await page.js("!document.querySelector('.mc')")
-    await page.js("document.querySelector('.mm-trigger').click()")
+    await page.click_when(".mm-trigger", ".mm-trigger")
     await page.until("!!document.querySelector('.mc')", "reopen")
     await page.key("Escape", "Escape", 27)
     results[f"{t}: Escape closes the chooser and the focus returns to the trigger"] = await page.js(f"!document.querySelector('.mc') && {ACTIVE} === document.querySelector('.mm-trigger')")
-    await page.js("document.querySelector('.mm-trigger').click()")
+    await page.click_when(".mm-trigger", ".mm-trigger")
     await page.until("!!document.querySelector('.mc')", "reopen for default")
     before = len(calls())
     for _ in range(4):
@@ -185,7 +185,7 @@ async def gone(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h}"
     await env.open(theme, ready=".mm-trigger", **dict(CFG, session={"model": "anthropic::gone-model", "reasoningLevel": None}))
-    await page.js("document.querySelector('.mm-trigger').click()")
+    await page.click_when(".mm-trigger", ".mm-trigger")
     await page.until("!!document.querySelector('.mc')", "the chooser")
     # The reason arrives with the providers, a moment after the chooser opens: wait for
     # it instead of reading at once (the check failed about one run in four).
@@ -203,15 +203,15 @@ async def defaults(env, results, theme, w, h):
     await env.open(theme, ready=".ui-section-head", hash=HASH_MODELS, **dict(CFG, vision="gemini::models/gemini-3.8-pro"))
     await page.until("document.querySelectorAll('[aria-label=\"Fast\"], [aria-label=\"Vision\"]').length === 2", "the Defaults card")
     results[f"{t}: Defaults: the four jobs have a chooser field, not a select"] = await page.js("['Default chat model','Fallback','Fast','Vision'].every(l => document.querySelector(`.mc-trigger[aria-label=${JSON.stringify(l)}]`))")
-    await page.js("document.querySelector('.mc-trigger[aria-label=\"Fast\"]').click()")
+    await page.click_when(".mc-trigger[aria-label=\"Fast\"]", ".mc-trigger[aria-label=\"Fast\"]")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the Fast chooser")
     results[f"{t}: Defaults: Fast offers every chat model, with a none row"] = await page.js(f"[...document.querySelectorAll('.mc-provider')].length === 4 && document.querySelector('.mc-none .pop-text').textContent === '(none)'")
     await page.shot(f"chooser-defaults-fast-{theme}-{w}x{h}")
-    await page.js("document.querySelector('.mc-provider[data-provider=ollama]').click()")
+    await page.click_when(".mc-provider[data-provider=ollama]", ".mc-provider[data-provider=ollama]")
     await page.js("[...document.querySelectorAll('.mc-model')].find(x => x.textContent.includes('llama3')).click()")
     await asyncio.sleep(0.4)
     results[f"{t}: Defaults: a pick saves fastModel"] = any('"fastModel": "ollama::llama3.1:8b"' in p for p in setting_puts())
-    await page.js("document.querySelector('.mc-trigger[aria-label=\"Vision\"]').click()")
+    await page.click_when(".mc-trigger[aria-label=\"Vision\"]", ".mc-trigger[aria-label=\"Vision\"]")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the Vision chooser")
     results[f"{t}: Defaults: Vision offers only models that read images (no haiku, no llama3)"] = await page.js("(() => { const refs = [...document.querySelectorAll('.mc-provider')].map(p => p.dataset.provider); return refs.join() === 'anthropic,gemini,ollama'; })()") and await page.js("document.querySelector('.mc-provider[data-provider=anthropic]').click() || true") and await page.js(ROWS) == ["claude-opus-4-6"]
     await page.shot(f"chooser-defaults-vision-{theme}-{w}x{h}")
@@ -225,7 +225,7 @@ async def vision_kept(env, results, theme, w, h):
     t = f"{theme} {w}x{h}"
     await env.open(theme, ready=".ui-section-head", hash=HASH_MODELS, **dict(CFG, vision="anthropic::claude-haiku-4-5"))
     await page.until("!!document.querySelector('.mc-trigger[aria-label=\"Vision\"]')", "the Defaults card")
-    await page.js("document.querySelector('.mc-trigger[aria-label=\"Vision\"]').click()")
+    await page.click_when(".mc-trigger[aria-label=\"Vision\"]", ".mc-trigger[aria-label=\"Vision\"]")
     await page.until("!!document.querySelector('.mc-pop .mc')", "chooser")
     results[f"{t}: Defaults: a vision model that cannot read images stays as the current row with its reason"] = await page.js("(() => { const k = document.querySelector('.mc-pop .mc-kept'); return !!k && k.textContent.includes('claude-haiku-4-5') && k.textContent.includes('does not read images'); })()") or await page.js("(() => { const k = document.querySelector('.mc-pop .mc-kept'); return !!k && k.textContent.includes('claude-haiku-4-5'); })()")
 
@@ -238,9 +238,9 @@ async def profile(env, results, theme, w, h):
     await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.includes('New profile')).click()")
     await page.until("!!document.querySelector('.mc-trigger[aria-label=\"Profile model\"]')", "the profile form")
     results[f"{t}: the profile form's model is a chooser field with 'The worker model' as the empty value"] = await page.js("document.querySelector('.mc-trigger[aria-label=\"Profile model\"]').textContent.includes('The worker model')")
-    await page.js("document.querySelector('.mc-trigger[aria-label=\"Profile model\"]').click()")
+    await page.click_when(".mc-trigger[aria-label=\"Profile model\"]", ".mc-trigger[aria-label=\"Profile model\"]")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the profile chooser")
-    await page.js("document.querySelector('.mc-provider[data-provider=ollama]').click()")
+    await page.click_when(".mc-provider[data-provider=ollama]", ".mc-provider[data-provider=ollama]")
     await page.js("[...document.querySelectorAll('.mc-model')].find(x => x.textContent.includes('gemma3')).click()")
     await asyncio.sleep(0.2)
     results[f"{t}: a pick shows in the field with its provider"] = await page.js("(() => { const b = document.querySelector('.mc-trigger[aria-label=\"Profile model\"]').textContent; return b.includes('gemma3:4b') && b.includes('Ollama'); })()")
@@ -256,7 +256,7 @@ async def widget(env, results, theme, w, h):
     results[f"{t}: the sheet holds the chooser"] = await page.js("!!document.querySelector('.sheet .mc-search') && document.querySelectorAll('.sheet .mc-provider').length === 4")
     await page.shot(f"chooser-widget-{theme}-{w}x{h}")
     before = len(calls())
-    await page.js("document.querySelector('.sheet .mc-provider[data-provider=anthropic]').click()")
+    await page.click_when(".sheet .mc-provider[data-provider=anthropic]", ".sheet .mc-provider[data-provider=anthropic]")
     await page.js("[...document.querySelectorAll('.sheet .mc-model')].find(x => x.textContent.includes('haiku')).click()")
     await asyncio.sleep(0.3)
     results[f"{t}: a pick applies and the sheet stays open"] = len(calls()) == before + 1 and await page.js("!!document.querySelector('.sheet')")
@@ -279,7 +279,7 @@ async def widget(env, results, theme, w, h):
     before = len(calls())
     await page.js("(() => { const b = document.querySelector('.widget-model'); b.focus(); b.click(); })()")
     await page.until("!!document.querySelector('.sheet .mc')", "the sheet again")
-    await page.js("document.querySelector('.sheet .mc-provider[data-provider=anthropic]').click()")
+    await page.click_when(".sheet .mc-provider[data-provider=anthropic]", ".sheet .mc-provider[data-provider=anthropic]")
     await page.js("[...document.querySelectorAll('.sheet .mc-model')].find(x => x.textContent.includes('haiku')).click()")
     await asyncio.sleep(0.3)
     results[f"{t}: a pick after that goes to the conversation that exists"] = any(c.startswith("PUT /api/sessions/other/model") for c in calls()[before:])

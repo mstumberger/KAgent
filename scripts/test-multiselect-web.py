@@ -231,7 +231,7 @@ async def one_theme(env, results, theme):
 
     # Narrow: the drawer; the bar stays inside it.
     await env.size(700, 500)
-    await page.js("document.querySelector('#sidebar-toggle').click()")
+    await page.click_when("#sidebar-toggle", "#sidebar-toggle")
     await page.until("!!document.querySelector('aside.sidebar .sb-item')", "the drawer")
     await asyncio.sleep(0.4)
     await click(page, "Alpha 22", CTRL)

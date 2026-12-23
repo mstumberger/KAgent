@@ -161,7 +161,7 @@ async def dialog_checks(env, results, theme):
     await page.shot(f"dialog-{theme}")
     # Switch audio on in Makes: the save carries the capabilities and not the roles (a role sent would pin the model's jobs).
     await page.js(f"{group('Makes')}.querySelectorAll('input[type=checkbox], [role=switch]')[2].click()")
-    await page.js("document.querySelector('button.primary[type=submit]').click()")
+    await page.click_when("button.primary[type=submit]", "button.primary[type=submit]")
     await page.until("document.querySelector('.md-form') === null", "the dialog closed by Save")
     m = STATE["puts"][-1]["models"][0]
     results[f"{t}: Save sends the changed outputs as the owner's capabilities"] = m.get("capabilities") == {"output": ["image", "audio"]}
@@ -171,13 +171,13 @@ async def dialog_checks(env, results, theme):
     await page.until("!!document.querySelector('.md-form')", "the dialog of sd-local")
     results[f"{t}: a model that says nothing is text to text, and no tag says it comes from a list"] = await page.js(state("Makes")) == [True, False, False, False] and await page.js("document.querySelectorAll('.md-caps .md-tag').length") == 0
     await page.js(f"{group('Makes')}.querySelectorAll('input[type=checkbox], [role=switch]')[1].click()")
-    await page.js("document.querySelector('button.primary[type=submit]').click()")
+    await page.click_when("button.primary[type=submit]", "button.primary[type=submit]")
     await page.until("document.querySelector('.md-form') === null", "the dialog of sd-local closed")
     results[f"{t}: images switched on is saved against what the id says (text and image out)"] = STATE["puts"][-1]["models"][0].get("capabilities") == {"output": ["text", "image"]}
     # Nothing changed: nothing about capabilities or roles is sent.
     await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit llama').click()")
     await page.until("!!document.querySelector('.md-form')", "the dialog of llama")
-    await page.js("document.querySelector('button.primary[type=submit]').click()")
+    await page.click_when("button.primary[type=submit]", "button.primary[type=submit]")
     await page.until("document.querySelector('.md-form') === null", "the dialog of llama closed")
     m = STATE["puts"][-1]["models"][0]
     results[f"{t}: a save with no change sends neither capabilities nor roles"] = "capabilities" not in m and "roles" not in m
@@ -190,17 +190,17 @@ async def defaults_checks(env, results, theme, w, h):
     await env.open(theme, hash=HASH, ready=".ui-section-head", **dict(CFG, image=""))
     await page.until("!!document.querySelector('.mc-trigger[aria-label=\"Image model\"]')", "the Image model field")
     results[f"{t}: the Defaults card has an Image model field with a chooser"] = True
-    await page.js("document.querySelector('.mc-trigger[aria-label=\"Image model\"]').click()")
+    await page.click_when(".mc-trigger[aria-label=\"Image model\"]", ".mc-trigger[aria-label=\"Image model\"]")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the Image model chooser")
     results[f"{t}: it offers the models that make images, and only those"] = await page.js("document.querySelector('.mc-provider[data-provider=pictures]').click() || true") and await page.js(ROW) == ["pictures::flux"]
     results[f"{t}: the chooser of the image job has the chip Makes images"] = "makes-images" in await page.js(CHIP)
     await page.shot(f"image-chooser-{theme}-{w}x{h}")
-    await page.js("document.querySelector('.mc-chip[data-chip=makes-images]').click()")
+    await page.click_when(".mc-chip[data-chip=makes-images]", ".mc-chip[data-chip=makes-images]")
     results[f"{t}: the chip keeps the models that make images"] = await page.js(ROW) == ["pictures::flux"]
     await page.js("[...document.querySelectorAll('.mc-model')][0].click()")
     await asyncio.sleep(0.4)
     results[f"{t}: a pick saves imageModel"] = any('"imageModel": "pictures::flux"' in p for p in setting_puts())
-    await page.js("document.querySelector('.mc-trigger[aria-label=\"Fast\"]').click()")
+    await page.click_when(".mc-trigger[aria-label=\"Fast\"]", ".mc-trigger[aria-label=\"Fast\"]")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the Fast chooser")
     results[f"{t}: the chooser of a chat job has no such chip (no model of it makes images)"] = "makes-images" not in await page.js(CHIP) and len(await page.js(CHIP)) == 5
     await page.key("Escape", "Escape", 27)
@@ -216,13 +216,13 @@ async def cards_checks(env, results, theme, w, h):
     results[f"{t}: a tool result with markers has a card per artifact under its call (two images, one audio)"] = await page.js("document.querySelectorAll('.tool-with-artifacts .artifact').length") == 3
     box = await page.js("(() => { const b = document.querySelector('.artifact-image').getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; })()")
     results[f"{t}: an image has a box of the size the marker says (640x400: at most 320 wide, the ratio 1.6)"] = 0 < box[0] <= 320 and abs(box[0] / box[1] - 1.6) < 0.05
-    await page.js("document.querySelector('.tool-card .tool-head').click()")
+    await page.click_when(".tool-card .tool-head", ".tool-card .tool-head")
     await page.until("!!document.querySelector('.tool-body')", "the output of the tool call")
     results[f"{t}: the marker lines are not shown as text of the output"] = await page.js("!document.querySelector('.tool-body').textContent.includes('::artifact')") and await page.js("document.querySelector('.tool-body').textContent.startsWith('made 2 images, shown to the owner.')")
     results[f"{t}: a card says what made it and the prompt"] = await page.js("document.querySelector('.artifact .artifact-made').textContent") == "Made by flux / pictures - a red fox at dusk"
     await page.shot(f"cards-{theme}-{w}x{h}")
     # --- the full view
-    await page.js("document.querySelector('.artifact-image').click()")
+    await page.click_when(".artifact-image", ".artifact-image")
     full = await page.js("(() => { const d = document.querySelector('.lightbox'); if (!d) return null; const i = d.querySelector('img').getBoundingClientRect(); return {role: d.getAttribute('role'), modal: d.getAttribute('aria-modal'), inView: i.right <= innerWidth && i.bottom <= innerHeight, w: Math.round(i.width)}; })()")
     results[f"{t}: a click on the image opens the full view in a dialog that fits the window"] = bool(full) and full["role"] == "dialog" and full["modal"] == "true" and full["inView"] and full["w"] > 100
     await page.shot(f"full-{theme}-{w}x{h}")
@@ -283,12 +283,12 @@ async def price_checks(env, results, theme):
     results[f"{t}: the price starts empty (never prefilled) with the words price unknown"] = await page.js("document.querySelector('.md-price input[aria-label=\"Price amount\"]').value === '' && document.querySelector('.md-price input[aria-label=\"Price amount\"]').placeholder") == "price unknown"
     await page.shot(f"price-{theme}")
     await type_in(page, ".md-price input[aria-label='Price amount']", "abc")
-    await page.js("document.querySelector('button.primary[type=submit]').click()")
+    await page.click_when("button.primary[type=submit]", "button.primary[type=submit]")
     await page.until("!!document.querySelector('.md-price .ui-inline-bad')", "the price error")
     results[f"{t}: an amount that is not a number is refused in the dialog and nothing is sent"] = STATE["puts"] == [] and "An amount like 0.04" in await page.js("document.querySelector('.md-price .ui-inline-bad').textContent")
     await type_in(page, ".md-price input[aria-label='Price amount']", "0.05")
     await type_in(page, ".md-price input[aria-label='Price currency']", "eur")
-    await page.js("document.querySelector('button.primary[type=submit]').click()")
+    await page.click_when("button.primary[type=submit]", "button.primary[type=submit]")
     await page.until("document.querySelector('.md-form') === null", "the dialog closed by Save")
     m = STATE["puts"][-1]["models"][0]
     results[f"{t}: Save sends the price as the owner's, in capital letters, with no kinds that did not change"] = m.get("capabilities") == {"price": {"unit": "image", "amount": "0.05", "currency": "EUR"}} and "roles" not in m
@@ -325,29 +325,29 @@ async def media_checks(env, results, theme, w, h):
     await type_in(page, "input[aria-label='Month limit USD']", "20")
     await type_in(page, "input[aria-label='Conversation limit USD']", "1.50")
     await type_in(page, "input[aria-label='Calls per conversation']", "5")
-    await page.js("document.querySelector('.mc-budgets button.primary').click()")
+    await page.click_when(".mc-budgets button.primary", ".mc-budgets button.primary")
     await asyncio.sleep(0.8)
     results[f"{t}: Save sends the budget with the per-conversation cost and call limits, a limit left empty as null"] = STATE["media_puts"] == [{"media": {"budgets": {"USD": {"day": "2.00", "month": "20", "conversation": "1.50"}}, "maxPerConversation": 5}}]
     # A wrong currency and a wrong amount are said before anything is sent.
     await page.js(f"{button('Add a currency', 'document.querySelector(\".mc-budgets\")')}.click()")
     await type_in(page, "input[aria-label='Currency 2']", "X1")
-    await page.js("document.querySelector('.mc-budgets button.primary').click()")
+    await page.click_when(".mc-budgets button.primary", ".mc-budgets button.primary")
     await page.until("!!document.querySelector('.mc-budgets .ui-inline-bad')", "the currency error")
     results[f"{t}: a currency that is not three capital letters is refused on the page"] = "not a currency" in await page.js("document.querySelector('.mc-budgets .ui-inline-bad').textContent") and len(STATE["media_puts"]) == 1
     await type_in(page, "input[aria-label='Currency 2']", "EUR")
     await type_in(page, "input[aria-label='Day limit EUR']", "0")
-    await page.js("document.querySelector('.mc-budgets button.primary').click()")
+    await page.click_when(".mc-budgets button.primary", ".mc-budgets button.primary")
     await asyncio.sleep(0.3)
     results[f"{t}: a limit of 0 is refused (no limit is an empty box)"] = "above 0" in await page.js("document.querySelector('.mc-budgets .ui-inline-bad')?.textContent || ''") and len(STATE["media_puts"]) == 1
     await page.js(f"document.querySelector('button[aria-label=\"Remove the EUR budget\"]').click()")
     await page.js(f"document.querySelector('button[aria-label=\"Remove the USD budget\"]').click()")
-    await page.js("document.querySelector('.mc-budgets button.primary').click()")
+    await page.click_when(".mc-budgets button.primary", ".mc-budgets button.primary")
     await asyncio.sleep(0.8)
     results[f"{t}: removing a budget sends a null for its currency"] = STATE["media_puts"][-1] == {"media": {"budgets": {"USD": None}, "maxPerConversation": 5}}
     # Speech prices of the providers set in Settings -> Voice.
     results[f"{t}: the providers of Settings -> Voice have a price row each, empty"] = await page.js("[...document.querySelectorAll('.mc-price-row')].map(r => r.dataset.speech + ':' + r.querySelector('input').value)") == ["tts:", "stt:"]
     await type_in(page, "input[aria-label='tts price amount']", "0.015")
-    await page.js("document.querySelector('.mc-prices button.primary').click()")
+    await page.click_when(".mc-prices button.primary", ".mc-prices button.primary")
     await asyncio.sleep(0.8)
     results[f"{t}: a speech price is saved under the provider, an empty one as null"] = STATE["media_puts"][-1] == {"media": {"speechPrices": {"tts:openai": {"unit": "kchars", "amount": "0.015", "currency": "USD"}, "stt:openai": None}}}
     results[f"{t}: nothing overflows sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -370,7 +370,7 @@ async def recipes_checks(env, results, theme, w, h):
     await page.until("!!document.querySelector('.rd-form')", "the recipe dialog")
     await type_in(page, "input[aria-label='Recipe name']", "Bad Name")
     await type_in(page, "textarea[aria-label='Recipe prompt']", "A fox of {{colour}}")
-    await page.js("document.querySelector('.ui-dialog button.primary[type=submit]').click()")
+    await page.click_when(".ui-dialog button.primary[type=submit]", ".ui-dialog button.primary[type=submit]")
     await page.until("!!document.querySelector('.ui-dialog [role=alert]')", "the name error")
     results[f"{t}: a name that is not a skill name is refused in the dialog and nothing is sent"] = STATE["recipe_calls"] == [] and "lowercase letters, digits and hyphens" in await page.js("document.querySelector('.ui-dialog [role=alert]').textContent")
     await type_in(page, "input[aria-label='Recipe name']", "red-fox")
@@ -378,28 +378,28 @@ async def recipes_checks(env, results, theme, w, h):
     await type_in(page, "input[aria-label='Variable 1 name']", "colour")
     await type_in(page, "input[aria-label='Variable 1 default']", "red")
     await page.shot(f"recipe-dialog-{theme}-{w}x{h}")
-    await page.js("document.querySelector('.ui-dialog button.primary[type=submit]').click()")
+    await page.click_when(".ui-dialog button.primary[type=submit]", ".ui-dialog button.primary[type=submit]")
     await page.until("document.querySelector('.rd-form') === null", "the dialog closed by Save")
     method, path, body = STATE["recipe_calls"][-1]
     results[f"{t}: Save posts the name, the description and the recipe with its variable"] = (method, path) == ("POST", "/api/media/recipes") and body["name"] == "red-fox" and body["recipe"]["template"] == "A fox of {{colour}}" and body["recipe"]["variables"] == [{"name": "colour", "description": "", "required": False, "default": "red"}] and body["recipe"]["tool"] == "create_image"
     # Edit.
-    await page.js("document.querySelector('[aria-label=\"Edit flat-icon\"]').click()")
+    await page.click_when("[aria-label=\"Edit flat-icon\"]", "[aria-label=\"Edit flat-icon\"]")
     await page.until("!!document.querySelector('.rd-form')", "the edit dialog")
     results[f"{t}: Edit opens the recipe's own values and the name is fixed"] = await page.js("document.querySelector('textarea[aria-label=\"Recipe prompt\"]').value") == ICON["template"] and await page.js("document.querySelector('input[aria-label=\"Recipe name\"]') === null")
     await type_in(page, "textarea[aria-label='Recipe prompt']", "A flat icon of {{subject}}, no text")
-    await page.js("document.querySelector('.ui-dialog button.primary[type=submit]').click()")
+    await page.click_when(".ui-dialog button.primary[type=submit]", ".ui-dialog button.primary[type=submit]")
     await page.until("document.querySelector('.rd-form') === null", "the edit dialog closed")
     method, path, body = STATE["recipe_calls"][-1]
     results[f"{t}: Save of an edit is a PUT of the changed recipe"] = (method, path) == ("PUT", "/api/media/recipes/flat-icon") and body["recipe"]["template"] == "A flat icon of {{subject}}, no text" and body["recipe"]["settings"] == {"size": "1024x1024", "n": 2}
     # Delete asks first.
-    await page.js("document.querySelector('[aria-label=\"Delete flat-icon\"]').click()")
+    await page.click_when("[aria-label=\"Delete flat-icon\"]", "[aria-label=\"Delete flat-icon\"]")
     await page.until("!!document.querySelector('.ui-confirm')", "the question")
     results[f"{t}: Delete asks, and nothing is sent until it is answered"] = STATE["recipe_calls"][-1][0] == "PUT"
     await page.js(f"{button('Delete', 'document.querySelector(\".ui-confirm\")')}.click()")
     await asyncio.sleep(0.5)
     results[f"{t}: and then it is a DELETE of that recipe"] = STATE["recipe_calls"][-1][:2] == ("DELETE", "/api/media/recipes/flat-icon")
     # Run opens the chat with /name in the composer.
-    await page.js("document.querySelector('[aria-label=\"Run flat-icon\"]').click()")
+    await page.click_when("[aria-label=\"Run flat-icon\"]", "[aria-label=\"Run flat-icon\"]")
     await page.until("document.querySelector('.cmd textarea')?.value === '/flat-icon '", "the composer with /flat-icon")
     results[f"{t}: Run opens the chat with the slash command in the composer"] = True
     results[f"{t}: nothing overflows sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -417,7 +417,7 @@ async def save_as_recipe_checks(env, results, theme):
     await page.until("!!document.querySelector('.rd-form')", "the recipe dialog")
     results[f"{t}: it opens a recipe whose prompt is the one that made it and whose tool is the card's"] = await page.js("document.querySelector('textarea[aria-label=\"Recipe prompt\"]').value") == "a red fox at dusk" and "create_image" in await page.js("document.querySelector('.ui-dialog .dd-trigger[aria-label=\"Recipe tool\"]').textContent")
     await type_in(page, "input[aria-label='Recipe name']", "fox-at-dusk")
-    await page.js("document.querySelector('.ui-dialog button.primary[type=submit]').click()")
+    await page.click_when(".ui-dialog button.primary[type=submit]", ".ui-dialog button.primary[type=submit]")
     await page.until("document.querySelector('.rd-form') === null", "the dialog closed")
     method, path, body = STATE["recipe_calls"][-1]
     results[f"{t}: Save posts it as a recipe of the owner"] = (method, path, body["name"], body["recipe"]["template"]) == ("POST", "/api/media/recipes", "fox-at-dusk", "a red fox at dusk")

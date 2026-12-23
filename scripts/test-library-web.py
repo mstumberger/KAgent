@@ -37,7 +37,7 @@ async def main():
             await page.shot(f"library-{theme}-1200x820")
         await page.js("(() => { const i = document.querySelector('input[aria-label=\"Path to add\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '/data/models/x.gguf'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
         await page.until("[...document.querySelectorAll('button')].some(b => b.textContent === 'Add' && !b.disabled)", "Add enabled after typing a path")
-        await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Add').click()")
+        await page.click_text_when("", "button", "Add", "the Add button")
         await got('POST /api/local-models/library/add {"path": "/data/models/x.gguf"}')
         results["library: Add posts the typed path"] = 'POST /api/local-models/library/add {"path": "/data/models/x.gguf"}' in calls()
         await press(page, "document.querySelector('.lm-file[data-file=\"broken.gguf\"]')", "Forget")
@@ -45,7 +45,7 @@ async def main():
         results["library: Forget deletes the path from the list"] = 'DELETE /api/local-models/library/add {"path": "/mnt/old/broken.gguf"}' in calls()
         await page.js("(() => { const i = document.querySelector('input[aria-label=\"Folder for models\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '/data/ai'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
         await page.until("[...document.querySelectorAll('button')].some(b => b.textContent === 'Save folder' && !b.disabled)", "Save folder enabled")
-        await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Save folder').click()")
+        await page.click_text_when("", "button", "Save folder", "the Save folder button")
         await got('PUT /api/settings {"models": {"dir": "/data/ai"}}')
         results["library: Save folder puts models.dir to the settings"] = 'PUT /api/settings {"models": {"dir": "/data/ai"}}' in calls()
 
@@ -60,7 +60,7 @@ async def main():
         for sel, val in (("Repository", "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF"), ("File", "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf")):
             await page.js(f"(() => {{ const i = document.querySelector('input[aria-label=\"{sel}\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, {json.dumps(val)}); i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
         await page.until("[...document.querySelectorAll('button')].some(b => b.textContent === 'Download' && !b.disabled)", "Download enabled")
-        await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Download').click()")
+        await page.click_text_when("", "button", "Download", "the Download button")
         await got('POST /api/local-models/downloads {"repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "file": "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"}')
         await page.until("!!document.querySelector('.lm-download[data-state=downloading] [role=progressbar]')", "the new download with a bar")
         ev = {"id": "dl-1", "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "file": "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", "dest": "/x", "sizeBytes": 5_000_000_000, "sha256": "ab" * 32, "doneBytes": 2_500_000_000, "state": "downloading"}
@@ -84,7 +84,7 @@ async def main():
         await page.until("!!document.querySelector('.ui-confirm')", "the confirmation")
         results["delete: the confirmation names the file and its size"] = await page.js("document.querySelector('.ui-confirm').textContent.includes('qwen3-coder-q4.gguf') && document.querySelector('.ui-confirm').textContent.includes('17.6 GB')")
         results["delete: nothing was deleted before the confirmation"] = not any(c.startswith("DELETE /api/local-models/library/file") for c in calls())
-        await page.js("document.querySelector('.ui-confirm button.danger').click()")
+        await page.click_when(".ui-confirm button.danger", ".ui-confirm button.danger")
         await got('DELETE /api/local-models/library/file {"path": "/home/me/models/unsloth/Qwen3-Coder-GGUF/qwen3-coder-q4.gguf", "sizeMb": 18000}')
         results["delete: the confirmed delete sends the path and the size shown"] = True
 
@@ -135,7 +135,7 @@ async def main():
         await page.js("document.documentElement.dataset.theme = 'dark'")
         # With a token saved the gated repository can be downloaded
         local(hub=dict(hubdata, token=True, repos={"acme/Coder-GGUF": dict(repo, tokenSet=True)}))
-        await page.js("[...document.querySelectorAll('.ui-dialog-head button')].find(b => b.textContent === 'Close').click()")
+        await page.click_text_when(".ui-dialog-head", "button", "Close", "the Close button")
         await page.until("!document.querySelector('.ui-dialog')", "the dialog closes")
         await press(page, "document.querySelector('.lm-hit')", "Open")
         await page.until("!!document.querySelector('.lm-dialog')", "the dialog again")
@@ -149,6 +149,7 @@ async def main():
         await press(page, "document.body", "Save token")
         await got("PUT /api/local-models/hub/token")
         await page.until("document.querySelector('input[aria-label=\"Hugging Face token\"]').value === ''", "the field is emptied")
+        await page.until("document.body.textContent.includes('A token is saved')", "the page says a token is saved")
         results["token: after saving the token is not in the page"] = await page.js("!document.body.innerHTML.includes('SECRETTOKEN') && document.body.textContent.includes('A token is saved')")
 
         # ---- my list: empty with the suggestions button, the refusals note once, a note, remove, Add to my list

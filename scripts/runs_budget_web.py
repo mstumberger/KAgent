@@ -108,7 +108,7 @@ async def budget_checks(env, results, theme, cfg):
     await page.until("document.querySelectorAll('.rn-run').length === 3", "the runs")
     chips = await page.js("[...document.querySelectorAll('.rn-run')].map(r => r.dataset.run + ':' + (r.querySelector('[data-hold-chip=run]') ? r.querySelector('[data-hold-chip=run]').textContent : ''))")
     results[f"{t}: the board marks a run that waits at a budget or a stall, and only that one"] = sorted(chips) == ["run_eeee1:waits for you", "run_eeee2:waits for you", "run_eeee3:"]
-    await page.js("document.querySelector('.rn-run[data-run=run_eeee1]').click()")
+    await page.click_when(".rn-run[data-run=run_eeee1]", ".rn-run[data-run=run_eeee1]")
     await page.until("!!document.querySelector('.rn-run-head')", "the run")
     tasks = await page.js("[...document.querySelectorAll('.rn-task')].map(r => r.dataset.task + ':' + (r.querySelector('[data-hold-chip]') ? r.querySelector('[data-hold-chip]').textContent : ''))")
     results[f"{t}: the tree says which task is at its budget and which stalled"] = tasks == ["T1:at its budget", "T2:stalled", "T3:"]
@@ -139,39 +139,39 @@ async def budget_checks(env, results, theme, cfg):
     results[f"{t}: Another model waits for a model"] = await page.js("document.querySelector('[aria-label=\"Continue T1 with another model\"]').disabled")
     await page.shot(f"budget-hold-{theme}")
     # Another model: the chooser, then the button posts the model with the raise.
-    await page.js("document.querySelector('.rn-hold[data-task=T1] .mc-field button').click()")
+    await page.click_when(".rn-hold[data-task=T1] .mc-field button", ".rn-hold[data-task=T1] .mc-field button")
     await page.until("document.querySelectorAll('.mc-model').length > 0", "the chooser")
     await page.js("[...document.querySelectorAll('.mc-model')].find(r => r.textContent.includes('claude-opus-4-6')).click()")
     await asyncio.sleep(0.2)
-    await page.js("document.querySelector('[aria-label=\"Continue T1 with another model\"]').click()")
+    await page.click_when("[aria-label=\"Continue T1 with another model\"]", "[aria-label=\"Continue T1 with another model\"]")
     await page.until("document.querySelector('.rn-hold[data-task=T1]') === null", "the card goes when the task goes on")
     posted = [c for c in calls() if c.startswith("POST /api/runs/run_eeee1/tasks/T1/model ")]
     results[f"{t}: Continue with this model posts the model and the new limit"] = len(posted) == 1 and json.loads(posted[0].split(" ", 2)[2]) == {"model": "anthropic::claude-opus-4-6", "requests": 80}
     results[f"{t}: the task says which model the owner picked"] = "implementer anthropic::claude-opus-4-6" in await page.js(TXT("[data-models=T1]"))
     # Stop: Drop is the existing decision; Continue of a stall is the existing route.
-    await page.js("document.querySelector('[aria-label=\"Continue T2\"]').click()")
+    await page.click_when("[aria-label=\"Continue T2\"]", "[aria-label=\"Continue T2\"]")
     await page.until("document.querySelector('.rn-hold[data-task=T2]') === null", "the stalled task goes on")
     results[f"{t}: a stalled task is continued by the existing route"] = "POST /api/runs/run_eeee1/tasks/T2/continue {}" in calls()
     # A hold of the run: raise the run's limit.
-    await page.js("document.querySelector('.rn-run[data-run=run_eeee2]').click()")
+    await page.click_when(".rn-run[data-run=run_eeee2]", ".rn-run[data-run=run_eeee2]")
     await page.until("document.querySelector('.rn-run-head h2') && document.querySelector('.rn-run-head h2').textContent.includes('Run budget')", "the run with a hold of the run")
     await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan').click()")
     await page.until("!!document.querySelector('.rn-hold')", "the card of the run's hold")
     results[f"{t}: a hold of the whole run says so, and another model waits for the run to be raised"] = (
         "for the whole run" in await page.js(TXT(".rn-hold label")) and await page.js("document.querySelector('[aria-label=\"Continue T1 with another model\"]').disabled")
         and "Raise the run's budget first" in await page.js(TXT(".rn-hold [data-choice=model] [data-hint]")))
-    await page.js("document.querySelector('[aria-label=\"Raise the budget of T1\"]').click()")
+    await page.click_when("[aria-label=\"Raise the budget of T1\"]", "[aria-label=\"Raise the budget of T1\"]")
     await page.until("document.querySelector('.rn-hold') === null", "the run goes on")
     posted = [c for c in calls() if c.startswith("POST /api/runs/run_eeee2/tasks/T1/budget ")]
     results[f"{t}: Raise posts the scope of the hold and the new limit"] = len(posted) == 1 and json.loads(posted[0].split(" ", 2)[2]) == {"scope": "run", "requests": 600}
     # A run with no limits shows nothing of this.
-    await page.js("document.querySelector('.rn-run[data-run=run_eeee3]').click()")
+    await page.click_when(".rn-run[data-run=run_eeee3]", ".rn-run[data-run=run_eeee3]")
     await page.until("document.querySelector('.rn-run-head h2') && document.querySelector('.rn-run-head h2').textContent.includes('No limits')", "the plain run")
     results[f"{t}: a run with no limits has no bars and no card"] = await page.js("!document.querySelector('.rn-budgets') && !document.querySelector('.rn-hold') && !document.querySelector('.rn-bar')")
     unnamed = await page.js("[...document.querySelectorAll('.rn-plan button, .rn-plan input')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label'))).length")
     results[f"{t}: every control of the budget has a name"] = unnamed == 0
     # Narrow.
-    await page.js("document.querySelector('.rn-run[data-run=run_eeee1]').click()")
+    await page.click_when(".rn-run[data-run=run_eeee1]", ".rn-run[data-run=run_eeee1]")
     await page.until("(document.querySelector('.rn-run-head h2') || {textContent: ''}).textContent.includes('Capped')", "the run again")
     await env.size(700, 500)
     await page.js("window.dispatchEvent(new Event('resize'))")

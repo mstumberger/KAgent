@@ -87,19 +87,19 @@ async def panel(env, results, theme, w, h):
     await page.until("!!document.querySelector('.tk-item[data-key=KA-6]')", "the new row")
     results[f"{t}: the new ticket is in the list and announced"] = "KA-6 added to To do" in await page.js("document.querySelector('.tk-live').textContent")
     # a note needs only a title; the project select is there; this computer asks done when; KAgent itself preselects the KAgent project
-    await page.js("document.querySelector('.tk-head .primary').click()")
+    await page.click_when(".tk-head .primary", ".tk-head .primary")
     await page.until("!!document.querySelector('form.tk-new')", "the panel again")
-    await page.js("document.querySelector('.tk-kind input[value=note]').click()")
+    await page.click_when(".tk-kind input[value=note]", ".tk-kind input[value=note]")
     await page.until("!!document.querySelector('#tk-new-title')", "the note fields")
     results[f"{t}: a note has no done-when field"] = await page.js("!document.querySelector('#tk-new-done')")
     await type_into(page, "#tk-new-title", "Buy milk")
     await page.until("!document.querySelector('.tk-new button.primary').disabled", "Create on for a note")
     results[f"{t}: a note is ready with a title only"] = await page.js(REASON) == ""
-    await page.js("document.querySelector('.tk-kind input[value=self]').click()")
+    await page.click_when(".tk-kind input[value=self]", ".tk-kind input[value=self]")
     await page.until("document.querySelector('#tk-new-project').textContent.includes('KAgent')", "the KAgent project preset")
     results[f"{t}: KAgent itself presets the project named KAgent"] = "KAgent" in await page.js("document.querySelector('#tk-new-project').textContent")
     await page.until("document.querySelector('.tk-new-reason').textContent.includes('how will we know')", "self asks done when")
-    await page.js("document.querySelector('.tk-kind input[value=machine]').click()")
+    await page.click_when(".tk-kind input[value=machine]", ".tk-kind input[value=machine]")
     await page.until("document.querySelector('.tk-new-reason').textContent.includes('how will we know') && !document.querySelector('.tk-new-reason').textContent.includes('which project')", "this computer asks done when only")
     results[f"{t}: this computer asks for done when and not for a project"] = "which project" not in await page.js(REASON)
     await page.key("Escape", "Escape", 27)
@@ -118,11 +118,11 @@ async def needs(env, results, theme, w, h):
     results[f"{t}: only the unready tickets say 'Needs N answers' in the list (the daemon's count)"] = sorted(pills) == ["IN-1:Needs 2 answers", "KA-2:Needs 1 answer", "KA-3:Needs 1 answer"]
     await page.shot(f"list-needs-{theme}-{w}")
     # the board shows it on the cards
-    await page.js("[...document.querySelectorAll('.tk-switch button')].find(b => b.textContent === 'Board').click()")
+    await page.click_text_when(".tk-switch", "button", "Board", "the Board button")
     await page.until("document.querySelectorAll('.tk-column').length === 6", "the board")
     results[f"{t}: the board cards say it too"] = await page.js("[...document.querySelectorAll('.tk-column[data-state=backlog] .tk-needs')].length") == 3
     await page.shot(f"board-needs-{theme}-{w}")
-    await page.js("[...document.querySelectorAll('.tk-switch button')].find(b => b.textContent === 'List').click()")
+    await page.click_text_when(".tk-switch", "button", "List", "the List button")
     await page.until("document.querySelectorAll('.tk-section').length === 6", "the list again")
     await page.js("if (document.querySelector('.tk-section[data-state=backlog] .tk-fold').getAttribute('aria-expanded') === 'false') document.querySelector('.tk-section[data-state=backlog] .tk-fold').click()")
     # the pane of an unready ticket: the questions and a field; the keyboard opens it
@@ -141,11 +141,11 @@ async def needs(env, results, theme, w, h):
     results[f"{t}: answering in place sends one PUT with the done-when lines"] = 'PUT /api/tickets/KA-2 {"doneWhen": ["the cache is under one gig"]}' in calls()
     results[f"{t}: the pill and the block go away when the daemon says ready"] = await page.js("!document.querySelector('.tk-item[data-key=KA-2] .tk-needs') && !document.querySelector('.tk-needs-block')")
     # a ticket in the Inbox that needs a project: the block says why it is not answered there
-    await page.js("document.querySelector('.tk-item[data-key=IN-1]').click()")
+    await page.click_when(".tk-item[data-key=IN-1]", ".tk-item[data-key=IN-1]")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'IN-1'", "the pane of IN-1")
     results[f"{t}: a missing project is explained, not asked (a ticket stays in its project)"] = await page.js("(() => { const b = document.querySelector('.tk-needs-block'); return [...b.querySelectorAll('li')].map(l => l.dataset.item).join() === 'project,doneWhen' && b.querySelector('.tk-needs-why').textContent.includes('stays in the project it was made in'); })()")
     await page.shot(f"pane-project-{theme}-{w}")
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
 
 
 async def moves(env, results, theme, w, h):
@@ -167,18 +167,18 @@ async def moves(env, results, theme, w, h):
     results[f"{t}: the ticket did not move"] = await page.js("document.querySelector('.tk-item[data-key=KA-3]').dataset.state") == "backlog"
     await page.shot(f"move-refused-{theme}-{w}")
     await type_into(page, "#tk-needs-done", "it moves")
-    await page.js("document.querySelector('.tk-needs-block button.primary').click()")
+    await page.click_when(".tk-needs-block button.primary", ".tk-needs-block button.primary")
     await page.until("document.querySelector('.tk-item[data-key=KA-3]')?.dataset.state === 'todo'", "the ticket moved after the answer")
     results[f"{t}: answering sends the lines and the wanted state in one PUT and the ticket moves"] = 'PUT /api/tickets/KA-3 {"state": "todo", "doneWhen": ["it moves"]}' in calls() and not await page.js("!!document.querySelector('.tk-needs-block')")
     # the same by the state select of the pane
-    await page.js("document.querySelector('.tk-item[data-key=IN-1]').click()")
+    await page.click_when(".tk-item[data-key=IN-1]", ".tk-item[data-key=IN-1]")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'IN-1'", "the pane of IN-1")
     await dd_set(page, "#tk-state", "todo")
     await page.until("document.querySelector('.tk-needs-head')?.textContent === 'To move it to To do, answer:'", "the questions for the state select")
     results[f"{t}: the state select of the pane shows the questions too, with the project question explained"] = await page.js("!!document.querySelector('.tk-needs-why') && !document.querySelector('.tk-detail .tk-error')")
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
     # a ticket with no kind works as before and can be given one
-    await page.js("document.querySelector('.tk-item[data-key=KA-1]').click()")
+    await page.click_when(".tk-item[data-key=KA-1]", ".tk-item[data-key=KA-1]")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-1'", "the pane of a legacy ticket")
     results[f"{t}: a ticket with no kind shows no pill and no block, and its Kind says 'No kind'"] = await page.js("!document.querySelector('.tk-item[data-key=KA-1] .tk-needs') && !document.querySelector('.tk-needs-block') && document.querySelector('#tk-kind').textContent.includes('No kind')")
     await dd_set(page, "#tk-state", "in_review")
@@ -188,12 +188,12 @@ async def moves(env, results, theme, w, h):
     await page.until("document.querySelector('.tk-needs-head')?.textContent === 'To make it this computer, answer:'", "the kind refused in review")
     results[f"{t}: giving it a kind it is not ready for shows what that kind needs (the daemon's check), not an error"] = await page.js("[...document.querySelectorAll('.tk-needs-block li')].map(l => l.dataset.item).join()") == "doneWhen" and not await page.js("!!document.querySelector('.tk-detail .tk-error')")
     await type_into(page, "#tk-needs-done", "the journal is small")
-    await page.js("document.querySelector('.tk-needs-block button.primary').click()")
+    await page.click_when(".tk-needs-block button.primary", ".tk-needs-block button.primary")
     await page.until("document.querySelector('#tk-kind').textContent.includes('This computer')", "the kind is set")
     results[f"{t}: answering sends the kind and the lines together and the ticket has its kind"] = 'PUT /api/tickets/KA-1 {"kind": "machine", "doneWhen": ["the journal is small"]}' in calls() and not await page.js("!!document.querySelector('.tk-needs-block')")
     await page.shot(f"kind-given-{theme}-{w}")
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
-    await page.js("document.querySelector('.tk-item[data-key=KA-4]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
+    await page.click_when(".tk-item[data-key=KA-4]", ".tk-item[data-key=KA-4]")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-4'", "the pane of KA-4")
     await dd_set(page, "#tk-kind", "note")
     await page.until("document.querySelector('#tk-kind').textContent.includes('A note')", "a note kind")

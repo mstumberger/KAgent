@@ -124,12 +124,11 @@ async def check(env, results, theme, go, setv, pick, calls, forbidden, hash_aler
 
     async def open_card(w=1200, h=820):
         await go(env, theme, w, h, hash_alerts)
-        await page.until("!!document.querySelector('.mk-tabs')", "tabs")
-        await js("document.querySelector('.mk-tabs [data-tab=markets]').click()")
+        await page.click_when(".mk-tabs [data-tab=markets]", "the Markets tab")
         await page.until("!!document.querySelector('[data-testid=holdings-card]') && !document.querySelector('[data-testid=holdings-card]').innerText.includes('loading')", "the holdings card")
 
     async def click(label, scope="[data-testid=holdings-card]"):
-        await js(f"[...document.querySelectorAll('{scope} button')].find(b => b.textContent === '{label}').click()")
+        await page.click_text_when(scope, "button", label, f"the {label} button")
 
     reset()
     await js("try { localStorage.removeItem('kagent.markets.hideAmounts') } catch (e) {}")
@@ -190,8 +189,7 @@ async def check(env, results, theme, go, setv, pick, calls, forbidden, hash_aler
     results[f"{t}: Hide amounts replaces every amount, percent and total with dots"] = await js("""(() => { const c = document.querySelector('[data-testid=holdings-card]'); const cells = [...c.querySelectorAll('[data-f]')].filter(e => !['noprice'].includes(e.dataset.f)); return cells.length > 8 && cells.every(e => !/\\d/.test(e.textContent.replace(/\\([^)]*\\)/g, ''))) && !/\\d{2,}[.,]\\d{2}/.test(c.querySelector('[data-testid=total-USD]').innerText); })()""")
     await page.shot(f"holdings-hidden-{theme}")
     await js("location.reload()")
-    await page.until("!!document.querySelector('.mk-tabs')", "tabs after reload")
-    await js("document.querySelector('.mk-tabs [data-tab=markets]').click()")
+    await page.click_when(".mk-tabs [data-tab=markets]", "the Markets tab after reload")
     await page.until("document.querySelectorAll('[data-position]').length === 3", "after reload")
     results[f"{t}: the choice is remembered in this browser"] = await js("document.querySelector('[data-testid=hide-amounts]').checked && document.querySelector('[data-position=BTC] [data-f=value]').textContent.includes('\\u2022')")
     await asyncio.sleep(0.4)
@@ -223,7 +221,7 @@ async def check(env, results, theme, go, setv, pick, calls, forbidden, hash_aler
     results[f"{t}: no forbidden word and no advice to buy or sell is in the card's own words"] = not forbidden.search(await js("document.querySelector('[data-testid=holdings-card]').innerText.replace(/Not advice[^\\n]*/g, '')")) and not re.search(r"\b(buy|sell|take profit)\b", await js("document.querySelector('[data-testid=holdings-card]').innerText.replace(/\\u201c[^\\u201d]*\\u201d/g, '')"), re.I)
     HOLD["fail"] = True
     await env.open(theme, hash=hash_alerts)
-    await js("document.querySelector('.mk-tabs [data-tab=markets]').click()")
+    await page.click_when(".mk-tabs [data-tab=markets]", "the Markets tab")
     await page.until("!!document.querySelector('[data-testid=holdings-error]')", "the load error")
     results[f"{t}: a card that cannot load says why instead of staying blank"] = "could not be read" in await js("document.querySelector('[data-testid=holdings-error]').innerText")
     HOLD["fail"] = False

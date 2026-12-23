@@ -147,7 +147,7 @@ LOSS = [{"step": i, "loss": round(3.0 / (1 + i / 6), 3)} for i in range(1, 41)]
 
 
 async def pick(page, ref):
-    await page.js("document.querySelector('[aria-label=Teacher]').click()")
+    await page.click_when("[aria-label=Teacher]", "[aria-label=Teacher]")
     await page.until("!!document.querySelector('.mc')", "the chooser")
     await page.js(f"document.querySelector('.mc-provider[data-provider={ref.split('::')[0]}]').click()")
     try:
@@ -179,12 +179,12 @@ async def machine(env, results, theme):
     before = len(calls())
     await page.js("(() => { const i = document.querySelector('[aria-label=\"Window from\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '22:30'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
     await page.until("![...document.querySelectorAll('button')].find(b => b.textContent === 'Save window').disabled", "the save button")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Save window').click()")
+    await page.click_text_when("", "button", "Save window", "the Save window button")
     await asyncio.sleep(0.5)
     results[f"{t}: Save window puts only the two times, in the training section"] = calls()[before:] == ['PUT /api/settings {"training": {"windowFrom": "22:30", "windowTo": "07:00"}}']
     # The one click: the environment
     before = len(calls())
-    await page.js("document.querySelector('[data-testid=env] button').click()")
+    await page.click_when("[data-testid=env] button", "[data-testid=env] button")
     await page.until("document.querySelector('[data-testid=env]').textContent.includes('running')", "the setup running")
     results[f"{t}: the click posts the setup once; the page shows it running with the output"] = calls()[before:] == ["POST /api/training/env/setup"] and await page.js("document.querySelector('[aria-label=\"Setup output\"]').textContent.includes('Collecting unsloth')")
     await page.until("document.querySelector('[data-testid=env]').textContent.includes('ready')", "the environment ready", 15)
@@ -210,10 +210,10 @@ async def new_run(env, results, theme):
     page = env.page
     t = f"{theme} new run"
     await open_page(env, theme, envs="ready")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'New run').click()")
+    await page.click_text_when("", "button", "New run", "the New run button")
     await page.until("!!document.querySelector('[data-testid=new-run]')", "the steps")
     results[f"{t}: five steps, the first is Area and sources with the shipped taxonomy"] = await page.js("[...document.querySelectorAll('.tr-steps li')].length === 5 && document.querySelector('.tr-steps li.on').textContent.includes('Area and sources') && document.body.textContent.includes('24 concepts') && !!document.querySelector('[aria-label=\"Code folder\"]')")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Next').click()")
+    await page.click_text_when("", "button", "Next", "the Next button")
     await page.until("!!document.querySelector('[aria-label=Teacher]')", "the teacher step")
     results[f"{t}: Next waits for a teacher"] = await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Next').disabled")
     await pick(page, "anthropic::claude-opus-4-6")
@@ -225,7 +225,7 @@ async def new_run(env, results, theme):
     results[f"{t}: a teacher with no listed price says so and its dollar cap is off"] = await page.js("document.querySelector('[data-testid=teacher-info]').textContent.includes('no listed price') && document.querySelector('[aria-label=\"Dollar cap\"]').disabled")
     await pick(page, "anthropic::claude-opus-4-6")
     await page.js("(() => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; const i = document.querySelector('[aria-label=\"Dollar cap\"]'); set.call(i, '5'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Next').click()")
+    await page.click_text_when("", "button", "Next", "the Next button")
     await page.until("!!document.querySelector('[role=radiogroup]')", "the student step")
     results[f"{t}: the students come from the card: tight is marked, too big is disabled with its reason"] = await page.js("(() => { const r = id => [...document.querySelectorAll('.tr-student')].find(e => e.dataset.id === id); return r('qwen2.5-coder-7b').dataset.fit === 'fits' && r('qwen2.5-coder-14b').textContent.includes('tight on 12 GB') && r('huge-70b').querySelector('input').disabled && r('huge-70b').textContent.includes('the card has 12288 MB'); })()")
     results[f"{t}: the 7B is chosen first"] = await page.js("[...document.querySelectorAll('.tr-student')].find(e => e.dataset.id === 'qwen2.5-coder-7b').querySelector('input').checked")
@@ -233,28 +233,28 @@ async def new_run(env, results, theme):
     results[f"{t}: a bad name is refused in words and Next waits"] = await page.js("document.querySelector('.ui-inline-bad').textContent.includes('lower case') && [...document.querySelectorAll('button')].find(b => b.textContent === 'Next').disabled")
     await page.js("(() => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; const i = document.querySelector('[aria-label=\"Name of the new model\"]'); set.call(i, 'rust-coder-9b'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
     await page.shot(f"students-{theme}")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Next').click()")
+    await page.click_text_when("", "button", "Next", "the Next button")
     await page.until("!!document.querySelector('input[name=when]')", "the when step")
     results[f"{t}: when: the night window is the default and says its hours"] = await page.js("document.querySelector('input[name=when]:checked').parentElement.textContent.includes('23:00 to 07:00')")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Next').click()")
+    await page.click_text_when("", "button", "Next", "the Next button")
     await page.until("!!document.querySelector('[data-testid=estimate]') && document.querySelector('[data-testid=estimate]').textContent.includes('about')", "the summary")
     results[f"{t}: the summary says the estimated time, cost and disk, and the terms again"] = await page.js("(() => { const e = document.querySelector('[data-testid=estimate]').textContent; return e.includes('2 h 30 min') && e.includes('$4.20') && e.includes('11.4 GB'); })()")
     results[f"{t}: Start is on and nothing was posted yet"] = await page.js("!([...document.querySelectorAll('button')].find(b => b.textContent === 'Start').disabled)") and not any(c.startswith("POST /api/training/runs") for c in calls())
     await page.shot(f"summary-{theme}")
     before = len(calls())
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Start').click()")
+    await page.click_text_when("", "button", "Start", "the Start button")
     await page.until("!!document.querySelector('[data-testid=run-page]')", "the run page")
     posted = [c for c in calls()[before:] if c.startswith("POST /api/training/runs ")]
     body = json.loads(posted[0].split(" ", 2)[2]) if posted else {}
     results[f"{t}: Start posts the config once and opens the run"] = len(posted) == 1 and body.get("teacher") == "anthropic::claude-opus-4-6" and body["budget"]["maxUsd"] == 5 and body["student"] == "qwen2.5-coder-7b" and body["name"] == "rust-coder-9b" and body["when"] == "window" and not body["tryPipeline"]
     # A hosted teacher with no cap: the summary refuses
     await open_page(env, theme, envs="ready")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'New run').click()")
+    await page.click_text_when("", "button", "New run", "the New run button")
     await page.until("!!document.querySelector('[data-testid=new-run]')", "the steps")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Next').click()")
+    await page.click_text_when("", "button", "Next", "the Next button")
     await pick(page, "anthropic::claude-opus-4-6")
     for _ in range(3):
-        await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Next').click()")
+        await page.click_text_when("", "button", "Next", "the Next button")
         await asyncio.sleep(0.2)
     await page.until("!!document.querySelector('[data-testid=problem]')", "the refusal")
     results[f"{t}: a hosted teacher with no cap is refused in the summary and Start is off"] = await page.js("document.querySelector('[data-testid=problem]').textContent.includes('needs a cap') && [...document.querySelectorAll('button')].find(b => b.textContent === 'Start').disabled")
@@ -265,16 +265,16 @@ async def try_pipeline(env, results, theme):
     page = env.page
     t = f"{theme} try"
     await open_page(env, theme, envs="ready", default_teacher="ollama::qwen3:8b")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Try the pipeline').click()")
+    await page.click_text_when("", "button", "Try the pipeline", "the Try the pipeline button")
     await page.until("!!document.querySelector('[data-testid=summary]') && document.querySelector('[data-testid=estimate]').textContent.includes('about')", "the summary")
     results[f"{t}: Try the pipeline opens at the summary with the tiny config and the default teacher"] = await page.js("(() => { const s = document.querySelector('[data-testid=summary]').textContent; return s.includes('pipeline-test') && s.includes('never offered') && s.includes('Samples20') && s.includes('Qwen2.5 Coder 1.5B') && s.includes('qwen3:8b'); })()")
     before = len(calls())
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Start').click()")
+    await page.click_text_when("", "button", "Start", "the Start button")
     await page.until("!!document.querySelector('[data-testid=run-page]')", "the run")
     posted = json.loads([c for c in calls()[before:] if c.startswith("POST /api/training/runs ")][0].split(" ", 2)[2])
     results[f"{t}: it starts a run of 20 samples with the smallest base, now, marked as a try"] = posted["tryPipeline"] and posted["budget"]["samples"] == 20 and posted["student"] == "qwen2.5-coder-1.5b" and posted["when"] == "now"
     await open_page(env, theme, envs="ready")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Try the pipeline').click()")
+    await page.click_text_when("", "button", "Try the pipeline", "the Try the pipeline button")
     await page.until("!!document.querySelector('[aria-label=Teacher]')", "the teacher step")
     results[f"{t}: with no default teacher it asks for one first, at the teacher step"] = await page.js("document.querySelector('.tr-steps li.on').textContent.includes('Teacher and budget')")
 
@@ -294,7 +294,7 @@ async def run_pages(env, results, theme):
     results[f"{t}: a generating run shows live counts, the spend against its cap, and Pause"] = await page.js("(() => { const c = document.querySelector('[data-testid=counts]').textContent; return c.includes('Generated40 of 300') && c.includes('Spent$0.42') && !!([...document.querySelectorAll('button')].find(b => b.textContent === 'Pause')) && ![...document.querySelectorAll('button')].find(b => b.textContent === 'Resume'); })()")
     results[f"{t}: the dropped answers are counted with their reasons"] = await page.js("document.querySelector('[data-testid=reasons]').textContent.includes('3 duplicate') && document.querySelector('[data-testid=reasons]').textContent.includes('2 not-json')")
     before = len(calls())
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Pause').click()")
+    await page.click_text_when("", "button", "Pause", "the Pause button")
     await asyncio.sleep(0.5)
     results[f"{t}: Pause posts once and the run shows paused by you with Resume"] = any(c.startswith("POST /api/training/runs/r-20261129-140000-bbbb/pause") for c in calls()[before:]) and await page.js("document.querySelector('[data-testid=pause]').textContent.includes('paused by you') && !!([...document.querySelectorAll('button')].find(b => b.textContent === 'Resume'))")
     await page.shot(f"run-generating-{theme}")
@@ -308,7 +308,7 @@ async def run_pages(env, results, theme):
     await open_run(PAUSED_BUDGET)
     results[f"{t}: a run at its cap says why, offers Resume and no Pause"] = await page.js("document.querySelector('[data-testid=pause]').textContent.includes('would be crossed') && !!([...document.querySelectorAll('button')].find(b => b.textContent === 'Resume')) && ![...document.querySelectorAll('button')].find(b => b.textContent === 'Pause')")
     before = len(calls())
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Resume').click()")
+    await page.click_text_when("", "button", "Resume", "the Resume button")
     await asyncio.sleep(0.5)
     results[f"{t}: Resume posts once"] = [c for c in calls()[before:] if "/resume" in c] == ["POST /api/training/runs/r-20261129-120000-dddd/resume {}"]
 
@@ -325,20 +325,20 @@ async def run_pages(env, results, theme):
     await page.shot(f"run-done-{theme}")
     results[f"{t}: Use this model offers the fast model and the owner's subagent profiles, not the built-in one"] = ",".join(await lib.dd_values(page, "button[aria-label=Job]")) == "fast,subagent:rustacean"
     before = len(calls())
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Use this model').click()")
+    await page.click_text_when("", "button", "Use this model", "the Use this model button")
     await page.until("!!document.querySelector('[role=status]') && document.body.textContent.includes('is now used for the fast model')", "the result")
     results[f"{t}: Use this model posts the job the owner chose, once"] = [c for c in calls()[before:] if "/use" in c] == ['POST /api/training/runs/r-20261129-100000-ffff/use {"job": "fast"}']
     # Cancel and Remove ask first.
     await open_run(LIVE)
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click()")
+    await page.click_text_when("", "button", "Cancel", "the Cancel button")
     await page.until("!!document.querySelector('[role=alertdialog]')", "the confirm")
     before = len(calls())
-    await page.js("[...document.querySelectorAll('[role=alertdialog] button')].find(b => b.textContent === 'Cancel').click()")
+    await page.click_text_when("[role=alertdialog]", "button", "Cancel", "the Cancel button")
     await asyncio.sleep(0.3)
     results[f"{t}: Cancel asks first, and No sends nothing"] = calls()[before:] == [] and await page.js("!document.querySelector('[role=alertdialog]')")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click()")
+    await page.click_text_when("", "button", "Cancel", "the Cancel button")
     await page.until("!!document.querySelector('[role=alertdialog]')", "the confirm")
-    await page.js("[...document.querySelectorAll('[role=alertdialog] button')].find(b => b.textContent === 'Cancel the run').click()")
+    await page.click_text_when("[role=alertdialog]", "button", "Cancel the run", "the Cancel the run button")
     await asyncio.sleep(0.5)
     results[f"{t}: confirmed, it cancels once"] = [c.split(" ")[:2] for c in calls()[before:] if "/cancel" in c] == [["POST", "/api/training/runs/r-20261129-140000-bbbb/cancel"]]
 
@@ -362,7 +362,7 @@ async def narrow(env, results, theme):
     await open_page(env, theme, 700, 500, runs=[TRAINING, DONE])
     await page.until("document.querySelectorAll('.tr-runs li').length === 2", "the runs")
     results[f"{t}: no horizontal scroll on the list"] = await page.js("document.documentElement.scrollWidth <= window.innerWidth + 1 && document.querySelector('.ui-section-scroll').scrollWidth <= document.querySelector('.ui-section-scroll').clientWidth + 1")
-    await page.js("document.querySelector('[data-id$=ffff] button').click()")
+    await page.click_when("[data-id$=ffff] button", "[data-id$=ffff] button")
     await page.until("!!document.querySelector('[data-testid=run-page]')", "the run")
     S["extra"] = {DONE["id"]: {"eval": EVAL, "loss": LOSS, "train": {"step": 40, "total": 120, "loss": 0.5, "checkpoint": None}}}
     await asyncio.sleep(2.5)

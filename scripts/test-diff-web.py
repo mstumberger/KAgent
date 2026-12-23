@@ -65,7 +65,7 @@ async def checks(env, results, theme):
     await page.until("document.querySelectorAll('table tbody tr').length >= 3", "the changes")
     btns = await page.js("[...document.querySelectorAll('table tbody tr')].map(r => !![...r.querySelectorAll('button')].find(b => b.textContent === 'Diff'))")
     results[f"{t}: a file edit has a Diff button; other changes have none"] = btns == [True, True, False]
-    await page.js("document.querySelector('button[aria-label^=\"Diff of edit\"]').click()")
+    await page.click_when("button[aria-label^=\"Diff of edit\"]", "button[aria-label^=\"Diff of edit\"]")
     await page.until("!!document.querySelector('.diffview .dv-filebox')", "the diff view")
     results[f"{t}: the Diff button opens the view under the row (aria-expanded) and reads GET /api/changes/:id/diff"] = "GET /api/changes/chg_1/diff" in calls() and await page.js("document.querySelector('button[aria-label^=\"Diff of edit\"]').getAttribute('aria-expanded')") == "true"
     results[f"{t}: the view is a region with a tree and a file box"] = await page.js("(() => { const v = document.querySelector('.diffview'); return v.getAttribute('role') === 'region' && !!v.querySelector('.dv-tree[role=navigation]') && v.querySelectorAll('.dv-filebox').length === 1; })()")
@@ -79,11 +79,11 @@ async def checks(env, results, theme):
     gap = await page.js("(() => { const g = document.querySelector('.dv-gap'); return g ? [g.querySelector('span').textContent, !!g.querySelector('button')] : null; })()")
     results[f"{t}: the unchanged lines between the hunks are collapsed with their count and a Show button"] = gap == ["17 unchanged lines", True]
     before = await page.js("document.querySelectorAll('.dv-row').length")
-    await page.js("document.querySelector('.dv-gap button').click()")
+    await page.click_when(".dv-gap button", ".dv-gap button")
     await page.until(f"document.querySelectorAll('.dv-row').length === {before} + 17", "the gap opens")
     results[f"{t}: Show expands the 17 lines from the stored text, with their numbers"] = await page.js("(() => { const rows = [...document.querySelectorAll('[data-gap=open] .dv-row')]; return rows.length === 17 && rows[0].querySelector('.dv-code').textContent === 'line 7' && rows[16].querySelector('.dv-code').textContent === 'line 23'; })()") and not await page.js("document.querySelector('.dv-gap')")
     # unified and remembered
-    await page.js("[...document.querySelectorAll('.dv-switch button')].find(b => b.textContent === 'Unified').click()")
+    await page.click_text_when(".dv-switch", "button", "Unified", "the Unified button")
     await page.until("!!document.querySelector('.dv-block.unified')", "unified")
     results[f"{t}: the toggle switches to unified (one text column, two numbers)"] = await page.js("!document.querySelector('.dv-block.side') && document.querySelector('.dv-block.unified .dv-row').children.length === 3")
     await page.shot(f"changes-diff-unified-{theme}")
@@ -91,25 +91,25 @@ async def checks(env, results, theme):
     await page.until("!!document.querySelector('.sb-nav-item')", "the window after a reload")
     await page.js("[...document.querySelectorAll('.sb-nav-item')].find(b => b.textContent.trim() === 'Changes').click()")
     await page.until("document.querySelectorAll('table tbody tr').length >= 3", "the changes after a reload")
-    await page.js("document.querySelector('button[aria-label^=\"Diff of edit\"]').click()")
+    await page.click_when("button[aria-label^=\"Diff of edit\"]", "button[aria-label^=\"Diff of edit\"]")
     await page.until("!!document.querySelector('.diffview .dv-filebox')", "the diff after a reload")
     results[f"{t}: the layout is remembered in this browser (unified after a reload)"] = await page.js("!!document.querySelector('.dv-block.unified') && document.querySelector('.dv-switch button[aria-pressed=true]').textContent") == "Unified"
-    await page.js("[...document.querySelectorAll('.dv-switch button')].find(b => b.textContent === 'Side by side').click()")
+    await page.click_text_when(".dv-switch", "button", "Side by side", "the Side by side button")
     # actions
-    await page.js("[...document.querySelectorAll('.diffview .dv-filehead button')].find(b => b.textContent === 'Open in editor').click()")
+    await page.click_text_when(".diffview .dv-filehead", "button", "Open in editor", "the Open in editor button")
     await asyncio.sleep(0.2)
     results[f"{t}: Open in editor calls the editor tool with the path and the first changed line"] = f'POST /api/ui/tools/open_in_editor/call {{"input": {{"path": "{FILE}", "line": 1}}}}' in calls()
     await page.js("[...document.querySelectorAll('.dv-row')].find(r => r.querySelector('.k-add')).querySelector('button.dv-open').click()")
     await asyncio.sleep(0.2)
     results[f"{t}: the line number of the new side opens the editor at that line (the old side is no link)"] = f'POST /api/ui/tools/open_in_editor/call {{"input": {{"path": "{FILE}", "line": 3}}}}' in calls() and await page.js("[...document.querySelectorAll('.dv-row')].find(r => r.querySelector('.k-del')).querySelector('.dv-num').tagName") == "SPAN"
-    await page.js("[...document.querySelectorAll('.diffview .dv-filehead button')].find(b => b.textContent === 'Revert file').click()")
+    await page.click_text_when(".diffview .dv-filehead", "button", "Revert file", "the Revert file button")
     await asyncio.sleep(0.2)
     results[f"{t}: Revert file calls the undo of the change"] = "POST /api/changes/chg_1/undo" in calls()
     # an older record
-    await page.js("document.querySelector('button[aria-label^=\"Diff of overwrite\"]').click()")
+    await page.click_when("button[aria-label^=\"Diff of overwrite\"]", "button[aria-label^=\"Diff of overwrite\"]")
     await page.until("!![...document.querySelectorAll('.sub')].find(e => e.textContent.includes('Recorded before the diff view'))", "the note of an older record")
     results[f"{t}: a change recorded before the diff view says the right side is the file as it is now"] = await page.js("[...document.querySelectorAll('.sub')].some(e => e.textContent.includes('the right side is the file as it is now'))")
-    await page.js("document.querySelector('button[aria-label^=\"Diff of overwrite\"]').click()")
+    await page.click_when("button[aria-label^=\"Diff of overwrite\"]", "button[aria-label^=\"Diff of overwrite\"]")
 
 
 async def view_checks(env, results, theme):
@@ -119,7 +119,7 @@ async def view_checks(env, results, theme):
     await env.size(1200, 820)
     await env.open(theme, hash="&view=tickets", **CFG)
     await page.until("document.querySelectorAll('.tk-item').length >= 3", "the tickets")
-    await page.js("document.querySelector('.tk-item[data-key=KA-1]').click()")
+    await page.click_when(".tk-item[data-key=KA-1]", ".tk-item[data-key=KA-1]")
     await page.until("!!document.querySelector('aside.tk-detail')", "the pane")
     results[f"{t}: the pane has the tabs Details and Changes"] = await page.js("[...document.querySelectorAll('.tk-tabs [role=tab]')].map(b => b.textContent).join()") == "Details,Changes"
     await page.js("[...document.querySelectorAll('.tk-tabs [role=tab]')].find(b => b.textContent === 'Changes').click()")
@@ -156,8 +156,8 @@ async def view_checks(env, results, theme):
     await page.js("[...document.querySelectorAll('.dv-file')].find(b => b.textContent.includes('old.md')).click()")
     results[f"{t}: a click on a file marks it in the tree"] = await page.js("document.querySelector('.dv-file[aria-current=true] .dv-name').textContent") == "old.md"
     # a ticket without a link
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
-    await page.js("document.querySelector('.tk-item[data-key=KA-2]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
+    await page.click_when(".tk-item[data-key=KA-2]", ".tk-item[data-key=KA-2]")
     await page.until("document.querySelector('aside.tk-detail').dataset.key === 'KA-2'", "the second ticket")
     await page.js("[...document.querySelectorAll('.tk-tabs [role=tab]')].find(b => b.textContent === 'Changes').click()")
     await page.until("!!document.querySelector('.tk-changes')", "the tab")
@@ -167,8 +167,8 @@ async def view_checks(env, results, theme):
     await page.until("!!document.querySelector('.diffview .dv-filebox')", "the diff after linking")
     results[f"{t}: linking a range saves it on the ticket and shows its diff"] = 'PUT /api/tickets/KA-2 {"links": [{"kind": "range", "value": "main..feature", "label": ""}]}' in calls() and f'POST /api/diff {{"project": "{P1}", "from": "main", "to": "feature"}}' in calls()
     # an Inbox ticket
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
-    await page.js("document.querySelector('.tk-item[data-key=IN-1]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
+    await page.click_when(".tk-item[data-key=IN-1]", ".tk-item[data-key=IN-1]")
     await page.until("document.querySelector('aside.tk-detail').dataset.key === 'IN-1'", "the inbox ticket")
     await page.js("[...document.querySelectorAll('.tk-tabs [role=tab]')].find(b => b.textContent === 'Changes').click()")
     await page.until("!!document.querySelector('.tk-changes')", "the inbox tab")
@@ -182,7 +182,7 @@ async def comment_checks(env, results, theme):
     await env.size(1200, 820)
     await env.open(theme, hash="&view=changes", **CFG)
     await page.until("document.querySelectorAll('table tbody tr').length >= 3", "the changes")
-    await page.js("document.querySelector('button[aria-label^=\"Diff of edit\"]').click()")
+    await page.click_when("button[aria-label^=\"Diff of edit\"]", "button[aria-label^=\"Diff of edit\"]")
     await page.until("!!document.querySelector('.diffview .dv-filebox')", "the diff view")
     results[f"{t}: a journal change has a Comment button on its lines and Send to conversation, and no Approve"] = await page.js("(() => { const bar = [...document.querySelectorAll('.dv-bar button')].map(b => b.textContent); return document.querySelectorAll('.dv-add-comment').length >= 2 && bar.includes('Send to conversation') && !bar.includes('Approve') && !bar.includes('Send to worker'); })()")
     async def comment(line, text):
@@ -194,25 +194,25 @@ async def comment_checks(env, results, theme):
     await comment(3, "use a constant here")
     results[f"{t}: a saved comment is counted and Send is on"] = "1 comment, not saved until sent" in await page.js("document.querySelector('.dv-review-note').textContent") and await page.js("![...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to conversation').disabled")
     await page.shot(f"changes-comment-{theme}")
-    await page.js("[...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to conversation').click()")
+    await page.click_text_when(".dv-bar", "button", "Send to conversation", "the Send to conversation button")
     await page.until("document.querySelector('.dv-review-note').textContent.startsWith('Sent')", "the answer")
     body = [c for c in calls() if c.startswith("POST /api/changes/chg_1/comments ")]
     results[f"{t}: Send posts the comments of that change by path, line and side, and the page says where they went"] = bool(body) and json.loads(body[-1].split(" ", 2)[2]) == {"comments": [{"path": FILE, "line": 3, "side": "new", "text": "use a constant here"}]} and "to the conversation that made the change" in await page.js("document.querySelector('.dv-review-note').textContent") and await page.js("!document.querySelector('.dv-comment')")
     # A ticket
     await env.open(theme, hash="&view=tickets", **CFG)
     await page.until("document.querySelectorAll('.tk-item').length >= 3", "the tickets")
-    await page.js("document.querySelector('.tk-item[data-key=KA-1]').click()")
+    await page.click_when(".tk-item[data-key=KA-1]", ".tk-item[data-key=KA-1]")
     await page.until("!!document.querySelector('aside.tk-detail')", "the pane")
     await page.js("[...document.querySelectorAll('.tk-tabs [role=tab]')].find(b => b.textContent === 'Changes').click()")
     await page.until("!!document.querySelector('.diffview .dv-filebox')", "the ticket's diff")
     results[f"{t}: a ticket's diff has the Comment buttons and Send to ticket, and no Approve"] = await page.js("(() => { const bar = [...document.querySelectorAll('.dv-bar button')].map(b => b.textContent); return document.querySelectorAll('.dv-add-comment').length >= 2 && bar.includes('Send to ticket') && !bar.includes('Approve'); })()")
-    await page.js("document.querySelector('.dv-add-comment').click()")
+    await page.click_when(".dv-add-comment", ".dv-add-comment")
     await page.until("!!document.querySelector('.dv-comment textarea')", "the editor")
     await page.js("(() => { const t = document.querySelector('.dv-comment textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, 'why this?'); t.dispatchEvent(new Event('input', {bubbles: true})); })()")
     await page.key("Enter", "Enter", 13)
     await page.until("!!document.querySelector('.dv-comment .dv-comment-text')", "the saved comment")
     await page.shot(f"ticket-comment-{theme}")
-    await page.js("[...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to ticket').click()")
+    await page.click_text_when(".dv-bar", "button", "Send to ticket", "the Send to ticket button")
     await page.until("document.querySelector('.dv-review-note').textContent.startsWith('Added')", "the answer")
     body = [c for c in calls() if c.startswith("POST /api/tickets/KA-1/comments ")]
     results[f"{t}: Send to ticket posts the comments to the ticket's own route and the page says it became one note"] = bool(body) and len(json.loads(body[-1].split(" ", 2)[2])["comments"]) == 1 and "as one note" in await page.js("document.querySelector('.dv-review-note').textContent")
@@ -229,7 +229,7 @@ async def error_checks(env, results, theme):
     t = f"{theme} error"
     await env.open(theme, hash="&view=tickets", **dict(CFG, diff_error="not a known project: only a folder of the projects list (GET /api/projects) can be diffed"))
     await page.until("document.querySelectorAll('.tk-item').length >= 3", "the tickets")
-    await page.js("document.querySelector('.tk-item[data-key=KA-1]').click()")
+    await page.click_when(".tk-item[data-key=KA-1]", ".tk-item[data-key=KA-1]")
     await page.until("!!document.querySelector('aside.tk-detail')", "the pane")
     await page.js("[...document.querySelectorAll('.tk-tabs [role=tab]')].find(b => b.textContent === 'Changes').click()")
     await page.until("!!document.querySelector('.tk-changes .tk-error')", "the refusal")

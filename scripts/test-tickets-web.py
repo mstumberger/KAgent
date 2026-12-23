@@ -64,7 +64,7 @@ async def checks(env, results, theme):
     results[f"{t}: a section is ordered urgent first (IN-1 before KA-3)"] = await page.js("[...document.querySelectorAll('.tk-section[data-state=todo] .tk-item')].map(r => r.dataset.key).join()") == "IN-1,KA-3,WU-1"
     row = await page.js("(() => { const r = document.querySelector('.tk-item[data-key=KA-1]'); return {key: r.querySelector('.tk-key').textContent, title: r.querySelector('.tk-title').textContent, pri: r.querySelector('.tk-pri').textContent, labels: [...r.querySelectorAll('.tk-label')].map(l => l.textContent), project: r.querySelector('.tk-project').textContent, mine: !!r.querySelector('.tk-assignee')}; })()")
     results[f"{t}: a row shows key, title, priority, labels, the project name (all projects) and the assignee"] = row == {"key": "KA-1", "title": "Fix the overlay focus", "pri": "High", "labels": ["ui"], "project": "kagent", "mine": True}
-    await page.js("document.querySelector('.tk-section[data-state=done] .tk-fold').click()")
+    await page.click_when(".tk-section[data-state=done] .tk-fold", ".tk-section[data-state=done] .tk-fold")
     await page.until("!!document.querySelector('.tk-item[data-key=KA-5]')", "the done section opens")
     results[f"{t}: a folded section opens on a click (aria-expanded)"] = await page.js("document.querySelector('.tk-section[data-state=done] .tk-fold').getAttribute('aria-expanded')") == "true"
     await page.shot(f"list-{theme}")
@@ -86,9 +86,8 @@ async def checks(env, results, theme):
     results[f"{t}: the c key opens the new ticket panel with its first choice focused (the kind is asked first, factory.md section 8.4)"] = await page.js("document.activeElement === document.querySelector('form.tk-new .tk-kind input')")
     await page.key("Escape", "Escape", 27)
     results[f"{t}: Escape closes the panel"] = await page.js("!document.querySelector('form.tk-new')")
-    await page.js("document.querySelector('.tk-head .primary').click()")
-    await page.until("!!document.querySelector('form.tk-new')", "the panel by the button")
-    await page.js("document.querySelector('form.tk-new .tk-kind input[value=note]').click()")
+    await page.click_when(".tk-head .primary", ".tk-head .primary")
+    await page.click_when("form.tk-new .tk-kind input[value=note]", "form.tk-new .tk-kind input[value=note]")
     await page.until("!!document.querySelector('#tk-new-title')", "the title of a note")
     await page.js("""(() => { const i = document.querySelector('#tk-new-title'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'Typed with c'); i.dispatchEvent(new Event('input', {bubbles: true})); i.focus(); })()""")
     await page.until("!document.querySelector('form.tk-new button.primary').disabled", "Create on once the daemon says ready")
@@ -96,12 +95,12 @@ async def checks(env, results, theme):
     await page.until("!document.querySelector('form.tk-new') && !!document.querySelector('.tk-item[data-key=IN-3]')", "the ticket of the panel")
     results[f"{t}: Enter in the title makes the ticket (a note: kind first) and closes the panel"] = 'POST /api/tickets {"title": "Typed with c", "state": "todo", "project": null, "kind": "note"}' in calls()
     # --- Mine now
-    await page.js("[...document.querySelectorAll('.tk-switch button')].find(b => b.textContent === 'Mine now').click()")
+    await page.click_text_when(".tk-switch", "button", "Mine now", "the Mine now button")
     await page.until("document.querySelectorAll('.tk-section').length === 2", "Mine now")
     results[f"{t}: Mine now shows only in progress and in review"] = await page.js(ROWS) == ["KA-1", "KA-2"] and await page.js("[...document.querySelectorAll('.tk-section')].map(s => s.dataset.state).join()") == "in_progress,in_review"
     await page.shot(f"mine-{theme}")
     # --- the board
-    await page.js("[...document.querySelectorAll('.tk-switch button')].find(b => b.textContent === 'Board').click()")
+    await page.click_text_when(".tk-switch", "button", "Board", "the Board button")
     await page.until("document.querySelectorAll('.tk-column').length === 6", "the board")
     cols = await page.js("[...document.querySelectorAll('.tk-column')].map(c => c.dataset.state + ':' + c.querySelector('.tk-count').textContent)")
     results[f"{t}: the board has a column per state, with counts"] = cols == ["backlog:1", "todo:5", "in_progress:1", "in_review:1", "done:1", "dropped:1"]
@@ -130,7 +129,7 @@ async def checks(env, results, theme):
     await page.until("!!document.querySelector('.tk-column[data-state=in_progress] .tk-item[data-key=KA-4]')", "the card moved by ]")
     results[f"{t}: the key ] moves a focused card to the next state"] = 'PUT /api/tickets/KA-4 {"state": "in_progress"}' in calls()
     # --- the filters
-    await page.js("[...document.querySelectorAll('.tk-switch button')].find(b => b.textContent === 'List').click()")
+    await page.click_text_when(".tk-switch", "button", "List", "the List button")
     await page.until("document.querySelectorAll('.tk-section').length === 6", "the list again")
     await dd_set(page, ".dd-trigger[aria-label=Project]", "/home/me/code/web-ui")
     await page.until("document.querySelectorAll('.tk-item').length === 1", "the project filter")
@@ -152,7 +151,7 @@ async def checks(env, results, theme):
     await page.js("(() => { const i = document.querySelector('input[aria-label=\"Filter tickets\"]'); const s2 = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; s2.call(i, ''); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
     # --- the detail pane
     await page.until("document.querySelectorAll('.tk-item').length >= 6", "all rows again")
-    await page.js("document.querySelector('.tk-item[data-key=KA-1]').click()")
+    await page.click_when(".tk-item[data-key=KA-1]", ".tk-item[data-key=KA-1]")
     await page.until("!!document.querySelector('aside.tk-detail')", "the detail pane")
     d = await page.js("(() => { const a = document.querySelector('aside.tk-detail'); return {head: a.querySelector('h3').textContent, project: a.querySelector('.tk-project').textContent, title: a.querySelector('#tk-title').value, state: a.querySelector('#tk-state').value, pri: a.querySelector('#tk-priority').value, assignee: a.querySelector('#tk-assignee').value, desc: a.querySelector('#tk-description').value, preview: a.querySelector('.tk-preview').textContent, done: a.querySelector('#tk-done').value, labels: [...a.querySelectorAll('.tk-chips .tk-label')].map(l => l.textContent.trim()), history: a.querySelectorAll('.tk-history li').length}; })()")
     # --- related work (section 11): opening KA-1 asks for it, and each item shows its kind, title and why
@@ -174,7 +173,7 @@ async def checks(env, results, theme):
     await page.key("Enter", "Enter", 13, text="\r")
     await page.until("[...document.querySelectorAll('.tk-detail .tk-chips .tk-label')].length === 2", "the label")
     results[f"{t}: Enter in the label field adds a label (the whole list is sent)"] = 'PUT /api/tickets/KA-1 {"labels": ["ui", "bug"]}' in calls()
-    await page.js("document.querySelector('.tk-detail button[aria-label=\"Remove label ui\"]').click()")
+    await page.click_when(".tk-detail button[aria-label=\"Remove label ui\"]", ".tk-detail button[aria-label=\"Remove label ui\"]")
     await page.until("[...document.querySelectorAll('.tk-detail .tk-chips .tk-label')].length === 1", "the label removed")
     results[f"{t}: a label is removed with its button"] = 'PUT /api/tickets/KA-1 {"labels": ["bug"]}' in calls()
     await page.js("""(() => { const i = document.querySelector('input[aria-label="Add a note"]'); i.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'checked on the laptop'); i.dispatchEvent(new Event('input', {bubbles: true})); })()""")
@@ -192,16 +191,16 @@ async def checks(env, results, theme):
     await page.until("!!document.querySelector('.tk-detail .tk-error')", "the pane refusal")
     results[f"{t}: a refusal of the daemon is shown in the pane as an alert"] = "title: 1 to 200" in await page.js("document.querySelector('.tk-detail .tk-error').textContent") and await page.js("document.querySelector('.tk-detail .tk-error').getAttribute('role')") == "alert"
     # delete asks first
-    await page.js("document.querySelector('.tk-actions button.danger').click()")
+    await page.click_when(".tk-actions button.danger", ".tk-actions button.danger")
     results[f"{t}: Delete asks first and Cancel keeps the ticket"] = "Delete KA-1?" in await page.js("document.querySelector('.tk-actions').textContent")
-    await page.js("[...document.querySelectorAll('.tk-actions button')].find(b => b.textContent === 'Cancel').click()")
+    await page.click_text_when(".tk-actions", "button", "Cancel", "the Cancel button")
     results[f"{t}: Cancel keeps it"] = not any(c.startswith("DELETE") for c in calls())
-    await page.js("document.querySelector('.tk-actions button.danger').click()")
-    await page.js("[...document.querySelectorAll('.tk-actions button')].find(b => b.textContent === 'Delete').click()")
+    await page.click_when(".tk-actions button.danger", ".tk-actions button.danger")
+    await page.click_text_when(".tk-actions", "button", "Delete", "the Delete button")
     await page.until("!document.querySelector('aside.tk-detail') && !document.querySelector('.tk-item[data-key=KA-1]')", "the deleted ticket")
     results[f"{t}: Delete removes the ticket and closes the pane"] = "DELETE /api/tickets/KA-1" in calls()
     # the view is remembered
-    await page.js("[...document.querySelectorAll('.tk-switch button')].find(b => b.textContent === 'Board').click()")
+    await page.click_text_when(".tk-switch", "button", "Board", "the Board button")
     await page.send("Page.reload")
     await page.until("!!document.querySelector('.sb-nav-item')", "the window after a reload")
     await page.js("[...document.querySelectorAll('.sb-nav-item')].find(b => b.textContent.trim() === 'Tickets').click()")
@@ -219,17 +218,17 @@ async def aligning(env, results, theme):
     await page.until("!!document.querySelector('.tk-item[data-key=KA-3]')", "the rows")
     pills = await page.js("[...document.querySelectorAll('.tk-item .tk-ool')].map(p => p.closest('.tk-item').dataset.key + ':' + p.textContent)")
     results[f"{t}: only the ticket with marks has the pill, with the count"] = pills == ["KA-3:Out of line (2)"]
-    await page.js("document.querySelector('.tk-item[data-key=KA-3]').click()")
+    await page.click_when(".tk-item[data-key=KA-3]", ".tk-item[data-key=KA-3]")
     await page.until("!!document.querySelector('.tk-ool-block')", "the block")
     rows = await page.js("[...document.querySelectorAll('.tk-ool-block li')].map(l => l.dataset.mark + '|' + l.textContent)")
     results[f"{t}: the pane lists each mark with its source and what changed"] = rows[0].startswith("KA-1:state|From KA-1: state: todo -> dropped") and rows[1].startswith("KA-1:scope|From KA-1: title, description changed")
     results[f"{t}: the detail header has the pill too"] = await page.js("document.querySelector('.tk-detail-head .tk-ool').textContent") == "Out of line (2)"
     await page.shot(f"out-of-line-{theme}")
-    await page.js("document.querySelector('.tk-ool-block button[aria-label^=\"Accept the change from KA-1 (state)\"]').click()")
+    await page.click_when(".tk-ool-block button[aria-label^=\"Accept the change from KA-1 (state)\"]", ".tk-ool-block button[aria-label^=\"Accept the change from KA-1 (state)\"]")
     await page.until("document.querySelectorAll('.tk-ool-block li').length === 1", "the accepted mark goes")
     results[f"{t}: Accept posts the mark and the action, the mark goes and the note shows"] = 'POST /api/tickets/KA-3/align {"mark": "KA-1:state", "action": "accept"}' in calls() and "Aligned with KA-1" in await page.js("document.querySelector('.tk-note').textContent")
     results[f"{t}: Accept changes no field (no PUT was sent)"] = not any(c.startswith("PUT /api/tickets/KA-3") for c in calls())
-    await page.js("document.querySelector('.tk-ool-block button[aria-label^=\"Dismiss the change from KA-1\"]').click()")
+    await page.click_when(".tk-ool-block button[aria-label^=\"Dismiss the change from KA-1\"]", ".tk-ool-block button[aria-label^=\"Dismiss the change from KA-1\"]")
     await page.until("!document.querySelector('.tk-ool-block')", "the block is gone with the last mark")
     results[f"{t}: Dismiss posts dismiss and, with no mark left, the block and the pills are gone"] = 'POST /api/tickets/KA-3/align {"mark": "KA-1:scope", "action": "dismiss"}' in calls() and not await page.js("!!document.querySelector('.tk-ool')")
     # the link kind Blocks is offered
@@ -256,13 +255,13 @@ async def signals(env, results, theme, w, h):
     results[f"{t}: only the new signal is marked new"] = await page.js("document.querySelectorAll('.tk-went-new').length") == 1
     results[f"{t}: the block does not make the page scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"went-off-{theme}-{w}")
-    await page.js("[...document.querySelectorAll('.tk-went li button')].find(b => b.textContent === 'KA-1').click()")
+    await page.click_text_when(".tk-went li", "button", "KA-1", "the KA-1 button")
     await page.until("!!document.querySelector('aside.tk-detail')", "the ticket of a signal opens")
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
-    await page.js("document.querySelector('.tk-went button[aria-label^=\"Accept: KA-2\"]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
+    await page.click_when(".tk-went button[aria-label^=\"Accept: KA-2\"]", ".tk-went button[aria-label^=\"Accept: KA-2\"]")
     await page.until("document.querySelectorAll('.tk-went li[data-proposal]').length === 1", "the accepted proposal goes")
     results[f"{t}: Accept posts the id and the action once, and the proposal goes"] = 'POST /api/tickets/proposals {"id": "KA-2:priority:medium:high", "action": "accept"}' in calls()
-    await page.js("document.querySelector('.tk-went button[aria-label^=\"Refuse: KA-3\"]').click()")
+    await page.click_when(".tk-went button[aria-label^=\"Refuse: KA-3\"]", ".tk-went button[aria-label^=\"Refuse: KA-3\"]")
     await page.until("document.querySelectorAll('.tk-went li[data-proposal]').length === 0", "the refused proposal goes")
     results[f"{t}: Refuse posts refuse"] = 'POST /api/tickets/proposals {"id": "KA-3:plan:abc", "action": "refuse"}' in calls()
     results[f"{t}: the signals stay while their facts hold"] = await page.js("document.querySelectorAll('.tk-went li[data-signal]').length") == 2
@@ -277,7 +276,7 @@ async def broken_record(env, results, theme):
     await page.until("!!document.querySelector('.tk-went')", "the block with only the damaged record")
     results[f"{t}: the page says the record cannot be read, what that means, and that setting it aside deletes nothing"] = await page.js("(() => { const e = document.querySelector('.tk-went [data-broken=record]'); return !!e && e.textContent.includes('cannot be read') && e.textContent.includes('`do` starts nothing') && e.textContent.includes('ticket-signals.json') && e.textContent.includes('nothing is deleted'); })()")
     await page.shot(f"went-off-broken-{theme}")
-    await page.js("[...document.querySelectorAll('.tk-went [data-broken=record] button')].find(b => b.textContent === 'Set it aside').click()")
+    await page.click_text_when(".tk-went [data-broken=record]", "button", "Set it aside", "the Set it aside button")
     await page.until("!document.querySelector('.tk-went [data-broken=record]')", "the damaged record is set aside")
     said = await page.js("(document.querySelector('.tk-went [data-aside=record]') || {}).textContent || ''")
     results[f"{t}: Set it aside posts once, the warning goes and the new name is said"] = calls().count('POST /api/tickets/signals/set-aside {}') == 1 and 'ticket-signals.json.damaged-' in said
@@ -291,14 +290,14 @@ async def narrow(env, results, theme):
     await page.until("document.querySelectorAll('.tk-item').length >= 6", "the rows at 700x500")
     results[f"{t}: the list has no horizontal page scroll"] = await page.js("document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= innerWidth")
     await page.shot(f"list-narrow-{theme}")
-    await page.js("document.querySelector('.tk-item[data-key=KA-1]').click()")
+    await page.click_when(".tk-item[data-key=KA-1]", ".tk-item[data-key=KA-1]")
     await page.until("!!document.querySelector('aside.tk-detail')", "the pane at 700x500")
     box = await page.js("(() => { const r = document.querySelector('aside.tk-detail').getBoundingClientRect(), m = document.querySelector('.tickets').getBoundingClientRect(); return {covers: Math.abs(r.width - m.width) < 2 && Math.abs(r.height - m.height) < 2, scroll: document.documentElement.scrollWidth <= innerWidth}; })()")
     results[f"{t}: the detail pane takes the whole view and the page does not scroll sideways"] = box["covers"] and box["scroll"]
     await page.shot(f"detail-narrow-{theme}")
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
     results[f"{t}: Close goes back to the list"] = await page.js("!document.querySelector('aside.tk-detail') && !!document.querySelector('.tk-item')")
-    await page.js("[...document.querySelectorAll('.tk-switch button')].find(b => b.textContent === 'Board').click()")
+    await page.click_text_when(".tk-switch", "button", "Board", "the Board button")
     await page.until("document.querySelectorAll('.tk-column').length === 6", "the board at 700x500")
     results[f"{t}: the board scrolls inside the view, not the page"] = await page.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.tk-main').scrollWidth > document.querySelector('.tk-main').clientWidth")
     await page.shot(f"board-narrow-{theme}")
@@ -359,7 +358,7 @@ async def self_desk(env, results, theme, w, h):
     results[f"{t}: a change of who builds it is posted to the ticket's desk"] = 'POST /api/tickets/KA-14/desk/build {"build": "single"}' in calls()
     await page.shot(f"self-choice-{theme}-{w}")
     # A security ticket: Claude Code alone, the dropdown is off, Go sends single whatever the ticket's choice said.
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
     await page.until("!!document.querySelector('.tk-item[data-key=KA-12]')", "the list")
     await open_("KA-12")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-12' && !!document.querySelector('.tk-desk-build')", "the security plan")
@@ -367,11 +366,11 @@ async def self_desk(env, results, theme, w, h):
     results[f"{t}: a security ticket is built by Claude Code alone: no choice, and it says so"] = sec == {"choice": False, "says": "Claude Code alone (security)"}
     results[f"{t}: the security plan fits the pane"] = await page.js("(() => { const d = document.querySelector('.tk-desk').getBoundingClientRect(), a = document.querySelector('aside.tk-detail').getBoundingClientRect(); return d.right <= a.right + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
     await page.shot(f"self-security-{theme}-{w}")
-    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Go').click()")
+    await page.click_text_when(".tk-desk-actions", "button", "Go", "the Go button")
     await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Building'", "the build")
     results[f"{t}: Go of a security ticket sends Claude Code alone"] = 'POST /api/tickets/KA-12/desk/go {"planHash": "h12", "build": "single"}' in calls()
     # The check after the build: said first, above the plan, as an alert.
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
     await page.until("!!document.querySelector('.tk-item[data-key=KA-13]')", "the list")
     await open_("KA-13")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-13' && !!document.querySelector('.tk-after')", "the check after the build")
@@ -389,7 +388,7 @@ async def desk(env, results, theme, w, h):
     cfg = dict(CFG, tickets=DESK_TICKETS, ticket_desk=desk_views())
     await env.open(theme, hash=HASH, **cfg)
     await page.until("!!document.querySelector('.tk-item[data-key=KA-7]')", "the rows")
-    await page.js("document.querySelector('.tk-item[data-key=KA-7]').click()")
+    await page.click_when(".tk-item[data-key=KA-7]", ".tk-item[data-key=KA-7]")
     await page.until("!!document.querySelector('.tk-desk .tk-plan')", "the plan")
     block = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {phase: d.querySelector('.tk-phase').textContent, h2: d.querySelector('.tk-plan h4')?.textContent ?? '', items: d.querySelectorAll('.tk-plan li').length, code: [...d.querySelectorAll('.tk-plan code')].map(c => c.textContent), buttons: [...d.querySelectorAll('.tk-desk-actions button:not(.dd-trigger)')].map(b => b.textContent)}; })()")
     results[f"{t}: the plan is shown as markdown (a heading, a list, code) with the phase"] = block["phase"] == "Plan ready" and block["h2"] == "Plan" and block["items"] >= 3 and "tests/parser.rs" in block["code"]
@@ -400,17 +399,17 @@ async def desk(env, results, theme, w, h):
     results[f"{t}: the block fits the pane and the page does not scroll sideways"] = box
     await page.shot(f"desk-planned-{theme}-{w}")
     # Ask for changes: a text and Send.
-    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Ask for changes').click()")
+    await page.click_text_when(".tk-desk-actions", "button", "Ask for changes", "the Ask for changes button")
     await page.until("!!document.querySelector('.tk-desk-ask textarea')", "the changes field")
     await page.js("""(() => { const a = document.querySelector('.tk-desk-ask textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(a, 'use the parser module'); a.dispatchEvent(new Event('input', {bubbles: true})); })()""")
     await page.shot(f"desk-ask-{theme}-{w}")
-    await page.js("[...document.querySelectorAll('.tk-desk-ask button')].find(b => b.textContent === 'Send').click()")
+    await page.click_text_when(".tk-desk-ask", "button", "Send", "the Send button")
     await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Planning'", "a new round")
     results[f"{t}: Ask for changes posts his words and the block says Planning"] = 'POST /api/tickets/KA-7/desk/changes {"text": "use the parser module"}' in calls() and await page.js("document.querySelector('.tk-desk .tk-by').textContent") == "round 2"
     # Go on a fresh plan: the hash the page shows is sent.
     await env.open(theme, hash=HASH, **dict(cfg, ticket_desk=desk_views()))
     await page.until("!!document.querySelector('.tk-item[data-key=KA-7]')", "the rows again")
-    await page.js("document.querySelector('.tk-item[data-key=KA-7]').click()")
+    await page.click_when(".tk-item[data-key=KA-7]", ".tk-item[data-key=KA-7]")
     await page.until("!!document.querySelector('.tk-desk .tk-plan')", "the plan again")
     # Beside Go, who builds it (factory.md section 7.1): preset from desk.build, sent with the go.
     trigger = "document.querySelector('.tk-desk-build .dd-trigger')"
@@ -422,50 +421,50 @@ async def desk(env, results, theme, w, h):
     await page.js("document.querySelectorAll('[role=option]')[1].click()")
     results[f"{t}: the choice beside Go fits the pane"] = await page.js("(() => { const d = document.querySelector('.tk-desk-build').getBoundingClientRect(), a = document.querySelector('aside.tk-detail').getBoundingClientRect(); return d.right <= a.right + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
     await page.shot(f"desk-team-{theme}-{w}")
-    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Go').click()")
+    await page.click_text_when(".tk-desk-actions", "button", "Go", "the Go button")
     await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Building'", "the build")
     results[f"{t}: Go posts the hash of the plan it shows and the owner's choice, and the block links the build run"] = 'POST /api/tickets/KA-7/desk/go {"planHash": "h7", "build": "team"}' in calls() and await page.js("document.querySelector('.tk-desk a.tk-desk-link').getAttribute('href')") == "/runs/run_b1"
     results[f"{t}: while it builds there is no Go and no Drop"] = await page.js("[...document.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent).join()") == ""
     await page.shot(f"desk-building-{theme}-{w}")
     # A stale plan of a security ticket: no Go, Plan again, the security mark and why.
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
     await page.until("!!document.querySelector('.tk-item[data-key=KA-9]')", "the list")
-    await page.js("document.querySelector('.tk-item[data-key=KA-9]').click()")
+    await page.click_when(".tk-item[data-key=KA-9]", ".tk-item[data-key=KA-9]")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-9' && !!document.querySelector('.tk-desk .tk-plan')", "the stale plan")
     st = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {sec: d.querySelector('.tk-sec')?.textContent, stale: d.textContent.includes('The ticket changed after this plan was made'), go: [...d.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Go')?.disabled, plan: [...d.querySelectorAll('.tk-desk-actions button')].some(b => b.textContent === 'Plan')}; })()")
     results[f"{t}: a stale plan has Go disabled, offers Plan, and a security ticket is marked"] = st == {"sec": "security", "stale": True, "go": True, "plan": True}
     await page.shot(f"desk-stale-{theme}-{w}")
-    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Plan').click()")
+    await page.click_text_when(".tk-desk-actions", "button", "Plan", "the Plan button")
     await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Planning'", "planning again")
     results[f"{t}: Plan posts the plan route"] = "POST /api/tickets/KA-9/desk/plan {}" in calls()
     # A failed run says why and offers Plan; Drop asks first.
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
     await page.until("!!document.querySelector('.tk-item[data-key=KA-10]')", "the list")
-    await page.js("document.querySelector('.tk-item[data-key=KA-10]').click()")
+    await page.click_when(".tk-item[data-key=KA-10]", ".tk-item[data-key=KA-10]")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-10' && document.querySelector('.tk-desk .tk-phase')?.textContent === 'No plan'", "the failed plan")
     f = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {reason: d.querySelector('.tk-desk-reason').textContent, buttons: [...d.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent)}; })()")
     results[f"{t}: a limited run says why and offers Plan and Drop"] = "usage limit is reached" in f["reason"] and f["buttons"] == ["Plan", "Drop"]
     await page.shot(f"desk-failed-{theme}-{w}")
-    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Drop').click()")
+    await page.click_text_when(".tk-desk-actions", "button", "Drop", "the Drop button")
     await page.until("[...document.querySelectorAll('.tk-desk-actions button')].some(b => b.textContent === 'Cancel')", "the confirm")
     results[f"{t}: Drop asks first and sends nothing yet"] = not any("KA-10/desk/drop" in c for c in calls())
     await page.js("[...document.querySelectorAll('.tk-desk-actions button.danger')].find(b => b.textContent === 'Drop').click()")
     await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Dropped'", "dropped")
     results[f"{t}: Drop posts the drop route"] = "POST /api/tickets/KA-10/desk/drop {}" in calls()
     # A machine ticket gets its research back (factory.md section 5.12): the report, no Go, no Ask for changes; a note has no block.
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
     await page.until("!!document.querySelector('.tk-item[data-key=KA-8]')", "the list")
-    await page.js("document.querySelector('.tk-item[data-key=KA-8]').click()")
+    await page.click_when(".tk-item[data-key=KA-8]", ".tk-item[data-key=KA-8]")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-8' && document.querySelector('.tk-desk .tk-phase')?.textContent === 'Report ready'", "the research block")
     m = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {label: d.getAttribute('aria-label'), head: d.querySelector(':scope > span').textContent, note: d.querySelector('.tk-desk-note')?.textContent || '', report: d.querySelector('.tk-plan[aria-label=\"The report\"] strong')?.textContent, link: d.querySelector('.tk-desk-link')?.textContent, buttons: [...d.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent), wide: d.scrollWidth <= d.clientWidth + 1}; })()")
     results[f"{t}: a machine ticket shows its research report with Research again and Drop, and no Go or Ask for changes"] = m["label"] == "Research" and m["head"] == "Research" and m["report"] == "40 GB" and m["link"] == "research run" and m["buttons"] == ["Research again", "Drop"] and m["wide"]
     results[f"{t}: the research block says it only read the machine, where its reads went, and who makes a change"] = "read-only tools" in m["note"] and "goes to Anthropic" in m["note"] and "each with your card" in m["note"]
     results[f"{t}: the report is markdown without its raw HTML"] = await page.js("!window.__owned && !document.querySelector('.tk-desk img')")
     await page.shot(f"desk-research-{theme}-{w}")
-    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Research again').click()")
+    await page.click_text_when(".tk-desk-actions", "button", "Research again", "the Research again button")
     await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Researching'", "researching again")
     results[f"{t}: Research again posts the plan route of the desk"] = "POST /api/tickets/KA-8/desk/plan {}" in calls()
-    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")
     await page.js("[...document.querySelectorAll('.tk-section[data-state=todo] .tk-item')].find(r => r.dataset.key === 'KA-11')?.click()")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-11'", "the note")
     results[f"{t}: a note has no plan block"] = not await page.js("!!document.querySelector('.tk-desk')")

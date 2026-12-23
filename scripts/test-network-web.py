@@ -210,7 +210,7 @@ async def reachable(env, results, theme, w, h):
     results[f"{t}: no connection is read until the button is pressed"] = not [c for c in calls() if "connections" in c]
     # --- the read of 5000 rows
     start = time.time()
-    await page.js("document.querySelector('[data-card=connections] .primary').click()")
+    await page.click_when("[data-card=connections] .primary", "[data-card=connections] .primary")
     await page.until("document.querySelectorAll('.cn-scroll .cn-row').length > 0", "the rows")
     took = time.time() - start
     n = await page.js("document.querySelectorAll('.cn-scroll .cn-row').length")
@@ -254,11 +254,11 @@ async def refresh_and_errors(env, results, theme):
     results[f"{t}: connections were never read on their own"] = not [c for c in calls() if "connections" in c]
     # --- a refusal and an empty answer
     await open_net(env, theme, devices=DEVICES, rates=RATES, conns=conns(0))
-    await page.js("document.querySelector('[data-card=connections] .primary').click()")
+    await page.click_when("[data-card=connections] .primary", "[data-card=connections] .primary")
     await page.until("!!document.querySelector('[data-card=connections] [data-state=none]')", "no row")
     results[f"{t}: an empty read says no connection matches"] = await page.js("document.querySelector('[data-card=connections] [data-state=none]').innerText.includes('No connection matches')")
     S["conn_error"] = "the router did not answer within 20 s; nothing was shown"
-    await page.js("document.querySelector('[data-card=connections] .primary').click()")
+    await page.click_when("[data-card=connections] .primary", "[data-card=connections] .primary")
     await page.until("!!document.querySelector('[data-card=connections] [data-state=error]')", "the refusal")
     results[f"{t}: a router that does not answer in time shows the daemon's sentence"] = await page.js("document.querySelector('[data-card=connections] [data-state=error]').innerText.includes('did not answer within 20 s')")
 
@@ -309,7 +309,7 @@ async def settings(env, results, theme):
     await env.open(theme, hash="&view=security")
     await page.until("document.body.innerText.includes('Tripwires on this PC')", "Security")
     results[f"{t}: Security keeps the tripwires, has no router form, and points to Network"] = await page.js("""(() => { const b = document.body.innerText; return b.includes('Tripwires on this PC') && !b.includes('Save and connect') && !document.querySelector('input[type=password]') && b.includes('Open Network'); })()""")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Open Network').click()")
+    await page.click_text_when("", "button", "Open Network", "the Open Network button")
     await page.until("!!document.querySelector('.network')", "Network from Security")
     results[f"{t}: the sidebar reaches Network, its address is /network"] = await page.js("location.pathname === '/network' && !![...document.querySelectorAll('.sb-nav-item')].find(b => b.textContent.includes('Network') && b.classList.contains('active'))")
 
@@ -360,7 +360,7 @@ async def actions(env, results, theme, w, h):
     results[f"{t}: the daemon's checks ran first (a dry run) and nothing was written"] = "dry block 203.0.113.9" in S["writes"] and not writes()
     await page.shot(f"sheet-block-{theme}-{w}")
     results[f"{t}: the sheet has no horizontal overflow"] = await page.js("(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
-    await page.js("[...document.querySelectorAll('.ui-dialog button')].find(b => b.textContent === 'Cancel').click()")
+    await page.click_text_when(".ui-dialog", "button", "Cancel", "the Cancel button")
     await asyncio.sleep(0.3)
     results[f"{t}: Cancel writes nothing and closes the sheet"] = not writes() and await page.js("!document.querySelector('.ui-dialog')")
     await click(page, "[data-actions=a1] [data-act=block-1h]")
@@ -385,7 +385,7 @@ async def actions(env, results, theme, w, h):
     await page.until("!!document.querySelector('[data-state=refused]')", "the refusal")
     results[f"{t}: a refusal shows the daemon's reason, disables Confirm and writes nothing"] = await page.js("document.querySelector('[data-state=refused]').innerText.includes('never blocked') && document.querySelector('[data-act=confirm]').disabled") and len(writes()) == n
     await page.shot(f"sheet-refused-{theme}-{w}")
-    await page.js("[...document.querySelectorAll('.ui-dialog button')].find(b => b.textContent === 'Cancel').click()")
+    await page.click_text_when(".ui-dialog", "button", "Cancel", "the Cancel button")
     S["refuse"] = None
     # --- an unreachable router is said, and nothing is done
     S["ok"] = False
@@ -393,7 +393,7 @@ async def actions(env, results, theme, w, h):
     await sheet(page, "block")
     await page.until("!!document.querySelector('[data-state=refused]')", "the unreachable answer")
     results[f"{t}: an unreachable router is said on the sheet, Confirm is disabled, nothing is recorded as done"] = await page.js("document.querySelector('[data-state=refused]').innerText.includes('could not read the router') && document.querySelector('[data-act=confirm]').disabled") and len(writes()) == n
-    await page.js("[...document.querySelectorAll('.ui-dialog button')].find(b => b.textContent === 'Cancel').click()")
+    await page.click_text_when(".ui-dialog", "button", "Cancel", "the Cancel button")
     S["ok"] = True
     # --- a threat without an address says so
     await click(page, "[data-actions=a2] [data-act=block-1h]")
@@ -415,7 +415,7 @@ async def actions(env, results, theme, w, h):
     await click(page, "[data-act=confirm]")
     await page.until("!!document.querySelector('[data-state=failed]')", "the conflict")
     results[f"{t}: Trust on an address with an active block asks to unblock first"] = await page.js("document.querySelector('[data-state=failed]').innerText.includes('unblock it first')") and not [x for x in writes() if x.startswith("list")]
-    await page.js("[...document.querySelectorAll('.ui-dialog button')].find(b => b.textContent === 'Cancel').click()")
+    await page.click_text_when(".ui-dialog", "button", "Cancel", "the Cancel button")
     S["unblock_first"] = None
     # --- ignore is one click and changes nothing on the router
     before = len(writes())
@@ -424,7 +424,7 @@ async def actions(env, results, theme, w, h):
     results[f"{t}: Ignore acknowledges the alert and writes nothing to the router"] = writes()[before:] == ["ack a2"]
     # --- the lists
     await page.js(f"({SETV})('[data-list=Trusted] input', '203.0.113.50')")
-    await page.js("document.querySelector('[data-list=Trusted] button[type=submit]').click()")
+    await page.click_when("[data-list=Trusted] button[type=submit]", "[data-list=Trusted] button[type=submit]")
     await sheet(page, "listAdd")
     await click(page, "[data-act=confirm]")
     await page.until("!!document.querySelector('[data-state=done]') && document.querySelector('[data-state=done]').innerText.includes('203.0.113.50')", "the list add")
@@ -461,7 +461,7 @@ async def actions(env, results, theme, w, h):
     results[f"{t}: no horizontal overflow after the actions"] = await no_overflow(page)
     # --- a live connection has Block 1 h for a public far end
     await open_net(env, theme, w, h, devices=DEVICES, alerts=[], conns=conns(5))
-    await page.js("document.querySelector('[data-card=connections] .primary').click()")
+    await page.click_when("[data-card=connections] .primary", "[data-card=connections] .primary")
     await page.until("document.querySelectorAll('.cn-scroll .cn-row').length > 0", "rows")
     await click(page, ".cn-scroll .cn-row [data-act=block-1h]")
     await sheet(page, "block")

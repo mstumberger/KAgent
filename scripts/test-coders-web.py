@@ -85,16 +85,16 @@ async def settings_checks(env, results, theme):
     results[f"{t}: no control on the page skips a tool's permission checks"] = not any(w in text for w in ("dangerously", "skip permission", "bypass"))
     await page.shot(f"settings-{theme}")
     # Check and Test
-    await page.js("document.querySelector('button[aria-label=\"Check Claude Code\"]').click()")
+    await page.click_when("button[aria-label=\"Check Claude Code\"]", "button[aria-label=\"Check Claude Code\"]")
     await page.until("!!document.querySelector('.cd-result')", "the check")
     shown = await page.js("document.querySelector('.cd-result').textContent")
     results[f"{t}: Check posts the probe (run false) and shows what it found"] = 'POST /api/coders/test {"tool": "claude", "run": false}' in calls() and "2.1.332" in shown
     STATE["test"] = {"tool": "claude", "installed": True, "ok": False, "seconds": 2, "error": "the tool exited at once: Error: not logged in"}
-    await page.js("document.querySelector('button[aria-label=\"Test Claude Code\"]').click()")
+    await page.click_when("button[aria-label=\"Test Claude Code\"]", "button[aria-label=\"Test Claude Code\"]")
     await page.until("!!document.querySelector('.cd-result[data-ok=false]')", "the failing test")
     results[f"{t}: Test posts run true; a failure says which step failed and why"] = 'POST /api/coders/test {"tool": "claude", "run": true}' in calls() and "not logged in" in await page.js("document.querySelector('.cd-result').textContent")
     STATE["test"] = {"tool": "claude", "installed": True, "version": "2.1.332 (Claude Code)", "ok": True, "seconds": 7, "reply": "OK"}
-    await page.js("document.querySelector('button[aria-label=\"Test Claude Code\"]').click()")
+    await page.click_when("button[aria-label=\"Test Claude Code\"]", "button[aria-label=\"Test Claude Code\"]")
     await page.until("!!document.querySelector('.cd-result[data-ok=true]')", "the passing test")
     results[f"{t}: a passing Test shows the answer and its time"] = "It answered" in await page.js("document.querySelector('.cd-result').textContent") and "7 s" in await page.js("document.querySelector('.cd-result').textContent")
     # the limits
@@ -131,24 +131,24 @@ async def profile_checks(env, results, theme):
     results[f"{t}: a shipped profile can only be duplicated, the owner's can be edited, duplicated and deleted"] = acts["claude-edit"] == ["Duplicate"] and acts["codex-careful"] == ["Edit", "Duplicate", "Delete"]
     results[f"{t}: the owner's profiles are marked and a file that is not valid is listed with its reason"] = await page.js("document.querySelector('tr[data-profile=codex-careful] .ui-badge').textContent") == "yours" and "unknown field `flagz`" in await page.js("document.querySelector('[data-invalid=\"typo.json\"]').textContent")
     # duplicate a shipped profile
-    await page.js("document.querySelector('button[aria-label=\"Duplicate claude-edit\"]').click()")
+    await page.click_when("button[aria-label=\"Duplicate claude-edit\"]", "button[aria-label=\"Duplicate claude-edit\"]")
     await page.until("!!document.querySelector('form.cd-editor')", "the editor")
     form = await page.js("(() => { const f = document.querySelector('form.cd-editor'); return [f.querySelector('input[aria-label=\"Profile name\"]').value, f.querySelector('input[name=cd-tool]:checked').value, f.querySelector('input[name=cd-mode]:checked').value, f.querySelector('input[aria-label=\"Profile description\"]').value.startsWith('Claude Code'), !f.querySelector('button.primary').disabled]; })()")
     results[f"{t}: Duplicate fills the form with the shipped profile under a new name"] = form == ["claude-edit-copy", "claude", "edit", True, True]
     await page.shot(f"editor-copy-{theme}")
-    await page.js("[...document.querySelectorAll('form.cd-editor button')].find(b => b.textContent === 'Cancel').click()")
+    await page.click_text_when("form.cd-editor", "button", "Cancel", "the Cancel button")
     await page.until("!document.querySelector('form.cd-editor')", "the editor closes")
     # new profile: only the fixed parts of each tool can be chosen
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'New profile').click()")
+    await page.click_text_when("", "button", "New profile", "the New profile button")
     await page.until("!!document.querySelector('form.cd-editor')", "the new form")
     fixed = await page.js("(() => { const f = document.querySelector('form.cd-editor'); return [[...f.querySelectorAll('[data-fixed=flags] input')].map(i => i.dataset.flag + ':' + i.type), [...f.querySelectorAll('[data-fixed=env] input')].map(i => i.dataset.env + ':' + i.type), f.querySelectorAll('[data-fixed] input[type=text]').length]; })()")
     results[f"{t}: for Codex the flags and the environment names are the fixed table, as checkboxes, with no text box"] = fixed == [["--skip-git-repo-check:checkbox", "--ephemeral:checkbox"], ["CODEX_CA_CERTIFICATE:checkbox", "RUST_LOG:checkbox"], 0]
-    await page.js("document.querySelector('form.cd-editor input[name=cd-tool][value=claude]').click()")
+    await page.click_when("form.cd-editor input[name=cd-tool][value=claude]", "form.cd-editor input[name=cd-tool][value=claude]")
     claude = await page.js("[...document.querySelectorAll('form.cd-editor [data-fixed=flags] input')].map(i => i.dataset.flag + ':' + i.type + ':' + i.value)")
     results[f"{t}: for Claude Code the effort is one of five listed values and there is no environment name"] = claude[:2] == ["--effort:radio:", "--effort:radio:low"] and claude[-1] == "--strict-mcp-config:checkbox:on" and "None." in await page.js("document.querySelector('form.cd-editor [data-fixed=env]').textContent")
-    await page.js("document.querySelector('form.cd-editor input[name=cd-tool][value=opencode]').click()")
+    await page.click_when("form.cd-editor input[name=cd-tool][value=opencode]", "form.cd-editor input[name=cd-tool][value=opencode]")
     results[f"{t}: OpenCode has no flag a profile may carry"] = "None: this tool has no flag" in await page.js("document.querySelector('form.cd-editor [data-fixed=flags]').textContent")
-    await page.js("document.querySelector('form.cd-editor input[name=cd-tool][value=codex]').click()")
+    await page.click_when("form.cd-editor input[name=cd-tool][value=codex]", "form.cd-editor input[name=cd-tool][value=codex]")
     # validation and save
     save = "document.querySelector('form.cd-editor button.primary')"
     await fill(page, "form.cd-editor input[aria-label='Profile name']", "Bad Name")
@@ -158,22 +158,22 @@ async def profile_checks(env, results, theme):
     await fill(page, "form.cd-editor input[aria-label='Profile model']", "-c")
     results[f"{t}: a model that could be read as a flag keeps Save off"] = await page.js(f"{save}.disabled")
     await fill(page, "form.cd-editor input[aria-label='Profile model']", "gpt-5.1")
-    await page.js("document.querySelector('form.cd-editor input[data-flag=\"--ephemeral\"]').click()")
-    await page.js("document.querySelector('form.cd-editor input[data-env=RUST_LOG]').click()")
-    await page.js("document.querySelector('form.cd-editor input[name=cd-mode][value=plan]').click()")
+    await page.click_when("form.cd-editor input[data-flag=\"--ephemeral\"]", "form.cd-editor input[data-flag=\"--ephemeral\"]")
+    await page.click_when("form.cd-editor input[data-env=RUST_LOG]", "form.cd-editor input[data-env=RUST_LOG]")
+    await page.click_when("form.cd-editor input[name=cd-mode][value=plan]", "form.cd-editor input[name=cd-mode][value=plan]")
     results[f"{t}: skipping the tool's checks is off in plan mode"] = await page.js("document.querySelector('form.cd-editor input[data-skip=on]').disabled")
-    await page.js("document.querySelector('form.cd-editor input[name=cd-mode][value=edit]').click()")
+    await page.click_when("form.cd-editor input[name=cd-mode][value=edit]", "form.cd-editor input[name=cd-mode][value=edit]")
     await page.shot(f"editor-new-{theme}")
     await page.js(f"{save}.click()")
     await page.until("!document.querySelector('form.cd-editor')", "saved")
     sent = [c for c in STATE["profile_calls"] if c[0] == "PUT"]
     results[f"{t}: Save puts the profile with the chosen fixed parts and nothing else"] = sent and sent[-1] == ("PUT", "codex-new", {"description": "Careful Codex", "tool": "codex", "mode": "edit", "model": "gpt-5.1", "flags": [{"flag": "--ephemeral"}], "env": ["RUST_LOG"], "skipPermissions": False})
     # skipping the checks needs the sentence
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'New profile').click()")
+    await page.click_text_when("", "button", "New profile", "the New profile button")
     await page.until("!!document.querySelector('form.cd-editor')", "the form for skip")
     await fill(page, "form.cd-editor input[aria-label='Profile name']", "codex-yolo")
     await fill(page, "form.cd-editor input[aria-label='Profile description']", "No checks")
-    await page.js("document.querySelector('form.cd-editor input[data-skip=on]').click()")
+    await page.click_when("form.cd-editor input[data-skip=on]", "form.cd-editor input[data-skip=on]")
     results[f"{t}: skipping the checks shows the sentence to type and keeps Save off until it is typed"] = SENTENCE in await page.js("document.querySelector('form.cd-editor .cd-skip').textContent") and await page.js(f"{save}.disabled")
     await fill(page, "form.cd-editor input[aria-label='Confirmation sentence']", SENTENCE)
     await page.until(f"!{save}.disabled", "the sentence is typed")
@@ -182,7 +182,7 @@ async def profile_checks(env, results, theme):
     last = [c for c in STATE["profile_calls"] if c[0] == "PUT"][-1]
     results[f"{t}: the skip profile is put with its confirmation sentence"] = last[1] == "codex-yolo" and last[2]["skipPermissions"] is True and last[2]["confirmSkip"] == SENTENCE
     # edit and rename; a rename the daemon refuses shows where the profile is used
-    await page.js("document.querySelector('button[aria-label=\"Edit codex-used\"]').click()")
+    await page.click_when("button[aria-label=\"Edit codex-used\"]", "button[aria-label=\"Edit codex-used\"]")
     await page.until("!!document.querySelector('form.cd-editor')", "the edit form")
     await fill(page, "form.cd-editor input[aria-label='Profile name']", "codex-renamed")
     await page.js(f"{save}.click()")
@@ -190,16 +190,16 @@ async def profile_checks(env, results, theme):
     results[f"{t}: a rename that is refused says where the profile is used, and the form stays open"] = "used by the own workflow mine" in await page.js("document.querySelector('[data-error=profile]').textContent") and await page.js("!!document.querySelector('form.cd-editor')")
     await page.shot(f"editor-refused-{theme}")
     results[f"{t}: the rename was put under the old name with the new one in rename"] = [c for c in STATE["profile_calls"] if c[1] == "codex-used"][-1][2]["rename"] == "codex-renamed"
-    await page.js("[...document.querySelectorAll('form.cd-editor button')].find(b => b.textContent === 'Cancel').click()")
+    await page.click_text_when("form.cd-editor", "button", "Cancel", "the Cancel button")
     # delete: two clicks; one the daemon refuses
-    await page.js("document.querySelector('button[aria-label=\"Delete codex-used\"]').click()")
+    await page.click_when("button[aria-label=\"Delete codex-used\"]", "button[aria-label=\"Delete codex-used\"]")
     armed = await page.js("document.querySelector('button[aria-label=\"Delete codex-used\"]').textContent")
-    await page.js("document.querySelector('button[aria-label=\"Delete codex-used\"]').click()")
+    await page.click_when("button[aria-label=\"Delete codex-used\"]", "button[aria-label=\"Delete codex-used\"]")
     await page.until("!!document.querySelector('[data-error=delete]')", "the delete refusal")
     results[f"{t}: Delete asks twice, and a profile that is used is refused with where"] = armed == "Really delete" and "used by the own workflow mine" in await page.js("document.querySelector('[data-error=delete]').textContent")
     n = len([c for c in STATE["profile_calls"] if c[0] == "DELETE"])
-    await page.js("document.querySelector('button[aria-label=\"Delete codex-careful\"]').click()")
-    await page.js("document.querySelector('button[aria-label=\"Delete codex-careful\"]').click()")
+    await page.click_when("button[aria-label=\"Delete codex-careful\"]", "button[aria-label=\"Delete codex-careful\"]")
+    await page.click_when("button[aria-label=\"Delete codex-careful\"]", "button[aria-label=\"Delete codex-careful\"]")
     await asyncio.sleep(0.4)
     results[f"{t}: Delete of a profile nothing names is sent"] = len([c for c in STATE["profile_calls"] if c[0] == "DELETE"]) == n + 1 and STATE["profile_calls"][-1][:2] == ("DELETE", "codex-careful")
     results[f"{t}: no Delete or Edit exists for a shipped profile"] = await page.js("document.querySelectorAll('tr[data-source=builtin] button[aria-label^=Delete], tr[data-source=builtin] button[aria-label^=Edit]').length") == 0
@@ -213,7 +213,7 @@ async def narrow_checks(env, results, theme):
     await page.until("!!document.querySelector('.cd-tool[data-tool=codex]')", "the tools at 700x500")
     results[f"{t}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"settings-narrow-{theme}")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'New profile').click()")
+    await page.click_text_when("", "button", "New profile", "the New profile button")
     await page.until("!!document.querySelector('form.cd-editor')", "the editor at 700x500")
     results[f"{t}: the editor does not scroll sideways either"] = await page.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('form.cd-editor').scrollWidth <= document.querySelector('form.cd-editor').clientWidth + 1")
     await page.shot(f"editor-narrow-{theme}")
@@ -240,10 +240,10 @@ async def research_checks(env, results, theme):
         results[f"{t}: a cap out of range keeps its Save off"] = await page.js("document.querySelector('button[aria-label=\"Save research runs a day\"]').disabled")
         await page.js(f"({SET})('input[aria-label=\"Research runs a day\"]', '3')")
         await page.until("!document.querySelector('button[aria-label=\"Save research runs a day\"]').disabled", "Save is on")
-        await page.js("document.querySelector('button[aria-label=\"Save research runs a day\"]').click()")
+        await page.click_when("button[aria-label=\"Save research runs a day\"]", "button[aria-label=\"Save research runs a day\"]")
         await asyncio.sleep(0.4)
         results[f"{t}: Save puts researchPerDay in the coders section"] = bool(STATE["puts"]) and STATE["puts"][-1].get("researchPerDay") == 3
-        await page.js("document.querySelector('.cd-research [role=switch], .cd-research input[type=checkbox], .cd-research button[aria-label=\"Machine research\"]').click()")
+        await page.click_when(".cd-research [role=switch], .cd-research input[type=checkbox], .cd-research button[aria-label=\"Machine research\"]", ".cd-research [role=switch], .cd-research input[type=checkbox], .cd-research button[aria-label=\"Machine research\"]")
         await asyncio.sleep(0.4)
         results[f"{t}: the switch puts research false"] = any(p.get("research") is False for p in STATE["puts"])
 
@@ -283,7 +283,7 @@ async def card_checks(env, results, theme):
     await page.until("document.querySelector('.agent-card[data-child=c1] .agent-doing').textContent.includes('cargo test')", "the card follows the stream")
     results[f"{t}: the card follows subagentUpdated (action and tail move on)"] = await page.js("[...document.querySelectorAll('.agent-card[data-child=c1] .coder-tail li')].map(l => l.textContent)") == ["Now adding the test.", "Running the tests."]
     # Stop on the card
-    await page.js("document.querySelector('.agent-card[data-child=c1] button.agent-stop').click()")
+    await page.click_when(".agent-card[data-child=c1] button.agent-stop", ".agent-card[data-child=c1] button.agent-stop")
     await asyncio.sleep(0.3)
     results[f"{t}: Stop on the card posts the stop of the run"] = "POST /api/sessions/s1/subagents/c1/stop" in calls()
     # the end
@@ -292,7 +292,7 @@ async def card_checks(env, results, theme):
     results[f"{t}: when it ended the live part and Stop are gone"] = await page.js("!document.querySelector('.agent-card[data-child=c1] .coder-live') && !document.querySelector('.agent-card[data-child=c1] button.agent-stop')")
     await page.shot(f"card-done-{theme}")
     # the session of the run: read-only, and the box under the transcript says a coder cannot be told
-    await page.js("document.querySelector('.agent-card[data-child=c1] .agent-open').click()")
+    await page.click_when(".agent-card[data-child=c1] .agent-open", ".agent-card[data-child=c1] .agent-open")
     await asyncio.sleep(0.5)
     await env.open(theme, sessions=SESSIONS, messages=MESSAGES, details=json.loads(json.dumps(DETAIL)), hash="")
     await page.js("window.location.hash = window.location.hash + '&session=c1'")
@@ -307,7 +307,7 @@ async def pane_checks(env, results, theme):
     await page.click(".work-capsule")
     await page.until("!!document.querySelector('.agent-row[data-child=c1]')", "the row")
     results[f"{t}: the Agents section shows the tail of a running coder under its line"] = await page.js("[...document.querySelectorAll('.agent-row[data-child=c1] .coder-tail li')].map(l => l.textContent)") == ["Now adding the test."]
-    await page.js("document.querySelector('.agent-row[data-child=c1] .work-line-main').click()")
+    await page.click_when(".agent-row[data-child=c1] .work-line-main", ".agent-row[data-child=c1] .work-line-main")
     await page.until("!!document.querySelector('form.worker-tell')", "the worker pane")
     off = await page.js("(() => { const t = document.querySelector('form.worker-tell textarea'); return [t.disabled, t.placeholder, [...document.querySelectorAll('form.worker-tell button')].every(b => b.disabled)]; })()")
     results[f"{t}: a coding agent cannot be told or interrupted: the box is off and says why"] = off[0] is True and "cannot be told something while it works" in off[1] and off[2] is True

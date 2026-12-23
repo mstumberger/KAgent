@@ -1,0 +1,1 @@
+Test-only: the UI suites wait for the exact element they click, so a slow machine no longer fails them; nothing a user sees changes.

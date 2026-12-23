@@ -51,8 +51,7 @@ def route(method, path, body):
 
 
 async def click(page, sel):
-    await page.js(f"document.querySelector({json.dumps(sel)}).click()")
-    await asyncio.sleep(0.35)
+    await page.click_when(sel, sel)
 
 
 async def show(page):
