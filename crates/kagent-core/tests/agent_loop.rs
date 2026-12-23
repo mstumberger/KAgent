@@ -62,20 +62,36 @@ async fn parallel_reads_then_denied_mutation() {
     assert_eq!(tail[3].content, "not executed: the user denied this action");
 }
 
-#[tokio::test]
-async fn the_reasoning_of_an_answer_is_kept_on_its_message_and_goes_with_the_next_request() {
-    // local-models.md section 13D.3: a server that wants its reasoning back (`ModelResponse::reasoning` is set only then).
-    let spans = Arc::new(Mutex::new(Spans::default()));
+/// Two steps (a call with reasoning, then the answer) against a model that does (`replay`) or does not want its reasoning back: what the
+/// second request carries, and what is stored.
+async fn reasoning_two_steps(replay: bool) -> (Vec<Message>, Vec<Message>) {
     let first = ModelResponse { tool_calls: vec![call("1", "probe_a")], reasoning: Some("check the disk first".into()), ..Default::default() };
     let second = ModelResponse { text: "done".into(), ..Default::default() };
-    let mut r = rig(vec![first, second], spans).await;
+    let mut cfg = common::config();
+    cfg.options.replay_reasoning = replay;
+    let mut r = common::rig_with(ScriptedModel::new(vec![first, second]), Arc::new(Mutex::new(Spans::default())), cfg).await;
     r.agent.send(&r.session, "go".into(), Default::default()).await.unwrap();
     wait_event(&mut r.events, 30, |e| matches!(e, AgentEvent::TurnFinished { .. })).await;
     let requests = r.model.requests.lock().unwrap().clone();
-    let assistant = requests[1].iter().find(|m| m.role == Role::Assistant).expect("the first answer is in the second request");
+    (requests[1].clone(), r.store.load_messages(&r.session).await.unwrap())
+}
+
+#[tokio::test]
+async fn the_reasoning_of_an_answer_is_kept_on_its_message_and_goes_with_the_next_request() {
+    // local-models.md section 13E.3: a server that wants its reasoning back (`ModelResponse::reasoning` is set only then).
+    let (second_request, stored) = reasoning_two_steps(true).await;
+    let assistant = second_request.iter().find(|m| m.role == Role::Assistant).expect("the first answer is in the second request");
     assert_eq!(assistant.reasoning.as_deref(), Some("check the disk first"));
-    let stored = r.store.load_messages(&r.session).await.unwrap();
     assert_eq!(stored.iter().filter(|m| m.reasoning.is_some()).count(), 1, "stored with the message; the final answer had none");
+}
+
+#[tokio::test]
+async fn reasoning_is_neither_counted_nor_carried_for_a_model_that_does_not_want_it_back() {
+    // After a switch from a local model to a cloud one: the stored reasoning stays in the file, but the request (and so the count that
+    // compaction reads) holds none of it.
+    let (second_request, stored) = reasoning_two_steps(false).await;
+    assert!(second_request.iter().all(|m| m.reasoning.is_none()), "nothing counted, nothing sent");
+    assert_eq!(stored.iter().filter(|m| m.reasoning.is_some()).count(), 1, "the file keeps it");
 }
 
 #[tokio::test]

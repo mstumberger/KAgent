@@ -95,6 +95,10 @@ pub struct ModelOptions {
     /// request to a llama.cpp router never carries it (local-models.md section 13C.4); it goes with the keeper in stage E.
     #[serde(skip)]
     pub keep_alive: Option<String>,
+    /// The model in use wants the reasoning of earlier answers back (`replayReasoning`): only then the reasoning stored on messages is counted
+    /// toward the context (local-models.md section 13E.3). Set by the daemon from the model's config; never read from or written to a file.
+    #[serde(skip)]
+    pub replay_reasoning: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -146,7 +150,7 @@ pub struct ModelResponse {
     /// Opaque state to store on the assistant message (see `Message::provider_state`).
     pub provider_state: Option<Value>,
     /// What the model thought, set only when the provider wants it sent back with this answer in later requests (a llama.cpp server whose
-    /// chat template keeps reasoning, local-models.md section 13D.3); stored on the assistant message as `reasoning`.
+    /// chat template keeps reasoning, local-models.md section 13E.3); stored on the assistant message as `reasoning`.
     pub reasoning: Option<String>,
 }
 

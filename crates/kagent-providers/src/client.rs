@@ -12,9 +12,10 @@ use tokio_util::sync::CancellationToken;
 
 use kagent_core::model::{HistoryRules, ModelClient, ModelDelta, ModelRequest, ModelResponse};
 
-use crate::adapters::{anthropic, gemini, ollama, openai_chat, openai_responses};
+use crate::adapters::{anthropic, gemini, ollama, openai_chat};
 
 mod adapter;
+mod build;
 mod facts;
 mod router_turn;
 use adapter::Adapter;
@@ -110,70 +111,6 @@ impl ProvidersClient {
         }
     }
 
-    fn build(resolved: &ResolvedModel, req: &ModelRequest) -> (serde_json::Value, Adapter) {
-        match resolved.api_type() {
-            ApiType::OpenaiChatCompletions => {
-                let body = openai_chat::build_body(&openai_chat::BodyParams {
-                    model_id: &resolved.model.id,
-                    system: &req.system,
-                    messages: &req.messages,
-                    tools: &req.tools,
-                    options: &req.options,
-                    config: &resolved.config,
-                });
-                let limit = body.get("max_tokens").and_then(serde_json::Value::as_u64);
-                (body, Adapter::Chat(openai_chat::Reducer::with_limit(limit)))
-            }
-            ApiType::AnthropicMessages => {
-                let (body, prefix) = anthropic::build_body_bound(&anthropic::BodyParams {
-                    model_id: &resolved.model.id,
-                    system: &req.system,
-                    messages: &req.messages,
-                    tools: &req.tools,
-                    options: &req.options,
-                    config: &resolved.config,
-                    caching: resolved.provider.caching(),
-                    layout: req.layout,
-                    anthropic_api: resolved.provider.is_anthropic_api(),
-                });
-                (body, Adapter::Anthropic(anthropic::Reducer::bound(prefix)))
-            }
-            ApiType::OpenaiResponses => {
-                let body = openai_responses::build_body(&openai_responses::BodyParams {
-                    model_id: &resolved.model.id,
-                    system: &req.system,
-                    messages: &req.messages,
-                    tools: &req.tools,
-                    options: &req.options,
-                    config: &resolved.config,
-                });
-                (body, Adapter::Responses(openai_responses::Reducer::new()))
-            }
-            ApiType::OllamaNative => {
-                let body = ollama::build_body(&ollama::BodyParams {
-                    model_id: &resolved.model.id,
-                    system: &req.system,
-                    messages: &req.messages,
-                    tools: &req.tools,
-                    options: &req.options,
-                    config: &resolved.config,
-                });
-                (body, Adapter::Ollama(ollama::Reducer::new()))
-            }
-            ApiType::GeminiGenerateContent => {
-                let body = gemini::build_body(&gemini::BodyParams {
-                    model_id: &resolved.model.id,
-                    system: &req.system,
-                    messages: &req.messages,
-                    tools: &req.tools,
-                    options: &req.options,
-                    config: &resolved.config,
-                });
-                (body, Adapter::Gemini(gemini::Reducer::new()))
-            }
-        }
-    }
-
     fn request(&self, resolved: &ResolvedModel, body: &serde_json::Value) -> reqwest::RequestBuilder {
         let url = Self::endpoint(resolved);
         let mut r = self.http.post(url);
@@ -228,7 +165,7 @@ impl ProvidersClient {
         crate::router::ensure_reached(&resolved.provider)?;
         let router = crate::local::is_router(&resolved.provider);
         // A server on this machine that is not a router is asked for its window before the first request, so that the request is sized by
-        // it; a router's model is loaded by the request first (a read would not start it), so a router is read after (local-models.md section 13D.2).
+        // it; a router's model is loaded by the request first (a read would not start it), so a router is read after (local-models.md section 13E.2).
         if !router && resolved.api_type() == ApiType::OpenaiChatCompletions && self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await {
             resolved.config = self.store.configs(&resolved.provider, &resolved.model).1;
         }
