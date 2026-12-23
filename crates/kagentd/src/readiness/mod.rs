@@ -5,6 +5,7 @@
 //! time (`step.rs`); the routes (a later part) start, check and stop watches. Nothing here writes to GitHub.
 
 pub mod gh;
+pub mod http;
 pub mod notice;
 pub mod poll;
 pub mod reading;
@@ -56,6 +57,7 @@ pub struct Readiness {
 }
 
 /// A watch the owner asked for; the route has checked every part against KAgent's own push record.
+#[derive(Debug)]
 pub struct NewWatch {
     pub run: String,
     pub run_title: String,
@@ -104,6 +106,11 @@ impl Readiness {
         let looped = me.clone();
         tokio::spawn(async move { looped.run_loop().await });
         me
+    }
+
+    /// The setting, read now.
+    pub fn enabled(&self) -> bool {
+        (self.d.settings)().enabled
     }
 
     pub(super) fn now(&self) -> DateTime<Utc> {
@@ -265,6 +272,8 @@ pub fn start_daemon(
 
 #[cfg(test)]
 mod harness_tests;
+#[cfg(test)]
+mod http_tests;
 #[cfg(test)]
 mod pace_tests;
 #[cfg(test)]

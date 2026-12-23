@@ -186,7 +186,7 @@ use kagent_core::workflow::model::{Run, Task, TaskState};
 
 use crate::tickets::{State, Tickets};
 
-pub(super) fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
+pub(crate) fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
     let def = kagent_core::workflow::shipped::all(&known).into_iter().find(|d| d.name == "plan-implement-review").unwrap();
     let now = chrono::Utc::now();
     Run {
@@ -229,7 +229,7 @@ pub(super) fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
     }
 }
 
-pub(super) fn task(id: &str, deps: &[&str], state: TaskState) -> Task {
+pub(crate) fn task(id: &str, deps: &[&str], state: TaskState) -> Task {
     let mut t = Task::new(id, &format!("Title {id}"));
     t.state = state;
     t.depends_on = deps.iter().map(|d| d.to_string()).collect();
