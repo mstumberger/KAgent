@@ -1,0 +1,1 @@
+A security fix: an undo or a health fix no longer writes, removes or moves through a link put at a recorded path; nothing new to see.
