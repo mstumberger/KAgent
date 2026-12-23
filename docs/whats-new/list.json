@@ -270,6 +270,21 @@
      "notTried": true
     },
     {
+     "id": "llama-setup",
+     "area": "Models and providers",
+     "title": "KAgent sets up llama.cpp for you",
+     "text": "One click fetches the official llama.cpp build for your computer and proves it runs. Ahead of the click it says what it downloads and what a server of your own already holds on the GPUs; that server is left alone. Update, roll back or remove later; each says a running local chat ends.",
+     "steps": [
+      "Open Settings, then Local models.",
+      "In Set up llama.cpp, read what is downloaded, where it goes and what another server holds.",
+      "Press Set up llama.cpp and confirm. Tick Start the router with KAgent if you want it after a restart.",
+      "Read the report: the router, and a one-token test of a model (or why it was skipped).",
+      "Use Check for a newer build, Roll back or Remove later; each one confirms first."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "local-chat",
      "area": "Models and providers",
      "title": "A local model in llama.cpp keeps its footing",

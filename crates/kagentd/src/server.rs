@@ -399,6 +399,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/local-models/migrate/{id}/continue", post(crate::local_models::migrate::http::resume))
         .route("/local-models/migrate/{id}/undo", post(crate::local_models::migrate::http::undo))
         .route("/local-models/migrate/{id}/backup", delete(crate::local_models::migrate::http::delete_backup))
+        .route("/local-models/runtime", get(crate::local_models::runtime::http::runtime).delete(crate::local_models::runtime::http::remove))
+        .route("/local-models/runtime/setup", get(crate::local_models::runtime::http::dry_run).post(crate::local_models::runtime::http::apply))
+        .route("/local-models/runtime/rollback", post(crate::local_models::runtime::http::rollback))
         .route("/local-models/{id}", delete(crate::local_models::http::remove))
         .route("/ocr", get(crate::ocr::http::get))
         .route("/ocr/licence", get(crate::ocr::http::licence))
@@ -545,6 +548,7 @@ pub async fn serve(state: Arc<AppState>) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", crate::paths::port())).await?;
     // Only the daemon that owns the port may close the run another daemon stopped in (local-models.md section 13D.4).
     state.local_models.recover_migrations();
+    state.local_models.recover_setup();
     {
         let s = state.settings.read().unwrap();
         crate::startup::greet(&s.startup.greeting, &s.persona);

@@ -367,6 +367,9 @@ pub enum AgentEvent {
     /// A migration of Ollama's models to llama.cpp changed (local-models.md section 13D): `run` is the run as
     /// `GET /api/local-models/migrate/:id` answers it, at each change of state and at most twice a second while files are hashed.
     OllamaMigrationChanged { run: serde_json::Value },
+    /// The llama.cpp setup changed (local-models.md section 13F.9): a download began, the install ran, a build was rolled back or removed. The
+    /// page reads `GET /api/local-models` again.
+    LlamaSetupChanged {},
     /// Something about the local OCR engines changed (ocr.md section 10.4): an install step, a download, a removal. The page asks `GET /api/ocr` again.
     OcrChanged {},
     /// The limits of a provider changed level, or (at most every 30 s while answers keep coming) its counters did (usage.md section 4).

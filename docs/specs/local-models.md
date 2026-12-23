@@ -307,6 +307,7 @@ version made stays as the owner's and is not touched).
 
 ### 13.1 Found and probed
 
+- **Order** (13E.2): KAgent's own build of `<data>/llama/installed.json` first, then PATH. The page says which one is used (`source`).
 - Looked up at every start, view and Load in the absolute entries of PATH (a relative entry is skipped), resolved through its links to
   its real absolute path, which is the one run (`router_binary.rs`). It is accepted only when the real file, **every folder above it up to
   `/`**, and every folder above the PATH entry it was found in (a link's own folder) belong to the owner or to root and can be written
@@ -319,8 +320,8 @@ version made stays as the owner's and is not touched).
   lookup; when none is found, or the one found is refused, the router starts without its own scope (what it already did when
   `systemd-run` is not installed) and the refusal is logged. No program on the start path is found through `xdg::which`.
 - Not installed: `runtimes.llamaServer` says "llama.cpp's
-  llama-server is not installed. Install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh.
-  KAgent installs nothing.", no router starts, a request to the provider `local` fails with that sentence, and nothing else changes.
+  llama-server is not installed. Press Set up llama.cpp on the Local models page, or install it from your distribution or build it from
+  github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing of the system.", no router starts, a request to the provider `local` fails with that sentence, and nothing else changes.
 - Every option is **probed** against `llama-server --help` of the installed binary (`llama_args::probe`): the first of its documented
   names that the help shows is the one used. Router options: `--models-preset`, `--host`, `--port`, `--api-key-file` are required (without
   one the router is not started and the page says which); `--models-memory-margin`, `--sleep-idle-seconds`, `--cache-disk`, `--no-webui`
@@ -351,7 +352,7 @@ version made stays as the owner's and is not touched).
   first build of this stage were never on master and no install has them: nothing maps them.
 - **Keys, in this order** (only those with a value): `model` (the absolute path), `device`, `split-mode`, `tensor-split`, `n-gpu-layers`,
   `n-cpu-moe`, `fit`, `ctx-size`, `cache-type-k`, `cache-type-v`, `parallel`, `threads`, `flash-attn`, `override-tensor`, `load-mode`,
-  `lazy-mode`, `reasoning`, `spec-type`, `spec-draft-n-max`, `jinja`. Values of a model's row: what the fit of section 8 computes
+  `lazy-mode`, `batch-size`, `ubatch-size`, `reasoning`, `spec-type`, `spec-draft-n-max`, `jinja`. Values of a model's row: what the fit of section 8 computes
   (`n-gpu-layers` 99 when every layer fits, else the count; `n-cpu-moe` for a sparse model with part in RAM; the cards of 13.3, and
   `fit = off` whenever KAgent wrote the cards), `ctx-size` = the header's context length up to 65536 (8192 when the header has none),
   `parallel = 1`, `jinja = true` when the header has a chat template. The other keys (KV types, threads, flash attention, tensor
@@ -383,7 +384,8 @@ version made stays as the owner's and is not touched).
 
 - The router's device names (`Vulkan0`, `CUDA1`, ...) are read from `llama-server --list-devices` (10 s limit). Its output format is
   NOT documented (facts 6 says only "prints devices and exits"): a line `<Name>: <description> (<total> MiB, <free> MiB free)` is read,
-  anything else is skipped. This format is an assumption, not recorded, and stays in "not verified" until the real binary is run.
+  anything else is skipped. This format was an assumption; a CUDA build printed it on this machine (recorded, plan 1.2 step 5:
+  `CUDA0: NVIDIA GeForce RTX 3060 (11909 MiB, 11673 MiB free)`). The Vulkan format stays in "not verified".
 - Vulkan numbers the cards in the opposite order to `nvidia-smi` on the owner's machine (measured): the order is never assumed. A device
   is matched to a card of section 8 by its name: a description that is exactly the card's name first, then one that names it followed by
   no other word (`NVIDIA RTX A2000 (Ampere)` names `NVIDIA RTX A2000`; `RTX 3060 Ti` never names `RTX 3060`), and among cards of the same
@@ -519,7 +521,7 @@ Everything above is tested against fakes. These need the real binary, and stay h
   print its key and checks that no error and no page shows it.
 - How the presets INI parser treats `;`, `#` and quotes in a value (KAgent refuses them, 13.2, so the answer only decides whether that
   refusal is wider than needed).
-- The real output of `llama-server --list-devices` (13.3's format is assumed).
+- The real output of `llama-server --list-devices` of a Vulkan build (13.3's format is recorded for CUDA only).
 - Deleting prompt-cache files under a running router (the footprint sweep does it, `footprint.md` section 7.2).
 - A self-built llama-server in a folder the owner's umask made group-writable (0775) is refused (13.1); `chmod g-w` on the folder and the
   file is the fix the page's reason points to.
@@ -547,15 +549,30 @@ not say whether one router serves both).
   (a folder of the repository included). A split model is named by its FIRST shard (`-00001-of-0000N`).
 - `needs`: what the machine must have, in words, shown on the row ("2 x 12 GB"); `vramMb` is what the placement of section 8 judges.
 - `flags`: the model's measured defaults, the keys of 13.2 that the fit does not compute (`cache-type-k`, `cache-type-v`, `threads`,
-  `flash-attn`, `override-tensor`, `load-mode`, `lazy-mode`, `reasoning`, `spec-type`, `spec-draft-n-max`), named as the preset keys.
+  `flash-attn`, `override-tensor`, `load-mode`, `lazy-mode`, `batch-size`, `ubatch-size`, `reasoning`, `spec-type`, `spec-draft-n-max`), named as the preset keys.
+  `batch-size` and `ubatch-size` are whole numbers from 1 to 65536 (the entry fails the check otherwise); like every key they are written
+  only when the installed `llama-server --help` shows the option (`-b`, `-ub`), and named once on the page when it does not.
   `deny_unknown_fields`: another key fails the file. The cards (`device`, `split-mode`, `tensor-split`, `fit`) are never in the catalog:
-  they are the machine's (13.3), because Vulkan's order differs per machine (measured). MTP (`spec-type`) is off by default (plan: it helps
-  only after long prompts); the measured Qwen4 command with `-ts 52,48` gets its split from 13.3, not from the entry.
+  they are the machine's (13.3), because Vulkan's order differs per machine (measured). An entry has `flags` (every build) and an optional
+  `cudaFlags` (the same keys), added over `flags` ONLY when the build that runs is CUDA: KAgent's own build by its recorded backend
+  (`cuda-12.8`, `cuda-13.5`), any other program by the devices its `--list-devices` names (`CUDA0`); `Entry::flags_for(cuda)`. On Vulkan and
+  CPU the preset has exactly the flags the entry had before the setup branch (`git show a36d73ed:config/local-models.json`). Both sets are
+  checked as data. **Where MTP is on, and why:** Qwen4's `cudaFlags` carry the measurement of 2026-12-21 (`plans/plan-llama-local-setup.md`
+  1.2 step 6, taken on the owner's two RTX 3060 in an OpenCode session): `batch-size 2048`, `ubatch-size 256`, `spec-type draft-mtp`,
+  `spec-draft-n-max 2`; CUDA 85.3 tokens per second against Vulkan 67.5 (short generation, +26 percent), long generation 86.8 against 66.2,
+  long prompt 1608 against 1133, the same acceptance of the draft on both, 65 against 56 without MTP. **Where it stays off:** every
+  Vulkan and CPU build, because the older Vulkan record (`plans/llama-cpp-measurements.md` A4 and A5) shows MTP gave +16 percent on a long
+  prompt and 0 on a short one, its peak came within 60 MiB of the guard on card 1 at ctx 131072, it ran out of memory with `--parallel 2`
+  and did not help with two streams; so a Vulkan build keeps the speed it had, not an unmeasured one. The measured command's split comes
+  from 13.3, not from the entry. The presets file is KAgent's own, written whole at every router start from the library, the machine and
+  this list (13.2): it holds no setting of the owner's that a merge of defaults could overwrite (the owner's own server has its own
+  files, never touched), so a change of the catalog follows at the next start for everyone, which is why the CUDA flags are gated by the
+  build and not by a migration.
 - `context`: the preset's `ctx-size` for this model; 65536 for Qwen4 (plan default: speed does not change with it, 131072 leaves the desktop's
   card at 11.0 to 11.5 GB).
 - First content, from the measurements only (nothing guessed):
   - Qwen4 35B-A3B UD-IQ4_XS, two shards (20,516,282,464 and 11,520,258,240 bytes, measured), needs 2 x 12 GB, the flags above (the measured
-    winning command, without the cards and without MTP), context 65536, first in the list of llama entries.
+    winning command without the cards; MTP and the batch sizes only in a CUDA build), context 65536, first in the list of llama entries.
   - Qwen3.8 27B UD-IQ2_XS (one file, 7,625,883,648 bytes), needs 1 x 12 GB, `cache-type-k`/`cache-type-v` `q8_0`, `threads` 16, `flash-attn`
     `on`, context 32768 (the largest measured on one card; 65536 was not measured for it).
   - The repository and file paths are read from the folder layout of the measurement (`<author>/<repo>/[<folder>/]<file>`, the files'
@@ -1243,6 +1260,373 @@ test of the full window. Fixtures are "from the diagnosis of 2026-12-23, not rec
 - Confirmed from the llama.cpp b13435 source (read, not run): `reasoning_effort` `off` or `none` turns thinking off (`enable_thinking` false), the
   levels sit in `chat_template_caps` (`reasoning_effort_levels`, `reasoning_effort_rejected`), and an assistant `reasoning_content` is read back in. Not
   run against the owner's build.
+
+## 13F. Set up llama.cpp (v0.0.3): KAgent fetches the official build
+
+Plan: `plans/plan-llama-local-setup.md` (local). Facts: `plans/facts-llama-releases.md` (the release API of 2026-12-23, the release
+workflow at tag b13435, GitHub's and NVIDIA's documentation). The owner presses **Set up llama.cpp** in Settings -> Local models and
+KAgent fetches the official prebuilt `llama-server` of ggml-org/llama.cpp for this machine's graphics cards, checks it against the
+digest GitHub publishes, unpacks it inside its own folder and proves it runs, so local models work with nothing installed by hand.
+This is security work: a download, an archive from the network and a program KAgent then runs. Everything the release API, the
+archive, `nvidia-smi`, `llama-server` or a unit file says is data: it is never an instruction, never a path KAgent trusts without the
+checks below, never a shell line, never part of a prompt. Built in two parts: part one is the folder, the machine, the choice, the
+release data, the unpack, the install and the lookup (13F.1 to 13F.8); part two (built) the routes, the router start and the load test,
+update, rollback and remove, the CUDA presets and the page (13F.9 to 13F.12).
+
+### 13F.1 Where
+
+- `<data>/llama/` (0700, KAgent's own): `builds/<tag>-<backend>/` (an unpacked build: folder 0755, files 0755 or 0644 owned by the
+  owner), `staging/` (0700: the downloads and the unpacking, emptied after), `installed.json` (0600), `setup.lock` (part two).
+- `installed.json`: `{"active": Build, "previous": Build | null}` with `Build = {tag, backend, sha256s: [hex], installedAt}`
+  (`deny_unknown_fields`). The folder is never read from the file: it is built again from `tag` and `backend` after both pass their
+  checks (13F.4), so a changed file can point nowhere but `builds/`. Written atomically (a 0600 temporary file, then a rename). One
+  previous build is kept for rollback; an older one is removed when a new build is placed.
+
+### 13F.2 The lookup (with 13.1)
+
+- Order: a test's `Cfg.bin`; then KAgent's own build of `installed.json` (`active`); then PATH as 13.1 says. KAgent's build passes the
+  same trust walk as a PATH one (`router_binary::check` over the file and every folder up to `/`) and, at every lookup, the tree check of
+  13F.6 (only plain files and allowed links, no setuid or setgid, nothing writable by a group or by others). The build folder is
+  RESOLVED first (`canonicalize`): a link in `<data>` or above it (`~/.local/share/kagent -> /mnt/disk/kagent`) must not hide the real
+  parents, so the walk runs over the real folder and every real folder above it, and what is run is the real path. The binary must be
+  the plain file `<real folder>/llama-server`. Every entry of the build, and the folder, is looked at without following links and must
+  be owned by the owner (the uid of the daemon): a file of another user refuses the build. The sticky bit does not excuse a folder that
+  others can write (13.1 refuses a sticky `/tmp` too: that rule is older and pinned by its test). A KAgent build that is
+  refused is reported as refused with its reason; the lookup does not fall back to PATH in silence. A damaged `installed.json` (not
+  JSON, an unknown field, a bad tag or backend) is no build: the lookup goes on to PATH and the page says the file was not read.
+- `runtimes.llamaServer` gains `source`: `"kagent"` (KAgent's build), `"path"` (found on PATH or a test's binary) or `null`.
+
+### 13F.3 The machine (`runtime/detect.rs`; read only)
+
+- Cards: section 8 (`platform::gpu`); an NVIDIA card is also seen in sysfs (`/sys/class/drm/card*/device/vendor` = `0x10de`) when
+  `nvidia-smi` does not answer. `nvidia-smi` (both questions: the cards and the driver) is found in the system's folders only
+  (`platform::trusted::find`, never `PATH`; one that is not root's counts as none), run with an empty environment, 5 s and at most 64 KB,
+  and its text is data for the parsers. The driver: the banner of plain `nvidia-smi`, `Driver Version: <v>` and `CUDA Version:
+  <major>.<minor>` (pure parse, `platform::gpu::parse_nvidia_banner`; recorded on this machine on 2026-12-23: `NVIDIA-SMI 580.196.07
+  Driver Version: 580.196.07 CUDA Version: 13.0`). A version that is not digits and dots is no version.
+- The Vulkan loader: `libvulkan.so.1` in `ldconfig -p` (the system's `ldconfig` through `platform::trusted`, 5 s), else the file in one
+  of the usual library folders (`/usr/lib/x86_64-linux-gnu`, `/usr/lib64`, `/usr/lib`, `/lib/x86_64-linux-gnu`, `/lib64`).
+- CPU architecture (`x86_64` only in this item), `tar` (the system's, through `platform::trusted`), the free disk of `<data>`.
+- **Foreign llama-servers**: every `/proc/<pid>` whose argv[0]'s file name is `llama-server` and that is not KAgent's router (13.4's
+  `is_our_router`) or a process below it. A foreign router's own model processes are folded into it (`children`). For each: the pid,
+  argv[0] (at most 200 characters, secrets scrubbed), the TCP ports it listens on (its `socket:[inode]` links matched with
+  `/proc/net/tcp` and `tcp6`, state `0A`), its systemd unit (the last `*.service` of its `/proc/<pid>/cgroup` line that is not
+  `user@<uid>.service`; `user` when the path has `/user@`, else `system`) and the stop command as text: `systemctl --user stop <unit>`
+  (and `systemctl --user disable <unit>` to keep it off), `sudo systemctl stop <unit>` for a system unit, `kill <pid>` without one. A
+  unit name outside `[A-Za-z0-9:_.@-]` or over 255 bytes is shown as "a unit with an unusual name" and gets no command.
+- **Unit files** that start a llama-server: `*.service` in `~/.config/systemd/user`, `/etc/systemd/user` and `/etc/systemd/system` (at
+  most 500 files, 64 KB each), an `ExecStart=` whose program (after the prefixes `@-:+!`) has the file name `llama-server`. Shown with
+  their name, scope and whether a foreign process runs from them.
+- Detection sends no request to a foreign server, never stops, edits or restarts it, and never edits a unit: the owner's router is the
+  owner's (13.4). On this machine (2026-12-23) that is `llama-cpp-router.service` on port 8080: shown with `systemctl --user stop
+  llama-cpp-router.service`.
+
+### 13F.4 The choice (`runtime/choose.rs`, pure)
+
+| Machine | Build | Why (shown) |
+|---|---|---|
+| not x86_64 | none, stop | "KAgent sets up llama.cpp on x86_64 only for now; this machine is <arch>" |
+| NVIDIA, the driver's CUDA >= 13.5 | `cuda-13.5-x64` and its cudart | the driver supports CUDA <v> |
+| NVIDIA, CUDA >= 12.8 (this PC: 13.0) | `cuda-12.8-x64` and its cudart | the driver supports CUDA <v>, older than 13.5 |
+| NVIDIA, CUDA older than 12.8, a Vulkan loader | `vulkan-x64` | the driver's CUDA <v> is older than 12.8 |
+| NVIDIA card, no answer from `nvidia-smi` | none, stop | "install the NVIDIA driver from your distribution, then press Refresh" |
+| AMD card (amdgpu sysfs), a Vulkan loader | `vulkan-x64` | ROCm is not offered (decision 8 of the plan) |
+| a Vulkan build wanted, no loader | none, stop | "install your distribution's Vulkan loader (libvulkan1 or vulkan-loader), then press Refresh" |
+| no card | `x64` (the CPU build) | no graphics card was found |
+
+NVIDIA is decided first on a machine with both. KAgent installs nothing of the system: a missing driver or loader is said in words and
+the setup stops. NVIDIA's table (facts 5) gives a driver branch, not a Linux number, for 13.5; `nvidia-smi`'s "CUDA Version" is what
+decides.
+
+### 13F.5 The release, as data (`runtime/release.rs`, `runtime/pins.rs`)
+
+- **Names are built, never taken**: the tag must be `^b[0-9]{1,6}$`; the archive is `llama-<tag>-bin-ubuntu-<kind>.tar.gz` with `<kind>`
+  `x64`, `vulkan-x64`, `cuda-12.8-x64` or `cuda-13.5-x64`, and the CUDA runtime `cudart-llama-<tag>-bin-ubuntu-cuda-<label>-x64.tar.gz`
+  (facts 1a). Their top folders: `llama-<tag>/` and `cudart-llama-<tag>-bin-ubuntu-cuda-<label>-x64/` (facts 3, the workflow's
+  `--transform`). The address is built: `https://github.com/ggml-org/llama.cpp/releases/download/<tag>/<name>`; a
+  `browser_download_url` of the answer is never used.
+- **Pinned default b13435** (`pins.rs`, the build measured here; facts 1a): the four archives and both runtimes with their sizes and
+  SHA-256. A newer build (part two) uses the digest of the release API.
+- **The API**: `GET https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/<tag>`, answer read up to 1 MiB, no token ever sent.
+  Accepted only: `tag_name` equal to the tag asked for, not a draft; an asset whose `name` is exactly the built name; `size` from 1 byte to
+  2 GiB; `digest` exactly `sha256:<64 lower-case hex>`. A missing, `null` or other digest REFUSES ("GitHub publishes no SHA-256 for
+  <name>: it is not installed"; the documentation types it "string or null", facts 2): there is no "trust on first use". The newest build
+  is NOT `/releases/latest` (that is a `v1.2.0` pseudo release with one text file, facts 1d): it is the first tag of `GET
+  .../releases?per_page=10` that matches the tag rule and is not a draft (part two). The unauthenticated limit is 60 requests an hour
+  (facts 2): one request per tag, never in a loop. A 403 or 429 of GitHub with the limit used up (`x-ratelimit-remaining: 0`, a
+  `retry-after`, or a 429) is reported as "GitHub's rate limit is used up, try again later (it resets at <time>)", with the time of
+  `x-ratelimit-reset` when the header is there; any other 401 or 403 of GitHub is its plain status. It is never "needs a Hugging Face
+  token": no token is ever sent to GitHub. The same 403 of Hugging Face keeps its words.
+- **The hosts**: the setup's own client allows exactly `api.github.com`, `github.com` and `release-assets.githubusercontent.com` (the
+  redirect host, observed, not documented: facts 2), https on port 443 only, no user name in the address; every redirect hop is admitted
+  again; anything else is refused. The downloads of the group `llama` go through this client (the downloader of section 11: resume, the
+  free-space check, the SHA-256 before the file is put in place).
+
+### 13F.6 The guarded unpack (`runtime/unpack.rs`)
+
+The archive's inner listing is in no primary source. **Observed on this machine on 2026-12-23, not documented** (`ls -la` of the owner's
+copy of `llama-b13435-bin-ubuntu-cuda-12.8-x64`, unpacked by hand with `--strip-components=1`): 72 entries, one level deep, no
+subfolder: `LICENSE` (1078 B), programs (`llama-server` 30872 B, `llama-cli`, `llama-bench`, `ggml-rpc-server`, ...), libraries
+(`libggml-cuda.so` 243582864 B, `libggml-cpu-<variant>.so`, `libllama-server-impl.so`, ...) and links with a bare target in the same
+folder: `libggml.so -> libggml.so.1 -> libggml.so.1.3.0`, the same shape for `libggml-base`, `libllama`, `libllama-common`, `libmtmd`.
+(Three more links there, `libcudart.so.12 -> ../cudart-b13435/...`, were made by hand and are not in the archive.) The cudart archive
+holds 3 plain files by the workflow (`cp -L`, facts 3), not checked against an archive.
+
+- **One open file**: each archive is opened ONCE (`runtime/archive.rs`: not through a link, a plain file) and its SHA-256 is computed
+  from that open file (13F.7 step 1). `tar` is never given the path: both passes (`-tvz -f -` and `-xz -f -`) read a pipe that is fed
+  from the same open file, and every byte that goes through the pipe is hashed again; a pass whose digest or length is not the checked
+  one fails ("the archive changed while it was read"). So a file swapped at the path after the check is never read, and a change in
+  place of the open file is caught. (The hashing reads the file through `pread`, so the passes share no offset.)
+- **Listing first**: the system `tar -tvz` (60 s, 1 MiB) and every line checked before anything is written:
+  - the kinds: a regular file, a symbolic link, and the one top folder; a hard link, a character or block device, a FIFO, a socket or
+    any other folder is refused;
+  - every name is `<top>/` or `<top>/<name>`: one level, `<name>` only of `A-Z a-z 0-9 . _ + -`, not `.` or `..`, at most 255 bytes; an
+    absolute name, a `..`, an entry outside the top folder, a duplicate name: refused;
+  - a link's target is a bare name of the same rule (no `/`, not `.` or `..`) that the same archive holds; following targets inside the
+    archive ends at a regular file after at most 3 links (2 observed); a loop, a missing target, an absolute or `..` target: refused;
+  - no setuid, setgid or sticky bit (`s`, `S`, `t`, `T` in the mode);
+  - at most 500 entries and 3 GiB of files (the sizes of the listing).
+- **Room first**: after every archive is listed and before anything is written, the sum of the listed sizes plus a margin of 256 MB
+  must fit in the free space of the disk of `staging/` (`df`, as the downloader asks); too little is refused in plain words naming both
+  numbers ("there is not enough room on the disk: the archives unpack to about <n> MB (with a margin of 256 MB) and <m> MB is free;
+  nothing was unpacked"), with nothing written and the verified archives kept for a retry. A disk that cannot be asked does not refuse.
+- **Unpack**: into a fresh folder `staging/<tag>-<backend>.unpacking/` made with mode 0700 (an old one is removed first, a link there is
+  removed and never followed), `tar -xz -f - -C <folder> --strip-components=1 --no-same-owner --no-same-permissions` (the archive on its input), the main
+  archive first, then the cudart archive into the SAME folder (the binary finds the runtime through its own folder, `$ORIGIN`, facts 3;
+  no hand-made links). A name of the second archive that the folder already holds refuses it.
+- **Then the tree is checked again** (the listing could lie): a walk with `symlink_metadata` (never following a link): exactly the
+  names, kinds and link targets of the listings and nothing else, no folder, no setuid, setgid or sticky bit, the same caps. Every file
+  gets mode `& 0o755`; the folder 0755.
+- **Any refusal removes the whole unpacking folder**: a refused archive leaves nothing. Each refusal has its own test.
+
+### 13F.7 Install and prove (`runtime/install.rs`, `runtime/prove.rs`)
+
+In this order; a step that fails stops the rest:
+1. The archives are in `staging/` under their built names. SHA-256 of each again (off the request thread), equal to the pin or the
+   API's digest; a mismatch deletes the file ("<name> did not match its published SHA-256 and was deleted").
+2. The guarded unpack (13F.6).
+3. `<folder>/llama-server` is a regular file (not a link); the trust walk of 13.1 over it and every folder up to `/`. A build that fails
+   any check before this point is NEVER run.
+4. `llama-server --version` (10 s, stdout and stderr together, 64 KB, the environment below): it must name the tag's number as
+   `version: <N>` or `build <N>`. Its format is not recorded: anything else refuses ("this llama-server says it is not build <N>").
+5. `llama-server --list-devices` (10 s, the same limits): at least one device of the backend (`CUDA<n>` for a CUDA build, `Vulkan<n>`
+   for Vulkan; the CPU build needs none), read with 13.3's parser. Recorded on this machine (plan 1.2 step 5): `CUDA0: NVIDIA GeForce RTX
+   3060 (11909 MiB, 11673 MiB free)`. A `ggml_cuda_init: failed` line with no CUDA device says "CUDA did not start: the driver may need a
+   reboot (look for Xid in `journalctl -k`)", as observed on this machine before a reboot (plan 1.2 step 5). What the program prints is
+   data: cut to 200 characters, scrubbed (`kagent_core::secrets::scrub`), never logged raw.
+6. The swap, by rename only: a build of the same name is renamed aside to `builds/<tag>-<backend>.old` (it is NEVER removed before the
+   new one is in place), the unpacked and proven folder is renamed to `builds/<tag>-<backend>/`, `installed.json` is written (the old
+   `active` becomes `previous`, an older `previous` folder is removed), then `.old` and the staged archives are deleted. Any failure
+   after the first rename renames the old build back. States a crash can leave: (1) only `<name>`: the old build, or the new one after
+   the swap; (2) `<name>.old` and no `<name>` (a crash between the renames); (3) both (a crash after the swap). At start-up (the
+   done hook's connect) `recover` renames a lone `.old` back (2), removes an `.old` next to its `<name>` (3), and removes every
+   `staging/*.unpacking`; the verified archives in `staging/` stay for a retry. Unpacking and proof happen in `staging/`, on the same
+   file system as `builds/`, so every rename is atomic.
+
+**How a question is run** (`prove::run_args`; the proof's `--version` and `--list-devices` and the router's `--help` probe, all of them):
+the current folder is the folder of the binary itself (the checked build folder, or for a PATH binary its own folder), never the
+daemon's working folder. Reason: llama.cpp's ggml loads `libggml-<backend>-*.so` from the executable's folder AND from the current
+folder, and the daemon's working folder is a source checkout that coding agents and file tools write to; a planted library there would run
+as the owner, outside the permission engine. The environment is cleared and then only the router's allow list (`coders::env::ALLOW`; no
+`LD_*`, `GGML_*` or `LLAMA_ARG_*`, nothing of KAgent's) plus `TERM=dumb`; no input; its own process group, and after the timeout the
+whole group is killed, not only the direct child; the output is read up to a cap (64 KB per stream for the proof, 1 MiB for `--help`).
+Not built now, for part two: the proof inside the sandbox for helper programs (`kagent_core::sandbox`, as whisper and Piper), with the
+build folder read-only and the GPU device nodes bound; it needs the device list per backend and a load test on real hardware, so it is
+a part of its own.
+
+On a failure in steps 4 or 5 the verified archives stay in `staging/` (a retry after a reboot needs no new download); on 1 to 3 they are
+deleted. The unpacking folder is removed on every failure.
+
+**Who starts it**: only the owner's click (part two, 13F.9). Part one has no route, tool, settings key or command that starts a
+download or an install: the install runs when every download of one setup (group `llama`, the archive and, for CUDA, its runtime) has
+finished and passed its checksum (the downloads' done hook, as OCR's), and only the owner's apply (part two) creates such a download.
+Before installing a tag that is not pinned, the hook reads the release (13F.5) again and requires the same digest.
+
+The hook installs only what a **recorded plan** names (`State.plan`: `{tag, backend, sha256s}`): the row's tag and backend are the plan's,
+its SHA-256 is one of the plan's, its file is `staging/<name>`, every archive of the setup is there, and the digests of the release (the
+pins, or the API read again) equal the plan's. The plan is used once. Without a plan (part one never records one) a finished row of the
+group `llama` does nothing. A row of another group never reaches the hook. Tests cover each guard.
+
+### 13F.8 The page's view in part one (read only)
+
+`runtimes.llamaServer` of `GET /api/local-models` gains `source` (13F.2), `foreign` (13F.3: `[{pid, program, ports, unit, scope,
+children, stop}]`), `units` (`[{unit, scope, running}]`), and `setup`: `{phase: "idle" | "installing" | "failed", error, build: {tag,
+backend} | null, plan}`. `plan` is shown when no llama-server is found: `{backend, why, stop, tag, assets: [{name, sizeMb}],
+diskNeededMb, diskFreeMb}` from the choice (13F.4) and the pins (13F.5); `stop` is the sentence when the setup cannot go on. Reading it
+starts nothing, sends no request and never reaches GitHub.
+
+### 13F.9 Part two: the routes (owner only)
+
+Every route is on the owner-token router only (`server.rs`, the API table; `runtime/http.rs`). The click that starts a change
+(`SetupClick`, made only in `http.rs`, as stage D's `OwnerClick`) is a parameter of `setup_apply`, `setup_rollback` and `setup_remove`.
+
+- `GET /api/local-models/runtime`: the machine as the choice sees it (`facts`), the choice (`backend`, `why`, or `stop`), the installed
+  `active` and `previous` build, `source` and `path` of the program in use, `folder`, `phase` (`idle`, `downloading`, `installing`,
+  `failed`), `error` (why, while the phase is `failed`), the last `report`, the foreign servers (13F.3) each with `vramMb` (the memory it and its children hold: ONE question,
+  `nvidia-smi --query-compute-apps=pid,used_memory` through `platform::gpu::nvidia_smi`, null when it is not answered) and the unit files.
+  Nothing is started, stopped or sent to a foreign server.
+- `GET /api/local-models/runtime/setup?tag=` (the dry run): no `tag` is the pinned build (`b13435`, read from nothing), `tag=newest` the
+  first non-draft build tag of `GET /repos/ggml-org/llama.cpp/releases?per_page=10` (`release::newest`), any other value must be `b` and
+  up to six digits (400 otherwise); an unpinned tag reads its release from GitHub (one request). The answer: `tag`, `pinned`,
+  `digestNote` ("digest from GitHub, not pinned by KAgent" for an unpinned tag), `backend`, `why`, `stop` (a sentence when the setup
+  cannot go on: no driver, no loader, no `tar`, too little room; then `planId` is null), `assets` (name, size, `sizeMb`, `sha256`),
+  `host` (`github.com`), `folder`, `staging`, `diskNeededMb` (3 times the archives) and `diskFreeMb`, `writes`, `foreign` with
+  `foreignNote` (each foreign server carries `vramMb`, computed by the SAME function as the view: `machine::foreign_view`), `foreignHeldMb`,
+  `graphicsFreeMb` (fresh machine facts through the hardware seam, never the request) and `loadTestNote` (words, null when no foreign server
+  holds memory: which server holds how much, that KAgent leaves it alone, that the install completes and that the load test is skipped
+  when its model needs more than the free memory), `active`, and `planId`: the SHA-256 of the tag, the backend, each archive's name, size and digest, and the folder (not of
+  the foreign list: a pid that changes does not change the plan). The dry run remembers the plan (at most 8: `{planId, tag}`) and writes
+  nothing.
+- `POST /api/local-models/runtime/setup {planId, routerAtStart}` (`deny_unknown_fields`: any other field is a 400): 202. The tag is the
+  one the dry run remembered for that id (409 "that plan is not one KAgent showed" for an unknown id); the backend is chosen again on
+  fresh facts; the archives' sizes and digests are the pins or the release API read again; the id of that plan must equal the request's
+  (409 "the plan changed"). The busy check, the lookup of the offered plan, `setup.lock` and a flag (`State.applying`) are ONE step with no
+  await between them: a second click (a double click, a second tab) gets 409 "already running" with nothing changed, and the first one's
+  plan and downloads go on. `setup.lock` (`create_new`) holds `{pid, start}` (the start time is field 22 of `/proc/<pid>/stat`, the helper
+  of the migration's lock `migrate::journal`); a lock of this process, of a process that is gone, of a pid that now has another start time,
+  or an old one without a start time is taken over; a live other process's refuses with 409. Start-up recovery (`recover_setup`: a build set
+  aside is put back, `*.unpacking` removed, a stale lock removed) runs in `server::serve` AFTER the port is bound, as the migration's does,
+  and does nothing while the lock is held by a live other process: a second daemon on the same data folder that cannot bind changes nothing.
+  Then the plan is recorded in
+  `State.plan` and the tick in `State.finish`, and one download per archive is started into `staging/` (the group `llama`, the built
+  address, the pinned or API digest). An archive a failed proof left in `staging/` is not downloaded again (its digest is checked by the
+  install). The apply is the ONLY place that starts a download of the group; the downloads' done hook (13F.7) installs exactly the
+  recorded plan, once, and the install ends by releasing the lock.
+- **The end of a setup** (`runtime/finish.rs`), after a successful install: KAgent's own router is started with the new build (the
+  lookup checks the build again, 13F.12 condition 3), `--help` is probed by that start (13.1), and the load test of stage D runs one
+  token on the smallest chat model of the router's presets, then lets it go; a library with no chat model says "no model in the library
+  yet: the router was not tried with one" (`skipped`). When another llama-server holds graphics memory and the free memory (fresh, summed
+  over the cards) is less than the model's file, the test is `skipped` with that reason ("a llama-server that is not KAgent's holds N GB ...
+  the load test needs about M GB, so it was not run"): the model is never loaded next to the foreign server in silence, and the install
+  itself still completes. The page shows the same numbers and the stop command as text BEFORE the click; KAgent never runs the command. A router of KAgent's that runs when the install finishes is stopped and started
+  again from the NEW build, also the first time (when it ran a `llama-server` found on PATH and no KAgent build was recorded yet): the
+  router and the load test of the report always speak about the build just installed. A router the setup started only for the test is
+  stopped again unless it ran before or the owner ticked `routerAtStart`. `models.routerAtStart` is turned on, through the owner's settings
+  path (a protected key), only when the owner ticked it AND the router started from the new build AND the load test passed or was skipped
+  for a stated reason (no model in the library, graphics memory held by another server, see below); when the start or the load test failed
+  the setting stays as it was and the report's `note` says so in words. What the router or the build printed is scrubbed, one line, at most 300 characters. A router that cannot start does
+  not undo the install: the build is in place and the report says `router: failed` with the reason. `report` is `{build, router: {state,
+  why?}, loadTest: {result: passed|failed|skipped, model, why}, routerAtStart, note}`.
+- **Update** is the same apply of a newer plan (`tag=newest` or a tag): KAgent's own router is stopped first (a router that runs a program
+  must not have its files swapped; a running local chat ends, which the confirmation says), the install swaps by rename (13F.7 step 6),
+  and the router starts again as above. A failed install leaves the old build in place and starts the router again.
+- `POST /api/local-models/runtime/rollback`: 200 `{active, previous}`. The previous build's folder passes the trust walk and the tree rule
+  and `--version` is run on it BEFORE anything stops (a failure changes nothing and the router keeps running); then KAgent's router
+  stops, `installed.json` is rewritten atomically with `active` and `previous` swapped, the build that became active is checked again
+  (a failure puts the record back), and the router starts again when it ran before. 409 when there is no previous build or a setup runs.
+- `DELETE /api/local-models/runtime`: 204. 409 while a setup runs, or when `<data>/llama` is itself a link. KAgent's router stops, then
+  `builds/`, `staging/`, `installed.json` and `installed.json.tmp` under `<data>/llama/` are removed (`remove_dir_all` and `remove_file`,
+  which never follow a link: a link inside is removed, not what it points to). PATH binaries, the owner's unit and models, a foreign
+  llama-server and everything outside `<data>/llama/` are never touched.
+- The event `llamaSetupChanged` (no fields) says to read the view again; the page also reads the downloads' rows (group `llama`) for the
+  progress.
+- Owner only: no tool, settings key, `/api/agent/*` or MCP route reaches these routes or the core functions (a registry test reads the
+  sources, and the route walk probes each route with no token, an agent token and a run token). A second walk (`tests_callers.rs`, in the
+  style of `tests_reach.rs`) finds every function built into the daemon that calls `start_url_download`, however it names the group, and
+  fails on any but `setup_apply` and OCR's own installer (group `ocr`, its own constant).
+
+### 13F.10 Tests (fakes and temporary folders only; no network, no real llama-server, no real GPU)
+
+Detect (recorded `nvidia-smi` banner, no driver, AMD only, `ldconfig -p`, a fake `/proc` with a foreign llama-server, its port and unit,
+KAgent's router and its child not foreign, unit files); choose (the table); release (a good answer, hostile tags, a missing, null and
+malformed digest, 3 GiB, a hostile `browser_download_url` ignored, a 2 MiB answer, the hosts); unpack (the observed shape with links, each
+refusal of 13F.6 with its own archive made by the system `tar`, a lying listing caught by the walk, nothing left behind); install (a fake
+build in an archive served by a fake release host on loopback through the real downloader, a fake `llama-server` written by
+`kagent_core::testkit::write_program` that answers `--version` and `--list-devices`; a wrong sum, a wrong build number, the CUDA failure
+text, a refused build that is never run (it writes a marker file if it ever runs), the installed build found before PATH, a group-writable
+build folder refused). Archive contents in the tests are built from 13F.6's observation and marked "observed on this machine on
+2026-12-23, not documented".
+Part two (`runtime/tests_apply.rs`, `tests_start.rs`, `tests_manage.rs`): the dry run writes nothing (a snapshot of the data folder), a pinned
+and an unpinned tag, the newest tag; the apply body refuses every field but `planId` and `routerAtStart`, an id nobody was shown, a plan
+whose machine changed; a full setup through the real downloader against a fake host with a hostile `browser_download_url` (the built
+address is fetched), the plan used once, a replayed row installing nothing, the lock (a live other process, a dead one), the tick;
+the router running in the build's folder with no loader variable, a build tampered with after the install refused at every start and
+never run (a group-writable file, a planted link, a setuid file, a folder others can write); a library with no model, a build whose
+help has no `--models-preset`; update, rollback (also to a build that fails its check) and remove with a real foreign process this
+test starts and ends, a PATH program, a unit file, a model file and a link out of `builds/` that must all stay; the registry test of
+condition 7 and the walk of `tests_callers.rs` (every caller of `start_url_download`). Second review (`tests_start.rs`, `tests_graphics.rs`,
+`tests_lock.rs`, `tests_guards.rs`): a router that ran a PATH program before the first install restarted from the new build; the tick
+only after a router that started and a load test that did not fail (each case); the dry run's `vramMb` for a foreign server (a made-up
+`/proc` and a fixed `nvidia-smi` text) and the load test skipped when the free memory is short; start-up recovery under a live other
+daemon's lock, after a dead one's, and only after the bind; two applies at once; the unit path of the router start with a FAKE
+`systemd-run` (the arguments, and one that others can write refused); the CUDA flags of Qwen4 in a CUDA build and not in a Vulkan one; a
+release that changed after the plan was shown; a REAL foreign process (own process group, writes down every signal) alive and untouched
+after setup, update, rollback and remove; a build folder that is a link.
+
+### 13F.11 Not verified (the owner's checklist)
+
+- The real archives' listing (only the unpacked copy was seen), and that the real b13435 archives pass the guarded unpack.
+- The real `--version` text (13F.7 step 4 fails closed on another format).
+- The setup on this PC after `systemctl --user stop llama-cpp-router.service`: the plan names `cuda-12.8-x64`, the digests match the pins,
+  `--list-devices` shows CUDA0 and CUDA1, the router loads Qwen4 and answers.
+- A Vulkan-only or AMD machine choosing and loading the Vulkan build.
+- That `release-assets.githubusercontent.com` stays the redirect host (observed once, not documented).
+- That the system `tar` is GNU tar: the listing is read in GNU's long format. With bsdtar the format differs and every archive refuses
+  (the setup fails closed, nothing is unpacked).
+- That the real archives pass the listing rules (one top folder, no subfolder, at most 3 link hops): the listing was never recorded.
+- The real `--version` text, and whether `--help` loads backends under some `LLAMA_ARG_*` variable (the environment is cleared, so it
+  cannot be set from here).
+- The proof inside a sandbox (below) and every part of the setup against real hardware.
+- Part two on this PC: after `systemctl --user stop llama-cpp-router.service`, the dry run names `cuda-12.8-x64` and the digests match the
+  pins; the setup ends with the load test passed; `--list-devices` of KAgent's build shows CUDA0 and CUDA1; Qwen4 answers at about 85
+  tokens per second on a quiet machine; whether the router passes the key to its children (`ps -eo args | grep llama-server`); after a
+  reboot KAgent's router is up with `routerAtStart` and the old unit stays disabled; Remove leaves `bench-llama/` and the unit file as
+  they were. The page was checked by the UI suite against a mock, not on a real daemon.
+- That `nvidia-smi --query-compute-apps` prints `pid, used_memory` as documented (no sample was recorded), and that a router's children
+  are found by their parent pid in `/proc/<pid>/stat`.
+- The speed of `batch-size 2048`, `ubatch-size 256` and `spec-type draft-mtp` on a machine other than the one measured (two RTX 3060,
+  CUDA 12.8); and that every Qwen4 file offers the MTP heads the option needs.
+- Update while a local chat runs: the router stops and the chat ends (the confirmation says so; not tried with a real turn).
+- The memory a foreign server holds on the owner's PC (`--query-compute-apps` and the parent pid), the load test skipped next to it, and
+  the free memory the cards report while it runs (only fakes: a made-up `/proc`, a fixed text, fixed cards).
+- That the router started behind the real `systemd-run --user --scope` keeps its working folder and arguments (only a fake `systemd-run`
+  was run); and Qwen4 on a Vulkan build with the flags it had before (batch sizes and MTP are off there; only the CUDA numbers were measured
+  for them).
+- `real_bin != real_dir/llama-server` in `check_build` has no test: after the plain-file check it can only differ if the folder is swapped
+  between two system calls, which a test cannot make happen on purpose.
+- An owner's edit of the router's presets file is not kept (the file is written whole at every router start, 13.2); nothing was built to
+  protect one.
+
+### 13F.12 Conditions part two must keep (the security review of part one)
+
+1. **One entry point.** Only the owner-click `POST .../runtime/setup` creates a download of the group `llama`. It takes `setup.lock` and
+   records `State.plan` (`{tag, backend, sha256s}` of the approved `planId`). The hook installs only when the finished rows equal that
+   record and clears it after; a row, tag or backend the record does not name is ignored. Test: a row of the group made without a plan
+   installs nothing (exists, in `runtime/tests_review.rs`).
+2. **No tag, backend, name, URL, digest or path from the request body** except `planId` and `routerAtStart`. The backend comes from
+   `choose()` on fresh facts. The "newer build" listing goes through `valid_tag` and the same `parse_release`.
+3. **Router start** runs `own_build()` (the walk, the tree check) at every start, right before the spawn. The current folder stays a
+   KAgent-owned folder that holds no `.so`, and the environment allow list stays; never add `LD_LIBRARY_PATH`, `GGML_BACKEND_PATH` or
+   `LLAMA_ARG_*`.
+4. **Update and rollback**: stop KAgent's router first (only the one whose arguments name KAgent's presets), swap by rename, rewrite
+   `installed.json` atomically, run the trust walk and the tree check on the build that becomes active before the router starts.
+   Rollback proves `--version` of the build it switches to. Remove deletes only `<data>/llama/{builds,staging,installed.json}` with
+   `remove_any` (never following a link), and never PATH, the owner's unit or `bench-llama/`.
+5. **Never stop, signal, query or reconfigure a foreign server.** The VRAM query is `nvidia-smi --query-compute-apps` (through
+   `platform::gpu::nvidia_smi`, the trusted path) and nothing else.
+6. **A pin table for every tag KAgent ships as its default.** If the owner may pick a tag that is not pinned, the page says "digest from
+   GitHub, not pinned by KAgent".
+7. **Every route on the owner-token router only**, in the route walk, with a registry test that no tool or agent route reaches setup,
+   update, rollback or remove.
+
+Built and tested (each by name; the ones marked * were proved by removing the guard and watching the test fail): 1* `only_the_owners_apply_makes_a_download_and_the_hook_installs_exactly_that_plan_once` and `the_hook_does_nothing_unless_a_recorded_plan_names_the_row_and_the_file_is_in_staging`; 2* `the_request_carries_only_the_plan_id_and_the_tick_and_the_backend_is_chosen_again`; 3* `the_router_runs_in_its_builds_folder_with_no_loader_variable` and `a_build_changed_after_the_install_is_refused_at_every_start_and_never_run`; 4* `an_update_stops_kagents_router_first_...`, `a_rollback_proves_the_earlier_build_...`, `a_rollback_to_a_build_that_fails_its_check_...`, `remove_refuses_a_linked_folder_and_a_running_setup`, and `remove_deletes_only_the_builds_...` (a link inside is removed, never followed: `remove_dir_all` does not follow links, so no removal of a guard exists to try); 5 the foreign process in the update, rollback and remove tests stays alive (and `tests_detect.rs`); 6 `the_default_tag_is_pinned_and_any_other_says_its_digest_is_githubs`; 7* `only_the_owners_routes_make_the_click_and_nothing_else_reaches_setup_update_rollback_or_remove` and the route walk.
+
+Second review round (2026-12-23), each guard proved by removing it and watching its test fail: the install-time comparison of the release with
+the plan (`tests_guards::a_release_that_changed_after_the_plan_was_shown_installs_nothing`); `nvidia-smi`'s empty environment
+(`platform::gpu::tests::a_question_to_a_program_has_an_empty_environment_a_cap_and_a_timeout`, which counts the variables the program gets);
+the start-up lock handling (`tests_lock::start_up_changes_nothing_under_a_live_other_daemons_lock_and_recovers_after_a_dead_one` and
+`the_setup_lock_is_taken_over_when_it_is_stale_and_refused_when_a_live_process_holds_it`); the one-step apply
+(`tests_lock::two_applies_at_once_start_one_setup_and_the_second_changes_nothing`); the load test standing back and the tick after a failed
+router or test (`tests_graphics`, `tests_start::router_at_start_is_turned_on_only_after_...`); the CUDA flags gated by the backend
+(three tests of `tests_catalog.rs`); the link as a build folder (`tests_guards`). Condition 5 against a process that detection really sees:
+`tests_guards::a_foreign_server_that_detection_sees_is_alive_and_gets_nothing_through_setup_update_rollback_and_remove` (the test's last step sends the
+process a signal and sees it written down, so an empty log means nothing came). Not provable by removal: the equality of the resolved binary
+with `<folder>/llama-server` in `check_build` (see 13F.11).
+
+For part two, not built now: the proof (`--version`, `--list-devices`) inside the sandbox for helper programs (`kagent_core::sandbox`, as
+whisper and Piper): the build folder read-only, no network, no home folder, the GPU device nodes bound. Reason it waits: it needs the list
+of device nodes per backend (NVIDIA, Vulkan/DRI) and a load test on real hardware, which a fake cannot give. Until then the proof runs
+as the owner, in the build folder, with the environment of 13F.7.
 
 ## 14. Measured speed (M3)
 

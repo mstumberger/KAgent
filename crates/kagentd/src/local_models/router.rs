@@ -23,6 +23,12 @@ pub struct Cfg {
     pub bin: Option<std::path::PathBuf>,
     /// Look for `llama-server` on PATH; off in a test that needs it to be missing.
     pub search_path: bool,
+    /// Whether the router is started in a scope of its own (`systemd-run --user --scope`, found through the trusted lookup): the daemon asks
+    /// whether it runs under systemd. A test rig gives a function that answers no (a test run under systemd made empty scopes of the owner's
+    /// session); the test of the unit path gives one that answers yes and puts a FAKE `systemd-run` on `path_var`.
+    pub scoped: fn() -> bool,
+    /// Tests: the value of PATH to search instead of the process's own.
+    pub path_var: Option<std::ffi::OsString>,
     pub ready_timeout: Duration,
     /// After TERM, how long the router gets before KILL.
     pub stop_wait: Duration,
@@ -45,7 +51,7 @@ pub struct Cfg {
 
 impl Default for Cfg {
     fn default() -> Self {
-        Self { bin: None, search_path: true, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs, trust_root: None, restart_bound: Duration::from_secs(120), gate_wait: Duration::from_secs(300) }
+        Self { bin: None, search_path: true, scoped: crate::appwin::scope::under_systemd, path_var: None, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs, trust_root: None, restart_bound: Duration::from_secs(120), gate_wait: Duration::from_secs(300) }
     }
 }
 
@@ -190,8 +196,9 @@ impl LocalModels {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
         // The wrapper comes through the same trusted lookup as the binary; without a trusted one the router runs without a scope, as it
         // does when systemd-run is not installed (local-models.md section 13.1).
-        let systemd_run = if crate::appwin::scope::under_systemd() {
-            match router_binary::find_binary("systemd-run", None, true, std::env::var_os("PATH"), &router_binary::Owner::of_this_process(), self.router_cfg.trust_root.as_deref()) {
+        // A test never uses the real wrapper: its rig sets `scoped` to say no (see `Cfg::scoped`).
+        let systemd_run = if (self.router_cfg.scoped)() {
+            match router_binary::find_binary("systemd-run", None, true, self.router_cfg.path_var.clone().or_else(|| std::env::var_os("PATH")), &router_binary::Owner::of_this_process(), self.router_cfg.trust_root.as_deref()) {
                 Binary::Found(p) => Some(p),
                 Binary::Refused { why, .. } => {
                     tracing::warn!("the llama.cpp router starts without its own scope: {why}");
@@ -204,7 +211,10 @@ impl LocalModels {
         };
         let argv = crate::coders::env::command(&bin.display().to_string(), &args.args, false, &shell, systemd_run.as_deref().map(|p| (p, "KAgent llama.cpp router")));
         let env = crate::coders::env::build(std::env::vars(), &[]);
-        let mut child = match crate::coders::runner::spawn(&argv, &env, &dir) {
+        // The router runs in the folder of the program itself (a build that was just checked), never in a folder a third party could put a
+        // library in: ggml loads backends from the current folder too (13F.7, 13F.12 condition 3).
+        let cwd = bin.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| dir.clone());
+        let mut child = match crate::coders::runner::spawn(&argv, &env, &cwd) {
             Ok(c) => c,
             Err(e) => return fail(self, RState::Failed, format!("llama-server could not be started ({e})")),
         };

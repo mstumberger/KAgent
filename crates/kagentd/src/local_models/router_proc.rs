@@ -14,10 +14,8 @@ use super::router_binary::{find_binary, Binary, Owner};
 use super::router_trust::is_our_router;
 use super::LocalModels;
 
-const HELP_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// The words when the binary is not there (local-models.md section 13.1).
-pub const NOT_INSTALLED: &str = "llama.cpp's llama-server is not installed. Install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing.";
+pub const NOT_INSTALLED: &str = "llama.cpp's llama-server is not installed. Press Set up llama.cpp on the Local models page, or install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing of the system.";
 
 /// The run record `<data>/models/router.json`.
 #[derive(Serialize, Deserialize, Default)]
@@ -28,9 +26,14 @@ pub struct Record {
 }
 
 impl LocalModels {
-    /// The `llama-server` to run: its real absolute path, only when the owner or root alone can change it (section 13.1).
+    /// The `llama-server` to run: its real absolute path, only when the owner or root alone can change it (section 13.1). A test's
+    /// binary first, then KAgent's own build (section 13F.2), then PATH.
     pub fn llama_lookup(&self) -> Binary {
-        find_binary("llama-server", self.router_cfg.bin.as_deref(), self.router_cfg.search_path, std::env::var_os("PATH"), &Owner::of_this_process(), self.router_cfg.trust_root.as_deref())
+        let path = || find_binary("llama-server", self.router_cfg.bin.as_deref(), self.router_cfg.search_path, self.router_cfg.path_var.clone().or_else(|| std::env::var_os("PATH")), &Owner::of_this_process(), self.router_cfg.trust_root.as_deref());
+        if self.router_cfg.bin.is_some() {
+            return path();
+        }
+        super::runtime::lookup_order(self.own_build(), path)
     }
 
     pub fn llama_binary(&self) -> Option<PathBuf> {
@@ -40,12 +43,12 @@ impl LocalModels {
         }
     }
 
-    /// `llama-server --help` of the installed binary, stdout and stderr together.
+    /// `llama-server --help` of the installed binary, stdout and stderr together: run as a question (runtime::prove::run_args): in the
+    /// binary's own folder, with the router's environment allow list, no input, a timeout and a cap of 1 MiB per stream.
     pub(crate) async fn llama_help(&self, bin: &Path) -> String {
-        let run = kagent_core::footprint::tokio_command(bin).arg("--help").kill_on_drop(true).output();
-        match tokio::time::timeout(HELP_TIMEOUT, run).await {
-            Ok(Ok(o)) => format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
-            _ => String::new(),
+        match super::runtime::prove::run_args(bin, &["--help"], 1024 * 1024).await {
+            Ok((_, text)) => text,
+            Err(_) => String::new(),
         }
     }
 

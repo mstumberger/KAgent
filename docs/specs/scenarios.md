@@ -1169,6 +1169,27 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
     the announcement and it is said when they end; `voice.announceCards` off says nothing and no spoken word answers a card. Unit tests in `live/announce.rs` (the queue, the sentence and its cuts, the origin rule) and `live/approve.rs`.
 12. The owner (not verified): with a real Gemini session open and a real outside agent, let it propose a change: hear the sentence at a pause, say yes; and the same for a subagent's card.
 
+## S-llama-setup Set up llama.cpp (local-models.md section 13F)
+1. **[auto]** The machine (`local_models/runtime/tests_detect.rs`, `kagent-core platform::gpu`): the `nvidia-smi` banner recorded on this
+   machine (580.196.07, CUDA 13.0), no driver, an AMD card only, `ldconfig -p` with and without `libvulkan.so.1`; a fake `/proc` with a
+   foreign llama-server: its port from `net/tcp`, its user unit from `cgroup`, the stop command; KAgent's router and its child are not
+   foreign; unit files that start a llama-server; a unit with an unusual name gets no command.
+2. **[auto]** The choice (`runtime/choose.rs`): CUDA 13.0 -> cuda-12.8, 13.5 -> cuda-13.5, 12.4 with a loader -> Vulkan, no loader -> stop,
+   NVIDIA card without a driver -> stop, AMD -> Vulkan, no card -> CPU, not x86_64 -> stop.
+3. **[auto]** The release (`runtime/release.rs`, fixtures from the facts file, not recorded): the pinned b13435 table, a good answer,
+   hostile tags (`../x`, `b1;rm`, `v1.2.0`), a missing, null and malformed digest, 3 GiB, another `tag_name`, a hostile
+   `browser_download_url` never used, a 2 MiB answer refused; the setup's client admits exactly the three hosts.
+4. **[auto]** The unpack (`runtime/tests_unpack.rs`, archives made by the system `tar` from the shape observed on this machine on 2026-12-23,
+   not documented): the observed shape with its link chains passes; each refusal of 13F.6 with its own archive (a link to `../x`, to
+   `/etc/passwd`, to a name not in the archive, a loop, too long a chain, a hard link, a FIFO, a setuid file, a subfolder, an entry outside the
+   top folder, `..`, a duplicate, an unusual name, 501 entries, too many bytes); a lying listing caught by the walk; a refused archive leaves
+   no folder.
+5. **[auto]** Install (`runtime/tests_install.rs`): a fake build served by a fake release host on loopback through the real downloader and
+   its done hook; a fake `llama-server` (`testkit::write_program`) answering `--version` and `--list-devices`; installed, proven, found
+   before PATH; a wrong sum deletes and never runs the program; a wrong build number and the CUDA failure text refuse with their words; a
+   refused build never runs (a marker file); a group-writable build folder is refused at the lookup.
+6. The owner (not verified by the builder): 13F.11.
+
 ## S-ocr Local OCR, O1 to O4 (ocr.md sections 10 to 12)
 1. **[auto]** Engines (`ocr/tests.rs`, `lit.rs`, `tesseract.rs`, `lang.rs`, `run.rs`): the recorded `lit` JSON of a Slovenian image and the recorded Tesseract TSV are read into lines with boxes and a 0 to 1 confidence;
    the rule (only OCRia; Slovenian text re-read by Tesseract with `slv+eng --psm 6` and a note; English text never re-read; only Tesseract; none installed says where to get one; forced engines; a failing OCRia falls back);

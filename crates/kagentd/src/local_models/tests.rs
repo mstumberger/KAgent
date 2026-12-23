@@ -39,6 +39,8 @@ pub async fn rig(gpu: Option<Gpu>, ram: u64) -> Rig {
     {
         let m = Arc::get_mut(&mut lm).unwrap();
         m.base_override = Some(ollama.base.clone());
+        // No test rig starts a router in a scope of the owner's session; the test of the unit path says so with a fake program.
+        m.router_cfg.scoped = || false;
         m.hardware = Hardware::Fixed { gpu, ram_total_mb: ram };
         m.dirs = super::Dirs { config: dir.path().join("config"), data: dir.path().join("data"), home: Some(dir.path().join("home").to_string_lossy().into_owned()) };
         m.disk = super::Disk::Fixed(Some(500_000));

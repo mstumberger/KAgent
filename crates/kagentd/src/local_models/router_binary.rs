@@ -110,7 +110,7 @@ pub fn check(paths: &[PathBuf], owner: &Owner, meta: impl Fn(&Path) -> Option<Me
     Ok(())
 }
 
-fn fs_meta(p: &Path) -> Option<Meta> {
+pub(crate) fn fs_meta(p: &Path) -> Option<Meta> {
     std::fs::metadata(p).ok().map(|m| Meta { uid: m.uid(), gid: m.gid(), mode: m.mode() })
 }
 

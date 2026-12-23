@@ -763,6 +763,10 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
   `presets.ini` (0600, rewritten before every start), `router.key` (0600, one line, the router's key: never logged, never on a command
   line, never answered), `router.json` (the router's pid and port while it runs). `<data>/prompt-cache/`: the router's disk prompt cache,
   capped by the sweep (`footprint.promptCacheMaxMb`).
+- `<data>/llama/` (0700, `local-models.md` section 13F.1): `builds/<tag>-<backend>/` (KAgent's llama.cpp builds: the active one and at
+  most one previous), `staging/` (0700, downloads and the unpacking, emptied after), `installed.json` (0600, `{"active": {"tag",
+  "backend", "sha256s", "installedAt"}, "previous": ... | null}`, `deny_unknown_fields`; the folder is built from tag and backend, never
+  read from the file), `setup.lock` (while a setup runs). Nothing outside this folder is written by the setup.
 - A provider may hold `machine`: `kagent` (the daemon's own router, set by the daemon only; an add or patch that sends it is refused) or
   `own` (the owner's tick "This is my own machine" on a `llama-router` provider). It decides "local" (`chooser.md` section 2).
 - `config/model-picks.seed.json` (shipped, read-only, `deny_unknown_fields`): the entries of the owner's first list that were found

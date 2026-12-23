@@ -43,7 +43,7 @@ impl Built {
 }
 
 /// The size of a model in MB: of a split model, all of its shards next to the first.
-fn size_mb(path: &Path) -> u64 {
+pub(crate) fn size_mb(path: &Path) -> u64 {
     let one = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let bytes = match (name.rsplit_once("-00001-of-"), path.parent()) {
@@ -130,12 +130,21 @@ impl LocalModels {
         }
     }
 
+    /// Whether the program that will run is a CUDA build: KAgent's own build by its recorded backend, any other (PATH) by the devices its
+    /// `--list-devices` names (`CUDA0`). Nothing else turns on the flags that were measured on CUDA only.
+    pub(crate) fn is_cuda_build(&self, bin: &Path, devices: &[Device]) -> bool {
+        if self.llama_source(bin) == "kagent" {
+            return super::runtime::install::read_installed(&self.llama_layout()).ok().flatten().is_some_and(|i| i.active.backend.cuda_label().is_some());
+        }
+        devices.iter().any(|d| d.name.starts_with("CUDA"))
+    }
+
     /// The presets of the library on this machine now.
     pub(crate) async fn build_presets(&self, bin: &Path, have: &[Probed]) -> Built {
         let (machine, devices) = (self.machine().await, self.list_devices(bin, have).await);
         let found = self.found();
         let ids = self.library_ids(&found);
-        let catalog = self.catalog_files();
+        let catalog = self.catalog_files(self.is_cuda_build(bin, &devices));
         let mut built = tokio::task::spawn_blocking(move || build(&found, &ids, &machine, &devices, &catalog)).await.unwrap_or_default();
         built.apply_probe(have);
         built

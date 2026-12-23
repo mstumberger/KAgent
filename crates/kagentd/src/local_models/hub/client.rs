@@ -27,6 +27,9 @@ pub enum HubError {
     Unauthorized { token_set: bool },
     NotFound,
     Status(u16),
+    /// GitHub's rate limit (a 403 or 429 with the limit used up), with the time it resets when the headers say (Unix seconds). Only for
+    /// the GitHub clients: no token is involved, none is ever sent there.
+    RateLimited { reset: Option<i64> },
     /// Nothing came back, or the host was refused: in words, without a URL query or a token.
     Net(String),
     TooLarge,
@@ -40,6 +43,10 @@ impl std::fmt::Display for HubError {
             Self::Unauthorized { token_set: true } => write!(f, "the Hub refused the token: it may be wrong, or the licence of this repository is not accepted on huggingface.co with that account"),
             Self::NotFound => write!(f, "the Hub has no such repository or file"),
             Self::Status(c) => write!(f, "the Hub answered {c}"),
+            Self::RateLimited { reset } => {
+                let at = reset.and_then(|t| chrono::DateTime::from_timestamp(t, 0)).map(|t| format!(" (it resets at {})", t.with_timezone(&chrono::Local).format("%H:%M")));
+                write!(f, "GitHub's rate limit is used up, try again later{}", at.unwrap_or_default())
+            }
             Self::Net(why) => write!(f, "the Hub could not be reached: {why}"),
             Self::TooLarge => write!(f, "the Hub's answer is larger than {} MB", API_CAP / (1024 * 1024)),
             Self::Parse(why) => write!(f, "the Hub's answer could not be read: {why}"),
@@ -58,6 +65,19 @@ pub struct Hub {
     files: Transport,
     pub base: String,
     token: TokenStore,
+    /// A client of GitHub: a 401, 403 or 429 is GitHub's own refusal (its rate limit), never "needs a Hugging Face token".
+    github: bool,
+}
+
+/// What a 401, 403 or 429 of GitHub means: the rate limit when the headers say so (`x-ratelimit-remaining: 0`, `retry-after`, or a 429),
+/// else the plain status.
+fn github_refusal(answer: &Answer) -> HubError {
+    let remaining_zero = answer.header("x-ratelimit-remaining").is_some_and(|v| v.trim() == "0");
+    if answer.status != 429 && !remaining_zero && answer.header("retry-after").is_none() {
+        return HubError::Status(answer.status);
+    }
+    let reset = answer.header("x-ratelimit-reset").and_then(|v| v.trim().parse::<i64>().ok()).or_else(|| answer.header("retry-after").and_then(|v| v.trim().parse::<i64>().ok()).map(|s| chrono::Utc::now().timestamp() + s));
+    HubError::RateLimited { reset }
 }
 
 fn authority(url: &str) -> Option<String> {
@@ -76,13 +96,27 @@ impl Hub {
         let user_agent = format!("KAgent/{}", env!("CARGO_PKG_VERSION"));
         let api = Transport { egress: egress.clone(), user_agent: user_agent.clone(), accept: "application/json".into(), timeout: API_TIMEOUT };
         let files = Transport { egress, user_agent, accept: "*/*".into(), timeout: FILE_TIMEOUT };
-        Self { api, files, base, token }
+        Self { api, files, base, token, github: false }
     }
 
     /// The client of the release files of GitHub (ocr.md section 10.3): no token is ever sent, the egress allows GitHub's hosts only.
     pub fn github(config_dir: &Path) -> Self {
         let egress: Arc<dyn Egress> = Arc::new(HubEgress::github(Arc::new(Guard::new(Arc::new(SystemResolver)))));
-        Self::with(egress, "https://github.com".into(), TokenStore::File(config_dir.join("no-such-token")))
+        Self { github: true, ..Self::with(egress, "https://github.com".into(), TokenStore::File(config_dir.join("no-such-token"))) }
+    }
+
+    /// The client of the llama.cpp setup (local-models.md section 13F.5): the release API and the archives on the exact hosts of
+    /// `LLAMA_HOSTS`, no token ever.
+    pub fn llama() -> Self {
+        let egress: Arc<dyn Egress> = Arc::new(HubEgress::llama(Arc::new(Guard::new(Arc::new(SystemResolver)))));
+        Self { github: true, ..Self::with(egress, crate::local_models::runtime::release::API.into(), TokenStore::None) }
+    }
+
+    /// The same on a loopback fake (tests).
+    #[cfg(test)]
+    pub fn llama_for_test(base: String) -> Self {
+        let egress: Arc<dyn Egress> = Arc::new(HubEgress::llama_loopback(Arc::new(crate::web::Unchecked)));
+        Self { github: true, ..Self::with(egress, base, TokenStore::None) }
     }
 
     /// The client of the local speech files (local-speech.md section 5): only the catalog's exact addresses and the Hub's file hosts, no
@@ -153,6 +187,7 @@ impl Hub {
         let answer = self.fetch(&self.api, &format!("{}{path}", self.base), 0).await?;
         match answer.status {
             200 => {}
+            401 | 403 | 429 if self.github => return Err(github_refusal(&answer)),
             401 | 403 => return Err(HubError::Unauthorized { token_set: self.token().await.is_some() }),
             404 => return Err(HubError::NotFound),
             c => return Err(HubError::Status(c)),
@@ -177,6 +212,7 @@ impl Hub {
         match answer.status {
             200 => {}
             404 => return Ok(None),
+            401 | 403 | 429 if self.github => return Err(github_refusal(&answer)),
             401 | 403 => return Err(HubError::Unauthorized { token_set: self.token().await.is_some() }),
             c => return Err(HubError::Status(c)),
         }
