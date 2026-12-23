@@ -12,7 +12,7 @@ use super::hub::repo::valid_repo_id;
 use super::hub_api::{recommend_file, repo_is_sparse};
 use super::hub::search::license_warnings;
 use super::pull::{Outcome, Refusal};
-use super::{library, placement, LocalModels};
+use super::{placement, LocalModels};
 
 const MAX_PICKS: usize = 200;
 const MAX_NOTE: usize = 500;
@@ -97,7 +97,7 @@ impl LocalModels {
                     .iter()
                     .map(|f| {
                         let place = placement::place(placement::need_for_file(f.size_mb), &machine.gpus, machine.ram_free_mb, machine.ram_total_mb, offload || sparse);
-                        let have = library::dest_path(&dir, &p.repo, &f.file).is_ok_and(|d| d.exists());
+                        let have = self.placed_dest(&dir, &p.repo, &f.file).is_ok_and(|d| d.exists());
                         json!({"file": f.file, "sizeMb": f.size_mb, "label": f.label, "placement": place, "downloaded": have, "measured": self.measured_for(&p.repo, &f.file)})
                     })
                     .collect();

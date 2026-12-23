@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use kagent_core::models_folder::scan::{is_own_place, walk_root, OWN};
 use kagent_core::models_folder::Want;
 
 use super::{gguf, placement, settings::expand, LocalModels};
@@ -29,9 +30,15 @@ pub fn safe_part(part: &str) -> Result<&str, String> {
     }
 }
 
-/// Where `file` of `repo` (`author/repo`) goes: `<dir>/<author>/<repo>/<file>`. A file in a folder of
-/// the repository keeps only its own name.
+/// Where `file` of `repo` (`author/repo`) goes: `<dir>/kagent/hf/<author>/<repo>/<file>`, KAgent's own folder in a models folder shared with
+/// other programs (`models-folder.md` section 4). A file in a folder of the repository keeps only its own name.
 pub fn dest_path(dir: &Path, repo: &str, file: &str) -> Result<PathBuf, String> {
+    old_dest_path(&dir.join(kagent_core::models_folder::scan::OWN).join("hf"), repo, file)
+}
+
+/// `<dir>/<author>/<repo>/<file>`: the layout before the models folder was shared (an old install), and what `dest_path` builds under
+/// `<dir>/kagent/hf`.
+pub fn old_dest_path(dir: &Path, repo: &str, file: &str) -> Result<PathBuf, String> {
     let (author, name) = repo.split_once('/').ok_or_else(|| format!("\"{repo}\" is not author/repository"))?;
     if name.contains('/') {
         return Err(format!("\"{repo}\" is not author/repository"));
@@ -56,7 +63,7 @@ pub async fn free_mb_at(path: &Path) -> Option<u64> {
 }
 
 pub use super::library_scan::{scan, Found, Source};
-use super::library_scan::is_gguf;
+use super::library_scan::{is_gguf, models_of};
 
 /// The paths the owner added from disk (`<data>/models/library.json`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -126,6 +133,19 @@ impl LocalModels {
         self.dirs.home.clone()
     }
 
+    /// Where the file of `repo` is now: its place under `kagent/hf`, or, for an install made before that layout, the old place when that is a
+    /// file KAgent's own records made (never another program's file of the same name); else the place a download would use. Until the Move
+    /// of part 8 puts such files under `kagent/hf` (`models-folder.md` section 4).
+    pub(crate) fn placed_dest(&self, dir: &Path, repo: &str, file: &str) -> Result<PathBuf, String> {
+        let new = dest_path(dir, repo, file)?;
+        let is_file = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file());
+        if is_file(&new) {
+            return Ok(new);
+        }
+        let old = old_dest_path(dir, repo, file)?;
+        Ok(if is_file(&old) && self.recorded_files().contains(&old) { old } else { new })
+    }
+
     /// The folder of downloaded models now (`settings.models.dir`).
     pub fn models_dir(&self) -> PathBuf {
         self.settings.read().unwrap().models_config().resolve(self.home().as_deref())
@@ -147,11 +167,24 @@ impl LocalModels {
     }
 
     /// Every model file: the folder's and the added ones, each once, each admitted by the models folder (`models-folder.md` section 3):
-    /// nothing when the folder is not ready, and an added path outside it is never offered.
+    /// nothing when the folder is not ready, and an added path outside it is never offered. KAgent's own files are `Source::Downloaded`;
+    /// another program's are `Source::Foreign`: used in place, never removed.
     pub fn found(&self) -> Vec<Found> {
-        let Ok(root) = self.models_root() else { return Vec::new() };
+        self.found_scan().0
+    }
+
+    /// `found`, and how many directory entries were read when the scan stopped at its cap (the folder was searched in part).
+    pub fn found_scan(&self) -> (Vec<Found>, Option<usize>) {
+        let Ok(root) = self.models_root() else { return (Vec::new(), None) };
         let admitted = |f: &Found| root.admit(&f.path, Want::File).is_ok();
-        let mut all: Vec<Found> = scan(root.path(), Source::Downloaded).into_iter().filter(admitted).collect();
+        let walked = walk_root(root.path(), &is_gguf);
+        let cut = walked.cut.then_some(walked.entries);
+        let recorded = if walked.files.iter().any(|(_, own)| !own) { self.recorded_files() } else { Default::default() };
+        let sourced = walked.files.into_iter().map(|(p, own)| {
+            let kagent = own || recorded.contains(&p) || crate::training::register::provenance_of(&p).is_some();
+            (p, if kagent { Source::Downloaded } else { Source::Foreign })
+        });
+        let mut all: Vec<Found> = models_of(sourced.collect()).into_iter().filter(admitted).collect();
         for p in AddedFile::load(&self.library_file()).paths {
             let path = expand(&p, self.home().as_deref());
             for f in scan(&path, Source::Disk).into_iter().filter(admitted) {
@@ -160,7 +193,14 @@ impl LocalModels {
                 }
             }
         }
-        all
+        (all, cut)
+    }
+
+    /// Whether KAgent made the file at `path`: it lies under `<root>/kagent/`, or KAgent's own records say so (a download or link of an
+    /// install made before that folder existed, a migration's target, a trained model's folder). A file's name or place outside
+    /// `kagent/` never says it (`models-folder.md` section 4).
+    pub(crate) fn kagent_made(&self, root: &Path, path: &Path) -> bool {
+        is_own_place(root, path) || self.recorded_files().contains(path) || crate::training::register::provenance_of(path).is_some()
     }
 
     /// The added paths that are not used: outside the models folder (or the folder is not ready).
@@ -173,8 +213,9 @@ impl LocalModels {
     /// `GET /api/local-models/library`.
     pub async fn library_view(&self, offload: bool) -> Value {
         let machine = self.machine().await;
-        let found = self.found();
+        let (found, cut) = self.found_scan();
         let paths = AddedFile::load(&self.library_file()).paths;
+        let models = self.models_dir();
         let files = tokio::task::spawn_blocking(move || {
             found
                 .into_iter()
@@ -200,6 +241,7 @@ impl LocalModels {
                 let place = placement::place(placement::need_for_file(size_mb), &machine.gpus, machine.ram_free_mb, machine.ram_total_mb, offload || sparse);
                 json!({
                     "path": f.path, "name": name, "sizeMb": size_mb, "source": f.source,
+                    "belongsTo": (f.source == Source::Foreign).then(|| f.path.strip_prefix(&models).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().into_owned())).flatten(),
                     "header": h, "headerError": header.as_ref().err(), "sizeLabel": h.and_then(gguf::size_text),
                     "roles": guess_roles(h, f.has_projector), "hasProjector": f.has_projector,
                     "sparse": sparse, "placement": place,
@@ -211,7 +253,7 @@ impl LocalModels {
                 })
             })
             .collect();
-        json!({"dir": self.models_dir_view().await, "outside": self.added_outside(&paths), "added": paths, "files": rows})
+        json!({"dir": self.models_dir_view().await, "outside": self.added_outside(&paths), "added": paths, "files": rows, "searchedInPart": cut})
     }
 
     /// `DELETE /api/local-models/library/file {path, sizeMb}`: a file under the models folder, after the
@@ -219,9 +261,15 @@ impl LocalModels {
     pub async fn delete_file(&self, raw: &str, size_mb: u64) -> Result<(), super::pull::Refusal> {
         use super::pull::Refusal;
         let path = PathBuf::from(raw);
-        let dir = self.models_dir();
+        let root = self.models_root().map_err(|u| Refusal::Conflict(u.to_string()))?;
+        let dir = root.path().to_path_buf();
         if !path.starts_with(&dir) || path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
             return Err(Refusal::Invalid("only files in the models folder are deleted here; a file added from disk is only forgotten (Forget)".into()));
+        }
+        root.admit(&path, Want::File).map_err(|r| Refusal::Invalid(r.to_string()))?;
+        // Another program's file is used where it is and never removed (models-folder.md section 4).
+        if !self.kagent_made(&dir, &path) {
+            return Err(Refusal::Invalid(format!("{} belongs to another program: KAgent uses it where it is and never removes it", path.display())));
         }
         if !is_gguf(&path) {
             return Err(Refusal::Invalid(format!("{} is not a .gguf file", path.display())));
@@ -241,9 +289,10 @@ impl LocalModels {
         std::fs::remove_file(&path).map_err(|e| Refusal::Upstream(format!("{} could not be deleted ({e})", path.display())))?;
         // A deleted file is no longer one to link (local-models.md section 13B.3).
         self.forget_checked(std::slice::from_ref(&path));
-        // The folders the download made go with the last file in them; the models folder stays.
+        // The folders the download made go with the last file in them, under KAgent's own folder only; the models folder stays.
+        let own = dir.join(OWN);
         let mut up = path.parent().map(Path::to_path_buf);
-        while let Some(d) = up.filter(|d| *d != dir && d.starts_with(&dir)) {
+        while let Some(d) = up.filter(|d| *d != own && d.starts_with(&own)) {
             if std::fs::remove_dir(&d).is_err() {
                 break;
             }
@@ -298,8 +347,8 @@ mod tests {
     #[test]
     fn the_layout_is_author_repo_file_and_nothing_escapes() {
         let d = Path::new("/m");
-        assert_eq!(dest_path(d, "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf").unwrap(), PathBuf::from("/m/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"));
-        assert_eq!(dest_path(d, "a/b", "BF16/x.gguf").unwrap(), PathBuf::from("/m/a/b/x.gguf"), "a folder of the repository is dropped");
+        assert_eq!(dest_path(d, "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf").unwrap(), PathBuf::from("/m/kagent/hf/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"));
+        assert_eq!(dest_path(d, "a/b", "BF16/x.gguf").unwrap(), PathBuf::from("/m/kagent/hf/a/b/x.gguf"), "a folder of the repository is dropped");
         for (repo, file) in [("../b", "x.gguf"), ("a/..", "x.gguf"), ("a/b", ".."), ("a/b", "../x.gguf"), ("a/b", "x/.."), ("a", "x.gguf"), ("a/b/c", "x.gguf"), ("a/b", ".hidden.gguf"), ("/a/b", "x.gguf"), ("a/b", ""), ("a/b", "x\u{0}.gguf"), ("a/b", "x;rm.gguf")] {
             assert!(dest_path(d, repo, file).is_err(), "{repo} {file}");
         }

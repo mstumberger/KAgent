@@ -66,7 +66,7 @@ async fn wait(lm: &Arc<LocalModels>, what: &str, ok: impl Fn(&[DownloadRow]) -> 
 }
 
 fn dest(lm: &LocalModels) -> PathBuf {
-    lm.models_dir().join("acme/Tiny-GGUF").join(FILE)
+    lm.models_dir().join("kagent/hf/acme/Tiny-GGUF").join(FILE)
 }
 
 #[tokio::test]
@@ -327,7 +327,7 @@ async fn deleting_a_file_asks_for_its_size_and_stays_inside_the_folder() {
     assert!(matches!(s.r.lm.delete_file(&up, 0).await, Err(Refusal::Invalid(_))));
     s.r.lm.delete_file(p, 2).await.unwrap();
     assert!(!path.exists());
-    assert!(!s.r.lm.models_dir().join("acme").exists(), "the folders the download made go too");
+    assert!(!s.r.lm.models_dir().join("kagent/hf/acme").exists(), "the folders the download made go too");
     assert!(s.r.lm.models_dir().exists(), "the models folder stays");
 }
 

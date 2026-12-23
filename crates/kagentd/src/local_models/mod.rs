@@ -78,6 +78,8 @@ mod tests_models_reach;
 #[cfg(test)]
 mod tests_models_folder;
 #[cfg(test)]
+mod tests_foreign;
+#[cfg(test)]
 mod tests_callers;
 #[cfg(test)]
 mod tests_callers_fix;

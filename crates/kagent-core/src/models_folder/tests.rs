@@ -184,24 +184,59 @@ fn a_private_group_may_write() {
 #[test]
 fn a_destination_makes_folders_only_below_the_root_and_never_through_a_link() {
     let (t, dir, r, pin) = root();
-    let d = r.destination(&dir.join("new/repo/x.gguf")).unwrap();
-    assert_eq!(d, r.real().join("new/repo/x.gguf"));
-    assert!(dir.join("new/repo").is_dir() && !d.exists(), "the folders, not the file");
-    assert_eq!(std::fs::metadata(dir.join("new")).unwrap().permissions().mode() & 0o777, 0o700);
-    assert!(r.destination(&dir.join("a/b/m.gguf")).is_ok(), "an existing regular file may be replaced by its download");
+    let d = r.destination(&dir.join("kagent/hf/new/repo/x.gguf")).unwrap();
+    assert_eq!(d, r.real().join("kagent/hf/new/repo/x.gguf"));
+    assert!(dir.join("kagent/hf/new/repo").is_dir() && !d.exists(), "the folders, not the file");
+    assert_eq!(std::fs::metadata(dir.join("kagent/hf/new")).unwrap().permissions().mode() & 0o777, 0o700);
+    std::fs::write(dir.join("kagent/hf/new/repo/x.gguf"), b"GGUF").unwrap();
+    assert!(r.destination(&dir.join("kagent/hf/new/repo/x.gguf")).is_ok(), "an existing regular file of KAgent's may be replaced by its download");
     let outside = t.path().join("elsewhere");
     std::fs::create_dir_all(&outside).unwrap();
-    std::os::unix::fs::symlink(&outside, dir.join("lnk")).unwrap();
-    assert!(r.destination(&dir.join("lnk/x.gguf")).unwrap_err().0.contains("is a link"), "a folder that is a link");
-    std::os::unix::fs::symlink(outside.join("y"), dir.join("a/y.gguf")).unwrap();
-    assert!(r.destination(&dir.join("a/y.gguf")).unwrap_err().0.contains("is a link"), "a last part that is a link");
+    std::os::unix::fs::symlink(&outside, dir.join("kagent/lnk")).unwrap();
+    assert!(r.destination(&dir.join("kagent/lnk/x.gguf")).unwrap_err().0.contains("is a link"), "a folder that is a link");
+    std::os::unix::fs::symlink(outside.join("y"), dir.join("kagent/y.gguf")).unwrap();
+    assert!(r.destination(&dir.join("kagent/y.gguf")).unwrap_err().0.contains("is a link"), "a last part that is a link");
     assert!(r.destination(&t.path().join("x.gguf")).unwrap_err().0.contains("outside the folder"));
     assert!(!outside.join("x.gguf").exists() && std::fs::read_dir(&outside).unwrap().count() == 0, "nothing was written outside");
     // Unmounted: the root is never made again by a write.
     std::fs::rename(&dir, t.path().join("gone")).unwrap();
-    assert!(r.destination(&dir.join("z/x.gguf")).unwrap_err().0.contains("is not available"));
-    assert!(!dir.exists() && !t.path().join("gone/z").exists(), "nothing was made, not even inside the held folder");
+    assert!(r.destination(&dir.join("kagent/z/x.gguf")).unwrap_err().0.contains("is not available"));
+    assert!(!dir.exists() && !t.path().join("gone/kagent/z").exists(), "nothing was made, not even inside the held folder");
     assert!(ModelsRoot::open(&dir, &pin, &me(), &ok()).is_err());
+}
+
+#[test]
+fn nothing_is_written_outside_kagent_in_a_shared_folder() {
+    let (_t, dir, r, _) = root();
+    for p in ["other/x.gguf", "a/b/m.gguf", "a/b/new.gguf", "x.gguf", "kagentx/y.gguf"] {
+        let why = r.destination(&dir.join(p)).unwrap_err().0;
+        assert!(why.contains("KAgent writes only under"), "{p}: {why}");
+    }
+    assert!(!dir.join("other").exists() && !dir.join("kagentx").exists(), "no folder was made");
+    assert_eq!(std::fs::read(dir.join("a/b/m.gguf")).unwrap(), b"GGUF", "another program's file is as it was");
+}
+
+#[test]
+fn the_walk_reads_own_folders_and_foreign_entries_with_caps() {
+    use super::scan::{walk_root, walk_root_with, OWN};
+    let (_t, dir, _r, _) = root();
+    let w = |p: &str| {
+        let f = dir.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, b"x").unwrap();
+    };
+    for p in ["kagent/hf/au/re/m.gguf", "kagent/from-ollama/s/s.gguf", "kagent/trained/t-v1/t-v1.gguf", "kagent/stray/z.gguf", "unsloth/au/m2.gguf", ".hidden/h.gguf", "top.gguf", "unsloth/a/b/c/d/lost.gguf"] {
+        w(p);
+    }
+    std::os::unix::fs::symlink(dir.join("unsloth"), dir.join("lnk")).unwrap();
+    let got = walk_root(&dir, &|p| p.extension().is_some_and(|e| e == "gguf"));
+    let rel: Vec<(String, bool)> = got.files.iter().map(|(p, o)| (p.strip_prefix(&dir).unwrap().display().to_string(), *o)).collect();
+    assert_eq!(rel, vec![("kagent/hf/au/re/m.gguf".into(), true), ("kagent/from-ollama/s/s.gguf".into(), true), ("kagent/trained/t-v1/t-v1.gguf".into(), true), ("a/b/m.gguf".into(), false), ("top.gguf".into(), false), ("unsloth/au/m2.gguf".into(), false)], "{rel:?}");
+    assert!(!got.cut && OWN == "kagent");
+    let cut = walk_root_with(&dir, &|p| p.extension().is_some_and(|e| e == "gguf"), 3, super::scan::TIME_CAP);
+    assert!(cut.cut && cut.entries == 3, "the entry cap stops the walk: {cut:?}");
+    let late = walk_root_with(&dir, &|_| true, 1_000, std::time::Duration::ZERO);
+    assert!(late.cut && late.files.is_empty(), "the time cap stops it before anything");
 }
 
 #[test]
@@ -255,6 +290,7 @@ fn the_refused_values() {
     assert!(refused(Path::new("/run/media/other/d"), &places).unwrap().contains("only a disk the desktop mounted"));
     assert!(refused(Path::new("/run/media/me/d"), &Places { user: None, ..places.clone() }).is_some(), "no user name: nothing under /run");
 }
+
 #[test]
 fn a_refused_value_that_got_into_the_file_is_refused_at_use() {
     let (_t, dir, _r, pin) = root();

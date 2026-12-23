@@ -25,7 +25,7 @@ impl LocalModels {
         let (repo, file) = catalog::hub_name(&e.id)?;
         // Nothing is installed while the models folder is not ready (models-folder.md section 2).
         let root = self.models_root().ok()?;
-        let all = catalog::dests(root.path(), repo, file).ok()?;
+        let all = catalog::files(file).iter().map(|f| self.placed_dest(root.path(), repo, f)).collect::<Result<Vec<_>, _>>().ok()?;
         let here = all.iter().filter(|p| found.contains(p)).cloned().collect();
         Some((all, here))
     }
@@ -60,7 +60,7 @@ impl LocalModels {
         let (repo, file) = catalog::hub_name(&entry.id).ok_or_else(|| Refusal::Invalid(format!("{id} names no file KAgent writes")))?;
         // Nothing is removed while the models folder is not ready (models-folder.md section 2).
         let dir = self.models_root().map_err(|u| Refusal::Conflict(u.to_string()))?.path().to_path_buf();
-        let all = catalog::dests(&dir, repo, file).map_err(Refusal::Invalid)?;
+        let all = catalog::files(file).iter().map(|f| self.placed_dest(&dir, repo, f)).collect::<Result<Vec<_>, _>>().map_err(Refusal::Invalid)?;
         // Every file at one of the entry's places, link or not: each must be one the library found, a regular file under the models folder.
         let present: Vec<PathBuf> = all.iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).cloned().collect();
         if present.is_empty() {
@@ -68,7 +68,7 @@ impl LocalModels {
         }
         let found = self.downloaded_paths();
         if let Some(bad) = present.iter().find(|p| !removable(p, &dir) || !found.contains(p)) {
-            return Err(Refusal::Conflict(format!("{} is reached through a link or is not a regular file of the models folder: nothing was deleted", bad.display())));
+            return Err(Refusal::Conflict(format!("{} is another program's file, or is reached through a link or is not a regular file of the models folder: nothing was deleted", bad.display())));
         }
         let real_mb = present.iter().map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum::<u64>() / MB;
         if real_mb != size_mb {
@@ -134,11 +134,12 @@ fn refusal_text(r: Refusal) -> String {
     }
 }
 
-/// The folders the download made go with their last file; the models folder stays.
+/// The folders the download made go with their last file, under KAgent's own folder only; the models folder and another program's folders stay.
 fn remove_empty_folders(gone: &[PathBuf], dir: &Path) {
+    let own = dir.join(kagent_core::models_folder::scan::OWN);
     for p in gone {
         let mut up = p.parent().map(Path::to_path_buf);
-        while let Some(d) = up.filter(|d| d != dir && d.starts_with(dir)) {
+        while let Some(d) = up.filter(|d| *d != own && d.starts_with(&own)) {
             if std::fs::remove_dir(&d).is_err() {
                 break;
             }

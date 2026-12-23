@@ -43,7 +43,7 @@ fn the_id_is_the_repository_and_the_file_and_a_split_model_is_all_its_shards() {
     assert_eq!(files("UD-IQ4_XS/M-00001-of-00002.gguf"), vec!["UD-IQ4_XS/M-00001-of-00002.gguf", "UD-IQ4_XS/M-00002-of-00002.gguf"]);
     assert_eq!(files("M.gguf"), vec!["M.gguf"]);
     let d = dests(Path::new("/m"), "unsloth/Qwen4-35B-A3B-GGUF", "UD-IQ4_XS/M-00001-of-00002.gguf").unwrap();
-    assert_eq!(d, vec![PathBuf::from("/m/unsloth/Qwen4-35B-A3B-GGUF/M-00001-of-00002.gguf"), PathBuf::from("/m/unsloth/Qwen4-35B-A3B-GGUF/M-00002-of-00002.gguf")]);
+    assert_eq!(d, vec![PathBuf::from("/m/kagent/hf/unsloth/Qwen4-35B-A3B-GGUF/M-00001-of-00002.gguf"), PathBuf::from("/m/kagent/hf/unsloth/Qwen4-35B-A3B-GGUF/M-00002-of-00002.gguf")]);
 }
 
 #[test]

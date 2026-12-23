@@ -45,7 +45,7 @@ pub fn projector_of(model: &Path, source: Source, id: &str) -> Projector {
     if projectors.is_empty() {
         return Projector::None;
     }
-    if source == Source::Disk && models > 1 {
+    if matches!(source, Source::Disk | Source::Foreign) && models > 1 {
         return Projector::Note(format!("{} holds several models and a projector: none was given it", dir.display()));
     }
     projectors.sort();

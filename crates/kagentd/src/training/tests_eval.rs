@@ -104,7 +104,7 @@ async fn run_eval(case: Case, try_pipeline: bool, with_base: bool) -> Option<(Ri
     let concepts = ["lifetimes", "channels", "parsing", "testing"];
     let lines: Vec<serde_json::Value> = held.iter().enumerate().map(|(i, h)| json!({"id": format!("h{i}"), "hash": format!("{i:064}"), "concept": concepts[i % 4], "instruction": h.0, "solution": h.1, "tests": h.2})).collect();
     r.t.store.rewrite(&s.id, "heldout.jsonl", &lines).unwrap();
-    let gguf = r.host.models.join("trained/rust-coder-9b-v1/rust-coder-9b-v1.gguf");
+    let gguf = r.host.models.join("kagent/trained/rust-coder-9b-v1/rust-coder-9b-v1.gguf");
     std::fs::create_dir_all(gguf.parent().unwrap()).unwrap();
     std::fs::write(&gguf, b"GGUF").unwrap();
     std::fs::write(gguf.parent().unwrap().join("trained.json"), json!({"name": "rust-coder-9b", "scores": null, "offered": false}).to_string()).unwrap();
@@ -121,7 +121,7 @@ async fn run_eval(case: Case, try_pipeline: bool, with_base: bool) -> Option<(Ri
 }
 
 fn gguf_of(r: &Rig) -> std::path::PathBuf {
-    r.host.models.join("trained/rust-coder-9b-v1/rust-coder-9b-v1.gguf")
+    r.host.models.join("kagent/trained/rust-coder-9b-v1/rust-coder-9b-v1.gguf")
 }
 
 #[tokio::test]

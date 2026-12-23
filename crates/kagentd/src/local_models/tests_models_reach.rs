@@ -22,9 +22,9 @@ const SCOPE: [&str; 4] = ["kagentd/src/local_models/", "kagentd/src/speech/local
 /// folder that is not a models folder).
 const THROUGH: [(&str, &str, &str); 38] = [
     ("kagentd/src/local_models/catalog.rs", "dests", "builds the names of a set's files from checked parts; its callers ask the models folder for the root first"),
-    ("kagentd/src/local_models/catalog.rs", "catalog_files", "names where a catalog file would be, to match it with a file `found` admitted; opens nothing"),
     ("kagentd/src/local_models/download.rs", "persist_downloads", "downloads.json in KAgent's data folder, not a models folder"),
     ("kagentd/src/local_models/hub_api.rs", "file_rows", "names where a file would be, to show Installed; opens and writes nothing"),
+    ("kagentd/src/local_models/library.rs", "placed_dest", "names where a file of the list is now, to show Installed; checks metadata and opens nothing"),
     ("kagentd/src/local_models/library.rs", "save", "library.json in KAgent's data folder, not a models folder"),
     ("kagentd/src/local_models/llama_args.rs", "names", "the option table of `--help`; no path"),
     ("kagentd/src/local_models/llama_args.rs", "required", "the options a build must have; no path"),
@@ -140,7 +140,7 @@ fn the_walk_finds_the_known_call_sites() {
         ("kagentd/src/local_models/router_presets.rs", "build"),
         ("kagentd/src/local_models/router_presets.rs", "build_presets"),
         ("kagentd/src/local_models/router.rs", "start_router"),
-        ("kagentd/src/local_models/library.rs", "found"),
+        ("kagentd/src/local_models/library.rs", "found_scan"),
         ("kagentd/src/local_models/library.rs", "add_from_disk"),
         ("kagentd/src/local_models/register.rs", "register_ollama"),
         ("kagentd/src/local_models/download.rs", "start_download"),

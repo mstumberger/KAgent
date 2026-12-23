@@ -1,5 +1,5 @@
 //! Where a model of Ollama's store goes in the library, and what the preview says about it (local-models.md section 13D.2): the slug and
-//! the folder `<models.dir>/from-ollama/<slug>/`, the shard and projector names, a clash, and whether a link is expected. Pure but for
+//! the folder `<models.dir>/kagent/from-ollama/<slug>/`, the shard and projector names, a clash, and whether a link is expected. Pure but for
 //! reading the metadata of the targets that already exist.
 
 use std::collections::HashMap;
@@ -90,7 +90,7 @@ pub struct Chosen {
     pub done: bool,
 }
 
-/// Pick the folder of `m` under `<dir>/from-ollama/`: its slug, or the slug with 6 hex of the digest when another model of this plan
+/// Pick the folder of `m` under `<dir>/kagent/from-ollama/`: its slug, or the slug with 6 hex of the digest when another model of this plan
 /// has it or its folder holds anything else. `taken` maps a slug to the blobs (their hexes) that have it.
 pub fn choose(m: &StoreModel, dir: &Path, blobs: &Path, known: &[Known], taken: &mut HashMap<String, String>) -> Result<Chosen, String> {
     let digest = m.digest().to_string();
@@ -105,7 +105,7 @@ pub fn choose(m: &StoreModel, dir: &Path, blobs: &Path, known: &[Known], taken: 
         if taken.get(&s).is_some_and(|k| *k != key) {
             continue;
         }
-        let folder = dir.join("from-ollama").join(&s);
+        let folder = dir.join("kagent").join("from-ollama").join(&s);
         let names = file_names(&s, m.shards.len(), m.projector.is_some());
         let targets: Vec<PathBuf> = names.iter().map(|n| folder.join(n)).collect();
         let held: Vec<bool> = targets.iter().zip(&blobs_list).map(|(t, b)| holds(t, b, file_id(&b.path(blobs)), known, dir)).collect();

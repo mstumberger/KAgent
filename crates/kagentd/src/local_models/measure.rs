@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::pull::{Outcome, Refusal};
-use super::{library, ollama, LocalModels};
+use super::{ollama, LocalModels};
 
 const PROMPT: &str = "Count from one to twenty in words.";
 
@@ -50,7 +50,7 @@ impl LocalModels {
 
     /// The measurement of a file of a repository for the owner's list: `null` until there is one.
     pub(super) fn measured_for(&self, repo: &str, file: &str) -> Value {
-        library::dest_path(&self.models_dir(), repo, file).ok().and_then(|p| self.measured_of(&p.to_string_lossy())).map(|m| json!(m)).unwrap_or(Value::Null)
+        self.placed_dest(&self.models_dir(), repo, file).ok().and_then(|p| self.measured_of(&p.to_string_lossy())).map(|m| json!(m)).unwrap_or(Value::Null)
     }
 
     fn store_measured(&self, path: &str, m: Measured) {

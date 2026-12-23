@@ -71,7 +71,7 @@ async fn the_dialog_has_the_facts_the_files_and_one_recommended_for_this_machine
     assert_eq!(v["files"].as_array().unwrap().len(), 12, "the twelve model files");
     assert_eq!(v["companions"].as_array().unwrap().len(), 2, "the projectors are listed apart");
     assert_eq!(v["card"], "# A model\n\nIt writes things.", "front matter dropped");
-    assert!(v["storedIn"].as_str().unwrap().ends_with("models/mradermacher/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking-GGUF"), "{}", v["storedIn"]);
+    assert!(v["storedIn"].as_str().unwrap().ends_with("models/kagent/hf/mradermacher/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking-GGUF"), "{}", v["storedIn"]);
     // 12 GB card: the biggest quantisation that fits with room is Q8_0 (8.1 GiB + 10 %); F16 does not fit and is never recommended.
     let q8 = file(&v, "Q8_0.gguf");
     assert_eq!((q8["placement"]["class"].clone(), q8["recommended"].clone(), q8["quantisation"].clone(), q8["downloadable"].clone()), (json!("oneCard"), json!(true), json!("Q8_0"), json!(true)));

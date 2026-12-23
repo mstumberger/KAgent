@@ -23,6 +23,12 @@ Plan and reasons: `plans/plan-models-folder.md` (git-ignored). Built in parts; s
   - KAgent's own folders (`<config>`, `<data>`): inside them, or a folder above them;
   - KAgent's source checkout (`kagent_core::tools::privinfo::source_dir`) and anything inside it;
   - the deny list of the sandbox grants under the home (`~/.ssh`, `~/.config`, `~/.gnupg`, ...; `kagent_core::sandbox::grants`).
+- **Saving and loading differ.** A SAVE (`PATCH`/`PUT` of the settings that names `models.dir`) is refused with the sentence of the
+  refused value. LOADING a settings file that already holds one (a hand edit, a value that was fine in an older version) succeeds: only
+  the shape of the field is checked then (`ModelsSection::validate_shape`), and the folder's state is `unsafe` with the same sentence
+  (section 2), so no model is loaded, nothing is downloaded, the page shows the message and everything else in KAgent works. A change of
+  another setting still saves while the file holds such a value. `ModelsRoot::open` and `first_sight` re-check the refused values on
+  every use, so a value that got into the file by hand is refused at use too.
 - Live checks at the owner's save (part 7, the route): the folder EXISTS (KAgent never creates a folder the owner typed: on an
   unmounted disk that would make it on the wrong disk), is a folder after resolving links, passes the trust rule (section 6).
 - The default `~/models` is the only folder KAgent creates: mode 0700, only when the home folder exists, at the first write that
@@ -43,7 +49,7 @@ The state, computed on every use (no timer, no polling):
 | `ready` | the folder exists, `(dev, ino)` of what the path opens equals the pin, the trust rule passes |
 | `missing` | nothing at the path (the disk is not mounted: the mount point is gone) |
 | `changed` | something is at the path but it is not the pinned folder: another `(dev, ino)` (an empty folder made at the mount point, another disk, the folder replaced by a link to elsewhere), or not a folder |
-| `unsafe` | the trust rule fails on the folder (the sentence names the `chmod` that fixes it) |
+| `unsafe` | the trust rule fails on the folder (the sentence names the `chmod` that fixes it), or the path is one of the refused values of section 1 (the sentence says which) |
 
 Not `ready` refuses everything with one sentence: **"The models folder <path> is not available (<reason>): no model is loaded and
 nothing is downloaded."** Reasons: `missing` "nothing is there: is its disk mounted?", `changed` "it is not the folder you chose",
@@ -57,7 +63,7 @@ A removable disk can get another device number at its next mount; then the folde
 `crates/kagent-core/src/models_folder/` (kagent-core: the Disk page in `kagent-core/src/health/cleanup` needs the same rules). It holds
 no settings, only paths.
 
-- `ModelsRoot::open(path, pin, owner) -> Result<ModelsRoot, Unavailable>`: the state of section 2. The open root holds a handle of the
+- `ModelsRoot::open(path, pin, owner, places) -> Result<ModelsRoot, Unavailable>`: the state of section 2 (`places` are what the refused values of section 1 compare with). The open root holds a handle of the
   folder it checked.
 - `ModelsRoot::admit(path, Want::File | Want::Folder) -> Result<Admitted, Refused>`: the ONE check before a model file is read, handed
   to a runtime or written into a preset:
@@ -108,18 +114,41 @@ The walk's markers (a function that hands a model path to a runtime or writes a 
 
 ## 4. Layout in a shared folder (part 4)
 
-KAgent writes ONLY under `<root>/kagent/` (`hf/<author>/<repo>/<file>`, `from-ollama/`, `trained/`, `speech/`, `ocr/`, `hf-cache/`);
-everything else under the root is FOREIGN: read and used in place, never written, moved, deleted or offered to the trash. "KAgent made
-it" is recorded (the location `kagent/...`, a `shards.json` row with `origin`, the migration journal, `trained.json`), never guessed.
-Records, the router's files, the prompt cache and all PROGRAMS (llama.cpp builds, the OCR helper, the Python environment) stay in
-`<data>`.
+KAgent writes ONLY under `<root>/kagent/`; everything else under the root is FOREIGN: read and used in place, never written, moved,
+deleted or offered to the trash.
 
-## 5. Foreign files
+```
+<root>/kagent/hf/<author>/<repo>/<file>        Hub downloads (a Hub author named "trained" cannot collide with the next lines)
+<root>/kagent/from-ollama/<slug>/<slug>.gguf   the Ollama migration (stage D)
+<root>/kagent/trained/<name>-v<N>/             trained students (with their `trained.json`)
+<root>/kagent/speech/ ...                      part 5: whisper models and Piper voices
+<root>/kagent/ocr/ ...                         part 5: the OCR model package and language data
+<root>/kagent/hf-cache/                        part 5: the trainer's HF_HOME
+```
 
-A `.gguf` of another program found to depth 3 is listed "from another program (<first folder>)", offered to the router like any
-model, has no Remove and no Disk-page trash, and is tagged "not checked by KAgent" (no Hub checksum was seen). Names of files and
-folders found in the folder are untrusted data: never interpreted, never put into a command line unescaped (a preset line goes
-through `presets::unsafe_text`), never shown to a model as instructions.
+Records, the router's files, the prompt cache and all PROGRAMS (llama.cpp builds, the OCR helper, the Python environment) stay in `<data>`.
+`ModelsRoot::destination` REFUSES a path that is not under `<root>/kagent/` ("KAgent writes only under ..."), so no write of a model
+file can land in another program's folder, whatever the caller built. `dest_path` builds the new layout; an install made before it
+(`<root>/<author>/<repo>/<file>`, `<root>/from-ollama`, `<root>/trained`) keeps working: `LocalModels::placed_dest` finds an old file
+that KAgent's own records made, and the Move of part 8 brings it under `kagent/hf` (until then it is a named, temporary lookup, not a
+way to load a file outside the folder: it is inside the folder and admitted like every file).
+
+**The walk** (`kagent_core::models_folder::scan`, used by the library and the Disk page): `kagent/hf`, `kagent/from-ollama` and
+`kagent/trained` are KAgent's; every other entry of the root is another program's. Regular files only, never through a link, hidden names
+skipped, three folder levels below a base, at most 20,000 directory entries and 2 seconds per scan: a cut scan says "the folder was
+searched in part: N entries read" (`searchedInPart` of the library view). Names found are untrusted data: never interpreted, never put into
+a command line unescaped, shown escaped.
+
+**"KAgent made it" is recorded, never guessed.** A file is KAgent's (`Source::Downloaded`) when: it lies under `<root>/kagent/`; or a row
+of `<data>/models/shards.json` names its path with the size and modification time it was recorded with (`origin`: `download`, `link` or
+`migrate`; a row written before the field is a `download`, since only checked downloads and links were recorded), the migration's
+targets being recorded there as `migrate`; or a `trained.json` sits beside it. A file at a recorded place whose size or time changed
+since is not KAgent's. Everything else is `Source::Foreign`. Remove (`delete_file`), the catalog's Remove and the Disk page act only on
+KAgent's files; after a removal only the empty folders under `<root>/kagent/` go.
+
+On the Disk page (`health/cleanup/own_models.rs`) another program's files and folders are listed with their size as list-only
+"belongs to another program (<folder>)", never as trash items; the remover refuses them again at execution, and KAgent's own folder is
+never one item. `Keep::own_files` carries the recorded old-layout files (read from `shards.json`, never written).
 
 ## 6. The trust rule for a shared folder
 

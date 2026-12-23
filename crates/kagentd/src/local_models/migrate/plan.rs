@@ -236,7 +236,7 @@ impl LocalModels {
         // A one-file model whose blob KAgent already checked at another place of the library (a Hub download of the same file).
         if m.shards.len() == 1 && m.projector.is_none() {
             let b = &m.shards[0].blob;
-            if let Some(k) = known.iter().find(|k| k.sha256 == b.hex && k.size_bytes == b.size && super::super::shards::usable(k, dir) && !k.path.starts_with(dir.join("from-ollama"))) {
+            if let Some(k) = known.iter().find(|k| k.sha256 == b.hex && k.size_bytes == b.size && super::super::shards::usable(k, dir) && !(k.path.starts_with(dir.join("kagent").join("from-ollama")) || k.path.starts_with(dir.join("from-ollama")))) {
                 row.action = Action::AlreadyInLibrary;
                 row.target = Some(k.path.clone());
                 return row;

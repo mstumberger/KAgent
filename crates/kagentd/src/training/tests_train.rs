@@ -85,7 +85,7 @@ async fn the_run_trains_to_the_end_and_the_model_is_kept_with_its_provenance() {
     assert_eq!((st.train.step, st.train.total), (16, 16));
     assert!(st.train.checkpoint.as_deref().unwrap().ends_with("checkpoint-16"));
     assert_eq!(lines(&r, &id), (1..=16).collect::<Vec<u64>>());
-    let gguf = r.host.models.join("trained/rust-coder-9b-v1/rust-coder-9b-v1.gguf");
+    let gguf = r.host.models.join("kagent/trained/rust-coder-9b-v1/rust-coder-9b-v1.gguf");
     assert!(gguf.is_file() && gguf.parent().unwrap().join("adapter/adapter_config.json").is_file());
     assert_eq!(st.model.unwrap().gguf, gguf.display().to_string());
     assert_eq!(register::provenance_of(&gguf).unwrap()["student"], "qwen2.5-coder-7b");

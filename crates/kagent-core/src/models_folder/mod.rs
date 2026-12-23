@@ -5,6 +5,7 @@
 
 mod admit;
 pub mod refuse;
+pub mod scan;
 
 #[cfg(test)]
 mod tests;

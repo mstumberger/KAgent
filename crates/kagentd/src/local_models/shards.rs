@@ -16,6 +16,19 @@ use super::LocalModels;
 /// One reader and writer of the lookup at a time.
 static LOCK: Mutex<()> = Mutex::new(());
 
+/// Who made the file: the record is what says a file outside `<root>/kagent/` is KAgent's (`models-folder.md` section 4).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Origin {
+    /// KAgent's own checked download (every row written before this field existed is one: only checked downloads and links were recorded).
+    #[default]
+    Download,
+    /// A hard link KAgent made to a checked file.
+    Link,
+    /// A file the Ollama migration placed.
+    Migrate,
+}
+
 /// A file that was checked: where it is, its hash, and its size and modification time at the check.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -24,6 +37,8 @@ pub struct Known {
     pub sha256: String,
     pub size_bytes: u64,
     pub modified_ns: u64,
+    #[serde(default)]
+    pub origin: Origin,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -104,11 +119,16 @@ impl LocalModels {
 
     /// Record a file whose SHA-256 was just checked (or linked to one that was).
     pub(crate) fn record_checked(&self, path: &Path, sha256: &str) {
+        self.record_checked_as(path, sha256, Origin::Download);
+    }
+
+    /// The same with who made the file.
+    pub(crate) fn record_checked_as(&self, path: &Path, sha256: &str, origin: Origin) {
         let Some((size_bytes, modified_ns)) = now_of(path) else { return };
         let _one = LOCK.lock().unwrap();
         let mut t = self.load_known();
         t.files.retain(|k| k.path != path);
-        t.files.push(Known { path: path.to_path_buf(), sha256: sha256.to_string(), size_bytes, modified_ns });
+        t.files.push(Known { path: path.to_path_buf(), sha256: sha256.to_string(), size_bytes, modified_ns, origin });
         self.save_known(t);
     }
 
@@ -121,6 +141,13 @@ impl LocalModels {
         if t.files.len() != before {
             self.save_known(t);
         }
+    }
+
+    /// The files KAgent's own records say it made, still as they were recorded (size and modification time): what makes a file outside
+    /// `<root>/kagent/` KAgent's. A file that changed since is not trusted as KAgent's.
+    pub(crate) fn recorded_files(&self) -> std::collections::HashSet<PathBuf> {
+        let _one = LOCK.lock().unwrap();
+        self.load_known().files.into_iter().filter(|k| now_of(&k.path) == Some((k.size_bytes, k.modified_ns))).map(|k| k.path).collect()
     }
 
     /// Every checked file the lookup holds.
@@ -184,7 +211,7 @@ impl LocalModels {
             t.files.retain(|k| !changed.contains(k));
             if let (Some(_), Some((size_bytes, modified_ns))) = (&linked, now_of(dest)) {
                 t.files.retain(|k| k.path != dest);
-                t.files.push(Known { path: dest.to_path_buf(), sha256: sha256.to_string(), size_bytes, modified_ns });
+                t.files.push(Known { path: dest.to_path_buf(), sha256: sha256.to_string(), size_bytes, modified_ns, origin: Origin::Link });
             }
             self.save_known(t);
         }

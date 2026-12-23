@@ -39,7 +39,7 @@ async fn the_folder_is_models_in_the_home_until_the_setting_says_otherwise() {
 #[tokio::test]
 async fn a_downloaded_file_is_listed_with_its_header_placement_and_roles() {
     let r = rig(gpu(12288, 12000), 64000).await;
-    let dir = home(&r).join("models");
+    let dir = home(&r).join("models/kagent/hf");
     put(&dir, "TitleOS/Tiny-GGUF/tiny-q4.gguf", TINY);
     put(&dir, "TitleOS/Tiny-GGUF/tiny.mmproj-f16.gguf", TINY);
     let v = r.lm.library_view(false).await;

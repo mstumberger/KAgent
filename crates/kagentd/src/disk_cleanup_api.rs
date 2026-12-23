@@ -48,6 +48,7 @@ pub fn keep_from(settings: &Value, models_dir: PathBuf, paths: &Paths) -> Keep {
     Keep {
         model_refs,
         settings_strings: strings.into_iter().map(|s| s.to_ascii_lowercase()).collect(),
+        own_files: recorded_files(&paths.data),
         models_dir,
         own_dirs: vec![paths.config.clone(), paths.data.clone()],
         ocr_root: Some(paths.data.join("ocr")),
@@ -56,6 +57,20 @@ pub fn keep_from(settings: &Value, models_dir: PathBuf, paths: &Paths) -> Keep {
         presets: std::fs::read(paths.data.join("models/preset-ids.json")).ok().and_then(|b| serde_json::from_slice::<std::collections::BTreeMap<String, PathBuf>>(&b).ok()).unwrap_or_default().into_iter().collect(),
         prompt_cache: Some(paths.data.join("prompt-cache")),
     }
+}
+
+/// The files KAgent's own record (`<data>/models/shards.json`) says it made, still as recorded (size and modification time): read, never written.
+fn recorded_files(data: &std::path::Path) -> Vec<PathBuf> {
+    let Some(v) = std::fs::read(data.join("models/shards.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return Vec::new() };
+    let rows = v.get("files").and_then(Value::as_array).cloned().unwrap_or_default();
+    rows.iter()
+        .filter_map(|k| {
+            let path = PathBuf::from(k.get("path")?.as_str()?);
+            let meta = std::fs::symlink_metadata(&path).ok().filter(|m| m.file_type().is_file())?;
+            let ns = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+            (k.get("sizeBytes")?.as_u64()? == meta.len() && u128::from(k.get("modifiedNs")?.as_u64()?) == ns).then_some(path)
+        })
+        .collect()
 }
 
 /// Tell the core where `Keep` comes from; read fresh at every listing and removal.

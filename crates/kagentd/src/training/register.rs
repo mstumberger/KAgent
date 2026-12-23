@@ -1,4 +1,4 @@
-//! After the training (training.md section 11): the adapter and the GGUF are kept under `models.dir/trained/<name>-v<N>/` with a file that says
+//! After the training (training.md section 11): the adapter and the GGUF are kept under `models.dir/kagent/trained/<name>-v<N>/` with a file that says
 //! where they came from; the model library lists such a file as "trained here".
 
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ pub fn label(config: &RunConfig, state: &State) -> String {
 }
 
 pub fn model_dir(models_dir: &Path, label: &str) -> PathBuf {
-    models_dir.join("trained").join(label)
+    models_dir.join("kagent").join("trained").join(label)
 }
 
 /// A file or a folder moved: a rename, else a copy and a removal (another file system).
@@ -94,7 +94,7 @@ mod tests {
         st.counts.train_accepted = 60;
         let models = d.path().join("models");
         let gguf = place(&models, &config, &st, &out.join("m.gguf"), Some(&out.join("adapter"))).unwrap();
-        assert_eq!(gguf, models.join("trained/rust-coder-9b-v1/rust-coder-9b-v1.gguf"));
+        assert_eq!(gguf, models.join("kagent/trained/rust-coder-9b-v1/rust-coder-9b-v1.gguf"));
         assert!(gguf.is_file() && gguf.parent().unwrap().join("adapter/adapter_config.json").is_file());
         assert!(!out.join("m.gguf").exists(), "moved, not copied");
         let p = provenance_of(&gguf).unwrap();

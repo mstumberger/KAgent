@@ -147,13 +147,17 @@ impl ModelsRoot {
         Ok(cur)
     }
 
-    /// The one check before a model file is written at `path`: every folder from the root down to the file's folder is walked from the
+    /// The one check before a model file is written at `path` (which must be under `<root>/kagent/`): every folder from the root down to the file's folder is walked from the
     /// held handle, made when missing (only below the root, never the root), never a link; an existing file there must be a regular file
     /// of its own. The real path to write.
     pub fn destination(&self, path: &Path) -> Result<PathBuf, Refused> {
         let rel = self.written_under(path)?;
         self.still()?;
         let Some(name) = rel.file_name() else { return Err(self.refuse(path, "it is the folder itself")) };
+        // KAgent writes only under `<root>/kagent/`: everything else in a shared folder is another program's (models-folder.md section 4).
+        if !rel.starts_with(super::scan::OWN) {
+            return Err(self.refuse(path, format!("KAgent writes only under {}/{}", self.real.display(), super::scan::OWN)));
+        }
         let dir = self.make_folders(rel.parent().unwrap_or(Path::new("")), path)?;
         let shown = self.real.join(rel);
         match open_nofollow(&under(&dir, name)) {

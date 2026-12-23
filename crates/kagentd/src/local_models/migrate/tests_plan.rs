@@ -75,12 +75,12 @@ async fn each_model_gets_its_action_its_target_in_its_own_folder_and_a_predicted
     assert_eq!(v["ollamaFolder"], json!(std::fs::canonicalize(&p.store.folder).unwrap()));
     let q = model(&v, "qwen2.5:7b-instruct");
     assert_eq!((q["kind"].as_str(), q["action"].as_str(), q["presetId"].as_str(), q["chatTemplate"].as_bool(), q["split"].as_u64()), (Some("chat"), Some("link"), Some("qwen2.5-7b-instruct"), Some(true), Some(1)));
-    assert_eq!(q["target"], json!(dir.join("from-ollama/qwen2.5-7b-instruct/qwen2.5-7b-instruct.gguf")));
+    assert_eq!(q["target"], json!(dir.join("kagent/from-ollama/qwen2.5-7b-instruct/qwen2.5-7b-instruct.gguf")));
     let vis = model(&v, "qwen2.5vl:7b");
     assert_eq!((vis["kind"].as_str(), vis["projector"].as_str()), (Some("vision"), Some("separate")));
     let split = model(&v, "qwen4:35b");
     assert_eq!((split["split"].as_u64(), split["presetId"].as_str()), (Some(2), Some("qwen4-35b")));
-    assert_eq!(split["target"], json!(dir.join("from-ollama/qwen4-35b/qwen4-35b-00001-of-00002.gguf")));
+    assert_eq!(split["target"], json!(dir.join("kagent/from-ollama/qwen4-35b/qwen4-35b-00001-of-00002.gguf")));
     let e = model(&v, "nomic-embed-text:latest");
     assert_eq!((e["kind"].as_str(), e["action"].as_str()), (Some("embedding"), Some("skip")));
     assert!(e["reason"].as_str().unwrap().contains("embeddings stay on Ollama"));
@@ -212,12 +212,12 @@ async fn a_slug_clash_gets_the_digest_and_two_tags_of_one_model_share_a_folder()
         f.manifest("manifests", ["registry.ollama.ai", "library", "same", tag], vec![layer(MODEL, &hs, w.len())], json!({}));
     }
     // A folder of the library that already holds another file.
-    let taken = r.lm.models_dir().join("from-ollama/odd-1b");
+    let taken = r.lm.models_dir().join("kagent/from-ollama/odd-1b");
     std::fs::create_dir_all(&taken).unwrap();
     std::fs::write(taken.join("mine.txt"), b"the owner's").unwrap();
     let ho = f.simple("odd", "1b", "llama", true);
     let v = serde_json::to_value(r.lm.migrate_preview(None).await).unwrap();
-    let dir = r.lm.models_dir().join("from-ollama");
+    let dir = r.lm.models_dir().join("kagent/from-ollama");
     assert_eq!(model(&v, "a:b-c")["target"], json!(dir.join("a-b-c/a-b-c.gguf")));
     assert_eq!(model(&v, "a-b:c")["target"], json!(dir.join(format!("a-b-c-{}/a-b-c-{}.gguf", &hb[..6], &hb[..6]))));
     assert_eq!(model(&v, "same:1b")["target"], model(&v, "same:latest")["target"], "one folder for one digest");
@@ -271,7 +271,7 @@ async fn the_preview_writes_nothing_in_the_store_or_in_kagents_folders() {
     let v = preview(&p.r).await;
     assert_eq!(model(&v, "qwen2.5:7b-instruct")["action"], "link");
     assert_eq!(p.store.snapshot(), before, "Ollama's folder is the same");
-    assert!(!p.r.lm.models_dir().join("from-ollama").exists(), "no target folder is made");
+    assert!(!p.r.lm.models_dir().join("kagent/from-ollama").exists(), "no target folder is made");
     assert!(!p.r.lm.dirs.data.join("models/preset-ids.json").exists(), "no id is given");
     assert!(!p.r.lm.dirs.data.join("migrations").exists());
     assert_eq!(p.r.settings.read().unwrap().chat_model, "ollama::qwen2.5:7b-instruct");

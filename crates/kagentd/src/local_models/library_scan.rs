@@ -1,5 +1,6 @@
 //! The library scan (local-models.md section 9): the `.gguf` files under a folder to depth 3, never through a link, projectors apart.
 //! What the scan finds is only a candidate: `LocalModels::found` admits each through the models folder (`models-folder.md` section 3).
+//! The models folder itself is read by `kagent_core::models_folder::scan` (KAgent's own folders and every other program's, with caps).
 
 use std::path::{Path, PathBuf};
 
@@ -11,10 +12,13 @@ const DEPTH: usize = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Source {
-    /// Under the models folder.
+    /// KAgent's own file under the models folder: under `<root>/kagent/`, or recorded in KAgent's own files (an old install's download,
+    /// a migration's target, a trained model). The only files KAgent removes.
     Downloaded,
-    /// A file or folder the owner pointed at.
+    /// A file or folder the owner pointed at (inside the models folder).
     Disk,
+    /// Another program's file in the models folder: used in place, shown, never removed, moved or offered to the trash.
+    Foreign,
 }
 
 /// A model file found on disk.
@@ -59,11 +63,16 @@ pub fn scan(root: &Path, source: Source) -> Vec<Found> {
     } else {
         walk(root, 0, &mut files);
     }
-    let projectors: Vec<PathBuf> = files.iter().filter(|p| is_projector(p)).cloned().collect();
+    models_of(files.into_iter().map(|p| (p, source)).collect())
+}
+
+/// The models among `files` (each with its source): projector files are not models, and a model has a projector when one sits beside it.
+pub fn models_of(files: Vec<(PathBuf, Source)>) -> Vec<Found> {
+    let projectors: Vec<PathBuf> = files.iter().filter(|(p, _)| is_projector(p)).map(|(p, _)| p.clone()).collect();
     files
         .into_iter()
-        .filter(|p| !is_projector(p))
-        .map(|p| {
+        .filter(|(p, _)| !is_projector(p))
+        .map(|(p, source)| {
             let has_projector = projectors.iter().any(|m| m.parent() == p.parent());
             Found { path: p, source, has_projector }
         })

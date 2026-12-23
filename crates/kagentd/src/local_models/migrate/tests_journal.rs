@@ -165,7 +165,7 @@ async fn continue_after_a_stop_between_the_file_and_its_line_makes_no_second_cop
         assert_eq!(run.state, State::Done, "{run:?}");
         let q = report_model(&run, "qwen2.5:7b-instruct");
         assert_eq!(PathBuf::from(q["target"].as_str().unwrap()), t, "copy={copy}: the same folder, not <slug>-<hex6>");
-        let folders: Vec<String> = std::fs::read_dir(a.r.lm.models_dir().join("from-ollama")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let folders: Vec<String> = std::fs::read_dir(a.r.lm.models_dir().join("kagent/from-ollama")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(folders.iter().filter(|f| f.starts_with("qwen2.5-7b")).count(), 1, "{folders:?}");
         assert_eq!(q["result"], "moved");
     }

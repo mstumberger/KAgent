@@ -45,14 +45,14 @@ fn models_world() -> (World, Cx) {
     put(&h.join(".cache/huggingface/hub/models--org--used/blobs/b2"), 40_000);
     put(&h.join(".cache/huggingface/hub/datasets--a--b/blobs/b3"), 8_000);
     put(&h.join(".cache/huggingface/hub/.locks/x"), 10);
-    put(&h.join("models/old.gguf"), 30_000);
-    put(&h.join("models/used.gguf"), 30_000);
+    put(&h.join("models/kagent/hf/old.gguf"), 30_000);
+    put(&h.join("models/kagent/hf/used.gguf"), 30_000);
     put(&w.root.join("kagent-data/ocr/lit/lit"), 20_000);
     put(&w.root.join("kagent-data/ocr/models/m"), 20_000);
     put(&h.join(".lmstudio/models/pub/model/f.gguf"), 9_000);
     let mut c = cx(&w, Fake::new(&["ollama"], &[("ollama list", OLLAMA_LIST)]));
     c.keep.model_refs = vec!["qwen2.5:7b-instruct".into(), "org/used".into()];
-    c.keep.settings_strings = vec!["models/used.gguf".into()];
+    c.keep.settings_strings = vec!["models/kagent/hf/used.gguf".into()];
     c.keep.ocr_root = Some(w.root.join("kagent-data/ocr"));
     c.keep.ocr_in_use = true;
     (w, c)
@@ -72,8 +72,8 @@ async fn models_are_listed_with_what_kagent_uses_marked_and_never_tickable() {
     let llama = find(&l, "models:ollama:llama3.2:latest");
     assert!(llama.removable && llama.how == "ollama rm llama3.2:latest" && llama.detail.contains("3 months ago"));
     assert!(find(&l, "models:ollama:hf.co/org/Name-GGUF:Q4_K_M").removable);
-    assert_eq!(find(&l, "models:own:used.gguf").state, State::InUse, "a file whose name is in the settings");
-    assert!(find(&l, "models:own:old.gguf").removable);
+    assert_eq!(find(&l, "models:own:kagent/hf/used.gguf").state, State::InUse, "a file whose name is in the settings");
+    assert!(find(&l, "models:own:kagent/hf/old.gguf").removable);
     assert!(find(&l, "models:ocr:lit").state == State::InUse && find(&l, "models:ocr:models").state == State::InUse);
     assert!(l.items.iter().any(|i| i.kind == "LM Studio" && i.removable));
     // the model of the settings is also named with `:latest` left out
@@ -91,7 +91,7 @@ async fn a_missing_ollama_is_said_and_the_other_folders_are_still_listed() {
     c.runner = Fake::new(&[], &[]);
     let l = list_group(Group::Models, &c).await;
     assert!(l.note.as_deref().unwrap().contains("not available: ollama is not installed"), "{:?}", l.note);
-    assert!(l.items.iter().any(|i| i.id == "models:own:old.gguf"));
+    assert!(l.items.iter().any(|i| i.id == "models:own:kagent/hf/old.gguf"));
     // nothing at all: the reason, never an empty list
     let empty = cx(&w, Fake::new(&[], &[]));
     std::fs::remove_dir_all(w.env.home.join(".cache")).unwrap();
@@ -109,22 +109,22 @@ async fn models_are_removed_by_the_tools_command_or_the_trash_and_a_model_used_s
     let (w, mut c) = models_world();
     let l = list_group(Group::Models, &c).await;
     c.runner = fake_ollama(&w, "");
-    let want = ["models:ollama:llama3.2:latest", "models:hf:models--org--small", "models:own:old.gguf"];
+    let want = ["models:ollama:llama3.2:latest", "models:hf:models--org--small", "models:own:kagent/hf/old.gguf"];
     let out = remove_items(&c, &w.ctx, Group::Models, &l, &ids(&want), confirm(&l, &want)).await.unwrap();
     assert!(out.iter().all(|r| r.ok), "{out:?}");
     assert_eq!(std::fs::read_to_string(w.root.join("calls.log")).unwrap().trim(), "ollama rm llama3.2:latest");
-    assert!(!w.env.home.join("models/old.gguf").exists() && w.env.trash.join("files/old.gguf").exists());
+    assert!(!w.env.home.join("models/kagent/hf/old.gguf").exists() && w.env.trash.join("files/old.gguf").exists());
     assert!(w.env.trash.join("files/models--org--small/blobs/b1").exists());
     for what in ["models--org--small", "old.gguf"] {
         let ch = w.journal.list(10).into_iter().find(|c| c.summary.contains(what)).unwrap();
         assert!(run_undo_in(&w.ctx, &ch.id, &w.env.home, &w.env.crash_dir).await.unwrap().content.contains("moved back"));
     }
-    assert!(w.env.home.join(".cache/huggingface/hub/models--org--small/blobs/b1").exists() && w.env.home.join("models/old.gguf").exists());
+    assert!(w.env.home.join(".cache/huggingface/hub/models--org--small/blobs/b1").exists() && w.env.home.join("models/kagent/hf/old.gguf").exists());
     // the settings now name a model that was listed as free: refused at removal
     let mut c2 = c.clone();
     c2.keep.model_refs.push("org/small".into());
     c2.keep.settings_strings.push("old.gguf".into());
-    for id in ["models:hf:models--org--small", "models:own:old.gguf"] {
+    for id in ["models:hf:models--org--small", "models:own:kagent/hf/old.gguf"] {
         let out = remove_items(&c2, &w.ctx, Group::Models, &l, &ids(&[id]), confirm(&l, &[id])).await.unwrap();
         assert!(!out[0].ok && out[0].error.as_deref().unwrap().contains("in use by KAgent"), "{out:?}");
     }

@@ -83,6 +83,10 @@ fn check_trash(group: Group, item: &Item, path: &Path, parent: &Path, cx: &Cx, h
             if !models::trash_parents(cx).iter().any(|p| p == parent) && !model_file {
                 return Err("not in a model folder".into());
             }
+            // The models folder is shared: only what KAgent made there is ever moved to the trash (models-folder.md section 4).
+            if !cx.keep.models_dir.as_os_str().is_empty() && path.starts_with(&cx.keep.models_dir) && !super::own_models::kagent_owns(&cx.keep, path) {
+                return Err("belongs to another program: KAgent never removes it".into());
+            }
             if name.starts_with('.') || name.is_empty() {
                 return Err("a dot name".into());
             }

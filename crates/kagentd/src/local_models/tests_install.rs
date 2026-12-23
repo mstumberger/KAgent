@@ -18,7 +18,7 @@ const IQ2_PRESET: &str = "qwen3.8-27b-ud-iq2_xs";
 const TINY: &[u8] = include_bytes!("fixtures/tiny.gguf");
 
 fn place(lm: &LocalModels, name: &str, bytes: &[u8]) -> PathBuf {
-    let p = lm.models_dir().join("unsloth").join(name);
+    let p = lm.models_dir().join("kagent/hf/unsloth").join(name);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(&p, bytes).unwrap();
     p
@@ -142,7 +142,7 @@ async fn a_link_at_the_files_place_is_refused_whole_and_its_target_stays() {
     let away = tempfile::tempdir().unwrap();
     let target = away.path().join("mine.gguf");
     std::fs::write(&target, TINY).unwrap();
-    let p = r.lm.models_dir().join("unsloth").join(IQ2_PLACE);
+    let p = r.lm.models_dir().join("kagent/hf/unsloth").join(IQ2_PLACE);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&target, &p).unwrap();
     let e = r.lm.remove_catalog(IQ2, 0).await.unwrap_err();
@@ -157,7 +157,7 @@ async fn a_folder_on_the_way_that_links_out_is_refused_whole_and_the_files_stay(
     let one = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", b"first");
     let away = tempfile::tempdir().unwrap();
     std::fs::write(away.path().join("Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"), b"second").unwrap();
-    let folder = r.lm.models_dir().join("unsloth/Qwen4-35B-A3B-GGUF");
+    let folder = r.lm.models_dir().join("kagent/hf/unsloth/Qwen4-35B-A3B-GGUF");
     std::fs::rename(&folder, away.path().join("moved")).unwrap();
     std::os::unix::fs::symlink(away.path(), &folder).unwrap();
     let e = r.lm.remove_catalog(QWEN4, 0).await.unwrap_err();

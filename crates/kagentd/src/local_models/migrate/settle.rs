@@ -14,12 +14,12 @@ use super::super::download_run::sha256_file;
 use super::super::LocalModels;
 
 impl LocalModels {
-    /// Whether a path the journal names may be removed by an undo: a `.gguf` inside `<models.dir>/from-ollama`, reached through no link
-    /// and no `..`. The journal is a file on disk, so it is data, never a path to trust.
+    /// Whether a path the journal names may be removed by an undo: a `.gguf` inside `<models.dir>/kagent/from-ollama` (or, for a migration
+    /// made before the models folder was shared, `<models.dir>/from-ollama`), reached through no link and no `..`. The journal is a file
+    /// on disk, so it is data, never a path to trust.
     pub(super) fn journal_target_ok(&self, t: &Path) -> Result<(), String> {
         let models = self.models_dir();
-        let from = models.join("from-ollama");
-        let inside = t.strip_prefix(&from).is_ok() && super::super::shards::inside(t, &models) && super::super::shards::inside(t, &from);
+        let inside = [models.join("kagent").join("from-ollama"), models.join("from-ollama")].iter().any(|from| t.strip_prefix(from).is_ok() && super::super::shards::inside(t, &models) && super::super::shards::inside(t, from));
         if inside && t.extension().is_some_and(|e| e == "gguf") {
             Ok(())
         } else {

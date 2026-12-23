@@ -65,7 +65,7 @@ async fn setup(free_mb: u64, sums: &[(&str, Option<&str>)]) -> Setup {
 }
 
 fn dest(lm: &LocalModels, file: &str) -> PathBuf {
-    lm.models_dir().join(REPO).join(file.rsplit('/').next().unwrap())
+    lm.models_dir().join("kagent/hf").join(REPO).join(file.rsplit('/').next().unwrap())
 }
 
 async fn settle(lm: &Arc<LocalModels>, what: &str, done: impl Fn(&LocalModels) -> bool) {
@@ -231,7 +231,7 @@ async fn a_link_never_creates_a_folder_outside_the_models_folder() {
     install(&s, IQ1).await;
     // The repository's folder is replaced by a link to an empty folder outside: the start must not create anything there.
     let away = tempfile::tempdir().unwrap();
-    let repo_dir = s.r.lm.models_dir().join("acme");
+    let repo_dir = s.r.lm.models_dir().join("kagent/hf/acme");
     std::fs::rename(&repo_dir, s.r.lm.models_dir().join("kept")).unwrap();
     std::os::unix::fs::symlink(away.path(), &repo_dir).unwrap();
     s.r.lm.record_checked(&s.r.lm.models_dir().join("kept/Big-GGUF/Big-IQ4-00002-of-00002.gguf"), &sha(&s.shared));

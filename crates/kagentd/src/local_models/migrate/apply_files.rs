@@ -187,7 +187,7 @@ impl Work {
         match out {
             Ok(p) => {
                 self.j.done(seq, "file", json!(p)).map_err(jfail)?;
-                self.lm.record_checked(&p.target, &p.sha256);
+                self.lm.record_checked_as(&p.target, &p.sha256, super::super::shards::Origin::Migrate);
                 Ok(Ok(p))
             }
             Err(Fail::Cancelled) => {
