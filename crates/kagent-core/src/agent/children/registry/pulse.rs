@@ -1,6 +1,7 @@
 //! The pulse of a running child: a copy of what the daemon itself recorded of it, for the went-off signals of a ticket's worker
 //! (tickets.md section 15.1). Only KAgent's own records are in it (times, counters, the paths the file tools named, the owner's notes), never
-//! a word the child wrote. The two rows (the same call, the same error) are two integer compares at the end of a call.
+//! a word the child wrote. The two rows (the same call, the same error) are two integer compares at the end of a call; the hashes they
+//! compare are made BEFORE the registry's lock is taken (`bounded_hash`: the first 64 KiB and the length).
 
 use chrono::{DateTime, Utc};
 
@@ -27,11 +28,18 @@ pub fn plain_tool_name(name: &str) -> String {
     name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')).take(MAX_TOOL).collect()
 }
 
-fn text_hash(tool: &str, text: &str) -> u64 {
+/// The most bytes of an input or an output that are hashed for a row.
+const HASH_BYTES: usize = 64 * 1024;
+
+/// A hash of a tool and the first 64 KiB of a text and its length: the same tool and text give the same hash, and a text of
+/// megabytes costs no more than 64 KiB. Made by the caller before it takes the registry's lock.
+pub fn bounded_hash(tool: &str, text: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     tool.hash(&mut h);
-    text.hash(&mut h);
+    let bytes = text.as_bytes();
+    bytes[..bytes.len().min(HASH_BYTES)].hash(&mut h);
+    bytes.len().hash(&mut h);
     h.finish()
 }
 
@@ -47,14 +55,14 @@ impl Rows {
         }
     }
 
-    /// A call ended: an error with the same text as the last one makes the row longer, any other answer ends it.
-    pub(in crate::agent::children) fn result(&mut self, tool: &str, status: ActionStatus, text: &str) {
-        if status != ActionStatus::Error {
+    /// A call ended: an error, or a call KAgent refused (its refusal text is KAgent's own), with the same text as the last one makes
+    /// the row longer, any other answer ends it. `hash` is the `bounded_hash` of the tool and its output.
+    pub(in crate::agent::children) fn result(&mut self, tool: &str, status: ActionStatus, hash: u64) {
+        if !matches!(status, ActionStatus::Error | ActionStatus::Refused) {
             self.error = None;
             self.errors = 0;
             return;
         }
-        let hash = text_hash(tool, text);
         if self.error == Some(hash) {
             self.errors += 1;
         } else {
@@ -69,8 +77,11 @@ impl Rows {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulse {
     pub status: ChildStatus,
+    /// A coder (a program KAgent runs, not a session of its own): its record is only the times of the events KAgent saw arrive.
+    /// Its calls, files, rows and the owner's notes are not a record of KAgent's own, so they are empty here.
+    pub external: bool,
     pub started_at: Option<DateTime<Utc>>,
-    /// Its last model request or tool call; its start before either.
+    /// Its last model request or tool call; its start before either. For a coder: the last event KAgent saw arrive from it.
     pub active_at: Option<DateTime<Utc>>,
     pub last_action: Option<LastAction>,
     pub steering: Vec<Steering>,
@@ -87,8 +98,14 @@ impl Children {
     pub(crate) fn pulse(&self, parent: &str, id: &str) -> Option<Pulse> {
         let inner = self.lock();
         let c = inner.children.get(id).filter(|c| c.parent == parent && !c.view.status.ended())?;
+        let external = c.view.tool.is_some();
+        if external {
+            // What a coder says it did (its calls, the paths it names) is its own report: nothing of it leaves the registry here.
+            return Some(Pulse { status: c.view.status, external, started_at: c.view.started_at, active_at: c.watch.active_at, last_action: None, steering: Vec::new(), changed: Vec::new(), same_call: 0, same_call_tool: String::new(), same_error: 0, same_error_tool: String::new() });
+        }
         Some(Pulse {
             status: c.view.status,
+            external,
             started_at: c.view.started_at,
             active_at: c.watch.active_at,
             last_action: c.view.last_action.clone(),
@@ -120,13 +137,32 @@ mod tests {
     #[test]
     fn the_same_error_counts_and_an_answer_that_is_not_an_error_ends_the_row() {
         let mut r = Rows::default();
-        r.result("shell", ActionStatus::Error, "boom");
-        r.result("shell", ActionStatus::Error, "boom");
+        let h = |t: &str| bounded_hash("shell", t);
+        r.result("shell", ActionStatus::Error, h("boom"));
+        r.result("shell", ActionStatus::Error, h("boom"));
         assert_eq!(r.errors, 2);
-        r.result("shell", ActionStatus::Error, "other");
+        r.result("shell", ActionStatus::Error, h("other"));
         assert_eq!(r.errors, 1);
-        r.result("shell", ActionStatus::Done, "fine");
+        r.result("shell", ActionStatus::Done, h("fine"));
         assert_eq!(r.errors, 0);
+    }
+
+    #[test]
+    fn the_same_refusal_three_times_is_looping() {
+        let mut r = Rows::default();
+        for _ in 0..3 {
+            r.result("write_file", ActionStatus::Refused, bounded_hash("write_file", "outside the write set"));
+        }
+        assert_eq!((r.errors, r.error_tool.as_str()), (3, "write_file"), "a call KAgent refused counts like an error");
+    }
+
+    #[test]
+    fn the_hash_reads_the_first_64_kib_and_the_length_only() {
+        let a = "x".repeat(HASH_BYTES + 10);
+        let b = format!("{}{}", "x".repeat(HASH_BYTES), "y".repeat(10));
+        assert_eq!(bounded_hash("t", &a), bounded_hash("t", &b), "equal in the first 64 KiB and in length");
+        assert_ne!(bounded_hash("t", &a), bounded_hash("t", &format!("{a}z")), "another length");
+        assert_ne!(bounded_hash("t", "a"), bounded_hash("u", "a"), "another tool");
     }
 
     #[test]

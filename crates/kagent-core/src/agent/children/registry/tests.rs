@@ -53,6 +53,27 @@ mod clash_tests {
         c.finish("c1", ChildStatus::Done, None, "done".into());
         assert!(c.pulse("p", "c1").is_none(), "a child that ended has no pulse");
     }
+
+    #[test]
+    fn a_coders_events_that_arrive_count_as_its_activity_and_nothing_it_says_reaches_the_pulse() {
+        use crate::agent::children::live::ActionStatus;
+        let c = Children::default();
+        let mut coder = child("p", "c1", "job-a", ChildStatus::Running);
+        coder.view.tool = Some("claude".into());
+        c.insert(coder);
+        let before = c.pulse("p", "c1").unwrap();
+        assert!(before.external && before.active_at.is_none());
+        // Its stream says it wrote a file, and says the same call twice: KAgent counts the arrival, not the words.
+        c.note_external("c1", "edit_file", "all done", Some(("/w/a.rs".into(), true)), None);
+        let first = c.pulse("p", "c1").unwrap();
+        assert!(first.active_at.is_some(), "an event arrived: its time is the activity (it was none before)");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        c.note_external("c1", "edit_file", "all done", Some(("/w/a.rs".into(), true)), Some(ActionStatus::Done));
+        c.push_tail("c1", "I am finished");
+        let p = c.pulse("p", "c1").unwrap();
+        assert!(p.active_at > first.active_at, "each event moves the time");
+        assert!(p.changed.is_empty() && p.last_action.is_none() && p.steering.is_empty() && (p.same_call, p.same_error) == (0, 0), "the coder's claims are not in its pulse");
+    }
 }
 
 mod mcp_tests {
