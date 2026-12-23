@@ -53,7 +53,7 @@ async def main():
             await page.js("document.querySelector('.ui-confirm button.primary').click()")
             await got('POST /api/local-models/runtime/setup {"planId": "pl1", "routerAtStart": true}')
             posts = [c for c in calls() if c.startswith("POST /api/local-models/runtime/setup ")]
-            results[f"{t}: no other key is ever sent"] = all(set(json.loads(c.split(" ", 3)[3])) == {"planId", "routerAtStart"} for c in posts)
+            results[f"{t}: no other key is ever sent"] = all(set(json.loads(c.split(" ", 2)[2])) == {"planId", "routerAtStart"} for c in posts)
 
             # A stop sentence from the plan disables the button and is an alert.
             RT["plan"] = dict(PLAN, stop="install the NVIDIA driver from your distribution, then press Refresh", planId=None)
@@ -74,13 +74,13 @@ async def main():
             await page.js("window.__emit({type: 'llamaSetupChanged'})")
             await page.until(f"!!{sc}.querySelector('[data-failed]')", "the failed phase")
             results[f"{t}: a failed setup is an alert that shows the reason from the daemon"] = await page.js(f"{sc}.querySelector('[data-failed]').getAttribute('role') === 'alert' && {sc}.textContent.includes('did not match its published SHA-256')")
-            report = {"build": {"tag": "b13435", "backend": "cuda-12.8"}, "router": {"state": "running"}, "loadTest": {"result": "passed", "model": "qwen4", "why": None}, "routerAtStart": False, "note": None}
-            RT["view"] = rt_view(phase="idle", active={"tag": "b13435", "backend": "cuda-12.8"}, source="kagent", report=report)
+            said = {"build": {"tag": "b13435", "backend": "cuda-12.8"}, "router": {"state": "running"}, "loadTest": {"result": "passed", "model": "qwen4", "why": None}, "routerAtStart": False, "note": None}
+            RT["view"] = rt_view(phase="idle", active={"tag": "b13435", "backend": "cuda-12.8"}, source="kagent", report=said)
             await page.js("window.__emit({type: 'llamaSetupChanged'})")
             await page.until(f"!!{sc}.querySelector('.lm-setup-report')", "the report")
             results[f"{t}: the report says the router and the load test, and Set up is gone"] = await page.js(f"(() => {{ const c = {sc}; return c.querySelector('[data-load=passed]').textContent.includes('qwen4') && c.querySelector('[data-router=running]') && ![...c.querySelectorAll('button')].some(x => x.textContent === 'Set up llama.cpp'); }})()")
-            report["loadTest"] = {"result": "skipped", "model": None, "why": "no model in the library yet: <b>x</b>"}
-            RT["view"] = rt_view(active={"tag": "b13435", "backend": "cuda-12.8"}, previous={"tag": "b13000", "backend": "cuda-12.8"}, source="kagent", report=report)
+            said["loadTest"] = {"result": "skipped", "model": None, "why": "no model in the library yet: <b>x</b>"}
+            RT["view"] = rt_view(active={"tag": "b13435", "backend": "cuda-12.8"}, previous={"tag": "b13000", "backend": "cuda-12.8"}, source="kagent", report=said)
             await page.js("window.__emit({type: 'llamaSetupChanged'})")
             await page.until(f"!!{sc}.querySelector('[data-load=skipped]')", "the skipped load test")
             results[f"{t}: a skipped load test says why, as text"] = await page.js(f"{sc}.querySelector('[data-load=skipped]').textContent.includes('no model in the library yet: <b>x</b>') && !{sc}.querySelector('b + b, .lm-setup-report b')")

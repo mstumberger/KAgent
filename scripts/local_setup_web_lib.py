@@ -32,9 +32,8 @@ def runtime_route(method, path, body):
     if path == "/api/local-models/runtime" and method == "GET":
         return 200, RT["view"]
     if path == "/api/local-models/runtime/setup" and method == "GET":
-        return 200, RT["plan"]
-    if path.startswith("/api/local-models/runtime/setup?tag=newest"):
-        return 200, NEWER
+        # The suite's server strips the query from `path`; the whole request line is in PATHQ.
+        return 200, (NEWER if "tag=newest" in picker_web_lib.PATHQ["v"] else RT["plan"])
     if path == "/api/local-models/runtime/setup" and method == "POST":
         return 202, b""
     if path == "/api/local-models/runtime/rollback":
