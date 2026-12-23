@@ -21,7 +21,11 @@ pub mod redact;
 pub mod scan;
 pub mod sources;
 #[cfg(test)]
+mod instructions_hook;
+#[cfg(test)]
 mod instructions_http_tests;
+#[cfg(test)]
+mod instructions_guard_tests;
 #[cfg(test)]
 mod instructions_tests;
 #[cfg(test)]

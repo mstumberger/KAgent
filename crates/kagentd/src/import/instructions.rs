@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -22,6 +22,8 @@ const MAX_LISTED: usize = 200;
 const MAX_DEPTH: usize = 3;
 const MAX_PER_FOLDER: usize = 500;
 const MAX_PER_RULES: usize = 50;
+/// Notes kept; the rest is one "N more" line (a repository full of links must not make a huge answer).
+const MAX_NOTES: usize = 100;
 #[cfg(target_arch = "aarch64")]
 const O_NOFOLLOW: i32 = 0o100000;
 #[cfg(not(target_arch = "aarch64"))]
@@ -175,10 +177,16 @@ struct Walk<'a> {
     notes: Vec<Note>,
     cands: Vec<Cand>,
     seen: HashSet<PathBuf>,
+    /// Notes past `MAX_NOTES`, counted and not kept.
+    more: usize,
 }
 
 impl Walk<'_> {
     fn note(&mut self, path: &Path, reason: &str) {
+        if self.notes.len() >= MAX_NOTES {
+            self.more += 1;
+            return;
+        }
         self.notes.push(Note { path: shown_path(path, self.home), reason: reason.to_string() });
     }
 
@@ -267,7 +275,7 @@ impl Walk<'_> {
 pub fn scan(home: &Path, projects: &[PathBuf], own: &[PathBuf], token: Option<&TokenRedactor>, deadline: Instant) -> Scan {
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
     let own: Vec<PathBuf> = own.iter().map(|o| std::fs::canonicalize(o).unwrap_or_else(|_| o.clone())).collect();
-    let mut w = Walk { home: &home, own, deadline, notes: Vec::new(), cands: Vec::new(), seen: HashSet::new() };
+    let mut w = Walk { home: &home, own, deadline, notes: Vec::new(), cands: Vec::new(), seen: HashSet::new(), more: 0 };
     let timed_out = |w: &Walk| Scan { notes: vec![Note { path: tilde(w.home, w.home), reason: "the look took too long: nothing is listed".into() }], found: Vec::new() };
     if w.late() {
         return timed_out(&w);
@@ -318,6 +326,10 @@ pub fn scan(home: &Path, projects: &[PathBuf], own: &[PathBuf], token: Option<&T
             Err(reason) => w.note(&c.path, &reason),
         }
     }
+    if w.more > 0 {
+        let reason = format!("{} more notes not listed (over {MAX_NOTES})", w.more);
+        w.notes.push(Note { path: "notes".into(), reason });
+    }
     out.notes = w.notes;
     out
 }
@@ -348,9 +360,23 @@ fn read_one(w: &Walk, c: &Cand, token: Option<&TokenRedactor>) -> Result<Option<
     if !parent.starts_with(&c.root) || w.inside_own(&canon) {
         return Err(if w.inside_own(&canon) { "KAgent's own folder".into() } else { "outside the folder".into() });
     }
+    #[cfg(test)]
+    super::instructions_hook::run(path);
     let file = std::fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path).map_err(|e| format!("cannot be read ({})", e.kind()))?;
-    // The opened handle is checked again: a swap between the check and the open is caught here.
+    // The opened handle is checked again: a swap between the check and the open is caught here. A parent folder swapped for a link
+    // after the checks above is followed by the open (`O_NOFOLLOW` guards the last name only), so the root and KAgent's own folders are
+    // judged again on where the HANDLE really is, and a file with another name for it (a hard link) is refused.
     let opened = file.metadata().map_err(|e| format!("cannot be read ({})", e.kind()))?;
+    let real = kagent_core::sandbox::confine::real_of(&file)?;
+    if w.inside_own(&real) {
+        return Err("KAgent's own folder".into());
+    }
+    if !real.parent().is_some_and(|p| p.starts_with(&c.root)) {
+        return Err("outside the folder".into());
+    }
+    if opened.nlink() > 1 {
+        return Err("has more than one hard link".into());
+    }
     if !opened.is_file() {
         return Err("is not a regular file".into());
     }
