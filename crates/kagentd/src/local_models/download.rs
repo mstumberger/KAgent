@@ -35,6 +35,14 @@ pub enum DlState {
     Failed,
 }
 
+/// What the start of one file did: queued a download, or linked a file that is already in the folder (a single download leaves no row
+/// to show it, so the answer says so).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Started {
+    Queued(DownloadRow),
+    Linked(std::path::PathBuf),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DownloadRow {
@@ -235,9 +243,19 @@ impl LocalModels {
         }
     }
 
-    /// `POST /api/local-models/downloads {repo, file}`: the owner's click. Nothing is written until every
-    /// check has passed.
+    /// The row a start queued (tests: a start that linked an existing file is a conflict there).
+    #[cfg(test)]
     pub async fn start_download(self: &Arc<Self>, repo: &str, file: &str) -> Outcome<DownloadRow> {
+        match self.start_one(repo, file).await? {
+            Started::Queued(row) => Ok(row),
+            Started::Linked(dest) => Err(Refusal::Conflict(format!("{} was linked to a file already in the folder", dest.display()))),
+        }
+    }
+
+    /// `POST /api/local-models/downloads {repo, file}`: the owner's click. Nothing is written until every
+    /// check has passed. A file with the Hub's size and SHA-256 that is already in the models folder is HARD linked to the destination
+    /// and nothing is downloaded (models-folder.md section 7).
+    pub async fn start_one(self: &Arc<Self>, repo: &str, file: &str) -> Outcome<Started> {
         if !valid_repo_id(repo) {
             return Err(Refusal::Invalid(format!("\"{repo}\" is not a repository (author/name)")));
         }
@@ -273,6 +291,14 @@ impl LocalModels {
         if info.gated != Gated::No && self.hub.token().await.is_none() {
             return Err(refusal(HubError::Unauthorized { token_set: false }));
         }
+        // The same file already in the folder (same size and SHA-256, read from its bytes): linked, nothing is fetched. Whole files are read
+        // off the request's thread. A link that cannot be made (another file system) falls through to the download.
+        let (lm, hash, size, to) = (self.clone(), sha.clone(), hub_file.size_bytes, dest.clone());
+        if tokio::task::spawn_blocking(move || lm.link_existing(&hash, size, &to)).await.ok().flatten().is_some() {
+            self.presets_changed();
+            self.emit_downloads();
+            return Ok(Started::Linked(dest));
+        }
         let have = std::fs::metadata(part_path(&dest.to_string_lossy())).map(|m| m.len()).unwrap_or(0).min(hub_file.size_bytes);
         let need = need_bytes(hub_file.size_bytes - have);
         if let Some(free) = self.models_free_mb().await {
@@ -296,7 +322,7 @@ impl LocalModels {
         self.persist_downloads();
         self.emit_downloads();
         self.pump();
-        Ok(row)
+        Ok(Started::Queued(row))
     }
 
     /// Start queued rows while fewer than two are running. A model file of the Hub waits while the models folder is not ready

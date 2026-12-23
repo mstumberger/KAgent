@@ -68,6 +68,10 @@ fn recorded_files(data: &std::path::Path) -> Vec<PathBuf> {
             let path = PathBuf::from(k.get("path")?.as_str()?);
             let meta = std::fs::symlink_metadata(&path).ok().filter(|m| m.file_type().is_file())?;
             let ns = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+            // A row of another program's file (a hash read for the search of duplicates) never makes it KAgent's.
+            if k.get("origin").and_then(Value::as_str) == Some("foreign") {
+                return None;
+            }
             (k.get("sizeBytes")?.as_u64()? == meta.len() && u128::from(k.get("modifiedNs")?.as_u64()?) == ns).then_some(path)
         })
         .collect()
@@ -210,5 +214,21 @@ mod tests {
         ] {
             assert!(!src.contains("cleanup::") && !src.contains("disk_cleanup"), "{name}.rs reaches the cleanup groups: only the owner's press on the Disk page may");
         }
+    }
+
+    #[test]
+    fn a_row_of_another_programs_file_is_not_a_file_kagent_made() {
+        let d = tempfile::tempdir().unwrap();
+        let (own, other) = (d.path().join("own.gguf"), d.path().join("other.gguf"));
+        std::fs::write(&own, b"a").unwrap();
+        std::fs::write(&other, b"b").unwrap();
+        let row = |p: &std::path::Path, origin: &str| {
+            let m = std::fs::metadata(p).unwrap();
+            let ns = m.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64;
+            json!({"path": p, "sha256": "x", "sizeBytes": m.len(), "modifiedNs": ns, "origin": origin})
+        };
+        std::fs::create_dir_all(d.path().join("models")).unwrap();
+        std::fs::write(d.path().join("models/shards.json"), json!({"schemaVersion": 1, "files": [row(&own, "download"), row(&other, "foreign")]}).to_string()).unwrap();
+        assert_eq!(recorded_files(d.path()), vec![own], "the hash row of the other program's file does not make it KAgent's");
     }
 }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::download::{download_id, need_bytes, part_path, DlState, DownloadRow, MB};
+use super::download::{Started, download_id, need_bytes, part_path, DlState, DownloadRow, MB};
 use super::hub::repo::{valid_repo_id, Gated};
 use super::hub::HubError;
 use super::pull::{Outcome, Refusal};
@@ -34,7 +34,10 @@ impl LocalModels {
     /// its first. The answer: the rows that were queued and the shards that were linked.
     pub async fn start_install(self: &Arc<Self>, repo: &str, file: &str) -> Outcome<Value> {
         if catalog::files(file).len() < 2 {
-            return self.start_download(repo, file).await.map(|row| json!({"rows": [row], "linked": []}));
+            return Ok(match self.start_one(repo, file).await? {
+                Started::Queued(row) => json!({"rows": [row], "linked": []}),
+                Started::Linked(dest) => json!({"rows": [], "linked": [dest]}),
+            });
         }
         self.start_split(repo, file).await
     }
@@ -88,7 +91,7 @@ impl LocalModels {
             return Err(Refusal::Conflict(format!("{file} is already in the library")));
         }
         let have = |p: &Part| std::fs::metadata(part_path(&p.dest.to_string_lossy())).map(|m| m.len()).unwrap_or(0).min(p.size);
-        let need: u64 = todo.iter().filter(|p| !self.linkable(&p.sha, p.size)).map(|p| need_bytes(p.size - have(p))).sum();
+        let need: u64 = todo.iter().filter(|p| !self.already_here(&p.sha, p.size)).map(|p| need_bytes(p.size - have(p))).sum();
         if let Some(free) = self.models_free_mb().await {
             if free * MB < need {
                 return Err(Refusal::Conflict(format!(
@@ -103,7 +106,7 @@ impl LocalModels {
         for p in todo {
             // The candidate is read whole before the link: off the request's thread.
             let (lm, sha, size, dest) = (self.clone(), p.sha.clone(), p.size, p.dest.clone());
-            if tokio::task::spawn_blocking(move || lm.link_checked(&sha, size, &dest)).await.ok().flatten().is_some() {
+            if tokio::task::spawn_blocking(move || lm.link_existing(&sha, size, &dest)).await.ok().flatten().is_some() {
                 linked.push(p.dest.clone());
                 continue;
             }
@@ -128,11 +131,5 @@ impl LocalModels {
             self.pump();
         }
         Ok(json!({"rows": queued, "linked": linked}))
-    }
-
-    /// Whether a checked file with this hash and size could be linked now (nothing is changed).
-    fn linkable(&self, sha256: &str, size: u64) -> bool {
-        let dir = self.models_dir();
-        self.known_files().iter().any(|k| k.sha256 == sha256 && k.size_bytes == size && super::shards::usable(k, &dir))
     }
 }

@@ -27,6 +27,9 @@ pub enum Origin {
     Link,
     /// A file the Ollama migration placed.
     Migrate,
+    /// Another program's file the search for a duplicate read and hashed. It is a record of a HASH only: it never makes the file KAgent's
+    /// (`recorded_files` skips it), so Remove and the Disk page never touch it.
+    Foreign,
 }
 
 /// A file that was checked: where it is, its hash, and its size and modification time at the check.
@@ -56,7 +59,7 @@ fn modified_ns(meta: &std::fs::Metadata) -> Option<u64> {
 }
 
 /// What a file is now, `None` when it is not a regular file of its own (missing, a folder, a symbolic link).
-fn now_of(path: &Path) -> Option<(u64, u64)> {
+pub(super) fn now_of(path: &Path) -> Option<(u64, u64)> {
     let meta = std::fs::symlink_metadata(path).ok()?;
     meta.file_type().is_file().then_some(())?;
     Some((meta.len(), modified_ns(&meta)?))
@@ -147,7 +150,7 @@ impl LocalModels {
     /// `<root>/kagent/` KAgent's. A file that changed since is not trusted as KAgent's.
     pub(crate) fn recorded_files(&self) -> std::collections::HashSet<PathBuf> {
         let _one = LOCK.lock().unwrap();
-        self.load_known().files.into_iter().filter(|k| now_of(&k.path) == Some((k.size_bytes, k.modified_ns))).map(|k| k.path).collect()
+        self.load_known().files.into_iter().filter(|k| k.origin != Origin::Foreign && now_of(&k.path) == Some((k.size_bytes, k.modified_ns))).map(|k| k.path).collect()
     }
 
     /// Every checked file the lookup holds.
@@ -197,7 +200,11 @@ impl LocalModels {
             if root.destination(dest).is_err() || !inside(parent, &dir) {
                 break;
             }
-            match std::fs::hard_link(&k.path, dest) {
+            let made = match self.forced_link_error() {
+                Some(e) => Err(e),
+                None => std::fs::hard_link(&k.path, dest),
+            };
+            match made {
                 Ok(()) => {
                     linked = Some(k.path.clone());
                     break;
