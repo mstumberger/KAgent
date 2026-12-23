@@ -165,3 +165,31 @@ fn the_accept_is_bound_to_the_description_the_type_and_the_project_too() {
     http::edit(&h.hub, CAP, &json!({"reviewed": true, "expect": seen})).unwrap();
     assert!(!h.hub.is_held(CAP));
 }
+
+#[test]
+fn a_rejected_capture_stops_counting_and_the_count_equals_the_list() {
+    let (hub, _dir, _) = testing::hub();
+    let capture = |name: String| NewMemory { name, description: "a page".into(), r#type: MemoryType::Reference, body: format!("a quote {CANARY}"), source: MemorySource::Capture, project: None, origin: None };
+    for i in 0..MAX_WAITING_CAPTURES {
+        hub.save(&capture(format!("web-page-{i:06x}")), None, SaveMode::Create).unwrap();
+    }
+    assert_eq!(hub.save(&capture("web-page-ffffff".into()), None, SaveMode::Create).unwrap_err(), MemoryError::Waiting);
+    // The owner's Forget of a waiting capture rejects it: the file is gone, for every reader.
+    let rejected = http::mark_forgotten(&hub, "web-page-000007").unwrap();
+    assert_eq!((rejected.name.as_str(), rejected.valid_until), ("web-page-000007", Some(today())));
+    assert!(hub.owner_get("web-page-000007").is_none() && !hub.is_held("web-page-000007") && !hub.store().path("web-page-000007").exists());
+    hub.save(&capture("web-page-ffffff".into()), None, SaveMode::Create).expect("a place was freed");
+    // What the page counts is what it lists under Needs review: the waiting captures, none forgotten and hidden.
+    let page = http::overview(&hub);
+    let listed = page.memories.iter().filter(|v| v.source == MemorySource::Capture && !v.reviewed && v.valid_until.is_none()).count();
+    assert_eq!((page.stats.unreviewed, listed), (MAX_WAITING_CAPTURES, MAX_WAITING_CAPTURES));
+    // A held capture forgotten by an older build (still on disk, superseded) is neither listed nor counted.
+    let file = hub.store().path("web-page-000008");
+    let text = std::fs::read_to_string(&file).unwrap().replacen("\nsource: ", &format!("\nvalidUntil: {}\nsource: ", today()), 1);
+    std::fs::write(&file, text).unwrap();
+    hub.save(&capture("web-page-fffffe".into()), None, SaveMode::Create).expect("the superseded one does not count");
+    // An ordinary memory's Forget keeps its file.
+    hub.save(&NewMemory { source: MemorySource::User, ..capture("mine".into()) }, None, SaveMode::Create).unwrap();
+    http::mark_forgotten(&hub, "mine").unwrap();
+    assert!(hub.owner_get("mine").is_some_and(|m| m.valid_until.is_some()));
+}

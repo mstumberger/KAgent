@@ -240,6 +240,11 @@ in Settings -> Memory ("browser", "not accepted", the button Accept), but it is 
 `extension.md` section 6.4), the secret guard of section 4 applies (422 `refused`), the name is `web-<slug of the title>-<6 hex of the capture's hash>` so
 the same capture is the same file. At most **50 captures wait** at once (`MAX_WAITING_CAPTURES`, counted under the store's lock): the 51st is refused with
 409 `conflict` "50 pages from the browser wait for your review: accept or delete some in Settings -> Memory first", nothing written.
+**Reject**: Forget of a waiting capture (`POST /api/memory/:name/forget`, the owner's route) deletes its file, so a rejected page stops
+counting toward the 50 and stops being held, and nothing of it is left for any reader; the page says "Rejected <name>: the captured page is
+deleted". (A forgotten memory stays readable by `memory_get`, so keeping a rejected page as a forgotten file would have handed attacker text
+to a model.) The count is of held captures that are not superseded, the same set Needs review lists, so the count shown equals the list
+shown. The import's own `maxWaiting` counts held imports only.
 
 ### 11.1 HELD: an imported instruction file or a browser capture the owner has not accepted (`import.md` section 10)
 

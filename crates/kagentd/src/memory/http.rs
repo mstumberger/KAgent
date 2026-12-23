@@ -214,8 +214,14 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
     .map_err(HttpError::from)
 }
 
-/// `POST /api/memory/:name/forget`: "Forget" of the UI, as `memory_forget` does it.
+/// `POST /api/memory/:name/forget`: "Forget" of the UI, as `memory_forget` does it. A waiting browser capture is REJECTED: its file
+/// is deleted, so it stops counting toward the cap and nothing of it stays for a reader (memory.md section 11); the answer is the
+/// memory as it was, marked forgotten today.
 pub fn mark_forgotten(hub: &MemoryHub, name: &str) -> Result<Memory, HttpError> {
+    if let Some(m) = hub.owner_get(name).filter(|m| m.held() && m.source == MemorySource::Capture) {
+        hub.remove(name).map_err(HttpError::from)?;
+        return Ok(Memory { valid_until: Some(super::today()), ..m });
+    }
     hub.forget(name).map_err(HttpError::from)
 }
 

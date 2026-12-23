@@ -86,9 +86,12 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report, known
     onChanged();
   };
 
+  // Forget of a page captured from the browser that waits is a rejection: the daemon deletes it (memory.md section 11).
+  const rejects = memory.source === "capture" && !memory.reviewed;
   const forget = () =>
     run("Forget", async () => {
       const forgotten = await memoryApi.forget(memory.name);
+      if (rejects) return `Rejected ${forgotten.name}: the captured page is deleted`;
       onPatch(forgotten);
       return `Forgot ${forgotten.name}: no longer recalled, its file stays`;
     });
@@ -217,7 +220,7 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report, known
         >
           Edit
         </button>
-        <button disabled={busy || !!gone} title={gone ? "It is out of recall already" : "It stays in the list, marked as forgotten, and is no longer recalled"} onClick={() => setConfirm("forget")}>
+        <button disabled={busy || !!gone} title={gone ? "It is out of recall already" : rejects ? "Rejects the captured page: its file is deleted" : "It stays in the list, marked as forgotten, and is no longer recalled"} onClick={() => setConfirm("forget")}>
           Forget
         </button>
         <button className="danger" disabled={busy} onClick={() => setConfirm("delete")}>
@@ -228,7 +231,7 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report, known
       {confirm === "forget" && (
         <Confirm
           title={`Forget ${memory.name}?`}
-          body="KAgent stops recalling it, and it leaves MEMORY.md. The file stays here: you can read it again, or delete it."
+          body={rejects ? "It was never given to a model. Forgetting a captured page that waits rejects it: its file is deleted." : "KAgent stops recalling it, and it leaves MEMORY.md. The file stays here: you can read it again, or delete it."}
           confirmLabel="Forget"
           onConfirm={() => void forget()}
           onCancel={() => setConfirm(null)}
