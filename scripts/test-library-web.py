@@ -149,6 +149,7 @@ async def main():
         await press(page, "document.body", "Save token")
         await got("PUT /api/local-models/hub/token")
         await page.until("document.querySelector('input[aria-label=\"Hugging Face token\"]').value === ''", "the field is emptied")
+        await page.until("document.body.textContent.includes('A token is saved')", "the page says a token is saved")
         results["token: after saving the token is not in the page"] = await page.js("!document.body.innerHTML.includes('SECRETTOKEN') && document.body.textContent.includes('A token is saved')")
 
         # ---- my list: empty with the suggestions button, the refusals note once, a note, remove, Add to my list
