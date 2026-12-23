@@ -235,6 +235,20 @@ async def main():
         results["llama/progress: the bar counts every shard (20 of 30 GB)"] = await page.js(f"{lrow(Q4)}.textContent.includes('20.0 GB of 30.0 GB')")
         await page.js("document.querySelector('[aria-label=\"Models for llama.cpp\"]').scrollIntoView()")
         await page.shot("llama-progress")
+        # A read of the page that began before a download event answers after it: the event's rows stay (the failed shard keeps its Resume).
+        idle_llama = "document.querySelector('.ui-section-actions button[aria-busy]').getAttribute('aria-busy') === 'false'"
+        await page.until(idle_llama, "no read of the page running")
+        hold("/api/local-models/downloads")
+        await page.js("[...document.querySelectorAll('.ui-section-actions button')].find(b => b.textContent.trim() === 'Refresh').click()")
+        results["llama/stale read: the read that began before the event is still out"] = await held()
+        failed_b = [two[0], dict(two[1], state="failed", error="the connection broke off after 12 MB; Resume continues from there")]
+        await page.js(f"window.__emit({json.dumps({'type': 'modelDownloadsChanged', 'downloads': failed_b})})")
+        await page.until(f"!!{lbtn(Q4, 'Resume')}", "Resume from the event")
+        release()
+        await page.until(idle_llama, "every read of the page answered")
+        results["llama/stale read: an older read does not put the shard back over the event's failed one"] = await page.js(f"!!{lbtn(Q4, 'Resume')}")
+        await page.js(f"window.__emit({json.dumps({'type': 'modelDownloadsChanged', 'downloads': two})})")
+        await page.until(f"!!{lbtn(Q4, 'Cancel')}", "Cancel again")
         await page.js(f"{lbtn(Q4, 'Cancel')}.click()")
         await got("DELETE /api/local-models/downloads/dl-b")
         results["llama/cancel: Cancel stops every shard of the model"] = "DELETE /api/local-models/downloads/dl-a" in calls() and "DELETE /api/local-models/downloads/dl-b" in calls()
