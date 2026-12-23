@@ -53,7 +53,7 @@ async fn undo_puts_back_the_refs_the_profile_and_the_provider_and_removes_the_fi
     let dir = a.r.lm.run_dir(&run.id).unwrap();
     assert!(dir.join("backup/providers.json").exists());
     assert!(matches!(a.r.lm.migrate_undo(test_click(), a.host.clone(), &run.id, UndoReq::default()).await, Err(Refusal::Conflict(m)) if m.contains("undone already")));
-    a.r.lm.migrate_delete_backup(&run.id).unwrap();
+    a.r.lm.migrate_delete_backup(test_click(), &run.id).unwrap();
     assert!(!dir.join("backup").exists());
 }
 

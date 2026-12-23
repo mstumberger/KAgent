@@ -11,7 +11,7 @@ with the same GGUF file (the blob of the model in Ollama's store), then:
 It prints the dimensions, the lowest and the median cosine between the two vectors of each text, and for each query whether its 5
 nearest texts are the same, in the same order. It passes when the dimensions are equal, the lowest cosine is at least 0.999 and every query has the same
 top 5; exit 0 then, 1 when it fails, 2 on a usage or connection error. Both addresses must be on this machine (loopback): the script
-sends its texts nowhere else. `--self-test` checks the arithmetic on fixed vectors and needs no server.
+sends its texts nowhere else. `--self-test` checks the arithmetic on fixed vectors and that no proxy, redirect or other address is used (two throwaway servers on 127.0.0.1).
 """
 import argparse
 import ipaddress
@@ -19,6 +19,7 @@ import json
 import math
 import statistics
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -34,6 +35,17 @@ def loopback(url):
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an answer from the address given, not an order to send the texts somewhere else."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirects are refused: the texts go only to the address given", headers, fp)
+
+
+# No proxy (the `http_proxy` variable is not read) and no redirect: a text reaches only the loopback address the owner typed.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
 def read_texts(path):
@@ -61,8 +73,10 @@ def read_texts(path):
 
 
 def post(url, body, timeout=600):
+    if urllib.parse.urlparse(url).scheme != "http" or not loopback(url):
+        raise ValueError(f"{url} is not an http address on this machine: the texts go only to loopback addresses")
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with OPENER.open(req, timeout=timeout) as r:
         return json.loads(r.read())
 
 
@@ -134,6 +148,71 @@ def show(r):
     print(("PASS: " if r["passed"] else "FAIL: ") + r["why"])
 
 
+def guard_test():
+    """No proxy, no redirect, no other address: checked against two throwaway servers on this machine (127.0.0.1, any free port)."""
+    import http.server
+    import os
+    import threading
+
+    seen = {"proxy": 0, "target": 0}
+
+    class Quiet(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            seen["proxy"] += 1
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            if self.path == "/redirect":
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{other.server_port}/elsewhere")
+                self.end_headers()
+                return
+            seen["target" if self.server is target else "proxy"] += 1
+            body = b'{"ok": true}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    target = http.server.HTTPServer(("127.0.0.1", 0), Quiet)
+    other = http.server.HTTPServer(("127.0.0.1", 0), Quiet)
+    servers = (target, other)
+    for srv in servers:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    saved = {k: os.environ.get(k) for k in ("http_proxy", "HTTP_PROXY")}
+    os.environ["http_proxy"] = os.environ["HTTP_PROXY"] = f"http://127.0.0.1:{other.server_port}"
+    try:
+        assert post(f"http://127.0.0.1:{target.server_port}/ok", {"input": ["x"]}) == {"ok": True}
+        assert seen == {"target": 1, "proxy": 0}, f"the proxy variable was used: {seen}"
+        try:
+            post(f"http://127.0.0.1:{target.server_port}/redirect", {"input": ["x"]})
+            raise AssertionError("a redirect was followed")
+        except urllib.error.HTTPError as e:
+            assert e.code == 302 and "refused" in e.reason, e
+        assert seen["proxy"] == 0, f"the texts went to the redirect address: {seen}"
+        for bad in ("http://192.168.1.5:11434/api/embed", "https://example.com/x", "ftp://127.0.0.1/x", "file:///etc/passwd"):
+            try:
+                post(bad, {})
+                raise AssertionError(f"{bad} was accepted")
+            except ValueError as e:
+                assert "loopback" in str(e), e
+    finally:
+        for srv in servers:
+            srv.shutdown()
+            srv.server_close()
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def self_test():
     """The arithmetic on fixed vectors: equal spaces pass; a small rotation, another dimension and a changed order fail."""
     texts = [[math.cos(i * 0.3), math.sin(i * 0.3), 0.1 * i, 1.0] for i in range(12)]
@@ -154,6 +233,7 @@ def self_test():
     assert top([1.0, 0.0], [[0.0, 1.0], [1.0, 0.0], [0.7, 0.7]], 2) == [1, 2]
     assert loopback("http://127.0.0.1:11434") and loopback("http://localhost:8080") and loopback("http://[::1]:1")
     assert not loopback("http://192.168.1.5:11434") and not loopback("https://example.com")
+    guard_test()
     print("self-test ok")
     return 0
 

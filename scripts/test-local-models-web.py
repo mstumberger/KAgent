@@ -41,7 +41,7 @@ PREVIEW = {
 
 
 def mig_run(state, **kw):
-    r = {"id": "ollama-20261223-090000", "state": state, "step": "files", "startedAt": "2026-12-23T08:00:00Z", "endedAt": None, "folder": "/home/me/.ollama/models", "copy": False,
+    r = {"id": "ollama-20261223-090000", "state": state, "step": "files", "startedAt": "2026-12-23T08:00:00Z", "endedAt": None, "folder": "/home/me/.ollama/models", "copy": False, "attempt": "apply",
          "progress": None, "error": None, "report": None, "backup": {"path": "/d/migrations/ollama-20261223-090000/backup", "present": True}, "newest": True}
     r.update(kw)
     return r
@@ -274,7 +274,11 @@ async def main():
             results[f"{t}: each reference with its new value or why it stays, the owner's values and the provider that stays on"] = await page.js(f"(() => {{ const c = {card}.textContent; return c.includes('local::qwen2.5-7b-instruct') && c.includes('embeddings stay on Ollama') && c.includes('not carried over') && c.includes('contextWindow') && c.includes('Ollama stays on') && c.includes('/home/me/code/kagent'); }})()")
             results[f"{t}: the copy switch says what it needs and what is free"] = await page.js(f"{card}.textContent.includes('39.1 GB needed, 117.2 GB free')")
             await page.shot(f"migrate-preview-{theme}")
+            n_before_apply = len(calls())
             await press(page, card, "Apply")
+            await page.until("!!document.querySelector('.ui-confirm')", "the apply confirmation")
+            results[f"{t}: Apply asks first and names what changes (the models, the references, what is turned off), and posts nothing yet"] = await page.js("(() => { const c = document.querySelector('.ui-confirm').textContent; return c.includes('Move these models to llama.cpp?') && c.includes('qwen2.5:7b-instruct') && c.includes('1 reference') && c.includes('Nothing is turned off') && c.includes(\"Ollama's folder is not changed\"); })()") and not any(c.startswith("POST /api/local-models/migrate {") for c in calls()[n_before_apply:])
+            await page.js("document.querySelector('.ui-confirm button.primary').click()")
             await got('POST /api/local-models/migrate {"planId": "p1", "copy": false}')
             running = mig_run("running", progress={"model": "qwen2.5:7b-instruct", "doneBytes": 1 << 30, "totalBytes": 4 << 30})
             await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': running})})")
@@ -296,6 +300,21 @@ async def main():
             await got('POST /api/local-models/migrate/ollama-20261223-090000/undo {"deleteLastCopy": false}')
             # The page reads the runs again after an action: wait for that read before the daemon's next event.
             await page.until(f"[...{card}.querySelectorAll('button')].every(b => !b.disabled)", "the undo's own read")
+            # An undo that left something: the page says what was put back and what was left, as text; Continue is not offered (it would
+            # apply the move again), Undo again is; and no Cancel while it undoes (the undo does not look at it).
+            undoing = mig_run("undoing", step="undo", attempt="undo", report=REPORT)
+            MIG["runs"] = [undoing]
+            await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': undoing})})")
+            await page.until(f"!!{card}.querySelector('[data-state=undoing]')", "the undoing run")
+            results[f"{t}: no Cancel while it undoes"] = await page.js(f"![...{card}.querySelectorAll('button')].some(b => b.textContent === 'Cancel')")
+            hostile = "<b id=evil>x</b> the file changed since"
+            left = dict(REPORT, undo=[{"kind": "ref", "what": "chatModel", "result": "undone"}, {"kind": "file", "what": "/m/from-ollama/x/x.gguf", "result": "left", "why": hostile}])
+            failed_undo = mig_run("failed", step="end", attempt="undo", error="the settings were not put back: refused", report=left)
+            MIG["runs"] = [failed_undo]
+            await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': failed_undo})})")
+            await page.until(f"!!{card}.querySelector('.lm-migrate-undo')", "the undo report")
+            results[f"{t}: the undo report lists what was put back and what was left, with the reason as text only"] = await page.js(f"(() => {{ const u = {card}.querySelector('.lm-migrate-undo'); return u.querySelector('[data-result=undone]').textContent.includes('chatModel') && u.querySelector('[data-result=left]').textContent.includes('the file changed since') && u.textContent.includes('<b id=evil>') && !u.querySelector('b'); }})()")
+            results[f"{t}: after a failed undo Continue is not offered and Undo again is"] = await page.js(f"(() => {{ const b = [...{card}.querySelectorAll('button')].map(x => x.textContent); return !b.includes('Continue') && b.includes('Undo again'); }})()")
             interrupted = mig_run("interrupted", error="the daemon stopped during the files step: Continue or Undo")
             MIG["runs"] = [interrupted]
             await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': interrupted})})")
@@ -303,9 +322,13 @@ async def main():
             await press(page, card, "Continue")
             await got("POST /api/local-models/migrate/ollama-20261223-090000/continue")
             results[f"{t}: an interrupted run says so and Continue asks for it again"] = await page.js(f"{card}.textContent.includes('the daemon stopped during the files step')")
+            n_before_delete = len(calls())
             await press(page, card, "Delete the backup")
+            await page.until("!!document.querySelector('.ui-confirm')", "the delete confirmation")
+            results[f"{t}: Delete the backup asks first and deletes nothing yet"] = await page.js("document.querySelector('.ui-confirm').textContent.includes('Delete the backup?')") and not any(c.startswith("DELETE ") for c in calls()[n_before_delete:])
+            await page.js("document.querySelector('.ui-confirm button.danger').click()")
             await got("DELETE /api/local-models/migrate/ollama-20261223-090000/backup")
-            results[f"{t}: Delete the backup asks the daemon to delete it"] = True
+            results[f"{t}: after the confirmation the daemon is asked to delete the backup"] = True
         await env.size(700, 500)
         await page.js(f"{card}.scrollIntoView()")
         await press(page, card, "Preview")

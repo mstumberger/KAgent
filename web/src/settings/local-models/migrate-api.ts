@@ -61,6 +61,8 @@ export interface MigrateRun {
   endedAt: string | null;
   folder: string;
   copy: boolean;
+  /** The kind of the last attempt: after a failed or interrupted `undo` only Undo again is offered, never Continue. */
+  attempt?: "apply" | "continue" | "undo";
   progress: { model: string; doneBytes: number; totalBytes: number } | null;
   error: string | null;
   report: RunReport | null;

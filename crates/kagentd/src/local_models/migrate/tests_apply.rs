@@ -301,12 +301,12 @@ fn only_the_owners_routes_make_the_click_that_starts_or_undoes_a_run() {
         if code.contains("OwnerClick(())") {
             makers.push(rel.clone());
         }
-        if code.contains(".migrate_apply(") || code.contains(".migrate_undo(") || code.contains(".migrate_continue(") {
+        if code.contains(".migrate_apply(") || code.contains(".migrate_undo(") || code.contains(".migrate_continue(") || code.contains(".migrate_delete_backup(") {
             callers.push(rel.clone());
         }
         // No tool, settings key, agent route or MCP route names the migration's routes or its core.
         if rel.starts_with("tools/") || rel.starts_with("agent_api/") || rel.starts_with("mcp") || rel.contains("settings") {
-            assert!(!text.contains("local-models/migrate") && !text.contains("migrate_apply") && !text.contains("migrate_undo"), "{rel} reaches the migration");
+            assert!(!text.contains("local-models/migrate") && !text.contains("migrate_apply") && !text.contains("migrate_undo") && !text.contains("migrate_delete_backup"), "{rel} reaches the migration");
         }
     }
     assert_eq!(makers, ["local_models/migrate/http.rs"]);

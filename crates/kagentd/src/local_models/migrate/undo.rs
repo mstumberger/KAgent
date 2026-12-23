@@ -79,8 +79,9 @@ impl LocalModels {
         Ok(id.to_string())
     }
 
-    /// `DELETE .../{id}/backup`: the backup folder of a run that is not active.
-    pub fn migrate_delete_backup(&self, id: &str) -> Result<(), Refusal> {
+    /// `DELETE .../{id}/backup`: the backup folder of a run that is not active. It holds copies of the owner's settings and keys, so it takes
+    /// the owner's click like apply and undo.
+    pub fn migrate_delete_backup(&self, _click: OwnerClick, id: &str) -> Result<(), Refusal> {
         if self.migrations.active.lock().unwrap().as_ref().is_some_and(|a| a.id == id) {
             return Err(Refusal::Conflict("the migration is running".into()));
         }

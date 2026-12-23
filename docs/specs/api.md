@@ -545,10 +545,10 @@ None of them is reachable from a tool: a download, a registration or a server st
 | POST `/api/local-models/migrate` | `{planId, copy, folder}` | 202 `{id}`; 409 the preview changed (another `planId`) or a migration runs; 400 no folder, nothing to move |
 | GET `/api/local-models/migrate/runs` | | `{runs: [Run]}`, newest first |
 | GET `/api/local-models/migrate/:id` | | `Run` |
-| POST `/api/local-models/migrate/:id/cancel` | | 204; 409 not running |
+| POST `/api/local-models/migrate/:id/cancel` | | 204; 409 not running, or the run is undoing (an undo is not cancelled) |
 | POST `/api/local-models/migrate/:id/continue` | | 202 `{id}`: apply again (an interrupted, cancelled, failed, `filesOnly` or `waiting` run whose last attempt was an apply or a continue); 409 a run is active, the run is undone, or its last attempt was an undo (the only way on is Undo again) |
 | POST `/api/local-models/migrate/:id/undo` | `{deleteLastCopy}` | 202 `{id}`; 409 a run is active, or a newer run is not undone ("undo the newer run first") |
-| DELETE `/api/local-models/migrate/:id/backup` | | 204: the run's `backup/` is deleted; 409 while the run is active |
+| DELETE `/api/local-models/migrate/:id/backup` | | 204: the run's `backup/` is deleted (the owner's click, like apply, continue and undo: it holds copies of the settings and keys); 409 while the run is active |
 
 `Download` is `{id, repo, file, dest, sizeBytes, sha256, doneBytes, state: queued|downloading|paused|verifying|failed, error?}`.
 `modelDownloadsChanged {downloads}` carries the whole list at every change of state and at most twice a second while one runs;

@@ -940,8 +940,8 @@ Reads only; changes nothing. For each model of the store:
   providers are migrated; another one is listed "not migrated: not on this machine".
 - `ownerValues`: the owner's values on the Ollama rows of moved models (context window, pinned roles, the tool flag). They are not carried
   over (the router row has its own values from the file); the preview lists them so the owner can set them again.
-- `ollamaRunning`: `GET /api/tags` answered (read only, 3 s). When Ollama does not run, the manifests on disk are enough and the
-  cross-check is skipped with a note. `router: {installed, providerId}`. `diskNeededMb` (the sum of `copyIfAllowed`), `freeMb`.
+- `ollamaRunning`: `GET /api/tags` answered (read only, 3 s). It is only shown (and left out of the `planId`): the manifests on disk
+  are what is read, and nothing is compared with what `/api/tags` lists. When Ollama does not run, the note says the files on disk are read. `router: {installed, providerId}`. `diskNeededMb` (the sum of `copyIfAllowed`), `freeMb`.
 - `planId`: the SHA-256 of the answer without `planId`, `ollamaRunning`, `freeMb` and `notes`.
 
 ### 13D.3 Apply (`apply.rs`; `POST /api/local-models/migrate {planId, copy, folder}`)
@@ -1030,13 +1030,19 @@ attempt (apply, continue, undo) starts with a `begin` line and ends with an `end
   `<target>.migrating` paths its journal names (and only those) are removed; a stale lock goes. Nothing continues by itself; the card
   offers Continue (after an apply) or "Undo again" (after an undo), and Undo.
 - States: `running`, `filesOnly`, `waiting`, `done`, `failed`, `cancelled`, `interrupted`, `undoing`, `undone`.
-- `DELETE .../{id}/backup` deletes the run's `backup/` folder (the owner's click on the card).
+- `DELETE .../{id}/backup` deletes the run's `backup/` folder (the owner's click on the card, after a confirmation that says the
+  by-hand restore stops working; the route takes an `OwnerClick` like apply, continue and undo).
+- **The card** (`MigrateOllama.tsx`): Apply asks first and names what changes (the models and how they get a file, the number of
+  references, project rules, what is turned off); Undo asks first; Delete the backup asks first; the run shows `report.undo` (what
+  was put back, what was left and why; store text only as text); after a failed or interrupted undo the buttons are "Undo again" and
+  Delete the backup, never Continue; Cancel is shown only while an apply runs (an undo is not cancelled: the route says 409).
 
 ### 13D.5 Nobody but the owner starts it
 1. The routes are on the owner-token router only (`server.rs` API table); `route_walk_tests.rs` lists them as owner-only; no
    `/api/agent/*` route and no MCP route reaches them.
-2. No tool and no `settings` key starts it (a registry test, as for downloads).
-3. `apply` and `undo` take an `OwnerClick` value whose constructor is private to `migrate/http.rs` (and the tests), so a future tool
+2. No tool and no `settings` key starts it (a source test that greps the daemon's files for the core functions and the route paths; it
+   is not a registry of tools).
+3. `apply`, `continue`, `undo` and the backup's deletion take an `OwnerClick` value whose constructor is private to `migrate/http.rs` (and the tests), so a future tool
    cannot call the core without the route.
 
 ### 13D.6 Memory embeddings stay on Ollama (this stage)
@@ -1061,7 +1067,12 @@ The fake store (`migrate/fake_store.rs`) is written from the facts file and mark
 trees, blobs made from `fixtures/tiny.gguf` (with `split.no`/`split.count` added for a split pair), a projector, a bert embedding, a
 `kagent/` model, a manifest list, hostile manifests. `HOME` and the data folders are temporary; the store folder is always passed in, and
 under `cfg(test)` the default lookup is an empty list, so no test can look at a real store. The router is stage A's fake
-(`fake_router.rs`, with a load that fails).
+(`fake_router.rs`, with a load that fails). The review's findings each have a test that fails on the old code: a host that refuses the
+settings write (`tests_undo.rs`), a copy whose Ollama blob is gone, a tampered journal, a stop between a step and its line for a link, a
+copy and a ref (`tests_journal.rs`), a live lock of another process, a panic in the work, Continue after an undo (`tests_lock.rs`), a vision
+route, a change made while the move runs, a model that stays on Ollama, a quote in a file name (`tests_places.rs`). The store's snapshot
+(names, sizes, inodes, mtimes, bytes) is compared after apply and after undo, for a link run and a copy run. The kill test stops the run
+after `files`, `router` and `refs` (not after every step).
 
 ### 13D.9 The embeddings measurement (`scripts/embed-compare.py`; the owner runs it)
 Whether llama-server makes the same vectors as Ollama for the same file decides the later item that moves embeddings. The script changes
@@ -1082,6 +1093,9 @@ nothing in KAgent and sends its texts only to loopback addresses (it refuses any
 
 ### 13D.10 Not verified (the owner's checklist)
 From the facts file's "What the sources do NOT say" and the plan:
+- [ ] Not tested here: a kill after each of the other steps (`backup`, `load`, `rules`, `provider`) and in the middle of a file's copy; the
+      production role checks of `settings_apply::apply` on the migration's patches (the tests' host saves without them, so a refusal is
+      only simulated); the `/proc` start time of a real daemon that was killed and restarted with the same pid.
 - [ ] The bytes of a real manifest and config blob match the facts file (`ls <folder>/manifests*/*/*/*`; one read with
       `python3 -m json.tool`). The fixtures are from documentation, not recorded.
 - [ ] The layout of `manifests-v2` and of a manifest list's children in a real store (only Go code was read).

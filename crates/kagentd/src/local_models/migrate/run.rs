@@ -159,6 +159,7 @@ impl LocalModels {
     /// `POST .../{id}/cancel`: the run stops between steps or chunks.
     pub fn migrate_cancel(&self, id: &str) -> Result<(), super::super::pull::Refusal> {
         match self.migrations.active.lock().unwrap().as_ref().filter(|a| a.id == id) {
+            Some(a) if a.run.lock().unwrap().state == State::Undoing => Err(super::super::pull::Refusal::Conflict("an undo is not cancelled: it ends in a moment".into())),
             Some(a) => {
                 a.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
                 Ok(())

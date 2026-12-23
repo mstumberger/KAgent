@@ -99,6 +99,6 @@ pub async fn undo(State(st): State<Arc<AppState>>, Path(id): Path<String>, body:
 
 /// `DELETE /api/local-models/migrate/{id}/backup`: 204.
 pub async fn delete_backup(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
-    st.local_models.migrate_delete_backup(&id).map_err(http_error)?;
+    st.local_models.migrate_delete_backup(OwnerClick(()), &id).map_err(http_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
