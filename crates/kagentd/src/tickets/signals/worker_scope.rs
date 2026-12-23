@@ -5,10 +5,10 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use chrono::{DateTime, Utc};
-use kagent_core::agent::children::ChildStatus;
+use kagent_core::agent::children::{ChildStatus, Pulse};
 use kagent_core::agent::Agent;
 use kagent_core::workflow::budget::{task_limits, Limits, Unit, Used};
-use kagent_core::workflow::{Engine, Role, RunState, TaskState};
+use kagent_core::workflow::{Engine, Role, Run, RunState, TaskState};
 
 use super::worker::{Reached, Snap};
 
@@ -32,10 +32,11 @@ fn inside(p: &str, roots: &[String]) -> Option<PathBuf> {
     Some(out)
 }
 
-/// How many of `changed` are not one of `files` or inside one of them. A task with no `files` has no allowed set: 0.
+/// How many of `changed` are not one of `files` or inside one of them. A task with no `files` has no allowed set: 0. An entry that
+/// is the root itself or leaves it (empty after cleaning) allows nothing, and when no entry is left the signal is not known: 0.
 pub fn outside(files: &[String], roots: &[String], changed: &[String]) -> usize {
-    let allowed: Vec<PathBuf> = files.iter().filter_map(|f| inside(f, roots)).collect();
-    if files.is_empty() {
+    let allowed: Vec<PathBuf> = files.iter().filter_map(|f| inside(f, roots)).filter(|a| a.components().next().is_some()).collect();
+    if allowed.is_empty() {
         return 0;
     }
     changed.iter().filter(|c| !inside(c, roots).is_some_and(|rel| allowed.iter().any(|a| rel.starts_with(a)))).count()
@@ -63,21 +64,33 @@ impl WorkerSource for OfRuns {
     /// One snapshot per running worker of a task that has a ticket of its own (`kaTicket`). The runs are copies; the pulse is one short look.
     fn snapshots(&self, now: DateTime<Utc>) -> Vec<Snap> {
         let Some(agent) = self.agent.upgrade() else { return Vec::new() };
-        let mut out = Vec::new();
-        for run in self.engine.list(None).into_iter().filter(|r| r.state == RunState::Working) {
-            for task in &run.tasks {
-                let Some(key) = task.ka_ticket.clone() else { continue };
-                let Some(w) = task.workers.iter().rev().find(|w| w.ended_at.is_none()) else { continue };
-                let Some(pulse) = agent.worker_pulse(&run.run_session, &w.session).filter(|p| p.status == ChildStatus::Running) else { continue };
-                let roots: Vec<String> = task.worktree.iter().map(|t| t.path.clone()).chain(std::iter::once(run.project.clone())).collect();
-                let outside = outside(&task.files, &roots, &pulse.changed);
-                let role = if task.state == TaskState::InReview { Role::Reviewer } else { Role::Implementer };
-                let used = Used::of(&task.usage, (now - w.started_at).num_seconds().max(0) as u64);
-                let limits = task_limits(&run, &task.id, role);
-                let reached = reached(&limits, &used);
-                out.push(Snap { key, session: w.session.clone(), pulse, outside, reached });
-            }
-        }
-        out
+        let runs = self.engine.list(None);
+        snaps_of(&runs, &|parent, id| agent.worker_pulse(parent, id), now)
     }
+}
+
+/// The snapshots of the running workers of `runs` (those `Working`): `pulse_of(run_session, worker_session)` is the daemon's record of
+/// a running child of that parent, none for any other parent or a child that ended.
+pub fn snaps_of(runs: &[Run], pulse_of: &dyn Fn(&str, &str) -> Option<Pulse>, now: DateTime<Utc>) -> Vec<Snap> {
+    let mut out = Vec::new();
+    for run in runs.iter().filter(|r| r.state == RunState::Working) {
+        for task in &run.tasks {
+            let Some(key) = task.ka_ticket.clone() else { continue };
+            let Some(w) = task.workers.iter().rev().find(|w| w.ended_at.is_none()) else { continue };
+            let Some(pulse) = pulse_of(&run.run_session, &w.session).filter(|p| p.status == ChildStatus::Running) else { continue };
+            // The task's worktree is the only root when it has one (the owner's main checkout is outside it); else the project.
+            let roots: Vec<String> = match &task.worktree {
+                Some(t) => vec![t.path.clone()],
+                None => vec![run.project.clone()],
+            };
+            // A coder's paths are its own report: off scope is not known for it (its pulse holds none and nothing is computed).
+            let outside = if pulse.external { 0 } else { outside(&task.files, &roots, &pulse.changed) };
+            let role = if task.state == TaskState::InReview { Role::Reviewer } else { Role::Implementer };
+            let used = Used::of(&task.usage, (now - w.started_at).num_seconds().max(0) as u64);
+            let limits = task_limits(run, &task.id, role);
+            let reached = reached(&limits, &used);
+            out.push(Snap { key, session: w.session.clone(), pulse, outside, reached });
+        }
+    }
+    out
 }

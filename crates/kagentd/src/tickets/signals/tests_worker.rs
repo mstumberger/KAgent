@@ -15,6 +15,7 @@ fn t0() -> DateTime<Utc> {
 fn pulse() -> Pulse {
     Pulse {
         status: ChildStatus::Running,
+        external: false,
         started_at: Some(t0()),
         active_at: Some(t0()),
         last_action: Some(LastAction { tool: "edit_file".into(), summary: "edit a file".into(), status: ActionStatus::Done, at: t0() }),
@@ -104,6 +105,13 @@ fn the_files_outside_a_tasks_files_are_found_lexically() {
     assert_eq!(outside(&files, &roots, &changed(&["/etc/passwd"])), 1, "outside every root");
     assert_eq!(outside(&files, &roots, &changed(&["/w/tree/docs/../src/b.rs", "docs/../../x"])), 2, "`..` is cleaned and cannot leave");
     assert_eq!(outside(&[], &roots, &changed(&["/w/tree/anything"])), 0, "no files: no allowed set, no signal");
+    // The task's files that are the root itself (or "."), or that are all outside the roots, allow nothing and do not switch the signal on.
+    let tree = vec!["/w/tree".to_string()];
+    assert_eq!(outside(&[".".to_string()], &tree, &changed(&["/w/tree/src/x.rs"])), 0, "`.` allows nothing: the signal is not known, not off for every write");
+    assert_eq!(outside(&["/w/tree".to_string()], &tree, &changed(&["/w/tree/src/x.rs"])), 0, "the worktree itself allows nothing");
+    assert_eq!(outside(&["/elsewhere/a.rs".to_string()], &tree, &changed(&["/w/tree/src/x.rs"])), 0, "no entry inside the roots: not known, not everything outside");
+    // With a worktree the only root is the worktree: the owner's main checkout is outside.
+    assert_eq!(outside(&files, &tree, &changed(&["/p/src/a.rs"])), 1, "a write in the main checkout is outside the worktree");
 }
 
 #[test]
@@ -259,4 +267,31 @@ fn a_limit_is_reached_at_the_gates_own_rule_and_no_limit_reaches_nothing() {
     assert_eq!((r.unit, r.used, r.limit), ("tokens", 10_000, 10_000));
     let r = reached(&Limits { minutes: Some(29), ..Default::default() }, &used).unwrap();
     assert_eq!((r.unit, r.used, r.limit), ("minutes", 29, 29));
+}
+
+#[test]
+fn a_coder_has_only_silent_and_over_budget_and_never_from_its_own_words() {
+    let mut p = pulse();
+    p.external = true;
+    // Even if a pulse carried the coder's own claims, none of them can raise or clear a signal for a coder.
+    p.same_call = 9;
+    p.same_error = 9;
+    p.steering = vec![note(t0())];
+    p.last_action = Some(LastAction { tool: "edit_file".into(), summary: "done, all finished".into(), status: ActionStatus::Done, at: t0() + Duration::minutes(1) });
+    let mut s = snap(p);
+    s.outside = 3;
+    let now = t0() + Duration::minutes(20);
+    assert_eq!(kinds(&s, now), Vec::<WorkerKind>::new(), "20 minutes: the coder's limit is the long one, and looping, off scope and ignored are not known");
+    s.reached = Some(Reached { unit: "tokens", used: 5, limit: 5 });
+    let got = of_worker(&s, t0() + Duration::minutes(30));
+    assert_eq!(got.iter().map(|x| x.kind).collect::<Vec<_>>(), vec![WorkerKind::Silent, WorkerKind::OverBudget]);
+    assert!(got.iter().all(|x| x.external), "the page is told it is a coder");
+}
+
+#[test]
+fn a_coder_that_keeps_producing_events_is_not_silent() {
+    let mut p = pulse();
+    p.external = true;
+    p.active_at = Some(t0() + Duration::minutes(35));
+    assert!(of_worker(&snap(p), t0() + Duration::minutes(40)).is_empty());
 }

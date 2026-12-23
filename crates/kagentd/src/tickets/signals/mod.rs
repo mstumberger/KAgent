@@ -17,6 +17,8 @@ mod tests;
 #[cfg(test)]
 mod tests_change;
 #[cfg(test)]
+mod tests_source;
+#[cfg(test)]
 mod tests_worker;
 
 use chrono::{DateTime, Utc};
