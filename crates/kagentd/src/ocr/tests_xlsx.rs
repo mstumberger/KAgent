@@ -81,9 +81,9 @@ fn cells_by_type_shared_inline_str_bool_error_date_text() {
 
 #[test]
 fn a_formula_is_never_read_only_its_cached_value() {
-    let doc = read(&one("<row r=\"1\"><c r=\"A1\"><f>cmd|' /C calc'!A0</f><v>1</v></c><c r=\"B1\" t=\"str\"><f t=\"shared\" si=\"0\"/><v>follower</v></c></row>"));
-    assert_eq!(doc.text, "## Sheet 1 of 1: \"S\"\n1: 1 | follower");
-    assert!(!doc.text.contains("cmd") && !doc.text.contains("calc"));
+    let doc = read(&one("<row r=\"1\"><c r=\"A1\"><f>cmd|' /C calc'!A0</f><v>1</v></c><c r=\"B1\" t=\"str\"><f t=\"shared\" si=\"0\"/><v>follower</v></c><c r=\"C1\" t=\"inlineStr\"><f><t>hidden in a formula</t></f><is><t>shown</t></is></c></row>"));
+    assert_eq!(doc.text, "## Sheet 1 of 1: \"S\"\n1: 1 | follower | shown");
+    assert!(!doc.text.contains("cmd") && !doc.text.contains("calc") && !doc.text.contains("hidden in a formula"));
 }
 
 #[test]

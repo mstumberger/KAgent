@@ -10,6 +10,8 @@ pub mod lit;
 pub mod office;
 pub mod office_xml;
 pub mod office_grid;
+pub mod office_ods;
+pub mod office_ods_cell;
 pub mod office_pkg;
 pub mod office_xlsx;
 pub mod office_xlsx_fmt;
@@ -41,6 +43,10 @@ mod tests_office;
 mod tests_second_read;
 #[cfg(test)]
 mod tests_office_limits;
+#[cfg(test)]
+mod tests_office_fuzz;
+#[cfg(test)]
+mod tests_ods;
 #[cfg(test)]
 mod tests_xlsx;
 #[cfg(test)]

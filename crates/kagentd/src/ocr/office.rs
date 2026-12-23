@@ -3,6 +3,7 @@
 //! The kind is told by the content, never by the name. `read_text` takes the kinds `Kind::offered` names; any other goes on as before.
 
 use super::office_pkg::{odf_encrypted, package_notes, Limits, ODF_PASSWORD};
+use super::office_ods;
 use super::office_xlsx;
 use super::office_xml::{self, Format};
 use super::office_zip::{is_zip, Budget, Zip, MAX_PART_BYTES};
@@ -11,6 +12,8 @@ use super::office_zip::{is_zip, Budget, Zip, MAX_PART_BYTES};
 pub const MAX_CHARS: usize = 100_000;
 /// The mimetype an odt text document starts with.
 const ODT_MIME: &str = "application/vnd.oasis.opendocument.text";
+/// The mimetype an ods spreadsheet starts with (not confirmed in documentation; by analogy with odt's).
+const ODS_MIME: &str = "application/vnd.oasis.opendocument.spreadsheet";
 
 /// The kinds of office document the reader knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +21,7 @@ pub enum Kind {
     Docx,
     Odt,
     Xlsx,
+    Ods,
 }
 
 impl Kind {
@@ -26,6 +30,7 @@ impl Kind {
             Kind::Docx => "docx",
             Kind::Odt => "odt",
             Kind::Xlsx => "xlsx",
+            Kind::Ods => "ods",
         }
     }
 
@@ -35,7 +40,7 @@ impl Kind {
     }
 
     fn odf(self) -> bool {
-        matches!(self, Kind::Odt)
+        matches!(self, Kind::Odt | Kind::Ods)
     }
 }
 
@@ -64,7 +69,13 @@ fn detect(zip: &Zip) -> Option<Kind> {
         return None;
     }
     let mime = zip.read("mimetype", 256).ok()?;
-    mime.starts_with(ODT_MIME.as_bytes()).then_some(Kind::Odt)
+    if mime.starts_with(ODT_MIME.as_bytes()) {
+        Some(Kind::Odt)
+    } else if mime.starts_with(ODS_MIME.as_bytes()) {
+        Some(Kind::Ods)
+    } else {
+        None
+    }
 }
 
 /// What `read_text` reads: the kinds it offers, under the default limits.
@@ -97,6 +108,10 @@ pub fn read_package(bytes: &[u8], limits: &Limits, pages: Option<&[u32]>, accept
         Kind::Odt => text_document(&zip, "content.xml", Format::Odt, &mut budget)?,
         Kind::Xlsx => {
             let (what, text) = office_xlsx::read(&zip, limits, pages, &mut budget, &mut notes)?;
+            (what, text, false)
+        }
+        Kind::Ods => {
+            let (what, text) = office_ods::read(&zip, limits, pages, &mut budget, &mut notes)?;
             (what, text, false)
         }
     };

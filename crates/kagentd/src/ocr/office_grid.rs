@@ -174,6 +174,26 @@ impl<'l> Grid<'l> {
         self.kept.push((col, clean.replace('|', "\\|")));
     }
 
+    /// The same non-empty cell `n` times from column `col`: printed at most as many times as there are columns left and the caps allow, the
+    /// rest counted by arithmetic, never by a loop over `n`.
+    pub fn repeated(&mut self, col: u64, n: u64, text: &str) {
+        let room = self.limits.max_cols.saturating_add(1).saturating_sub(col);
+        let print = n.min(room).min(self.limits.row_cells as u64);
+        self.past_edge = self.past_edge.saturating_add(n - n.min(room));
+        self.row_full = self.row_full.saturating_add(n.min(room) - print);
+        for i in 0..print {
+            if self.stop.is_some() {
+                return;
+            }
+            self.cell(col.saturating_add(i), text, false);
+        }
+    }
+
+    /// Cells counted as past the sheet's edge without being looked at (an ods row repeated past the last row).
+    pub fn count_past_edge(&mut self, n: u64) {
+        self.past_edge = self.past_edge.saturating_add(n);
+    }
+
     /// Prints the current row, if it kept a cell.
     pub fn end_row(&mut self) {
         let Some((number, hidden)) = self.row.take() else { return };

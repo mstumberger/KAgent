@@ -90,10 +90,17 @@ fn push(strings: &mut Vec<String>, dropped: &mut u64, bytes: &mut usize, text: S
     strings.push(text);
 }
 
+struct Pending {
+    cell: String,
+    by: Option<usize>,
+    text: RichText,
+}
+
 /// The comments of one sheet as lines `- B2 (Ana): text`, at most `comments`; authors at most `authors`.
 pub fn comments(xml: &str, part: &str, limits: &Limits, notes: &mut Notes) -> Result<Vec<String>, String> {
     let (mut authors, mut lines): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
-    let (mut author, mut comment): (Option<RichText>, Option<(String, Option<usize>, RichText)>) = (None, None);
+    // The comment being read: its cell, its author's index and its text.
+    let (mut author, mut comment): (Option<RichText>, Option<Pending>) = (None, None);
     let mut over = 0u64;
     let cap = cell_cap(limits);
     for event in Scanner::new(xml, MAX_DEPTH) {
@@ -101,7 +108,7 @@ pub fn comments(xml: &str, part: &str, limits: &Limits, notes: &mut Notes) -> Re
         match &event {
             Event::Start { name, attrs, empty: false } if comment.is_none() && author.is_none() => match local_name(name) {
                 "author" => author = Some(RichText { in_t: 1, ..RichText::default() }),
-                "comment" => comment = Some((attrs.get("ref").unwrap_or_default(), attrs.get("authorId").and_then(|a| a.parse().ok()), RichText::default())),
+                "comment" => comment = Some(Pending { cell: attrs.get("ref").unwrap_or_default(), by: attrs.get("authorId").and_then(|a| a.parse().ok()), text: RichText::default() }),
                 _ => {}
             },
             Event::End { name } if local_name(name) == "author" && author.is_some() => {
@@ -111,7 +118,7 @@ pub fn comments(xml: &str, part: &str, limits: &Limits, notes: &mut Notes) -> Re
                 }
             }
             Event::End { name } if local_name(name) == "comment" && comment.is_some() => {
-                let Some((cell, by, text)) = comment.take() else { continue };
+                let Some(Pending { cell, by, text }) = comment.take() else { continue };
                 if lines.len() >= limits.comments {
                     over += 1;
                     continue;
@@ -123,8 +130,8 @@ pub fn comments(xml: &str, part: &str, limits: &Limits, notes: &mut Notes) -> Re
             _ => {
                 if let Some(a) = author.as_mut() {
                     a.feed(&event, 400);
-                } else if let Some((_, _, r)) = comment.as_mut() {
-                    r.feed(&event, cap);
+                } else if let Some(c) = comment.as_mut() {
+                    c.text.feed(&event, cap);
                 }
             }
         }
