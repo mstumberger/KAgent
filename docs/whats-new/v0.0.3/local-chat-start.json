@@ -1,7 +1,7 @@
 {
  "area": "Models and providers",
- "title": "The first answer after a start knows the server window",
- "text": "KAgent reads the window of a llama.cpp server on this machine when it starts, so the first turn is sized by it and no longer by a default. The time of day is told to a local model once per turn, so the server keeps its prompt cache.",
+ "title": "The first answer after a start knows the server's window",
+ "text": "When KAgent starts, it reads the window of a llama.cpp server on this machine, so the first turn is sized by it. A local model is told the time once per turn, so the server keeps its prompt cache.",
  "steps": [
   "Start your llama.cpp server, then start KAgent.",
   "Choose a model of that server as the chat model and send a message.",
