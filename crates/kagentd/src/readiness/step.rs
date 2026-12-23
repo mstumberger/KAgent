@@ -239,7 +239,8 @@ impl Readiness {
                 }
             };
             g.pace.auth_needed |= cause != code::RATE_LIMITED;
-            self.pause_all(&mut g, cause, until, &f.detail, &mut out);
+            let detail = if cause == code::NOT_LOGGED_IN && self.d.runner.config_dir_refused() { notice::CONFIG_DIR_TEXT.to_string() } else { f.detail.clone() };
+            self.pause_all(&mut g, cause, until, &detail, &mut out);
         } else if let Some(w) = g.file.watches.iter_mut().find(|w| w.id == id && w.state.active()) {
             w.last_error = f.detail.clone();
             w.errors = w.errors.saturating_add(1);
@@ -265,7 +266,7 @@ impl Readiness {
             w.last_error = detail.to_string();
         }
         if g.file.pause_notified.as_deref() != Some(cause) {
-            if let Some(ev) = notice::pause_notice(cause) {
+            if let Some(ev) = notice::pause_notice(cause, self.d.runner.config_dir_refused()) {
                 out.events.push(ev);
                 g.file.pause_notified = Some(cause.to_string());
             }

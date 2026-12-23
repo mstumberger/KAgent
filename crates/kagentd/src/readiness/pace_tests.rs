@@ -111,6 +111,21 @@ async fn not_logged_in_pauses_and_auth_status_is_tried_again_after_30_min() {
 }
 
 #[tokio::test]
+async fn a_config_dir_that_is_not_passed_is_named_instead_of_not_logged_in() {
+    let mut h = H::with_env(vec![("GH_CONFIG_DIR".into(), "relative/gh".into())]);
+    h.all_ok();
+    h.put("authstatus", "", "", 1);
+    h.watch("t1");
+    h.r.tick().await;
+    assert_eq!(paused(&h, "t1").as_deref(), Some(code::NOT_LOGGED_IN));
+    let n = h.notices();
+    assert!(n.len() == 1 && n[0].contains("GH_CONFIG_DIR") && !n[0].contains("relative/gh"), "the reason, never the value: {n:?}");
+    assert!(!n[0].contains("not logged in"), "{n:?}");
+    let e = h.watch_state("t1").last_error;
+    assert!(e.contains("GH_CONFIG_DIR") && !e.contains("relative/gh"), "the page's line too: {e}");
+}
+
+#[tokio::test]
 async fn gh_missing_pauses_with_the_reason() {
     let mut h = H::with_source(Arc::new(|| Binary::Missing));
     h.watch("t1");

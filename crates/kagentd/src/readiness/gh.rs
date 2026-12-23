@@ -30,6 +30,9 @@ pub const DETAIL_MAX: usize = 300;
 
 /// The variables taken from the daemon's environment when set; everything else is dropped.
 pub const PASSED_ENV: [&str; 4] = ["HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
+/// Where the owner's `gh` keeps its login when the owner moved it: passed only when it is an absolute path without control characters
+/// (`config_dir_ok`). It cannot move the host: every argv names github.com.
+pub const CONFIG_DIR: &str = "GH_CONFIG_DIR";
 /// The variables the child always gets.
 pub const FIXED_ENV: [(&str, &str); 7] = [
     ("PATH", "/usr/local/bin:/usr/bin:/bin"),
@@ -64,8 +67,8 @@ impl GhCall {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         match self {
             GhCall::AuthStatus => s(&["auth", "status", "--hostname", HOST]),
-            GhCall::View(r, n) => s(&["pr", "view", &n.to_string(), "-R", &r.shown(), "--json", VIEW_FIELDS]),
-            GhCall::Checks(r, n) => s(&["pr", "checks", &n.to_string(), "-R", &r.shown(), "--required", "--json", CHECK_FIELDS]),
+            GhCall::View(r, n) => s(&["pr", "view", &n.to_string(), "-R", &r.qualified(), "--json", VIEW_FIELDS]),
+            GhCall::Checks(r, n) => s(&["pr", "checks", &n.to_string(), "-R", &r.qualified(), "--required", "--json", CHECK_FIELDS]),
             GhCall::Threads(r, n) => threads_argv(THREADS_QUERY, r, *n),
         }
     }
@@ -74,7 +77,7 @@ impl GhCall {
 fn threads_argv(query: &str, r: &Repo, n: PrNumber) -> Vec<String> {
     let q = format!("query={query}");
     let (o, m, k) = (format!("owner={}", r.owner()), format!("name={}", r.name()), format!("number={n}"));
-    ["api", "graphql", "-f", &q, "-f", &o, "-f", &m, "-F", &k].iter().map(|x| x.to_string()).collect()
+    ["api", "--hostname", HOST, "graphql", "-f", &q, "-f", &o, "-f", &m, "-F", &k].iter().map(|x| x.to_string()).collect()
 }
 
 /// A read query: starts with `query(`, holds neither `mutation` nor `subscription` in any case, balanced braces, and exactly the
@@ -94,14 +97,16 @@ pub fn sha256_hex(text: &str) -> String {
 }
 
 /// Which of the four shapes `argv` is, checked again before every spawn: a future edit that builds argv another way is refused here.
+/// Every shape names github.com itself (`-R github.com/<owner>/<name>`, `--hostname github.com`): a host-less one, which `gh` would send
+/// to its configured default host, is refused.
 fn shape(argv: &[String]) -> Option<Kind> {
     let a: Vec<&str> = argv.iter().map(String::as_str).collect();
-    let repo_num = |n: &str, r: &str| PrNumber::parse(n).is_ok() && Repo::parse(r).is_ok_and(|x| x.shown() == r);
+    let repo_num = |n: &str, r: &str| PrNumber::parse(n).is_ok() && Repo::parse(r.strip_prefix(HOST).and_then(|x| x.strip_prefix('/')).unwrap_or("")).is_ok_and(|x| x.qualified() == r);
     match a.as_slice() {
         ["auth", "status", "--hostname", h] if *h == HOST => Some(Kind::Auth),
         ["pr", "view", n, "-R", r, "--json", f] if *f == VIEW_FIELDS && repo_num(n, r) => Some(Kind::View),
         ["pr", "checks", n, "-R", r, "--required", "--json", f] if *f == CHECK_FIELDS && repo_num(n, r) => Some(Kind::Checks),
-        ["api", "graphql", "-f", q, "-f", o, "-f", m, "-F", k] => {
+        ["api", "--hostname", h, "graphql", "-f", q, "-f", o, "-f", m, "-F", k] if *h == HOST => {
             let (q, o, m, k) = (q.strip_prefix("query=")?, o.strip_prefix("owner=")?, m.strip_prefix("name=")?, k.strip_prefix("number=")?);
             let ok = is_read_query(q) && PrNumber::parse(k).is_ok() && Repo::parse(&format!("{o}/{m}")).is_ok();
             ok.then_some(Kind::Threads)
@@ -110,9 +115,24 @@ fn shape(argv: &[String]) -> Option<Kind> {
     }
 }
 
-/// The child's environment: only `PASSED_ENV` from `base`, then `FIXED_ENV`.
+fn last<'a>(base: &'a [(OsString, OsString)], key: &str) -> Option<&'a OsString> {
+    base.iter().rev().find(|(n, _)| n == key).map(|(_, v)| v)
+}
+
+/// `GH_CONFIG_DIR` is used only as an absolute path in UTF-8 without control characters.
+pub fn config_dir_ok(v: &OsString) -> bool {
+    v.to_str().is_some_and(|s| s.starts_with('/') && !s.chars().any(char::is_control))
+}
+
+/// The daemon's environment sets `GH_CONFIG_DIR` to something the guard does not pass (so `gh` looks for its login elsewhere).
+pub fn config_dir_refused(base: &[(OsString, OsString)]) -> bool {
+    last(base, CONFIG_DIR).is_some_and(|v| !config_dir_ok(v))
+}
+
+/// The child's environment: only `PASSED_ENV` from `base`, `GH_CONFIG_DIR` when it passes `config_dir_ok`, then `FIXED_ENV`.
 pub fn child_env(base: &[(OsString, OsString)]) -> Vec<(OsString, OsString)> {
-    let mut out: Vec<(OsString, OsString)> = PASSED_ENV.iter().filter_map(|k| base.iter().rev().find(|(n, _)| n == k).map(|(n, v)| (n.clone(), v.clone()))).collect();
+    let mut out: Vec<(OsString, OsString)> = PASSED_ENV.iter().filter_map(|k| last(base, k).map(|v| (OsString::from(k), v.clone()))).collect();
+    out.extend(last(base, CONFIG_DIR).filter(|v| config_dir_ok(v)).map(|v| (OsString::from(CONFIG_DIR), v.clone())));
     out.extend(FIXED_ENV.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))));
     out
 }
@@ -184,6 +204,11 @@ impl Runner {
     pub fn with_timeout(mut self, timeout: Duration) -> Runner {
         self.timeout = timeout;
         self
+    }
+
+    /// The daemon's `GH_CONFIG_DIR` is set but not passed (pr-readiness.md section 5.3): a failed login then names that reason.
+    pub fn config_dir_refused(&self) -> bool {
+        config_dir_refused(&self.base_env)
     }
 
     /// Where `gh` is now (a file check, no spawn): for the page's "found at".

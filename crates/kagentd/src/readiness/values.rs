@@ -61,6 +61,11 @@ impl Repo {
     pub fn shown(&self) -> String {
         format!("{}/{}", self.owner, self.name)
     }
+
+    /// `github.com/owner/name`: the `[HOST/]OWNER/REPO` form of `-R`, so `gh` never picks the host from its own config.
+    pub fn qualified(&self) -> String {
+        format!("{}/{}", super::gh::HOST, self.shown())
+    }
 }
 
 impl TryFrom<String> for Repo {

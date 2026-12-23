@@ -28,8 +28,11 @@ Standing rules, never broken by any setting:
   the branch KAgent itself pushed (section 4). A number seen in GitHub's text is never used to start one.
 - **The token must never be printed.** `gh auth token` and `gh auth status --show-token` print it; `GH_DEBUG=api` logs HTTP traffic and
   the page does not say whether the Authorization header is redacted (UNVERIFIED). None of these can be built (section 5).
-- **An environment variable would switch accounts.** `GH_TOKEN` and `GITHUB_TOKEN` "override stored credentials"; `GH_HOST`, `GH_REPO`
-  and `GH_CONFIG_DIR` change where `gh` goes and which login it uses. The child's environment is cleared (section 5.3).
+- **An environment variable would switch accounts or hosts.** `GH_TOKEN` and `GITHUB_TOKEN` "override stored credentials"; `GH_HOST` and
+  `GH_REPO` change where `gh` goes. The child's environment is cleared (section 5.3). `GH_CONFIG_DIR` only says where the owner's own login
+  lives; it is passed when it is a plain absolute path (section 5.3).
+- **gh's own default host.** Without `--hostname`, `gh api` uses the host its config names as the default, not github.com (api.go, read
+  2026-12-23). So every argv names github.com itself (section 5.2): no config, variable or login change can send a call elsewhere.
 - **A planted `gh`.** A `gh` that another user or a shared group can write is refused (the trust rule of `local-models.md` section 13.1).
 - **Writing commands.** The guard is an allow-list of four exact argv shapes. There is no function that takes free arguments.
 
@@ -93,9 +96,15 @@ or `Refused` pauses with `ghMissing` and the reason. Never through a shell.
 | Call | argv after the program |
 |---|---|
 | AuthStatus | `auth status --hostname github.com` |
-| View | `pr view <n> -R <owner>/<name> --json number,state,isDraft,isCrossRepository,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest` |
-| Checks | `pr checks <n> -R <owner>/<name> --required --json name,state,bucket,workflow` |
-| Threads | `api graphql -f query=<the query> -f owner=<owner> -f name=<name> -F number=<n>` |
+| View | `pr view <n> -R github.com/<owner>/<name> --json number,state,isDraft,isCrossRepository,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest` |
+| Checks | `pr checks <n> -R github.com/<owner>/<name> --required --json name,state,bucket,workflow` |
+| Threads | `api --hostname github.com graphql -f query=<the query> -f owner=<owner> -f name=<name> -F number=<n>` |
+
+- The host is in every argv: `-R` takes `[HOST/]OWNER/REPO` ("Select another repository using the [HOST/]OWNER/REPO format", the manual
+  of `gh pr view` and `gh pr checks`), and `gh api --hostname` is "The GitHub hostname for the request". The run-time check accepts only
+  these shapes: the host-less ones of the first version (`-R <owner>/<name>`, `api graphql` without `--hostname`), another host, a host
+  in another case and `--hostname` in another place are refused before a process starts. `auth status --hostname github.com` already
+  named it.
 
 The query, verbatim (a constant, its SHA-256 pinned by a test):
 
@@ -121,10 +130,16 @@ query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$n
 ### 5.3 Environment
 
 `env_clear()`, then only these from the daemon's environment when set: `HOME`, `XDG_CONFIG_HOME` (where `gh` keeps its login when
-`GH_CONFIG_DIR` is not set), `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` (the keyring, if `gh` keeps the token there: UNVERIFIED).
+`GH_CONFIG_DIR` is not set), `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` (the keyring, if `gh` keeps the token there: UNVERIFIED), and
+`GH_CONFIG_DIR` ("the directory where gh will store configuration files") when it is an absolute path in UTF-8 without control
+characters. It is passed because it is the owner's own pointer to their own login, a path and not a secret, and it decides no more than
+`HOME` and `XDG_CONFIG_HOME` already do; dropping it would make `gh` look for a login where there is none. It cannot change the host
+(section 5.2). A `GH_CONFIG_DIR` that fails the check is dropped, and a failed login then pauses with a text that names it (never its
+value): "gh found no login, and GH_CONFIG_DIR in KAgent's environment is not passed to gh because it is not an absolute path without
+control characters".
 Fixed values: `PATH=/usr/local/bin:/usr/bin:/bin`, `LC_ALL=C`, `GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`, `NO_COLOR=1`,
 `GH_TELEMETRY=false`, `DO_NOT_TRACK=1`. So `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GH_HOST`,
-`GH_REPO`, `GH_CONFIG_DIR`, `GH_DEBUG`, `DEBUG`, `GH_PAGER`, `PAGER`, `EDITOR`, `GH_EDITOR`, the proxy variables and everything else are
+`GH_REPO`, `GH_DEBUG`, `DEBUG`, `GH_PAGER`, `PAGER`, `EDITOR`, `GH_EDITOR`, the proxy variables and everything else are
 gone. The runner takes the base environment as a parameter, so a test passes a hostile one.
 
 ### 5.4 Limits and errors
@@ -216,7 +231,9 @@ would spend the owner's GitHub budget on a stranger's prompt; the stored status 
 The fake `gh` is written with `kagent_core::testkit::write_program`; it records each argv (one argument per line, then `--`), its
 environment, its working folder and its stdin into its own folder and prints the answer its folder's `scene` file names (never from an
 environment variable: the runner clears it).
-- The guard: every call has exactly its documented shape; hostile owners, names and numbers are refused and every accepted argv element
+- The guard: every call has exactly its documented shape and names github.com; the host-less shapes of the first version and any
+  other host are refused before a spawn; `GH_HOST`, `GH_REPO` and the token variables, set one at a time, never reach the fake;
+  `GH_CONFIG_DIR` reaches it only as a plain absolute path; hostile owners, names and numbers are refused and every accepted argv element
   is a constant or a validated value; no argv holds a word of the never-built list; the query is a read and pinned, and any other text is
   refused at run time before a spawn; the environment is cleared but the login folders; cwd is the empty folder and stdin is empty; a slow
   `gh` is killed and a long answer refused; exit codes and stderr are classified; stderr is redacted (a planted token never appears),
@@ -239,6 +256,9 @@ environment variable: the runner clears it).
 5. `-f` raw and `-F` typed fields as described.
 6. That no alias or extension of the owner's shadows `pr`, `api` or `auth`.
 7. A fine-grained token: whether checks are readable at all.
+8. That the owner's `gh` takes `-R github.com/<owner>/<name>` on `pr view` and `pr checks`, and `--hostname github.com` before the
+   endpoint `graphql` (the manual documents both flags; the order of a flag before the endpoint was not run).
+9. That a login kept in a moved `GH_CONFIG_DIR` is found by the child with that variable passed.
 
 ## 12. Not built
 

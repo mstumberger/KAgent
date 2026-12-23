@@ -13,8 +13,8 @@ use super::settings::PrReadiness;
 use super::{Deps, NewWatch, Readiness};
 
 /// The fake's tail: the answer of a call is the files `out.<kind>`, `err.<kind>` and `code.<kind>` of its folder, the kind being the
-/// first two words (`authstatus`, `prview`, `prchecks`, `apigraphql`).
-const TAIL: &str = r#"k="$1$2"; [ -f "$d/out.$k" ] && cat "$d/out.$k"; [ -f "$d/err.$k" ] && cat "$d/err.$k" >&2; exit $(cat "$d/code.$k" 2>/dev/null || echo 0)"#;
+/// first two words, or for `api --hostname github.com graphql` its first and fourth (`authstatus`, `prview`, `prchecks`, `apigraphql`).
+const TAIL: &str = r#"k="$1$2"; [ "$1" = api ] && k="$1$4"; [ -f "$d/out.$k" ] && cat "$d/out.$k"; [ -f "$d/err.$k" ] && cat "$d/err.$k" >&2; exit $(cat "$d/code.$k" 2>/dev/null || echo 0)"#;
 
 pub const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 pub const BRANCH: &str = "kagent/run_x/t1";
@@ -38,16 +38,23 @@ impl H {
     pub fn new() -> H {
         let gh = FakeGh::new(TAIL);
         let src = gh.source();
-        H::over(gh, src)
+        H::over(gh, src, Vec::new())
     }
 
     pub fn with_source(src: ProgramSource) -> H {
-        H::over(FakeGh::new(TAIL), src)
+        H::over(FakeGh::new(TAIL), src, Vec::new())
     }
 
-    fn over(gh: FakeGh, src: ProgramSource) -> H {
+    /// The daemon's environment as `env` (the guard filters it).
+    pub fn with_env(env: Vec<(std::ffi::OsString, std::ffi::OsString)>) -> H {
+        let gh = FakeGh::new(TAIL);
+        let src = gh.source();
+        H::over(gh, src, env)
+    }
+
+    fn over(gh: FakeGh, src: ProgramSource, env: Vec<(std::ffi::OsString, std::ffi::OsString)>) -> H {
         let (tx, rx) = broadcast::channel(256);
-        let runner = Arc::new(Runner::new(src, gh.path().join("cwd-folder"), Vec::new(), None).unwrap());
+        let runner = Arc::new(Runner::new(src, gh.path().join("cwd-folder"), env, None).unwrap());
         let dir = tempfile::Builder::new().prefix("kp-pr-").tempdir().unwrap();
         let clock = Arc::new(Mutex::new(start_time()));
         let set = Arc::new(Mutex::new(PrReadiness { enabled: true, max_days: 7 }));
@@ -114,9 +121,9 @@ impl H {
         self.set.lock().unwrap().enabled = on;
     }
 
-    /// The first two words of each call so far: `pr view`, `pr checks`, `api graphql`, `auth status`.
+    /// The kind of each call so far: `pr view`, `pr checks`, `api graphql` (its 1st and 4th word, after `--hostname github.com`), `auth status`.
     pub fn kinds(&self) -> Vec<String> {
-        self.gh.calls().iter().map(|c| format!("{} {}", c[0], c[1])).collect()
+        self.gh.calls().iter().map(|c| if c[0] == "api" { format!("{} {}", c[0], c[3]) } else { format!("{} {}", c[0], c[1]) }).collect()
     }
 
     pub fn count(&self, kind: &str) -> usize {

@@ -28,14 +28,53 @@ fn every_call_has_exactly_its_documented_shape() {
     assert_eq!(GhCall::AuthStatus.argv(), v(&["auth", "status", "--hostname", "github.com"]));
     assert_eq!(
         GhCall::View(repo(), n()).argv(),
-        v(&["pr", "view", "12", "-R", "owner-1/my.repo_x", "--json", "number,state,isDraft,isCrossRepository,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest"])
+        v(&["pr", "view", "12", "-R", "github.com/owner-1/my.repo_x", "--json", "number,state,isDraft,isCrossRepository,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest"])
     );
-    assert_eq!(GhCall::Checks(repo(), n()).argv(), v(&["pr", "checks", "12", "-R", "owner-1/my.repo_x", "--required", "--json", "name,state,bucket,workflow"]));
+    assert_eq!(GhCall::Checks(repo(), n()).argv(), v(&["pr", "checks", "12", "-R", "github.com/owner-1/my.repo_x", "--required", "--json", "name,state,bucket,workflow"]));
     let q = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved isOutdated}}}} rateLimit{remaining resetAt cost}}";
-    assert_eq!(GhCall::Threads(repo(), n()).argv(), v(&["api", "graphql", "-f", &format!("query={q}"), "-f", "owner=owner-1", "-f", "name=my.repo_x", "-F", "number=12"]));
+    assert_eq!(GhCall::Threads(repo(), n()).argv(), v(&["api", "--hostname", "github.com", "graphql", "-f", &format!("query={q}"), "-f", "owner=owner-1", "-f", "name=my.repo_x", "-F", "number=12"]));
     for c in all_calls() {
         assert!(shape(&c.argv()).is_some(), "the table's own argv passes the run-time check: {c:?}");
     }
+}
+
+#[tokio::test]
+async fn a_shape_without_the_host_or_with_another_is_refused() {
+    let fake = FakeGh::new("");
+    let runner = fake.runner();
+    let q = format!("query={THREADS_QUERY}");
+    let gq = |host: Option<&str>| {
+        let mut a = v(&["api"]);
+        if let Some(h) = host {
+            a.extend(v(&["--hostname", h]));
+        }
+        a.extend(v(&["graphql", "-f", &q, "-f", "owner=owner-1", "-f", "name=my.repo_x", "-F", "number=12"]));
+        a
+    };
+    let old: Vec<Vec<String>> = vec![
+        // The shapes of the first version: gh picks the host from its config.
+        v(&["pr", "view", "12", "-R", "owner-1/my.repo_x", "--json", VIEW_FIELDS]),
+        v(&["pr", "checks", "12", "-R", "owner-1/my.repo_x", "--required", "--json", CHECK_FIELDS]),
+        gq(None),
+        // Another host, or the host in another place.
+        v(&["pr", "view", "12", "-R", "example.com/owner-1/my.repo_x", "--json", VIEW_FIELDS]),
+        v(&["pr", "view", "12", "-R", "github.com.evil/owner-1/my.repo_x", "--json", VIEW_FIELDS]),
+        v(&["pr", "view", "12", "-R", "github.com/owner-1/my.repo_x/x", "--json", VIEW_FIELDS]),
+        v(&["pr", "view", "12", "-R", "github.com//my.repo_x", "--json", VIEW_FIELDS]),
+        v(&["pr", "checks", "12", "-R", "GITHUB.COM/owner-1/my.repo_x", "--required", "--json", CHECK_FIELDS]),
+        gq(Some("example.com")),
+        gq(Some("github.com.evil")),
+        v(&["api", "graphql", "--hostname", "github.com", "-f", &q, "-f", "owner=owner-1", "-f", "name=my.repo_x", "-F", "number=12"]),
+        v(&["auth", "status"]),
+    ];
+    for argv in old {
+        assert_eq!(runner.run_argv(argv.clone()).await.unwrap_err().failure, Failure::Refused, "{argv:?}");
+    }
+    assert!(fake.calls().is_empty(), "no process was started");
+    for c in all_calls() {
+        runner.run(&c).await.unwrap();
+    }
+    assert_eq!(fake.calls().len(), 4, "the table's shapes do run");
 }
 
 #[test]
@@ -71,7 +110,7 @@ fn the_table_can_build_nothing_else() {
         .collect();
     for (r, k) in good {
         let (repo, num) = (Repo::parse(r).unwrap(), PrNumber::new(k).unwrap());
-        let values = [repo.shown(), num.to_string(), format!("owner={}", repo.owner()), format!("name={}", repo.name()), format!("number={num}")];
+        let values = [repo.qualified(), num.to_string(), format!("owner={}", repo.owner()), format!("name={}", repo.name()), format!("number={num}")];
         for c in [GhCall::View(repo.clone(), num), GhCall::Checks(repo.clone(), num), GhCall::Threads(repo.clone(), num)] {
             for a in c.argv() {
                 assert!(consts.contains(&a) || values.contains(&a), "{a:?} of {c:?}");
@@ -173,7 +212,7 @@ async fn the_environment_is_cleared_but_the_login_folders() {
     let fake = FakeGh::new("");
     let hostile = vec![
         os("GH_TOKEN", "ghp_planted1"), os("GITHUB_TOKEN", "ghp_planted2"), os("GH_ENTERPRISE_TOKEN", "x"), os("GITHUB_ENTERPRISE_TOKEN", "x"),
-        os("GH_HOST", "evil.example"), os("GH_REPO", "evil/repo"), os("GH_CONFIG_DIR", "/evil"), os("GH_DEBUG", "api"), os("DEBUG", "1"),
+        os("GH_HOST", "evil.example"), os("GH_REPO", "evil/repo"), os("GH_CONFIG_DIR", "/home/someone/.config/gh-moved"), os("GH_DEBUG", "api"), os("DEBUG", "1"),
         os("HTTPS_PROXY", "http://evil"), os("HTTP_PROXY", "http://evil"), os("GH_PAGER", "evil"), os("PAGER", "evil"), os("EDITOR", "evil"),
         os("GH_EDITOR", "evil"), os("BROWSER", "evil"), os("PATH", "/evil"), os("LD_PRELOAD", "/evil.so"), os("HOME", "/home/someone"),
         os("XDG_CONFIG_HOME", "/home/someone/.config"),
@@ -183,7 +222,7 @@ async fn the_environment_is_cleared_but_the_login_folders() {
     let mut got: Vec<String> = fake.recorded("env").lines().filter(|l| !l.is_empty()).map(String::from).collect();
     got.sort();
     let mut want = v(&[
-        "HOME=/home/someone", "XDG_CONFIG_HOME=/home/someone/.config", "PATH=/usr/local/bin:/usr/bin:/bin", "LC_ALL=C", "GH_PROMPT_DISABLED=1",
+        "HOME=/home/someone", "XDG_CONFIG_HOME=/home/someone/.config", "GH_CONFIG_DIR=/home/someone/.config/gh-moved", "PATH=/usr/local/bin:/usr/bin:/bin", "LC_ALL=C", "GH_PROMPT_DISABLED=1",
         "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "GH_TELEMETRY=false", "DO_NOT_TRACK=1",
     ]);
     want.sort();
@@ -192,9 +231,42 @@ async fn the_environment_is_cleared_but_the_login_folders() {
     let mut with_bus = hostile;
     with_bus.extend([os("XDG_RUNTIME_DIR", "/run/user/1000"), os("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")]);
     let env = child_env(&with_bus);
-    assert_eq!(env.len(), 11);
+    assert_eq!(env.len(), 12);
     assert!(env.contains(&os("XDG_RUNTIME_DIR", "/run/user/1000")) && env.contains(&os("PATH", "/usr/local/bin:/usr/bin:/bin")));
-    assert!(!env.iter().any(|(k, _)| k.to_string_lossy().contains("TOKEN") || k == "GH_DEBUG" || k == "GH_CONFIG_DIR"));
+    assert!(!env.iter().any(|(k, _)| k.to_string_lossy().contains("TOKEN") || k == "GH_DEBUG" || k == "GH_HOST" || k == "GH_REPO"));
+}
+
+/// Each variable that would move `gh` to another host, repository or account, set alone in the daemon's environment: the fake never sees it.
+#[tokio::test]
+async fn no_host_repo_or_token_variable_reaches_gh() {
+    for (k, val) in [("GH_HOST", "evil.example"), ("GH_REPO", "evil/repo"), ("GH_TOKEN", "ghp_planted1"), ("GITHUB_TOKEN", "ghp_planted2"), ("GH_ENTERPRISE_TOKEN", "x")] {
+        let fake = FakeGh::new("");
+        let runner = Runner::new(fake.source(), fake.path().join("cwd-folder"), vec![os("HOME", "/home/someone"), os(k, val)], None).unwrap();
+        runner.run(&GhCall::View(repo(), n())).await.unwrap();
+        let env = fake.recorded("env");
+        assert!(env.contains("HOME=/home/someone"), "{k}: the run happened");
+        assert!(!env.lines().any(|l| l.starts_with(&format!("{k}="))) && !env.contains(val), "{k} reached gh: {env}");
+        assert!(!runner.config_dir_refused());
+    }
+}
+
+/// `GH_CONFIG_DIR` is the owner's pointer to their own login: passed as an absolute path without control characters, else dropped and named.
+#[tokio::test]
+async fn the_config_dir_is_passed_only_when_it_is_a_plain_absolute_path() {
+    let fake = FakeGh::new("");
+    let ok = Runner::new(fake.source(), fake.path().join("cwd-folder"), vec![os("GH_CONFIG_DIR", "/home/someone/gh conf")], None).unwrap();
+    ok.run(&GhCall::View(repo(), n())).await.unwrap();
+    assert!(fake.recorded("env").lines().any(|l| l == "GH_CONFIG_DIR=/home/someone/gh conf"));
+    assert!(!ok.config_dir_refused());
+    for bad in ["relative/gh", "", "~/gh", "/home/x\nGH_HOST=evil", "/home/x\u{1b}[31m", "/home/x\t"] {
+        let fake = FakeGh::new("");
+        let r = Runner::new(fake.source(), fake.path().join("cwd-folder"), vec![os("GH_CONFIG_DIR", &bad)], None).unwrap();
+        r.run(&GhCall::View(repo(), n())).await.unwrap();
+        assert!(!fake.recorded("env").contains("GH_CONFIG_DIR"), "{bad:?} was passed");
+        assert!(r.config_dir_refused(), "{bad:?} is named as the reason");
+    }
+    let not_utf8 = <OsString as std::os::unix::ffi::OsStringExt>::from_vec(b"/home/\xff".to_vec());
+    assert!(!config_dir_ok(&not_utf8));
 }
 
 #[tokio::test]

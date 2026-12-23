@@ -45,9 +45,14 @@ pub fn end_notice(w: &Watch, end: &str) -> Option<AgentEvent> {
     Some(with_open(AgentEvent::keyed_notice("warn", text, key(w)), w))
 }
 
+/// The not-logged-in pause when the daemon's `GH_CONFIG_DIR` is not passed to `gh` (its value is never shown).
+pub const CONFIG_DIR_TEXT: &str = "Pull request watching is paused: gh found no login, and GH_CONFIG_DIR in KAgent's environment is not passed to gh because it is not an absolute path without control characters. Fix it in KAgent's environment; KAgent never logs in.";
+
 /// Why every watch waits (one notice per cause), `None` for a cause that is not a reason to bother the owner (the setting is off).
-pub fn pause_text(cause: &str) -> Option<&'static str> {
+/// `config_dir_refused`: the daemon's `GH_CONFIG_DIR` was not passed, which is the likelier reason of a failed login.
+pub fn pause_text(cause: &str, config_dir_refused: bool) -> Option<&'static str> {
     Some(match cause {
+        code::NOT_LOGGED_IN if config_dir_refused => CONFIG_DIR_TEXT,
         code::GH_MISSING => "Pull request watching is paused: KAgent cannot use gh (it is missing or others can change it). See Settings -> Workflows.",
         code::NOT_LOGGED_IN => "Pull request watching is paused: gh is not logged in. Log in with gh yourself; KAgent never does.",
         code::RATE_LIMITED => "Pull request watching is paused: GitHub's rate limit is reached. KAgent waits for it to reset.",
@@ -55,8 +60,8 @@ pub fn pause_text(cause: &str) -> Option<&'static str> {
     })
 }
 
-pub fn pause_notice(cause: &str) -> Option<AgentEvent> {
-    pause_text(cause).map(|t| AgentEvent::keyed_notice("warn", t, GLOBAL_KEY))
+pub fn pause_notice(cause: &str, config_dir_refused: bool) -> Option<AgentEvent> {
+    pause_text(cause, config_dir_refused).map(|t| AgentEvent::keyed_notice("warn", t, GLOBAL_KEY))
 }
 
 pub fn recovery_notice() -> AgentEvent {
