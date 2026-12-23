@@ -1,0 +1,76 @@
+//! The lines of a slide or a page (office-documents.md sections 3.5 and 3.6): kept under a character budget, so a hostile file never
+//! makes the reader hold more than the answer could show, and printed through the grid in one order: the text, `Notes:`, `Comments:`.
+
+use super::office_grid::{one_line, Grid};
+
+/// Lines of text, at most `cap` characters in all; a line that crosses the cap is kept (the grid cuts it and says so), later ones are not.
+pub struct Lines {
+    pub items: Vec<String>,
+    chars: usize,
+    cap: usize,
+    line_max: usize,
+    /// A line was refused because the lines were full.
+    pub dropped: bool,
+}
+
+impl Lines {
+    pub fn new(cap: usize, line_max: usize) -> Self {
+        Self { items: Vec::new(), chars: 0, cap, line_max, dropped: false }
+    }
+
+    /// False when the lines are full: nothing more is wanted.
+    pub fn full(&self) -> bool {
+        self.chars >= self.cap
+    }
+
+    /// One line (breaks and tabs made spaces, an empty line dropped). False when the lines are full.
+    pub fn push(&mut self, line: &str) -> bool {
+        if self.full() {
+            self.dropped = true;
+            return false;
+        }
+        let (text, _) = one_line(line, self.line_max);
+        if !text.is_empty() {
+            self.chars = self.chars.saturating_add(text.chars().count() + 1);
+            self.items.push(text);
+        }
+        true
+    }
+}
+
+/// What one slide or page holds.
+pub struct Page {
+    pub text: Lines,
+    pub notes: Lines,
+    pub comments: Vec<String>,
+}
+
+impl Page {
+    pub fn new(cap: usize, line_max: usize) -> Self {
+        Self { text: Lines::new(cap, line_max), notes: Lines::new(cap, line_max), comments: Vec::new() }
+    }
+
+    /// Prints the page through the grid; an empty slide says so.
+    pub fn print(&self, grid: &mut Grid) {
+        if self.text.items.is_empty() {
+            grid.line("(no text on this slide)");
+        }
+        for l in &self.text.items {
+            grid.line(l);
+        }
+        let mut dropped = self.text.dropped;
+        for (title, lines) in [("Notes:", &self.notes.items), ("Comments:", &self.comments)] {
+            if !lines.is_empty() {
+                grid.line(title);
+                for l in lines {
+                    grid.line(l);
+                }
+            }
+        }
+        dropped |= self.notes.dropped;
+        // Lines that did not fit were never kept: the answer is cut here, and says so.
+        if dropped {
+            grid.overflow();
+        }
+    }
+}

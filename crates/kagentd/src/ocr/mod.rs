@@ -10,6 +10,9 @@ pub mod lit;
 pub mod office;
 pub mod office_xml;
 pub mod office_grid;
+pub mod office_lines;
+pub mod office_pptx;
+pub mod office_pptx_text;
 pub mod office_ods;
 pub mod office_ods_cell;
 pub mod office_pkg;
@@ -49,6 +52,8 @@ mod tests_office_fuzz;
 mod tests_ods;
 #[cfg(test)]
 mod tests_xlsx;
+#[cfg(test)]
+mod tests_pptx;
 #[cfg(test)]
 pub(crate) mod testzip;
 #[cfg(test)]

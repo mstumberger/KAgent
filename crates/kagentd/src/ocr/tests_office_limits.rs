@@ -148,6 +148,7 @@ fn the_default_limits_are_the_spec_numbers() {
         total_bytes: 64 * 1024 * 1024,
         rels: 10_000,
         sheets_per_call: 50,
+        slides_per_call: 200,
         max_rows: 1_048_576,
         max_cols: 16_384,
         row_cells: 16_384,

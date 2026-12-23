@@ -21,6 +21,8 @@ pub struct Limits {
     pub rels: usize,
     /// Sheets read in one call.
     pub sheets_per_call: usize,
+    /// Slides read in one call.
+    pub slides_per_call: usize,
     /// The edges of a sheet (Excel's own).
     pub max_rows: u64,
     pub max_cols: u64,
@@ -48,6 +50,7 @@ impl Limits {
         total_bytes: MAX_TOTAL_BYTES,
         rels: 10_000,
         sheets_per_call: 50,
+        slides_per_call: 200,
         max_rows: 1_048_576,
         max_cols: 16_384,
         row_cells: 16_384,

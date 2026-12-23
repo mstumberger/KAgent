@@ -4,6 +4,7 @@
 
 use super::office_pkg::{odf_encrypted, package_notes, Limits, ODF_PASSWORD};
 use super::office_ods;
+use super::office_pptx;
 use super::office_xlsx;
 use super::office_xml::{self, Format};
 use super::office_zip::{is_zip, Budget, Zip, MAX_PART_BYTES};
@@ -22,6 +23,7 @@ pub enum Kind {
     Odt,
     Xlsx,
     Ods,
+    Pptx,
 }
 
 impl Kind {
@@ -31,6 +33,7 @@ impl Kind {
             Kind::Odt => "odt",
             Kind::Xlsx => "xlsx",
             Kind::Ods => "ods",
+            Kind::Pptx => "pptx",
         }
     }
 
@@ -64,6 +67,9 @@ fn detect(zip: &Zip) -> Option<Kind> {
     }
     if zip.has("xl/workbook.xml") {
         return Some(Kind::Xlsx);
+    }
+    if zip.has("ppt/presentation.xml") {
+        return Some(Kind::Pptx);
     }
     if !zip.has("content.xml") {
         return None;
@@ -112,6 +118,10 @@ pub fn read_package(bytes: &[u8], limits: &Limits, pages: Option<&[u32]>, accept
         }
         Kind::Ods => {
             let (what, text) = office_ods::read(&zip, limits, pages, &mut budget, &mut notes)?;
+            (what, text, false)
+        }
+        Kind::Pptx => {
+            let (what, text) = office_pptx::read(&zip, limits, pages, &mut budget, &mut notes)?;
             (what, text, false)
         }
     };

@@ -100,6 +100,12 @@ impl<'l> Grid<'l> {
         self.chars += n + 1;
     }
 
+    /// The reader dropped lines that would not have fitted: the answer is full and says where it was cut.
+    pub fn overflow(&mut self) {
+        self.chars = self.limits.output_chars;
+        self.halt(Stop::Characters);
+    }
+
     fn halt(&mut self, why: Stop) {
         self.stop.get_or_insert(why);
         self.stopped_in = self.label.clone();
