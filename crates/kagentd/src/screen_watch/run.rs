@@ -187,7 +187,7 @@ impl Run {
             Err(e) => return Judged::Unreadable(format!("the frame could not be read: {e}")),
         };
         let started = Instant::now();
-        let reply = self.sw.env.look_local(&model, &jpeg, &self.goal).await;
+        let reply = self.sw.env.look_local(&model, &jpeg, &self.goal, &self.cancel).await;
         self.times.push_back(started.elapsed());
         Self::verdict_of(reply, jpeg)
     }
@@ -224,7 +224,7 @@ impl Run {
             Some(Outcome::Near(line)) => {
                 let Some(model) = self.model.clone() else { return Judged::Verdict(verdict(false, &format!("{} (a near match: {line})", super::text_read::NOT_SEEN)), Vec::new()) };
                 let Ok(jpeg) = kagent_core::session::images::to_frame(png, look::FRAME_SIDE).map(|e| e.bytes) else { return Judged::Unreadable("the frame could not be read".into()) };
-                let reply = self.sw.env.look_local(&model, &jpeg, &self.goal).await;
+                let reply = self.sw.env.look_local(&model, &jpeg, &self.goal, &self.cancel).await;
                 Self::verdict_of(reply, jpeg)
             }
             None => Judged::Unreadable("no matcher".into()),

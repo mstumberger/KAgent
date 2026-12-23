@@ -161,7 +161,7 @@ pub trait Env: Send + Sync {
     /// A turn is thinking on the local model the watch uses.
     fn turn_busy(&self, model: &LocalModel) -> bool;
     /// The raw reply of the local model about this frame (JPEG).
-    async fn look_local(&self, model: &LocalModel, jpeg: &[u8], goal: &str) -> Result<String, String>;
+    async fn look_local(&self, model: &LocalModel, jpeg: &[u8], goal: &str, cancel: &tokio_util::sync::CancellationToken) -> Result<String, String>;
     /// The raw reply of the cloud vision model about this frame, or `None` when there is none (then nothing leaves).
     async fn look_cloud(&self, jpeg: &[u8], goal: &str) -> Option<Result<String, String>>;
     /// Tell the owner: the session, the voice, the desktop, Telegram (`tell.rs`).

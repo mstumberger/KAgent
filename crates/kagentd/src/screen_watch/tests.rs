@@ -142,7 +142,7 @@ impl Env for Fake {
     fn turn_busy(&self, _model: &LocalModel) -> bool {
         self.busy.load(Ordering::SeqCst)
     }
-    async fn look_local(&self, _model: &LocalModel, jpeg: &[u8], _goal: &str) -> Result<String, String> {
+    async fn look_local(&self, _model: &LocalModel, jpeg: &[u8], _goal: &str, _cancel: &tokio_util::sync::CancellationToken) -> Result<String, String> {
         assert_eq!(&jpeg[..2], &[0xff, 0xd8], "the model gets a JPEG frame");
         self.local_calls.fetch_add(1, Ordering::SeqCst);
         let d = *self.look_time.lock().unwrap();

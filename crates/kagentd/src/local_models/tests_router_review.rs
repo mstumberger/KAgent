@@ -61,6 +61,8 @@ async fn a_binary_others_can_change_is_refused_with_its_path_and_nothing_starts(
 async fn the_daemons_callers_reach_the_live_router_and_never_the_saved_address() {
     let (r, fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
     put_model(&r, "x/tiny.gguf");
+    // Its projector: the row reads images (the look is refused without it).
+    put_model(&r, "x/mmproj-F16.gguf");
     r.providers.set_local_router(Arc::new(Hook(Arc::downgrade(&r.lm))));
     r.providers.put_kagent_router(&[kagent_providers::store::RouterModel { id: "tiny".into(), roles: vec!["chat".into(), "embedding".into(), "vision".into()], context: 8192 }]).unwrap();
     // The provider's Refresh starts the router and lists its models at the live address with the key.
@@ -76,7 +78,7 @@ async fn the_daemons_callers_reach_the_live_router_and_never_the_saved_address()
     let m = crate::screen_watch::vision::local_model(&r.providers, &r.settings, &r.lm).await.unwrap();
     assert_eq!(m.base, "http://127.0.0.1:0/v1", "nothing live is kept with the watch");
     assert!(crate::screen_watch::vision::ask_local(&m, b"jpeg", "a goal").await.is_err(), "unreached: refused");
-    let said = crate::screen_watch::vision::look_router(&r.providers, "local::tiny", b"jpeg", "a goal").await.unwrap();
+    let said = crate::screen_watch::vision::look_router(&r.providers, "local::tiny", b"jpeg", "a goal", &tokio_util::sync::CancellationToken::new()).await.unwrap();
     assert_eq!(said, "hello");
     let seen = fake.seen();
     for what in ["GET /v1/models", "POST /v1/embeddings", "POST /v1/chat/completions"] {

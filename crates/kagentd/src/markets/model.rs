@@ -58,7 +58,7 @@ pub async fn router_chat(providers: &Arc<ProviderStore>, model_ref: &str, prompt
         options: ModelOptions { max_output_tokens: Some(160), temperature: Some(0.0), response_schema: Some(classification_schema()), ..Default::default() },
         layout: Default::default(),
     };
-    crate::local_models::ask::ask_router(providers, request).await
+    crate::local_models::ask::ask_router(providers, request, &tokio_util::sync::CancellationToken::new()).await
 }
 
 async fn post(url: &str, key: Option<&str>, body: &Value, secs: u64) -> Result<Value, String> {

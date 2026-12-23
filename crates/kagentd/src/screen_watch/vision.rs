@@ -105,12 +105,16 @@ pub fn look_schema() -> Value {
 
 /// A look at a model of KAgent's router, through the provider layer (local-models.md section 13C.2): the frame is an image part of one
 /// request, the answer follows the schema. Security work: checked again here, at execution, that the model is local; the frame is never
-/// sent otherwise.
-pub async fn look_router(providers: &Arc<ProviderStore>, model_ref: &str, jpeg: &[u8], goal: &str) -> Result<String, String> {
+/// sent otherwise, and never to a row without `supportsImage`. `cancel` ends the look in flight.
+pub async fn look_router(providers: &Arc<ProviderStore>, model_ref: &str, jpeg: &[u8], goal: &str, cancel: &tokio_util::sync::CancellationToken) -> Result<String, String> {
     let not_local = || format!("Screen watch sends frames to a local model only: {model_ref} is not local");
     let r = providers.resolve(model_ref).map_err(|_| not_local())?;
     if !r.provider.enabled || !r.model.enabled || !kagent_providers::is_local(&r.provider) {
         return Err(not_local());
+    }
+    // Checked again at execution: no image goes to a row that does not read images (no projector), whatever a setting names.
+    if r.model.config.supports_image != Some(true) {
+        return Err(format!("{model_ref} does not read images (its projector is missing): pick another vision model in Settings"));
     }
     let frame = ImageRef { id: "frame".into(), mime: "image/jpeg".into(), width: 0, height: 0, bytes: jpeg.len() as u64, description: None, read_by: None, data: Some(Pixels(Arc::new(jpeg.to_vec()))) };
     let request = ModelRequest {
@@ -121,7 +125,7 @@ pub async fn look_router(providers: &Arc<ProviderStore>, model_ref: &str, jpeg: 
         options: ModelOptions { max_output_tokens: Some(160), temperature: Some(0.0), response_schema: Some(look_schema()), ..Default::default() },
         layout: Default::default(),
     };
-    crate::local_models::ask::ask_router(providers, request).await
+    crate::local_models::ask::ask_router(providers, request, cancel).await
 }
 
 /// Ask a cloud model the same question about the same frame.

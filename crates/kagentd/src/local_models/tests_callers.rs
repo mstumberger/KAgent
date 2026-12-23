@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
 
 use super::router::Hook;
 use super::tests_router::{put_model, router_rig, STAYS};
@@ -32,7 +33,7 @@ async fn a_look_at_a_router_model_is_one_request_with_the_frame_and_the_schema_a
     let m = vision::local_model(&r.providers, &r.settings, &r.lm).await.unwrap();
     assert_eq!(m.api, Api::KagentRouter { model_ref: "local::eyes".into() });
     assert_eq!(m.base, "http://127.0.0.1:0/v1", "nothing live is kept with the watch");
-    let said = vision::look_router(&r.providers, "local::eyes", b"\xff\xd8jpeg", "the build finishes").await.unwrap();
+    let said = vision::look_router(&r.providers, "local::eyes", b"\xff\xd8jpeg", "the build finishes", &CancellationToken::new()).await.unwrap();
     let look = crate::screen_watch::look::parse_reply(&said).expect("the answer is read as the look's JSON");
     assert!(look.met && look.note == "the build finished", "{look:?}");
     let bodies = fake.bodies();
@@ -60,9 +61,9 @@ async fn a_frame_never_goes_to_a_model_that_is_not_local_checked_at_the_look() {
         p.machine = None;
         p.api.base_url = "http://[100::1]:9/v1".into();
     }).unwrap();
-    let e = vision::look_router(&r.providers, "local::eyes", b"jpeg", "a goal").await.unwrap_err();
+    let e = vision::look_router(&r.providers, "local::eyes", b"jpeg", "a goal", &CancellationToken::new()).await.unwrap_err();
     assert_eq!(e, "Screen watch sends frames to a local model only: local::eyes is not local");
-    let e = vision::look_router(&r.providers, "nobody::eyes", b"jpeg", "a goal").await.unwrap_err();
+    let e = vision::look_router(&r.providers, "nobody::eyes", b"jpeg", "a goal", &CancellationToken::new()).await.unwrap_err();
     assert!(e.ends_with("nobody::eyes is not local"), "{e}");
     assert!(fake.bodies().is_empty() && fake.seen().is_empty(), "nothing was sent: {:?}", fake.seen());
 }
@@ -122,7 +123,7 @@ async fn a_trained_model_is_served_by_the_router_under_its_preset_and_unserving_
     assert_eq!(r.lm.router_row_ref("qwen2.5-coder-7b").as_deref(), Some("local::qwen2.5-coder-7b"), "the base by the student's id");
     // The evaluation's request goes to the router with the preset id.
     let req = kagent_core::model::ModelRequest { model_ref: model_ref.clone(), system: String::new(), messages: vec![kagent_core::protocol::Message::user("fn add")], tools: Vec::new(), options: Default::default(), layout: Default::default() };
-    assert_eq!(super::ask::ask_router(&r.providers, req).await.unwrap(), "hello");
+    assert_eq!(super::ask::ask_router(&r.providers, req, &CancellationToken::new()).await.unwrap(), "hello");
     assert_eq!(fake.bodies().last().unwrap()["model"], "rust-coder-v1");
     assert_eq!(fake.status("rust-coder-v1").as_deref(), Some("loaded"));
     r.lm.router_unserve(&gguf).await.unwrap();

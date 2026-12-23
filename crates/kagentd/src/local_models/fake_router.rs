@@ -28,6 +28,8 @@ pub struct Inner {
     pub bodies: Vec<Value>,
     /// What a chat request answers (default "hello").
     pub reply: Option<String>,
+    /// Every chat request answers 400 with this message (a router that refuses).
+    pub fail_chat: Option<String>,
 }
 
 #[derive(Clone)]
@@ -132,6 +134,9 @@ async fn chat(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Respo
     note(&st, "POST /v1/chat/completions", &h);
     st.lock().unwrap().bodies.push(b.clone());
     wait_held(&st).await;
+    if let Some(m) = st.lock().unwrap().fail_chat.clone() {
+        return error(StatusCode::BAD_REQUEST, &m);
+    }
     let model = b["model"].as_str().unwrap_or_default().to_string();
     let Some(wait) = begin_load(&st, &model) else { return error(StatusCode::BAD_REQUEST, &format!("model '{model}' not found")) };
     tokio::time::sleep(wait).await;
@@ -146,7 +151,7 @@ async fn chat(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Respo
 
 impl FakeRouter {
     pub async fn start(models: &[&str], load_time: Duration) -> Self {
-        let inner = Arc::new(Mutex::new(Inner { models: models.iter().map(|m| (m.to_string(), "unloaded".to_string())).collect(), load_time, seen: Vec::new(), hold: None, fail_unload: false, bodies: Vec::new(), reply: None }));
+        let inner = Arc::new(Mutex::new(Inner { models: models.iter().map(|m| (m.to_string(), "unloaded".to_string())).collect(), load_time, seen: Vec::new(), hold: None, fail_unload: false, bodies: Vec::new(), reply: None, fail_chat: None }));
         let app = Router::new().route("/health", get(health)).route("/models", get(list_models)).route("/models/load", post(load)).route("/models/unload", post(unload)).route("/v1/chat/completions", post(chat)).route("/v1/models", get(v1_models)).route("/v1/embeddings", post(embeddings)).with_state(inner.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -175,6 +180,11 @@ impl FakeRouter {
     /// From now on a chat request answers `text`.
     pub fn reply(&self, text: &str) {
         self.inner.lock().unwrap().reply = Some(text.to_string());
+    }
+
+    /// From now on a chat request is refused with `message`.
+    pub fn fail_chat(&self, message: &str) {
+        self.inner.lock().unwrap().fail_chat = Some(message.to_string());
     }
 
     pub fn bodies(&self) -> Vec<Value> {
