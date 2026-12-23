@@ -1,1 +1,1 @@
-Docs only: the v0.0.3 milestone file, the AGENTS.md pointer and the TODO without repeated entries.
+Docs only: a milestone file for this version, a corrected pointer in the instructions and a TODO without repeated entries.
