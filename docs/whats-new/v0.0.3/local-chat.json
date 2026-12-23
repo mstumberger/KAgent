@@ -1,7 +1,7 @@
 {
  "area": "Models and providers",
  "title": "A local model in llama.cpp keeps its footing",
- "text": "KAgent asks a llama.cpp server on this machine for its real window (from the next turn), compacts before it is full, sends the model's thinking back where the server wants it, offers the reasoning levels the model takes, and says plainly when an answer is cut.",
+ "text": "KAgent reads the real window of a llama.cpp server on this machine (from the next turn), compacts early, sends the model's thinking back where the server wants it, offers the reasoning levels the model takes, and says plainly when an answer is cut.",
  "steps": [
   "Choose a model of your llama.cpp server as the chat model.",
   "Give it a task with many steps and watch it keep going without repeating a step.",
