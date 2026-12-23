@@ -157,6 +157,11 @@ async fn router_at_start_is_turned_on_only_after_a_router_that_started_and_a_loa
 
 /// S6 of the second review: the unit path of the router start, with a FAKE `systemd-run` found on the seam's PATH (never the real one): the
 /// arguments KAgent passes are the scope's, the router runs behind it, and a `systemd-run` that others can write is refused (no scope).
+/// The answer of a daemon that runs under systemd, for the test of the scope path.
+fn under_systemd() -> bool {
+    true
+}
+
 #[tokio::test]
 async fn the_router_started_under_systemd_goes_through_a_scope_with_the_arguments_kagent_gives() {
     let g = rg_with(|m| {
@@ -164,7 +169,7 @@ async fn the_router_started_under_systemd_goes_through_a_scope_with_the_argument
         for d in ["scopebin", "serverbin"] {
             std::fs::create_dir_all(base.join(d)).unwrap();
         }
-        m.router_cfg.scoped = || true;
+        m.router_cfg.scoped = under_systemd;
         m.router_cfg.path_var = Some(base.join("scopebin").into_os_string());
         m.router_cfg.bin = Some(base.join("serverbin/llama-server"));
     })

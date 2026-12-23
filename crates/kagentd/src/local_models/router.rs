@@ -24,8 +24,8 @@ pub struct Cfg {
     /// Look for `llama-server` on PATH; off in a test that needs it to be missing.
     pub search_path: bool,
     /// Whether the router is started in a scope of its own (`systemd-run --user --scope`, found through the trusted lookup): the daemon asks
-    /// whether it runs under systemd. A test rig says `|| false` (a test run under systemd made empty scopes of the owner's session); the
-    /// test of the unit path says `|| true` and puts a FAKE `systemd-run` on `path_var`.
+    /// whether it runs under systemd. A test rig gives a function that answers no (a test run under systemd made empty scopes of the owner's
+    /// session); the test of the unit path gives one that answers yes and puts a FAKE `systemd-run` on `path_var`.
     pub scoped: fn() -> bool,
     /// Tests: the value of PATH to search instead of the process's own.
     pub path_var: Option<std::ffi::OsString>,
