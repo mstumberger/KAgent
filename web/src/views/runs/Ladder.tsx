@@ -18,6 +18,7 @@ function recorded(l: Ladder, r: Rung): boolean {
     case "checked": return l.checks.length > 0;
     case "committed": return !!l.commit;
     case "joined": return !!l.joined;
+    case "pushed": return !!l.pushed;
     default: return false;
   }
 }
@@ -28,7 +29,7 @@ function detail(l: Ladder, r: Rung): string {
     case "checked": return l.checks.length === 0 ? "tests not run" : l.checks.map((c) => `${c.name} ${c.passed ? "passed" : "failed"}${c.counts ? ` (${c.counts})` : ""}${c.by === "worker" ? ", the worker's" : ""}`).join("; ");
     case "committed": return l.commit ? l.commit.slice(0, 7) : "";
     case "joined": return l.joined ? l.joined.slice(0, 7) : "";
-    case "pushed": return "KAgent never pushes";
+    case "pushed": return l.pushed ? l.pushed : l.pushNote ? l.pushNote : "not pushed";
     default: return "";
   }
 }

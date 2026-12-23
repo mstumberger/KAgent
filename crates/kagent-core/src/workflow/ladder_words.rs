@@ -49,10 +49,15 @@ pub fn ladder_words(l: &Ladder) -> String {
         Rung::Checked => "checked, nothing edited".to_string(),
         Rung::Committed => format!("committed {}", short(l.commit.as_deref().unwrap_or_default())),
         Rung::Joined => format!("joined {} into the run's branch", short(l.joined.as_deref().unwrap_or_default())),
-        // No record reaches these in this version (section 27.11).
-        Rung::Pushed | Rung::MergedByOwner => l.rung.word().to_string(),
+        Rung::Pushed => format!("pushed {} at {}", l.pushed.as_deref().unwrap_or_default(), short(l.commit.as_deref().unwrap_or_default())),
+        // No record reaches this one (section 27.11).
+        Rung::MergedByOwner => l.rung.word().to_string(),
     };
-    format!("{rung}, {}; not pushed", tests_words(l))
+    match (&l.pushed, &l.push_note) {
+        (Some(_), _) => format!("{rung}, {}", tests_words(l)),
+        (None, Some(why)) => format!("{rung}, {}; not pushed ({why})", tests_words(l)),
+        (None, None) => format!("{rung}, {}; not pushed", tests_words(l)),
+    }
 }
 
 /// One line of a task: its state, then what the records show.
@@ -77,10 +82,14 @@ pub fn outcome(run: &Run) -> String {
     let (done, total) = run.counts();
     let ladders: Vec<(&Task, Ladder)> = run.tasks.iter().map(|t| (t, ladder::of(run, t))).collect();
     let of_done = |f: &dyn Fn(&Ladder) -> bool| ladders.iter().filter(|(t, l)| t.state == TaskState::Done && f(l)).count();
+    let pushed = of_done(&|l| l.rung == Rung::Pushed);
     let joined = of_done(&|l| l.rung == Rung::Joined);
     let committed = of_done(&|l| l.rung == Rung::Committed);
     let edited = of_done(&|l| matches!(l.rung, Rung::Edited | Rung::Checked) && l.edited_count > 0);
     let mut parts = vec![format!("{done} of {total} tasks done (reviewed or accepted)")];
+    if pushed > 0 {
+        parts.push(format!("{pushed} pushed by KAgent's own record"));
+    }
     if joined > 0 {
         parts.push(format!("{joined} joined into the run's branch"));
     }
@@ -105,7 +114,8 @@ pub fn outcome(run: &Run) -> String {
     if waiting > 0 {
         parts.push(format!("{waiting} waiting for a worker's return"));
     }
-    format!("{}. Nothing was pushed or merged.", parts.join("; "))
+    let ending = if pushed > 0 { "Nothing was merged." } else { "Nothing was pushed or merged." };
+    format!("{}. {ending}", parts.join("; "))
 }
 
 /// What waits for the owner now, in one line; none when nothing does.

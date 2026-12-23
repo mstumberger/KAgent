@@ -79,6 +79,12 @@ pub struct Ladder {
     pub commit: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joined: Option<String>,
+    /// The branch KAgent's own push record says was pushed at the task's commit (section 27.7); only then is the rung `pushed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pushed: Option<String>,
+    /// Why a finished push in the record does not lift the task: it was a commit other than the task's (plain words of the engine).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push_note: Option<String>,
     /// Its worker ended (or is idle) and its return is not recorded yet: never counted done.
     pub waiting: bool,
 }
@@ -154,6 +160,24 @@ pub fn waiting(task: &Task) -> bool {
     }
 }
 
+/// The branch of this task's finished push in KAgent's own push record (`run.pushes`, written only by the push step after git ran), and the
+/// note when the finished push was of another commit than `commit`, the one the ladder knows. Nothing a worker writes is read here: a failed,
+/// refused, denied or asking entry, another task's entry, a task without a recorded commit and a push of another commit all give no branch.
+fn pushed_by_record(run: &Run, task: &Task, commit: Option<&str>) -> (Option<String>, Option<String>) {
+    use super::push_step::PushState;
+    let Some(e) = run.pushes.iter().find(|e| e.task == task.id && e.state == PushState::Pushed) else { return (None, None) };
+    let (Some(at), Some(commit), Some(facts)) = (e.pushed.as_deref(), commit, e.facts.as_ref()) else { return (None, None) };
+    if at == commit {
+        (Some(facts.branch.clone()), None)
+    } else {
+        (None, Some(format!("the push of {} was commit {}, not the task's commit {}", facts.branch, short(at), short(commit))))
+    }
+}
+
+fn short(sha: &str) -> &str {
+    &sha[..sha.len().min(7)]
+}
+
 /// The ladder of `task` of `run`.
 pub fn of(run: &Run, task: &Task) -> Ladder {
     // The checks of the latest round that has any: KAgent's own and the worker's test commands.
@@ -168,8 +192,11 @@ pub fn of(run: &Run, task: &Task) -> Ladder {
     }
     let commit = task.rounds.iter().rev().find_map(|r| r.commit.clone()).or_else(|| run.stack.iter().find(|s| s.task == task.id).and_then(|s| s.commits.first()).map(|c| c.sha.clone()));
     let joined = task.team.as_ref().and_then(|t| t.join.as_ref()).map(|j| j.commit.clone()).filter(|c| !c.is_empty());
+    let (pushed, push_note) = pushed_by_record(run, task, commit.as_deref());
     let edited_count = task.changed_files.len();
-    let rung = if joined.is_some() {
+    let rung = if pushed.is_some() {
+        Rung::Pushed
+    } else if joined.is_some() {
         Rung::Joined
     } else if commit.is_some() {
         Rung::Committed
@@ -180,7 +207,7 @@ pub fn of(run: &Run, task: &Task) -> Ladder {
     } else {
         Rung::None
     };
-    Ladder { rung, edited: task.changed_files.iter().take(20).cloned().collect(), edited_count, checks, commit, joined, waiting: waiting(task) }
+    Ladder { rung, edited: task.changed_files.iter().take(20).cloned().collect(), edited_count, checks, commit, joined, pushed, push_note, waiting: waiting(task) }
 }
 
 /// Every task's ladder, in plan order, for the API.
@@ -207,3 +234,7 @@ impl Engine {
 #[cfg(test)]
 #[path = "ladder_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ladder_push_tests.rs"]
+mod push_tests;
