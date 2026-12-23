@@ -69,7 +69,8 @@ def build(fits=FITS, gpu="rtx", reachable=True, installed=(), used=None, pulls=(
 
 async def press(page, scope, text):
     """Click the button `text` inside `scope` (a JS expression for an element) once it is enabled (an action in flight disables them)."""
-    find = f"[...{scope}.querySelectorAll('button')].find(b => b.textContent === {json.dumps(text)})"
+    # The scope itself may not be drawn yet (a row that renders after the wait before this call): then the answer is "not yet", not an error.
+    find = f"(() => {{ const s = {scope}; return s ? [...s.querySelectorAll('button')].find(b => b.textContent === {json.dumps(text)}) : undefined; }})()"
     await page.until(f"!!{find} && {find}.disabled === false", f"{text} enabled")
     await page.js(f"{find}.click()")
 
