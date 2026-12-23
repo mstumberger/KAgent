@@ -163,8 +163,10 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
 
 - Setting `models.dir` (`settings.models.dir`, string; empty means `~/models`; absolute or `~/...`;
   a protected key, changed on the screen only). The page shows it with the free space of its disk
-  (`df -Pk`, as section 3) and a field to change it. A folder that does not exist is created at
-  the first download, never earlier.
+  (`df -Pk`, as section 3) and a field to change it. It is THE models folder: nothing is loaded or
+  written outside it, and a configured folder is never created (only the default `~/models`, at the
+  first download): `models-folder.md` (the checks, the pin and its four states, the guard `admit`).
+  Add from disk accepts only a path inside it (`models-folder.md` section 3).
 - Layout: `<dir>/<author>/<repo>/<file>`. Every part is checked: no `..`, no `/` inside a part, no
   leading dot, nothing but the characters of a Hub name; a file name that fails is refused before any
   byte is written.
@@ -230,6 +232,8 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
 
 ## 11. Downloads (M1, M2)
 
+- A download of a model file is refused with the sentence of `models-folder.md` section 2 when the models folder is not `ready`; a queued
+  row waits for it; the file goes only where `ModelsRoot::destination` allows (`models-folder.md` section 3).
 - A row may carry a `url` instead of a Hub file: the OCR helper and language data (`ocr.md` section 10.3) come down through the same machinery (resume, free-space check, SHA-256 before the file is put in place, pause, cancel, the list) from `github.com` and `githubusercontent.com` over https only, with no token. `download_url.rs` starts them; the finished row calls the hook the OCR module set.
 
 - `POST /api/local-models/downloads {repo, file}` is the **only** way a download starts: it is an
@@ -605,6 +609,7 @@ not say whether one router serves both).
 
 ### 13B.3 Download: a split model is all of its shards, a shard on disk is linked
 
+- The link's destination and every candidate go through the guard of `models-folder.md` section 3 (and section 7 for files of other programs).
 - **Install** is `POST /api/local-models/downloads {repo, file}` of section 11, the owner's click, unchanged for a single file. A file of the
   Hub that is a split set (`parts: N`) is now downloadable: the start looks the repository up again (`blobs=true`) and takes the set's shards
   from that answer, each with its own size and SHA-256 (`shards` on the row of section 10). Refused before anything is written: a shard
@@ -810,6 +815,7 @@ provider, pull, register, keeper or adapter is removed here. **The removal of th
 
 ### 13C.6 Health cleanup by model files (`health.md` section 7.2)
 
+- Files and folders of other programs in a shared models folder are never offered to the trash (`models-folder.md` sections 4 and 5, part 4).
 - KAgent's models folder is listed **per model file**, not per top-level folder: every `.gguf` that is not a projector, to the library's
   depth (3), never through a link. A single file is one item (id `models:own:<path relative to models.dir>`, so a file at the top keeps the id it had), moved to the trash; its
   folder must be inside `models.dir` (resolved, no link on the way). A split model is ONE item named by its first shard with the size of
@@ -864,6 +870,8 @@ provider, pull, register, keeper or adapter is removed here. **The removal of th
 
 Plan: `plans/plan-llama-migrate.md` (local). Facts: `plans/facts-ollama-store.md` (Ollama v0.40.21 and llama.cpp b12973/b13435
 sources; where it and the plan differ, the facts win and this section follows them). Stage E (removing Ollama) is not part of this.
+The migration never creates the models folder and refuses when it is not `ready`; its target becomes `<models.dir>/kagent/from-ollama/`
+in part 4 (`models-folder.md` sections 3 and 4).
 The owner moves the models Ollama already has on disk into the library of section 9, so KAgent's router (section 13) serves them,
 and the references to them move with them. Nothing of Ollama is changed: its folder is only read, and no Ollama API that changes
 anything is called. Every step can be undone. **Started from the page only, by the owner's click: there is no tool, no setting, no

@@ -1,0 +1,157 @@
+# The models folder (v0.0.3, security work)
+
+One folder holds every model file KAgent loads, downloads or keeps: the setting `models.dir`. The owner points it at another disk
+(the owner's own machine: `/run/media/<user>/root2/models`). **No model file is ever loaded, downloaded or written outside it**, and
+when it is not available nothing is loaded and nothing is downloaded: KAgent never falls back to the default folder.
+
+Plan and reasons: `plans/plan-models-folder.md` (git-ignored). Built in parts; sections say which part builds them.
+
+## 1. The setting and its checks
+
+- Key `models.dir` (`settings.models.dir`, string; `config.md` section 22). Empty means the default `~/models`. Its meaning: THE
+  models folder, the only place KAgent loads, downloads and keeps model files.
+- A protected key: the `settings` tool refuses it (`settings_tool/keys.rs`), an agent token gets 403 on the owner's routes, no tool,
+  workflow, hook, Telegram command or model changes it. Hand-editing `settings.json` is the owner's too (section 2: an unpinned path).
+- Text rules (`ModelsSection::validate`): absolute or `~/...`, no `..` or `.` part, no NUL or line break, at most 4096 bytes; a
+  trailing `/` is trimmed.
+- Refused values (pure, `kagent_core::models_folder::refuse`), with the reason in the error:
+  - `/`; `~` itself; the home folder itself and every folder above it;
+  - `/tmp`, `/var/tmp`, `/dev/shm` and anything under them (RAM or shared with every user);
+  - `/usr`, `/etc`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/libx32`, `/boot`, `/proc`, `/sys`, `/dev`, `/var`, `/opt`, `/srv`,
+    `/root` and anything under them;
+  - `/run` and anything under it, EXCEPT a folder under `/run/media/<user>/` (the desktop's mounts; `<user>` is the daemon's user);
+  - KAgent's own folders (`<config>`, `<data>`): inside them, or a folder above them;
+  - KAgent's source checkout (`kagent_core::tools::privinfo::source_dir`) and anything inside it;
+  - the deny list of the sandbox grants under the home (`~/.ssh`, `~/.config`, `~/.gnupg`, ...; `kagent_core::sandbox::grants`).
+- Live checks at the owner's save (part 7, the route): the folder EXISTS (KAgent never creates a folder the owner typed: on an
+  unmounted disk that would make it on the wrong disk), is a folder after resolving links, passes the trust rule (section 6).
+- The default `~/models` is the only folder KAgent creates: mode 0700, only when the home folder exists, at the first write that
+  needs it.
+
+## 2. The pin and the four states
+
+At the owner's save, and at the first sight of an existing folder (an upgrade, or a hand-edited path), KAgent writes
+`<data>/models/root.json` (0600):
+`{"schemaVersion": 1, "path": "<as configured, ~ expanded>", "real": "<canonical>", "dev": N, "ino": N, "pinnedAt": "<RFC 3339>"}`.
+A `root.json` whose `path` is another folder does not count (the setting changed by hand): the new folder is pinned at first sight,
+only if it exists and passes section 6. Re-pinning a `changed` folder is the owner's click (part 7).
+
+The state, computed on every use (no timer, no polling):
+
+| State | When |
+|---|---|
+| `ready` | the folder exists, `(dev, ino)` of what the path opens equals the pin, the trust rule passes |
+| `missing` | nothing at the path (the disk is not mounted: the mount point is gone) |
+| `changed` | something is at the path but it is not the pinned folder: another `(dev, ino)` (an empty folder made at the mount point, another disk, the folder replaced by a link to elsewhere), or not a folder |
+| `unsafe` | the trust rule fails on the folder (the sentence names the `chmod` that fixes it) |
+
+Not `ready` refuses everything with one sentence: **"The models folder <path> is not available (<reason>): no model is loaded and
+nothing is downloaded."** Reasons: `missing` "nothing is there: is its disk mounted?", `changed` "it is not the folder you chose",
+`unsafe` the trust rule's sentence. **Never a fallback**: `models_dir()` keeps answering the configured path; no code path uses
+`~/models` when a configured folder is not ready.
+
+A removable disk can get another device number at its next mount; then the folder is `changed` until the owner's click re-pins it.
+
+## 3. The guard: `kagent_core::models_folder`
+
+`crates/kagent-core/src/models_folder/` (kagent-core: the Disk page in `kagent-core/src/health/cleanup` needs the same rules). It holds
+no settings, only paths.
+
+- `ModelsRoot::open(path, pin, owner) -> Result<ModelsRoot, Unavailable>`: the state of section 2. The open root holds a handle of the
+  folder it checked.
+- `ModelsRoot::admit(path, Want::File | Want::Folder) -> Result<Admitted, Refused>`: the ONE check before a model file is read, handed
+  to a runtime or written into a preset:
+  - `path` absolute, no `..` or `.` part, written under the root (the configured path or its canonical one); a relative path is refused;
+  - links: the path is resolved; a link (also the last part) is allowed only when what it points at, resolved, is still inside the
+    root (a link inside the root to elsewhere in it passes; a link to `/home/...` does not);
+  - the resolved path is then walked FROM THE ROOT'S HELD HANDLE, one name at a time, relative to the folder opened before
+    (`/proc/self/fd/<n>/<name>`): each name is `lstat`ed (it must not be a link now), checked by the trust rule, opened, and the
+    `(dev, ino)` of what was opened must equal what was checked. A swap of any folder between the resolve and the walk is refused;
+  - the last part is a regular file (`Want::File`) or a folder (`Want::Folder`);
+  - at the end the root's path must still open the pinned folder;
+  - answers `Admitted { real, dev, ino, own, handle }`: the REAL path is what goes into a preset or an argument, and the open `handle`
+    is what the daemon itself reads.
+- `ModelsRoot::destination(path) -> Result<PathBuf, Refused>`: the ONE check before a model file is written: the same text rules;
+  every folder from the root down to the file's folder is walked from the held handle; a missing folder is created (0700) relative to
+  the folder above it, and only below the root; no part may be a link; an existing last part must be a regular file. The root itself is
+  never created here.
+- `ModelsRoot::own(rel)`: `<root>/kagent/<rel>` through `destination` (part 4 moves KAgent's writes there).
+- Errors carry the path, never a secret.
+
+**What remains between the check and the use** (said so, not hidden): a path handed to another program by name (`llama-server` reads
+`presets.ini` and opens the model when it loads it, minutes or hours after the presets were written; a write by path after
+`destination`) can be redirected only by changing a folder inside the root between the check and that open. Every folder from the
+root down passed the trust rule, so only the owner's user (or root) can do that; a program running as the owner (an agent's shell
+command) is the remaining actor. The daemon's own reads go through the held handle and have no window.
+
+### Call sites (part 3)
+
+Every function that hands a model path to a runtime or writes a model file calls the guard, or is on a list of the walk test
+(`crates/kagentd/src/local_models/tests_models_reach.rs`) with its reason:
+
+1. The router's presets: every `model` and `mmproj` is admitted before `presets::write`; a refused file is a note "not in the
+   presets: <why>". `start_router` refuses with the sentence when the root is not ready.
+2. Load, measure and the load tests take preset ids, so only admitted paths reach them ("through presets").
+3. The library (`found`): the folder's files and the added paths, each admitted; an added path outside is never offered
+   ("outside the models folder: not used"). **Add from disk** accepts only a path inside the folder ("only files inside the models
+   folder <root> are used").
+4. Ollama Register: only an admitted file.
+5. Every write: a new Hub download (single and split) is refused with the sentence when the root is not ready; a queued row waits
+   ("waiting for the models folder") and starts at the next pump after the folder is back; the transfer writes only where
+   `destination` allows; the link of a checked shard, the migration's targets (the migration never creates the models folder).
+6. Speech, OCR and the trainer keep their files under `<data>` until part 5 moves them: counted exceptions of the walk test with the
+   reason "moves in commit 5" (the list only shrinks).
+
+The walk's markers (a function that hands a model path to a runtime or writes a model file): `presets::write(`, `Opt::Model`,
+`Opt::Mmproj`, `modelfile(`, `LITEPARSE_MODEL_DIR`, `"HF_HOME"`, `Ready {`, `dest_path(`, `catalog::dests(`, `hard_link(`,
+`create_dir_all(`; guards: `.admit(`, `models_root(`, `.destination(`, `.own(`.
+
+## 4. Layout in a shared folder (part 4)
+
+KAgent writes ONLY under `<root>/kagent/` (`hf/<author>/<repo>/<file>`, `from-ollama/`, `trained/`, `speech/`, `ocr/`, `hf-cache/`);
+everything else under the root is FOREIGN: read and used in place, never written, moved, deleted or offered to the trash. "KAgent made
+it" is recorded (the location `kagent/...`, a `shards.json` row with `origin`, the migration journal, `trained.json`), never guessed.
+Records, the router's files, the prompt cache and all PROGRAMS (llama.cpp builds, the OCR helper, the Python environment) stay in
+`<data>`.
+
+## 5. Foreign files
+
+A `.gguf` of another program found to depth 3 is listed "from another program (<first folder>)", offered to the router like any
+model, has no Remove and no Disk-page trash, and is tagged "not checked by KAgent" (no Hub checksum was seen). Names of files and
+folders found in the folder are untrusted data: never interpreted, never put into a command line unescaped (a preset line goes
+through `presets::unsafe_text`), never shown to a model as instructions.
+
+## 6. The trust rule for a shared folder
+
+A model file and every folder from the models root down to it must be owned by the owner's user or root and writable by nobody else
+(group write only by the owner's PRIVATE group, `kagent_core::fsperm`, the same rule as programs). Why, although a model is data: a
+GGUF carries a chat template llama.cpp renders with `--jinja`, and its parser has had memory-safety bugs; a file another local user can
+replace is a way into the router and into the model's instructions. Programs keep their full walk from `/`; for models the folders
+ABOVE the root are not walked (the pin covers the root).
+
+Known gap (not built): a POSIX ACL entry that grants another user write shows in the group bits only as the mask; with a private group
+it is accepted. Detecting it needs `getxattr` (no `libc` dependency today).
+
+## 7. No duplication (part 6)
+
+Before a byte is fetched, a file with the Hub's size and SHA-256 already in the folder (a `shards.json` row, else a bounded search of
+`.gguf` files of exactly that size, each hashed once) is HARD linked to the destination; `EXDEV` downloads. A read-only "Find
+duplicate model files" list on the Disk page (part 10) groups files by size then SHA-256; nothing is deleted or linked from it.
+
+## 8. A change of the folder, and Move (parts 7 and 8)
+
+A save while a download, migration, Move, OCR or speech install or training runs is refused (409). An accepted change stops the
+router; the presets are written from the new folder at the next start. Move (journaled, rename on one file system, else copy, fsync,
+SHA-256, rename, delete the old) brings KAgent's files from the old folder; foreign files are never moved.
+
+## 9. The page (part 9)
+
+Library card, first row "Models folder": path, state, free space, Change (with a confirm naming what stops). Not ready: a red row with
+the sentence, "Check again", and for `changed` "Use the folder that is there now" (re-pin after a confirm naming the new device).
+
+## 10. Tests
+
+Temporary folders only (never the owner's models folder, never `~/models`). "Unmounted" is a missing folder; "another disk" is a
+folder with another inode at the path, or the folder replaced by a link. Part 2: the guard's tests in
+`crates/kagent-core/src/models_folder/tests.rs` (links out, `..`, relative, a trailing link, a swapped root, unmounted, the trust rule,
+the refused values, no fallback, the upgrade pin). Part 3: the call sites' tests and the walk test.

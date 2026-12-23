@@ -8,6 +8,8 @@ the student before and after, and offers the new model for a job only when it is
 
 ## 1. Rules that do not bend
 
+- **Models only from the models folder** (`models-folder.md`): the base models' cache `HF_HOME` moves to `<models.dir>/kagent/hf-cache`
+  (part 5), and a run is refused at its start when the folder is not `ready`.
 - **Nothing starts without the owner's click on the page.** There is no tool that starts, resumes or configures a run, and the
   settings section `training` is a protected key (`settings_tool/keys.rs`): the agent can read it and cannot change it. The
   routes below are the owner's (the API token). A run that was running when the daemon stopped comes back **paused**, never running.
@@ -238,6 +240,8 @@ is `window`, KAgent writes `pause` and the run is `paused` with kind `card` or `
 "model loaded" signal are injected: tests use a fake of each. A window that wraps midnight (`23:00` to `07:00`) is inside from 23:00 and before 07:00.
 
 ## 11. After the training: files and registration (`D3`)
+
+The destination goes through the guard of `models-folder.md` section 3 (part 4 moves it to `<models.dir>/kagent/trained/`).
 
 The adapter and the GGUF are moved to `models.dir/trained/<name>-v<N>/` with `trained.json`
 (`{name, version, teacher, student, samples:{accepted, heldout, rejected, skipped}, scores, trainedAt, run}`). The model library's listing adds

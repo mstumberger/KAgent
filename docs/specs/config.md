@@ -750,7 +750,9 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 ## 22. The model library (v0.0.3, `local-models.md` sections 8 to 14)
 
 - `settings.models` (typed, `deny_unknown_fields`, a protected key of the `settings` tool): `{"dir": "", "idleMinutes": 10, "routerAtStart": false}`. `dir`
-  is absolute or `~/...`, no `..`; empty means `~/models`; layout `<dir>/<author>/<repo>/<file>`. `idleMinutes` (1 to 240) is how
+  is absolute or `~/...`, no `..`; empty means `~/models`; layout `<dir>/<author>/<repo>/<file>` (becomes `<dir>/kagent/...` in part 4 of
+  `models-folder.md`). It is THE models folder: nothing is loaded or written outside it, the refused values and the four states are
+  `models-folder.md` sections 1 and 2; its pin is `<data>/models/root.json` (0600, `{schemaVersion, path, real, dev, ino, pinnedAt}`). `idleMinutes` (1 to 240) is how
   long a model of the router stays loaded with nothing to do before it sleeps (`--sleep-idle-seconds`, `local-models.md` section 13.4).
   `routerAtStart`: the router starts with the daemon instead of at the first local request.
 - `<config>/models/picks.json`: the owner's list, `{"schemaVersion": 1, "picks": [{"repo", "note", "license", "files":
@@ -777,13 +779,13 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 
 - `ocr.engine`: `auto` (default), `ocria` or `tesseract`; free for the `settings` tool.
 - `vision.images`: `picture` (default), `textFirst` or `textOnly`; the `settings` tool may set `textOnly` and may not change it away from it.
-- `<data>/ocr/lit/` (the helper), `<data>/ocr/models/ocria-nano/` (the model package), `<data>/ocr/tessdata/` (`eng` and `slv`), `<data>/ocr/tmp/` (an image while it is read, removed after). Sums and sizes are pinned in `ocr/pins.rs`.
+- `<data>/ocr/lit/` (the helper), `<data>/ocr/models/ocria-nano/` (the model package), `<data>/ocr/tessdata/` (`eng` and `slv`), `<data>/ocr/tmp/` (an image while it is read, removed after). Sums and sizes are pinned in `ocr/pins.rs`. The model package and the language data move under the models folder (`<models.dir>/kagent/ocr/`, `models-folder.md` section 4) in its part 5.
 
 ## 24. Training: training/ and settings.training (v0.0.3, `training.md`)
 
 `<data>/training/`: `datasets.json` (the datasets on disk the owner added, `training.md` section 18.4), one folder per run `r-<yyyymmdd>-<hhmmss>-<4 hex>/` (`config.json`, `state.json`, `sources.json`, `code.jsonl` (excerpts of the owner's code, section 18.2), `plan.json`, `samples.jsonl`, `attempts.jsonl`, `verdicts.jsonl`, `train.jsonl`, `heldout.jsonl`,
 `loss.jsonl`, `eval_rows.jsonl`, `eval.json`, `log.txt`, `train_config.json`, `train_qlora.py`, `pause`, `checkpoints/`, `out/`), the Python environment `env/` (with `ready.json`
-when complete), `cache/` (the pip and Hugging Face caches and one cargo target folder per validator slot) and `work/` (a private folder per check, removed at its end). Every
+when complete), `cache/` (the pip and Hugging Face caches; `HF_HOME` moves to `<models.dir>/kagent/hf-cache` in part 5 of `models-folder.md` and one cargo target folder per validator slot) and `work/` (a private folder per check, removed at its end). Every
 file is written to a temporary name and renamed; a line of a `.jsonl` that does not parse is skipped. A trained model is under `models.dir`: `trained/<name>-v<N>/` with the
 GGUF, the `adapter/` and `trained.json` (`{name, version, label, teacher, student, run, samples, scores, offered, trainedAt}`).
 

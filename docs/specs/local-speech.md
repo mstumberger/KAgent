@@ -120,6 +120,8 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
 
 ## 5. Downloads: only the owner's click, only the catalog's addresses
 
+- Where the files go: today `<data>/speech/`; part 5 of `models-folder.md` moves the model and voice files to `<models.dir>/kagent/speech/`
+  (records and `run/` stay in `<data>`), refused when the models folder is not `ready`.
 - Routes (the API table of `server.rs`, owner's bearer token only; route_walk checks it): `GET /api/voice/local`,
   `POST /api/voice/local/{engine}/install {choice, licenceAccepted}`, `DELETE /api/voice/local/{engine}/{choice}`. Nothing else starts a
   download: not a model, a tool, the `settings` tool, an agent token or `/api/agent/*`, the MCP server, the Telegram bot, voice, a

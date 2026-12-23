@@ -63,6 +63,7 @@ local runtime are built or in review there; S39 is not built. What is planned be
 | `docs/specs/notices.md` | notices as toasts (with S43) |
 | `docs/specs/vision.md` | images in chat, "look at my screen" in voice (S46) |
 | `docs/specs/local-models.md` | recommended local models and their download (S47) |
+| `docs/specs/models-folder.md` | the models folder: one folder for every model file, its refused values, the pin and the four states, the guard `admit` every load and write goes through, the layout under `kagent/`, foreign files, no duplication, Move (security work, v0.0.3) |
 | `docs/specs/screen-watch.md` | screen watch (S48) |
 | `docs/specs/chooser.md` | the model chooser: providers first, search, filters, used in every place a model is picked |
 | `docs/specs/usage.md` | usage counters and limits of the model in use: ring, card, bars, the `usage` tool |
