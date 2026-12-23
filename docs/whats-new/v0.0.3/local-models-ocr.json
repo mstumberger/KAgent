@@ -1,0 +1,15 @@
+{
+ "area": "Models and providers",
+ "title": "Local models and reading text",
+ "text": "Settings -> Local models shows what fits this machine's graphics card and downloads models with a check. The same page installs the reading of text from pictures on this machine: Tesseract with Slovenian data, or OCRia once you have read its licence.",
+ "steps": [
+  "Open Settings, then Local models.",
+  "Download a recommended model that fits the card.",
+  "Scroll to the reading of text, tick that you read the licence, then press Install.",
+  "Send a screenshot in a chat and ask what it says."
+ ],
+ "pictures": [
+  "local-models-ocr-1"
+ ],
+ "notTried": false
+}

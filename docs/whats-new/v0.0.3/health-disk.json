@@ -1,0 +1,16 @@
+{
+ "area": "The machine",
+ "title": "Health check and the Disk page",
+ "text": "System -> Health check groups what it finds by cause, fixes what needs no root and lists the rest as commands for you. The Disk tab shows the file systems and, after a scan of your home folder, a map of what takes the room, with a cleanup you tick.",
+ "steps": [
+  "Open System, choose Health check and press Scan.",
+  "Read each cause; run a fix without root or copy a command for yourself.",
+  "Choose the Disk tab and press Scan the home folder.",
+  "Click a box of the map to go deeper, and tick what to clean up."
+ ],
+ "pictures": [
+  "health-disk-1",
+  "health-disk-2"
+ ],
+ "notTried": false
+}

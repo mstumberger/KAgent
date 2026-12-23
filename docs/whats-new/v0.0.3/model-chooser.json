@@ -1,0 +1,15 @@
+{
+ "area": "Models and providers",
+ "title": "One model chooser everywhere",
+ "text": "Every place where you pick a model uses the same chooser: providers first, then their models, with search across all of them and filters. It is in the message box, the default models, the agent profiles and the widget.",
+ "steps": [
+  "Click the model name in the message box.",
+  "Type part of a name to search every provider.",
+  "Use the filters to narrow the list.",
+  "Pick a model; the conversation keeps it."
+ ],
+ "pictures": [
+  "model-chooser-1"
+ ],
+ "notTried": false
+}

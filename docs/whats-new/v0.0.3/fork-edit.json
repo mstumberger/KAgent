@@ -1,0 +1,15 @@
+{
+ "area": "Chat and conversations",
+ "title": "Fork a conversation, edit a message",
+ "text": "Fork from here starts a new conversation from any message, with a link back, and keeps it under the original in the side menu. Edit puts a message you sent back in the box: send it changed and the talk goes on from there, the old one is kept.",
+ "steps": [
+  "Point at a message to show its buttons.",
+  "Press Fork from here, keep or change the proposed name, and press Fork.",
+  "The new conversation opens with a link to the original.",
+  "To change what you said, press Edit on your message, change it and send."
+ ],
+ "pictures": [
+  "fork-edit-1"
+ ],
+ "notTried": true
+}

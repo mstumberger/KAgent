@@ -1,0 +1,15 @@
+{
+ "area": "Chat and conversations",
+ "title": "See what a request carries",
+ "text": "The ring in the message box fills as the conversation grows. A click opens a card with what each request carries (the system prompt, the tools, the messages), the tokens and the cost so far, and Compact conversation, before a limit is reached.",
+ "steps": [
+  "Look at the ring in the message box.",
+  "Click it to open the card.",
+  "Read what takes the room and what the conversation cost.",
+  "Press Compact conversation to make it shorter."
+ ],
+ "pictures": [
+  "context-view-1"
+ ],
+ "notTried": false
+}

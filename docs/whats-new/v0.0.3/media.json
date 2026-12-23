@@ -1,0 +1,15 @@
+{
+ "area": "Models and providers",
+ "title": "Pictures and speech made by models",
+ "text": "Ask for a picture or for speech in a chat. KAgent asks first, naming the provider, the model and a price estimate, then shows the result with Save, Save as recipe and Send to Telegram, within a budget per day and month that you set.",
+ "steps": [
+  "In Settings, then Models, choose a model that makes images.",
+  "Ask in a chat, for example for two versions of a poster.",
+  "Approve the card that names the model and the estimate.",
+  "Save the picture, keep the prompt as a recipe or send it to Telegram."
+ ],
+ "pictures": [
+  "media-1"
+ ],
+ "notTried": false
+}

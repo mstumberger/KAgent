@@ -1,0 +1,15 @@
+{
+ "area": "Workflows and coding agents",
+ "title": "Coding agents and the changes",
+ "text": "Claude Code, Codex, OpenCode and Antigravity can do the work as coding agents, with profiles you define. What changed is shown side by side or unified, file by file, and can be opened in your editor or taken back.",
+ "steps": [
+  "Open Settings, then Coding agents, and press Check to see which are installed.",
+  "Give a job to Claude Code from a chat or a ticket.",
+  "Open Changes and press Diff on a row.",
+  "Switch between Side by side and Unified; press Undo to take a change back."
+ ],
+ "pictures": [
+  "coders-diff-1"
+ ],
+ "notTried": true
+}

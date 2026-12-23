@@ -1,0 +1,16 @@
+{
+ "area": "Workflows and coding agents",
+ "title": "Runs, and a word to a worker",
+ "text": "Runs shows every workflow run with its tasks and workers. In a conversation the Work panel lists the agents: open one to see what it is doing, its files and its todo list, and tell it something or interrupt it while it works.",
+ "steps": [
+  "Open Runs and pick a run to see its tasks and their state.",
+  "In a conversation, open the Work panel above the message box.",
+  "Click a worker to open its pane.",
+  "Type in the box under its transcript and press Send, or press Interrupt."
+ ],
+ "pictures": [
+  "runs-steering-1",
+  "runs-steering-2"
+ ],
+ "notTried": true
+}

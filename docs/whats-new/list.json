@@ -51,6 +51,182 @@
    ],
    "features": [
     {
+     "id": "voice-confirm",
+     "area": "Voice",
+     "title": "A spoken yes before a change",
+     "text": "Before KAgent changes something during a voice session it says what it is about to do and waits. Only your own spoken yes counts: noise, a note of KAgent itself or the model's own words never do. This is about sound, so it has no picture.",
+     "steps": [
+      "Start a voice session and ask for a change.",
+      "Listen to what KAgent says it is about to do.",
+      "Say yes or confirm to go on."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
+     "id": "voice-speech-services",
+     "area": "Voice",
+     "title": "Speech services you pick",
+     "text": "Pipeline voice turns your speech into text, lets the Brain answer and reads the answer aloud, with the speech services you pick in Settings -> Voice, local and free ones first. A key is stored once and never shown again, and Test shows what was heard.",
+     "steps": [
+      "Open Settings, then Voice.",
+      "Under Voice engine choose Pipeline voice.",
+      "Under Speech to text pick a provider, such as Groq, and save its key.",
+      "Pick a provider under Text to speech the same way.",
+      "Press Test: record 3 seconds and read the words it heard."
+     ],
+     "pictures": [
+      "voice-speech-services-1"
+     ],
+     "notTried": true
+    },
+    {
+     "id": "voice-talk",
+     "area": "Voice",
+     "title": "Talk to KAgent",
+     "text": "Press Talk in the Voice view and speak: KAgent greets you, answers aloud in a voice you can change, writes the conversation on the right, and turns the volume or looks at your screen when you ask.",
+     "steps": [
+      "Open Settings, then Voice, and pick a live model (add a Gemini provider first).",
+      "Open the Voice view and press Talk.",
+      "Ask out loud; the answer is spoken and written on the right.",
+      "Say \"turn the volume down\" or \"look at my screen\" when you need it.",
+      "Press Stop talking to end."
+     ],
+     "pictures": [
+      "voice-talk-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "voice-ticket",
+     "area": "Voice",
+     "title": "Ask for work by voice",
+     "text": "Say what you want done and KAgent hands it off as a ticket: it asks which project and how you will know it is done, makes the ticket, and tells you at a pause when the plan is ready, so you can say go. It never starts workers by voice.",
+     "steps": [
+      "Start a voice session in the Voice view.",
+      "Say what you want done, such as a fix in one of your projects.",
+      "Answer its questions about the project and what done means.",
+      "Find the new ticket in the Tickets view.",
+      "When KAgent tells you the plan is ready, say go, or read it first."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
+     "id": "chat-pictures-pdf",
+     "area": "Chat and conversations",
+     "title": "Pictures and PDFs in a message",
+     "text": "Paste, drop or attach pictures and PDFs to a message. KAgent sends them to a model that can read them, or has them described once, and a PDF is shown on your message as a card with its pages and the text that was read.",
+     "steps": [
+      "Paste a screenshot into the message box, drop it on the chat, or attach it.",
+      "Add a PDF with the document button next to it.",
+      "Type your question and press Send.",
+      "Open the card of the PDF to see the text that was read."
+     ],
+     "pictures": [
+      "chat-pictures-pdf-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "context-view",
+     "area": "Chat and conversations",
+     "title": "See what a request carries",
+     "text": "The ring in the message box fills as the conversation grows. A click opens a card with what each request carries (the system prompt, the tools, the messages), the tokens and the cost so far, and Compact conversation, before a limit is reached.",
+     "steps": [
+      "Look at the ring in the message box.",
+      "Click it to open the card.",
+      "Read what takes the room and what the conversation cost.",
+      "Press Compact conversation to make it shorter."
+     ],
+     "pictures": [
+      "context-view-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "fork-edit",
+     "area": "Chat and conversations",
+     "title": "Fork a conversation, edit a message",
+     "text": "Fork from here starts a new conversation from any message, with a link back, and keeps it under the original in the side menu. Edit puts a message you sent back in the box: send it changed and the talk goes on from there, the old one is kept.",
+     "steps": [
+      "Point at a message to show its buttons.",
+      "Press Fork from here, keep or change the proposed name, and press Fork.",
+      "The new conversation opens with a link to the original.",
+      "To change what you said, press Edit on your message, change it and send."
+     ],
+     "pictures": [
+      "fork-edit-1"
+     ],
+     "notTried": true
+    },
+    {
+     "id": "import-sessions",
+     "area": "Chat and conversations",
+     "title": "Import sessions of other agents",
+     "text": "Settings -> Import finds your past sessions of Claude Code, ZCode and Copilot CLI on this computer, lets you choose folders and a period, shows a preview, and brings them in as conversations of their projects. Their tool calls are shown as text and never run again.",
+     "steps": [
+      "Open Settings, then Import.",
+      "Read what was found and press Continue.",
+      "Choose the folders and the period.",
+      "Press Preview, then Import.",
+      "Open the first imported conversation."
+     ],
+     "pictures": [
+      "import-sessions-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "memory-tree",
+     "area": "Chat and conversations",
+     "title": "Memory as a tree",
+     "text": "Settings -> Memory shows what KAgent remembers as a tree of folders by type and project, with what the agent wrote by itself under Needs review on top. Open a memory to read it, follow its links, edit it, forget it or delete it.",
+     "steps": [
+      "Open Settings, then Memory.",
+      "Open Needs review to see what the agent wrote by itself.",
+      "Pick a memory to read it; a link in it opens the memory it names.",
+      "Press Edit, Forget or Delete file."
+     ],
+     "pictures": [
+      "memory-tree-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "projects",
+     "area": "Chat and conversations",
+     "title": "Projects",
+     "text": "Add your project folders in Settings -> Projects. Each project has a name, a default coding agent and a note, shows how many conversations and tickets it has, keeps its own memory, and can be hidden; the side menu groups conversations by project.",
+     "steps": [
+      "Open Settings, then Projects.",
+      "Press Add next to a folder that was found, or type a folder and press Add folder.",
+      "Pick the project to set its name, coding agent and note.",
+      "Find its conversations under its name in the side menu."
+     ],
+     "pictures": [
+      "projects-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "compare",
+     "area": "Models and providers",
+     "title": "Compare models on one job",
+     "text": "Compare in the Runs view gives the same task to two to four workers, each in its own copy of the project with the same limit. The facts stand side by side, the reviewer is not told who made which, and Show which model reveals it when you want.",
+     "steps": [
+      "Open Runs and press Compare.",
+      "Choose the workflow and two to four workers.",
+      "Set the limit and press Start comparison.",
+      "Read the facts side by side: verdict, checks, lines and cost.",
+      "Tick Show which model to see who made which."
+     ],
+     "pictures": [
+      "compare-1"
+     ],
+     "notTried": false
+    },
+    {
      "id": "llama-models",
      "area": "Models and providers",
      "title": "Local models without Ollama",
@@ -66,6 +242,186 @@
      "notTried": true
     },
     {
+     "id": "local-models-ocr",
+     "area": "Models and providers",
+     "title": "Local models and reading text",
+     "text": "Settings -> Local models shows what fits this machine's graphics card and downloads models with a check. The same page installs the reading of text from pictures on this machine: Tesseract with Slovenian data, or OCRia once you have read its licence.",
+     "steps": [
+      "Open Settings, then Local models.",
+      "Download a recommended model that fits the card.",
+      "Scroll to the reading of text, tick that you read the licence, then press Install.",
+      "Send a screenshot in a chat and ask what it says."
+     ],
+     "pictures": [
+      "local-models-ocr-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "media",
+     "area": "Models and providers",
+     "title": "Pictures and speech made by models",
+     "text": "Ask for a picture or for speech in a chat. KAgent asks first, naming the provider, the model and a price estimate, then shows the result with Save, Save as recipe and Send to Telegram, within a budget per day and month that you set.",
+     "steps": [
+      "In Settings, then Models, choose a model that makes images.",
+      "Ask in a chat, for example for two versions of a poster.",
+      "Approve the card that names the model and the estimate.",
+      "Save the picture, keep the prompt as a recipe or send it to Telegram."
+     ],
+     "pictures": [
+      "media-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "model-chooser",
+     "area": "Models and providers",
+     "title": "One model chooser everywhere",
+     "text": "Every place where you pick a model uses the same chooser: providers first, then their models, with search across all of them and filters. It is in the message box, the default models, the agent profiles and the widget.",
+     "steps": [
+      "Click the model name in the message box.",
+      "Type part of a name to search every provider.",
+      "Use the filters to narrow the list.",
+      "Pick a model; the conversation keeps it."
+     ],
+     "pictures": [
+      "model-chooser-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "routes",
+     "area": "Models and providers",
+     "title": "Routes: models in an order",
+     "text": "A route is a list of models for one job, in your order. When one is out of quota or fails, KAgent goes on with the next, and each entry can use a named key of its provider. You pick a route in the model chooser like a model.",
+     "steps": [
+      "Open Settings, then Models, and find Routes.",
+      "Make a new route, name it and choose its job.",
+      "Add models in your order and move them with Up and Down.",
+      "Pick a key for an entry when a provider has several.",
+      "Choose the route in the model chooser."
+     ],
+     "pictures": [
+      "routes-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "training",
+     "area": "Models and providers",
+     "title": "Teach a local model a skill",
+     "text": "Settings -> Training has a stronger model write tasks within a budget, keeps only the samples that compile and pass in a safe place, trains a small local model, and offers it only when it beats its base on tasks it never saw.",
+     "steps": [
+      "Open Settings, then Training.",
+      "Press New run and pick the teacher, the budget and the student.",
+      "Start it, or let it wait for the night window.",
+      "Read the before and after table when it is done.",
+      "Choose a job for the model and press Use this model."
+     ],
+     "pictures": [
+      "training-1"
+     ],
+     "notTried": true
+    },
+    {
+     "id": "usage-spend",
+     "area": "Models and providers",
+     "title": "Usage and cost",
+     "text": "Settings -> Usage shows your requests by day and by who made them (chat, voice, workers, tasks), the tokens, the cost as the providers report it and the limits now, and exports the table.",
+     "steps": [
+      "Open Settings, then Usage.",
+      "Pick Today, 7 days, 30 days or a month.",
+      "Switch the bars between requests and tokens.",
+      "Export the table as CSV or JSON."
+     ],
+     "pictures": [
+      "usage-spend-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "self-queue",
+     "area": "Tickets and the desk",
+     "title": "The self queue",
+     "text": "Switched on in Settings -> Coding agents, the self queue plans KAgent's own accepted tickets on the day and hour you choose, within the caps you set, and builds one only on your word, in a separate copy of the project.",
+     "steps": [
+      "Open Settings, then Coding agents, and find Self queue.",
+      "Switch it on and choose the day and the hour.",
+      "Set how many plans and builds it may make.",
+      "Read the next run, the last result and what holds it on the card."
+     ],
+     "pictures": [
+      "self-queue-1"
+     ],
+     "notTried": true
+    },
+    {
+     "id": "session-review",
+     "area": "Tickets and the desk",
+     "title": "KAgent reviews its own sessions",
+     "text": "Review in the Tickets view sends today's finished sessions where something went wrong to Claude Code, and lists each finding with the quotes it is based on and a proposed ticket. You accept, drop or join each one.",
+     "steps": [
+      "Open Tickets and choose Review.",
+      "Press Review today's sessions.",
+      "Read a finding and the quotes it is based on.",
+      "Press Accept to make the ticket, Drop, or join it to a similar one."
+     ],
+     "pictures": [
+      "session-review-1"
+     ],
+     "notTried": true
+    },
+    {
+     "id": "ticket-plan-go",
+     "area": "Tickets and the desk",
+     "title": "Plan a ticket, then say go",
+     "text": "A ready ticket is planned by Claude Code. The plan stands on the ticket with Go, Ask for changes and Drop, and only your go starts the build, which the ticket then follows.",
+     "steps": [
+      "Open Tickets and press New ticket; give it a project and what done means.",
+      "Wait for the plan to appear on the ticket.",
+      "Read it, then press Go, Ask for changes or Drop.",
+      "Follow the build on the ticket and in Runs."
+     ],
+     "pictures": [
+      "ticket-plan-go-1",
+      "ticket-plan-go-2"
+     ],
+     "notTried": true
+    },
+    {
+     "id": "coders-diff",
+     "area": "Workflows and coding agents",
+     "title": "Coding agents and the changes",
+     "text": "Claude Code, Codex, OpenCode and Antigravity can do the work as coding agents, with profiles you define. What changed is shown side by side or unified, file by file, and can be opened in your editor or taken back.",
+     "steps": [
+      "Open Settings, then Coding agents, and press Check to see which are installed.",
+      "Give a job to Claude Code from a chat or a ticket.",
+      "Open Changes and press Diff on a row.",
+      "Switch between Side by side and Unified; press Undo to take a change back."
+     ],
+     "pictures": [
+      "coders-diff-1"
+     ],
+     "notTried": true
+    },
+    {
+     "id": "runs-steering",
+     "area": "Workflows and coding agents",
+     "title": "Runs, and a word to a worker",
+     "text": "Runs shows every workflow run with its tasks and workers. In a conversation the Work panel lists the agents: open one to see what it is doing, its files and its todo list, and tell it something or interrupt it while it works.",
+     "steps": [
+      "Open Runs and pick a run to see its tasks and their state.",
+      "In a conversation, open the Work panel above the message box.",
+      "Click a worker to open its pane.",
+      "Type in the box under its transcript and press Send, or press Interrupt."
+     ],
+     "pictures": [
+      "runs-steering-1",
+      "runs-steering-2"
+     ],
+     "notTried": true
+    },
+    {
      "id": "whats-new",
      "area": "Window and look",
      "title": "What's new in the app",
@@ -75,41 +431,109 @@
       "Read the newest version at the top: it carries the badge Installed.",
       "Follow the steps of a feature to try it."
      ],
-     "pictures": [],
+     "pictures": [
+      "whats-new-1"
+     ],
+     "notTried": true
+    },
+    {
+     "id": "window-widget-toasts",
+     "area": "Window and look",
+     "title": "Its own window, the widget and toasts",
+     "text": "KAgent has its own window without a frame, a tray icon and a compact widget in the same place. Notices come as toasts: an error stays until you close it, a recovery fades. The picture shows the toasts; the frame and the tray are not in it.",
+     "steps": [
+      "Open KAgent from its tray icon.",
+      "Use the compact widget when you want a small window on top.",
+      "Read a notice in the corner and close it with its button."
+     ],
+     "pictures": [
+      "window-widget-toasts-1"
+     ],
+     "notTried": true
+    },
+    {
+     "id": "allow-list-root",
+     "area": "Settings and safety",
+     "title": "Allowed commands and root",
+     "text": "Allowed commands in Settings -> Tools and permissions run without a card: one program with fixed arguments. Root, shells and interpreters are never allowed there, a root command with hidden characters is refused, and every command with sudo asks you.",
+     "steps": [
+      "Open Settings, then Tools and permissions.",
+      "Find Allowed commands and press Add a command.",
+      "Type the program and its arguments, or check a command line with Try.",
+      "Read which of your old Always answers were carried over."
+     ],
+     "pictures": [
+      "allow-list-root-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "health-disk",
+     "area": "The machine",
+     "title": "Health check and the Disk page",
+     "text": "System -> Health check groups what it finds by cause, fixes what needs no root and lists the rest as commands for you. The Disk tab shows the file systems and, after a scan of your home folder, a map of what takes the room, with a cleanup you tick.",
+     "steps": [
+      "Open System, choose Health check and press Scan.",
+      "Read each cause; run a fix without root or copy a command for yourself.",
+      "Choose the Disk tab and press Scan the home folder.",
+      "Click a box of the map to go deeper, and tick what to clean up."
+     ],
+     "pictures": [
+      "health-disk-1",
+      "health-disk-2"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "network-guard",
+     "area": "Network",
+     "title": "Network guard",
+     "text": "The Network view shows your router's state, the devices on your network, the threats found and the blocks in force. Blocking is off until you allow it, never touches the devices you listed as safe, and every block ends by itself. Tried against a pretend router only.",
+     "steps": [
+      "Open Settings, then Network, and give the router's address and a read-only user.",
+      "Open the Network view to see the devices and the threats.",
+      "Press Allow blocking when you want KAgent to block.",
+      "Approve a block on its card; it ends by itself."
+     ],
+     "pictures": [
+      "network-guard-1"
+     ],
+     "notTried": true
+    },
+    {
+     "id": "time-calendar-markets",
+     "area": "Time, calendar and markets",
+     "title": "Time, calendar and markets",
+     "text": "The Time view shows your day as the time tracker recorded it, with evidence from other tools, next to the worklog you plan and what Jira already has, and the month. Google Calendar and market watch have their own pages in Settings.",
+     "steps": [
+      "Open Settings, then Time tracker, and switch it on.",
+      "Open the Time view to see the recorded blocks of the day.",
+      "Plan a block as a worklog row with its ticket and comment.",
+      "Choose Month to see the hours of each day."
+     ],
+     "pictures": [
+      "time-calendar-markets-1"
+     ],
+     "notTried": false
+    },
+    {
+     "id": "telegram-mcp-extension",
+     "area": "Other programs",
+     "title": "Telegram, MCP servers and the extension",
+     "text": "MCP servers give the agent tools of other programs that you switch on one by one and that ask like any tool. Telegram is a remote only you can use that also reads the pictures you send, and the browser extension sends a page's text after pairing; those two are not in the picture.",
+     "steps": [
+      "Open Settings, then MCP servers, and press Add a server.",
+      "Switch on the tools you want and mark the ones that only read.",
+      "For Telegram, open Settings, then Telegram, save your bot's token and pair your chat.",
+      "For the extension, open Settings, then Browser, and pair it; then send a page as a ticket, a conversation or a memory."
+     ],
+     "pictures": [
+      "telegram-mcp-extension-1"
+     ],
      "notTried": true
     }
    ],
    "lines": [
-    {
-     "area": "Voice",
-     "text": "You can talk to KAgent live: it greets you when you start listening, speaks in a voice you can change, takes a volume setting, and can look at your screen when you ask.",
-     "notTried": false
-    },
-    {
-     "area": "Voice",
-     "text": "A second way to talk, pipeline voice: your speech is turned into text, the Brain answers, and a voice reads the answer aloud, and you can cut in while it speaks.",
-     "notTried": true
-    },
-    {
-     "area": "Voice",
-     "text": "You pick the speech services in Settings -> Voice, free and local ones first, and every one has a Test button.",
-     "notTried": false
-    },
-    {
-     "area": "Voice",
-     "text": "Before an action that changes the machine KAgent asks you out loud, and only your own spoken yes counts: noise, a note from KAgent itself or the model's own words never do.",
-     "notTried": true
-    },
-    {
-     "area": "Voice",
-     "text": "When a plan or a result is ready KAgent tells you at a pause, the talk goes on from that ticket, and you can say go for the plan it told you about.",
-     "notTried": true
-    },
-    {
-     "area": "Voice",
-     "text": "By voice KAgent only hands a job off: it asks what is missing and makes the ticket, and it cannot start workers or plans itself.",
-     "notTried": true
-    },
     {
      "area": "Voice",
      "text": "Listening can start with KAgent itself, and the microphone is sent at the right speed whatever the device runs at.",
@@ -137,32 +561,7 @@
     },
     {
      "area": "Chat and conversations",
-     "text": "You can attach a PDF or paste, drop and attach pictures to a message, and KAgent sends them to a model that can read them or describes them once.",
-     "notTried": false
-    },
-    {
-     "area": "Chat and conversations",
      "text": "When a ticket still lacks something, KAgent asks for it on a card in the chat.",
-     "notTried": true
-    },
-    {
-     "area": "Chat and conversations",
-     "text": "Pictures sent to the Telegram chat are read too.",
-     "notTried": false
-    },
-    {
-     "area": "Chat and conversations",
-     "text": "Projects have their own page in Settings, appear in the side menu with their conversations, tickets and memory, and can be hidden.",
-     "notTried": false
-    },
-    {
-     "area": "Chat and conversations",
-     "text": "Memory lives in folders by type, shown as a tree on the Memory page with what needs a review on top, is handed to the agent and to live voice as a map, and keeps its project's rules.",
-     "notTried": false
-    },
-    {
-     "area": "Chat and conversations",
-     "text": "Fork from here and Edit on any message start a new conversation from that point, kept under the original.",
      "notTried": true
     },
     {
@@ -187,7 +586,7 @@
     },
     {
      "area": "Chat and conversations",
-     "text": "Updates of the system can be run from chat with the list of what would change shown first.",
+     "text": "System updates can be started from a chat, and the packages that would change are listed before anything runs.",
      "notTried": false
     },
     {
@@ -207,12 +606,7 @@
     },
     {
      "area": "Chat and conversations",
-     "text": "Past sessions of Claude Code and ZCode can be imported as conversations, from the page or the command line, and an MCP server can be added by its address.",
-     "notTried": false
-    },
-    {
-     "area": "Chat and conversations",
-     "text": "Files that a model made are kept and shown in the chat.",
+     "text": "Imported sessions can also come from the command line, and an MCP server found in another agent's settings can be added by its address.",
      "notTried": false
     },
     {
@@ -247,43 +641,8 @@
     },
     {
      "area": "Models and providers",
-     "text": "Two models can be compared on the same job side by side.",
-     "notTried": false
-    },
-    {
-     "area": "Models and providers",
-     "text": "Images, audio and transcription are made by models you choose, with a price estimate and a budget per day and month, and recipes that run through the same budget.",
-     "notTried": false
-    },
-    {
-     "area": "Models and providers",
-     "text": "A skill can be taught to a small local model: samples from a stronger model within a budget, a safe place to run code, and a test on held-out examples before it is offered (a new Settings tab).",
-     "notTried": true
-    },
-    {
-     "area": "Models and providers",
-     "text": "Text is read from pictures on this machine, page by page with tables, installed from the Local models page after you accept the licence.",
-     "notTried": false
-    },
-    {
-     "area": "Models and providers",
      "text": "Local models can be searched, downloaded with resume and a check, started on demand, registered with Ollama and kept in a folder of your choice, with a recommendation of what fits this machine.",
      "notTried": false
-    },
-    {
-     "area": "Models and providers",
-     "text": "Every model and effort is chosen in one place: providers first, with search and filters, per conversation and in the widget.",
-     "notTried": false
-    },
-    {
-     "area": "Tickets and the desk",
-     "text": "On weekends KAgent plans its own accepted tickets, builds them only on your word in a separate copy of the project, and checks the safety files twice.",
-     "notTried": true
-    },
-    {
-     "area": "Tickets and the desk",
-     "text": "KAgent reviews its own sessions with Claude Code, shows what it found, and you accept, drop or join each finding.",
-     "notTried": true
     },
     {
      "area": "Tickets and the desk",
@@ -293,11 +652,6 @@
     {
      "area": "Tickets and the desk",
      "text": "Tickets per project (list, board and a detail pane) hold your wishes: a ticket has a kind and a project, is ready only when it says what done means, and keeps your own answers word for word.",
-     "notTried": true
-    },
-    {
-     "area": "Tickets and the desk",
-     "text": "A ready ticket is planned by Claude Code, you see the plan on the ticket and say go, ask for changes or drop it, and only your go starts the build.",
      "notTried": true
     },
     {
@@ -327,28 +681,8 @@
     },
     {
      "area": "Workflows and coding agents",
-     "text": "You can tell a running worker something, interrupt it, or see what it is doing, and its work is compared side by side.",
-     "notTried": false
-    },
-    {
-     "area": "Workflows and coding agents",
      "text": "A schedule can start a workflow run, and definitions can be duplicated, edited and deleted in Settings -> Workflows.",
      "notTried": false
-    },
-    {
-     "area": "Workflows and coding agents",
-     "text": "The Work panel shows the agents, the plan and the progress of the open conversation.",
-     "notTried": false
-    },
-    {
-     "area": "Workflows and coding agents",
-     "text": "Claude Code, Codex, OpenCode and Antigravity can do the work as coding agents, with profiles you define, and you read what changed in a side-by-side view and comment on lines that go back to the worker.",
-     "notTried": true
-    },
-    {
-     "area": "Window and look",
-     "text": "KAgent has its own window: no frame, with its own bar, one place for the widget and for the main window, a switch between them without a flash, and a tray icon.",
-     "notTried": true
     },
     {
      "area": "Window and look",
@@ -407,22 +741,7 @@
     },
     {
      "area": "The machine",
-     "text": "A weekly health check runs by itself, groups what it finds by cause, shows the history and its trend, and offers cleanup that needs no root, listing the rest as commands for you to run.",
-     "notTried": false
-    },
-    {
-     "area": "The machine",
-     "text": "The Disk page shows file systems and a usage map of your home folder, with a cleanup you tick item by item: caches, containers, models, old large files, and virtual machines listed only.",
-     "notTried": false
-    },
-    {
-     "area": "The machine",
      "text": "Screen watch looks at the screen for a goal you set and tells you when it happens, asks first on battery, and can find the box of a label for a click.",
-     "notTried": false
-    },
-    {
-     "area": "The machine",
-     "text": "Answers you gave with Always in the past are carried over to the allow list, or shown as not carried over.",
      "notTried": false
     },
     {
@@ -438,11 +757,6 @@
     {
      "area": "The machine",
      "text": "KAgent knows your graphics card and how much memory it has.",
-     "notTried": false
-    },
-    {
-     "area": "Network",
-     "text": "The network guard watches the router for threats on your network, never blocks the devices you listed as safe, has a kill switch (off by default), checks the router's certificate and treats the router's text as untrusted (tried only against a pretend router, not tried for real yet).",
      "notTried": false
     },
     {
@@ -477,17 +791,12 @@
     },
     {
      "area": "Other programs",
-     "text": "A browser extension for Brave and Chrome sends a page's text as a ticket, a conversation or a memory to review, after pairing.",
-     "notTried": true
-    },
-    {
-     "area": "Other programs",
      "text": "A browser of KAgent's own reads web pages, with a guard on where it may go, and you pass a human check once.",
      "notTried": false
     },
     {
      "area": "Other programs",
-     "text": "KAgent can go back in your own tab, asking you first.",
+     "text": "KAgent can go back one page in a tab of yours, and it asks you before it does.",
      "notTried": false
     }
    ]

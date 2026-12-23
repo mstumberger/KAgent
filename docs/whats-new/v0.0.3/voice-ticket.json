@@ -1,0 +1,14 @@
+{
+ "area": "Voice",
+ "title": "Ask for work by voice",
+ "text": "Say what you want done and KAgent hands it off as a ticket: it asks which project and how you will know it is done, makes the ticket, and tells you at a pause when the plan is ready, so you can say go. It never starts workers by voice.",
+ "steps": [
+  "Start a voice session in the Voice view.",
+  "Say what you want done, such as a fix in one of your projects.",
+  "Answer its questions about the project and what done means.",
+  "Find the new ticket in the Tickets view.",
+  "When KAgent tells you the plan is ready, say go, or read it first."
+ ],
+ "pictures": [],
+ "notTried": true
+}
