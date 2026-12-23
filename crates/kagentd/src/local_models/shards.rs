@@ -82,7 +82,7 @@ pub fn usable(k: &Known, dir: &Path) -> bool {
 }
 
 impl LocalModels {
-    fn shards_file(&self) -> PathBuf {
+    pub(crate) fn shards_file(&self) -> PathBuf {
         self.dirs.data.join("models").join("shards.json")
     }
 
