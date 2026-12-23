@@ -251,6 +251,7 @@ impl Unanswered {
     }
 
     /// How many cards are waiting for their limit.
+    #[cfg(test)]
     pub fn waiting(&self) -> usize {
         self.waits.lock().unwrap().len()
     }
