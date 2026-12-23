@@ -24,6 +24,8 @@ pub type ProjectCheck = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 pub struct WorkflowAccess {
     engine: Arc<OnceLock<Weak<Engine>>>,
     projects: Arc<RwLock<Option<ProjectCheck>>>,
+    /// The stored pull request lines of the daemon's watches (`workflow_pulls.rs`); none: not available.
+    pub(super) readiness: Arc<RwLock<Option<super::workflow_pulls::ReadinessLines>>>,
 }
 
 impl WorkflowAccess {
@@ -169,8 +171,8 @@ impl WorkflowStatus {
     pub fn new(access: WorkflowAccess) -> Self {
         let mut contract = ToolContract::read_only(
             "workflow_status",
-            "How workflow runs are doing: one run (its id from workflow_run) with its tasks and open questions, or without `run` the runs of this conversation's project. With `scorecard: true` instead: the owner's scorecard of facts per role, worker and model counted from finished runs (read only; `workflow` and `days` filter it).",
-            json!({"type":"object","properties":{"run":{"type":"string","description":"a run id, like run_1a2b3c4d"},"scorecard":{"type":"boolean","description":"show the scorecard instead of a run"},"workflow":{"type":"string","description":"scorecard only: one workflow's name"},"days":{"type":"integer","description":"scorecard only: tasks that ended within this many days"}}}),
+            "How workflow runs are doing: one run (its id from workflow_run) with its tasks and open questions, or without `run` the runs of this conversation's project. With `scorecard: true` instead: the owner's scorecard of facts per role, worker and model counted from finished runs (read only; `workflow` and `days` filter it). With `run` and `pull_requests: true`: the stored state of that run's watched pull requests, one fixed sentence each (read only, never a fresh call to GitHub; refused while the owner has watching switched off).",
+            json!({"type":"object","properties":{"run":{"type":"string","description":"a run id, like run_1a2b3c4d"},"scorecard":{"type":"boolean","description":"show the scorecard instead of a run"},"workflow":{"type":"string","description":"scorecard only: one workflow's name"},"days":{"type":"integer","description":"scorecard only: tasks that ended within this many days"},"pull_requests":{"type":"boolean","description":"with run: the stored readiness of that run's pull requests, read only"}}}),
         );
         contract.concurrency_safe = true;
         Self { contract, access }
@@ -188,6 +190,8 @@ struct RunRef {
     workflow: Option<String>,
     #[serde(default)]
     days: Option<u32>,
+    #[serde(default)]
+    pull_requests: bool,
 }
 
 #[async_trait]
@@ -207,6 +211,9 @@ impl Tool for WorkflowStatus {
         };
         if a.scorecard {
             return Ok(ToolOutput::ok(engine.scorecard_text_in(Some(&ctx.session_id), a.workflow, a.days)));
+        }
+        if a.pull_requests {
+            return Ok(super::workflow_pulls::answer(&self.access, a.run.as_deref(), |id| engine.run_for(&ctx.session_id, id).map(|r| r.id)));
         }
         if let Some(id) = a.run.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
             return Ok(match engine.run_for(&ctx.session_id, id) {

@@ -241,6 +241,12 @@ impl Readiness {
         Ok(w)
     }
 
+    /// What the `workflow_status` tool reads (pr-readiness.md section 9): the stored lines of a run, or why not while watching is off.
+    pub fn tool_lines(self: &Arc<Self>) -> kagent_core::tools::workflow_pulls::ReadinessLines {
+        let me = self.clone();
+        Arc::new(move |run: &str| if me.enabled() { Ok(me.lines_for(run)) } else { Err("watching pull requests is off".to_string()) })
+    }
+
     /// Read only, no `gh`: the stored sentences of a run's watches, each with the age of its reading (pr-readiness.md section 9).
     pub fn lines_for(&self, run: &str) -> Vec<String> {
         let now = self.now();
