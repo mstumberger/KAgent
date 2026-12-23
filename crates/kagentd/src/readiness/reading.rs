@@ -73,7 +73,7 @@ pub struct View {
     pub state: PrState,
     pub is_draft: bool,
     pub is_cross_repository: bool,
-    /// Compared byte for byte with KAgent's own branch, never shown to a model; `head_shown` is for the page.
+    /// Compared byte for byte with KAgent's own branch, never shown: the page shows KAgent's own branch name, which this equals.
     head_ref_name: String,
     /// 40 or 64 lowercase hex characters.
     pub head: String,
@@ -94,10 +94,6 @@ impl View {
     /// Whether the answer is for the asked number, from this repository (not a fork) and for KAgent's own branch.
     pub fn belongs(&self, asked: u64, branch: &str) -> bool {
         self.number == asked && !self.is_cross_repository && self.head_ref_name.as_bytes() == branch.as_bytes()
-    }
-
-    pub fn head_shown(&self) -> String {
-        clean_line(&self.head_ref_name, BRANCH_SHOWN_MAX)
     }
 }
 

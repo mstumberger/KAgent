@@ -1210,7 +1210,7 @@ Owner token only (an agent token gets 403). Every answer passes the redactor; Gi
 
 | Route | Body | Answer |
 |---|---|---|
-| GET `/api/readiness` | | `{enabled, gh: {state, path?, why?}, calls: {used, cap, resetsAt}, watches: [Watch]}` |
+| GET `/api/readiness` | | `{enabled, ghStatus: {state, path?, why?}, calls: {used, cap, resetsAt}, watches: [Watch]}` |
 | POST `/api/runs/{id}/pulls/{task}/watch` | `{pr: "12" \| "https://github.com/<owner>/<name>/pull/12"}` | the watch; 400 bad input, 404 no run or task, 409 off, not pushed, not `github.com`, repository refused, 10 active or already watched |
 | POST `/api/runs/{id}/pulls/{task}/watch/check` | | the watch; 429 when read under 60 s ago or the hourly cap is used, with the time |
 | DELETE `/api/runs/{id}/pulls/{task}/watch` | | the ended watch (`stopped`) |

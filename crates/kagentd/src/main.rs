@@ -188,6 +188,8 @@ pub struct AppState {
     pub growth: Arc<footprint_growth::Growth>,
     pub keeper: Arc<local_models::keeper::Keeper>,
     pub audit: Arc<kagent_core::audit::AuditLog>,
+    /// The watches of pushed pull requests (pr-readiness.md): the owner's `gh` login, read only, off by default.
+    pub readiness: Arc<readiness::Readiness>,
     /// Market watch (markets.md): off until the owner switches it on, on the screen.
     pub markets: Arc<markets::Markets>,
     /// The time tracker (time-tracker.md): off until the owner switches it on, on the screen.
@@ -935,7 +937,10 @@ async fn run() -> anyhow::Result<()> {
         calendar.set_work_data(Arc::new(move |since| calendar::work::gather(&engine.list(None), &agent.broker().pending(), since)));
     }
     markets.start();
+    // Pull request readiness (pr-readiness.md): the owner's gh login, read only; off until the owner switches it on.
+    let readiness = readiness::start_daemon(&paths.data, settings_arc.clone(), events.clone(), audit.clone(), services.clone())?;
     let state = Arc::new(AppState {
+        readiness,
         allow_list: allow_store,
         projects: project_registry,
         markets,

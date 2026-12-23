@@ -261,7 +261,6 @@ fn hostile_names_are_cleaned_cut_and_never_in_the_sentence() {
     assert!(v.belongs(12, "kagent/run_x/t1") && !v.belongs(13, "kagent/run_x/t1") && !v.belongs(12, "kagent/run_x/t1 ") && !v.belongs(12, "Kagent/run_x/t1"));
     assert!(!view(fx!("view_cross_repo")).belongs(12, "kagent/run_x/t1"), "a fork is not KAgent's");
     assert!(!view(fx!("view_other_branch")).belongs(12, "kagent/run_x/t1"));
-    assert_eq!(v.head_shown(), "kagent/run_x/t1");
 }
 
 #[test]

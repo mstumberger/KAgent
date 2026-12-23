@@ -186,6 +186,11 @@ impl Runner {
         self
     }
 
+    /// Where `gh` is now (a file check, no spawn): for the page's "found at".
+    pub fn binary(&self) -> Binary {
+        (self.program)()
+    }
+
     /// The only spawn of `gh` in the readiness module.
     pub async fn run(&self, call: &GhCall) -> Result<GhOut, Failed> {
         self.spawn_checked(call.argv()).await
