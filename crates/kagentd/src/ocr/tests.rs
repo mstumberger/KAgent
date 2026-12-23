@@ -9,71 +9,71 @@ use super::locations::Locations;
 use super::run::tests::script;
 use super::*;
 
-const LIT_SL: &str = include_str!("fixtures/lit-parse-slovenian_01.json");
+pub(super) const LIT_SL: &str = include_str!("fixtures/lit-parse-slovenian_01.json");
 const LIT_MD: &str = include_str!("fixtures/lit-parse-table_01.md");
 const TSV_SL: &str = include_str!("fixtures/tesseract-slovenian_01.tsv");
 
 /// A folder with the stand-ins: `lit` printing `json` (and `md` for `--format markdown`), `tesseract` printing the TSV, and a
 /// marker file `tesseract.ran` when it read an image.
-struct Env {
-    dir: tempfile::TempDir,
+pub(super) struct Env {
+    pub(super) dir: tempfile::TempDir,
 }
 
 impl Env {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("tesseract.tsv"), TSV_SL).unwrap();
         std::fs::write(dir.path().join("table.md"), LIT_MD).unwrap();
         Self { dir }
     }
 
-    fn p(&self, name: &str) -> PathBuf {
+    pub(super) fn p(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
 
-    fn lit(self, json: &str) -> Self {
+    pub(super) fn lit(self, json: &str) -> Self {
         std::fs::write(self.p("lit.json"), json).unwrap();
         let d = self.dir.path().display();
         script(self.dir.path(), "lit", &format!("case \"$*\" in *markdown*) cat {d}/table.md;; *) cat {d}/lit.json;; esac; echo \"$LITEPARSE_MODEL_DIR\" > {d}/lit.model-dir"));
         self
     }
 
-    fn tesseract(self, langs: &[&str]) -> Self {
+    pub(super) fn tesseract(self, langs: &[&str]) -> Self {
         let d = self.dir.path().display();
         let list = langs.iter().map(|l| format!("echo {l};")).collect::<String>();
         script(self.dir.path(), "tesseract", &format!("if [ \"$1\" = --list-langs ]; then echo 'List of available languages (2):'; {list} exit 0; fi; echo \"$*\" > {d}/tesseract.ran; /usr/bin/env > {d}/tesseract.env; cat {d}/tesseract.tsv"));
         self
     }
 
-    fn slv_data(self) -> Self {
+    pub(super) fn slv_data(self) -> Self {
         std::fs::create_dir_all(self.p("tessdata")).unwrap();
         std::fs::write(self.p("tessdata/slv.traineddata"), b"x").unwrap();
         self
     }
 
-    fn ocr(&self, engine: &str) -> Arc<Ocr> {
+    pub(super) fn ocr(&self, engine: &str) -> Arc<Ocr> {
         let mut s = Settings::defaults();
         s.patch(json!({"ocr": {"engine": engine}})).unwrap();
         Ocr::with_locations(Locations::fake(self.dir.path()), Arc::new(RwLock::new(s)))
     }
 
-    fn tesseract_ran(&self) -> bool {
+    pub(super) fn tesseract_ran(&self) -> bool {
         self.p("tesseract.ran").exists()
     }
 }
 
-fn english(confidence: f64) -> String {
+pub(super) fn english(confidence: f64) -> String {
     json!({"total_pages": 1, "pages": [{"page": 1, "width": 100.0, "height": 20.0, "text": "cargo build finished in two seconds", "text_items": [
         {"text": "cargo build finished in two seconds", "x": 1.0, "y": 2.0, "width": 90.0, "height": 10.0, "font_name": "OCR", "font_size": 10.0, "confidence": confidence}]}]}).to_string()
 }
 
-fn image(env: &Env) -> PathBuf {
+pub(super) fn image(env: &Env) -> PathBuf {
     let p = env.p("in.png");
     std::fs::write(&p, b"png").unwrap();
     p
 }
 
-async fn read(ocr: &Ocr, image: &Path) -> Result<Page, OcrError> {
+pub(super) async fn read(ocr: &Ocr, image: &Path) -> Result<Page, OcrError> {
     ocr.read(image, &ReadOptions::default()).await
 }
 

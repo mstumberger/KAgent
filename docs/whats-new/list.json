@@ -360,6 +360,19 @@
      "notTried": false
     },
     {
+     "id": "ocr-slovenian-better",
+     "area": "Models and providers",
+     "title": "Slovenian text: the better of two readings",
+     "text": "Slovenian text in a picture is read twice and KAgent keeps the better reading. A PDF read from its text layer is no longer marked as possibly wrong in č, š and ž; only scanned pages are.",
+     "steps": [
+      "Install the text-from-pictures reading and Tesseract with Slovenian data in Settings, Local models.",
+      "Send a screenshot with Slovenian text in a chat and ask what it says.",
+      "Read the note under the answer: it says which reading was kept and why."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "routes",
      "area": "Models and providers",
      "title": "Routes: models in an order",

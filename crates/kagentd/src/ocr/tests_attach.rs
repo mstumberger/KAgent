@@ -7,7 +7,7 @@ use super::attach::{blocks, safe_name, AttachError, MAX_DOCUMENTS};
 use super::pdf::UNTRUSTED_DOC;
 use super::pdf_fixture::stub;
 use super::settings::Engine;
-use super::tests_pdf::{rig, Rig};
+use super::tests_pdf::{lit_page, rig, Rig};
 
 async fn doc(r: &Rig, name: &str) -> String {
     r.sessions.put_artifact(&r.session, stub(), MadeBy::upload(), None, Some(name.into())).await.unwrap().id
@@ -83,4 +83,17 @@ async fn the_limits_and_the_wrong_artifacts_refuse_before_any_reading() {
     assert!(matches!(run(&r, &[ids[0].clone(), a.id]).await, Err(AttachError::NotDocument(_))));
     assert_eq!(r.calls().len(), before, "the good document was not read for a message that is refused");
     assert_eq!(run(&r, &[]).await.unwrap(), "");
+}
+
+#[tokio::test]
+async fn an_attached_pdf_gets_the_same_slovenian_note_for_its_ocr_pages_only() {
+    let text = "Kdo je včeraj kuhal čaj iz šipka in žajblja za vso družino? Čez noč je zapadlo petnajst";
+    let r = rig(true, false, Engine::Auto).await;
+    r.json(&json!({"total_pages": 2, "pages": [lit_page(1, text, "Helvetica", 1.0), lit_page(2, text, "OCR", 0.97)]}).to_string());
+    let id = doc(&r, "si.pdf").await;
+    let out = run(&r, std::slice::from_ref(&id)).await.unwrap();
+    assert!(out.contains("(page 2 was read by OCR and looks Slovenian;") && !out.contains("page 1 was"), "{out}");
+    r.json(&json!({"total_pages": 1, "pages": [lit_page(1, text, "Helvetica", 1.0)]}).to_string());
+    let out = run(&r, &[id]).await.unwrap();
+    assert!(out.contains("včeraj") && !out.contains("may be wrong"), "a text layer is exact: {out}");
 }

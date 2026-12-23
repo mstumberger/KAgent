@@ -20,6 +20,7 @@ pub mod pins;
 pub mod reader;
 pub mod run;
 pub mod screen;
+pub mod second_read;
 pub mod settings;
 pub mod tesseract;
 pub mod tool;
@@ -30,6 +31,8 @@ mod tests;
 mod tests_install;
 #[cfg(test)]
 mod tests_office;
+#[cfg(test)]
+mod tests_second_read;
 #[cfg(test)]
 mod tests_tool;
 #[cfg(test)]
@@ -236,10 +239,7 @@ impl Ocr {
                 };
                 if lang::looks_slovenian(&page.text) && self.slv_available().await {
                     match self.tesseract_engine().await.read(image, opts).await {
-                        Ok(mut again) => {
-                            again.note = Some("read again with Tesseract because the text looks Slovenian".into());
-                            return Ok(again);
-                        }
+                        Ok(again) => return Ok(second_read::choose(page, again)),
                         Err(e) => {
                             let mut page = page;
                             page.note = Some(format!("the text looks Slovenian but Tesseract could not read it again ({e})"));

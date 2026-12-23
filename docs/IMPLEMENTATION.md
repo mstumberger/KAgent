@@ -7104,3 +7104,9 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - Counts after the second review: `cargo test -p kagent-core -p kagentd -p kagent-providers --no-fail-fast` 4986 passed, 0 failed (3
   ignored); clippy the gate's way 14 findings, 14 known; `tsc -b` clean; on a fresh `web/dist`: `test-local-models-web.py` 68 of 68,
   `test-library-web.py` 73 of 73. Each new guard was taken out once and its test seen failing.
+
+### The Slovenian second read keeps the better reading, and Tesseract's language folder (2026-12-23; `v003/337-tessdata-dir`, `v003/338-ocr-second-read`; `specs/ocr.md` sections 10.2, 10.3, 12.1)
+
+- **Tesseract gets `--tessdata-dir <data>/ocr/tessdata` and no environment variable.** The man page of 5.5.0 says `TESSDATA_PREFIX` is the parent of a `tessdata` folder and recommends `--tessdata-dir`; KAgent's files lie directly in the folder. The old call worked on 5.5.0 by measurement; the new one is the documented one and is proved only by the gated `real_engines` run (not by an agent). `scripts/ocr-bench/engines.py` keeps the variable: it is the record of the measurement.
+- **`second_read::choose(first, again)`**: Tesseract's page is kept unless it has no letter, has under half of OCRia's non-space characters, or is unsure while OCRia was sure; then OCRia's page is returned with a note that says why. The thresholds are chosen, not measured.
+- **A PDF's Slovenian note names only the pages OCR read**: a page counts as OCR when any `lit` item has `font_name` "OCR" or none has a font name (recorded in `lit` 2.21.4, not documented). The pages named are all OCR pages with text, when the text of the OCR pages together looks Slovenian (not page by page: a short page would fall under the 20-character floor). A born-digital PDF gets no note. A per-page second read still needs a page image and is not built.

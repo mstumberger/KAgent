@@ -9,8 +9,8 @@ use tokio::io::AsyncReadExt;
 use super::super::pdf::{self as docs, needs_password, PdfRead, DEFAULT_PAGES, MAX_PAGES, MAX_PDF_BYTES};
 use super::super::password::TRIES;
 use super::super::unlocking::{TempCopy, Unlocked};
-use super::super::pdf_render::render_pdf;
-use super::super::{lang, OcrError};
+use super::super::pdf_render::{render_pdf, slovenian_ocr_pages};
+use super::super::OcrError;
 use super::{credential_refusal, expand, not_done_of, Deps, Input, ReadText};
 
 enum Doc {
@@ -88,8 +88,7 @@ impl ReadText {
         };
         match read {
             Ok(r) => {
-                let all = r.pages.iter().map(|p| p.page.text.as_str()).collect::<Vec<_>>().join("\n");
-                ToolOutput::ok(render_pdf(&r, format, lang::looks_slovenian(&all), pages.is_some()))
+                ToolOutput::ok(render_pdf(&r, format, &slovenian_ocr_pages(&r), pages.is_some()))
             }
             Err(OcrError::NotInstalled(m)) => not_done_of(&OcrError::NotInstalled(m)),
             Err(e) => ToolOutput::not_done(&e.to_string(), "tell the owner what the reader said; do not try to read the document another way"),

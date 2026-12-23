@@ -258,6 +258,13 @@ hold two process wrappers and a parser, and the agent loop in `kagent-core` reac
   `engine: "tesseract"` and the note "read again with Tesseract because the text looks Slovenian". If only one engine is installed, that one is
   used (and a Slovenian text read by OCRia alone is returned as it is). None installed: the error "No OCR engine is installed: install one in
   Settings -> Local models -> Text from images (OCR)."
+- **The second read keeps the better reading** (`ocr/second_read.rs`, `choose(first, again)`): Tesseract's page is returned unless it looks worse,
+  by these rules in this order: (1) its text has no alphabetic character: OCRia's is kept ("Tesseract read no text"); (2) its non-whitespace
+  characters are under half of OCRia's (`2 * again < first`; exactly half is not under): kept ("Tesseract read less than half of it"); (3) it is
+  low-confidence while OCRia's reading is not: kept ("Tesseract was unsure of it"). Both unsure: Tesseract's wins. When OCRia's is kept the page
+  has `engine: "ocria"` and the note "the text looks Slovenian and Tesseract read it again, but its reading looked worse (<reason>), so OCRia's is
+  kept: č, š and ž may be wrong". Only one text is returned. The thresholds are chosen, not measured (Tesseract `--psm 6` is weak on dialogs,
+  section 4). `ocr.engine` forced to `ocria` or `tesseract` never reads twice, and no engine the owner did not install is invented.
 - "Looks Slovenian" is one pure function: the text has 20 or more characters AND (at least 2 letters of c-caron, s-caron, z-caron in either
   case, or at least 3 words from a short list of common Slovenian words: je, za, na, se, da, ki, pri, kot, ali, tudi, bo, bil, sem, kaj, ker, lahko, ni, smo, ste, iz, od, tem, kako, zakaj, kje, vse, med, pa, saj, ampak; `in` and `so` are left out of the list although Slovenian uses them, because an English screenshot is full of them and must not flip the engine). Words are compared lower-case.
 - `low_confidence`: the mean confidence of the lines is under 0.6. The scales: `lit` reports 0 to 1 (`confidence` of each text item); Tesseract
@@ -360,7 +367,8 @@ data count as installed. The tests put small shell scripts there that print the 
 
 Parsers on the recorded outputs (`lit` JSON of `slovenian_01.png`, Tesseract TSV); the rule (OCRia only, Slovenian re-read, one engine, none,
 `ocria` and `tesseract` forced); "looks Slovenian" on both triggers and on the 20-character floor; low confidence on both scales; the runner's timeout,
-cap and empty environment; the install (a checksum mismatch deletes and refuses, an unsafe tar entry refuses, the pull and the pin check, no
+cap and empty environment; the second read's `choose` (each of the three rules, both unsure, the note), and with stand-ins an empty
+Tesseract answer keeping OCRia's text, a forced engine reading alone, no Tesseract on the PATH; the install (a checksum mismatch deletes and refuses, an unsafe tar entry refuses, the pull and the pin check, no
 licence is 400); the settings (the key walk); the tool (artifact, file, image, credential refusal, type and size, fence with an injection
 text, group off); the turn (`picture` unchanged, `textFirst` with 4 and 5 lines, `textOnly` with a Brain that sees, one that does not, and a
 `visionModel`, and no image part or base64 in any request body); the web card against the mock API. Gated: `KAGENT_IT_OCR=1` runs the real
@@ -456,8 +464,11 @@ takes an artifact of the conversation whose type is `application/pdf` (artifacts
   actually read, as ranges).
 - Only OCRia reads a PDF. With only Tesseract installed (or `ocr.engine: tesseract`) the call is `not done`: "Documents need OCRia-nano-1: Tesseract here reads images only.
   Install OCRia in Settings -> Local models -> Text from images (OCR)". No engine at all: the usual `NONE_INSTALLED`. **The Slovenian second read of section 10.2 does not
-  apply to a PDF** (Tesseract has no PDF path here and rendering pages for it is a later stage that may add it per page); the answer says so when the text looks Slovenian
-  ("the text looks Slovenian; a document is read by OCRia only, so č, š and ž may be wrong").
+  apply to a PDF** (Tesseract has no PDF path here and nothing renders a page to an image). The note is per page and only for OCR: a page counts as
+  read by OCR when any of its `lit` items has `font_name` "OCR", or when none has a font name (recorded in `lit` 2.21.4, not documented: the
+  text layer gives "Helvetica" and the like). When the text of the OCR pages looks Slovenian the answer says "(pages 2 and 5 were read by OCR and
+  look Slovenian; a document is read by OCRia only, so č, š and ž may be wrong there)"; a PDF whose text all came from its text layer gets no
+  note (its characters are exact). The same rule holds for a PDF attached to a message (12.8).
 
 ### 12.2 Output
 
@@ -491,6 +502,7 @@ helper gets the cleared environment of section 10.2.
 
 ### 12.5 Not in this stage
 
+- A real per-page Slovenian second read of a PDF: it needs a page image (`lit screenshot` is only a string in the binary, not read); not built.
 - A PDF attached to a message of a turn: built in section 12.8 (v0.0.3). Pages of a scanned PDF as pictures for a Brain that reads images (a page renderer) are not built.
 - The Slovenian second read per page (12.1), a table's cells with boxes, images inside PDFs, other document types than PDF, DOCX and ODT (a spreadsheet, a presentation; DOCX and ODT are 12.9).
 
