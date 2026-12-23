@@ -43,13 +43,16 @@ async fn a_foreign_gguf_is_used_in_place_and_cannot_be_removed() {
 }
 
 #[tokio::test]
-async fn an_old_layout_download_recorded_in_shards_is_kagents() {
+async fn an_old_layout_download_recorded_in_shards_is_kagents_and_waits_for_the_move() {
     let r = rig(None, 64000).await;
     let root = r.lm.models_root_to_write().unwrap().path().to_path_buf();
     let old = put(&root, "au/Repo-GGUF/old-Q4.gguf");
     assert_eq!(source_of(&r, &old), Some(Source::Foreign), "the place alone says nothing");
     r.lm.record_checked(&old, "ab12");
-    assert_eq!(source_of(&r, &old), Some(Source::Downloaded), "KAgent's own record says it made it");
+    // KAgent's own record says it made it: then it is not in the folder's layout, and it is not loaded until the Move brings it under
+    // kagent/ (models-folder.md section 4).
+    assert_eq!(source_of(&r, &old), None, "not offered to the router");
+    assert_eq!(r.lm.library_view(false).await["notInLayout"], serde_json::json!([old]));
     // The same name with other content (another program replaced it) is not KAgent's any more.
     std::fs::write(&old, [TINY, b"more"].concat()).unwrap();
     assert_eq!(source_of(&r, &old), Some(Source::Foreign));
@@ -61,13 +64,14 @@ async fn an_old_layout_download_recorded_in_shards_is_kagents() {
 }
 
 #[tokio::test]
-async fn a_trained_model_of_the_old_layout_is_kagents_by_its_own_file() {
+async fn a_trained_model_of_the_old_layout_is_kagents_by_its_own_file_and_waits_for_the_move() {
     let r = rig(None, 64000).await;
     let root = r.lm.models_root_to_write().unwrap().path().to_path_buf();
     let gguf = put(&root, "trained/x-v1/x-v1.gguf");
     assert_eq!(source_of(&r, &gguf), Some(Source::Foreign));
     std::fs::write(root.join("trained/x-v1/trained.json"), br#"{"name":"x","scores":null,"offered":false}"#).unwrap();
-    assert_eq!(source_of(&r, &gguf), Some(Source::Downloaded));
+    assert_eq!(source_of(&r, &gguf), None, "KAgent's, outside kagent/: not loaded until the Move");
+    assert_eq!(r.lm.library_view(false).await["notInLayout"], serde_json::json!([gguf]));
 }
 
 #[tokio::test]

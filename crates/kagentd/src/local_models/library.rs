@@ -33,12 +33,11 @@ pub fn safe_part(part: &str) -> Result<&str, String> {
 /// Where `file` of `repo` (`author/repo`) goes: `<dir>/kagent/hf/<author>/<repo>/<file>`, KAgent's own folder in a models folder shared with
 /// other programs (`models-folder.md` section 4). A file in a folder of the repository keeps only its own name.
 pub fn dest_path(dir: &Path, repo: &str, file: &str) -> Result<PathBuf, String> {
-    old_dest_path(&dir.join(kagent_core::models_folder::scan::OWN).join("hf"), repo, file)
+    author_repo_file(&dir.join(kagent_core::models_folder::scan::OWN).join("hf"), repo, file)
 }
 
-/// `<dir>/<author>/<repo>/<file>`: the layout before the models folder was shared (an old install), and what `dest_path` builds under
-/// `<dir>/kagent/hf`.
-pub fn old_dest_path(dir: &Path, repo: &str, file: &str) -> Result<PathBuf, String> {
+/// `<dir>/<author>/<repo>/<file>` from checked parts (`dest_path` builds it under `<dir>/kagent/hf`).
+fn author_repo_file(dir: &Path, repo: &str, file: &str) -> Result<PathBuf, String> {
     let (author, name) = repo.split_once('/').ok_or_else(|| format!("\"{repo}\" is not author/repository"))?;
     if name.contains('/') {
         return Err(format!("\"{repo}\" is not author/repository"));
@@ -133,17 +132,10 @@ impl LocalModels {
         self.dirs.home.clone()
     }
 
-    /// Where the file of `repo` is now: its place under `kagent/hf`, or, for an install made before that layout, the old place when that is a
-    /// file KAgent's own records made (never another program's file of the same name); else the place a download would use. Until the Move
-    /// of part 8 puts such files under `kagent/hf` (`models-folder.md` section 4).
-    pub(crate) fn placed_dest(&self, dir: &Path, repo: &str, file: &str) -> Result<PathBuf, String> {
-        let new = dest_path(dir, repo, file)?;
-        let is_file = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file());
-        if is_file(&new) {
-            return Ok(new);
-        }
-        let old = old_dest_path(dir, repo, file)?;
-        Ok(if is_file(&old) && self.recorded_files().contains(&old) { old } else { new })
+    /// Where the file of `repo` is when it is installed: its one place under `<dir>/kagent/hf` (`dest_path`). A file of the layout before it
+    /// is not looked for: the Move brings it there (models-folder.md section 8.1).
+    pub(crate) fn hub_place(&self, dir: &Path, repo: &str, file: &str) -> Result<PathBuf, String> {
+        dest_path(dir, repo, file)
     }
 
     /// The folder of downloaded models now (`settings.models.dir`).
@@ -173,18 +165,31 @@ impl LocalModels {
         self.found_scan().0
     }
 
-    /// `found`, and how many directory entries were read when the scan stopped at its cap (the folder was searched in part).
-    pub fn found_scan(&self) -> (Vec<Found>, Option<usize>) {
-        let Ok(root) = self.models_root() else { return (Vec::new(), None) };
+    /// `found`, how many directory entries were read when the scan stopped at its cap (the folder was searched in part), and KAgent's own
+    /// files that are not in the folder's layout (outside `<root>/kagent/`): those are NOT loaded until the Move brings them under
+    /// `kagent/` (models-folder.md sections 4 and 8.1).
+    pub fn found_scan(&self) -> (Vec<Found>, Option<usize>, Vec<PathBuf>) {
+        let Ok(root) = self.models_root() else { return (Vec::new(), None, Vec::new()) };
         let admitted = |f: &Found| root.admit(&f.path, Want::File).is_ok();
         let walked = walk_root(root.path(), &is_gguf);
         let cut = walked.cut.then_some(walked.entries);
         let recorded = if walked.files.iter().any(|(_, own)| !own) { self.recorded_files() } else { Default::default() };
-        let sourced = walked.files.into_iter().map(|(p, own)| {
-            let kagent = own || recorded.contains(&p) || crate::training::register::provenance_of(&p).is_some();
-            (p, if kagent { Source::Downloaded } else { Source::Foreign })
-        });
-        let mut all: Vec<Found> = models_of(sourced.collect()).into_iter().filter(admitted).collect();
+        let mut not_in_layout = Vec::new();
+        let sourced: Vec<(PathBuf, Source)> = walked
+            .files
+            .into_iter()
+            .filter_map(|(p, own)| {
+                if own {
+                    return Some((p, Source::Downloaded));
+                }
+                if recorded.contains(&p) || crate::training::register::provenance_of(&p).is_some() {
+                    not_in_layout.push(p);
+                    return None;
+                }
+                Some((p, Source::Foreign))
+            })
+            .collect();
+        let mut all: Vec<Found> = models_of(sourced).into_iter().filter(admitted).collect();
         for p in AddedFile::load(&self.library_file()).paths {
             let path = expand(&p, self.home().as_deref());
             for f in scan(&path, Source::Disk).into_iter().filter(admitted) {
@@ -193,7 +198,7 @@ impl LocalModels {
                 }
             }
         }
-        (all, cut)
+        (all, cut, not_in_layout)
     }
 
     /// Whether KAgent made the file at `path`: it lies under `<root>/kagent/`, or KAgent's own records say so (a download or link of an
@@ -213,7 +218,7 @@ impl LocalModels {
     /// `GET /api/local-models/library`.
     pub async fn library_view(&self, offload: bool) -> Value {
         let machine = self.machine().await;
-        let (found, cut) = self.found_scan();
+        let (found, cut, not_in_layout) = self.found_scan();
         let paths = AddedFile::load(&self.library_file()).paths;
         let models = self.models_dir();
         let files = tokio::task::spawn_blocking(move || {
@@ -253,7 +258,7 @@ impl LocalModels {
                 })
             })
             .collect();
-        json!({"dir": self.models_dir_view().await, "outside": self.added_outside(&paths), "added": paths, "files": rows, "searchedInPart": cut})
+        json!({"dir": self.models_dir_view().await, "outside": self.added_outside(&paths), "added": paths, "files": rows, "searchedInPart": cut, "notInLayout": not_in_layout})
     }
 
     /// `DELETE /api/local-models/library/file {path, sizeMb}`: a file under the models folder, after the

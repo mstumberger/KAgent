@@ -25,7 +25,7 @@ impl LocalModels {
         let (repo, file) = catalog::hub_name(&e.id)?;
         // Nothing is installed while the models folder is not ready (models-folder.md section 2).
         let root = self.models_root().ok()?;
-        let all = catalog::files(file).iter().map(|f| self.placed_dest(root.path(), repo, f)).collect::<Result<Vec<_>, _>>().ok()?;
+        let all = catalog::files(file).iter().map(|f| self.hub_place(root.path(), repo, f)).collect::<Result<Vec<_>, _>>().ok()?;
         let here = all.iter().filter(|p| found.contains(p)).cloned().collect();
         Some((all, here))
     }
@@ -60,7 +60,7 @@ impl LocalModels {
         let (repo, file) = catalog::hub_name(&entry.id).ok_or_else(|| Refusal::Invalid(format!("{id} names no file KAgent writes")))?;
         // Nothing is removed while the models folder is not ready (models-folder.md section 2).
         let dir = self.models_root().map_err(|u| Refusal::Conflict(u.to_string()))?.path().to_path_buf();
-        let all = catalog::files(file).iter().map(|f| self.placed_dest(&dir, repo, f)).collect::<Result<Vec<_>, _>>().map_err(Refusal::Invalid)?;
+        let all = catalog::files(file).iter().map(|f| self.hub_place(&dir, repo, f)).collect::<Result<Vec<_>, _>>().map_err(Refusal::Invalid)?;
         // Every file at one of the entry's places, link or not: each must be one the library found, a regular file under the models folder.
         let present: Vec<PathBuf> = all.iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).cloned().collect();
         if present.is_empty() {

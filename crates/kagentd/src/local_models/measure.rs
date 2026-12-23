@@ -50,7 +50,7 @@ impl LocalModels {
 
     /// The measurement of a file of a repository for the owner's list: `null` until there is one.
     pub(super) fn measured_for(&self, repo: &str, file: &str) -> Value {
-        self.placed_dest(&self.models_dir(), repo, file).ok().and_then(|p| self.measured_of(&p.to_string_lossy())).map(|m| json!(m)).unwrap_or(Value::Null)
+        self.hub_place(&self.models_dir(), repo, file).ok().and_then(|p| self.measured_of(&p.to_string_lossy())).map(|m| json!(m)).unwrap_or(Value::Null)
     }
 
     fn store_measured(&self, path: &str, m: Measured) {
@@ -62,6 +62,16 @@ impl LocalModels {
             let _ = std::fs::create_dir_all(d);
         }
         let _ = kagent_core::atomic::write(&file, serde_json::to_string_pretty(&all).unwrap_or_default().as_bytes());
+    }
+
+    /// The Move put the file at `to`: its measurement goes with it (models-folder.md section 8.1).
+    pub(crate) fn move_measured(&self, from: &std::path::Path, to: &std::path::Path) {
+        let mut all = self.measured_all();
+        let Some(m) = all.files.remove(&*from.to_string_lossy()) else { return };
+        all.files.insert(to.to_string_lossy().into_owned(), m);
+        if let Err(e) = kagent_core::atomic::write(&self.measured_file(), serde_json::to_string_pretty(&all).unwrap_or_default().as_bytes()) {
+            tracing::warn!("measured.json could not follow a moved file: {e}");
+        }
     }
 
     /// A model answered (the usage module counted it): when it is a file of the library that has no

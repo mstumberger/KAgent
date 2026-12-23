@@ -382,6 +382,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/local-models/picks/seed", post(crate::local_models::picks_http::seed))
         .route("/local-models/folder", get(crate::local_models::folder_http::state).post(crate::local_models::folder_http::change))
         .route("/local-models/folder/repin", post(crate::local_models::folder_http::repin))
+        .route("/local-models/folder/move", get(crate::local_models::move_root::http::plan).post(crate::local_models::move_root::http::start))
+        .route("/local-models/folder/move/status", get(crate::local_models::move_root::http::status))
+        .route("/local-models/folder/move/cancel", post(crate::local_models::move_root::http::cancel))
         .route("/local-models/library", get(crate::local_models::library_http::list))
         .route("/local-models/library/add", post(crate::local_models::library_http::add).delete(crate::local_models::library_http::forget))
         .route("/local-models/library/ollama", post(crate::local_models::runtime_http::register).delete(crate::local_models::runtime_http::unregister))
@@ -554,6 +557,7 @@ pub async fn serve(state: Arc<AppState>) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", crate::paths::port())).await?;
     // Only the daemon that owns the port may close the run another daemon stopped in (local-models.md section 13D.4).
     state.local_models.recover_migrations();
+    state.local_models.recover_moves();
     state.local_models.recover_setup();
     {
         let s = state.settings.read().unwrap();

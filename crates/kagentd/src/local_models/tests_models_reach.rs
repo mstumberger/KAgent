@@ -20,10 +20,10 @@ const SCOPE: [&str; 4] = ["kagentd/src/local_models/", "kagentd/src/speech/local
 
 /// Functions with a marker that need no guard of their own, each with the reason (a path that only an admitted caller gives them, or a
 /// folder that is not a models folder).
-const THROUGH: [(&str, &str, &str); 35] = [
+const THROUGH: [(&str, &str, &str); 37] = [
     ("kagentd/src/local_models/catalog.rs", "dests", "builds the names of a set's files from checked parts; its callers ask the models folder for the root first"),
     ("kagentd/src/local_models/download.rs", "persist_downloads", "downloads.json in KAgent's data folder, not a models folder"),
-    ("kagentd/src/local_models/library.rs", "placed_dest", "names where a file of the list is now, to show Installed; checks metadata and opens nothing"),
+    ("kagentd/src/local_models/library.rs", "hub_place", "names the one place of a Hub file under kagent/hf, to show Installed; opens nothing (no old-layout lookup: see the_old_layout_lookup_does_not_come_back)"),
     ("kagentd/src/local_models/library.rs", "save", "library.json in KAgent's data folder, not a models folder"),
     ("kagentd/src/local_models/llama_args.rs", "names", "the option table of `--help`; no path"),
     ("kagentd/src/local_models/llama_args.rs", "required", "the options a build must have; no path"),
@@ -34,6 +34,8 @@ const THROUGH: [(&str, &str, &str); 35] = [
     ("kagentd/src/local_models/migrate/files.rs", "hard_link", "called by link_one only, from apply_files::blocking, which passed the target through ModelsRoot::destination"),
     ("kagentd/src/local_models/migrate/files.rs", "ready_target", "called by link_one and copy_one only, from apply_files::blocking, which passed the target through ModelsRoot::destination; it never makes the models folder"),
     ("kagentd/src/local_models/migrate/files.rs", "into_place", "called by link_one and copy_one only, after ready_target"),
+    ("kagentd/src/local_models/move_root/step.rs", "link_same", "called by Ctx::run only, after ModelsRoot::destination passed the destination under kagent/"),
+    ("kagentd/src/local_models/move_root/step.rs", "copy", "called by Ctx::run only (directly or after link_same), after ModelsRoot::destination passed the destination under kagent/"),
     ("kagentd/src/local_models/picks.rs", "save_picks", "picks.json in KAgent's config folder"),
     ("kagentd/src/local_models/preset_ids.rs", "library_ids", "preset-ids.json in KAgent's data folder, not a models folder"),
     ("kagentd/src/local_models/presets.rs", "lines", "writes the lines of the sections `router_presets::build` made from admitted real paths"),
@@ -147,6 +149,23 @@ fn the_walk_finds_the_known_call_sites() {
     ] {
         assert!(guarded(file, name), "{file}: {name} asks the models folder");
     }
+}
+
+/// The lookup of the layout before `kagent/` (part 4's `placed_dest`) is gone since the Move (part 8) brings such files under `kagent/`:
+/// a Hub file is looked for at its one place, and nothing in the four folders builds or looks for `<root>/<author>/<repo>/<file>`.
+#[test]
+fn the_old_layout_lookup_does_not_come_back() {
+    let files = in_scope();
+    for (rel, src) in &files {
+        let code = strip_test(&mask(src));
+        assert!(!code.contains("placed_dest"), "{rel}: the old-layout lookup is back");
+        assert!(!code.contains("old_dest_path"), "{rel}: the old layout's path is built again");
+    }
+    let (_, lib) = files.iter().find(|(r, _)| r == "kagentd/src/local_models/library.rs").unwrap();
+    let code = strip_test(&mask(lib));
+    assert_eq!(code.matches("author_repo_file(").count(), 2, "only dest_path builds <author>/<repo>/<file>, and only under kagent/hf");
+    let place = functions(&code).into_iter().find(|(n, _)| n == "hub_place").map(|(_, b)| b).expect("hub_place");
+    assert!(place.contains("dest_path(") && !place.contains("recorded_files") && !place.contains("author_repo_file"), "hub_place names the new place only: {place}");
 }
 
 #[test]

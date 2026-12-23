@@ -27,6 +27,7 @@ pub mod library_scan;
 pub mod manage;
 pub mod measure;
 pub mod migrate;
+pub mod move_root;
 pub mod ollama;
 pub mod placement;
 pub mod presets;
@@ -227,6 +228,8 @@ pub struct LocalModels {
     pub(crate) verify_gate: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
     /// Moving an Ollama install to llama.cpp (section 13D).
     pub(crate) migrations: migrate::Migrations,
+    /// Moving KAgent's model files into `<root>/kagent/` (models-folder.md section 8.1).
+    pub(crate) moves: move_root::Moves,
     /// Tests only: their folders are temporary folders, which the setting refuses (`models-folder.md` section 1).
     pub(crate) temp_folders_ok: bool,
     /// Tests only (never set otherwise): a hard link fails the way a link to another file system does (`EXDEV`).
@@ -236,7 +239,7 @@ pub struct LocalModels {
 impl LocalModels {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
         let dirs = Dirs::resolve();
-        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), speech_files: hub::Hub::speech(), llama_files: hub::Hub::llama(), done_hook: Mutex::new(Vec::new()), downloads: Mutex::new(Default::default()), router_cfg: Default::default(), router: Default::default(), setup: Default::default(), measuring: Mutex::new(Default::default()), ids_lock: Mutex::new(()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()), verify_gate: Mutex::new(None), migrations: Default::default(), temp_folders_ok: false, link_exdev: Default::default() })
+        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), speech_files: hub::Hub::speech(), llama_files: hub::Hub::llama(), done_hook: Mutex::new(Vec::new()), downloads: Mutex::new(Default::default()), router_cfg: Default::default(), router: Default::default(), setup: Default::default(), measuring: Mutex::new(Default::default()), ids_lock: Mutex::new(()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()), verify_gate: Mutex::new(None), migrations: Default::default(), moves: Default::default(), temp_folders_ok: false, link_exdev: Default::default() })
     }
 
     /// Ollama's address: the Ollama provider's, else the default. The debug-only seam `KAGENT_FAKE_OLLAMA` (a base URL) beats both, so a

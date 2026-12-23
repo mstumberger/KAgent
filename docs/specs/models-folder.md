@@ -130,10 +130,11 @@ deleted or offered to the trash.
 
 Records, the router's files, the prompt cache and all PROGRAMS (llama.cpp builds, the OCR helper, the Python environment) stay in `<data>`.
 `ModelsRoot::destination` REFUSES a path that is not under `<root>/kagent/` ("KAgent writes only under ..."), so no write of a model
-file can land in another program's folder, whatever the caller built. `dest_path` builds the new layout; an install made before it
-(`<root>/<author>/<repo>/<file>`, `<root>/from-ollama`, `<root>/trained`) keeps working: `LocalModels::placed_dest` finds an old file
-that KAgent's own records made, and the Move of part 8 brings it under `kagent/hf` (until then it is a named, temporary lookup, not a
-way to load a file outside the folder: it is inside the folder and admitted like every file).
+file can land in another program's folder, whatever the caller built. `dest_path` builds the new layout and is the only place a Hub
+file is looked for. An install made before it (`<root>/<author>/<repo>/<file>`, `<root>/from-ollama`, `<root>/trained`) is brought under
+`kagent/` by the Move (section 8.1). Until it is moved, a file of the old layout that KAgent's records name is **not loaded**: the
+library lists it under `notInLayout` ("not in the folder's layout: Move brings it under kagent/") and never offers it to the router.
+(Part 4 had a temporary lookup, `LocalModels::placed_dest`, that found such files; part 8 removed it, and the walk test forbids it.)
 
 **The walk** (`kagent_core::models_folder::scan`, used by the library and the Disk page): `kagent/hf`, `kagent/from-ollama` and
 `kagent/trained` are KAgent's; every other entry of the root is another program's. Regular files only, never through a link, hidden names
@@ -210,8 +211,116 @@ counted as a download: the check is cautious, never wrong the other way). A read
 pins the folder as it is (same busy checks), stops the router and starts it again as above. `GET /api/local-models/folder` answers
 `{path, state, message, freeMb}`.
 
-**Move (part 8)** brings KAgent's files from the old folder: journaled, a rename on one file system, else copy, fsync, SHA-256, rename, delete
-the old; foreign files are never moved. Not built yet.
+**The previous folder.** `after_folder_change` keeps the pin the folder had before the change as `<data>/models/root.json.previous`
+(0600, the same shape as `root.json`) before the new folder is pinned. It is only READ, through the same guard: `ModelsRoot::open` with
+that pin (it must still be the pinned folder, pass the trust rule and not be a refused value). A previous folder that is now missing,
+changed or unsafe is reported in the Move's plan with its sentence and is not walked.
+
+### 8.1 Move (part 8, security work: it moves the owner's files)
+
+Move brings KAgent's own model files that are not under `<root>/kagent/` of the folder in use into it, without a second copy left
+behind and without ever losing the only copy. Nothing moves by itself: not at start, not at a change of the folder. Only the owner's click
+on the page starts it (`POST /api/local-models/folder/move`, owner token only; no tool, agent token, workflow or hook reaches it; the
+start takes a click value only `move_root/http.rs` can make).
+
+**What is listed** (`move_root/plan.rs`), always from KAgent's own records, never by a name or a place alone:
+
+| From | Named by | To (under the folder in use) |
+|---|---|---|
+| `<root>/<author>/<repo>/<file>` (the old layout of the folder in use) | a `shards.json` row (`download`, `link`), unchanged since it was recorded | `kagent/hf/<author>/<repo>/<file>` |
+| `<root>/from-ollama/<slug>/<file>` | a `shards.json` row (any origin but `foreign`) | `kagent/from-ollama/<slug>/<file>` |
+| `<root>/trained/<label>/...` | a `trained.json` in `<label>/` | `kagent/trained/<label>/...` |
+| the same three in the previous folder | the same records | the same places |
+| `<previous>/kagent/...` | the place (`Admitted.own`) | `kagent/...` (the same name below `kagent/`) |
+| `<data>/speech/whisper/<file>`, `<data>/speech/piper/<voice>/<file>` | `installed.json` (name, size, SHA-256) | `kagent/speech/...` |
+| `<data>/ocr/models/ocria-nano/<file>`, `<data>/ocr/tessdata/<file>` | the pins table (`ocr/pins.rs`: name, size, SHA-256) | `kagent/ocr/...` |
+
+Listed as SKIPPED with the reason, never moved: a source that is a link, not a regular file, reached through a link, outside its base,
+with a name that is not a plain name, or changed since its record (size and modification time where the record holds them; size and
+SHA-256 for speech and OCR files, the hash read at the move); `.part`, `.moving` and `.migrating` files (unfinished); the trainer's cache
+(`<previous>/kagent/hf-cache`, `<data>/training/cache/hf`: a download cache full of links, downloaded again when needed); anything
+under the walk's caps (depth 6 below `kagent/`, 20,000 entries). A file of another program is never listed at all: it is not named by a
+record of KAgent's. Names read from records and from disk are untrusted text: plain names only (no `..`, no absolute part from a
+record), shown as plain text, never interpreted.
+
+**The plan** is shown before any byte moves: every file with from, to, size and how (`rename` when the source is on the file system of
+the folder in use, else `copy`), the skipped list, the bytes to copy and the room needed (the size of every `copy` file and 10 %, as
+the migration; a rename needs none), the free space of the folder's disk, whether the llama.cpp router runs (it is stopped), and a
+`planId` (the SHA-256 of the list). The start names the `planId` it was shown; a list that changed since is 409 "look again".
+
+**Refused (409)** when the folder is not `ready`; while a download is going or waiting, a migration, a training run, an OCR install or
+another Move runs (the Move takes the migration's lock `<data>/migrations/ollama.lock`, so neither runs beside the other, also from a second
+daemon); when there is nothing to move; when the room is not there. While a Move runs, a change of the folder is 409 too.
+
+**One file, on one file system** (no byte is copied):
+
+```
+journal: linking                          (written and synced before the action)
+link(src, dst)                            fails if dst exists: nothing is ever replaced; EXDEV, EPERM, EOPNOTSUPP (no links there): a copy
+check dst is src's (dev, ino) and size    else: failed, both kept, nothing removed
+journal: placed
+unlink(src); fsync(src's folder)
+journal: sourceGone
+records: src -> dst
+journal: recorded
+```
+
+**One file, across two file systems:**
+
+```
+check the free space for this file (size + 10 %)            else the run stops: "not enough room", nothing of this file was made
+journal: copying (temp = <dst>.moving)
+create the temp (create-new), copy while hashing the source, keep src's modification time, fsync the temp and its folder
+check src is still its (size, mtime)                         else: the temp is removed; failed, the source stays
+journal: copied (hash, the temp's dev and ino)
+read the temp back whole: its size and SHA-256 equal the source's, and the record's hash where it holds one   else: temp removed, failed
+journal: verified
+link(temp, dst) (fails if dst exists: never replaces), unlink(temp), fsync(dst's folder)
+journal: placed
+unlink(src); fsync(src's folder); journal: sourceGone; records: src -> dst; journal: recorded
+```
+
+**A destination that is already there**: the same inode as the source (a hard link made earlier) is the same file: the source name goes
+(`duplicate`). Otherwise both files are read whole NOW (never a recorded hash): the same size and SHA-256 means the source is the
+duplicate and it goes; another hash: skipped "another file is at <dst>: both are kept".
+
+**The journal** `<data>/models/move/journal.json` (folder 0700, file 0600, written whole to a temporary name, synced and renamed at
+every step, so it is always either the old or the new state). It holds the plan's files with, per file, its state (`planned`, `linking`,
+`copying`, `copied`, `verified`, `placed`, `duplicate`, `sourceGone`, `recorded`, `skipped`, `failed`), the source's size and modification
+time at the plan, the hash once read, and why. A journal line that cannot be written stops the run before the next action.
+
+**Recovery** at the next start of the daemon (after the port is bound, right after the migration's), for a journal with no end, file by
+file, so every file ends either "not moved" or "moved", never neither:
+
+| State found | What is on disk | Recovery |
+|---|---|---|
+| `planned` | nothing was done | not moved |
+| `linking` | `dst` may be a second name of `src` | `dst` that is `src`'s inode: it is placed (as below); else not moved |
+| `copying`, `copied` | a temp, whole or in part | the temp is removed (only a regular file at `<dst>.moving` inside the folder): not moved |
+| `verified` | the temp, or `dst` already linked from it | `dst` with the temp's (dev, ino) and size: placed (as below); else the temp is removed: not moved |
+| `placed` | `dst` whole, `src` still there or gone | `dst` must be the recorded (dev, ino) and size, else failed and `src` is kept; `src` unchanged is removed; then the records |
+| `duplicate` | `src` and `dst` | `src` still there: not moved (both kept, Move again); `src` gone: the records |
+| `sourceGone` | `dst` only | the records |
+| `recorded`, `skipped`, `failed` | final | nothing |
+
+Recovery never hashes (it would hold the daemon's start); it removes a source only after the destination proves to be the file that was
+verified before the stop (its inode and size). The journal then gets its end `interrupted`, and the page shows what happened to each file.
+
+**Records** follow each file in the same step sequence (`recorded`): `shards.json` (the row's path, size and time), `measured.json`
+(the key), `preset-ids.json` (the id that named the source names the destination: every setting that names the id stays; an id the
+destination got meanwhile is dropped), `registered.json` (the key). Speech `installed.json` and the OCR pins name files, not paths, and
+`trained.json` moves with its folder: nothing to change. The catalog's "installed" follows `dest_path`, and `presets.ini` is written from the
+library at the next start of the router: a model that was installed stays installed, nothing is downloaded again. Not changed: the
+journals of old Ollama migrations (their Undo then finds the target gone and leaves it).
+
+**The router**: when the router KAgent started itself runs, the plan says so, and Start stops it (by its own process, never a process by
+name, never the owner's own service). After the run it starts again when `models.routerAtStart` is set and the folder is ready.
+
+**Cancel** stops after the file being moved, which ends consistently; the rest stays `planned` and a new Move lists them again.
+**Not enough room** while running stops the same way. Folders are left as they are; nothing but the moved files and the temps is removed.
+
+**After the Move** an old-layout file that was not moved (skipped) stays listed as "not in the folder's layout" and is not loaded
+(section 4).
 
 ## 9. The page (part 9)
 

@@ -135,6 +135,21 @@ impl LocalModels {
         self.save_known(t);
     }
 
+    /// A file the Move put at `to`: the row of `from` names `to` with its size and time now (a row already at `to` gives way). Nothing
+    /// when no row names `from`.
+    pub(crate) fn move_checked(&self, from: &Path, to: &Path) {
+        let _one = LOCK.lock().unwrap();
+        let mut t = self.load_known();
+        let Some(at) = t.files.iter().position(|k| k.path == from) else { return };
+        let mut k = t.files.remove(at);
+        t.files.retain(|o| o.path != to);
+        if let Some((size_bytes, modified_ns)) = now_of(to) {
+            (k.path, k.size_bytes, k.modified_ns) = (to.to_path_buf(), size_bytes, modified_ns);
+            t.files.push(k);
+        }
+        self.save_known(t);
+    }
+
     /// The files KAgent deleted leave the lookup.
     pub(crate) fn forget_checked(&self, paths: &[PathBuf]) {
         let _one = LOCK.lock().unwrap();

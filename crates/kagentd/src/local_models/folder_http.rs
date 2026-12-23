@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use kagent_core::fsperm::Owner;
-use kagent_core::models_folder::ModelsRoot;
+use kagent_core::models_folder::{ModelsRoot, Pin};
 use serde_json::{json, Value};
 
 use super::http::http_error;
@@ -34,6 +34,9 @@ impl LocalModels {
         }
         if self.migrations.active.lock().unwrap().is_some() {
             return Some("a migration is going: wait for it to end");
+        }
+        if self.moves.active.lock().unwrap().is_some() {
+            return Some("a Move of the models is going: wait for it to end");
         }
         None
     }
@@ -62,12 +65,23 @@ impl LocalModels {
     /// After the new folder was saved: it is pinned, the router stops (its models unload; the presets are written from the new folder at
     /// the next start) and starts again at once when `routerAtStart` is set and the folder is ready.
     pub(crate) async fn after_folder_change(self: &Arc<Self>) {
+        self.keep_previous_pin();
         let _ = self.models_root(); // the first sight of the new path pins it
         self.stop_router().await;
         self.start_again_if_asked().await;
     }
 
-    async fn start_again_if_asked(self: &Arc<Self>) {
+    /// The pin of the folder before the change is kept as `root.json.previous`, so the Move can offer its files (models-folder.md section
+    /// 8). Only a pin of another folder is kept: the pin of the folder now (no change) is not.
+    fn keep_previous_pin(&self) {
+        let now = self.models_dir();
+        let Some(old) = Pin::load(&self.pin_file()).filter(|p| p.path != now) else { return };
+        if let Err(e) = old.save(&self.previous_pin_file()) {
+            tracing::warn!("the previous models folder could not be recorded: {e}");
+        }
+    }
+
+    pub(crate) async fn start_again_if_asked(self: &Arc<Self>) {
         if self.settings.read().unwrap().models_config().router_at_start && self.llama_binary().is_some() && self.models_root().is_ok() {
             if let Err(e) = self.ensure_router().await {
                 tracing::warn!("the llama.cpp router did not start from the new models folder: {e}");
@@ -102,11 +116,8 @@ impl LocalModels {
 
 /// The checks of the owner's save that need the whole daemon (a training run, an OCR install): called by `apply_quiet` before the patch.
 pub async fn precheck(st: &Arc<AppState>, dir: &str) -> Result<(), HttpError> {
-    if st.training.live_id().is_some() {
-        return Err(HttpError(StatusCode::CONFLICT, "conflict", "a training run is going: pause or cancel it first".into()));
-    }
-    if matches!(*st.ocr.phase.lock().unwrap(), crate::ocr::install::Phase::Unpacking | crate::ocr::install::Phase::Pulling | crate::ocr::install::Phase::Verifying) {
-        return Err(HttpError(StatusCode::CONFLICT, "conflict", "the OCR model is being installed: wait for it to end".into()));
+    if let Some(why) = super::move_root::http::daemon_busy(st) {
+        return Err(HttpError(StatusCode::CONFLICT, "conflict", why));
     }
     st.local_models.check_folder_change(dir).map_err(http_error)
 }

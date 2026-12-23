@@ -57,6 +57,16 @@ impl LocalModels {
         kagent_core::atomic::write(&file, serde_json::to_string_pretty(&r).unwrap_or_default().as_bytes()).map_err(io)
     }
 
+    /// The Move put the file at `to`: its registration goes with it (models-folder.md section 8.1).
+    pub(crate) fn move_registered(&self, from: &std::path::Path, to: &std::path::Path) {
+        let mut reg = self.registry();
+        let Some(name) = reg.ollama.remove(&*from.to_string_lossy()) else { return };
+        reg.ollama.insert(to.to_string_lossy().into_owned(), name);
+        if let Err(e) = self.save_registry(reg) {
+            tracing::warn!("registered.json could not follow a moved file: {e:?}");
+        }
+    }
+
     /// The name Ollama knows the file by, when it is registered.
     pub fn ollama_name_of(&self, path: &str) -> Option<String> {
         self.registry().ollama.get(path).cloned()

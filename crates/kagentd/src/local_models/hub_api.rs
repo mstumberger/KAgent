@@ -101,7 +101,7 @@ impl LocalModels {
                 continue;
             }
             let place = placement::place(placement::need_for_file(size_mb), &machine.gpus, machine.ram_free_mb, machine.ram_total_mb, offload_ok);
-            let dest = self.placed_dest(&dir, &repo.id, &f.file);
+            let dest = self.hub_place(&dir, &repo.id, &f.file);
             // A split set downloads as all of its shards (section 13B.3): each needs its own hash and size.
             let hashed = if f.parts.is_some() { !f.shards.is_empty() && f.shards.iter().all(|s| s.sha256.is_some()) } else { f.sha256.is_some() };
             let sized = if f.parts.is_some() { f.shards.iter().all(|s| s.size_bytes > 0) } else { f.size_bytes > 0 };
@@ -112,7 +112,7 @@ impl LocalModels {
                 _ => None,
             };
             let exists = match f.parts {
-                Some(_) => super::catalog::files(&f.file).iter().all(|n| self.placed_dest(&dir, &repo.id, n).is_ok_and(|d| d.exists())),
+                Some(_) => super::catalog::files(&f.file).iter().all(|n| self.hub_place(&dir, &repo.id, n).is_ok_and(|d| d.exists())),
                 None => dest.as_ref().is_ok_and(|d| d.exists()),
             };
             files.push(json!({
