@@ -27,7 +27,7 @@ pub(super) fn script(marker: &Path, build: u32, devices: &str) -> String {
 
 pub(super) const CUDA_OK: &str = "Available devices:\n  CUDA0: NVIDIA GeForce RTX 3060 (11909 MiB, 11673 MiB free)\n";
 
-fn sha(b: &[u8]) -> String {
+pub(super) fn sha(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 

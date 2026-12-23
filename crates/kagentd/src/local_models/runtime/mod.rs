@@ -6,13 +6,18 @@
 //! guarded unpack (`unpack`), install and proof (`install`, `prove`), the install after the downloads (`hook`), the lookup and the
 //! read-only view. Nothing here starts a download or an install: only the owner's apply (part two) creates a download of `GROUP`.
 
+pub mod apply;
 pub mod archive;
 pub mod choose;
 pub mod detect;
+pub mod finish;
 pub mod hook;
+pub mod http;
 pub mod install;
 pub mod lookup;
+pub mod machine;
 pub mod pins;
+pub mod plan;
 pub mod prove;
 pub mod release;
 pub mod unpack;
@@ -21,7 +26,7 @@ pub mod view;
 pub use lookup::lookup_order;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use detect::Facts;
 use serde::{Deserialize, Serialize};
@@ -88,6 +93,8 @@ impl Backend {
 pub enum Phase {
     #[default]
     Idle,
+    /// The owner approved a plan and the archives come down (they are rows of the group on the page's list).
+    Downloading,
     Installing,
     Failed(String),
 }
@@ -99,6 +106,8 @@ pub struct Fixed {
     /// A made-up `/proc`.
     pub proc_root: Option<PathBuf>,
     pub unit_dirs: Vec<(PathBuf, &'static str)>,
+    /// The text `nvidia-smi --query-compute-apps` would print (13F.9), instead of asking this machine.
+    pub compute_apps: Option<String>,
 }
 
 /// The plan the owner approved, recorded for the downloads' done hook (section 13F.7, "Who starts it"): the hook installs only what this
@@ -111,16 +120,47 @@ pub struct Plan {
     pub sha256s: Vec<String>,
 }
 
+/// A dry run the owner was shown: `plan_id` is the hash of what it said, `tag` the build it named. The apply carries only the id, so
+/// the tag comes from here and never from the request (13F.12 condition 2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    pub plan_id: String,
+    pub tag: String,
+}
+
+/// What the end of an approved setup does for the owner (13F.9): `host` writes the one setting the owner ticked.
+pub struct Finish {
+    pub host: Arc<dyn SetupHost>,
+    pub router_at_start: bool,
+}
+
+/// What the daemon lends the setup: the owner's settings path.
+#[async_trait::async_trait]
+pub trait SetupHost: Send + Sync {
+    /// `models.routerAtStart` on, through the owner's settings path (a protected key).
+    async fn set_router_at_start(&self) -> Result<(), String>;
+}
+
 /// The setup's state in the daemon.
 #[derive(Default)]
 pub struct State {
     pub phase: Mutex<Phase>,
     /// The recorded plan; none means the hook does nothing.
     pub plan: Mutex<Option<Plan>>,
+    /// The last dry runs (at most 8): the only way an apply names a tag.
+    pub offers: Mutex<Vec<Offer>>,
+    /// Set by the apply, used once by the end of the install.
+    pub finish: Mutex<Option<Finish>>,
+    /// What the last setup did after the install: the router start and the load test (13F.9).
+    pub report: Mutex<Option<serde_json::Value>>,
+    /// Tests: where the release's files are, instead of `github.com`.
+    pub files_base: Mutex<Option<String>>,
     /// Tests: what is read instead of this machine. With fixed hardware and nothing here, nothing of the machine is read.
     pub fixed: Mutex<Option<Fixed>>,
 }
 
+#[cfg(test)]
+mod tests_apply;
 #[cfg(test)]
 mod tests_detect;
 #[cfg(test)]

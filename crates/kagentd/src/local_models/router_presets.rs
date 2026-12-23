@@ -43,7 +43,7 @@ impl Built {
 }
 
 /// The size of a model in MB: of a split model, all of its shards next to the first.
-fn size_mb(path: &Path) -> u64 {
+pub(crate) fn size_mb(path: &Path) -> u64 {
     let one = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let bytes = match (name.rsplit_once("-00001-of-"), path.parent()) {

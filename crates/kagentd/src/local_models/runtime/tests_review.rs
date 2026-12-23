@@ -270,7 +270,7 @@ use super::{Phase, Plan, GROUP};
 use crate::local_models::download::{DlState, DownloadRow};
 use crate::local_models::hub::fake::FakeHub;
 
-fn row(layout: &install::Layout, name: &str, sha: &str, repo: &str) -> DownloadRow {
+pub(super) fn row(layout: &install::Layout, name: &str, sha: &str, repo: &str) -> DownloadRow {
     DownloadRow { id: name.into(), repo: repo.into(), file: name.into(), dest: layout.staging().join(name).display().to_string(), size_bytes: 1, sha256: sha.into(), done_bytes: 1, state: DlState::Verifying, error: None, url: None, capped: false, transfer: String::new() }
 }
 

@@ -137,6 +137,21 @@ pub async fn fetch(hub: &Hub, tag: &str, backend: Backend, files: &str) -> Resul
     parse_release(&answer.value, tag, backend, files)
 }
 
+/// The newest build of the list `GET /repos/ggml-org/llama.cpp/releases?per_page=10`: the first release whose tag is a build tag and that
+/// is not a draft (the "latest" release of this repository is a pseudo release with one text file, facts 1d). Only the tag is read.
+pub fn newest_tag(list: &Value) -> Option<String> {
+    list.as_array()?.iter().filter(|r| r["draft"].as_bool() == Some(false)).filter_map(|r| r["tag_name"].as_str()).find(|t| valid_tag(t)).map(str::to_string)
+}
+
+/// The path of the list `newest_tag` reads.
+pub const LIST_PATH: &str = "/repos/ggml-org/llama.cpp/releases?per_page=10";
+
+/// The newest build's tag from the API (one request, at most 1 MiB, no token).
+pub async fn newest(hub: &Hub) -> Result<String, String> {
+    let answer = hub.get_json(LIST_PATH).await.map_err(|e| format!("the list of releases could not be read from GitHub: {}", e.to_string().replace("the Hub", "GitHub")))?;
+    newest_tag(&answer.value).ok_or_else(|| "GitHub's list of releases names no build of llama.cpp".to_string())
+}
+
 #[cfg(test)]
 #[path = "tests_release.rs"]
 mod tests;

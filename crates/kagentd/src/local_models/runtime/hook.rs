@@ -5,7 +5,7 @@
 use std::sync::{Arc, Weak};
 
 use super::install::{self, Layout, Staged, Trust};
-use super::{pins, release, Phase, GROUP};
+use super::{release, Phase, Plan, GROUP};
 use crate::local_models::download::DownloadRow;
 use crate::local_models::router_binary::Owner;
 use crate::local_models::LocalModels;
@@ -20,6 +20,8 @@ impl LocalModels {
     pub fn connect_setup(self: &Arc<Self>) {
         // A crash in the middle of a swap or an unpack left a folder behind: put the old build back, remove the rest.
         install::recover(&self.llama_layout());
+        // No setup runs while the daemon starts: a lock a crash left is gone.
+        super::apply::release_lock(&self.llama_layout());
         let me: Weak<LocalModels> = Arc::downgrade(self);
         self.set_done_hook(Arc::new(move |row| {
             if let (Some(lm), true) = (me.upgrade(), is_llama_row(&row)) {
@@ -30,11 +32,6 @@ impl LocalModels {
 
     pub(crate) fn llama_layout(&self) -> Layout {
         Layout::new(&self.dirs.data)
-    }
-
-    fn set_phase(&self, p: Phase) {
-        *self.setup.phase.lock().unwrap() = p;
-        self.emit_pulls();
     }
 
     /// A finished row installs only when it belongs to the recorded plan (`Plan`): its tag, its backend and its SHA-256 are the plan's,
@@ -53,6 +50,15 @@ impl LocalModels {
             tracing::warn!("a llama.cpp download outside {} is not installed", layout.staging().display());
             return;
         }
+        self.run_install(plan).await;
+    }
+
+    /// The install of the approved plan, when every archive of it is in `staging/`: the release read again must be what the owner
+    /// approved; KAgent's own router stops before a build in place is replaced (13F.12 condition 4); the install; then the end of the
+    /// setup (`finish.rs`). The plan is used once.
+    pub(super) async fn run_install(self: Arc<Self>, plan: Plan) {
+        let layout = self.llama_layout();
+        let (tag, backend) = (plan.tag.clone(), plan.backend);
         // Every archive of the setup is there (each one passed its checksum before it was put in place).
         if install::staged_files(&layout, &tag, backend).is_none() {
             return;
@@ -65,28 +71,41 @@ impl LocalModels {
             *phase = Phase::Installing;
         }
         self.emit_pulls();
-        let assets = match pins::pinned(&tag, backend, release::FILES) {
-            Some(a) => Ok(a),
-            None => release::fetch(&self.llama_files, &tag, backend, release::FILES).await,
-        };
+        self.emit_setup_changed();
+        let assets = self.setup_assets(&tag, backend).await.map(|(a, _)| a);
         // The plan is used once; what the release says now must be what the owner approved.
         *self.setup.plan.lock().unwrap() = None;
+        let finish = self.setup.finish.lock().unwrap().take();
         let assets = assets.and_then(|a| if a.iter().map(|x| x.sha256.clone()).eq(plan.sha256s.iter().cloned()) { Ok(a) } else { Err("the release is not the one the plan showed: nothing was installed".to_string()) });
         let owner = Owner::of_this_process();
         let trust = Trust { owner: &owner, stop: self.router_cfg.trust_root.as_deref() };
+        let had_router = self.router_access().is_some();
         let done = match assets {
-            Ok(assets) => install::install(&layout, &Staged { tag: tag.clone(), backend, assets }, &trust).await.map_err(|f| f.why),
+            Ok(assets) => {
+                // A build is in place: its router stops before it is replaced (the files of a running program are not swapped under it).
+                if install::read_installed(&layout).ok().flatten().is_some() {
+                    self.stop_router().await;
+                }
+                install::install(&layout, &Staged { tag: tag.clone(), backend, assets }, &trust).await.map_err(|f| f.why)
+            }
             Err(why) => Err(why),
         };
         match done {
             Ok(b) => {
                 tracing::info!("llama.cpp {} ({}) is installed", b.tag, b.backend.id());
+                let report = self.finish_setup(&b, had_router, finish).await;
+                *self.setup.report.lock().unwrap() = Some(report);
                 self.set_phase(Phase::Idle);
             }
             Err(why) => {
                 tracing::warn!("the llama.cpp setup failed: {why}");
-                self.set_phase(Phase::Failed(why));
+                // The old build is still in place (the swap rolls back): its router comes back.
+                if had_router && self.router_access().is_none() {
+                    let _ = self.ensure_router().await;
+                }
+                self.set_phase(Phase::Failed(kagent_core::secrets::scrub(&why)));
             }
         }
+        super::apply::release_lock(&layout);
     }
 }

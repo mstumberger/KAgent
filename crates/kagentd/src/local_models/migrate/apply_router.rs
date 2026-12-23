@@ -100,7 +100,7 @@ impl Work {
 }
 
 /// Load `id`, wait for it, one token of chat when it is a chat model, and let it go unless it was loaded before.
-async fn load_test(lm: &std::sync::Arc<LocalModels>, id: &str, chat: bool) -> Result<(), String> {
+pub(crate) async fn load_test(lm: &std::sync::Arc<LocalModels>, id: &str, chat: bool) -> Result<(), String> {
     let cfg = &lm.migrations.cfg;
     let status = |ms: &[super::super::router_view::ModelState]| ms.iter().find(|m| m.id == id).map(|m| (m.status.clone(), m.exit_code));
     let was_loaded = status(&lm.router_models().await).is_some_and(|(s, _)| s == "loaded");

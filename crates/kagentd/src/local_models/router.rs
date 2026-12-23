@@ -190,7 +190,8 @@ impl LocalModels {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
         // The wrapper comes through the same trusted lookup as the binary; without a trusted one the router runs without a scope, as it
         // does when systemd-run is not installed (local-models.md section 13.1).
-        let systemd_run = if crate::appwin::scope::under_systemd() {
+        // A test never uses the real wrapper (a test run under systemd made empty scopes of the owner's session).
+        let systemd_run = if !cfg!(test) && crate::appwin::scope::under_systemd() {
             match router_binary::find_binary("systemd-run", None, true, std::env::var_os("PATH"), &router_binary::Owner::of_this_process(), self.router_cfg.trust_root.as_deref()) {
                 Binary::Found(p) => Some(p),
                 Binary::Refused { why, .. } => {

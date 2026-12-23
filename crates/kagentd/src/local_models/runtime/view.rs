@@ -11,11 +11,11 @@ use crate::local_models::{library, Disk, Hardware, LocalModels};
 
 impl LocalModels {
     /// What is read of the machine: this machine's when the hardware is probed, a test's fixed set otherwise (or nothing).
-    fn fixed_setup(&self) -> Option<Fixed> {
+    pub(crate) fn fixed_setup(&self) -> Option<Fixed> {
         self.setup.fixed.lock().unwrap().clone()
     }
 
-    fn probing(&self) -> bool {
+    pub(crate) fn probing(&self) -> bool {
         matches!(self.hardware, Hardware::Probe)
     }
 
@@ -70,13 +70,15 @@ impl LocalModels {
         let mut out = Map::new();
         out.insert("foreign".into(), json!(foreign));
         out.insert("units".into(), json!(units));
-        let (phase, error) = match self.setup.phase.lock().unwrap().clone() {
-            Phase::Idle => ("idle", self.installed_error()),
-            Phase::Installing => ("installing", None),
-            Phase::Failed(why) => ("failed", Some(why)),
+        let phase = self.effective_phase();
+        let error = match self.setup.phase.lock().unwrap().clone() {
+            Phase::Failed(why) => Some(why),
+            Phase::Idle => self.installed_error(),
+            _ => None,
         };
         let build = install::read_installed(&self.llama_layout()).ok().flatten().map(|i| json!({"tag": i.active.tag, "backend": i.active.backend}));
-        out.insert("setup".into(), json!({"phase": phase, "error": error, "build": build, "plan": plan}));
+        let report = self.setup.report.lock().unwrap().clone();
+        out.insert("setup".into(), json!({"phase": phase, "error": error, "build": build, "plan": plan, "report": report}));
         out
     }
 }
