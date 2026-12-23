@@ -843,6 +843,23 @@ provider, pull, register, keeper or adapter is removed here. **The removal of th
 - Whether two models of one folder really share a projector (the Hub's usual layout, not checked per repository).
 - A real trained model loaded by the router, and the restart for its preset during a real evaluation.
 
+## 13D. The conversation with a llama.cpp server (v0.0.3, 2026-12-23)
+
+The diagnosis of 2026-12-23 (a local model did worse in KAgent than in another harness) found that the requests did not match what the server
+and the model's chat template expect. Fixes, one per commit of the branch; each applies to a server on this machine (loopback) or to the
+chat completions family as said. Fixtures here are "from the diagnosis of 2026-12-23, not recorded".
+
+### 13D.1 A stream that carries an error, or nothing, fails the turn with its reason
+
+A 200 answer is not yet an answer. `openai_chat::Reducer::finish` fails the request (the error names the provider) when
+- the stream carried an `error` event: its message, cut to one short line (at most 200 characters, white space folded, no URL), the server's text
+  is data and never more;
+- the answer was cut at the output limit (`finish_reason` `length`) and holds no text or a tool call: "the model's answer was cut at its output
+  limit". A cut answer that holds text is returned with `stop_reason` `max_tokens` (the text is still the model's);
+- the model only thought (reasoning deltas, no text, no call): "the model only thought and gave no answer";
+- the stream held nothing at all: "the model gave no answer".
+Never an `Ok` with an empty answer.
+
 ## 14. Measured speed (M3)
 
 After the first real answer of a model of the library (the usage module tells the library of every counted

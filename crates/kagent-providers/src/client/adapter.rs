@@ -25,12 +25,12 @@ impl Adapter {
         }
     }
     pub(super) fn finish(self) -> anyhow::Result<ModelResponse> {
-        Ok(match self {
+        match self {
             Self::Chat(r) => r.finish(),
-            Self::Anthropic(r) => r.finish(),
-            Self::Responses(r) => r.finish(),
-            Self::Ollama(r) => r.finish()?,
-            Self::Gemini(r) => r.finish()?,
-        })
+            Self::Anthropic(r) => Ok(r.finish()),
+            Self::Responses(r) => Ok(r.finish()),
+            Self::Ollama(r) => r.finish(),
+            Self::Gemini(r) => r.finish(),
+        }
     }
 }

@@ -340,7 +340,12 @@ impl ProvidersClient {
         for ev in rest {
             reducer.feed(&ev, &deltas);
         }
-        let response = reducer.finish()?;
+        let response = match reducer {
+            // The OpenAI-compatible chat family reports a failure inside a 200 stream (an `error` event, or a stream
+            // that holds nothing usable): name the provider, so the owner knows where the failure came from.
+            Adapter::Chat(r) => r.finish().map_err(|e| anyhow::anyhow!("{}: {e}", resolved.provider.name))?,
+            other => other.finish()?,
+        };
         if let Some(sink) = &self.usage {
             sink.counted(&resolved.account(), &resolved.model.id, kagent_core::model::current_source(), &response.usage);
         }

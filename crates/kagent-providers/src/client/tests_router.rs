@@ -293,6 +293,53 @@ async fn a_busy_router_is_reached_again_before_it_is_asked_again() {
     assert_eq!((hook.begun.load(Ordering::SeqCst), hook.in_flight.load(Ordering::SeqCst)), (2, 0), "one flight at a time, both ended");
 }
 
+/// A streamed answer with a chosen body (the failing shapes of the router: 200 with an empty or an error stream).
+fn sse_body(status: &str, body: &str) -> String {
+    format!("HTTP/1.1 {status}\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+}
+
+#[tokio::test]
+async fn a_200_with_an_empty_stream_is_an_error_not_a_silent_empty_answer() {
+    // The observed failure: the router answers 200 and closes the stream with nothing in it. The client must
+    // surface an error (the agent then retries or tells the owner), never `Ok` with an empty answer.
+    let (root, f) = fake(vec![Answer { load: Duration::ZERO, raw: sse_body("200 OK", "") }]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = store_with_router(dir.path(), &root);
+    let client = ProvidersClient::new(store);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let err = format!("{:#}", client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap_err());
+    assert!(err.contains("Local (llama.cpp)") && err.contains("no answer"), "{err}");
+    assert_eq!(f.chats.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn an_error_event_inside_the_stream_is_surfaced_not_swallowed() {
+    // A 200 stream whose only event is `{"error": ...}`: the message must reach the owner, not become an empty answer.
+    let body = "data: {\"error\": {\"message\": \"cuda error: out of memory\", \"type\": \"server_error\"}}\n\n";
+    let (root, f) = fake(vec![Answer { load: Duration::ZERO, raw: sse_body("200 OK", body) }]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = store_with_router(dir.path(), &root);
+    let client = ProvidersClient::new(store);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let err = format!("{:#}", client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap_err());
+    assert!(err.contains("cuda error: out of memory"), "{err}");
+    assert!(err.contains("Local (llama.cpp)"), "{err}");
+    assert_eq!(f.chats.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_stream_that_ends_without_done_and_content_is_an_error() {
+    // Headers and events that carry nothing usable, then the connection closes: the same silent-empty shape.
+    let body = "data: {\"choices\":[{\"delta\":{}}]}\n\n";
+    let (root, _f) = fake(vec![Answer { load: Duration::ZERO, raw: sse_body("200 OK", body) }]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = store_with_router(dir.path(), &root);
+    let client = ProvidersClient::new(store);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let err = format!("{:#}", client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap_err());
+    assert!(err.contains("no answer"), "{err}");
+}
+
 #[tokio::test]
 async fn a_404_from_the_address_is_not_called_a_missing_model() {
     let (root, _f) = fake(vec![Answer { load: Duration::ZERO, raw: error("404 Not Found", "model 'm' not found") }]).await;
