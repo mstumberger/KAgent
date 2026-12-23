@@ -40,6 +40,8 @@ mod limit;
 pub use limit::{is_limit_account, short_ending};
 mod paused;
 #[cfg(test)]
+mod tests_clock;
+#[cfg(test)]
 mod tests_last_turn;
 #[cfg(test)]
 mod tests_voice_work;
@@ -296,7 +298,7 @@ impl Agent {
 
     /// Before a model request: what changed on disk, the model, the todo list; then the notes as one stored message.
     async fn push_notes(&self, session_id: &str, state: &SessionState, model_ref: &str, turn_start: bool) -> anyhow::Result<()> {
-        self.clock_check(session_id, chrono::Local::now(), turn_start);
+        self.clock_check(session_id, chrono::Local::now(), turn_start, model_ref);
         // A subagent's model request ends its silence (agents.md section 2a); its model is the one its end reports the budget of.
         self.children.active(session_id, chrono::Utc::now(), model_ref);
         for path in crate::tools::seen::changed(session_id) {

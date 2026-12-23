@@ -787,6 +787,9 @@ async fn run() -> anyhow::Result<()> {
         settings::read_by(&agent, &settings_arc);
         // The time of day is a note at the end of a request, not a clock in the system prompt (context.md section 6.3).
         agent.set_clock_notes(true);
+        // A local chat completions server gets it once per turn, so its prompt cache is kept (local-models.md section 13E.2b).
+        let store = providers.clone();
+        agent.set_local_check(Arc::new(move |model_ref: &str| store.is_local_chat(model_ref)));
     }
     search_access.attach(&agent);
 

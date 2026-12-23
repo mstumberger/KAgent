@@ -88,3 +88,23 @@ async fn only_loopback_servers_are_read_at_start() {
     got.sort();
     assert_eq!(got, want, "loopback literals and localhost only; not a LAN or documentation address, a *.localhost name, 0.0.0.0, a router, a disabled provider or the native Ollama API; others: {others:?}");
 }
+
+#[tokio::test]
+async fn a_model_is_local_chat_when_its_server_is_on_this_machine_or_kagents_own_router() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = owner_store(dir.path(), "http://127.0.0.1:9/v1", "", Default::default());
+    assert!(store.is_local_chat("custom::m"), "a chat completions server at a loopback address");
+    assert!(!store.is_local_chat("custom::nope") && !store.is_local_chat("nobody::m"), "a ref that does not resolve");
+    let far = store.add_from_template("custom", Some("far".into()), Some("https://api.example.com/v1".into()), Some(String::new()), Default::default(), Some(ApiType::OpenaiChatCompletions)).unwrap();
+    store.update(&far.id, |p| p.models.push(crate::config::ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None })).unwrap();
+    assert!(!store.is_local_chat(&format!("{}::m", far.id)), "a hosted provider keeps the time note as before");
+    store.update("custom", |p| p.api.api_type = ApiType::OllamaNative).unwrap();
+    assert!(!store.is_local_chat("custom::m"), "the native Ollama API is not chat completions");
+    store.update("custom", |p| {
+        p.api.api_type = ApiType::OpenaiChatCompletions;
+        p.api.base_url = "https://example.invalid/v1".into();
+        p.machine = Some(Machine::Kagent);
+    })
+    .unwrap();
+    assert!(store.is_local_chat("custom::m"), "KAgent's own llama.cpp router, whatever address it has now");
+}
