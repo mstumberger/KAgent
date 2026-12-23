@@ -899,6 +899,32 @@ was repeated 12 times).
 - A router's wish is known after its first answer (the model must be loaded before its `/props` is read), so that first answer of a router model
   after a start is stored with its reasoning, but the first request carried none.
 
+### 13D.4 Reasoning levels the server accepts
+
+The catch-all rule offers the levels `disabled` and `enabled` to every model. For chat completions `disabled` sends nothing (the template then thinks at
+`high`) and `enabled` sends `reasoning_effort: "enabled"`, a word the Qwen4 template refuses ("Unexpected reasoning effort": it takes `xhigh`, `high`,
+`low` and `off`).
+- When `/props` lists `chat_template_caps.reasoning_effort_levels` (the owner's: `low`, `high`, `xhigh`; it lists `minimal`, `medium`, `max` as
+  rejected), the model's levels are `off` followed by those, and nothing else: the picker never offers `enabled` there. Each name is a short lower-case
+  word, at most 8 of them; `off`, `disabled` and `enabled` in the list are ignored. The owner's own `reasoningLevels` on the model row win.
+- Every level goes out as it was: `reasoning_effort: <level>`, `off` included (`adapters::reasoning_patch`, unchanged: any level other than `disabled` is
+  sent as it is). With no level chosen nothing is sent and the template's default (`high`) stands.
+- A server that does not report levels keeps today's behaviour: the levels and the sending of the catch-all rule, unchanged.
+- **Not verified**: that this llama.cpp build takes `reasoning_effort: "off"` in the request body and turns thinking off with it (the diagnosis names
+  `chat_template_kwargs: {"enable_thinking": false}` as the other possible wire form: no field is guessed, none is sent); where in `/props` the list
+  sits (`chat_template_caps` as the diagnosis says, a top-level copy is read too). The owner's check is in `local-models.md` section 13D.7.
+
+### 13D.7 Not verified (the owner's checks with the real server)
+
+- Whether this llama.cpp build takes `reasoning_effort: "off"` and answers without thinking (send it once from a scratch client and look for an empty
+  think), or only `chat_template_kwargs: {"enable_thinking": false}` (section 13D.4).
+- Where `/props` carries `reasoning_effort_levels` and `supports_preserve_reasoning` on the real server (section 13D.3, 13D.4: read from
+  `chat_template_caps`, a top-level copy of the levels too), and that a router answers `/props?model=<id>` with the same shape for a loaded model.
+- Whether a real turn on the Qwen4 model gets better with its reasoning sent back: the number of repeated calls and the length of the thinking from step
+  to step, in KAgent and in the other harness, on the same task.
+- Whether sending the reasoning of all earlier steps (as done) or only the current turn's is better per token: it needs one measured run.
+- Watch one turn in the router journal for a prompt near the window and for "exceeds the available context size" (section 13D.2).
+
 ## 14. Measured speed (M3)
 
 After the first real answer of a model of the library (the usage module tells the library of every counted

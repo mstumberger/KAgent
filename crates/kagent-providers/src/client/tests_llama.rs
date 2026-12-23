@@ -281,3 +281,42 @@ async fn a_server_that_does_not_say_it_wants_reasoning_gets_the_body_it_always_g
     assert_eq!(first.reasoning, None, "not stored: it would only be counted and never sent");
     assert!(!bodies[1].to_string().contains("reasoning_content"));
 }
+
+#[tokio::test]
+async fn the_levels_are_the_ones_the_template_takes_and_off_is_sent_as_off() {
+    // Sequence D of the diagnosis. FIXTURE: from the diagnosis of 2026-12-23, not recorded (`/props` of the owner's Qwen4 router).
+    let mut p = props(16_384);
+    p["chat_template_caps"] = json!({"reasoning_effort_levels": ["low", "high", "xhigh"], "reasoning_effort_rejected": ["minimal", "medium", "max"]});
+    let (base, f) = fake(16_384, Some(p)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = owner_store(dir.path(), &base, "", Default::default());
+    assert_eq!(store.resolve("custom::m").unwrap().config.reasoning_levels, ["disabled", "enabled"], "before the server is read: today's levels");
+    let client = ProvidersClient::new(store.clone()).with_server_facts();
+    ask(&client, request_for("custom::m")).await.unwrap();
+    let config = store.resolve("custom::m").unwrap().config;
+    assert_eq!(config.reasoning_levels, ["off", "low", "high", "xhigh"], "what the server reports, off first, never `enabled`");
+    for (level, sent) in [("off", Some("off")), ("high", Some("high")), ("xhigh", Some("xhigh"))] {
+        let mut request = request_for("custom::m");
+        request.options.reasoning_level = Some(level.into());
+        ask(&client, request).await.unwrap();
+        let bodies = f.bodies.lock().unwrap().clone();
+        assert_eq!(bodies.last().unwrap()["reasoning_effort"].as_str(), sent, "{level}");
+    }
+    // Today's `enabled` is a word the template refuses: this is why it is not offered.
+    let mut request = request_for("custom::m");
+    request.options.reasoning_level = Some("enabled".into());
+    let err = format!("{:#}", ask(&client, request).await.unwrap_err());
+    assert!(err.contains("Unexpected reasoning effort"), "{err}");
+
+    // The owner's own levels on the row win; a server that reports none keeps the catch-all's.
+    let dir2 = tempfile::tempdir().unwrap();
+    let own = ModelConfigPatch { reasoning_levels: Some(vec!["low".into()]), ..Default::default() };
+    let store2 = owner_store(dir2.path(), &base, "", own);
+    ask(&ProvidersClient::new(store2.clone()).with_server_facts(), request_for("custom::m")).await.unwrap();
+    assert_eq!(store2.resolve("custom::m").unwrap().config.reasoning_levels, ["low"]);
+    let (plain_base, _f) = fake(16_384, Some(props(16_384))).await;
+    let dir3 = tempfile::tempdir().unwrap();
+    let store3 = owner_store(dir3.path(), &plain_base, "", Default::default());
+    ask(&ProvidersClient::new(store3.clone()).with_server_facts(), request_for("custom::m")).await.unwrap();
+    assert_eq!(store3.resolve("custom::m").unwrap().config.reasoning_levels, ["disabled", "enabled"]);
+}

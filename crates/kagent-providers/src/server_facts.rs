@@ -29,6 +29,8 @@ pub struct ServerFacts {
     /// The chat template keeps the reasoning of earlier answers and wants it back as `reasoning_content`
     /// (`chat_template_caps.supports_preserve_reasoning`, with preserving on, which is llama.cpp's default).
     pub preserve_reasoning: bool,
+    /// The reasoning efforts the chat template accepts (`reasoning_effort_levels`, e.g. `low`, `high`, `xhigh`), without `off`; empty when it says none.
+    pub effort_levels: Vec<String>,
 }
 
 impl ServerFacts {
@@ -36,7 +38,16 @@ impl ServerFacts {
     pub fn parse(body: &Value) -> Option<Self> {
         let n_ctx = body.pointer("/default_generation_settings/n_ctx").and_then(Value::as_u64).filter(|n| (MIN_WINDOW..=MAX_WINDOW).contains(n));
         let preserve_reasoning = body.pointer("/chat_template_caps/supports_preserve_reasoning").and_then(Value::as_bool).unwrap_or(false);
-        let facts = Self { n_ctx, preserve_reasoning };
+        // The list sits with the other template capabilities; a top-level copy is read too (where it is is not verified). A name is a short word.
+        let listed = body.pointer("/chat_template_caps/reasoning_effort_levels").or_else(|| body.get("reasoning_effort_levels")).and_then(Value::as_array);
+        let mut effort_levels: Vec<String> = Vec::new();
+        for level in listed.into_iter().flatten().filter_map(Value::as_str).take(8) {
+            let word = level.len() <= 16 && !level.is_empty() && level.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
+            if word && !["off", "disabled", "enabled"].contains(&level) && !effort_levels.iter().any(|l| l == level) {
+                effort_levels.push(level.to_string());
+            }
+        }
+        let facts = Self { n_ctx, preserve_reasoning, effort_levels };
         (facts != Self::default()).then_some(facts)
     }
 
@@ -46,6 +57,8 @@ impl ServerFacts {
             context_window: self.n_ctx,
             max_output_tokens: self.n_ctx.map(|n| MAX_OUTPUT.min(n / 4)),
             replay_reasoning: self.preserve_reasoning.then_some(true),
+            // What the server accepts, and `off` first: the template refuses any other word (local-models.md section 13D.4).
+            reasoning_levels: (!self.effort_levels.is_empty()).then(|| std::iter::once("off".to_string()).chain(self.effort_levels.iter().cloned()).collect()),
             ..Default::default()
         }
     }
@@ -127,6 +140,10 @@ mod tests {
         assert_eq!((keeps.n_ctx, keeps.patch().replay_reasoning), (None, Some(true)));
         assert_eq!(ServerFacts::parse(&json!({"chat_template_caps": {"supports_preserve_reasoning": "yes"}})), None);
         assert_eq!(ServerFacts::parse(&json!({"chat_template_caps": {"supports_preserve_reasoning": false}, "default_generation_settings": {"n_ctx": 4096}})).unwrap().patch().replay_reasoning, None, "off is the default, never written");
+        // FIXTURE: from the diagnosis of 2026-12-23, not recorded (`/props` of the owner's router: the template's efforts and the ones it refuses).
+        let efforts = json!({"chat_template_caps": {"reasoning_effort_levels": ["low", "high", "xhigh", "high", "off", "Bad Name", 7], "reasoning_effort_rejected": ["minimal", "medium", "max"]}});
+        assert_eq!(ServerFacts::parse(&efforts).unwrap().patch().reasoning_levels, Some(vec!["off".into(), "low".into(), "high".into(), "xhigh".into()]));
+        assert_eq!(ServerFacts::parse(&json!({"chat_template_caps": {"reasoning_effort_levels": []}})), None, "no levels, nothing else: nothing usable");
         for bad in [json!({"default_generation_settings": {"n_ctx": 1023}}), json!({"default_generation_settings": {"n_ctx": 8_388_609}}), json!({"default_generation_settings": {"n_ctx": -5}}), json!({"default_generation_settings": {"n_ctx": 0}}), json!({}), json!("text"), json!(null)] {
             assert_eq!(ServerFacts::parse(&bad), None, "{bad}");
         }
