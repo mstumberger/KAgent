@@ -28,6 +28,9 @@ impl LocalModels {
 
     /// `kagent` when `bin` is KAgent's own build, `path` otherwise.
     pub(crate) fn llama_source(&self, bin: &std::path::Path) -> &'static str {
-        if bin.starts_with(self.llama_layout().builds()) { "kagent" } else { "path" }
+        let builds = self.llama_layout().builds();
+        // The build is returned by its real path (`check_build`): a link in `<data>` is resolved the same way here.
+        let real = std::fs::canonicalize(&builds).unwrap_or_else(|_| builds.clone());
+        if bin.starts_with(&builds) || bin.starts_with(&real) { "kagent" } else { "path" }
     }
 }

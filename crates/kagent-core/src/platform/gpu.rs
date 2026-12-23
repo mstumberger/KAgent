@@ -137,11 +137,7 @@ pub async fn probe_all() -> Vec<Gpu> {
     if std::env::var("KAGENT_GPU").is_ok_and(|v| v == "none") {
         return Vec::new();
     }
-    let run = crate::footprint::tokio_command("nvidia-smi").args(NVIDIA_ARGS).kill_on_drop(true).output();
-    let nvidia = match tokio::time::timeout(Duration::from_secs(5), run).await {
-        Ok(Ok(o)) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
-        _ => String::new(),
-    };
+    let nvidia = nvidia_smi(&NVIDIA_ARGS).await.unwrap_or_default();
     let cards = tokio::task::spawn_blocking(|| read_drm(Path::new("/sys/class/drm"))).await.unwrap_or_default();
     combine(&nvidia, &cards)
 }
@@ -192,11 +188,41 @@ pub async fn probe_nvidia_driver() -> Option<NvidiaDriver> {
     if std::env::var("KAGENT_GPU").is_ok_and(|v| v == "none") {
         return None;
     }
-    let run = crate::footprint::tokio_command("nvidia-smi").kill_on_drop(true).output();
-    match tokio::time::timeout(Duration::from_secs(5), run).await {
-        Ok(Ok(o)) if o.status.success() => parse_nvidia_banner(&String::from_utf8_lossy(&o.stdout[..o.stdout.len().min(64 * 1024)])),
+    nvidia_smi(&[]).await.and_then(|text| parse_nvidia_banner(&text))
+}
+
+/// The most `nvidia-smi` is read for.
+const SMI_CAP: u64 = 64 * 1024;
+
+/// `nvidia-smi args`: the program is found in the system's folders only (`trusted::find`, never `PATH`: a planted one earlier on `PATH`
+/// would decide the backend), run with an empty environment, 5 s and at most 64 KB. What it prints is data for the parsers. A card whose
+/// `nvidia-smi` is not the system's is none here, as on a machine without one.
+pub async fn nvidia_smi(args: &[&str]) -> Option<String> {
+    match super::trusted::find("nvidia-smi") {
+        super::trusted::Found::Trusted(path) => ask(&path, args, Duration::from_secs(5), SMI_CAP).await,
         _ => None,
     }
+}
+
+/// `program args` with an empty environment, no input, `timeout`, and its output read up to `cap` bytes; `None` when it fails, prints more than `cap`, is too
+/// slow or cannot start. Killed when this call ends.
+async fn ask(program: &Path, args: &[&str], timeout: Duration, cap: u64) -> Option<String> {
+    use tokio::io::AsyncReadExt;
+    let mut child = crate::footprint::tokio_command(program).args(args).env_clear().stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).kill_on_drop(true).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let work = async {
+        let mut buf = Vec::new();
+        (&mut out).take(cap + 1).read_to_end(&mut buf).await.ok()?;
+        // More than the cap is no answer of `nvidia-smi`.
+        if buf.len() as u64 > cap {
+            return None;
+        }
+        // Closed before the wait: a program that prints more than the cap gets a broken pipe, not a full one.
+        drop(out);
+        child.wait().await.ok()?.success().then_some(buf)
+    };
+    let buf = tokio::time::timeout(timeout, work).await.ok().flatten()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
 #[cfg(test)]
@@ -223,6 +249,24 @@ mod tests {
         ] {
             assert_eq!(parse_nvidia_banner(bad), None, "{bad}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_question_to_a_program_has_an_empty_environment_a_cap_and_a_timeout() {
+        let d = tempfile::tempdir().unwrap();
+        let env = d.path().join("env");
+        crate::testkit::write_program(&env, "#!/bin/sh\nenv | grep -v -E '^(PWD|_|SHLVL|OLDPWD)=' | wc -l\n");
+        let said = ask(&env, &[], Duration::from_secs(5), 1024).await.unwrap();
+        assert_eq!(said.trim(), "0", "no variable of the daemon reaches the program");
+        let big = d.path().join("big");
+        crate::testkit::write_program(&big, "#!/bin/sh\nyes aaaaaaaa\n");
+        assert_eq!(ask(&big, &[], Duration::from_secs(5), 1000).await, None, "more than the cap is refused, and the program is stopped");
+        let slow = d.path().join("slow");
+        crate::testkit::write_program(&slow, "#!/bin/sh\nexec sleep 30\n");
+        assert_eq!(ask(&slow, &[], Duration::from_millis(300), 1000).await, None);
+        let fails = d.path().join("fails");
+        crate::testkit::write_program(&fails, "#!/bin/sh\necho x\nexit 3\n");
+        assert_eq!(ask(&fails, &[], Duration::from_secs(5), 1000).await, None);
     }
 
     #[test]

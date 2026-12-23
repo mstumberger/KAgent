@@ -92,3 +92,60 @@ async fn a_timeout_kills_the_whole_process_group_of_the_proof() {
     }
     panic!("still alive after the timeout: program {} child {}", alive(a), alive(b));
 }
+
+// ---- M2 and S7: the trust walk resolves links first and checks who owns each file ----
+
+use std::os::unix::fs::PermissionsExt;
+
+use super::install::{check_build, Trust};
+use super::unpack::read_tree;
+use crate::local_models::router_binary::{Binary, Owner};
+
+fn mode(p: &Path, m: u32) {
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap(); // not a program
+}
+
+/// `<tmp>/data -> <tmp>/open/kagent` with a build folder `build` in it; `<tmp>/open` is what the test changes the mode of.
+fn linked_build() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (open, real) = (tmp.path().join("open"), tmp.path().join("open/kagent"));
+    std::fs::create_dir_all(real.join("build")).unwrap();
+    mode(tmp.path(), 0o700);
+    mode(&real, 0o700);
+    mode(&real.join("build"), 0o755);
+    kagent_core::testkit::write_program(real.join("build/llama-server"), "#!/bin/sh\n");
+    std::os::unix::fs::symlink(&real, tmp.path().join("data")).unwrap();
+    (tmp, open, tmp_path_build(&real))
+}
+
+fn tmp_path_build(real: &Path) -> PathBuf {
+    real.join("build")
+}
+
+#[test]
+fn a_linked_data_folder_is_walked_through_its_real_parents() {
+    // The sticky bit does not excuse a folder others can write: section 13.1 refuses a sticky /tmp too (its test pins that).
+    let (tmp, open, _) = linked_build();
+    let owner = Owner::of_this_process();
+    let trust = Trust { owner: &owner, stop: Some(tmp.path()) };
+    let through_link = tmp.path().join("data/build");
+    for (m, found) in [(0o777, false), (0o1777, false), (0o755, true)] {
+        mode(&open, m);
+        match (check_build(&through_link, &trust), found) {
+            (Binary::Found(p), true) => assert!(p.starts_with(std::fs::canonicalize(tmp.path()).unwrap().join("open/kagent")), "{p:?}: the real path is run"),
+            (Binary::Refused { why, .. }, false) => assert!(why.contains(&open.display().to_string()) && why.contains("written by other users"), "{why}"),
+            (other, _) => panic!("mode {m:o}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_file_or_folder_of_another_user_refuses_the_build() {
+    let (tmp, _, build) = linked_build();
+    let me = kagent_core::sandbox::grants::uid();
+    assert!(read_tree(&build, me).is_ok());
+    // A test cannot chown without root: the owner it expects is another user's, so everything it finds belongs to "another user".
+    let e = read_tree(&build, me + 1).unwrap_err();
+    assert!(e.contains("belongs to another user"), "{e}");
+    drop(tmp);
+}

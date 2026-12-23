@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
+fn uid() -> u32 {
+    kagent_core::sandbox::grants::uid()
+}
+
 const TOP: &str = "llama-b13435";
 const CUDART_TOP: &str = "cudart-llama-b13435-bin-ubuntu-cuda-12.8-x64";
 
@@ -52,7 +56,7 @@ async fn the_observed_shape_with_its_link_chains_is_unpacked_and_checked() {
     let cudart = pack(work.path(), "cudart.tgz", &[CUDART_TOP]);
     let dest = work.path().join("out.unpacking");
     unpack(&[(main, TOP.into()), (cudart, CUDART_TOP.into())], &dest).await.unwrap();
-    let tree = read_tree(&dest).unwrap();
+    let tree = read_tree(&dest, uid()).unwrap();
     assert_eq!(tree.get("libggml.so"), Some(&Kind::Link("libggml.so.1".into())));
     assert_eq!(tree.get("libggml.so.1"), Some(&Kind::Link("libggml.so.1.3.0".into())));
     assert!(matches!(tree.get("libcublasLt.so.12"), Some(Kind::File(4))));
@@ -218,7 +222,7 @@ async fn a_tree_that_differs_from_its_listing_is_caught_by_the_walk() {
     // A link that leaves the folder, added after the listing.
     let dest = fresh().await;
     std::os::unix::fs::symlink("/etc/passwd", dest.join("evil")).unwrap();
-    assert!(check_unpacked(&dest, &expected).unwrap_err().contains("leaves its folder"));
+    assert!(check_unpacked(&dest, &expected, uid()).unwrap_err().contains("leaves its folder"));
     // A file the listing did not show.
     let dest = fresh().await;
     std::fs::write(dest.join("extra"), "x").unwrap();
@@ -227,26 +231,26 @@ async fn a_tree_that_differs_from_its_listing_is_caught_by_the_walk() {
         // Whatever the umask is, so the listing rule is what refuses it (a group-writable file is refused before).
         std::fs::set_permissions(dest.join("extra"), std::fs::Permissions::from_mode(0o644)).unwrap();
     }
-    assert!(check_unpacked(&dest, &expected).unwrap_err().contains("not what the archive listed"));
+    assert!(check_unpacked(&dest, &expected, uid()).unwrap_err().contains("not what the archive listed"));
     // A link that points elsewhere than listed.
     let dest = fresh().await;
     std::fs::remove_file(dest.join("libggml.so")).unwrap();
     std::os::unix::fs::symlink("libllama.so.1.2.0", dest.join("libggml.so")).unwrap();
-    assert!(check_unpacked(&dest, &expected).unwrap_err().contains("not what the archive listed"));
+    assert!(check_unpacked(&dest, &expected, uid()).unwrap_err().contains("not what the archive listed"));
     // A folder, a setuid file, a file others can write.
     let dest = fresh().await;
     std::fs::create_dir(dest.join("sub")).unwrap();
-    assert!(read_tree(&dest).unwrap_err().contains("a folder or a special file"));
+    assert!(read_tree(&dest, uid()).unwrap_err().contains("a folder or a special file"));
     let dest = fresh().await;
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dest.join("LICENSE"), std::fs::Permissions::from_mode(0o4644)).unwrap();
-    assert!(read_tree(&dest).unwrap_err().contains("setuid"));
+    assert!(read_tree(&dest, uid()).unwrap_err().contains("setuid"));
     std::fs::set_permissions(dest.join("LICENSE"), std::fs::Permissions::from_mode(0o646)).unwrap();
-    assert!(read_tree(&dest).unwrap_err().contains("other users can write"));
+    assert!(read_tree(&dest, uid()).unwrap_err().contains("other users can write"));
     // A missing file.
     let dest = fresh().await;
     std::fs::remove_file(dest.join("LICENSE")).unwrap();
-    assert!(check_unpacked(&dest, &expected).unwrap_err().contains("was not unpacked"));
+    assert!(check_unpacked(&dest, &expected, uid()).unwrap_err().contains("was not unpacked"));
 }
 
 #[tokio::test]

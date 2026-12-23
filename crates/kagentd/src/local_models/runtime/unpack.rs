@@ -139,11 +139,17 @@ pub fn check_listing(listing: &str, top: &str) -> Result<BTreeMap<String, Kind>,
     Ok(entries)
 }
 
-/// The folder `dir` as it is, without following a link: every entry a plain file without setuid, setgid or sticky bit and writable by
-/// nobody but its owner, or an allowed link (`check_links`); no folder, at most `2 x MAX_ENTRIES` entries and `MAX_BYTES`.
-pub fn read_tree(dir: &Path) -> Result<BTreeMap<String, Kind>, String> {
+/// The folder `dir` as it is, without following a link: the folder and every entry owned by `uid` (the owner: a file of another user
+/// refuses the build, local-models.md section 13E.1), every entry a plain file without setuid, setgid or sticky bit and writable by
+/// nobody but its owner, or an allowed link (`check_links`); no folder, at most `2 x MAX_ENTRIES` entries and `MAX_BYTES`. `uid` is a
+/// parameter so a test can stand in for a foreign owner (a test cannot chown without root).
+pub fn read_tree(dir: &Path, uid: u32) -> Result<BTreeMap<String, Kind>, String> {
     let mut out = BTreeMap::new();
     let mut bytes = 0u64;
+    let own = std::fs::symlink_metadata(dir).map_err(|e| format!("{} could not be read ({e})", dir.display()))?;
+    if own.uid() != uid {
+        return Err(format!("the build folder belongs to another user (uid {}): it is refused", own.uid()));
+    }
     for e in std::fs::read_dir(dir).map_err(|e| format!("{} could not be read ({e})", dir.display()))? {
         let e = e.map_err(|e| e.to_string())?;
         let name = e.file_name().into_string().map_err(|_| "the build holds a name that is not UTF-8: it is refused".to_string())?;
@@ -152,6 +158,9 @@ pub fn read_tree(dir: &Path) -> Result<BTreeMap<String, Kind>, String> {
         }
         let meta = std::fs::symlink_metadata(e.path()).map_err(|e| e.to_string())?;
         let ft = meta.file_type();
+        if meta.uid() != uid {
+            return Err(format!("the build holds {name}, which belongs to another user (uid {}): it is refused", meta.uid()));
+        }
         let kind = if ft.is_symlink() {
             let t = std::fs::read_link(e.path()).map_err(|e| e.to_string())?;
             let t = t.to_str().filter(|t| plain_name(t)).ok_or_else(|| format!("the build holds a link {name} that leaves its folder: it is refused"))?;
@@ -178,7 +187,7 @@ pub fn read_tree(dir: &Path) -> Result<BTreeMap<String, Kind>, String> {
 }
 
 /// After unpacking: every plain file gets `mode & 0o755` (never through a link), then the folder must hold exactly `expected`.
-pub fn check_unpacked(dir: &Path, expected: &BTreeMap<String, Kind>) -> Result<(), String> {
+pub fn check_unpacked(dir: &Path, expected: &BTreeMap<String, Kind>, uid: u32) -> Result<(), String> {
     for (name, kind) in expected {
         let p = dir.join(name);
         let meta = std::fs::symlink_metadata(&p).map_err(|_| format!("{name} of the listing was not unpacked: the archive is refused"))?;
@@ -186,7 +195,7 @@ pub fn check_unpacked(dir: &Path, expected: &BTreeMap<String, Kind>) -> Result<(
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(meta.mode() & 0o755)).map_err(|e| e.to_string())?;
         }
     }
-    let got = read_tree(dir)?;
+    let got = read_tree(dir, uid)?;
     if &got != expected {
         let odd = got.iter().find(|(n, k)| expected.get(*n) != Some(k)).map(|(n, _)| n.clone()).or_else(|| expected.keys().find(|n| !got.contains_key(*n)).cloned()).unwrap_or_default();
         return Err(format!("what was unpacked is not what the archive listed ({}): it is refused", shown(&odd, 80)));
@@ -219,7 +228,8 @@ async fn unpack_into(tar: &Path, archives: &[(PathBuf, String)], dest: &Path) ->
             .map_err(|e| format!("the archive could not be unpacked: {e}"))?;
     }
     let (dest, expected) = (dest.to_path_buf(), all);
-    tokio::task::spawn_blocking(move || check_unpacked(&dest, &expected)).await.map_err(|e| e.to_string())?
+    let uid = kagent_core::sandbox::grants::uid();
+    tokio::task::spawn_blocking(move || check_unpacked(&dest, &expected, uid)).await.map_err(|e| e.to_string())?
 }
 
 /// Remove what is at `p` without following a link.

@@ -112,8 +112,10 @@ pub struct Trust<'a> {
     pub stop: Option<&'a Path>,
 }
 
-/// The `llama-server` of a build folder, checked as section 13E.2 says: a plain file, the trust walk over it and every folder above it,
-/// and the tree rule of the guarded unpack.
+/// The `llama-server` of a build folder, checked as section 13E.2 says. The folder is resolved to its real path first (a link in `<data>`
+/// or above it must not hide the real parents, which are then walked), the binary must be the plain file `<real folder>/llama-server`,
+/// the trust walk runs over it and every REAL folder above it, and the tree rule of the guarded unpack holds, with every entry owned by
+/// the owner (entries are looked at without following links).
 pub fn check_build(dir: &Path, trust: &Trust) -> Binary {
     let bin = dir.join("llama-server");
     let refuse = |why: String| Binary::Refused { path: bin.clone(), why: format!("KAgent's llama.cpp build {} is not used: {why}", dir.display()) };
@@ -122,11 +124,18 @@ pub fn check_build(dir: &Path, trust: &Trust) -> Binary {
         Ok(_) => return refuse("its llama-server is not a plain file".into()),
         Err(_) => return refuse("its llama-server is gone; set llama.cpp up again".into()),
     }
-    if let Err(why) = check(&chain(dir, &bin, trust.stop), trust.owner, fs_meta) {
+    let (real_dir, real_bin) = match (std::fs::canonicalize(dir), std::fs::canonicalize(&bin)) {
+        (Ok(d), Ok(b)) => (d, b),
+        (Err(e), _) | (_, Err(e)) => return refuse(format!("it cannot be resolved ({e})")),
+    };
+    if real_bin != real_dir.join("llama-server") {
+        return refuse("its llama-server is not in its folder".into());
+    }
+    if let Err(why) = check(&chain(&real_dir, &real_bin, trust.stop), trust.owner, fs_meta) {
         return refuse(why);
     }
-    match unpack::read_tree(dir) {
-        Ok(_) => Binary::Found(bin),
+    match unpack::read_tree(&real_dir, trust.owner.uid) {
+        Ok(_) => Binary::Found(real_bin),
         Err(why) => refuse(why),
     }
 }

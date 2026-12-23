@@ -1271,7 +1271,12 @@ and remove (13E.9 to 13E.11).
 
 - Order: a test's `Cfg.bin`; then KAgent's own build of `installed.json` (`active`); then PATH as 13.1 says. KAgent's build passes the
   same trust walk as a PATH one (`router_binary::check` over the file and every folder up to `/`) and, at every lookup, the tree check of
-  13E.6 (only plain files and allowed links, no setuid or setgid, nothing writable by a group or by others). A KAgent build that is
+  13E.6 (only plain files and allowed links, no setuid or setgid, nothing writable by a group or by others). The build folder is
+  RESOLVED first (`canonicalize`): a link in `<data>` or above it (`~/.local/share/kagent -> /mnt/disk/kagent`) must not hide the real
+  parents, so the walk runs over the real folder and every real folder above it, and what is run is the real path. The binary must be
+  the plain file `<real folder>/llama-server`. Every entry of the build, and the folder, is looked at without following links and must
+  be owned by the owner (the uid of the daemon): a file of another user refuses the build. The sticky bit does not excuse a folder that
+  others can write (13.1 refuses a sticky `/tmp` too: that rule is older and pinned by its test). A KAgent build that is
   refused is reported as refused with its reason; the lookup does not fall back to PATH in silence. A damaged `installed.json` (not
   JSON, an unknown field, a bad tag or backend) is no build: the lookup goes on to PATH and the page says the file was not read.
 - `runtimes.llamaServer` gains `source`: `"kagent"` (KAgent's build), `"path"` (found on PATH or a test's binary) or `null`.
@@ -1279,7 +1284,9 @@ and remove (13E.9 to 13E.11).
 ### 13E.3 The machine (`runtime/detect.rs`; read only)
 
 - Cards: section 8 (`platform::gpu`); an NVIDIA card is also seen in sysfs (`/sys/class/drm/card*/device/vendor` = `0x10de`) when
-  `nvidia-smi` does not answer. The driver: the banner of plain `nvidia-smi` (5 s, 64 KB), `Driver Version: <v>` and `CUDA Version:
+  `nvidia-smi` does not answer. `nvidia-smi` (both questions: the cards and the driver) is found in the system's folders only
+  (`platform::trusted::find`, never `PATH`; one that is not root's counts as none), run with an empty environment, 5 s and at most 64 KB,
+  and its text is data for the parsers. The driver: the banner of plain `nvidia-smi`, `Driver Version: <v>` and `CUDA Version:
   <major>.<minor>` (pure parse, `platform::gpu::parse_nvidia_banner`; recorded on this machine on 2026-12-23: `NVIDIA-SMI 580.196.07
   Driver Version: 580.196.07 CUDA Version: 13.0`). A version that is not digits and dots is no version.
 - The Vulkan loader: `libvulkan.so.1` in `ldconfig -p` (the system's `ldconfig` through `platform::trusted`, 5 s), else the file in one
