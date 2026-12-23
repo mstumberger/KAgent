@@ -208,3 +208,45 @@ fn a_file_that_appeared_at_the_target_is_never_replaced() {
     assert!(files::into_place(&temp, &target).is_err());
     assert!(std::fs::symlink_metadata(&target).unwrap().file_type().is_symlink());
 }
+
+#[tokio::test]
+async fn the_store_is_unchanged_after_an_undo_of_a_link_run_and_of_a_copy_run() {
+    for copy in [false, true] {
+        let mut a = apply_rig().await;
+        if copy {
+            std::sync::Arc::get_mut(&mut a.r.lm).unwrap().migrations.cfg.link = exdev;
+        }
+        let before = a.store.snapshot();
+        let run = run_through(&a, copy).await;
+        assert_eq!(run.state, State::Done, "{run:?}");
+        assert_eq!(a.store.snapshot(), before, "copy={copy}: after the apply");
+        let done = undo(&a, &run.id).await;
+        assert_eq!(done.state, State::Undone, "{done:?}");
+        assert_eq!(a.store.snapshot(), before, "copy={copy}: after the undo");
+    }
+}
+
+#[tokio::test]
+async fn a_run_killed_after_the_router_or_after_the_refs_is_interrupted_continues_and_undoes() {
+    for step in ["router", "refs"] {
+        let a = apply_rig().await;
+        *a.r.lm.migrations.cfg.kill_after.lock().unwrap() = Some(step);
+        let p = a.r.lm.migrate_preview(None).await;
+        let id = a.r.lm.migrate_apply(test_click(), a.host.clone(), super::apply::ApplyReq { plan_id: p.plan_id, copy: false, folder: None }).await.unwrap();
+        wait_for("the kill", || a.r.lm.migrations.active.lock().unwrap().is_none()).await;
+        a.r.lm.recover_migrations();
+        let run = a.r.lm.run_view(&id).unwrap();
+        assert_eq!(run.state, State::Interrupted, "{step}: {run:?}");
+        assert!(run.error.as_deref().unwrap().contains(step), "{step}: {:?}", run.error);
+        a.r.lm.migrate_continue(test_click(), a.host.clone(), &id).await.unwrap();
+        wait_for("the continue to end", || a.r.lm.migrations.active.lock().unwrap().is_none()).await;
+        let run = a.r.lm.run_view(&id).unwrap();
+        assert_eq!(run.state, State::Done, "{step}: {run:?}");
+        let router = a.r.providers.kagent_router().unwrap().id;
+        assert!(setting(&a, "chatModel").as_str().unwrap().starts_with(&format!("{router}::")), "{step}");
+        let run = undo(&a, &id).await;
+        assert_eq!(run.state, State::Undone, "{step}: {run:?}");
+        assert_eq!(setting(&a, "chatModel"), json!("ollama::qwen2.5:7b-instruct"), "{step}");
+        assert_eq!(setting(&a, "visionModel"), json!("ollama::qwen2.5vl:7b"), "{step}");
+    }
+}
