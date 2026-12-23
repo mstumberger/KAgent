@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::gh::{sha256_hex, PrNumber, Repo};
-use super::reading::{Bucket, CheckRow, MergeState, Mergeable, PrState, ReviewDecision, Threads, View, MAX_NAMES};
+use super::reading::{Bucket, CheckRow, MergeState, Mergeability, PrState, ReviewDecision, Threads, View, MAX_NAMES};
 
 /// From this many `computing` readings in a row the phrase says how long GitHub has not answered.
 pub const UNKNOWN_SAID_AFTER: u32 = 5;
@@ -152,7 +152,7 @@ pub fn verdict(view: &View, checks: &Result<Vec<CheckRow>, String>, threads: &Re
     if matches!(view.state, PrState::Unexpected(_)) {
         reasons.push(unexpected("pull request state"));
     }
-    if view.mergeable == Mergeable::Conflicting || view.merge_state == MergeState::Dirty {
+    if view.mergeable == Mergeability::Conflicting || view.merge_state == MergeState::Dirty {
         reasons.push(Reason::Conflict);
     }
     if view.merge_state == MergeState::Behind {
@@ -199,10 +199,10 @@ pub fn verdict(view: &View, checks: &Result<Vec<CheckRow>, String>, threads: &Re
     if view.is_draft {
         reasons.push(Reason::Draft);
     }
-    if view.mergeable == Mergeable::Unknown || view.merge_state == MergeState::Unknown {
+    if view.mergeable == Mergeability::Unknown || view.merge_state == MergeState::Unknown {
         reasons.push(Reason::Computing { reads: unknown_reads.saturating_add(1) });
     }
-    if matches!(view.mergeable, Mergeable::Unexpected(_)) {
+    if matches!(view.mergeable, Mergeability::Unexpected(_)) {
         reasons.push(unexpected("mergeable value"));
     }
     if matches!(view.merge_state, MergeState::Unexpected(_)) {
@@ -226,7 +226,7 @@ pub fn verdict(view: &View, checks: &Result<Vec<CheckRow>, String>, threads: &Re
     } else if !reasons.is_empty() {
         Verdict::Waiting
     } else {
-        let mergeable = view.mergeable == Mergeable::Mergeable;
+        let mergeable = view.mergeable == Mergeability::Mergeable;
         let state = matches!(view.merge_state, MergeState::Clean | MergeState::HasHooks | MergeState::Unstable);
         let review = matches!(view.review_decision, None | Some(ReviewDecision::Approved));
         if mergeable && state && review {

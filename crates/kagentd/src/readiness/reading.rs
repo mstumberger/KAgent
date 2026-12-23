@@ -36,7 +36,7 @@ macro_rules! fixed_enum {
 }
 
 fixed_enum!(PrState { Open = "OPEN", Closed = "CLOSED", Merged = "MERGED" });
-fixed_enum!(Mergeable { Mergeable = "MERGEABLE", Conflicting = "CONFLICTING", Unknown = "UNKNOWN" });
+fixed_enum!(Mergeability { Mergeable = "MERGEABLE", Conflicting = "CONFLICTING", Unknown = "UNKNOWN" });
 fixed_enum!(MergeState {
     Behind = "BEHIND", Blocked = "BLOCKED", Clean = "CLEAN", Dirty = "DIRTY", Draft = "DRAFT", HasHooks = "HAS_HOOKS", Unknown = "UNKNOWN", Unstable = "UNSTABLE",
 });
@@ -79,7 +79,7 @@ pub struct View {
     pub head: String,
     /// Cleaned and cut, for the page.
     pub base_shown: String,
-    pub mergeable: Mergeable,
+    pub mergeable: Mergeability,
     pub merge_state: MergeState,
     /// `None`: null (or empty), which the docs do not explain (UNVERIFIED: no review rule applies).
     pub review_decision: Option<ReviewDecision>,
@@ -114,7 +114,7 @@ pub fn parse_view(stdout: &str) -> Result<View, String> {
         head_ref_name: r.head_ref_name,
         head: r.head_ref_oid,
         base_shown: clean_line(&r.base_ref_name, BRANCH_SHOWN_MAX),
-        mergeable: Mergeable::from_text(&r.mergeable),
+        mergeable: Mergeability::from_text(&r.mergeable),
         merge_state: MergeState::from_text(&r.merge_state_status),
         review_decision: r.review_decision.filter(|d| !d.is_empty()).map(|d| ReviewDecision::from_text(&d)),
         auto_merge: r.auto_merge_request.is_some_and(|v| !v.is_null()),
