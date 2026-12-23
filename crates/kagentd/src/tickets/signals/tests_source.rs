@@ -63,7 +63,7 @@ fn task(id: &str, ticket: Option<&str>, session: &str, ended: bool) -> Task {
     t.state = TaskState::Implementing;
     t.ka_ticket = ticket.map(String::from);
     t.files = vec!["src/a.rs".into()];
-    t.workers.push(WorkerRecord { role: "implementer".into(), session: session.into(), round: 1, started_at: t0(), ended_at: ended.then_some(t0()), usage: Default::default(), attempt: 1, model: None });
+    t.workers.push(WorkerRecord { role: "implementer".into(), session: session.into(), round: 1, started_at: t0(), ended_at: ended.then_some(t0()), usage: Default::default(), attempt: 1, model: None, replaced: None });
     t
 }
 
