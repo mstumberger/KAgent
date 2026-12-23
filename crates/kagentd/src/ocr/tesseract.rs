@@ -1,4 +1,4 @@
-//! Tesseract through its command line (ocr.md section 10): `tesseract <image> stdout -l <langs> --psm 6` with the TSV output.
+//! Tesseract through its command line (ocr.md section 10): `tesseract <image> stdout [--tessdata-dir <folder>] -l <langs> --psm 6` with the TSV output.
 
 use std::path::Path;
 
@@ -12,7 +12,7 @@ pub struct Tesseract {
     pub loc: Locations,
     /// `slv+eng` when the Slovenian data is there, else `eng`.
     pub langs: String,
-    /// Whether the data is KAgent's own (`TESSDATA_PREFIX`) or the system's.
+    /// Whether the data is KAgent's own (given by `--tessdata-dir`, never by the environment) or the system's.
     pub own_data: bool,
 }
 
@@ -56,11 +56,11 @@ pub fn parse_tsv(raw: &str) -> Result<Page, OcrError> {
 
 impl Tesseract {
     fn program(&self, image: &Path) -> Option<Program> {
-        let mut p = Program::new(self.loc.tesseract.as_ref()?).arg(image).args(["stdout", "-l", &self.langs, "--psm", "6", "-c", "tessedit_create_tsv=1"]);
+        let mut p = Program::new(self.loc.tesseract.as_ref()?).arg(image).arg("stdout");
         if self.own_data {
-            p = p.env("TESSDATA_PREFIX", &self.loc.tessdata);
+            p = p.arg("--tessdata-dir").arg(&self.loc.tessdata);
         }
-        Some(p)
+        Some(p.args(["-l", &self.langs, "--psm", "6", "-c", "tessedit_create_tsv=1"]))
     }
 }
 
