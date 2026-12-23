@@ -1,6 +1,6 @@
 # Plan: KAgent as a native Plasma app
 
-Status: plan only (2026-11-24). Today the widget and the full window are a Chromium
+Status: plan (2026-11-24); stage 0 built, stage 1a written (see "Stage 1 status"). Today the widget and the full window are a Chromium
 `--app` window (`kagent-app`) driven by the daemon (frameless via KWin, dragged with
 xdotool, mic permission pre-granted in its own profile). It works, but it is a browser
 pretending to be an app: ~150 MB of Chromium, X11-only tricks for drag and focus, and
@@ -55,6 +55,39 @@ API) into the full widget:
   plasmoid popup pinned open, or a small Kirigami `ApplicationWindow` with
   `Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint` (real native drag via
   `startSystemMove()`, works on Wayland too).
+
+### Stage 1 status (2026-12-23)
+
+Part 1a is written in `plasmoid/org.kde.kagent.voice/`. It is **written, not run on a real Plasma session**: no `qmllint`, `plasmoidviewer`
+or Plasma session was available, so every QML file is unverified beyond careful reading. The facts it follows are from develop.kde.org
+(Plasma 6 widget pages); what a page did not say is listed in the owner's checklist below.
+
+| Part | State |
+|---|---|
+| Compact representation: microphone icon in the colour of the state (listening, speaking/thinking/tool, approval, idle, offline), muted icon, screen-watch eye, alert badge, waveform when the slot is wide | written, not run |
+| Full popup: state line, "daemon not reachable" text instead of a stale state, Listen / Stop listening, Mute / Unmute (`/api/voice/start`, `stop`, `mute`), Open KAgent, Stop everything, the daemon's refusal as plain text, waveform | written, not run |
+| Link to the daemon (`DaemonClient.qml`): loopback only (`127.0.0.1`, the port is the only address setting), the token read from the owner's token file and sent only in the `Authorization` header, every text from the daemon shown as plain text | written, not run |
+| Fix found while reading: `main.qml` had a screen-watch request after the alert timer's one-line handler (a QML syntax error); it is inside the handler now | written, not run |
+| Volume slider, permission picker, last exchange | not built: they need a route the widget can call with the owner token (`voice.volume` and permissions are protected settings, `last exchange` has no route) |
+| 1b the orb | not built: Canvas first (no `qsb` build dependency: the owner has not decided); `Waveform.qml` stays Canvas |
+| 1c always-on-top floating window | not built (after the owner has seen 1a) |
+
+Owner's checklist for 1a (nothing here was run by the builder):
+
+    # lint, if the Qt 6 QML tools are installed (Qt tools package of the distro)
+    qmllint plasmoid/org.kde.kagent.voice/contents/ui/*.qml
+    # try it in a window without touching the panel (plasma-sdk provides plasmoidviewer)
+    plasmoidviewer -a plasmoid/org.kde.kagent.voice
+    plasmoidviewer -a plasmoid/org.kde.kagent.voice -l topedge -f horizontal
+    # install for the user (no root), then add "KAgent Voice" to a panel
+    kpackagetool6 -t Plasma/Applet -u plasmoid/org.kde.kagent.voice || kpackagetool6 -t Plasma/Applet -i plasmoid/org.kde.kagent.voice
+    # remove
+    kpackagetool6 -t Plasma/Applet -r org.kde.kagent.voice
+
+Not confirmed on a documentation page: the `kpackagetool6` flags (the install page returned 404), `PlasmaCore.Types.*Status` and
+`PlasmaCore.Action` as QML names, the `Kirigami.Theme` colour names used, `xhr.timeout`, the `executable` data engine (used to read the token
+file). Voice Listen needs `voice.audio = daemon` (the default is `page`: the daemon then answers 409 with a
+sentence and the popup shows it).
 
 ### Stage 2: the main window as a Kirigami app (~2-3 weeks)
 - `kagent` app: Kirigami `ApplicationWindow` with pages Chat, Voice, Alerts, Changes,

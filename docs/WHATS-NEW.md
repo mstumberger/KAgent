@@ -7,6 +7,7 @@ A line that ends with "not tried for real yet" was built and tested against stan
 
 You can talk to KAgent, by one live model or by speech services you pick, and it asks out loud before it changes anything.
 
+- A KDE panel widget with Listen and Mute: the KAgent panel widget for Plasma 6 shows the state as the colour of its microphone icon, the open alerts as a badge and the waveform when it has room. Its popup has Listen, Mute, Open KAgent and Stop everything, and says so plainly when KAgent is not running (not tried for real yet).
 - A spoken yes before a change: before KAgent changes something during a voice session it says what it is about to do and waits. Only your own spoken yes counts: noise, a note of KAgent itself or the model's own words never do. This is about sound, so it has no picture (not tried for real yet).
 - Speech services you pick: pipeline voice turns your speech into text, lets the Brain answer and reads the answer aloud, with the speech services you pick in Settings -> Voice, local and free ones first. A key is stored once and never shown again, and Test shows what was heard (not tried for real yet).
 - Talk to KAgent: press Talk in the Voice view and speak: KAgent greets you, answers aloud in a voice you can change, writes the conversation on the right, and turns the volume or looks at your screen when you ask.

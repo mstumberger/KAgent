@@ -43,7 +43,7 @@ Canvas {
             return
         const step = Math.max(2, Math.round(w / 64))     // px per sample
         const n = Math.floor(w / step)
-        const data = samples.slice(Math.max(0, samples.length - n))
+        const data = samples.slice(Math.max(0, samples.length - n)).map(s => ({ v: Math.max(0, Math.min(1, Number(s.v) || 0)), who: s.who }))
         const x0 = w - data.length * step
 
         // Baseline.
