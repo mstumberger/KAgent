@@ -1,0 +1,129 @@
+//! The races between the judgment of a write and the write itself (agents.md section 2b, tools.md section 4; security work). Each
+//! race is made deterministic: the judgment is taken, the test changes the file system, then the write runs; or the test-only seam
+//! `judged::hook::before_cut` changes it between the open and the cut. A fake home under the target's scratch folder.
+
+use std::os::unix::fs::{symlink, MetadataExt};
+use std::path::Path;
+
+use super::super::judged::{hook, Judged, CHANGED};
+use super::target;
+use super::tests::scratch;
+use crate::tool::ResultKind;
+use crate::tools::change::{edit_home, write_home};
+
+/// What the second look of a subagent's call would judge: the resolved path and the file there.
+fn judge(home: &Path, typed: &str) -> Judged {
+    let path = target(home, typed).unwrap();
+    let id = std::fs::metadata(&path).ok().map(|m| (m.dev(), m.ino()));
+    Judged { path, id }
+}
+
+fn not_done(out: &crate::tool::ToolOutput) {
+    assert_eq!((out.kind, out.content.as_str()), (ResultKind::NotDone, CHANGED), "{}", out.content);
+}
+
+#[tokio::test]
+async fn a_link_put_at_the_name_after_the_judgment_is_not_written_and_the_other_file_is_unchanged() {
+    let s = scratch();
+    std::fs::write(s.home.join("a.txt"), "judged").unwrap();
+    std::fs::write(s.home.join("other.txt"), "the owner's other file").unwrap();
+    let judged = judge(&s.home, &s.typed("a.txt"));
+    std::fs::rename(s.home.join("a.txt"), s.home.join("a.old")).unwrap();
+    symlink(s.home.join("other.txt"), s.home.join("a.txt")).unwrap();
+    for mode in ["overwrite", "append"] {
+        not_done(&write_home(&s.ctx("race-link"), &s.home, &s.typed("a.txt"), "agent text", mode, Some(judged.clone())).await.unwrap());
+    }
+    not_done(&edit_home(&s.ctx("race-link"), &s.home, &s.typed("a.txt"), "the owner's", "agent", Some(judged)).await.unwrap());
+    assert_eq!(std::fs::read_to_string(s.home.join("other.txt")).unwrap(), "the owner's other file");
+    assert_eq!(std::fs::read_to_string(s.home.join("a.old")).unwrap(), "judged");
+    assert!(s.journal_paths().is_empty(), "nothing recorded");
+}
+
+/// The path rule: a folder swapped for a link resolves elsewhere, where no file is either; only the path tells them apart.
+#[tokio::test]
+async fn a_folder_swapped_for_a_link_after_the_judgment_is_not_written() {
+    let s = scratch();
+    std::fs::create_dir_all(s.home.join("work")).unwrap();
+    std::fs::create_dir_all(s.home.join("elsewhere")).unwrap();
+    let judged = judge(&s.home, &s.typed("work/new.txt"));
+    assert_eq!(judged.id, None, "no file was there");
+    std::fs::rename(s.home.join("work"), s.home.join("work.old")).unwrap();
+    symlink(s.home.join("elsewhere"), s.home.join("work")).unwrap();
+    not_done(&write_home(&s.ctx("race-folder"), &s.home, &s.typed("work/new.txt"), "x", "overwrite", Some(judged)).await.unwrap());
+    assert!(!s.home.join("elsewhere/new.txt").exists() && !s.home.join("work.old/new.txt").exists(), "nothing created");
+}
+
+/// The file rule: a regular file moved onto the judged name is another device and inode.
+#[tokio::test]
+async fn a_regular_file_moved_onto_the_name_after_the_judgment_is_not_written() {
+    let s = scratch();
+    std::fs::write(s.home.join("a.txt"), "judged").unwrap();
+    std::fs::write(s.home.join("binary.bin"), [0x89, b'P', 0xff]).unwrap();
+    let judged = judge(&s.home, &s.typed("a.txt"));
+    std::fs::rename(s.home.join("binary.bin"), s.home.join("a.txt")).unwrap();
+    not_done(&write_home(&s.ctx("race-moved"), &s.home, &s.typed("a.txt"), "x", "overwrite", Some(judged)).await.unwrap());
+    assert_eq!(std::fs::read(s.home.join("a.txt")).unwrap(), [0x89, b'P', 0xff]);
+}
+
+/// The create-new rule: judged absent, a file put at the name between the open and the cut is not written over.
+#[tokio::test]
+async fn a_file_put_at_a_name_judged_absent_is_not_written_over() {
+    let s = scratch();
+    let judged = judge(&s.home, &s.typed("new.txt"));
+    assert_eq!(judged.id, None);
+    let at = s.home.join("new.txt");
+    let put = at.clone();
+    hook::before_cut(&judged.path, move || std::fs::write(&put, "came meanwhile").unwrap());
+    not_done(&write_home(&s.ctx("race-new"), &s.home, &s.typed("new.txt"), "x", "overwrite", Some(judged)).await.unwrap());
+    assert_eq!(std::fs::read_to_string(&at).unwrap(), "came meanwhile");
+}
+
+/// The look right before the cut, for the main agent too (no judgment): a file moved onto the name after the open stops the write.
+#[tokio::test]
+async fn a_file_moved_onto_the_name_after_the_open_stops_the_write_without_a_judgment() {
+    let s = scratch();
+    std::fs::write(s.home.join("a.txt"), "mine").unwrap();
+    std::fs::write(s.home.join("b.txt"), "the owner's b").unwrap();
+    let (a, b, old) = (s.home.join("a.txt"), s.home.join("b.txt"), s.home.join("a.old"));
+    let (a2, b2, old2) = (a.clone(), b.clone(), old.clone());
+    hook::before_cut(&a, move || {
+        std::fs::rename(&a2, &old2).unwrap();
+        std::fs::rename(&b2, &a2).unwrap();
+    });
+    not_done(&write_home(&s.ctx("race-cut"), &s.home, &s.typed("a.txt"), "x", "overwrite", None).await.unwrap());
+    assert_eq!((std::fs::read_to_string(&a).unwrap().as_str(), std::fs::read_to_string(&old).unwrap().as_str()), ("the owner's b", "mine"));
+    assert!(s.journal_paths().is_empty());
+}
+
+/// `edit_file` resolves once and reads and writes one open file: a swap between its two former resolutions changes neither file.
+#[tokio::test]
+async fn an_edit_with_a_swap_between_the_read_and_the_write_changes_neither_file() {
+    let s = scratch();
+    std::fs::write(s.home.join("a.txt"), "alpha beta").unwrap();
+    std::fs::write(s.home.join("b.txt"), "alpha gamma").unwrap();
+    let (a, b, old) = (s.home.join("a.txt"), s.home.join("b.txt"), s.home.join("a.old"));
+    let (a2, b2, old2) = (a.clone(), b.clone(), old.clone());
+    hook::before_cut(&a, move || {
+        std::fs::rename(&a2, &old2).unwrap();
+        std::fs::rename(&b2, &a2).unwrap();
+    });
+    not_done(&edit_home(&s.ctx("race-edit"), &s.home, &s.typed("a.txt"), "alpha", "omega", None).await.unwrap());
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "alpha gamma", "the file moved in is unchanged");
+    assert_eq!(std::fs::read_to_string(&old).unwrap(), "alpha beta", "the file read is unchanged");
+    assert!(s.journal_paths().is_empty());
+}
+
+/// With a judgment that matches, the write goes on as before.
+#[tokio::test]
+async fn a_judged_write_of_the_judged_file_is_written() {
+    let s = scratch();
+    std::fs::write(s.home.join("a.txt"), "old").unwrap();
+    let judged = judge(&s.home, &s.typed("a.txt"));
+    let out = write_home(&s.ctx("race-ok"), &s.home, &s.typed("a.txt"), "new", "overwrite", Some(judged)).await.unwrap();
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!(std::fs::read_to_string(s.home.join("a.txt")).unwrap(), "new");
+    let judged = judge(&s.home, &s.typed("fresh.txt"));
+    let out = write_home(&s.ctx("race-ok"), &s.home, &s.typed("fresh.txt"), "made", "create", Some(judged)).await.unwrap();
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!(std::fs::read_to_string(s.home.join("fresh.txt")).unwrap(), "made");
+}

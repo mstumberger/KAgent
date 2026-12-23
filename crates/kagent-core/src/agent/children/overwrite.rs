@@ -23,8 +23,8 @@ const SHOWN: usize = 10;
 const PATH_CHARS: usize = 300;
 const LINE_CHARS: usize = 4000;
 
-/// A file as the file system knows it: device and inode.
-type FileId = (u64, u64);
+// A file as the file system knows it (device and inode), and the judged target of a write.
+use crate::tools::change::judged::{FileId, Judged};
 
 /// What one child wrote, and which files that were there before it replaced.
 #[derive(Debug, Default, Clone)]
@@ -135,6 +135,13 @@ pub(crate) struct Probe {
     pub undo: bool,
 }
 
+impl Probe {
+    /// What the write must find: this path, and this file there or none (`tools/change/judged.rs`).
+    pub(crate) fn judged(&self) -> Judged {
+        Judged { path: self.path.clone(), id: self.id }
+    }
+}
+
 /// The path a file call names, as the tools take it: `~` is the home, a relative path is the task folder's (`root`) or this process's.
 /// Outside a task folder it is the very file the owner's write opens (`tools/change/home.rs`, `target`), when that write takes it.
 fn resolved(typed: &str, root: Option<&Path>, home: &Path) -> PathBuf {
@@ -215,7 +222,7 @@ pub(crate) fn assess(probe: &Probe, assessment: CallAssessment) -> CallAssessmen
 }
 
 /// What the second probe right before the write says when the target changed since the first (agents.md section 2b).
-pub(crate) const CHANGED: &str = "not done: the file this call writes changed while the call waited (it was created, replaced or became a link), so nothing was written. Next: call it again.";
+pub(crate) const CHANGED: &str = crate::tools::change::judged::CHANGED;
 
 impl Agent {
     /// The probe of a child's file call; `None` for the main agent and for every other tool. The file system is read off the async thread.

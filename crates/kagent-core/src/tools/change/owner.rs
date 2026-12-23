@@ -1,0 +1,108 @@
+//! `write_file`, `write` and `edit_file` on a home path (tools.md section 4; security work): the path is resolved once
+//! (`home::target`), the file is opened once (`home::Opened`), the old content is read from that open file and the same open file is
+//! cut and written. A judgment of the call (agents.md section 2b, `judged.rs`) is checked on that open.
+
+use std::path::Path;
+
+use serde_json::json;
+
+use super::home::{self, Stop};
+use super::judged::{Judged, CHANGED};
+use super::{backup_file, changed_on_disk, replacement_diff};
+use crate::tool::{ResultKind, ToolContext, ToolOutput};
+use crate::tools::privop::record_user;
+
+/// The answer when the file is not the judged one, or changed after the open: nothing was written.
+fn changed() -> ToolOutput {
+    ToolOutput { content: CHANGED.into(), is_error: true, kind: ResultKind::NotDone }
+}
+
+/// The answer of a stopped write: `not_done` when the file changed, else the error with `what` ("not written", "not edited").
+fn stopped(stop: Stop, what: &str) -> ToolOutput {
+    match stop {
+        Stop::Changed => changed(),
+        Stop::Failed(why) => ToolOutput::error(format!("{what}: {why}")),
+    }
+}
+
+/// The owner's write under `home`: the resolved file is judged and written, and the journal names it (tools.md section 4).
+pub(crate) async fn write_home(ctx: &ToolContext, home: &Path, path_s: &str, content: &str, mode: &str, judged: Option<Judged>) -> anyhow::Result<ToolOutput> {
+    let path = match home::target(home, path_s) {
+        Ok(p) => p,
+        Err(home::Refused::Link(why)) => return Ok(ToolOutput::error(why)),
+        Err(home::Refused::Outside) => return Ok(ToolOutput::error(format!("{path_s} is not inside your home directory (or its folder does not exist). System files: use edit_file on an allowed kagent-* config path."))),
+    };
+    if mode != "create" && super::super::seen::stale(&ctx.session_id, &path.display().to_string()) {
+        return Ok(changed_on_disk(&path.display().to_string()));
+    }
+    let opened = match home::open_async(path.clone(), judged).await {
+        Ok(o) => o,
+        Err(stop) => return Ok(stopped(stop, "not written")),
+    };
+    let (opened, prev) = match home::text_async(opened).await {
+        Ok(x) => x,
+        Err(stop) => return Ok(stopped(stop, "not written")),
+    };
+    // Whether the file is there is the open, not a read as text: append or create never replaces a file that is not text.
+    let exists = opened.exists();
+    let prev = prev.and_then(Result::ok);
+    if mode == "create" && exists {
+        return Ok(ToolOutput::error(format!("{} already exists (mode create)", path.display())));
+    }
+    if mode == "append" && exists && prev.is_none() {
+        return Ok(ToolOutput::error(format!("{} is not UTF-8 text: append would replace it; nothing was written", path.display())));
+    }
+    let backup = match &prev {
+        Some(p) => Some(backup_file(ctx, p)?),
+        None => None,
+    };
+    let new_content = match (mode, &prev) {
+        ("append", Some(p)) => format!("{p}{content}"),
+        _ => content.to_string(),
+    };
+    if let Err(stop) = home::write_opened(opened, new_content.clone()).await {
+        return Ok(stopped(stop, "not written"));
+    }
+    super::super::seen::remember(&ctx.session_id, &path.display().to_string());
+    let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup});
+    // The text that was written, for the diff view (diff.md section 3).
+    let after_backup = backup_file(ctx, &new_content)?;
+    record_user(ctx, "write_file", &format!("{mode} {}", path.display()), json!({"kind": "user", "action": "write_file", "path": path, "bytes": new_content.len(), "afterBackup": after_backup}), true, Some(undo), prev.map(|p| format!("{} bytes", p.len())), Some(format!("{} bytes", new_content.len())), "")
+}
+
+/// The owner's edit of a home path: resolved once, read and written through one open file (tools.md section 4).
+pub(crate) async fn edit_home(ctx: &ToolContext, home: &Path, path: &str, old: &str, new: &str, judged: Option<Judged>) -> anyhow::Result<ToolOutput> {
+    let p = match home::target(home, path) {
+        Ok(p) => p,
+        Err(home::Refused::Link(why)) => return Ok(ToolOutput::error(why)),
+        Err(home::Refused::Outside) => return Ok(ToolOutput::error(format!("{path} is neither in $HOME nor an allowed kagent-* system config path"))),
+    };
+    let opened = match home::open_async(p.clone(), judged).await {
+        Ok(o) => o,
+        Err(stop) => return Ok(stopped(stop, "not edited")),
+    };
+    let content = match home::text_async(opened).await {
+        Ok((o, Some(Ok(c)))) => (o, c),
+        Ok((_, None)) => return Ok(ToolOutput::error(format!("{}: not found", p.display()))),
+        Ok((_, Some(Err(e)))) => return Ok(ToolOutput::error(format!("{}: {e}", p.display()))),
+        Err(stop) => return Ok(stopped(stop, "not edited")),
+    };
+    let (opened, content) = content;
+    if super::super::seen::stale(&ctx.session_id, &p.display().to_string()) {
+        return Ok(changed_on_disk(path));
+    }
+    let count = content.matches(old).count();
+    if count != 1 {
+        return Ok(ToolOutput::error(format!("`old` occurs {count} times in {path}; it must occur exactly once. Include more surrounding text.")));
+    }
+    let updated = content.replacen(old, new, 1);
+    let diff = replacement_diff(&content, old, new);
+    let backup = backup_file(ctx, &content)?;
+    if let Err(stop) = home::write_opened(opened, updated.clone()).await {
+        return Ok(stopped(stop, "not edited"));
+    }
+    super::super::seen::remember(&ctx.session_id, &p.display().to_string());
+    let undo = json!({"kind": "user", "action": "restore_file", "path": p, "backup": backup});
+    let after_backup = backup_file(ctx, &updated)?;
+    record_user(ctx, "edit_file", &format!("edit {}", p.display()), json!({"kind": "user", "action": "edit_file", "path": p, "afterBackup": after_backup}), true, Some(undo), None, None, &diff)
+}
