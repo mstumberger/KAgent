@@ -115,5 +115,4 @@ impl Archive {
     }
 }
 
-/// Linux `O_NOFOLLOW` (x86_64 and aarch64 alike, as `sandbox/confine.rs` has it).
-const O_NOFOLLOW: i32 = 0o400000;
+use kagent_core::platform::open_flags::O_NOFOLLOW;

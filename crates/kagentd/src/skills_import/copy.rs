@@ -11,8 +11,8 @@ use tokio::io::AsyncReadExt;
 
 use super::{MAX_SKILL_BYTES, NAME_EXISTS, TOO_LARGE};
 
-/// Linux `O_NOFOLLOW`: a file is read as what it is, never through a link.
-const O_NOFOLLOW: i32 = 0o400000;
+/// `O_NOFOLLOW`: a file is read as what it is, never through a link.
+use kagent_core::platform::open_flags::O_NOFOLLOW;
 
 /// Put a copy of the skill folder `from` at `dest` as one step: the copy is made beside
 /// the imported folder and renamed into place, so the library never reads half a skill.

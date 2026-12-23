@@ -3,7 +3,7 @@
 //! chain too); the resolved file must be under the resolved `$HOME`. A dangling link as the last part is refused, wherever it
 //! points: a file is never created through a link. The read and the write then open the resolved folder, check that the folder
 //! opened is the one judged (its real path through `/proc/self/fd`), and open the file inside it with `O_NOFOLLOW` and `O_NONBLOCK`,
-//! so a link or a folder put in place after the check is refused and a FIFO never blocks a thread. No libc: the flags are Linux's.
+//! so a link or a folder put in place after the check is refused and a FIFO never blocks a thread. The flags come from `platform::open_flags`.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
@@ -13,9 +13,7 @@ use std::path::{Path, PathBuf};
 
 use crate::sandbox::confine::{fd_path, real_of};
 
-const O_NOFOLLOW: i32 = 0o400000;
-const O_DIRECTORY: i32 = 0o200000;
-const O_NONBLOCK: i32 = 0o4000;
+use crate::platform::open_flags::{O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK};
 /// `ELOOP`: the last part is a link and `O_NOFOLLOW` was given.
 const ELOOP: i32 = 40;
 

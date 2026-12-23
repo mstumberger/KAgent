@@ -22,9 +22,7 @@ pub const STDOUT_CAP: usize = 1024 * 1024;
 pub const FILE_CAP: u64 = 64 * 1024 * 1024;
 const MEMORY_MB: u32 = 6144;
 const TASKS_MAX: u32 = 256;
-/// Linux `O_NOFOLLOW` and `O_NONBLOCK`.
-const O_NOFOLLOW: i32 = 0o400000;
-const O_NONBLOCK: i32 = 0o4000;
+use kagent_core::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 /// One local speech run at a time in this process (security review 1, SHOULD 7): a second request waits its turn.
 static RUNS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 /// Said to a request that waited its whole time limit for another run to end.

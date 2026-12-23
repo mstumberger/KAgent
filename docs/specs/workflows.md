@@ -2577,7 +2577,7 @@ Section 23 put the engine's checks in a sandbox. This section puts there what a 
 owner's choice per project, a coding agent's process (29.7). It also confines a worker's file tools (29.6) and closes the H3 remainder: a
 worker cannot change what an approved check runs without that approval falling away (29.10). Code: `kagent_core::sandbox::worker` (the
 box and the shell's command line), `sandbox/confine.rs` (the file tools), `sandbox/coder.rs` (the files-only line of a coder),
-`workflow/sandbox_worker.rs` (the engine gives each worker its box), `workflow/checks/files.rs` (the files an approval covers).
+`workflow/sandbox_worker.rs` (the engine gives each worker its box), `workflow/checks/files.rs` (the files an approval covers). The open flags of the file tools (`O_NOFOLLOW`, `O_DIRECTORY`, `O_NONBLOCK`) come from one definition, `kagent_core::platform::open_flags` (from `libc`), because their numbers differ by architecture; a guard test fails on a hand-written one.
 
 The sandbox **adds** to the permission engine and never replaces a card: every call of a worker is judged as before (its profile, the
 write-set of 25.6, the allow list, the cards, the hooks); what is allowed then runs inside the sandbox. The normal chat's shell, its

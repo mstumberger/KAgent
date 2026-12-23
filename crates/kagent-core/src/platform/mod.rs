@@ -9,6 +9,7 @@ pub mod desktop;
 pub mod dirs;
 pub mod gpu;
 pub mod installs;
+pub mod open_flags;
 pub mod own_window;
 pub mod packages;
 pub mod power;

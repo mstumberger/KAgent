@@ -12,8 +12,7 @@ use serde_json::Value;
 
 use super::change::home::{self, Refused};
 
-const O_NOFOLLOW: i32 = 0o400000;
-const O_NONBLOCK: i32 = 0o4000;
+use crate::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 
 /// What an undo at a recorded path did.
 #[derive(Debug, PartialEq)]
