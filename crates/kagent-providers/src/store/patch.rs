@@ -182,7 +182,7 @@ fn add_models(out: &mut ProviderEntry, adds: &[ModelAdd]) -> Result<(), Refused>
             let twin = if row.id == *id { String::new() } else { format!(" (as '{}')", row.id) };
             return Err(Refused::Invalid(format!("addModels: model '{id}' already exists{twin}")));
         }
-        let mut row = ModelEntry { id: id.clone(), name: String::new(), enabled: false, roles: Vec::new(), smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false };
+        let mut row = ModelEntry { id: id.clone(), name: String::new(), enabled: false, roles: Vec::new(), smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None };
         row.refresh_roles();
         out.models.push(row);
     }

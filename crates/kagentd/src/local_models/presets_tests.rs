@@ -9,6 +9,7 @@ fn qwen4() -> ModelPreset {
     ModelPreset {
         id: model_id(Path::new(QWEN4)),
         model: PathBuf::from(QWEN4),
+        mmproj: None,
         cards: Cards { device: vec!["Vulkan1".into(), "Vulkan0".into()], split: Some(vec![52, 48]) },
         gpu_layers: None,
         cpu_moe: None,
@@ -37,7 +38,7 @@ fn the_measured_qwen4_section_is_written_byte_for_byte() {
 
 #[test]
 fn a_one_card_model_without_defaults_gets_the_device_and_the_computed_keys_only() {
-    let p = ModelPreset { id: "b".into(), model: "/m/b.gguf".into(), cards: Cards { device: vec!["Vulkan1".into()], split: None }, gpu_layers: Some(30), cpu_moe: None, ctx: context_for(None), jinja: false, defaults: Defaults::default() };
+    let p = ModelPreset { id: "b".into(), model: "/m/b.gguf".into(), mmproj: None, cards: Cards { device: vec!["Vulkan1".into()], split: None }, gpu_layers: Some(30), cpu_moe: None, ctx: context_for(None), jinja: false, defaults: Defaults::default() };
     let w = write(std::slice::from_ref(&p), &probe(RECORDED_HELP));
     assert_eq!(w.text, "version = 1\n\n[b]\nmodel = /m/b.gguf\ndevice = Vulkan1\nn-gpu-layers = 30\nfit = off\nctx-size = 8192\nparallel = 1\n");
     // Without cards KAgent could match, the server places the model itself: no device, no split, no fit.

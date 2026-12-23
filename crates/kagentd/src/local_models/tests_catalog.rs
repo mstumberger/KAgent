@@ -76,7 +76,7 @@ fn a_hostile_entry_is_refused() {
 fn the_entrys_flags_and_context_write_the_measured_qwen4_section_byte_for_byte() {
     let e = qwen4();
     let path = "/m/unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
-    let p = ModelPreset { id: presets::model_id(Path::new(path)), model: path.into(), cards: Cards { device: vec!["Vulkan1".into(), "Vulkan0".into()], split: Some(vec![52, 48]) }, gpu_layers: None, cpu_moe: None, ctx: e.context, jinja: true, defaults: e.flags.unwrap().defaults() };
+    let p = ModelPreset { id: presets::model_id(Path::new(path)), model: path.into(), mmproj: None, cards: Cards { device: vec!["Vulkan1".into(), "Vulkan0".into()], split: Some(vec![52, 48]) }, gpu_layers: None, cpu_moe: None, ctx: e.context, jinja: true, defaults: e.flags.unwrap().defaults() };
     let w = presets::write(&[p], &probe(RECORDED_HELP));
     let want = "version = 1\n\n[qwen4-35b-a3b-ud-iq4_xs]\nmodel = /m/unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf\ndevice = Vulkan1,Vulkan0\nsplit-mode = layer\ntensor-split = 52,48\nn-gpu-layers = 99\nfit = off\nctx-size = 65536\ncache-type-k = q4_0\ncache-type-v = q4_0\nparallel = 1\nthreads = 16\nflash-attn = on\noverride-tensor = per_layer_token_embd=CPU\nload-mode = none\nlazy-mode = off\njinja = true\n";
     assert_eq!(w.text, want);

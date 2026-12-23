@@ -39,7 +39,7 @@ pub fn image_row(id: &str, input_image: bool, price: Option<f64>) -> ModelEntry 
         api_type: None,
         details: price.map(|p| ModelDetails { kind: "image".into(), image_price: Some(p), ..Default::default() }),
         capabilities: CapabilitiesPatch { input: Some(input), output: Some(vec![Medium::Image]), ..Default::default() },
-        roles_pinned: false,
+        roles_pinned: false, router_wrote: None,
     };
     row.refresh_roles();
     row

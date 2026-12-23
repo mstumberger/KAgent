@@ -1,5 +1,6 @@
 //! The keeper of local Ollama models (docs/specs/footprint.md section 7.4): how long a model stays loaded after a request, and the
-//! unload when KAgent was the last to use it and the time is over. It is the `KeepAlive` of the provider layer.
+//! unload when KAgent was the last to use it and the time is over. It is the `KeepAlive` of the provider layer. Ollama only: a model of
+//! a llama.cpp router is never asked about here (local-models.md section 13C.4), its router lets it sleep after `models.idleMinutes`.
 //!
 //! Another program's use is told by the expiry Ollama reports (`GET /api/ps` `expires_at`): a request of KAgent that sent keep-alive K and
 //! ended at T makes Ollama expire the model at T + K. An expiry that is not there (within `GRACE`) means somebody asked after KAgent: the

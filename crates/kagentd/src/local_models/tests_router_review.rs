@@ -10,7 +10,7 @@ use kagent_providers::router::LocalRouter;
 
 use super::pull::Refusal;
 use super::router::{Hook, RState};
-use super::tests_router::{pid_of, put_model, router_rig, state_of, wait_for, SAYS_KEY, STAYS};
+use super::tests_router::{logged, pid_of, put_model, router_rig, state_of, wait_for, wait_logged, SAYS_KEY, STAYS};
 
 #[tokio::test]
 async fn the_key_is_not_used_when_another_program_holds_the_port() {
@@ -61,6 +61,8 @@ async fn a_binary_others_can_change_is_refused_with_its_path_and_nothing_starts(
 async fn the_daemons_callers_reach_the_live_router_and_never_the_saved_address() {
     let (r, fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
     put_model(&r, "x/tiny.gguf");
+    // Its projector: the row reads images (the look is refused without it).
+    put_model(&r, "x/mmproj-F16.gguf");
     r.providers.set_local_router(Arc::new(Hook(Arc::downgrade(&r.lm))));
     r.providers.put_kagent_router(&[kagent_providers::store::RouterModel { id: "tiny".into(), roles: vec!["chat".into(), "embedding".into(), "vision".into()], context: 8192 }]).unwrap();
     // The provider's Refresh starts the router and lists its models at the live address with the key.
@@ -76,7 +78,7 @@ async fn the_daemons_callers_reach_the_live_router_and_never_the_saved_address()
     let m = crate::screen_watch::vision::local_model(&r.providers, &r.settings, &r.lm).await.unwrap();
     assert_eq!(m.base, "http://127.0.0.1:0/v1", "nothing live is kept with the watch");
     assert!(crate::screen_watch::vision::ask_local(&m, b"jpeg", "a goal").await.is_err(), "unreached: refused");
-    let said = crate::screen_watch::vision::look_router(&r.providers, "local::tiny", b"jpeg", "a goal").await.unwrap();
+    let said = crate::screen_watch::vision::look_router(&r.providers, "local::tiny", b"jpeg", "a goal", &tokio_util::sync::CancellationToken::new()).await.unwrap();
     assert_eq!(said, "hello");
     let seen = fake.seen();
     for what in ["GET /v1/models", "POST /v1/embeddings", "POST /v1/chat/completions"] {
@@ -252,4 +254,23 @@ async fn a_damaged_id_list_is_kept_aside_told_once_and_rebuilt_from_the_paths() 
         }
     }
     assert_eq!(notices, 1, "told once");
+}
+
+/// The router counts as ready when its HTTP answers; here that HTTP is the fake in the test process, so `ensure_router` can return before
+/// the child has run its first line. A test that reads what the child logged must wait for it (the gate-run failure of 2026-12-22: the log
+/// file was read before the child had created it). The child here holds back its launch line until the gate file exists.
+#[tokio::test]
+async fn ensure_router_may_return_before_the_child_has_logged_so_a_reader_waits_for_it() {
+    let (r, _fake, log, bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    put_model(&r, "x/tiny.gguf");
+    let gate = bins.path().join("gate");
+    let help = bins.path().join("help.txt");
+    let script = format!("#!/bin/bash\nif [ \"$1\" = \"--help\" ]; then cat '{}'; exit 0; fi\nif [ \"$1\" = \"--list-devices\" ]; then printf '%s' 'Available devices:\n  Vulkan0: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)\n'; exit 0; fi\nwhile [ ! -e '{}' ]; do sleep 0.02; done\necho \"$@\" >> '{}'\n{STAYS}\n", help.display(), gate.display(), log.display());
+    kagent_core::testkit::write_program(bins.path().join("llama-server"), script);
+    r.lm.ensure_router().await.unwrap();
+    assert!(logged(&log).is_empty() && !log.exists(), "ready (its HTTP answers) while the child has not logged: reading the log now finds no file");
+    std::fs::write(&gate, "").unwrap();
+    let args = wait_logged(&log, 1).await;
+    assert!(args.contains("--models-preset"), "{args}");
+    r.lm.shutdown().await;
 }

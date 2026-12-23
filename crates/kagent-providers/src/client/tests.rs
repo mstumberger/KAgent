@@ -22,7 +22,7 @@ fn store_with_ollama(dir: &std::path::Path) -> Arc<ProviderStore> {
             api_type: None,
             details: None,
             capabilities: Default::default(),
-            roles_pinned: false,
+            roles_pinned: false, router_wrote: None,
         })
     })
     .unwrap();
@@ -382,7 +382,7 @@ fn only_a_checking_model_of_anthropics_own_api_takes_no_edit_of_the_history() {
     let store = store_with_ollama(dir.path());
     store.add_from_template("anthropic", None, None, Some("sk-ant-test-0000".into()), Default::default(), None).unwrap();
     let deepseek = store.add_from_template("deepseek", None, None, Some("sk-test-0000".into()), Default::default(), None).unwrap().id;
-    let row = |id: &str| crate::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false };
+    let row = |id: &str| crate::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None };
     store.update("anthropic", |p| p.models.extend([row("claude-fable-5-2"), row("claude-opus-4-8")])).unwrap();
     let client = ProvidersClient::new(store.clone());
     assert!(client.history_rules("anthropic::claude-fable-5-2").append_only);

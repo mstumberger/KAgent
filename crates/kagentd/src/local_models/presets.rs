@@ -33,6 +33,8 @@ pub struct Defaults {
 pub struct ModelPreset {
     pub id: String,
     pub model: PathBuf,
+    /// The model's projector (local-models.md section 13C.1): it reads images only with it.
+    pub mmproj: Option<PathBuf>,
     pub cards: Cards,
     /// Layers on the cards; `None` is all of them (99).
     pub gpu_layers: Option<u32>,
@@ -84,6 +86,7 @@ pub fn model_id(path: &Path) -> String {
 /// The lines of one section, `(option, value)`, in the order of the spec; only those with a value.
 fn lines(p: &ModelPreset) -> Vec<(Opt, String)> {
     let mut v: Vec<(Opt, String)> = vec![(Opt::Model, p.model.display().to_string())];
+    v.extend(p.mmproj.as_ref().map(|m| (Opt::Mmproj, m.display().to_string())));
     if !p.cards.device.is_empty() {
         v.push((Opt::Device, p.cards.device.join(",")));
         if p.cards.device.len() > 1 {
@@ -122,7 +125,7 @@ fn lines(p: &ModelPreset) -> Vec<(Opt, String)> {
 
 /// What in `s` could break out of its line or its section, or be read otherwise by an INI parser (a comment, a quote, trimmed
 /// space): the words for the page, or `None` when it is safe.
-fn unsafe_text(s: &str) -> Option<&'static str> {
+pub(super) fn unsafe_text(s: &str) -> Option<&'static str> {
     if s.contains(['\n', '\r', '\0']) {
         Some("a line break")
     } else if s.contains(['[', ']']) {

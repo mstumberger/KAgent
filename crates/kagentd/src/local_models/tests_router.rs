@@ -78,6 +78,18 @@ pub(super) async fn wait_for(what: &str, ok: impl Fn() -> bool) {
     panic!("timed out waiting for {what}");
 }
 
+/// The lines the fake `llama-server` has logged so far (none while it has not run its launch line). The router counts as ready when
+/// its HTTP answers, and in these tests that HTTP is the fake in this process: the child's own first line can come after `ensure_router`.
+pub(super) fn logged(log: &Path) -> Vec<String> {
+    std::fs::read_to_string(log).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default()
+}
+
+/// Waits until the fake process has logged `n` launch lines, then returns them joined.
+pub(super) async fn wait_logged(log: &Path, n: usize) -> String {
+    wait_for("the fake llama-server to log its arguments", || logged(log).len() >= n).await;
+    logged(log).join("\n")
+}
+
 pub(super) fn pid_of(r: &Rig) -> Option<u32> {
     r.lm.router.st.lock().unwrap().proc.as_ref().map(|p| p.pid)
 }
@@ -92,7 +104,7 @@ async fn the_router_starts_on_loopback_with_the_key_in_a_private_file_and_makes_
     put_model(&r, "x/tiny.gguf");
     let access = r.lm.ensure_router().await.unwrap();
     assert_eq!(access.base_url, format!("{}/v1", fake.base));
-    let args = std::fs::read_to_string(&log).unwrap();
+    let args = wait_logged(&log, 1).await;
     let data = &r.lm.dirs.data;
     assert!(args.contains(&format!("--models-preset {}", data.join("models/presets.ini").display())), "{args}");
     assert!(args.contains("--host 127.0.0.1 --port ") && args.contains(&format!("--api-key-file {}", data.join("models/router.key").display())), "{args}");
@@ -133,7 +145,7 @@ async fn a_change_of_the_presets_restarts_the_router_only_when_no_request_is_in_
     let flight = hook.begin().await.unwrap();
     put_model(&r, "y/other.gguf");
     r.lm.presets_changed();
-    wait_for("the pending restart", || r.lm.router.st.lock().unwrap().in_flight == 1 && std::fs::read_to_string(&log).unwrap().lines().count() == 1).await;
+    wait_for("the pending restart", || r.lm.router.st.lock().unwrap().in_flight == 1 && logged(&log).len() == 1).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(pid_of(&r), Some(first), "a request in flight is never cut");
     drop(flight);

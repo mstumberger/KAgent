@@ -91,7 +91,8 @@ pub struct ModelOptions {
     #[serde(skip)]
     pub response_schema: Option<Value>,
     /// How long a local Ollama model stays loaded after this request ("30s", "10m", "0"): a one-off caller (a title, an image read) says
-    /// "30s"; none lets the keeper decide (docs/specs/footprint.md section 7.4). Never read from or written to a file.
+    /// "30s"; none lets the keeper decide (docs/specs/footprint.md section 7.4). Never read from or written to a file. Ollama only: a
+    /// request to a llama.cpp router never carries it (local-models.md section 13C.4); it goes with the keeper in stage E.
     #[serde(skip)]
     pub keep_alive: Option<String>,
 }

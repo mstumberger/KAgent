@@ -29,6 +29,8 @@ impl Markets {
         let now = self.clock.now();
         let tickers: Vec<String> = self.watchlist().assets.iter().map(|a| a.ticker.clone()).collect();
         let mut asked = 0;
+        // After the first failure of a model in this pass it is not asked again: one stall costs one limit, not ten.
+        let mut failed = false;
         for id in ids {
             let Some(mut e) = self.store.event(id) else { continue };
             if e.kind != "news" {
@@ -38,7 +40,7 @@ impl Markets {
             let lines = self.tape_lines(&e, now);
             e.numbers.extend(lines);
             let matters = !e.assets.is_empty() || !e.classes.is_empty() || e.kinds().iter().any(|k| is_severe(k));
-            if e.opinion.is_none() && matters && asked < MAX_ASKED {
+            if e.opinion.is_none() && matters && asked < MAX_ASKED && !failed {
                 if let Some(model) = self.model.get() {
                     asked += 1;
                     match model.ask(&prompt(&e.title), &cfg).await {
@@ -55,7 +57,10 @@ impl Markets {
                             }
                         }
                         Ok(None) => {}
-                        Err(why) => tracing::info!("markets: a headline was not classified: {why}"),
+                        Err(why) => {
+                            failed = true;
+                            tracing::info!("markets: a headline was not classified, no more are asked in this pass: {why}");
+                        }
                     }
                 }
             }

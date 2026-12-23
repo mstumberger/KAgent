@@ -46,6 +46,28 @@ impl LocalModels {
     }
 }
 
+impl LocalModels {
+    /// An enabled row of KAgent's router provider with `role` and without the `embedding` role, whose preset is still a file of the
+    /// library: its model ref. `largest`: the largest file first, else the smallest (local-models.md sections 13C.2 and 13C.3). The rows
+    /// exist after the router's first start.
+    pub fn router_pick(&self, role: &str, largest: bool) -> Option<String> {
+        let p = self.providers.kagent_router().filter(|p| p.enabled)?;
+        let mut rows: Vec<(u64, String)> = p
+            .models
+            .iter()
+            .filter(|m| m.enabled && m.roles.iter().any(|r| r == role) && !m.roles.iter().any(|r| r == "embedding"))
+            // A vision row must read images now: a stale role without its projector is never picked.
+            .filter(|m| role != "vision" || m.config.supports_image == Some(true))
+            .filter_map(|m| self.path_of_preset(&m.id).map(|path| (std::fs::metadata(path).map(|x| x.len()).unwrap_or(0), m.id.clone())))
+            .collect();
+        rows.sort();
+        if largest {
+            rows.reverse();
+        }
+        rows.first().map(|(_, id)| format!("{}::{id}", p.id))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{gpu, rig};

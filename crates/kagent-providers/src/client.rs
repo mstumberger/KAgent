@@ -81,8 +81,12 @@ impl ProvidersClient {
     }
 
     /// A request to a model of an Ollama on this machine or network: the native API type, or a provider made from the `ollama` template.
+    /// A router model (KAgent's own or one at another address) is never the keeper's, whatever its API type: its models sleep by the
+    /// router's own idle time (local-models.md section 13C.4).
     fn is_local_ollama(resolved: &ResolvedModel) -> bool {
-        (resolved.api_type() == ApiType::OllamaNative || resolved.provider.template_id == "ollama") && crate::local::is_local_url(&resolved.provider.api.base_url)
+        !crate::local::is_router(&resolved.provider)
+            && (resolved.api_type() == ApiType::OllamaNative || resolved.provider.template_id == "ollama")
+            && crate::local::is_local_url(&resolved.provider.api.base_url)
     }
 
     /// The usage module counts every answer that ends well (usage.md section 2).

@@ -41,7 +41,7 @@ async fn ollama_tool_round_trip() {
                         api_type: None,
                         details: None,
                         capabilities: Default::default(),
-                        roles_pinned: false,
+                        roles_pinned: false, router_wrote: None,
                     },
                 );
             }

@@ -3,6 +3,7 @@
 //! models, and only when the owner asks. `fit.rs` holds the pure rules, `ollama.rs` the calls
 //! to Ollama, `http.rs` the routes and `tool.rs` the `local_models` tool.
 
+pub mod ask;
 pub mod catalog;
 pub mod catalog_install;
 pub mod download;
@@ -25,6 +26,7 @@ pub mod measure;
 pub mod ollama;
 pub mod placement;
 pub mod presets;
+pub mod projector;
 pub mod router;
 pub mod router_cards;
 pub mod router_presets;
@@ -32,6 +34,7 @@ pub mod preset_ids;
 pub mod router_binary;
 pub mod router_flight;
 pub mod router_proc;
+pub mod router_serve;
 pub mod router_trust;
 pub mod router_view;
 pub mod picks;
@@ -66,6 +69,12 @@ mod tests_router_review;
 mod tests_router_flights;
 #[cfg(test)]
 mod tests_reach;
+#[cfg(test)]
+mod tests_callers;
+#[cfg(test)]
+mod tests_callers_fix;
+#[cfg(test)]
+mod tests_prefix;
 #[cfg(test)]
 pub(crate) mod fake_router;
 #[cfg(test)]

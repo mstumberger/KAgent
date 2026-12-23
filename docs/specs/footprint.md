@@ -277,7 +277,8 @@ recorded model (no timer when none is recorded: nothing polls), then:
 Unload only runs when `unloadIdle` is true. The owner's "Unload" button of the Local models page is not changed. A scheduled task's end
 calls `keeper.task_ended(started)`: the models used since `started` are unloaded now, by the same three steps.
 The models of KAgent's llama.cpp router already sleep when idle (`--sleep-idle-seconds` from `models.idleMinutes`, `local_models/router.rs`,
-read when the router starts); on battery the limit is 1 minute.
+read when the router starts); on battery the limit is 1 minute. A request to a router provider never asks the keeper and never carries
+`keep_alive` (`local-models.md` section 13C.4); the one-off 30 s and the unload after a scheduled task have no router equivalent (not built).
 
 ### 7.5 Audit rotation
 

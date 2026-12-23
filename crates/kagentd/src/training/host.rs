@@ -18,7 +18,8 @@ pub trait Host: Send + Sync {
     async fn vram(&self) -> Option<(u64, u64)>;
     fn now(&self) -> DateTime<Local>;
     fn models_dir(&self) -> PathBuf;
-    /// Register a model file with the runtime under `name`; the name it has there, and the model ref the providers know it by.
+    /// Register a model file with the runtime under `name` (Ollama) or serve it by KAgent's router (its preset id); the name it has
+    /// there, and the model ref the providers know it by.
     async fn register(&self, path: &Path, name: &str) -> Result<Registered, String>;
     async fn unregister(&self, path: &Path) -> Result<(), String>;
     /// The model ref of a model that is already in the runtime (the base of the evaluation), when the providers have it.
@@ -58,7 +59,13 @@ impl Host for RealHost {
         self.models.models_dir()
     }
 
+    /// With `llama-server` installed the file is served by KAgent's router under its preset id (local-models.md section 13C.5); else
+    /// it is registered with Ollama as before (until stage E).
     async fn register(&self, path: &Path, name: &str) -> Result<Registered, String> {
+        if self.models.llama_binary().is_some() {
+            let (id, model_ref) = self.models.router_serve(path).await?;
+            return Ok(Registered { name: id, model_ref });
+        }
         let raw = path.display().to_string();
         let registered = match self.models.register_ollama(&raw, Some(name)).await {
             Ok(n) => n,
@@ -70,13 +77,20 @@ impl Host for RealHost {
     }
 
     async fn unregister(&self, path: &Path) -> Result<(), String> {
+        self.models.router_unserve(path).await?;
+        if self.models.ollama_name_of(&path.display().to_string()).is_none() {
+            return Ok(());
+        }
         match self.models.unregister_ollama(&path.display().to_string()).await {
             Ok(()) | Err(crate::local_models::pull::Refusal::Missing(_)) => Ok(()),
             Err(e) => Err(format!("{e:?}")),
         }
     }
 
+    /// An Ollama model first, then a row of KAgent's router of exactly this id (a preset id has no `:` or `/`, so it never equals an
+    /// Ollama name).
     fn ref_of(&self, runtime_id: &str) -> Option<String> {
-        self.models.ollama_providers().iter().find_map(|p| p.models.iter().find(|m| crate::local_models::ollama::same_id(runtime_id, &m.id) || crate::local_models::ollama::same_id(&m.id, runtime_id)).map(|m| format!("{}::{}", p.id, m.id)))
+        let ollama = self.models.ollama_providers().iter().find_map(|p| p.models.iter().find(|m| crate::local_models::ollama::same_id(runtime_id, &m.id) || crate::local_models::ollama::same_id(&m.id, runtime_id)).map(|m| format!("{}::{}", p.id, m.id)));
+        ollama.or_else(|| self.models.router_row_ref(runtime_id))
     }
 }

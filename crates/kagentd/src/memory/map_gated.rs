@@ -50,7 +50,7 @@ async fn memory_map_gated() {
     store
         .update("ollama", |p| {
             p.models.retain(|m| m.id != "qwen2.5:7b-instruct");
-            p.models.insert(0, ModelEntry { id: "qwen2.5:7b-instruct".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch { context_window: Some(WINDOW_TOKENS as u64), max_output_tokens: Some(512), supports_tool_call: Some(true), ..Default::default() }, api_type: None, details: None, capabilities: Default::default(), roles_pinned: false });
+            p.models.insert(0, ModelEntry { id: "qwen2.5:7b-instruct".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch { context_window: Some(WINDOW_TOKENS as u64), max_output_tokens: Some(512), supports_tool_call: Some(true), ..Default::default() }, api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None });
         })
         .unwrap();
     let machine = serde_json::json!({"distro": "Arch Linux", "kernel": "6.12", "hostname": "archbox", "user": "owner"});

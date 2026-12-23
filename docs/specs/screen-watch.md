@@ -131,7 +131,9 @@ The decisions are in `IMPLEMENTATION.md` section E, session 2026-11-28 (S48). Wh
   notice, the stop phrases), `capture.rs` and `vision.rs`; `local_models/vision.rs` picks the installed vision model.
 - A look takes the frame as a PNG (`xwd -id` through a pipe for a window, `spectacle` into the runtime folder for a monitor, deleted
   at once) and makes the 64x36 grey thumbnail and the JPEG of 1024 in memory. Nothing else is written.
-- The vision call is Ollama's `/api/chat` with `format: "json"` (an OpenAI-compatible local server gets `/chat/completions`).
+- The vision call is Ollama's `/api/chat` with `format: "json"` (an OpenAI-compatible local server gets `/chat/completions`). A model
+  of KAgent's llama.cpp router is asked through the provider layer with the frame as an image part and a JSON schema, refused at the look
+  when its provider is not local, and picked without a setting after the Ollama models (`local-models.md` section 13C.2).
 - A watch that a restart ended is told to its own session at the daemon's next start (a message `via: "watch"`), not to the next
   session that opens.
 - `screen_watch start` is `always_ask` as the tool table says; a stored "always allow" rule never covers it, so "rememberable for

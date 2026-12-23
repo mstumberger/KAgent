@@ -78,7 +78,9 @@ fn check_trash(group: Group, item: &Item, path: &Path, parent: &Path, cx: &Cx, h
             }
         }
         Group::Models => {
-            if !models::trash_parents(cx).iter().any(|p| p == parent) {
+            // A model file may sit in a folder inside the models folder (local-models.md section 13C.6), never through a link.
+            let model_file = super::own_models::inside_models_dir(&cx.keep, parent) && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gguf"));
+            if !models::trash_parents(cx).iter().any(|p| p == parent) && !model_file {
                 return Err("not in a model folder".into());
             }
             if name.starts_with('.') || name.is_empty() {

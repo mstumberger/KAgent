@@ -87,9 +87,9 @@ impl Env for RealEnv {
         refs.iter().filter_map(|r| self.providers.resolve(r).ok()).any(|r| model.same_as(&ollama::clean_base(&r.provider.api.base_url), &r.model.id))
     }
 
-    async fn look_local(&self, model: &LocalModel, jpeg: &[u8], goal: &str) -> Result<String, String> {
+    async fn look_local(&self, model: &LocalModel, jpeg: &[u8], goal: &str, cancel: &tokio_util::sync::CancellationToken) -> Result<String, String> {
         if let vision::Api::KagentRouter { model_ref } = &model.api {
-            return vision::look_router(&self.providers, model_ref, jpeg, goal).await;
+            return vision::look_router(&self.providers, model_ref, jpeg, goal, cancel).await;
         }
         vision::ask_local(model, jpeg, goal).await
     }

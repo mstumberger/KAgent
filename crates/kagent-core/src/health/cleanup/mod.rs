@@ -10,6 +10,7 @@ pub mod guard;
 pub mod model;
 pub mod models;
 pub mod oldfiles;
+pub mod own_models;
 pub mod remove;
 pub mod render;
 pub mod scan;
@@ -26,6 +27,8 @@ mod tests_remove;
 mod tests_more;
 #[cfg(test)]
 mod tests_browsers;
+#[cfg(test)]
+mod tests_own_models;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -80,6 +83,10 @@ pub struct Keep {
     pub ocr_root: Option<PathBuf>,
     /// `vision.images` is `textFirst` or `textOnly`.
     pub ocr_in_use: bool,
+    /// The router's preset ids and their files (`<data>/models/preset-ids.json`): a file whose id a setting names is in use.
+    pub presets: Vec<(String, PathBuf)>,
+    /// The llama.cpp prompt cache (`<data>/prompt-cache`), listed and never offered.
+    pub prompt_cache: Option<PathBuf>,
 }
 
 type KeepSource = Box<dyn Fn() -> Keep + Send + Sync>;

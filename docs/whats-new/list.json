@@ -227,6 +227,20 @@
      "notTried": false
     },
     {
+     "id": "llama-callers",
+     "area": "Models and providers",
+     "title": "Screen watch, markets and training in llama.cpp",
+     "text": "A model that runs in KAgent's own llama.cpp router now watches the screen (with its image projector), reads market headlines and tests a model you trained; a frame still goes to a local model only, idle models sleep by themselves, and the Disk page lists model files one by one.",
+     "steps": [
+      "Install a model with its projector on the Local models page.",
+      "In Settings, then Models, choose it as the Vision model.",
+      "Ask KAgent to tell you when a build in the terminal finishes.",
+      "On the Disk page, list Models to see each model file and the prompt cache."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "llama-models",
      "area": "Models and providers",
      "title": "Local models without Ollama",

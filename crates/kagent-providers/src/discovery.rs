@@ -105,7 +105,7 @@ pub fn roles_from_id(id: &str) -> Vec<String> {
 }
 
 fn new_row(f: Fetched) -> ModelEntry {
-    let mut row = ModelEntry { id: f.id, name: String::new(), enabled: false, roles: Vec::new(), smart: true, config: ModelConfigPatch::default(), api_type: f.api_type, details: f.details, capabilities: Default::default(), roles_pinned: false };
+    let mut row = ModelEntry { id: f.id, name: String::new(), enabled: false, roles: Vec::new(), smart: true, config: ModelConfigPatch::default(), api_type: f.api_type, details: f.details, capabilities: Default::default(), roles_pinned: false, router_wrote: None };
     row.refresh_roles();
     row
 }
@@ -160,7 +160,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn entry(id: &str) -> ModelEntry {
-        ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false }
+        ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None }
     }
 
     fn provider(models: Vec<ModelEntry>) -> ProviderEntry {

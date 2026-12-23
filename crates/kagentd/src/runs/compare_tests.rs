@@ -115,7 +115,7 @@ async fn the_estimate_route_uses_recorded_rows_and_the_owners_prices_and_says_un
     let providers = kagent_providers::ProviderStore::load(pdir.path().join("providers.json"), kagent_providers::ProviderStore::builtin_catalog().unwrap(), &[]).unwrap();
     providers.add_from_template("ollama", None, Some("http://127.0.0.1:11434/v1".into()), None, Default::default(), None).unwrap();
     providers.add_from_template("anthropic", None, None, Some("sk-ant-test-0000".into()), Default::default(), None).unwrap();
-    let model = |id: &str| kagent_providers::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false };
+    let model = |id: &str| kagent_providers::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None };
     providers.update("ollama", |p| p.models.push(model("qwen"))).unwrap();
     providers
         .update("anthropic", |p| {
