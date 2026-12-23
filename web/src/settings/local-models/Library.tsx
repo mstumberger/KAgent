@@ -24,7 +24,6 @@ const PLACE: Record<PlaceClass, { label: string; tone: BadgeTone }> = {
 
 export interface LibraryActions {
   busy: boolean;
-  saveDir: (dir: string) => void;
   add: (path: string) => void;
   forget: (path: string) => void;
   register: (path: string) => void;
@@ -146,19 +145,9 @@ function FileRow({ f, actions, llama, ollamaUp }: { f: LibraryFile; actions: Lib
 }
 
 export default function Library({ lib, actions, llama, ollamaUp }: { lib: LibraryView; actions: LibraryActions; llama: LlamaServer | null; ollamaUp: boolean }) {
-  const [dir, setDir] = useState<string | null>(null);
   const [path, setPath] = useState("");
-  const shown = dir ?? lib.dir.setting;
   return (
     <GroupCard title="Library" description="Model files KAgent downloaded, and files you pointed it at. Nothing here is downloaded or run without your click.">
-      <Row label="Folder for models" hint={`${lib.dir.exists ? "" : "Created at the first download. "}${lib.dir.freeMb != null ? `${size(lib.dir.freeMb)} free on its disk.` : "Free space unknown."} Layout: author/repository/file.`} stacked>
-        <div className="lm-dir">
-          <input type="text" aria-label="Folder for models" placeholder={`~/models (now ${lib.dir.path})`} value={shown} onChange={(e) => setDir(e.target.value)} />
-          <button type="button" disabled={actions.busy || dir === null || dir === lib.dir.setting} onClick={() => actions.saveDir((dir ?? "").trim())}>
-            Save folder
-          </button>
-        </div>
-      </Row>
       <Row label="Add from disk" hint="The full path of a .gguf file, or of a folder with some. The file is not copied or moved." stacked>
         <div className="lm-dir">
           <input type="text" aria-label="Path to add" placeholder="/path/to/model.gguf" value={path} onChange={(e) => setPath(e.target.value)} />
@@ -174,6 +163,18 @@ export default function Library({ lib, actions, llama, ollamaUp }: { lib: Librar
           </button>
         </div>
       </Row>
+      {(lib.notInLayout?.length ?? 0) > 0 && (
+        <div className="hint lm-notin" data-not-in-layout>
+          <p>These files of KAgent are not in the folder&apos;s layout (<code>kagent/</code>), so they are not loaded until you move them (Move from the old folder, above):</p>
+          <ul>
+            {lib.notInLayout?.map((p) => (
+              <li key={p}>
+                <code className="lm-longpath">{p}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {lib.files.length === 0 ? (
         <p className="hint lm-none">No model files yet: {lib.dir.path} has none and nothing was added from disk.</p>
       ) : (

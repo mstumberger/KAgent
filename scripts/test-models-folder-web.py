@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""The models folder card and the Move in headless Chrome against a REAL kagentd (models-folder.md section 9): the folder and its state,
+a refused path, the states missing and changed with what the owner can do, the plan of a fake old-layout file, a plan that went stale,
+Start and the result, the list of files that are not in the layout, Cancel when nothing runs, and a page at 900 px.
+
+The daemon runs on a temporary KAGENT_HOME and a port of its own (never 7878, daemon_lib.guard). The models folder is a throwaway folder
+made in the home folder (a temporary folder is refused as a models folder, models-folder.md section 1) and removed at the end; never
+`~/models`, never the owner's models folder. No model is loaded, no network. Screenshots go to /tmp/kagent-models-folder-shots/. Run from
+the repo root after a build of the current tree (KAGENT_DIST names a build elsewhere)."""
+import asyncio, hashlib, json, os, shutil, sys, tempfile
+from picker_web_lib import Env, daemon, report
+from library_web_lib import HASH
+
+SHOTS = tempfile.gettempdir() + "/kagent-models-folder-shots"
+LONG = "Qwen3-Coder-30B-A3B-Instruct-UD-Q4_K_XL-with-a-very-long-name-that-must-wrap-and-not-break-the-page.gguf"
+
+
+def js_click(text, scope="document"):
+    return f"(() => {{ const b = [...{scope}.querySelectorAll('button')].find(x => x.textContent === {json.dumps(text)} && !x.disabled); if (b) b.click(); return !!b; }})()"
+
+
+async def fill(page, label, value):
+    await page.js(f"(() => {{ const i = document.querySelector('input[aria-label={json.dumps(label)}]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, {json.dumps(value)}); i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+
+
+async def press(page, text, scope="document", what=None):
+    await page.until(f"[...{scope}.querySelectorAll('button')].some(x => x.textContent === {json.dumps(text)} && !x.disabled)", what or f"{text} enabled")
+    await page.js(js_click(text, scope))
+
+
+def record(data, path, content):
+    """A download of KAgent's in the old layout: the file, and the row of shards.json that says it is KAgent's (a file is KAgent's only by a record)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(content)
+    st = os.stat(path)
+    table = os.path.join(data, "models", "shards.json")
+    os.makedirs(os.path.dirname(table), exist_ok=True)
+    rows = json.load(open(table))["files"] if os.path.exists(table) else []
+    rows.append({"path": path, "sha256": hashlib.sha256(content).hexdigest(), "sizeBytes": len(content), "modifiedNs": st.st_mtime_ns, "origin": "download"})
+    with open(table, "w") as f:
+        json.dump({"schemaVersion": 1, "files": rows}, f)
+
+
+async def main():
+    results = {}
+    mf = tempfile.mkdtemp(prefix="kagent-test-models-", dir=os.path.expanduser("~"))
+    mf = os.path.realpath(mf)
+    try:
+        async with Env("kagent-mfolder", SHOTS) as env:
+            page, data = env.page, f"{env.home}/data"
+            # The daemon is told the folder first, so nothing ever looks at the default folder in the home.
+            code, body, _ = daemon("POST", "/api/local-models/folder", {"path": mf})
+            assert code == 200, (code, body)
+            old = os.path.join(mf, "acme", "Old-GGUF", LONG)
+
+            async def open_page(theme="dark", w=1200):
+                await env.size(w, 820)
+                await env.open(theme, ready=".lm-folder", hash=HASH)
+
+            def state():
+                return page.js("document.querySelector('.lm-folder').dataset.state")
+
+            async def card_text():
+                return await page.js("document.querySelector('.lm-folder').closest('section').textContent")
+
+            for theme in ("dark", "light"):
+                await open_page(theme)
+                t = f"{theme}/folder"
+                results[f"{t}: the folder in use and its state are shown"] = (await page.js("document.querySelector('.lm-path code').textContent")) == mf and (await state()) == "ready"
+                results[f"{t}: it says the folder is the owner's choice, not the default"] = "The folder you chose" in await card_text()
+                results[f"{t}: Ready says what it means"] = "only in this folder" in await card_text()
+                await page.shot(f"folder-{theme}-1200x820")
+
+            # ---- a bad path: the daemon's refusal is shown as it comes, nothing changes
+            await fill(page, "New models folder", "relative/models")
+            results["a path that is not absolute leaves Save off and says why"] = await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Save folder').disabled") and "full path" in await card_text()
+            await fill(page, "New models folder", "/usr/share/kagent-models")
+            await press(page, "Save folder")
+            await press(page, "Use this folder", what="the confirm")
+            await page.until("!!document.querySelector('[data-folder-error]')", "the refusal")
+            refusal = await page.js("document.querySelector('[data-folder-error]').textContent")
+            results["a refused folder shows the daemon's sentence"] = len(refusal) > 10 and "usr" in refusal
+            results["a refused folder changes nothing"] = (await page.js("document.querySelector('.lm-path code').textContent")) == mf
+            await page.shot("refused-dark-1200x820")
+
+            # ---- the disk is not there: missing, with what to do, then back
+            os.rename(mf, mf + ".away")
+            await press(page, "Refresh")
+            await page.until("document.querySelector('.lm-folder')?.dataset.state === 'missing'", "state missing after Refresh")
+            txt = await card_text()
+            results["missing: the sentence says mount the disk and that nothing is loaded"] = "mount the disk" in txt and "nothing is downloaded" in txt
+            results["missing: Check again is offered, Use the folder that is there now is not"] = "Check again" in txt and "Use the folder that is there now" not in txt
+            results["missing: Move cannot be looked at"] = await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Look what would move').disabled")
+            await page.shot("missing-dark-1200x820")
+            os.rename(mf + ".away", mf)
+            await press(page, "Check again")
+            await page.until("document.querySelector('.lm-folder')?.dataset.state === 'ready'", "ready again after Check again")
+            results["missing: Check again finds the folder when the disk is back"] = True
+
+            # ---- another folder at the path: changed, and the owner's click
+            os.rename(mf, mf + ".away")
+            os.mkdir(mf)
+            os.chmod(mf, 0o700)
+            await press(page, "Refresh")
+            await page.until("document.querySelector('.lm-folder')?.dataset.state === 'changed'", "state changed")
+            txt = await card_text()
+            results["changed: the sentence says it is not the folder that was chosen"] = "Not the folder you chose" in txt and "Use the folder that is there now" in txt
+            await page.shot("changed-dark-1200x820")
+            await press(page, "Use the folder that is there now")
+            await press(page, "Use it", what="the confirm")
+            await page.until("document.querySelector('.lm-folder')?.dataset.state === 'ready'", "ready after the owner's click")
+            results["changed: the owner's click uses the folder that is there"] = True
+            shutil.rmtree(mf + ".away", ignore_errors=True)
+
+            # ---- Move: nothing to move, a plan, a plan gone stale, Start, the result
+            await press(page, "Look what would move")
+            await page.until("!!document.querySelector('[data-move-busy]')", "the busy sentence")
+            results["move: nothing to move says so and Start is off"] = "nothing to move" in await page.js("document.querySelector('[data-move-busy]').textContent") and await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Start').disabled")
+
+            record(data, old, b"GGUF-not-a-real-model")
+            await press(page, "Refresh")
+            await page.until("!!document.querySelector('[data-not-in-layout]')", "the old-layout list in the library")
+            results["library: files outside the layout are listed as not loaded until moved"] = await page.js(f"(() => {{ const t = document.querySelector('[data-not-in-layout]').textContent; return t.includes({json.dumps(LONG)}) && t.includes('not loaded until you move them'); }})()")
+            await press(page, "Look what would move")
+            await page.until("document.querySelector('[data-move-count]')?.textContent === '1'", "the plan with one file")
+            results["move: the plan lists the file with from, to, size and how"] = await page.js(f"(() => {{ const p = document.querySelector('.lm-move-plan'); const t = p.textContent; return p.querySelector('[data-move-count]').textContent === '1' && t.includes({json.dumps(LONG)}) && t.includes('kagent/hf/acme/Old-GGUF') && t.includes('rename') && t.includes('21 B'); }})()")
+            results["move: Start is on for a plan with a file"] = await page.js("![...document.querySelectorAll('button')].find(b => b.textContent === 'Start').disabled")
+            await page.shot("plan-dark-1200x820")
+
+            # the list changes after it was shown: Start is a 409 with the daemon's sentence and Look again
+            record(data, os.path.join(mf, "acme", "Other", "other.gguf"), b"GGUF-other")
+            await press(page, "Start")
+            await page.until("!!document.querySelector('[data-move-error]')", "the 409")
+            results["move: a list that changed gives the daemon's sentence and Look again"] = "look again" in (await page.js("document.querySelector('[data-move-error]').textContent")).lower() and await page.js("[...document.querySelectorAll('button')].some(b => b.textContent === 'Look again')")
+            await press(page, "Look again")
+            await page.until("document.querySelector('[data-move-count]')?.textContent === '2'", "the new plan with two files")
+
+            # a width of 900 px: nothing is wider than the window
+            await open_page("dark", 900)
+            await press(page, "Look what would move")
+            await page.until("!!document.querySelector('.lm-move-plan')", "the plan at 900 px")
+            results["900 px: no horizontal overflow with long names"] = await page.js("document.scrollingElement.scrollWidth <= window.innerWidth + 1 && document.querySelector('.lm-move').scrollWidth <= document.querySelector('.lm-move').clientWidth + 1")
+            await page.shot("plan-dark-900x820")
+
+            code, body, _ = daemon("POST", "/api/local-models/folder/move/cancel")
+            results["cancel: with no Move running the daemon answers 409"] = code == 409 and b"no Move is running" in body
+
+            await press(page, "Start")
+            await page.until("document.querySelector('.lm-move-run')?.dataset.runState === 'done'", "the Move ends", seconds=30)
+            res = await page.js("document.querySelector('[data-move-result]').textContent")
+            results["move: the result says how many were moved and how many not"] = res.strip() == "2 moved, 0 not moved"
+            results["move: the files are under kagent/ and gone from the old place"] = os.path.exists(os.path.join(mf, "kagent", "hf", "acme", "Old-GGUF", LONG)) and not os.path.exists(old) and os.path.exists(os.path.join(mf, "kagent", "hf", "acme", "Other", "other.gguf"))
+            await page.until("!document.querySelector('[data-not-in-layout]')", "the library list is empty after the Move")
+            results["move: the list of files outside the layout is gone after the Move"] = True
+            await page.shot("moved-dark-900x820")
+    finally:
+        shutil.rmtree(mf, ignore_errors=True)
+        shutil.rmtree(mf + ".away", ignore_errors=True)
+    return report(results)
+
+
+sys.exit(asyncio.run(main()))
