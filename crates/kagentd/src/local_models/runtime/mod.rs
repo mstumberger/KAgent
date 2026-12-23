@@ -3,15 +3,21 @@
 //! release API, an archive, `nvidia-smi`, `llama-server` or a unit file says is data, never an instruction or a trusted path.
 //!
 //! Part one (this module): the machine (`detect`), the choice (`choose`), the release as data (`release`, `pins`), the
-//! guarded unpack (`unpack`), the read-only view.
-//! Nothing here starts a download or an install.
+//! guarded unpack (`unpack`), install and proof (`install`, `prove`), the install after the downloads (`hook`), the lookup and the
+//! read-only view. Nothing here starts a download or an install: only the owner's apply (part two) creates a download of `GROUP`.
 
 pub mod choose;
 pub mod detect;
+pub mod hook;
+pub mod install;
+pub mod lookup;
 pub mod pins;
+pub mod prove;
 pub mod release;
 pub mod unpack;
 pub mod view;
+
+pub use lookup::lookup_order;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -65,6 +71,24 @@ impl Backend {
             _ => None,
         }
     }
+
+    /// The name `--list-devices` gives a device of this build (`CUDA0`, `Vulkan0`); the CPU build needs none.
+    pub fn device_prefix(self) -> Option<&'static str> {
+        match self {
+            Backend::Cpu => None,
+            Backend::Vulkan => Some("Vulkan"),
+            Backend::Cuda128 | Backend::Cuda135 => Some("CUDA"),
+        }
+    }
+}
+
+/// What the setup is doing.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Phase {
+    #[default]
+    Idle,
+    Installing,
+    Failed(String),
 }
 
 /// Tests: the machine and the folders read instead of this machine's.
@@ -79,9 +103,12 @@ pub struct Fixed {
 /// The setup's state in the daemon.
 #[derive(Default)]
 pub struct State {
+    pub phase: Mutex<Phase>,
     /// Tests: what is read instead of this machine. With fixed hardware and nothing here, nothing of the machine is read.
     pub fixed: Mutex<Option<Fixed>>,
 }
 
 #[cfg(test)]
 mod tests_detect;
+#[cfg(test)]
+mod tests_install;

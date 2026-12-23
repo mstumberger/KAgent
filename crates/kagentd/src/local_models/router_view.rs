@@ -111,11 +111,11 @@ impl LocalModels {
                 let have = super::llama_args::probe(&self.llama_help(&bin).await);
                 let missing: Vec<&str> = super::llama_args::Opt::ALL.iter().filter(|o| !have.iter().any(|(h, _)| h == *o)).map(|o| o.names()[0]).collect();
                 let options: Vec<&str> = have.iter().map(|(_, n)| *n).collect();
-                json!({"installed": true, "path": bin, "options": options, "missing": missing, "hint": null, "router": self.router_view().await})
+                json!({"installed": true, "path": bin, "source": self.llama_source(&bin), "options": options, "missing": missing, "hint": null, "router": self.router_view().await})
             }
             // Refused: the page shows the path and the plain reason.
-            Binary::Refused { path, why } => json!({"installed": false, "path": path, "options": [], "missing": [], "hint": why, "router": self.router_view().await}),
-            Binary::Missing => json!({"installed": false, "path": null, "options": [], "missing": [], "hint": NOT_INSTALLED, "router": self.router_view().await}),
+            Binary::Refused { path, why } => json!({"installed": false, "path": path, "source": null, "options": [], "missing": [], "hint": why, "router": self.router_view().await}),
+            Binary::Missing => json!({"installed": false, "path": null, "source": null, "options": [], "missing": [], "hint": NOT_INSTALLED, "router": self.router_view().await}),
         };
         // The setup's read-only fields (section 13E.8).
         if let Value::Object(m) = &mut info {

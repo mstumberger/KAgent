@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 
 use super::choose::choose;
 use super::detect::{self, Facts, Foreign, UnitFile};
-use super::{pins, release, Fixed};
+use super::{install, pins, release, Fixed, Phase};
 use crate::local_models::download::MB;
 use crate::local_models::{library, Disk, Hardware, LocalModels};
 
@@ -70,7 +70,13 @@ impl LocalModels {
         let mut out = Map::new();
         out.insert("foreign".into(), json!(foreign));
         out.insert("units".into(), json!(units));
-        out.insert("setup".into(), json!({"plan": plan}));
+        let (phase, error) = match self.setup.phase.lock().unwrap().clone() {
+            Phase::Idle => ("idle", self.installed_error()),
+            Phase::Installing => ("installing", None),
+            Phase::Failed(why) => ("failed", Some(why)),
+        };
+        let build = install::read_installed(&self.llama_layout()).ok().flatten().map(|i| json!({"tag": i.active.tag, "backend": i.active.backend}));
+        out.insert("setup".into(), json!({"phase": phase, "error": error, "build": build, "plan": plan}));
         out
     }
 }
