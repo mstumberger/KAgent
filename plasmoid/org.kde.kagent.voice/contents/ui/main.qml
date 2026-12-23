@@ -90,6 +90,8 @@ PlasmoidItem {
         iconName: Plasmoid.icon
         alertsOpen: root.alertsOpen
         watchMinutes: root.watchMinutes
+        samples: root.samples
+        style: Plasmoid.configuration.style
         muted: daemon.voiceRunning && daemon.voiceMuted
         onToggle: root.expanded = !root.expanded
     }

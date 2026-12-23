@@ -13,17 +13,37 @@ MouseArea {
     required property int alertsOpen
     required property int watchMinutes
     property bool muted: false
+    property var samples: []
+    property string style: "bars"
+    // A wide slot (a panel on top or a desktop widget) shows the waveform next to the icon.
+    readonly property bool wide: width >= Kirigami.Units.gridUnit * 5
 
     signal toggle()
 
     Layout.minimumWidth: Kirigami.Units.iconSizes.small
     Layout.minimumHeight: Kirigami.Units.iconSizes.small
-    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+    Layout.preferredWidth: Kirigami.Units.gridUnit * 6
     hoverEnabled: true
     onClicked: compact.toggle()
 
+    Waveform {
+        visible: compact.wide
+        anchors.left: parent.left
+        anchors.right: icon.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.margins: Kirigami.Units.smallSpacing / 2
+        samples: compact.samples
+        agentState: compact.agentState
+        style: compact.style
+    }
+
     Kirigami.Icon {
-        anchors.fill: parent
+        id: icon
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: height
         anchors.margins: Kirigami.Units.smallSpacing / 2
         source: compact.muted ? "audio-input-microphone-muted" : compact.iconName
         color: compact.stateColor

@@ -74,7 +74,14 @@ ColumnLayout {
         }
     }
 
-    Item { Layout.fillHeight: true }
+    Waveform {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.minimumHeight: Kirigami.Units.gridUnit * 2
+        samples: full.client.samples
+        agentState: full.client.agentState
+        style: full.style
+    }
 
     PlasmaComponents.Label {
         Layout.fillWidth: true
