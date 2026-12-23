@@ -374,7 +374,7 @@ named (`steering.md` section 2). Never what the worker said: its text, its repor
 
 | Kind | Rule (from the daemon's record) | Words shown |
 |---|---|---|
-| `silent` | the worker runs and its last activity (`active_at`: a model request, or the start or end of a tool call; its start before any) is older than `WORKER_SILENT_MINUTES` = 10 minutes; while its last call has not ended (status `running`) the limit is `WORKER_SILENT_RUNNING_MINUTES` = 30, because a build or a test is a long call | "no activity for 12 minutes" |
+| `silent` | the worker runs and its last activity (`active_at`: a model request, or the start or end of a tool call; its start before any) is `WORKER_SILENT_MINUTES` = 10 minutes old or older; while its last call has not ended (status `running`) the limit is `WORKER_SILENT_RUNNING_MINUTES` = 30, because a build or a test is a long call | "no activity for 12 minutes" |
 | `looping` | the worker made the same call (tool name and input equal) `WORKER_LOOP_CALLS` = 5 times in a row, or the same tool returned an error with the same text `WORKER_LOOP_ERRORS` = 3 times in a row (an answer that is not an error, or a different call or text, ends the row) | "the same call of edit_file 5 times in a row" or "the same error of shell 3 times in a row" |
 | `off_scope` | the task has `files` (the planner's list) and the worker wrote (`write_file` or `edit_file`, `changed: true`) a file that is not one of them or inside one of them, after the path is made relative to the task's worktree or else the project and cleaned of `.` and `..` (a path outside both, or that leaves them by `..`, is outside). A task with no `files` has no allowed set: no signal | "wrote 2 files outside the task's files" (a count; never a name) |
 | `over_budget` | the run's definition or the owner's raise gives the task a limit (`budget.task`, the step's, the owner's raise: the same `task_limits` the gate enforces) and the task's usage now (requests, tokens, minutes with the live seconds of the worker: `Used::of`) has reached it. No limit: no signal. The gate parks the task at its limit, so this is seen for the request that was in flight and for the units the gate does not stop at once | "tokens 12000 of 10000" (the first unit that reached its limit) |
@@ -387,7 +387,7 @@ nothing. `what` words of a ticket of a project with a rule are not sent in a not
 **How it is computed.** The route reads a **snapshot**: the engine's runs (a clone under its own short lock), and for each running worker one
 `Pulse` (`kagent-core` `agent/children/pulse.rs`: a copy of the child's status, times, last action, the owner's notes, the changed paths and the
 two counters of calls in a row, taken under the registry's lock and returned at once). The rules are pure functions over that snapshot
-(`tickets/signals/worker.rs`, `worker_scope.rs`) and the clock; no lock is held while they run, nothing is awaited under a lock, and the worker
+(`tickets/signals/worker.rs` and `worker_scope.rs`, which also holds the source of the snapshots over the engine's runs) and the clock; no lock is held while they run, nothing is awaited under a lock, and the worker
 is never asked or slowed down (the counters are two integer compares at the end of a call). The counters are in memory: a restart of the daemon
 starts them again (a worker does not survive a restart either).
 
