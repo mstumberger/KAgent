@@ -368,7 +368,12 @@ Code: `kagent_core::health::cleanup` (`crates/kagent-core/src/health/cleanup/`: 
   as listed), not in a dot folder, not in a version-controlled tree, not KAgent's, under the home); an item that fails is skipped with the reason and the rest go on.
 - A **command** is run with an argument list through the health runner (never a shell, never root; `sudo`, `pkexec`, `doas`, `su`, `run0` as any word refuse the call), with a timeout
   of 300 s for `cargo clean` and `go clean` and 60 s for the others. A **trash** move is `trash::trash` (freedesktop trash in the owner's home, the same format the file
-  managers read): a move that would cross a file system is refused for that item, never copied.
+  managers read): a move that would cross a file system is refused for that item, never copied. The item's folder is resolved
+  once, before the checks of the item, and the move goes through two opened folders (`renameat2` with no-replace,
+  `platform::rename_at`): the item's folder, which must still be the resolved one (its real path through `/proc/self/fd`), and the
+  trash's `files` folder, opened from the trash folder without following a link (`info` the same); a folder on the way swapped
+  for a link after the checks is refused, a name taken in the trash meanwhile is never replaced. The undo moves it back the same
+  way. Left: a link in a folder on the way that is there at the listing and at the removal is followed as the listing followed it.
 - **Journal and undo** (the pattern of section 4): every removed item is one change of tool `health` (`cleanup_remove`), with the command or the path, the size and the group. A move
   to the trash records `restore_moved` (Changes undoes it, refused when the place is taken); a command records no undo and the card says so ("not undoable").
 - **Measured, not assumed**: the group is listed again after the removal and the answer holds, per item, `{id, ok, error?}`, the group's total before and after, and
