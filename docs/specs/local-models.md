@@ -996,7 +996,7 @@ attempt (apply, continue, undo) starts with a `begin` line and ends with an `end
   The backup stays; the report lists the `cp` commands that restore it by hand. Undo of a run older than the newest is a 409 ("undo the
   newer run first").
 - **Cancel** (`POST .../{id}/cancel`): the run stops between steps or chunks; state `cancelled`; Continue and Undo are offered.
-- **Continue** (`POST .../{id}/continue`) repeats apply on a fresh preview with the run's folder and tick, in the same run folder. It is
+- **Continue** (`POST .../{id}/continue`, for an interrupted, cancelled, failed, `filesOnly` or `waiting` run) repeats apply on a fresh preview with the run's folder and tick, in the same run folder. It is
   idempotent: a target that holds the blob's `(dev, ino)` is `alreadyMigrated`, a ref already rewritten no longer matches.
 - **Killed mid-way**: at the daemon's start a run whose last journal line is not an `end` line is `interrupted` at its last step; the
   `<target>.migrating` paths its journal names (and only those) are removed; a stale lock goes. Nothing continues by itself; the card
@@ -1035,7 +1035,21 @@ under `cfg(test)` the default lookup is an empty list, so no test can look at a 
 (`fake_router.rs`, with a load that fails).
 
 ### 13D.9 The embeddings measurement (`scripts/embed-compare.py`; the owner runs it)
-(written in commit 8)
+Whether llama-server makes the same vectors as Ollama for the same file decides the later item that moves embeddings. The script changes
+nothing in KAgent and sends its texts only to loopback addresses (it refuses any other host, exit 2).
+1. `ollama list` shows the embedding model (for example `nomic-embed-text:latest`). Its blob is the `application/vnd.ollama.image.model`
+   layer of its manifest: `<ollama>/models/blobs/sha256-<hex>`.
+2. A throwaway server, not the router: `llama-server -m <blob path> --embedding --pooling <the pooling the GGUF names> --host 127.0.0.1
+   --port 18999`.
+3. `python3 -I scripts/embed-compare.py --ollama http://127.0.0.1:11434 --model nomic-embed-text:latest --llama http://127.0.0.1:18999
+   --texts scripts/embed-compare/texts.txt`. The texts file holds 60 texts of 300 to 6000 characters and 20 queries (an entry after a
+   line `### text` or `### query`). The script calls `POST /api/embed` and `POST /v1/embeddings` in batches of 16 and normalises both.
+4. It prints the dimension of each side, the lowest and the median cosine of each text's two vectors, and for each query whether its 5
+   nearest texts are the same in the same order (the ones that differ are listed).
+- **Pass**: the same dimension, the lowest cosine at least 0.999 and the same top 5 for all 20 queries (exit 0; a failure exits 1, a
+  usage or connection error 2). The owner writes the output to `plans/facts-embeddings-router.md`.
+- `--self-test` checks the arithmetic on fixed vectors without a server (equal spaces pass; a bent vector, another dimension and a
+  changed order fail; only loopback addresses are accepted).
 
 ### 13D.10 Not verified (the owner's checklist)
 From the facts file's "What the sources do NOT say" and the plan:
