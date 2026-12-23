@@ -34,6 +34,30 @@ pub fn one_line(text: &str, max: usize) -> (String, bool) {
 enum Stop {
     Characters,
     Cells,
+    /// More cells were looked at (written or not) than one call does.
+    Work,
+}
+
+/// One kept run of a row: its first column, how many times its text stands there (1 for a single cell), the text cleaned and escaped.
+struct Kept {
+    col: u64,
+    n: u64,
+    text: String,
+}
+
+/// The separator between two fields of a row (` | `).
+const SEP: usize = 3;
+
+#[cfg(test)]
+thread_local! {
+    /// The most characters one grid of this thread held at once (the answer plus the row being built), for the tests of the memory bound.
+    static MAX_HELD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The most characters the last grid of this thread held at once.
+#[cfg(test)]
+pub fn max_held() -> usize {
+    MAX_HELD.with(std::cell::Cell::get)
 }
 
 pub struct Grid<'l> {
@@ -42,6 +66,8 @@ pub struct Grid<'l> {
     chars: usize,
     /// Non-empty cells kept in the document.
     cells: u64,
+    /// Cells looked at, written or not (the work budget, `Limits::cells_looked_at`).
+    looked: u64,
     stop: Option<Stop>,
     /// The section being written (`sheet 2 "Budget"`), for the cut note.
     label: String,
@@ -52,7 +78,14 @@ pub struct Grid<'l> {
     row_full: u64,
     long_cells: u64,
     row: Option<(u64, bool)>,
-    kept: Vec<(u64, String)>,
+    kept: Vec<Kept>,
+    /// Cells in `kept` (a run counts its `n`), the characters the row's line will take, and whether the row already reaches the end of the
+    /// answer (its line is then printed cut and nothing more is read).
+    kept_cells: usize,
+    row_chars: usize,
+    row_at_end: bool,
+    /// The most characters held at once (the answer plus the row), for the tests.
+    held_max: usize,
 }
 
 impl<'l> Grid<'l> {
@@ -62,6 +95,7 @@ impl<'l> Grid<'l> {
             out: String::new(),
             chars: 0,
             cells: 0,
+            looked: 0,
             stop: None,
             label: String::new(),
             stopped_in: String::new(),
@@ -72,18 +106,22 @@ impl<'l> Grid<'l> {
             long_cells: 0,
             row: None,
             kept: Vec::new(),
+            kept_cells: 0,
+            row_chars: 0,
+            row_at_end: false,
+            held_max: 0,
         }
     }
 
-    /// The answer is full: nothing more is read.
+    /// The answer is full (or the row being built reaches its end): nothing more is read.
     pub fn stopped(&self) -> bool {
-        self.stop.is_some()
+        self.stop.is_some() || self.row_at_end
     }
 
     /// One line of the answer, cut at the character cap (which then stops the document).
     pub fn line(&mut self, line: &str) {
         // A stop at the cell cap still prints the row it stopped in; the reader writes nothing after it.
-        if self.stop == Some(Stop::Characters) {
+        if matches!(self.stop, Some(Stop::Characters)) {
             return;
         }
         let room = self.limits.output_chars.saturating_sub(self.chars);
@@ -107,8 +145,10 @@ impl<'l> Grid<'l> {
     }
 
     fn halt(&mut self, why: Stop) {
-        self.stop.get_or_insert(why);
-        self.stopped_in = self.label.clone();
+        if self.stop.is_none() {
+            self.stop = Some(why);
+            self.stopped_in = self.label.clone();
+        }
     }
 
     /// A new section: its heading (after a blank line) and its label for the cut note.
@@ -137,6 +177,8 @@ impl<'l> Grid<'l> {
     pub fn row(&mut self, number: u64, hidden: bool) {
         self.end_row();
         self.row = Some((number, hidden));
+        // The row's number and labels (`12 (hidden): `), counted as the line will print them.
+        self.row_chars = number.to_string().len() + 2 + if hidden { 9 } else { 0 };
     }
 
     /// Whether `row` and `col` are inside the sheet's edges.
@@ -144,31 +186,44 @@ impl<'l> Grid<'l> {
         (1..=self.limits.max_rows).contains(&row) && (1..=self.limits.max_cols).contains(&col)
     }
 
-    /// The cell at column `col` (from 1) of the current row. `cut`: the reader already left part of its text out.
-    pub fn cell(&mut self, col: u64, text: &str, cut: bool) {
-        let Some((row, _)) = self.row else { return };
-        if self.stop.is_some() {
-            return;
-        }
-        let (mut clean, long) = one_line(text, self.limits.cell_chars);
-        if clean.is_empty() && !cut {
-            return;
+    /// The characters left in the answer for the row being built (its line and its line break).
+    fn room(&self) -> usize {
+        self.limits.output_chars.saturating_sub(self.chars).saturating_sub(self.row_chars).saturating_sub(1)
+    }
+
+    /// The checks that cost nothing, in order, before any text work: the work budget, the edges, the order, the row and the document caps.
+    /// True when `n` cells from column `col` may be kept; a refusal is counted.
+    fn admit(&mut self, row: u64, col: u64, n: u64) -> bool {
+        self.looked = self.looked.saturating_add(1);
+        if self.looked > self.limits.cells_looked_at {
+            self.halt(Stop::Work);
+            return false;
         }
         if !self.inside(row, col) {
-            self.past_edge = self.past_edge.saturating_add(1);
-            return;
+            self.past_edge = self.past_edge.saturating_add(n);
+            return false;
         }
-        if self.kept.last().is_some_and(|(c, _)| *c >= col) {
-            self.out_of_order = self.out_of_order.saturating_add(1);
-            return;
+        if self.kept.last().is_some_and(|k| k.col.saturating_add(k.n - 1) >= col) {
+            self.out_of_order = self.out_of_order.saturating_add(n);
+            return false;
         }
-        if self.kept.len() >= self.limits.row_cells {
-            self.row_full = self.row_full.saturating_add(1);
-            return;
+        if self.kept_cells >= self.limits.row_cells {
+            self.row_full = self.row_full.saturating_add(n);
+            return false;
         }
         if self.cells >= self.limits.doc_cells {
             self.halt(Stop::Cells);
-            return;
+            return false;
+        }
+        true
+    }
+
+    /// The cell text cleaned for the row (one line, `|` escaped), cut to `room` characters when the answer ends inside it, and the gap to the
+    /// kept run before it. `None` when it prints nothing.
+    fn clean(&mut self, text: &str, cut: bool) -> Option<String> {
+        let (mut clean, long) = one_line(text, self.limits.cell_chars);
+        if clean.is_empty() && !cut {
+            return None;
         }
         if cut && !long {
             clean.push_str("[...]");
@@ -176,22 +231,70 @@ impl<'l> Grid<'l> {
         if cut || long {
             self.long_cells = self.long_cells.saturating_add(1);
         }
-        self.cells += 1;
-        self.kept.push((col, clean.replace('|', "\\|")));
+        Some(clean.replace('|', "\\|"))
     }
 
-    /// The same non-empty cell `n` times from column `col`: printed at most as many times as there are columns left and the caps allow, the
-    /// rest counted by arithmetic, never by a loop over `n`.
+    /// Keeps `n` copies of `text` from column `col`, as many as the answer has room for: past the room the row is printed cut and the
+    /// document stops. Never more than one copy of the text is held.
+    fn keep(&mut self, col: u64, n: u64, text: String) {
+        // What the line prints before this run: `(from C)` before the first one, else the separator and the gap's empty fields.
+        let lead = match self.kept.last() {
+            None if col > 1 => 8 + col_name(col).len(),
+            None => 0,
+            Some(k) => match col - k.col - k.n {
+                gap @ 0..=3 => (gap as usize + 1) * SEP,
+                gap => 2 * SEP + format!("({gap} empty)").len(),
+            },
+        };
+        let len = text.chars().count();
+        let room = self.room().saturating_sub(lead);
+        // Copies that fit whole, and then one more that crosses the end of the answer (the line is cut inside it).
+        let fit = if len > room { 0 } else { 1 + ((room - len) / (len + SEP)) as u64 };
+        let doc_left = self.limits.doc_cells - self.cells;
+        let row_left = (self.limits.row_cells - self.kept_cells) as u64;
+        if n > row_left {
+            self.row_full = self.row_full.saturating_add(n - row_left);
+        }
+        let wanted = n.min(row_left);
+        let mut times = wanted.min(doc_left);
+        if times > fit {
+            times = fit + 1;
+            self.row_at_end = true;
+        }
+        let run = lead + len + (times as usize - 1) * (len + SEP);
+        self.row_chars = self.row_chars.saturating_add(run);
+        self.cells += times;
+        self.kept_cells += times as usize;
+        self.held_max = self.held_max.max(self.chars + self.row_chars);
+        self.kept.push(Kept { col, n: times, text });
+        if wanted > doc_left && !self.row_at_end {
+            self.halt(Stop::Cells);
+        }
+    }
+
+    /// The cell at column `col` (from 1) of the current row. `cut`: the reader already left part of its text out.
+    pub fn cell(&mut self, col: u64, text: &str, cut: bool) {
+        let Some((row, _)) = self.row else { return };
+        if self.stopped() || (text.is_empty() && !cut) || !self.admit(row, col, 1) {
+            return;
+        }
+        if let Some(clean) = self.clean(text, cut) {
+            self.keep(col, 1, clean);
+        }
+    }
+
+    /// The same non-empty cell `n` times from column `col`: cleaned once, kept once with its count, as many times as there are columns left,
+    /// the caps and the room in the answer allow; the rest counted by arithmetic, never by a loop over `n`.
     pub fn repeated(&mut self, col: u64, n: u64, text: &str) {
+        let Some((row, _)) = self.row else { return };
         let room = self.limits.max_cols.saturating_add(1).saturating_sub(col);
-        let print = n.min(room).min(self.limits.row_cells as u64);
-        self.past_edge = self.past_edge.saturating_add(n - n.min(room));
-        self.row_full = self.row_full.saturating_add(n.min(room) - print);
-        for i in 0..print {
-            if self.stop.is_some() {
-                return;
-            }
-            self.cell(col.saturating_add(i), text, false);
+        let inside = n.min(room);
+        self.past_edge = self.past_edge.saturating_add(n - inside);
+        if self.stopped() || inside == 0 || text.is_empty() || !self.admit(row, col, inside) {
+            return;
+        }
+        if let Some(clean) = self.clean(text, false) {
+            self.keep(col, inside, clean);
         }
     }
 
@@ -200,11 +303,14 @@ impl<'l> Grid<'l> {
         self.past_edge = self.past_edge.saturating_add(n);
     }
 
-    /// Prints the current row, if it kept a cell.
+    /// Prints the current row, if it kept a cell: the line is built once, at most as long as the room left in the answer.
     pub fn end_row(&mut self) {
         let Some((number, hidden)) = self.row.take() else { return };
         let kept = std::mem::take(&mut self.kept);
-        let Some(first) = kept.first().map(|(c, _)| *c) else { return };
+        self.kept_cells = 0;
+        self.row_chars = 0;
+        let at_end = std::mem::take(&mut self.row_at_end);
+        let Some(first) = kept.first().map(|k| k.col) else { return };
         let mut line = number.to_string();
         if hidden {
             line.push_str(" (hidden)");
@@ -213,20 +319,37 @@ impl<'l> Grid<'l> {
             line.push_str(&format!(" (from {})", col_name(first)));
         }
         line.push_str(": ");
-        let mut fields: Vec<String> = Vec::with_capacity(kept.len());
         let mut prev = first - 1;
-        for (col, text) in kept {
-            let gap = col - prev - 1;
-            match gap {
-                0 => {}
-                1..=3 => fields.extend((0..gap).map(|_| String::new())),
-                n => fields.push(format!("({n} empty)")),
+        let mut fields = 0usize;
+        let mut field = |line: &mut String, text: &str| {
+            if fields > 0 {
+                line.push_str(" | ");
             }
-            fields.push(text);
-            prev = col;
+            line.push_str(text);
+            fields += 1;
+        };
+        for k in &kept {
+            match k.col - prev - 1 {
+                0 => {}
+                gap @ 1..=3 => (0..gap).for_each(|_| field(&mut line, "")),
+                gap => field(&mut line, &format!("({gap} empty)")),
+            }
+            for _ in 0..k.n {
+                field(&mut line, &k.text);
+            }
+            prev = k.col + k.n - 1;
         }
-        line.push_str(&fields.join(" | "));
         self.rows_in_section += 1;
+        self.held_max = self.held_max.max(self.chars + line.chars().count());
+        if at_end {
+            // The row reached the end of the answer: the line is cut there and the document stops.
+            let room = self.limits.output_chars.saturating_sub(self.chars);
+            if line.chars().count() < room {
+                self.line(&line);
+                self.overflow();
+                return;
+            }
+        }
         self.line(&line);
     }
 
@@ -246,10 +369,13 @@ impl<'l> Grid<'l> {
         if self.long_cells > 0 {
             notes.left_out.push(format!("{} cells longer than {} characters: cut with [...]", self.long_cells, l.cell_chars));
         }
+        #[cfg(test)]
+        MAX_HELD.with(|m| m.set(self.held_max.max(self.chars)));
         if let Some(why) = self.stop {
             let what = match why {
                 Stop::Characters => format!("{} characters", l.output_chars),
                 Stop::Cells => format!("{} cells", l.doc_cells),
+                Stop::Work => format!("{} cells looked at (the document holds more cells than are read in one call)", l.cells_looked_at),
             };
             let ask = next.map(|n| format!("; ask for pages: {n}")).unwrap_or_default();
             notes.cut = Some(format!("cut at {what} in {}: the rest is not read{ask}", self.stopped_in));

@@ -3,6 +3,12 @@
 
 use super::office_grid::{one_line, Grid};
 
+#[cfg(test)]
+thread_local! {
+    /// Calls of `Lines::push` on this thread, for the test that a repeated row ends in one step.
+    pub static PUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Lines of text, at most `cap` characters in all; a line that crosses the cap is kept (the grid cuts it and says so), later ones are not.
 pub struct Lines {
     pub items: Vec<String>,
@@ -15,7 +21,13 @@ pub struct Lines {
 
 impl Lines {
     pub fn new(cap: usize, line_max: usize) -> Self {
-        Self { items: Vec::new(), chars: 0, cap, line_max, dropped: false }
+        Self {
+            items: Vec::new(),
+            chars: 0,
+            cap,
+            line_max,
+            dropped: false,
+        }
     }
 
     /// False when the lines are full: nothing more is wanted.
@@ -23,17 +35,21 @@ impl Lines {
         self.chars >= self.cap
     }
 
-    /// One line (breaks and tabs made spaces, an empty line dropped). False when the lines are full.
+    /// One line (breaks and tabs made spaces, an empty line dropped). True only when the line was kept: false when the lines are full or
+    /// the line is empty, so a caller that repeats a line never loops without filling the lines.
     pub fn push(&mut self, line: &str) -> bool {
+        #[cfg(test)]
+        PUSHES.with(|p| p.set(p.get() + 1));
         if self.full() {
             self.dropped = true;
             return false;
         }
         let (text, _) = one_line(line, self.line_max);
-        if !text.is_empty() {
-            self.chars = self.chars.saturating_add(text.chars().count() + 1);
-            self.items.push(text);
+        if text.is_empty() {
+            return false;
         }
+        self.chars = self.chars.saturating_add(text.chars().count() + 1);
+        self.items.push(text);
         true
     }
 }

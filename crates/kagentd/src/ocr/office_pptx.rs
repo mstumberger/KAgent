@@ -2,6 +2,8 @@
 //! slide's text, its speaker notes and its comments. Layouts, masters, themes, charts, media and embedded objects are never read. External
 //! targets are never resolved; macro and embedded parts are never inflated.
 
+use std::collections::HashMap;
+
 use super::office::xml_part;
 use super::office_grid::Grid;
 use super::office_lines::Page;
@@ -42,7 +44,7 @@ struct Deck<'a> {
     notes: &'a mut Notes,
     rels: Vec<Rel>,
     /// The comment authors, read the first time a slide has comments.
-    authors: Option<Vec<(String, String)>>,
+    authors: Option<HashMap<String, String>>,
 }
 
 /// Where a slide is, or what to say instead.
@@ -77,7 +79,8 @@ impl Deck<'_> {
         }
     }
 
-    fn authors(&mut self) -> Result<&[(String, String)], String> {
+    /// The comment authors by id, read once and lent to each slide's comments (never copied per slide).
+    fn load_authors(&mut self) -> Result<(), String> {
         if self.authors.is_none() {
             let by_rel = self.rels.iter().find(|r| r.kind.ends_with("/commentAuthors")).map(|r| target(self.zip, PRESENTATION, r));
             let part = match by_rel {
@@ -88,13 +91,13 @@ impl Deck<'_> {
             let list = match part {
                 Some(p) => match xml_part(self.zip, &p, self.budget)? {
                     Some(xml) => authors(&xml, &p, self.limits)?,
-                    None => Vec::new(),
+                    None => HashMap::new(),
                 },
-                None => Vec::new(),
+                None => HashMap::new(),
             };
             self.authors = Some(list);
         }
-        Ok(self.authors.as_deref().unwrap_or_default())
+        Ok(())
     }
 
     /// One slide part: its text, its notes and comments. Also whether it is hidden.
@@ -116,9 +119,15 @@ impl Deck<'_> {
             } else if rel.kind.ends_with("/comments") && !seen_comments && !is_modern(&p) {
                 seen_comments = true;
                 if let Some(xml) = xml_part(self.zip, &p, self.budget)? {
-                    let who = self.authors()?.to_vec();
-                    page.comments = comments(&xml, &p, &who, limits, self.notes)?;
+                    self.load_authors()?;
+                    let who = self.authors.take().unwrap_or_default();
+                    let read = comments(&xml, &p, &who, limits, self.notes);
+                    self.authors = Some(who);
+                    page.comments = read?;
                 }
+            }
+            if seen_notes && seen_comments {
+                break;
             }
         }
         Ok((page, slide.hidden))

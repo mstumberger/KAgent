@@ -2,6 +2,8 @@
 //! comment authors. Names are matched by local name (prefixes vary). The names of elements and attributes here are from the schema as
 //! remembered, not confirmed in documentation, except `a:t`, `p:cmLst`, `p:text` and `p:cmAuthor name`.
 
+use std::collections::HashMap;
+
 use super::office_grid::one_line;
 use super::office_lines::Lines;
 use super::office_pkg::{safe_label, Limits, Notes};
@@ -154,20 +156,21 @@ pub fn text_of(xml: &str, part: &str, mode: Mode, limits: &Limits) -> Result<Par
     Ok(Parsed { hidden, lines: out })
 }
 
-/// The comment authors of `ppt/commentAuthors.xml`: `(id, name)`, at most `limits.authors`.
-pub fn authors(xml: &str, part: &str, limits: &Limits) -> Result<Vec<(String, String)>, String> {
-    let mut out = Vec::new();
+/// The comment authors of `ppt/commentAuthors.xml` by id, at most `limits.authors` read.
+pub fn authors(xml: &str, part: &str, limits: &Limits) -> Result<HashMap<String, String>, String> {
+    let mut out = HashMap::new();
     for event in Scanner::new(xml, MAX_DEPTH) {
         let Event::Start { name, attrs, .. } = event.map_err(|e| format!("{part}: {e}"))? else { continue };
         if local_name(name) == "cmAuthor" && out.len() < limits.authors {
-            out.push((attrs.get("id").unwrap_or_default(), safe_label(&attrs.get("name").unwrap_or_default())));
+            // The first author of an id counts, as a list read in order would find it.
+            out.entry(attrs.get("id").unwrap_or_default()).or_insert_with(|| safe_label(&attrs.get("name").unwrap_or_default()));
         }
     }
     Ok(out)
 }
 
 /// The comments of one slide as `- Author: text`, at most `limits.comments` (the rest counted in `notes`).
-pub fn comments(xml: &str, part: &str, who: &[(String, String)], limits: &Limits, notes: &mut Notes) -> Result<Vec<String>, String> {
+pub fn comments(xml: &str, part: &str, who: &HashMap<String, String>, limits: &Limits, notes: &mut Notes) -> Result<Vec<String>, String> {
     let cap = cell_cap(limits);
     let (mut lines, mut over) = (Vec::new(), 0u64);
     // The comment being read: its author's id and its text.
@@ -193,7 +196,7 @@ pub fn comments(xml: &str, part: &str, who: &[(String, String)], limits: &Limits
                         over += 1;
                         continue;
                     }
-                    let name = who.iter().find(|(id, _)| *id == by).map(|(_, n)| n.as_str()).filter(|n| !n.is_empty());
+                    let name = who.get(&by).map(String::as_str).filter(|n| !n.is_empty());
                     let who = name.map(|n| format!("{n}: ")).unwrap_or_default();
                     lines.push(format!("- {who}{}", one_line(&text, limits.cell_chars).0));
                 }

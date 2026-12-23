@@ -2,6 +2,8 @@
 //! the shared strings, the styles when a number needs them, each asked sheet's cells through the grid, and its comments. Formulas are never
 //! read: only the value the file stored. External targets are never resolved; macro and embedded parts are never inflated.
 
+use std::borrow::Cow;
+
 use super::office::xml_part;
 use super::office_grid::Grid;
 use super::office_pkg::{rels, rels_part_of, safe_label, target, Limits, Notes, Rel, Target};
@@ -115,15 +117,18 @@ impl Book<'_> {
     }
 
     /// The printed value of a cell by its type `t` (the default, a number, is not confirmed in documentation).
-    fn value(&mut self, t: &str, style: Option<usize>, v: &str) -> Result<String, String> {
-        Ok(match t {
-            "s" => match v.trim().parse::<usize>().ok().and_then(|i| self.sst.strings.get(i)) {
-                Some(s) => s.clone(),
-                None => {
+    /// A shared string is lent, never copied: a cell the grid then refuses costs nothing.
+    fn value<'v>(&'v mut self, t: &str, style: Option<usize>, v: &str) -> Result<Cow<'v, str>, String> {
+        if t == "s" {
+            return Ok(match v.trim().parse::<usize>().ok() {
+                Some(i) if i < self.sst.strings.len() => Cow::Borrowed(self.sst.strings[i].as_str()),
+                _ => {
                     self.past_strings += 1;
-                    String::new()
+                    Cow::Borrowed("")
                 }
-            },
+            });
+        }
+        Ok(Cow::Owned(match t {
             "b" => match v.trim() {
                 "1" => "TRUE".into(),
                 "0" => "FALSE".into(),
@@ -137,7 +142,7 @@ impl Book<'_> {
                 None => v.into(),
             },
             _ => v.into(),
-        })
+        }))
     }
 }
 
@@ -210,7 +215,7 @@ fn sheet(xml: &str, part: &str, book: &mut Book, grid: &mut Grid) -> Result<(), 
                 "row" if cell.is_none() => grid.end_row(),
                 "c" => {
                     if let Some((t, style, r)) = cell.take() {
-                        let shown = if t == "inlineStr" { r.text } else { book.value(&t, style, &r.text)? };
+                        let shown = if t == "inlineStr" { Cow::Owned(r.text) } else { book.value(&t, style, &r.text)? };
                         grid.cell(col, &shown, r.cut);
                     }
                 }

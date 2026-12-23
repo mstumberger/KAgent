@@ -5,6 +5,7 @@
 //! case-insensitive matching (OPC 6.2.2.3) refuse the file. Zip64, encryption and more than one disk are refused. Macro and embedded parts are
 //! never inflated. The file itself is at most 40 MB (`pdf::MAX_PDF_BYTES`).
 
+use std::collections::HashMap;
 use std::io::Read;
 
 use flate2::read::DeflateDecoder;
@@ -30,6 +31,8 @@ struct Entry {
 pub struct Zip<'a> {
     data: &'a [u8],
     entries: Vec<Entry>,
+    /// Each entry by its ASCII-lowercased name: a lookup costs the same whatever the number of entries.
+    index: HashMap<String, usize>,
 }
 
 fn u16_at(d: &[u8], at: usize) -> Option<u16> {
@@ -83,12 +86,13 @@ impl<'a> Zip<'a> {
             at += 46 + n + m + k;
         }
         same_part_twice(&entries)?;
-        Ok(Self { data, entries })
+        let index = entries.iter().enumerate().map(|(i, e)| (e.name.to_ascii_lowercase(), i)).collect();
+        Ok(Self { data, entries, index })
     }
 
     /// The entry whose name is `name` under ASCII case-insensitive matching (there is at most one: `open` refused the rest).
     fn entry(&self, name: &str) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.name.eq_ignore_ascii_case(name))
+        self.index.get(&name.to_ascii_lowercase()).and_then(|&i| self.entries.get(i))
     }
 
     pub fn has(&self, name: &str) -> bool {

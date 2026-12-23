@@ -153,6 +153,7 @@ fn the_default_limits_are_the_spec_numbers() {
         max_cols: 16_384,
         row_cells: 16_384,
         doc_cells: 200_000,
+        cells_looked_at: 2_000_000,
         cell_chars: 32_767,
         shared_strings: 1_000_000,
         shared_bytes: 8 * 1024 * 1024,

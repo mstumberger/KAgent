@@ -30,6 +30,8 @@ pub struct Limits {
     pub row_cells: usize,
     /// Non-empty cells in one document.
     pub doc_cells: u64,
+    /// Cells looked at in one call, written or not (the work budget: a refused cell costs little but still counts).
+    pub cells_looked_at: u64,
     /// Characters of one cell (Excel's own).
     pub cell_chars: usize,
     /// Shared strings kept, and their bytes.
@@ -55,6 +57,7 @@ impl Limits {
         max_cols: 16_384,
         row_cells: 16_384,
         doc_cells: 200_000,
+        cells_looked_at: 2_000_000,
         cell_chars: 32_767,
         shared_strings: 1_000_000,
         shared_bytes: 8 * 1024 * 1024,

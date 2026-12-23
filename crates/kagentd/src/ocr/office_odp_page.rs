@@ -3,6 +3,7 @@
 //! answer: an empty cell or row only moves on, a non-empty one is written at most as often as the row and the answer have room for.
 //! The attribute `presentation:class` values below are from the schema as remembered, not confirmed in documentation.
 
+use super::office_grid::one_line;
 use super::office_lines::Page;
 use super::office_ods::repeat;
 use super::office_pkg::{safe_label, Limits};
@@ -31,7 +32,8 @@ pub struct PageReader<'l> {
     annotation: Option<Annotation>,
     /// Tables open (a nested one is flattened into its cell), the row and the cell being read: repeat count and what they hold.
     tables: usize,
-    row: Option<(u64, Vec<String>)>,
+    /// The row also counts the characters its fields take, so it never holds more than the answer could show.
+    row: Option<(u64, Vec<String>, usize)>,
     cell: Option<(u64, String)>,
     /// Annotations past the limit, and cells of a row that did not fit.
     pub comments_over: u64,
@@ -72,7 +74,7 @@ impl<'l> PageReader<'l> {
             "text:s" if self.in_p > 0 => self.cur.push_str(&" ".repeat(spaces(attrs))),
             "text:tab" | "text:line-break" if self.in_p > 0 => self.cur.push(' '),
             "table:table" if !empty => self.tables += 1,
-            "table:table-row" if self.tables == 1 && !empty => self.row = Some((repeat(attrs, "table:number-rows-repeated"), Vec::new())),
+            "table:table-row" if self.tables == 1 && !empty => self.row = Some((repeat(attrs, "table:number-rows-repeated"), Vec::new(), 0)),
             "table:table-cell" if self.tables == 1 && self.row.is_some() => {
                 self.cell = Some((repeat(attrs, "table:number-columns-repeated"), String::new()));
                 if empty {
@@ -153,25 +155,32 @@ impl<'l> PageReader<'l> {
         }
         let who = safe_label(a.author.trim());
         let who = if who.is_empty() { String::new() } else { format!("{who}: ") };
-        self.page.comments.push(format!("- {who}{}", super::office_grid::one_line(&a.text, self.limits.cell_chars).0));
+        self.page.comments.push(format!("- {who}{}", one_line(&a.text, self.limits.cell_chars).0));
     }
 
     /// A cell ends: an empty one only holds its place when it is a single one; a non-empty one is written as many times as the row and the
     /// answer have room for, never by a loop over its repeat count.
     fn end_cell(&mut self) {
-        let (Some((n, text)), Some((_, fields))) = (self.cell.take(), self.row.as_mut()) else { return };
+        let (Some((n, text)), Some((_, fields, chars))) = (self.cell.take(), self.row.as_mut()) else { return };
         let limits = self.limits;
-        let text = text.trim().to_string();
+        // Empty by what would be printed (the ods rule): a cell of only control characters must not make a row worth repeating.
+        let (text, _) = one_line(&text, limits.cell_chars);
         if text.is_empty() {
             if n == 1 && fields.len() < limits.row_cells {
                 fields.push(String::new());
+                *chars += 3;
             }
             return;
         }
+        let each = text.chars().count() + 3;
         let by_row = limits.row_cells.saturating_sub(fields.len()) as u64;
-        let by_answer = (limits.output_chars / (text.chars().count() + 1)) as u64 + 1;
+        // The room left in the ROW: a row never holds more than the answer could show, whatever its cells repeat.
+        // One copy may cross the end of the answer (it is cut there); once the row is full, nothing more is held.
+        let room = limits.output_chars.saturating_sub(*chars);
+        let by_answer = if room == 0 { 0 } else { (room / each) as u64 + 1 };
         let times = n.min(by_row).min(by_answer);
         self.cells_over = self.cells_over.saturating_add(n - times);
+        *chars = chars.saturating_add(each.saturating_mul(times as usize));
         for _ in 0..times {
             fields.push(text.clone());
         }
@@ -179,14 +188,18 @@ impl<'l> PageReader<'l> {
 
     /// A row ends: its line is written as many times as it repeats and the answer has room for.
     fn end_row(&mut self) {
-        let Some((n, mut fields)) = self.row.take() else { return };
+        let Some((n, mut fields, _)) = self.row.take() else { return };
         while fields.last().is_some_and(String::is_empty) {
             fields.pop();
         }
         if fields.is_empty() {
             return;
         }
-        let line = fields.join(" | ");
+        // Cleaned once: an empty line is never repeated, and `push` stops the loop the first time it keeps nothing.
+        let (line, _) = one_line(&fields.join(" | "), self.limits.output_chars);
+        if line.is_empty() {
+            return;
+        }
         let sink = if self.in_notes { &mut self.page.notes } else { &mut self.page.text };
         for _ in 0..n.min(self.limits.output_chars as u64) {
             if !sink.push(&line) {
