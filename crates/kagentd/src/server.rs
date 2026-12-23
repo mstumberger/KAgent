@@ -392,6 +392,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/local-models/downloads/{id}/resume", post(crate::local_models::download_http::resume))
         .route("/local-models/pull", post(crate::local_models::http::pull))
         .route("/local-models/pull/{id}", delete(crate::local_models::http::cancel))
+        .route("/local-models/migrate", get(crate::local_models::migrate::http::preview))
         .route("/local-models/{id}", delete(crate::local_models::http::remove))
         .route("/ocr", get(crate::ocr::http::get))
         .route("/ocr/licence", get(crate::ocr::http::licence))

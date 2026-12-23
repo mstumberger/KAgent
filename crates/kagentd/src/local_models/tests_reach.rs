@@ -64,7 +64,7 @@ const NEVER_DIALS: [(&str, &str); 23] = [
 
 /// Functions in other files that read an address or a key without reaching, each with the reason: they are given a model that their
 /// caller reached, or they compare and dial nothing.
-const GIVEN_REACHED: [(&str, &str, &str); 12] = [
+const GIVEN_REACHED: [(&str, &str, &str); 14] = [
     ("kagentd/src/training/teacher.rs", "lookup", "compares the address to decide whether the teacher is on this machine, dials nothing"),
     ("kagent-providers/src/client.rs", "start_limit", "reads the host of the model `stream` reached, to pick a time limit"),
     ("kagent-providers/src/client.rs", "is_local_ollama", "reads the host of the model `stream` reached, for keep_alive"),
@@ -77,6 +77,8 @@ const GIVEN_REACHED: [(&str, &str, &str); 12] = [
     ("kagentd/src/screen.rs", "cloud_vision_model", "picks a model with a key, and KAgent's router stores none"),
     ("kagentd/src/screen_watch/env.rs", "turn_busy", "compares addresses, dials nothing"),
     ("kagentd/src/screen_watch/vision.rs", "local_model", "a model of KAgent's router gets the unreached placeholder and is asked through look_router"),
+    ("kagentd/src/local_models/migrate/plan.rs", "local_ollama_ids", "reads whether an Ollama provider's address is loopback to pick the providers a migration moves, dials nothing"),
+    ("kagentd/src/local_models/migrate/preview_refs.rs", "fill", "reads whether an Ollama provider's address is loopback for the preview, dials nothing"),
 ];
 
 fn crates() -> PathBuf {
