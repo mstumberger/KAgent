@@ -42,18 +42,25 @@ fn spellings(folder: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Where `text` (a path or the prefix before a wildcard) can point: as written and through the links that exist now. An empty
-/// text is the base folder itself.
+/// Where `text` (a path or the prefix before a wildcard) points: through the links that exist now when any part of it resolves,
+/// as written (`..` taken lexically) when nothing does. An empty text is the base folder itself.
 fn forms_of(text: &str, base: &Path) -> Vec<PathBuf> {
-    if text.is_empty() {
-        return spellings(base);
+    let mut forms = if text.is_empty() {
+        spellings(base)
+    } else {
+        let text = if let Some(i) = text.find(['*', '?']) { &text[..i] } else { text };
+        protect::forms(text, base)
+    };
+    // The resolved forms are where the write lands: a path typed through a link that leads into the project is inside, one that
+    // leads out is not, whatever the typed form says.
+    if forms.len() > 1 {
+        forms.remove(0);
     }
-    let text = if let Some(i) = text.find(['*', '?']) { &text[..i] } else { text };
-    protect::forms(text, base)
+    forms
 }
 
 /// Whether every form of `text` is under one of `folders`: a link inside that points outside is not inside (agents.md section 2b,
-/// full-control.md section 3.1).
+/// full-control.md section 3.1), a link outside that points inside is.
 fn all_under(text: &str, base: &Path, folders: &[PathBuf]) -> bool {
     forms_of(text, base).iter().all(|p| folders.iter().any(|f| p == f || p.starts_with(f)))
 }
@@ -234,7 +241,7 @@ pub fn confined(call: &ToolCall, project: &Path) -> bool {
             }
             command_inside(command, cwd, project)
         }
-        "write_file" | "edit_file" | "write" => call.input.get("path").and_then(|p| p.as_str()).is_some_and(|p| path_inside(p, project)),
+        "write_file" | "edit_file" | "write" => call.input.get("path").or_else(|| call.input.get("file_path")).and_then(|p| p.as_str()).is_some_and(|p| path_inside(p, project)),
         _ => false,
     }
 }
@@ -281,6 +288,25 @@ mod tests {
         assert!(!command_inside("rm -rf out/*", Some(&p), &project), "a shell operand through the link");
         assert!(!command_inside("rm -rf *", Some(&format!("{p}/out")), &project), "a working folder through the link");
         assert!(path_inside(&format!("{p}/build-linux/x.o"), &project), "a plain path inside stays inside");
+    }
+
+    /// The legitimate cases of the resolved forms: the project reached through a link, a path typed through a link that lands inside,
+    /// `..` that comes back inside, and `write` naming its file with `file_path`.
+    #[test]
+    fn a_path_through_a_link_that_lands_inside_is_inside() {
+        let (dir, project) = project();
+        let real = std::fs::canonicalize(&project).unwrap();
+        std::os::unix::fs::symlink(&real, dir.path().join("work")).unwrap();
+        let link = dir.path().join("work");
+        let l = link.to_string_lossy().to_string();
+        let p = real.to_string_lossy().to_string();
+        assert!(path_inside(&format!("{l}/build-linux/a.o"), &real), "typed through a link into the canonical project");
+        assert!(path_inside(&format!("{p}/src/a.rs"), &link), "the project stored as a link");
+        assert!(path_inside(&format!("{l}/build-linux/x.o"), &link), "both through the link");
+        assert!(path_inside(&format!("{}/other/../Schranz/a.rs", dir.path().display()), &project), "`..` that comes back inside");
+        assert!(command_inside("rm -rf *", Some(&format!("{l}/build-linux")), &real), "a working folder through a link into it");
+        assert!(confined(&ToolCall { id: "c".into(), name: "write".into(), input: json!({"file_path": format!("{p}/x")}) }, &real), "write with file_path");
+        assert!(!confined(&ToolCall { id: "c".into(), name: "write".into(), input: json!({"file_path": "/etc/hosts"}) }, &real));
     }
 
     #[test]

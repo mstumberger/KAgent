@@ -66,7 +66,7 @@ fn an_idle_worker_without_its_return_is_waiting_not_done() {
     t.state = TaskState::Implementing;
     t.round = 1;
     let at = chrono::Utc::now();
-    t.workers.push(WorkerRecord { role: "implementer".into(), session: "w1".into(), round: 1, started_at: at, ended_at: Some(at), usage: Default::default(), attempt: 1, model: None });
+    t.workers.push(WorkerRecord { role: "implementer".into(), session: "w1".into(), round: 1, started_at: at, ended_at: Some(at), usage: Default::default(), attempt: 1, model: None, replaced: None });
     let run = run_with(t);
     assert!(waiting(&run.tasks[0]));
     assert_eq!(run.counts().0, 0);

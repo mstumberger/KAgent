@@ -187,3 +187,24 @@ async fn old_definitions_and_stored_runs_behave_as_before() {
     let text = serde_json::to_string(&old).unwrap();
     assert!(!text.contains("mayChange") && !text.contains("writeRefusals") && !text.contains("baseline") && !text.contains("talk"), "{text}");
 }
+
+/// A worker that replaces a file of the task folder that was there before it: KAgent's own line goes into the worker's record of
+/// the run (agents.md section 2b), since a worker's answer is the report the engine parses. A file it creates is not named.
+#[tokio::test]
+async fn a_workers_replaced_files_reach_its_record() {
+    let w = wf().await;
+    std::fs::create_dir_all(w.project.join("src")).unwrap();
+    std::fs::write(w.project.join("src/lib.rs"), "// the owner's\n").unwrap();
+    let script = vec![
+        Step::Say(tool("write_file", json!({"path": "src/lib.rs", "content": "x"}))),
+        Step::Say(tool("write_file", json!({"path": "src/fresh.rs", "content": "x"}))),
+        say("report"),
+    ];
+    let id = one_task(&w, &["src/**"], None, script, vec![pass()]).await;
+    let run = w.until_state(&id, RunState::Done).await;
+    let worker = run.tasks[0].workers.iter().find(|r| r.role == "implementer").unwrap();
+    let line = worker.replaced.as_deref().unwrap_or_default();
+    assert!(line.starts_with("Replaced 1 existing file this subagent did not write: ") && line.contains("src/lib.rs"), "{line:?}");
+    assert!(!line.contains("fresh.rs"), "{line}");
+    assert!(run.tasks[0].workers.iter().filter(|r| r.role == "reviewer").all(|r| r.replaced.is_none()), "the reviewer replaced nothing");
+}

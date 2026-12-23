@@ -28,7 +28,7 @@ fn worker(role: &str, round: u32, requests: Option<u64>, tokens: Option<(u64, u6
         usage.add(&Reported { requests: Some(n), input_tokens: tokens.map(|t| t.0), output_tokens: tokens.map(|t| t.1), ..Default::default() });
     }
     usage.add_seconds(seconds);
-    WorkerRecord { role: role.into(), session: format!("{role}{round}"), round, started_at: Utc::now(), ended_at: None, usage, attempt: 1, model: Some("reported-by-the-model".into()) }
+    WorkerRecord { role: role.into(), session: format!("{role}{round}"), round, started_at: Utc::now(), ended_at: None, usage, attempt: 1, model: Some("reported-by-the-model".into()), replaced: None }
 }
 
 fn round(n: u32, verdict: Option<Verdict>) -> Round {
