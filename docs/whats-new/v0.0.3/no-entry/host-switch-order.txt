@@ -1,0 +1,1 @@
+A window host that ends before it takes its address is now treated like one that ends at its start; no visible change.
