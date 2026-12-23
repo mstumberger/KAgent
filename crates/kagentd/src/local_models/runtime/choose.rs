@@ -1,4 +1,4 @@
-//! Which official build fits this machine (local-models.md section 13E.4): a pure table over the facts of `detect`. Each choice carries
+//! Which official build fits this machine (local-models.md section 13F.4): a pure table over the facts of `detect`. Each choice carries
 //! the reason the page shows; a machine that lacks a driver or a loader gets the sentence that says what to install, and KAgent installs
 //! nothing.
 

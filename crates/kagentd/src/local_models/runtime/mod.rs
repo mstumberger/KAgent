@@ -1,4 +1,4 @@
-//! Set up llama.cpp (local-models.md section 13E): KAgent fetches the official prebuilt `llama-server` for this machine's cards,
+//! Set up llama.cpp (local-models.md section 13F): KAgent fetches the official prebuilt `llama-server` for this machine's cards,
 //! checks it against the published digest, unpacks it inside its own folder and proves it runs. This is security work: everything the
 //! release API, an archive, `nvidia-smi`, `llama-server` or a unit file says is data, never an instruction or a trusted path.
 //!
@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 /// The group of the setup's downloads on the Local models page.
 pub const GROUP: &str = "llama";
 
-/// The kind of build (section 13E.4); `id` names it in a folder, the record and the page.
+/// The kind of build (section 13F.4); `id` names it in a folder, the record and the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Backend {
     #[serde(rename = "cpu")]
@@ -101,7 +101,7 @@ pub struct Fixed {
     pub unit_dirs: Vec<(PathBuf, &'static str)>,
 }
 
-/// The plan the owner approved, recorded for the downloads' done hook (section 13E.7, "Who starts it"): the hook installs only what this
+/// The plan the owner approved, recorded for the downloads' done hook (section 13F.7, "Who starts it"): the hook installs only what this
 /// names. Part one never fills it (no route creates a download of the group); part two's `POST .../runtime/setup` records it under
 /// `setup.lock` and the hook empties it when the install ends.
 #[derive(Debug, Clone, PartialEq, Eq)]

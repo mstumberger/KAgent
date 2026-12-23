@@ -1,4 +1,4 @@
-//! The proof that a placed build is the one asked for and runs here (local-models.md section 13E.7 steps 4 and 5): `--version` names
+//! The proof that a placed build is the one asked for and runs here (local-models.md section 13F.7 steps 4 and 5): `--version` names
 //! the tag's number and `--list-devices` shows a device of the backend. Only a build that passed its digest, the guarded unpack and the
 //! trust walk is ever run. What it prints is data: read up to 64 KB, cut and scrubbed before it is shown, never logged raw.
 
@@ -31,7 +31,7 @@ pub fn env_of(vars: impl IntoIterator<Item = (String, String)>) -> Vec<(String, 
     crate::coders::env::build(vars, &[])
 }
 
-/// `bin args...` for a question (`--version`, `--list-devices`, `--help`), never as a server (local-models.md section 13E.7): the
+/// `bin args...` for a question (`--version`, `--list-devices`, `--help`), never as a server (local-models.md section 13F.7): the
 /// current folder is the folder of the binary itself (llama.cpp's ggml loads `libggml-<backend>-*.so` from the executable's folder AND
 /// from the current folder, so the daemon's working folder must never be it), the environment is cleared and then only the router's
 /// allow list, no input, its own process group (killed whole after `TIMEOUT`), stdout and stderr together, each up to `cap` bytes.
@@ -91,7 +91,7 @@ pub fn devices_ok(out: &str, backend: Backend) -> Result<(), String> {
     Err(format!("llama-server found no {prefix} device: {}", last_line(out)))
 }
 
-/// Steps 4 and 5 of section 13E.7 on a build placed at `bin`.
+/// Steps 4 and 5 of section 13F.7 on a build placed at `bin`.
 pub async fn prove(bin: &Path, build: u32, backend: Backend) -> Result<(), String> {
     let said = run(bin, "--version").await?;
     if !names_build(&said, build) {

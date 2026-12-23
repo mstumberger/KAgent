@@ -1,4 +1,4 @@
-//! Install and prove (section 13E.7) and the lookup (13E.2) with a fake build: archives made by the system `tar` in a temporary folder
+//! Install and prove (section 13F.7) and the lookup (13F.2) with a fake build: archives made by the system `tar` in a temporary folder
 //! from the shape observed on this machine on 2026-12-23 (not documented), a fake `llama-server` written by `testkit::write_program`,
 //! served by a fake release host on loopback through the real downloader and its done hook. No network, no real llama-server.
 

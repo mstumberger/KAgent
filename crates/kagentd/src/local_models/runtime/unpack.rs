@@ -1,4 +1,4 @@
-//! The guarded unpack of a llama.cpp archive (local-models.md section 13E.6). The system `tar` lists the archive first and every line is
+//! The guarded unpack of a llama.cpp archive (local-models.md section 13F.6). The system `tar` lists the archive first and every line is
 //! checked before anything is written: plain files, the one top folder and links whose target is a bare name the same archive holds
 //! (ending at a plain file within 3 links); nothing else. Then the archive is unpacked into a fresh private folder and the tree is
 //! checked again without following a link, because a listing could lie. Any refusal removes the whole folder.
@@ -65,7 +65,7 @@ fn check_links(entries: &BTreeMap<String, Kind>) -> Result<(), String> {
     Ok(())
 }
 
-/// The listing of `tar -tvz` (GNU tar's long format) checked against section 13E.6; the entries under `top/`, by name.
+/// The listing of `tar -tvz` (GNU tar's long format) checked against section 13F.6; the entries under `top/`, by name.
 pub fn check_listing(listing: &str, top: &str) -> Result<BTreeMap<String, Kind>, String> {
     let mut entries = BTreeMap::new();
     let (mut lines, mut bytes, mut tops) = (0usize, 0u64, 0usize);
@@ -141,7 +141,7 @@ pub fn check_listing(listing: &str, top: &str) -> Result<BTreeMap<String, Kind>,
 }
 
 /// The folder `dir` as it is, without following a link: the folder and every entry owned by `uid` (the owner: a file of another user
-/// refuses the build, local-models.md section 13E.1), every entry a plain file without setuid, setgid or sticky bit and writable by
+/// refuses the build, local-models.md section 13F.1), every entry a plain file without setuid, setgid or sticky bit and writable by
 /// nobody but its owner, or an allowed link (`check_links`); no folder, at most `2 x MAX_ENTRIES` entries and `MAX_BYTES`. `uid` is a
 /// parameter so a test can stand in for a foreign owner (a test cannot chown without root).
 pub fn read_tree(dir: &Path, uid: u32) -> Result<BTreeMap<String, Kind>, String> {

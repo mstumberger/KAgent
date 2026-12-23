@@ -147,7 +147,7 @@ pub async fn probe() -> Option<Gpu> {
     largest(&probe_all().await)
 }
 
-/// The driver of the NVIDIA cards, from the banner of plain `nvidia-smi` (local-models.md section 13E.3).
+/// The driver of the NVIDIA cards, from the banner of plain `nvidia-smi` (local-models.md section 13F.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NvidiaDriver {

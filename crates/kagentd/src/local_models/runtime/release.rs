@@ -1,4 +1,4 @@
-//! The release of llama.cpp, as data (local-models.md section 13E.5). Names, folders and addresses are BUILT from a checked tag and the
+//! The release of llama.cpp, as data (local-models.md section 13F.5). Names, folders and addresses are BUILT from a checked tag and the
 //! backend, never taken from an answer; the release API only contributes a size and a SHA-256 for a name KAgent built, and both are
 //! checked. A missing, `null` or malformed digest refuses the install: there is no "trust on first use". Facts:
 //! `plans/facts-llama-releases.md` (the asset names of b13435 and b13638, the workflow's top folders, GitHub's schema).

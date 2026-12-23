@@ -117,7 +117,7 @@ impl LocalModels {
             Binary::Refused { path, why } => json!({"installed": false, "path": path, "source": null, "options": [], "missing": [], "hint": why, "router": self.router_view().await}),
             Binary::Missing => json!({"installed": false, "path": null, "source": null, "options": [], "missing": [], "hint": NOT_INSTALLED, "router": self.router_view().await}),
         };
-        // The setup's read-only fields (section 13E.8).
+        // The setup's read-only fields (section 13F.8).
         if let Value::Object(m) = &mut info {
             m.extend(self.setup_fields(found).await);
         }

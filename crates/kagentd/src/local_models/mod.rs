@@ -188,13 +188,13 @@ pub struct LocalModels {
     pub(crate) done_hook: Mutex<Vec<download_url::DoneHook>>,
     /// The model and voice files of the local speech engines (local-speech.md section 5): only the catalog's exact addresses.
     pub(crate) speech_files: hub::Hub,
-    /// The llama.cpp setup's release API and archives (section 13E.5): its three hosts only.
+    /// The llama.cpp setup's release API and archives (section 13F.5): its three hosts only.
     pub(crate) llama_files: hub::Hub,
     pub(crate) downloads: Mutex<download::Downloads>,
     /// The llama.cpp router of section 13: its settings (tests change them) and its state.
     pub(crate) router_cfg: router::Cfg,
     pub(crate) router: router::Router,
-    /// Set up llama.cpp (section 13E): its state and, in tests, the machine it reads.
+    /// Set up llama.cpp (section 13F): its state and, in tests, the machine it reads.
     pub(crate) setup: runtime::State,
     /// Files being measured now (one measurement at a time per file).
     pub(crate) measuring: Mutex<std::collections::HashSet<String>>,

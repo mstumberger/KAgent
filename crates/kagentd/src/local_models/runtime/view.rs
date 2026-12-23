@@ -1,4 +1,4 @@
-//! The read-only fields of `runtimes.llamaServer` (local-models.md section 13E.8): foreign llama-servers and the units that start them.
+//! The read-only fields of `runtimes.llamaServer` (local-models.md section 13F.8): foreign llama-servers and the units that start them.
 //! Reading them starts nothing and sends no request.
 
 use serde_json::{json, Map, Value};
@@ -19,7 +19,7 @@ impl LocalModels {
         matches!(self.hardware, Hardware::Probe)
     }
 
-    /// The machine for the choice of section 13E.4.
+    /// The machine for the choice of section 13F.4.
     pub(crate) async fn setup_facts(&self) -> Facts {
         if self.probing() {
             return Facts::probe(&self.machine().await.gpus).await;
@@ -27,7 +27,7 @@ impl LocalModels {
         self.fixed_setup().map(|f| f.facts).unwrap_or_default()
     }
 
-    /// What a setup would fetch on this machine: the choice and the pinned archives (section 13E.8). Reads nothing on the network.
+    /// What a setup would fetch on this machine: the choice and the pinned archives (section 13F.8). Reads nothing on the network.
     pub(crate) async fn setup_plan(&self) -> Value {
         let facts = self.setup_facts().await;
         let stop_tar = (!facts.tar).then_some("the program `tar` is not installed: install it from your distribution, then press Refresh. KAgent installs nothing.");

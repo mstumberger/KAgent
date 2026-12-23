@@ -1,4 +1,4 @@
-//! What the setup needs to know about this machine (local-models.md section 13E.3), read only: the NVIDIA driver, the Vulkan loader,
+//! What the setup needs to know about this machine (local-models.md section 13F.3), read only: the NVIDIA driver, the Vulkan loader,
 //! the architecture, `tar`, and the llama-servers that are not KAgent's (the owner's own router) with their ports and units. Nothing here
 //! sends a request to a server, stops one or edits a unit. Every text read (`/proc`, unit files, program output) is data: only the
 //! fields below are taken from it, checked, and cut.
@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::local_models::router_trust::is_our_router;
 
-/// The machine as the choice of section 13E.4 sees it.
+/// The machine as the choice of section 13F.4 sees it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Facts {

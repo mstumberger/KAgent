@@ -514,7 +514,7 @@ A window reads `GET /api/local-models` again when a pull leaves the list (the in
 
 `GET /api/local-models` also answers `gpus` (every card, in order), `vramSumMb`, `ramFreeMb`, `modelsDir`
 (`{path, setting, isDefault, exists, freeMb}`), `runtimes.llamaServer` (`{installed, path, source, options, missing, hint, router, foreign,
-units, setup}`, `local-models.md` sections 13.1 and 13E.8) and,
+units, setup}`, `local-models.md` sections 13.1 and 13F.8) and,
 on each `recommended` row, `placement` (`{class: oneCard|allCards|offload|cpu|tooBig, needMb, gpuMb, ramMb, offloadPossible, note}`)
 and `sparse`; `?offload=1` places any model partly in RAM. `gpu` stays the largest card. Every route below needs the daemon token;
 every refusal is the error shape of section 3 (400 invalid, 404 missing, 409 the state says no, 502 the Hub or Ollama failed).
@@ -563,11 +563,11 @@ no tool, no setting reaches them; `local-models.md` section 13D.5).
 `models.dir` and `models.idleMinutes` are saved with `PUT /api/settings {models: {...}}` from the page (a protected key of the
 `settings` tool).
 
-#### Set up llama.cpp (`local-models.md` section 13E; part two of the item, owner only)
+#### Set up llama.cpp (`local-models.md` section 13F; part two of the item, owner only)
 
 | Method path | Request | Response |
 |---|---|---|
-| GET `/api/local-models/runtime` | | the machine, the choice, the installed build, the foreign llama-servers with their memory (13E.3, 13E.9) |
+| GET `/api/local-models/runtime` | | the machine, the choice, the installed build, the foreign llama-servers with their memory (13F.3, 13F.9) |
 | GET `/api/local-models/runtime/setup` | `?tag=` | the dry run: `{backend, why, tag, assets: [{name, sizeBytes, sha256}], folder, diskNeededMb, writes, foreign, planId}`; changes nothing |
 | POST `/api/local-models/runtime/setup` | `{planId, routerAtStart}` | 202; 409 the plan changed or a setup runs |
 | POST `/api/local-models/runtime/rollback` | | 204; 409 no previous build |

@@ -14,7 +14,7 @@ use crate::web::{Egress, EgressRefusal};
 /// The domains of the Hub, and of GitHub's release files (the OCR helper and the language data of ocr.md section 10.3).
 pub const HUB_DOMAINS: &[&str] = &["huggingface.co", "hf.co"];
 pub const GITHUB_DOMAINS: &[&str] = &["github.com", "githubusercontent.com"];
-/// The exact hosts of the llama.cpp setup (local-models.md section 13E.5): the release API, the files, and the host the files redirect
+/// The exact hosts of the llama.cpp setup (local-models.md section 13F.5): the release API, the files, and the host the files redirect
 /// to (observed on 2026-12-23, not documented). No subdomain, no other host.
 pub const LLAMA_HOSTS: &[&str] = &["api.github.com", "github.com", "release-assets.githubusercontent.com"];
 /// The one file of the Hub the OCR client may fetch besides GitHub's release files: the licence of the model (ocr.md section 11.5). The

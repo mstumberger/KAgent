@@ -1,4 +1,4 @@
-//! The machine of section 13E.3 on made-up folders: a fake `/proc` with the owner's own router (the shape of this machine on
+//! The machine of section 13F.3 on made-up folders: a fake `/proc` with the owner's own router (the shape of this machine on
 //! 2026-12-23, plan 1.1), KAgent's router and its child, unit files, and the recorded `ldconfig -p` lines. Nothing real is read.
 
 use std::path::Path;

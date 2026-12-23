@@ -1,4 +1,4 @@
-//! The install after the downloads (local-models.md section 13E.7, "Who starts it"): when every archive of one setup (group `llama`)
+//! The install after the downloads (local-models.md section 13F.7, "Who starts it"): when every archive of one setup (group `llama`)
 //! has finished and passed its checksum, the build is installed. Only the owner's apply (part two) creates a download of this group;
 //! nothing in part one does. The sizes and SHA-256 come from the pinned table, or for another tag from the release API, read again here.
 

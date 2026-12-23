@@ -105,7 +105,7 @@ impl Hub {
         Self { github: true, ..Self::with(egress, "https://github.com".into(), TokenStore::File(config_dir.join("no-such-token"))) }
     }
 
-    /// The client of the llama.cpp setup (local-models.md section 13E.5): the release API and the archives on the exact hosts of
+    /// The client of the llama.cpp setup (local-models.md section 13F.5): the release API and the archives on the exact hosts of
     /// `LLAMA_HOSTS`, no token ever.
     pub fn llama() -> Self {
         let egress: Arc<dyn Egress> = Arc::new(HubEgress::llama(Arc::new(Guard::new(Arc::new(SystemResolver)))));

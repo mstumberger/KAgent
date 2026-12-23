@@ -1,4 +1,4 @@
-//! The guarded unpack (section 13E.6) on archives made by the system `tar` in a temporary folder. The good archive has the shape
+//! The guarded unpack (section 13F.6) on archives made by the system `tar` in a temporary folder. The good archive has the shape
 //! observed on this machine on 2026-12-23, not documented (`ls -la` of the owner's unpacked b13435 CUDA build): one level under
 //! `llama-b13435/`, plain files and the library link chains `libggml.so -> libggml.so.1 -> libggml.so.1.3.0`. Each refusal has its own
 //! archive and leaves no folder behind.

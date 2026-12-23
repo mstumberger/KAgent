@@ -1,4 +1,4 @@
-//! The shipped default build (local-models.md section 13E.5): b13435, the build measured on the owner's machine. The sizes and SHA-256
+//! The shipped default build (local-models.md section 13F.5): b13435, the build measured on the owner's machine. The sizes and SHA-256
 //! are GitHub's `size` and `digest` of the release API on 2026-12-23 (`plans/facts-llama-releases.md` section 1a). They pass the same
 //! checks as an answer of the API, and the names are built, not written here.
 

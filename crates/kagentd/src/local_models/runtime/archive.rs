@@ -1,4 +1,4 @@
-//! One archive, opened ONCE (local-models.md section 13E.7 step 1): the digest is computed from the open file and `tar` is never given
+//! One archive, opened ONCE (local-models.md section 13F.7 step 1): the digest is computed from the open file and `tar` is never given
 //! the path again. Every pass of `tar` (the listing, the extraction) is fed from that same open file through a pipe, and every byte that
 //! goes through the pipe is hashed again, so the bytes `tar` parsed are exactly the bytes whose digest was checked: a file swapped at the
 //! path after the check (or changed in place) is never read, and a change in place makes the pass fail.

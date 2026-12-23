@@ -1,4 +1,4 @@
-//! Placing a build (local-models.md sections 13E.1 and 13E.7): the folder `<data>/llama/`, the record `installed.json`, and the steps
+//! Placing a build (local-models.md sections 13F.1 and 13F.7): the folder `<data>/llama/`, the record `installed.json`, and the steps
 //! from the downloaded archives to a proven build: the digest again, the guarded unpack, the trust walk, the proof, one rename, the
 //! record. A build that fails a check before the proof is never run. The folder of a build is never read from the record: it is built
 //! again from the checked tag and backend.
@@ -112,7 +112,7 @@ pub struct Trust<'a> {
     pub stop: Option<&'a Path>,
 }
 
-/// The `llama-server` of a build folder, checked as section 13E.2 says. The folder is resolved to its real path first (a link in `<data>`
+/// The `llama-server` of a build folder, checked as section 13F.2 says. The folder is resolved to its real path first (a link in `<data>`
 /// or above it must not hide the real parents, which are then walked), the binary must be the plain file `<real folder>/llama-server`,
 /// the trust walk runs over it and every REAL folder above it, and the tree rule of the guarded unpack holds, with every entry owned by
 /// the owner (entries are looked at without following links).
@@ -168,7 +168,7 @@ pub struct Seams<'a> {
     pub fail_between_renames: bool,
 }
 
-/// Steps 1 to 6 of section 13E.7. The unpacking folder is removed on every failure.
+/// Steps 1 to 6 of section 13F.7. The unpacking folder is removed on every failure.
 pub async fn install(layout: &Layout, staged: &Staged, trust: &Trust<'_>) -> Result<Build, Failed> {
     install_with(layout, staged, trust, &Seams::default()).await
 }

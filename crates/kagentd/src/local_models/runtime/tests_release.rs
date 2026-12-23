@@ -1,4 +1,4 @@
-//! The release as data (section 13E.5). The answers are written from the facts file (`plans/facts-llama-releases.md` section 1a, the
+//! The release as data (section 13F.5). The answers are written from the facts file (`plans/facts-llama-releases.md` section 1a, the
 //! sizes and digests of b13435 as the API gave them), from documentation, not recorded byte for byte: only the fields KAgent reads.
 
 use serde_json::{json, Value};

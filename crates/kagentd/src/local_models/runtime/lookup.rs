@@ -1,4 +1,4 @@
-//! KAgent's own build first, then PATH (local-models.md section 13E.2). The build is the `active` one of `installed.json`; its folder is
+//! KAgent's own build first, then PATH (local-models.md section 13F.2). The build is the `active` one of `installed.json`; its folder is
 //! built from the record's checked tag and backend and passes the trust walk and the tree rule at every lookup. A refused build is
 //! reported as refused, never passed over in silence for one on PATH.
 
