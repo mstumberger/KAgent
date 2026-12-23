@@ -162,7 +162,7 @@ fn every_route_is_in_the_table_with_its_credential() {
     assert_eq!(count(CaptureKey), 3);
     assert_eq!(count(Agent), 4);
     assert_eq!(count(AgentNotRun), 5);
-    for sentinel in ["/api/state", "/api/socket-ticket", "/api/agent-tokens/{id}/unlock", "/api/allow-list", "/api/netguard/pause", "/api/ui/ticket", "/api/local-models/migrate", "/api/local-models/migrate/{id}", "/api/local-models/migrate/{id}/cancel", "/api/local-models/migrate/runs"] {
+    for sentinel in ["/api/state", "/api/socket-ticket", "/api/agent-tokens/{id}/unlock", "/api/allow-list", "/api/netguard/pause", "/api/ui/ticket", "/api/local-models/migrate", "/api/local-models/migrate/{id}", "/api/local-models/migrate/{id}/cancel", "/api/local-models/migrate/runs", "/api/local-models/migrate/{id}/continue", "/api/local-models/migrate/{id}/undo", "/api/local-models/migrate/{id}/backup"] {
         assert!(rows.iter().any(|(p, c)| p == sentinel && *c == Owner), "{sentinel}");
     }
     // The routers merged into the API table really are merged there, before its guard (so their routes are the owner's).

@@ -12,8 +12,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::apply::ApplyReq;
+use super::undo::UndoReq;
 use super::super::http::http_error;
-use crate::server::{not_found, ApiResult};
+use crate::server::{bad_request, not_found, ApiResult};
 use crate::AppState;
 
 #[derive(Deserialize, Default)]
@@ -78,5 +79,26 @@ pub async fn one(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> Api
 /// `POST /api/local-models/migrate/{id}/cancel`: 204; 409 when it does not run.
 pub async fn cancel(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
     st.local_models.migrate_cancel(&id).map_err(http_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// `POST /api/local-models/migrate/{id}/continue`: 202 `{id}`.
+pub async fn resume(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    let host = Arc::new(AppHost(st.clone()));
+    let id = st.local_models.migrate_continue(OwnerClick(()), host, &id).await.map_err(http_error)?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"id": id}))).into_response())
+}
+
+/// `POST /api/local-models/migrate/{id}/undo {deleteLastCopy}`: 202 `{id}`.
+pub async fn undo(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: axum::body::Bytes) -> ApiResult<Response> {
+    let host = Arc::new(AppHost(st.clone()));
+    let req: UndoReq = if body.is_empty() { UndoReq::default() } else { serde_json::from_slice(&body).map_err(|e| bad_request(format!("the body is not {{deleteLastCopy}}: {e}")))? };
+    let id = st.local_models.migrate_undo(OwnerClick(()), host, &id, req).await.map_err(http_error)?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"id": id}))).into_response())
+}
+
+/// `DELETE /api/local-models/migrate/{id}/backup`: 204.
+pub async fn delete_backup(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    st.local_models.migrate_delete_backup(&id).map_err(http_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

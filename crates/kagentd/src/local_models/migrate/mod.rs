@@ -16,6 +16,7 @@ pub mod rewrite;
 pub mod run;
 pub mod store;
 pub mod targets;
+pub mod undo;
 
 #[cfg(test)]
 pub(crate) mod fake_store;
@@ -27,6 +28,8 @@ mod tests_files;
 mod tests_plan;
 #[cfg(test)]
 mod tests_store;
+#[cfg(test)]
+mod tests_undo;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -43,13 +46,13 @@ pub struct Cfg {
     pub load_wait: Duration,
     /// The link the files step makes (`link(2)`); a test puts in one that fails as another file system would.
     pub link: fn(&Path, &Path) -> std::io::Result<()>,
-    /// Tests only: the run stops as if the daemon was killed right after this step's `done` line (no `end` line, the lock stays).
-    pub kill_after: Option<&'static str>,
+    /// Tests only: the run stops once as if the daemon was killed right after this step (no `end` line, the lock stays).
+    pub kill_after: Mutex<Option<&'static str>>,
 }
 
 impl Default for Cfg {
     fn default() -> Self {
-        Self { store: if cfg!(test) { Some(Vec::new()) } else { None }, poll: Duration::from_secs(2), load_wait: Duration::from_secs(180), link: files::hard_link, kill_after: None }
+        Self { store: if cfg!(test) { Some(Vec::new()) } else { None }, poll: Duration::from_secs(2), load_wait: Duration::from_secs(180), link: files::hard_link, kill_after: Mutex::new(None) }
     }
 }
 

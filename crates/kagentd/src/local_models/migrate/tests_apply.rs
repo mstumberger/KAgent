@@ -70,7 +70,10 @@ pub(crate) async fn apply_rig() -> ARig {
         m.migrations.cfg.load_wait = Duration::from_secs(5);
     }
     r.providers.add_from_template("ollama", None, Some("http://127.0.0.1:11434/v1".into()), None, Default::default(), None).unwrap();
-    r.providers.update("ollama", |p| p.models = vec![ollama_row("qwen2.5:7b-instruct", Some(16384)), ollama_row("qwen2.5vl:7b", None), ollama_row("qwen4:35b", None)]).unwrap();
+    let mut vision = ollama_row("qwen2.5vl:7b", None);
+    vision.roles = vec!["chat".into(), "vision".into()];
+    vision.config.supports_image = Some(true);
+    r.providers.update("ollama", |p| p.models = vec![ollama_row("qwen2.5:7b-instruct", Some(16384)), vision, ollama_row("qwen4:35b", None)]).unwrap();
     r.providers.add_from_template("openai", None, None, Some(SECRET.into()), Default::default(), None).unwrap();
     patch(&r, json!({"chatModel": "ollama::qwen2.5:7b-instruct", "visionModel": "ollama::qwen2.5vl:7b", "memory": {"embeddingModel": "ollama::nomic-embed-text:latest"}}));
     let agents = r.lm.dirs.config.join("agents");

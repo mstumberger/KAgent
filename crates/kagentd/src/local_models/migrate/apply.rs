@@ -87,9 +87,12 @@ impl Work {
 
     /// After a step: a cancel ends the run; a test's kill stops it with no `end` line.
     pub fn after(&self, step: &str) -> Result<(), End> {
-        if self.lm.migrations.cfg.kill_after == Some(step) {
+        let mut kill = self.lm.migrations.cfg.kill_after.lock().unwrap();
+        if *kill == Some(step) {
+            *kill = None;
             return Err(End::Killed);
         }
+        drop(kill);
         if self.cancelled() {
             return Err(End::State(State::Cancelled, None));
         }

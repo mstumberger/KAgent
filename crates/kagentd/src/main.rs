@@ -839,6 +839,8 @@ async fn run() -> anyhow::Result<()> {
     calendar::change::register_undo(&calendar, &services);
     let local_models = local_models::LocalModels::new(providers.clone(), settings_arc.clone(), events.clone());
     local_models.restore();
+    // A migration of Ollama's models the daemon stopped in is `interrupted` (local-models.md section 13D.4): nothing continues by itself.
+    local_models.recover_migrations();
     {
         let lm = local_models.clone();
         usage.on_answer(move |provider, model| lm.note_answer(provider, model));
