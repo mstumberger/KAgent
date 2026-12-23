@@ -320,3 +320,22 @@ async fn the_levels_are_the_ones_the_template_takes_and_off_is_sent_as_off() {
     ask(&ProvidersClient::new(store3.clone()).with_server_facts(), request_for("custom::m")).await.unwrap();
     assert_eq!(store3.resolve("custom::m").unwrap().config.reasoning_levels, ["disabled", "enabled"]);
 }
+
+#[tokio::test]
+async fn a_strict_template_takes_the_notes_and_the_voice_shape_of_the_stored_sessions() {
+    // Sequences A and B of the diagnosis; the fake refuses any body that breaks a role rule with llama.cpp's own 500 / 400.
+    let (base, f) = fake(16_384, None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let client = ProvidersClient::new(owner_store(dir.path(), &base, "", Default::default()));
+    let note = |t: &str| Message::user(format!("[note from the daemon] {t}")).with_via(kagent_core::protocol::Via::Note);
+    let c1 = kagent_core::protocol::ToolCall { id: "c1".into(), name: "disk_info".into(), input: json!({}) };
+    let mut a = request_for("custom::m");
+    a.messages = vec![Message::user("review the project"), note("17:05"), note("17:07")];
+    assert_eq!(ask(&client, a).await.unwrap().text, "done");
+    // The shape of session d2469339 at positions 9 to 11: spoken text, then the same step's call in a message of its own, its result, the owner's prompt.
+    let mut b = request_for("custom::m");
+    b.messages = vec![Message::user("hello"), Message::assistant("let me look", vec![]), Message::assistant("", vec![c1.clone()]), Message::tool_result(&c1, "disk ok", false), note("17:09"), Message::user("and now?")];
+    assert_eq!(ask(&client, b).await.unwrap().text, "done");
+    let bodies = f.bodies.lock().unwrap().clone();
+    assert_eq!(bodies[1]["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap()).collect::<Vec<_>>(), ["user", "assistant", "tool", "user"]);
+}

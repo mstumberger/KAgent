@@ -914,6 +914,28 @@ The catch-all rule offers the levels `disabled` and `enabled` to every model. Fo
   `chat_template_kwargs: {"enable_thinking": false}` as the other possible wire form: no field is guessed, none is sent); where in `/props` the list
   sits (`chat_template_caps` as the diagnosis says, a top-level copy is read too). The owner's check is in `local-models.md` section 13D.7.
 
+### 13D.5 The order of the messages a strict template takes
+
+`adapters/openai_chat_body.rs` builds the message list in one pass (on top of the merge of consecutive user messages, which came first):
+- user messages in a row are one (text joined by a blank line, images kept as parts);
+- **assistant messages in a row are one**: the texts join with a blank line, the calls follow each other, the reasoning of both goes back as one
+  (the voice shape: spoken text, then the same step's call);
+- a message with nothing in it is not sent: an assistant message with blank text and no calls, a user message with blank text and no image;
+- a user message (a note of the daemon) that arrives between an assistant's calls and their last result **waits and follows the results**, so a call and
+  its results are never apart. It is the only thing that moves; nothing else is reordered, and no text, call, result or image is lost;
+- a call that never gets a result (an interrupted turn; the loop's history repair removes these before a request, `sanitize_history`) is left as it is,
+  and the message that was waiting for it follows at the next assistant message or at the end. The builder never invents a result.
+Every chat completions provider gets this list: merging two same-role messages and leaving out an empty one is valid for each of them, and
+Anthropic, Gemini and Ollama's native API have their own builders, untouched.
+
+### 13D.6 Tests
+
+`client/tests_llama.rs` is a fake llama-server on loopback (`/props`, and a chat endpoint that answers a body that breaks a rule of a strict template with
+llama.cpp's 500 or 400: roles alternate, no empty assistant message, every tool result matches a call, `reasoning_effort` one of off, low, high,
+xhigh, prompt plus output under the window). It carries sequences A (a prompt and notes), B (the voice shape), C (a tool step with reasoning), D
+(levels) and E (a history over the window) of the diagnosis; `adapters/openai_chat_body_tests.rs` holds the pure body tests; `compaction.rs` the loop
+test of the full window. Fixtures are "from the diagnosis of 2026-12-23, not recorded".
+
 ### 13D.7 Not verified (the owner's checks with the real server)
 
 - Whether this llama.cpp build takes `reasoning_effort: "off"` and answers without thinking (send it once from a scratch client and look for an empty

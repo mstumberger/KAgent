@@ -140,3 +140,88 @@ fn reasoning_goes_back_only_where_the_server_wants_it_and_nothing_else_changes()
     assert_eq!(build_body(&params(&f, &without)), build_body(&params(&fx(), &without)));
 }
 
+fn roles(body: &Value) -> Vec<String> {
+    body["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap().to_string()).collect()
+}
+
+fn call(id: &str) -> ToolCall {
+    ToolCall { id: id.into(), name: "sys".into(), input: json!({}) }
+}
+
+#[test]
+fn two_assistant_messages_in_a_row_are_one_with_the_text_and_the_call() {
+    // The voice shape of session d2469339 (diagnosis F4): an answer spoken, then the same step's call in a message of its own.
+    let f = fx();
+    let c1 = call("c1");
+    let messages = vec![Message::user("hi"), Message::assistant("let me look", vec![]), Message::assistant("", vec![c1.clone()]), Message::tool_result(&c1, "ok", false), Message::user("next")];
+    let body = build_body(&params(&f, &messages));
+    assert_eq!(roles(&body), ["system", "user", "assistant", "tool", "user"]);
+    assert_eq!(body["messages"][2]["content"], "let me look");
+    assert_eq!(body["messages"][2]["tool_calls"][0]["id"], "c1");
+    // Texts join, calls and reasoning follow each other.
+    let mut a = Message::assistant("one", vec![call("a")]);
+    a.reasoning = Some("r1".into());
+    let mut b = Message::assistant("two", vec![call("b")]);
+    b.reasoning = Some("r2".into());
+    let mut f = fx();
+    f.config.replay_reasoning = true;
+    let body = build_body(&params(&f, &[Message::user("go"), a, b]));
+    let m = &body["messages"][2];
+    assert_eq!((m["content"].as_str(), m["reasoning_content"].as_str()), (Some("one\n\ntwo"), Some("r1\n\nr2")));
+    assert_eq!(m["tool_calls"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect::<Vec<_>>(), ["a", "b"]);
+}
+
+#[test]
+fn a_message_with_nothing_in_it_is_not_sent_and_the_neighbours_join() {
+    let f = fx();
+    let messages = vec![Message::user("a"), Message::assistant("", vec![]), Message::user(""), Message::user("b"), Message::assistant("  ", vec![]), Message::assistant("answer", vec![])];
+    let body = build_body(&params(&f, &messages));
+    assert_eq!(roles(&body), ["system", "user", "assistant"]);
+    assert_eq!(body["messages"][1]["content"], "a\n\nb");
+    assert_eq!(body["messages"][2]["content"], "answer");
+}
+
+#[test]
+fn a_note_between_the_calls_and_their_last_result_waits_for_the_results() {
+    let f = fx();
+    let (c1, c2) = (call("c1"), call("c2"));
+    let note = Message::user("[note from the daemon] time").with_via(kagent_core::protocol::Via::Note);
+    let messages = vec![Message::user("go"), Message::assistant("", vec![c1.clone(), c2.clone()]), Message::tool_result(&c1, "r1", false), note, Message::tool_result(&c2, "r2", false), Message::assistant("done", vec![])];
+    let body = build_body(&params(&f, &messages));
+    assert_eq!(roles(&body), ["system", "user", "assistant", "tool", "tool", "user", "assistant"], "both results follow their calls, the note follows the results");
+    assert_eq!((body["messages"][3]["tool_call_id"].as_str(), body["messages"][4]["tool_call_id"].as_str()), (Some("c1"), Some("c2")));
+    assert_eq!(body["messages"][5]["content"], "[note from the daemon] time");
+    // After the results, notes stay where they are and join the user message that follows.
+    let messages = vec![Message::user("go"), Message::assistant("", vec![c1.clone()]), Message::tool_result(&c1, "r1", false), Message::user("[note from the daemon] a").with_via(kagent_core::protocol::Via::Note), Message::user("[note from the daemon] b").with_via(kagent_core::protocol::Via::Note)];
+    let body = build_body(&params(&f, &messages));
+    assert_eq!(roles(&body), ["system", "user", "assistant", "tool", "user"]);
+    assert_eq!(body["messages"][4]["content"], "[note from the daemon] a\n\n[note from the daemon] b");
+}
+
+#[test]
+fn a_call_without_a_result_loses_nothing_and_the_order_stays() {
+    // An interrupted turn the loop did not repair: the call stays, the owner's next message follows it, nothing is dropped or moved past another message.
+    let f = fx();
+    let messages = vec![Message::user("go"), Message::assistant("", vec![call("c1")]), Message::user("again"), Message::assistant("ok", vec![])];
+    let body = build_body(&params(&f, &messages));
+    assert_eq!(roles(&body), ["system", "user", "assistant", "user", "assistant"]);
+    assert_eq!(body["messages"][2]["tool_calls"][0]["id"], "c1");
+    assert_eq!(body["messages"][3]["content"], "again");
+}
+
+#[test]
+fn an_image_survives_the_merge_of_user_messages() {
+    let f = fx();
+    let messages = vec![Message::user("before"), Message::assistant("", vec![]), super::super::message_with_image(""), Message::assistant(" ", vec![]), Message::user("after")];
+    let body = build_body(&params(&f, &messages));
+    assert_eq!(roles(&body), ["system", "user"], "the empty assistant messages are gone, the three user messages are one");
+    assert_eq!(
+        body["messages"][1]["content"],
+        json!([
+            {"type": "text", "text": "before"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AQIDBA=="}},
+            {"type": "text", "text": "after"}
+        ])
+    );
+}
+
