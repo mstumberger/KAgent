@@ -1,6 +1,7 @@
 //! Reading what a llama.cpp server on this machine says about itself (local-models.md section 13E.2).
 
 use super::ProvidersClient;
+use crate::config::ApiType;
 
 impl ProvidersClient {
     /// Ask a server on this machine for its window after a request to it (local-models.md section 13E.2): the daemon turns this on.
@@ -26,5 +27,38 @@ impl ProvidersClient {
         let learned = facts.is_some();
         self.store.facts.put(provider, model, facts);
         learned
+    }
+
+    /// The servers the daemon reads at start, as `<providerId>::<modelId>`: one model per enabled provider that speaks chat completions, is
+    /// not a router and has an address `server_facts::is_readable` accepts (local-models.md section 13E.2a). Nothing is sent here.
+    pub fn start_targets(&self) -> Vec<String> {
+        let file = self.store.providers();
+        file.order
+            .iter()
+            .filter_map(|id| file.providers.get(id))
+            .chain(file.providers.values().filter(|p| !file.order.contains(&p.id)))
+            .filter(|p| p.enabled && !crate::local::is_router(p) && p.api.api_type == ApiType::OpenaiChatCompletions && crate::server_facts::is_readable(&p.api.base_url))
+            .filter_map(|p| p.models.iter().find(|m| m.enabled && m.api_type.unwrap_or(p.api.api_type) == ApiType::OpenaiChatCompletions).map(|m| format!("{}::{}", p.id, m.id)))
+            .collect()
+    }
+
+    /// Read the facts of the servers on this machine once, when the daemon starts (local-models.md section 13E.2a). One GET per server through
+    /// `server_facts::read_bare` (`GET /props`, no model name); a server that is down leaves the default rule and is read on first use. Never fails.
+    pub async fn read_facts_at_start(&self) {
+        if !self.server_facts {
+            return;
+        }
+        for target in self.start_targets() {
+            let Ok(resolved) = self.store.resolve(&target) else { continue };
+            if crate::router::ensure_reached(&resolved.provider).is_err() {
+                continue;
+            }
+            let (provider, model) = (resolved.provider.id.as_str(), resolved.model.id.as_str());
+            // A failed read is not recorded (`learn` would hold the next one back for a minute): a server that is not up yet is read on first use.
+            // No model is named: a router cannot be made to load one. Only an answer that carries a window is kept (a router's own answer says 0).
+            if let Some(facts) = crate::server_facts::read_bare(&resolved.provider.api.base_url, &resolved.provider.api_key).await.filter(|f| f.n_ctx.is_some()) {
+                self.store.facts.put(provider, model, Some(facts));
+            }
+        }
     }
 }

@@ -21,6 +21,12 @@ impl ProviderStore {
         self.resolve_one(model_ref)
     }
 
+    /// Whether a model ref is served by a local chat completions server: a provider on this machine or KAgent's own llama.cpp router, speaking chat
+    /// completions (local-models.md section 13E.2b). A ref that does not resolve is not local.
+    pub fn is_local_chat(&self, model_ref: &str) -> bool {
+        self.resolve(model_ref).is_ok_and(|r| r.api_type() == crate::config::ApiType::OpenaiChatCompletions && (crate::local::is_router(&r.provider) || crate::local::is_this_machine(&r.provider.api.base_url)))
+    }
+
     fn resolve_one(&self, model_ref: &str) -> anyhow::Result<ResolvedModel> {
         let (part, mid) = split_ref(model_ref).ok_or_else(|| {
             anyhow::anyhow!("model reference must be <providerId>::<modelId>, got '{model_ref}'")

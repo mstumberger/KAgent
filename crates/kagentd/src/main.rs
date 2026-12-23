@@ -604,11 +604,18 @@ async fn run() -> anyhow::Result<()> {
     keeper.start();
     keeper.set_battery(Arc::new(kagent_core::power::on_battery));
 
+    // The chat client; the facts of the llama.cpp servers on this machine are read once in the background, so the first turn after a start is sized
+    // by them (local-models.md section 13E.2a). Start-up neither waits for it nor fails with it.
+    let chat_client = Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone()).with_keep_alive(keeper.handle()).with_server_facts());
+    {
+        let client = chat_client.clone();
+        tokio::spawn(async move { client.read_facts_at_start().await });
+    }
     let agent = Agent::new(AgentDeps {
         services: Some(services.clone()),
         hooks: Some(hooks.clone()),
         audit: Some(audit.clone()),
-        model: Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone()).with_keep_alive(keeper.handle()).with_server_facts()),
+        model: chat_client,
         tools: Arc::new(registry),
         permissions: engine,
         broker,
@@ -780,6 +787,9 @@ async fn run() -> anyhow::Result<()> {
         settings::read_by(&agent, &settings_arc);
         // The time of day is a note at the end of a request, not a clock in the system prompt (context.md section 6.3).
         agent.set_clock_notes(true);
+        // A local chat completions server gets it once per turn, so its prompt cache is kept (local-models.md section 13E.2b).
+        let store = providers.clone();
+        agent.set_local_check(Arc::new(move |model_ref: &str| store.is_local_chat(model_ref)));
     }
     search_access.attach(&agent);
 

@@ -18,6 +18,8 @@ use crate::tool::ToolSpec;
 pub const GROW_FROM_WINDOW: usize = 32_000;
 /// Within a turn, the time note comes again after this many seconds.
 pub const CLOCK_EVERY_SECS: i64 = 15 * 60;
+/// For a local model within a turn (its prompt cache is worth more): the time note comes again after this many seconds.
+pub const CLOCK_EVERY_LOCAL_SECS: i64 = 60 * 60;
 
 /// Per session: the tools declared so far, the previous request's length and its last message, the last time note.
 #[derive(Default)]
@@ -26,7 +28,12 @@ pub(crate) struct CacheState {
     ends: Mutex<HashMap<String, (usize, u64)>>,
     clock: Mutex<HashMap<String, i64>>,
     clock_on: AtomicBool,
+    /// Whether a model ref is a local chat completions server (set by the daemon): its time note comes once per turn.
+    local: Mutex<Option<LocalCheck>>,
 }
+
+/// Says whether a model ref (`<provider>::<model>`) is served by a local chat completions server (local-models.md section 13E.2b).
+pub type LocalCheck = std::sync::Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// Whether the declared set of a model with this window grows (agent-loop.md D.1).
 pub fn grows(context_tokens: usize) -> bool {
@@ -38,11 +45,12 @@ pub fn clock_text(now: DateTime<Local>) -> String {
     format!("Local time now: {} (UTC{}).", now.format("%H:%M"), now.format("%:z"))
 }
 
-/// Whether the time note is due at `at` (unix seconds), the last one given at `last`.
-fn clock_due(last: Option<i64>, at: i64, turn_start: bool) -> bool {
+/// Whether the time note is due at `at` (unix seconds), the last one given at `last`. A local model's server reuses the start of the prompt,
+/// so for it a note comes at a turn's start and, within a turn, once an hour (`local`).
+fn clock_due(last: Option<i64>, at: i64, turn_start: bool, local: bool) -> bool {
     match last {
         None => true,
-        Some(t) => (turn_start && t / 60 != at / 60) || at - t >= CLOCK_EVERY_SECS,
+        Some(t) => (turn_start && t / 60 != at / 60) || at - t >= if local { CLOCK_EVERY_LOCAL_SECS } else { CLOCK_EVERY_SECS },
     }
 }
 
@@ -58,16 +66,24 @@ impl Agent {
         self.cache.clock_on.store(on, Ordering::Relaxed);
     }
 
+    /// Which model refs are local chat completions servers: their time note is said once per turn (local-models.md section 13E.2b).
+    /// Unset: no model is local.
+    pub fn set_local_check(&self, check: LocalCheck) {
+        *self.cache.local.lock().unwrap() = Some(check);
+    }
+
     /// Queue the time note when it is due: at the first request of a turn (unless one was given this minute), and after
-    /// `CLOCK_EVERY_SECS` since the last one.
-    pub(crate) fn clock_check(&self, session_id: &str, now: DateTime<Local>, turn_start: bool) {
+    /// `CLOCK_EVERY_SECS` since the last one (not for a local model: at a turn's start only).
+    pub(crate) fn clock_check(&self, session_id: &str, now: DateTime<Local>, turn_start: bool, model_ref: &str) {
         if !self.cache.clock_on.load(Ordering::Relaxed) {
             return;
         }
+        let check = self.cache.local.lock().unwrap().clone();
+        let local = check.is_some_and(|is_local| is_local(model_ref));
         let at = now.timestamp();
         let due = {
             let mut all = self.cache.clock.lock().unwrap();
-            let due = clock_due(all.get(session_id).copied(), at, turn_start);
+            let due = clock_due(all.get(session_id).copied(), at, turn_start, local);
             if due {
                 all.insert(session_id.to_string(), at);
             }
@@ -137,12 +153,22 @@ mod tests {
 
     #[test]
     fn the_time_note_comes_at_a_turns_start_and_every_15_minutes_within_a_turn() {
-        assert!(clock_due(None, 1_000_000, false), "the first request of a session that never had one");
+        assert!(clock_due(None, 1_000_000, false, false), "the first request of a session that never had one");
         let t = 60 * 1_000;
-        assert!(!clock_due(Some(t), t + 30, true), "a retry of the first request in the same minute: no second note");
-        assert!(clock_due(Some(t), t + 60, true), "a new turn a minute later");
-        assert!(!clock_due(Some(t), t + 14 * 60, false), "within a turn, before 15 minutes");
-        assert!(clock_due(Some(t), t + 15 * 60, false), "within a turn, after 15 minutes");
+        assert!(!clock_due(Some(t), t + 30, true, false), "a retry of the first request in the same minute: no second note");
+        assert!(clock_due(Some(t), t + 60, true, false), "a new turn a minute later");
+        assert!(!clock_due(Some(t), t + 14 * 60, false, false), "within a turn, before 15 minutes");
+        assert!(clock_due(Some(t), t + 15 * 60, false, false), "within a turn, after 15 minutes");
+    }
+
+    #[test]
+    fn a_local_model_gets_the_time_note_at_a_turns_start_only() {
+        let t = 60 * 1_000;
+        assert!(clock_due(None, t, false, true), "a session that never had one");
+        assert!(clock_due(Some(t), t + 60, true, true), "a new turn a minute later");
+        assert!(!clock_due(Some(t), t + 20 * 60, false, true), "a 20-minute turn: no repeat between its requests");
+        assert!(!clock_due(Some(t), t + 30, true, true), "not twice in a minute");
+        assert!(!clock_due(Some(t), t + 59 * 60, false, true) && clock_due(Some(t), t + 60 * 60, false, true), "within a turn: once an hour");
     }
 
     #[test]

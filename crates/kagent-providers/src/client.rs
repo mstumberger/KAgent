@@ -355,3 +355,5 @@ mod tests_start;
 mod tests_router;
 #[cfg(test)]
 mod tests_llama;
+#[cfg(test)]
+mod tests_start_facts;
