@@ -604,6 +604,20 @@
      "notTried": false
     },
     {
+     "id": "subagent-overwrite",
+     "area": "Settings and safety",
+     "title": "A subagent that replaces your files says so",
+     "text": "When a subagent replaces a whole file that was there before it, its report lists the file, and the change can be undone. If KAgent cannot keep a copy of the old file, such as a picture, the subagent asks you first, as for any destructive step.",
+     "steps": [
+      "Give a subagent a job in a folder that already holds your files.",
+      "Read the end of its report for the line Replaced existing files.",
+      "Undo a replaced file from the list of changes if you want it back.",
+      "Answer the card when it wants to replace a file it cannot keep a copy of."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "health-disk",
      "area": "The machine",
      "title": "Health check and the Disk page",
