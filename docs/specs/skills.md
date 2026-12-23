@@ -31,7 +31,7 @@ project-scoped skills.
 
 | Source | Root | Notes |
 |---|---|---|
-| `bundled` | repo `skills/`, or next to the binary, or `/usr/share/kagent/skills` (`paths.rs` existing candidates) | read-only; the 8 playbooks, `network-incident` (`network-guard.md` stage N11: look first, contain only with the owner's yes) and `skill-creator` |
+| `bundled` | repo `skills/`, or next to the binary, or `/usr/share/kagent/skills` (`paths.rs` existing candidates) | read-only; the 8 playbooks, `network-incident` (`network-guard.md` stage N11: look first, contain only with the owner's yes), `handover` (`coders.md` section 7.7: hand work from one coding agent to another) and `skill-creator` |
 | `user` | `<config>/skills/<name>/` | written by the owner in the UI or by the agent (`skill_save`) |
 | `imported` | `<config>/skills-imported/<name>/` | written by import and sources; a directory, or a symlink into another tool's skills folder |
 
