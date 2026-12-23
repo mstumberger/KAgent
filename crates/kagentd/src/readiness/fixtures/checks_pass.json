@@ -1,0 +1,14 @@
+[
+ {
+  "bucket": "pass",
+  "name": "build",
+  "state": "SUCCESS",
+  "workflow": "CI"
+ },
+ {
+  "bucket": "skipping",
+  "name": "lint",
+  "state": "SKIPPED",
+  "workflow": "CI"
+ }
+]

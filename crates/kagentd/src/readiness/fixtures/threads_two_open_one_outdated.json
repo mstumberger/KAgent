@@ -1,0 +1,32 @@
+{
+ "data": {
+  "repository": {
+   "pullRequest": {
+    "reviewThreads": {
+     "pageInfo": {
+      "hasNextPage": false
+     },
+     "nodes": [
+      {
+       "isResolved": false,
+       "isOutdated": false
+      },
+      {
+       "isResolved": false,
+       "isOutdated": true
+      },
+      {
+       "isResolved": true,
+       "isOutdated": true
+      }
+     ]
+    }
+   }
+  },
+  "rateLimit": {
+   "remaining": 4990,
+   "resetAt": "2026-12-23T12:00:00Z",
+   "cost": 1
+  }
+ }
+}

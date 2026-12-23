@@ -1,0 +1,20 @@
+[
+ {
+  "bucket": "fail",
+  "name": "build",
+  "state": "FAILURE",
+  "workflow": "CI"
+ },
+ {
+  "bucket": "cancel",
+  "name": "test",
+  "state": "CANCELLED",
+  "workflow": "CI"
+ },
+ {
+  "bucket": "pass",
+  "name": "lint",
+  "state": "SUCCESS",
+  "workflow": "CI"
+ }
+]
