@@ -1,6 +1,6 @@
 // The instruction files step (import.md section 10): CLAUDE.md, AGENTS.md and Copilot's instructions as memories that wait for review. Read on
 // the owner's press only. Every word of a file is untrusted text: it is shown as TEXT in a block (never markup, so an image link loads nothing),
-// nothing in it is followed or run, and an imported file reaches no model before the owner accepts it on the Memory page.
+// nothing in it is followed or run, and an imported file is given to no model before the owner accepts it on the Memory page.
 import { useState } from "react";
 import { Badge, GroupCard } from "../ui";
 import { importApi, size, type InstructionFile, type InstructionResult, type InstructionScan } from "./api";
@@ -116,7 +116,7 @@ export default function InstructionOffers() {
       description="CLAUDE.md, AGENTS.md and the instruction files of Copilot, of your projects and of Claude Code and Codex. Nothing is read until you press the button."
     >
       <p className="hint" data-instruction-note>
-        Nothing in these files is followed. Each one you import waits in Settings, Memory until you accept it; until then no model sees it.
+        Nothing in these files is followed. Each one you import waits in Settings, Memory until you accept it; until then no model is given it.
       </p>
       <div className="imp-actions" style={{ marginTop: 0 }}>
         <button type="button" disabled={busy} onClick={() => void look()}>

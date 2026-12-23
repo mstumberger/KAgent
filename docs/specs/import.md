@@ -271,6 +271,10 @@ Rules of the walk, each a guard with its own test:
   `<home>/.codex`; otherwise `outside the folder`.
 - **Size**: over 64 KiB is `file over 64 KiB`, not read; the read goes through `take(64 KiB + 1)`.
 - **Count**: at most 50 projects ("N project folders not read"), at most 200 files listed ("N files not listed").
+- **The opened handle is judged, not the path**: after the open, the real path of the handle (`/proc/self/fd`) is checked against the root
+  and KAgent's own folders again (a parent folder swapped for a link between the check and the open is followed by the open), and a file
+  with more than one hard link is refused (`has more than one hard link`).
+- **Notes**: at most 100, then one line "N more notes not listed".
 - **Time**: a blocking thread for at most 10 s, and a deadline checked between files; a timeout lists and imports nothing.
 - **Never KAgent's own data**: a project that is, or is inside, `<config>` or `<data>` is skipped (`KAgent's own folder`). A file found
   twice is listed once, by its canonical path.
@@ -314,11 +318,14 @@ owner was never shown. The card lists the `@` words (the first 20, each cut at 2
 ### 10.4 The text: what is masked and how it is shown
 
 A pure `prepare`, in this order: not UTF-8 or a NUL byte -> `not a text file`; a leading BOM dropped, CRLF and CR to LF, a tab to 4
-spaces; the file's own frontmatter lifted (shown, never stored as such); secrets masked with `import::redact::secrets` and the daemon
-token redactor, then the memory guard (`kagent_core::secrets::find_secret`) runs on the result and a hit REFUSES the file ("holds text
-that looks like a secret (<kind>) after masking: KAgent keeps no secret in memory"; a long hex run such as a commit hash refuses too:
-fail closed); hidden characters made visible with `kagent_core::safety::shown(text, true)`, so what the owner reads is what a model
-would later read; then cut to 4000 characters with the cut line. The card and the Memory page show the text as plain text, never as
+spaces; secrets masked with `import::redact::secrets` (keys, tokens, named values, `Authorization`, and the password of an address
+`scheme://user:password@host`) and the daemon token redactor, FIRST, so a secret in the file's own frontmatter is masked too; then the
+memory guard (`memory::find_secret`, the rules of `kagent_core::secrets` with the `<redacted>` placeholders taken out) runs on the
+result. **A named secret that was masked is stored masked** (the placeholder stays, the card counts it): the placeholder is no secret and
+must not refuse the file by the rule it stands for; a hit on the text WITHOUT placeholders REFUSES the file ("holds text that looks like
+a secret (<kind>) after masking: KAgent keeps no secret in memory"; a long hex run such as a commit hash refuses: fail closed). Then
+hidden characters made visible with `kagent_core::safety::shown(text, true)`, so what the owner reads is what a model would later read;
+then the file's own frontmatter lifted (shown, never stored as such); then cut to 4000 characters with the cut line. The card and the Memory page show the text as plain text, never as
 markup: an image link loads nothing.
 
 ### 10.5 Never imported
