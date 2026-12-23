@@ -62,10 +62,13 @@ pub fn state(cap: &Capture, item: &Item) -> Value {
         }
     }
     if let (Some(name), Some(memory)) = (&item.memory, out.get_mut("memory")) {
-        memory["status"] = json!(match cap.memory.get(name) {
-            None => "gone",
-            Some(m) if m.candidate() => "candidate",
-            Some(_) => "accepted",
+        // A yes or no about the hold, never the text: a held candidate is not read past the owner's routes (memory.md section 11.1).
+        memory["status"] = json!(if cap.memory.is_held(name) {
+            "candidate"
+        } else if cap.memory.get(name).is_some() {
+            "accepted"
+        } else {
+            "gone"
         });
     }
     out
@@ -169,7 +172,9 @@ fn slug(title: &str) -> String {
     s.chars().take(30).collect::<String>().trim_matches('-').to_string()
 }
 
-/// The candidate file of a capture (extension.md section 7). The same capture is the same file: asked twice, it answers the first.
+/// The candidate file of a capture (extension.md section 7), HELD until the owner accepts it (memory.md section 11.1). Written with
+/// `SaveMode::Create`: a name that exists (the same capture, an accepted memory, another held one) is never written over, and the
+/// capture answers that name.
 fn make_candidate(cap: &Capture, c: &Checked) -> ApiResult<String> {
     let digest = Sha256::digest(format!("{}\n{}", c.url, compose::body(c)).as_bytes());
     let hex: String = digest.iter().take(3).map(|b| format!("{b:02x}")).collect();

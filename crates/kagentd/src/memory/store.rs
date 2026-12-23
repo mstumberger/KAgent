@@ -424,14 +424,17 @@ fn plan_new(all: &[Memory], new: &super::NewMemory, replaces: Option<&str>, mode
     let description = file::one_line(&new.description);
     check_text(name, &description, body)?;
     let existing = all.iter().find(|m| m.name == name);
-    // A held memory (memory.md section 11.1) is the owner's to accept or reject: no other writer saves over it or replaces it, and
-    // the answer says no more than that the name cannot be used (replacing answers as for an unknown name). Checked under the lock.
+    // Create never writes over a file: the browser capture answers the name it found (extension.md section 7), the owner's POST and
+    // the import say it exists.
+    if mode == SaveMode::Create && existing.is_some() {
+        return Err(E::Exists(format!("a memory named '{name}' exists already; change it instead")));
+    }
+    // A held memory (memory.md section 11.1: an import or a capture not accepted) is the owner's to accept or reject: no other writer
+    // saves over it or replaces it, and the answer says no more than that the name cannot be used (replacing answers as for an
+    // unknown name). Checked under the lock.
     let other_writer = !matches!(new.source, MemorySource::User | MemorySource::Import);
     if other_writer && existing.is_some_and(Memory::held) {
         return Err(E::Invalid(format!("the name '{name}' cannot be used: choose another name")));
-    }
-    if mode == SaveMode::Create && existing.is_some() {
-        return Err(E::Exists(format!("a memory named '{name}' exists already; change it instead")));
     }
     // A memory of one project is not overwritten from a turn of another, or of none (memory.md section 12.1).
     if existing.is_some_and(|m| m.project.is_some() && m.project != new.project) {

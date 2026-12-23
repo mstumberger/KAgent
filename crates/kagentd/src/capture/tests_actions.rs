@@ -124,8 +124,10 @@ async fn a_memory_candidate_is_a_file_that_is_not_a_memory_until_the_owner_accep
     let body: Value = res.json().await.unwrap();
     let name = body["memory"]["name"].as_str().unwrap().to_string();
     assert!(name.starts_with("web-rust-2024-news-") && body["ticket"].is_null() && body["conversation"].is_null(), "{body}");
-    let m = r.cap.memory.get(&name).unwrap();
-    assert_eq!((m.source, m.reviewed, m.candidate()), (MemorySource::Capture, false, true));
+    // Held (memory.md section 11.1): no model path reads it, `get` included; only the owner's reader does.
+    assert!(r.cap.memory.get(&name).is_none() && r.cap.memory.is_held(&name));
+    let m = r.cap.memory.owner_get(&name).unwrap();
+    assert_eq!((m.source, m.reviewed, m.candidate(), m.held()), (MemorySource::Capture, false, true, true));
     assert!(m.body.contains("Owner's note: for later") && m.body.contains("> The printer vendorbrand9000") && m.body.contains("Source: [Rust 2024 news]"), "{}", m.body);
     // Not a memory yet: not recalled, not found, not in the prompt, not in the index.
     assert!(r.cap.memory.search("printer vendorbrand9000 firmware zebra-42", 5).is_empty());
@@ -137,8 +139,8 @@ async fn a_memory_candidate_is_a_file_that_is_not_a_memory_until_the_owner_accep
     // The same capture again is the same file.
     let again: Value = send(&r, &key, page(json!({"action": "remember", "selection": "The printer vendorbrand9000 needs firmware zebra-42.", "note": "for later"}))).await.json().await.unwrap();
     assert_eq!(again["memory"]["name"], name.as_str());
-    // Accepting it (the window's PUT) makes it the owner's, and then it is recalled.
-    let edited = crate::memory::http::edit(&r.cap.memory, &name, &json!({"reviewed": true})).unwrap();
+    // Accepting it (the window's PUT, with the hash of the text the page showed) makes it the owner's, and then it is recalled.
+    let edited = crate::memory::http::edit(&r.cap.memory, &name, &json!({"reviewed": true, "expect": m.body_hash()})).unwrap();
     assert_eq!((edited.source, edited.reviewed), (MemorySource::User, true));
     assert_eq!(r.cap.memory.search("printer vendorbrand9000 firmware zebra-42", 5).len(), 1);
 }
