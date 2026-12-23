@@ -141,7 +141,7 @@ anchored, case-insensitive.
 | `supportsLive` | bool | false |
 | `supportsJsonSchema` | bool | false |
 | `liveProtocol` | `gemini-live` \| `openai-realtime` | none |
-| `replayReasoning` | bool: the model's earlier reasoning goes back as `reasoning_content` (chat completions only) | false; a llama.cpp server whose chat template keeps reasoning turns it on itself (`local-models.md` section 13D.3) |
+| `replayReasoning` | bool: the model's earlier reasoning goes back as `reasoning_content` (chat completions only) | false; a llama.cpp server whose chat template keeps reasoning turns it on itself (`local-models.md` section 13E.3) |
 | `requestPatch` | JSON object always merged into the body | {} |
 | `roles` | string[] subset of `chat, fast, live, vision, embedding` | `["chat"]`, live models `["live"]` |
 

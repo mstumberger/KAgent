@@ -51,7 +51,7 @@ fn text_of(content: &Value) -> &str {
 
 /// Appends an assistant message, merged into the previous message when that one is an assistant message too (no tool result between): the
 /// texts join with a blank line, the calls and the reasoning follow each other. Two in a row happen after a voice answer that was spoken
-/// and then called a tool (`d2469339`), and a strict template (Mistral, Devstral) refuses them (local-models.md section 13D.5).
+/// and then called a tool (`d2469339`), and a strict template (Mistral, Devstral) refuses them (local-models.md section 13E.5).
 fn push_assistant(msgs: &mut Vec<Value>, new: Value) {
     let Some(last) = msgs.last_mut().filter(|m| m["role"] == "assistant") else {
         msgs.push(new);
@@ -91,7 +91,7 @@ fn user_content(m: &Message) -> Option<Value> {
     Some(json!(parts))
 }
 
-/// The messages of the request, in the order a strict chat template takes (local-models.md section 13D.5): user messages in a row are one,
+/// The messages of the request, in the order a strict chat template takes (local-models.md section 13E.5): user messages in a row are one,
 /// assistant messages in a row are one, a message with nothing in it is left out, and a user message that arrives between an assistant's tool
 /// calls and their last result waits and follows the results, so a call and its results are never apart. Nothing else moves, and no text,
 /// call, result or image is lost. A call that never gets a result (the loop repairs these before the request) holds the message back only until
@@ -142,7 +142,7 @@ fn chat_messages(p: &BodyParams) -> Vec<Value> {
                 if !calls.is_empty() {
                     msg["tool_calls"] = json!(calls);
                 }
-                // The model's earlier reasoning goes back where a server that keeps it wants it, and nowhere else (local-models.md section 13D.3).
+                // The model's earlier reasoning goes back where a server that keeps it wants it, and nowhere else (local-models.md section 13E.3).
                 if let Some(reasoning) = m.reasoning.as_deref().filter(|r| p.config.replay_reasoning && !r.trim().is_empty()) {
                     msg["reasoning_content"] = json!(reasoning);
                 }

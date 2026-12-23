@@ -335,7 +335,7 @@ pub fn is_capacity_error(e: &str) -> bool {
     let e = e.to_lowercase();
     [
         // A full window of llama.cpp: its 400 "request (N tokens) exceeds the available context size" (type `exceed_context_size_error`) is compacted
-        // once and retried like any capacity error (local-models.md section 13D.2). OpenAI's `context_length_exceeded` stays as it was.
+        // once and retried like any capacity error (local-models.md section 13E.2). OpenAI's `context_length_exceeded` stays as it was.
         "exceeds the available context size", "exceed_context_size_error",
         "503", "429", "overloaded", "high demand", "unavailable", "quota", "rate limit", "resource_exhausted", "out of credit",
         "api key not valid", "valid api key", "invalid api key", "invalid_api_key", "unauthenticated", "permission_denied", "401 unauthorized", "403 forbidden",

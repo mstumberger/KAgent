@@ -92,7 +92,7 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_state: Option<Value>,
     /// What the model thought before this answer, kept only for a server that wants it sent back as `reasoning_content` (local-models.md
-    /// section 13D.3). Counted as reasoning in every estimate. Old files have none.
+    /// section 13E.3). Counted as reasoning in every estimate. Old files have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<String>,
     /// The images of a user message, at most 4 (vision.md section 1); empty is left out of the file.

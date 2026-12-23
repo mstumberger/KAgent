@@ -225,3 +225,81 @@ fn an_image_survives_the_merge_of_user_messages() {
     );
 }
 
+
+fn tool_call(id: &str, name: &str, input: Value) -> ToolCall {
+    ToolCall { id: id.into(), name: name.into(), input }
+}
+
+/// What the builder of master (e7e16d60) wrote for an already well-ordered conversation, written out by hand from its code: the system message first,
+/// each user message as plain text (or as parts when it has an image), an assistant message with no text as `content: null` with its calls, a tool
+/// result with its `name`. Another provider than a llama.cpp server on this machine gets exactly this (local-models.md section 13E.3).
+#[test]
+fn a_well_ordered_conversation_gives_other_providers_the_body_master_gave() {
+    let c1 = tool_call("c1", "disk_info", json!({}));
+    let c2 = tool_call("c2", "sys", json!({"a": 1}));
+    let messages = vec![
+        Message::user("hi"),
+        Message::assistant("hello", vec![]),
+        Message::user("check the disk"),
+        Message::assistant("", vec![c1.clone(), c2.clone()]),
+        Message::tool_result(&c1, "disk ok", false),
+        Message::tool_result(&c2, "fine", false),
+        super::super::message_with_image("what is this"),
+        Message::assistant("a square", vec![]),
+    ];
+    // A cloud provider: replay of reasoning off (the default), even where a message carries stored reasoning.
+    let mut with_reasoning = messages.clone();
+    with_reasoning[3].reasoning = Some("thought".into());
+    let f = fx();
+    let expected = json!({
+        "model": "test-model",
+        "messages": [
+            {"role": "system", "content": "be brief"},
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "hello"},
+            {"role": "user", "content": "check the disk"},
+            {"role": "assistant", "content": null, "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "disk_info", "arguments": "{}"}},
+                {"id": "c2", "type": "function", "function": {"name": "sys", "arguments": "{\"a\":1}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "disk ok", "name": "disk_info"},
+            {"role": "tool", "tool_call_id": "c2", "content": "fine", "name": "sys"},
+            {"role": "user", "content": [
+                {"type": "text", "text": "what is this"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,AQIDBA=="}}
+            ]},
+            {"role": "assistant", "content": "a square"}
+        ],
+        "stream": true,
+        "stream_options": {"include_usage": true},
+        "tools": [{"type": "function", "function": {"name": "sys", "description": "d", "parameters": {"type": "object"}}}],
+        "max_tokens": f.config.max_output_tokens
+    });
+    assert_eq!(build_body(&params(&f, &messages)), expected);
+    assert_eq!(build_body(&params(&f, &with_reasoning)), expected, "stored reasoning is never sent where it is not wanted");
+}
+
+/// The intended difference from master, for every chat completions provider: two assistant messages in a row (the voice shape: spoken text, then the
+/// same step's call) are one message, and an empty message is not sent. Master sent two assistant messages, which a strict template refuses.
+#[test]
+fn two_assistant_messages_in_a_row_are_one_for_every_provider() {
+    let c1 = tool_call("c1", "disk_info", json!({}));
+    let messages = vec![
+        Message::user("hello"),
+        Message::assistant("let me look", vec![]),
+        Message::assistant("", vec![c1.clone()]),
+        Message::tool_result(&c1, "disk ok", false),
+        Message::assistant("   ", vec![]),
+    ];
+    let f = fx();
+    let body = build_body(&params(&f, &messages));
+    assert_eq!(
+        body["messages"],
+        json!([
+            {"role": "system", "content": "be brief"},
+            {"role": "user", "content": "hello"},
+            {"role": "assistant", "content": "let me look", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "disk_info", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "disk ok", "name": "disk_info"}
+        ])
+    );
+}

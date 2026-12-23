@@ -44,7 +44,7 @@ pub struct ProviderStore {
     pub(crate) rules: RwLock<Option<crate::project_rule::RuleSource>>,
     /// The daemon's side of KAgent's own llama.cpp router (local-models.md section 13.5); none in tests that have no router.
     pub(crate) local_router: RwLock<Option<std::sync::Arc<dyn crate::router::LocalRouter>>>,
-    /// What a llama.cpp server on this machine said about itself (local-models.md section 13D.2): in memory, per provider and model.
+    /// What a llama.cpp server on this machine said about itself (local-models.md section 13E.2): in memory, per provider and model.
     pub(crate) facts: crate::server_facts::Cache,
 }
 

@@ -843,63 +843,81 @@ provider, pull, register, keeper or adapter is removed here. **The removal of th
 - Whether two models of one folder really share a projector (the Hub's usual layout, not checked per repository).
 - A real trained model loaded by the router, and the restart for its preset during a real evaluation.
 
-## 13D. The conversation with a llama.cpp server (v0.0.3, 2026-12-23)
+## 13E. The conversation with a llama.cpp server (v0.0.3, 2026-12-23)
 
 The diagnosis of 2026-12-23 (a local model did worse in KAgent than in another harness) found that the requests did not match what the server
 and the model's chat template expect. Fixes, one per commit of the branch; each applies to a server on this machine (loopback) or to the
 chat completions family as said. Fixtures here are "from the diagnosis of 2026-12-23, not recorded".
 
-### 13D.1 A stream that carries an error, or nothing, fails the turn with its reason
+### 13E.1 A stream that carries an error, or a cut answer, fails the turn with its reason
 
 A 200 answer is not yet an answer. `openai_chat::Reducer::finish` fails the request (the error names the provider) when
 - the stream carried an `error` event: its message, cut to one short line (at most 200 characters, white space folded, no URL), the server's text
   is data and never more;
 - the answer was cut at the output limit (`finish_reason` `length`) and holds no text or a tool call: "the model's answer was cut at its output
-  limit". A cut answer that holds text is returned with `stop_reason` `max_tokens` (the text is still the model's);
-- the model only thought (reasoning deltas, no text, no call): "the model only thought and gave no answer";
-- the stream held nothing at all: "the model gave no answer".
-Never an `Ok` with an empty answer.
+  limit of N tokens: raise it with the model's maxOutputTokens setting, or lower the reasoning level". There is no retry. A cut answer that holds text
+  is returned with `stop_reason` `max_tokens` (the text is still the model's).
+A 200 that holds nothing is NOT an error, as before this branch: it is `Ok` with an empty answer and the reason in `stop_reason` (`empty`: nothing at
+all; `reasoning_only`: only thoughts, no text, no call; the thoughts are not stored). The loop then does what it always did with an empty answer
+(`agent/mod.rs`): asks once more, at the last request of the turn runs `limit_empty`, and when the second answer is empty too the turn fails with
+`NO_ANSWER` ("the model gave no answer (asked twice)...") or, for `reasoning_only`, `NO_ANSWER_THOUGHT` ("the model only thought and gave no answer
+(asked twice)..."). This holds for every chat completions provider.
 
-### 13D.2 The window and the output limit come from the server
+### 13E.2 The window and the output limit come from the server
 
 A provider on this machine (a loopback address or `localhost`: `local::is_this_machine`) that speaks chat completions has a window the
 catch-all rule (1,000,000 / 128,000) does not know, so the loop never compacted (requests reached 65,609 tokens on a 65,536 window).
-- **The default rule** (`config/providers.builtin.json`): chat completions at a loopback address, any port, with no other rule: window 32,768
-  and output limit 8,192 (a quarter of the window). Ollama's and LM Studio's port rules (4,096 / 1,024) stay and come after it.
+- **The default rule** (`config/providers.builtin.json`, marked `"lastResort": true`; the generator `scripts/import-zcode-providers.py` writes it in the
+  same place): chat completions at a loopback address, any port: window 32,768 and output limit 8,192 (a quarter of the window). It is the LAST resort:
+  a field that a rule with a model name of its own set (a local proxy on 127.0.0.1 serving `glm-5` keeps 200,000 / 64,000) is left alone. Ollama's and
+  LM Studio's port rules (4,096 / 1,024) stay and come after it, so they still win, as before. `[::1]:11434` now gets 32,768 / 8,192 (it used to get the
+  catch-all).
 - **The server's own word** (`kagent-providers/src/server_facts.rs`): `GET <root>/props?model=<id>` (a router answers per model; a single
-  server ignores the query), with the provider's key, only to the provider's own loopback address, 3 seconds, at most 1 MiB. `default_generation_settings.n_ctx`
+  server ignores the query), with the provider's key, only to the provider's own address when its host is a loopback IP literal (127.0.0.0/8, `::1`) or
+  exactly `localhost` (a `*.localhost` name or any other name is refused for this read), no redirect followed (a redirect is a failed read), no proxy,
+  3 seconds, at most 1 MiB. `default_generation_settings.n_ctx`
   is the window (under 1,024 or over 8,388,608 it is ignored, a router's own `0` too) and the output limit is `min(16,384, n_ctx / 4)`. The
   answer is data: only those numbers are read. The read is made before the first request to a server that is not a router (so that request is sized by it) and after
   a request to a router (its model is loaded then; the read never starts one), and after a 400 (a full window), at most every 10 minutes for a good answer and every minute after a failure; a failure leaves the default rule. The
   result is kept in memory per provider and model, never written to `providers.json`.
 - **Order**: the rules, then what the provider's list says, then the server's word, then the owner's own `contextWindow` and `maxOutputTokens`
   of the model row. The owner always wins.
-- **The budget** (`context.rs history_budget_tokens`): the reserved output is at most a quarter of the window, so a known window never ends with
-  a zero budget (before, window 65,536 with output 128,000 left nothing and every request was cut to the last message).
+- **The budget** (`context.rs history_budget_tokens`): the budget is the old one (the window less 10%, less the whole output limit, less the prompt and
+  tools). Only when that leaves nothing the reserved output is at most a quarter of the window (before, window 65,536 with output 128,000 left nothing
+  and every request was cut to the last message). A model with a large output limit and a large window (glm-5v-turbo, 200,000 / 131,072) keeps the budget
+  it had (48,928); `tests/history_budget_table.rs` checks every built-in pair.
 - **A full window** (`compact::is_capacity_error`): llama.cpp's 400 "request (N tokens) exceeds the available context size" (type
-  `exceed_context_size_error`) and OpenAI's `context_length_exceeded` count as a full window: the turn compacts once and retries before
-  anything else.
+  `exceed_context_size_error`) and its sibling text count as a full window: the turn compacts once and retries before anything else. Only llama.cpp's two
+  texts count; OpenAI's `context_length_exceeded` is NOT a capacity error (a test pins it). A full window also drops what was read for that provider and
+  model, so the read after the 400 and the retry after compaction ask the server again (a server restarted with a smaller window).
+- **When it takes effect**: a turn's window and output limit are taken at its start (`turn_config.rs`). What is read during a turn (the first read after a
+  daemon start, or after a 400) applies from the next turn, and the first request after a daemon start is sized by the default rule (32,768 / 8,192), not by
+  the server's word.
 - The read is switched on by `ProvidersClient::with_server_facts()` (the daemon does; tests that do not ask never send it).
 
-### 13D.3 The model's reasoning is kept and sent back where the server wants it
+### 13E.3 The model's reasoning is kept and sent back where the server wants it
 
 The Qwen4 template of the owner's server renders every earlier assistant message as `<think>REASONING</think>` + text (`preserve_thinking`, on by
 default). KAgent sent no reasoning, so each earlier step of a tool loop showed the model an empty think and no reason for its call (one shell call
 was repeated 12 times).
 - **Kept**: `Reducer` returns what the stream's `reasoning_content` (or `reasoning`) held; the loop stores it as `Message.reasoning` (optional,
   left out of the file when none, so old files load), at most 16,000 characters (the same cut every time, so the prompt prefix stays the same).
-  It is stored only when `replayReasoning` is on for the model (a server that does not want it back never has it counted or stored).
+  It is stored only when `replayReasoning` is on for the model (a server that does not want it back never has it counted or stored), and what is stored
+  is counted only while the model in use has `replayReasoning` on: after a switch to a cloud model it is neither sent nor counted (it stays in the file).
 - **The capability** (`ModelConfig.replayReasoning`, default false): `/props` says `chat_template_caps.supports_preserve_reasoning: true` (the read of
-  section 13D.2), or the owner sets `replayReasoning` on the model row. OpenAI, Gemini, Anthropic, Ollama, DeepSeek and every unknown server do
-  not say it: their request bodies are exactly the ones they got before (`openai_chat_body_tests`: same body with and without a stored reasoning).
+  section 13E.2), or the owner sets `replayReasoning` on the model row. OpenAI, Gemini, Anthropic, Ollama, DeepSeek and every unknown server do
+  not say it: they are sent no `reasoning_content` (`openai_chat_body_tests`: same body with and without a stored reasoning). Their bodies are unchanged
+  for a well-ordered conversation (a golden test with a literal expected JSON, `openai_chat_body_tests.rs`); the role-order rewrite of section 13E.5 applies to
+  every chat completions provider.
 - **Sent back**: `reasoning_content` on every earlier assistant message that has it, not only the current turn's: the template shows all of them, and a
   prefix that stays the same keeps the server's prompt cache (sending only the current turn's would change the earlier turn's text at every new prompt).
 - **Counted**: `context::reasoning_chars` adds `Message.reasoning` (`message_chars`, the context view's Reasoning part, the compaction trigger and the
-  budget).
+  budget), only for a model that has `replayReasoning` on (`ModelOptions.replay_reasoning`, set from the model's config at the turn's start;
+  `compact/loop_side.rs` leaves the reasoning out of the history it counts when it is off).
 - A router's wish is known after its first answer (the model must be loaded before its `/props` is read), so that first answer of a router model
   after a start is stored with its reasoning, but the first request carried none.
 
-### 13D.4 Reasoning levels the server accepts
+### 13E.4 Reasoning levels the server accepts
 
 The catch-all rule offers the levels `disabled` and `enabled` to every model. For chat completions `disabled` sends nothing (the template then thinks at
 `high`) and `enabled` sends `reasoning_effort: "enabled"`, a word the Qwen4 template refuses ("Unexpected reasoning effort": it takes `xhigh`, `high`,
@@ -912,9 +930,9 @@ The catch-all rule offers the levels `disabled` and `enabled` to every model. Fo
 - A server that does not report levels keeps today's behaviour: the levels and the sending of the catch-all rule, unchanged.
 - **Not verified**: that this llama.cpp build takes `reasoning_effort: "off"` in the request body and turns thinking off with it (the diagnosis names
   `chat_template_kwargs: {"enable_thinking": false}` as the other possible wire form: no field is guessed, none is sent); where in `/props` the list
-  sits (`chat_template_caps` as the diagnosis says, a top-level copy is read too). The owner's check is in `local-models.md` section 13D.7.
+  sits (`chat_template_caps` as the diagnosis says, a top-level copy is read too). The owner's check is in `local-models.md` section 13E.7.
 
-### 13D.5 The order of the messages a strict template takes
+### 13E.5 The order of the messages a strict template takes
 
 `adapters/openai_chat_body.rs` builds the message list in one pass (on top of the merge of consecutive user messages, which came first):
 - user messages in a row are one (text joined by a blank line, images kept as parts);
@@ -924,11 +942,14 @@ The catch-all rule offers the levels `disabled` and `enabled` to every model. Fo
 - a user message (a note of the daemon) that arrives between an assistant's calls and their last result **waits and follows the results**, so a call and
   its results are never apart. It is the only thing that moves; nothing else is reordered, and no text, call, result or image is lost;
 - a call that never gets a result (an interrupted turn; the loop's history repair removes these before a request, `sanitize_history`) is left as it is,
-  and the message that was waiting for it follows at the next assistant message or at the end. The builder never invents a result.
-Every chat completions provider gets this list: merging two same-role messages and leaving out an empty one is valid for each of them, and
-Anthropic, Gemini and Ollama's native API have their own builders, untouched.
+  and the message that was waiting for it follows at the next assistant message or at the end. The builder never invents a result. In practice the loop's
+  `sanitize_history` repairs a call without a result (a synthetic "no result recorded (interrupted)" result, and a real result that follows a note is
+  then dropped as an orphan) before the adapter sees the list, so the holding of a note is a second line of defence, not the usual path.
+Every chat completions provider gets this list, so its body changes for them in these cases: same-role neighbours are merged and an empty message is
+left out (a conversation that is already well ordered is unchanged: the golden test of `openai_chat_body_tests.rs`). Merging two same-role messages and
+leaving out an empty one is valid for each of them. Anthropic, Gemini and Ollama's native API have their own builders, untouched.
 
-### 13D.6 Tests
+### 13E.6 Tests
 
 `client/tests_llama.rs` is a fake llama-server on loopback (`/props`, and a chat endpoint that answers a body that breaks a rule of a strict template with
 llama.cpp's 500 or 400: roles alternate, no empty assistant message, every tool result matches a call, `reasoning_effort` one of off, low, high,
@@ -936,16 +957,22 @@ xhigh, prompt plus output under the window). It carries sequences A (a prompt an
 (levels) and E (a history over the window) of the diagnosis; `adapters/openai_chat_body_tests.rs` holds the pure body tests; `compaction.rs` the loop
 test of the full window. Fixtures are "from the diagnosis of 2026-12-23, not recorded".
 
-### 13D.7 Not verified (the owner's checks with the real server)
+### 13E.7 Not verified (the owner's checks with the real server)
 
 - Whether this llama.cpp build takes `reasoning_effort: "off"` and answers without thinking (send it once from a scratch client and look for an empty
-  think), or only `chat_template_kwargs: {"enable_thinking": false}` (section 13D.4).
-- Where `/props` carries `reasoning_effort_levels` and `supports_preserve_reasoning` on the real server (section 13D.3, 13D.4: read from
+  think), or only `chat_template_kwargs: {"enable_thinking": false}` (section 13E.4).
+- Where `/props` carries `reasoning_effort_levels` and `supports_preserve_reasoning` on the real server (section 13E.3, 13E.4: read from
   `chat_template_caps`, a top-level copy of the levels too), and that a router answers `/props?model=<id>` with the same shape for a loaded model.
 - Whether a real turn on the Qwen4 model gets better with its reasoning sent back: the number of repeated calls and the length of the thinking from step
   to step, in KAgent and in the other harness, on the same task.
 - Whether sending the reasoning of all earlier steps (as done) or only the current turn's is better per token: it needs one measured run.
-- Watch one turn in the router journal for a prompt near the window and for "exceeds the available context size" (section 13D.2).
+- Watch one turn in the router journal for a prompt near the window and for "exceeds the available context size" (section 13E.2).
+- Where `supports_preserve_reasoning` appears in `/props` (read from `chat_template_caps`; the diagnosis saw it in the owner's `/props`, the source
+  was not read for it).
+- What a router answers to `/props?model=<id>` for a model that is not loaded (an error, or a load).
+- Confirmed from the llama.cpp b13435 source (read, not run): `reasoning_effort` `off` or `none` turns thinking off (`enable_thinking` false), the
+  levels sit in `chat_template_caps` (`reasoning_effort_levels`, `reasoning_effort_rejected`), and an assistant `reasoning_content` is read back in. Not
+  run against the owner's build.
 
 ## 14. Measured speed (M3)
 

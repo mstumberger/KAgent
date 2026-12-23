@@ -309,7 +309,7 @@ pub struct ModelConfigPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_protocol: Option<String>,
     /// Send the model's earlier reasoning back as `reasoning_content` (chat completions); a llama.cpp server whose template keeps reasoning says so
-    /// itself (local-models.md section 13D.3). Off for every other provider.
+    /// itself (local-models.md section 13E.3). Off for every other provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replay_reasoning: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
