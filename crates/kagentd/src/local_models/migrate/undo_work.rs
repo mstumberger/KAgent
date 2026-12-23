@@ -9,9 +9,10 @@ use serde_json::{json, Value};
 
 use super::apply::Host;
 use super::journal::{self, Journal, Line, Lock};
+use super::preview_refs::ref_files;
 use super::rewrite;
 use super::run::{Active, State};
-use super::undo::done_actions;
+use super::undo::undo_intents;
 use super::undo_files::UndoCtx;
 use super::super::LocalModels;
 
@@ -28,15 +29,22 @@ impl LocalModels {
         let settings_before = self.settings_json();
         let mut settings = settings_before.clone();
         let presets: Vec<(String, String)> = lines.iter().filter(|l| l.step == "router" && l.phase == "done").flat_map(|l| l.data["presets"].as_array().cloned().unwrap_or_default()).filter_map(|p| Some((p["model"].as_str()?.to_string(), p["presetId"].as_str()?.to_string()))).collect();
-        let intents: Vec<Line> = done_actions(&lines).into_iter().cloned().collect();
+        let intents: Vec<Line> = undo_intents(&lines).into_iter().cloned().collect();
         // 1. Provider, rules and references (the settings ones in memory, a profile or workflow line on disk).
+        let (agents, workflows) = ref_files(&self);
+        let owned: Vec<PathBuf> = agents.into_iter().chain(workflows).collect();
         for l in &intents {
             let d = &l.data;
-            match l.step.as_str() {
-                "provider" => out.push(self.undo_provider(d)),
-                "rules" => out.push(undo_rules(&mut settings, d)),
-                "ref" => out.push(undo_ref(&mut settings, d)),
-                _ => {}
+            let applied = journal::outcome(&lines, l.seq).is_some();
+            let row = match l.step.as_str() {
+                "provider" => self.undo_provider(d),
+                "rules" => undo_rules(&mut settings, d),
+                "ref" => undo_ref(&mut settings, d, &owned),
+                _ => continue,
+            };
+            // An intent with no line may never have run: it is listed only when it was undone (or refused).
+            if applied || row["result"] == "undone" || row["refused"] == true {
+                out.push(row);
             }
         }
         // 2. The settings go back in one patch, through the owner's settings path.
@@ -110,12 +118,17 @@ fn left_file(lines: &[Line], l: &Line, why: &str) -> Value {
     json!({"kind": "file", "what": what, "result": "left", "why": why})
 }
 
-pub(super) fn undo_ref(settings: &mut Value, d: &Value) -> Value {
+/// A reference gets its old value back when it still holds the new one. A file the journal names is rewritten only when it is one of
+/// `owned` (the profile and workflow files KAgent lists): the journal is data.
+pub(super) fn undo_ref(settings: &mut Value, d: &Value, owned: &[PathBuf]) -> Value {
     let (old, new) = (d["old"].as_str().unwrap_or_default(), d["new"].as_str().unwrap_or_default());
     let at = d["at"].clone();
     let ok = if let Some(path) = d["path"].as_array() {
         rewrite::set_if(settings, path, new, old)
     } else if let (Some(file), Some(line)) = (d["file"].as_str(), d["line"].as_u64()) {
+        if !owned.iter().any(|o| o == Path::new(file)) {
+            return json!({"kind": "ref", "what": at, "result": "left", "refused": true, "why": format!("the journal names {file}, which is not a profile or workflow of KAgent: refused")});
+        }
         rewrite::file_line(Path::new(file), line as usize, new, old).is_ok()
     } else {
         false

@@ -959,7 +959,8 @@ attempt (apply, continue, undo) starts with a `begin` line and ends with an `end
 3. **Files**, one model at a time, off the request thread, cancellable between 64 MB chunks: the blob is opened as in 13D.1, its
    SHA-256 must equal the digest and `gguf.rs` must read its header. It is hard linked to `<target>.migrating` (not `.gguf`, so the
    library scan never sees it), and the temp is checked: `symlink_metadata` a regular file, `(dev, ino)` equal to the open blob's, the
-   same size. Then it is renamed into place. The target's folder is checked inside `models.dir` before it is made and after (13B.3).
+   same size. Then it is put into place by `link(temp, target)` and the unlink of the temp, never by a rename: a target that
+   appeared meanwhile makes the link fail (`EEXIST`) and is never replaced. The target's folder is checked inside `models.dir` before it is made and after (13B.3).
    - A link that fails with `EXDEV` (another file system) or `EPERM` (`fs.protected_hardlinks`) is copied only with the tick: free space
      of `models.dir` at least size + 10 % (checked for all copies first and before each), hashed while copying, fsynced, compared,
      renamed. `ENOSPC` removes the temp and fails that model only. Without the tick the model is "kept on Ollama: a link is not
@@ -999,6 +1000,15 @@ attempt (apply, continue, undo) starts with a `begin` line and ends with an `end
   unless Ollama's blob `blobs/sha256-<sha256>` still exists as a regular file of the journaled size. The `shards.json` entries the run
   added are removed; the router restarts when idle (presets changed). The backup stays; the report lists the `cp` commands that restore it
   by hand. Undo of a run older than the newest is a 409 ("undo the newer run first").
+- **The journal is data when it is read back.** Before undo removes a `target` it must lie inside `<models.dir>/from-ollama` (the `inside`
+  check of the files step: no `..`, no link on the way, not the folder itself) and end in `.gguf`; before it rewrites a journal-named
+  `file` that file must be one of the profile or workflow files KAgent lists (`<config>/agents/*.md`, `<config>/workflows/*.y(a)ml`).
+  Anything else is refused, reported ("the journal names ... : refused") and never touched.
+- **A stop between a step and its line.** Before an undo or a continue the journal is settled: a `file` intent with no outcome whose
+  target is inside `from-ollama` and is the placed file (the same inode as the blob, for a link; the same SHA-256, for a copy) gets its
+  `done` line and its `shards.json` entry, so undo takes the file out and a continue does not make a second copy in `<slug>-<hex6>`.
+  A `ref` or `rules` intent with no `done` line is undone all the same (the compare-and-set of the new value makes that safe: a
+  value that is not the journaled `new` is left, and nothing is listed for an intent that was never applied).
 - **Cancel** (`POST .../{id}/cancel`): the run stops between steps or chunks; state `cancelled`; Continue and Undo are offered.
 - **Continue** (`POST .../{id}/continue`, for an interrupted, cancelled, failed, `filesOnly` or `waiting` run) repeats apply on a fresh preview with the run's folder and tick, in the same run folder. It is
   idempotent: a target that holds the blob's `(dev, ino)` is `alreadyMigrated`, a ref already rewritten no longer matches.
@@ -1026,6 +1036,7 @@ stays on while it is named. The owner measures whether the router gives the same
 - Nothing follows a symbolic link: entry types and `symlink_metadata` only, `O_NOFOLLOW`, canonical paths checked, the `(dev, ino)`
   check after the link (`hard_link` uses `linkat` without `AT_SYMLINK_FOLLOW`, so a swapped-in link would be linked as a link, and the
   check catches it).
+- The run folder's journal is read back as untrusted: see 13D.4 (paths re-checked before undo uses them).
 - **Nothing in Ollama's folder is ever written, renamed or removed** (a test compares the fake store's names, sizes, inodes, mtimes
   and bytes after apply and after undo).
 - Secrets: the backup is 0600 in a 0700 folder. The journal, the report, the answers, the events and the logs hold refs, paths and

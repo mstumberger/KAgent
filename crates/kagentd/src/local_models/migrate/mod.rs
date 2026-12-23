@@ -15,6 +15,7 @@ pub mod refs;
 pub mod recover;
 pub mod rewrite;
 pub mod run;
+pub mod settle;
 pub mod store;
 pub mod targets;
 pub mod undo;
@@ -27,6 +28,8 @@ pub(crate) mod fake_store;
 mod tests_apply;
 #[cfg(test)]
 mod tests_files;
+#[cfg(test)]
+mod tests_journal;
 #[cfg(test)]
 mod tests_plan;
 #[cfg(test)]

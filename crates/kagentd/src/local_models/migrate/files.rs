@@ -1,6 +1,6 @@
 //! A blob of Ollama's store made a file of the library (local-models.md section 13D.3 step 3; security work). The blob is opened
 //! read-only through no link and hashed; it is hard linked to `<target>.migrating`, which must then be the same inode as the open blob
-//! and the same size (a link swapped in between the hash and the link is caught here), and only then renamed into place. A copy is made
+//! and the same size (a link swapped in between the hash and the link is caught here), and only then put into place without replacing anything (`link`, then unlink of the temp). A copy is made
 //! only when the caller allows it, hashed while it is written, synced and compared. Nothing in Ollama's folder is written, renamed or
 //! removed: the only paths changed are the temp and the target, both inside the models folder. These functions block: they run off the
 //! request thread.
@@ -163,15 +163,14 @@ fn is_file_of(p: &Path, id: (u64, u64), size: u64) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file() && (m.dev(), m.ino()) == id && m.len() == size)
 }
 
-/// The temp goes into place; a target that appeared meanwhile is never replaced.
-fn into_place(temp: &Path, target: &Path) -> Result<(), Fail> {
-    if std::fs::symlink_metadata(target).is_ok() {
-        let _ = std::fs::remove_file(temp);
-        return Err(Fail::Bad(format!("{} appeared meanwhile: nothing was replaced", target.display())));
-    }
-    std::fs::rename(temp, target).map_err(|e| {
-        let _ = std::fs::remove_file(temp);
-        Fail::Bad(format!("{} could not be put in place ({e})", target.display()))
+/// The temp goes into place by `link(temp, target)` and the unlink of the temp: `link` fails with `EEXIST` when a file appeared at the
+/// target meanwhile, so nothing is ever replaced (a `rename` would replace it).
+pub(crate) fn into_place(temp: &Path, target: &Path) -> Result<(), Fail> {
+    let linked = std::fs::hard_link(temp, target);
+    let _ = std::fs::remove_file(temp);
+    linked.map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => Fail::Bad(format!("{} appeared meanwhile: nothing was replaced", target.display())),
+        _ => Fail::Bad(format!("{} could not be put in place ({e})", target.display())),
     })
 }
 
@@ -198,7 +197,7 @@ pub fn link_one(blobs: &Path, blob: &Blob, target: &Path, models_dir: &Path, io:
     Ok(Placed { target: target.to_path_buf(), dev: id.0, ino: id.1, size: blob.size, sha256: blob.hex.clone(), how: How::Link })
 }
 
-/// Copy the blob to `target`: hashed while written, synced, compared, then renamed into place. The caller checked the free space.
+/// Copy the blob to `target`: hashed while written, synced, compared, then put into place. The caller checked the free space.
 pub fn copy_one(blobs: &Path, blob: &Blob, target: &Path, models_dir: &Path, io: &Io<'_>) -> Result<Placed, Fail> {
     let temp = ready_target(target, models_dir)?;
     let mut src = store::open_blob(blobs, blob).map_err(Fail::Bad)?;

@@ -66,10 +66,16 @@ impl LocalModels {
         let Some(done) = journal::outcome(lines, l.seq) else { return Value::Null };
         let t = PathBuf::from(done.data["target"].as_str().unwrap_or_default());
         let what = t.display().to_string();
+        let Some(meta) = std::fs::symlink_metadata(&t).ok() else {
+            return json!({"kind": "file", "what": what, "result": "left", "why": "changed or gone since the run"});
+        };
+        // The journal is data: a path outside the run's own folder, or one that is not a .gguf, is never touched.
+        if let Err(why) = self.journal_target_ok(&t) {
+            return json!({"kind": "file", "what": what, "result": "left", "refused": true, "why": why});
+        }
         let id = (done.data["dev"].as_u64().unwrap_or(0), done.data["ino"].as_u64().unwrap_or(0));
         let size = done.data["size"].as_u64().unwrap_or(u64::MAX);
-        let meta = std::fs::symlink_metadata(&t).ok();
-        let same = meta.as_ref().is_some_and(|m| m.file_type().is_file() && targets::file_id(&t) == Some(id) && m.len() == size);
+        let same = meta.file_type().is_file() && targets::file_id(&t) == Some(id) && meta.len() == size;
         if !same {
             return json!({"kind": "file", "what": what, "result": "left", "why": "changed or gone since the run"});
         }
@@ -80,7 +86,7 @@ impl LocalModels {
             }
         }
         let last = if done.data["how"] == "link" {
-            meta.as_ref().is_some_and(|m| std::os::unix::fs::MetadataExt::nlink(m) == 1)
+            std::os::unix::fs::MetadataExt::nlink(&meta) == 1
         } else {
             // A copy is the last copy unless Ollama's blob is still there.
             !ollama_blob_exists(ollama, done.data["sha256"].as_str().unwrap_or_default(), size)
