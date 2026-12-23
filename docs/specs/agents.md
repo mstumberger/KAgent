@@ -155,11 +155,17 @@ edit, so only this one kind of call counts):
 - **Where.** The check sits where the call executes (`Agent::execute_call_from`, after the hooks, before the card), not in the
   prompt, so a call the model was never told about is judged the same. It runs again right before the write: when the target
   changed meanwhile (created, replaced by another file, made a link) the call is `not_done` ("changed while the call waited") and
-  nothing is written. Both looks judge the file the write opens: outside a task folder the probe takes the target of the owner's
-  write (`tools/change/home.rs`, `target`: the folder and a link as the last part resolved), in a task folder the worker's
-  confinement (`sandbox/confine.rs`). A link put in place between the second look and the write is refused by the write itself: both
-  open the checked folder and the file in it with `O_NOFOLLOW`, so that race is closed. Left open: a regular file moved onto the
-  name in that moment (not a link) is written without being judged. The record is updated only after the tool reported success.
+  nothing is written. What the two looks compare: outside a task folder the probe takes the target of the owner's write
+  (`tools/change/home.rs`, `target`: the folder and a link as the last part resolved), the same file the write resolves; in a task
+  folder the probe follows `..` and links where the worker's write (`sandbox/confine.rs`) refuses them, so a card may name a file the
+  write then refuses (a card for a write that is not done), and whenever the write succeeds both name the same file: never a
+  replacement nobody judged. In a task folder a link put in place after the second look is refused by the write (it opens every name
+  with the no-follow flag, no link anywhere on the path). Outside a task folder the write resolves the path again (`write_home`,
+  `home::target`): a link at the name, or a folder swapped for a link, between the second look and that resolution sends the write to
+  another file of the home folder that nothing judged (also one no copy can be kept of); it never leaves the home folder, which
+  `target` checks. Only a link put in place after that resolution is refused (the checked folder is opened and the file in it with
+  the no-follow flag). In both, a regular file moved onto the name in that moment is written without being judged. Both windows are
+  left open. The record is updated only after the tool reported success.
 - **The main agent** is not under the rule: its calls are not checked, assessed or recorded by it (the tool changes above apply).
 - **Outside the rule** (not checked by it): the shell (`cp`, `mv`, `tee`, `ln`, `install`, `sed -i` are not destructive in
   `trusted`; a `>` redirect is destructive already, `safety.rs`), `undo_change` putting an old copy back over newer content, the tools
