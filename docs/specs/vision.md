@@ -135,3 +135,33 @@ and so asks first.
 ## 8. A PDF on a message (v0.0.3)
 
 Images are what a message carries as pictures. A PDF is not one: it is a document artifact whose first pages are read into the message as fenced text (`ocr.md` section 12.8).
+
+## 9. Measurement D4: interface elements through the accessibility tree (v0.0.3; the owner runs it)
+
+A measurement first, no feature (TODO item D4): how many buttons, fields, menu items, links, tabs and list items of the owner's programs does AT-SPI name,
+and how many have a box on screen. `scripts/a11y-count.py` (with `a11y_count_test.py` beside it) walks the tree of each program through the Python module
+`gi` (typelib `Atspi-2.0`) and prints counts per program and per role: elements, named, with a box (showing, width and height above 0), named and with a
+box, errors and whether the walk was cut off (limits: 50,000 nodes, depth 60, 60 seconds per program).
+
+Safety: it only reads. It calls nothing that clicks, types, focuses or changes (no action, no focus, no text, no value); a field's text and value are never
+read; a password field is counted by its role and its name is not read; the output holds counts only, no name or text. It does not turn accessibility on in
+any program. If `gi` or the typelib is missing it prints "module missing: install python3-gi and gir1.2-atspi-2.0 ..." and exits 2; it installs nothing.
+
+The programs are the owner's list of 2026-12-04, taken as the default: Konsole, Brave, IntelliJ, Signal, Dolphin (matched by a lower case part of the
+program's name: `konsole,brave,idea,signal,dolphin`; `--list` shows the names on the bus).
+
+The owner's steps:
+
+1. Open the programs with something in them. Accessibility is off by default in some: Qt programs (Konsole, Dolphin) start with
+   `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`; Brave: `chrome://accessibility`, turn on native accessibility API support (or start with
+   `--force-renderer-accessibility`); Signal (Electron): the same flag; IntelliJ follows the desktop setting. A program with fewer than 30 nodes is reported as
+   probably "off".
+2. If `gi` is missing, install it yourself (the script names the packages).
+3. `python3 -I scripts/a11y-count.py --list` shows which programs are on the bus.
+4. `python3 -I scripts/a11y-count.py --apps konsole,brave,idea,signal,dolphin --out plans/facts-a11y.md` writes the table (local, not committed). Other programs:
+   change `--apps`.
+5. The decision after the numbers (build an element tool or not) is the owner's; OCR and the vision model already cover text.
+
+Tests: `python3 -I scripts/a11y-count.py --self-test` against a fake tree (the fake node refuses any call the walker may not make, and fails if a password field's
+name is read); it needs no module and no bus. Not verified: a real run against the live bus (the real `Atspi` calls `get_role`, `get_name`, `get_state_set`,
+`get_component_iface().get_extents`, `get_child_at_index` are written from the documentation), whether each of the five programs exposes a usable tree.
