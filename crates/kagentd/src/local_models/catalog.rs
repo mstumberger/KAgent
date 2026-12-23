@@ -33,6 +33,10 @@ pub struct Flags {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lazy_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ubatch_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec_type: Option<String>,
@@ -51,6 +55,8 @@ impl Flags {
             override_tensor: self.override_tensor.clone(),
             load_mode: self.load_mode.clone(),
             lazy_mode: self.lazy_mode.clone(),
+            batch_size: self.batch_size,
+            ubatch_size: self.ubatch_size,
             reasoning: self.reasoning.clone(),
             spec_type: self.spec_type.clone(),
             spec_draft_n_max: self.spec_draft_n_max,
@@ -126,6 +132,11 @@ pub fn check(e: &Entry) -> Result<(), String> {
     let flags = e.flags.clone().unwrap_or_default();
     if let Some(bad) = flags.texts().into_iter().flatten().find(|v| !plain(v, 64, &['_', '=', ',', '.', '-'])) {
         return Err(format!("{}: the flag value {:?} has characters a preset does not take", e.id, bad.escape_debug().to_string()));
+    }
+    for (what, n) in [("batch-size", flags.batch_size), ("ubatch-size", flags.ubatch_size)] {
+        if n.is_some_and(|n| !(1..=65_536).contains(&n)) {
+            return Err(format!("{}: {what} is not between 1 and 65536", e.id));
+        }
     }
     Ok(())
 }

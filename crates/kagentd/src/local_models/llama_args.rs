@@ -36,6 +36,8 @@ pub enum Opt {
     OverrideTensor,
     LoadMode,
     LazyMode,
+    BatchSize,
+    UbatchSize,
     Reasoning,
     SpecType,
     SpecDraftNMax,
@@ -48,9 +50,9 @@ pub enum Opt {
 }
 
 impl Opt {
-    pub const ALL: [Opt; 32] = [
+    pub const ALL: [Opt; 34] = [
         Opt::Model, Opt::Mmproj, Opt::Host, Opt::Port, Opt::Ctx, Opt::Ngl, Opt::NCpuMoe, Opt::TensorSplit, Opt::SplitMode, Opt::MainGpu, Opt::NoWebui, Opt::Alias, Opt::Jinja, Opt::Parallel,
-        Opt::Device, Opt::Fit, Opt::CacheTypeK, Opt::CacheTypeV, Opt::Threads, Opt::FlashAttn, Opt::OverrideTensor, Opt::LoadMode, Opt::LazyMode, Opt::Reasoning, Opt::SpecType, Opt::SpecDraftNMax,
+        Opt::Device, Opt::Fit, Opt::CacheTypeK, Opt::CacheTypeV, Opt::Threads, Opt::FlashAttn, Opt::OverrideTensor, Opt::LoadMode, Opt::LazyMode, Opt::BatchSize, Opt::UbatchSize, Opt::Reasoning, Opt::SpecType, Opt::SpecDraftNMax,
         Opt::ModelsPreset, Opt::ApiKeyFile, Opt::ModelsMemoryMargin, Opt::SleepIdleSeconds, Opt::CacheDisk, Opt::ListDevices,
     ];
 
@@ -80,6 +82,8 @@ impl Opt {
             Opt::OverrideTensor => &["--override-tensor", "-ot"],
             Opt::LoadMode => &["--load-mode", "-lm"],
             Opt::LazyMode => &["--lazy-mode", "-lzm"],
+            Opt::BatchSize => &["--batch-size", "-b"],
+            Opt::UbatchSize => &["--ubatch-size", "-ub"],
             Opt::Reasoning => &["--reasoning", "-rea"],
             Opt::SpecType => &["--spec-type"],
             Opt::SpecDraftNMax => &["--spec-draft-n-max"],
@@ -118,6 +122,7 @@ impl Opt {
             Opt::FlashAttn => "flash attention is the server's own choice",
             Opt::OverrideTensor => "no tensor is moved to another device",
             Opt::LoadMode | Opt::LazyMode => "the model is read the server's own way",
+            Opt::BatchSize | Opt::UbatchSize => "the batch sizes are the server's own choice",
             Opt::Reasoning => "thinking is the chat template's own choice",
             Opt::SpecType | Opt::SpecDraftNMax => "no speculative decoding",
             Opt::ModelsMemoryMargin => "a model that does not fit next to another fails instead of unloading it",

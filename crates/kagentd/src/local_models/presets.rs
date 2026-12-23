@@ -23,6 +23,8 @@ pub struct Defaults {
     pub override_tensor: Option<String>,
     pub load_mode: Option<String>,
     pub lazy_mode: Option<String>,
+    pub batch_size: Option<u32>,
+    pub ubatch_size: Option<u32>,
     pub reasoning: Option<String>,
     pub spec_type: Option<String>,
     pub spec_draft_n_max: Option<u32>,
@@ -114,6 +116,8 @@ fn lines(p: &ModelPreset) -> Vec<(Opt, String)> {
     v.extend(opt(Opt::OverrideTensor, &d.override_tensor));
     v.extend(opt(Opt::LoadMode, &d.load_mode));
     v.extend(opt(Opt::LazyMode, &d.lazy_mode));
+    v.extend(d.batch_size.map(|n| (Opt::BatchSize, n.to_string())));
+    v.extend(d.ubatch_size.map(|n| (Opt::UbatchSize, n.to_string())));
     v.extend(opt(Opt::Reasoning, &d.reasoning));
     v.extend(opt(Opt::SpecType, &d.spec_type));
     v.extend(d.spec_draft_n_max.map(|n| (Opt::SpecDraftNMax, n.to_string())));

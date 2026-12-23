@@ -31,7 +31,7 @@ fn the_shipped_llama_entries_pass_the_check_and_qwen4_comes_first() {
     }
     let q = qwen4();
     assert_eq!((q.context, q.needs.as_deref(), q.tools), (65536, Some("2 x 12 GB"), true));
-    assert_eq!(q.flags.as_ref().and_then(|f| f.spec_type.clone()), None, "MTP is off by default");
+    assert_eq!(q.flags.as_ref().and_then(|f| f.spec_type.clone()).as_deref(), Some("draft-mtp"), "measured on CUDA: speculative decoding is on for Qwen4 (plan 1.2 step 6)");
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn the_entrys_flags_and_context_write_the_measured_qwen4_section_byte_for_byte()
     let path = "/m/unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
     let p = ModelPreset { id: presets::model_id(Path::new(path)), model: path.into(), mmproj: None, cards: Cards { device: vec!["Vulkan1".into(), "Vulkan0".into()], split: Some(vec![52, 48]) }, gpu_layers: None, cpu_moe: None, ctx: e.context, jinja: true, defaults: e.flags.unwrap().defaults() };
     let w = presets::write(&[p], &probe(RECORDED_HELP));
-    let want = "version = 1\n\n[qwen4-35b-a3b-ud-iq4_xs]\nmodel = /m/unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf\ndevice = Vulkan1,Vulkan0\nsplit-mode = layer\ntensor-split = 52,48\nn-gpu-layers = 99\nfit = off\nctx-size = 65536\ncache-type-k = q4_0\ncache-type-v = q4_0\nparallel = 1\nthreads = 16\nflash-attn = on\noverride-tensor = per_layer_token_embd=CPU\nload-mode = none\nlazy-mode = off\njinja = true\n";
+    let want = "version = 1\n\n[qwen4-35b-a3b-ud-iq4_xs]\nmodel = /m/unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf\ndevice = Vulkan1,Vulkan0\nsplit-mode = layer\ntensor-split = 52,48\nn-gpu-layers = 99\nfit = off\nctx-size = 65536\ncache-type-k = q4_0\ncache-type-v = q4_0\nparallel = 1\nthreads = 16\nflash-attn = on\noverride-tensor = per_layer_token_embd=CPU\nload-mode = none\nlazy-mode = off\nbatch-size = 2048\nubatch-size = 256\nspec-type = draft-mtp\nspec-draft-n-max = 2\njinja = true\n";
     assert_eq!(w.text, want);
 }
 
@@ -107,4 +107,23 @@ fn only_the_file_at_the_entrys_place_gets_its_flags() {
     assert_eq!(b.rows[0].ctx, 20000, "the provider's context window is the entry's");
     assert_eq!(b.presets[1].defaults, presets::Defaults::default(), "the same name elsewhere keeps the header's defaults");
     assert_eq!(b.presets[1].ctx, 32768, "and the header's context");
+}
+
+/// 13F.9: the batch sizes and the speculation are written only when the installed `llama-server` knows them (the probe), never guessed.
+#[test]
+fn the_cuda_measured_keys_are_written_only_when_the_server_has_them() {
+    let e = qwen4();
+    let path = "/m/unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
+    let mk = || ModelPreset { id: presets::model_id(Path::new(path)), model: path.into(), mmproj: None, cards: Cards { device: vec!["CUDA0".into(), "CUDA1".into()], split: Some(vec![56, 44]) }, gpu_layers: None, cpu_moe: None, ctx: e.context, jinja: true, defaults: e.flags.clone().unwrap().defaults() };
+    let w = presets::write(&[mk()], &probe(RECORDED_HELP));
+    for line in ["batch-size = 2048", "ubatch-size = 256", "spec-type = draft-mtp", "spec-draft-n-max = 2"] {
+        assert!(w.text.contains(line), "{line}");
+    }
+    let old: String = RECORDED_HELP.lines().filter(|l| !l.contains("--batch-size") && !l.contains("--ubatch-size")).collect::<Vec<_>>().join("\n");
+    let w = presets::write(&[mk()], &probe(&old));
+    assert!(!w.text.contains("batch-size") && w.text.contains("spec-type = draft-mtp"), "{}", w.text);
+    assert!(w.skipped.iter().any(|s| s.contains("batch sizes")), "the page is told once: {:?}", w.skipped);
+    let mut bad = e.clone();
+    bad.flags.as_mut().unwrap().batch_size = Some(0);
+    assert!(check(&bad).unwrap_err().contains("batch-size is not between 1 and 65536"));
 }
