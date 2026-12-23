@@ -167,3 +167,5 @@ mod tests_detect;
 mod tests_install;
 #[cfg(test)]
 mod tests_review;
+#[cfg(test)]
+mod tests_start;

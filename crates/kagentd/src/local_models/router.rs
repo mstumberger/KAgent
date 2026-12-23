@@ -205,7 +205,10 @@ impl LocalModels {
         };
         let argv = crate::coders::env::command(&bin.display().to_string(), &args.args, false, &shell, systemd_run.as_deref().map(|p| (p, "KAgent llama.cpp router")));
         let env = crate::coders::env::build(std::env::vars(), &[]);
-        let mut child = match crate::coders::runner::spawn(&argv, &env, &dir) {
+        // The router runs in the folder of the program itself (a build that was just checked), never in a folder a third party could put a
+        // library in: ggml loads backends from the current folder too (13F.7, 13F.12 condition 3).
+        let cwd = bin.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| dir.clone());
+        let mut child = match crate::coders::runner::spawn(&argv, &env, &cwd) {
             Ok(c) => c,
             Err(e) => return fail(self, RState::Failed, format!("llama-server could not be started ({e})")),
         };
