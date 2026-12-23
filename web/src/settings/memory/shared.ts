@@ -30,15 +30,19 @@ export function state(m: Pick<MemoryView, "validUntil" | "supersededBy">, today 
   return m.validUntil && m.validUntil <= today ? "forgotten" : null;
 }
 
-/** Written by the agent, or captured from a page, and not yet seen by the owner: what waits for a review. */
+/** Written by the agent, captured from a page or imported from another agent's file, and not yet seen by the owner: what waits for a review. */
 export function needsReview(m: Pick<MemoryView, "source" | "reviewed" | "validUntil" | "supersededBy">, today = localDay()): boolean {
-  return (m.source === "agent" || m.source === "capture") && !m.reviewed && state(m, today) === null;
+  return (m.source === "agent" || m.source === "capture" || m.source === "import") && !m.reviewed && state(m, today) === null;
 }
 
-/** Captured from a page with the browser extension and not accepted: not a memory yet, never recalled (extension.md section 7). */
+/** Captured from a page with the browser extension, or imported from another agent's file, and not accepted: not a memory yet, never recalled
+ * (extension.md section 7, import.md section 10). */
 export function isCandidate(m: Pick<MemoryView, "source" | "reviewed">): boolean {
-  return m.source === "capture" && !m.reviewed;
+  return (m.source === "capture" || m.source === "import") && !m.reviewed;
 }
+
+/** The agent of an imported memory, as the owner reads it. */
+export const ORIGIN_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Codex", copilot: "Copilot", "agents-md": "AGENTS.md" };
 
 export function inFilter(m: MemoryView, f: Filter): boolean {
   switch (f) {

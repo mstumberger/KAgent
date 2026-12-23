@@ -5,8 +5,8 @@ use std::sync::OnceLock;
 
 use regex::{Captures, Regex};
 
-fn patterns() -> &'static (Vec<Regex>, Regex, Regex) {
-    static P: OnceLock<(Vec<Regex>, Regex, Regex)> = OnceLock::new();
+fn patterns() -> &'static (Vec<Regex>, Regex, Regex, Regex) {
+    static P: OnceLock<(Vec<Regex>, Regex, Regex, Regex)> = OnceLock::new();
     P.get_or_init(|| {
         let fixed = [
             r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
@@ -17,6 +17,8 @@ fn patterns() -> &'static (Vec<Regex>, Regex, Regex) {
             fixed.iter().map(|p| Regex::new(p).expect("a fixed pattern")).collect(),
             Regex::new(r#"(?i)(authorization:\s*(?:bearer|basic)\s+)[^\s"']+"#).expect("a fixed pattern"),
             Regex::new(r#"(?i)\b([A-Za-z0-9_]*(?:key|token|secret|password|passwd)[A-Za-z0-9_]*)(\s*[=:]\s*)(["']?)([^\s"']{8,})"#).expect("a fixed pattern"),
+            // The password of an address: `scheme://user:password@host`.
+            Regex::new(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s/:@]+:)([^\s@/]+)@").expect("a fixed pattern"),
         )
     })
 }
@@ -24,12 +26,13 @@ fn patterns() -> &'static (Vec<Regex>, Regex, Regex) {
 /// `text` with the secrets taken out. A value after a name that holds KEY, TOKEN, SECRET or PASSWORD goes only when it looks like
 /// one (8 characters or more, with a letter in it): a count of tokens stays a count.
 pub fn secrets(text: &str) -> String {
-    let (fixed, bearer, named) = patterns();
+    let (fixed, bearer, named, userinfo) = patterns();
     let mut out = text.to_string();
     for re in fixed {
         out = re.replace_all(&out, "<redacted: secret>").into_owned();
     }
     out = bearer.replace_all(&out, "${1}<redacted>").into_owned();
+    out = userinfo.replace_all(&out, "${1}<redacted>@").into_owned();
     named
         .replace_all(&out, |c: &Captures| {
             let value = &c[4];
@@ -59,6 +62,8 @@ mod tests {
             assert!(!out.contains(leaked), "{leaked} is still there: {out}");
         }
         assert!(out.contains("ANTHROPIC_API_KEY=<redacted: secret>") && out.contains("Authorization: Bearer <redacted>") && out.contains("password: <redacted>"));
+        let url = secrets("db at postgres://dev:S3cretPass99@db.example:5432/x and https://example.com/a@b and ssh://git@host/r");
+        assert_eq!(url, "db at postgres://dev:<redacted>@db.example:5432/x and https://example.com/a@b and ssh://git@host/r");
         let plain = "max_tokens: 100000, the key idea is simple, token_count = 12345678, see key: value";
         assert_eq!(secrets(plain), plain, "numbers and short words are left alone");
     }

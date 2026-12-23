@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 #[path = "tests_reach_src.rs"]
-pub(in crate::local_models) mod src;
+pub(crate) mod src;
 
 use src::{functions, mask, production_files, strip_test, uses};
 

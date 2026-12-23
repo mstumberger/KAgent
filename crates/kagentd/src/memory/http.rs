@@ -20,7 +20,7 @@ use crate::AppState;
 /// How many memories a search answers at most.
 pub const MAX_RESULTS: usize = 10;
 const NEW_FIELDS: [&str; 4] = ["name", "description", "type", "content"];
-const EDIT_FIELDS: [&str; 4] = ["description", "type", "content", "reviewed"];
+const EDIT_FIELDS: [&str; 5] = ["description", "type", "content", "reviewed", "expect"];
 
 /// `GET /api/memory`.
 #[derive(Debug, Serialize)]
@@ -47,8 +47,9 @@ pub struct MemoryStats {
     pub withheld: u64,
 }
 
+/// The owner's page: every memory, the held ones included (memory.md section 11.1), so the owner can accept or reject them.
 pub fn overview(hub: &MemoryHub) -> MemoryOverview {
-    let all = hub.all();
+    let all = hub.owner_all();
     let today = super::today();
     let view = |m: &Memory| MemoryView {
         not_embedded: hub.not_embedded(m),
@@ -134,6 +135,7 @@ pub fn insert(hub: &MemoryHub, body: &Value) -> Result<Memory, HttpError> {
             body: text(body, "content")?.to_string(),
             source: MemorySource::User,
             project: None,
+            origin: None,
         },
         None,
         SaveMode::Create,
@@ -162,7 +164,8 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
         Some(Value::Bool(b)) => Some(*b),
         Some(_) => return Err(bad_request("reviewed must be true or false")),
     };
-    let current = hub.get(name).ok_or_else(|| HttpError(StatusCode::NOT_FOUND, "not_found", format!("there is no memory named '{name}'")))?;
+    // The owner's route: a held memory is found here, so it can be accepted or edited (memory.md section 11.1).
+    let current = hub.owner_get(name).ok_or_else(|| HttpError(StatusCode::NOT_FOUND, "not_found", format!("there is no memory named '{name}'")))?;
     if current.is_core() && (description.is_some() || r#type.is_some()) {
         return Err(bad_request(format!("'{name}' is a core file: only its content changes")));
     }
@@ -173,7 +176,17 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
     // Any change but the flag makes the memory the owner's (memory.md section 1).
     let edits = description.is_some() || r#type.is_some() || content.is_some();
     let r#type = match &r#type { Some(t) => type_of(t, None)?, None => current.r#type };
+    let expect = optional(body, "expect")?.map(str::to_string);
     hub.update(name, move |m| {
+        // A held memory is accepted or changed only as the owner SAW it: the page sends the hash of the text it showed, and a file that
+        // changed since (a write by a file tool, another process) is refused under the store's lock, nothing changed (memory.md 11.1).
+        if m.held() {
+            match expect.as_deref() {
+                Some(h) if h == m.body_hash() => {}
+                Some(_) => return Err(MemoryError::Exists(format!("'{}' changed since you opened it: open it again and read it before you accept it", m.name))),
+                None => return Err(MemoryError::Invalid("expect is required for an imported file that waits: the hash of the text you saw (contentHash)".into())),
+            }
+        }
         if edits {
             m.source = MemorySource::User;
             m.reviewed = true;
@@ -187,8 +200,9 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
         }
         if let Some(r) = reviewed {
             m.reviewed = r;
-            // Accepting a candidate of the browser extension makes it the owner's (extension.md section 7).
-            if r && m.source == MemorySource::Capture {
+            // Accepting a candidate of the browser extension, or a held import, makes it the owner's (extension.md section 7,
+            // memory.md section 11.1); an import keeps its origin and project.
+            if r && matches!(m.source, MemorySource::Capture | MemorySource::Import) {
                 m.source = MemorySource::User;
             }
         }

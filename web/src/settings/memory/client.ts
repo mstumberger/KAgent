@@ -13,7 +13,7 @@ export interface MemoryView {
   /** `YYYY-MM-DD`. */
   createdAt: string;
   updatedAt: string;
-  source: "user" | "agent" | "capture";
+  source: "user" | "agent" | "capture" | "import";
   reviewed: boolean;
   /** The last day the memory counts: `memory_forget` and `replaces` set it. */
   validUntil?: string;
@@ -25,6 +25,10 @@ export interface MemoryView {
   notEmbedded?: string;
   /** How often its project's rule kept it out of a conversation since the daemon started (memory.md section 12.3). */
   withheld?: number;
+  /** Of a held memory: the hash of the text shown, which an accept or an edit sends back as `expect` (memory.md section 11.1). */
+  contentHash?: string;
+  /** The file an imported memory was made from (import.md section 10): kept after it is accepted. Text of another tool's file. */
+  origin?: { from: string; path: string; hash: string; at: string };
   /** The text of the file; a search does not send it. */
   content?: string;
 }
@@ -59,7 +63,7 @@ export interface MemoryDraft {
 }
 
 /** What `PUT /api/memory/:name` changes; a field left out keeps its value. */
-export type MemoryPatch = Partial<Pick<MemoryDraft, "description" | "type" | "content">> & { reviewed?: boolean };
+export type MemoryPatch = Partial<Pick<MemoryDraft, "description" | "type" | "content">> & { reviewed?: boolean; expect?: string };
 
 export const memoryApi = {
   overview: () => api.get<MemoryOverview>("/api/memory"),

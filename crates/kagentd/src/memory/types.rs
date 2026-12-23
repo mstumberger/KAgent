@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Memory, MAX_FILES};
+use super::{Memory, Origin, MAX_FILES};
 
 /// The type of a memory (memory.md section 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
@@ -62,6 +62,8 @@ pub enum MemorySource {
     Agent,
     /// A page the owner captured with the browser extension (extension.md section 7): a candidate until the owner accepts it.
     Capture,
+    /// An instruction file of another agent (import.md section 10): held until the owner accepts it (memory.md section 11.1).
+    Import,
 }
 
 impl MemorySource {
@@ -70,6 +72,7 @@ impl MemorySource {
             "user" => Some(Self::User),
             "agent" => Some(Self::Agent),
             "capture" => Some(Self::Capture),
+            "import" => Some(Self::Import),
             _ => None,
         }
     }
@@ -79,6 +82,7 @@ impl MemorySource {
             Self::User => "user",
             Self::Agent => "agent",
             Self::Capture => "capture",
+            Self::Import => "import",
         }
     }
 }
@@ -100,6 +104,8 @@ pub struct NewMemory {
     pub source: MemorySource,
     /// The project of the turn that writes it (memory.md section 12.1); none for the owner's own and a capture.
     pub project: Option<String>,
+    /// The file an imported memory was made from (import.md section 10.3); none for every other writer.
+    pub origin: Option<Origin>,
 }
 
 /// Whether a save may take the name of a memory that exists.
@@ -169,6 +175,12 @@ pub struct MemoryView {
     /// As stored: the list and the answers of writes carry it, a search does not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// The file an imported instruction file was made from (memory.md section 11.1): `{from, path, hash, at}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+    /// Of a held memory with its content: the hash of the text shown, which the accept must send back (memory.md section 11.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
 }
 
 impl MemoryView {
@@ -189,6 +201,8 @@ impl MemoryView {
             not_embedded: None,
             withheld: None,
             content: content.then(|| m.body.clone()),
+            origin: m.origin.clone(),
+            content_hash: (content && m.held()).then(|| m.body_hash()),
         }
     }
 }

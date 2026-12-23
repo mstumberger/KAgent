@@ -1,0 +1,14 @@
+{
+ "area": "Settings and safety",
+ "title": "Import instruction files of other agents",
+ "text": "Settings -> Import finds the instruction files that Claude Code, Codex and Copilot keep for your projects and for you, shows their first lines, and keeps each one you choose as a memory that waits for your review. Nothing in them is followed, and no model is given one until you accept it.",
+ "steps": [
+  "Open Settings, then Import.",
+  "Press Look for instruction files.",
+  "Read each file's first lines and tick the ones you want.",
+  "Press Import chosen.",
+  "Open Settings -> Memory and accept or delete each one."
+ ],
+ "pictures": [],
+ "notTried": true
+}

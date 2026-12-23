@@ -9,6 +9,7 @@ import { importApi, PERIODS, range, size, type Job, type SourceId, type SourceSc
 import Results from "../import/Results";
 import McpOffers from "../import/McpOffers";
 import CommandOffers from "../import/CommandOffers";
+import InstructionOffers from "../import/InstructionOffers";
 import "../import/import.css";
 
 const STEPS = ["Found", "Choose", "Preview", "Import"] as const;
@@ -251,6 +252,7 @@ export default function Import({ title, description }: SectionProps) {
         </GroupCard>
       )}
       <CommandOffers />
+      <InstructionOffers />
       <McpOffers />
     </SectionPage>
   );

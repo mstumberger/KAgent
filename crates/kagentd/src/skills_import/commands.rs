@@ -76,7 +76,7 @@ fn skill_name(rel: &str) -> Option<String> {
 }
 
 /// `(frontmatter pairs, body)`. A key's value runs over its indented lines (a list of tools).
-fn split(raw: &str) -> (Vec<(String, String)>, &str) {
+pub(crate) fn split(raw: &str) -> (Vec<(String, String)>, &str) {
     let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
     let mut lines = raw.split_inclusive('\n');
     if lines.next().map(str::trim_end) != Some("---") {
@@ -111,7 +111,7 @@ fn split(raw: &str) -> (Vec<(String, String)>, &str) {
 }
 
 /// The commands of `` !`cmd` `` and of a line that starts with `!`; the `@path` words.
-fn find_text_that_would_act(body: &str) -> (Vec<String>, Vec<String>) {
+pub(crate) fn find_text_that_would_act(body: &str) -> (Vec<String>, Vec<String>) {
     let (mut runs, mut refs) = (Vec::new(), Vec::new());
     for line in body.lines() {
         let t = line.trim_start();

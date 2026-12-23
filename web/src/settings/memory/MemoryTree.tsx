@@ -73,6 +73,7 @@ function Leaf({ m, at, onOpen }: { m: MemoryView; at: boolean; onOpen: (m: Memor
         <Badge tone="neutral">{TYPE_LABEL[m.type]}</Badge>
         {m.source === "agent" && <Badge tone="accent">agent</Badge>}
         {m.source === "capture" && <Badge tone="accent">browser</Badge>}
+        {m.origin && <Badge tone="accent">imported</Badge>}
         {isCandidate(m) ? <Badge tone="warn">not accepted</Badge> : needsReview(m) && <Badge tone="warn">not reviewed</Badge>}
         {gone && <Badge tone="neutral">{gone}</Badge>}
         {m.project && <Badge tone="neutral">{projectName(m.project)}</Badge>}

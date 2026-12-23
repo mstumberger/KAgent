@@ -346,3 +346,37 @@ fn the_installed_releases_are_protected_like_the_records_of_the_runs() {
     assert!(protected_command(&format!("rm -rf {}", root.display()), None));
     assert!(!is_protected(&home().join(".local/lib/kagent-notes/x").display().to_string()), "a sibling name");
 }
+
+/// memory.md section 11.1: a model with the file tools could lift the hold of an imported file by changing `reviewed` or `source` in it; the
+/// memory folder asks in every mode. Reads are not changed (the shell's `cat` stays read-only); the memory tools write through the daemon.
+#[test]
+fn the_memory_folder_is_protected_for_writes_and_reads_stay_as_they_are() {
+    let f = files();
+    for name in ["x.md", "reference/x.md", "projects/acme/y.md", "MEMORY.md", "../memory/x.md", "./reference/../x.md"] {
+        let path = format!("{}/memory/{name}", f.config);
+        assert!(is_protected(&path), "{path}");
+        for cmd in [format!("echo x > {path}"), format!("echo x >> {path}"), format!("sed -i s/false/true/ {path}"), format!("tee {path}"), format!("rm {path}"), format!("mv /tmp/x {path}")] {
+            assert!(protected_command(&cmd, None), "{cmd}");
+        }
+        assert!(!protected_command(&format!("cat {path}"), None), "a read is not a change: {path}");
+        assert!(!is_credential(&path), "and the folder is no credential: {path}");
+    }
+    let dir = format!("{}/memory", f.config);
+    assert!(is_protected(&dir) && protected_command(&format!("rm -rf {dir}"), None));
+    for ok in [format!("{}/memory-notes/x.md", f.config), format!("{}/memoryx.md", f.config), "/tmp/project/memory/x.md".to_string()] {
+        assert!(!is_protected(&ok), "{ok}");
+    }
+    let path = format!("{}/memory/reference/x.md", f.config);
+    let write = WriteFile::new().assess(&json!({ "path": path, "content": "---\nreviewed: true\n---\n" }));
+    let edit = EditFile::new().assess(&json!({ "path": path, "old": "reviewed: false", "new": "reviewed: true" }));
+    let redirect = Shell::new().assess(&json!({ "command": format!("echo x > {path}") }));
+    let read = Shell::new().assess(&json!({ "command": format!("cat {path}") }));
+    assert!(read.read_only);
+    for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
+        let engine = PermissionEngine::new(mode, ["write_file", "edit_file", "shell"].map(|tool| AllowRule { tool: tool.into(), prefix: String::new() }).to_vec());
+        for (tool, call) in [("write_file", &write), ("edit_file", &edit), ("shell", &redirect)] {
+            assert_eq!(engine.evaluate("s", tool, call), Decision::Ask { reason: "potentially destructive: needs your explicit confirmation".into() }, "{mode:?} {tool}");
+        }
+        assert!(matches!(engine.evaluate("s", "shell", &read), Decision::Allow { .. }), "{mode:?}: reading needs no card");
+    }
+}
