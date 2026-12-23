@@ -1,0 +1,1 @@
+Tesseract is told where KAgent's language files are in the documented way; reading works as before.

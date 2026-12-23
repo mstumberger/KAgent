@@ -41,7 +41,7 @@ impl Env {
     fn tesseract(self, langs: &[&str]) -> Self {
         let d = self.dir.path().display();
         let list = langs.iter().map(|l| format!("echo {l};")).collect::<String>();
-        script(self.dir.path(), "tesseract", &format!("if [ \"$1\" = --list-langs ]; then echo 'List of available languages (2):'; {list} exit 0; fi; echo \"$*\" > {d}/tesseract.ran; cat {d}/tesseract.tsv"));
+        script(self.dir.path(), "tesseract", &format!("if [ \"$1\" = --list-langs ]; then echo 'List of available languages (2):'; {list} exit 0; fi; echo \"$*\" > {d}/tesseract.ran; /usr/bin/env > {d}/tesseract.env; cat {d}/tesseract.tsv"));
         self
     }
 
@@ -95,6 +95,28 @@ async fn slovenian_text_is_read_again_by_tesseract_when_it_has_slv() {
     let args = std::fs::read_to_string(env.p("tesseract.ran")).unwrap();
     assert!(args.contains("-l slv+eng") && args.contains("--psm 6") && args.contains("tessedit_create_tsv=1"), "{args}");
     assert!(page.lines.len() == 2 && page.ms < 5_000);
+}
+
+#[tokio::test]
+async fn own_language_data_is_given_by_argument_and_nothing_in_the_environment() {
+    let env = Env::new().lit(LIT_SL).tesseract(&["eng"]).slv_data();
+    let page = read(&env.ocr("auto"), &image(&env)).await.unwrap();
+    assert_eq!(page.engine, "tesseract");
+    let args = std::fs::read_to_string(env.p("tesseract.ran")).unwrap();
+    let want = format!("stdout --tessdata-dir {}/tessdata -l slv+eng --psm 6", env.dir.path().display());
+    assert!(args.contains(&want), "{args}");
+    let child_env = std::fs::read_to_string(env.p("tesseract.env")).unwrap();
+    assert!(!child_env.lines().any(|l| l.starts_with("TESSDATA_PREFIX=")), "{child_env}");
+}
+
+#[tokio::test]
+async fn the_systems_language_data_gets_no_folder_argument() {
+    let env = Env::new().lit(LIT_SL).tesseract(&["eng", "slv"]);
+    assert_eq!(read(&env.ocr("auto"), &image(&env)).await.unwrap().engine, "tesseract");
+    let args = std::fs::read_to_string(env.p("tesseract.ran")).unwrap();
+    assert!(!args.contains("--tessdata-dir") && args.contains("-l slv+eng"), "{args}");
+    let child_env = std::fs::read_to_string(env.p("tesseract.env")).unwrap();
+    assert!(!child_env.contains("TESSDATA_PREFIX"), "{child_env}");
 }
 
 #[tokio::test]

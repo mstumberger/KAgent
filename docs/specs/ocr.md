@@ -267,7 +267,7 @@ hold two process wrappers and a parser, and the agent loop in `kagent-core` reac
   boxes are in the units the engine reports (`lit`: points of the page it made from the picture; Tesseract: pixels); they are for `format: json`
   only and the unit is not promised.
 - Running a helper: never through a shell; the environment is cleared and only what the program needs is set (`lit`:
-  `LITEPARSE_MODEL_DIR`; Tesseract: `TESSDATA_PREFIX` when the data is KAgent's own); no token and nothing of KAgent's environment; a 20 s
+  `LITEPARSE_MODEL_DIR`; Tesseract: no variable at all; when the data is KAgent's own it gets `--tessdata-dir <data>/ocr/tessdata` after the output name, see 10.3); no token and nothing of KAgent's environment; a 20 s
   timeout; stdout is read up to 4 MB (more is an error); `kill_on_drop`. `format: markdown` is a second `lit` call with `--format markdown`
   (Tesseract has no markdown: `markdown` stays empty and the text is returned).
 
@@ -278,6 +278,11 @@ hold two process wrappers and a parser, and the agent loop in `kagent-core` reac
 <data>/ocr/models/ocria-nano/...          `lit models pull ocria-nano@1.0.0` with LITEPARSE_MODEL_DIR=<data>/ocr/models
 <data>/ocr/tessdata/eng.traineddata, slv.traineddata   tessdata_best (Apache-2.0)
 ```
+Tesseract is told where its own files are by the argument `--tessdata-dir <data>/ocr/tessdata` (`tesseract <image> stdout --tessdata-dir <folder>
+-l <langs> --psm 6 -c tessedit_create_tsv=1`), never by `TESSDATA_PREFIX`: the man page of 5.5.0 says that variable is the PARENT of a `tessdata`
+folder ("found at TESSDATA_PREFIX/tessdata/foo.traineddata") and calls `--tessdata-dir` the recommended way, and KAgent's files lie directly in the
+folder. The system's data (no own files) gets no argument. The measurement (section 4) used the variable on the folder itself and worked on 5.5.0;
+that record is not changed.
 The pins (names, sizes and SHA-256 sums, never content) are Rust tables in `ocr/pins.rs`: the `lit` release
 `crates-v2.21.4/lit-linux-x64.tar.gz` (13,591,670 bytes, `ecee4b78...bde67f`); the 17 files of the model package (`pins.txt` of the
 measurement); the two language files (`8280aed0...0b66ba`, `199c39cc...4fba5c`). The tarball is checked BEFORE it is unpacked; a mismatch
