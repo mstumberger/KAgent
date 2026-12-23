@@ -184,7 +184,7 @@ mod tests {
     #[tokio::test]
     async fn a_program_sees_only_the_named_variables() {
         let dir = tempfile::tempdir().unwrap();
-        kagent_core::testkit::write_program(&dir.path().join("printenv-fake"), "#!/bin/sh
+        kagent_core::testkit::write_program(dir.path().join("printenv-fake"), "#!/bin/sh
 /usr/bin/env
 ");
         let sys = Sys { home: dir.path().to_path_buf(), path: Some(dir.path().into()), timeout: Duration::from_secs(5) };
