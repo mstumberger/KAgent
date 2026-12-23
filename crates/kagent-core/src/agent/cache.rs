@@ -18,6 +18,8 @@ use crate::tool::ToolSpec;
 pub const GROW_FROM_WINDOW: usize = 32_000;
 /// Within a turn, the time note comes again after this many seconds.
 pub const CLOCK_EVERY_SECS: i64 = 15 * 60;
+/// For a local model within a turn (its prompt cache is worth more): the time note comes again after this many seconds.
+pub const CLOCK_EVERY_LOCAL_SECS: i64 = 60 * 60;
 
 /// Per session: the tools declared so far, the previous request's length and its last message, the last time note.
 #[derive(Default)]
@@ -44,11 +46,11 @@ pub fn clock_text(now: DateTime<Local>) -> String {
 }
 
 /// Whether the time note is due at `at` (unix seconds), the last one given at `last`. A local model's server reuses the start of the prompt,
-/// so for it a note never comes between two requests of a turn (`local`): at a turn's start only.
+/// so for it a note comes at a turn's start and, within a turn, once an hour (`local`).
 fn clock_due(last: Option<i64>, at: i64, turn_start: bool, local: bool) -> bool {
     match last {
         None => true,
-        Some(t) => (turn_start && t / 60 != at / 60) || (!local && at - t >= CLOCK_EVERY_SECS),
+        Some(t) => (turn_start && t / 60 != at / 60) || at - t >= if local { CLOCK_EVERY_LOCAL_SECS } else { CLOCK_EVERY_SECS },
     }
 }
 
@@ -166,6 +168,7 @@ mod tests {
         assert!(clock_due(Some(t), t + 60, true, true), "a new turn a minute later");
         assert!(!clock_due(Some(t), t + 20 * 60, false, true), "a 20-minute turn: no repeat between its requests");
         assert!(!clock_due(Some(t), t + 30, true, true), "not twice in a minute");
+        assert!(!clock_due(Some(t), t + 59 * 60, false, true) && clock_due(Some(t), t + 60 * 60, false, true), "within a turn: once an hour");
     }
 
     #[test]

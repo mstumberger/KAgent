@@ -67,6 +67,7 @@ fn a_local_model_has_one_time_note_in_a_twenty_minute_turn_and_a_cloud_model_two
     let turn = [(0, true), (4, false), (9, false), (16, false), (20, false)];
     assert_eq!(notes_of(&agent(dir.path(), true), "local::m", &turn), 1, "a local model: the turn's start only");
     assert_eq!(notes_of(&agent(dir.path(), true), "cloud::m", &turn), 2, "any other model: the start and the repeat after 15 minutes, as before");
+    assert_eq!(notes_of(&agent(dir.path(), true), "local::m", &[(0, true), (30, false), (61, false)]), 2, "a local turn that runs an hour hears the time again");
     // The next turn of a local model gets its own note.
     assert_eq!(notes_of(&agent(dir.path(), true), "local::m", &[(0, true), (5, false), (30, true), (31, false)]), 2);
 }

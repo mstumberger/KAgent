@@ -1208,8 +1208,8 @@ catch-all rule (1,000,000 / 128,000) does not know, so the loop never compacted 
 reuses the start of the previous prompt from its cache, and a note that appears between two tool steps of one turn is a new message inside the prefix
 that has to be processed again. For a model whose provider is on this machine (the provider's address passes `local::is_this_machine`) or is KAgent's own
 llama.cpp router, and that speaks chat completions (`ProviderStore::is_local_chat`), the note is queued at the first request of a turn only (and, as before,
-not twice in the same minute, and when the session has none yet). Within a turn there is no 15-minute repeat. Every other model is byte-identical to before:
-the daemon sets the check with `Agent::set_local_check`; unset (tests, a caller without one) means no model is local.
+not twice in the same minute, and when the session has none yet). Within a turn the note repeats at most once an hour (not every 15 minutes). Every other model is byte-identical to before:
+`is_local_chat` is not the read rule `is_readable`: it decides the time note only and never sends anything. The daemon sets the check with `Agent::set_local_check`; unset (tests, a caller without one) means no model is local.
 
 ### 13E.3 The model's reasoning is kept and sent back where the server wants it
 
