@@ -24,6 +24,7 @@ mod coder;
 pub mod external;
 pub mod history;
 mod guards;
+pub(crate) mod overwrite;
 pub mod live;
 mod registry;
 mod run;
@@ -152,7 +153,8 @@ pub struct End {
     pub output: String,
     /// Why a failed turn failed.
     pub error: Option<String>,
-    /// A coder run: the third line of its report (tool, model, folder, turns, cost); empty for a subagent.
+    /// A coder run: the third line of its report (tool, model, folder, turns, cost). A subagent: the line of the files it replaced that
+    /// were there before it (agents.md section 2b), else empty.
     #[serde(default)]
     pub detail: String,
     /// The answer in the parts of "What to return" (agent-loop.md F.3), for a job briefed with the fixed shape.

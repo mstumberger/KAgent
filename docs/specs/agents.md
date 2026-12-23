@@ -112,6 +112,79 @@ parts of them that fit a daemon.
   price: `Spend left today: <x> of <cap> in this conversation, <y> of <cap> in all.` (only the caps that are set). Nothing when the
   model has no price or is local.
 
+## 2b. A subagent replaces a file that was there before it (v0.0.3, security work)
+
+Why: the review of the owner's sessions (TODO, "Not built (from the review of his sessions)") named a subagent that silently
+overwrote a file in the folder it was given. What the code did before this section: `write_file` and `write` are mutating, risk
+medium, never destructive unless the path is KAgent's own configuration (`tools/change.rs`, `WriteFile::assess`), the same for a
+subagent and for the main agent. So the call asks in `ask`, and runs without a card in `trusted`, in `full`, or under an always-allow
+rule of its path. The old content is kept in the change journal (`restore_file` undo) only when it reads as UTF-8 text: a binary
+file was replaced with no copy kept (`write_now`: `read_to_string` fails, so there is no backup). A workflow worker's write refuses
+a file that is not text or is over 16 MiB (`sandbox/confine.rs`, `read_in`), so its old content is always kept.
+
+The file tools themselves (all agents, review M1): `write_file` and `write` refuse a mode other than `overwrite`, `append` and
+`create` ("nothing was written"); whether the file is there is its metadata, not a read as text, so `create` on any existing file is
+"already exists" and `append` on an existing file that is not UTF-8 text is an error ("append would replace it; nothing was written").
+Before, both wrote the new content alone over a binary file, with no copy kept.
+
+The rule (the danger is losing content the subagent did not make; the risk on the other side is a subagent that asks for every
+edit, so only this one kind of call counts):
+
+- **What counts.** A call of a subagent or a workflow worker (a session of the child registry) to `write_file` or `write` in any
+  mode but `append` and `create` (an unknown mode counts too, though the tool refuses it) whose target, resolved on the file system
+  (`~`, `..` and every link followed, the worker's relative path against its task folder), is a regular file that exists now and that
+  is not one THIS child made. A child made a file when it created it or wrote it whole in this run, and only while the same file
+  (device and inode) is still at that name with no second name (a file moved or hard-linked onto it is not the child's). An edit
+  in place (`edit_file`) and an `append` never count, and they do not make the owner's file the child's: a later whole write of it
+  still counts. The record is KAgent's own (`children/overwrite.rs`, per child in the registry, in memory: a daemon restart forgets
+  it, which only asks or lists more); never the model's words, a tool argument or the file's content.
+- **Recoverable: allowed and shown.** When the old content is UTF-8 text (read in pieces off the async thread, stopping at the first
+  byte that is not) the journal keeps it, so the call is assessed as before (no new card) and the replacement is recorded. The
+  child's report to its parent carries the line `Replaced N existing files this subagent did not write: <paths> (each can be undone in
+  the change journal).` (at most 10 paths, then `and N more`), right under the report's header line and before the child's answer
+  (the detail line, section 3). The parent model reads it and the owner sees it in the conversation. A workflow worker's answer is
+  the report the engine parses, so its line goes into the worker's record of the run instead (`WorkerRecord.replaced`, in
+  `GET /api/runs/:id`). Paths are plain text: control and hidden characters are escaped (`\u{a}`), a path is cut at 300 characters
+  and the line at 4000, so a file name cannot forge a line of the report or of the card.
+- **Not recoverable: destructive.** When the old content cannot be kept (not UTF-8 text, or it cannot be read), the call is
+  marked destructive before the card: it asks in every mode, as every destructive call does (permission.rs: no override, no
+  remembered rule, no "always"); the card's summary ends with `; replaces <path>, a file this subagent did not write, and its old
+  content cannot be kept for an undo`. The full-control allowance (full-control.md section 2.1) applies to it as to every other
+  destructive call: in `full`, a target inside the conversation's project folder runs without a card, the way `rm` of the same file
+  does. An allowed one is listed in the report line with `(no copy kept)`.
+- **Where.** The check sits where the call executes (`Agent::execute_call_from`, after the hooks, before the card), not in the
+  prompt, so a call the model was never told about is judged the same. It runs again right before the write: when the target
+  changed meanwhile (created, replaced by another file, made a link) the call is `not_done` ("changed while the call waited") and
+  nothing is written. What the two looks compare: outside a task folder the probe takes the target of the owner's write
+  (`tools/change/home.rs`, `target`: the folder and a link as the last part resolved), the same file the write resolves; in a task
+  folder the probe follows `..` and links where the worker's write (`sandbox/confine.rs`) refuses them, so a card may name a file the
+  write then refuses (a card for a write that is not done), and whenever the write succeeds both name the same file: never a
+  replacement nobody judged. In a task folder a link put in place after the second look is refused by the write (it opens every name
+  with the no-follow flag, no link anywhere on the path). Outside a task folder the write resolves the path again (`write_home`,
+  `home::target`): a link at the name, or a folder swapped for a link, between the second look and that resolution sends the write to
+  another file of the home folder that nothing judged (also one no copy can be kept of); it never leaves the home folder, which
+  `target` checks. Only a link put in place after that resolution is refused (the checked folder is opened and the file in it with
+  the no-follow flag). In both, a regular file moved onto the name in that moment is written without being judged. Both windows are
+  left open. The record is updated only after the tool reported success.
+- **The main agent** is not under the rule: its calls are not checked, assessed or recorded by it (the tool changes above apply).
+- **Outside the rule** (not checked by it): the shell (`cp`, `mv`, `tee`, `ln`, `install`, `sed -i` are not destructive in
+  `trusted`; a `>` redirect is destructive already, `safety.rs`), `undo_change` putting an old copy back over newer content, the tools
+  of MCP servers, and coder runs (Claude Code and the others write with their own tools, not KAgent's calls).
+- **Links and the project.** The full-control confinement of a file write or a shell operand is decided on where the path lands:
+  through the links that exist now when any part of it resolves, as written (`..` lexically) when nothing does. A link inside the
+  project pointing outside is not inside (full-control.md section 3.1; before, the typed form inside was enough); a path typed through
+  a link that lands inside the project is inside, and so is a project stored as a link. `write` names its file with `path` or
+  `file_path`, and both are confined.
+- Not chosen: asking for every journaled overwrite too (`full_asks`, a card in every mode even in `full`): the change can be undone,
+  and asking for it would make a building subagent ask for most of its work.
+- Tests (`tests/child_overwrite.rs`, a fake home, the scripted model, the real file tools; `children/overwrite_tests.rs`;
+  `permission/full.rs`; `tests/workflow/writeset.rs`): a binary replacement asked as destructive and refused when denied; a text
+  replacement listed; an edit, a new file, an append and the child's own file not asked, and an edited file written whole later
+  listed; a claim of "I created this file" changes nothing; an append or a create on a binary file is an error and records nothing,
+  for a child and for the main agent; an unknown mode is a whole write; a name with a newline cannot forge a report line; the owner's
+  file moved onto the child's file is asked; a target made a link while its card waited is not written; a link out of the project
+  is not confined, a link into it is; a worker's line reaches its record.
+
 ## 3. Results
 
 - `agent_wait` (tools.md section 21) blocks the calling turn for up to `timeout_sec`. With no ids it waits only for the children

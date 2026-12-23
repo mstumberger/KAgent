@@ -92,7 +92,7 @@ async fn agent(model: Arc<dyn ModelClient>) -> (Arc<Agent>, String, tempfile::Te
 }
 
 fn worker(role: &str, session: &str) -> WorkerRecord {
-    WorkerRecord { role: role.into(), session: session.into(), round: 1, started_at: chrono::Utc::now(), ended_at: None, usage: Default::default(), attempt: 1, model: None }
+    WorkerRecord { role: role.into(), session: session.into(), round: 1, started_at: chrono::Utc::now(), ended_at: None, usage: Default::default(), attempt: 1, model: None, replaced: None }
 }
 
 #[tokio::test]

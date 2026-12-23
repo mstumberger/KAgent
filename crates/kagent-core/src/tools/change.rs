@@ -353,6 +353,9 @@ impl Tool for WriteFile {
 /// The shared body of `write_file` and `write`: the path must be under `$HOME`, the
 /// previous content is backed up for the undo, and the change is recorded.
 async fn write_now(ctx: &ToolContext, path_s: &str, content: &str, mode: &str) -> anyhow::Result<ToolOutput> {
+    if !matches!(mode, "overwrite" | "append" | "create") {
+        return Ok(ToolOutput::error(format!("mode must be overwrite, append or create, not {mode:?}: nothing was written")));
+    }
     if let Some(wbox) = crate::sandbox::worker::WorkerBox::current() {
         return worker::write(ctx, &wbox, path_s, content, mode).await;
     }
@@ -373,8 +376,13 @@ async fn write_home(ctx: &ToolContext, home: &Path, path_s: &str, content: &str,
         Ok(r) => r.ok(),
         Err(why) => return Ok(ToolOutput::error(format!("not written: {why}"))),
     };
-    if mode == "create" && prev.is_some() {
+    // Whether the resolved file is there is its metadata, not a read as text: append or create never replaces a file that is not text.
+    let exists = tokio::fs::symlink_metadata(&path).await.is_ok();
+    if mode == "create" && exists {
         return Ok(ToolOutput::error(format!("{} already exists (mode create)", path.display())));
+    }
+    if mode == "append" && exists && prev.is_none() {
+        return Ok(ToolOutput::error(format!("{} is not UTF-8 text: append would replace it; nothing was written", path.display())));
     }
     let backup = match &prev {
         Some(p) => Some(backup_file(ctx, p)?),

@@ -135,19 +135,26 @@ pub(crate) struct Children {
     usable_models: Mutex<Option<UsableModels>>,
     launcher: Mutex<Option<Arc<dyn CoderLauncher>>>,
     rules: Mutex<WorkerRules>,
+    /// What each child wrote and replaced (agents.md section 2b).
+    files: super::overwrite::Records,
 }
 
 impl Default for Children {
     /// Four slots, as `subagents.maxConcurrent` defaults (config.md section 11): the
     /// daemon sets what the owner chose.
     fn default() -> Self {
-        Self { inner: Mutex::new(Inner { max: DEFAULT_MAX_CHILDREN, ..Default::default() }), model_window: Mutex::new(None), usable_models: Mutex::new(None), launcher: Mutex::new(None), rules: Mutex::new(WorkerRules::default()) }
+        Self { inner: Mutex::new(Inner { max: DEFAULT_MAX_CHILDREN, ..Default::default() }), model_window: Mutex::new(None), usable_models: Mutex::new(None), launcher: Mutex::new(None), rules: Mutex::new(WorkerRules::default()), files: Default::default() }
     }
 }
 
 impl Children {
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap()
+    }
+
+    /// KAgent's own record of the files each child wrote (agents.md section 2b).
+    pub(super) fn files(&self) -> &super::overwrite::Records {
+        &self.files
     }
 
     pub(super) fn restriction(&self, session_id: &str) -> Option<Restriction> {
@@ -339,6 +346,12 @@ impl Children {
     }
 
     pub(super) fn finish_with(&self, id: &str, status: ChildStatus, error: Option<String>, output: String, detail: String) -> Option<(String, ChildView, End)> {
+        // The files it replaced that were there before it, from KAgent's record (agents.md section 2b).
+        let detail = match self.files.line(id) {
+            Some(line) if detail.trim().is_empty() => line,
+            Some(line) => format!("{}\n{line}", detail.trim_end()),
+            None => detail,
+        };
         let mut inner = self.lock();
         let (was_running, parent, view, end) = {
             let child = inner.children.get_mut(id)?;

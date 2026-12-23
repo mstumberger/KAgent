@@ -265,6 +265,9 @@ pub struct WorkerRecord {
     /// The model of its last answer, when it said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The files it replaced that were there before it, from KAgent's own record (agents.md section 2b); never its own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced: Option<String>,
 }
 
 /// Why a task waits and until when (workflows.md section 13.2).

@@ -110,6 +110,7 @@ KAgent has its own window and a new look.
 One Settings place for everything, and tighter rules for what runs on your machine.
 
 - Allowed commands and root: allowed commands in Settings -> Tools and permissions run without a card: one program with fixed arguments. Root, shells and interpreters are never allowed there, a root command with hidden characters is refused, and every command with sudo asks you.
+- A subagent that replaces existing files says so: when a subagent writes a whole file over one it did not make, its report names that file just under its first line, and the change can be undone. If no copy of the old file can be kept, such as a picture, it needs a yes on a card first. Shell commands and coding agents are not covered (not tried for real yet).
 - Settings takes over the side menu with a Back button, every page fits any width, and a page that crashes does not break the others.
 - Settings has pages for Voice, Speech, Models and routes, Local models, Workflows, Tickets, Telegram, MCP servers, Training, extensions and the start of KAgent, and the agent can change a setting for you when you ask.
 - The shell tool refuses a root command with hidden characters, asks for every command that runs sudo, and has an allow list you edit in Settings -> Tools; the page has a router with back and forward.

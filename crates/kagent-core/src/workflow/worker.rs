@@ -126,7 +126,7 @@ impl Engine {
         }
         let attempt = run.task(task).and_then(|t| t.attempts.last()).map_or(0, |a| a.n);
         let record_start = Utc::now();
-        let record = WorkerRecord { role: role.word().into(), session: session.clone(), round, started_at: record_start, ended_at: None, usage: Default::default(), attempt, model: None };
+        let record = WorkerRecord { role: role.word().into(), session: session.clone(), round, started_at: record_start, ended_at: None, usage: Default::default(), attempt, model: None, replaced: None };
         let known = self
             .modify_if(run_id, Some(cancel), |r| {
                 if role == Role::Planner {
@@ -164,6 +164,8 @@ impl Engine {
         let _ = self.modify_if(run_id, Some(cancel), |r| {
             if let Some(w) = r.task_mut(task).and_then(|t| t.workers.iter_mut().find(|w| w.session == session)) {
                 w.ended_at = Some(Utc::now());
+                // A KAgent worker's detail is the line of the files it replaced; a coder's is its own report line.
+                w.replaced = (!coder).then(|| end.detail.trim().to_string()).filter(|d| !d.is_empty());
             }
         });
         self.count_seconds(run_id, task, &session, end.seconds);

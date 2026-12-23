@@ -234,7 +234,9 @@ finish cleanly and why (v0.0.2).
 `{path (required), content (required), mode: enum [overwrite, append, create]}`.
 Only paths under `$HOME` (after canonicalize). Previous content saved in the change
 journal. System paths -> error "use edit_file with a root path from the allowlist".
-rule_key `write <canonical path>`.
+rule_key `write <canonical path>`. A mode other than the three is refused; `create` on any existing file and `append` on an
+existing file that is not UTF-8 text are errors, nothing is written (agents.md section 2b). A subagent's `overwrite` of a file that was there before it and that it did not write is listed in
+its report, or destructive when the old content cannot be kept (not UTF-8 text): agents.md section 2b.
 
 The home rule judges the file that is really written, not the name as typed (security work, v0.0.3):
 - The folder that holds the file is resolved through every link; it must exist. `~/`, `~`, absolute paths and `..` are

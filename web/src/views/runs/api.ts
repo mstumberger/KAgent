@@ -150,6 +150,8 @@ export interface WorkerRecord {
   usage?: Totals;
   attempt?: number;
   model?: string | null;
+  /** KAgent's own line of the files this worker replaced that were there before it (agents.md section 2b): text only. */
+  replaced?: string | null;
 }
 
 /** One try at a task (workflows.md section 15.1). `reason` is words of the engine, a worker or a tool: text only. */
