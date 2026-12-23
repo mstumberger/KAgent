@@ -28,7 +28,8 @@ export default function Signals({ tick, onOpenTicket, onChanged }: Props) {
       live = false;
     };
   }, [tick]);
-  if (!data || (data.signals.length === 0 && data.proposals.length === 0 && !data.recordBroken && !asideName)) return null;
+  const workers = data?.workerSignals ?? [];
+  if (!data || (data.signals.length === 0 && data.proposals.length === 0 && workers.length === 0 && !data.recordBroken && !asideName)) return null;
   const answer = (id: string, action: "accept" | "refuse") => {
     ticketsApi.answerProposal(id, action).then(
       () => {
@@ -70,6 +71,13 @@ export default function Signals({ tick, onOpenTicket, onChanged }: Props) {
             <span>
               {open(s.key)}: {s.what}
               {s.new && <span className="tk-went-new">new</span>}
+            </span>
+          </li>
+        ))}
+        {workers.map((w) => (
+          <li key={`${w.worker}:${w.kind}`} data-worker-signal={w.kind}>
+            <span>
+              {open(w.key)}: <span className="tk-went-worker">worker</span> {w.what}
             </span>
           </li>
         ))}

@@ -115,6 +115,7 @@
 .tk-went-head { font-weight: 600; font-size: 12px; }
 .tk-went ul { margin: 4px 0 0; padding: 0; list-style: none; }
 .tk-went li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 3px 0; flex-wrap: wrap; }
+.tk-went-worker { font-size: 11px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--border, currentColor); opacity: 0.85; }
 .tk-went-new { font-size: 11px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--warn-strong); color: var(--warn-strong); margin-left: 6px; }
 .tk-desk { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; }
 .tk-desk-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
