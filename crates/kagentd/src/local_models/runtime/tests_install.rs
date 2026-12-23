@@ -17,22 +17,22 @@ use crate::local_models::hub::Hub;
 use crate::local_models::router_binary::{Binary, Owner};
 use crate::local_models::tests::{rig, Rig};
 
-const TAG: &str = "b20001";
+pub(super) const TAG: &str = "b20001";
 const SECRET: &str = "sk-abc123def456ghi789jkl012mno";
 
 /// A fake `llama-server`: `--version` names `build`, `--list-devices` prints `devices`; it writes `marker` whenever it runs.
-fn script(marker: &Path, build: u32, devices: &str) -> String {
+pub(super) fn script(marker: &Path, build: u32, devices: &str) -> String {
     format!("#!/bin/sh\n: > '{}'\ncase \"$1\" in\n--version) echo 'version: {build} (0c93da0d7)' >&2; echo 'built with GNU 13.3.0 for Linux x86_64' >&2;;\n--list-devices) printf '%s' '{devices}';;\nesac\n", marker.display())
 }
 
-const CUDA_OK: &str = "Available devices:\n  CUDA0: NVIDIA GeForce RTX 3060 (11909 MiB, 11673 MiB free)\n";
+pub(super) const CUDA_OK: &str = "Available devices:\n  CUDA0: NVIDIA GeForce RTX 3060 (11909 MiB, 11673 MiB free)\n";
 
 fn sha(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// The two archives of a CUDA 12.8 build of `tag` with `program` as its llama-server, and `extra` run on the main folder first.
-fn archives(work: &Path, tag: &str, program: &str, extra: impl Fn(&Path)) -> Vec<(String, Vec<u8>)> {
+pub(super) fn archives(work: &Path, tag: &str, program: &str, extra: impl Fn(&Path)) -> Vec<(String, Vec<u8>)> {
     let src = work.join(format!("src-{tag}"));
     let top = src.join(format!("llama-{tag}"));
     std::fs::create_dir_all(&top).unwrap();
@@ -58,7 +58,7 @@ fn archives(work: &Path, tag: &str, program: &str, extra: impl Fn(&Path)) -> Vec
         .collect()
 }
 
-fn assets(files: &[(String, Vec<u8>)]) -> Vec<Asset> {
+pub(super) fn assets(files: &[(String, Vec<u8>)]) -> Vec<Asset> {
     files.iter().map(|(n, b)| Asset { name: n.clone(), size: b.len() as u64, sha256: sha(b), url: String::new() }).collect()
 }
 
@@ -69,21 +69,21 @@ fn private(dir: &Path) {
 }
 
 /// The archives put into `staging/` as finished downloads would be.
-fn stage(layout: &Layout, files: &[(String, Vec<u8>)]) {
+pub(super) fn stage(layout: &Layout, files: &[(String, Vec<u8>)]) {
     layout.ensure().unwrap();
     for (n, b) in files {
         std::fs::write(layout.staging().join(n), b).unwrap();
     }
 }
 
-struct Here {
-    _dir: tempfile::TempDir,
-    layout: Layout,
-    owner: Owner,
-    marker: PathBuf,
+pub(super) struct Here {
+    pub(super) _dir: tempfile::TempDir,
+    pub(super) layout: Layout,
+    pub(super) owner: Owner,
+    pub(super) marker: PathBuf,
 }
 
-fn here() -> Here {
+pub(super) fn here() -> Here {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     std::fs::create_dir(&data).unwrap();
@@ -92,7 +92,7 @@ fn here() -> Here {
 }
 
 impl Here {
-    fn trust(&self) -> Trust<'_> {
+    pub(super) fn trust(&self) -> Trust<'_> {
         Trust { owner: &self.owner, stop: Some(self._dir.path()) }
     }
 
@@ -101,7 +101,7 @@ impl Here {
         install::install(&self.layout, &Staged { tag: tag.into(), backend: Backend::Cuda128, assets: sums }, &self.trust()).await
     }
 
-    fn left(&self) -> Vec<String> {
+    pub(super) fn left(&self) -> Vec<String> {
         let names = |d: PathBuf| std::fs::read_dir(d).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>()).unwrap_or_default();
         let mut all = names(self.layout.staging());
         all.extend(names(self.layout.builds()));

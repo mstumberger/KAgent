@@ -1354,7 +1354,12 @@ folder: `libggml.so -> libggml.so.1 -> libggml.so.1.3.0`, the same shape for `li
 (Three more links there, `libcudart.so.12 -> ../cudart-b13435/...`, were made by hand and are not in the archive.) The cudart archive
 holds 3 plain files by the workflow (`cp -L`, facts 3), not checked against an archive.
 
-- **Listing first**: the system `tar -tvzf` (60 s, 1 MiB) and every line checked before anything is written:
+- **One open file**: each archive is opened ONCE (`runtime/archive.rs`: not through a link, a plain file) and its SHA-256 is computed
+  from that open file (13E.7 step 1). `tar` is never given the path: both passes (`-tvz -f -` and `-xz -f -`) read a pipe that is fed
+  from the same open file, and every byte that goes through the pipe is hashed again; a pass whose digest or length is not the checked
+  one fails ("the archive changed while it was read"). So a file swapped at the path after the check is never read, and a change in
+  place of the open file is caught. (The hashing reads the file through `pread`, so the passes share no offset.)
+- **Listing first**: the system `tar -tvz` (60 s, 1 MiB) and every line checked before anything is written:
   - the kinds: a regular file, a symbolic link, and the one top folder; a hard link, a character or block device, a FIFO, a socket or
     any other folder is refused;
   - every name is `<top>/` or `<top>/<name>`: one level, `<name>` only of `A-Z a-z 0-9 . _ + -`, not `.` or `..`, at most 255 bytes; an
@@ -1364,8 +1369,12 @@ holds 3 plain files by the workflow (`cp -L`, facts 3), not checked against an a
   - no setuid, setgid or sticky bit (`s`, `S`, `t`, `T` in the mode);
   - at most 500 entries and 3 GiB of files (the sizes of the listing).
 - **Unpack**: into a fresh folder `staging/<tag>-<backend>.unpacking/` made with mode 0700 (an old one is removed first, a link there is
-  removed and never followed), `tar -xzf <archive> -C <folder> --strip-components=1 --no-same-owner --no-same-permissions`, the main
+  removed and never followed), `tar -xz -f - -C <folder> --strip-components=1 --no-same-owner --no-same-permissions` (the archive on its input), the main
   archive first, then the cudart archive into the SAME folder (the binary finds the runtime through its own folder, `$ORIGIN`, facts 3;
+- **Room first**: after every archive is listed and before anything is written, the sum of the listed sizes plus a margin of 256 MB
+  must fit in the free space of the disk of `staging/` (`df`, as the downloader asks); too little is refused in plain words naming both
+  numbers ("there is not enough room on the disk: the archives unpack to about <n> MB (with a margin of 256 MB) and <m> MB is free;
+  nothing was unpacked"), with nothing written and the verified archives kept for a retry. A disk that cannot be asked does not refuse.
   no hand-made links). A name of the second archive that the folder already holds refuses it.
 - **Then the tree is checked again** (the listing could lie): a walk with `symlink_metadata` (never following a link): exactly the
   names, kinds and link targets of the listings and nothing else, no folder, no setuid, setgid or sticky bit, the same caps. Every file

@@ -6,6 +6,7 @@
 //! guarded unpack (`unpack`), install and proof (`install`, `prove`), the install after the downloads (`hook`), the lookup and the
 //! read-only view. Nothing here starts a download or an install: only the owner's apply (part two) creates a download of `GROUP`.
 
+pub mod archive;
 pub mod choose;
 pub mod detect;
 pub mod hook;

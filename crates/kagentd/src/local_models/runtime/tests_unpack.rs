@@ -11,6 +11,12 @@ fn uid() -> u32 {
     kagent_core::sandbox::grants::uid()
 }
 
+/// The archives opened as the install opens them, with plenty of room (`room` has its own test).
+async fn unpack(archives: &[(PathBuf, String)], dest: &Path) -> Result<(), String> {
+    let opened: Vec<_> = archives.iter().map(|(p, t)| (super::Archive::open(p).unwrap(), t.clone())).collect();
+    super::unpack(&opened, dest, Some(1 << 30)).await
+}
+
 const TOP: &str = "llama-b13435";
 const CUDART_TOP: &str = "cudart-llama-b13435-bin-ubuntu-cuda-12.8-x64";
 

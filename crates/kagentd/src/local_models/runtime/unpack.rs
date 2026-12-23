@@ -5,11 +5,12 @@
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::path::Path;
 use std::time::Duration;
 
 use super::detect::shown;
-use crate::ocr::run::Program;
+use super::archive::Archive;
 
 pub const MAX_ENTRIES: usize = 500;
 pub const MAX_BYTES: u64 = 3 * 1024 * 1024 * 1024;
@@ -203,13 +204,31 @@ pub fn check_unpacked(dir: &Path, expected: &BTreeMap<String, Kind>, uid: u32) -
     Ok(())
 }
 
-async fn unpack_into(tar: &Path, archives: &[(PathBuf, String)], dest: &Path) -> Result<(), String> {
+/// The room an unpack needs beyond the files themselves (the folder entries, the file system's own slack).
+pub const MARGIN_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The start of the refusal for too little room.
+pub const NO_ROOM: &str = "there is not enough room on the disk";
+
+/// Whether `free_mb` can hold `bytes` and the margin; the words of the refusal name both numbers.
+pub fn room_for(bytes: u64, free_mb: Option<u64>) -> Result<(), String> {
+    let need = bytes.saturating_add(MARGIN_BYTES).div_ceil(1024 * 1024);
+    match free_mb {
+        Some(free) if free < need => Err(format!("{NO_ROOM}: the archives unpack to about {} MB (with a margin of {} MB) and {free} MB is free; nothing was unpacked", bytes.div_ceil(1024 * 1024), MARGIN_BYTES >> 20)),
+        _ => Ok(()),
+    }
+}
+
+/// Every archive listed and checked first, then the room on the disk, then each extracted: the archive is only ever read through its
+/// open file (`Archive::run_tar`).
+async fn unpack_into(tar: &Path, archives: &[(Archive, String)], dest: &Path, free_mb: Option<u64>) -> Result<(), String> {
     let mut all: BTreeMap<String, Kind> = BTreeMap::new();
     for (archive, top) in archives {
-        let listing = Program::new(tar).args(["-tvzf"]).arg(archive).run_with(LIST_TIMEOUT, 1024 * 1024).await.map_err(|e| format!("the archive could not be listed: {e}"))?;
+        let args: Vec<OsString> = vec!["-tvz".into()];
+        let listing = archive.run_tar(tar, &args, LIST_TIMEOUT, 1024 * 1024).await.map_err(|e| format!("the archive could not be listed: {e}"))?;
         let entries = check_listing(&String::from_utf8_lossy(&listing), top)?;
         for name in entries.keys() {
-            if all.contains_key(name) || std::fs::symlink_metadata(dest.join(name)).is_ok() {
+            if all.contains_key(name) {
                 return Err(refuse("a name the build already holds", name));
             }
         }
@@ -217,15 +236,16 @@ async fn unpack_into(tar: &Path, archives: &[(PathBuf, String)], dest: &Path) ->
         if all.len() > 2 * MAX_ENTRIES {
             return Err("the archives have too many entries together: they are refused".into());
         }
-        Program::new(tar)
-            .args(["-xzf"])
-            .arg(archive)
-            .arg("-C")
-            .arg(dest)
-            .args(["--strip-components=1", "--no-same-owner", "--no-same-permissions"])
-            .run_with(UNPACK_TIMEOUT, 1024 * 1024)
-            .await
-            .map_err(|e| format!("the archive could not be unpacked: {e}"))?;
+    }
+    let bytes = all.values().fold(0u64, |t, k| t.saturating_add(if let Kind::File(n) = k { *n } else { 0 }));
+    let free = match free_mb {
+        Some(v) => Some(v),
+        None => crate::local_models::library::free_mb_at(dest).await,
+    };
+    room_for(bytes, free)?;
+    for (archive, _) in archives {
+        let args: Vec<OsString> = vec!["-xz".into(), "-C".into(), dest.into(), "--strip-components=1".into(), "--no-same-owner".into(), "--no-same-permissions".into()];
+        archive.run_tar(tar, &args, UNPACK_TIMEOUT, 1024 * 1024).await.map_err(|e| format!("the archive could not be unpacked: {e}"))?;
     }
     let (dest, expected) = (dest.to_path_buf(), all);
     let uid = kagent_core::sandbox::grants::uid();
@@ -245,9 +265,9 @@ pub fn remove_any(p: &Path) {
     }
 }
 
-/// Unpack `archives` (each with its top folder), in order, into the fresh private folder `dest` (0700; whatever was there is removed
-/// first). Any refusal removes `dest`: a refused archive leaves nothing.
-pub async fn unpack(archives: &[(PathBuf, String)], dest: &Path) -> Result<(), String> {
+/// Unpack `archives` (each open, with its top folder), in order, into the fresh private folder `dest` (0700; whatever was there is
+/// removed first). `free_mb` stands in for the disk's free space (a test's). Any refusal removes `dest`: a refused archive leaves nothing.
+pub async fn unpack(archives: &[(Archive, String)], dest: &Path, free_mb: Option<u64>) -> Result<(), String> {
     let tar = match kagent_core::platform::trusted::find("tar") {
         kagent_core::platform::trusted::Found::Trusted(t) => t,
         kagent_core::platform::trusted::Found::Untrusted(why) => return Err(format!("the system's tar is not used: {why}")),
@@ -255,7 +275,7 @@ pub async fn unpack(archives: &[(PathBuf, String)], dest: &Path) -> Result<(), S
     };
     remove_any(dest);
     std::fs::DirBuilder::new().mode(0o700).create(dest).map_err(|e| format!("{} could not be made ({e})", dest.display()))?;
-    let done = unpack_into(&tar, archives, dest).await;
+    let done = unpack_into(&tar, archives, dest, free_mb).await;
     if done.is_err() {
         remove_any(dest);
     }

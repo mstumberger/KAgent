@@ -13,6 +13,8 @@ use crate::local_models::LocalModels;
 impl LocalModels {
     /// Join the downloads: a finished row of the group `llama` may complete a setup.
     pub fn connect_setup(self: &Arc<Self>) {
+        // A crash in the middle of a swap or an unpack left a folder behind: put the old build back, remove the rest.
+        install::recover(&self.llama_layout());
         let me: Weak<LocalModels> = Arc::downgrade(self);
         self.set_done_hook(Arc::new(move |row| {
             if let (Some(lm), true) = (me.upgrade(), row.repo == GROUP) {

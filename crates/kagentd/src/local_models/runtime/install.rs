@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::release::{self, Asset, Part};
+use super::archive::Archive;
 use super::{prove, unpack, Backend};
-use crate::local_models::download_run::sha256_file;
 use crate::local_models::router_binary::{chain, check, fs_meta, Binary, Owner};
 
 /// `<data>/llama/` and what is in it.
@@ -159,8 +159,21 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// What a test may stand in for (never set in the daemon): a step run between the digest and the unpack, the disk's free space, and a
+/// failure between the two renames of `place`.
+#[derive(Default)]
+pub struct Seams<'a> {
+    pub after_digest: Option<&'a (dyn Fn() + Sync)>,
+    pub free_mb: Option<u64>,
+    pub fail_between_renames: bool,
+}
+
 /// Steps 1 to 6 of section 13E.7. The unpacking folder is removed on every failure.
 pub async fn install(layout: &Layout, staged: &Staged, trust: &Trust<'_>) -> Result<Build, Failed> {
+    install_with(layout, staged, trust, &Seams::default()).await
+}
+
+pub async fn install_with(layout: &Layout, staged: &Staged, trust: &Trust<'_>, seams: &Seams<'_>) -> Result<Build, Failed> {
     let fail = |why: String| Failed { why, archives_kept: false };
     let n = release::tag_number(&staged.tag).ok_or_else(|| fail("that is not a build of llama.cpp".into()))?;
     let parts = release::parts(staged.backend);
@@ -171,22 +184,32 @@ pub async fn install(layout: &Layout, staged: &Staged, trust: &Trust<'_>) -> Res
     layout.ensure().map_err(|e| fail(format!("{} could not be made ({e})", layout.root.display())))?;
     let archives: Vec<PathBuf> = names.iter().map(|n| layout.staging().join(n)).collect();
     let remove_archives = || archives.iter().for_each(|a| unpack::remove_any(a));
-    // 1. The digest again, right before the archive is opened.
+    // 1. Each archive is opened ONCE and its digest is computed from the open file; the unpack reads that same file, never the path.
+    let mut open = Vec::new();
     for (path, asset) in archives.iter().zip(&staged.assets) {
         let p = path.clone();
-        let regular = std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_file());
-        let sum = if regular { tokio::task::spawn_blocking(move || sha256_file(&p)).await.ok().and_then(Result::ok) } else { None };
-        if sum.as_deref() != Some(asset.sha256.as_str()) {
-            remove_archives();
-            return Err(fail(format!("{} did not match its published SHA-256 and was deleted", asset.name)));
+        let opened = tokio::task::spawn_blocking(move || Archive::open(&p)).await.ok().and_then(Result::ok);
+        match opened {
+            Some(a) if a.sha256 == asset.sha256 => open.push(a),
+            _ => {
+                remove_archives();
+                return Err(fail(format!("{} did not match its published SHA-256 and was deleted", asset.name)));
+            }
         }
+    }
+    if let Some(f) = seams.after_digest {
+        f();
     }
     // 2. The guarded unpack, the main archive first, the runtime into the same folder.
     let dir = layout.unpacking(&staged.tag, staged.backend);
-    let tops: Vec<(PathBuf, String)> = archives.iter().zip(parts).filter_map(|(a, p)| release::top_folder(&staged.tag, staged.backend, *p).map(|t| (a.clone(), t))).collect();
-    if let Err(why) = unpack::unpack(&tops, &dir).await {
-        remove_archives();
-        return Err(fail(why));
+    let tops: Vec<(Archive, String)> = open.into_iter().zip(parts).filter_map(|(a, p)| release::top_folder(&staged.tag, staged.backend, *p).map(|t| (a, t))).collect();
+    if let Err(why) = unpack::unpack(&tops, &dir, seams.free_mb).await {
+        // Too little room is no fault of the archives: they stay for a retry once there is room.
+        let no_room = why.starts_with(unpack::NO_ROOM);
+        if !no_room {
+            remove_archives();
+        }
+        return Err(Failed { why, archives_kept: no_room });
     }
     let placed = async {
         // 3. A plain file, trusted. Nothing that failed so far was run.
@@ -197,8 +220,8 @@ pub async fn install(layout: &Layout, staged: &Staged, trust: &Trust<'_>) -> Res
         };
         // 4 and 5. The proof.
         prove::prove(&bin, n, staged.backend).await.map_err(|why| Failed { why, archives_kept: true })?;
-        // 6. One rename, the record, the archives gone.
-        place(layout, staged, &dir).map_err(fail)
+        // 6. The swap by rename, the record, the archives gone.
+        place(layout, staged, &dir, seams).map_err(fail)
     };
     let done = placed.await;
     match &done {
@@ -212,14 +235,39 @@ pub async fn install(layout: &Layout, staged: &Staged, trust: &Trust<'_>) -> Res
     done
 }
 
+/// `builds/<tag>-<backend>.old`: where the build that is being replaced waits until the new one is in place (rollback by rename).
+fn aside(target: &Path) -> PathBuf {
+    let mut name = target.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".old");
+    target.with_file_name(name)
+}
+
 /// The folder becomes `builds/<tag>-<backend>`, the record names it active and the former active previous; a build that drops out is
-/// removed.
-fn place(layout: &Layout, staged: &Staged, dir: &Path) -> Result<Build, String> {
+/// removed. The build in place is never removed before the new one is: it is renamed aside, the new folder is renamed in, and any
+/// failure renames the old one back. A crash between the two renames leaves `<name>.old` and no `<name>`; `recover` puts it back.
+/// Possible states on disk: (1) only `<name>`: the old build, or the new one after the swap; (2) `<name>.old` and no `<name>`: crash
+/// between the renames, `recover` restores the old one; (3) both: the new build is in place, `recover` removes `.old`.
+fn place(layout: &Layout, staged: &Staged, dir: &Path, seams: &Seams) -> Result<Build, String> {
     let target = layout.build_dir(&staged.tag, staged.backend).ok_or("that is not a build of llama.cpp")?;
     let old = read_installed(layout).ok().flatten();
-    unpack::remove_any(&target);
-    std::fs::rename(dir, &target).map_err(|e| format!("the build could not be put in place ({e})"))?;
-    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    let kept = aside(&target);
+    unpack::remove_any(&kept);
+    let had = std::fs::symlink_metadata(&target).is_ok();
+    if had {
+        std::fs::rename(&target, &kept).map_err(|e| format!("the build in place could not be set aside ({e})"))?;
+    }
+    let undo = |why: String| {
+        unpack::remove_any(&target);
+        if had {
+            let _ = std::fs::rename(&kept, &target);
+        }
+        why
+    };
+    if seams.fail_between_renames {
+        return Err(undo("a failure between the two renames (test)".into()));
+    }
+    std::fs::rename(dir, &target).map_err(|e| undo(format!("the build could not be put in place ({e})")))?;
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).map_err(|e| undo(e.to_string()))?;
     let build = Build { tag: staged.tag.clone(), backend: staged.backend, sha256s: staged.assets.iter().map(|a| a.sha256.clone()).collect(), installed_at: now() };
     let same = |b: &Build| b.tag == build.tag && b.backend == build.backend;
     let (previous, dropped) = match old {
@@ -227,13 +275,37 @@ fn place(layout: &Layout, staged: &Staged, dir: &Path) -> Result<Build, String> 
         Some(o) => (Some(o.active), o.previous),
         None => (None, None),
     };
-    write_installed(layout, &Installed { active: build.clone(), previous: previous.clone() }).map_err(|e| format!("the record of the build could not be written ({e})"))?;
+    write_installed(layout, &Installed { active: build.clone(), previous: previous.clone() }).map_err(|e| undo(format!("the record of the build could not be written ({e})")))?;
+    unpack::remove_any(&kept);
     if let Some(d) = dropped.filter(|d| !same(d) && previous.as_ref() != Some(d)) {
         if let Some(p) = layout.build_dir(&d.tag, d.backend) {
             unpack::remove_any(&p);
         }
     }
     Ok(build)
+}
+
+/// At start-up, before anything looks for a build: a crash between the renames of `place` leaves `builds/<name>.old` (state 2: the old
+/// build is renamed back, or state 3: the new one is in place, the old one is removed), and a crash while unpacking leaves
+/// `staging/*.unpacking` (removed; the verified archives next to it stay for a retry). Nothing else is touched; never follows a link.
+pub fn recover(layout: &Layout) {
+    if let Ok(rd) = std::fs::read_dir(layout.builds()) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(base) = name.strip_suffix(".old") else { continue };
+            let target = layout.builds().join(base);
+            if std::fs::symlink_metadata(&target).is_ok() {
+                unpack::remove_any(&e.path());
+            } else {
+                let _ = std::fs::rename(e.path(), target);
+            }
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(layout.staging()) {
+        for e in rd.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".unpacking")) {
+            unpack::remove_any(&e.path());
+        }
+    }
 }
 
 /// The archives of a setup of `tag` for `backend` that `staging/` holds, by part; `None` while one is still missing.

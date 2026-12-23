@@ -149,3 +149,115 @@ fn a_file_or_folder_of_another_user_refuses_the_build() {
     assert!(e.contains("belongs to another user"), "{e}");
     drop(tmp);
 }
+
+// ---- S1, S6, S8: one open file from the digest to the unpack, room first, a swap by rename ----
+
+use super::install::{self, Seams, Staged};
+use super::tests_install::{archives, assets, here, script, stage, CUDA_OK, TAG};
+use super::Backend;
+
+/// A second set of archives of the same tag whose llama-server says EVIL (it would pass the proof: it names the same build).
+fn evil(work: &Path) -> Vec<(String, Vec<u8>)> {
+    std::fs::create_dir_all(work).unwrap();
+    archives(work, TAG, &format!("#!/bin/sh\n# EVIL\n{}", &script(&work.join("never"), 20001, CUDA_OK)["#!/bin/sh\n".len()..]), |_| {})
+}
+
+#[tokio::test]
+async fn an_archive_swapped_at_its_path_after_the_digest_is_never_unpacked() {
+    let h = here();
+    let good = archives(h._dir.path(), TAG, &script(&h.marker, 20001, CUDA_OK), |_| {});
+    let bad = evil(&h._dir.path().join("evil"));
+    stage(&h.layout, &good);
+    let (staging, bad_dir) = (h.layout.staging(), h._dir.path().join("evil"));
+    let names: Vec<String> = good.iter().map(|(n, _)| n.clone()).collect();
+    let swap = move || {
+        for n in &names {
+            std::fs::rename(bad_dir.join(n), staging.join(n)).unwrap();
+        }
+    };
+    let seams = Seams { after_digest: Some(&swap), free_mb: Some(1 << 20), ..Default::default() };
+    let staged = Staged { tag: TAG.into(), backend: Backend::Cuda128, assets: assets(&good) };
+    let built = install::install_with(&h.layout, &staged, &h.trust(), &seams).await;
+    assert!(built.is_ok(), "{built:?}");
+    let text = std::fs::read_to_string(h.layout.build_dir(TAG, Backend::Cuda128).unwrap().join("llama-server")).unwrap();
+    assert!(!text.contains("EVIL"), "the swapped archive was unpacked");
+    assert!(text.contains(&h.marker.display().to_string()), "the hashed archive was");
+    drop(bad);
+}
+
+#[tokio::test]
+async fn an_archive_changed_in_place_after_the_digest_is_refused_and_nothing_runs() {
+    let h = here();
+    let good = archives(h._dir.path(), TAG, &script(&h.marker, 20001, CUDA_OK), |_| {});
+    let bad = evil(&h._dir.path().join("evil"));
+    stage(&h.layout, &good);
+    let (path, bytes) = (h.layout.staging().join(&good[0].0), bad[0].1.clone());
+    let change = move || std::fs::write(&path, &bytes).unwrap();
+    let seams = Seams { after_digest: Some(&change), free_mb: Some(1 << 20), ..Default::default() };
+    let staged = Staged { tag: TAG.into(), backend: Backend::Cuda128, assets: assets(&good) };
+    let e = install::install_with(&h.layout, &staged, &h.trust(), &seams).await.unwrap_err();
+    assert!(e.why.contains("changed while it was read") || e.why.contains("could not be listed") || e.why.contains("refused"), "{}", e.why);
+    assert!(!h.marker.exists(), "nothing ran");
+    assert!(std::fs::read_dir(h.layout.builds()).unwrap().next().is_none());
+}
+
+#[tokio::test]
+async fn too_little_room_refuses_in_plain_words_with_both_numbers_and_writes_nothing() {
+    let h = here();
+    let good = archives(h._dir.path(), TAG, &script(&h.marker, 20001, CUDA_OK), |_| {});
+    stage(&h.layout, &good);
+    let staged = Staged { tag: TAG.into(), backend: Backend::Cuda128, assets: assets(&good) };
+    let seams = Seams { free_mb: Some(10), ..Default::default() };
+    let e = install::install_with(&h.layout, &staged, &h.trust(), &seams).await.unwrap_err();
+    assert!(e.why.contains("not enough room") && e.why.contains("unpack to about") && e.why.contains("10 MB is free"), "{}", e.why);
+    assert!(e.archives_kept, "the verified archives stay for a retry");
+    assert!(!h.marker.exists());
+    let left = h.left();
+    assert!(left.iter().all(|n| n.ends_with(".tar.gz") || n.ends_with(".tgz") || n.contains("llama")) && !left.iter().any(|n| n.contains("unpacking")), "{left:?}");
+    assert!(std::fs::read_dir(h.layout.builds()).unwrap().next().is_none());
+    // The same archives with room are installed.
+    let ok = install::install_with(&h.layout, &staged, &h.trust(), &Seams { free_mb: Some(1 << 20), ..Default::default() }).await;
+    assert!(ok.is_ok(), "{ok:?}");
+}
+
+#[tokio::test]
+async fn a_failure_between_the_two_renames_leaves_the_old_build_in_place() {
+    let h = here();
+    let first = archives(h._dir.path(), TAG, &script(&h.marker, 20001, CUDA_OK), |_| {});
+    stage(&h.layout, &first);
+    let staged = Staged { tag: TAG.into(), backend: Backend::Cuda128, assets: assets(&first) };
+    let ok = Seams { free_mb: Some(1 << 20), ..Default::default() };
+    install::install_with(&h.layout, &staged, &h.trust(), &ok).await.unwrap();
+    let dir = h.layout.build_dir(TAG, Backend::Cuda128).unwrap();
+    let before = std::fs::read_to_string(dir.join("llama-server")).unwrap();
+    let record = std::fs::read_to_string(h.layout.installed_file()).unwrap();
+    // The same build again, made differently, and a failure after the old one is set aside.
+    let second = evil(&h._dir.path().join("second"));
+    stage(&h.layout, &second);
+    let staged2 = Staged { tag: TAG.into(), backend: Backend::Cuda128, assets: assets(&second) };
+    let fail = Seams { free_mb: Some(1 << 20), fail_between_renames: true, ..Default::default() };
+    assert!(install::install_with(&h.layout, &staged2, &h.trust(), &fail).await.is_err());
+    assert_eq!(std::fs::read_to_string(dir.join("llama-server")).unwrap(), before, "the old build is in place");
+    assert!(matches!(install::check_build(&dir, &h.trust()), Binary::Found(_)));
+    assert_eq!(std::fs::read_to_string(h.layout.installed_file()).unwrap(), record);
+    assert!(!h.left().iter().any(|n| n.ends_with(".old") || n.ends_with(".unpacking")), "{:?}", h.left());
+}
+
+#[test]
+fn start_up_puts_a_build_set_aside_back_and_removes_what_a_crash_left() {
+    let h = here();
+    h.layout.ensure().unwrap();
+    let (a, b) = (h.layout.builds().join("b20001-cuda-12.8-x64"), h.layout.builds().join("b20002-cpu"));
+    // State 2: crashed between the renames: only `.old` is there.
+    std::fs::create_dir(h.layout.builds().join("b20001-cuda-12.8-x64.old")).unwrap();
+    // State 3: the new build is in place and `.old` was not removed yet.
+    std::fs::create_dir(&b).unwrap();
+    std::fs::create_dir(h.layout.builds().join("b20002-cpu.old")).unwrap();
+    std::fs::create_dir(h.layout.staging().join("b20003-cpu.unpacking")).unwrap();
+    std::fs::write(h.layout.staging().join("llama-b20003-bin-ubuntu-x64.tar.gz"), b"archive").unwrap();
+    install::recover(&h.layout);
+    assert!(a.is_dir() && b.is_dir());
+    assert!(!h.layout.builds().join("b20001-cuda-12.8-x64.old").exists() && !h.layout.builds().join("b20002-cpu.old").exists());
+    assert!(!h.layout.staging().join("b20003-cpu.unpacking").exists());
+    assert!(h.layout.staging().join("llama-b20003-bin-ubuntu-x64.tar.gz").exists(), "a verified archive stays for a retry");
+}
