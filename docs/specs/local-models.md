@@ -1177,10 +1177,36 @@ catch-all rule (1,000,000 / 128,000) does not know, so the loop never compacted 
   `exceed_context_size_error`) and its sibling text count as a full window: the turn compacts once and retries before anything else. Only llama.cpp's two
   texts count; OpenAI's `context_length_exceeded` is NOT a capacity error (a test pins it). A full window also drops what was read for that provider and
   model, so the read after the 400 and the retry after compaction ask the server again (a server restarted with a smaller window).
-- **When it takes effect**: a turn's window and output limit are taken at its start (`turn_config.rs`). What is read during a turn (the first read after a
-  daemon start, or after a 400) applies from the next turn, and the first request after a daemon start is sized by the default rule (32,768 / 8,192), not by
-  the server's word.
+- **When it takes effect**: a turn's window and output limit are taken at its start (`turn_config.rs`). What is read during a turn (after a 400, or on
+  first use of a server that was down at start) applies from the next turn. A turn that began before the read finished keeps the default rule for its
+  own requests: its config is built once at its start and the loop does not rebuild it, so picking the facts up mid-turn would need a loop change that
+  this fix does not make.
+- **Read at daemon start** (13E.2a): the daemon reads the facts of the local servers once, in the background, so the first turn after a start is sized
+  by the server's word.
 - The read is switched on by `ProvidersClient::with_server_facts()` (the daemon does; tests that do not ask never send it).
+
+### 13E.2a The facts are read when the daemon starts
+
+`ProvidersClient::read_facts_at_start` runs once, in a task the daemon spawns after it builds the client; it never delays start-up and never fails it.
+- **Which servers**: every enabled provider that speaks chat completions, is not KAgent's own router or a provider marked as one (a router is read after
+  a request, section 13E.2), and whose address `server_facts::is_readable` accepts. That is the one rule of `server_facts::read` itself (a loopback IP
+  literal or exactly `localhost`; `read` calls the same function), so a provider at any other address, a LAN address too, is never contacted at start.
+  A disabled provider is skipped.
+- **Which model**: one read per server, for the provider's first enabled model that speaks chat completions (a single server answers for any model; a
+  provider with several models on one server reads the others on first use). Same path, same query, same headers and key as the read on first use
+  (`ProvidersClient::learn`), the same timeout (3 s), size cap (1 MiB), no redirect, no proxy and the same bounds on every number. No retry, no timer.
+- **A server that is down** at start is not an error: nothing is kept, the next request reads it as before (section 13E.2). A server that answers
+  `/props` for a model that is not loaded is not verified (section 13E.7): the read at start is the read the first request would make.
+- **A request in the same second** that finds nothing read yet may send its own read as well; the answers are the same and the later one replaces the earlier.
+
+### 13E.2b The time note is said once per turn to a local model
+
+`context.md` section 6.3: the time note comes at the first request of a turn and again after 15 minutes within a turn. A local chat completions server
+reuses the start of the previous prompt from its cache, and a note that appears between two tool steps of one turn is a new message inside the prefix
+that has to be processed again. For a model whose provider is on this machine (the provider's address passes `local::is_this_machine`) or is KAgent's own
+llama.cpp router, and that speaks chat completions (`ProviderStore::is_local_chat`), the note is queued at the first request of a turn only (and, as before,
+not twice in the same minute, and when the session has none yet). Within a turn there is no 15-minute repeat. Every other model is byte-identical to before:
+the daemon sets the check with `Agent::set_local_check`; unset (tests, a caller without one) means no model is local.
 
 ### 13E.3 The model's reasoning is kept and sent back where the server wants it
 
