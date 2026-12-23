@@ -93,6 +93,7 @@ local runtime are built or in review there; S39 is not built. What is planned be
 | `docs/specs/markets.md` | market watch: feeds, watchlist, prices, classification, urgency rules, alerts, the `market` tool (F1 to F3) |
 | `docs/specs/network-guard.md` | the network guard: threats on the LAN through the MikroTik router, the safety rules S-01 to S-32, never-block set, caps, kill switch, registry, router write allowlist, untrusted router text, detection rules, tools, routes, live voice, the view, sniffer DNS and capture through the helper (N0 to N11) |
 | `docs/specs/ocr.md` | local OCR: the measurement (O0, sections 1-9; test set in `scripts/ocr-bench/`) and what was decided and built, both engines, install, `read_text`, `vision.images` (O1, O2; section 10) |
+| `docs/specs/office-documents.md` | the in-daemon reader of docx, odt, xlsx, ods, pptx, odp: parts, order, limits, refusals |
 | `docs/milestones/v0.0.3.md` | the current milestone: what is built, in flight, open, blocked on the owner, and moved to v0.0.4 |
 | `docs/milestones/v0.0.2.md` | the previous milestone, kept as history |
 | `docs/TODO.md` | everything planned beyond the current milestone, one list |
