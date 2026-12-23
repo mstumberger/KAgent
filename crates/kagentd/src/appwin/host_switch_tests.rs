@@ -82,6 +82,52 @@ async fn a_host_that_ends_twice_at_its_start_gives_the_window_to_the_browser_onc
     assert!(!w.host_status().await.fell_back);
 }
 
+/// A writer whose reader is gone (or broken another way): the order "the host ended before it took its address" made deterministic.
+struct Failing(std::io::ErrorKind);
+impl tokio::io::AsyncWrite for Failing {
+    fn poll_write(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, _: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+        std::task::Poll::Ready(Err(self.0.into()))
+    }
+    fn poll_flush(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+/// A host that is gone before it takes its address is an end at its start (the same as one that exits after reading), not a failed start.
+#[tokio::test]
+async fn a_host_gone_before_it_takes_its_address_is_an_end_not_an_error() {
+    assert_eq!(crate::appwin::tauri_host::give_address(&mut Failing(std::io::ErrorKind::BrokenPipe), "line").await, Ok(()));
+    let other = crate::appwin::tauri_host::give_address(&mut Failing(std::io::ErrorKind::PermissionDenied), "secret-ticket").await.unwrap_err();
+    assert!(other.contains("did not take its address"), "{other}");
+    assert!(!other.contains("secret-ticket"), "the line is never quoted");
+}
+
+/// The other order, deterministic: the host reads its line and then ends. Twice: the browser gets the window once.
+#[tokio::test]
+async fn a_host_that_reads_its_address_and_ends_gives_the_window_to_the_browser_once() {
+    let d = tempfile::tempdir().unwrap();
+    let host = d.path().join(BINARY);
+    kagent_core::testkit::write_program(&host, "#!/bin/sh\nread line\nexit 3\n");
+    let (w, mut rx) = window(d.path());
+    for _ in 0..2 {
+        *w.mode.lock().unwrap() = Mode::Full;
+        w.launch_tauri(&host, Mode::Full, "resume", "", false, None).await.unwrap();
+        gone(&w).await;
+    }
+    for _ in 0..200 {
+        if w.browser_launches.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(w.browser_launches.load(Ordering::SeqCst), 1);
+    assert_eq!(toasts(&mut rx), [FALLBACK_TOAST]);
+    assert!(w.host_status().await.fell_back);
+}
+
 #[tokio::test]
 async fn a_new_choice_of_the_setting_ends_the_way_back() {
     let d = tempfile::tempdir().unwrap();

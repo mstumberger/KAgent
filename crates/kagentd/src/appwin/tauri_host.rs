@@ -118,6 +118,19 @@ pub fn line(cmd: &str) -> String {
     format!("{}\n", json!({"cmd": cmd}))
 }
 
+/// Hand the host its first line. A host that is already gone (a broken pipe) is an end at its start, not a failed start: it is
+/// registered like any host and its closed output ends it, so it counts once and the second end gives the window to the browser
+/// (shell.md section 10.14), whether it exited before or after it read the line. Never quote the line in an error: it holds the ticket.
+pub(super) async fn give_address<W: tokio::io::AsyncWrite + Unpin>(stdin: &mut W, line: &str) -> Result<(), String> {
+    match stdin.write_all(line.as_bytes()).await {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => return Ok(()),
+        Err(e) => return Err(format!("the window host did not take its address: {}", e.kind())),
+    }
+    let _ = stdin.flush().await;
+    Ok(())
+}
+
 impl AppWindows {
     /// Which program hosts the window now (the setting, and whether `kagent-window` is installed).
     pub(super) fn chosen_host(&self) -> Chosen {
@@ -159,9 +172,7 @@ impl AppWindows {
             .spawn()
             .map_err(|e| format!("{}: {e}", bin.display()))?;
         let mut stdin = child.stdin.take().ok_or("the window host has no standard input")?;
-        // Never quote the line in an error: it holds the ticket.
-        stdin.write_all(first.as_bytes()).await.map_err(|e| format!("the window host did not take its address: {}", e.kind()))?;
-        let _ = stdin.flush().await;
+        give_address(&mut stdin, &first).await?;
         let gen = self.host_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         if let (Some(out), Some(me)) = (child.stdout.take(), self.me.get().and_then(std::sync::Weak::upgrade)) {
             me.pump(gen, out);
