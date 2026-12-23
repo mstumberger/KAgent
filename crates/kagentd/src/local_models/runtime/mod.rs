@@ -112,3 +112,5 @@ pub struct State {
 mod tests_detect;
 #[cfg(test)]
 mod tests_install;
+#[cfg(test)]
+mod tests_review;

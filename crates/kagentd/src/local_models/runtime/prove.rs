@@ -17,25 +17,53 @@ const CAP: u64 = 64 * 1024;
 
 pub const CUDA_REBOOT: &str = "CUDA did not start: the driver may need a reboot (look for Xid in `journalctl -k`). The build is kept unused; press Set up again after a reboot.";
 
-/// `bin <arg>` with an empty environment and no input, stdout and stderr together (each up to 64 KB), killed after 10 s.
+/// `bin <arg>`, see `run_args`; the proof's own limits (64 KB per stream).
 pub async fn run(bin: &Path, arg: &str) -> Result<String, String> {
+    let (status, text) = run_args(bin, &[arg], CAP).await?;
+    if status.success() {
+        return Ok(text);
+    }
+    Err(format!("llama-server {arg} failed (exit {}): {}", status.code().map_or("?".into(), |c| c.to_string()), last_line(&text)))
+}
+
+/// The environment such a program gets: the router's allow list (`coders::env`, no `LD_*`, `GGML_*` or `LLAMA_ARG_*`) of `vars`, a plain terminal.
+pub fn env_of(vars: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
+    crate::coders::env::build(vars, &[])
+}
+
+/// `bin args...` for a question (`--version`, `--list-devices`, `--help`), never as a server (local-models.md section 13E.7): the
+/// current folder is the folder of the binary itself (llama.cpp's ggml loads `libggml-<backend>-*.so` from the executable's folder AND
+/// from the current folder, so the daemon's working folder must never be it), the environment is cleared and then only the router's
+/// allow list, no input, its own process group (killed whole after `TIMEOUT`), stdout and stderr together, each up to `cap` bytes.
+pub async fn run_args(bin: &Path, args: &[&str], cap: u64) -> Result<(std::process::ExitStatus, String), String> {
+    run_args_within(bin, args, cap, TIMEOUT).await
+}
+
+pub(crate) async fn run_args_within(bin: &Path, args: &[&str], cap: u64, timeout: Duration) -> Result<(std::process::ExitStatus, String), String> {
+    let folder = bin.parent().ok_or("llama-server has no folder")?;
     let mut cmd = kagent_core::footprint::tokio_command(bin);
-    cmd.arg(arg).env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    cmd.args(args).env_clear().envs(env_of(std::env::vars())).current_dir(folder).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true);
     let mut child = cmd.spawn().map_err(|e| format!("llama-server could not be started ({})", e.kind()))?;
+    let pid = child.id().unwrap_or(0);
     let (mut out, mut err) = (child.stdout.take().ok_or("no output")?, child.stderr.take().ok_or("no output")?);
     let work = async {
         let (mut a, mut b) = (Vec::new(), Vec::new());
-        let (mut capped_out, mut capped_err) = ((&mut out).take(CAP), (&mut err).take(CAP));
+        let (mut capped_out, mut capped_err) = ((&mut out).take(cap), (&mut err).take(cap));
         let (ra, rb) = tokio::join!(capped_out.read_to_end(&mut a), capped_err.read_to_end(&mut b));
         ra.and(rb).map_err(|e| e.to_string())?;
         let status = child.wait().await.map_err(|e| e.to_string())?;
         Ok::<_, String>((status, format!("{}\n{}", String::from_utf8_lossy(&a), String::from_utf8_lossy(&b))))
     };
-    match tokio::time::timeout(TIMEOUT, work).await {
-        Ok(Ok((status, text))) if status.success() => Ok(text),
-        Ok(Ok((status, text))) => Err(format!("llama-server {arg} failed (exit {}): {}", status.code().map_or("?".into(), |c| c.to_string()), last_line(&text))),
-        Ok(Err(e)) => Err(format!("llama-server {arg} could not be read ({e})")),
-        Err(_) => Err(format!("llama-server {arg} took longer than {} seconds and was stopped", TIMEOUT.as_secs())),
+    match tokio::time::timeout(timeout, work).await {
+        Ok(Ok(done)) => Ok(done),
+        Ok(Err(e)) => Err(format!("llama-server {} could not be read ({e})", args.join(" "))),
+        Err(_) => {
+            // The whole group: a child the program started does not outlive it.
+            if pid > 1 {
+                kagent_core::tools::exec::kill_group(pid, "KILL");
+            }
+            Err(format!("llama-server {} took longer than {} seconds and was stopped", args.join(" "), timeout.as_secs()))
+        }
     }
 }
 

@@ -1373,15 +1373,32 @@ In this order; a step that fails stops the rest:
 2. The guarded unpack (13E.6).
 3. `<folder>/llama-server` is a regular file (not a link); the trust walk of 13.1 over it and every folder up to `/`. A build that fails
    any check before this point is NEVER run.
-4. `llama-server --version` (10 s, stdout and stderr together, 64 KB, an empty environment): it must name the tag's number as
+4. `llama-server --version` (10 s, stdout and stderr together, 64 KB, the environment below): it must name the tag's number as
    `version: <N>` or `build <N>`. Its format is not recorded: anything else refuses ("this llama-server says it is not build <N>").
 5. `llama-server --list-devices` (10 s, the same limits): at least one device of the backend (`CUDA<n>` for a CUDA build, `Vulkan<n>`
    for Vulkan; the CPU build needs none), read with 13.3's parser. Recorded on this machine (plan 1.2 step 5): `CUDA0: NVIDIA GeForce RTX
    3060 (11909 MiB, 11673 MiB free)`. A `ggml_cuda_init: failed` line with no CUDA device says "CUDA did not start: the driver may need a
    reboot (look for Xid in `journalctl -k`)", as observed on this machine before a reboot (plan 1.2 step 5). What the program prints is
    data: cut to 200 characters, scrubbed (`kagent_core::secrets::scrub`), never logged raw.
-6. The folder is renamed to `builds/<tag>-<backend>/` (an older folder of the same name is removed first), `installed.json` is written
-   (the old `active` becomes `previous`, an older `previous` folder is removed), the staged archives are deleted.
+6. The swap, by rename only: a build of the same name is renamed aside to `builds/<tag>-<backend>.old` (it is NEVER removed before the
+   new one is in place), the unpacked and proven folder is renamed to `builds/<tag>-<backend>/`, `installed.json` is written (the old
+   `active` becomes `previous`, an older `previous` folder is removed), then `.old` and the staged archives are deleted. Any failure
+   after the first rename renames the old build back. States a crash can leave: (1) only `<name>`: the old build, or the new one after
+   the swap; (2) `<name>.old` and no `<name>` (a crash between the renames); (3) both (a crash after the swap). At start-up (the
+   done hook's connect) `recover` renames a lone `.old` back (2), removes an `.old` next to its `<name>` (3), and removes every
+   `staging/*.unpacking`; the verified archives in `staging/` stay for a retry. Unpacking and proof happen in `staging/`, on the same
+   file system as `builds/`, so every rename is atomic.
+**How a question is run** (`prove::run_args`; the proof's `--version` and `--list-devices` and the router's `--help` probe, all of them):
+the current folder is the folder of the binary itself (the checked build folder, or for a PATH binary its own folder), never the
+daemon's working folder. Reason: llama.cpp's ggml loads `libggml-<backend>-*.so` from the executable's folder AND from the current
+folder, and the daemon's working folder is a source checkout that coding agents and file tools write to; a planted library there would run
+as the owner, outside the permission engine. The environment is cleared and then only the router's allow list (`coders::env::ALLOW`; no
+`LD_*`, `GGML_*` or `LLAMA_ARG_*`, nothing of KAgent's) plus `TERM=dumb`; no input; its own process group, and after the timeout the
+whole group is killed, not only the direct child; the output is read up to a cap (64 KB per stream for the proof, 1 MiB for `--help`).
+Not built now, for part two: the proof inside the sandbox for helper programs (`kagent_core::sandbox`, as whisper and Piper), with the
+build folder read-only and the GPU device nodes bound; it needs the device list per backend and a load test on real hardware, so it is
+a part of its own.
+
 On a failure in steps 4 or 5 the verified archives stay in `staging/` (a retry after a reboot needs no new download); on 1 to 3 they are
 deleted. The unpacking folder is removed on every failure.
 

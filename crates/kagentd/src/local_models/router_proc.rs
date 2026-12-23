@@ -14,8 +14,6 @@ use super::router_binary::{find_binary, Binary, Owner};
 use super::router_trust::is_our_router;
 use super::LocalModels;
 
-const HELP_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// The words when the binary is not there (local-models.md section 13.1).
 pub const NOT_INSTALLED: &str = "llama.cpp's llama-server is not installed. Install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing.";
 
@@ -45,12 +43,12 @@ impl LocalModels {
         }
     }
 
-    /// `llama-server --help` of the installed binary, stdout and stderr together.
+    /// `llama-server --help` of the installed binary, stdout and stderr together: run as a question (runtime::prove::run_args): in the
+    /// binary's own folder, with the router's environment allow list, no input, a timeout and a cap of 1 MiB per stream.
     pub(crate) async fn llama_help(&self, bin: &Path) -> String {
-        let run = kagent_core::footprint::tokio_command(bin).arg("--help").kill_on_drop(true).output();
-        match tokio::time::timeout(HELP_TIMEOUT, run).await {
-            Ok(Ok(o)) => format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
-            _ => String::new(),
+        match super::runtime::prove::run_args(bin, &["--help"], 1024 * 1024).await {
+            Ok((_, text)) => text,
+            Err(_) => String::new(),
         }
     }
 
