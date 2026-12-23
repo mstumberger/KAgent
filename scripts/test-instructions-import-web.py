@@ -185,7 +185,8 @@ async def main():
         for theme in ("dark", "light"):
             await checks(env, results, theme, 1200, 820)
         await checks(env, results, "dark", 360, 760)
-        errors = list(env.page.errors)
+        # the check "a text that changed after the page showed it is not accepted" makes the daemon answer 409 on purpose, once per run
+        errors = [e for e in env.page.errors if not ("/api/memory/" in e and "status of 409" in e)]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])
