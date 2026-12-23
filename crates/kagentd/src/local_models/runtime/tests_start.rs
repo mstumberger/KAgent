@@ -35,11 +35,12 @@ async fn the_router_runs_in_its_builds_folder_with_no_loader_variable() {
 async fn a_build_changed_after_the_install_is_refused_at_every_start_and_never_run() {
     let g = rg().await;
     let dir = installed(&g).await;
-    let tampers: Vec<(&str, Box<dyn Fn()>, Box<dyn Fn()>)> = vec![
+    type Step = Box<dyn Fn()>;
+    let tampers: Vec<(&str, Step, Step)> = vec![
         ("group-writable file", Box::new({ let d = dir.clone(); move || std::fs::set_permissions(d.join("LICENSE"), std::fs::Permissions::from_mode(0o664)).unwrap() }), Box::new({ let d = dir.clone(); move || std::fs::set_permissions(d.join("LICENSE"), std::fs::Permissions::from_mode(0o644)).unwrap() })),
         ("planted link", Box::new({ let d = dir.clone(); move || std::os::unix::fs::symlink("/etc/passwd", d.join("libplanted.so")).unwrap() }), Box::new({ let d = dir.clone(); move || std::fs::remove_file(d.join("libplanted.so")).unwrap() })),
         ("setuid file", Box::new({ let d = dir.clone(); move || std::fs::set_permissions(d.join("LICENSE"), std::fs::Permissions::from_mode(0o4755)).unwrap() }), Box::new({ let d = dir.clone(); move || std::fs::set_permissions(d.join("LICENSE"), std::fs::Permissions::from_mode(0o644)).unwrap() })),
-        ("a folder others can write", Box::new({ let d = dir.clone(); move || std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o757)).unwrap() }), Box::new({ let d = dir.clone(); move || std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap() })),
+        ("a folder others can write", Box::new({ let d = dir.clone(); move || std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o757)).unwrap() }), Box::new({ let d = dir.clone(); move || std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap() })), // not a program
     ];
     for (what, tamper, repair) in tampers {
         g.r.lm.stop_router().await;

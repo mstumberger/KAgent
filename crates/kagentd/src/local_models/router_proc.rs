@@ -15,7 +15,7 @@ use super::router_trust::is_our_router;
 use super::LocalModels;
 
 /// The words when the binary is not there (local-models.md section 13.1).
-pub const NOT_INSTALLED: &str = "llama.cpp's llama-server is not installed. Install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing.";
+pub const NOT_INSTALLED: &str = "llama.cpp's llama-server is not installed. Press Set up llama.cpp on the Local models page, or install it from your distribution or build it from github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing of the system.";
 
 /// The run record `<data>/models/router.json`.
 #[derive(Serialize, Deserialize, Default)]

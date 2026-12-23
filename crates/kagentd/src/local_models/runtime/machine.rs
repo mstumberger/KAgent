@@ -80,7 +80,7 @@ impl LocalModels {
             "facts": facts, "backend": backend, "why": why, "stop": stop,
             "active": active, "previous": previous, "recordError": record.err(),
             "source": source, "path": used, "folder": layout.root.display().to_string(),
-            "phase": self.effective_phase(), "report": self.setup.report.lock().unwrap().clone(),
+            "phase": self.effective_phase(), "error": self.setup_error(), "report": self.setup.report.lock().unwrap().clone(),
             "foreign": foreign, "units": units,
         })
     }
@@ -93,6 +93,14 @@ impl LocalModels {
             Phase::Downloading => "downloading",
             Phase::Installing => "installing",
             Phase::Failed(_) => "failed",
+        }
+    }
+
+    /// Why the last setup failed (scrubbed when it was made), while the phase is `failed`.
+    pub(crate) fn setup_error(&self) -> Option<String> {
+        match &*self.setup.phase.lock().unwrap() {
+            Phase::Failed(why) => Some(why.clone()),
+            _ => None,
         }
     }
 
