@@ -10,6 +10,7 @@ pub mod commands_http;
 pub mod core;
 pub mod http;
 pub mod instructions;
+pub mod instructions_http;
 pub mod instructions_prep;
 pub mod lines;
 pub mod mcp;
@@ -19,6 +20,8 @@ pub mod model;
 pub mod redact;
 pub mod scan;
 pub mod sources;
+#[cfg(test)]
+mod instructions_http_tests;
 #[cfg(test)]
 mod instructions_tests;
 #[cfg(test)]

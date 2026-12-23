@@ -14,9 +14,10 @@ use crate::local_models::tests_reach::src::{functions, mask, production_files, s
 const OWNER_READERS: [&str; 2] = ["owner_all(", "owner_get("];
 
 /// The files that may call them, each with the reason.
-const OWNER_FILES: [(&str, &str); 2] = [
+const OWNER_FILES: [(&str, &str); 3] = [
     ("memory/mod.rs", "the definitions, `all`/`get` that filter them, and `is_held`, the check by which the tools refuse a held name"),
     ("memory/http.rs", "the Memory page's list and its PUT (accept, edit): owner-token routes"),
+    ("import/instructions_http.rs", "the import's states (a file is `same` or `changed` by the memories' origin) and the count of the waiting: owner-token routes"),
 ];
 
 /// The store's raw reader, called on a store (inside `memory/` only: outside it does not compile).
@@ -26,7 +27,7 @@ const RAW_READERS: [&str; 4] = [".store().load(", ".store().get(", "store.load("
 const RAW_FILES: [(&str, &str); 1] = [("memory/mod.rs", "`owner_all` and `owner_get`, the only readers of the raw list")];
 
 /// Inside an allowed file, the functions that may call them: a file on a list does not let any new function of it in.
-const OWNER_FUNCTIONS: [(&str, &[&str]); 2] = [("memory/mod.rs", &["all", "get", "is_held"]), ("memory/http.rs", &["edit", "overview"])];
+const OWNER_FUNCTIONS: [(&str, &[&str]); 3] = [("memory/mod.rs", &["all", "get", "is_held"]), ("memory/http.rs", &["edit", "overview"]), ("import/instructions_http.rs", &["known"])];
 const RAW_FUNCTIONS: [(&str, &[&str]); 1] = [("memory/mod.rs", &["owner_all", "owner_get"])];
 
 /// The names of the functions of production `code` that use one of `markers`, sorted.
