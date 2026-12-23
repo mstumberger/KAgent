@@ -164,7 +164,9 @@ async fn run_item(item: &Item, env: &Env, ctx: &ToolContext, runner: &dyn Runner
             if !held.is_empty() {
                 return skip(item, format!("a running process holds it (pid {})", held.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ")));
             }
-            match trash::trash(&real, &env.trash) {
+            // `real` is resolved (every folder on the way): the move goes through its folder, opened and compared with it.
+            let Some(real_parent) = real.parent().map(Path::to_path_buf) else { return skip(item, "no folder") };
+            match trash::trash(&real, &real_parent, &env.trash) {
                 Ok(in_trash) => {
                     let undo = json!({"kind": "user", "action": "restore_moved", "from": in_trash, "to": real, "root": real.parent()});
                     let change = record(ctx, &format!("move {} to the trash", real.display()), json!({"kind": "user", "action": "health_trash", "path": real, "trashed": in_trash}), Some(undo), Some(real.display().to_string()), Some(in_trash.display().to_string()), None);

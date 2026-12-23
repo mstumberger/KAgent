@@ -270,3 +270,44 @@ async fn a_folder_is_moved_back_only_inside_its_folder() {
     let out = s.undo(&id).await;
     assert!(!out.is_error && to.is_dir() && !trash.join("pip").exists(), "{}", out.content);
 }
+
+/// The owner's write and edit name their root, the resolved home folder (tools.md section 8): the undo refuses a link put at the
+/// recorded path, also one to another file inside the home folder, and a folder on the way that now leads outside; a refusal
+/// leaves the change undoable, and once the path is put right it undoes.
+#[tokio::test]
+async fn the_owners_write_and_edit_name_their_root_and_their_undo_stays_inside_it() {
+    use crate::tools::change::{edit_home, write_home};
+    let s = scratch();
+    let (f, other) = (s.home.join("docs/a.txt"), s.home.join("docs/other.txt"));
+    std::fs::write(&f, "old").unwrap();
+    std::fs::write(&other, "the owner's other").unwrap();
+    let out = write_home(&s.ctx, &s.home, &f.display().to_string(), "new", "overwrite", None).await.unwrap();
+    assert!(!out.is_error, "{}", out.content);
+    let out = edit_home(&s.ctx, &s.home, &f.display().to_string(), "new", "edited", None).await.unwrap();
+    assert!(!out.is_error, "{}", out.content);
+    let changes = s.journal.list(10);
+    assert_eq!(changes.len(), 2);
+    for c in &changes {
+        assert_eq!(c.undo.as_ref().unwrap()["root"], json!(s.home), "{}", c.summary);
+    }
+    let write_id = changes.iter().find(|c| c.tool == "write_file").unwrap().id.clone();
+    // A link to another file of the home folder at the recorded path.
+    std::fs::rename(&f, s.home.join("docs/a.moved")).unwrap();
+    symlink(&other, &f).unwrap();
+    s.assert_refused(&s.undo(&write_id).await, &write_id, "is a link now");
+    assert_eq!(read(&other), "the owner's other");
+    // The folder on the way now leads outside the root.
+    std::fs::remove_file(&f).unwrap();
+    std::fs::rename(s.home.join("docs"), s.home.join("docs.real")).unwrap();
+    std::fs::write(s.outside.join("a.txt"), "outside").unwrap();
+    symlink(&s.outside, s.home.join("docs")).unwrap();
+    s.assert_refused(&s.undo(&write_id).await, &write_id, "now leads outside");
+    assert_eq!(read(&s.outside.join("a.txt")), "outside");
+    // Put right, it undoes.
+    std::fs::remove_file(s.home.join("docs")).unwrap();
+    std::fs::rename(s.home.join("docs.real"), s.home.join("docs")).unwrap();
+    std::fs::rename(s.home.join("docs/a.moved"), &f).unwrap();
+    let out = s.undo(&write_id).await;
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!((read(&f), s.status(&write_id)), ("old".to_string(), ChangeStatus::Undone));
+}

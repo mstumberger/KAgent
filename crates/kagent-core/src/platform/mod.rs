@@ -14,6 +14,7 @@ pub mod own_window;
 pub mod packages;
 pub mod power;
 pub mod procmem;
+pub mod rename_at;
 pub mod shortcuts;
 pub mod terminal;
 pub mod trusted;

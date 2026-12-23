@@ -243,8 +243,12 @@ async fn run_one(cx: &Cx, ctx: &ToolContext, group: Group, item: &Item, holders:
             }
         }
         Plan::Trash { path, parent } => {
+            // The folder is resolved once, before the checks; the move goes through that folder, opened, so a folder on the way
+            // swapped for a link after the checks is refused (health.md section 7.3). `directly_in` alone compares the folder
+            // with itself (`parent` is the item's own folder), so it could not see such a swap.
+            let real_parent = parent.canonicalize().map_err(|e| format!("{}: {e}", parent.display()))?;
             check_trash(group, item, path, parent, cx, holders, )?;
-            let in_trash = trash::trash(path, &cx.env.trash)?;
+            let in_trash = trash::trash(path, &real_parent, &cx.env.trash)?;
             // `root`: the undo puts it back only inside the group's folder (tools.md section 8, `undo_change`).
             let undo = json!({"kind": "user", "action": "restore_moved", "from": in_trash, "to": path, "root": parent.canonicalize().ok()});
             let change = record(ctx, &format!("move {} to the trash ({})", path.display(), group.name()), json!({"kind": "user", "action": "health_cleanup_trash", "group": group.id(), "id": item.id, "path": path, "trashed": in_trash}), Some(undo), Some(path.display().to_string()), Some(in_trash.display().to_string()), None);

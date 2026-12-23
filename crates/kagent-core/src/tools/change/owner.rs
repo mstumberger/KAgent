@@ -1,6 +1,7 @@
 //! `write_file`, `write` and `edit_file` on a home path (tools.md section 4; security work): the path is resolved once
 //! (`home::target`), the file is opened once (`home::Opened`), the old content is read from that open file and the same open file is
-//! cut and written. A judgment of the call (agents.md section 2b, `judged.rs`) is checked on that open.
+//! cut and written. A judgment of the call (agents.md section 2b, `judged.rs`) is checked on that open. The undo names the resolved
+//! home folder as its `root` (tools.md section 8), so it stays inside it.
 
 use std::path::Path;
 
@@ -64,7 +65,8 @@ pub(crate) async fn write_home(ctx: &ToolContext, home: &Path, path_s: &str, con
         return Ok(stopped(stop, "not written"));
     }
     super::super::seen::remember(&ctx.session_id, &path.display().to_string());
-    let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup});
+    // `root`: the undo stays inside the resolved home folder (tools.md section 8, `undo_change`).
+    let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup, "root": home.canonicalize().ok()});
     // The text that was written, for the diff view (diff.md section 3).
     let after_backup = backup_file(ctx, &new_content)?;
     record_user(ctx, "write_file", &format!("{mode} {}", path.display()), json!({"kind": "user", "action": "write_file", "path": path, "bytes": new_content.len(), "afterBackup": after_backup}), true, Some(undo), prev.map(|p| format!("{} bytes", p.len())), Some(format!("{} bytes", new_content.len())), "")
@@ -102,7 +104,8 @@ pub(crate) async fn edit_home(ctx: &ToolContext, home: &Path, path: &str, old: &
         return Ok(stopped(stop, "not edited"));
     }
     super::super::seen::remember(&ctx.session_id, &p.display().to_string());
-    let undo = json!({"kind": "user", "action": "restore_file", "path": p, "backup": backup});
+    // `root`: the undo stays inside the resolved home folder (tools.md section 8, `undo_change`).
+    let undo = json!({"kind": "user", "action": "restore_file", "path": p, "backup": backup, "root": home.canonicalize().ok()});
     let after_backup = backup_file(ctx, &updated)?;
     record_user(ctx, "edit_file", &format!("edit {}", p.display()), json!({"kind": "user", "action": "edit_file", "path": p, "afterBackup": after_backup}), true, Some(undo), None, None, &diff)
 }
