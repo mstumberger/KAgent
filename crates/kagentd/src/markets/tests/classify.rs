@@ -117,3 +117,37 @@ async fn a_cloud_model_gets_the_headline_only() {
     assert!(body.contains("Fed holds rates steady") && !body.to_lowercase().contains("watchlist"));
     assert_eq!(serde_json::from_slice::<serde_json::Value>(&seen.body).unwrap()["messages"].as_array().unwrap().len(), 1, "one message: the prompt");
 }
+
+/// A model that fails every time, and counts the asks.
+struct Failing(std::sync::atomic::AtomicUsize);
+
+#[async_trait]
+impl ModelPort for Failing {
+    async fn ask(&self, _prompt: &str, _cfg: &MarketsSection) -> Result<Option<(String, String)>, String> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err("the local model did not answer within 240 s".into())
+    }
+}
+
+#[tokio::test]
+async fn a_pass_stops_asking_the_model_after_its_first_failure_and_the_rest_wait_for_the_next_pass() {
+    let when = chrono::DateTime::from_timestamp(T0 - 300, 0).unwrap().to_rfc2822();
+    let titles = ["Bitcoin ETF inflows rise again", "Miners of Bitcoin cut costs in Texas", "New Bitcoin wallet app released", "Traders of Bitcoin eye the Fed meeting"];
+    let items: String = titles.iter().enumerate().map(|(n, t)| format!("<item><title>{t}</title><link>https://n{n}.example/s</link><pubDate>{when}</pubDate></item>")).collect();
+    let feed = format!("<rss><channel>{items}</channel></rss>");
+    let r = rig(&[("/f", Reply::ok("text/xml", feed.as_bytes()))]).await;
+    r.set(json!({"markets": {"enabled": true}}));
+    crate::markets::watchlist::save(r.dir.path(), crate::markets::watchlist::Watchlist { assets: vec![Asset { ticker: "BTC".into(), name: "Bitcoin".into(), aliases: vec![], class: AssetClass::Crypto }], ..Default::default() }).unwrap();
+    let model = Arc::new(Failing(Default::default()));
+    r.markets.set_model(model.clone());
+    let changed = r.markets.read_feed(&r.def("f", "/f"), true).await;
+    assert_eq!(changed.len(), 4, "four headlines that matter");
+    r.markets.enrich(&changed).await;
+    assert_eq!(model.0.load(std::sync::atomic::Ordering::SeqCst), 1, "one failure ends the asking for this pass");
+    let events = r.markets.store.events_since(0, 10);
+    assert_eq!(events.len(), 4);
+    assert!(events.iter().all(|e| e.opinion.is_none()), "unclassified, as when no model is there");
+    // The next pass asks again (a model may be back).
+    r.markets.enrich(&changed).await;
+    assert_eq!(model.0.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
