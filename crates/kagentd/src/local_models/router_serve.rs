@@ -20,8 +20,10 @@ impl LocalModels {
         let id = self.library_ids(&self.found()).into_iter().find(|(_, p)| p == path).map(|(id, _)| id).ok_or_else(|| format!("{} is not in the library", path.display()))?;
         self.ensure_router().await?;
         if self.router_row_ref(&id).is_none() {
-            // The router started before the file came: its presets are written again (nothing of this run is in flight now).
+            // The router started before the file came: its presets are written again. Another request in flight (a screen watch's look,
+            // a chat turn) defers the restart until it ends: wait for that, at most `Cfg::gate_wait`, before the row is looked for.
             self.restart_router().await;
+            self.wait_for_restart().await?;
             self.ensure_router().await?;
         }
         let model_ref = self.router_row_ref(&id).ok_or_else(|| {
@@ -29,6 +31,23 @@ impl LocalModels {
             format!("the router has no preset for {}{}", path.display(), if notes.is_empty() { String::new() } else { format!(": {notes}") })
         })?;
         Ok((id, model_ref))
+    }
+
+    /// A restart that waits for requests in flight is waited for here (bounded); an error says so after the limit.
+    async fn wait_for_restart(&self) -> Result<(), String> {
+        let until = std::time::Instant::now() + self.router_cfg.gate_wait;
+        loop {
+            let woken = self.router.gate.notified();
+            tokio::pin!(woken);
+            woken.as_mut().enable();
+            if !self.router.st.lock().unwrap().pending_restart {
+                return Ok(());
+            }
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() || tokio::time::timeout(left, woken).await.is_err() {
+                return Err(format!("the local router could not restart for the new model: other requests were still running after {} s", self.router_cfg.gate_wait.as_secs()));
+            }
+        }
     }
 
     /// The router lets the model of `path` go when it runs ("model is not running" is fine); the file and its preset stay.
