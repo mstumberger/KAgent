@@ -1628,6 +1628,41 @@ whisper and Piper): the build folder read-only, no network, no home folder, the 
 of device nodes per backend (NVIDIA, Vulkan/DRI) and a load test on real hardware, which a fake cannot give. Until then the proof runs
 as the owner, in the build folder, with the environment of 13F.7.
 
+## 13G. The speed probe: why 61 or 36 tokens per second (v0.0.3, stage I; the owner runs it)
+
+The same `llama-server` command gave about 61 tokens per second on a quiet machine and about 36 while other programs ran
+(`plans/llama-cpp-measurements.md`, "LOAD WARNING"; `nice` was not the cause). `scripts/llama-probe.py` (with `llama_probe_sys.py` and
+`llama_probe_test.py` beside it) records labelled runs and names the condition that goes with the slow state. Nothing in KAgent uses it.
+
+What a run does: it sends 3 short completions (`POST /completion`, a fixed harmless prompt, at most 256 tokens, temperature 0, seed 42, no prompt
+cache) to the address the owner gives, and records around them: both `nvidia-smi` queries (`--query-gpu`: utilisation, memory, clocks, pstate,
+temperature, power, PCIe link, throttle reasons; `--query-compute-apps`: which process holds how much video memory; a card that is not NVIDIA is
+"not measured"), the video memory that no compute process accounts for (the compositor and a browser's video decode do not show in the compute
+list), CPU governor, frequencies, energy preference and boost, the platform power profile if readable, load average, the top CPU users over the run
+(from `/proc`, the compositor named), temperatures, swap in and out (`/proc/vmstat`) and the speed the server itself reports (`timings`).
+It reads only `/proc`, `/sys` and those two queries, needs no root, and changes, starts and stops nothing. It talks only to an `http` address on
+this machine (127.x.x.x, `::1`, `localhost`), with no proxy and no redirect. An API key, if the server needs one, comes from the variable
+`LLAMA_PROBE_API_KEY` and is never printed or stored. The output is `plans/facts-llama-speed.md` (local, not committed; `--out` changes it): one
+section per run with a JSON block, and a report between two markers at the top.
+
+The owner's steps (the server is started by the owner, as for the measurements, one command that is not changed between runs):
+
+1. `python3 scripts/llama-probe.py --conditions` prints the list of conditions to turn on and off, one at a time.
+2. First run, on a quiet machine (no build, no gate, no video, nothing else on the cards):
+   `python3 -I scripts/llama-probe.py --server http://127.0.0.1:8080 --label quiet`
+3. Turn ONE condition on (for example a video in the browser) and run again with its name:
+   `python3 -I scripts/llama-probe.py --server http://127.0.0.1:8080 --label browser-video`
+   Turn it off, wait until the GPU is idle, then the next condition. A change of a server flag is a restart by the owner and a `--note "-sm row"`.
+4. `python3 -I scripts/llama-probe.py --report` compares the labels against `quiet` (the median of all repeats and their spread) and prints the facts
+   of the baseline and of the slowest label. It names the condition with the largest effect and the numbers. When the largest effect is below
+   5 percent, or within the spread of a label, it says that no condition is named; the answer is then to repeat the runs.
+5. Turn the named condition off again and check that the speed comes back; only then is it the cause. The setting that avoids it goes into the
+   TODO item "I" and, if it is a server flag, into the catalog entry's flags.
+
+Tests: `python3 -I scripts/llama-probe.py --self-test` (throwaway fake server on 127.0.0.1 port 0, fake `/proc` and `/sys` trees, `nvidia-smi` text
+written from NVIDIA's documentation format, not recorded). Not verified: a real run; the exact columns of the owner's driver (the throttle field is
+dropped when the driver does not know it); that the speed switch is one of the listed conditions.
+
 ## 14. Measured speed (M3)
 
 After the first real answer of a model of the library (the usage module tells the library of every counted
