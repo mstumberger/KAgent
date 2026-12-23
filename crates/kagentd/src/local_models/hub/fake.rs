@@ -29,6 +29,7 @@ struct State_ {
     files: Mutex<HashMap<String, Vec<u8>>>,
     redirects: Mutex<HashMap<String, String>>,
     links: Mutex<HashMap<String, String>>,
+    headers: Mutex<HashMap<String, Vec<(String, String)>>>,
     status: Mutex<HashMap<String, u16>>,
     /// The next file answer breaks after this many bytes.
     cut: Mutex<Option<usize>>,
@@ -75,6 +76,11 @@ impl FakeHub {
     /// The `Link` header an API path answers with (the next page of a search).
     pub fn link(&self, path: &str, value: &str) {
         self.st.links.lock().unwrap().insert(path.into(), value.into());
+    }
+
+    /// A header an API path answers with (a rate limit's `x-ratelimit-*`).
+    pub fn header(&self, path: &str, name: &str, value: &str) {
+        self.st.headers.lock().unwrap().entry(path.into()).or_default().push((name.into(), value.into()));
     }
 
     pub fn redirect(&self, path: &str, to: &str) {
@@ -130,6 +136,9 @@ async fn serve(State(st): State<Arc<State_>>, req: Request) -> Response {
         r.headers_mut().insert("content-type", HeaderValue::from_static("application/json"));
         if let Some(l) = st.links.lock().unwrap().get(&path) {
             r.headers_mut().insert("link", HeaderValue::from_str(l).unwrap());
+        }
+        for (n, v) in st.headers.lock().unwrap().get(&path).into_iter().flatten() {
+            r.headers_mut().insert(axum::http::HeaderName::from_bytes(n.as_bytes()).unwrap(), HeaderValue::from_str(v).unwrap());
         }
         return r;
     }

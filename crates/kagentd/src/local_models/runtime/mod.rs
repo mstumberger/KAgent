@@ -101,10 +101,22 @@ pub struct Fixed {
     pub unit_dirs: Vec<(PathBuf, &'static str)>,
 }
 
+/// The plan the owner approved, recorded for the downloads' done hook (section 13E.7, "Who starts it"): the hook installs only what this
+/// names. Part one never fills it (no route creates a download of the group); part two's `POST .../runtime/setup` records it under
+/// `setup.lock` and the hook empties it when the install ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    pub tag: String,
+    pub backend: Backend,
+    pub sha256s: Vec<String>,
+}
+
 /// The setup's state in the daemon.
 #[derive(Default)]
 pub struct State {
     pub phase: Mutex<Phase>,
+    /// The recorded plan; none means the hook does nothing.
+    pub plan: Mutex<Option<Plan>>,
     /// Tests: what is read instead of this machine. With fixed hardware and nothing here, nothing of the machine is read.
     pub fixed: Mutex<Option<Fixed>>,
 }

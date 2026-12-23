@@ -261,3 +261,82 @@ fn start_up_puts_a_build_set_aside_back_and_removes_what_a_crash_left() {
     assert!(!h.layout.staging().join("b20003-cpu.unpacking").exists());
     assert!(h.layout.staging().join("llama-b20003-bin-ubuntu-x64.tar.gz").exists(), "a verified archive stays for a retry");
 }
+
+// ---- S2: the downloads-done hook installs only what a recorded plan names ----
+
+use super::hook::is_llama_row;
+use super::tests_install::daemon;
+use super::{Phase, Plan, GROUP};
+use crate::local_models::download::{DlState, DownloadRow};
+use crate::local_models::hub::fake::FakeHub;
+
+fn row(layout: &install::Layout, name: &str, sha: &str, repo: &str) -> DownloadRow {
+    DownloadRow { id: name.into(), repo: repo.into(), file: name.into(), dest: layout.staging().join(name).display().to_string(), size_bytes: 1, sha256: sha.into(), done_bytes: 1, state: DlState::Verifying, error: None, url: None, capped: false, transfer: String::new() }
+}
+
+#[tokio::test]
+async fn the_hook_does_nothing_unless_a_recorded_plan_names_the_row_and_the_file_is_in_staging() {
+    let hub = FakeHub::start().await;
+    let r = daemon(&hub).await;
+    let marker = r._dir.path().join("ran");
+    let files = archives(r._dir.path(), TAG, &script(&marker, 20001, CUDA_OK), |_| {});
+    let layout = r.lm.llama_layout();
+    stage(&layout, &files);
+    let sums: Vec<String> = assets(&files).into_iter().map(|a| a.sha256).collect();
+    let nothing = |why: &str| {
+        assert!(matches!(*r.lm.setup.phase.lock().unwrap(), Phase::Idle), "{why}: the phase stays idle");
+        assert!(std::fs::read_dir(layout.builds()).unwrap().next().is_none(), "{why}: no build");
+        assert!(!marker.exists(), "{why}: nothing ran");
+        assert!(layout.staging().join(&files[0].0).exists(), "{why}: the archives are untouched");
+    };
+    // No recorded plan: a finished row of the group changes nothing.
+    r.lm.clone().after_llama_download(row(&layout, &files[0].0, &sums[0], GROUP)).await;
+    nothing("no plan");
+    // A plan for another build, or another sum: the row is not part of it.
+    *r.lm.setup.plan.lock().unwrap() = Some(Plan { tag: "b20002".into(), backend: Backend::Cuda128, sha256s: sums.clone() });
+    r.lm.clone().after_llama_download(row(&layout, &files[0].0, &sums[0], GROUP)).await;
+    nothing("another tag");
+    *r.lm.setup.plan.lock().unwrap() = Some(Plan { tag: TAG.into(), backend: Backend::Cuda128, sha256s: vec!["0".repeat(64)] });
+    r.lm.clone().after_llama_download(row(&layout, &files[0].0, &sums[0], GROUP)).await;
+    nothing("another sum");
+    // The right plan but a file that is not in `staging/`.
+    *r.lm.setup.plan.lock().unwrap() = Some(Plan { tag: TAG.into(), backend: Backend::Cuda128, sha256s: sums.clone() });
+    let mut outside = row(&layout, &files[0].0, &sums[0], GROUP);
+    outside.dest = r._dir.path().join(&files[0].0).display().to_string();
+    r.lm.clone().after_llama_download(outside).await;
+    nothing("outside staging");
+    // A row of another kind is not this hook's at all.
+    assert!(!is_llama_row(&row(&layout, &files[0].0, &sums[0], "ocr")));
+    assert!(is_llama_row(&row(&layout, &files[0].0, &sums[0], GROUP)));
+}
+
+// ---- S3: GitHub's rate limit is reported as itself ----
+
+use serde_json::json;
+
+use crate::local_models::hub::{Hub, HubError};
+
+#[tokio::test]
+async fn githubs_rate_limit_is_not_a_hugging_face_token_and_no_token_is_sent() {
+    let hub = FakeHub::start().await;
+    let path = format!("/repos/ggml-org/llama.cpp/releases/tags/{TAG}");
+    hub.json(&path, 403, json!({"message": "API rate limit exceeded"}));
+    hub.header(&path, "x-ratelimit-remaining", "0");
+    hub.header(&path, "x-ratelimit-reset", "1798000000");
+    let client = Hub::llama_for_test(hub.base());
+    let e = super::release::fetch(&client, TAG, Backend::Cpu, &hub.base()).await.unwrap_err();
+    let reset = chrono::DateTime::from_timestamp(1798000000, 0).unwrap().with_timezone(&chrono::Local).format("%H:%M").to_string();
+    assert!(e.contains("GitHub's rate limit is used up, try again later") && e.contains(&format!("resets at {reset}")), "{e}");
+    assert!(!e.contains("Hugging Face") && !e.contains("token"), "{e}");
+    // A 403 without the limit headers is a plain status of GitHub, still no word of a token.
+    let plain = "/repos/ggml-org/llama.cpp/releases/tags/b20009";
+    hub.json(plain, 403, json!({"message": "Forbidden"}));
+    let e = client.get_json(plain).await.err().unwrap();
+    assert_eq!(e, HubError::Status(403));
+    assert!(hub.seen().iter().all(|s| s.authorization.is_none()), "no token is ever sent to GitHub");
+    // Hugging Face behaviour is unchanged: the same 403 there is the gated-repository text.
+    let none = tempfile::tempdir().unwrap();
+    let hf = Hub::for_test(hub.base(), none.path().join("no-token"));
+    let e = hf.get_json(&format!("/repos/ggml-org/llama.cpp/releases/tags/{TAG}")).await.err().unwrap();
+    assert!(matches!(e, HubError::Unauthorized { token_set: false }));
+}

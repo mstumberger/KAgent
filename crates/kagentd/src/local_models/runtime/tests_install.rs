@@ -212,7 +212,7 @@ fn a_damaged_or_hostile_record_is_not_read() {
 }
 
 /// The rig of the daemon with the setup's client on a fake host, the trust walk stopping at its temporary folder.
-async fn daemon(hub: &FakeHub) -> Rig {
+pub(super) async fn daemon(hub: &FakeHub) -> Rig {
     let mut r = rig(None, 8000).await;
     {
         let m = Arc::get_mut(&mut r.lm).unwrap();
@@ -256,6 +256,8 @@ async fn downloads_of_the_group_llama_come_from_the_setup_host_and_are_installed
     // What part two's apply does: one download per archive into `staging/`, with the published sum.
     let layout = r.lm.llama_layout();
     layout.ensure().unwrap();
+    // Part two's apply records the approved plan before it starts the downloads: the hook installs nothing else.
+    *r.lm.setup.plan.lock().unwrap() = Some(super::Plan { tag: TAG.into(), backend: Backend::Cuda128, sha256s: files.iter().map(|(_, b)| sha(b)).collect() });
     for (name, bytes) in &files {
         let url = release::download_url(&hub.base(), TAG, name);
         r.lm.start_url_download(GROUP, name, &url, layout.staging().join(name), bytes.len() as u64, &sha(bytes)).await.unwrap();

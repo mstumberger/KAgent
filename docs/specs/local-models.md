@@ -1338,7 +1338,10 @@ decides.
   <name>: it is not installed"; the documentation types it "string or null", facts 2): there is no "trust on first use". The newest build
   is NOT `/releases/latest` (that is a `v1.2.0` pseudo release with one text file, facts 1d): it is the first tag of `GET
   .../releases?per_page=10` that matches the tag rule and is not a draft (part two). The unauthenticated limit is 60 requests an hour
-  (facts 2): one request per tag, never in a loop.
+  (facts 2): one request per tag, never in a loop. A 403 or 429 of GitHub with the limit used up (`x-ratelimit-remaining: 0`, a
+  `retry-after`, or a 429) is reported as "GitHub's rate limit is used up, try again later (it resets at <time>)", with the time of
+  `x-ratelimit-reset` when the header is there; any other 401 or 403 of GitHub is its plain status. It is never "needs a Hugging Face
+  token": no token is ever sent to GitHub. The same 403 of Hugging Face keeps its words.
 - **The hosts**: the setup's own client allows exactly `api.github.com`, `github.com` and `release-assets.githubusercontent.com` (the
   redirect host, observed, not documented: facts 2), https on port 443 only, no user name in the address; every redirect hop is admitted
   again; anything else is refused. The downloads of the group `llama` go through this client (the downloader of section 11: resume, the
@@ -1368,13 +1371,13 @@ holds 3 plain files by the workflow (`cp -L`, facts 3), not checked against an a
     archive ends at a regular file after at most 3 links (2 observed); a loop, a missing target, an absolute or `..` target: refused;
   - no setuid, setgid or sticky bit (`s`, `S`, `t`, `T` in the mode);
   - at most 500 entries and 3 GiB of files (the sizes of the listing).
-- **Unpack**: into a fresh folder `staging/<tag>-<backend>.unpacking/` made with mode 0700 (an old one is removed first, a link there is
-  removed and never followed), `tar -xz -f - -C <folder> --strip-components=1 --no-same-owner --no-same-permissions` (the archive on its input), the main
-  archive first, then the cudart archive into the SAME folder (the binary finds the runtime through its own folder, `$ORIGIN`, facts 3;
 - **Room first**: after every archive is listed and before anything is written, the sum of the listed sizes plus a margin of 256 MB
   must fit in the free space of the disk of `staging/` (`df`, as the downloader asks); too little is refused in plain words naming both
   numbers ("there is not enough room on the disk: the archives unpack to about <n> MB (with a margin of 256 MB) and <m> MB is free;
   nothing was unpacked"), with nothing written and the verified archives kept for a retry. A disk that cannot be asked does not refuse.
+- **Unpack**: into a fresh folder `staging/<tag>-<backend>.unpacking/` made with mode 0700 (an old one is removed first, a link there is
+  removed and never followed), `tar -xz -f - -C <folder> --strip-components=1 --no-same-owner --no-same-permissions` (the archive on its input), the main
+  archive first, then the cudart archive into the SAME folder (the binary finds the runtime through its own folder, `$ORIGIN`, facts 3;
   no hand-made links). A name of the second archive that the folder already holds refuses it.
 - **Then the tree is checked again** (the listing could lie): a walk with `symlink_metadata` (never following a link): exactly the
   names, kinds and link targets of the listings and nothing else, no folder, no setuid, setgid or sticky bit, the same caps. Every file
@@ -1404,6 +1407,7 @@ In this order; a step that fails stops the rest:
    done hook's connect) `recover` renames a lone `.old` back (2), removes an `.old` next to its `<name>` (3), and removes every
    `staging/*.unpacking`; the verified archives in `staging/` stay for a retry. Unpacking and proof happen in `staging/`, on the same
    file system as `builds/`, so every rename is atomic.
+
 **How a question is run** (`prove::run_args`; the proof's `--version` and `--list-devices` and the router's `--help` probe, all of them):
 the current folder is the folder of the binary itself (the checked build folder, or for a PATH binary its own folder), never the
 daemon's working folder. Reason: llama.cpp's ggml loads `libggml-<backend>-*.so` from the executable's folder AND from the current
@@ -1422,6 +1426,11 @@ deleted. The unpacking folder is removed on every failure.
 download or an install: the install runs when every download of one setup (group `llama`, the archive and, for CUDA, its runtime) has
 finished and passed its checksum (the downloads' done hook, as OCR's), and only the owner's apply (part two) creates such a download.
 Before installing a tag that is not pinned, the hook reads the release (13E.5) again and requires the same digest.
+
+The hook installs only what a **recorded plan** names (`State.plan`: `{tag, backend, sha256s}`): the row's tag and backend are the plan's,
+its SHA-256 is one of the plan's, its file is `staging/<name>`, every archive of the setup is there, and the digests of the release (the
+pins, or the API read again) equal the plan's. The plan is used once. Without a plan (part one never records one) a finished row of the
+group `llama` does nothing. A row of another group never reaches the hook. Tests cover each guard.
 
 ### 13E.8 The page's view in part one (read only)
 
@@ -1466,6 +1475,39 @@ build folder refused). Archive contents in the tests are built from 13E.6's obse
   `--list-devices` shows CUDA0 and CUDA1, the router loads Qwen4 and answers.
 - A Vulkan-only or AMD machine choosing and loading the Vulkan build.
 - That `release-assets.githubusercontent.com` stays the redirect host (observed once, not documented).
+- That the system `tar` is GNU tar: the listing is read in GNU's long format. With bsdtar the format differs and every archive refuses
+  (the setup fails closed, nothing is unpacked).
+- That the real archives pass the listing rules (one top folder, no subfolder, at most 3 link hops): the listing was never recorded.
+- The real `--version` text, and whether `--help` loads backends under some `LLAMA_ARG_*` variable (the environment is cleared, so it
+  cannot be set from here).
+- The proof inside a sandbox (below) and every part of the setup against real hardware.
+
+### 13E.12 Conditions part two must keep (the security review of part one)
+
+1. **One entry point.** Only the owner-click `POST .../runtime/setup` creates a download of the group `llama`. It takes `setup.lock` and
+   records `State.plan` (`{tag, backend, sha256s}` of the approved `planId`). The hook installs only when the finished rows equal that
+   record and clears it after; a row, tag or backend the record does not name is ignored. Test: a row of the group made without a plan
+   installs nothing (exists, in `runtime/tests_review.rs`).
+2. **No tag, backend, name, URL, digest or path from the request body** except `planId` and `routerAtStart`. The backend comes from
+   `choose()` on fresh facts. The "newer build" listing goes through `valid_tag` and the same `parse_release`.
+3. **Router start** runs `own_build()` (the walk, the tree check) at every start, right before the spawn. The current folder stays a
+   KAgent-owned folder that holds no `.so`, and the environment allow list stays; never add `LD_LIBRARY_PATH`, `GGML_BACKEND_PATH` or
+   `LLAMA_ARG_*`.
+4. **Update and rollback**: stop KAgent's router first (only the one whose arguments name KAgent's presets), swap by rename, rewrite
+   `installed.json` atomically, run the trust walk and the tree check on the build that becomes active before the router starts.
+   Rollback proves `--version` of the build it switches to. Remove deletes only `<data>/llama/{builds,staging,installed.json}` with
+   `remove_any` (never following a link), and never PATH, the owner's unit or `bench-llama/`.
+5. **Never stop, signal, query or reconfigure a foreign server.** The VRAM query is `nvidia-smi --query-compute-apps` (through
+   `platform::gpu::nvidia_smi`, the trusted path) and nothing else.
+6. **A pin table for every tag KAgent ships as its default.** If the owner may pick a tag that is not pinned, the page says "digest from
+   GitHub, not pinned by KAgent".
+7. **Every route on the owner-token router only**, in the route walk, with a registry test that no tool or agent route reaches setup,
+   update, rollback or remove.
+
+For part two, not built now: the proof (`--version`, `--list-devices`) inside the sandbox for helper programs (`kagent_core::sandbox`, as
+whisper and Piper): the build folder read-only, no network, no home folder, the GPU device nodes bound. Reason it waits: it needs the list
+of device nodes per backend (NVIDIA, Vulkan/DRI) and a load test on real hardware, which a fake cannot give. Until then the proof runs
+as the owner, in the build folder, with the environment of 13E.7.
 
 ## 14. Measured speed (M3)
 
