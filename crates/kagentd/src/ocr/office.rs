@@ -43,9 +43,9 @@ impl Kind {
         }
     }
 
-    /// The kinds `read_text` answers for (spreadsheets and presentations join when the tool offers them).
+    /// The kinds `read_text` answers for: all six.
     pub fn offered(self) -> bool {
-        matches!(self, Kind::Docx | Kind::Odt)
+        matches!(self, Kind::Docx | Kind::Odt | Kind::Xlsx | Kind::Ods | Kind::Pptx | Kind::Odp)
     }
 
     fn odf(self) -> bool {
@@ -92,9 +92,9 @@ fn detect(zip: &Zip) -> Option<Kind> {
     }
 }
 
-/// What `read_text` reads: the kinds it offers, under the default limits.
-pub fn read_office(bytes: &[u8]) -> Result<Option<OfficeText>, String> {
-    read_package(bytes, &Limits::DEFAULT, None, Kind::offered)
+/// What `read_text` reads: the kinds it offers, under the default limits. `pages`: the sheets or slides to read, by number.
+pub fn read_office(bytes: &[u8], pages: Option<&[u32]>) -> Result<Option<OfficeText>, String> {
+    read_package(bytes, &Limits::DEFAULT, pages, Kind::offered)
 }
 
 /// `Ok(None)`: the bytes are not a zip, a zip that is no office document, or one of a kind `accept` does not take. An error says why a zip is

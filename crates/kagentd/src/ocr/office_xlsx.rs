@@ -330,7 +330,8 @@ pub fn asked_sections(pages: Option<&[u32]>, total: usize, whole: &str, unit: &s
     let (mut asked, past): (Vec<u32>, Vec<u32>) = all.into_iter().partition(|n| *n >= 1 && (*n as usize) <= total);
     if !past.is_empty() {
         let verb = if past.len() == 1 { "does" } else { "do" };
-        notes.left_out.push(format!("the {whole} has {total} {unit}; {} {verb} not exist", ranges(&past)));
+        let counted = if total == 1 { unit.trim_end_matches('s') } else { unit };
+        notes.left_out.push(format!("the {whole} has {total} {counted}; {} {verb} not exist", ranges(&past)));
     }
     if asked.len() > per_call {
         let rest = asked.split_off(per_call);

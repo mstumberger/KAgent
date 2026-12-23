@@ -7,11 +7,14 @@ use tokio::io::AsyncReadExt;
 use super::super::office::{read_office, MAX_CHARS};
 use super::super::office_pkg::CFB_MAGIC;
 use super::super::office_zip::is_zip;
-use super::super::pdf::{MAX_PDF_BYTES, UNTRUSTED_DOC};
+use super::super::pdf::{parse_pages, MAX_PDF_BYTES, UNTRUSTED_DOC};
 use super::{credential_refusal, expand, Deps, Input, ReadText};
 
+/// Sheets or slides named in one call (office-documents.md section 4).
+const MAX_SECTIONS: usize = 200;
+
 impl ReadText {
-    /// `Some` when the source is a docx or an odt (read, or refused with the reason); `None` for anything else.
+    /// `Some` when the source is an office document (read, or refused with the reason); `None` for anything else.
     pub(super) async fn maybe_office(&self, _deps: &Deps, input: &Input, _ctx: &ToolContext) -> Option<ToolOutput> {
         let src = &input.image;
         if src.screen == Some(true) || src.image.is_some() || src.artifact.is_some() {
@@ -41,13 +44,21 @@ impl ReadText {
         if meta.len() as usize > MAX_PDF_BYTES {
             return Some(ToolOutput::not_done(&format!("{path} is {} MB; the limit for a document is 40 MB", meta.len() / (1024 * 1024)), "use a smaller file"));
         }
+        let wanted = match input.pages.as_deref().map(parse_pages) {
+            Some(Ok(p)) if p.len() > MAX_SECTIONS => {
+                return Some(ToolOutput::not_done(&format!("{} sheets or slides asked for; the limit is {MAX_SECTIONS} in one call", p.len()), "ask for at most 200 sheets or slides at a time"));
+            }
+            Some(Ok(p)) => Some(p),
+            Some(Err(e)) => return Some(ToolOutput::not_done(&e, "give pages like \"1-5,8\"")),
+            None => None,
+        };
         let bytes = tokio::fs::read(&real).await.ok()?;
-        let read = tokio::task::spawn_blocking(move || read_office(&bytes)).await.ok()?;
+        let read = tokio::task::spawn_blocking(move || read_office(&bytes, wanted.as_deref())).await.ok()?;
         match read {
             Ok(None) => None,
             Err(e) => Some(ToolOutput::not_done(&e, "tell the owner what the reader said; do not try to read the document another way")),
             Ok(Some(doc)) => {
-                if input.pages.is_some() {
+                if input.pages.is_some() && matches!(doc.kind, "docx" | "odt") {
                     return Some(ToolOutput::not_done(&format!("pages is for a PDF; a {} document has no fixed pages", doc.kind), "leave pages out"));
                 }
                 let chars = doc.text.chars().count();

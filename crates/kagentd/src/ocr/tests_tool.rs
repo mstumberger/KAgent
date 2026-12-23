@@ -26,7 +26,7 @@ fn lit_json(text: &str, confidence: f64) -> String {
 
 pub(super) struct Rig {
     pub(super) dir: tempfile::TempDir,
-    cell: ReadTextCell,
+    pub(super) cell: ReadTextCell,
     sessions: kagent_core::session::SessionStore,
     session: String,
 }
@@ -50,7 +50,7 @@ pub(super) async fn rig(lit_output: Option<&str>) -> Rig {
     Rig { dir, cell, sessions, session }
 }
 
-fn ctx(r: &Rig) -> ToolContext {
+pub(super) fn ctx(r: &Rig) -> ToolContext {
     let mut c = ToolContext::standalone(std::time::Duration::from_secs(30), 24_000);
     c.session_id = r.session.clone();
     c

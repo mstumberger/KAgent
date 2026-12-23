@@ -59,6 +59,8 @@ mod tests_pptx;
 #[cfg(test)]
 mod tests_odp;
 #[cfg(test)]
+mod tests_office_tool;
+#[cfg(test)]
 pub(crate) mod testzip;
 #[cfg(test)]
 mod tests_tool;

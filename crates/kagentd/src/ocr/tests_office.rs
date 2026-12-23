@@ -4,14 +4,19 @@
 
 use serde_json::json;
 
-use super::office::{read_office, OfficeText};
+use super::office::OfficeText;
 use super::office_xml::{extract, Format, MAX_DEPTH};
 use super::office_zip::{Zip, MAX_ENTRIES, MAX_RATIO};
 use super::testzip::zip_of;
 use super::tests_tool::{rig, run};
 
-const DOCX: &[u8] = include_bytes!("fixtures/sample.docx");
+pub(super) const DOCX: &[u8] = include_bytes!("fixtures/sample.docx");
 const ODT: &[u8] = include_bytes!("fixtures/sample.odt");
+
+/// The tool's reader with every sheet or slide.
+fn read_office(bytes: &[u8]) -> Result<Option<OfficeText>, String> {
+    super::office::read_office(bytes, None)
+}
 
 fn docx_with(body: &str) -> Vec<u8> {
     zip_of(&[("word/document.xml", format!("<w:document xmlns:w=\"x\"><w:body>{body}</w:body></w:document>").into_bytes(), true)])
@@ -35,9 +40,13 @@ fn a_docx_and_an_odt_written_by_libreoffice_give_their_text_tables_included() {
 #[test]
 fn a_zip_that_is_not_a_text_document_is_not_this_readers() {
     assert_eq!(read_office(b"%PDF-1.7 not a zip").unwrap(), None);
-    assert_eq!(read_office(&zip_of(&[("xl/workbook.xml", b"<workbook/>".to_vec(), true)])).unwrap(), None, "a spreadsheet is not read");
+    // A spreadsheet is read now (it was not before the tool offered it); a zip with no document in it still goes on as an image.
+    assert_eq!(read_office(&zip_of(&[("xl/workbook.xml", b"<workbook/>".to_vec(), true)])).unwrap().unwrap().kind, "xlsx");
+    assert_eq!(read_office(&zip_of(&[("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0".to_vec(), true)])).unwrap(), None, "a jar is no document");
     assert_eq!(read_office(&zip_of(&[("content.xml", b"<office:text/>".to_vec(), true)])).unwrap(), None, "an odt names its mimetype");
-    assert_eq!(read_office(&zip_of(&[("mimetype", b"application/vnd.oasis.opendocument.spreadsheet".to_vec(), false), ("content.xml", b"<x/>".to_vec(), true)])).unwrap(), None);
+    let ods = zip_of(&[("mimetype", b"application/vnd.oasis.opendocument.spreadsheet".to_vec(), false), ("content.xml", b"<x/>".to_vec(), true)]);
+    assert_eq!(read_office(&ods).unwrap().unwrap().kind, "ods");
+    assert_eq!(read_office(&zip_of(&[("mimetype", b"application/zip".to_vec(), false), ("content.xml", b"<x/>".to_vec(), true)])).unwrap(), None);
     assert!(read_office(b"PK\x03\x04 and then nothing a zip has").unwrap_err().contains("no end record"));
 }
 
@@ -157,8 +166,8 @@ async fn read_text_reads_a_docx_and_an_odt_by_file_with_the_fence_and_refuses_wh
     let dtd = r.dir.path().join("dtd.docx");
     std::fs::write(&dtd, zip_of(&[("word/document.xml", b"<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><w:p><w:t>&e;</w:t></w:p>".to_vec(), true)])).unwrap();
     assert!(run(&r, json!({"image": {"file": dtd}})).await.content.contains("DTD or an entity"));
-    let sheet = r.dir.path().join("s.xlsx");
-    std::fs::write(&sheet, zip_of(&[("xl/workbook.xml", b"<x/>".to_vec(), true)])).unwrap();
+    let sheet = r.dir.path().join("s.jar");
+    std::fs::write(&sheet, zip_of(&[("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0".to_vec(), true)])).unwrap();
     assert!(!run(&r, json!({"image": {"file": sheet}})).await.content.starts_with("[untrusted: text read from a document"));
     // The path rules are the images': the owner's credential files are never opened, whatever they are named.
     assert!(!r.dir.path().join("none.docx").exists());
