@@ -77,3 +77,23 @@ async fn a_model_file_in_a_subfolder_goes_to_the_trash_and_one_named_since_or_be
     }
     assert!(m.join("unsloth/Big-GGUF/Big-00001-of-00002.gguf").exists() && w.root.join("kagent-data/prompt-cache/a.bin").exists());
 }
+
+#[tokio::test]
+async fn a_projector_whose_model_is_gone_and_later_shards_whose_first_is_gone_are_listed_as_leftovers() {
+    let (w, c) = own_world();
+    let m = w.env.home.join("models");
+    std::fs::remove_file(m.join("unsloth/Eyes-GGUF/eyes-q4.gguf")).unwrap();
+    std::fs::remove_file(m.join("unsloth/Big-GGUF/Big-00001-of-00002.gguf")).unwrap();
+    let l = list_group(Group::Models, &c).await;
+    let proj = find(&l, "models:own:unsloth/Eyes-GGUF/mmproj-F16.gguf");
+    assert!(proj.removable && proj.how == "moved to the trash" && proj.bytes >= 1_000, "{proj:?}");
+    let shard = find(&l, "models:own:unsloth/Big-GGUF/Big-00002-of-00002.gguf");
+    assert!(shard.removable && shard.bytes >= 10_000, "{shard:?}");
+    assert!(l.items.iter().all(|i| i.id != "models:own:unsloth"), "no second item for the folder");
+    // Nothing was deleted by listing.
+    assert!(m.join("unsloth/Eyes-GGUF/mmproj-F16.gguf").exists() && m.join("unsloth/Big-GGUF/Big-00002-of-00002.gguf").exists());
+    // A projector next to a model, and a whole split set, are not leftovers.
+    let (_w2, c2) = own_world();
+    let l2 = list_group(Group::Models, &c2).await;
+    assert!(l2.items.iter().all(|i| !i.id.contains("mmproj") && !i.id.contains("00002-of")), "{:?}", l2.items.iter().map(|i| &i.id).collect::<Vec<_>>());
+}

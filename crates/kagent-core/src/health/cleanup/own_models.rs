@@ -14,6 +14,7 @@ use crate::health::walk;
 /// The library's depth (local-models.md section 9): files in folders up to 3 levels below the models folder.
 const DEPTH: usize = 3;
 const KIND: &str = "KAgent's own download";
+const LEFTOVER: &str = "KAgent's own download, left over (no model uses it)";
 
 fn is_gguf(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gguf"))
@@ -48,6 +49,34 @@ fn model_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
             model_files(&p, depth + 1, out);
         } else if t.is_file() && is_gguf(&p) && !is_projector(&name_of(&p)) {
             out.push(p);
+        }
+    }
+}
+
+/// The `.gguf` files that no listed model owns: a projector in a folder with no model file, and a later shard whose first shard is gone.
+/// Regular files only, to the library's depth, never through a link.
+fn leftovers(dir: &Path, depth: usize, models: &[PathBuf], out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = rd.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let p = e.path();
+        let Ok(t) = e.file_type() else { continue };
+        if t.is_dir() && depth < DEPTH {
+            leftovers(&p, depth + 1, models, out);
+        } else if t.is_file() && is_gguf(&p) {
+            let name = name_of(&p);
+            let orphan = if is_projector(&name) {
+                !models.iter().any(|m| m.parent() == p.parent())
+            } else if let Some((_, of)) = shard(&name).filter(|(part, _)| *part > 1) {
+                let stem = &name[..name.len() - "00001-of-00000.gguf".len()];
+                !p.with_file_name(format!("{stem}{:05}-of-{of:05}.gguf", 1)).is_file()
+            } else {
+                false
+            };
+            if orphan {
+                out.push(p);
+            }
         }
     }
 }
@@ -103,12 +132,30 @@ pub fn items(cx: &Cx, holders: &Holders, seen: &[PathBuf]) -> Vec<Item> {
             items.push(models::trash_item(cx, holders, id, KIND, title, f, parent, in_use));
         }
     }
+    // A projector no model uses, and the later shards of a split model whose first shard is gone: leftovers, one item per file
+    // (moved to the trash by the owner's click, like any single model file).
+    let mut left = Vec::new();
+    let owners: Vec<PathBuf> = files.iter().filter(|f| shard(&name_of(f)).is_none_or(|(part, _)| part <= 1)).cloned().collect();
+    leftovers(&root, 0, &owners, &mut left);
+    for f in &left {
+        if cx.budget.stop().is_some() {
+            break;
+        }
+        if seen.iter().any(|s| f.starts_with(s)) {
+            continue;
+        }
+        let (name, rel) = (name_of(f), f.strip_prefix(&root).unwrap_or(f).display().to_string());
+        let in_use = models::named_in_strings(&cx.keep, &name);
+        if let Some(parent) = f.parent() {
+            items.push(models::trash_item(cx, holders, format!("models:own:{rel}"), LEFTOVER, clean_text(&rel, 100), f, parent, in_use));
+        }
+    }
     // An entry of the folder with no model file in it: one item, as before.
     for p in models::children(&root) {
         if cx.budget.stop().is_some() {
             break;
         }
-        if seen.contains(&p) || files.iter().any(|f| f.starts_with(&p)) {
+        if seen.contains(&p) || files.iter().chain(left.iter()).any(|f| f.starts_with(&p)) {
             continue;
         }
         let n = name_of(&p);
