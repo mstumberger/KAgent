@@ -69,11 +69,11 @@ export interface MigrateRun {
 }
 
 export const migrateApi = {
-  preview: (folder?: string) => api.get<MigratePreview>(`/local-models/migrate${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`),
-  apply: (planId: string, copy: boolean, folder?: string) => api.post<{ id: string }>("/local-models/migrate", { planId, copy, ...(folder ? { folder } : {}) }),
-  runs: () => api.get<{ runs: MigrateRun[] }>("/local-models/migrate/runs"),
-  cancel: (id: string) => api.post<void>(`/local-models/migrate/${encodeURIComponent(id)}/cancel`),
-  resume: (id: string) => api.post<{ id: string }>(`/local-models/migrate/${encodeURIComponent(id)}/continue`),
-  undo: (id: string, deleteLastCopy: boolean) => api.post<{ id: string }>(`/local-models/migrate/${encodeURIComponent(id)}/undo`, { deleteLastCopy }),
-  deleteBackup: (id: string) => api.del<void>(`/local-models/migrate/${encodeURIComponent(id)}/backup`),
+  preview: (folder?: string) => api.get<MigratePreview>(`/api/local-models/migrate${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`),
+  apply: (planId: string, copy: boolean, folder?: string) => api.post<{ id: string }>("/api/local-models/migrate", { planId, copy, ...(folder ? { folder } : {}) }),
+  runs: () => api.get<{ runs: MigrateRun[] }>("/api/local-models/migrate/runs"),
+  cancel: (id: string) => api.post<void>(`/api/local-models/migrate/${encodeURIComponent(id)}/cancel`),
+  resume: (id: string) => api.post<{ id: string }>(`/api/local-models/migrate/${encodeURIComponent(id)}/continue`),
+  undo: (id: string, deleteLastCopy: boolean) => api.post<{ id: string }>(`/api/local-models/migrate/${encodeURIComponent(id)}/undo`, { deleteLastCopy }),
+  deleteBackup: (id: string) => api.del<void>(`/api/local-models/migrate/${encodeURIComponent(id)}/backup`),
 };

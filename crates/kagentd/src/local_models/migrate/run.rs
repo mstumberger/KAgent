@@ -101,7 +101,7 @@ impl LocalModels {
     /// The ids of every run, newest first.
     pub(crate) fn run_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = std::fs::read_dir(self.runs_root()).map(|rd| rd.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)).filter(|n| journal::valid_id(n)).collect()).unwrap_or_default();
-        ids.sort_by(|a, b| stamp_key(b).cmp(&stamp_key(a)));
+        ids.sort_by_key(|a| std::cmp::Reverse(stamp_key(a)));
         ids
     }
 

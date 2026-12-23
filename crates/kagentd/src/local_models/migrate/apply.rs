@@ -129,7 +129,7 @@ impl LocalModels {
             return Err(Refusal::Invalid("nothing to move".into()));
         }
         let (id, dir) = journal::new_run(&self.dirs.data).map_err(|e| Refusal::Conflict(format!("the run folder could not be made: {e}")))?;
-        let lock = match Lock::take(&self.dirs.data, &id, true) {
+        let lock = match Lock::take(&self.dirs.data, &id) {
             Ok(l) => l,
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&dir);

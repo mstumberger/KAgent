@@ -546,7 +546,7 @@ None of them is reachable from a tool: a download, a registration or a server st
 | GET `/api/local-models/migrate/runs` | | `{runs: [Run]}`, newest first |
 | GET `/api/local-models/migrate/:id` | | `Run` |
 | POST `/api/local-models/migrate/:id/cancel` | | 204; 409 not running |
-| POST `/api/local-models/migrate/:id/continue` | | 202 `{id}`: apply again (an interrupted, cancelled, `filesOnly` or `waiting` run); 409 a run is active or the run is undone |
+| POST `/api/local-models/migrate/:id/continue` | | 202 `{id}`: apply again (an interrupted, cancelled, failed, `filesOnly` or `waiting` run); 409 a run is active or the run is undone |
 | POST `/api/local-models/migrate/:id/undo` | `{deleteLastCopy}` | 202 `{id}`; 409 a run is active, or a newer run is not undone ("undo the newer run first") |
 | DELETE `/api/local-models/migrate/:id/backup` | | 204: the run's `backup/` is deleted; 409 while the run is active |
 

@@ -161,7 +161,7 @@ async fn a_run_links_the_files_rewrites_the_refs_after_the_load_test_and_keeps_t
         assert!(journal::outcome(&lines, l.seq).is_some(), "{l:?} has no outcome");
     }
     assert_eq!(lines.last().unwrap().step, "end");
-    assert!(a.r.lm.known_files().iter().any(|k| k.path == PathBuf::from(q["target"].as_str().unwrap())));
+    assert!(a.r.lm.known_files().iter().any(|k| k.path == Path::new(q["target"].as_str().unwrap())));
     assert!(run.report.as_ref().unwrap().restore.iter().any(|c| c.starts_with("cp -p ") && c.contains("backup/providers.json")));
 }
 

@@ -282,6 +282,7 @@ async def main():
             results[f"{t}: Apply posts the plan id and the run shows its progress with Cancel"] = await page.js(f"!!{card}.querySelector('[data-state=running]') && [...{card}.querySelectorAll('button')].some(b => b.textContent === 'Cancel') && ![...{card}.querySelectorAll('button')].some(b => b.textContent === 'Undo')")
             await press(page, card, "Cancel")
             await got("POST /api/local-models/migrate/ollama-20261223-090000/cancel")
+            await page.until(f"[...{card}.querySelectorAll('button')].every(b => !b.disabled)", "the cancel's own read")
             done = mig_run("done", step="end", report=REPORT)
             MIG["runs"] = [done]
             await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': done})})")
@@ -293,6 +294,8 @@ async def main():
             results[f"{t}: Undo asks first and says the last copy stays"] = await page.js("document.querySelector('.ui-confirm').textContent.includes('a file whose Ollama copy is gone stays')")
             await page.js("document.querySelector('.ui-confirm button.primary').click()")
             await got('POST /api/local-models/migrate/ollama-20261223-090000/undo {"deleteLastCopy": false}')
+            # The page reads the runs again after an action: wait for that read before the daemon's next event.
+            await page.until(f"[...{card}.querySelectorAll('button')].every(b => !b.disabled)", "the undo's own read")
             interrupted = mig_run("interrupted", error="the daemon stopped during the files step: Continue or Undo")
             MIG["runs"] = [interrupted]
             await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': interrupted})})")

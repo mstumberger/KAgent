@@ -241,6 +241,20 @@
      "notTried": true
     },
     {
+     "id": "llama-migrate",
+     "area": "Models and providers",
+     "title": "Move your Ollama models to llama.cpp",
+     "text": "Models Ollama already downloaded now run in KAgent's own llama.cpp router without a new download: Preview shows what would move, Apply links the files and points your settings at each model only after the router loaded it, and Undo puts it all back. Ollama's folder is never changed.",
+     "steps": [
+      "Open Settings, then Local models.",
+      "In the card Move Ollama's models to llama.cpp, press Preview and read what would happen.",
+      "Press Apply and watch the progress.",
+      "Press Undo if you want everything back as it was."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "llama-models",
      "area": "Models and providers",
      "title": "Local models without Ollama",

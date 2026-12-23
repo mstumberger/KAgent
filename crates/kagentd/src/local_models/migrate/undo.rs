@@ -30,7 +30,7 @@ pub struct UndoReq {
 /// The `done` actions of a journal, newest first.
 fn done_actions(lines: &[Line]) -> Vec<&Line> {
     let mut v: Vec<&Line> = lines.iter().filter(|l| l.phase == "intent" && !matches!(l.step.as_str(), "begin" | "end" | "backup" | "router" | "load") && !l.step.starts_with("undo")).filter(|l| journal::outcome(lines, l.seq).is_some_and(|o| o.phase == "done")).collect();
-    v.sort_by(|a, b| b.seq.cmp(&a.seq));
+    v.sort_by_key(|a| std::cmp::Reverse(a.seq));
     v
 }
 
@@ -59,7 +59,7 @@ impl LocalModels {
         if !p.folder_found {
             return Err(Refusal::Conflict(p.notes.first().cloned().unwrap_or_default()));
         }
-        let lock = Lock::take(&self.dirs.data, id, true).map_err(Refusal::Conflict)?;
+        let lock = Lock::take(&self.dirs.data, id).map_err(Refusal::Conflict)?;
         run.state = State::Running;
         run.error = None;
         run.ended_at = None;
@@ -94,7 +94,7 @@ impl LocalModels {
                 return Err(Refusal::Conflict("undo the newer run first".into()));
             }
         }
-        let lock = Lock::take(&self.dirs.data, id, true).map_err(Refusal::Conflict)?;
+        let lock = Lock::take(&self.dirs.data, id).map_err(Refusal::Conflict)?;
         let mut j = Journal::open(&dir).map_err(|e| Refusal::Conflict(format!("the journal could not be opened: {e}")))?;
         j.intent("begin", json!({"attempt": "undo", "deleteLastCopy": req.delete_last_copy})).map_err(Refusal::Conflict)?;
         run.state = State::Undoing;

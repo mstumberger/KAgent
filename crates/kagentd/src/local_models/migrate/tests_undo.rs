@@ -138,3 +138,21 @@ async fn a_killed_run_is_interrupted_its_own_temps_go_and_continue_finishes_it()
     assert!(!named.exists());
     assert_eq!(setting(&a, "chatModel"), json!("ollama::qwen2.5:7b-instruct"));
 }
+
+#[tokio::test]
+async fn a_project_rule_that_allows_ollama_gets_the_router_after_it_and_undo_takes_it_out() {
+    let a = apply_rig().await;
+    let proj = a._d.path().join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    let folder = std::fs::canonicalize(&proj).unwrap().display().to_string();
+    patch(&a.r, json!({"projectRules": {"rules": {folder.clone(): {"providers": ["ollama", "openai"]}}}}));
+    let run = run_through(&a, false).await;
+    assert_eq!(run.state, State::Done);
+    let router = a.r.providers.kagent_router().unwrap().id;
+    let providers = || setting(&a, "projectRules")["rules"][&folder]["providers"].clone();
+    assert_eq!(providers(), json!(["ollama", router, "openai"]), "right after the Ollama id");
+    assert_eq!(run.report.as_ref().unwrap().project_rules, vec![json!({"folder": folder, "added": router})]);
+    let undone = undo(&a, &run.id, false).await.unwrap();
+    assert_eq!(undone.state, State::Undone, "{undone:?}");
+    assert_eq!(providers(), json!(["ollama", "openai"]));
+}

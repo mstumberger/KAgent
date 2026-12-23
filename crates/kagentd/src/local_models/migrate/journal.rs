@@ -81,7 +81,7 @@ pub fn read(dir: &Path) -> Vec<Line> {
 }
 
 /// The `done` line of an intent, when there is one.
-pub fn outcome<'a>(lines: &'a [Line], seq: u64) -> Option<&'a Line> {
+pub fn outcome(lines: &[Line], seq: u64) -> Option<&Line> {
     lines.iter().find(|l| l.seq == seq && l.phase != "intent")
 }
 
@@ -131,9 +131,9 @@ pub struct Lock {
 }
 
 impl Lock {
-    /// Take the lock. A lock of another process, or one of this process that no active run holds (`stale_ours`), is stale and removed
-    /// with a log line; any other is a run that is active.
-    pub fn take(data: &Path, run: &str, stale_ours: bool) -> Result<Lock, String> {
+    /// Take the lock. A lock of another process is stale (that daemon died) and removed with a log line; one of this process is a run
+    /// that is active.
+    pub fn take(data: &Path, run: &str) -> Result<Lock, String> {
         let root = root(data);
         private_dir(&root).map_err(|e| format!("the migrations folder could not be made ({e})"))?;
         let path = root.join(LOCK);
@@ -147,10 +147,10 @@ impl Lock {
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     let held: Value = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
                     let ours = held["pid"].as_u64() == Some(u64::from(std::process::id()));
-                    if ours && !stale_ours {
+                    if ours {
                         return Err("a migration is running".into());
                     }
-                    tracing::info!("a stale migration lock ({}) was removed", if ours { "of this daemon, no run holds it" } else { "of another process" });
+                    tracing::info!("a stale migration lock of another process was removed");
                     let _ = std::fs::remove_file(&path);
                 }
                 Err(e) => return Err(format!("the lock could not be made ({e})")),
@@ -212,14 +212,13 @@ mod tests {
     #[test]
     fn the_lock_refuses_a_second_run_and_a_stale_one_is_removed() {
         let d = tempfile::tempdir().unwrap();
-        let a = Lock::take(d.path(), "r1", false).unwrap();
-        assert_eq!(Lock::take(d.path(), "r2", false).err().as_deref(), Some("a migration is running"));
+        let a = Lock::take(d.path(), "r1").unwrap();
+        assert_eq!(Lock::take(d.path(), "r2").err().as_deref(), Some("a migration is running"));
         drop(a);
         assert!(!root(d.path()).join(LOCK).exists(), "dropped: gone");
         std::fs::write(root(d.path()).join(LOCK), json!({"pid": 1, "run": "old"}).to_string()).unwrap();
-        let b = Lock::take(d.path(), "r3", false).unwrap();
+        let b = Lock::take(d.path(), "r3").unwrap();
         b.leak();
-        assert!(Lock::take(d.path(), "r4", false).is_err(), "ours, and a run may hold it");
-        assert!(Lock::take(d.path(), "r4", true).is_ok(), "ours with no run holding it: stale");
+        assert!(Lock::take(d.path(), "r4").is_err(), "a lock of this daemon is a run that is active");
     }
 }

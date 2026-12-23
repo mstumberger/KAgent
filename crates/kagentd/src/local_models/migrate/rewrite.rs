@@ -9,15 +9,6 @@ use serde_json::{Map, Value};
 
 use super::refs::model_line;
 
-/// The value at a settings path (keys and indexes).
-pub fn get<'a>(v: &'a Value, path: &[Value]) -> Option<&'a Value> {
-    path.iter().try_fold(v, |at, seg| match seg {
-        Value::String(k) => at.get(k.as_str()),
-        Value::Number(n) => at.get(usize::try_from(n.as_u64()?).ok()?),
-        _ => None,
-    })
-}
-
 /// Set the string at a settings path to `new`, only when it is `old` now. Answers whether it was set.
 pub fn set_if(v: &mut Value, path: &[Value], old: &str, new: &str) -> bool {
     let mut at = v;
@@ -87,6 +78,15 @@ pub fn names_provider(text: &str, provider: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The value at a settings path (keys and indexes).
+    fn get<'a>(v: &'a Value, path: &[Value]) -> Option<&'a Value> {
+        path.iter().try_fold(v, |at, seg| match seg {
+            Value::String(k) => at.get(k.as_str()),
+            Value::Number(n) => at.get(usize::try_from(n.as_u64()?).ok()?),
+            _ => None,
+        })
+    }
 
     #[test]
     fn a_path_is_read_and_set_only_when_it_holds_the_old_value() {
