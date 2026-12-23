@@ -24,12 +24,7 @@ const MAX_PER_FOLDER: usize = 500;
 const MAX_PER_RULES: usize = 50;
 /// Notes kept; the rest is one "N more" line (a repository full of links must not make a huge answer).
 const MAX_NOTES: usize = 100;
-#[cfg(target_arch = "aarch64")]
-const O_NOFOLLOW: i32 = 0o100000;
-#[cfg(not(target_arch = "aarch64"))]
-const O_NOFOLLOW: i32 = 0o400000;
-/// A file swapped for a FIFO between the check and the open must not block the open.
-const O_NONBLOCK: i32 = 0o4000;
+use kagent_core::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 
 /// The agent a file belongs to: the id is what the memory keeps (`importedFrom`), the label what the owner reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
