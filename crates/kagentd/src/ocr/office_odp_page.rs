@@ -117,11 +117,7 @@ impl<'l> PageReader<'l> {
             Some(a) if a.in_author => {
                 t.push_capped(&mut a.author, 400);
             }
-            _ if self.in_p > 0 => {
-                if t.push_capped(&mut self.cur, cell_cap(self.limits)) {
-                    self.cut = true;
-                }
-            }
+            _ if self.in_p > 0 => self.cut |= t.push_capped(&mut self.cur, cell_cap(self.limits)),
             _ => {}
         }
     }

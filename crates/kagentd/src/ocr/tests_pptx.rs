@@ -78,7 +78,7 @@ fn shape_text_paragraphs_breaks_and_a_table() {
     let group = format!("<p:grpSp><p:nvGrpSpPr/><p:grpSpPr/>{}</p:grpSp>", shape(None, &para("in a group")));
     let cell = |t: &str| format!("<a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>{t}</a:t></a:r></a:p></a:txBody></a:tc>");
     let table = format!(
-        "<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr>{}{}</a:tr><a:tr>{}<a:tc><a:txBody><a:p/></a:txBody></a:tc>{}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>",
+        "<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr>{}{}<a:tc hMerge=\"1\"><a:txBody><a:p><a:r><a:t>merged copy</a:t></a:r></a:p></a:txBody></a:tc></a:tr><a:tr>{}<a:tc><a:txBody><a:p/></a:txBody></a:tc>{}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>",
         cell("Name"),
         cell("Size"),
         cell("kagent"),
@@ -228,8 +228,16 @@ fn a_hostile_slide_is_refused_or_bounded() {
     let dtd = one("<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><p:sld><a:t>&e;</a:t></p:sld>".to_string(), &[]);
     let err = read_package(&dtd, &Limits::DEFAULT, None, |_| true).unwrap_err();
     assert!(err.contains("ppt/slides/slide1.xml") && err.contains("DTD"), "{err}");
-    let modern = one(slide("", &shape(None, &para("words"))), &[("ppt/comments/modernComment_100_1.xml", "<p188:cmLst/>".to_string())]);
-    assert_eq!(read(&modern).notes, ["(comments of a newer PowerPoint: not read)"]);
+    let modern = one(
+        slide("", &shape(None, &para("words"))),
+        &[
+            ("ppt/slides/_rels/slide1.xml.rels", slide_rels(&[("comments", "../comments/modernComment_100_1.xml")])),
+            ("ppt/comments/modernComment_100_1.xml", "<p:cmLst><p:cm authorId=\"0\"><p:text>modern words</p:text></p:cm></p:cmLst>".to_string()),
+        ],
+    );
+    let doc = read(&modern);
+    assert_eq!(doc.notes, ["(comments of a newer PowerPoint: not read)"]);
+    assert!(!doc.text.contains("modern words"), "{}", doc.text);
     // Many paragraphs in one shape are cut at the answer's cap, never held whole (few enough to stay under the zip's ratio rule).
     let many = para("x").repeat(1_500);
     let doc = read_with(&one(slide("", &shape(None, &many)), &[]), &Limits { output_chars: 200, ..Limits::DEFAULT }, None);

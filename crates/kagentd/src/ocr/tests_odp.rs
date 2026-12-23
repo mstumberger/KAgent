@@ -81,7 +81,7 @@ fn alt_text_and_the_footer_frames_are_not_read() {
     let inner = "<draw:frame><svg:title>alt title</svg:title><svg:desc>alt description</svg:desc><draw:text-box><text:p>real</text:p></draw:text-box></draw:frame>\
         <draw:frame presentation:class=\"page-number\"><draw:text-box><text:p>7</text:p></draw:text-box></draw:frame>\
         <draw:frame presentation:class=\"footer\"><draw:text-box><text:p>Confidential</text:p></draw:text-box></draw:frame>";
-    let doc = read(&odp(&page("p", &inner), ""));
+    let doc = read(&odp(&page("p", inner), ""));
     assert!(doc.text.starts_with("## Slide 1 of 1\nreal"), "{}", doc.text);
     assert!(!doc.text.contains("alt ") && !doc.text.contains("Confidential") && !doc.text.contains('7'), "{}", doc.text);
 }
