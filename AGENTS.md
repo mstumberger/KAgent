@@ -3,8 +3,9 @@
 KAgent is a local Linux agent (Rust daemon + React UI) that diagnoses and safely
 changes this machine, controls the desktop by voice or text, and watches for problems
 and intruders. Stages S0-S34 and S40-S48 of docs/IMPLEMENTATION.md are implemented on
-the `v0.0.2` branch (section F lists them). Coding agents (S35-S39) moved to v0.0.3; what
-is planned next is in `docs/TODO.md` and the current milestone is `docs/milestones/v0.0.2.md`.
+the `v0.0.2` branch (section F lists them; `docs/milestones/v0.0.2.md` is kept as history). The current
+milestone is v0.0.3 (`docs/milestones/v0.0.3.md`): coding agents S35-S38, workflows, the ticket desk, voice in the daemon and the llama.cpp
+local runtime are built or in review there; S39 is not built. What is planned beyond it is in `docs/TODO.md`.
 
 ## Start here
 
@@ -91,7 +92,8 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/markets.md` | market watch: feeds, watchlist, prices, classification, urgency rules, alerts, the `market` tool (F1 to F3) |
 | `docs/specs/network-guard.md` | the network guard: threats on the LAN through the MikroTik router, the safety rules S-01 to S-32, never-block set, caps, kill switch, registry, router write allowlist, untrusted router text, detection rules, tools, routes, live voice, the view, sniffer DNS and capture through the helper (N0 to N11) |
 | `docs/specs/ocr.md` | local OCR: the measurement (O0, sections 1-9; test set in `scripts/ocr-bench/`) and what was decided and built, both engines, install, `read_text`, `vision.images` (O1, O2; section 10) |
-| `docs/milestones/v0.0.2.md` | the current milestone: scope, order, open items |
+| `docs/milestones/v0.0.3.md` | the current milestone: what is built, in flight, open, blocked on the owner, and moved to v0.0.4 |
+| `docs/milestones/v0.0.2.md` | the previous milestone, kept as history |
 | `docs/TODO.md` | everything planned beyond the current milestone, one list |
 | `GLOSSARY.md` | the project's words (Owner, Brain, Watcher, Screen watch...) |
 | `docs/PLAN.md` | product background; read only when a stage says so |
