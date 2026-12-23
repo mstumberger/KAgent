@@ -104,16 +104,22 @@ impl LocalModels {
 
     /// `runtimes.llamaServer` of `GET /api/local-models`.
     pub async fn llama_info(&self) -> Value {
-        let bin = match self.llama_lookup() {
-            Binary::Found(b) => b,
+        let mut info = match self.llama_lookup() {
+            Binary::Found(bin) => {
+                let have = super::llama_args::probe(&self.llama_help(&bin).await);
+                let missing: Vec<&str> = super::llama_args::Opt::ALL.iter().filter(|o| !have.iter().any(|(h, _)| h == *o)).map(|o| o.names()[0]).collect();
+                let options: Vec<&str> = have.iter().map(|(_, n)| *n).collect();
+                json!({"installed": true, "path": bin, "options": options, "missing": missing, "hint": null, "router": self.router_view().await})
+            }
             // Refused: the page shows the path and the plain reason.
-            Binary::Refused { path, why } => return json!({"installed": false, "path": path, "options": [], "missing": [], "hint": why, "router": self.router_view().await}),
-            Binary::Missing => return json!({"installed": false, "path": null, "options": [], "missing": [], "hint": NOT_INSTALLED, "router": self.router_view().await}),
+            Binary::Refused { path, why } => json!({"installed": false, "path": path, "options": [], "missing": [], "hint": why, "router": self.router_view().await}),
+            Binary::Missing => json!({"installed": false, "path": null, "options": [], "missing": [], "hint": NOT_INSTALLED, "router": self.router_view().await}),
         };
-        let have = super::llama_args::probe(&self.llama_help(&bin).await);
-        let missing: Vec<&str> = super::llama_args::Opt::ALL.iter().filter(|o| !have.iter().any(|(h, _)| h == *o)).map(|o| o.names()[0]).collect();
-        let options: Vec<&str> = have.iter().map(|(_, n)| *n).collect();
-        json!({"installed": true, "path": bin, "options": options, "missing": missing, "hint": null, "router": self.router_view().await})
+        // The setup's read-only fields (section 13E.8).
+        if let Value::Object(m) = &mut info {
+            m.extend(self.setup_fields().await);
+        }
+        info
     }
 
     /// `POST /api/local-models/router/load {model}`: the router is started when needed, then asked to load the preset.

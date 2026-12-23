@@ -151,9 +151,87 @@ pub async fn probe() -> Option<Gpu> {
     largest(&probe_all().await)
 }
 
+/// The driver of the NVIDIA cards, from the banner of plain `nvidia-smi` (local-models.md section 13E.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NvidiaDriver {
+    /// `Driver Version`, digits and dots only.
+    pub version: String,
+    /// `CUDA Version` as (major, minor): the newest CUDA this driver runs.
+    pub cuda: (u32, u32),
+}
+
+/// The first word after `label` in `text`.
+fn word_after<'a>(text: &'a str, label: &str) -> Option<&'a str> {
+    let at = text.find(label)? + label.len();
+    text[at..].split_whitespace().next()
+}
+
+/// `Driver Version: <v>` and `CUDA Version: <major>.<minor>` of the banner of plain `nvidia-smi`. A version that is not digits and dots,
+/// or `N/A`, is none: the output is data, nothing of it is used but these numbers.
+pub fn parse_nvidia_banner(out: &str) -> Option<NvidiaDriver> {
+    let version = word_after(out, "Driver Version:")?;
+    let plain = |s: &str, max: usize| !s.is_empty() && s.len() <= max && s.chars().all(|c| c.is_ascii_digit());
+    if version.len() > 32 || !version.split('.').all(|p| plain(p, 8)) {
+        return None;
+    }
+    let (major, minor) = word_after(out, "CUDA Version:")?.split_once('.')?;
+    if !plain(major, 4) || !plain(minor, 4) {
+        return None;
+    }
+    Some(NvidiaDriver { version: version.to_string(), cuda: (major.parse().ok()?, minor.parse().ok()?) })
+}
+
+/// Whether a card in sysfs is of `vendor` (`0x10de` NVIDIA, `0x1002` AMD): an NVIDIA card shows there even when its driver does not answer.
+pub fn has_vendor(cards: &[DrmCard], vendor: &str) -> bool {
+    cards.iter().any(|c| c.vendor.trim().eq_ignore_ascii_case(vendor))
+}
+
+/// The NVIDIA driver of this machine (plain `nvidia-smi`, 5 s, the first 64 KB), or none. `KAGENT_GPU=none` forces none.
+pub async fn probe_nvidia_driver() -> Option<NvidiaDriver> {
+    if std::env::var("KAGENT_GPU").is_ok_and(|v| v == "none") {
+        return None;
+    }
+    let run = crate::footprint::tokio_command("nvidia-smi").kill_on_drop(true).output();
+    match tokio::time::timeout(Duration::from_secs(5), run).await {
+        Ok(Ok(o)) if o.status.success() => parse_nvidia_banner(&String::from_utf8_lossy(&o.stdout[..o.stdout.len().min(64 * 1024)])),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The top of plain `nvidia-smi`, recorded on the owner's machine (2026-12-23, two RTX 3060).
+    const BANNER: &str = "Wed Dec 23 03:16:57 2026       \n+-----------------------------------------------------------------------------------------+\n| NVIDIA-SMI 580.196.07             Driver Version: 580.196.07     CUDA Version: 13.0     |\n+-----------------------------------------+------------------------+----------------------+\n";
+
+    #[test]
+    fn the_driver_and_its_cuda_version_from_the_recorded_banner() {
+        assert_eq!(parse_nvidia_banner(BANNER), Some(NvidiaDriver { version: "580.196.07".into(), cuda: (13, 0) }));
+        // Written from that shape: a newer driver, and the words of a machine without one.
+        assert_eq!(parse_nvidia_banner("| NVIDIA-SMI 620.10   Driver Version: 620.10   CUDA Version: 13.5 |").map(|d| d.cuda), Some((13, 5)));
+        for bad in [
+            "",
+            "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
+            "Driver Version: 580.196.07   CUDA Version: N/A",
+            "Driver Version: 580;rm   CUDA Version: 13.0",
+            "Driver Version: ../x   CUDA Version: 13.0",
+            "Driver Version: 580.196.07   CUDA Version: 13",
+            "Driver Version: 580.196.07   CUDA Version: 13.x",
+            "Driver Version: 580..1   CUDA Version: 13.0",
+        ] {
+            assert_eq!(parse_nvidia_banner(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_vendor_in_sysfs() {
+        let cards = [DrmCard { vendor: "0x10DE\n".into(), ..Default::default() }, DrmCard { vendor: "0x8086\n".into(), ..Default::default() }];
+        assert!(has_vendor(&cards, "0x10de"));
+        assert!(!has_vendor(&cards, "0x1002"));
+        assert!(!has_vendor(&[], "0x10de"));
+    }
 
     // Recorded on the owner's machine (2026-11-28).
     const ONE: &str = "NVIDIA GeForce RTX 3060, 12288, 2738\n";
