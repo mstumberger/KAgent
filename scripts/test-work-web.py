@@ -110,10 +110,10 @@ async def notice_checks(env, results, theme, label, compact, first):
     results[f"{t}: another key and notices without a key are separate toasts (newest on top)"] = await page.js(TEXTS) == ["plain one", "plain one", "Hook 'h' (PreToolUse) failed: boom", "gemini::a is out of quota - answering with gemini::c"]
     results[f"{t}: Dismiss all appears with two or more and is the first control"] = await page.js("(() => { const b = document.querySelector('.toasts-bar button'); return !!b && b.textContent === 'Dismiss all' && document.querySelector('.toasts').firstElementChild === b.parentElement; })()")
     # --- close one
-    await page.js("document.querySelector('.toast .toast-close').click()")
+    await page.click_when(".toast .toast-close", ".toast .toast-close")
     await asyncio.sleep(0.15)
     results[f"{t}: the close button closes that toast"] = len(await page.js(TEXTS)) == 3
-    await page.js("document.querySelector('.toasts-bar button').click()")
+    await page.click_when(".toasts-bar button", ".toasts-bar button")
     await asyncio.sleep(0.15)
     results[f"{t}: Dismiss all closes every toast and the stack goes"] = await page.js("!document.querySelector('.toasts')")
     results[f"{t}: with one toast there is no Dismiss all"] = (await emit(page, notice("solo")) or True) and await page.js("!document.querySelector('.toasts-bar')")
@@ -124,7 +124,7 @@ async def notice_checks(env, results, theme, label, compact, first):
     folded = await page.js(f"({TOASTS}.length) + '|' + (document.querySelector('.toast-fold') || {{}}).textContent")
     results[f"{t}: the fifth folds: four shown and a button '1 more'"] = folded == "4|1 more"
     await page.shot(f"notices-fold-{t.replace(' ', '-')}")
-    await page.js("document.querySelector('.toast-fold').click()")
+    await page.click_when(".toast-fold", ".toast-fold")
     await asyncio.sleep(0.15)
     results[f"{t}: the fold opens all five (aria-expanded) and 'Show fewer' folds again"] = await page.js(f"{TOASTS}.length") == 5 and await page.js("document.querySelector('.toast-fold').getAttribute('aria-expanded')") == "true" and await page.js("document.querySelector('.toast-fold').textContent") == "Show fewer"
     await clear(page)
@@ -300,7 +300,7 @@ async def work_checks(env, results, theme):
     # --- Agents
     ag = await page.js("[...document.querySelectorAll('.agent-row')].map(r => r.querySelector('.work-line-title').textContent + '|' + r.querySelector('.work-line-note').textContent + '|' + r.querySelector('.agent-status').textContent + '|' + !!r.querySelector('.work-stop') + '|' + /\\d/.test(r.querySelector('.work-time').textContent || 'x'))")
     results[f"{t}: Agents lists both children with profile, state, time and Stop while they wait or run"] = ag == ["Disk usage|explore|running|true|true", "Memory usage|general|queued|true|false"]
-    await page.js("document.querySelector('.agent-row[data-child=c2] .work-stop').click()")
+    await page.click_when(".agent-row[data-child=c2] .work-stop", ".agent-row[data-child=c2] .work-stop")
     await asyncio.sleep(0.3)
     results[f"{t}: Stop of a child is the route of S31"] = "POST /api/sessions/s1/subagents/c2/stop" in calls()
     await emit(page, {"type": "subagentUpdated", "sessionId": "s1", "child": CHILD("c2", "Memory usage", "general"), "status": "cancelled"})
@@ -311,7 +311,7 @@ async def work_checks(env, results, theme):
     results[f"{t}: Background lists the commands with their state: running, exit 0 (ok), exit 1 (bad), killed (signal)"] = bg == ["cargo test -", "running|run|True", "df -h|exit 0|ok|False", "false|exit 1|bad|False", "sleep 99|killed|signal|False"][:1] + [] or bg == ["cargo test --workspace -- --nocapture --test-threads=1"[:12] + "|running|run|true"] + ["df -h|exit 0|ok|false", "false|exit 1|bad|false", "sleep 99|killed|signal|false"]
     cmd = await page.js("(() => { const c = document.querySelector('.task-row .work-command'); const cs = getComputedStyle(c); return {family: cs.fontFamily.includes('mono'), size: cs.fontSize, ellipsis: cs.textOverflow, full: c.title}; })()")
     results[f"{t}: a command is one line, monospace 12 px, cut with an ellipsis, the whole command in the title"] = cmd["family"] and cmd["size"] == "12px" and cmd["ellipsis"] == "ellipsis" and cmd["full"].startswith("cargo test --workspace")
-    await page.js("document.querySelector('.task-row[data-task=bg_run] .work-stop').click()")
+    await page.click_when(".task-row[data-task=bg_run] .work-stop", ".task-row[data-task=bg_run] .work-stop")
     await asyncio.sleep(0.4)
     results[f"{t}: Stop of a command is POST /api/background/:taskId/stop and the list is read again"] = "POST /api/background/bg_run/stop" in calls() and await page.js("document.querySelector('.task-row[data-task=bg_run] .work-state').textContent") == "killed" and await page.js("!document.querySelector('.task-row[data-task=bg_run] .work-stop')")
     await page.js("window.__emit({type: 'backgroundTask', taskId: 'bg_run', sessionId: 's1', status: 'killed'})")
@@ -319,11 +319,11 @@ async def work_checks(env, results, theme):
     results[f"{t}: Plan says Off and the approved plan with its first line and Open"] = await page.js("(() => { const s = " + section("plan") + "; return s.querySelector('.plan-state .work-state').textContent === 'off' && s.querySelector('.plan-approved .work-line-title').textContent === 'Free the disk' && s.querySelector('.plan-approved .work-stop').textContent === 'Open'; })()")
     await emit(page, {"type": "planUpdated", "sessionId": "s1", "active": True})
     results[f"{t}: Planning is on in the ice colour with Cancel plan"] = await page.js("(() => { const s = " + section("plan") + "; const st = s.querySelector('.plan-state .work-state'); return st.textContent === 'on' && st.className.includes('tone-ice') && s.querySelector('.plan-state .work-stop').textContent === 'Cancel plan'; })()") and await page.js("document.querySelector('.work-capsule .cap-plan').textContent") == "planning"
-    await page.js("document.querySelector('.plan-state .work-stop').click()")
+    await page.click_when(".plan-state .work-stop", ".plan-state .work-stop")
     await asyncio.sleep(0.3)
     results[f"{t}: Cancel plan is POST /api/sessions/:id/plan {{active: false}}"] = calls()[-1] == 'POST /api/sessions/s1/plan {"active": false}' and await page.js("document.querySelector('.plan-state .work-state').textContent") == "off"
     # --- Progress
-    await page.js("document.querySelector('.todo-items li:last-child .todo-line').click()")
+    await page.click_when(".todo-items li:last-child .todo-line", ".todo-items li:last-child .todo-line")
     await asyncio.sleep(0.3)
     results[f"{t}: Progress ticks with PUT /api/sessions/:id/todo, as before"] = calls()[-1].startswith("PUT /api/sessions/s1/todo") and await page.js("document.querySelector('.work-section[data-section=progress] .work-section-count').textContent") == "5 of 7"
     results[f"{t}: the todo list has no box of its own"] = await page.js("(() => { const p = document.querySelector('.todo-panel'); const cs = getComputedStyle(p); return cs.borderTopWidth === '0px' && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.marginLeft === '0px'; })()")
@@ -365,7 +365,7 @@ async def pane_checks(env, results, theme):
     results[f"{t}: no pane while no tab is open, and the 380 px are not reserved"] = await page.js("!document.querySelector('aside.side-pane') && !document.querySelector('main.with-pane')")
     full = await page.js("Math.round(document.querySelector('.view').getBoundingClientRect().width)")
     n = len(opened())
-    await page.js("document.querySelector('.agent-card[data-child=c1] .agent-open').click()")
+    await page.click_when(".agent-card[data-child=c1] .agent-open", ".agent-card[data-child=c1] .agent-open")
     await page.until("!!document.querySelector('aside.side-pane')", "the Subagent tab")
     lay = await page.js("(() => { const p = document.querySelector('aside.side-pane').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect(), m = document.querySelector('main'); return {pane: Math.round(p.width), view: Math.round(v.width), row: getComputedStyle(m).flexDirection, cls: m.className, right: Math.round(innerWidth - p.right), border: getComputedStyle(document.querySelector('aside.side-pane')).borderLeftWidth}; })()")
     results[f"{t}: a click on an Agents card opens the Subagent tab and the conversation stays"] = lay["pane"] == 380 and lay["row"] == "row" and lay["cls"] == "with-pane" and await page.js("!!document.querySelector('form.composer') && !document.querySelector('.agent-readonly')")
@@ -382,21 +382,21 @@ async def pane_checks(env, results, theme):
     # Agents section lists the live ones only, work-windows.md section 5.2)
     await page.click("body")
     await page.click(".work-capsule")
-    await page.js("document.querySelector('.agent-card[data-child=c2] .agent-open').click()")
-    await page.js("document.querySelector('.task-row[data-task=bg_run] .work-line-main').click()")
-    await page.js("document.querySelector('.plan-approved .work-stop').click()")
+    await page.click_when(".agent-card[data-child=c2] .agent-open", ".agent-card[data-child=c2] .agent-open")
+    await page.click_when(".task-row[data-task=bg_run] .work-line-main", ".task-row[data-task=bg_run] .work-line-main")
+    await page.click_when(".plan-approved .work-stop", ".plan-approved .work-stop")
     await page.until("document.querySelectorAll('.side-tab').length === 4", "four tabs")
     bar = await page.js("(() => { const b = document.querySelector('.side-tabs'); const cs = getComputedStyle(b); return {titles: [...document.querySelectorAll('.side-tab .side-title')].map(e => e.textContent.slice(0, 12)), active: [...document.querySelectorAll('.side-tab.active')].length, activeKey: document.querySelector('.side-tab.active').dataset.key, overflow: cs.overflowX, scrolls: b.scrollWidth > b.clientWidth, maxw: Math.max(...[...document.querySelectorAll('.side-tab')].map(x => x.getBoundingClientRect().width)), line: getComputedStyle(document.querySelector('.side-tab.active')).borderBottomWidth, close: [...document.querySelectorAll('.side-tab-x')].length}; })()")
     results[f"{t}: several tabs make a tab bar: one button each with its title and its own x, the active one with the 2 px line"] = bar["titles"] == ["Disk usage", "Memory usage", "cargo test -", "Plan"] and bar["active"] == 1 and bar["activeKey"] == "plan:s1" and bar["line"] == "2px" and bar["close"] == 4
     results[f"{t}: a tab is at most 140 px and the bar scrolls sideways when the tabs do not fit"] = bar["maxw"] <= 140 and bar["overflow"] in ("auto", "scroll")
-    await page.js("document.querySelector('.side-tab[data-key=\"subagent:c1\"] .side-tab-main').click()")
+    await page.click_when(".side-tab[data-key=\"subagent:c1\"] .side-tab-main", ".side-tab[data-key=\"subagent:c1\"] .side-tab-main")
     await asyncio.sleep(0.2)
     results[f"{t}: opening a tab that is open makes it the active one; only one is active"] = await page.js("document.querySelectorAll('.side-tab.active').length") == 1 and await page.js("document.querySelector('.side-tab.active').dataset.key") == "subagent:c1"
-    await page.js("document.querySelector('.agent-row[data-child=c1] .work-line-main').click()")
+    await page.click_when(".agent-row[data-child=c1] .work-line-main", ".agent-row[data-child=c1] .work-line-main")
     await asyncio.sleep(0.2)
     results[f"{t}: a line of Agents for a child that has a tab does not open a second one"] = await page.js("document.querySelectorAll('.side-tab').length") == 4
     # Plan tab
-    await page.js("document.querySelector('.side-tab[data-key=\"plan:s1\"] .side-tab-main').click()")
+    await page.click_when(".side-tab[data-key=\"plan:s1\"] .side-tab-main", ".side-tab[data-key=\"plan:s1\"] .side-tab-main")
     await asyncio.sleep(0.2)
     results[f"{t}: the Plan tab shows the approved plan as Markdown"] = await page.js("(() => { const p = document.querySelector('.pane-plan'); return p.querySelector('h3') && p.querySelector('h3').textContent === 'Free the disk' && p.querySelectorAll('li').length === 2; })()")
     await page.shot(f"pane-tabs-{theme}")
@@ -404,11 +404,11 @@ async def pane_checks(env, results, theme):
     await page.js("document.querySelector('.pane-plan .pane-scroll').setAttribute('tabindex', '0'); document.querySelector('.pane-plan .pane-scroll').focus()")
     await page.key("Escape", "Escape", 27)
     results[f"{t}: Escape with the focus in the pane closes the active tab"] = await page.js("document.querySelectorAll('.side-tab').length") == 3 and await page.js("!document.querySelector('.side-tab[data-key=\"plan:s1\"]')")
-    await page.js("document.querySelector('.side-tab[data-key=\"subagent:c2\"] .side-tab-x').click()")
+    await page.click_when(".side-tab[data-key=\"subagent:c2\"] .side-tab-x", ".side-tab[data-key=\"subagent:c2\"] .side-tab-x")
     await asyncio.sleep(0.2)
     results[f"{t}: a tab closes with its x"] = await page.js("document.querySelectorAll('.side-tab').length") == 2
     # --- Output tab: follows while running, pauses when scrolled up
-    await page.js("document.querySelector('.side-tab[data-key=\"output:bg_run\"] .side-tab-main').click()")
+    await page.click_when(".side-tab[data-key=\"output:bg_run\"] .side-tab-main", ".side-tab[data-key=\"output:bg_run\"] .side-tab-main")
     await page.until("document.querySelector('.pane-log') && document.querySelector('.pane-log').textContent.includes('line 399')", "the output")
     lg = await page.js("(() => { const l = document.querySelector('.pane-log'); const cs = getComputedStyle(l); return {atEnd: l.scrollHeight - l.scrollTop - l.clientHeight <= 8, mono: cs.fontFamily.includes('mono'), size: cs.fontSize, wrap: cs.whiteSpace, head: document.querySelector('.pane-output .pane-line').textContent}; })()")
     results[f"{t}: the Output tab shows the command, its state and the output in a monospace 12 px pre, at the end"] = lg["atEnd"] and lg["mono"] and lg["size"] == "12px" and lg["wrap"] == "pre-wrap" and "cargo test" in lg["head"]
@@ -451,7 +451,7 @@ async def pane_checks(env, results, theme):
     await env.open(theme, **{**WORK, "approvals": [{"kind": "plan", "preview": "# New plan\n\n- step one\n", "requestId": "r1", "sessionId": "s1", "tool": "plan_exit", "input": {}, "summary": "plan", "reason": "", "risk": "low", "privileged": False, "canRemember": False, "ruleKey": ""}]})
     await page.click(".work-capsule")
     waits = await page.js("(() => { const s = " + section("plan") + "; return s.querySelector('.plan-waits .work-line-title').textContent + '|' + s.querySelector('.plan-waits .work-stop').textContent; })()")
-    await page.js("document.querySelector('.plan-waits .work-stop').click()")
+    await page.click_when(".plan-waits .work-stop", ".plan-waits .work-stop")
     await page.until("!!document.querySelector('.pane-plan')", "the plan tab")
     results[f"{t}: a plan that waits says so with Show; the Plan tab shows it with the note"] = waits == "A plan waits for your approval|Show" and await page.js("document.querySelector('.pane-plan .work-note').textContent") == "Approve or reject it in the conversation" and await page.js("document.querySelector('.pane-plan h3').textContent") == "New plan"
     await page.shot(f"pane-plan-waits-{theme}")
@@ -467,17 +467,17 @@ async def narrow_checks(env, results):
     room = await page.js("(() => { const c = document.querySelector('form.composer').getBoundingClientRect(), p = document.querySelector('.work-panel').getBoundingClientRect(), m = document.querySelector('.messages').getBoundingClientRect(); return {composerIn: c.bottom <= innerHeight && c.top >= 0, panelAbove: p.bottom <= c.top, messages: Math.round(m.height), panelH: Math.round(p.height), maxh: getComputedStyle(document.querySelector('.work-panel')).maxHeight}; })()")
     results["700x500: the panel leaves the composer its room and the messages some height"] = room["composerIn"] and room["panelAbove"] and room["messages"] >= 60 and room["panelH"] <= 230
     await page.shot("work-panel-700x500")
-    await page.js("document.querySelector('.agent-row .work-line-main').click()")
+    await page.click_when(".agent-row .work-line-main", ".agent-row .work-line-main")
     await page.until("!!document.querySelector('aside.side-pane')", "the pane at 700x500")
     ov = await page.js("(() => { const a = document.querySelector('aside.side-pane'), r = a.getBoundingClientRect(), cs = getComputedStyle(a); return {pos: cs.position, w: Math.round(r.width), right: Math.round(innerWidth - r.right), top: Math.round(r.top), scrim: !!document.querySelector('.side-scrim'), z: cs.zIndex}; })()")
     results["700x500: below 900 px the pane is an overlay at the right with a scrim"] = ov["pos"] == "absolute" and ov["w"] == 380 and ov["right"] <= 6 and ov["scrim"]
     await page.shot("pane-overlay-700x500")
-    await page.js("document.querySelector('.side-close').click()")
+    await page.click_when(".side-close", ".side-close")
     await asyncio.sleep(0.2)
     results["700x500: the overlay closes with its button"] = await page.js("!document.querySelector('aside.side-pane') && !document.querySelector('.side-scrim')")
-    await page.js("document.querySelector('.agent-row .work-line-main').click()")
+    await page.click_when(".agent-row .work-line-main", ".agent-row .work-line-main")
     await page.until("!!document.querySelector('.side-scrim')", "the pane again")
-    await page.js("document.querySelector('.side-scrim').click()")
+    await page.click_when(".side-scrim", ".side-scrim")
     await asyncio.sleep(0.2)
     results["700x500: a click on the scrim closes it too"] = await page.js("!document.querySelector('aside.side-pane')")
 
@@ -498,10 +498,10 @@ async def widget_checks(env, results, theme):
     results[f"{t}: a click opens the sheet Work with the four sections, full width"] = sh["label"] == "Work" and sh["titles"] == ["Agents", "Background", "Plan", "Progress"] and sh["full"]
     results[f"{t}: the lines open nothing in the widget (no pane) and there is no side pane"] = sh["disabled"] and await page.js("!document.querySelector('aside.side-pane')")
     await page.shot(f"work-sheet-{theme}")
-    await page.js("document.querySelector('.sheet .agent-row[data-child=c1] .work-stop').click()")
+    await page.click_when(".sheet .agent-row[data-child=c1] .work-stop", ".sheet .agent-row[data-child=c1] .work-stop")
     await asyncio.sleep(0.3)
     results[f"{t}: Stop of a child works in the sheet"] = "POST /api/sessions/s1/subagents/c1/stop" in calls()
-    await page.js("document.querySelector('.sheet .task-row[data-task=bg_run] .work-stop').click()")
+    await page.click_when(".sheet .task-row[data-task=bg_run] .work-stop", ".sheet .task-row[data-task=bg_run] .work-stop")
     await asyncio.sleep(0.4)
     results[f"{t}: Stop of a command works in the sheet"] = "POST /api/background/bg_run/stop" in calls() and await page.js("document.querySelector('.sheet .task-row[data-task=bg_run] .work-state').textContent") == "killed"
     await page.key("Escape", "Escape", 27)
