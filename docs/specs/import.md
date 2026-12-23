@@ -336,7 +336,7 @@ fixed name; a link named `CLAUDE.md` to one is refused as a link).
 
 ### 10.6 Tests
 
-- The hold (`memory/held_tests.rs`, `memory/held_walk_tests.rs`, `memory.md` section 11.1): one test per model path.
+- The hold (`memory/held_tests.rs`, `memory/held_accept_tests.rs`, `memory/held_walk_tests.rs`, `memory.md` section 11.1): one test per model path, each with a held import and a held browser capture.
 - The walk (`import/instructions_tests.rs`, fixtures built in temporary folders, from documentation, not recorded; a canary must never
   appear where a guard should stop it): every documented location found; a name not in the table not read; an `@` line is text and its
   file not read; a file link and a folder link not followed; a socket named `CLAUDE.md` not opened; a 50 MB sparse file skipped unread;
