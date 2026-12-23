@@ -71,11 +71,16 @@ pub fn history_budget_tokens(context_tokens: usize, max_output: usize, system_ch
     if context_tokens == 0 {
         return usize::MAX;
     }
-    // The reply never reserves more than a quarter of the window: a window that is known (65,536) next to a limit that was not
-    // (128,000) left no budget, and every request was cut to the last message (local-models.md section 13D.2).
-    let fixed = max_output.min(context_tokens / 4) + (system_chars + tools_chars) / CHARS_PER_TOKEN;
+    let prompt = (system_chars + tools_chars) / CHARS_PER_TOKEN;
     // Keep 10% headroom for estimation error and provider framing.
-    (context_tokens * 9 / 10).saturating_sub(fixed)
+    let room = context_tokens * 9 / 10;
+    let budget = room.saturating_sub(max_output + prompt);
+    if budget > 0 {
+        return budget;
+    }
+    // Only when the whole output limit leaves nothing (a window that is known, 65,536, next to a limit that was not, 128,000: every
+    // request was cut to the last message) the reply reserves at most a quarter of the window (local-models.md section 13E.2).
+    room.saturating_sub(max_output.min(context_tokens / 4) + prompt)
 }
 
 /// Drop the oldest messages until the rest fits the budget. Cuts only at a user
@@ -406,7 +411,6 @@ mod tests {
     #[test]
     fn budget_reserves_prompt_tools_and_output() {
         assert_eq!(history_budget_tokens(32_000, 4_000, 3_000, 9_000), 28_800 - 4_000 - 4_000);
-        // The reply reserves at most a quarter of the window (local-models.md section 13D.2): a window next to a larger output limit keeps a budget.
         assert_eq!(history_budget_tokens(1_000, 4_000, 0, 0), 900 - 250);
     }
 
@@ -416,5 +420,16 @@ mod tests {
         let budget = history_budget_tokens(65_536, 128_000, 4_000, 60_000);
         assert_eq!(budget, 65_536 * 9 / 10 - 16_384 - 64_000 / CHARS_PER_TOKEN);
         assert!(budget > 0);
+        assert!(history_budget_tokens(65_536, 128_000, 4_000, 60_000) > 0);
+    }
+
+    #[test]
+    fn a_large_output_limit_that_still_leaves_a_budget_keeps_the_old_budget() {
+        // glm-5v-turbo: 200,000 window, 131,072 output: the budget is what it was (180,000 - 131,072), not 130,000.
+        assert_eq!(history_budget_tokens(200_000, 131_072, 0, 0), 48_928);
+        // The catch-all, 1,000,000 / 128,000: master's value, 900,000 - 128,000 - (3,000 + 9,000) / 4.
+        assert_eq!(history_budget_tokens(1_000_000, 128_000, 3_000, 9_000), 900_000 - 128_000 - 4_000);
+        // The case where the old formula had nothing keeps a positive budget.
+        assert!(history_budget_tokens(1_000, 4_000, 0, 0) > 0);
     }
 }
