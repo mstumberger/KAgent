@@ -25,7 +25,8 @@ pub async fn run(bin: &Path, arg: &str) -> Result<String, String> {
     let (mut out, mut err) = (child.stdout.take().ok_or("no output")?, child.stderr.take().ok_or("no output")?);
     let work = async {
         let (mut a, mut b) = (Vec::new(), Vec::new());
-        let (ra, rb) = tokio::join!((&mut out).take(CAP).read_to_end(&mut a), (&mut err).take(CAP).read_to_end(&mut b));
+        let (mut capped_out, mut capped_err) = ((&mut out).take(CAP), (&mut err).take(CAP));
+        let (ra, rb) = tokio::join!(capped_out.read_to_end(&mut a), capped_err.read_to_end(&mut b));
         ra.and(rb).map_err(|e| e.to_string())?;
         let status = child.wait().await.map_err(|e| e.to_string())?;
         Ok::<_, String>((status, format!("{}\n{}", String::from_utf8_lossy(&a), String::from_utf8_lossy(&b))))

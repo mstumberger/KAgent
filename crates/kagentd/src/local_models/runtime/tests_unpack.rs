@@ -222,6 +222,11 @@ async fn a_tree_that_differs_from_its_listing_is_caught_by_the_walk() {
     // A file the listing did not show.
     let dest = fresh().await;
     std::fs::write(dest.join("extra"), "x").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Whatever the umask is, so the listing rule is what refuses it (a group-writable file is refused before).
+        std::fs::set_permissions(dest.join("extra"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
     assert!(check_unpacked(&dest, &expected).unwrap_err().contains("not what the archive listed"));
     // A link that points elsewhere than listed.
     let dest = fresh().await;

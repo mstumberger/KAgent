@@ -95,7 +95,7 @@ pub fn check_listing(listing: &str, top: &str) -> Result<BTreeMap<String, Kind>,
             return Err(refuse("an absolute path", name));
         }
         let parts: Vec<&str> = name.trim_end_matches('/').split('/').collect();
-        if parts.iter().any(|p| *p == "..") {
+        if parts.contains(&"..") {
             return Err(refuse("a path with ..", name));
         }
         if parts[0] != top {
