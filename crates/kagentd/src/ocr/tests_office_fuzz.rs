@@ -52,7 +52,27 @@ fn xml_fixtures() -> Vec<Vec<(&'static str, String)>> {
             </office:spreadsheet></office:body></office:document-content>".to_string()),
     ];
     let docx = vec![("word/document.xml", "<w:document><w:body><w:p><w:r><w:t>a &amp; b</w:t><w:tab/><w:br/></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>c</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>".to_string())];
-    vec![xlsx, ods, docx]
+    // From documentation, not recorded: a deck and an odp.
+    let ns = "xmlns:p=\"p\" xmlns:a=\"a\" xmlns:r=\"r\" xmlns:mc=\"mc\"";
+    let pptx = vec![
+        ("ppt/presentation.xml", format!("<p:presentation {ns}><p:sldIdLst><p:sldId id=\"256\" r:id=\"rId1\"/><p:sldId id=\"257\" r:id=\"rId2\"/></p:sldIdLst></p:presentation>")),
+        ("ppt/_rels/presentation.xml.rels", format!("<Relationships><Relationship Id=\"rId1\" Type=\"{t}slide\" Target=\"slides/slide1.xml\"/><Relationship Id=\"rId2\" Type=\"{t}slide\" Target=\"/ppt/slides/slide2.xml\"/><Relationship Id=\"rId3\" Type=\"{t}commentAuthors\" Target=\"commentAuthors.xml\"/></Relationships>")),
+        ("ppt/slides/slide1.xml", format!("<p:sld {ns} show=\"0\"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type=\"title\"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>t &amp; u</a:t></a:r><a:br/><a:fld><a:t>f</a:t></a:fld></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type=\"sldNum\"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>1</a:t></a:r></a:p></p:txBody></p:sp><p:graphicFrame><a:tbl><a:tr><a:tc><a:txBody><a:p><a:r><a:t>c</a:t></a:r></a:p></a:txBody></a:tc><a:tc hMerge=\"1\"/></a:tr></a:tbl></p:graphicFrame></p:spTree></p:cSld></p:sld>")),
+        ("ppt/slides/_rels/slide1.xml.rels", format!("<Relationships><Relationship Id=\"n\" Type=\"{t}notesSlide\" Target=\"../notesSlides/notesSlide1.xml\"/><Relationship Id=\"c\" Type=\"{t}comments\" Target=\"../comments/comment1.xml\"/><Relationship Id=\"h\" Type=\"{t}hyperlink\" Target=\"http://x.invalid\" TargetMode=\"External\"/></Relationships>")),
+        ("ppt/notesSlides/notesSlide1.xml", format!("<p:notes {ns}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type=\"body\"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>say</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>")),
+        ("ppt/comments/comment1.xml", "<p:cmLst><p:cm authorId=\"0\"><p:text>note</p:text></p:cm></p:cmLst>".to_string()),
+        ("ppt/commentAuthors.xml", "<p:cmAuthorLst><p:cmAuthor id=\"0\" name=\"Ana\"/></p:cmAuthorLst>".to_string()),
+        ("ppt/slides/slide2.xml", format!("<p:sld {ns}><mc:AlternateContent><mc:Choice><p:sp><p:txBody><a:p><a:r><a:t>in</a:t></a:r></a:p></p:txBody></p:sp></mc:Choice><mc:Fallback><a:t>out</a:t></mc:Fallback></mc:AlternateContent></p:sld>")),
+    ];
+    let odp = vec![
+        ("mimetype", "application/vnd.oasis.opendocument.presentation".to_string()),
+        ("META-INF/manifest.xml", "<manifest:manifest><manifest:file-entry manifest:full-path=\"content.xml\"/></manifest:manifest>".to_string()),
+        ("content.xml", "<office:document-content><office:automatic-styles><style:style style:name=\"dp\" style:family=\"drawing-page\"><style:drawing-page-properties presentation:visibility=\"hidden\"/></style:style></office:automatic-styles><office:body><office:presentation>\
+            <draw:page draw:name=\"a\" draw:style-name=\"dp\"><draw:frame><svg:title>x</svg:title><draw:text-box><text:p>a<text:s text:c=\"3\"/>b</text:p></draw:text-box></draw:frame><draw:frame><table:table><table:table-row table:number-rows-repeated=\"99999999999\"><table:table-cell table:number-columns-repeated=\"99999999999\"><text:p>z</text:p></table:table-cell><table:covered-table-cell/></table:table-row></table:table></draw:frame>\
+            <office:annotation><dc:creator>Bo</dc:creator><text:p>c</text:p></office:annotation><presentation:notes><draw:frame><draw:text-box><text:p>n</text:p></draw:text-box></draw:frame></presentation:notes></draw:page>\
+            <draw:page draw:name=\"b\"/></office:presentation></office:body></office:document-content>".to_string()),
+    ];
+    vec![xlsx, ods, docx, pptx, odp]
 }
 
 /// Bytes that make XML interesting: tag and quote characters, entity starts, digits for huge counts.

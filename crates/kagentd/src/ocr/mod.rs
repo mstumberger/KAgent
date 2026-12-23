@@ -11,6 +11,8 @@ pub mod office;
 pub mod office_xml;
 pub mod office_grid;
 pub mod office_lines;
+pub mod office_odp;
+pub mod office_odp_page;
 pub mod office_pptx;
 pub mod office_pptx_text;
 pub mod office_ods;
@@ -54,6 +56,8 @@ mod tests_ods;
 mod tests_xlsx;
 #[cfg(test)]
 mod tests_pptx;
+#[cfg(test)]
+mod tests_odp;
 #[cfg(test)]
 pub(crate) mod testzip;
 #[cfg(test)]

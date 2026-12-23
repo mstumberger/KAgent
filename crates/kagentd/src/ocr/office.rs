@@ -4,6 +4,7 @@
 
 use super::office_pkg::{odf_encrypted, package_notes, Limits, ODF_PASSWORD};
 use super::office_ods;
+use super::office_odp;
 use super::office_pptx;
 use super::office_xlsx;
 use super::office_xml::{self, Format};
@@ -16,6 +17,9 @@ const ODT_MIME: &str = "application/vnd.oasis.opendocument.text";
 /// The mimetype an ods spreadsheet starts with (not confirmed in documentation; by analogy with odt's).
 const ODS_MIME: &str = "application/vnd.oasis.opendocument.spreadsheet";
 
+/// The mimetype an odp presentation starts with (not confirmed in documentation; by analogy with odt's).
+const ODP_MIME: &str = "application/vnd.oasis.opendocument.presentation";
+
 /// The kinds of office document the reader knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -24,6 +28,7 @@ pub enum Kind {
     Xlsx,
     Ods,
     Pptx,
+    Odp,
 }
 
 impl Kind {
@@ -34,6 +39,7 @@ impl Kind {
             Kind::Xlsx => "xlsx",
             Kind::Ods => "ods",
             Kind::Pptx => "pptx",
+            Kind::Odp => "odp",
         }
     }
 
@@ -43,7 +49,7 @@ impl Kind {
     }
 
     fn odf(self) -> bool {
-        matches!(self, Kind::Odt | Kind::Ods)
+        matches!(self, Kind::Odt | Kind::Ods | Kind::Odp)
     }
 }
 
@@ -79,6 +85,8 @@ fn detect(zip: &Zip) -> Option<Kind> {
         Some(Kind::Odt)
     } else if mime.starts_with(ODS_MIME.as_bytes()) {
         Some(Kind::Ods)
+    } else if mime.starts_with(ODP_MIME.as_bytes()) {
+        Some(Kind::Odp)
     } else {
         None
     }
@@ -122,6 +130,10 @@ pub fn read_package(bytes: &[u8], limits: &Limits, pages: Option<&[u32]>, accept
         }
         Kind::Pptx => {
             let (what, text) = office_pptx::read(&zip, limits, pages, &mut budget, &mut notes)?;
+            (what, text, false)
+        }
+        Kind::Odp => {
+            let (what, text) = office_odp::read(&zip, limits, pages, &mut budget, &mut notes)?;
             (what, text, false)
         }
     };
