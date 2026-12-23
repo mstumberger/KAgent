@@ -16,18 +16,29 @@ pub(super) fn is_llama_row(row: &DownloadRow) -> bool {
 }
 
 impl LocalModels {
-    /// Join the downloads: a finished row of the group `llama` may complete a setup.
+    /// Join the downloads: a finished row of the group `llama` may complete a setup. Changes nothing on disk (`recover_setup` does, once the
+    /// daemon owns its port).
     pub fn connect_setup(self: &Arc<Self>) {
-        // A crash in the middle of a swap or an unpack left a folder behind: put the old build back, remove the rest.
-        install::recover(&self.llama_layout());
-        // No setup runs while the daemon starts: a lock a crash left is gone.
-        super::apply::release_lock(&self.llama_layout());
         let me: Weak<LocalModels> = Arc::downgrade(self);
         self.set_done_hook(Arc::new(move |row| {
             if let (Some(lm), true) = (me.upgrade(), is_llama_row(&row)) {
                 tokio::spawn(async move { lm.after_llama_download(row).await });
             }
         }));
+    }
+
+    /// After the daemon has bound its port (`server::serve`, as `recover_migrations`): a crash in the middle of a swap or an unpack left a
+    /// folder behind: the old build is put back, the rest is removed, and a lock a crash left goes. A second daemon on the same data folder
+    /// that cannot bind never gets here; and a lock held by another LIVE process (its pid and start time) means that process is installing:
+    /// nothing is touched then.
+    pub fn recover_setup(&self) {
+        let layout = self.llama_layout();
+        if super::apply::lock_held_elsewhere(&layout) {
+            tracing::warn!("the llama.cpp setup lock is held by another running process: nothing is recovered");
+            return;
+        }
+        install::recover(&layout);
+        super::apply::release_lock(&layout);
     }
 
     pub(crate) fn llama_layout(&self) -> Layout {

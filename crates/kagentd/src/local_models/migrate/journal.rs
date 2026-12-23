@@ -135,7 +135,7 @@ pub fn start_time(pid: u32) -> Option<u64> {
 
 /// Whether a lock body names a process that is still the one that made it: its pid is alive and has the recorded start time. A lock
 /// with no start time (an older one) is not live: it cannot be told from a reused pid.
-fn held_live(held: &Value) -> bool {
+pub(crate) fn held_live(held: &Value) -> bool {
     let (Some(pid), Some(start)) = (held["pid"].as_u64().and_then(|p| u32::try_from(p).ok()), held["start"].as_u64()) else { return false };
     start_time(pid) == Some(start)
 }

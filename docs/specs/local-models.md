@@ -1468,8 +1468,14 @@ Every route is on the owner-token router only (`server.rs`, the API table; `runt
 - `POST /api/local-models/runtime/setup {planId, routerAtStart}` (`deny_unknown_fields`: any other field is a 400): 202. The tag is the
   one the dry run remembered for that id (409 "that plan is not one KAgent showed" for an unknown id); the backend is chosen again on
   fresh facts; the archives' sizes and digests are the pins or the release API read again; the id of that plan must equal the request's
-  (409 "the plan changed"). Then `setup.lock` (`create_new`, holds the pid; a lock of this process or of a process that is gone is taken
-  over, another live process's refuses with 409; 409 "already running" while a setup downloads or installs), the plan is recorded in
+  (409 "the plan changed"). The busy check, the lookup of the offered plan, `setup.lock` and a flag (`State.applying`) are ONE step with no
+  await between them: a second click (a double click, a second tab) gets 409 "already running" with nothing changed, and the first one's
+  plan and downloads go on. `setup.lock` (`create_new`) holds `{pid, start}` (the start time is field 22 of `/proc/<pid>/stat`, the helper
+  of the migration's lock `migrate::journal`); a lock of this process, of a process that is gone, of a pid that now has another start time,
+  or an old one without a start time is taken over; a live other process's refuses with 409. Start-up recovery (`recover_setup`: a build set
+  aside is put back, `*.unpacking` removed, a stale lock removed) runs in `server::serve` AFTER the port is bound, as the migration's does,
+  and does nothing while the lock is held by a live other process: a second daemon on the same data folder that cannot bind changes nothing.
+  Then the plan is recorded in
   `State.plan` and the tick in `State.finish`, and one download per archive is started into `staging/` (the group `llama`, the built
   address, the pinned or API digest). An archive a failed proof left in `staging/` is not downloaded again (its digest is checked by the
   install). The apply is the ONLY place that starts a download of the group; the downloads' done hook (13F.7) installs exactly the
@@ -1503,7 +1509,9 @@ Every route is on the owner-token router only (`server.rs`, the API table; `runt
 - The event `llamaSetupChanged` (no fields) says to read the view again; the page also reads the downloads' rows (group `llama`) for the
   progress.
 - Owner only: no tool, settings key, `/api/agent/*` or MCP route reaches these routes or the core functions (a registry test reads the
-  sources, and the route walk probes each route with no token, an agent token and a run token).
+  sources, and the route walk probes each route with no token, an agent token and a run token). A second walk (`tests_callers.rs`, in the
+  style of `tests_reach.rs`) finds every function built into the daemon that calls `start_url_download`, however it names the group, and
+  fails on any but `setup_apply` and OCR's own installer (group `ocr`, its own constant).
 
 ### 13F.10 Tests (fakes and temporary folders only; no network, no real llama-server, no real GPU)
 

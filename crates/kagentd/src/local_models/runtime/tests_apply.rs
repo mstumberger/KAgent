@@ -252,12 +252,12 @@ async fn a_second_apply_while_one_runs_is_refused_and_a_lock_nobody_holds_is_tak
     let layout = g.r.lm.llama_layout();
     layout.ensure().unwrap();
     // A lock held by another live process (pid 1).
-    std::fs::write(layout.lock_file(), "1").unwrap();
+    std::fs::write(layout.lock_file(), serde_json::json!({"pid": 1, "start": crate::local_models::migrate::journal::start_time(1)}).to_string()).unwrap();
     let e = g.apply(&id, false).await.unwrap_err();
     assert!(format!("{e:?}").contains("another KAgent"), "{e:?}");
     assert!(g.r.lm.llama_rows().is_empty() && g.r.lm.setup.plan.lock().unwrap().is_none());
     // A lock of a process that is gone.
-    std::fs::write(layout.lock_file(), "4294967290").unwrap();
+    std::fs::write(layout.lock_file(), serde_json::json!({"pid": 4_294_967_290u32, "start": 7}).to_string()).unwrap();
     g.hub.slow(true);
     g.apply(&id, false).await.unwrap();
     // The setup runs: a second apply is refused at once.
@@ -313,7 +313,6 @@ fn sources() -> Vec<(String, String)> {
 fn only_the_owners_routes_make_the_click_and_nothing_else_reaches_setup_update_rollback_or_remove() {
     let mut makers = Vec::new();
     let mut callers = Vec::new();
-    let mut downloads = Vec::new();
     for (rel, text) in sources() {
         let code = text.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
         if code.contains("SetupClick(())") {
@@ -321,9 +320,6 @@ fn only_the_owners_routes_make_the_click_and_nothing_else_reaches_setup_update_r
         }
         if code.contains(".setup_apply(") || code.contains(".setup_rollback(") || code.contains(".setup_remove(") {
             callers.push(rel.clone());
-        }
-        if code.contains("start_url_download(GROUP") && !code.contains("const GROUP") {
-            downloads.push(rel.clone());
         }
         if rel.starts_with("tools/") || rel.starts_with("agent_api/") || rel.starts_with("mcp") || rel.contains("settings") || rel == "local_models/tool.rs" {
             for word in ["local-models/runtime", "setup_apply", "setup_rollback", "setup_remove", "setup_dry_run", "SetupClick"] {
@@ -333,7 +329,7 @@ fn only_the_owners_routes_make_the_click_and_nothing_else_reaches_setup_update_r
     }
     assert_eq!(makers, ["local_models/runtime/http.rs"]);
     assert_eq!(callers, ["local_models/runtime/http.rs"]);
-    assert_eq!(downloads, ["local_models/runtime/apply.rs"], "only the owner's apply starts a download of the group llama");
+    // Only the apply starts a download of the group `llama`: the walk of `tests_callers.rs`.
     let server = include_str!("../../server.rs");
     let table = &server[server.find("let api_routes = Router::new()").unwrap()..server.find(".fallback(api_not_found);").unwrap()];
     for r in ["\"/local-models/runtime\"", "\"/local-models/runtime/setup\"", "\"/local-models/runtime/rollback\""] {

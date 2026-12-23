@@ -154,6 +154,8 @@ pub struct State {
     pub finish: Mutex<Option<Finish>>,
     /// What the last setup did after the install: the router start and the load test (13F.9).
     pub report: Mutex<Option<serde_json::Value>>,
+    /// An apply is going between its first check and the moment the downloads (or the install) show as running: one at a time.
+    pub applying: Mutex<bool>,
     /// Tests: where the release's files are, instead of `github.com`.
     pub files_base: Mutex<Option<String>>,
     /// Tests: what is read instead of this machine. With fixed hardware and nothing here, nothing of the machine is read.
@@ -163,11 +165,15 @@ pub struct State {
 #[cfg(test)]
 mod tests_apply;
 #[cfg(test)]
+mod tests_callers;
+#[cfg(test)]
 mod tests_detect;
 #[cfg(test)]
 mod tests_graphics;
 #[cfg(test)]
 mod tests_install;
+#[cfg(test)]
+mod tests_lock;
 #[cfg(test)]
 mod tests_manage;
 #[cfg(test)]

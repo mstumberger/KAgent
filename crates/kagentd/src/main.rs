@@ -841,7 +841,8 @@ async fn run() -> anyhow::Result<()> {
     local_models.restore();
     // A migration of Ollama's models the daemon stopped in is marked `interrupted` by `server::serve`, once the port is bound (local-models.md
     // section 13D.4): a second daemon on this data folder that cannot bind must change nothing of a live run.
-    // A finished download of the llama.cpp setup completes it (local-models.md section 13F.7); only the owner's apply starts one.
+    // A finished download of the llama.cpp setup completes it (local-models.md section 13F.7); only the owner's apply starts one. What a crash
+    // left in the setup's folders is put right by `server::serve` too, once the port is bound (`recover_setup`).
     local_models.connect_setup();
     {
         let lm = local_models.clone();
