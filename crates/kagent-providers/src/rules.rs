@@ -321,4 +321,25 @@ mod tests {
         assert!(regex_matches("https://opencode\\.ai/zen/go/v1/?", "https://opencode.ai/zen/go/v1"));
         let _ = json!({});
     }
+
+    #[test]
+    fn a_server_on_this_machine_is_never_a_million_tokens() {
+        // The lamma case of the diagnosis of 2026-12-23: a llama-server at port 8080 got the catch-all rule (1,000,000 / 128,000).
+        let cat: BuiltinCatalog = serde_json::from_str(include_str!("../../../config/providers.builtin.json")).unwrap();
+        let at = |base: &str| {
+            let c = resolve(&cat, "qwen4-35b-a3b", "openai-chat-completions", base, "custom", &Default::default(), true);
+            (c.context_window, c.max_output_tokens)
+        };
+        for base in ["http://127.0.0.1:8080/v1", "http://localhost:8080/v1", "http://[::1]:9000/v1", "http://127.0.0.1:0/v1"] {
+            assert_eq!(at(base), (32_768, 8_192), "{base}");
+        }
+        assert_eq!(at("http://127.0.0.1:11434/v1"), (4_096, 1_024), "Ollama's port rule still wins");
+        assert_eq!(at("http://localhost:1234/v1"), (4_096, 1_024), "LM Studio's too");
+        assert_eq!(at("https://llm.example.com/v1"), (1_000_000, 128_000), "a hosted server keeps the catch-all rule");
+        assert_eq!(at("http://127.0.0.1.example.com:8080/v1"), (1_000_000, 128_000), "a name that only starts like the loopback is not it");
+        // The owner's own values win.
+        let own = ModelConfigPatch { context_window: Some(65_536), max_output_tokens: Some(16_384), ..Default::default() };
+        let c = resolve(&cat, "m", "openai-chat-completions", "http://127.0.0.1:8080/v1", "custom", &own, true);
+        assert_eq!((c.context_window, c.max_output_tokens), (65_536, 16_384));
+    }
 }

@@ -1,0 +1,236 @@
+//! A fake llama-server on loopback (the recipe of the diagnosis of 2026-12-23, section 4), and the tests of how KAgent talks to it.
+//! It serves `GET /props` and `POST /v1/chat/completions`, and answers a body that breaks a rule of a strict chat template the way
+//! llama.cpp does. No real server, no network beyond loopback. FIXTURES: from the diagnosis of 2026-12-23, not recorded.
+use std::sync::Mutex;
+
+use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use super::tests::request_for;
+use super::*;
+use crate::config::ModelConfigPatch;
+use kagent_core::model::ModelRequest;
+use kagent_core::protocol::Message;
+
+/// What the fake answers to `GET /props`.
+pub(super) fn props(n_ctx: u64) -> Value {
+    json!({"default_generation_settings": {"n_ctx": n_ctx}, "total_slots": 1})
+}
+
+#[derive(Default)]
+pub(super) struct Llama {
+    /// Every chat body it got.
+    pub bodies: Mutex<Vec<Value>>,
+    /// The head (request line and headers) of every request, in order.
+    pub heads: Mutex<Vec<String>>,
+    /// The `data:` events of the answers, one list per request, in order; an empty script answers one text "done".
+    pub script: Mutex<Vec<Vec<String>>>,
+    /// What `/props` answers: `None` is a 404.
+    pub props: Mutex<Option<Value>>,
+    pub n_ctx: u64,
+}
+
+impl Llama {
+    pub fn gets(&self) -> Vec<String> {
+        self.heads.lock().unwrap().iter().filter(|h| h.starts_with("GET ")).cloned().collect()
+    }
+}
+
+/// The error llama.cpp gives to a body that breaks a rule, or `None`. Rules 1 to 4 of the diagnosis, section 4.
+fn violation(body: &Value, n_ctx: u64) -> Option<(u16, String)> {
+    let msgs = body["messages"].as_array().cloned().unwrap_or_default();
+    let (mut prev, mut last_calls): (&str, Vec<String>) = ("system", Vec::new());
+    for m in &msgs {
+        let role = m["role"].as_str().unwrap_or("");
+        let calls: Vec<String> = m["tool_calls"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(str::to_string)).collect();
+        match role {
+            "system" => {}
+            "user" if prev == "user" || prev == "assistant" && !last_calls.is_empty() => return Some((500, "Conversation roles must alternate user/assistant/user/assistant/...".into())),
+            "assistant" if prev == "assistant" => return Some((500, "Conversation roles must alternate user/assistant/user/assistant/...".into())),
+            "assistant" => {
+                let empty = m["content"].as_str().is_none_or(|t| t.trim().is_empty());
+                if empty && calls.is_empty() {
+                    return Some((400, "assistant message must have content or tool_calls".into()));
+                }
+                last_calls = calls;
+            }
+            "tool" => {
+                if prev != "assistant" && prev != "tool" {
+                    return Some((400, "tool message must follow an assistant message with tool calls".into()));
+                }
+                let id = m["tool_call_id"].as_str().unwrap_or("");
+                if !last_calls.iter().any(|c| c == id) {
+                    return Some((400, format!("tool_call_id {id} matches no tool call")));
+                }
+            }
+            _ => {}
+        }
+        prev = if role == "system" { prev } else { role };
+    }
+    if let Some(e) = body.get("reasoning_effort").and_then(Value::as_str) {
+        if !["off", "low", "high", "xhigh"].contains(&e) {
+            return Some((500, format!("Unexpected reasoning effort: {e}")));
+        }
+    }
+    let prompt = body["messages"].to_string().len() as u64 / 4;
+    let asked = body["max_tokens"].as_u64().unwrap_or(0);
+    (prompt + asked > n_ctx).then(|| (400, format!("request ({prompt} tokens) exceeds the available context size ({n_ctx} tokens), try increasing it")))
+}
+
+fn http(status: u16, content_type: &str, body: &str) -> String {
+    let reason = if status == 200 { "OK" } else { "Error" };
+    format!("HTTP/1.1 {status} {reason}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+}
+
+async fn read_request(sock: &mut tokio::net::TcpStream) -> (String, String) {
+    let mut buf = Vec::new();
+    loop {
+        let mut chunk = [0u8; 8192];
+        let n = sock.read(&mut chunk).await.unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        let text = String::from_utf8_lossy(&buf).to_string();
+        if let Some(end) = text.find("\r\n\r\n") {
+            let len = text[..end].to_ascii_lowercase().split("content-length:").nth(1).and_then(|r| r.lines().next()).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+            if buf.len() >= end + 4 + len {
+                return (text[..end].to_string(), text[end + 4..].to_string());
+            }
+        }
+    }
+    (String::from_utf8_lossy(&buf).to_string(), String::new())
+}
+
+/// The fake on a free loopback port; its base URL (with `/v1`).
+pub(super) async fn fake(n_ctx: u64, answer_props: Option<Value>) -> (String, Arc<Llama>) {
+    let f = Arc::new(Llama { n_ctx, props: Mutex::new(answer_props), ..Default::default() });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    let state = f.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else { return };
+            let f = state.clone();
+            tokio::spawn(async move {
+                let (head, body) = read_request(&mut sock).await;
+                f.heads.lock().unwrap().push(head.clone());
+                let raw = if head.starts_with("GET /props") {
+                    match f.props.lock().unwrap().clone() {
+                        Some(p) => http(200, "application/json", &p.to_string()),
+                        None => http(404, "application/json", r#"{"error":{"code":404,"message":"File Not Found"}}"#),
+                    }
+                } else {
+                    let body: Value = serde_json::from_str(&body).unwrap_or_default();
+                    f.bodies.lock().unwrap().push(body.clone());
+                    match violation(&body, f.n_ctx) {
+                        Some((status, message)) => http(status, "application/json", &json!({"error": {"code": status, "message": message, "type": "exceed_context_size_error"}}).to_string()),
+                        None => {
+                            let events = { let mut s = f.script.lock().unwrap(); if s.is_empty() { vec![r#"{"choices":[{"delta":{"content":"done"}}]}"#.to_string()] } else { s.remove(0) } };
+                            let sse: String = events.iter().map(|e| format!("data: {e}\n\n")).collect::<String>() + "data: [DONE]\n\n";
+                            http(200, "text/event-stream", &sse)
+                        }
+                    }
+                };
+                let _ = sock.write_all(raw.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            });
+        }
+    });
+    (base, f)
+}
+
+/// The owner's setup: provider `custom` (named lamma) at `base`, model `m` with `patch` as the owner's own values.
+pub(super) fn owner_store(dir: &std::path::Path, base: &str, key: &str, patch: ModelConfigPatch) -> Arc<ProviderStore> {
+    let s = ProviderStore::load(dir.join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap();
+    s.add_from_template("custom", Some("lamma".into()), Some(base.to_string()), Some(key.to_string()), Default::default(), Some(ApiType::OpenaiChatCompletions)).unwrap();
+    s.update("custom", |p| {
+        p.models.push(crate::config::ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: patch, api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None })
+    })
+    .unwrap();
+    Arc::new(s)
+}
+
+async fn ask(client: &ProvidersClient, request: ModelRequest) -> anyhow::Result<ModelResponse> {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    client.complete(request, tx, CancellationToken::new()).await
+}
+
+#[tokio::test]
+async fn a_server_on_this_machine_gives_its_window_after_a_request_and_the_owner_still_wins() {
+    let (base, f) = fake(16_384, Some(props(16_384))).await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = owner_store(dir.path(), &base, "k", Default::default());
+    let before = store.resolve("custom::m").unwrap().config;
+    assert_eq!((before.context_window, before.max_output_tokens), (32_768, 8_192), "the modest rule of a server on this machine, not 1,000,000 / 128,000");
+    // Switched off (the default): no read.
+    let plain = ProvidersClient::new(store.clone());
+    assert_eq!(ask(&plain, request_for("custom::m")).await.unwrap().text, "done");
+    assert!(f.gets().is_empty(), "a client that was not asked sends no GET /props");
+    assert_eq!(store.resolve("custom::m").unwrap().config.context_window, 32_768);
+
+    let client = ProvidersClient::new(store.clone()).with_server_facts();
+    ask(&client, request_for("custom::m")).await.unwrap();
+    let after = store.resolve("custom::m").unwrap().config;
+    assert_eq!((after.context_window, after.max_output_tokens), (16_384, 4_096), "the server's window, and a quarter of it for the output");
+    let gets = f.gets();
+    assert_eq!(gets.len(), 1, "one read, then it is fresh: {gets:?}");
+    assert!(gets[0].starts_with("GET /props?model=m ") && gets[0].to_ascii_lowercase().contains("authorization: bearer k"), "{}", gets[0]);
+
+    // The owner's own values win over the server's word.
+    let dir2 = tempfile::tempdir().unwrap();
+    let own = ModelConfigPatch { context_window: Some(5_000), max_output_tokens: Some(700), ..Default::default() };
+    let store2 = owner_store(dir2.path(), &base, "", own);
+    ask(&ProvidersClient::new(store2.clone()).with_server_facts(), request_for("custom::m")).await.unwrap();
+    let c = store2.resolve("custom::m").unwrap().config;
+    assert_eq!((c.context_window, c.max_output_tokens), (5_000, 700));
+}
+
+#[tokio::test]
+async fn a_prompt_over_the_window_is_the_servers_400_and_teaches_the_window() {
+    // Sequence E of the diagnosis: 40 tool results of 1,000 characters against a window of 8,192 tokens.
+    let (base, _f) = fake(8192, Some(props(8192))).await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = owner_store(dir.path(), &base, "", Default::default());
+    let client = ProvidersClient::new(store.clone()).with_server_facts();
+    let mut request = request_for("custom::m");
+    request.messages = (0..40).flat_map(|i| {
+        let call = kagent_core::protocol::ToolCall { id: format!("c{i}"), name: "t".into(), input: json!({}) };
+        [Message::user(format!("q{i}")), Message::assistant("", vec![call.clone()]), Message::tool_result(&call, "x".repeat(1_000), false), Message::assistant("ok", vec![])]
+    }).collect();
+    let err = format!("{:#}", ask(&client, request).await.unwrap_err());
+    assert!(err.contains("exceeds the available context size"), "{err}");
+    assert!(kagent_core::compact::is_capacity_error(&err), "the loop compacts and retries on this text: {err}");
+    assert_eq!(store.resolve("custom::m").unwrap().config.context_window, 8_192, "the 400 taught the window for the next turn");
+}
+
+#[tokio::test]
+async fn a_server_that_does_not_answer_props_leaves_the_default_rule_and_is_not_asked_every_turn() {
+    let (base, f) = fake(16_384, None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = owner_store(dir.path(), &base, "", Default::default());
+    let client = ProvidersClient::new(store.clone()).with_server_facts();
+    ask(&client, request_for("custom::m")).await.unwrap();
+    ask(&client, request_for("custom::m")).await.unwrap();
+    assert_eq!(store.resolve("custom::m").unwrap().config.context_window, 32_768);
+    assert_eq!(f.gets().len(), 1, "a failed read waits a minute before the next");
+}
+
+#[tokio::test]
+async fn props_is_untrusted_data_numbers_in_range_only_and_never_to_another_address() {
+    use crate::server_facts::{read, ServerFacts};
+    let http = reqwest::Client::new();
+    for (answer, window) in [(props(65_536), Some(65_536)), (props(512), None), (props(99_999_999_999), None), (json!({"default_generation_settings": {"n_ctx": "big"}}), None), (json!({"default_generation_settings": {"n_ctx": 0}, "role": "router"}), None), (json!(["x"]), None)] {
+        let (base, _f) = fake(8192, Some(answer.clone())).await;
+        assert_eq!(read(&http, &base, "", "m").await.and_then(|f| f.n_ctx), window, "{answer}");
+    }
+    // Over 1 MiB is not read at all.
+    let mut big = props(8192);
+    big["chat_template"] = json!("x".repeat(2 << 20));
+    let (base, _f) = fake(8192, Some(big)).await;
+    assert_eq!(read(&http, &base, "", "m").await, None::<ServerFacts>);
+    // A host that is not this machine is never asked, whatever the key (this returns before any connection).
+    for base in ["http://192.0.2.7:8080/v1", "http://localhost.example.com:8080/v1", "https://api.example.com/v1"] {
+        assert_eq!(read(&http, base, "secret-key", "m").await, None, "{base}");
+    }
+}

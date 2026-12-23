@@ -860,6 +860,27 @@ A 200 answer is not yet an answer. `openai_chat::Reducer::finish` fails the requ
 - the stream held nothing at all: "the model gave no answer".
 Never an `Ok` with an empty answer.
 
+### 13D.2 The window and the output limit come from the server
+
+A provider on this machine (a loopback address or `localhost`: `local::is_this_machine`) that speaks chat completions has a window the
+catch-all rule (1,000,000 / 128,000) does not know, so the loop never compacted (requests reached 65,609 tokens on a 65,536 window).
+- **The default rule** (`config/providers.builtin.json`): chat completions at a loopback address, any port, with no other rule: window 32,768
+  and output limit 8,192 (a quarter of the window). Ollama's and LM Studio's port rules (4,096 / 1,024) stay and come after it.
+- **The server's own word** (`kagent-providers/src/server_facts.rs`): `GET <root>/props?model=<id>` (a router answers per model; a single
+  server ignores the query), with the provider's key, only to the provider's own loopback address, 3 seconds, at most 1 MiB. `default_generation_settings.n_ctx`
+  is the window (under 1,024 or over 8,388,608 it is ignored, a router's own `0` too) and the output limit is `min(16,384, n_ctx / 4)`. The
+  answer is data: only those numbers are read. The read is made before the first request to a server that is not a router (so that request is sized by it) and after
+  a request to a router (its model is loaded then; the read never starts one), and after a 400 (a full window), at most every 10 minutes for a good answer and every minute after a failure; a failure leaves the default rule. The
+  result is kept in memory per provider and model, never written to `providers.json`.
+- **Order**: the rules, then what the provider's list says, then the server's word, then the owner's own `contextWindow` and `maxOutputTokens`
+  of the model row. The owner always wins.
+- **The budget** (`context.rs history_budget_tokens`): the reserved output is at most a quarter of the window, so a known window never ends with
+  a zero budget (before, window 65,536 with output 128,000 left nothing and every request was cut to the last message).
+- **A full window** (`compact::is_capacity_error`): llama.cpp's 400 "request (N tokens) exceeds the available context size" (type
+  `exceed_context_size_error`) and OpenAI's `context_length_exceeded` count as a full window: the turn compacts once and retries before
+  anything else.
+- The read is switched on by `ProvidersClient::with_server_facts()` (the daemon does; tests that do not ask never send it).
+
 ## 14. Measured speed (M3)
 
 After the first real answer of a model of the library (the usage module tells the library of every counted

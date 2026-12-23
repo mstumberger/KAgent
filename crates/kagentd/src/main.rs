@@ -608,7 +608,7 @@ async fn run() -> anyhow::Result<()> {
         services: Some(services.clone()),
         hooks: Some(hooks.clone()),
         audit: Some(audit.clone()),
-        model: Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone()).with_keep_alive(keeper.handle())),
+        model: Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone()).with_keep_alive(keeper.handle()).with_server_facts()),
         tools: Arc::new(registry),
         permissions: engine,
         broker,

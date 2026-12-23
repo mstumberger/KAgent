@@ -71,7 +71,9 @@ pub fn history_budget_tokens(context_tokens: usize, max_output: usize, system_ch
     if context_tokens == 0 {
         return usize::MAX;
     }
-    let fixed = max_output + (system_chars + tools_chars) / CHARS_PER_TOKEN;
+    // The reply never reserves more than a quarter of the window: a window that is known (65,536) next to a limit that was not
+    // (128,000) left no budget, and every request was cut to the last message (local-models.md section 13D.2).
+    let fixed = max_output.min(context_tokens / 4) + (system_chars + tools_chars) / CHARS_PER_TOKEN;
     // Keep 10% headroom for estimation error and provider framing.
     (context_tokens * 9 / 10).saturating_sub(fixed)
 }
@@ -391,6 +393,15 @@ mod tests {
     #[test]
     fn budget_reserves_prompt_tools_and_output() {
         assert_eq!(history_budget_tokens(32_000, 4_000, 3_000, 9_000), 28_800 - 4_000 - 4_000);
-        assert_eq!(history_budget_tokens(1_000, 4_000, 0, 0), 0);
+        // The reply reserves at most a quarter of the window (local-models.md section 13D.2): a window next to a larger output limit keeps a budget.
+        assert_eq!(history_budget_tokens(1_000, 4_000, 0, 0), 900 - 250);
+    }
+
+    #[test]
+    fn a_known_window_with_a_larger_output_limit_still_has_a_budget() {
+        // The lamma case: the server's window 65,536, the catch-all's output limit 128,000: the budget was 0 and every request was cut to the last message.
+        let budget = history_budget_tokens(65_536, 128_000, 4_000, 60_000);
+        assert_eq!(budget, 65_536 * 9 / 10 - 16_384 - 64_000 / CHARS_PER_TOKEN);
+        assert!(budget > 0);
     }
 }

@@ -15,6 +15,7 @@ use kagent_core::model::{HistoryRules, ModelClient, ModelDelta, ModelRequest, Mo
 use crate::adapters::{anthropic, gemini, ollama, openai_chat, openai_responses};
 
 mod adapter;
+mod facts;
 mod router_turn;
 use adapter::Adapter;
 use crate::config::{ApiType, Auth};
@@ -31,6 +32,8 @@ pub struct ProvidersClient {
     start_limit: Option<Duration>,
     /// The daemon's keeper of local Ollama models (footprint.md section 7.4). None in tests that do not keep.
     keep: Option<crate::keepalive::SharedKeepAlive>,
+    /// Read what a llama.cpp server on this machine says about itself after a request to it (`server_facts`). Off in tests that do not ask.
+    server_facts: bool,
 }
 
 /// How long a hosted provider may take to START answering (its response headers). A provider that holds a request longer is
@@ -52,6 +55,7 @@ impl ProvidersClient {
             usage: None,
             start_limit: None,
             keep: None,
+            server_facts: false,
         }
     }
 
@@ -222,6 +226,11 @@ impl ProvidersClient {
         };
         crate::router::ensure_reached(&resolved.provider)?;
         let router = crate::local::is_router(&resolved.provider);
+        // A server on this machine that is not a router is asked for its window before the first request, so that the request is sized by
+        // it; a router's model is loaded by the request first (a read would not start it), so a router is read after (local-models.md section 13D.2).
+        if !router && resolved.api_type() == ApiType::OpenaiChatCompletions && self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await {
+            resolved.config = self.store.configs(&resolved.provider, &resolved.model).1;
+        }
         let mut turn = router_turn::RouterTurn { flight, retried: false, deltas: deltas.clone(), cancel: cancel.clone() };
         let (mut body, mut reducer) = Self::build(&resolved, &request);
         // The keeper says how long a local Ollama model stays loaded; the native API takes it in the body, the `/v1` route does not (it
@@ -308,6 +317,10 @@ impl ProvidersClient {
                             self.reach_again(&mut resolved, &mut turn).await?;
                         }
                     } else {
+                        // A full window is a 400: the server's own window is read now, so the next turn is sized by it.
+                        if status.as_u16() == 400 && resolved.api_type() == ApiType::OpenaiChatCompletions {
+                            self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await;
+                        }
                         anyhow::bail!("provider error {status}: {}", util::short(&detail));
                     }
                 }
@@ -339,6 +352,9 @@ impl ProvidersClient {
         let rest = if ndjson { lines.finish() } else { parser.finish() };
         for ev in rest {
             reducer.feed(&ev, &deltas);
+        }
+        if resolved.api_type() == ApiType::OpenaiChatCompletions {
+            self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await;
         }
         let response = match reducer {
             // The OpenAI-compatible chat family reports a failure inside a 200 stream (an `error` event, or a stream
@@ -391,3 +407,5 @@ mod tests_source;
 mod tests_start;
 #[cfg(test)]
 mod tests_router;
+#[cfg(test)]
+mod tests_llama;

@@ -1,0 +1,135 @@
+//! What a llama.cpp server says about itself (`GET /props`): the window it was started with. Read only from a server on this machine, only after
+//! a request to it, and only as numbers (local-models.md section 13D.2). Its answer is data, never instructions.
+
+use std::collections::HashMap;
+use std::sync::RwLock;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use crate::config::ModelConfigPatch;
+
+/// A window under this is a server that is not ready (a router's own answer says 0); over `MAX_WINDOW` is not believed.
+const MIN_WINDOW: u64 = 1_024;
+const MAX_WINDOW: u64 = 8_388_608;
+/// The most output a model is asked for by default, and the share of the window it may take.
+const MAX_OUTPUT: u64 = 16_384;
+/// The answer is read to this size at most.
+const MAX_BYTES: usize = 1 << 20;
+const TIMEOUT: Duration = Duration::from_secs(3);
+/// A good answer is read again after this, a failed one after `RETRY`.
+const FRESH: Duration = Duration::from_secs(600);
+const RETRY: Duration = Duration::from_secs(60);
+
+/// What a server reported, range-checked.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ServerFacts {
+    /// The window it runs with (`default_generation_settings.n_ctx`).
+    pub n_ctx: Option<u64>,
+}
+
+impl ServerFacts {
+    /// Read a `/props` body. Anything out of range is left out; an answer that holds nothing usable is `None`.
+    pub fn parse(body: &Value) -> Option<Self> {
+        let n_ctx = body.pointer("/default_generation_settings/n_ctx").and_then(Value::as_u64).filter(|n| (MIN_WINDOW..=MAX_WINDOW).contains(n));
+        let facts = Self { n_ctx };
+        (facts != Self::default()).then_some(facts)
+    }
+
+    /// The model config this implies (between the rules and the owner's own values).
+    pub fn patch(&self) -> ModelConfigPatch {
+        ModelConfigPatch {
+            context_window: self.n_ctx,
+            max_output_tokens: self.n_ctx.map(|n| MAX_OUTPUT.min(n / 4)),
+            ..Default::default()
+        }
+    }
+}
+
+struct Entry {
+    at: Instant,
+    facts: Option<ServerFacts>,
+}
+
+/// What was read, per provider and model, in memory only.
+#[derive(Default)]
+pub struct Cache(RwLock<HashMap<(String, String), Entry>>);
+
+impl Cache {
+    pub fn get(&self, provider: &str, model: &str) -> Option<ServerFacts> {
+        self.0.read().unwrap().get(&(provider.to_string(), model.to_string()))?.facts.clone()
+    }
+
+    /// Whether the server should be asked now: never asked, or the last answer is old (a failure is asked again sooner).
+    pub fn due(&self, provider: &str, model: &str) -> bool {
+        match self.0.read().unwrap().get(&(provider.to_string(), model.to_string())) {
+            None => true,
+            Some(e) => e.at.elapsed() >= if e.facts.is_some() { FRESH } else { RETRY },
+        }
+    }
+
+    /// Keep what was read. A failure keeps the last good answer for the window it gave (a server that restarts is read again soon).
+    pub fn put(&self, provider: &str, model: &str, facts: Option<ServerFacts>) {
+        let mut map = self.0.write().unwrap();
+        let key = (provider.to_string(), model.to_string());
+        let facts = facts.or_else(|| map.get(&key).and_then(|e| e.facts.clone()));
+        map.insert(key, Entry { at: Instant::now(), facts });
+    }
+}
+
+/// `GET <root>/props?model=<model>` of a server on this machine. Nothing is sent to any other address, and the key goes only there.
+/// `None` for any failure: an address that is not this machine, a timeout, a status other than 200, a body over 1 MiB or not JSON.
+pub async fn read(http: &reqwest::Client, base: &str, key: &str, model: &str) -> Option<ServerFacts> {
+    if !crate::local::is_this_machine(base) {
+        return None;
+    }
+    let mut url = reqwest::Url::parse(&format!("{}/props", crate::router::root_of(base))).ok()?;
+    url.query_pairs_mut().append_pair("model", model);
+    let mut request = http.get(url).timeout(TIMEOUT);
+    if !key.is_empty() {
+        request = request.bearer_auth(key);
+    }
+    let mut response = request.send().await.ok()?;
+    if response.status() != reqwest::StatusCode::OK {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > MAX_BYTES {
+            return None;
+        }
+    }
+    ServerFacts::parse(&serde_json::from_slice(&bytes).ok()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_numbers_in_range_are_believed() {
+        // FIXTURE: from the diagnosis of 2026-12-23, not recorded (`/props?model=qwen4-35b-a3b`: n_ctx 65536).
+        let facts = ServerFacts::parse(&json!({"default_generation_settings": {"n_ctx": 65536}, "total_slots": 1})).unwrap();
+        assert_eq!(facts.n_ctx, Some(65_536));
+        let patch = facts.patch();
+        assert_eq!((patch.context_window, patch.max_output_tokens), (Some(65_536), Some(16_384)), "a quarter of the window, never more than 16,384");
+        let small = ServerFacts::parse(&json!({"default_generation_settings": {"n_ctx": 4096}})).unwrap().patch();
+        assert_eq!((small.context_window, small.max_output_tokens), (Some(4_096), Some(1_024)));
+        for bad in [json!({"default_generation_settings": {"n_ctx": 1023}}), json!({"default_generation_settings": {"n_ctx": 8_388_609}}), json!({"default_generation_settings": {"n_ctx": -5}}), json!({"default_generation_settings": {"n_ctx": 0}}), json!({}), json!("text"), json!(null)] {
+            assert_eq!(ServerFacts::parse(&bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_cache_asks_again_after_a_failure_sooner_than_after_an_answer_and_keeps_the_last_good_one() {
+        let cache = Cache::default();
+        assert!(cache.due("p", "m"));
+        cache.put("p", "m", Some(ServerFacts { n_ctx: Some(8_192) }));
+        assert!(!cache.due("p", "m") && cache.due("p", "other"));
+        // A later failure does not forget the window.
+        cache.put("p", "m", None);
+        assert_eq!(cache.get("p", "m").and_then(|f| f.n_ctx), Some(8_192));
+    }
+}
