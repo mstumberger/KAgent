@@ -1561,7 +1561,10 @@ class Page:
         await self.js(f"{find}.click()")
 
     async def click(self, sel):
+        """Wait for the element, click it, and let the page settle (the old contract: the shell suite opens a menu again at once after Back
+        closed one, and Back then found no menu to close)."""
         await self.click_when(sel, sel)
+        await asyncio.sleep(0.15)
 
     async def ctrl_m(self):
         await self.key("m", "KeyM", 77, 2)
