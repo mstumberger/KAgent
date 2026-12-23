@@ -2,6 +2,7 @@
 //! are read as data (`store`) and made available to KAgent's router by hard link, references follow only after the router loaded each
 //! file, and every step is journaled and can be undone. Only the owner's click on the page starts it.
 
+pub mod files;
 pub mod http;
 pub mod plan;
 pub mod preview_refs;
@@ -11,6 +12,8 @@ pub mod targets;
 
 #[cfg(test)]
 pub(crate) mod fake_store;
+#[cfg(test)]
+mod tests_files;
 #[cfg(test)]
 mod tests_plan;
 #[cfg(test)]

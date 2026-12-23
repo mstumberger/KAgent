@@ -60,7 +60,7 @@ pub fn inside(path: &Path, dir: &Path) -> bool {
 
 /// Whether the folder `parent` (it may not exist yet) is the models folder or under it, reached through no link: written without `..`,
 /// and the nearest folder of it that exists is `dir` or `inside` it. Checked before any folder is created.
-fn folder_inside(parent: &Path, dir: &Path) -> bool {
+pub(crate) fn folder_inside(parent: &Path, dir: &Path) -> bool {
     let Ok(rel) = parent.strip_prefix(dir) else { return false };
     if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
         return false;
