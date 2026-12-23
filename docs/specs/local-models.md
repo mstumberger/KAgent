@@ -951,8 +951,11 @@ Its folder is `<data>/migrations/ollama-<yyyymmdd-hhmmss>/` (0700; files 0600): 
 `{seq, step, phase: "done" | "failed", data}` after; a journal line that cannot be written stops the run before the next action. Each
 attempt (apply, continue, undo) starts with a `begin` line and ends with an `end` line `{state}`.
 
-1. **Lock**: `<data>/migrations/ollama.lock` made with `create_new`, holding `{pid, run, startedAt}`. A lock of another pid than this
-   daemon's is stale and removed with a log line.
+1. **Lock**: `<data>/migrations/ollama.lock` made with `create_new`, holding `{pid, start, run, startedAt}`; `start` is the start time of
+   that process (field 22 of `/proc/<pid>/stat`). A lock is stale only when its pid is gone or that pid's start time is not `start` (the
+   pid was reused, or the lock has none): then it is removed with a log line. A lock of a live process is a run that is active, whether
+   it is this daemon or another one. The record `active` that makes every other apply, continue and undo answer 409 is cleared when the
+   work ends, by a drop guard, so a panic in the work (the run then ends `failed`) does not leave it set.
 2. **Backup** before the first write: `settings.json`, `providers.json`, `<data>/models/preset-ids.json`, `<data>/models/shards.json`
    and every profile and workflow file the plan names are copied into `backup/` (0600), read back and compared by SHA-256. A failure
    stops the run with nothing changed. The backup may hold provider keys: it stays until the owner deletes it on the card.
@@ -1010,11 +1013,15 @@ attempt (apply, continue, undo) starts with a `begin` line and ends with an `end
   A `ref` or `rules` intent with no `done` line is undone all the same (the compare-and-set of the new value makes that safe: a
   value that is not the journaled `new` is left, and nothing is listed for an intent that was never applied).
 - **Cancel** (`POST .../{id}/cancel`): the run stops between steps or chunks; state `cancelled`; Continue and Undo are offered.
-- **Continue** (`POST .../{id}/continue`, for an interrupted, cancelled, failed, `filesOnly` or `waiting` run) repeats apply on a fresh preview with the run's folder and tick, in the same run folder. It is
-  idempotent: a target that holds the blob's `(dev, ino)` is `alreadyMigrated`, a ref already rewritten no longer matches.
-- **Killed mid-way**: at the daemon's start a run whose last journal line is not an `end` line is `interrupted` at its last step; the
+- **Continue** (`POST .../{id}/continue`, for an interrupted, cancelled, failed, `filesOnly` or `waiting` run whose LAST ATTEMPT was an
+  apply or a continue) repeats apply on a fresh preview with the run's folder and tick, in the same run folder. It is idempotent: a target
+  that holds the blob's `(dev, ino)` is `alreadyMigrated`, a ref already rewritten no longer matches. After a failed or interrupted UNDO
+  nothing is re-applied: the run says `attempt: "undo"`, the card offers "Undo again" (the undo goes on over the journal; what it put
+  back before stays in its report), and the route refuses Continue with a 409.
+- **Killed mid-way**: once the daemon has bound its port (so a second daemon on the same data folder that fails to bind changes nothing),
+  a run whose last journal line is not an `end` line is `interrupted` at its last step, unless the lock is held by a live process; the
   `<target>.migrating` paths its journal names (and only those) are removed; a stale lock goes. Nothing continues by itself; the card
-  offers Continue and Undo.
+  offers Continue (after an apply) or "Undo again" (after an undo), and Undo.
 - States: `running`, `filesOnly`, `waiting`, `done`, `failed`, `cancelled`, `interrupted`, `undoing`, `undone`.
 - `DELETE .../{id}/backup` deletes the run's `backup/` folder (the owner's click on the card).
 

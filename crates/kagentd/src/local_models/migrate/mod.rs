@@ -31,6 +31,8 @@ mod tests_files;
 #[cfg(test)]
 mod tests_journal;
 #[cfg(test)]
+mod tests_lock;
+#[cfg(test)]
 mod tests_plan;
 #[cfg(test)]
 mod tests_store;

@@ -125,19 +125,44 @@ impl Journal {
     }
 }
 
-/// `<data>/migrations/ollama.lock` while a run is active: made with `create_new`, holding `{pid, run, startedAt}`; removed when dropped.
+/// The start time of a process (field 22 of `/proc/<pid>/stat`, in clock ticks since boot): with the pid it names one process, not a
+/// later one that got the same pid. `None` when the process is gone. The command name (field 2) may hold a `)`: the fields are counted
+/// after the last one.
+pub fn start_time(pid: u32) -> Option<u64> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    text.get(text.rfind(')')? + 1..)?.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// Whether a lock body names a process that is still the one that made it: its pid is alive and has the recorded start time. A lock
+/// with no start time (an older one) is not live: it cannot be told from a reused pid.
+fn held_live(held: &Value) -> bool {
+    let (Some(pid), Some(start)) = (held["pid"].as_u64().and_then(|p| u32::try_from(p).ok()), held["start"].as_u64()) else { return false };
+    start_time(pid) == Some(start)
+}
+
+fn read_held(data: &Path) -> Option<Value> {
+    std::fs::read(root(data).join(LOCK)).ok().and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+/// Whether the lock is held by a live process that is not this one (another daemon on the same data folder).
+pub fn held_elsewhere(data: &Path) -> bool {
+    read_held(data).is_some_and(|h| held_live(&h) && h["pid"].as_u64() != Some(u64::from(std::process::id())))
+}
+
+/// `<data>/migrations/ollama.lock` while a run is active: made with `create_new`, holding `{pid, start, run, startedAt}`; removed when
+/// dropped.
 pub struct Lock {
     path: PathBuf,
 }
 
 impl Lock {
-    /// Take the lock. A lock of another process is stale (that daemon died) and removed with a log line; one of this process is a run
-    /// that is active.
+    /// Take the lock. A lock whose process is gone, or whose pid now belongs to another process (another start time), is stale and
+    /// removed with a log line; one of a live process (this daemon or another) is a run that is active.
     pub fn take(data: &Path, run: &str) -> Result<Lock, String> {
         let root = root(data);
         private_dir(&root).map_err(|e| format!("the migrations folder could not be made ({e})"))?;
         let path = root.join(LOCK);
-        let body = json!({"pid": std::process::id(), "run": run, "startedAt": chrono::Utc::now().to_rfc3339()}).to_string();
+        let body = json!({"pid": std::process::id(), "start": start_time(std::process::id()), "run": run, "startedAt": chrono::Utc::now().to_rfc3339()}).to_string();
         for _ in 0..2 {
             match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
                 Ok(mut f) => {
@@ -145,12 +170,10 @@ impl Lock {
                     return Ok(Lock { path });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let held: Value = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
-                    let ours = held["pid"].as_u64() == Some(u64::from(std::process::id()));
-                    if ours {
+                    if read_held(data).is_some_and(|h| held_live(&h)) {
                         return Err("a migration is running".into());
                     }
-                    tracing::info!("a stale migration lock of another process was removed");
+                    tracing::info!("a stale migration lock was removed");
                     let _ = std::fs::remove_file(&path);
                 }
                 Err(e) => return Err(format!("the lock could not be made ({e})")),
@@ -220,5 +243,35 @@ mod tests {
         let b = Lock::take(d.path(), "r3").unwrap();
         b.leak();
         assert!(Lock::take(d.path(), "r4").is_err(), "a lock of this daemon is a run that is active");
+    }
+
+    #[test]
+    fn a_lock_is_stale_only_when_its_process_is_gone_or_another_one_has_its_pid() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root(d.path())).unwrap();
+        let lock = root(d.path()).join(LOCK);
+        let parent = std::os::unix::process::parent_id();
+        let start = start_time(parent).expect("the parent process is alive");
+        // Another process that is alive with the start time it had: its run is active; nothing is removed.
+        std::fs::write(&lock, json!({"pid": parent, "start": start, "run": "other"}).to_string()).unwrap();
+        assert!(held_elsewhere(d.path()));
+        assert_eq!(Lock::take(d.path(), "mine").err().as_deref(), Some("a migration is running"));
+        assert!(lock.exists(), "a live lock is not touched");
+        // The same pid with another start time (the pid was reused), a pid that is gone, a lock with no start: stale.
+        for held in [json!({"pid": parent, "start": start + 1, "run": "old"}), json!({"pid": 4_194_000u32, "start": 5, "run": "old"}), json!({"pid": parent, "run": "old"})] {
+            std::fs::write(&lock, held.to_string()).unwrap();
+            assert!(!held_elsewhere(d.path()), "{held}");
+            drop(Lock::take(d.path(), "mine").unwrap_or_else(|e| panic!("{held}: {e}")));
+        }
+        // Our own lock is not "elsewhere".
+        let mine = Lock::take(d.path(), "mine").unwrap();
+        assert!(!held_elsewhere(d.path()));
+        drop(mine);
+    }
+
+    #[test]
+    fn the_start_time_is_read_after_the_last_bracket_of_the_command_name() {
+        assert!(start_time(std::process::id()).is_some_and(|t| t > 0));
+        assert_eq!(start_time(4_194_000), None);
     }
 }

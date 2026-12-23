@@ -14,7 +14,7 @@ use super::files::How;
 use super::http::OwnerClick;
 use super::journal::{self, Journal, Lock};
 use super::plan::Preview;
-use super::run::{Active, Report, Run, State};
+use super::run::{Active, ActiveGuard, Report, Run, State};
 use super::super::pull::Refusal;
 use super::super::LocalModels;
 
@@ -137,14 +137,15 @@ impl LocalModels {
             }
         };
         let folder = p.ollama_folder.clone().unwrap_or_default();
-        let run = Run { id: id.clone(), state: State::Running, step: "start".into(), started_at: chrono::Utc::now().to_rfc3339(), ended_at: None, folder, copy: req.copy, progress: None, error: None, report: None, backup: Value::Null, newest: true };
+        let run = Run { id: id.clone(), state: State::Running, step: "start".into(), started_at: chrono::Utc::now().to_rfc3339(), ended_at: None, folder, copy: req.copy, attempt: "apply".into(), progress: None, error: None, report: None, backup: Value::Null, newest: true };
         let attempt = Start { host, dir, run, p, copy: req.copy, lock, kind: "apply" };
         self.start_work(attempt).map_err(Refusal::Conflict)?;
         Ok(id)
     }
 
     /// The run is made active, its plan kept, and its steps start in the background.
-    pub(crate) fn start_work(self: &Arc<Self>, s: Start) -> Result<(), String> {
+    pub(crate) fn start_work(self: &Arc<Self>, mut s: Start) -> Result<(), String> {
+        s.run.attempt = s.kind.into();
         journal::write_private(&s.dir.join("plan.json"), &serde_json::to_vec_pretty(&s.p).unwrap_or_default()).map_err(|e| format!("the plan could not be kept: {e}"))?;
         let mut j = Journal::open(&s.dir).map_err(|e| format!("the journal could not be opened: {e}"))?;
         j.intent("begin", json!({"attempt": s.kind, "copy": s.copy})).map_err(|e| e.to_string())?;
@@ -197,6 +198,7 @@ impl Work {
 
     /// The steps, then the end: the `end` line, the record, the report, the lock let go, a notice.
     pub async fn go(mut self) {
+        let _guard = ActiveGuard::new(self.lm.clone(), self.a.clone());
         let end = self.steps().await;
         let (state, error) = match end {
             Ok(s) => (s, None),

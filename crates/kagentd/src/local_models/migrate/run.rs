@@ -57,6 +57,9 @@ pub struct Run {
     pub ended_at: Option<String>,
     pub folder: PathBuf,
     pub copy: bool,
+    /// The kind of the last attempt: `apply`, `continue` or `undo` (an older record has none: an apply).
+    #[serde(default)]
+    pub attempt: String,
     pub progress: Option<Progress>,
     pub error: Option<String>,
     pub report: Option<Report>,
@@ -80,6 +83,40 @@ pub struct Active {
 impl Active {
     pub fn new(id: String, dir: PathBuf, run: Run) -> Arc<Self> {
         Arc::new(Self { id, dir, run: Mutex::new(run), cancel: AtomicBool::new(false), last_sent: Mutex::new(None) })
+    }
+}
+
+/// Clears `active` when the work ends, however it ends: a panic in the work leaves the run `failed` (its record says so) and the
+/// daemon able to start another attempt, instead of every later apply, continue and undo answering 409 until a restart.
+pub struct ActiveGuard {
+    lm: Arc<LocalModels>,
+    a: Arc<Active>,
+}
+
+impl ActiveGuard {
+    pub fn new(lm: Arc<LocalModels>, a: Arc<Active>) -> Self {
+        Self { lm, a }
+    }
+}
+
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let run = {
+                let mut r = self.a.run.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                r.state = State::Failed;
+                r.error = Some("the work stopped unexpectedly: look at the log, then Continue or Undo".into());
+                r.progress = None;
+                r.ended_at = Some(chrono::Utc::now().to_rfc3339());
+                r.clone()
+            };
+            let _ = journal::write_private(&self.a.dir.join("report.json"), &serde_json::to_vec_pretty(&run).unwrap_or_default());
+            let _ = self.lm.events.send(AgentEvent::OllamaMigrationChanged { run: serde_json::to_value(&run).unwrap_or(Value::Null) });
+        }
+        let mut active = self.lm.migrations.active.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if active.as_ref().is_some_and(|x| Arc::ptr_eq(x, &self.a)) {
+            *active = None;
+        }
     }
 }
 

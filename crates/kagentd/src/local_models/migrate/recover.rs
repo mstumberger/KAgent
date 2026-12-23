@@ -10,8 +10,13 @@ use super::run::{self, Run, State};
 use super::super::LocalModels;
 
 impl LocalModels {
-    /// At the daemon's start: a run with no `end` line is `interrupted`; the temps its journal names go; a stale lock goes.
+    /// After the daemon has bound its port: a run with no `end` line is `interrupted`; the temps its journal names go; a stale lock goes.
     pub fn recover_migrations(&self) {
+        // Another daemon on this data folder that is running a migration owns its run and its lock: nothing of it is touched.
+        if journal::held_elsewhere(&self.dirs.data) {
+            tracing::warn!("a migration lock is held by another running process: no migration is recovered");
+            return;
+        }
         for id in self.run_ids() {
             let Some(dir) = self.run_dir(&id) else { continue };
             let lines = journal::read(&dir);
@@ -24,7 +29,7 @@ impl LocalModels {
                 remove_temp(&files::temp_of(&t), &models);
             }
             let last = lines.iter().rev().find(|l| l.phase == "intent").map(|l| l.step.clone()).unwrap_or_default();
-            let mut run = run::load(&dir).unwrap_or(Run { id: id.clone(), state: State::Interrupted, step: last, started_at: String::new(), ended_at: None, folder: PathBuf::new(), copy: false, progress: None, error: None, report: None, backup: Value::Null, newest: false });
+            let mut run = run::load(&dir).unwrap_or(Run { id: id.clone(), state: State::Interrupted, step: last, started_at: String::new(), ended_at: None, folder: PathBuf::new(), copy: false, attempt: String::new(), progress: None, error: None, report: None, backup: Value::Null, newest: false });
             let step = run.step.clone();
             run.state = State::Interrupted;
             run.progress = None;

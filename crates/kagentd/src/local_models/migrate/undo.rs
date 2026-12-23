@@ -61,6 +61,9 @@ impl LocalModels {
         if !matches!(run.state, State::Interrupted | State::Cancelled | State::FilesOnly | State::Waiting | State::Failed) {
             return Err(Refusal::Conflict(format!("a {} run has nothing to continue", serde_json::to_value(run.state).unwrap_or_default().as_str().unwrap_or(""))));
         }
+        if run.attempt == "undo" {
+            return Err(Refusal::Conflict("the last attempt was an undo: undo again (nothing is applied again)".into()));
+        }
         let lock = Lock::take(&self.dirs.data, id).map_err(Refusal::Conflict)?;
         // A file in place whose line was not written (a stop in between) is settled first, so the preview sees it as held.
         self.settle_journal(&dir, &run.folder);
@@ -107,6 +110,7 @@ impl LocalModels {
         let mut j = Journal::open(&dir).map_err(|e| Refusal::Conflict(format!("the journal could not be opened: {e}")))?;
         j.intent("begin", json!({"attempt": "undo", "deleteLastCopy": req.delete_last_copy})).map_err(Refusal::Conflict)?;
         run.state = State::Undoing;
+        run.attempt = "undo".into();
         run.step = "undo".into();
         run.error = None;
         let a = Active::new(id.to_string(), dir, run);

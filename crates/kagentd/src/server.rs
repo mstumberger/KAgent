@@ -543,6 +543,8 @@ pub fn router(state: Arc<AppState>) -> Router {
 pub async fn serve(state: Arc<AppState>) -> anyhow::Result<()> {
     let app = router(state.clone());
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", crate::paths::port())).await?;
+    // Only the daemon that owns the port may close the run another daemon stopped in (local-models.md section 13D.4).
+    state.local_models.recover_migrations();
     {
         let s = state.settings.read().unwrap();
         crate::startup::greet(&s.startup.greeting, &s.persona);

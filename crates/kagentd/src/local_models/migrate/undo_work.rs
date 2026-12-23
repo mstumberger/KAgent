@@ -11,7 +11,7 @@ use super::apply::Host;
 use super::journal::{self, Journal, Line, Lock};
 use super::preview_refs::ref_files;
 use super::rewrite;
-use super::run::{Active, State};
+use super::run::{Active, ActiveGuard, State};
 use super::undo::undo_intents;
 use super::undo_files::UndoCtx;
 use super::super::LocalModels;
@@ -23,8 +23,12 @@ impl LocalModels {
     }
 
     pub(super) async fn undo_work(self: Arc<Self>, a: Arc<Active>, mut j: Journal, lock: Lock, host: Arc<dyn Host>, delete_last: bool) {
+        let _guard = ActiveGuard::new(self.clone(), a.clone());
         let lines = journal::read(&a.dir);
-        let folder = a.run.lock().unwrap().folder.clone();
+        let (folder, prev) = {
+            let r = a.run.lock().unwrap();
+            (r.folder.clone(), r.report.as_ref().map(|x| x.undo.clone()).unwrap_or_default())
+        };
         let mut out: Vec<Value> = Vec::new();
         let settings_before = self.settings_json();
         let mut settings = settings_before.clone();
@@ -80,6 +84,7 @@ impl LocalModels {
             self.forget_checked(&forget);
             self.presets_changed();
         }
+        keep_earlier(&mut out, &prev);
         let state = if failed.is_some() { State::Failed } else { State::Undone };
         let seq = j.seq();
         let _ = j.done(seq, "end", json!({"state": state}));
@@ -109,6 +114,15 @@ impl LocalModels {
             None => "left",
         };
         json!({"kind": "provider", "what": id, "result": result})
+    }
+}
+
+/// An undo that goes on after a failed or interrupted one: what the earlier attempt put back stays "undone" in the report, not "left".
+fn keep_earlier(out: &mut [Value], prev: &[Value]) {
+    for o in out.iter_mut().filter(|o| o["result"] == "left") {
+        if let Some(p) = prev.iter().find(|p| p["result"] == "undone" && p["kind"] == o["kind"] && p["what"] == o["what"]) {
+            *o = p.clone();
+        }
     }
 }
 

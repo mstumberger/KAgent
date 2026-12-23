@@ -546,7 +546,7 @@ None of them is reachable from a tool: a download, a registration or a server st
 | GET `/api/local-models/migrate/runs` | | `{runs: [Run]}`, newest first |
 | GET `/api/local-models/migrate/:id` | | `Run` |
 | POST `/api/local-models/migrate/:id/cancel` | | 204; 409 not running |
-| POST `/api/local-models/migrate/:id/continue` | | 202 `{id}`: apply again (an interrupted, cancelled, failed, `filesOnly` or `waiting` run); 409 a run is active or the run is undone |
+| POST `/api/local-models/migrate/:id/continue` | | 202 `{id}`: apply again (an interrupted, cancelled, failed, `filesOnly` or `waiting` run whose last attempt was an apply or a continue); 409 a run is active, the run is undone, or its last attempt was an undo (the only way on is Undo again) |
 | POST `/api/local-models/migrate/:id/undo` | `{deleteLastCopy}` | 202 `{id}`; 409 a run is active, or a newer run is not undone ("undo the newer run first") |
 | DELETE `/api/local-models/migrate/:id/backup` | | 204: the run's `backup/` is deleted; 409 while the run is active |
 
@@ -554,9 +554,9 @@ None of them is reachable from a tool: a download, a registration or a server st
 `modelDownloadsChanged {downloads}` carries the whole list at every change of state and at most twice a second while one runs;
 `localModelsChanged` also goes out when a server starts, stops, fails or a speed is measured (with an empty `pulls` when none runs).
 `Run` is `{id, state: running|filesOnly|waiting|done|failed|cancelled|interrupted|undoing|undone, step, startedAt, endedAt, folder, copy,
-progress: {model, doneBytes, totalBytes} | null, error, report: Report | null, backup: {path, present}, newest}`; `Report` is `{models: [{name,
+attempt: apply|continue|undo, progress: {model, doneBytes, totalBytes} | null, error, report: Report | null, backup: {path, present}, newest}` (`attempt` is the kind of the last attempt); `Report` is `{models: [{name,
 target, how: link|copy|null, presetId, loaded, result: moved|kept|failed|skipped, reason}], refs: [{at, old, new, result: rewritten|kept|left,
-why}], projectRules: [{folder, added}], providers: [{id, disabled, keptBy}], restore: [command]}`. `ollamaMigrationChanged {run}` carries the
+why}], projectRules: [{folder, added}], providers: [{id, disabled, keptBy}], restore: [command], undo: [{kind: provider|rules|ref|file, what, result: undone|left, why?}]}`. `ollamaMigrationChanged {run}` carries the
 run at each change of state and at most twice a second while files are hashed. The routes are the owner's only (no agent or MCP route,
 no tool, no setting reaches them; `local-models.md` section 13D.5).
 `models.dir` and `models.idleMinutes` are saved with `PUT /api/settings {models: {...}}` from the page (a protected key of the
