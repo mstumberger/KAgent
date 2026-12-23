@@ -515,6 +515,19 @@
      "notTried": true
     },
     {
+     "id": "pushed-rung",
+     "area": "Workflows and coding agents",
+     "title": "A task says when its branch was pushed",
+     "text": "On a run's page the ladder of a task reaches pushed when KAgent's own record shows you approved the push and it finished for the task's commit. A failed or denied push, or a push of another commit, leaves the task where it was, and the words say why.",
+     "steps": [
+      "Run a workflow that has a push step and answer the push card with Push.",
+      "Open the run and look at the ladder of the task.",
+      "Read the rung pushed with the branch name, or the reason it was not reached."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "runs-steering",
      "area": "Workflows and coding agents",
      "title": "Runs, and a word to a worker",

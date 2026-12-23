@@ -287,6 +287,8 @@ export interface Ladder {
   checks: CheckFact[];
   commit?: string | null;
   joined?: string | null;
+  pushed?: string | null;
+  pushNote?: string | null;
   waiting: boolean;
 }
 

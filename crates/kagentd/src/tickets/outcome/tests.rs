@@ -280,3 +280,43 @@ fn a_machine_tickets_research_gives_its_own_outcome_from_recorded_facts() {
         assert!(o.sentences[0].ends_with(&format!("{how}.")) && !o.text().contains(LEAK), "{:?}", o.sentences);
     }
 }
+
+#[test]
+fn a_task_pushed_in_the_push_record_is_said_pushed_and_one_that_is_not_stays_unpushed() {
+    use kagent_core::workflow::push::Facts;
+    use kagent_core::workflow::push_step::{PushEntry, PushState};
+    const SHA: &str = "abcdef1234567890abcdef1234567890abcdef12";
+    let rig = rig();
+    let t = ticket(&rig.hub);
+    let mut done = task("t1", TaskState::Done, Some(Verdict::Pass), &[]);
+    done.rounds[0].commit = Some(SHA.into());
+    let mut r = run(&t.key, RunState::Done, vec![done]);
+    let before = make::of_run(&t, &r).unwrap();
+    assert!(before.sentences[0].ends_with("1 of 1 tasks done: 1 committed on their branches."), "{}", before.sentences[0]);
+    assert_eq!(before.sentences[2], "Nothing was pushed or merged: read the diff and merge it yourself.");
+    let facts = Facts { remote: "origin".into(), host: "github.com".into(), path: "o/r.git".into(), branch: "ship/run_ab12/t1".into(), sha: SHA.into(), previous: None, commits: vec![], commit_count: 1, files: 1, url_hash: "h".into() };
+    r.pushes.push(PushEntry { task: "t1".into(), n: 1, state: PushState::Pushed, facts: Some(facts), fingerprint: "f".into(), reason: String::new(), pushed: Some(SHA.into()), pushed_at: None, pull_request: None, failed_at: None, address_note: String::new() });
+    let after = make::of_run(&t, &r).unwrap();
+    assert!(after.sentences[0].ends_with("1 of 1 tasks done: 1 pushed."), "{}", after.sentences[0]);
+    assert_eq!(after.sentences[2], "Nothing was merged: read the diff and merge it yourself.");
+}
+
+#[test]
+fn the_ending_of_a_build_says_a_push_in_the_record_also_when_no_task_reached_pushed() {
+    use kagent_core::workflow::push::Facts;
+    use kagent_core::workflow::push_step::{PushEntry, PushState};
+    const SHA: &str = "abcdef1234567890abcdef1234567890abcdef12";
+    const OTHER: &str = "0123456789abcdef0123456789abcdef01234567";
+    let rig = rig();
+    let t = ticket(&rig.hub);
+    for (state, at, commit) in [(PushState::Failed, SHA, OTHER), (PushState::Pushed, OTHER, SHA)] {
+        let mut done = task("t1", TaskState::Done, Some(Verdict::Pass), &[]);
+        done.rounds[0].commit = Some(commit.into());
+        let mut r = run(&t.key, RunState::Done, vec![done]);
+        let facts = Facts { remote: "origin".into(), host: "github.com".into(), path: "o/r.git".into(), branch: "ship/run_ab12/t1".into(), sha: commit.into(), previous: None, commits: vec![], commit_count: 1, files: 1, url_hash: "h".into() };
+        r.pushes.push(PushEntry { task: "t1".into(), n: 1, state, facts: Some(facts), fingerprint: "f".into(), reason: String::new(), pushed: Some(at.into()), pushed_at: None, pull_request: None, failed_at: None, address_note: String::new() });
+        let o = make::of_run(&t, &r).unwrap();
+        assert!(!o.sentences[2].contains("Nothing was pushed"), "{:?}", o.sentences);
+        assert_eq!(o.sentences[2], format!("A push of ship/run_ab12/t1 at {} is in KAgent's record, but not at the task's commit. Nothing was merged: read the diff and merge it yourself.", &at[..7]));
+    }
+}

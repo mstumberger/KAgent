@@ -158,7 +158,8 @@ pub fn of_run(t: &Ticket, run: &Run) -> Option<Outcome> {
                 (0, true) => format!("{accepted} of {total} tasks were accepted by the reviewer; KAgent ran no checks."),
                 _ => format!("{accepted} of {total} tasks were accepted by the reviewer; KAgent's checks: {p} of {c} passed."),
             };
-            base(t, format!("{}:build_done:{}", t.key, run.id), Event::BuildDone, [format!("The build of {who} ended in run {}: {}.", run.id, reached(run)), verified, "Nothing was pushed or merged: read the diff and merge it yourself.".into()])
+            let last = format!("{}: read the diff and merge it yourself.", kagent_core::workflow::ladder_words::ending(run).trim_end_matches('.'));
+            base(t, format!("{}:build_done:{}", t.key, run.id), Event::BuildDone, [format!("The build of {who} ended in run {}: {}.", run.id, reached(run)), verified, last])
         }
         RunState::Failed | RunState::Stopped => {
             let how = if run.state == RunState::Failed { "failed" } else { "was stopped" };
@@ -251,18 +252,19 @@ pub fn away_fixed(list: &[Outcome], more: usize) -> String {
 /// What the done tasks of a build reached, from their ladders (workflows.md section 27.7): engine words only.
 fn reached(run: &Run) -> String {
     use kagent_core::workflow::ladder::{self, Rung};
-    let mut counts = [0usize; 4];
+    let mut counts = [0usize; 5];
     for x in run.tasks.iter().filter(|x| x.state == TaskState::Done) {
         let l = ladder::of(run, x);
         let at = match l.rung {
-            Rung::Joined | Rung::Pushed | Rung::MergedByOwner => 0,
-            Rung::Committed => 1,
-            _ if l.edited_count > 0 => 2,
-            _ => 3,
+            Rung::Pushed | Rung::MergedByOwner => 0,
+            Rung::Joined => 1,
+            Rung::Committed => 2,
+            _ if l.edited_count > 0 => 3,
+            _ => 4,
         };
         counts[at] += 1;
     }
-    let words = ["joined into the run's branch", "committed on their branches", "edited, not committed", "with nothing edited"];
+    let words = ["pushed", "joined into the run's branch", "committed on their branches", "edited, not committed", "with nothing edited"];
     let parts: Vec<String> = counts.iter().zip(words).filter(|(n, _)| **n > 0).map(|(n, w)| format!("{n} {w}")).collect();
     let done: usize = counts.iter().sum();
     if parts.is_empty() { format!("0 of {} tasks done", run.tasks.len()) } else { format!("{done} of {} tasks done: {}", run.tasks.len(), parts.join(", ")) }

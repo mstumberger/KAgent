@@ -2414,9 +2414,22 @@ as `ladder` on each task of `GET /api/runs/:id`:
 | `checked` | a named command ran and its exit is known: a check KAgent ran (16.5), or a test command in a subagent worker's own `shell` calls (its session's tool log) | name, passed or failed, exit, counts when the output says them (`N passed`, `N failed`) |
 | `committed` | KAgent's commit of a round in the task's worktree (13.6), or the stack's commits | the hash |
 | `joined` | the task's branch is in the run's branch of a team (26.5) | the commit |
-| `pushed` | the daemon pushed the branch | never in this version: KAgent never pushes |
-| `merged_by_owner` | the owner merged it | never in this version: KAgent does not watch the owner's merges |
+| `pushed` | KAgent's own push record of the run (`run.pushes`, section 30.8) holds an entry of this task in the state `pushed` whose pushed commit is the commit this ladder records for the task | the branch (`facts.branch`) and the commit |
+| `merged_by_owner` | the owner merged it | never in this version: KAgent does not watch the owner's merges (no record reaches it) |
 
+- The **`pushed` rung** is read from the push record only: the entry of the same task, in the state `pushed`, with a pushed commit equal to the
+  ladder's `commit`. It is never read from a worker's report, a tool output or any text a worker can write. An entry that is `asking`, `denied`,
+  `failed` or `refused`, an entry of another task, a task whose ladder has no commit and an entry pushed at another commit than the task's
+  (a later round committed again) leave the ladder where it was; in the last case the words say why ("not pushed (the push of <branch> was
+  commit abc1234, not the task's commit def5678)", `pushNote` on the ladder). The words say "pushed <branch> at <commit>" with the branch as plain
+  text. `merged_by_owner` stays unreachable.
+- The **closing sentence** about pushes is decided from the push record itself, not from the rung: "Nothing was merged." when a task is on the
+  `pushed` rung; "A push of <branch> at <commit> is in KAgent's record, but not at the task's commit. Nothing was merged." when the record holds
+  a pushed commit (`pushed` set) and no task is on the rung (asked again or failed after an earlier push, or a push of another commit);
+  "Nothing was pushed or merged." only when the record holds none. The branch and the commit come from the record only, are cut to 60 and 7
+  characters, and any character other than letters, digits and `/ - _ . +` is shown as `?`. The state `pushed` and its commit are set only by the push step
+  after git ran; the other writers of `run.pushes` (the pull request step, the owner's reopen, `prepare` replacing an entry) never set them.
+  The same sentence ends the desk's outcome and the ticket's note.
 - A **test command** of a worker: a `shell` call whose command holds `cargo test`, `cargo nextest`, `cargo check`, `cargo clippy`,
   `pytest`, `python -m pytest`, `go test`, `npm test`, `npm run test`, `pnpm test`, `pnpm run test`, `yarn test`, `make test`,
   `make check`, `ctest`, `tsc`, `vitest`, `jest` or `scripts/gate.sh`. Passed when its result is not an error. A coding agent's own
@@ -2435,7 +2448,7 @@ Every text the engine or the daemon writes about a run says each task by its hig
 - "tested", "tests pass", "checks pass" only with a `checked` record that passed; with none, the text says **"tests not run"**; with a failed
   one, "tests failed";
 - "committed" only with a hash; "joined" only with a join;
-- "pushed", "shipped", "merged" never (no record reaches them); "done" is said only of a task the reviewer passed (or the owner accepted),
+- "pushed" only with a `pushed` rung (the push record, 27.7); "shipped", "merged" never (no record reaches them); "done" is said only of a task the reviewer passed (or the owner accepted),
   with its rung beside it: `done (reviewed), committed abc1234, tests not run`.
 - When a worker's report claims a test result (it says a test, check or build passed) and no `checked` record exists, the report adds
   "the worker's report says it tested; no test ran in its tool log". Worker text stays data.
@@ -2468,7 +2481,7 @@ run), the unit tests of the parsers, and `scripts/test-runs-web.py` (findings wi
 
 ### 27.11 Not built
 
-`pushed` and `merged_by_owner` are rungs no record reaches (OH-6 and OH-7 would add them). A coding agent's own test commands are not read
+`merged_by_owner` is a rung no record reaches (KAgent does not watch the owner's merges); `pushed` is reached only from the push record (27.7). A coding agent's own test commands are not read
 (KAgent sees only its stream). The owner cannot decline a finding himself (he accepts the task or drops it).
 
 ## 28. Pins: what a run ran with, and "Re-run with the same pins" (v0.0.3; the owner's plan `plans/opensoftwarefactory-practices.md` rows 9, 10, 11 and 14)
