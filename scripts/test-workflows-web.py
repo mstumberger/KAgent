@@ -179,7 +179,7 @@ async def settings_checks(env, results, theme):
     results[f"{t}: a sentence that names no step is shown above the form"] = "names no step" in await page.js("document.querySelector('[data-error=form]').textContent")
     S["fail"] = None
     # remove and add a step, a worker that is a coding agent
-    await page.js("document.querySelector('button[aria-label=\"Remove step 1\"]').click()")
+    await page.click_when("button[aria-label=\"Remove step 1\"]", "button[aria-label=\"Remove step 1\"]")
     await asyncio.sleep(0.2)
     results[f"{t}: Remove drops a step and Add offers the role that is free"] = await page.js("[...document.querySelectorAll('.wf-step')].map(e => e.dataset.role)") == ["implementer", "reviewer", "orchestrator"] and await page.js(f"!!{BTN('Add planner step')}")
     await click(page, "Add planner step")
@@ -216,8 +216,7 @@ async def settings_checks(env, results, theme):
     await click(page, "Cancel")
     await page.until("!document.querySelector('.ui-confirm')", "the confirm closed")
     await click(page, "Delete")
-    await page.until("!!document.querySelector('.ui-confirm')", "the confirm again")
-    await page.js("document.querySelector('.ui-confirm .danger').click()")
+    await page.click_when(".ui-confirm .danger", ".ui-confirm .danger")
     await page.until("!document.querySelector('.pv-nav-item[aria-current=page] .sb-name') || !document.querySelector('.pv-nav-item[aria-current=page] .sb-name').textContent.includes('fresh-one')", "deleted")
     results[f"{t}: a confirmed Delete removes the file"] = "DELETE /api/workflows/fresh-one" in calls()
     # the file that is not valid
@@ -239,7 +238,7 @@ async def schedule_checks(env, results, theme):
     results[f"{t}: a run is a link to the Runs view"] = await page.js("document.querySelector('.wf-runs button.link').textContent.startsWith('Open run_ab12cd34')")
     await page.shot(f"schedule-{theme}")
     # switch off goes through the tasks route
-    await page.js("document.querySelector('.wf-schedule-switch input').click()")
+    await page.click_when(".wf-schedule-switch input", ".wf-schedule-switch input")
     await asyncio.sleep(0.4)
     results[f"{t}: the switch is the task's switch"] = "PUT /api/tasks/task_wf_nightly-check {\"enabled\": false}" in calls()
     # change the schedule
@@ -261,8 +260,7 @@ async def schedule_checks(env, results, theme):
     results[f"{t}: a schedule is made for a shipped workflow"] = any(c.startswith("PUT /api/workflows/implement-review/schedule ") for c in calls())
     # remove with a confirm
     await click(page, "Remove schedule")
-    await page.until("!!document.querySelector('.wf-confirm')", "the confirm")
-    await page.js("document.querySelector('.wf-confirm .danger').click()")
+    await page.click_when(".wf-confirm .danger", ".wf-confirm .danger")
     await asyncio.sleep(0.4)
     results[f"{t}: Remove schedule asks first and then deletes it"] = "DELETE /api/workflows/implement-review/schedule" in calls()
     # a schedule that does not run says why
@@ -300,7 +298,7 @@ async def tasks_checks(env, results, theme):
     fresh()
     await env.open(theme, hash="&view=tasks")
     await page.until("!!document.querySelector('.task[data-task=\"task_wf_nightly-check\"]')", "the task")
-    await page.js("document.querySelector('.task[data-task=\"task_wf_nightly-check\"] .task-main').click()")
+    await page.click_when(".task[data-task=\"task_wf_nightly-check\"] .task-main", ".task[data-task=\"task_wf_nightly-check\"] .task-main")
     await asyncio.sleep(0.2)
     results[f"{t}: the Tasks page shows the scheduled workflow, marked, with its switch"] = "Workflow" in await page.js("document.querySelector('.task .task-kind').textContent") and await page.js(f"!!{BTN('Pause')}")
     detail = await page.js("document.querySelector('.task-detail').textContent")

@@ -43,31 +43,31 @@ async def chooser_checks(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h}"
     await env.open(theme, ready=".mm-trigger", **cfg())
-    await page.js("document.querySelector('.mm-trigger').click()")
+    await page.click_when(".mm-trigger", ".mm-trigger")
     await page.until("!!document.querySelector('.mc')", "the chooser")
     results[f"{t}: the composer's chooser has Routes as its first group, above the providers"] = await page.js(PROVIDERS) == ["Routes", "Anthropic", "Google Gemini"]
-    await page.js("document.querySelector('.mc-provider[data-provider=__routes]').click()")
+    await page.click_when(".mc-provider[data-provider=__routes]", ".mc-provider[data-provider=__routes]")
     await asyncio.sleep(0.2)
     results[f"{t}: only routes of the chat job are offered to a conversation (not the vision route)"] = await page.js(ROWS) == ["main"]
     results[f"{t}: a route row names its models in order"] = await page.js("document.querySelector('.mc-route').textContent") == "gemini-3.8-flash (Google Gemini, work) > gemini-3.8-flash (Google Gemini) > claude-haiku-4-5 (Anthropic)"
     results[f"{t}: a route has no ring and no context size"] = await page.js("!document.querySelector('.mc-provider[data-provider=__routes] .ur') && !document.querySelector('.mc-model .mc-ctx')")
     await page.shot(f"chooser-routes-{theme}-{w}x{h}")
-    await page.js("document.querySelector('.mc-model').click()")
+    await page.click_when(".mc-model", ".mc-model")
     await asyncio.sleep(0.4)
     results[f"{t}: picking a route sets the conversation's model to route::main"] = any(c == 'PUT /api/sessions/s1/model {"model": "route::main"}' for c in calls())
     await env.open(theme, ready=".ui-section-head", hash=HASH_MODELS, **cfg())
     await page.until("!!document.querySelector('.mc-trigger[aria-label=\"Vision\"]')", "Defaults")
-    await page.js("document.querySelector('.mc-trigger[aria-label=\"Vision\"]').click()")
+    await page.click_when(".mc-trigger[aria-label=\"Vision\"]", ".mc-trigger[aria-label=\"Vision\"]")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the Vision chooser")
-    await page.js("document.querySelector('.mc-provider[data-provider=__routes]').click()")
+    await page.click_when(".mc-provider[data-provider=__routes]", ".mc-provider[data-provider=__routes]")
     await asyncio.sleep(0.2)
     results[f"{t}: Defaults: the vision job offers only vision routes"] = await page.js(ROWS) == ["eyes"]
-    await page.js("document.querySelector('.mc-model').click()")
+    await page.click_when(".mc-model", ".mc-model")
     await asyncio.sleep(0.4)
     results[f"{t}: Defaults: a pick saves visionModel as route::eyes"] = any('"visionModel": "route::eyes"' in p for p in setting_puts())
-    await page.js("document.querySelector('.mc-trigger[aria-label=\"Fast\"]').click()")
+    await page.click_when(".mc-trigger[aria-label=\"Fast\"]", ".mc-trigger[aria-label=\"Fast\"]")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the Fast chooser")
-    await page.js("document.querySelector('.mc-provider[data-provider=__routes]').click()")
+    await page.click_when(".mc-provider[data-provider=__routes]", ".mc-provider[data-provider=__routes]")
     await asyncio.sleep(0.2)
     results[f"{t}: Defaults: the other jobs offer chat routes"] = await page.js(ROWS) == ["main"]
 
@@ -84,20 +84,20 @@ async def card_checks(env, results, theme, w, h):
     results[f"{t}: the rule is said where routes are made"] = await page.js("document.body.innerText.includes('KAgent does not create accounts or rotate identities to multiply a free quota')")
     await page.shot(f"routes-card-{theme}-{w}x{h}")
     # Move down, remove, key, add: each is one PUT of the whole route.
-    await page.js("document.querySelector('[aria-label=\"Move entry 1 down\"]').click()")
+    await page.click_when("[aria-label=\"Move entry 1 down\"]", "[aria-label=\"Move entry 1 down\"]")
     await page.until("document.querySelector('.rt[data-route=main] .rt-entry .rt-label').textContent === 'gemini-3.8-flash (Gemini)'", "the move")
     last = routing_puts()[-1]["routing"]["routes"]["main"]
     results[f"{t}: moving an entry down saves the route in the new order"] = last == {"job": "chat", "entries": [{"model": G}, {"model": G, "credential": "work"}, {"model": A}]}
-    await page.js("document.querySelector('[aria-label=\"Remove entry 3\"]').click()")
+    await page.click_when("[aria-label=\"Remove entry 3\"]", "[aria-label=\"Remove entry 3\"]")
     await page.until("document.querySelectorAll('.rt[data-route=main] .rt-entry').length === 2", "the removal")
     results[f"{t}: removing an entry saves the route without it"] = routing_puts()[-1]["routing"]["routes"]["main"]["entries"] == [{"model": G}, {"model": G, "credential": "work"}]
     results[f"{t}: only a provider that holds keys offers a key by name"] = await page.js("document.querySelectorAll('.rt[data-route=main] [aria-label^=\"Key of entry\"]').length") == 2
     await dd_set(page, ".rt[data-route=main] [aria-label=\"Key of entry 1\"]", "work")
     await page.until("document.querySelector('.rt[data-route=main] .rt-label').textContent.includes('work')", "the key by name")
     results[f"{t}: choosing a key for an entry saves its credential's name"] = routing_puts()[-1]["routing"]["routes"]["main"]["entries"][0] == {"model": G, "credential": "work"}
-    await page.js("document.querySelector('.rt[data-route=main] .mc-trigger').click()")
+    await page.click_when(".rt[data-route=main] .mc-trigger", ".rt[data-route=main] .mc-trigger")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the add chooser")
-    await page.js("document.querySelector('.mc-provider[data-provider=anthropic]').click()")
+    await page.click_when(".mc-provider[data-provider=anthropic]", ".mc-provider[data-provider=anthropic]")
     await page.js("[...document.querySelectorAll('.mc-model')].find(x => x.textContent.includes('opus')).click()")
     await page.until("document.querySelectorAll('.rt[data-route=main] .rt-entry').length === 3", "the added entry")
     results[f"{t}: adding a model through the chooser appends it"] = routing_puts()[-1]["routing"]["routes"]["main"]["entries"][-1] == {"model": "anthropic::claude-opus-4-6"}
@@ -106,17 +106,17 @@ async def card_checks(env, results, theme, w, h):
     await asyncio.sleep(0.2)
     results[f"{t}: a name that is taken is refused with why"] = await page.js("document.querySelector('.rt-new').textContent.includes('A route has that name')") and await page.js("document.querySelector('.rt-new button[type=submit]').disabled")
     await page.js("(() => { const i = document.querySelector('[aria-label=\"Route name\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'night'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
-    await page.js("document.querySelector('.rt-new .mc-trigger').click()")
+    await page.click_when(".rt-new .mc-trigger", ".rt-new .mc-trigger")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the first-model chooser")
-    await page.js("document.querySelector('.mc-provider[data-provider=anthropic]').click()")
+    await page.click_when(".mc-provider[data-provider=anthropic]", ".mc-provider[data-provider=anthropic]")
     await page.js("[...document.querySelectorAll('.mc-model')].find(x => x.textContent.includes('haiku')).click()")
     await asyncio.sleep(0.2)
-    await page.js("document.querySelector('.rt-new button[type=submit]').click()")
+    await page.click_when(".rt-new button[type=submit]", ".rt-new button[type=submit]")
     await page.until("document.querySelectorAll('.rt').length === 3", "the new route")
     results[f"{t}: a new route is made with a name, a job and a first model"] = routing_puts()[-1] == {"routing": {"routes": {"night": {"job": "chat", "entries": [{"model": A}]}}}}
-    await page.js("document.querySelector('.rt[data-route=night] button.danger').click()")
+    await page.click_when(".rt[data-route=night] button.danger", ".rt[data-route=night] button.danger")
     await page.until("!!document.querySelector('.ui-confirm-backdrop')", "the question")
-    await page.js("[...document.querySelectorAll('.ui-confirm-backdrop button')].find(b => b.textContent === 'Delete').click()")
+    await page.click_text_when(".ui-confirm-backdrop", "button", "Delete", "the Delete button")
     await page.until("document.querySelectorAll('.rt').length === 2", "the route is gone")
     results[f"{t}: deleting a route sends null for it after a question"] = routing_puts()[-1] == {"routing": {"routes": {"night": None}}}
     await page.shot(f"routes-card-after-{theme}-{w}x{h}")
@@ -130,7 +130,7 @@ async def credential_checks(env, results, theme, w, h):
     await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('Gemini')).click()")
     await page.until("!!document.querySelector('.cr')", "the Credentials block")
     results[f"{t}: the provider card lists its credentials by name, with no key"] = await page.js("(() => { const r = document.querySelector('.cr-row[data-credential=work]'); return !!r && r.textContent.includes('key stored') && !r.textContent.includes('sk-'); })()")
-    await page.js("[...document.querySelectorAll('.cr button')].find(b => b.textContent === 'Add credential').click()")
+    await page.click_text_when(".cr", "button", "Add credential", "the Add credential button")
     await page.until("!!document.querySelector('.ui-dialog')", "the dialog")
     results[f"{t}: the dialog says the rule in one sentence"] = await page.js("document.querySelector('.ui-dialog [data-rule]').textContent") == "Add a key that is yours to use (a work key and a personal key, for example); KAgent does not create accounts or rotate identities to multiply a free quota."
     results[f"{t}: the key field is a password field"] = await page.js("document.querySelector('[aria-label=\"Credential key\"]').type") == "password"
@@ -142,20 +142,20 @@ async def credential_checks(env, results, theme, w, h):
     results[f"{t}: a name the provider holds is refused with why, and Add is off"] = await page.js("document.querySelector('.ui-dialog').textContent.includes('has a credential with that name')") and await page.js("[...document.querySelectorAll('.ui-dialog-foot button')].find(b => b.textContent === 'Add credential').disabled")
     await page.js(f"({set_val})('Credential name', 'personal')")
     await asyncio.sleep(0.2)
-    await page.js("[...document.querySelectorAll('.ui-dialog-foot button')].find(b => b.textContent === 'Add credential').click()")
+    await page.click_text_when(".ui-dialog-foot", "button", "Add credential", "the Add credential button")
     await page.until("!document.querySelector('.ui-dialog') && !!document.querySelector('.cr-row[data-credential=personal]')", "the credential is added")
     results[f"{t}: Add sends the name and the key once and lists the name"] = calls().count("POST /api/providers/gemini/credentials <name personal>") == 1
     seen = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/__seenkeys").read())["keys"]
     results[f"{t}: the key was sent once and is nowhere on the page afterwards"] = seen == [KEY] and await page.js(f"!document.documentElement.innerHTML.includes({json.dumps(KEY)}) && ![...document.querySelectorAll('input')].some(i => i.value.includes('KEY-123'))")
     # In use: refused with the routes that name it; free: removed after a question.
-    await page.js("document.querySelector('[aria-label=\"Remove credential work\"]').click()")
+    await page.click_when("[aria-label=\"Remove credential work\"]", "[aria-label=\"Remove credential work\"]")
     await page.until("!!document.querySelector('.ui-confirm-backdrop')", "the question")
-    await page.js("[...document.querySelectorAll('.ui-confirm-backdrop button')].find(b => b.textContent === 'Remove').click()")
+    await page.click_text_when(".ui-confirm-backdrop", "button", "Remove", "the Remove button")
     await page.until("!!document.querySelector('.cr .ui-inline-bad')", "the refusal")
     results[f"{t}: a credential a route names cannot be removed, and the refusal says which routes"] = await page.js("document.querySelector('.cr .ui-inline-bad').textContent.includes('used by the routes main')") and await page.js("!!document.querySelector('.cr-row[data-credential=work]')")
-    await page.js("document.querySelector('[aria-label=\"Remove credential personal\"]').click()")
+    await page.click_when("[aria-label=\"Remove credential personal\"]", "[aria-label=\"Remove credential personal\"]")
     await page.until("!!document.querySelector('.ui-confirm-backdrop')", "the question")
-    await page.js("[...document.querySelectorAll('.ui-confirm-backdrop button')].find(b => b.textContent === 'Remove').click()")
+    await page.click_text_when(".ui-confirm-backdrop", "button", "Remove", "the Remove button")
     await page.until("!document.querySelector('.cr-row[data-credential=personal]')", "the credential is gone")
     results[f"{t}: a free credential is removed"] = "DELETE /api/providers/gemini/credentials/personal" in calls()
     await page.shot(f"credentials-{theme}-{w}x{h}")
@@ -164,11 +164,11 @@ async def credential_checks(env, results, theme, w, h):
     await page.until("document.querySelectorAll('.pv-nav-item').length >= 2", "providers")
     await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('Gemini')).click()")
     await page.until("!!document.querySelector('.cr')", "the Credentials block")
-    await page.js("[...document.querySelectorAll('.cr button')].find(b => b.textContent === 'Add credential').click()")
+    await page.click_text_when(".cr", "button", "Add credential", "the Add credential button")
     await page.until("!!document.querySelector('.ui-dialog')", "the dialog")
     await page.js(f"({set_val})('Credential name', 'x1')")
     await page.js(f"({set_val})('Credential key', 'k')")
-    await page.js("[...document.querySelectorAll('.ui-dialog-foot button')].find(b => b.textContent === 'Add credential').click()")
+    await page.click_text_when(".ui-dialog-foot", "button", "Add credential", "the Add credential button")
     await page.until("!!document.querySelector('.ui-dialog .ui-inline-bad')", "the refusal in the dialog")
     results[f"{t}: a refusal of the daemon is said in the dialog, which stays open"] = await page.js("document.querySelector('.ui-dialog .ui-inline-bad').textContent") == "the key is empty"
 
