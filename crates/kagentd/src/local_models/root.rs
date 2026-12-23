@@ -71,7 +71,10 @@ impl LocalModels {
 /// How a part of the daemon that is not `LocalModels` (local speech, OCR) reaches the models folder: it asks the one guard every time,
 /// never keeps a path. Made empty, attached to the downloads once the daemon has made them; until then every answer is "not ready".
 #[derive(Clone, Default)]
-pub struct ModelsLink(Arc<RwLock<Option<Arc<dyn Fn(bool) -> Result<ModelsRoot, String> + Send + Sync>>>>);
+pub struct ModelsLink(Arc<RwLock<Option<Ask>>>);
+
+/// Asks the models folder; `true` before a write.
+type Ask = Arc<dyn Fn(bool) -> Result<ModelsRoot, String> + Send + Sync>;
 
 impl std::fmt::Debug for ModelsLink {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -81,7 +84,7 @@ impl std::fmt::Debug for ModelsLink {
 
 impl ModelsLink {
     pub fn attach(&self, lm: Arc<LocalModels>) {
-        let ask: Arc<dyn Fn(bool) -> Result<ModelsRoot, String> + Send + Sync> = Arc::new(move |write| if write { lm.models_root_to_write() } else { lm.models_root() }.map_err(|u| u.to_string()));
+        let ask: Ask = Arc::new(move |write| if write { lm.models_root_to_write() } else { lm.models_root() }.map_err(|u| u.to_string()));
         *self.0.write().unwrap() = Some(ask);
     }
 
@@ -105,7 +108,7 @@ impl ModelsLink {
     pub(crate) fn at(dir: &std::path::Path) -> Self {
         let dir = dir.to_path_buf();
         let link = Self::default();
-        let ask: Arc<dyn Fn(bool) -> Result<ModelsRoot, String> + Send + Sync> = Arc::new(move |_| {
+        let ask: Ask = Arc::new(move |_| {
             if !dir.exists() {
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             }
