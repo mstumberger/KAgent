@@ -5,10 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-#[path = "tests_reach_src.rs"]
-mod src;
-
-use src::{functions, mask, production_files, strip_test, uses};
+use crate::local_models::tests_reach::src::{functions, mask, production_files, strip_test, uses};
 
 /// What hands a model path to a runtime, or writes a model file (or a folder for one). The quoted ones are read in the source with its
 /// strings (environment variables), the others in code only.
