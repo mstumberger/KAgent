@@ -290,3 +290,11 @@
 .rn-push-note-warn { color: var(--warn); font-weight: 600; }
 .rn-pull-title { font-weight: 600; margin-top: 4px; }
 .rn-pull-body { max-width: 100%; box-sizing: border-box; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; padding: 6px 8px; border: 1px solid var(--rim); border-radius: 6px; font-size: 12px; }
+.rn-watch-box { margin-top: 6px; }
+.rn-watch { margin: 4px 0; padding: 6px 8px; border: 1px solid var(--rim); border-radius: 6px; }
+.rn-watch-word { font-weight: 600; }
+.rn-watch-ready { color: var(--ok, #2e9d57); }
+.rn-watch-blocked { color: var(--bad, #c0392b); }
+.rn-watch-reasons { margin: 4px 0; padding-left: 18px; }
+.rn-watch-names code { margin-right: 6px; overflow-wrap: anywhere; }
+.rn-watch-error { max-width: 100%; box-sizing: border-box; max-height: 90px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; padding: 4px 6px; border: 1px solid var(--rim); border-radius: 6px; font-size: 12px; }

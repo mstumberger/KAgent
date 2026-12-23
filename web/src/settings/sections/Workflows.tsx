@@ -17,6 +17,7 @@ import { SandboxCard } from "../workflows/Sandbox";
 import { BudgetTable } from "../workflows/Budget";
 import Scorecard from "../workflows/Scorecard";
 import PushCard from "../workflows/PushCard";
+import ReadinessCard from "../workflows/ReadinessCard";
 import "../workflows/workflows.css";
 
 type Item = { key: string; workflow?: Row; broken?: Invalid };
@@ -249,6 +250,7 @@ export default function Workflows({ title, description }: SectionProps) {
       )}
       <SandboxCard round={round} onChanged={(m, bad) => report(m, bad)} />
       <PushCard />
+      <ReadinessCard />
       <Approvals round={round} onChanged={(m, bad) => report(m, bad)} />
       <Scorecard onChanged={(m, bad) => report(m, bad)} />
       {confirmDelete && (
