@@ -10,7 +10,7 @@ use crate::local_models::tests_reach::src::{functions, mask, production_files, s
 /// What hands a model path to a runtime, or writes a model file (or a folder for one). The quoted ones are read in the source with its
 /// strings (environment variables), the others in code only.
 const MARKERS: [&str; 9] = ["presets::write(", "Opt::Model", "Opt::Mmproj", "modelfile(", "Ready {", "dest_path(", "catalog::dests(", "hard_link(", "create_dir_all("];
-const STRING_MARKERS: [&str; 2] = ["\"LITEPARSE_MODEL_DIR\"", "\"HF_HOME\""];
+const STRING_MARKERS: [&str; 3] = ["\"LITEPARSE_MODEL_DIR\"", "\"HF_HOME\"", "\"TESSDATA_PREFIX\""];
 
 /// What proves the function asked the models folder first.
 const GUARDS: [&str; 6] = [".admit(", "models_root(", "models_root_to_write(", "models_root_to_queue(", ".destination(", ".own("];
@@ -58,19 +58,6 @@ const THROUGH: [(&str, &str, &str); 35] = [
     ("kagentd/src/training/trainer.rs", "run", "the run's own checkpoints and output, before `place` moves the model"),
 ];
 
-/// Model files that stay outside the models folder until part 5 of `models-folder.md` moves them: COUNTED, the list only shrinks.
-const MOVES_IN_COMMIT_5: [(&str, &str, &str); 9] = [
-    ("kagentd/src/ocr/install.rs", "install_ocria", "the OCR model package goes to <data>/ocr/models"),
-    ("kagentd/src/ocr/install.rs", "install_tessdata", "the language data goes to <data>/ocr/tessdata"),
-    ("kagentd/src/ocr/install.rs", "unpack_and_pull", "LITEPARSE_MODEL_DIR is <data>/ocr/models"),
-    ("kagentd/src/ocr/lit.rs", "program", "LITEPARSE_MODEL_DIR is <data>/ocr/models"),
-    ("kagentd/src/ocr/pdf.rs", "lit_pages", "LITEPARSE_MODEL_DIR is <data>/ocr/models"),
-    ("kagentd/src/speech/local/mod.rs", "ready", "whisper models and Piper voices are under <data>/speech"),
-    ("kagentd/src/training/pyenv.rs", "child_env", "HF_HOME is <data>/training/cache/hf"),
-    ("kagentd/src/training/register.rs", "place", "the trained model goes to models.dir/trained without the guard (part 4 and 5)"),
-    ("kagentd/src/training/register.rs", "mv", "the trained model goes to models.dir/trained without the guard (part 4 and 5)"),
-];
-
 fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
 }
@@ -111,7 +98,7 @@ fn every_function_that_hands_a_model_path_goes_through_admit() {
     let (mut bad, mut seen) = (Vec::new(), Vec::new());
     for (rel, src) in &files {
         for (name, used) in unguarded(src) {
-            let listed = THROUGH.iter().chain(MOVES_IN_COMMIT_5.iter()).any(|(p, n, _)| p == rel && *n == name);
+            let listed = THROUGH.iter().any(|(p, n, _)| p == rel && *n == name);
             if listed {
                 seen.push((rel.clone(), name));
             } else {
@@ -121,7 +108,7 @@ fn every_function_that_hands_a_model_path_goes_through_admit() {
     }
     assert!(bad.is_empty(), "these hand a model path to a runtime or write one without the models folder's guard: {bad:#?}");
     // An entry that no longer needs its place on a list is taken off: the lists only shrink.
-    for (p, n, why) in THROUGH.iter().chain(MOVES_IN_COMMIT_5.iter()) {
+    for (p, n, why) in THROUGH.iter() {
         assert!(seen.iter().any(|(sp, sn)| sp == p && sn == n), "{p}: {n} ({why}) uses no marker without a guard any more: take it off the list");
     }
 }
@@ -146,6 +133,17 @@ fn the_walk_finds_the_known_call_sites() {
         ("kagentd/src/local_models/shards.rs", "link_checked"),
         ("kagentd/src/local_models/migrate/apply_files.rs", "files"),
         ("kagentd/src/local_models/migrate/apply_files.rs", "blocking"),
+        ("kagentd/src/speech/local/mod.rs", "ready"),
+        ("kagentd/src/speech/local/store.rs", "make_choice_dir"),
+        ("kagentd/src/ocr/locations.rs", "models_root"),
+        ("kagentd/src/ocr/lit.rs", "program"),
+        ("kagentd/src/ocr/pdf.rs", "lit_pages"),
+        ("kagentd/src/ocr/tesseract.rs", "program"),
+        ("kagentd/src/ocr/install.rs", "unpack_and_pull"),
+        ("kagentd/src/ocr/install.rs", "install_tessdata"),
+        ("kagentd/src/training/pyenv.rs", "child_env"),
+        ("kagentd/src/training/register.rs", "place"),
+        ("kagentd/src/training/register.rs", "mv"),
     ] {
         assert!(guarded(file, name), "{file}: {name} asks the models folder");
     }

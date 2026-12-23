@@ -22,6 +22,8 @@ pub(crate) struct Setup {
     pub hub: FakeHub,
     pub local: Arc<LocalSpeech>,
     pub root: std::path::PathBuf,
+    /// `<models>/kagent/speech`: where the model files are.
+    pub models: std::path::PathBuf,
 }
 
 pub(crate) fn sha(b: &[u8]) -> String {
@@ -38,7 +40,8 @@ pub(crate) async fn setup(edit: impl Fn(&mut Catalog)) -> Setup {
     let root = r._dir.path().join("data/speech");
     let local = LocalSpeech::with(catalog, root.clone(), r.settings.clone());
     local.connect(r.lm.clone());
-    Setup { _r: r, hub, local, root }
+    let models = r.lm.models_dir().join("kagent/speech");
+    Setup { _r: r, hub, local, root, models }
 }
 
 pub(crate) async fn wait(local: &LocalSpeech, engine: &str, choice: &str, want: &str) -> serde_json::Value {
@@ -96,7 +99,7 @@ async fn the_owners_install_fetches_the_catalogs_files_and_records_their_hash() 
     s.local.install("piper", "sl_SI-artur-medium", true).await.unwrap();
     wait(&s.local, "piper", "sl_SI-artur-medium", "installed").await;
     assert!(s.local.installed("piper", "sl_SI-artur-medium"));
-    assert_eq!(files(&s.root), ["piper/sl_SI-artur-medium/MODEL_CARD", "piper/sl_SI-artur-medium/sl_SI-artur-medium.onnx", "piper/sl_SI-artur-medium/sl_SI-artur-medium.onnx.json"]);
+    assert_eq!(files(&s.models), ["piper/sl_SI-artur-medium/MODEL_CARD", "piper/sl_SI-artur-medium/sl_SI-artur-medium.onnx", "piper/sl_SI-artur-medium/sl_SI-artur-medium.onnx.json"]);
     let url = format!("{}{ARTUR}sl_SI-artur-medium.onnx", s.hub.base());
     assert_eq!(s.local.store.known(&url).unwrap().unwrap().sha256, sha(&onnx), "the first download's hash is recorded");
     assert!(s.hub.seen().iter().all(|x| x.path.starts_with(ARTUR) && x.authorization.is_none()), "only the catalog's paths, never a token");
@@ -119,7 +122,7 @@ async fn a_redirect_to_another_host_is_refused_and_nothing_is_left() {
     let v = wait(&s.local, "whisper", "tiny", "failed").await;
     assert!(v["error"].as_str().unwrap().contains("https only"), "{v}");
     assert!(!s.hub.seen().iter().any(|x| x.path.starts_with("/elsewhere")), "the other address was never asked");
-    assert!(files(&s.root).is_empty(), "nothing left on disk: {:?}", files(&s.root));
+    assert!(files(&s.models).is_empty(), "nothing left on disk: {:?}", files(&s.models));
 }
 
 #[tokio::test]
@@ -129,14 +132,14 @@ async fn a_file_over_its_cap_or_without_a_size_is_refused_and_nothing_is_left() 
     s.local.install("whisper", "tiny", true).await.unwrap();
     let v = wait(&s.local, "whisper", "tiny", "failed").await;
     assert!(v["error"].as_str().unwrap().contains("larger than its limit"), "{v}");
-    assert!(files(&s.root).is_empty(), "{:?}", files(&s.root));
+    assert!(files(&s.models).is_empty(), "{:?}", files(&s.models));
     // A server that gives no size: refused, the cap would be the only bound and a cut stream would be taken for the file.
     s.hub.file(TINY, b"0123".to_vec());
     s.hub.no_length(true);
     s.local.install("whisper", "tiny", true).await.unwrap();
     let v = wait(&s.local, "whisper", "tiny", "failed").await;
     assert!(v["error"].as_str().unwrap().contains("gave no size"), "{v}");
-    assert!(files(&s.root).is_empty());
+    assert!(files(&s.models).is_empty());
     assert!(s.local.store.known(&format!("{}{TINY}", s.hub.base())).unwrap().is_none(), "nothing recorded");
 }
 
@@ -147,7 +150,7 @@ async fn a_wrong_pinned_hash_and_a_changed_file_later_are_refused_and_deleted() 
     s.local.install("whisper", "small", true).await.unwrap();
     let v = wait(&s.local, "whisper", "small", "failed").await;
     assert!(v["error"].as_str().unwrap().contains("differs from its checksum"), "{v}");
-    assert!(files(&s.root).is_empty());
+    assert!(files(&s.models).is_empty());
     // Trust on first use: the first tiny is recorded; after a Remove the host serves another file, and it is refused.
     s.hub.file(TINY, b"first tiny".to_vec());
     s.local.install("whisper", "tiny", true).await.unwrap();
@@ -157,7 +160,7 @@ async fn a_wrong_pinned_hash_and_a_changed_file_later_are_refused_and_deleted() 
     s.local.install("whisper", "tiny", true).await.unwrap();
     let v = wait(&s.local, "whisper", "tiny", "failed").await;
     assert!(v["error"].as_str().unwrap().contains("differs from its checksum"), "{v}");
-    assert!(files(&s.root).is_empty(), "{:?}", files(&s.root));
+    assert!(files(&s.models).is_empty(), "{:?}", files(&s.models));
     let url = format!("{}{TINY}", s.hub.base());
     assert_eq!(s.local.store.known(&url).unwrap().unwrap().sha256, sha(b"first tiny"), "the first hash stays");
     // A genuine new version upstream: only the owner's tick at Remove forgets the fingerprint, then the new file is taken.
@@ -181,7 +184,7 @@ async fn a_stream_shorter_than_its_size_fails_and_keeps_nothing() {
     let v = wait(&s.local, "whisper", "tiny", "failed").await;
     let e = v["error"].as_str().unwrap();
     assert!(e.contains("broke off") && e.contains("nothing of it was kept") && !e.contains("Resume"), "{e}");
-    assert!(files(&s.root).is_empty(), "{:?}", files(&s.root));
+    assert!(files(&s.models).is_empty(), "{:?}", files(&s.models));
     // A speech row is never paused (review 2, N4): the pause is refused and the row goes on; Cancel stops it and keeps nothing.
     s.local.install("whisper", "tiny", true).await.unwrap();
     let row = loop {
@@ -201,7 +204,7 @@ async fn a_stream_shorter_than_its_size_fails_and_keeps_nothing() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(files(&s.root).is_empty(), "a cancelled speech row keeps nothing: {:?}", files(&s.root));
+    assert!(files(&s.models).is_empty(), "a cancelled speech row keeps nothing: {:?}", files(&s.models));
 }
 
 /// NIT 14: a row that finishes after its choice was removed deletes its file and records nothing.
@@ -261,11 +264,11 @@ async fn remove_deletes_only_what_install_put_there() {
     s.hub.file(TINY, b"tiny model".to_vec());
     s.local.install("whisper", "tiny", true).await.unwrap();
     wait(&s.local, "whisper", "tiny", "installed").await;
-    let dir = s.root.join("whisper");
+    let dir = s.models.join("whisper");
     std::fs::write(dir.join("notes.txt"), b"the owner's").unwrap();
     std::fs::write(dir.join("ggml-base.bin"), b"the owner's own copy").unwrap();
     assert_eq!(s.local.remove("whisper", "tiny", false).unwrap(), 10);
-    assert_eq!(files(&s.root), ["whisper/ggml-base.bin", "whisper/notes.txt"], "the planted neighbours survive");
+    assert_eq!(files(&s.models), ["whisper/ggml-base.bin", "whisper/notes.txt"], "the planted neighbours survive");
     assert!(!s.local.installed("whisper", "tiny"));
     // A file at a catalog path with no fingerprint recorded is downloaded over (local-speech.md section 5); a link there is refused.
     s.hub.file("/ggerganov/whisper.cpp/resolve/main/ggml-base.bin", b"base model".to_vec());
@@ -275,4 +278,43 @@ async fn remove_deletes_only_what_install_put_there() {
     assert_eq!(std::fs::read(dir.join("notes.txt")).unwrap(), b"the owner's");
     std::os::unix::fs::symlink("/etc/hostname", dir.join("ggml-small.bin")).unwrap();
     assert!(matches!(s.local.install("whisper", "small", true).await.unwrap_err(), Refusal::Conflict(m) if m.contains("not a plain file")));
+}
+
+#[tokio::test]
+async fn whisper_gets_a_model_inside_the_folder() {
+    let s = setup(|_| {}).await;
+    s.hub.file(TINY, b"tiny model".to_vec());
+    s.local.install("whisper", "tiny", true).await.unwrap();
+    wait(&s.local, "whisper", "tiny", "installed").await;
+    let root = s._r.lm.models_root().unwrap();
+    let real = root.real().join("kagent/speech/whisper/ggml-tiny.bin");
+    assert!(real.is_file(), "the model is under <models>/kagent/speech");
+    assert!(!s.root.join("whisper").exists(), "nothing of it is under the data folder");
+    assert_eq!(s.local.store.root, s.root, "the records stay in the data folder");
+    s.local.settings.write().unwrap().patch(serde_json::json!({"voice": {"whisperProgram": "/usr/bin/whisper-cli"}})).unwrap();
+    let ready = s.local.ready("local-whisper", "tiny").unwrap();
+    assert_eq!((ready.model, ready.dir), (real.clone(), real.parent().unwrap().to_path_buf()), "the program gets the admitted real paths");
+    // A link out of the folder in the model's place is not run.
+    std::fs::remove_file(&real).unwrap();
+    let outside = s._r._dir.path().join("elsewhere.bin");
+    std::fs::write(&outside, b"tiny model").unwrap();
+    std::os::unix::fs::symlink(&outside, &real).unwrap();
+    assert!(!s.local.installed("whisper", "tiny") || s.local.ready("local-whisper", "tiny").is_err(), "a link out of the folder is never handed to the program");
+}
+
+#[tokio::test]
+async fn speech_is_refused_when_the_folder_is_missing() {
+    let s = setup(|_| {}).await;
+    s.hub.file(TINY, b"tiny model".to_vec());
+    s.local.install("whisper", "tiny", true).await.unwrap();
+    wait(&s.local, "whisper", "tiny", "installed").await;
+    let gone = s._r._dir.path().join("disk/models");
+    s._r.settings.write().unwrap().extra.insert("models".into(), serde_json::json!({"dir": gone}));
+    s.local.settings.write().unwrap().patch(serde_json::json!({"voice": {"whisperProgram": "/usr/bin/whisper-cli"}})).unwrap();
+    assert!(!s.local.installed("whisper", "tiny"), "nothing is found when the folder is not there");
+    let why = s.local.ready("local-whisper", "tiny").unwrap_err();
+    assert!(why.contains("is not available") || why.contains("not installed"), "{why}");
+    let e = s.local.install("whisper", "base", true).await.unwrap_err();
+    assert!(format!("{e:?}").contains("is not available"), "{e:?}");
+    assert!(!gone.exists(), "nothing was made where the disk should be");
 }

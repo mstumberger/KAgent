@@ -29,6 +29,7 @@ impl LocalSpeech {
                 local.finished(&row);
             }
         }));
+        self.link.attach(lm.clone());
         let _ = self.lm.set(lm);
     }
 
@@ -104,6 +105,13 @@ impl LocalSpeech {
         Ok(())
     }
 
+    /// Delete a downloaded file that must not stay: only a plain file inside the models folder, by its real path.
+    fn discard(&self, dest: &str) {
+        if let Ok(a) = self.models_root().map_err(|e| e.to_string()).and_then(|r| r.admit(std::path::Path::new(dest), kagent_core::models_folder::Want::File).map_err(|e| e.to_string())) {
+            let _ = std::fs::remove_file(a.real);
+        }
+    }
+
     /// A speech row finished: its bytes passed the size rules and the pinned hash, if there was one. Record the hash on first use, and
     /// the file as installed; a hash that differs from the one recorded first deletes the file.
     pub(super) fn finished(&self, row: &DownloadRow) {
@@ -113,14 +121,14 @@ impl LocalSpeech {
         // the file goes and nothing is recorded. The mark is held while the file is recorded, so a Remove cannot fall in between.
         let mut removed = self.removed.lock().unwrap();
         if removed.remove(&row.file) || row.sha256.is_empty() {
-            let _ = std::fs::remove_file(&row.dest);
+            self.discard(&row.dest);
             return;
         }
         let Some(url) = row.url.clone() else { return };
         let size = std::fs::metadata(&row.dest).map(|m| m.len()).unwrap_or(0);
         if let Err(why) = self.store.remember(&url, Known { sha256: row.sha256.clone(), size }) {
             tracing::warn!("local speech: {name}: {why}");
-            let _ = std::fs::remove_file(&row.dest);
+            self.discard(&row.dest);
             return;
         }
         if let Err(why) = self.store.add_file(engine, choice, InstalledFile { name: name.into(), size, sha256: row.sha256.clone() }) {

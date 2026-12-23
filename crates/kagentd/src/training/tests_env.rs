@@ -85,12 +85,24 @@ async fn the_setup_can_be_cancelled_and_a_missing_python_is_a_clear_failure() {
 }
 
 #[tokio::test]
-async fn the_child_has_no_key_and_no_token_and_its_caches_are_under_the_data_folder() {
+async fn the_child_has_no_key_and_no_token_and_the_pip_cache_is_under_the_data_folder() {
     let r = rig();
-    let env = r.t.child_env();
+    let env = r.t.child_env().unwrap();
     let names: Vec<&str> = env.iter().map(|(k, _)| k.as_str()).collect();
     assert!(names.contains(&"PIP_CACHE_DIR") && names.contains(&"HF_HOME"));
     assert!(!names.iter().any(|n| n.starts_with("KAGENT") || n.contains("TOKEN") || n.contains("KEY") || n.contains("SECRET")), "{names:?}");
     let cache = env.iter().find(|(k, _)| k == "PIP_CACHE_DIR").unwrap().1.clone();
     assert!(cache.starts_with(&r.t.store.root.display().to_string()));
+}
+
+#[tokio::test]
+async fn the_trainer_hf_home_is_the_folders() {
+    let r = rig();
+    let env = r.t.child_env().unwrap();
+    let hf = env.iter().find(|(k, _)| k == "HF_HOME").unwrap().1.clone();
+    let want = r.dir.path().join("models").canonicalize().unwrap().join("kagent/hf-cache");
+    assert_eq!(hf, want.display().to_string(), "the base models are fetched into the models folder");
+    assert!(want.is_dir(), "made through the guard");
+    assert_eq!(env.iter().filter(|(k, _)| k == "HF_HOME").count(), 1);
+    assert!(!hf.starts_with(&r.t.store.root.display().to_string()), "not under the data folder any more");
 }

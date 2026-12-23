@@ -124,9 +124,12 @@ impl LocalModels {
 
     async fn transfer(self: &Arc<Self>, row: &DownloadRow, token: &CancellationToken) -> End {
         let part = row_part(row);
-        if row.url.is_none() {
-            // A model file of the Hub: only where the models folder allows, its folders made only below the root, never through a link
-            // (models-folder.md section 3). An unmounted disk fails here, and nothing is made on another disk.
+        // The rows that write into KAgent's data folder are programs and their pieces (llama.cpp builds, the OCR helper): not models.
+        let in_data = row.url.is_some() && Path::new(&row.dest).starts_with(&self.dirs.data);
+        if !in_data {
+            // A model file (the Hub's, a speech model, the OCR language data): only where the models folder allows, its folders made only
+            // below the root, never through a link (models-folder.md section 3). An unmounted disk fails here, and nothing is made on
+            // another disk.
             let checked = self.models_root_to_write().map_err(|u| u.to_string()).and_then(|root| {
                 root.destination(Path::new(&row.dest)).and_then(|_| root.destination(&part)).map_err(|r| r.to_string())
             });
@@ -134,8 +137,6 @@ impl LocalModels {
                 return End::Failed(why);
             }
         } else if let Some(dir) = part.parent() {
-            // The other rows (the OCR files, local speech, llama.cpp builds) write under KAgent's data folder; speech and OCR move into the
-            // models folder in part 5 of models-folder.md.
             if let Err(e) = tokio::fs::create_dir_all(dir).await {
                 return End::Failed(format!("the folder {} could not be made ({e})", dir.display()));
             }

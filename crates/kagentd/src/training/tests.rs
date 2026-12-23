@@ -24,6 +24,8 @@ pub(crate) struct FakeHost {
     pub vram: Mutex<Option<(u64, u64)>>,
     pub now: Mutex<chrono::DateTime<chrono::Local>>,
     pub models: std::path::PathBuf,
+    /// The models folder is not available (its disk is not mounted).
+    pub gone: std::sync::atomic::AtomicBool,
     pub registered: Mutex<Vec<(std::path::PathBuf, String)>>,
     pub refs: Mutex<Vec<(String, String)>>,
 }
@@ -39,8 +41,11 @@ impl super::host::Host for FakeHost {
     fn now(&self) -> chrono::DateTime<chrono::Local> {
         *self.now.lock().unwrap()
     }
-    fn models_dir(&self) -> std::path::PathBuf {
-        self.models.clone()
+    fn models_root(&self) -> Result<kagent_core::models_folder::ModelsRoot, String> {
+        if self.gone.load(Ordering::SeqCst) {
+            return Err(format!("The models folder {} is not available (nothing is there: is its disk mounted?): no model is loaded and nothing is downloaded.", self.models.display()));
+        }
+        crate::local_models::root::ModelsLink::at(&self.models).models_root()
     }
     async fn register(&self, path: &std::path::Path, name: &str) -> Result<super::host::Registered, String> {
         self.registered.lock().unwrap().push((path.to_path_buf(), name.to_string()));
@@ -58,7 +63,7 @@ impl super::host::Host for FakeHost {
 impl FakeHost {
     pub fn new(models: std::path::PathBuf) -> Arc<Self> {
         use chrono::TimeZone;
-        Arc::new(Self { loaded: Mutex::new(Vec::new()), vram: Mutex::new(Some((12288, 11500))), now: Mutex::new(chrono::Local.with_ymd_and_hms(2026, 11, 29, 23, 30, 0).unwrap()), models, registered: Mutex::new(Vec::new()), refs: Mutex::new(Vec::new()) })
+        Arc::new(Self { loaded: Mutex::new(Vec::new()), vram: Mutex::new(Some((12288, 11500))), now: Mutex::new(chrono::Local.with_ymd_and_hms(2026, 11, 29, 23, 30, 0).unwrap()), models, gone: Default::default(), registered: Mutex::new(Vec::new()), refs: Mutex::new(Vec::new()) })
     }
 }
 
@@ -122,6 +127,17 @@ async fn a_bad_config_makes_no_folder() {
     c.name = "NO".into();
     assert!(matches!(r.t.start(c), Err(Refusal::Invalid(_))));
     assert!(r.t.store.ids().is_empty());
+}
+
+#[tokio::test]
+async fn a_run_is_refused_and_nothing_is_made_when_the_models_folder_is_missing() {
+    let r = rig();
+    r.host.gone.store(true, Ordering::SeqCst);
+    let e = r.t.start(test_config()).unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m.contains("is not available") && m.contains("nothing is downloaded")), "{e:?}");
+    assert!(r.t.store.ids().is_empty(), "no run folder was made");
+    assert!(r.t.child_env().unwrap_err().contains("is not available"), "the trainer gets no environment, so no base model is fetched");
+    assert!(!r.dir.path().join("models").exists(), "nothing was made in the folder either");
 }
 
 #[tokio::test]

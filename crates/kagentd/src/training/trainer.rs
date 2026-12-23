@@ -120,7 +120,11 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
     let systemd_run = crate::appwin::scope::under_systemd().then(|| kagent_core::tools::xdg::which("systemd-run")).flatten();
     let argv = crate::coders::env::command(&program, &args, false, &shell, systemd_run.as_deref().map(|p| (p, "KAgent training")));
     hub.store.log(id, &format!("trainer: {}", argv.join(" ")));
-    let mut child = match crate::coders::runner::spawn(&argv, &hub.child_env(), &run_dir) {
+    let env = match hub.child_env() {
+        Ok(e) => e,
+        Err(why) => return StageEnd::Fail(why),
+    };
+    let mut child = match crate::coders::runner::spawn(&argv, &env, &run_dir) {
         Ok(c) => c,
         Err(e) => return StageEnd::Fail(format!("the trainer could not be started: {e}")),
     };
@@ -191,7 +195,8 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
 
 fn finish(hub: &Arc<Training>, id: &str, config: &RunConfig, gguf: &str, adapter: Option<&str>) -> StageEnd {
     let Some(state) = hub.state(id) else { return StageEnd::Fail("the run is gone".into()) };
-    match super::register::place(&hub.host.models_dir(), config, &state, Path::new(gguf), adapter.map(Path::new)) {
+    let placed = hub.host.models_root().and_then(|root| super::register::place(&root, config, &state, Path::new(gguf), adapter.map(Path::new)));
+    match placed {
         Ok(path) => {
             hub.update(id, |s| {
                 s.model = Some(super::types::ModelResult { dir: path.parent().map(|p| p.display().to_string()).unwrap_or_default(), gguf: path.display().to_string(), ..Default::default() });

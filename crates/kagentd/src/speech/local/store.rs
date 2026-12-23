@@ -1,6 +1,8 @@
-//! Where the local speech files live and what KAgent knows of them (local-speech.md section 5): `<data>/speech/` (0700, the user's,
-//! not writable by others), `whisper/<file>` and `piper/<voice>/<file>`; `installed.json`, what Install put there per engine and choice;
-//! `known.json`, the SHA-256 and size of the first download of each address (trust on first use), which Remove keeps.
+//! Where the local speech files live and what KAgent knows of them (local-speech.md section 5). The RECORDS stay in `<data>/speech/`
+//! (0700, the user's, not writable by others): `installed.json`, what Install put there per engine and choice; `known.json`, the SHA-256
+//! and size of the first download of each address (trust on first use), which Remove keeps; `run/`, the work folders. The model and voice
+//! FILES live in the models folder, `<models>/kagent/speech/whisper/<file>` and `speech/piper/<voice>/<file>` (models-folder.md section
+//! 4): every path to one is asked of the models folder's guard, so a folder that is not ready means nothing is found and nothing is made.
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -9,6 +11,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::engines::plain_name;
+use crate::local_models::root::ModelsLink;
+use kagent_core::models_folder::Want;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -52,12 +56,29 @@ struct KnownFile {
 }
 
 pub struct Store {
+    /// `<data>/speech`: the records and the work folders, not model files.
     pub root: PathBuf,
+    /// The models folder, where the model files are.
+    link: ModelsLink,
 }
 
 impl Store {
-    pub fn new(root: PathBuf) -> Self {
-        Self { root }
+    pub fn new(root: PathBuf, link: ModelsLink) -> Self {
+        Self { root, link }
+    }
+
+    /// Where the models folder is asked for, by the speech engine and by Install.
+    pub fn models_root(&self) -> Result<kagent_core::models_folder::ModelsRoot, String> {
+        self.link.models_root()
+    }
+
+    pub fn models_root_to_write(&self) -> Result<kagent_core::models_folder::ModelsRoot, String> {
+        self.link.models_root_to_write()
+    }
+
+    /// `<models>/kagent/speech`, when the models folder is ready (nothing is made).
+    fn files_dir(&self) -> Result<PathBuf, String> {
+        Ok(self.models_root()?.path().join("kagent").join("speech"))
     }
 
     /// Make `<data>/speech/` (0700) if it is not there, and check it: a folder, the user's, not writable by group or others.
@@ -69,11 +90,12 @@ impl Store {
         private_dir(&self.root)
     }
 
-    /// The folder of a choice's files: `whisper/` for every model, `piper/<voice>/` for a voice.
+    /// The folder of a choice's files: `whisper/` for every model, `piper/<voice>/` for a voice, under `<models>/kagent/speech`.
     pub fn choice_dir(&self, engine: &str, choice: &str) -> Result<PathBuf, String> {
         plain_name(engine)?;
         plain_name(choice)?;
-        Ok(if engine == "piper" { self.root.join("piper").join(choice) } else { self.root.join(engine) })
+        let files = self.files_dir()?;
+        Ok(if engine == "piper" { files.join("piper").join(choice) } else { files.join(engine) })
     }
 
     pub fn dest(&self, engine: &str, choice: &str, file: &str) -> Result<PathBuf, String> {
@@ -81,13 +103,15 @@ impl Store {
         Ok(self.choice_dir(engine, choice)?.join(file))
     }
 
-    /// Make the choice's folder (0700), under the checked root.
+    /// Make the choice's folder (0700) under `<models>/kagent/speech`, through the models folder's guard (never above `kagent/`, never
+    /// through a link, never the models folder itself), and the records folder in the data folder.
     pub fn make_choice_dir(&self, engine: &str, choice: &str) -> Result<PathBuf, String> {
+        plain_name(engine)?;
+        plain_name(choice)?;
         self.ensure_root()?;
-        let dir = self.choice_dir(engine, choice)?;
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| format!("{} could not be made ({e})", dir.display()))?;
-        private_dir(&dir)?;
-        Ok(dir)
+        let root = self.models_root_to_write()?;
+        let rel = if engine == "piper" { Path::new("speech").join("piper").join(choice) } else { Path::new("speech").join(engine) };
+        root.own(&rel).map_err(|r| r.to_string())
     }
 
     fn installed_path(&self) -> PathBuf {
@@ -157,12 +181,15 @@ impl Store {
             doomed.push(crate::local_models::download::part_path(&self.dest(engine, choice, name)?.to_string_lossy()));
         }
         let mut freed = 0;
+        let root = self.models_root()?;
         for p in &doomed {
             if let Ok(m) = std::fs::symlink_metadata(p) {
                 if !m.is_file() {
                     continue;
                 }
-                std::fs::remove_file(p).map_err(|e| format!("{} could not be deleted ({e})", p.display()))?;
+                // Only a plain file inside the models folder, by its real path (a folder swapped for a link in between is refused).
+                let real = root.admit(p, Want::File).map_err(|r| r.to_string())?.real;
+                std::fs::remove_file(&real).map_err(|e| format!("{} could not be deleted ({e})", real.display()))?;
                 freed += m.len();
             }
         }
@@ -170,7 +197,7 @@ impl Store {
         i.schema_version = 1;
         self.write_installed(&i)?;
         let dir = self.choice_dir(engine, choice)?;
-        if dir.exists() && std::fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_none()) {
+        if root.admit(&dir, Want::Folder).is_ok() && std::fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_none()) {
             let _ = std::fs::remove_dir(&dir);
         }
         Ok(freed)
@@ -259,7 +286,7 @@ mod tests {
     #[test]
     fn records_are_kept_and_remove_deletes_only_its_own_files() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::new(dir.path().join("speech"));
+        let s = Store::new(dir.path().join("speech"), ModelsLink::at(&dir.path().join("models")));
         let d = s.make_choice_dir("piper", "sl_SI-artur-medium").unwrap();
         assert_eq!(std::fs::metadata(&s.root).unwrap().mode() & 0o777, 0o700);
         std::fs::write(d.join("a.onnx"), b"aaaa").unwrap();
@@ -278,7 +305,7 @@ mod tests {
     #[test]
     fn the_first_hash_of_an_address_is_kept_and_another_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::new(dir.path().join("speech"));
+        let s = Store::new(dir.path().join("speech"), ModelsLink::at(&dir.path().join("models")));
         assert!(s.known("https://x/a").unwrap().is_none());
         s.remember("https://x/a", Known { sha256: "aa".into(), size: 2 }).unwrap();
         s.remember("https://x/a", Known { sha256: "aa".into(), size: 2 }).unwrap();
@@ -292,7 +319,7 @@ mod tests {
     #[test]
     fn leftover_run_folders_are_swept_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::new(dir.path().join("speech"));
+        let s = Store::new(dir.path().join("speech"), ModelsLink::at(&dir.path().join("models")));
         let run = dir.path().join("speech/run");
         std::fs::create_dir_all(run.join("run-abc/sub")).unwrap();
         std::fs::write(run.join("run-abc/sub/in.wav"), b"x").unwrap();
@@ -300,11 +327,11 @@ mod tests {
         std::fs::write(run.join("run-file"), b"x").unwrap();
         assert_eq!(s.sweep_runs(), 1);
         assert!(!run.join("run-abc").exists() && run.join("keep").exists() && run.join("run-file").exists());
-        assert_eq!(Store::new(dir.path().join("none")).sweep_runs(), 0);
+        assert_eq!(Store::new(dir.path().join("none"), ModelsLink::default()).sweep_runs(), 0);
         // N6: a run folder that is a link is never followed.
         let elsewhere = dir.path().join("elsewhere");
         std::fs::create_dir_all(elsewhere.join("run-victim")).unwrap();
-        let s2 = Store::new(dir.path().join("speech2"));
+        let s2 = Store::new(dir.path().join("speech2"), ModelsLink::default());
         std::fs::create_dir_all(dir.path().join("speech2")).unwrap();
         std::os::unix::fs::symlink(&elsewhere, dir.path().join("speech2/run")).unwrap();
         assert_eq!(s2.sweep_runs(), 0);
@@ -315,7 +342,7 @@ mod tests {
     #[test]
     fn an_installed_file_that_cannot_be_read_is_refused_and_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::new(dir.path().join("speech"));
+        let s = Store::new(dir.path().join("speech"), ModelsLink::at(&dir.path().join("models")));
         s.add_file("whisper", "tiny", InstalledFile { name: "ggml-tiny.bin".into(), size: 1, sha256: "aa".into() }).unwrap();
         let path = dir.path().join("speech/installed.json");
         std::fs::write(&path, "[ broken").unwrap();
@@ -330,7 +357,7 @@ mod tests {
     #[test]
     fn a_known_file_that_cannot_be_read_is_refused_and_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Store::new(dir.path().join("speech"));
+        let s = Store::new(dir.path().join("speech"), ModelsLink::at(&dir.path().join("models")));
         s.remember("https://x/a", Known { sha256: "aa".into(), size: 2 }).unwrap();
         let path = dir.path().join("speech/known.json");
         std::fs::write(&path, "{ not json").unwrap();
@@ -347,6 +374,6 @@ mod tests {
         let root = dir.path().join("speech");
         std::fs::create_dir(&root).unwrap();
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o777)).unwrap(); // not a program
-        assert!(Store::new(root).ensure_root().unwrap_err().contains("written by others"));
+        assert!(Store::new(root, ModelsLink::default()).ensure_root().unwrap_err().contains("written by others"));
     }
 }

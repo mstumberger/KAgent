@@ -76,12 +76,14 @@ pub(super) fn page_of(page: DocPage) -> Page {
 }
 
 impl Lit {
-    fn program(&self, image: &Path, format: &str) -> Program {
-        Program::new(&self.loc.lit)
+    /// The call of `lit`; its model folder is the models folder's, asked of the guard (an error when that folder is not ready).
+    fn program(&self, image: &Path, format: &str) -> Result<Program, OcrError> {
+        let models = self.loc.models_root(super::locations::Dir::Models).map_err(|why| OcrError::Failed(format!("OCRia: {why}")))?;
+        Ok(Program::new(&self.loc.lit)
             .arg("parse")
             .arg(image)
             .args(["--format", format, "-q", "--num-workers", "1", "--ocr-backend", "ocria-nano"])
-            .env("LITEPARSE_MODEL_DIR", &self.loc.models)
+            .env("LITEPARSE_MODEL_DIR", models))
     }
 }
 
@@ -92,10 +94,10 @@ fn failed(e: RunError) -> OcrError {
 #[async_trait]
 impl OcrEngine for Lit {
     async fn read(&self, image: &Path, opts: &ReadOptions) -> Result<Page, OcrError> {
-        let raw = self.program(image, "json").run().await.map_err(failed)?;
+        let raw = self.program(image, "json")?.run().await.map_err(failed)?;
         let mut page = parse_json(&raw)?;
         if opts.markdown {
-            let md = self.program(image, "markdown").run().await.map_err(failed)?;
+            let md = self.program(image, "markdown")?.run().await.map_err(failed)?;
             let md = String::from_utf8_lossy(&md).trim().to_string();
             page.markdown = Some(md).filter(|m| !m.is_empty());
         }

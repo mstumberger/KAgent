@@ -4,6 +4,7 @@
 //! ready: the configured path is the only one ever looked at.
 
 use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
 
 use kagent_core::fsperm::Owner;
 use kagent_core::models_folder::refuse::Places;
@@ -65,6 +66,61 @@ impl LocalModels {
         }
         Ok(root)
     }
+}
+
+/// How a part of the daemon that is not `LocalModels` (local speech, OCR) reaches the models folder: it asks the one guard every time,
+/// never keeps a path. Made empty, attached to the downloads once the daemon has made them; until then every answer is "not ready".
+#[derive(Clone, Default)]
+pub struct ModelsLink(Arc<RwLock<Option<Arc<dyn Fn(bool) -> Result<ModelsRoot, String> + Send + Sync>>>>);
+
+impl std::fmt::Debug for ModelsLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ModelsLink")
+    }
+}
+
+impl ModelsLink {
+    pub fn attach(&self, lm: Arc<LocalModels>) {
+        let ask: Arc<dyn Fn(bool) -> Result<ModelsRoot, String> + Send + Sync> = Arc::new(move |write| if write { lm.models_root_to_write() } else { lm.models_root() }.map_err(|u| u.to_string()));
+        *self.0.write().unwrap() = Some(ask);
+    }
+
+    fn ask(&self, write: bool) -> Result<ModelsRoot, String> {
+        let ask = self.0.read().unwrap().clone();
+        ask.ok_or_else(|| "the models folder is not ready yet: the daemon is still starting".to_string())?(write)
+    }
+
+    /// The models folder before a model file is read or handed to a program; nothing is made.
+    pub fn models_root(&self) -> Result<ModelsRoot, String> {
+        self.ask(false)
+    }
+
+    /// The same before a model file is written (the default `~/models` is made, and only it).
+    pub fn models_root_to_write(&self) -> Result<ModelsRoot, String> {
+        self.ask(true)
+    }
+
+    /// Tests: a link to a fixed folder in a temporary place (a temporary folder is not refused there).
+    #[cfg(test)]
+    pub(crate) fn at(dir: &std::path::Path) -> Self {
+        let dir = dir.to_path_buf();
+        let link = Self::default();
+        let ask: Arc<dyn Fn(bool) -> Result<ModelsRoot, String> + Send + Sync> = Arc::new(move |_| {
+            if !dir.exists() {
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            }
+            let places = Places { allow_temp: true, ..Places::default() };
+            ModelsRoot::first_sight(&dir, &Owner::of_this_process(), &places).map(|(r, _)| r).map_err(|u| u.to_string())
+        });
+        *link.0.write().unwrap() = Some(ask);
+        link
+    }
+}
+
+/// Tests: the models folder `dir` opened as a root (made when missing).
+#[cfg(test)]
+pub(crate) fn test_root(dir: &std::path::Path) -> ModelsRoot {
+    ModelsLink::at(dir).models_root().unwrap()
 }
 
 #[cfg(test)]

@@ -20,7 +20,10 @@ use serde_json::{json, Value};
 
 use crate::settings::Settings;
 use engines::{Catalog, Engine};
+use kagent_core::models_folder::{ModelsRoot, Want};
 use store::Store;
+
+use crate::local_models::root::ModelsLink;
 
 /// What a model or a caller reads when an engine is not installed: it can only point to the owner's card.
 pub fn not_installed(name: &str) -> String {
@@ -42,6 +45,8 @@ pub struct Ready {
 pub struct LocalSpeech {
     pub catalog: Catalog,
     pub store: Store,
+    /// The models folder: attached with the downloads (`connect`); the store holds the same link.
+    pub(crate) link: ModelsLink,
     pub settings: Arc<RwLock<Settings>>,
     /// The downloads of the Local models page (attached at start).
     lm: std::sync::OnceLock<Arc<crate::local_models::LocalModels>>,
@@ -61,24 +66,33 @@ impl LocalSpeech {
         if let Some(host) = crate::seams::seam("KAGENT_FAKE_SPEECH_HOST") {
             catalog = catalog.on_host(&host);
         }
-        let mut me = Self::build(catalog, data_dir.join("speech"), settings);
+        let mut me = Self::build(catalog, data_dir.join("speech"), settings, ModelsLink::default());
         me.own_dirs = vec![config_dir, data_dir];
         me.store.sweep_runs();
         Arc::new(me)
     }
 
+    /// Tests: a models folder `models-folder` beside the records' folder `root`.
+    #[cfg(test)]
     pub fn with(catalog: Catalog, root: PathBuf, settings: Arc<RwLock<Settings>>) -> Arc<Self> {
-        Arc::new(Self::build(catalog, root, settings))
+        let link = ModelsLink::at(&root.with_file_name("models-folder"));
+        Arc::new(Self::build(catalog, root, settings, link))
     }
 
-    fn build(catalog: Catalog, root: PathBuf, settings: Arc<RwLock<Settings>>) -> Self {
+    fn build(catalog: Catalog, root: PathBuf, settings: Arc<RwLock<Settings>>, link: ModelsLink) -> Self {
         let own_dirs = vec![root.clone()];
-        Self { catalog, store: Store::new(root), settings, lm: std::sync::OnceLock::new(), sandbox: Arc::new(kagent_core::sandbox::Cached::new()), own_dirs, removed: Default::default() }
+        Self { catalog, store: Store::new(root, link.clone()), link, settings, lm: std::sync::OnceLock::new(), sandbox: Arc::new(kagent_core::sandbox::Cached::new()), own_dirs, removed: Default::default() }
     }
 
     /// The folders a program's folder may never be, hold or lie in: the sandbox's deny list and KAgent's own folders.
     pub fn forbidden(&self) -> kagent_core::sandbox::grants::Forbidden {
         kagent_core::sandbox::grants::Forbidden::of_this_user(&self.own_dirs)
+    }
+
+    /// The models folder, asked of the one guard before a model file is found, handed to a program or written; why not when it is not
+    /// ready (nothing is loaded then).
+    pub fn models_root(&self) -> Result<ModelsRoot, String> {
+        self.link.models_root()
     }
 
     fn engine(&self, id: &str) -> Option<&Engine> {
@@ -118,9 +132,12 @@ impl LocalSpeech {
         if program.is_empty() {
             return Err(format!("{name} needs its program: install {} and type its path in Settings -> Voice (Speech).", e.program));
         }
-        let dir = self.store.choice_dir(&e.id, choice)?;
+        // The files the program reads: asked of the models folder's guard, by their real paths (a link out of the folder is refused).
+        let root = self.models_root()?;
+        let dir = root.admit(&self.store.choice_dir(&e.id, choice)?, Want::Folder).map_err(|r| r.to_string())?.real;
         let main = c.files.iter().find(|f| f.name.ends_with(".bin") || f.name.ends_with(".onnx")).unwrap_or(&c.files[0]);
-        Ok(Ready { engine: e.id.clone(), choice: choice.into(), program: PathBuf::from(program), model: dir.join(&main.name), dir })
+        let model = root.admit(&dir.join(&main.name), Want::File).map_err(|r| r.to_string())?.real;
+        Ok(Ready { engine: e.id.clone(), choice: choice.into(), program: PathBuf::from(program), model, dir })
     }
 
     /// `GET /api/voice/local` (local-speech.md section 8): per engine the program, the licence, and per choice its licence, files and state.

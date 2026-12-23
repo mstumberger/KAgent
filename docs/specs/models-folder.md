@@ -105,12 +105,12 @@ Every function that hands a model path to a runtime or writes a model file calls
 5. Every write: a new Hub download (single and split) is refused with the sentence when the root is not ready; a queued row waits
    ("waiting for the models folder") and starts at the next pump after the folder is back; the transfer writes only where
    `destination` allows; the link of a checked shard, the migration's targets (the migration never creates the models folder).
-6. Speech, OCR and the trainer keep their files under `<data>` until part 5 moves them: counted exceptions of the walk test with the
-   reason "moves in commit 5" (the list only shrinks).
+6. Speech, OCR and the trainer keep their model files in the folder (section 11): no exceptions are left on the walk test.
 
 The walk's markers (a function that hands a model path to a runtime or writes a model file): `presets::write(`, `Opt::Model`,
 `Opt::Mmproj`, `modelfile(`, `LITEPARSE_MODEL_DIR`, `"HF_HOME"`, `Ready {`, `dest_path(`, `catalog::dests(`, `hard_link(`,
-`create_dir_all(`; guards: `.admit(`, `models_root(`, `.destination(`, `.own(`.
+`create_dir_all(`, and the strings `"LITEPARSE_MODEL_DIR"`, `"HF_HOME"`, `"TESSDATA_PREFIX"`; guards: `.admit(`, `models_root(`,
+`models_root_to_write(`, `models_root_to_queue(`, `.destination(`, `.own(`.
 
 ## 4. Layout in a shared folder (part 4)
 
@@ -121,9 +121,11 @@ deleted or offered to the trash.
 <root>/kagent/hf/<author>/<repo>/<file>        Hub downloads (a Hub author named "trained" cannot collide with the next lines)
 <root>/kagent/from-ollama/<slug>/<slug>.gguf   the Ollama migration (stage D)
 <root>/kagent/trained/<name>-v<N>/             trained students (with their `trained.json`)
-<root>/kagent/speech/ ...                      part 5: whisper models and Piper voices
-<root>/kagent/ocr/ ...                         part 5: the OCR model package and language data
-<root>/kagent/hf-cache/                        part 5: the trainer's HF_HOME
+<root>/kagent/speech/whisper/ggml-<m>.bin      whisper models (section 11)
+<root>/kagent/speech/piper/<voice>/            Piper voices
+<root>/kagent/ocr/models/ocria-nano/           the OCR model package (LITEPARSE_MODEL_DIR is <root>/kagent/ocr/models)
+<root>/kagent/ocr/tessdata/                    KAgent's Tesseract language data
+<root>/kagent/hf-cache/                        the trainer's HF_HOME (its base models)
 ```
 
 Records, the router's files, the prompt cache and all PROGRAMS (llama.cpp builds, the OCR helper, the Python environment) stay in `<data>`.
@@ -184,3 +186,30 @@ Temporary folders only (never the owner's models folder, never `~/models`). "Unm
 folder with another inode at the path, or the folder replaced by a link. Part 2: the guard's tests in
 `crates/kagent-core/src/models_folder/tests.rs` (links out, `..`, relative, a trailing link, a swapped root, unmounted, the trust rule,
 the refused values, no fallback, the upgrade pin). Part 3: the call sites' tests and the walk test.
+
+## 11. Speech, OCR and the trainer (part 5)
+
+Their MODEL files are in the folder, their records and programs stay in `<data>` (the same line as section 4).
+
+- **Local speech** (`speech/local/store.rs`): `installed.json`, `known.json` and the `run/` work folders stay in `<data>/speech/` (0700, the
+  user's). The files are `<models>/kagent/speech/whisper/<file>` and `<models>/kagent/speech/piper/<voice>/<file>`. The `Store` holds a
+  `ModelsLink` (`local_models/root.rs`: asks `LocalModels::models_root` each time, keeps no path): `choice_dir` and `dest` name a path only
+  while the folder is `ready`; `make_choice_dir` is `own("speech/...")` (folders 0700, only below `kagent/`); Remove admits each file
+  before it deletes it (by its real path) and removes the choice's folder only when it is empty. `ready()` hands the program the REAL
+  path of the folder and of the main file, each admitted (`Want::Folder`, `Want::File`): a model that is not in the folder, or is a link out
+  of it, is not run. A folder that is not ready means `installed` is false and `ready` answers the sentence of section 2: nothing is loaded.
+- **The transfer** (`download_run::transfer`): every row writes through `destination` (the file and its `.part`), except the rows whose
+  destination lies under the data folder (the llama.cpp builds and the OCR helper: programs, not models). So an unmounted disk fails a speech
+  or language-data download and nothing is made on another disk.
+- **OCR** (`ocr/locations.rs`, `ocr/install.rs`): the helper `lit` and its tarball stay in `<data>/ocr/lit`. The model package and the
+  language data are `<models>/kagent/ocr/models` and `<models>/kagent/ocr/tessdata` (`Locations::path_of(Dir)` for "is it there",
+  `Locations::models_root(Dir)` for what is handed to a program: admitted, real path). Install refuses with the sentence BEFORE anything is
+  downloaded when the folder is not ready; the model pull runs with `LITEPARSE_MODEL_DIR` = `own("ocr/models")`; Remove asks the guard
+  and refuses (deletes nothing) when the folder is not ready. `ocria_installed()` and `own_tessdata()` are false then. The test seam
+  `KAGENT_FAKE_OCR` (and tests with `fake`) keep fixed folders; the seam refuses installs.
+- **The trainer** (`training/`): `Host::models_root()` (the daemon's: `models_root_to_write`) replaces `models_dir()`. `HF_HOME` is
+  `own("hf-cache")`; the pip cache stays `<data>/training/cache/pip`. A run is refused at Start (409, the sentence) and a trainer is not
+  started when the folder is not ready. `register::place` writes the GGUF, the adapter and `trained.json` only through `destination`/`own`
+  (`<models>/kagent/trained/<name>-v<N>/`); the scores written after the evaluation go through `destination` too.
+- **Not moved** (from the plan, said so): a speech or OCR file an install made under `<data>` before this part is not found any more (the
+  card says "not installed"); the Move of part 8 brings them. Nothing deletes them.

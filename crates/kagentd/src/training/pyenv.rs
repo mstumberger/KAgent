@@ -1,6 +1,7 @@
 //! The training environment (training.md section 9): a Python virtual environment under `<data>/training/env/`, made only after the owner's
 //! click. `python3 -m venv` and pip, from PyPI; nothing system-wide, no root. The child gets the short environment of a coder run (no key,
-//! no token), and its caches stay under the data folder.
+//! no token). The pip cache stays under the data folder; the Hugging Face cache (the trainer's base models, large files) is the models
+//! folder's, `<models>/kagent/hf-cache` (models-folder.md section 4).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,11 +40,22 @@ impl Training {
         self.env_ready().then(|| self.env_dir().join("bin/python"))
     }
 
-    /// The environment of a child: the coders' short list and the caches under the data folder.
-    pub(crate) fn child_env(&self) -> Vec<(String, String)> {
+    /// The environment of a child of the setup (pip): the coders' short list and the pip cache under the data folder. No model files.
+    fn pip_env(&self) -> Vec<(String, String)> {
         let cache = self.store.root.join("cache");
-        let extra: Vec<(String, String)> = [("PIP_CACHE_DIR", cache.join("pip")), ("HF_HOME", cache.join("hf"))].iter().map(|(k, v)| (k.to_string(), v.display().to_string())).chain([("PIP_DISABLE_PIP_VERSION_CHECK".to_string(), "1".to_string()), ("PIP_NO_INPUT".to_string(), "1".to_string()), ("PYTHONUNBUFFERED".to_string(), "1".to_string())]).collect();
+        let extra: Vec<(String, String)> = [("PIP_CACHE_DIR", cache.join("pip"))].iter().map(|(k, v)| (k.to_string(), v.display().to_string())).chain([("PIP_DISABLE_PIP_VERSION_CHECK".to_string(), "1".to_string()), ("PIP_NO_INPUT".to_string(), "1".to_string()), ("PYTHONUNBUFFERED".to_string(), "1".to_string())]).collect();
         crate::coders::env::build(std::env::vars(), &extra)
+    }
+
+    /// The environment of the trainer: the setup's and `HF_HOME`, the folder of its base models, in the models folder through the guard
+    /// (an error when that folder is not ready: nothing is downloaded then).
+    pub(crate) fn child_env(&self) -> Result<Vec<(String, String)>, String> {
+        let root = self.host.models_root()?;
+        let hf = root.own(Path::new("hf-cache")).map_err(|r| r.to_string())?;
+        let mut env = self.pip_env();
+        env.retain(|(k, _)| k != "HF_HOME");
+        env.push(("HF_HOME".to_string(), hf.display().to_string()));
+        Ok(env)
     }
 
     /// `env` of `GET /api/training`.
@@ -124,7 +136,7 @@ impl Training {
 
     /// One command of the setup, its lines into the tail.
     async fn child(&self, argv: &[String], cancel: &CancellationToken) -> Result<(), String> {
-        let mut child = crate::coders::runner::spawn(argv, &self.child_env(), Path::new(&self.store.root)).map_err(|e| format!("{} could not be started: {e}", argv[0]))?;
+        let mut child = crate::coders::runner::spawn(argv, &self.pip_env(), Path::new(&self.store.root)).map_err(|e| format!("{} could not be started: {e}", argv[0]))?;
         drop(child.stdin.take());
         let pid = child.id().unwrap_or(0);
         let mut out = BufReader::new(child.stdout.take().expect("piped")).lines();
