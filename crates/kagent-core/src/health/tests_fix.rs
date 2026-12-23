@@ -15,7 +15,7 @@ use super::tests::{machine, test_env};
 use crate::journal::ChangeJournal;
 use crate::tool::{ResultKind, ToolContext, ToolServices};
 use crate::tools::privop::PrivClient;
-use crate::tools::undo::run_undo;
+use crate::tools::undo::run_undo_in;
 
 pub(super) struct World {
     pub(super) _d: tempfile::TempDir,
@@ -102,7 +102,7 @@ async fn the_triage_fix_backs_up_edits_journals_rechecks_and_can_be_undone() {
     assert_eq!(changes.len(), 2);
     assert!(changes.iter().all(|c| c.tool == "health" && !c.privileged && c.undo.is_some()));
     for c in &changes {
-        let r = run_undo(&w.ctx, &c.id).await.unwrap();
+        let r = run_undo_in(&w.ctx, &c.id, &w.env.home, &w.env.crash_dir).await.unwrap();
         assert!(!r.is_error, "{}", r.content);
     }
     assert_eq!(std::fs::read_to_string(sess.join("ksmserver_1")).unwrap(), TRIAGE_SESSION);
@@ -133,14 +133,14 @@ async fn a_known_cache_goes_to_the_trash_and_can_be_put_back() {
     assert!(!cache.exists() && w.env.trash.join("files/pip/http/x").exists());
     assert!(w.env.trash.join("info/pip.trashinfo").exists());
     let c = w.journal.list(1).remove(0);
-    assert!(run_undo(&w.ctx, &c.id).await.unwrap().content.contains("moved back"));
+    assert!(run_undo_in(&w.ctx, &c.id, &w.env.home, &w.env.crash_dir).await.unwrap().content.contains("moved back"));
     assert!(cache.join("http/x").exists());
     // undo again is refused (it is applied once), and undo onto an occupied place does not overwrite
     let out = run(&w, vec![Item::TrashPath { path: cache.clone(), expected_parent: w.env.home.join(".cache"), bytes: 1, kind: TrashKind::Cache }], &[]).await;
     assert!(matches!(out[0], Outcome::Done { .. }));
     std::fs::create_dir_all(&cache).unwrap();
     let c = w.journal.list(1).remove(0);
-    let r = run_undo(&w.ctx, &c.id).await.unwrap();
+    let r = run_undo_in(&w.ctx, &c.id, &w.env.home, &w.env.crash_dir).await.unwrap();
     assert!(r.is_error && r.content.contains("not overwritten"), "{}", r.content);
 }
 

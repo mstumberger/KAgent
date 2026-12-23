@@ -59,6 +59,7 @@ pub mod sys;
 pub mod timeline;
 pub mod trace;
 pub mod undo;
+pub(crate) mod undo_path;
 pub mod xdg;
 
 use serde::de::DeserializeOwned;

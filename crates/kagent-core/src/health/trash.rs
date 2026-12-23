@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::tools::change::home::in_folder;
+
 fn encode(path: &str) -> String {
     path.bytes().map(|b| if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
@@ -36,7 +38,8 @@ pub fn trash(path: &Path, trash_root: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Put a trashed folder back where it was; refused when something is there now.
+/// Put a trashed folder back where it was; refused when something is there now. Both paths have resolved folders (the undo
+/// judged them, tools.md section 8): the move goes through the two opened folders, so a folder swapped meanwhile is refused.
 pub fn restore_moved(from: &Path, to: &Path) -> Result<(), String> {
     if std::fs::symlink_metadata(to).is_ok() {
         return Err(format!("{} exists now: not overwritten", to.display()));
@@ -44,7 +47,9 @@ pub fn restore_moved(from: &Path, to: &Path) -> Result<(), String> {
     if std::fs::symlink_metadata(from).is_err() {
         return Err(format!("{} is no longer in the trash (emptied?)", from.display()));
     }
-    std::fs::rename(from, to).map_err(|e| format!("{e}"))?;
+    let (_from_dir, from_at) = in_folder(from)?;
+    let (_to_dir, to_at) = in_folder(to)?;
+    std::fs::rename(&from_at, &to_at).map_err(|e| format!("{e}"))?;
     if let (Some(files), Some(name)) = (from.parent(), from.file_name()) {
         if let Some(root) = files.parent() {
             let _ = std::fs::remove_file(root.join("info").join(format!("{}.trashinfo", name.to_string_lossy())));

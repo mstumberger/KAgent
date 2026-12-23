@@ -1,13 +1,14 @@
 //! measure, undo_change, list_changes (docs/specs/tools.md section 8). Split from
 //! change.rs to keep files small.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use super::exec::exec;
 use super::read_trim;
+use super::undo_path::{self, Undone};
 use crate::journal::{Change, ChangeStatus};
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, UndoOutcome};
 
@@ -106,6 +107,11 @@ impl Default for UndoChange {
 /// Run a journaled undo. Root undos go through the helper; user undos restore a backup
 /// or run the recorded argv.
 pub async fn run_undo(ctx: &ToolContext, change_id: &str) -> anyhow::Result<ToolOutput> {
+    run_undo_in(ctx, change_id, &super::xdg::home(), Path::new(crate::health::CRASH_DIR)).await
+}
+
+/// `run_undo` with the home folder and the crash folder a file undo is judged against (tools.md section 8, `undo_change`).
+pub(crate) async fn run_undo_in(ctx: &ToolContext, change_id: &str, home: &Path, crash_dir: &Path) -> anyhow::Result<ToolOutput> {
     let services = ctx.services()?;
     let mut change = services.journal.get(change_id)?;
     // A change of a conversation the call may not receive is answered as an id that does not exist (routes.md section 12.12.6).
@@ -130,25 +136,15 @@ pub async fn run_undo(ctx: &ToolContext, change_id: &str) -> anyhow::Result<Tool
         }
     } else {
         match undo.get("action").and_then(Value::as_str) {
-            Some("restore_file") => {
-                let path = PathBuf::from(undo["path"].as_str().unwrap_or_default());
-                match undo.get("backup").and_then(Value::as_str) {
-                    Some(b) => match tokio::fs::copy(Path::new(b), &path).await {
-                        Ok(_) => (true, format!("restored {}", path.display())),
-                        Err(e) => (false, format!("restore failed: {e}")),
-                    },
-                    None => match tokio::fs::remove_file(&path).await {
-                        Ok(_) => (true, format!("removed {} (it did not exist before)", path.display())),
-                        Err(e) => (false, format!("remove failed: {e}")),
-                    },
-                }
-            }
-            Some("restore_moved") => {
-                // A folder health moved to the trash: back to where it was, unless something is there now.
-                let (from, to) = (PathBuf::from(undo["from"].as_str().unwrap_or_default()), PathBuf::from(undo["to"].as_str().unwrap_or_default()));
-                match crate::health::trash::restore_moved(&from, &to) {
-                    Ok(()) => (true, format!("moved back to {}", to.display())),
-                    Err(e) => (false, e),
+            // A file put back or removed, or a folder health moved to the trash put back: judged again now, inside the record's folder.
+            Some(a @ ("restore_file" | "restore_moved")) => {
+                let (home, crash_dir, undo) = (home.to_path_buf(), crash_dir.to_path_buf(), undo.clone());
+                let file = a == "restore_file";
+                let done = tokio::task::spawn_blocking(move || if file { undo_path::restore_file(&home, &undo) } else { undo_path::restore_moved(&home, &crash_dir, &undo) }).await?;
+                match done {
+                    Undone::Refused(why) => return Ok(ToolOutput::error(format!("refused: the undo of {} ({}) was not run, and the change stays as it was\n{why}", change.id, change.summary))),
+                    Undone::Done(d) => (true, d),
+                    Undone::Failed(d) => (false, d),
                 }
             }
             Some("command") => {

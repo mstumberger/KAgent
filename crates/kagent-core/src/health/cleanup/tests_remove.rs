@@ -9,7 +9,7 @@ use super::tests::*;
 use super::*;
 use crate::health::collect::ExecRunner;
 use crate::health::tests_fix::{world, World};
-use crate::tools::undo::run_undo;
+use crate::tools::undo::run_undo_in;
 
 /// A fake program `name` in `<root>/bin` that appends its arguments to `<root>/calls.log` and prints what `body` says.
 fn fake_program(w: &World, name: &str, body: &str) {
@@ -201,7 +201,7 @@ async fn a_known_cache_goes_to_the_trash_with_an_undo_and_a_link_goes_as_a_link(
     assert_eq!(changes.len(), 2);
     assert!(changes.iter().all(|c| c.undo.is_some()));
     let reg_change = changes.iter().find(|c| c.summary.contains("registry/cache")).unwrap();
-    assert!(run_undo(&w.ctx, &reg_change.id).await.unwrap().content.contains("moved back"));
+    assert!(run_undo_in(&w.ctx, &reg_change.id, &w.env.home, &w.env.crash_dir).await.unwrap().content.contains("moved back"));
     assert!(h.join(".cargo/registry/cache/d.crate").exists());
 }
 

@@ -51,6 +51,9 @@ pub use model::*;
 
 use crate::tool::ToolContext;
 
+/// Where the system keeps crash reports; health moves the owner's old ones to the trash from here.
+pub const CRASH_DIR: &str = "/var/crash";
+
 /// This machine, as the fixes and the grouping see it.
 pub fn real_env(ctx: &ToolContext) -> Env {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
@@ -64,7 +67,7 @@ pub fn real_env(ctx: &ToolContext) -> Env {
         desktop: crate::platform::desktop(),
         proc_root: "/proc".into(),
         ram_roots: ram_roots(uid),
-        crash_dir: "/var/crash".into(),
+        crash_dir: CRASH_DIR.into(),
         own_journal_dir: ctx.services.as_ref().map(|s| s.journal.dir().to_path_buf()),
     }
 }

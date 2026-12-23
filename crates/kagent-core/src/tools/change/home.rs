@@ -78,6 +78,14 @@ fn open_parent(real: &Path) -> Result<(File, OsString), String> {
     Ok((d, name.to_os_string()))
 }
 
+/// The folder of the resolved file `real`, opened and checked as for a write, and the path of the file through it
+/// (`/proc/self/fd/<n>/<name>`): a rename or a removal at that path stays in the folder judged. Keep the `File` while the path is used.
+pub(crate) fn in_folder(real: &Path) -> Result<(File, PathBuf), String> {
+    let (dir, name) = open_parent(real)?;
+    let at = fd_path(&dir).join(name);
+    Ok((dir, at))
+}
+
 fn link_refused(real: &Path) -> String {
     format!("{} became a link after it was checked: a file is never written through one", real.display())
 }
@@ -101,6 +109,11 @@ pub(crate) fn read(real: &Path) -> Result<std::io::Result<String>, String> {
 /// Write `content` to the resolved file `real` (`create_new`: it must not exist yet). Opened without truncating, checked to be a
 /// regular file, then cut and written.
 pub(crate) fn write(real: &Path, content: &str, create_new: bool) -> Result<(), String> {
+    write_bytes(real, content.as_bytes(), create_new)
+}
+
+/// `write` of bytes (a backup put back by an undo).
+pub(crate) fn write_bytes(real: &Path, content: &[u8], create_new: bool) -> Result<(), String> {
     let (dir, name) = open_parent(real)?;
     let mut opts = OpenOptions::new();
     opts.write(true).custom_flags(O_NOFOLLOW | O_NONBLOCK);
@@ -118,7 +131,7 @@ pub(crate) fn write(real: &Path, content: &str, create_new: bool) -> Result<(), 
     if !f.metadata().map_err(|e| format!("{}: {e}", real.display()))?.is_file() {
         return Err(format!("{} is not a regular file", real.display()));
     }
-    f.set_len(0).and_then(|_| f.write_all(content.as_bytes())).map_err(|e| format!("{}: {e}", real.display()))
+    f.set_len(0).and_then(|_| f.write_all(content)).map_err(|e| format!("{}: {e}", real.display()))
 }
 
 /// `read` on a blocking thread.
