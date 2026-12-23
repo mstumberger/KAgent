@@ -2,13 +2,15 @@
 //! checks it against the published digest, unpacks it inside its own folder and proves it runs. This is security work: everything the
 //! release API, an archive, `nvidia-smi`, `llama-server` or a unit file says is data, never an instruction or a trusted path.
 //!
-//! Part one (this module): the machine (`detect`), the choice (`choose`), the release as data (`release`, `pins`), the read-only view.
+//! Part one (this module): the machine (`detect`), the choice (`choose`), the release as data (`release`, `pins`), the
+//! guarded unpack (`unpack`), the read-only view.
 //! Nothing here starts a download or an install.
 
 pub mod choose;
 pub mod detect;
 pub mod pins;
 pub mod release;
+pub mod unpack;
 pub mod view;
 
 use std::path::PathBuf;
