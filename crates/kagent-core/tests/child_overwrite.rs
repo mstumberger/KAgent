@@ -191,3 +191,52 @@ async fn the_main_agent_replaces_a_binary_file_as_before() {
     let report = c.report().await;
     assert!(!report.contains("Replaced"), "the parent's write is not the child's: {report}");
 }
+
+/// An append or a create never replaces a file that is not text (M1): an error, the file intact, nothing recorded, so a later
+/// whole write still raises the card.
+#[tokio::test]
+async fn a_childs_append_or_create_on_a_binary_file_is_an_error_and_records_nothing() {
+    let c = case(PermissionMode::Trusted, false).await;
+    for mode in ["append", "create"] {
+        let (out, status, _) = c.call(&c.child, "write_file", json!({"path": c.at("logo.png"), "content": "", "mode": mode}), None).await;
+        assert_eq!(status, ToolCallStatus::Error, "{mode}: {out}");
+        assert_eq!(std::fs::read(c.folder.join("logo.png")).unwrap(), BINARY, "{mode}");
+    }
+    // An unknown mode never gets as far: the call's schema check refuses it (and the tool itself does too, see the test below).
+    let (out, status, _) = c.call(&c.child, "write_file", json!({"path": c.at("logo.png"), "content": "x", "mode": "replace"}), None).await;
+    assert_eq!(status, ToolCallStatus::Error, "{out}");
+    let (_, status, card) = c.call(&c.child, "write_file", json!({"path": c.at("logo.png"), "content": "x"}), Some(ApprovalDecision::Deny { reason: None })).await;
+    assert!(card.unwrap().destructive && status == ToolCallStatus::Denied, "still the owner's file");
+    assert_eq!(std::fs::read(c.folder.join("logo.png")).unwrap(), BINARY);
+}
+
+/// The main agent's append on a binary file and an unknown mode are errors too: nothing is written (M1, tools.md write_file).
+#[tokio::test]
+async fn the_main_agents_append_on_a_binary_file_or_an_unknown_mode_is_an_error() {
+    let c = case(PermissionMode::Trusted, false).await;
+    for (mode, why) in [("append", "is not UTF-8 text"), ("create", "already exists"), ("Overwrite", "must be one of")] {
+        let (out, status, _) = c.call(&c.r.session, "write_file", json!({"path": c.at("logo.png"), "content": "", "mode": mode}), None).await;
+        assert!(status == ToolCallStatus::Error && out.contains(why), "{mode}: {out}");
+    }
+    assert_eq!(std::fs::read(c.folder.join("logo.png")).unwrap(), BINARY);
+    let (out, status, _) = c.call(&c.r.session, "write_file", json!({"path": c.at("notes.txt"), "content": "more\n", "mode": "append"}), None).await;
+    assert_eq!(status, ToolCallStatus::Ok, "an append to text works as before: {out}");
+    assert_eq!(std::fs::read_to_string(c.folder.join("notes.txt")).unwrap(), "the owner's notes\nmore\n");
+}
+
+/// The tool refuses an unknown mode itself, for a caller that skips the call's schema check (M1).
+#[tokio::test]
+async fn the_write_tools_refuse_an_unknown_mode_themselves() {
+    let c = case(PermissionMode::Trusted, false).await;
+    let journal = Arc::new(ChangeJournal::new(c.folder.parent().unwrap().join("journal")).unwrap());
+    let mut ctx = kagent_core::tool::ToolContext::standalone(std::time::Duration::from_secs(5), 10_000);
+    ctx.services = Some(Arc::new(ToolServices::new(journal, Arc::new(PrivClient::with_path("/nonexistent/kagent-priv")))));
+    for mode in ["Overwrite", "replace", ""] {
+        let out = kagent_core::tool::Tool::call(&WriteFile::new(), json!({"path": c.at("logo.png"), "content": "x", "mode": mode}), ctx.clone()).await.unwrap();
+        assert!(out.is_error && out.content.contains("mode must be overwrite, append or create"), "{mode:?}: {}", out.content);
+        let out = kagent_core::tool::Tool::call(&Write::new(), json!({"file_path": c.at("notes.txt"), "content": "x", "mode": mode}), ctx.clone()).await.unwrap();
+        assert!(out.is_error, "{mode:?}: {}", out.content);
+    }
+    assert_eq!(std::fs::read(c.folder.join("logo.png")).unwrap(), BINARY);
+    assert_eq!(std::fs::read_to_string(c.folder.join("notes.txt")).unwrap(), "the owner's notes\n");
+}
