@@ -12,11 +12,14 @@ pub mod journal;
 pub mod plan;
 pub mod preview_refs;
 pub mod refs;
+pub mod recover;
 pub mod rewrite;
 pub mod run;
 pub mod store;
 pub mod targets;
 pub mod undo;
+pub mod undo_files;
+pub mod undo_work;
 
 #[cfg(test)]
 pub(crate) mod fake_store;

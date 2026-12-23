@@ -197,7 +197,7 @@ async fn without_llama_server_the_files_are_ready_and_no_reference_changes() {
     assert_eq!(setting(&a, "chatModel"), json!("ollama::qwen2.5:7b-instruct"));
 }
 
-fn exdev(_: &Path, _: &Path) -> std::io::Result<()> {
+pub(crate) fn exdev(_: &Path, _: &Path) -> std::io::Result<()> {
     Err(std::io::Error::from_raw_os_error(18))
 }
 

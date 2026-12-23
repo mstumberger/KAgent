@@ -195,7 +195,7 @@ impl Work {
 }
 
 /// Every string of a value with its path.
-fn strings(v: &Value, path: &mut Vec<Value>, f: &mut impl FnMut(&[Value], &str)) {
+pub(super) fn strings(v: &Value, path: &mut Vec<Value>, f: &mut impl FnMut(&[Value], &str)) {
     match v {
         Value::String(s) => f(path, s),
         Value::Array(a) => {

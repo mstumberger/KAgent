@@ -988,13 +988,17 @@ attempt (apply, continue, undo) starts with a `begin` line and ends with an `end
 
 ### 13D.4 Undo, cancel, continue, an interrupted run (`undo.rs`)
 
-- **Undo** (`POST .../{id}/undo {deleteLastCopy}`), the journal in reverse: a provider is turned on again only when it is still off; an
-  added project rule id is removed when it is still there; a ref gets its old value back only when its value now equals the journaled
-  `new` (otherwise "changed since, left"); a target is removed only when its `(dev, ino)` and size equal the journal's and no setting
-  names its preset id. **A link whose `nlink` is 1 (Ollama's own copy is gone) is kept** unless the owner ticks "also delete the last
-  copy" (stage E's one-way door). The `shards.json` entries the run added are removed; the router restarts when idle (presets changed).
-  The backup stays; the report lists the `cp` commands that restore it by hand. Undo of a run older than the newest is a 409 ("undo the
-  newer run first").
+- **Undo** (`POST .../{id}/undo {deleteLastCopy}`) puts back what it changed and says what it left. Order: first the provider, the
+  project rules and the references go back (the journal in reverse) and the settings patch is written through the owner's settings path;
+  only when it is saved are the files looked at, against the settings that are saved now. When the save is refused or fails, every file
+  stays, the run is `failed`, and the report says "the settings were not put back". A provider is turned on again only when it is still
+  off; an added project rule id is removed when it is still there; a ref gets its old value back only when its value now equals the
+  journaled `new` (otherwise "changed since, left"); a target is removed only when its `(dev, ino)` and size equal the journal's and
+  nothing names its preset id: no setting, no `model:` line of a profile and no line of a workflow. **The last copy is kept** unless the
+  owner ticks "also delete the last copy" (stage E's one-way door): a link whose `nlink` is 1 (Ollama's own copy is gone), and a COPY
+  unless Ollama's blob `blobs/sha256-<sha256>` still exists as a regular file of the journaled size. The `shards.json` entries the run
+  added are removed; the router restarts when idle (presets changed). The backup stays; the report lists the `cp` commands that restore it
+  by hand. Undo of a run older than the newest is a 409 ("undo the newer run first").
 - **Cancel** (`POST .../{id}/cancel`): the run stops between steps or chunks; state `cancelled`; Continue and Undo are offered.
 - **Continue** (`POST .../{id}/continue`, for an interrupted, cancelled, failed, `filesOnly` or `waiting` run) repeats apply on a fresh preview with the run's folder and tick, in the same run folder. It is
   idempotent: a target that holds the blob's `(dev, ino)` is `alreadyMigrated`, a ref already rewritten no longer matches.

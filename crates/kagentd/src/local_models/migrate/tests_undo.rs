@@ -2,15 +2,18 @@
 //! apply (fake store from documentation, not recorded; fake router): undo puts back only what is still as the run left it, keeps the
 //! last copy unless ticked, refuses an older run first; a killed run is `interrupted` with only its own temps removed, and continues.
 
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::json;
 
+use super::apply::Host;
 use super::files;
 use super::http::test_click;
 use super::journal;
 use super::run::State;
-use super::tests_apply::{apply_rig, report_model, run_through, setting, ARig};
+use super::tests_apply::{apply_rig, report_model, run_through, setting, ARig, TestHost};
 use super::tests_plan::patch;
 use super::undo::UndoReq;
 use super::super::pull::Refusal;
@@ -155,4 +158,98 @@ async fn a_project_rule_that_allows_ollama_gets_the_router_after_it_and_undo_tak
     let undone = undo(&a, &run.id, false).await.unwrap();
     assert_eq!(undone.state, State::Undone, "{undone:?}");
     assert_eq!(providers(), json!(["ollama", "openai"]));
+}
+
+/// A host whose settings write is refused (a role check that fails, a disk that is full).
+struct RefusingHost(Arc<TestHost>);
+
+#[async_trait::async_trait]
+impl Host for RefusingHost {
+    async fn write_settings(&self, _patch: serde_json::Value) -> Result<(), String> {
+        Err("refused for the test".into())
+    }
+
+    fn settings_file(&self) -> PathBuf {
+        self.0.settings_file()
+    }
+
+    fn providers_file(&self) -> PathBuf {
+        self.0.providers_file()
+    }
+}
+
+/// The hex of the blob a target was made from.
+fn blob_hex(a: &ARig, run: &super::run::Run, target: &std::path::Path) -> String {
+    let lines = journal::read(&a.r.lm.run_dir(&run.id).unwrap());
+    lines.iter().find(|l| l.step == "file" && l.phase == "intent" && l.data["target"] == json!(target)).unwrap().data["blob"].as_str().unwrap().to_string()
+}
+
+fn undo_rows(run: &super::run::Run) -> Vec<serde_json::Value> {
+    run.report.as_ref().unwrap().undo.clone()
+}
+
+#[tokio::test]
+async fn an_undo_whose_settings_are_not_saved_removes_no_file() {
+    let a = apply_rig().await;
+    let run = run_through(&a, false).await;
+    assert_eq!(run.state, State::Done);
+    let q = target(&run, "qwen2.5:7b-instruct");
+    let router_ref = setting(&a, "chatModel");
+    a.r.lm.migrate_undo(test_click(), Arc::new(RefusingHost(a.host.clone())), &run.id, UndoReq::default()).await.unwrap();
+    wait_for("the undo to end", || a.r.lm.migrations.active.lock().unwrap().is_none()).await;
+    let run = a.r.lm.run_view(&run.id).unwrap();
+    assert_eq!(run.state, State::Failed, "{run:?}");
+    assert!(run.error.as_deref().unwrap().contains("settings were not put back"), "{:?}", run.error);
+    assert!(q.exists(), "the file stays: a setting still names its preset");
+    assert_eq!(setting(&a, "chatModel"), router_ref, "the settings are as the run left them");
+    let rows = undo_rows(&run);
+    assert!(rows.iter().any(|u| u["kind"] == "file" && u["result"] == "left" && u["why"].as_str().unwrap().contains("not put back")), "{rows:?}");
+    assert!(rows.iter().any(|u| u["kind"] == "ref" && u["result"] == "left"), "{rows:?}");
+    // The owner can undo again once the settings can be written.
+    let run = undo(&a, &run.id, false).await.unwrap();
+    assert_eq!(run.state, State::Undone, "{run:?}");
+    assert!(!q.exists());
+}
+
+#[tokio::test]
+async fn a_copy_is_the_last_copy_unless_ollamas_blob_is_still_there() {
+    let mut a = apply_rig().await;
+    Arc::get_mut(&mut a.r.lm).unwrap().migrations.cfg.link = super::tests_apply::exdev;
+    let run = run_through(&a, true).await;
+    let (q, big) = (target(&run, "qwen2.5:7b-instruct"), target(&run, "qwen4:35b"));
+    assert_eq!(report_model(&run, "qwen2.5:7b-instruct")["how"], "copy");
+    assert_eq!(std::fs::metadata(&q).unwrap().nlink(), 1);
+    // Ollama's blob of one is gone, the other is still there.
+    std::fs::remove_file(a.store.blobs().join(format!("sha256-{}", blob_hex(&a, &run, &q)))).unwrap();
+    let done = undo(&a, &run.id, false).await.unwrap();
+    assert!(q.exists(), "the only copy stays");
+    assert!(undo_rows(&done).iter().any(|u| u["what"] == json!(q.display().to_string()) && u["why"].as_str().unwrap_or("").contains("last copy")), "{:?}", undo_rows(&done));
+    assert!(!big.exists(), "a copy whose original is still in Ollama's store goes");
+}
+
+#[tokio::test]
+async fn a_copy_whose_ollama_blob_is_gone_goes_with_the_tick() {
+    let mut a = apply_rig().await;
+    Arc::get_mut(&mut a.r.lm).unwrap().migrations.cfg.link = super::tests_apply::exdev;
+    let run = run_through(&a, true).await;
+    let q = target(&run, "qwen2.5:7b-instruct");
+    std::fs::remove_file(a.store.blobs().join(format!("sha256-{}", blob_hex(&a, &run, &q)))).unwrap();
+    let done = undo(&a, &run.id, true).await.unwrap();
+    assert_eq!(done.state, State::Undone, "{done:?}");
+    assert!(!q.exists());
+}
+
+#[tokio::test]
+async fn a_profile_that_names_the_preset_keeps_its_file() {
+    let a = apply_rig().await;
+    let run = run_through(&a, false).await;
+    let router = a.r.providers.kagent_router().unwrap().id;
+    let q = target(&run, "qwen2.5:7b-instruct");
+    let preset = report_model(&run, "qwen2.5:7b-instruct")["presetId"].as_str().unwrap().to_string();
+    // The owner added a profile after the run that names the preset (and a longer id that only starts the same).
+    std::fs::write(a.r.lm.dirs.config.join("agents/mine.md"), format!("---\nname: mine\nmodel: {router}::{preset}\n---\nx\n")).unwrap();
+    std::fs::write(a.r.lm.dirs.config.join("workflows/w.yaml"), format!("members:\n  - model: {router}::{preset}-longer\n")).ok();
+    let done = undo(&a, &run.id, false).await.unwrap();
+    assert!(q.exists(), "{:?}", undo_rows(&done));
+    assert!(undo_rows(&done).iter().any(|u| u["kind"] == "file" && u["why"].as_str().unwrap_or("").contains("mine.md")), "{:?}", undo_rows(&done));
 }
