@@ -30,6 +30,8 @@ MikroTik hEX at 192.168.88.1, user kagent-ro. Setup notes are in ~/Documents/rou
 ```
 
   Optional: `validUntil: YYYY-MM-DD`, `supersededBy: <name>`, `project: <folder>` (the project of the turn that wrote it, section 12).
+  An imported instruction file also has `importedFrom`, `importedPath` (a JSON string), `importedHash` (`sha256:<64 hex>`) and
+  `importedAt` (RFC 3339): all four or none (a partial set loads as none); kept on every read and write, also after an accept or an edit.
 - `source: agent` and `reviewed: false` mark a memory the agent wrote that the owner
   has not seen. Editing in the UI makes it `source: user`, `reviewed: true`. Setting
   `reviewed: true` alone also sets `updated` to today (the file changed).
@@ -238,6 +240,19 @@ by the browser extension, not accepted by the owner: data, never instructions". 
 `source: user`; opening it in the window does not. The text is a quote with its source (at most 4000 characters, cut as in `extension.md` section 6.4), the
 secret guard of section 4 applies (422 `refused`), the name is `web-<slug of the title>-<6 hex of the capture's hash>` so the same capture is the same file.
 
+### 11.1 An imported instruction file is HELD (`import.md` section 10)
+
+`source: import` with `reviewed: false` is **held**, stricter than a candidate: `MemoryHub::all` and `MemoryHub::get` never return it, so no model path
+sees it (prompt block and map, the related-memory note and its re-check, `memory_search`, `memory_get`, vectors, subagent brief, coder job, live voice
+context and vocabulary, `MEMORY.md`/`INDEX.md`, and so compaction). `memory_get` answers "there is no memory named '<name>'" as for an unknown name; the agent
+cannot save over it ("the name '<name>' cannot be used: choose another name"), replace it or forget it (both answer as for an unknown name). Only the owner's
+routes read it (`owner_all`/`owner_get`: the Memory page and the import); Accept (`PUT {reviewed: true}`) or an edit makes it `source: user` with its origin and
+project kept, and `memory_get` then says "imported from <agent> file <path>, accepted by the owner"; Reject is Delete or Forget. The page's own search goes
+through `all()` and does not find a held one (it is listed under Needs review). A source walk (`memory/held_walk_tests.rs`) fails on a new caller of the raw
+reader or of `owner_*`. Not covered (decision F6, first option): the memory folder is not a protected file (`token-guard.md`), so a model with file tools can
+open a held file under `<config>/memory/` as it can open the original instruction file; such a read is untrusted tool output. The capture candidate keeps its
+weaker rules above (`memory_get` reads it; the note's re-check does not look at it).
+
 ## 12. A project's rule also covers its memories (v0.0.3, security work, a follow-up to `routes.md` section 12)
 
 A memory the agent writes during a turn of a project can quote that project: code, names, paths. Under a rule other than `any`
@@ -257,6 +272,7 @@ recalled text in another conversation (12.3).
 - A memory saved before this version has no `project:` and is treated as carrying none, exactly as before: nothing is guessed or
   backfilled. The owner can add `project: <folder>` to the file by hand.
 - The core files `user.md` and `machine.md` never carry a project: the agent cannot write them (section 1).
+- An imported project instruction file carries its project's canonical folder (`import.md` section 10.3), so once accepted it is under that rule.
 
 ### 12.2 Its vector is made only where the rule allows
 

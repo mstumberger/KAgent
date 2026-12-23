@@ -218,10 +218,10 @@ for a plan, `preview` holds the plan text.
 | | POST `/api/skills/sources` | `{url, ref?, subdir?, name?}` | `SourceView` plus `added: string[]` and `skipped: [{name, reason}]` (201; clones and installs) |
 | | POST `/api/skills/sources/:id/sync` | | `{added: string[], updated: string[], removed: string[], skipped: [{name, reason}]}` |
 | | DELETE `/api/skills/sources/:id` | `{removeSkills?: boolean}`, or `?removeSkills=true` | 204 |
-| memory | GET `/api/memory` | | `{enabled, core: MemoryView[], memories: MemoryView[], stats: {files, bytes, unreviewed, withheld}}`; a `MemoryView` also has `project?` (the folder of the turn that wrote it), `notEmbedded?` (why its vector is not made, `memory.md` section 12.2) and `withheld?` (how often it was kept out of a turn since the daemon started, 12.3) |
+| memory | GET `/api/memory` | | `{enabled, core: MemoryView[], memories: MemoryView[], stats: {files, bytes, unreviewed, withheld}}`; a `MemoryView` also has `project?` (the folder of the turn that wrote it), `notEmbedded?` (why its vector is not made, `memory.md` section 12.2) and `withheld?` (how often it was kept out of a turn since the daemon started, 12.3) and `origin?` (`{from, path, hash, at}` of an imported instruction file, 11.1); the list shows a held memory (`source: import`, `reviewed: false`), the search never does |
 | | GET `/api/memory/search?q=` | | `MemoryView[]` |
 | | POST `/api/memory` | `{name, description?, type, content}` | `MemoryView` (201); 400 with the name of a core file, 409 when the name exists |
-| | PUT `/api/memory/:name` | `{description?, type?, content?, reviewed?}` | `MemoryView` |
+| | PUT `/api/memory/:name` | `{description?, type?, content?, reviewed?}` | `MemoryView`; `reviewed: true` on a capture or a held import makes it `source: user` (its origin and project kept) |
 | | POST `/api/memory/:name/forget` | | `MemoryView`; marks it `validUntil` today. Core files -> 409, unknown -> 404 |
 | | DELETE `/api/memory/:name` | | 204; core files -> 409 |
 | calendar | GET `/api/calendar` | | `{state: off\|connecting\|connected\|reconnect\|error, account?, calendars: [{id, name, color, writable, on}], hasClientSecret, hasMapsKey, lastReport?: {at, text, sent: [telegram\|spoken]}, error?}`; the calendars are read from Google when connected (a failure is in `error`, the state is the one after the call); never a secret |
@@ -807,6 +807,8 @@ tool's description changed (the tool is then off). The one-time listener of a si
 | `GET /api/import/jobs/:id` | | `{id, dryRun, source, state: running\|done\|failed, done, total, filtered, results: [{source, sourceId, title, folder, status: imported\|updated\|skipped\|failed, reason, messages, badLines, cutMessages, sessionId, project}], error}`; sessions a filter left out are counted in `filtered`, not listed |
 | `GET /api/import/commands` | | `{files: [{path, entries, error}], commands: [{key, name, agent, where, description, exists, problems, runs: [text], refs: [text], args: "none"\|"mapped"\|"positional", ignored: [{key, value}]}]}`; reads files, writes nothing (`import.md` section 9) |
 | `POST /api/import/commands` | `{keys: [text]}` | `{imported: [name], skipped: [{name, reason}], disabled: [name]}`: each is a skill that is off until the owner switches it on |
+| `GET /api/import/instructions` | | `{notes: [text], files: [{key, hash, agent, kind, path, scope: user\|project, project?, bytes, lines, state: new\|same\|changed, existing?, preview: [text], refs: [text], ignored: [{key, value}], cut, masked, hidden, refused?}]}`: reads files, writes nothing (`import.md` section 10) |
+| `POST /api/import/instructions` | `{files: [{key, hash}]}` (1 to 20, unknown fields 400) | `{imported: [{name, path}], skipped: [{path, reason}]}`: each a memory held for the owner's review (`memory.md` section 11.1) |
 
 A job is one task of the daemon; the last six are kept in memory. A real job sends `sessionMetaChanged` for each conversation it
 made or updated. The session meta of an imported conversation has `imported: {source, sourceId, label, messages, importedAt}`.

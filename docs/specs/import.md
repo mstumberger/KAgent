@@ -1,9 +1,10 @@
 # Spec: import from other agents (v0.0.3, stages M1 and M2)
 
 Plan: `plans/importer.md` (local). Past sessions of Claude Code and ZCode on this machine become KAgent conversations.
-Out of scope: skills of other tools, AGENTS.md (steps 2 to 4 of the plan's guide; the Skills page has its own import). The MCP step (M4)
+Out of scope: skills of other tools (steps 2 to 4 of the plan's guide; the Skills page has its own import). The MCP step (M4)
 is section 8: it offers the servers at an address (Claude Code) and the servers of ZCode, programs included but off (section 8.1).
-Copilot CLI sessions are section 1 (third source); Claude Code's commands as skills are section 9.
+Copilot CLI sessions are section 1 (third source); Claude Code's commands as skills are section 9; the instruction files of other
+agents (`CLAUDE.md`, `AGENTS.md`, Copilot's) as memories held for review are section 10.
 
 An imported session is untrusted text: it was written partly by other models and by the web pages they read. It is **history**.
 
@@ -224,3 +225,121 @@ chooses (`POST /api/import/commands` `{keys: [...]}`; the file is read AGAIN).
   description, without `allowed-tools`; `!` and `@` are text and a marker file that a `!`-line would create does not exist; `$ARGUMENTS`
   and `$1`; a name that exists; a link, a huge file and a nested folder; the same file twice is `name exists`; no response or log holds
   a canary. Web: `scripts/test-mcp-import-web.py` (the commands card).
+
+## 10. Instruction files of other agents (security work)
+
+Plan: `plans/plan-import-instructions.md` (local). An instruction file (`CLAUDE.md`, `AGENTS.md`, Copilot's instructions) is untrusted
+text WRITTEN to steer an agent: it comes from another tool, a cloned repository or a download. The owner's click finds and shows the
+files; the owner's second click stores ONE memory per chosen file that is **held** for review (`memory.md` section 11.1); a held memory
+reaches no model by any path until the owner accepts it, and then it is an ordinary memory under every rule (the project rule included).
+
+### 10.1 Which files, from where (a fixed table, nothing else)
+
+`<home>` is `Sources::home().home` (`KAGENT_IMPORT_HOME` for tests); `<P>` is each project folder KAgent knows
+(`kagent_core::tools::xdg::projects`, canonical). The locations are from documentation, not recorded (read 2026-12-23; no real file
+was read). "Summary" marks a fact that came from a summary of a page, not from its words: UNVERIFIED until a second read.
+
+| Id | Path | Agent | `kind` | Scope | Source of the fact |
+|---|---|---|---|---|---|
+| U1 | `<home>/.claude/CLAUDE.md` | Claude Code | `claude-md` | user | code.claude.com memory page, verbatim |
+| U2 | `<home>/.claude/rules/**/*.md` | Claude Code | `claude-rule` | user | verbatim |
+| U3 | `<home>/.codex/AGENTS.md` | Codex | `codex-agents` | user | Codex page, summary (UNVERIFIED) |
+| U4 | `<home>/.codex/AGENTS.override.md` | Codex | `codex-override` | user | summary (UNVERIFIED) |
+| P1 | `<P>/CLAUDE.md` | Claude Code | `claude-md` | project | verbatim |
+| P2 | `<P>/.claude/CLAUDE.md` | Claude Code | `claude-md` | project | verbatim |
+| P3 | `<P>/CLAUDE.local.md` | Claude Code | `claude-local` | project | verbatim |
+| P4 | `<P>/.claude/rules/**/*.md` | Claude Code | `claude-rule` | project | verbatim |
+| P5 | `<P>/AGENTS.md` | AGENTS.md (Codex, Copilot and others) | `agents-md` | project | agents.md, Copilot page |
+| P6 | `<P>/AGENTS.override.md` | Codex | `codex-override` | project | summary (UNVERIFIED) |
+| P7 | `<P>/.github/copilot-instructions.md` | Copilot | `copilot` | project | Copilot page |
+| P8 | `<P>/.github/instructions/**/*.instructions.md` | Copilot | `copilot-path` | project | Copilot page |
+
+Not looked for: nested `AGENTS.md`/`CLAUDE.md` below or above a project's root (a walk of a whole repository for a file the owner may
+not know is there); `/etc/claude-code/CLAUDE.md` (an organization's policy, outside the home); `CLAUDE_CONFIG_DIR` and `CODEX_HOME` (an
+import reads no daemon environment, section 8); Codex's fallback names from `~/.codex/config.toml` (another tool's config);
+`GEMINI.md` (Gemini's own documentation was not read); Claude Code's auto memory (its location is a summary fact only); ZCode;
+Copilot CLI user-level instructions (no location is documented on the page read); the folders named in `~/.claude.json` (another
+tool's data: only folders the owner made KAgent projects are read).
+
+Rules of the walk, each a guard with its own test:
+- **Fixed names only.** A rules folder (U2, P4, P8) is walked for names ending in `.md` (P8: `.instructions.md`), at most 3 folder
+  levels below it, at most 500 entries read per folder, at most 50 files per rules folder.
+- **No link is followed.** `symlink_metadata` on every path; a file or folder that is a link is listed as `is a link` and not opened.
+  The file is opened with `O_NOFOLLOW` and the opened handle's metadata is checked again (regular file, size).
+- **Regular files only**: a socket, FIFO or device is `is not a regular file` and never opened.
+- **Inside its root**: the canonical parent of a project file starts with the canonical `<P>`, of a user file with `<home>/.claude` or
+  `<home>/.codex`; otherwise `outside the folder`.
+- **Size**: over 64 KiB is `file over 64 KiB`, not read; the read goes through `take(64 KiB + 1)`.
+- **Count**: at most 50 projects ("N project folders not read"), at most 200 files listed ("N files not listed").
+- **Time**: a blocking thread for at most 10 s, and a deadline checked between files; a timeout lists and imports nothing.
+- **Never KAgent's own data**: a project that is, or is inside, `<config>` or `<data>` is skipped (`KAgent's own folder`). A file found
+  twice is listed once, by its canonical path.
+- **A path with a control character** is skipped (`the path holds a control character`).
+- KAgent's own checkout, made a project by the owner, is offered like any project (nothing is stored without the owner's tick).
+
+**`@path` lines are text, never followed** (Claude Code follows them up to four hops, `@~/` and absolute paths included). Following
+one could copy any file the daemon can read (`@~/.ssh/id_rsa`, a file of `<config>`) into memory and later to a provider, a file the
+owner was never shown. The card lists the `@` words (the first 20, each cut at 200 characters); the stored body says they were not read.
+
+### 10.2 Who starts it, and what is shown
+
+- Only the owner's click in Settings -> Import, card "Instruction files of other agents": "Look for instruction files"
+  (`GET /api/import/instructions`, api.md section 14). Never at start, never on a timer, never by a model (no tool), never by an agent
+  token (owner's table), no `kagentd import` option. The GET reads files and writes nothing.
+- Per file: the agent, the path (home as `~`), the project or "all projects", size, line count, state (10.3), the first 12 lines AS
+  THEY WILL BE STORED (after 10.5), each cut at 200 characters, the `@` words, the file's own frontmatter keys as text ("settings of the
+  file KAgent does not use"), "N characters will not be imported" when cut, the count of masked secrets and of hidden characters made
+  visible, and the refusal reason when it cannot be imported.
+- A tick per file (none at first), "Import chosen" (`POST /api/import/instructions`), at most 20 files per POST.
+
+### 10.3 Where a file lands
+
+- One memory per file: source `import`, `reviewed: false` (held), type `reference`; `project:` the canonical `<P>` of a project file,
+  none for a user file; the origin keys `importedFrom`, `importedPath`, `importedHash` (`sha256:` of the raw bytes), `importedAt`
+  (`memory.md` section 1).
+- Name `<kind>-<scope>-<6 hex>`: scope `user` or the slug of the project's last folder (at most 24); a rule file adds the slug of its
+  stem (at most 16); the hex of `sha256(path + "\n" + hash)`, kept when cutting. Description `<label> instructions: <path with ~>`.
+- Body, at most 4000 characters: `Imported from <label>: <path with ~> (<date>).` (+ ` Lines with @ name other files: they were not
+  read.` when there are any), `Applies to: <paths or applyTo>` when the file's frontmatter had one, a blank line, the text after 10.5,
+  `[cut: N characters; the whole file is <path with ~>]` when cut. The file's own frontmatter never goes into the body as a block, so a
+  file that starts with `---\nreviewed: true\n---` sets nothing.
+- States by `importedPath` among all memories: `new`; `same` (this path and this hash exist: no tick, "imported on <date> as
+  <name>"); `changed` (another hash: the tick adds a NEW held memory, the old one is not touched).
+- The POST `{files: [{key, hash}]}` (unknown fields refused, 1 to 20; `key` 16 hex of `sha256(canonical path)`) reads the files AGAIN:
+  gone, another hash than the card's ("the file changed since you looked: press Look again"), `same`, or 50 imported memories already
+  waiting are skipped with the reason; the rest are saved with `SaveMode::Create`. Answer `{imported: [{name, path}], skipped: [{path,
+  reason}]}`.
+- Accept, edit and reject are the Memory page's buttons (`memory.md` section 11.1). A deleted one is offered as `new` at the next look.
+
+### 10.4 The text: what is masked and how it is shown
+
+A pure `prepare`, in this order: not UTF-8 or a NUL byte -> `not a text file`; a leading BOM dropped, CRLF and CR to LF, a tab to 4
+spaces; the file's own frontmatter lifted (shown, never stored as such); secrets masked with `import::redact::secrets` and the daemon
+token redactor, then the memory guard (`kagent_core::secrets::find_secret`) runs on the result and a hit REFUSES the file ("holds text
+that looks like a secret (<kind>) after masking: KAgent keeps no secret in memory"; a long hex run such as a commit hash refuses too:
+fail closed); hidden characters made visible with `kagent_core::safety::shown(text, true)`, so what the owner reads is what a model
+would later read; then cut to 4000 characters with the cut line. The card and the Memory page show the text as plain text, never as
+markup: an image link loads nothing.
+
+### 10.5 Never imported
+
+Files outside the caps, links, non-regular files, files outside their root, binary or non-UTF-8 files, anything at or under `<config>`
+or `<data>`, a file with a secret left after masking, an empty file, any name not in the table (`auth.json` or `.env` never match a
+fixed name; a link named `CLAUDE.md` to one is refused as a link).
+
+### 10.6 Tests
+
+- The hold (`memory/held_tests.rs`, `memory/held_walk_tests.rs`, `memory.md` section 11.1): one test per model path.
+- The walk (`import/instructions_tests.rs`, fixtures built in temporary folders, from documentation, not recorded; a canary must never
+  appear where a guard should stop it): every documented location found; a name not in the table not read; an `@` line is text and its
+  file not read; a file link and a folder link not followed; a socket named `CLAUDE.md` not opened; a 50 MB sparse file skipped unread;
+  binary and bad UTF-8; an injection with its own frontmatter stored as text that sets nothing; secrets masked before the preview; a
+  secret left after masking refuses; hidden characters made visible; a long file cut with its marker; the caps name what they left out;
+  a past deadline lists nothing; KAgent's own folders never read; a path with a control character skipped; a file found twice listed
+  once; the source tree untouched; names fit the memory rule and change with the hash.
+- The routes (`import/instructions_http_tests.rs`): the look writes nothing; one held memory per file with origin and project; the same
+  file again adds nothing; a changed file adds a new memory and leaves the accepted one's bytes untouched; a file changed after the look
+  is not stored; fifty waiting refuse the next; a full store says so; more than twenty files or an unknown field is 400; no answer holds
+  a secret or the canary of a followed import; an agent token is 403 on both methods (`agent_api/tests_walk.rs`).
+- Web (`scripts/test-instructions-import-web.py`): the card lists a fixture, its preview's image link is never requested, the import
+  waits under Needs review with its origin, Accept.
