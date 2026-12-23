@@ -436,6 +436,10 @@ fn plan_new(all: &[Memory], new: &super::NewMemory, replaces: Option<&str>, mode
     if other_writer && existing.is_some_and(Memory::held) {
         return Err(E::Invalid(format!("the name '{name}' cannot be used: choose another name")));
     }
+    // A page cannot fill the store with candidates: counted here, under the lock (memory.md section 11).
+    if existing.is_none() && new.source == MemorySource::Capture && all.iter().filter(|m| m.source == MemorySource::Capture && m.held()).count() >= super::MAX_WAITING_CAPTURES {
+        return Err(E::Waiting);
+    }
     // A memory of one project is not overwritten from a turn of another, or of none (memory.md section 12.1).
     if existing.is_some_and(|m| m.project.is_some() && m.project != new.project) {
         return Err(E::Exists(format!("a memory named '{name}' exists and belongs to another project: choose another name")));

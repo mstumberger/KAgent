@@ -69,6 +69,9 @@ mod tests;
 
 /// At most this many memory files, the two core files included (memory.md section 1).
 pub const MAX_FILES: usize = 200;
+/// At most this many captures of the browser extension wait for the owner's review at once (memory.md section 11), as the
+/// import's `MAX_WAITING`: a page cannot fill the store with candidates.
+pub const MAX_WAITING_CAPTURES: usize = 50;
 /// At most this many characters in the body of one memory.
 pub const MAX_BODY_CHARS: usize = 4000;
 /// At most this many characters in the description of one memory.

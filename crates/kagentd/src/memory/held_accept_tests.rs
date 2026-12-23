@@ -30,6 +30,27 @@ async fn accepting_makes_it_an_ordinary_memory_and_keeps_its_origin() {
     assert!(h.hub.get(HELD).is_none() && h.hub.get(CAP).is_none() && h.hub.get(CAP_ACME).is_none());
 }
 
+#[tokio::test]
+async fn an_accepted_capture_is_an_ordinary_memory_of_the_owner() {
+    let h = held();
+    let seen = h.hub.owner_get(CAP).unwrap().body_hash();
+    let accepted = http::edit(&h.hub, CAP, &json!({"reviewed": true, "expect": seen})).unwrap();
+    assert_eq!((accepted.source, accepted.reviewed, accepted.origin.is_none()), (MemorySource::User, true, true));
+    assert!(!h.hub.is_held(CAP) && h.hub.get(CAP).is_some());
+    h.hub.set_scope("s1", scope(None));
+    let (_, _, related) = h.hub.prompt_split_in(&MemorySection::default(), QUERY, 0, true, Some(&scope(None)));
+    assert!(related.iter().any(|m| m.name == CAP), "{related:?}");
+    let (_, found) = call_in(tool(&h.hub, "memory_search").as_ref(), "s1", json!({"query": "zebra vault lever", "limit": 10})).await;
+    assert!(found.contains(CAP), "{found}");
+    let (error, said) = call_in(tool(&h.hub, "memory_get").as_ref(), "s1", json!({"name": CAP})).await;
+    assert!(!error && said.contains("written by the owner") && said.contains(CANARY), "the owner's memory now, read in full: {said}");
+    // Its view no longer carries a hash: an ordinary memory's edit needs none.
+    assert!(MemoryView::of(&h.hub.owner_get(CAP).unwrap(), &h.hub.store().path(CAP), true).content_hash.is_none());
+    http::edit(&h.hub, CAP, &json!({"description": "the owner's line"})).unwrap();
+    // The other capture is still held.
+    assert!(h.hub.is_held(CAP_ACME));
+}
+
 #[test]
 fn an_edit_by_the_owner_accepts_a_held_memory_and_keeps_its_origin() {
     let h = held();
@@ -37,13 +58,19 @@ fn an_edit_by_the_owner_accepts_a_held_memory_and_keeps_its_origin() {
     let edited = http::edit(&h.hub, HELD, &json!({"content": "The owner's own words now.", "expect": seen})).unwrap();
     assert_eq!((edited.source, edited.reviewed, edited.origin.is_some()), (MemorySource::User, true, true));
     assert!(h.hub.get(HELD).is_some());
+    // A capture's edit takes the hash too, and makes it the owner's.
+    let err = http::edit(&h.hub, CAP, &json!({"content": "The owner's own words now."})).unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST, "{}", err.2);
+    let seen = h.hub.owner_get(CAP).unwrap().body_hash();
+    let edited = http::edit(&h.hub, CAP, &json!({"content": "The owner's own words now.", "expect": seen})).unwrap();
+    assert_eq!((edited.source, edited.reviewed), (MemorySource::User, true));
 }
 
 #[test]
 fn accepting_names_the_text_the_owner_saw() {
     let h = held();
     let view = |name: &str| MemoryView::of(&h.hub.owner_get(name).unwrap(), &h.hub.store().path(name), true);
-    for (name, swap) in [(HELD, "CANARY-swapped-0f3a")] {
+    for (name, swap) in [(HELD, "CANARY-swapped-0f3a"), (CAP, "CANARY-swapped-9c2b")] {
         let seen = view(name).content_hash.expect("a held memory's view carries the hash of its text");
         assert_eq!(seen, h.hub.owner_get(name).unwrap().body_hash());
         // Old clients, which send no hash: refused for a held memory, nothing changed.
@@ -69,4 +96,22 @@ fn accepting_names_the_text_the_owner_saw() {
     h.hub.save(&NewMemory { name: "plain".into(), description: String::new(), r#type: MemoryType::Reference, body: "text".into(), source: MemorySource::User, project: None, origin: None }, None, SaveMode::Create).unwrap();
     http::edit(&h.hub, "plain", &json!({"description": "changed"})).unwrap();
     assert!(MemoryView::of(&h.hub.owner_get("plain").unwrap(), &h.hub.store().path("plain"), true).content_hash.is_none());
+}
+
+#[test]
+fn at_most_fifty_captures_wait_and_a_repeat_still_answers() {
+    let (hub, _dir, _) = testing::hub();
+    let capture = |name: String| NewMemory { name, description: "a page".into(), r#type: MemoryType::Reference, body: "a quote".into(), source: MemorySource::Capture, project: None, origin: None };
+    for i in 0..MAX_WAITING_CAPTURES {
+        hub.save(&capture(format!("web-page-{i:06x}")), None, SaveMode::Create).unwrap();
+    }
+    assert_eq!(hub.save(&capture("web-page-ffffff".into()), None, SaveMode::Create).unwrap_err(), MemoryError::Waiting);
+    assert!(hub.owner_get("web-page-ffffff").is_none(), "nothing was written");
+    // A repeat of one that waits is the same file: it exists, nothing is counted or written.
+    assert!(matches!(hub.save(&capture("web-page-000000".into()), None, SaveMode::Create), Err(MemoryError::Exists(_))));
+    // Neither the owner nor the agent is counted against it; accepting one frees a place.
+    hub.save(&NewMemory { source: MemorySource::User, ..capture("mine".into()) }, None, SaveMode::Create).unwrap();
+    let seen = hub.owner_get("web-page-000000").unwrap().body_hash();
+    http::edit(&hub, "web-page-000000", &json!({"reviewed": true, "expect": seen})).unwrap();
+    hub.save(&capture("web-page-ffffff".into()), None, SaveMode::Create).unwrap();
 }

@@ -146,7 +146,7 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report, known
           <span>
             {memory.source === "agent" ? "by the agent" : memory.source === "capture" ? "captured from a page with the browser extension" : memory.source === "import" ? "imported from another agent's file" : "by you"}
             {memory.source === "agent" && !memory.reviewed ? ", not reviewed" : ""}
-            {isCandidate(memory) ? ", not accepted: it is not recalled until you accept it" : ""}
+            {isCandidate(memory) ? ", not accepted: no model is given it until you accept it" : ""}
             {`; updated ${memory.updatedAt}`}
             {updated ? ` (${updated})` : ""}
           </span>

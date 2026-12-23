@@ -85,7 +85,7 @@ impl From<MemoryError> for HttpError {
             MemoryError::Invalid(m) => HttpError(StatusCode::BAD_REQUEST, "invalid_input", m),
             MemoryError::Unknown(m) => HttpError(StatusCode::NOT_FOUND, "not_found", m),
             MemoryError::Exists(m) | MemoryError::Core(m) => HttpError(StatusCode::CONFLICT, "conflict", m),
-            MemoryError::Full => HttpError(StatusCode::CONFLICT, "conflict", e.to_string()),
+            MemoryError::Full | MemoryError::Waiting => HttpError(StatusCode::CONFLICT, "conflict", e.to_string()),
             MemoryError::Io(m) => HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", m),
         }
     }
@@ -184,7 +184,7 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
             match expect.as_deref() {
                 Some(h) if h == m.body_hash() => {}
                 Some(_) => return Err(MemoryError::Exists(format!("'{}' changed since you opened it: open it again and read it before you accept it", m.name))),
-                None => return Err(MemoryError::Invalid("expect is required for an imported file that waits: the hash of the text you saw (contentHash)".into())),
+                None => return Err(MemoryError::Invalid("expect is required for an imported file or a browser capture that waits: the hash of the text you saw (contentHash)".into())),
             }
         }
         if edits {

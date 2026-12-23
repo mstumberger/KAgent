@@ -20,6 +20,8 @@ mod tests_actions;
 #[cfg(test)]
 mod tests_firefox;
 #[cfg(test)]
+mod tests_held;
+#[cfg(test)]
 mod tests_turn;
 #[cfg(test)]
 mod tests_walk;

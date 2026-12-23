@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Memory, Origin, MAX_FILES};
+use super::{Memory, Origin, MAX_FILES, MAX_WAITING_CAPTURES};
 
 /// The type of a memory (memory.md section 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
@@ -124,6 +124,8 @@ pub enum MemoryError {
     Invalid(String),
     /// The store has `MAX_FILES` files (409).
     Full,
+    /// `MAX_WAITING_CAPTURES` captures of the browser extension wait for the owner's review (409, memory.md section 11).
+    Waiting,
     /// A memory of that name exists already (409).
     Exists(String),
     /// A core file where a topic memory is needed, or the other way round (409).
@@ -139,6 +141,7 @@ impl std::fmt::Display for MemoryError {
         match self {
             Self::Invalid(m) | Self::Core(m) | Self::Exists(m) | Self::Unknown(m) | Self::Io(m) => f.write_str(m),
             Self::Full => write!(f, "memory is full: it holds {MAX_FILES} files; forget or delete a memory first"),
+            Self::Waiting => write!(f, "{MAX_WAITING_CAPTURES} pages from the browser wait for your review: accept or delete some in Settings -> Memory first"),
         }
     }
 }

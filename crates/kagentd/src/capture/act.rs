@@ -184,7 +184,7 @@ fn make_candidate(cap: &Capture, c: &Checked) -> ApiResult<String> {
         Ok(_) | Err(MemoryError::Exists(_)) => Ok(name),
         Err(MemoryError::Invalid(m)) if m.contains("looks like") => Err(HttpError(StatusCode::UNPROCESSABLE_ENTITY, "refused", m)),
         Err(MemoryError::Invalid(m)) => Err(bad_request(m)),
-        Err(MemoryError::Full) => Err(HttpError(StatusCode::CONFLICT, "conflict", MemoryError::Full.to_string())),
+        Err(e @ (MemoryError::Full | MemoryError::Waiting)) => Err(HttpError(StatusCode::CONFLICT, "conflict", e.to_string())),
         Err(e) => Err(HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())),
     }
 }
