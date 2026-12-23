@@ -28,6 +28,8 @@ pub(super) struct Llama {
     /// What `/props` answers: `None` is a 404.
     pub props: Mutex<Option<Value>>,
     pub n_ctx: u64,
+    /// A full-window 400 makes `/props` tell the true window (a server that was restarted with another `-c`).
+    pub heal: std::sync::atomic::AtomicBool,
 }
 
 impl Llama {
@@ -123,7 +125,11 @@ pub(super) async fn fake(n_ctx: u64, answer_props: Option<Value>) -> (String, Ar
                 } else {
                     let body: Value = serde_json::from_str(&body).unwrap_or_default();
                     f.bodies.lock().unwrap().push(body.clone());
-                    match violation(&body, f.n_ctx) {
+                    let broken = violation(&body, f.n_ctx);
+                    if broken.is_some() && f.heal.load(std::sync::atomic::Ordering::SeqCst) {
+                        *f.props.lock().unwrap() = Some(props(f.n_ctx));
+                    }
+                    match broken {
                         Some((status, message)) => http(status, "application/json", &json!({"error": {"code": status, "message": message, "type": "exceed_context_size_error"}}).to_string()),
                         None => {
                             let events = { let mut s = f.script.lock().unwrap(); if s.is_empty() { vec![r#"{"choices":[{"delta":{"content":"done"}}]}"#.to_string()] } else { s.remove(0) } };
@@ -219,19 +225,23 @@ async fn a_server_that_does_not_answer_props_leaves_the_default_rule_and_is_not_
 #[tokio::test]
 async fn props_is_untrusted_data_numbers_in_range_only_and_never_to_another_address() {
     use crate::server_facts::{read, ServerFacts};
-    let http = reqwest::Client::new();
     for (answer, window) in [(props(65_536), Some(65_536)), (props(512), None), (props(99_999_999_999), None), (json!({"default_generation_settings": {"n_ctx": "big"}}), None), (json!({"default_generation_settings": {"n_ctx": 0}, "role": "router"}), None), (json!(["x"]), None)] {
         let (base, _f) = fake(8192, Some(answer.clone())).await;
-        assert_eq!(read(&http, &base, "", "m").await.and_then(|f| f.n_ctx), window, "{answer}");
+        assert_eq!(read(&base, "", "m").await.and_then(|f| f.n_ctx), window, "{answer}");
     }
     // Over 1 MiB is not read at all.
     let mut big = props(8192);
     big["chat_template"] = json!("x".repeat(2 << 20));
     let (base, _f) = fake(8192, Some(big)).await;
-    assert_eq!(read(&http, &base, "", "m").await, None::<ServerFacts>);
+    assert_eq!(read(&base, "", "m").await, None::<ServerFacts>);
+    // `*.localhost` names are refused by this read (they are resolved through DNS): no request is made.
+    let (base, f) = fake(8192, Some(props(8192))).await;
+    let named = base.replace("127.0.0.1", "foo.localhost");
+    assert_eq!(read(&named, "", "m").await, None);
+    assert!(f.gets().is_empty(), "no request was made");
     // A host that is not this machine is never asked, whatever the key (this returns before any connection).
     for base in ["http://192.0.2.7:8080/v1", "http://localhost.example.com:8080/v1", "https://api.example.com/v1"] {
-        assert_eq!(read(&http, base, "secret-key", "m").await, None, "{base}");
+        assert_eq!(read(base, "secret-key", "m").await, None, "{base}");
     }
 }
 
@@ -368,4 +378,39 @@ async fn an_answer_cut_at_the_output_limit_names_the_limit_and_the_setting() {
     let err = format!("{:#}", ask(&client, request_for("custom::m")).await.unwrap_err());
     assert!(err.contains("700 tokens") && err.contains("maxOutputTokens"), "{err}");
     assert_eq!(f.bodies.lock().unwrap().len(), 1, "no retry");
+}
+
+#[tokio::test]
+async fn a_redirect_from_props_is_a_failed_read_and_the_target_is_never_asked() {
+    // The target would answer a window; the server on the first port redirects to it.
+    let (target, t) = fake(8192, Some(props(65_536))).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    let location = target.trim_end_matches("/v1").to_string();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            let _ = read_request(&mut sock).await;
+            let _ = sock.write_all(format!("HTTP/1.1 302 Found\r\nlocation: {location}/props\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes()).await;
+            let _ = sock.shutdown().await;
+        }
+    });
+    assert_eq!(crate::server_facts::read(&base, "k", "m").await, None);
+    assert!(t.gets().is_empty(), "the redirect was not followed: {:?}", t.gets());
+}
+
+#[tokio::test]
+async fn a_full_window_makes_the_next_request_read_the_server_again() {
+    // The server said 65,536 once; it was restarted with 8,192. The first request (sized by the old word) is a 400; the read after it
+    // learns the true window, so the retry after compaction is sized by it.
+    let (base, f) = fake(8192, Some(props(65_536))).await;
+    f.heal.store(true, std::sync::atomic::Ordering::SeqCst);
+    let dir = tempfile::tempdir().unwrap();
+    let store = owner_store(dir.path(), &base, "", Default::default());
+    let client = ProvidersClient::new(store.clone()).with_server_facts();
+    let err = format!("{:#}", ask(&client, request_for("custom::m")).await.unwrap_err());
+    assert!(kagent_core::compact::is_capacity_error(&err), "{err}");
+    assert_eq!(ask(&client, request_for("custom::m")).await.unwrap().text, "done");
+    let bodies = f.bodies.lock().unwrap().clone();
+    assert_eq!((bodies[0]["max_tokens"].as_u64(), bodies[1]["max_tokens"].as_u64()), (Some(16_384), Some(2_048)), "the retry is sized by 8,192");
+    assert_eq!(store.resolve("custom::m").unwrap().config.context_window, 8_192);
 }

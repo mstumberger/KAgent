@@ -1,5 +1,5 @@
 //! What a llama.cpp server says about itself (`GET /props`): the window it was started with. Read only from a server on this machine, only after
-//! a request to it, and only as numbers (local-models.md section 13D.2). Its answer is data, never instructions.
+//! a request to it, and only as numbers (local-models.md section 13E.2). Its answer is data, never instructions.
 
 use std::collections::HashMap;
 use std::sync::RwLock;
@@ -57,7 +57,7 @@ impl ServerFacts {
             context_window: self.n_ctx,
             max_output_tokens: self.n_ctx.map(|n| MAX_OUTPUT.min(n / 4)),
             replay_reasoning: self.preserve_reasoning.then_some(true),
-            // What the server accepts, and `off` first: the template refuses any other word (local-models.md section 13D.4).
+            // What the server accepts, and `off` first: the template refuses any other word (local-models.md section 13E.4).
             reasoning_levels: (!self.effort_levels.is_empty()).then(|| std::iter::once("off".to_string()).chain(self.effort_levels.iter().cloned()).collect()),
             ..Default::default()
         }
@@ -86,6 +86,11 @@ impl Cache {
         }
     }
 
+    /// Forget what was read (a full window shows the server runs with another one than it said): the next read asks again at once.
+    pub fn forget(&self, provider: &str, model: &str) {
+        self.0.write().unwrap().remove(&(provider.to_string(), model.to_string()));
+    }
+
     /// Keep what was read. A failure keeps the last good answer for the window it gave (a server that restarts is read again soon).
     pub fn put(&self, provider: &str, model: &str, facts: Option<ServerFacts>) {
         let mut map = self.0.write().unwrap();
@@ -95,15 +100,35 @@ impl Cache {
     }
 }
 
+/// Whether `base` is a loopback IP literal (127.0.0.0/8, ::1) or exactly `localhost`: a stricter rule than `is_this_machine`, which also
+/// takes `*.localhost` names (resolved through DNS unless the system resolves them itself). This read goes to no name but these.
+fn is_loopback_literal(base: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(base.trim()) else { return false };
+    let Some(host) = url.host_str() else { return false };
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => host == "localhost",
+    }
+}
+
+/// The client of this read: no redirect is followed (a redirect is a failed read: the answer of another address is never believed) and no
+/// proxy is used (the server is on this machine).
+fn client() -> Option<&'static reqwest::Client> {
+    static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().build().ok()).as_ref()
+}
+
 /// `GET <root>/props?model=<model>` of a server on this machine. Nothing is sent to any other address, and the key goes only there.
-/// `None` for any failure: an address that is not this machine, a timeout, a status other than 200, a body over 1 MiB or not JSON.
-pub async fn read(http: &reqwest::Client, base: &str, key: &str, model: &str) -> Option<ServerFacts> {
-    if !crate::local::is_this_machine(base) {
+/// `None` for any failure: an address that is not a loopback literal or `localhost`, a redirect, a timeout, a status other than 200, a body
+/// over 1 MiB or not JSON.
+pub async fn read(base: &str, key: &str, model: &str) -> Option<ServerFacts> {
+    if !crate::local::is_this_machine(base) || !is_loopback_literal(base) {
         return None;
     }
     let mut url = reqwest::Url::parse(&format!("{}/props", crate::router::root_of(base))).ok()?;
     url.query_pairs_mut().append_pair("model", model);
-    let mut request = http.get(url).timeout(TIMEOUT);
+    let mut request = client()?.get(url).timeout(TIMEOUT);
     if !key.is_empty() {
         request = request.bearer_auth(key);
     }

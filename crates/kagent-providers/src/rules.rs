@@ -174,13 +174,33 @@ pub fn resolve(
     smart: bool,
 ) -> ModelConfig {
     let mut out = ModelConfig::default();
+    // What a rule with a model name of its own (not the catch-all `.*`) sets: a last-resort rule leaves those fields alone.
+    let (mut named_window, mut named_output) = (false, false);
+    for rule in &catalog.model_rules {
+        let named = !rule.last_resort && rule.match_.model.as_deref().is_some_and(|m| m != ".*");
+        if named && rule_matches(&rule.match_, model_id, api_type, base_url, template_id) {
+            named_window |= rule.config.context_window.is_some();
+            named_output |= rule.config.max_output_tokens.is_some();
+        }
+    }
     for class in 0..=3 {
         for rule in &catalog.model_rules {
             if precedence(&rule.match_) != class {
                 continue;
             }
             if rule_matches(&rule.match_, model_id, api_type, base_url, template_id) {
-                out.apply(&rule.config);
+                if rule.last_resort {
+                    let mut patch = rule.config.clone();
+                    if named_window {
+                        patch.context_window = None;
+                    }
+                    if named_output {
+                        patch.max_output_tokens = None;
+                    }
+                    out.apply(&patch);
+                } else {
+                    out.apply(&rule.config);
+                }
             }
         }
     }
@@ -205,6 +225,7 @@ mod tests {
             ModelRule {
                 match_: RuleMatch { model: Some("mymodel".into()), ..Default::default() },
                 config: ModelConfigPatch { context_window: Some(100_000), ..Default::default() },
+                ..Default::default()
             },
             ModelRule {
                 match_: RuleMatch {
@@ -213,6 +234,7 @@ mod tests {
                     ..Default::default()
                 },
                 config: ModelConfigPatch { context_window: Some(150_000), ..Default::default() },
+                ..Default::default()
             },
             ModelRule {
                 match_: RuleMatch {
@@ -222,6 +244,7 @@ mod tests {
                     ..Default::default()
                 },
                 config: ModelConfigPatch { context_window: Some(200_000), ..Default::default() },
+                ..Default::default()
             },
         ];
         cat.templates = vec![Template { id: "t".into(), ..Default::default() }];
@@ -261,6 +284,7 @@ mod tests {
                 request_patch: Some(json!({"extra_body": {"thinking": true}})),
                 ..Default::default()
             },
+            ..Default::default()
         });
         let at = |personal: &ModelConfigPatch, smart| resolve(&cat, "mymodel", "openai-chat-completions", "https://x.example", "t", personal, smart);
 
@@ -348,5 +372,22 @@ mod tests {
         let own = ModelConfigPatch { context_window: Some(65_536), max_output_tokens: Some(16_384), ..Default::default() };
         let c = resolve(&cat, "m", "openai-chat-completions", "http://127.0.0.1:8080/v1", "custom", &own, true);
         assert_eq!((c.context_window, c.max_output_tokens), (65_536, 16_384));
+    }
+
+    #[test]
+    fn a_model_name_rule_wins_over_the_default_of_a_server_on_this_machine() {
+        let cat: BuiltinCatalog = serde_json::from_str(include_str!("../../../config/providers.builtin.json")).unwrap();
+        let at = |model: &str, base: &str| {
+            let c = resolve(&cat, model, "openai-chat-completions", base, "custom", &Default::default(), true);
+            (c.context_window, c.max_output_tokens)
+        };
+        // A proxy on 127.0.0.1 that serves glm-5 keeps the limits of glm-5 (the loopback default is the last resort).
+        assert_eq!(at("glm-5", "http://127.0.0.1:9000/v1"), (200_000, 64_000));
+        assert_eq!(at("claude-haiku-4-5", "http://localhost:9000/v1"), (200_000, 64_000));
+        // An unknown model on loopback gets the default; Ollama and LM Studio as before.
+        assert_eq!(at("qwen4-35b-a3b", "http://127.0.0.1:9000/v1"), (32_768, 8_192));
+        assert_eq!(at("glm-5", "http://127.0.0.1:11434/v1"), (4_096, 1_024));
+        assert_eq!(at("glm-5", "http://localhost:1234/v1"), (4_096, 1_024));
+        assert_eq!(at("glm-5", "https://llm.example.com/v1"), (200_000, 64_000));
     }
 }

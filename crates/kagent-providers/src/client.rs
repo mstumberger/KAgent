@@ -320,6 +320,9 @@ impl ProvidersClient {
                     } else {
                         // A full window is a 400: the server's own window is read now, so the next turn is sized by it.
                         if status.as_u16() == 400 && resolved.api_type() == ApiType::OpenaiChatCompletions {
+                            if kagent_core::compact::is_capacity_error(&detail) {
+                                self.forget_facts((&resolved.provider.id, &resolved.model.id));
+                            }
                             self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await;
                         }
                         anyhow::bail!("provider error {status}: {}", util::short(&detail));

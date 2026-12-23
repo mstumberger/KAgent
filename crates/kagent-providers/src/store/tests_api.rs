@@ -62,6 +62,7 @@ fn the_rules_read_the_effective_type() {
     catalog.model_rules = vec![crate::config::ModelRule {
         match_: crate::config::RuleMatch { model: Some("m".into()), api_type: Some("anthropic-messages".into()), ..Default::default() },
         config: ModelConfigPatch { context_window: Some(4242), ..Default::default() },
+        ..Default::default()
     }];
     let s = ProviderStore::load(dir.path().join("providers.json"), catalog, &[]).unwrap();
     s.add_from_template("ollama", None, Some("http://127.0.0.1:1/v1".into()), None, Default::default(), None).unwrap();

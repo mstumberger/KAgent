@@ -365,11 +365,15 @@ pub struct BuiltinCatalog {
     pub model_rules: Vec<ModelRule>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct ModelRule {
     #[serde(rename = "match")]
     pub match_: RuleMatch,
     pub config: ModelConfigPatch,
+    /// A default for what no rule that names the model says: it fills a field only when no rule with a model name of its own set that
+    /// field (a local proxy on 127.0.0.1 serving `glm-5` keeps the limits of `glm-5`). Applied in its class, so rules after it still win.
+    #[serde(default, rename = "lastResort")]
+    pub last_resort: bool,
 }
 
 // deny_unknown_fields: a misspelled match key must fail loudly at load time instead of

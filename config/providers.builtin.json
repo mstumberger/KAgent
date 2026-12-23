@@ -3358,7 +3358,8 @@
    "config": {
     "contextWindow": 32768,
     "maxOutputTokens": 8192
-   }
+   },
+   "lastResort": true
   },
   {
    "match": {
