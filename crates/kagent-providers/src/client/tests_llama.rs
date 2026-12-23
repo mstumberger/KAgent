@@ -339,3 +339,33 @@ async fn a_strict_template_takes_the_notes_and_the_voice_shape_of_the_stored_ses
     let bodies = f.bodies.lock().unwrap().clone();
     assert_eq!(bodies[1]["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap()).collect::<Vec<_>>(), ["user", "assistant", "tool", "user"]);
 }
+
+#[tokio::test]
+async fn an_empty_or_thinking_only_200_is_an_empty_answer_and_the_next_request_answers() {
+    // What the loop sees: `Ok` with no text and no call (it asks once more, agent/mod.rs), then the real answer. Two requests in all.
+    for (first, reason) in [
+        (vec![r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#.to_string()], "empty"),
+        (vec![r#"{"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#.to_string(), r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#.to_string()], "reasoning_only"),
+    ] {
+        let (base, f) = fake(16_384, None).await;
+        *f.script.lock().unwrap() = vec![first, vec![r#"{"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}"#.into()]];
+        let dir = tempfile::tempdir().unwrap();
+        let client = ProvidersClient::new(owner_store(dir.path(), &base, "", Default::default()));
+        let empty = ask(&client, request_for("custom::m")).await.unwrap();
+        assert_eq!((empty.text.as_str(), empty.tool_calls.len(), empty.stop_reason.as_deref()), ("", 0, Some(reason)));
+        assert_eq!(ask(&client, request_for("custom::m")).await.unwrap().text, "done");
+        assert_eq!(f.bodies.lock().unwrap().len(), 2, "{reason}");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_cut_at_the_output_limit_names_the_limit_and_the_setting() {
+    let (base, f) = fake(16_384, None).await;
+    *f.script.lock().unwrap() = vec![vec![r#"{"choices":[{"delta":{"reasoning_content":"hmm"},"finish_reason":"length"}]}"#.into()]];
+    let dir = tempfile::tempdir().unwrap();
+    let own = ModelConfigPatch { max_output_tokens: Some(700), ..Default::default() };
+    let client = ProvidersClient::new(owner_store(dir.path(), &base, "", own));
+    let err = format!("{:#}", ask(&client, request_for("custom::m")).await.unwrap_err());
+    assert!(err.contains("700 tokens") && err.contains("maxOutputTokens"), "{err}");
+    assert_eq!(f.bodies.lock().unwrap().len(), 1, "no retry");
+}

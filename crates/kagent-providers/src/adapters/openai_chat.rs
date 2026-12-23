@@ -33,7 +33,7 @@ fn error_text(error: &Value) -> String {
 pub const MAX_KEPT_REASONING_CHARS: usize = 16_000;
 
 /// What of an answer's reasoning is stored with it: nothing for a model that does not want it back (`replay_reasoning` off), else the text up to
-/// `MAX_KEPT_REASONING_CHARS` characters (local-models.md section 13D.3).
+/// `MAX_KEPT_REASONING_CHARS` characters (local-models.md section 13E.3).
 pub fn kept_reasoning(reasoning: Option<String>, replay: bool) -> Option<String> {
     reasoning.filter(|_| replay).map(|r| r.chars().take(MAX_KEPT_REASONING_CHARS).collect())
 }
@@ -49,18 +49,24 @@ pub struct Reducer {
     /// with an `id` of its own: a new `id` on an index starts a new call.
     slots: BTreeMap<u64, usize>,
     usage: Usage,
-    /// The first `error` event of the stream, if one came (gemini.rs): a 200 with an error or nothing in it
-    /// is a failure of the turn, never an `Ok` with an empty answer.
+    /// The first `error` event of the stream, if one came (gemini.rs): it fails the turn with the server's words.
     error: Option<String>,
     /// What the model thought (`reasoning_content` or `reasoning` deltas), in order.
     reasoning: String,
     /// The `finish_reason` of the last choice that had one: `stop`, `length`, `tool_calls`.
     finish_reason: Option<String>,
+    /// The `max_tokens` the request carried, named in the error of an answer cut at it.
+    max_tokens: Option<u64>,
 }
 
 impl Reducer {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A reducer that knows the output limit its request carried (for the words of a cut answer).
+    pub fn with_limit(max_tokens: Option<u64>) -> Self {
+        Self { max_tokens, ..Self::default() }
     }
 
     pub fn feed(&mut self, ev: &SseEvent, deltas: &mpsc::UnboundedSender<ModelDelta>) {
@@ -147,22 +153,26 @@ impl Reducer {
             .collect();
         let said = !self.text.trim().is_empty();
         let cut = self.finish_reason.as_deref() == Some("length");
-        // A 200 that holds no answer is a failure with its reason, never an `Ok` with an empty answer (local-models.md section 13D.1):
-        // cut at the output limit, only thought, or nothing at all (the observed failure of the local router).
+        // A cut at the output limit is a failure with its reason (local-models.md section 13E.1). A 200 with nothing, or with only
+        // thoughts, is `Ok` with an empty answer and the reason in `stop_reason`: the loop asks once more, as it always did.
         if cut && (!said || !tool_calls.is_empty()) {
             // A call cut inside its arguments is no call either: it is not run.
-            anyhow::bail!("the model's answer was cut at its output limit");
+            let limit = self.max_tokens.map_or("its output limit".to_string(), |n| format!("its output limit of {n} tokens"));
+            anyhow::bail!("the model's answer was cut at {limit}: raise it with the model's maxOutputTokens setting, or lower the reasoning level");
         }
-        if !said && tool_calls.is_empty() {
-            anyhow::bail!("{}", if self.reasoning.trim().is_empty() { "the model gave no answer" } else { "the model only thought and gave no answer" });
-        }
+        let empty = !said && tool_calls.is_empty();
+        let stop_reason = if empty {
+            Some(if self.reasoning.trim().is_empty() { "empty" } else { "reasoning_only" }.to_string())
+        } else {
+            cut.then(|| "max_tokens".to_string())
+        };
         Ok(ModelResponse {
             text: self.text,
             tool_calls,
             usage: self.usage,
-            stop_reason: cut.then(|| "max_tokens".to_string()),
+            stop_reason,
             provider_state: None,
-            reasoning: Some(self.reasoning).filter(|r| !r.trim().is_empty()),
+            reasoning: Some(self.reasoning).filter(|r| !r.trim().is_empty()).filter(|_| !empty),
         })
     }
 }
@@ -259,15 +269,25 @@ mod tests {
     }
 
     #[test]
-    fn a_model_that_only_thought_is_told_so() {
-        let err = finished(&[
+    fn a_200_with_nothing_or_only_thoughts_is_an_empty_answer_with_its_reason() {
+        let out = finished(&[
             r#"{"choices":[{"delta":{"reasoning_content":"check disk first"}}]}"#,
             r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
         ])
-        .unwrap_err();
-        assert!(err.to_string().contains("only thought"), "{err}");
-        // Nothing at all keeps its own words.
-        assert!(finished(&[r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#]).unwrap_err().to_string().contains("gave no answer"));
+        .unwrap();
+        assert_eq!((out.text.as_str(), out.tool_calls.len(), out.stop_reason.as_deref()), ("", 0, Some("reasoning_only")));
+        // Nothing at all keeps its own reason.
+        let out = finished(&[r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#]).unwrap();
+        assert_eq!((out.text.as_str(), out.stop_reason.as_deref()), ("", Some("empty")));
+    }
+
+    #[test]
+    fn a_cut_answer_names_the_limit_and_the_setting() {
+        let mut r = Reducer::with_limit(Some(8192));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        r.feed(&SseEvent { event: None, data: r#"{"choices":[{"delta":{"reasoning_content":"hmm"},"finish_reason":"length"}]}"#.into() }, &tx);
+        let err = r.finish().unwrap_err().to_string();
+        assert!(err.contains("8192 tokens") && err.contains("maxOutputTokens"), "{err}");
     }
 
     #[test]

@@ -316,6 +316,16 @@ async fn an_empty_answer_is_asked_again_once_then_the_turn_fails_with_a_notice()
     assert_eq!(r.model.requests.lock().unwrap().len(), 2);
 }
 
+#[tokio::test]
+async fn a_model_that_only_thought_twice_fails_with_that_reason() {
+    let thought = ModelResponse { stop_reason: Some("reasoning_only".into()), ..Default::default() };
+    let r = rig(vec![thought.clone(), thought.clone(), thought], Arc::new(Mutex::new(Spans::default()))).await;
+    let SendOutcome::Started { handle, .. } = r.agent.send(&r.session, "go".into(), Default::default()).await.unwrap() else { panic!("a turn starts") };
+    let result = handle.wait().await;
+    assert_eq!((result.status, result.error.as_deref()), (TurnStatus::Failed, Some(kagent_core::agent::NO_ANSWER_THOUGHT)));
+    assert_eq!(r.model.requests.lock().unwrap().len(), 2);
+}
+
 // ------------------------------------------------------------------ the conversation's own model (S41, picker.md section 4)
 
 fn ok_text(text: &str) -> Result<ModelResponse, String> {

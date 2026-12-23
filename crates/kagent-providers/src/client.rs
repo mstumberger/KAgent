@@ -121,7 +121,8 @@ impl ProvidersClient {
                     options: &req.options,
                     config: &resolved.config,
                 });
-                (body, Adapter::Chat(openai_chat::Reducer::new()))
+                let limit = body.get("max_tokens").and_then(serde_json::Value::as_u64);
+                (body, Adapter::Chat(openai_chat::Reducer::with_limit(limit)))
             }
             ApiType::AnthropicMessages => {
                 let (body, prefix) = anthropic::build_body_bound(&anthropic::BodyParams {

@@ -87,6 +87,8 @@ const INTERNAL_ERROR: &str = "internal error (see log)";
 /// How a turn ends when the model answered with neither text nor a tool call twice
 /// (Ollama drops a call it cannot parse): failed, so the owner sees it.
 pub const NO_ANSWER: &str = "the model gave no answer (asked twice): try again, or choose another chat model";
+/// The same, when the model's stream carried only reasoning (`ModelResponse::stop_reason` is `reasoning_only`).
+pub const NO_ANSWER_THOUGHT: &str = "the model only thought and gave no answer (asked twice): try again, lower its reasoning level, or choose another chat model";
 
 pub struct Agent {
     pub(crate) audit: Option<Arc<crate::audit::AuditLog>>,
@@ -585,7 +587,7 @@ impl Agent {
                     iteration -= 1;
                     continue;
                 }
-                anyhow::ensure!(!asked_again, NO_ANSWER);
+                anyhow::ensure!(!asked_again, if response.stop_reason.as_deref() == Some("reasoning_only") { NO_ANSWER_THOUGHT } else { NO_ANSWER });
                 asked_again = true;
                 iteration -= 1;
                 continue;

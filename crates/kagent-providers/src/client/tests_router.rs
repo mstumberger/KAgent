@@ -299,16 +299,16 @@ fn sse_body(status: &str, body: &str) -> String {
 }
 
 #[tokio::test]
-async fn a_200_with_an_empty_stream_is_an_error_not_a_silent_empty_answer() {
-    // The observed failure: the router answers 200 and closes the stream with nothing in it. The client must
-    // surface an error (the agent then retries or tells the owner), never `Ok` with an empty answer.
+async fn a_200_with_an_empty_stream_is_an_empty_answer_the_loop_asks_again() {
+    // The observed failure: the router answers 200 and closes the stream with nothing in it. As on master, this is `Ok` with an
+    // empty answer (the loop asks once more, and names the reason if the second answer is empty too).
     let (root, f) = fake(vec![Answer { load: Duration::ZERO, raw: sse_body("200 OK", "") }]).await;
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = store_with_router(dir.path(), &root);
     let client = ProvidersClient::new(store);
     let (tx, _rx) = mpsc::unbounded_channel();
-    let err = format!("{:#}", client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap_err());
-    assert!(err.contains("Local (llama.cpp)") && err.contains("no answer"), "{err}");
+    let out = client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap();
+    assert_eq!((out.text.as_str(), out.tool_calls.len(), out.stop_reason.as_deref()), ("", 0, Some("empty")));
     assert_eq!(f.chats.load(Ordering::SeqCst), 1);
 }
 
@@ -328,16 +328,16 @@ async fn an_error_event_inside_the_stream_is_surfaced_not_swallowed() {
 }
 
 #[tokio::test]
-async fn a_stream_that_ends_without_done_and_content_is_an_error() {
-    // Headers and events that carry nothing usable, then the connection closes: the same silent-empty shape.
+async fn a_stream_that_ends_without_done_and_content_is_an_empty_answer() {
+    // Headers and events that carry nothing usable, then the connection closes: the same shape, the same `Ok`.
     let body = "data: {\"choices\":[{\"delta\":{}}]}\n\n";
     let (root, _f) = fake(vec![Answer { load: Duration::ZERO, raw: sse_body("200 OK", body) }]).await;
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = store_with_router(dir.path(), &root);
     let client = ProvidersClient::new(store);
     let (tx, _rx) = mpsc::unbounded_channel();
-    let err = format!("{:#}", client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap_err());
-    assert!(err.contains("no answer"), "{err}");
+    let out = client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap();
+    assert_eq!((out.text.as_str(), out.stop_reason.as_deref()), ("", Some("empty")));
 }
 
 #[tokio::test]
