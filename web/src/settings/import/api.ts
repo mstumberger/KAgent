@@ -128,6 +128,49 @@ export interface CommandResult {
   disabled: string[];
 }
 
+/** One instruction file of another agent (import.md section 10). Every text field is text of an untrusted file: shown as text, never markup. */
+export interface InstructionFile {
+  key: string;
+  agent: string;
+  agentId: string;
+  kind: string;
+  /** With `~` for the home. */
+  path: string;
+  /** The project folder, or null for a file of the user ("all projects"). */
+  project: string | null;
+  size: number;
+  hash: string;
+  state: "new" | "same" | "changed";
+  importedAs: { name: string; on: string } | null;
+  /** Why it cannot be imported (a secret left after masking, not text, empty). */
+  refusal: string | null;
+  importable: boolean;
+  lines?: number;
+  /** The first lines of the text as it will be stored (masked, hidden characters visible). */
+  preview?: string[];
+  refs?: string[];
+  ignored?: { key: string; value: string }[];
+  appliesTo?: string | null;
+  /** Characters that will not be imported. */
+  cut?: number;
+  secrets?: number;
+  hidden?: number;
+}
+
+export interface InstructionScan {
+  files: InstructionFile[];
+  /** Files that were not offered, with the reason. */
+  notes: { path: string; reason: string }[];
+  /** Imported files that wait for the owner's review, and the most that may wait. */
+  waiting: number;
+  maxWaiting: number;
+}
+
+export interface InstructionResult {
+  imported: { name: string; path: string }[];
+  skipped: { path: string; reason: string }[];
+}
+
 export interface McpChoice {
   key: string;
   name?: string;
@@ -142,6 +185,8 @@ export const importApi = {
   mcpAdd: (c: McpChoice) => api.post<{ added: string[] }>("/api/import/mcp", { ...c, confirm: true }),
   commands: () => api.get<CommandScan>("/api/import/commands"),
   commandsImport: (keys: string[]) => api.post<CommandResult>("/api/import/commands", { keys }),
+  instructions: () => api.get<InstructionScan>("/api/import/instructions"),
+  instructionsImport: (files: { key: string; hash: string }[]) => api.post<InstructionResult>("/api/import/instructions", { files }),
   scan: () => api.get<{ sources: SourceScan[] }>("/api/import/scan"),
   start: (body: JobRequest) => api.post<{ id: string }>("/api/import/jobs", body),
   job: (id: string) => api.get<Job>(`/api/import/jobs/${encodeURIComponent(id)}`),

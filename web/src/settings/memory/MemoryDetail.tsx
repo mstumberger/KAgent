@@ -5,7 +5,7 @@ import { Fragment, useState } from "react";
 import type { MemoryDraft, MemoryView } from "./client";
 import { memoryApi } from "./client";
 import MemoryEditor from "./MemoryEditor";
-import { LINK_RE, TYPE_LABEL, isCandidate, projectName, state } from "./shared";
+import { LINK_RE, ORIGIN_LABEL, TYPE_LABEL, isCandidate, projectName, state } from "./shared";
 import { ago } from "../skills/shared";
 import { Badge, Confirm } from "../ui";
 
@@ -122,7 +122,7 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report, known
         <div className="mem-title">
           <h3>{memory.name}</h3>
           <Badge tone="neutral">{TYPE_LABEL[memory.type]}</Badge>
-          <Badge tone={memory.source === "user" ? "neutral" : "accent"}>{memory.source === "agent" ? "agent" : memory.source === "capture" ? "browser" : "mine"}</Badge>
+          <Badge tone={memory.source === "user" ? "neutral" : "accent"}>{memory.source === "agent" ? "agent" : memory.source === "capture" ? "browser" : memory.source === "import" ? "imported" : "mine"}</Badge>
           {gone === "replaced" && (
             <Badge tone="neutral">replaced</Badge>
           )}
@@ -144,13 +144,22 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report, known
         <div className="mem-fact">
           <span className="hint">Written</span>
           <span>
-            {memory.source === "agent" ? "by the agent" : memory.source === "capture" ? "captured from a page with the browser extension" : "by you"}
+            {memory.source === "agent" ? "by the agent" : memory.source === "capture" ? "captured from a page with the browser extension" : memory.source === "import" ? "imported from another agent's file" : "by you"}
             {memory.source === "agent" && !memory.reviewed ? ", not reviewed" : ""}
             {isCandidate(memory) ? ", not accepted: it is not recalled until you accept it" : ""}
             {`; updated ${memory.updatedAt}`}
             {updated ? ` (${updated})` : ""}
           </span>
         </div>
+        {memory.origin && (
+          <div className="mem-fact" data-origin>
+            <span className="hint">Imported from</span>
+            <span>
+              {ORIGIN_LABEL[memory.origin.from] ?? memory.origin.from} file <code>{memory.origin.path}</code>, {memory.origin.hash.slice(0, 15)}, {memory.origin.at.slice(0, 10)}
+              {memory.reviewed ? ", accepted by you" : ": it waits for your review and reaches no model before you accept it"}
+            </span>
+          </div>
+        )}
         {memory.project && (
           <div className="mem-fact">
             <span className="hint">Project</span>
