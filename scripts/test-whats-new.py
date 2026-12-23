@@ -214,6 +214,17 @@ class Guide(unittest.TestCase):
         self.assertNotIn("\u2014", guide)
         self.assertIn("WHATS-NEW.md", guide)
 
+    def test_the_guide_shows_the_happy_flow_of_every_feature_of_the_newest_version_that_has_a_picture(self):
+        import whats_new_entries as ent
+        guide = pathlib.Path(ROOT, "docs/GUIDE.md").read_text(encoding="utf-8")
+        shown = set(re.findall(r"!\[[^\]]+\]\(\.\./web/public/whats-new/([a-z0-9-]+)\.png\)", guide))
+        versions = ent.load(ROOT)
+        named = {p for v in versions for f in v["features"] for p in f["pictures"]}
+        for f in versions[0]["features"]:
+            if f["pictures"]:
+                self.assertTrue(set(f["pictures"]) & shown, f"the guide shows no picture of '{f['id']}' ({f['title']}): add its steps and a picture")
+        self.assertLessEqual(shown, named, "a picture of the guide that no entry names")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

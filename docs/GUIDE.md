@@ -20,6 +20,16 @@ and under them the views: Voice, Tasks, Tickets, Time, Runs, Alerts, Changes, Se
 
 ![Settings, Models](images/settings-models.png)
 
+The model control opens the model chooser: providers first, then their models, with a search across all of them. The same chooser is used
+wherever a model is picked.
+
+![The model chooser with a search](../web/public/whats-new/model-chooser-1.png)
+
+A **route** is a list of models for one job, in your order: Settings, Models, Routes. When one is out of quota KAgent goes on with the
+next, and an entry can use a named key of its provider. Pick the route in the chooser like a model.
+
+![A route of four models, the first one out of quota](../web/public/whats-new/routes-1.png)
+
 No cloud key? Settings, Local models lists models that fit your graphics card, each with a Download button (they run in Ollama).
 
 ![Settings, Local models](images/settings-local-models.png)
@@ -33,6 +43,9 @@ runs it, **Deny** refuses it. The card for a root action says so and asks every 
   change, the default), Trusted (ordinary changes run, typing, messages, reboot and root still ask) and Full control (everything runs
   except root actions). Use Ask unless you have a reason.
 - Every change is written to the Changes view. Open Changes and press **Undo** on a row to take it back.
+- **Diff** on a row of Changes shows what changed in a file, side by side or unified.
+
+  ![A change of a file side by side in the Changes view](../web/public/whats-new/coders-diff-1.png)
 
 ## 3. Talk to KAgent
 
@@ -41,11 +54,20 @@ beside it.
 
 ![The Voice view](images/voice.png)
 
+You speak, KAgent answers aloud, and the conversation is written on the right.
+
+![A spoken conversation in the Voice view](../web/public/whats-new/voice-talk-1.png)
+
 Voice is off until you choose a voice model. Open Settings, then Voice: pick a **Live model** (a Gemini live model, so add a Gemini
 provider first) or choose the pipeline, where speech services you pick turn your speech to text and read the answer aloud. Under
 Thinking you choose who thinks: the live model, the live model that hands the hard questions on, or the chat model.
 
 ![Settings, Voice](images/settings-voice.png)
+
+For the pipeline, pick a provider under Speech to text and one under Text to speech (local and free ones are listed first), save a key where
+one is needed, and press **Test**: it records 3 seconds and shows the words it heard.
+
+![The Test of speech to text shows what it heard](../web/public/whats-new/voice-speech-services-1.png)
 
 Before KAgent changes anything by voice it says what it is about to do and waits for your spoken "yes" or "confirm". A root action is
 confirmed on the card, not by voice. **Listen on start** (off by default) opens a voice session after you log in.
@@ -72,6 +94,10 @@ the Tickets view, and the plan stands under "Plan" with these buttons:
 - Under "Build" you choose who builds it: Claude Code alone, or the team (a planner, builders and a reviewer of another tool).
 
 ![A ticket with its plan and the Go button](images/tickets-plan.png)
+
+After **Go** the ticket says Building and links the plan run and the build run.
+
+![The ticket after Go, building](../web/public/whats-new/ticket-plan-go-2.png)
 
 What is needed and what is off:
 
@@ -106,6 +132,16 @@ the starts per minute.
 
   ![The Runs view](images/runs.png)
 
+- **Tell a worker something**: open the work panel, click a worker, type in the box under its transcript and press **Send**; **Interrupt**
+  stops what it is doing.
+
+  ![A worker told to leave the old tests alone](../web/public/whats-new/runs-steering-2.png)
+
+- **Compare**: in Runs, Compare gives one task to two to four workers with the same limit and shows the facts side by side; the reviewer is
+  not told who made which.
+
+  ![Three candidates side by side](../web/public/whats-new/compare-1.png)
+
 - **Tasks**: your scheduled tasks and background commands. **Alerts**: what the watchers found (kernel warnings, failed services, disk
   space, logins that fail, changes to autostart). **System**: the health check and the Disk page.
 
@@ -121,6 +157,8 @@ Open Settings and pick **What's new** (it sits right after About, and About link
 "Installed". Each feature is a card with a short text, the steps to try it and, where there is one, a picture you can click to enlarge.
 Under "Also in this version" stand the changes that have no card yet. The first time you start a newer version, a short notice says so and
 has a button that opens the page; a fresh profile shows no notice.
+
+![Settings, What's new](../web/public/whats-new/whats-new-1.png)
 
 You can also ask "what is new in KAgent?" or "kaj je novega?" in a chat or by voice. KAgent answers from the same list
 ([WHATS-NEW.md](WHATS-NEW.md)), names the version the list is for, and says "not in my list" for what it does not hold. A line that
@@ -147,6 +185,93 @@ Each is off, or needs a step from you, until you do it.
 - **Notices** appear as toasts: an error stays until you close it, a recovery fades after a few seconds.
 
   ![Notices as toasts](images/toasts.png)
+
+## 11. More of what is new, step by step
+
+Each of these is a card on Settings, What's new, with the same steps.
+
+- **Pictures and PDFs in a message**: paste a screenshot into the message box or drop it on the chat, add a PDF with the document button,
+  and ask. The PDF shows on your message as a card with its pages.
+
+  ![A message with a picture and a PDF](../web/public/whats-new/chat-pictures-pdf-1.png)
+
+- **Fork a conversation**: point at a message and press **Fork from here**, keep or change the name, press **Fork**. **Edit** on your own
+  message puts it back in the box; send it changed and the talk goes on from there.
+
+  ![The name dialog of a fork](../web/public/whats-new/fork-edit-1.png)
+
+- **Projects**: Settings, Projects. Press **Add** next to a folder that was found; pick a project to set its name, coding agent and note.
+
+  ![Settings, Projects](../web/public/whats-new/projects-1.png)
+
+- **Memory**: Settings, Memory shows a tree by type and project, with **Needs review** on top. Pick a memory to read, edit or forget it.
+
+  ![The memory tree with one memory open](../web/public/whats-new/memory-tree-1.png)
+
+- **What a request carries**: click the ring in the message box. The card shows the system prompt, the tools and the messages, the tokens and
+  the cost, and **Compact conversation**.
+
+  ![The context card](../web/public/whats-new/context-view-1.png)
+
+- **Import**: Settings, Import finds your sessions of Claude Code, ZCode and Copilot CLI. Press **Continue**, choose folders and a period,
+  press **Preview**, then **Import**.
+
+  ![Settings, Import, what was found](../web/public/whats-new/import-sessions-1.png)
+
+- **Usage**: Settings, Usage. Pick a range; the bars show who made the requests, and the table can be exported.
+
+  ![Settings, Usage for 7 days](../web/public/whats-new/usage-spend-1.png)
+
+- **Reading text from pictures**: Settings, Local models, the card for reading text. Tick that you read the licence and press **Install**.
+
+  ![Reading text on this machine](../web/public/whats-new/local-models-ocr-1.png)
+
+- **Pictures made by a model**: choose a model that makes images in Settings, Models, then ask in a chat. A card names the model and the
+  estimate before anything is made; the result has **Save**, **Save as recipe** and **Send to Telegram**.
+
+  ![Two pictures made in a chat](../web/public/whats-new/media-1.png)
+
+- **Training**: Settings, Training, **New run**: a teacher, a budget and a student. When it is done, read the before and after table and
+  press **Use this model** if you want it.
+
+  ![A finished training run](../web/public/whats-new/training-1.png)
+
+- **Session review**: Tickets, **Review**, **Review today's sessions**. Accept a finding to make a ticket, drop it, or join it to another.
+
+  ![Findings of the session review](../web/public/whats-new/session-review-1.png)
+
+- **Self queue** (off): Settings, Coding agents, Self queue. Switch it on, choose the day and the hour, and set the caps.
+
+  ![The Self queue card](../web/public/whats-new/self-queue-1.png)
+
+- **Toasts**: notices come in the corner; an error stays until you close it, a recovery fades.
+
+  ![Two notices as toasts](../web/public/whats-new/window-widget-toasts-1.png)
+
+- **Allowed commands**: Settings, Tools and permissions, **Add a command**: one program with fixed arguments that then runs without a card.
+  Root, shells and interpreters are never allowed there.
+
+  ![Allowed commands](../web/public/whats-new/allow-list-root-1.png)
+
+- **Health check and Disk**: System, Health check, **Scan**; the Disk tab, **Scan the home folder**, then click a box of the map.
+
+  ![The health check, grouped by cause](../web/public/whats-new/health-disk-1.png)
+
+  ![The map of the home folder](../web/public/whats-new/health-disk-2.png)
+
+- **Network guard**: Settings, Network for the router's address and a read-only user, then the Network view. Blocking stays off until you
+  allow it. It was tried against a pretend router only.
+
+  ![The Network view](../web/public/whats-new/network-guard-1.png)
+
+- **Time**: switch the tracker on in Settings, Time tracker, then open the Time view: the recorded blocks of the day next to the worklog you
+  plan.
+
+  ![The day in the Time view](../web/public/whats-new/time-calendar-markets-1.png)
+
+- **MCP servers**: Settings, MCP servers, **Add a server**, then switch on its tools one by one and mark the ones that only read.
+
+  ![A server with its tools](../web/public/whats-new/telegram-mcp-extension-1.png)
 
 ## When something goes wrong
 
