@@ -1,0 +1,16 @@
+{
+ "area": "Voice",
+ "title": "Talk to KAgent",
+ "text": "Press Talk in the Voice view and speak: KAgent greets you, answers aloud in a voice you can change, writes the conversation on the right, and turns the volume or looks at your screen when you ask.",
+ "steps": [
+  "Open Settings, then Voice, and pick a live model (add a Gemini provider first).",
+  "Open the Voice view and press Talk.",
+  "Ask out loud; the answer is spoken and written on the right.",
+  "Say \"turn the volume down\" or \"look at my screen\" when you need it.",
+  "Press Stop talking to end."
+ ],
+ "pictures": [
+  "voice-talk-1"
+ ],
+ "notTried": false
+}

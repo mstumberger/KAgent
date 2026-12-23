@@ -1,0 +1,15 @@
+{
+ "area": "Models and providers",
+ "title": "Usage and cost",
+ "text": "Settings -> Usage shows your requests by day and by who made them (chat, voice, workers, tasks), the tokens, the cost as the providers report it and the limits now, and exports the table.",
+ "steps": [
+  "Open Settings, then Usage.",
+  "Pick Today, 7 days, 30 days or a month.",
+  "Switch the bars between requests and tokens.",
+  "Export the table as CSV or JSON."
+ ],
+ "pictures": [
+  "usage-spend-1"
+ ],
+ "notTried": false
+}

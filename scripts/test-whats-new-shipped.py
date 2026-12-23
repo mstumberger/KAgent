@@ -50,6 +50,22 @@ class Shipped(unittest.TestCase):
         for line in gone:
             self.assertTrue(covered(line, entries), f"a line of the first list is gone and no entry covers it: {line}")
 
+    def test_no_line_of_a_version_repeats_what_a_feature_says(self):
+        base = os.path.join(ROOT, "docs/whats-new")
+        for version in sorted(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d))):
+            folder = os.path.join(base, version)
+            entries = [json.loads(pathlib.Path(folder, f).read_text(encoding="utf-8")) for f in os.listdir(folder) if f.endswith(".json") and f != "version.json"]
+            for line in json.loads(pathlib.Path(folder, "version.json").read_text(encoding="utf-8"))["lines"]:
+                self.assertFalse(covered(line["text"], entries), f"{version}: a line says what an entry says, leave it out of version.json: {line['text']}")
+
+    def test_every_picture_of_an_entry_has_a_showcase_scene_that_makes_it(self):
+        scenes = set()
+        for f in os.listdir(os.path.join(HERE, "showcase")):
+            if f.endswith(".py"):
+                scenes |= set(re.findall(r'scene\("([a-z0-9-]+)"', pathlib.Path(HERE, "showcase", f).read_text(encoding="utf-8")))
+        named = {p for v in ent.load(ROOT) for e in v["features"] for p in e["pictures"]}
+        self.assertEqual(named, scenes, "take-screenshots.py --showcase makes exactly the pictures the entries name")
+
     def test_what_covers_means_an_entry_says_most_of_the_words(self):
         entry = {"title": "Talk to KAgent", "text": "You can talk to KAgent live and it greets you.", "steps": ["Press the microphone."]}
         self.assertTrue(covered("You can talk to KAgent live: it greets you when you start listening.", [entry]))

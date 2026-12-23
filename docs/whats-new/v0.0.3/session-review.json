@@ -1,0 +1,15 @@
+{
+ "area": "Tickets and the desk",
+ "title": "KAgent reviews its own sessions",
+ "text": "Review in the Tickets view sends today's finished sessions where something went wrong to Claude Code, and lists each finding with the quotes it is based on and a proposed ticket. You accept, drop or join each one.",
+ "steps": [
+  "Open Tickets and choose Review.",
+  "Press Review today's sessions.",
+  "Read a finding and the quotes it is based on.",
+  "Press Accept to make the ticket, Drop, or join it to a similar one."
+ ],
+ "pictures": [
+  "session-review-1"
+ ],
+ "notTried": true
+}

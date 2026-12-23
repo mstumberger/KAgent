@@ -1,0 +1,16 @@
+{
+ "area": "Chat and conversations",
+ "title": "Import sessions of other agents",
+ "text": "Settings -> Import finds your past sessions of Claude Code, ZCode and Copilot CLI on this computer, lets you choose folders and a period, shows a preview, and brings them in as conversations of their projects. Their tool calls are shown as text and never run again.",
+ "steps": [
+  "Open Settings, then Import.",
+  "Read what was found and press Continue.",
+  "Choose the folders and the period.",
+  "Press Preview, then Import.",
+  "Open the first imported conversation."
+ ],
+ "pictures": [
+  "import-sessions-1"
+ ],
+ "notTried": false
+}

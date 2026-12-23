@@ -1,0 +1,15 @@
+{
+ "area": "Chat and conversations",
+ "title": "Memory as a tree",
+ "text": "Settings -> Memory shows what KAgent remembers as a tree of folders by type and project, with what the agent wrote by itself under Needs review on top. Open a memory to read it, follow its links, edit it, forget it or delete it.",
+ "steps": [
+  "Open Settings, then Memory.",
+  "Open Needs review to see what the agent wrote by itself.",
+  "Pick a memory to read it; a link in it opens the memory it names.",
+  "Press Edit, Forget or Delete file."
+ ],
+ "pictures": [
+  "memory-tree-1"
+ ],
+ "notTried": false
+}

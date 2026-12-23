@@ -1,0 +1,15 @@
+{
+ "area": "Chat and conversations",
+ "title": "Projects",
+ "text": "Add your project folders in Settings -> Projects. Each project has a name, a default coding agent and a note, shows how many conversations and tickets it has, keeps its own memory, and can be hidden; the side menu groups conversations by project.",
+ "steps": [
+  "Open Settings, then Projects.",
+  "Press Add next to a folder that was found, or type a folder and press Add folder.",
+  "Pick the project to set its name, coding agent and note.",
+  "Find its conversations under its name in the side menu."
+ ],
+ "pictures": [
+  "projects-1"
+ ],
+ "notTried": false
+}

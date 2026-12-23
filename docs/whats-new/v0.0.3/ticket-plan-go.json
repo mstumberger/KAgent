@@ -1,0 +1,16 @@
+{
+ "area": "Tickets and the desk",
+ "title": "Plan a ticket, then say go",
+ "text": "A ready ticket is planned by Claude Code. The plan stands on the ticket with Go, Ask for changes and Drop, and only your go starts the build, which the ticket then follows.",
+ "steps": [
+  "Open Tickets and press New ticket; give it a project and what done means.",
+  "Wait for the plan to appear on the ticket.",
+  "Read it, then press Go, Ask for changes or Drop.",
+  "Follow the build on the ticket and in Runs."
+ ],
+ "pictures": [
+  "ticket-plan-go-1",
+  "ticket-plan-go-2"
+ ],
+ "notTried": true
+}

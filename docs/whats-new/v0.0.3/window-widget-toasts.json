@@ -1,0 +1,14 @@
+{
+ "area": "Window and look",
+ "title": "Its own window, the widget and toasts",
+ "text": "KAgent has its own window without a frame, a tray icon and a compact widget in the same place. Notices come as toasts: an error stays until you close it, a recovery fades. The picture shows the toasts; the frame and the tray are not in it.",
+ "steps": [
+  "Open KAgent from its tray icon.",
+  "Use the compact widget when you want a small window on top.",
+  "Read a notice in the corner and close it with its button."
+ ],
+ "pictures": [
+  "window-widget-toasts-1"
+ ],
+ "notTried": true
+}

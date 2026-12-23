@@ -1,0 +1,12 @@
+{
+ "area": "Voice",
+ "title": "A spoken yes before a change",
+ "text": "Before KAgent changes something during a voice session it says what it is about to do and waits. Only your own spoken yes counts: noise, a note of KAgent itself or the model's own words never do. This is about sound, so it has no picture.",
+ "steps": [
+  "Start a voice session and ask for a change.",
+  "Listen to what KAgent says it is about to do.",
+  "Say yes or confirm to go on."
+ ],
+ "pictures": [],
+ "notTried": true
+}

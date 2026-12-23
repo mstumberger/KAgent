@@ -1,0 +1,15 @@
+{
+ "area": "Other programs",
+ "title": "Telegram, MCP servers and the extension",
+ "text": "MCP servers give the agent tools of other programs that you switch on one by one and that ask like any tool. Telegram is a remote only you can use that also reads the pictures you send, and the browser extension sends a page's text after pairing; those two are not in the picture.",
+ "steps": [
+  "Open Settings, then MCP servers, and press Add a server.",
+  "Switch on the tools you want and mark the ones that only read.",
+  "For Telegram, open Settings, then Telegram, save your bot's token and pair your chat.",
+  "For the extension, open Settings, then Browser, and pair it; then send a page as a ticket, a conversation or a memory."
+ ],
+ "pictures": [
+  "telegram-mcp-extension-1"
+ ],
+ "notTried": true
+}

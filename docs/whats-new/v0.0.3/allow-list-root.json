@@ -1,0 +1,15 @@
+{
+ "area": "Settings and safety",
+ "title": "Allowed commands and root",
+ "text": "Allowed commands in Settings -> Tools and permissions run without a card: one program with fixed arguments. Root, shells and interpreters are never allowed there, a root command with hidden characters is refused, and every command with sudo asks you.",
+ "steps": [
+  "Open Settings, then Tools and permissions.",
+  "Find Allowed commands and press Add a command.",
+  "Type the program and its arguments, or check a command line with Try.",
+  "Read which of your old Always answers were carried over."
+ ],
+ "pictures": [
+  "allow-list-root-1"
+ ],
+ "notTried": false
+}

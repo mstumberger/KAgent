@@ -1,0 +1,16 @@
+{
+ "area": "Models and providers",
+ "title": "Compare models on one job",
+ "text": "Compare in the Runs view gives the same task to two to four workers, each in its own copy of the project with the same limit. The facts stand side by side, the reviewer is not told who made which, and Show which model reveals it when you want.",
+ "steps": [
+  "Open Runs and press Compare.",
+  "Choose the workflow and two to four workers.",
+  "Set the limit and press Start comparison.",
+  "Read the facts side by side: verdict, checks, lines and cost.",
+  "Tick Show which model to see who made which."
+ ],
+ "pictures": [
+  "compare-1"
+ ],
+ "notTried": false
+}

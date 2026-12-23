@@ -1,0 +1,16 @@
+{
+ "area": "Models and providers",
+ "title": "Teach a local model a skill",
+ "text": "Settings -> Training has a stronger model write tasks within a budget, keeps only the samples that compile and pass in a safe place, trains a small local model, and offers it only when it beats its base on tasks it never saw.",
+ "steps": [
+  "Open Settings, then Training.",
+  "Press New run and pick the teacher, the budget and the student.",
+  "Start it, or let it wait for the night window.",
+  "Read the before and after table when it is done.",
+  "Choose a job for the model and press Use this model."
+ ],
+ "pictures": [
+  "training-1"
+ ],
+ "notTried": true
+}

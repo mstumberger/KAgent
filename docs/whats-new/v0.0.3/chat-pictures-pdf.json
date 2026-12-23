@@ -1,0 +1,15 @@
+{
+ "area": "Chat and conversations",
+ "title": "Pictures and PDFs in a message",
+ "text": "Paste, drop or attach pictures and PDFs to a message. KAgent sends them to a model that can read them, or has them described once, and a PDF is shown on your message as a card with its pages and the text that was read.",
+ "steps": [
+  "Paste a screenshot into the message box, drop it on the chat, or attach it.",
+  "Add a PDF with the document button next to it.",
+  "Type your question and press Send.",
+  "Open the card of the PDF to see the text that was read."
+ ],
+ "pictures": [
+  "chat-pictures-pdf-1"
+ ],
+ "notTried": false
+}

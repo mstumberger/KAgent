@@ -1,0 +1,15 @@
+{
+ "area": "Tickets and the desk",
+ "title": "The self queue",
+ "text": "Switched on in Settings -> Coding agents, the self queue plans KAgent's own accepted tickets on the day and hour you choose, within the caps you set, and builds one only on your word, in a separate copy of the project.",
+ "steps": [
+  "Open Settings, then Coding agents, and find Self queue.",
+  "Switch it on and choose the day and the hour.",
+  "Set how many plans and builds it may make.",
+  "Read the next run, the last result and what holds it on the card."
+ ],
+ "pictures": [
+  "self-queue-1"
+ ],
+ "notTried": true
+}

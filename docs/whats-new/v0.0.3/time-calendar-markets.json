@@ -1,0 +1,15 @@
+{
+ "area": "Time, calendar and markets",
+ "title": "Time, calendar and markets",
+ "text": "The Time view shows your day as the time tracker recorded it, with evidence from other tools, next to the worklog you plan and what Jira already has, and the month. Google Calendar and market watch have their own pages in Settings.",
+ "steps": [
+  "Open Settings, then Time tracker, and switch it on.",
+  "Open the Time view to see the recorded blocks of the day.",
+  "Plan a block as a worklog row with its ticket and comment.",
+  "Choose Month to see the hours of each day."
+ ],
+ "pictures": [
+  "time-calendar-markets-1"
+ ],
+ "notTried": false
+}

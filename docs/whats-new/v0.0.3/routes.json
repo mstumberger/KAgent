@@ -1,0 +1,16 @@
+{
+ "area": "Models and providers",
+ "title": "Routes: models in an order",
+ "text": "A route is a list of models for one job, in your order. When one is out of quota or fails, KAgent goes on with the next, and each entry can use a named key of its provider. You pick a route in the model chooser like a model.",
+ "steps": [
+  "Open Settings, then Models, and find Routes.",
+  "Make a new route, name it and choose its job.",
+  "Add models in your order and move them with Up and Down.",
+  "Pick a key for an entry when a provider has several.",
+  "Choose the route in the model chooser."
+ ],
+ "pictures": [
+  "routes-1"
+ ],
+ "notTried": false
+}

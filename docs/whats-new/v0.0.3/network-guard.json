@@ -1,0 +1,15 @@
+{
+ "area": "Network",
+ "title": "Network guard",
+ "text": "The Network view shows your router's state, the devices on your network, the threats found and the blocks in force. Blocking is off until you allow it, never touches the devices you listed as safe, and every block ends by itself. Tried against a pretend router only.",
+ "steps": [
+  "Open Settings, then Network, and give the router's address and a read-only user.",
+  "Open the Network view to see the devices and the threats.",
+  "Press Allow blocking when you want KAgent to block.",
+  "Approve a block on its card; it ends by itself."
+ ],
+ "pictures": [
+  "network-guard-1"
+ ],
+ "notTried": true
+}

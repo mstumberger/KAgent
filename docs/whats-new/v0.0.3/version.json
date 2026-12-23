@@ -49,36 +49,6 @@
  "lines": [
   {
    "area": "Voice",
-   "text": "You can talk to KAgent live: it greets you when you start listening, speaks in a voice you can change, takes a volume setting, and can look at your screen when you ask.",
-   "notTried": false
-  },
-  {
-   "area": "Voice",
-   "text": "A second way to talk, pipeline voice: your speech is turned into text, the Brain answers, and a voice reads the answer aloud, and you can cut in while it speaks.",
-   "notTried": true
-  },
-  {
-   "area": "Voice",
-   "text": "You pick the speech services in Settings -> Voice, free and local ones first, and every one has a Test button.",
-   "notTried": false
-  },
-  {
-   "area": "Voice",
-   "text": "Before an action that changes the machine KAgent asks you out loud, and only your own spoken yes counts: noise, a note from KAgent itself or the model's own words never do.",
-   "notTried": true
-  },
-  {
-   "area": "Voice",
-   "text": "When a plan or a result is ready KAgent tells you at a pause, the talk goes on from that ticket, and you can say go for the plan it told you about.",
-   "notTried": true
-  },
-  {
-   "area": "Voice",
-   "text": "By voice KAgent only hands a job off: it asks what is missing and makes the ticket, and it cannot start workers or plans itself.",
-   "notTried": true
-  },
-  {
-   "area": "Voice",
    "text": "Listening can start with KAgent itself, and the microphone is sent at the right speed whatever the device runs at.",
    "notTried": true
   },
@@ -104,32 +74,7 @@
   },
   {
    "area": "Chat and conversations",
-   "text": "You can attach a PDF or paste, drop and attach pictures to a message, and KAgent sends them to a model that can read them or describes them once.",
-   "notTried": false
-  },
-  {
-   "area": "Chat and conversations",
    "text": "When a ticket still lacks something, KAgent asks for it on a card in the chat.",
-   "notTried": true
-  },
-  {
-   "area": "Chat and conversations",
-   "text": "Pictures sent to the Telegram chat are read too.",
-   "notTried": false
-  },
-  {
-   "area": "Chat and conversations",
-   "text": "Projects have their own page in Settings, appear in the side menu with their conversations, tickets and memory, and can be hidden.",
-   "notTried": false
-  },
-  {
-   "area": "Chat and conversations",
-   "text": "Memory lives in folders by type, shown as a tree on the Memory page with what needs a review on top, is handed to the agent and to live voice as a map, and keeps its project's rules.",
-   "notTried": false
-  },
-  {
-   "area": "Chat and conversations",
-   "text": "Fork from here and Edit on any message start a new conversation from that point, kept under the original.",
    "notTried": true
   },
   {
@@ -154,7 +99,7 @@
   },
   {
    "area": "Chat and conversations",
-   "text": "Updates of the system can be run from chat with the list of what would change shown first.",
+   "text": "System updates can be started from a chat, and the packages that would change are listed before anything runs.",
    "notTried": false
   },
   {
@@ -174,12 +119,7 @@
   },
   {
    "area": "Chat and conversations",
-   "text": "Past sessions of Claude Code and ZCode can be imported as conversations, from the page or the command line, and an MCP server can be added by its address.",
-   "notTried": false
-  },
-  {
-   "area": "Chat and conversations",
-   "text": "Files that a model made are kept and shown in the chat.",
+   "text": "Imported sessions can also come from the command line, and an MCP server found in another agent's settings can be added by its address.",
    "notTried": false
   },
   {
@@ -214,43 +154,8 @@
   },
   {
    "area": "Models and providers",
-   "text": "Two models can be compared on the same job side by side.",
-   "notTried": false
-  },
-  {
-   "area": "Models and providers",
-   "text": "Images, audio and transcription are made by models you choose, with a price estimate and a budget per day and month, and recipes that run through the same budget.",
-   "notTried": false
-  },
-  {
-   "area": "Models and providers",
-   "text": "A skill can be taught to a small local model: samples from a stronger model within a budget, a safe place to run code, and a test on held-out examples before it is offered (a new Settings tab).",
-   "notTried": true
-  },
-  {
-   "area": "Models and providers",
-   "text": "Text is read from pictures on this machine, page by page with tables, installed from the Local models page after you accept the licence.",
-   "notTried": false
-  },
-  {
-   "area": "Models and providers",
    "text": "Local models can be searched, downloaded with resume and a check, started on demand, registered with Ollama and kept in a folder of your choice, with a recommendation of what fits this machine.",
    "notTried": false
-  },
-  {
-   "area": "Models and providers",
-   "text": "Every model and effort is chosen in one place: providers first, with search and filters, per conversation and in the widget.",
-   "notTried": false
-  },
-  {
-   "area": "Tickets and the desk",
-   "text": "On weekends KAgent plans its own accepted tickets, builds them only on your word in a separate copy of the project, and checks the safety files twice.",
-   "notTried": true
-  },
-  {
-   "area": "Tickets and the desk",
-   "text": "KAgent reviews its own sessions with Claude Code, shows what it found, and you accept, drop or join each finding.",
-   "notTried": true
   },
   {
    "area": "Tickets and the desk",
@@ -260,11 +165,6 @@
   {
    "area": "Tickets and the desk",
    "text": "Tickets per project (list, board and a detail pane) hold your wishes: a ticket has a kind and a project, is ready only when it says what done means, and keeps your own answers word for word.",
-   "notTried": true
-  },
-  {
-   "area": "Tickets and the desk",
-   "text": "A ready ticket is planned by Claude Code, you see the plan on the ticket and say go, ask for changes or drop it, and only your go starts the build.",
    "notTried": true
   },
   {
@@ -294,28 +194,8 @@
   },
   {
    "area": "Workflows and coding agents",
-   "text": "You can tell a running worker something, interrupt it, or see what it is doing, and its work is compared side by side.",
-   "notTried": false
-  },
-  {
-   "area": "Workflows and coding agents",
    "text": "A schedule can start a workflow run, and definitions can be duplicated, edited and deleted in Settings -> Workflows.",
    "notTried": false
-  },
-  {
-   "area": "Workflows and coding agents",
-   "text": "The Work panel shows the agents, the plan and the progress of the open conversation.",
-   "notTried": false
-  },
-  {
-   "area": "Workflows and coding agents",
-   "text": "Claude Code, Codex, OpenCode and Antigravity can do the work as coding agents, with profiles you define, and you read what changed in a side-by-side view and comment on lines that go back to the worker.",
-   "notTried": true
-  },
-  {
-   "area": "Window and look",
-   "text": "KAgent has its own window: no frame, with its own bar, one place for the widget and for the main window, a switch between them without a flash, and a tray icon.",
-   "notTried": true
   },
   {
    "area": "Window and look",
@@ -374,22 +254,7 @@
   },
   {
    "area": "The machine",
-   "text": "A weekly health check runs by itself, groups what it finds by cause, shows the history and its trend, and offers cleanup that needs no root, listing the rest as commands for you to run.",
-   "notTried": false
-  },
-  {
-   "area": "The machine",
-   "text": "The Disk page shows file systems and a usage map of your home folder, with a cleanup you tick item by item: caches, containers, models, old large files, and virtual machines listed only.",
-   "notTried": false
-  },
-  {
-   "area": "The machine",
    "text": "Screen watch looks at the screen for a goal you set and tells you when it happens, asks first on battery, and can find the box of a label for a click.",
-   "notTried": false
-  },
-  {
-   "area": "The machine",
-   "text": "Answers you gave with Always in the past are carried over to the allow list, or shown as not carried over.",
    "notTried": false
   },
   {
@@ -405,11 +270,6 @@
   {
    "area": "The machine",
    "text": "KAgent knows your graphics card and how much memory it has.",
-   "notTried": false
-  },
-  {
-   "area": "Network",
-   "text": "The network guard watches the router for threats on your network, never blocks the devices you listed as safe, has a kill switch (off by default), checks the router's certificate and treats the router's text as untrusted (tried only against a pretend router, not tried for real yet).",
    "notTried": false
   },
   {
@@ -444,17 +304,12 @@
   },
   {
    "area": "Other programs",
-   "text": "A browser extension for Brave and Chrome sends a page's text as a ticket, a conversation or a memory to review, after pairing.",
-   "notTried": true
-  },
-  {
-   "area": "Other programs",
    "text": "A browser of KAgent's own reads web pages, with a guard on where it may go, and you pass a human check once.",
    "notTried": false
   },
   {
    "area": "Other programs",
-   "text": "KAgent can go back in your own tab, asking you first.",
+   "text": "KAgent can go back one page in a tab of yours, and it asks you before it does.",
    "notTried": false
   }
  ]
