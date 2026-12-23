@@ -13,6 +13,8 @@ pub mod token_call;
 #[cfg(test)]
 pub(crate) mod fake_as;
 #[cfg(test)]
+pub(crate) mod sock_probe;
+#[cfg(test)]
 mod tests_discover;
 #[cfg(test)]
 mod tests_flow;

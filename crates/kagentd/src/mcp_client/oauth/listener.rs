@@ -132,11 +132,14 @@ pub async fn serve(listener: TcpListener, path: String, state: String, limit: Du
 mod tests {
     use super::*;
 
-    async fn up(limit: Duration) -> (u16, watch::Sender<bool>, tokio::task::JoinHandle<Outcome>) {
+    use super::super::sock_probe::{held, listening_inode};
+
+    async fn up(limit: Duration) -> (u16, u64, watch::Sender<bool>, tokio::task::JoinHandle<Outcome>) {
         let (l, port) = bind(0).await.unwrap();
+        let inode = listening_inode(port);
         let (cancel, rx) = watch::channel(false);
         let task = tokio::spawn(serve(l, "/kagent-oauth/p4th".into(), "st4te".into(), limit, rx));
-        (port, cancel, task)
+        (port, inode, cancel, task)
     }
 
     async fn get(port: u16, target: &str) -> (u16, String) {
@@ -144,13 +147,14 @@ mod tests {
         (r.status().as_u16(), r.text().await.unwrap())
     }
 
-    async fn closed(port: u16) -> bool {
-        TcpStream::connect(("127.0.0.1", port)).await.is_err()
+    /// Our listening socket is gone. Not "a connect to the port fails": another test may bind the same number once it is free.
+    fn closed(inode: u64) -> bool {
+        !held(inode)
     }
 
     #[tokio::test]
     async fn a_stray_request_is_400_and_does_not_end_the_attempt_and_the_good_one_ends_it_and_closes_the_port() {
-        let (port, _cancel, task) = up(Duration::from_secs(10)).await;
+        let (port, inode, _cancel, task) = up(Duration::from_secs(10)).await;
         for stray in ["/kagent-oauth/p4th?code=evil&state=wrong", "/kagent-oauth/p4th?code=evil", "/other?code=c&state=st4te", "/kagent-oauth/p4th?state=st4te", "/kagent-oauth/p4th?code=c&state=st4tf"] {
             assert_eq!(get(port, stray).await, (400, WRONG.to_string()), "{stray}");
         }
@@ -163,26 +167,26 @@ mod tests {
         let (status, body) = get(port, "/kagent-oauth/p4th?code=the-code&state=st4te").await;
         assert_eq!((status, body.as_str()), (200, PAGE), "the page says only that: no code, no token");
         assert_eq!(task.await.unwrap(), Outcome::Code("the-code".into()));
-        assert!(closed(port).await, "closed at once after the one good request");
+        assert!(closed(inode), "closed at once after the one good request");
     }
 
     #[tokio::test]
     async fn the_time_limit_and_cancel_close_the_listener_and_an_error_with_the_right_state_ends_it() {
-        let (port, _c, task) = up(Duration::from_millis(150)).await;
+        let (_port, inode, _c, task) = up(Duration::from_millis(150)).await;
         assert_eq!(task.await.unwrap(), Outcome::TimedOut);
-        assert!(closed(port).await, "closed after the time limit");
-        let (port, cancel, task) = up(Duration::from_secs(10)).await;
+        assert!(closed(inode), "closed after the time limit");
+        let (_port, inode, cancel, task) = up(Duration::from_secs(10)).await;
         cancel.send(true).unwrap();
         assert_eq!(task.await.unwrap(), Outcome::Cancelled);
-        assert!(closed(port).await, "closed by Cancel");
-        let (port, _c, task) = up(Duration::from_secs(10)).await;
+        assert!(closed(inode), "closed by Cancel");
+        let (port, _inode, _c, task) = up(Duration::from_secs(10)).await;
         assert_eq!(get(port, "/kagent-oauth/p4th?error=access_denied&state=st4te").await.0, 200);
         assert_eq!(task.await.unwrap(), Outcome::Refused("access_denied".into()));
     }
 
     #[tokio::test]
     async fn a_connection_that_sends_nothing_does_not_block_the_browser() {
-        let (port, _c, task) = up(Duration::from_secs(10)).await;
+        let (port, _inode, _c, task) = up(Duration::from_secs(10)).await;
         let _silent = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         let mut big = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         let _ = big.write_all(format!("GET /kagent-oauth/p4th?code=c&state=st4te&x={} HTTP/1.1\r\n\r\n", "a".repeat(9000)).as_bytes()).await;
