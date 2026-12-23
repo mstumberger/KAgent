@@ -51,6 +51,19 @@
    ],
    "features": [
     {
+     "id": "plasma-widget",
+     "area": "Voice",
+     "title": "A KDE panel widget with Listen and Mute",
+     "text": "The KAgent panel widget for Plasma 6 shows the state as the colour of its microphone icon, the open alerts as a badge and the waveform when it has room. Its popup has Listen, Mute, Open KAgent and Stop everything, and says so plainly when KAgent is not running.",
+     "steps": [
+      "Install the widget with kpackagetool6 from the project folder.",
+      "Add KAgent Voice to a panel.",
+      "Click it and press Listen (Settings -> Voice must use the daemon for audio)."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "voice-confirm",
      "area": "Voice",
      "title": "A spoken yes before a change",
