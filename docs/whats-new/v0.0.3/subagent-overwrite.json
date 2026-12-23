@@ -1,12 +1,12 @@
 {
  "area": "Settings and safety",
- "title": "A subagent that replaces your files says so",
- "text": "When a subagent replaces a whole file that was there before it, its report lists the file, and the change can be undone. If KAgent cannot keep a copy of the old file, such as a picture, the subagent asks you first, as for any destructive step.",
+ "title": "A subagent that replaces existing files says so",
+ "text": "When a subagent replaces a whole file that existed when it started, its report lists that file, and the change can be undone. If no copy of the old file can be kept, such as a picture, the subagent needs a yes on a card first, as for any destructive step.",
  "steps": [
-  "Give a subagent a job in a folder that already holds your files.",
+  "Give a subagent a job in a folder that already holds files of yours.",
   "Read the end of its report for the line Replaced existing files.",
-  "Undo a replaced file from the list of changes if you want it back.",
-  "Answer the card when it wants to replace a file it cannot keep a copy of."
+  "Undo a replaced file from the list of changes to get it back.",
+  "Answer the card when it wants to replace a file no copy can be kept of."
  ],
  "pictures": [],
  "notTried": true
