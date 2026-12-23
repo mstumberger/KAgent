@@ -3,8 +3,8 @@
 //! references are decoded and any other `&name;` stays as the text it is, the depth is limited, and the text read is cut at a size. The
 //! words in the XML are data, never instructions: the caller fences them.
 
-/// A part nested deeper than this is refused.
-pub const MAX_DEPTH: usize = 100;
+pub use super::xml_scan::MAX_DEPTH;
+use super::xml_scan::{Attrs, Event, Scanner};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -21,126 +21,40 @@ fn skipped(name: &str, f: Format) -> bool {
     }
 }
 
-/// `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#65;` and `&#x41;`; any other reference is kept as written.
-fn decode(text: &str, out: &mut String) {
-    let mut rest = text;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        // Only the first 11 bytes are searched (`;` is one byte, so the index is a character boundary): a long run of `&` stays linear.
-        let window = &rest.as_bytes()[..rest.len().min(11)];
-        let Some(end) = window.iter().position(|b| *b == b';') else {
-            out.push('&');
-            rest = &rest[1..];
-            continue;
-        };
-        let name = &rest[1..end];
-        let ch = match name {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            n if n.starts_with("#x") || n.starts_with("#X") => u32::from_str_radix(&n[2..], 16).ok().and_then(char::from_u32),
-            n if n.starts_with('#') => n[1..].parse().ok().and_then(char::from_u32),
-            _ => None,
-        };
-        match ch {
-            Some(c) if !c.is_control() || matches!(c, '\n' | '\t') => out.push(c),
-            Some(_) => {}
-            None => out.push_str(&rest[..=end]),
-        }
-        rest = &rest[end + 1..];
-    }
-    out.push_str(rest);
-}
-
-/// The value of attribute `key` in a start tag.
-fn attr<'a>(tag: &'a str, key: &str) -> Option<&'a str> {
-    let at = tag.find(&format!("{key}=\""))? + key.len() + 2;
-    Some(&tag[at..at + tag[at..].find('"')?])
-}
-
-/// The index of the `>` that closes the tag starting at `from` (a `>` inside a quoted value does not).
-fn tag_end(s: &str, from: usize) -> Option<usize> {
-    let mut quote = None;
-    for (i, c) in s[from..].char_indices() {
-        match (c, quote) {
-            ('"' | '\'', None) => quote = Some(c),
-            (q, Some(open)) if q == open => quote = None,
-            ('>', None) => return Some(from + i),
-            _ => {}
-        }
-    }
-    None
-}
-
 /// The text of `xml` and whether it was cut at `cap` characters.
 pub fn extract(xml: &str, f: Format, cap: usize) -> Result<(String, bool), String> {
     let mut out = String::new();
-    let (mut depth, mut skip, mut text_depth, mut cell) = (0usize, None::<usize>, 0usize, 0usize);
-    let mut at = 0;
+    // `skip`: how many elements deep inside a left-out element the pass is (0: not in one).
+    let (mut skip, mut text_depth, mut cell) = (0usize, 0usize, 0usize);
     let mut cut = false;
-    while at < xml.len() {
+    for event in Scanner::new(xml, MAX_DEPTH) {
         // Characters are at most 4 bytes: past that the text is already longer than the cap, and the rest is not read.
         if out.len() > cap.saturating_mul(4) {
             cut = true;
             break;
         }
-        let Some(lt) = xml[at..].find('<').map(|i| at + i) else {
-            if skip.is_none() && text_depth > 0 {
-                decode(&xml[at..], &mut out);
+        match event? {
+            Event::Text(t) => {
+                // A text node is decoded only up to the cap (in bytes, characters are at most 4): a huge one is never copied whole.
+                if skip == 0 && text_depth > 0 && t.push_capped(&mut out, cap.saturating_mul(4).saturating_add(4)) {
+                    cut = true;
+                }
             }
-            break;
-        };
-        if skip.is_none() && text_depth > 0 && lt > at {
-            decode(&xml[at..lt], &mut out);
-        }
-        let rest = &xml[lt..];
-        if rest.starts_with("<!--") {
-            at = lt + rest.find("-->").ok_or("a comment is never closed")? + 3;
-            continue;
-        }
-        if rest.starts_with("<![CDATA[") {
-            let end = rest.find("]]>").ok_or("a CDATA section is never closed")?;
-            if skip.is_none() && text_depth > 0 {
-                out.push_str(&rest[9..end]);
+            Event::End { name } => {
+                if skip > 0 {
+                    skip -= 1;
+                } else {
+                    end_tag(name, f, &mut out, &mut text_depth, &mut cell);
+                }
             }
-            at = lt + end + 3;
-            continue;
-        }
-        if rest.starts_with("<!DOCTYPE") || rest.starts_with("<!ENTITY") || rest.starts_with("<!doctype") {
-            return Err("the document declares a DTD or an entity: refused (nothing external is ever loaded)".into());
-        }
-        let gt = tag_end(xml, lt + 1).ok_or("a tag is never closed")?;
-        at = gt + 1;
-        let tag = &xml[lt + 1..gt];
-        if tag.starts_with('?') || tag.starts_with('!') {
-            continue;
-        }
-        if let Some(name) = tag.strip_prefix('/') {
-            let name = name.trim();
-            if skip == Some(depth) {
-                skip = None;
-            } else if skip.is_none() {
-                end_tag(name, f, &mut out, &mut text_depth, &mut cell);
-            }
-            depth = depth.saturating_sub(1);
-            continue;
-        }
-        let selfclose = tag.ends_with('/');
-        let name = tag.split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("");
-        if skip.is_none() {
-            if skipped(name, f) && !selfclose {
-                skip = Some(depth + 1);
-            } else {
-                start_tag(name, tag, f, &mut out, &mut text_depth, &mut cell, selfclose);
-            }
-        }
-        if !selfclose {
-            depth += 1;
-            if depth > MAX_DEPTH {
-                return Err(format!("the document nests deeper than {MAX_DEPTH} levels: refused"));
+            Event::Start { name, attrs, empty } => {
+                if skip > 0 {
+                    skip += usize::from(!empty);
+                } else if skipped(name, f) && !empty {
+                    skip = 1;
+                } else {
+                    start_tag(name, &attrs, f, &mut out, &mut text_depth, &mut cell, empty);
+                }
             }
         }
     }
@@ -148,7 +62,7 @@ pub fn extract(xml: &str, f: Format, cap: usize) -> Result<(String, bool), Strin
     Ok((text, cut || more))
 }
 
-fn start_tag(name: &str, tag: &str, f: Format, out: &mut String, text: &mut usize, cell: &mut usize, selfclose: bool) {
+fn start_tag(name: &str, attrs: &Attrs, f: Format, out: &mut String, text: &mut usize, cell: &mut usize, selfclose: bool) {
     // A paragraph inside a paragraph (a footnote's body, a text box) starts its own line.
     if f == Format::Odt && matches!(name, "text:p" | "text:h") && *text > 0 && !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
@@ -158,10 +72,15 @@ fn start_tag(name: &str, tag: &str, f: Format, out: &mut String, text: &mut usiz
         (Format::Docx, "w:tab") | (Format::Odt, "text:tab") => out.push('\t'),
         (Format::Docx, "w:br" | "w:cr") | (Format::Odt, "text:line-break") => out.push('\n'),
         (Format::Docx, "w:noBreakHyphen") => out.push('-'),
-        (Format::Odt, "text:s") => out.push_str(&" ".repeat(attr(tag, "text:c").and_then(|c| c.parse::<usize>().ok()).unwrap_or(1).min(100))),
+        (Format::Odt, "text:s") => out.push_str(&" ".repeat(spaces(attrs))),
         (Format::Docx, "w:tc") | (Format::Odt, "table:table-cell") if !selfclose => *cell += 1,
         _ => {}
     }
+}
+
+/// The spaces of an odt `text:s` (`text:c`, default 1), at most 100.
+pub fn spaces(attrs: &Attrs) -> usize {
+    attrs.get("text:c").and_then(|c| c.parse::<usize>().ok()).unwrap_or(1).min(100)
 }
 
 fn end_tag(name: &str, f: Format, out: &mut String, text: &mut usize, cell: &mut usize) {

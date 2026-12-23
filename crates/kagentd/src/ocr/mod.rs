@@ -10,6 +10,7 @@ pub mod lit;
 pub mod office;
 pub mod office_xml;
 pub mod office_zip;
+pub mod xml_scan;
 pub mod password;
 pub mod unlock;
 pub mod unlocking;
