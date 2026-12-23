@@ -5,8 +5,8 @@ use kagent_core::session::artifacts::{ArtifactError, ArtifactKind};
 use kagent_core::session::SessionStore;
 
 use super::pdf::{ranges, DEFAULT_PAGES};
-use super::pdf_render::render_pdf;
-use super::{lang, Ocr};
+use super::pdf_render::{render_pdf, slovenian_ocr_pages};
+use super::Ocr;
 
 /// Documents on one message.
 pub const MAX_DOCUMENTS: usize = 3;
@@ -53,8 +53,7 @@ pub async fn blocks(ocr: &Ocr, store: &SessionStore, session_id: &str, ids: &[St
         let wanted: Vec<u32> = (1..=DEFAULT_PAGES).collect();
         let block = match ocr.read_pdf_bytes(&bytes, &wanted, false).await {
             Ok(read) => {
-                let all = read.pages.iter().map(|p| p.page.text.as_str()).collect::<Vec<_>>().join("\n");
-                let mut text = neutralise(&render_pdf(&read, "text", lang::looks_slovenian(&all), false));
+                let mut text = neutralise(&render_pdf(&read, "text", &slovenian_ocr_pages(&read), false));
                 let last = read.pages.iter().map(|p| p.n).max().unwrap_or(0);
                 if read.total_pages > last {
                     let rest: Vec<u32> = (last + 1..=read.total_pages).take(50).collect();

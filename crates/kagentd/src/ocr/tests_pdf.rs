@@ -328,16 +328,56 @@ async fn a_pdf_artifact_is_read_and_the_temp_file_is_removed_and_an_image_artifa
     assert!(out.content.contains("no image artifact nope"), "{}", out.content);
 }
 
+const SLOVENIAN_TEXT: &str = "Kdo je včeraj kuhal čaj iz šipka in žajblja za vso družino? Čez noč je zapadlo petnajst";
+
+/// A page of `lit`'s JSON: one item with the text, the font name (none when `font` is empty) and a confidence.
+pub(super) fn lit_page(n: u32, text: &str, font: &str, confidence: f64) -> Value {
+    let mut item = json!({"text": text, "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0, "confidence": confidence});
+    if !font.is_empty() {
+        item["font_name"] = json!(font);
+    }
+    json!({"page": n, "width": 612.0, "height": 792.0, "text": text, "text_items": [item]})
+}
+
 #[tokio::test]
 async fn the_slovenian_second_read_does_not_apply_and_the_answer_says_so_and_low_confidence_names_the_page() {
     let r = rig(true, true, Engine::Auto).await;
-    let text = "Kdo je včeraj kuhal čaj iz šipka in žajblja za vso družino? Čez noč je zapadlo petnajst";
-    r.json(&json!({"total_pages": 1, "pages": [{"page": 1, "width": 612.0, "height": 792.0, "text": text, "text_items": [{"text": text, "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0, "confidence": 0.3}]}]}).to_string());
+    // No item has a font name: the page counts as OCR (the conservative answer).
+    r.json(&json!({"total_pages": 1, "pages": [lit_page(1, SLOVENIAN_TEXT, "", 0.3)]}).to_string());
     let f = r.file("r.pdf", &stub());
     let out = r.run(json!({"image": {"file": f}})).await;
-    assert!(out.content.contains("the text looks Slovenian; a document is read by OCRia only"), "{}", out.content);
+    assert!(out.content.contains("(page 1 was read by OCR and looks Slovenian; a document is read by OCRia only, so \u{10d}, \u{161} and \u{17e} may be wrong there)"), "{}", out.content);
     assert!(out.content.ends_with("(parts of this were hard to read: page 1)"), "{}", out.content);
     assert_eq!(r.calls().len(), 1, "Tesseract was not asked for a second read of a document");
+}
+
+#[tokio::test]
+async fn a_born_digital_slovenian_pdf_gets_no_note() {
+    let r = rig(true, true, Engine::Auto).await;
+    r.json(&json!({"total_pages": 2, "pages": [lit_page(1, SLOVENIAN_TEXT, "Helvetica", 1.0), lit_page(2, SLOVENIAN_TEXT, "Helvetica", 1.0)]}).to_string());
+    let f = r.file("r.pdf", &stub());
+    let out = r.run(json!({"image": {"file": f}})).await;
+    assert!(out.content.contains("včeraj") && !out.content.contains("Slovenian") && !out.content.contains("may be wrong"), "{}", out.content);
+}
+
+#[tokio::test]
+async fn an_ocr_page_that_looks_slovenian_is_named_in_the_note() {
+    let r = rig(true, true, Engine::Auto).await;
+    let english = "the quarterly report says the invoice total is 1234 euro";
+    r.json(&json!({"total_pages": 3, "pages": [lit_page(1, english, "Helvetica", 1.0), lit_page(2, SLOVENIAN_TEXT, "OCR", 0.97), lit_page(3, SLOVENIAN_TEXT, "Helvetica", 1.0)]}).to_string());
+    let f = r.file("r.pdf", &stub());
+    let out = r.run(json!({"image": {"file": f}})).await;
+    assert!(out.content.contains("(page 2 was read by OCR and looks Slovenian;"), "page 2 only: {}", out.content);
+    assert!(!out.content.contains("pages 2") && !out.content.contains("page 3 was") && !out.content.contains("page 1 was"), "{}", out.content);
+}
+
+#[tokio::test]
+async fn several_ocr_pages_are_named_together() {
+    let r = rig(true, true, Engine::Auto).await;
+    r.json(&json!({"total_pages": 2, "pages": [lit_page(1, SLOVENIAN_TEXT, "OCR", 0.97), lit_page(2, SLOVENIAN_TEXT, "OCR", 0.97)]}).to_string());
+    let f = r.file("r.pdf", &stub());
+    let out = r.run(json!({"image": {"file": f}})).await;
+    assert!(out.content.contains("(pages 1 and 2 were read by OCR and look Slovenian;"), "{}", out.content);
 }
 
 #[test]

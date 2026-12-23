@@ -47,6 +47,14 @@ struct Item {
     /// 0 to 1.
     #[serde(default)]
     confidence: f64,
+    /// `lit` 2.21.4 writes "OCR" on every item it read with OCR and the font of the PDF on the others (recorded, not documented).
+    #[serde(default)]
+    font_name: Option<String>,
+}
+
+/// Whether the page was read by OCR: any item has the font name "OCR", or no item has a font name at all (the conservative answer).
+pub(super) fn ocr_page(page: &DocPage) -> bool {
+    page.text_items.iter().any(|i| i.font_name.as_deref() == Some("OCR")) || page.text_items.iter().all(|i| i.font_name.is_none())
 }
 
 /// The document of `lit parse --format json`.
@@ -110,6 +118,17 @@ mod tests {
         assert!((page.lines[0].confidence - 0.974).abs() < 1e-9, "the scale is 0 to 1");
         assert!(page.text.contains("Škof je v četrtek") && page.text.contains('\n'));
         assert_eq!((page.width, page.height, page.engine.as_str(), page.low_confidence), (336.0, 42.24, "ocria", false));
+    }
+
+    #[test]
+    fn a_page_is_ocr_when_an_item_says_ocr_or_no_item_has_a_font() {
+        let doc = parse_doc(include_bytes!("fixtures/lit-parse-twopage.json")).unwrap();
+        assert_eq!(doc.pages.iter().map(ocr_page).collect::<Vec<_>>(), [false, true], "recorded: page 1 is the text layer, page 2 the OCR");
+        let item = |font: Option<&str>| Item { text: "x".into(), x: 0.0, y: 0.0, width: 1.0, height: 1.0, confidence: 1.0, font_name: font.map(str::to_string) };
+        let page = |items: Vec<Item>| DocPage { page: 1, width: 1.0, height: 1.0, text: "x".into(), text_items: items };
+        assert!(ocr_page(&page(vec![item(None), item(None)])), "no font name anywhere counts as OCR");
+        assert!(ocr_page(&page(vec![item(Some("Helvetica")), item(Some("OCR"))])));
+        assert!(!ocr_page(&page(vec![item(Some("Helvetica"))])));
     }
 
     #[test]

@@ -4,11 +4,26 @@
 use serde_json::json;
 
 use super::pdf::{ranges, PdfPage, PdfRead, UNTRUSTED_DOC};
+use super::lang;
 use super::tool::MAX_CHARS;
 use super::{engine_label, HARD_TO_READ};
 
-/// Said when the text looks Slovenian: no second read with Tesseract for a document (ocr.md section 12.1).
-pub const SLOVENIAN_NOTE: &str = "the text looks Slovenian; a document is read by OCRia only, so \u{10d}, \u{161} and \u{17e} may be wrong";
+/// Said of the pages that OCR read and whose text looks Slovenian: no second read with Tesseract for a document (ocr.md section 12.1).
+pub fn slovenian_note(pages: &[u32]) -> String {
+    let which = match pages {
+        [one] => format!("page {one} was"),
+        [a, b] => format!("pages {a} and {b} were"),
+        many => format!("pages {} were", ranges(many)),
+    };
+    format!("{which} read by OCR and look{} Slovenian; a document is read by OCRia only, so \u{10d}, \u{161} and \u{17e} may be wrong there", if pages.len() == 1 { "s" } else { "" })
+}
+
+/// The pages the Slovenian note names: the pages read by OCR, when their text together looks Slovenian. A page of the text layer is never named.
+pub fn slovenian_ocr_pages(read: &PdfRead) -> Vec<u32> {
+    let ocr: Vec<&PdfPage> = read.pages.iter().filter(|p| p.ocr).collect();
+    let text = ocr.iter().map(|p| p.page.text.as_str()).collect::<Vec<_>>().join("\n");
+    if lang::looks_slovenian(&text) { ocr.iter().filter(|p| !p.page.text.trim().is_empty()).map(|p| p.n).collect() } else { Vec::new() }
+}
 
 fn text_of(p: &PdfPage, format: &str) -> String {
     let body = match (format, &p.page.markdown) {
@@ -26,15 +41,15 @@ fn cut(text: &str, max: usize) -> (String, usize) {
     (text.chars().take(max).collect(), n - max)
 }
 
-fn head(read: &PdfRead, slovenian: bool, asked: bool) -> String {
+fn head(read: &PdfRead, slovenian: &[u32], asked: bool) -> String {
     let done: Vec<u32> = read.pages.iter().map(|p| p.n).collect();
     let mut out = format!("{UNTRUSTED_DOC}\nread by {} in {} ms: pages {} of {}", engine_label("ocria"), read.ms, ranges(&done), read.total_pages);
     // The default pages of a short document are not "missing": only pages the caller named are said.
     if asked && !read.missing.is_empty() {
         out.push_str(&format!(" (pages {} do not exist or could not be read)", ranges(&read.missing)));
     }
-    if slovenian {
-        out.push_str(&format!("\n({SLOVENIAN_NOTE})"));
+    if !slovenian.is_empty() {
+        out.push_str(&format!("\n({})", slovenian_note(slovenian)));
     }
     out
 }
@@ -54,9 +69,9 @@ fn next_note(not_shown: &[u32]) -> String {
     format!("[... pages {r} not shown: ask for pages: {r}]")
 }
 
-/// `asked`: the call named its pages (`pages`), so a page past the end is said.
-pub fn render_pdf(read: &PdfRead, format: &str, slovenian: bool, asked: bool) -> String {
-    let head = head(read, slovenian, asked);
+/// `slovenian_pages`: `slovenian_ocr_pages(read)`. `asked`: the call named its pages (`pages`), so a page past the end is said.
+pub fn render_pdf(read: &PdfRead, format: &str, slovenian_pages: &[u32], asked: bool) -> String {
+    let head = head(read, slovenian_pages, asked);
     if format == "json" {
         return format!("{head}\n{}{}", json_body(read), tail(read));
     }

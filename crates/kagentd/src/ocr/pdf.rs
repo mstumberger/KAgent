@@ -67,6 +67,8 @@ pub fn limit_for(pages: usize) -> Duration {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PdfPage {
     pub n: u32,
+    /// Read by OCR (the text layer gives exact characters): `lit.rs` `ocr_page`.
+    pub ocr: bool,
     pub page: Page,
 }
 
@@ -134,7 +136,7 @@ impl Ocr {
         let work = async {
             let raw = self.lit_pages(file, &ranges(wanted), wanted.len(), "json").run_with(limit, CAP).await.map_err(|e| run_error(e, limit))?;
             let doc = lit::parse_doc(&raw)?;
-            let mut pages: Vec<PdfPage> = doc.pages.into_iter().filter(|p| wanted.contains(&p.page)).map(|p| PdfPage { n: p.page, page: page_of(p) }).collect();
+            let mut pages: Vec<PdfPage> = doc.pages.into_iter().filter(|p| wanted.contains(&p.page)).map(|p| PdfPage { n: p.page, ocr: lit::ocr_page(&p), page: page_of(p) }).collect();
             pages.sort_by_key(|p| p.n);
             if pages.is_empty() {
                 let past: Vec<u32> = wanted.iter().copied().filter(|n| *n > doc.total_pages).collect();
