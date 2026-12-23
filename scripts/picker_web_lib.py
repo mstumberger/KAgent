@@ -1542,9 +1542,26 @@ class Page:
         await self.send("Input.dispatchKeyEvent", type="keyUp", **base)
         await asyncio.sleep(0.12)
 
+    async def click_when(self, sel, what, seconds=10, enabled=True, drawn=True):
+        """Wait until the element `sel` itself exists, is drawn (`drawn`) and not disabled (`enabled`), then click it. A wait on a container
+        is not enough: its child may render a moment later, and under load the click then found null (markets suite, 2026-12-23).
+        `drawn=False` is for an element that is in the page but not shown (the run list while a run's page is open): only its existence is awaited."""
+        q = json.dumps(sel)
+        gate = "!e.disabled && " if enabled else ""
+        shown = " && e.getClientRects().length > 0" if drawn else ""
+        await self.until(f"(() => {{ const e = document.querySelector({q}); return !!e && {gate}true{shown}; }})()", what, seconds)
+        await self.js(f"document.querySelector({q}).click()")
+
+    async def click_text_when(self, scope_sel, tag, text, what, seconds=10, enabled=True):
+        """The same for the first `tag` element inside any `scope_sel` (a CSS selector, "" for the whole page) whose text is exactly `text`."""
+        sel = f"{scope_sel} {tag}" if scope_sel else tag
+        find = f"[...document.querySelectorAll({json.dumps(sel)})].find(b => b.textContent === {json.dumps(text)})"
+        gate = "&& !e.disabled " if enabled else ""
+        await self.until(f"(() => {{ const e = {find}; return !!e {gate}&& e.getClientRects().length > 0; }})()", what, seconds)
+        await self.js(f"{find}.click()")
+
     async def click(self, sel):
-        await self.js(f"document.querySelector({json.dumps(sel)}).click()")
-        await asyncio.sleep(0.15)
+        await self.click_when(sel, sel)
 
     async def ctrl_m(self):
         await self.key("m", "KeyM", 77, 2)
