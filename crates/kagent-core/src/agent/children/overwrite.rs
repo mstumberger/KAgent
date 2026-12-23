@@ -136,7 +136,13 @@ pub(crate) struct Probe {
 }
 
 /// The path a file call names, as the tools take it: `~` is the home, a relative path is the task folder's (`root`) or this process's.
+/// Outside a task folder it is the very file the owner's write opens (`tools/change/home.rs`, `target`), when that write takes it.
 fn resolved(typed: &str, root: Option<&Path>, home: &Path) -> PathBuf {
+    if root.is_none() {
+        if let Ok(real) = crate::tools::change::home::target(home, typed) {
+            return real;
+        }
+    }
     let p = match typed.strip_prefix("~/") {
         Some(rest) => home.join(rest),
         None if typed == "~" => home.to_path_buf(),
