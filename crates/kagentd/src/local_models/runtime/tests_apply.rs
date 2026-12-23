@@ -330,7 +330,7 @@ fn only_the_owners_routes_make_the_click_and_nothing_else_reaches_setup_update_r
     assert_eq!(downloads, ["local_models/runtime/apply.rs"], "only the owner's apply starts a download of the group llama");
     let server = include_str!("../../server.rs");
     let table = &server[server.find("let api_routes = Router::new()").unwrap()..server.find(".fallback(api_not_found);").unwrap()];
-    for r in ["\"/local-models/runtime\"", "\"/local-models/runtime/setup\""] {
+    for r in ["\"/local-models/runtime\"", "\"/local-models/runtime/setup\"", "\"/local-models/runtime/rollback\""] {
         assert!(table.contains(r), "{r} is in the owner's API table (the route walk probes each with no token, an agent token and a run token)");
     }
     let _: Option<SetupClick> = None;

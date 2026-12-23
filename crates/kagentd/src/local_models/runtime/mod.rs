@@ -16,6 +16,7 @@ pub mod http;
 pub mod install;
 pub mod lookup;
 pub mod machine;
+pub mod manage;
 pub mod pins;
 pub mod plan;
 pub mod prove;
@@ -165,6 +166,8 @@ mod tests_apply;
 mod tests_detect;
 #[cfg(test)]
 mod tests_install;
+#[cfg(test)]
+mod tests_manage;
 #[cfg(test)]
 mod tests_review;
 #[cfg(test)]

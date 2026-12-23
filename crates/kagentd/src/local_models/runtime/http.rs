@@ -57,3 +57,15 @@ pub async fn apply(State(st): State<Arc<AppState>>, body: axum::body::Bytes) -> 
     st.local_models.setup_apply(SetupClick(()), Arc::new(AppHost(st.clone())), req).await.map_err(http_error)?;
     Ok(StatusCode::ACCEPTED.into_response())
 }
+
+/// `POST /api/local-models/runtime/rollback`: 200 with the build that is active now.
+pub async fn rollback(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    let v = st.local_models.setup_rollback(SetupClick(())).await.map_err(http_error)?;
+    Ok((StatusCode::OK, Json(v)).into_response())
+}
+
+/// `DELETE /api/local-models/runtime`: 204; KAgent's router stops, its builds go.
+pub async fn remove(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    st.local_models.setup_remove(SetupClick(())).await.map_err(http_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
