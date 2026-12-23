@@ -219,6 +219,14 @@ Doctor card keeps its name; the tab is "Health check".)
 5. **Container volumes** are never touched and never in a command: not by the health groups, not by the agent, not by the Disk page. A volume is data; the Disk page's Docker group only shows it (name, size, "in use" state) and tells the owner the command to run himself (section 7.2).
 6. **A symlink** is never followed: the item must not be a symlink, its resolved parent must be the expected parent, and the walk of
    a folder does not enter a symlink; a leftover that is a symlink is refused and reported.
+   **A link is not followed out of the folder a fix names** (v0.0.3): a saved-session file, an autostart file and a known cache
+   must resolve (every folder on the way) under the resolved home folder, and the trash folder must too; a fix whose file or
+   folder leads elsewhere is skipped with the reason. The read of the file and its backup next to it open the file with
+   `O_NOFOLLOW` (a backup name that is taken, by a dangling link too, gets the next number; a backup is never written through
+   a link); the edited file is written through the opened folder (a temporary file created new, then renamed over it); the
+   removal of an autostart file goes through the opened folder. The trash's `.trashinfo` is created new, never through a
+   link. Each journal record names the resolved path and carries `root`, the folder the fix named, so its undo stays there
+   (`tools.md` section 8, `undo_change`).
 7. A RAM-backed leftover must match a known pattern (`kagent-*`, `puppeteer_dev_*`, `playwright_*`, `.org.chromium.*`,
    `.com.google.Chrome.*`, `rust_mozprofile*`, `scoped_dir*`) AND be owned by the owner AND be held by no process. A folder of another
    owner, a socket or a file in use stays.

@@ -9,7 +9,7 @@ use super::samples::*;
 use super::tests::*;
 use super::*;
 use crate::health::tests_fix::{world, World};
-use crate::tools::undo::run_undo;
+use crate::tools::undo::run_undo_in;
 
 fn confirm(l: &GroupList, ids: &[&str]) -> Confirm {
     Confirm { count: ids.len(), bytes: ids.iter().map(|id| find(l, id).bytes).sum() }
@@ -117,7 +117,7 @@ async fn models_are_removed_by_the_tools_command_or_the_trash_and_a_model_used_s
     assert!(w.env.trash.join("files/models--org--small/blobs/b1").exists());
     for what in ["models--org--small", "old.gguf"] {
         let ch = w.journal.list(10).into_iter().find(|c| c.summary.contains(what)).unwrap();
-        assert!(run_undo(&w.ctx, &ch.id).await.unwrap().content.contains("moved back"));
+        assert!(run_undo_in(&w.ctx, &ch.id, &w.env.home, &w.env.crash_dir).await.unwrap().content.contains("moved back"));
     }
     assert!(w.env.home.join(".cache/huggingface/hub/models--org--small/blobs/b1").exists() && w.env.home.join("models/old.gguf").exists());
     // the settings now name a model that was listed as free: refused at removal
@@ -227,7 +227,7 @@ async fn an_old_file_goes_to_the_trash_with_an_undo_and_a_changed_or_read_file_s
     assert!(out[0].ok && out[0].trashed, "{out:?}");
     assert!(!w.env.home.join("Videos/big.mkv").exists() && w.env.trash.join("files/big.mkv").exists());
     let ch = w.journal.list(1).remove(0);
-    assert!(run_undo(&w.ctx, &ch.id).await.unwrap().content.contains("moved back"));
+    assert!(run_undo_in(&w.ctx, &ch.id, &w.env.home, &w.env.crash_dir).await.unwrap().content.contains("moved back"));
     assert!(w.env.home.join("Videos/big.mkv").exists());
     // the file grows after a new list
     let l = list_group(Group::Old, &c).await;

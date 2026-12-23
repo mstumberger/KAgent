@@ -41,7 +41,8 @@ pub(super) async fn write(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, cont
         return Ok(ToolOutput::error(format!("not written: {why}")));
     }
     super::super::seen::remember(&ctx.session_id, &shown);
-    let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup});
+    // `root`: the undo stays in the task's folder (tools.md section 8, `undo_change`).
+    let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup, "root": wbox.root});
     let after_backup = backup_file(ctx, &new_content)?;
     record_user(ctx, "write_file", &format!("{mode} {shown}"), json!({"kind": "user", "action": "write_file", "path": path, "bytes": new_content.len(), "afterBackup": after_backup}), true, Some(undo), prev.map(|p| format!("{} bytes", p.len())), Some(format!("{} bytes", new_content.len())), "")
 }
@@ -74,7 +75,8 @@ pub(super) async fn edit(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, old: 
         return Ok(ToolOutput::error(format!("not edited: {why}")));
     }
     super::super::seen::remember(&ctx.session_id, &shown);
-    let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup});
+    // `root`: the undo stays in the task's folder (tools.md section 8, `undo_change`).
+    let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup, "root": wbox.root});
     let after_backup = backup_file(ctx, &updated)?;
     record_user(ctx, "edit_file", &format!("edit {shown}"), json!({"kind": "user", "action": "edit_file", "path": path, "afterBackup": after_backup}), true, Some(undo), None, None, &diff)
 }

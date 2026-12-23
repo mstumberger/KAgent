@@ -245,7 +245,8 @@ async fn run_one(cx: &Cx, ctx: &ToolContext, group: Group, item: &Item, holders:
         Plan::Trash { path, parent } => {
             check_trash(group, item, path, parent, cx, holders, )?;
             let in_trash = trash::trash(path, &cx.env.trash)?;
-            let undo = json!({"kind": "user", "action": "restore_moved", "from": in_trash, "to": path});
+            // `root`: the undo puts it back only inside the group's folder (tools.md section 8, `undo_change`).
+            let undo = json!({"kind": "user", "action": "restore_moved", "from": in_trash, "to": path, "root": parent.canonicalize().ok()});
             let change = record(ctx, &format!("move {} to the trash ({})", path.display(), group.name()), json!({"kind": "user", "action": "health_cleanup_trash", "group": group.id(), "id": item.id, "path": path, "trashed": in_trash}), Some(undo), Some(path.display().to_string()), Some(in_trash.display().to_string()), None);
             Ok((true, change))
         }

@@ -250,8 +250,8 @@ The home rule judges the file that is really written, not the name as typed (sec
   `/proc/self/fd`), and opens the file inside it with `O_NOFOLLOW` and `O_NONBLOCK` (a FIFO or device is refused, a
   link put in place after the check is refused). The read of the previous content (backup, `edit_file`) is opened the
   same way. Left: a hard link in the home folder to a file elsewhere is written like any file (the kernel's
-  `protected_hardlinks` keeps such links to files of the owner), and the undo (`restore_file`) writes to the recorded
-  path as a plain path.
+  `protected_hardlinks` keeps such links to files of the owner). The undo of such a write judges the recorded path again
+  (section 8, `undo_change`).
 - `edit_file` on a home path and `sessions export` follow the same rule (export also refuses a folder to create whose
   nearest existing folder resolves outside `$HOME`).
 
@@ -526,6 +526,29 @@ after a change.
 
 ### undo_change (MUT, PRIV if the original change was PRIV)
 `{"change_id": string}` -> runs the journal's undo op. Summary `undo: <original summary>`.
+
+A file undo at a recorded path (security work, v0.0.3) is judged like a fresh write, at the moment it runs, because a link
+may have been put at that path after the change was journaled:
+- Each record stays inside its own folder. A record may carry `root`, the resolved folder the change was made in (a
+  workflow worker's task folder, the folder a health fix named, a Disk page group's folder); a record without one (the
+  owner's `write_file` and `edit_file`, and every record written before this rule) has the resolved `$HOME`. A
+  `restore_moved` record without `root` has the resolved `$HOME` or `/var/crash` (where health moves crash reports from),
+  and its trashed copy must be in a folder under the resolved `$HOME`. `root` is optional: old records load and undo.
+- `restore_file` with a backup writes the old content back. With `root`: the folder `root` must still resolve to itself,
+  the file's folder must resolve under it, and the file must not be a link (none was recorded there). Without `root`:
+  the rule of `write_file` (section 4): the folder resolved, a link as the last part resolved and kept only when it
+  stays under `$HOME`, a dangling link refused. The write opens the judged folder and the file with `O_NOFOLLOW`
+  (section 4); the backup is read with `O_NOFOLLOW` too.
+- `restore_file` without a backup (the change created the file) removes the file; a link at that path is never
+  removed and never followed (KAgent created a file, not a link), and the file's folder must resolve under the record's
+  folder. The removal goes through the opened folder.
+- `restore_moved` puts a trashed folder back only when nothing is at the old place (not even a link) and the old
+  place's folder resolves under the record's folder; the move goes through both opened folders.
+- A refused undo says why in plain words ("... is a link now ...", "... now leads outside ...") and changes nothing;
+  the change stays `Applied`, so it can be undone once the path is put right. A failure of the write itself (no
+  backup, a disk error) is `UndoFailed` as before.
+- Left: a link put in place between the judgment and the open is refused by `O_NOFOLLOW` and saved as `UndoFailed`
+  (not a refusal); a folder swapped between opening it and the check of its real path is refused as changed.
 
 ### list_changes (RO)
 `{"limit": integer default 20}` -> `id time status summary`.

@@ -13,6 +13,7 @@ use super::parse::human;
 use super::procfs::Holders;
 use super::session;
 use super::trash;
+use crate::tools::change::home;
 use crate::journal::{Change, ChangeJournal, ChangeStatus};
 use crate::tool::{ResultKind, ToolContext, ToolOutput};
 
@@ -49,17 +50,39 @@ pub(crate) fn record(ctx: &ToolContext, summary: &str, op: Value, undo: Option<V
     Some(change.id)
 }
 
-/// A copy of `file` next to it: `<file>.kagent-bak-<YYYYMMDD-HHMMSS>`.
-fn backup_next_to(file: &Path) -> Result<PathBuf, String> {
+/// The text `text` of the resolved file `real` copied next to it: `<file>.kagent-bak-<YYYYMMDD-HHMMSS>`, created new and never
+/// through a link (a name that is taken, by a dangling link too, gets the next number).
+fn backup_next_to(real: &Path, text: &str) -> Result<PathBuf, String> {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let mut target = PathBuf::from(format!("{}.kagent-bak-{stamp}", file.display()));
+    let taken = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+    let mut target = PathBuf::from(format!("{}.kagent-bak-{stamp}", real.display()));
     let mut n = 1;
-    while target.exists() {
-        target = PathBuf::from(format!("{}.kagent-bak-{stamp}-{n}", file.display()));
+    while taken(&target) {
+        target = PathBuf::from(format!("{}.kagent-bak-{stamp}-{n}", real.display()));
         n += 1;
     }
-    std::fs::copy(file, &target).map_err(|e| format!("the backup failed ({e}): nothing was changed"))?;
+    home::write(&target, text, true).map_err(|e| format!("the backup failed ({e}): nothing was changed"))?;
     Ok(target)
+}
+
+/// The text of the resolved file `real`, opened without following a link.
+fn read_text(real: &Path) -> Result<String, String> {
+    match home::read(real) {
+        Ok(Ok(t)) => Ok(t),
+        Ok(Err(_)) => Err("cannot be read".into()),
+        Err(why) => Err(why),
+    }
+}
+
+/// The undo of an edited or removed file: the backup back to the resolved file, inside the folder the fix named.
+fn restore_undo(real: &Path, backup: &Path) -> Value {
+    json!({"kind": "user", "action": "restore_file", "path": real, "backup": backup, "root": real.parent()})
+}
+
+/// `path` with its folder resolved.
+fn resolved(path: &Path) -> Result<PathBuf, String> {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return Err(format!("{} names no file", path.display())) };
+    parent.canonicalize().map(|p| p.join(name)).map_err(|e| format!("{}: {e}", parent.display()))
 }
 
 fn valid_unit(u: &str) -> bool {
@@ -69,41 +92,46 @@ fn valid_unit(u: &str) -> bool {
 async fn run_item(item: &Item, env: &Env, ctx: &ToolContext, runner: &dyn Runner, named: &[PathBuf]) -> Outcome {
     match item {
         Item::RemoveSession { file, expected_parent, groups } => {
-            if let Err(e) = guard::check_in_parent(file, expected_parent) {
-                return skip(item, e);
-            }
-            let Ok(text) = std::fs::read_to_string(file) else { return skip(item, "cannot be read") };
+            let real = match guard::check_in_home(file, expected_parent, &env.home) {
+                Ok(r) => r,
+                Err(e) => return skip(item, e),
+            };
+            let text = match read_text(&real) {
+                Ok(t) => t,
+                Err(e) => return skip(item, e),
+            };
             let now = session::parse_session_groups(&text);
             let drop: Vec<String> = groups.iter().filter(|(g, c)| now.iter().any(|n| &n.0 == g && (n.2 == *c || (n.2.is_empty() && n.1 == *c)))).map(|(g, _)| g.clone()).collect();
             if drop.is_empty() {
                 return skip(item, "the file changed since the scan: those entries are not there any more");
             }
-            let backup = match backup_next_to(file) {
+            let backup = match backup_next_to(&real, &text) {
                 Ok(b) => b,
                 Err(e) => return skip(item, e),
             };
             let new = session::remove_groups(&text, &drop);
-            if let Err(e) = crate::atomic::write(file, new.as_bytes()) {
+            // Written through the opened folder: a temporary file created new in it, renamed over the file.
+            if let Err(e) = home::in_folder(&real).and_then(|(_dir, at)| crate::atomic::write(&at, new.as_bytes()).map_err(|e| e.to_string())) {
                 return skip(item, format!("the write failed ({e}); the backup {} is intact", backup.display()));
             }
-            let undo = json!({"kind": "user", "action": "restore_file", "path": file, "backup": backup});
-            let change = record(ctx, &format!("remove {} saved-session entries from {}", drop.len(), file.display()), json!({"kind": "user", "action": "health_edit", "path": file, "removedGroups": drop, "backup": backup}), Some(undo), Some(format!("{} entries", now.len())), Some(format!("{} entries", now.len() - drop.len())), None);
-            Outcome::Done { what: format!("removed {} saved-session entries from {} (backup {})", drop.len(), file.display(), backup.display()), change, freed: 0, moved: 0, pending: Some("the saved session is read at the next login".into()) }
+            let change = record(ctx, &format!("remove {} saved-session entries from {}", drop.len(), real.display()), json!({"kind": "user", "action": "health_edit", "path": real, "removedGroups": drop, "backup": backup}), Some(restore_undo(&real, &backup)), Some(format!("{} entries", now.len())), Some(format!("{} entries", now.len() - drop.len())), None);
+            Outcome::Done { what: format!("removed {} saved-session entries from {} (backup {})", drop.len(), real.display(), backup.display()), change, freed: 0, moved: 0, pending: Some("the saved session is read at the next login".into()) }
         }
         Item::RemoveAutostart { file, expected_parent, .. } => {
-            if let Err(e) = guard::check_in_parent(file, expected_parent) {
-                return skip(item, e);
-            }
-            let backup = match backup_next_to(file) {
+            let real = match guard::check_in_home(file, expected_parent, &env.home) {
+                Ok(r) => r,
+                Err(e) => return skip(item, e),
+            };
+            let backup = match read_text(&real).and_then(|t| backup_next_to(&real, &t)) {
                 Ok(b) => b,
                 Err(e) => return skip(item, e),
             };
-            if let Err(e) = std::fs::remove_file(file) {
+            // Removed through the opened folder: a folder swapped meanwhile is refused, a link is removed as a link.
+            if let Err(e) = home::in_folder(&real).and_then(|(_dir, at)| std::fs::remove_file(at).map_err(|e| e.to_string())) {
                 return skip(item, format!("{e}; the backup {} is intact", backup.display()));
             }
-            let undo = json!({"kind": "user", "action": "restore_file", "path": file, "backup": backup});
-            let change = record(ctx, &format!("remove the autostart file {}", file.display()), json!({"kind": "user", "action": "health_remove", "path": file, "backup": backup}), Some(undo), Some("present".into()), Some("removed".into()), None);
-            Outcome::Done { what: format!("removed {} (backup {})", file.display(), backup.display()), change, freed: 0, moved: 0, pending: Some("autostart files are read at the next login".into()) }
+            let change = record(ctx, &format!("remove the autostart file {}", real.display()), json!({"kind": "user", "action": "health_remove", "path": real, "backup": backup}), Some(restore_undo(&real, &backup)), Some("present".into()), Some("removed".into()), None);
+            Outcome::Done { what: format!("removed {} (backup {})", real.display(), backup.display()), change, freed: 0, moved: 0, pending: Some("autostart files are read at the next login".into()) }
         }
         Item::TrashPath { path, expected_parent, bytes, kind } => {
             let allowed = match kind {
@@ -120,17 +148,26 @@ async fn run_item(item: &Item, env: &Env, ctx: &ToolContext, runner: &dyn Runner
             if !allowed {
                 return skip(item, "not on the list of what may be removed (known caches under the home, your own crash reports older than 7 days or named)");
             }
-            if let Err(e) = guard::check_in_parent(path, expected_parent) {
-                return skip(item, e);
+            // A cache must stay under the home folder through every link on the way; a crash report directly in the crash folder.
+            let real = match kind {
+                TrashKind::Cache => guard::check_in_home(path, expected_parent, &env.home),
+                TrashKind::CrashReport => guard::check_in_parent(path, expected_parent).and_then(|()| resolved(path)),
+            };
+            let real = match real {
+                Ok(r) => r,
+                Err(e) => return skip(item, e),
+            };
+            if !home::existing_inside(&env.home, &env.trash) {
+                return skip(item, format!("the trash folder {} leads outside your home folder: not followed", env.trash.display()));
             }
             let held = Holders::read(&env.proc_root).holding(path);
             if !held.is_empty() {
                 return skip(item, format!("a running process holds it (pid {})", held.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ")));
             }
-            match trash::trash(path, &env.trash) {
+            match trash::trash(&real, &env.trash) {
                 Ok(in_trash) => {
-                    let undo = json!({"kind": "user", "action": "restore_moved", "from": in_trash, "to": path});
-                    let change = record(ctx, &format!("move {} to the trash", path.display()), json!({"kind": "user", "action": "health_trash", "path": path, "trashed": in_trash}), Some(undo), Some(path.display().to_string()), Some(in_trash.display().to_string()), None);
+                    let undo = json!({"kind": "user", "action": "restore_moved", "from": in_trash, "to": real, "root": real.parent()});
+                    let change = record(ctx, &format!("move {} to the trash", real.display()), json!({"kind": "user", "action": "health_trash", "path": real, "trashed": in_trash}), Some(undo), Some(real.display().to_string()), Some(in_trash.display().to_string()), None);
                     Outcome::Done { what: format!("moved {} ({}) to the trash", path.display(), human(*bytes)), change, freed: 0, moved: *bytes, pending: None }
                 }
                 Err(e) => skip(item, e),
