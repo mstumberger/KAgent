@@ -57,9 +57,16 @@ impl ToChat {
             match events.recv().await {
                 Ok(AgentEvent::ApprovalRequested(card)) => {
                     let me = self.clone();
+                    if self.bots.section().notify_unanswered {
+                        let (again, early, cancel) = (self.clone(), super::unanswered_wait::Early::of(&card), self.bots.unanswered.watch(&card.request_id));
+                        tokio::spawn(async move { again.unanswered(early, cancel).await });
+                    }
                     tokio::spawn(async move { me.approval(card).await });
                 }
-                Ok(AgentEvent::ApprovalResolved { request_id, .. }) => self.bots.bot.card_gone(&request_id),
+                Ok(AgentEvent::ApprovalResolved { request_id, .. }) => {
+                    self.bots.unanswered.resolved(&request_id);
+                    self.bots.bot.card_gone(&request_id);
+                }
                 Ok(AgentEvent::RunUpdated { run_id, .. }) => {
                     if self.bots.served().is_some() {
                         let (bot, follow) = (self.bots.bot.clone(), Follow::IfSettingSays(self.bots.section().notify_runs));
@@ -136,7 +143,7 @@ impl ToChat {
     /// Whether the card may go to the chat now: forwarding is on, the bot serves a chat,
     /// and the rule of bots.md section 4 allows this card. "Always" is never offered, so
     /// there is no third button to leave out.
-    fn goes(&self, card: &ApprovalRequest) -> bool {
+    pub(super) fn goes(&self, card: &ApprovalRequest) -> bool {
         let section = self.bots.section();
         section.forward_approvals && self.bots.served().is_some() && matches!(cards::forward_rule(card, section.allow_privileged), Ok(()))
     }

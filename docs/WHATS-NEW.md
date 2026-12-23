@@ -144,6 +144,7 @@ Your time, your calendar and the markets you follow.
 Telegram, a browser extension and other programs' tools.
 
 - Telegram, MCP servers and the extension: MCP servers give the agent tools of other programs that you switch on one by one and that ask like any tool. Telegram is a remote only you can use that also reads the pictures you send, and the browser extension sends a page's text after pairing; those two are not in the picture (not tried for real yet).
+- Telegram line for a waiting card: telegram can tell you, once, that a card has waited too long: who raised it as a kind, how long, and its short id. It never says what the card is about, has no buttons and is off by default (not tried for real yet).
 - Telegram is a remote that only you can use: a command menu, a live message per run with buttons, voice notes in and out, and a file's content only when you ask for it.
 - KAgent can use other programs' tools as an MCP client: local ones or by address, with a sign-in, and every tool goes through the permission engine; other agents can use KAgent the same way with a limited token (tried against pretend servers only, not tried for real yet).
 - A browser of KAgent's own reads web pages, with a guard on where it may go, and you pass a human check once.

@@ -20,6 +20,9 @@ pub mod runs_tg;
 mod poll;
 pub mod settings;
 pub mod strangers;
+pub mod unanswered;
+mod unanswered_source;
+mod unanswered_wait;
 pub mod telegram;
 pub mod telegram_api;
 pub mod voice;
@@ -122,7 +125,7 @@ pub struct Known {
 }
 
 /// The keys `PUT /api/telegram` takes (config.md section 11).
-const FIELDS: [&str; 8] = ["enabled", "notifyAlerts", "forwardApprovals", "approvalForwardSec", "allowPrivileged", "notifyRuns", "pinRunMessage", "voiceReplies"];
+const FIELDS: [&str; 10] = ["enabled", "notifyAlerts", "forwardApprovals", "approvalForwardSec", "allowPrivileged", "notifyRuns", "pinRunMessage", "voiceReplies", "notifyUnanswered", "unansweredAfterMin"];
 
 fn internal(e: anyhow::Error) -> HttpError {
     HttpError(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("{e:#}"))
@@ -152,6 +155,8 @@ pub struct Bots {
     /// The token the bot's client was made for.
     api_for: Mutex<Option<String>>,
     known: Mutex<Known>,
+    /// The cards told as unanswered (bots.md section 4.1).
+    unanswered: unanswered::Unanswered,
     /// Tells the poll task that the settings, the token or the pairing changed.
     wake: watch::Sender<()>,
 }
@@ -194,6 +199,7 @@ impl Bots {
             token,
             api_for: Mutex::new(None),
             known: Mutex::new(Known { status: PollState::Off, detail: String::new(), last_error: None }),
+            unanswered: unanswered::Unanswered::load(&parts.config_dir),
             wake: watch::channel(()).0,
         })
     }

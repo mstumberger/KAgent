@@ -26,6 +26,7 @@ mod routes;
 mod voice;
 mod runs;
 mod rules;
+mod unanswered;
 
 const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
 const OTHER: &str = "987654321:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
@@ -60,7 +61,11 @@ async fn rig() -> Rig {
 }
 
 async fn rig_with(agent: FakeAgent) -> Rig {
-    let dir = tempfile::tempdir().unwrap();
+    rig_in(agent, tempfile::tempdir().unwrap()).await
+}
+
+/// A rig over a folder that may hold the state of an earlier one (a restart of the daemon).
+async fn rig_in(agent: FakeAgent, dir: tempfile::TempDir) -> Rig {
     let api = FakeApi::new();
     let agent = Arc::new(agent);
     let clock = GateClock::new();

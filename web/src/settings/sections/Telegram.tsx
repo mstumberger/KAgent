@@ -14,6 +14,7 @@ import { telegramApi, type TelegramSettings, type TelegramStatus } from "../tele
 import "../telegram/telegram.css";
 
 const DEFAULT_DELAY = 20;
+const DEFAULT_UNANSWERED = 15;
 /** The line about remote control (bots.md section 7). */
 const WARNING = "Only your own Telegram account, in its private chat with the bot, can talk to KAgent: a message from anyone else, a group or a channel gets no answer. What you write there can ask KAgent to do things; anything that always asks, or can destroy something, asks again in the chat. In @BotFather turn off Allow Groups and Inline Mode for this bot.";
 
@@ -58,6 +59,8 @@ export default function TelegramSection({ title, description }: SectionProps) {
   const telegram = settings?.telegram ?? {};
   const [delay, setDelay, delayDirty] = useDraft(telegram.approvalForwardSec ?? DEFAULT_DELAY);
   const delayOk = Number.isInteger(delay) && delay >= 5 && delay <= 600;
+  const [minutes, setMinutes, minutesDirty] = useDraft(telegram.unansweredAfterMin ?? DEFAULT_UNANSWERED);
+  const minutesOk = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440;
   const state = stateOf(status);
   const on = telegram.enabled === true;
   const configured = status?.configured === true;
@@ -144,6 +147,10 @@ export default function TelegramSection({ title, description }: SectionProps) {
   };
   const saveDelay = () => {
     if (delayDirty && delayOk) void save({ approvalForwardSec: delay });
+  };
+
+  const saveMinutes = () => {
+    if (minutesDirty && minutesOk) void save({ unansweredAfterMin: minutes });
   };
 
   return (
@@ -235,6 +242,14 @@ export default function TelegramSection({ title, description }: SectionProps) {
         <form className="ui-form" onSubmit={(e) => void (e.preventDefault(), saveDelay())}>
           <Field label="Wait before forwarding" hint="5 to 600 seconds.">
             <input type="number" min={5} max={600} value={Number.isNaN(delay) ? "" : delay} disabled={!settings || telegram.forwardApprovals !== true} onChange={(e) => setDelay(e.target.valueAsNumber)} onBlur={saveDelay} />
+          </Field>
+        </form>
+        <Row label="Tell me about a card nobody answered" hint="One line in the chat for a card that waits too long, saying who raised it, how long and its short id. Never what it asks for, and no buttons: you answer it in KAgent.">
+          <Toggle title="Tell me about a card nobody answered" checked={telegram.notifyUnanswered === true} disabled={!settings} onChange={(checked) => void save({ notifyUnanswered: checked })} />
+        </Row>
+        <form className="ui-form" onSubmit={(e) => void (e.preventDefault(), saveMinutes())}>
+          <Field label="Minutes before that line" hint="1 to 1440 minutes.">
+            <input type="number" min={1} max={1440} value={Number.isNaN(minutes) ? "" : minutes} disabled={!settings || telegram.notifyUnanswered !== true} onChange={(e) => setMinutes(e.target.valueAsNumber)} onBlur={saveMinutes} />
           </Field>
         </form>
         <Row label="Allow root actions" hint="Root actions may be approved from the chat too. Off: their cards stay on the desktop.">
