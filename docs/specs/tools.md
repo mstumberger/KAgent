@@ -236,6 +236,25 @@ Only paths under `$HOME` (after canonicalize). Previous content saved in the cha
 journal. System paths -> error "use edit_file with a root path from the allowlist".
 rule_key `write <canonical path>`.
 
+The home rule judges the file that is really written, not the name as typed (security work, v0.0.3):
+- The folder that holds the file is resolved through every link; it must exist. `~/`, `~`, absolute paths and `..` are
+  taken as before; the home folder itself is never the target.
+- A link as the LAST part of the path is resolved too, through every link of a chain. The write goes to the resolved file
+  only when that file is under the resolved `$HOME`; otherwise it is refused with an error naming the path as typed
+  ("... is a link to a place outside your home directory"), and nothing outside is read or changed.
+- A dangling link as the last part (its target does not exist, or the chain loops) is refused, wherever it points, also
+  when its target would be inside `$HOME`: a file is never created through a link. The error says so; nothing is created.
+- The card, the rule key, the change journal (`path` of the record and of the undo) and the result name the resolved
+  path, the file that was written.
+- The write opens the resolved folder, checks that the folder it opened is the one judged (its real path through
+  `/proc/self/fd`), and opens the file inside it with `O_NOFOLLOW` and `O_NONBLOCK` (a FIFO or device is refused, a
+  link put in place after the check is refused). The read of the previous content (backup, `edit_file`) is opened the
+  same way. Left: a hard link in the home folder to a file elsewhere is written like any file (the kernel's
+  `protected_hardlinks` keeps such links to files of the owner), and the undo (`restore_file`) writes to the recorded
+  path as a plain path.
+- `edit_file` on a home path and `sessions export` follow the same rule (export also refuses a folder to create whose
+  nearest existing folder resolves outside `$HOME`).
+
 ### write (MUT, risk medium; v0.0.3)
 The write of `write_file` under the name Claude Code's models use: `{content (required),
 path or file_path, mode: enum [overwrite, append, create]}`. Everything else, the
@@ -655,7 +674,7 @@ exported_by: KAgent 0.1.0
   `  - -> first line` or `  - failed: first line` under them, `*Note of the daemon:*` lines. A test checks a voice session with a failed call.
 - The exports folder `~/Documents/KAgent` is export only: KAgent writes there and never reads it back. It is not a memory, import or
   search source, it has no cap, and the sweep of `footprint.md` section 7 does not touch it (it is the owner's Documents).
-  `export` to a `path` stays inside the home folder.
+  `export` to a `path` stays inside the home folder, judged as `write_file` judges it (section 4: links resolved, also the last part).
 
 ### `sessions`: `archive` and `move` (shell.md section 5.1, 2026-12)
 

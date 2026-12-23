@@ -179,11 +179,23 @@ impl Tool for Sessions {
                 if !path.starts_with(&home) || path.components().any(|c| c == std::path::Component::ParentDir) {
                     return Ok(ToolOutput::error("export path must be inside your home folder"));
                 }
+                // Judged as write_file judges it (tools.md section 4): no folder made, nothing written, through a link out of the home.
+                use super::change::home;
                 if let Some(dir) = path.parent() {
+                    if !home::existing_inside(&home, dir) {
+                        return Ok(ToolOutput::error("export path must be inside your home folder"));
+                    }
                     tokio::fs::create_dir_all(dir).await?;
                 }
-                tokio::fs::write(&path, &text).await?;
-                Ok(ToolOutput::ok(format!("exported to {}", path.display())))
+                let real = match home::target(&home, &path.to_string_lossy()) {
+                    Ok(p) => p,
+                    Err(home::Refused::Link(why)) => return Ok(ToolOutput::error(why)),
+                    Err(home::Refused::Outside) => return Ok(ToolOutput::error("export path must be inside your home folder")),
+                };
+                if let Err(why) = home::write_async(real.clone(), text, false).await {
+                    return Ok(ToolOutput::error(format!("not exported: {why}")));
+                }
+                Ok(ToolOutput::ok(format!("exported to {}", real.display())))
             }
             _ => Ok(ToolOutput::error("action must be list, read, export, archive or move")),
         }
