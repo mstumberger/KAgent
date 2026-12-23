@@ -43,6 +43,18 @@ def chunk(delta, finish=None):
     return "data: " + json.dumps({"id": "c", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n"
 
 
+def unmerge(messages):
+    """The daemon merges neighbouring user messages into one (an owner's message and its notes: local-models.md 13E.5); the fakes read the
+    paragraphs as the separate messages they were."""
+    out = []
+    for m in messages:
+        if m.get("role") == "user" and isinstance(m.get("content"), str):
+            out += [{**m, "content": p} for p in m["content"].split("\n\n") if p]
+        else:
+            out.append(m)
+    return out
+
+
 class Chat(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -52,7 +64,7 @@ class Chat(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         # The last message that is no note of the daemon: the time note stands after the owner's words (agent-loop.md C).
-        last = ([m for m in body.get("messages") or [] if not str(m.get("content", "")).startswith("[note from the daemon")] or [{}])[-1]
+        last = ([m for m in unmerge(body.get("messages") or []) if not str(m.get("content", "")).startswith("[note from the daemon")] or [{}])[-1]
         text = last.get("content") if isinstance(last.get("content"), str) else ""
         S["chat"].append({"role": last.get("role"), "text": text})
         self.send_response(200)
