@@ -1,0 +1,1 @@
+A fix: the programs the time tracker runs (git, gh) get a clean environment; nothing a user sees changes.
