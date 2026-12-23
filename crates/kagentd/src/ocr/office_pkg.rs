@@ -2,7 +2,7 @@
 //! the answer's header carries, the counts of macro, embedded and external parts (never opened), the ODF manifest's encryption check, the
 //! compound-file signature of an encrypted OOXML file, and labels made safe to print.
 
-use super::office_zip::{is_embedded, is_macro, Zip, MAX_TOTAL_BYTES};
+use super::office_zip::{is_embedded, is_macro, never_inflated, Zip, MAX_TOTAL_BYTES};
 use super::xml_scan::{local_name, Event, Scanner, MAX_DEPTH};
 
 /// The first bytes of a compound file (CFB): what an encrypted OOXML file and an old binary .doc, .xls or .ppt are. The signature is the
@@ -17,10 +17,50 @@ pub const ODF_PASSWORD: &str = "the document is password-protected: KAgent does 
 pub struct Limits {
     /// All the parts of one document inflate to at most this many bytes.
     pub total_bytes: u64,
+    /// Relationships taken from one `.rels`, and sheets or slides listed.
+    pub rels: usize,
+    /// Sheets read in one call.
+    pub sheets_per_call: usize,
+    /// The edges of a sheet (Excel's own).
+    pub max_rows: u64,
+    pub max_cols: u64,
+    /// Cells kept in one row before it is printed.
+    pub row_cells: usize,
+    /// Non-empty cells in one document.
+    pub doc_cells: u64,
+    /// Characters of one cell (Excel's own).
+    pub cell_chars: usize,
+    /// Shared strings kept, and their bytes.
+    pub shared_strings: usize,
+    pub shared_bytes: usize,
+    /// Styles (`xf`) and custom number formats taken.
+    pub styles_xf: usize,
+    pub num_fmts: usize,
+    /// Comments per sheet or slide, and comment authors.
+    pub comments: usize,
+    pub authors: usize,
+    /// Characters of the answer's text.
+    pub output_chars: usize,
 }
 
 impl Limits {
-    pub const DEFAULT: Limits = Limits { total_bytes: MAX_TOTAL_BYTES };
+    pub const DEFAULT: Limits = Limits {
+        total_bytes: MAX_TOTAL_BYTES,
+        rels: 10_000,
+        sheets_per_call: 50,
+        max_rows: 1_048_576,
+        max_cols: 16_384,
+        row_cells: 16_384,
+        doc_cells: 200_000,
+        cell_chars: 32_767,
+        shared_strings: 1_000_000,
+        shared_bytes: 8 * 1024 * 1024,
+        styles_xf: 65_536,
+        num_fmts: 1_000,
+        comments: 1_000,
+        authors: 10_000,
+        output_chars: super::office::MAX_CHARS,
+    };
 }
 
 /// What the answer's header says besides the counts, in the order of office-documents.md section 2.
@@ -31,6 +71,8 @@ pub struct Notes {
     pub embedded: u64,
     /// One line each: what a limit or a damaged part left out.
     pub left_out: Vec<String>,
+    /// Where the text was cut and what to ask for next; always the last note.
+    pub cut: Option<String>,
 }
 
 impl Notes {
@@ -47,6 +89,7 @@ impl Notes {
             out.push(format!("({} embedded object{}: not opened)", self.embedded, plural(self.embedded)));
         }
         out.extend(self.left_out.iter().map(|l| format!("({l})")));
+        out.extend(self.cut.iter().map(|l| format!("({l})")));
         out
     }
 
@@ -110,4 +153,94 @@ pub fn odf_encrypted(manifest: &str) -> Result<bool, String> {
 /// A name or an author from the file, safe on one line of the answer: control characters removed, `"` made `'`, at most 100 characters.
 pub fn safe_label(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).map(|c| if c == '"' { '\'' } else { c }).take(100).collect()
+}
+
+/// One relationship of a `.rels` part (OPC 6.5.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rel {
+    pub id: String,
+    /// The `Type` URI; readers match its end (`/worksheet`).
+    pub kind: String,
+    pub target: String,
+    /// `TargetMode="External"`: never resolved, never opened, only counted.
+    pub external: bool,
+}
+
+/// The rels part of `dir/file.xml`: `dir/_rels/file.xml.rels`.
+pub fn rels_part_of(part: &str) -> String {
+    match part.rsplit_once('/') {
+        Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
+        None => format!("_rels/{part}.rels"),
+    }
+}
+
+/// The relationships of a `.rels` part, at most `limits.rels`; external ones are counted in `notes`.
+pub fn rels(xml: &str, part: &str, limits: &Limits, notes: &mut Notes) -> Result<Vec<Rel>, String> {
+    let mut out = Vec::new();
+    let mut over = false;
+    for event in Scanner::new(xml, MAX_DEPTH) {
+        let Event::Start { name, attrs, .. } = event.map_err(|e| format!("{part}: {e}"))? else { continue };
+        if local_name(name) != "Relationship" {
+            continue;
+        }
+        let external = attrs.get("TargetMode").is_some_and(|m| m.eq_ignore_ascii_case("External"));
+        if external {
+            notes.external = notes.external.saturating_add(1);
+        }
+        if out.len() >= limits.rels {
+            over = true;
+            continue;
+        }
+        let (Some(id), Some(target)) = (attrs.get("Id"), attrs.get("Target")) else { continue };
+        out.push(Rel { id, kind: attrs.get("Type").unwrap_or_default(), target, external });
+    }
+    if over {
+        notes.left_out.push(format!("relationships past {} in {}: ignored", limits.rels, safe_label(part)));
+    }
+    Ok(out)
+}
+
+/// Where a relationship leads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// An entry of the zip, by the name the zip writes.
+    Part(String),
+    /// Outside the package: never resolved.
+    External,
+    /// A macro or embedded part, or not XML: never read.
+    NotReadable,
+    /// Not an entry of the zip, or above the package root.
+    Missing,
+}
+
+/// The part `rel` of `from` (a part name) leads to: a `/` target is from the root, any other from `from`'s folder; `.` dropped, `..` pops one
+/// folder and past the root is missing. No percent-decoding (not confirmed in documentation whether real files need it).
+pub fn target(zip: &Zip, from: &str, rel: &Rel) -> Target {
+    if rel.external {
+        return Target::External;
+    }
+    let mut path: Vec<&str> = Vec::new();
+    let rest = match rel.target.strip_prefix('/') {
+        Some(abs) => abs,
+        None => {
+            path.extend(from.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("").split('/').filter(|s| !s.is_empty()));
+            rel.target.as_str()
+        }
+    };
+    for seg in rest.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if path.pop().is_none() {
+                    return Target::Missing;
+                }
+            }
+            s => path.push(s),
+        }
+    }
+    let name = path.join("/");
+    if never_inflated(&name) || !name.to_ascii_lowercase().ends_with(".xml") {
+        return Target::NotReadable;
+    }
+    zip.find(&name).map_or(Target::Missing, |n| Target::Part(n.to_string()))
 }

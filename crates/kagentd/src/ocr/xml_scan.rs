@@ -82,6 +82,12 @@ impl<'a> Attrs<'a> {
     pub fn get(&self, name: &str) -> Option<String> {
         self.pairs().find(|(n, _)| *n == name).map(|(_, v)| Self::decoded(v))
     }
+
+    /// The relationship id of an OOXML element: the attribute whose local name is `id` AND that has a prefix (`r:id`), so `sheetId` and a bare
+    /// `id` (of `p:sldId`) are never taken for it.
+    pub fn rel_id(&self) -> Option<String> {
+        self.pairs().find(|(n, _)| n.contains(':') && local_name(n) == "id").map(|(_, v)| Self::decoded(v))
+    }
 }
 
 /// The name after the last `:` (`x:sheet` -> `sheet`).

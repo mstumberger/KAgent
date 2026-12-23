@@ -95,6 +95,11 @@ impl<'a> Zip<'a> {
         self.entry(name).is_some()
     }
 
+    /// The name of the entry `name` as the zip writes it.
+    pub fn find(&self, name: &str) -> Option<&str> {
+        self.entry(name).map(|e| e.name.as_str())
+    }
+
     /// Every entry's name, in the order of the directory.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|e| e.name.as_str())

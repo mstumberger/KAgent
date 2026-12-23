@@ -9,7 +9,11 @@ pub mod install;
 pub mod lit;
 pub mod office;
 pub mod office_xml;
+pub mod office_grid;
 pub mod office_pkg;
+pub mod office_xlsx;
+pub mod office_xlsx_fmt;
+pub mod office_xlsx_parts;
 pub mod office_zip;
 pub mod xml_scan;
 pub mod password;
@@ -37,6 +41,8 @@ mod tests_office;
 mod tests_second_read;
 #[cfg(test)]
 mod tests_office_limits;
+#[cfg(test)]
+mod tests_xlsx;
 #[cfg(test)]
 pub(crate) mod testzip;
 #[cfg(test)]

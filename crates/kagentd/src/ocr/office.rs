@@ -3,6 +3,7 @@
 //! The kind is told by the content, never by the name. `read_text` takes the kinds `Kind::offered` names; any other goes on as before.
 
 use super::office_pkg::{odf_encrypted, package_notes, Limits, ODF_PASSWORD};
+use super::office_xlsx;
 use super::office_xml::{self, Format};
 use super::office_zip::{is_zip, Budget, Zip, MAX_PART_BYTES};
 
@@ -16,6 +17,7 @@ const ODT_MIME: &str = "application/vnd.oasis.opendocument.text";
 pub enum Kind {
     Docx,
     Odt,
+    Xlsx,
 }
 
 impl Kind {
@@ -23,10 +25,11 @@ impl Kind {
         match self {
             Kind::Docx => "docx",
             Kind::Odt => "odt",
+            Kind::Xlsx => "xlsx",
         }
     }
 
-    /// The kinds `read_text` answers for.
+    /// The kinds `read_text` answers for (spreadsheets and presentations join when the tool offers them).
     pub fn offered(self) -> bool {
         matches!(self, Kind::Docx | Kind::Odt)
     }
@@ -40,6 +43,8 @@ impl Kind {
 pub struct OfficeText {
     /// `docx`, `odt`, ...
     pub kind: &'static str,
+    /// The header's words after the kind: `document`, `workbook, 3 sheets (1 hidden)`.
+    pub what: String,
     /// The note lines of the header (macros, external links, embedded objects, what a limit left out), each in parentheses.
     pub notes: Vec<String>,
     pub text: String,
@@ -52,6 +57,9 @@ fn detect(zip: &Zip) -> Option<Kind> {
     if zip.has("word/document.xml") {
         return Some(Kind::Docx);
     }
+    if zip.has("xl/workbook.xml") {
+        return Some(Kind::Xlsx);
+    }
     if !zip.has("content.xml") {
         return None;
     }
@@ -61,12 +69,13 @@ fn detect(zip: &Zip) -> Option<Kind> {
 
 /// What `read_text` reads: the kinds it offers, under the default limits.
 pub fn read_office(bytes: &[u8]) -> Result<Option<OfficeText>, String> {
-    read_package(bytes, &Limits::DEFAULT, Kind::offered)
+    read_package(bytes, &Limits::DEFAULT, None, Kind::offered)
 }
 
 /// `Ok(None)`: the bytes are not a zip, a zip that is no office document, or one of a kind `accept` does not take. An error says why a zip is
-/// refused (too many entries, damaged, a bomb, a password) or why a document is.
-pub fn read_package(bytes: &[u8], limits: &Limits, accept: fn(Kind) -> bool) -> Result<Option<OfficeText>, String> {
+/// refused (too many entries, damaged, a bomb, a password) or why a document is. `pages`: the sheets or slides to read, by number (all when
+/// `None`); a docx or an odt has none.
+pub fn read_package(bytes: &[u8], limits: &Limits, pages: Option<&[u32]>, accept: fn(Kind) -> bool) -> Result<Option<OfficeText>, String> {
     if !is_zip(bytes) {
         return Ok(None);
     }
@@ -83,17 +92,26 @@ pub fn read_package(bytes: &[u8], limits: &Limits, accept: fn(Kind) -> bool) -> 
             return Err(ODF_PASSWORD.into());
         }
     }
-    let (part, format) = match kind {
-        Kind::Docx => ("word/document.xml", Format::Docx),
-        Kind::Odt => ("content.xml", Format::Odt),
+    let (what, text, cut) = match kind {
+        Kind::Docx => text_document(&zip, "word/document.xml", Format::Docx, &mut budget)?,
+        Kind::Odt => text_document(&zip, "content.xml", Format::Odt, &mut budget)?,
+        Kind::Xlsx => {
+            let (what, text) = office_xlsx::read(&zip, limits, pages, &mut budget, &mut notes)?;
+            (what, text, false)
+        }
     };
+    notes.budget(budget.first_skipped.as_deref(), limits);
+    Ok(Some(OfficeText { kind: kind.name(), what, notes: notes.lines(), text, cut }))
+}
+
+/// A docx or an odt: one part of text, cut at `MAX_CHARS`.
+fn text_document(zip: &Zip, part: &str, format: Format, budget: &mut Budget) -> Result<(String, String, bool), String> {
     // Reopened for its errors: a document that is one but is damaged or too big says so.
-    let (text, cut) = match xml_part(&zip, part, &mut budget)? {
+    let (text, cut) = match xml_part(zip, part, budget)? {
         Some(xml) => office_xml::extract(&xml, format, MAX_CHARS)?,
         None => (String::new(), false),
     };
-    notes.budget(budget.first_skipped.as_deref(), limits);
-    Ok(Some(OfficeText { kind: kind.name(), notes: notes.lines(), text, cut }))
+    Ok(("document".into(), text, cut))
 }
 
 /// The part `name` as UTF-8 text under the budget (`None`: it did not fit). A byte order mark is left for the scanner.

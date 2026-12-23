@@ -12,7 +12,7 @@ use super::tests_tool::{rig, run};
 const DOC: &[u8] = b"<w:document><w:body><w:p><w:r><w:t>words</w:t></w:r></w:p></w:body></w:document>";
 
 fn any(bytes: &[u8]) -> Result<Option<OfficeText>, String> {
-    read_package(bytes, &Limits::DEFAULT, |_| true)
+    read_package(bytes, &Limits::DEFAULT, None, |_| true)
 }
 
 fn named(names: &[&[u8]]) -> Vec<u8> {
@@ -51,7 +51,7 @@ fn the_total_budget_stops_the_third_part() {
     let part = vec![b'a'; 1536];
     let zip = zip_of(&[("one.xml", part.clone(), true), ("two.xml", part.clone(), true), ("three.xml", part.clone(), true), ("four.xml", b"x".to_vec(), false)]);
     let zip = Zip::open(&zip).unwrap();
-    let limits = Limits { total_bytes: 3 * 1024 };
+    let limits = Limits { total_bytes: 3 * 1024, ..Limits::DEFAULT };
     let mut budget = Budget::new(limits.total_bytes);
     assert_eq!(zip.read_counted("one.xml", 1 << 20, &mut budget).unwrap().map(|b| b.len()), Some(1536));
     assert_eq!(zip.read_counted("two.xml", 1 << 20, &mut budget).unwrap().map(|b| b.len()), Some(1536));
@@ -62,7 +62,7 @@ fn the_total_budget_stops_the_third_part() {
     notes.budget(budget.first_skipped.as_deref(), &limits);
     assert_eq!(notes.lines(), ["(three.xml and what follows: not read: the parts of one document inflate to at most 3 KB)"]);
     // A document whose only part does not fit says so instead of reading it.
-    let doc = read_package(&named(&[b"word/document.xml"]), &Limits { total_bytes: 10 }, |_| true).unwrap().unwrap();
+    let doc = read_package(&named(&[b"word/document.xml"]), &Limits { total_bytes: 10, ..Limits::DEFAULT }, None, |_| true).unwrap().unwrap();
     assert_eq!(doc.text, "");
     assert!(doc.notes.iter().any(|n| n.contains("word/document.xml and what follows: not read")), "{:?}", doc.notes);
 }
@@ -144,6 +144,23 @@ async fn the_tool_prints_the_notes_after_the_header() {
 
 #[test]
 fn the_default_limits_are_the_spec_numbers() {
-    assert_eq!(Limits::DEFAULT, Limits { total_bytes: 64 * 1024 * 1024 });
+    let want = Limits {
+        total_bytes: 64 * 1024 * 1024,
+        rels: 10_000,
+        sheets_per_call: 50,
+        max_rows: 1_048_576,
+        max_cols: 16_384,
+        row_cells: 16_384,
+        doc_cells: 200_000,
+        cell_chars: 32_767,
+        shared_strings: 1_000_000,
+        shared_bytes: 8 * 1024 * 1024,
+        styles_xf: 65_536,
+        num_fmts: 1_000,
+        comments: 1_000,
+        authors: 10_000,
+        output_chars: 100_000,
+    };
+    assert_eq!(Limits::DEFAULT, want);
     assert_eq!(MAX_TOTAL_BYTES, 64 * 1024 * 1024);
 }

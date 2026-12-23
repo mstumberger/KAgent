@@ -71,6 +71,11 @@ fn attributes_take_both_quotes_and_whole_names() {
     assert_eq!(a.get("sheetId").as_deref(), Some("1"));
     assert_eq!(a.get("id"), None, "a whole name is compared");
     assert_eq!(a.get("r:id").as_deref(), Some("rId9"));
+    assert_eq!(a.rel_id().as_deref(), Some("rId9"), "the prefixed id, never sheetId");
+    // A bare id is not a relationship id (p:sldId has both).
+    let sld = first_attrs("<p:sldId id=\"256\" r:id=\"rId2\"/>");
+    assert_eq!((sld.get("id").as_deref(), sld.rel_id().as_deref()), (Some("256"), Some("rId2")));
+    assert_eq!(first_attrs("<p:sldId id=\"256\"/>").rel_id(), None);
     // Spaces around `=`, and a malformed rest stops the list without a panic.
     let odd = first_attrs("<x a = 'one' b=\"two\" broken c=\"3\"/>");
     assert_eq!((odd.get("a").as_deref(), odd.get("b").as_deref(), odd.get("c")), (Some("one"), Some("two"), None));

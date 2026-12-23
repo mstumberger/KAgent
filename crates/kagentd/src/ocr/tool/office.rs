@@ -54,7 +54,7 @@ impl ReadText {
                 let note = if doc.cut { format!(", cut at {MAX_CHARS} characters: the rest is not read") } else { String::new() };
                 let body = if doc.text.is_empty() { "(the document has no text)".to_string() } else { doc.text };
                 let notes: String = doc.notes.iter().map(|n| format!("\n{n}")).collect();
-                Some(ToolOutput::ok(format!("{UNTRUSTED_DOC}\n{name}: {} document, {chars} characters{note}{notes}\n\n{body}", doc.kind)))
+                Some(ToolOutput::ok(format!("{UNTRUSTED_DOC}\n{name}: {} {}, {chars} characters{note}{notes}\n\n{body}", doc.kind, doc.what)))
             }
         }
     }
