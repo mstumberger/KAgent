@@ -70,6 +70,7 @@ local runtime are built or in review there; S39 is not built. What is planned be
 | `docs/specs/spend.md` | prices per model, the cost of every request (reported, estimated or unknown), the spend guard: the ask card (Send, Summarize first, Cancel), the caps, unattended work, `settings.spend` (security work) |
 | `docs/specs/context.md` | what a model request carries: the context view with its ring and card, keeping the context clean (reasoning and old payloads counted and shortened, the task note, a report once), limits that answer before they stop |
 | `docs/specs/training.md` | training: distill a skill into a local model, teacher and budget, sandboxed validator, trainer, evaluation and the offer (D1 to D4) |
+| `docs/specs/datasets.md` | training datasets from the Hugging Face Hub: preview, formats, checks, download, rows, remove (A-d5) |
 | `docs/specs/install.md` | the install script without root: what it puts where, the checks, the old binary kept and put back, the uninstall, the tests (A-a4) |
 | `docs/specs/tickets.md` | tickets per project: store, API, the `tickets` tool, list, board, detail pane (I1); the Jira mirror of one ticket by the owner's click, its protected setting `tickets.jiraMirror` (I7, section 16) |
 | `docs/specs/factory.md` | the factory flow: a wish to finished work, intake (a ticket that is ready, checked by code), desk, build, return, learn; built in parts (part 1: tickets with `kind`, `ready`, context and the owner's answers) |

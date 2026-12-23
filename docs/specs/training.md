@@ -1,7 +1,7 @@
 # Training: distill a skill into a local model (D1 to D5)
 
 Status: v0.0.3, stages D1 to D4, and of D5 the sources (section 18: the owner's code as excerpts the teacher imitates, datasets on disk).
-Not built: the download of a public dataset (section 18.6), and the finer rules of the time window that D5 also names.
+The download of a public dataset from the Hugging Face Hub is specified in `datasets.md` (section 18.6). Not built: the finer rules of the time window that D5 also names.
 Plan: `plans/distill.md` (local, not committed). A **run** takes a skill (first: Rust), has a strong **teacher** write many small
 tasks with tests, keeps only the samples that compile and pass in a sandbox, trains a LoRA adapter on a **student**, measures
 the student before and after, and offers the new model for a job only when it is better. It is the Training tab of Settings.
@@ -29,6 +29,7 @@ the student before and after, and offers the new model for a job only when it is
 | Path | What |
 |---|---|
 | `datasets.json` | the registry of the datasets on disk the owner added (section 18.4) |
+| `hub-datasets.json` | the datasets downloaded from the Hugging Face Hub: their state, files and mapping (`datasets.md` section 9); the data itself is under the models folder, not here |
 | `r-<yyyymmdd>-<hhmmss>-<4 hex>/` | one run: `config.json`, `state.json`, `sources.json` and `code.jsonl` (section 18.2), `plan.json` (the first cells drawn), `samples.jsonl`, `attempts.jsonl` (every cell asked, kept or dropped, for resume), `verdicts.jsonl`, `train.jsonl`, `heldout.jsonl`, `loss.jsonl`, `eval_rows.jsonl` (every checked answer), `eval.json`, `log.txt`, `train_config.json`, `train_qlora.py`, `pause` (flag), `checkpoints/`, `out/` |
 | `env/` | the Python environment of the trainer (section 9), `env/ready.json` when it is complete |
 | `cache/` | `target-<n>/`: the shared cargo target directories of the validator, one per validator slot; `pip/` and `hf/`: the caches of the setup and of the trainer |
@@ -448,7 +449,7 @@ temporary name and renamed). The checks, in this order (400, word for word):
 A dataset is `{id, name, path, files: [{rel, sha256}], rows, sha256, licence, licenceFrom, origin, addedAt}`: `id` is `ds-` and the first 8 hex
 digits of the SHA-256 of the canonical path and the content's `sha256` (a line each), so a changed dataset added again is a new record with a new
 id; `name` its base name; `files` each data file with its own SHA-256; `rows` the usable rows; `sha256` that of the lines `<rel> <sha256>` of its
-files in order; `origin` is `disk`. Adding a path again replaces the record of that path: the old id is gone from the registry, and a new run
+files in order; `origin` is `disk` (added from a path) or `hub` (downloaded by `datasets.md`, which adds `hub: {repo, revision, source, key}`; every rule of this section holds for it unchanged). Adding a path again replaces the record of that path: the old id is gone from the registry, and a new run
 that names it is refused ("no dataset <id>: add it first"); a run that was started with it keeps its own record (below).
 
 **The licence**, the first that answers:
@@ -509,10 +510,10 @@ dataset row already has is a `duplicate`).
 - `POST /api/training/datasets {path, licence?}`: 201 `{dataset}`.
 - `DELETE /api/training/datasets/<id>`: 204; only the registry entry goes, the files are never deleted; 404 for an unknown id.
 
-### 18.6 Not built: the download of a public dataset
+### 18.6 The download of a public dataset
 
-A dataset download by the owner's click (the Hub's dataset files, their size and SHA-256 pinned) needs facts about the Hub's API that were not
-gathered; it is not built, and nothing here reaches the network. A dataset is a file the owner already has.
+Specified in `datasets.md`: the owner's click downloads files of a Hub dataset, pinned to a commit and verified by hash, into the models folder, and
+registers them here with `origin: "hub"`.
 
 ### 18.7 The page
 
