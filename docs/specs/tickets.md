@@ -12,7 +12,7 @@ Built: the store, the routes, the event, the tool, the list, the board, "Mine no
 as tickets, (I5, section 11) related work shown for a ticket and (I6, section 12) linked tickets marked "out of line" when a ticket changes, and
 aligned by the owner. (I5 rest, section 15) the signals of a ticket that went off, proposals to change priorities and the setting `issues.onChange`.
 (I7, section 16) the mirror of one ticket to a Jira issue by the owner's click.
-Not built (the data model has room for them): the "went off" signals of a WORKER (they need a worker's live state: `steering.md`). `parent`, `links` and `assignee` exist in
+(Section 15.1) the "went off" signals of a WORKER, from the daemon's live record of it (`steering.md`). `parent`, `links` and `assignee` exist in
 the model; `assignee` is `"owner"` or nothing in this item, and the only engine that reads `parent` is the run sync of section 9.
 
 ## 2. A ticket
@@ -310,8 +310,7 @@ rule other than `any` only its key and the kind of signal, because the words can
 written to `<data>/ticket-signals.json` (0600, at most 500 ids, the oldest go first); later answers carry it with `new: false` while
 the fact holds. It goes when the fact goes (the ticket changes). There is no timer (footprint.md): a signal is found when the window
 asks (it opens the view and on `ticketChanged`), so a ticket that went stale overnight is said at the next look. Signals are not
-alerts of the watcher. The signals of a **worker** (files outside its task's `files`, a step list unchanged for 10 minutes, a failing
-command three times, over budget) need a worker's live state and are not built here.
+alerts of the watcher. The signals of a **worker** (silent, looping, off scope, over budget, steered and ignored) are live and are section 15.1.
 
 **Bounds of the work.** The route does its reading on a blocking thread, not on the async workers, with a limit of 10 seconds, and the looks
 at files stop after 800 ms (`truncated: true`; the files of a project with a rule are not looked at at all); the time is asked before every
@@ -357,6 +356,47 @@ a notice is made of keys and fixed words; the plan run that `do` or `accept` sta
 Tests: `tickets/signals/tests.rs` (each fact, once, bounded, text without effect, an agent's change does not start, `do` off by default,
 the cap of 3, no build, the route is not an agent route), `scripts/test-tickets-web.py` (the block with its proposals, dark and light at 1200
 and 360 px), and the scenario S-tickets-I5b in `scenarios.md`.
+
+### 15.1 The signals of a worker (A-tk-worker-signals)
+
+A ticket that a workflow run is building (a task of a run whose `kaTicket` is the ticket's key, `workflows.md` section 7) has a **worker**: the
+subagent or coder of that task that runs now (a `WorkerRecord` with no `endedAt` whose child is `running`). Its signals say that the worker
+went off its track. They are in the same answer (`GET /api/tickets/signals`, the owner's token only: an agent token is 403, so a worker's
+state is never widened to an agent) as `workerSignals`, a list apart from `signals`, because they are **live**: they are not said once, have
+no notice, are not written to `ticket-signals.json`, and are gone the moment the fact is gone or the worker ends (a finished or absent worker has
+none). At most one of each kind per worker, at most 4 per ticket, at most 100 in all.
+
+**Only KAgent's own records count.** Every rule reads: times the daemon wrote (the start of the worker, the last model request or tool call,
+the time of each owner's note), counters the daemon keeps (calls in a row, the usage totals of the task), and the paths the worker's file tools
+named (`steering.md` section 2). Never what the worker said: its text, its report, a `report_progress` step title or its own claim ("I am stuck",
+"I am done", "I am not looping") changes nothing, whichever way it points. The words shown are fixed words, numbers and at most one tool NAME
+(see below); no argument of a call, no path, no line of a tool's output and no text of the worker is shown.
+
+| Kind | Rule (from the daemon's record) | Words shown |
+|---|---|---|
+| `silent` | the worker runs and its last activity (`active_at`: a model request, or the start or end of a tool call; its start before any) is older than `WORKER_SILENT_MINUTES` = 10 minutes; while its last call has not ended (status `running`) the limit is `WORKER_SILENT_RUNNING_MINUTES` = 30, because a build or a test is a long call | "no activity for 12 minutes" |
+| `looping` | the worker made the same call (tool name and input equal) `WORKER_LOOP_CALLS` = 5 times in a row, or the same tool returned an error with the same text `WORKER_LOOP_ERRORS` = 3 times in a row (an answer that is not an error, or a different call or text, ends the row) | "the same call of edit_file 5 times in a row" or "the same error of shell 3 times in a row" |
+| `off_scope` | the task has `files` (the planner's list) and the worker wrote (`write_file` or `edit_file`, `changed: true`) a file that is not one of them or inside one of them, after the path is made relative to the task's worktree or else the project and cleaned of `.` and `..` (a path outside both, or that leaves them by `..`, is outside). A task with no `files` has no allowed set: no signal | "wrote 2 files outside the task's files" (a count; never a name) |
+| `over_budget` | the run's definition or the owner's raise gives the task a limit (`budget.task`, the step's, the owner's raise: the same `task_limits` the gate enforces) and the task's usage now (requests, tokens, minutes with the live seconds of the worker: `Used::of`) has reached it. No limit: no signal. The gate parks the task at its limit, so this is seen for the request that was in flight and for the units the gate does not stop at once | "tokens 12000 of 10000" (the first unit that reached its limit) |
+| `steered_ignored` | the owner's latest note to the worker (`agent_tell`, `steering`) is older than `WORKER_IGNORED_MINUTES` = 5 minutes and the worker's last tool call started before the note (or it made none), so it did no step after it | "your note 7 minutes ago: no step since" |
+
+The tool name shown is cut to 40 characters and kept to letters, digits and `_ - . :` (anything else is dropped), so it is one line of plain
+text. The page renders every word as text (React text, never HTML). A worker whose task has no ticket, or a ticket that is closed, shows
+nothing. `what` words of a ticket of a project with a rule are not sent in a notice (there is no notice); the route is the owner's window only.
+
+**How it is computed.** The route reads a **snapshot**: the engine's runs (a clone under its own short lock), and for each running worker one
+`Pulse` (`kagent-core` `agent/children/pulse.rs`: a copy of the child's status, times, last action, the owner's notes, the changed paths and the
+two counters of calls in a row, taken under the registry's lock and returned at once). The rules are pure functions over that snapshot
+(`tickets/signals/worker.rs`, `worker_scope.rs`) and the clock; no lock is held while they run, nothing is awaited under a lock, and the worker
+is never asked or slowed down (the counters are two integer compares at the end of a call). The counters are in memory: a restart of the daemon
+starts them again (a worker does not survive a restart either).
+
+Not built: a signal for the **tokens a worker streams** inside one long answer (the daemon records the start of a request, not each token), and the
+stall of `budget.stall` (that one is the engine's own hold, `workflows.md` section 17.7: it stops the worker; these signals only tell).
+
+Tests: `tickets/signals/tests_worker.rs` (each rule at its threshold and one step before, a finished or absent worker, a worker whose own text says
+it is stuck, looping or done changes nothing, the words are one bounded line, the route carries `workerSignals` and an agent token is 403),
+`scripts/test-tickets-web.py` (the mark).
 
 ## 16. The Jira mirror (I7)
 
