@@ -31,7 +31,24 @@ impl Default for ModelsSection {
 }
 
 impl ModelsSection {
+    /// What the section must be when it is saved: the shape of every field, and a folder that is not one of the refused values
+    /// (`models-folder.md` section 1). The settings file is loaded with `validate_shape` only: a refused value in a file makes the models
+    /// folder `unsafe` (nothing is loaded, nothing is downloaded), never the whole settings fail to load.
     pub fn validate(&self) -> Result<(), SectionError> {
+        self.validate_shape()?;
+        let bad = |message: String| SectionError::Invalid { key: "models".into(), message };
+        if self.dir.trim().is_empty() {
+            return Ok(());
+        }
+        let home = std::env::var("HOME").ok();
+        match refused(&self.resolve(home.as_deref()), &places(home.as_deref())) {
+            Some(why) => Err(bad(format!("dir {why}"))),
+            None => Ok(()),
+        }
+    }
+
+    /// The shape of the fields only (what loading the settings file checks).
+    pub fn validate_shape(&self) -> Result<(), SectionError> {
         let bad = |message: String| SectionError::Invalid { key: "models".into(), message };
         if !(1..=240).contains(&self.idle_minutes) {
             return Err(bad(format!("idleMinutes is 1 to 240, not {}", self.idle_minutes)));
@@ -48,11 +65,6 @@ impl ModelsSection {
         }
         if d.split('/').any(|p| p == ".." || p == ".") {
             return Err(bad("dir may not contain .. or .".into()));
-        }
-        // The values the models folder may never take (models-folder.md section 1).
-        let home = std::env::var("HOME").ok();
-        if let Some(why) = refused(&self.resolve(home.as_deref()), &places(home.as_deref())) {
-            return Err(bad(format!("dir {why}")));
         }
         Ok(())
     }
@@ -115,6 +127,18 @@ mod tests {
         }
         for bad in ["models", "../x", "/a/../b", "/a/./b", "~user/x", "/a\0b", "~", "~/", "/", "/tmp/m", "/usr/x", "/run/x"] {
             assert!(ModelsSection { dir: bad.into(), ..Default::default() }.validate().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn saving_refuses_a_refused_folder_and_loading_does_not() {
+        for d in ["/", "/tmp/m", "/usr/x", "~"] {
+            let s = ModelsSection { dir: d.into(), ..Default::default() };
+            assert!(s.validate().is_err(), "{d}: a save is refused");
+            assert!(s.validate_shape().is_ok(), "{d}: a load is not");
+        }
+        for d in ["models", "/a/../b", "/a\0b"] {
+            assert!(ModelsSection { dir: d.into(), ..Default::default() }.validate_shape().is_err(), "{d}: a bad shape fails both");
         }
     }
 

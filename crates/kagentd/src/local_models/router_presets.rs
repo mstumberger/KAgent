@@ -137,7 +137,8 @@ pub fn build(root: &ModelsRoot, found: &[library::Found], ids: &[(String, PathBu
 /// Tests: the models folder `dir` (a temporary folder), open as the daemon opens it.
 #[cfg(test)]
 pub(crate) fn test_root(dir: &Path) -> ModelsRoot {
-    ModelsRoot::first_sight(dir, &kagent_core::fsperm::Owner::of_this_process()).unwrap().0
+    let places = kagent_core::models_folder::refuse::Places { allow_temp: true, ..Default::default() };
+    ModelsRoot::first_sight(dir, &kagent_core::fsperm::Owner::of_this_process(), &places).unwrap().0
 }
 
 impl LocalModels {

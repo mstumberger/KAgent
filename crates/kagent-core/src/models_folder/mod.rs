@@ -17,6 +17,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::fsperm::{self, Meta, Owner};
+use refuse::{refused, Places};
 
 pub use admit::{Admitted, Refused, Want};
 
@@ -137,10 +138,14 @@ fn look(path: &Path) -> Result<(PathBuf, File, std::fs::Metadata), Why> {
 
 impl ModelsRoot {
     /// The folder at `path` against its `pin`: `ready` (an open root), else why not. Nothing is created.
-    pub fn open(path: &Path, pin: &Pin, owner: &Owner) -> Result<ModelsRoot, Unavailable> {
+    pub fn open(path: &Path, pin: &Pin, owner: &Owner, places: &Places) -> Result<ModelsRoot, Unavailable> {
         let no = |why: Why| Unavailable { path: path.to_path_buf(), why };
         if !clean_absolute(path) {
             return Err(no(Why::Unsafe(format!("{} is not an absolute folder name", path.display()))));
+        }
+        // A value the setting refuses stays refused when it got into the file by hand (the check at the save does not see that).
+        if let Some(why) = refused(path, places) {
+            return Err(no(Why::Unsafe(why)));
         }
         if pin.path != path {
             return Err(no(Why::Changed));
@@ -157,14 +162,17 @@ impl ModelsRoot {
 
     /// The first sight of a folder that has no pin (an upgrade, or a path changed by hand): it must exist, be a folder and pass the trust
     /// rule; then it is pinned as it is now (the caller saves the pin).
-    pub fn first_sight(path: &Path, owner: &Owner) -> Result<(ModelsRoot, Pin), Unavailable> {
+    pub fn first_sight(path: &Path, owner: &Owner, places: &Places) -> Result<(ModelsRoot, Pin), Unavailable> {
         let no = |why: Why| Unavailable { path: path.to_path_buf(), why };
         if !clean_absolute(path) {
             return Err(no(Why::Unsafe(format!("{} is not an absolute folder name", path.display()))));
         }
+        if let Some(why) = refused(path, places) {
+            return Err(no(Why::Unsafe(why)));
+        }
         let (real, _, held) = look(path).map_err(no)?;
         let pin = Pin { schema_version: 1, path: path.to_path_buf(), real, dev: held.dev(), ino: held.ino(), pinned_at: chrono::Utc::now().to_rfc3339() };
-        Ok((ModelsRoot::open(path, &pin, owner)?, pin))
+        Ok((ModelsRoot::open(path, &pin, owner, places)?, pin))
     }
 
     /// The default folder (`~/models`), made 0700 when it is not there: the only folder KAgent creates, and only inside a home folder

@@ -21,6 +21,8 @@ pub struct Places {
     pub source: Option<PathBuf>,
     /// The sandbox's deny list under the home (`~/.ssh`, `~/.config`, ...).
     pub deny: Vec<PathBuf>,
+    /// Tests only: a temporary folder is not refused (their folders are there). Never set outside a test.
+    pub allow_temp: bool,
 }
 
 impl Places {
@@ -30,7 +32,7 @@ impl Places {
         let uid = crate::sandbox::grants::uid();
         let user = crate::fsperm::user_name(uid, &std::fs::read_to_string("/etc/passwd").unwrap_or_default());
         let deny = home.map(|h| crate::sandbox::grants::Forbidden::new(h, &[]).deny().to_vec()).unwrap_or_default();
-        Places { home: home.map(Path::to_path_buf), user, kagent: kagent.to_vec(), source, deny }
+        Places { home: home.map(Path::to_path_buf), user, kagent: kagent.to_vec(), source, deny, allow_temp: false }
     }
 }
 
@@ -46,7 +48,7 @@ pub fn refused(path: &Path, places: &Places) -> Option<String> {
             return Some(format!("{shown} is the home folder or a folder above it: choose a folder inside it, such as ~/models"));
         }
     }
-    if TEMP.iter().any(|t| under(t)) {
+    if !places.allow_temp && TEMP.iter().any(|t| under(t)) {
         return Some(format!("{shown} is a temporary folder (in memory, or shared with every user)"));
     }
     if SYSTEM.iter().any(|s| under(s)) || under("/root") {

@@ -45,6 +45,7 @@ pub async fn rig(gpu: Option<Gpu>, ram: u64) -> Rig {
         m.router_cfg.scoped = || false;
         m.hardware = Hardware::Fixed { gpu, ram_total_mb: ram };
         m.dirs = super::Dirs { config: dir.path().join("config"), data: dir.path().join("data"), home: Some(dir.path().join("home").to_string_lossy().into_owned()) };
+        m.temp_folders_ok = true;
         m.disk = super::Disk::Fixed(Some(500_000));
         m.hub = super::hub::Hub::for_test("http://127.0.0.1:1".into(), dir.path().join("config/hf.secret"));
     }

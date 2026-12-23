@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use kagent_core::fsperm::Owner;
+use kagent_core::models_folder::refuse::Places;
 use kagent_core::models_folder::{ModelsRoot, Pin, Unavailable, Why, PIN_FILE};
 
 use super::LocalModels;
@@ -38,18 +39,27 @@ impl LocalModels {
         self.models_root().map(|r| r.path().to_path_buf())
     }
 
+    /// What the folder is compared with (the refused values): this daemon's own folders, the home folder, the source checkout.
+    pub(crate) fn refused_places(&self) -> Places {
+        let mut p = super::settings::places(self.home().as_deref());
+        p.kagent = vec![self.dirs.config.clone(), self.dirs.data.clone()];
+        p.allow_temp = self.temp_folders_ok;
+        p
+    }
+
     fn root_with(&self, make: bool) -> Result<ModelsRoot, Unavailable> {
         let cfg = self.settings.read().unwrap().models_config();
         let path = cfg.resolve(self.home().as_deref());
         let owner = Owner::of_this_process();
+        let places = self.refused_places();
         let file = self.pin_file();
         let pin = Pin::load(&file).filter(|p| p.path == path);
         if make && cfg.is_default() && std::fs::symlink_metadata(&path).is_err() {
             ModelsRoot::make_default(&path).map_err(|e| Unavailable { path: path.clone(), why: Why::Unsafe(format!("{} could not be made ({e})", path.display())) })?;
         } else if let Some(pin) = pin {
-            return ModelsRoot::open(&path, &pin, &owner);
+            return ModelsRoot::open(&path, &pin, &owner, &places);
         }
-        let (root, pin) = ModelsRoot::first_sight(&path, &owner)?;
+        let (root, pin) = ModelsRoot::first_sight(&path, &owner, &places)?;
         if let Err(e) = pin.save(&file) {
             tracing::warn!("the models folder's pin could not be saved to {}: {e}", file.display());
         }
@@ -106,5 +116,43 @@ mod tests {
         r.lm.models_root_to_write().unwrap();
         assert!(dir.is_dir());
         assert!(r.lm.models_root().is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_refused_folder_in_the_settings_file_loads_and_makes_the_folder_unsafe() {
+        use crate::settings::Settings;
+        let r = rig(None, 64000).await;
+        let file = r._dir.path().join("settings.json");
+        std::fs::write(&file, br#"{"models": {"dir": "/usr/share/models"}}"#).unwrap();
+        // LOADING succeeds (the old behaviour failed the whole settings and the daemon had no settings), the rest of KAgent works...
+        let mut s = Settings::load(&file).expect("a refused folder does not fail the load");
+        assert_eq!(s.models_config().dir, "/usr/share/models");
+        s.patch(json!({"startup": {"greeting": {"enabled": false}}})).expect("other changes still save");
+        // ...but SAVING that value is refused, with the sentence.
+        let e = s.patch(json!({"models": {"dir": "/usr/share/models"}})).unwrap_err();
+        assert!(e.contains("system folder"), "{e}");
+        // The folder is unsafe: no model is loaded, nothing is made or downloaded, and the page can say why.
+        *r.settings.write().unwrap() = s;
+        let u = r.lm.models_root().unwrap_err();
+        assert_eq!(u.state(), "unsafe");
+        assert!(u.to_string().contains("is a system folder") && u.to_string().contains("nothing is downloaded"), "{u}");
+        assert_eq!(r.lm.models_root_to_write().unwrap_err().state(), "unsafe");
+        assert_eq!(r.lm.models_root_to_queue().unwrap_err().state(), "unsafe");
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_got_into_the_file_by_hand_is_refused_at_use_even_with_a_pin() {
+        let r = rig(None, 64000).await;
+        let dir = r._dir.path().join("disk/models");
+        std::fs::create_dir_all(&dir).unwrap();
+        r.settings.write().unwrap().extra.insert("models".into(), json!({"dir": dir}));
+        r.lm.models_root().unwrap();
+        // The file is edited by hand: the pinned folder is now KAgent's own data folder.
+        let data = r._dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        r.settings.write().unwrap().extra.insert("models".into(), json!({"dir": data}));
+        let u = r.lm.models_root().unwrap_err();
+        assert_eq!(u.state(), "unsafe");
+        assert!(u.to_string().contains("KAgent's own folder"), "{u}");
     }
 }

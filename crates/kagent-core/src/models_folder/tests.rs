@@ -12,6 +12,11 @@ fn me() -> Owner {
     Owner::of_this_process()
 }
 
+/// Where the tests' folders are: a temporary folder, which the setting itself refuses.
+fn ok() -> Places {
+    Places { allow_temp: true, ..Places::default() }
+}
+
 /// The owner with no private group: a group that can write is refused.
 fn shared() -> Owner {
     Owner { uid: crate::sandbox::grants::uid(), private_gid: None }
@@ -27,7 +32,7 @@ fn root() -> (tempfile::TempDir, PathBuf, ModelsRoot, Pin) {
     for (p, m) in [(dir.clone(), 0o755), (dir.join("a"), 0o755), (dir.join("a/b"), 0o755), (dir.join("a/b/m.gguf"), 0o644)] {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
     }
-    let (r, pin) = ModelsRoot::first_sight(&dir, &me()).unwrap();
+    let (r, pin) = ModelsRoot::first_sight(&dir, &me(), &ok()).unwrap();
     (t, dir, r, pin)
 }
 
@@ -105,17 +110,17 @@ fn the_root_swapped_after_open_is_changed_and_nothing_is_admitted() {
     std::fs::write(dir.join("a/b/m.gguf"), b"GGUF").unwrap();
     let w = why(r.admit(&dir.join("a/b/m.gguf"), Want::File));
     assert!(w.contains("it is not the folder you chose"), "{w}");
-    assert_eq!(ModelsRoot::open(&dir, &pin, &me()).unwrap_err().why, Why::Changed, "an empty folder at the mount point is not the pinned one");
+    assert_eq!(ModelsRoot::open(&dir, &pin, &me(), &ok()).unwrap_err().why, Why::Changed, "an empty folder at the mount point is not the pinned one");
 }
 
 #[test]
 fn the_folder_unmounted_is_missing_and_nothing_is_created() {
     let (t, dir, _r, pin) = root();
     std::fs::rename(&dir, t.path().join("gone")).unwrap();
-    let u = ModelsRoot::open(&dir, &pin, &me()).unwrap_err();
+    let u = ModelsRoot::open(&dir, &pin, &me(), &ok()).unwrap_err();
     assert_eq!(u.why, Why::Missing);
     assert_eq!(u.to_string(), format!("The models folder {} is not available (nothing is there: is its disk mounted?): no model is loaded and nothing is downloaded.", dir.display()));
-    assert_eq!(ModelsRoot::first_sight(&dir, &me()).unwrap_err().why, Why::Missing);
+    assert_eq!(ModelsRoot::first_sight(&dir, &me(), &ok()).unwrap_err().why, Why::Missing);
     assert!(!dir.exists(), "nothing made the folder");
 }
 
@@ -126,10 +131,10 @@ fn the_folder_replaced_by_a_link_is_changed() {
     std::fs::create_dir_all(&other).unwrap();
     std::fs::rename(&dir, t.path().join("was")).unwrap();
     std::os::unix::fs::symlink(&other, &dir).unwrap();
-    assert_eq!(ModelsRoot::open(&dir, &pin, &me()).unwrap_err().why, Why::Changed);
+    assert_eq!(ModelsRoot::open(&dir, &pin, &me(), &ok()).unwrap_err().why, Why::Changed);
     std::fs::remove_file(&dir).unwrap();
     std::fs::write(&dir, b"a file").unwrap();
-    assert_eq!(ModelsRoot::open(&dir, &pin, &me()).unwrap_err().why, Why::Changed, "a file at the path");
+    assert_eq!(ModelsRoot::open(&dir, &pin, &me(), &ok()).unwrap_err().why, Why::Changed, "a file at the path");
 }
 
 #[test]
@@ -137,12 +142,12 @@ fn an_empty_folder_at_the_mount_point_is_changed() {
     let (t, dir, _r, pin) = root();
     std::fs::rename(&dir, t.path().join("unmounted")).unwrap();
     std::fs::create_dir(&dir).unwrap();
-    let u = ModelsRoot::open(&dir, &pin, &me()).unwrap_err();
+    let u = ModelsRoot::open(&dir, &pin, &me(), &ok()).unwrap_err();
     assert_eq!(u.why, Why::Changed);
     assert!(u.to_string().contains("(it is not the folder you chose)"), "{u}");
     // A pin of another path does not count either.
     let other = Pin { path: t.path().join("x"), ..pin };
-    assert_eq!(ModelsRoot::open(&dir, &other, &me()).unwrap_err().why, Why::Changed);
+    assert_eq!(ModelsRoot::open(&dir, &other, &me(), &ok()).unwrap_err().why, Why::Changed);
 }
 
 #[test]
@@ -158,7 +163,7 @@ fn a_file_others_can_write_is_refused_with_the_chmod_sentence() {
     std::fs::set_permissions(dir.join("a"), std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
     assert!(r.admit(&f, Want::File).is_ok());
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap(); // not a program
-    let u = ModelsRoot::first_sight(&dir, &me()).unwrap_err();
+    let u = ModelsRoot::first_sight(&dir, &me(), &ok()).unwrap_err();
     assert!(matches!(&u.why, Why::Unsafe(w) if w.contains("chmod")), "{u}");
 }
 
@@ -170,9 +175,9 @@ fn a_private_group_may_write() {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o775)).unwrap(); // not a program
     }
     let private = Owner { private_gid: Some(gid), ..shared() };
-    let r = ModelsRoot::open(&dir, &pin, &private).unwrap();
+    let r = ModelsRoot::open(&dir, &pin, &private, &ok()).unwrap();
     assert!(r.admit(&dir.join("a/b/m.gguf"), Want::File).is_ok());
-    let w = ModelsRoot::open(&dir, &pin, &shared()).unwrap_err();
+    let w = ModelsRoot::open(&dir, &pin, &shared(), &ok()).unwrap_err();
     assert!(matches!(&w.why, Why::Unsafe(s) if s.contains("chmod g-w")), "a group that is not private: {w}");
 }
 
@@ -196,7 +201,7 @@ fn a_destination_makes_folders_only_below_the_root_and_never_through_a_link() {
     std::fs::rename(&dir, t.path().join("gone")).unwrap();
     assert!(r.destination(&dir.join("z/x.gguf")).unwrap_err().0.contains("is not available"));
     assert!(!dir.exists() && !t.path().join("gone/z").exists(), "nothing was made, not even inside the held folder");
-    assert!(ModelsRoot::open(&dir, &pin, &me()).is_err());
+    assert!(ModelsRoot::open(&dir, &pin, &me(), &ok()).is_err());
 }
 
 #[test]
@@ -238,6 +243,7 @@ fn the_refused_values() {
         kagent: vec!["/home/me/.config/kagent".into(), "/home/me/.local/share/kagent".into()],
         source: Some("/home/me/src/KAgent".into()),
         deny: vec!["/home/me/.ssh".into(), "/home/me/.config".into()],
+        allow_temp: false,
     };
     for bad in ["/", "/home", "/home/me", "/tmp", "/tmp/m", "/var/tmp/m", "/dev/shm/m", "/usr/x", "/etc", "/var/lib/m", "/opt/m", "/root/m", "/boot", "/run", "/run/x", "/run/media/other/disk", "/run/media/me", "/run/user/1000/m", "/home/me/.local/share/kagent/models", "/home/me/.local/share", "/home/me/src/KAgent/models", "/home/me/.ssh/m", "/home/me/.config/x"] {
         assert!(refused(Path::new(bad), &places).is_some(), "{bad}");
@@ -248,4 +254,18 @@ fn the_refused_values() {
     assert!(refused(Path::new("/tmp/m"), &places).unwrap().contains("temporary folder"));
     assert!(refused(Path::new("/run/media/other/d"), &places).unwrap().contains("only a disk the desktop mounted"));
     assert!(refused(Path::new("/run/media/me/d"), &Places { user: None, ..places.clone() }).is_some(), "no user name: nothing under /run");
+}
+#[test]
+fn a_refused_value_that_got_into_the_file_is_refused_at_use() {
+    let (_t, dir, _r, pin) = root();
+    // The folder is fine on disk and pinned, but the path is one the setting refuses (here: KAgent's own data folder, by hand).
+    let places = Places { allow_temp: true, kagent: vec![dir.clone()], ..Places::default() };
+    let u = ModelsRoot::open(&dir, &pin, &me(), &places).unwrap_err();
+    assert!(matches!(&u.why, Why::Unsafe(s) if s.contains("KAgent's own folder")), "{u}");
+    assert_eq!(ModelsRoot::first_sight(&dir, &me(), &places).unwrap_err().state(), "unsafe");
+    // Without that place it opens: the refusal is the check, not the folder.
+    assert!(ModelsRoot::open(&dir, &pin, &me(), &ok()).is_ok());
+    // A temporary folder is refused when the places say so (the daemon's real ones do).
+    let real = Places { allow_temp: false, ..Places::default() };
+    assert!(matches!(ModelsRoot::open(&dir, &pin, &me(), &real).unwrap_err().why, Why::Unsafe(s) if s.contains("temporary folder")));
 }
