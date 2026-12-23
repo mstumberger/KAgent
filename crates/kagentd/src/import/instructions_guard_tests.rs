@@ -64,3 +64,22 @@ fn notes_are_capped_with_one_line_for_the_rest() {
     assert!(s.notes[100].reason.starts_with("50 more notes not listed"), "{:?}", s.notes[100]);
     assert!(s.found.is_empty());
 }
+
+#[test]
+fn a_secret_in_an_address_is_masked_and_a_masked_named_secret_is_stored_masked() {
+    let (home, proj) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    put(&proj.path().join("CLAUDE.md"), "Database: postgres://dev:S3cretPass99@db.example/x\nand https://user:pw0rd1234@host/p\n");
+    put(&proj.path().join("AGENTS.md"), "token: abcdefgh123\nOther line.\n");
+    let s = scan(home.path(), &[proj.path().to_path_buf()], &[], None, soon());
+    assert_eq!(s.found.len(), 2, "{:?}", s.notes);
+    for f in &s.found {
+        let p = f.prepared.as_ref().unwrap_or_else(|| panic!("a masked secret does not refuse the file: {:?}", f.refusal));
+        let shown = format!("{:?} {}", p.preview, p.body);
+        assert!(shown.contains("<redacted"), "{shown}");
+        for leaked in ["S3cretPass99", "pw0rd1234", "abcdefgh123"] {
+            assert!(!shown.contains(leaked), "{leaked} in {shown}");
+        }
+    }
+    let by = |tail: &str| s.found.iter().find(|f| f.path.ends_with(tail)).unwrap().prepared.as_ref().unwrap().secrets;
+    assert_eq!((by("CLAUDE.md"), by("AGENTS.md")), (2, 1));
+}

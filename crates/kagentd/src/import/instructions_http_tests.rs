@@ -237,5 +237,5 @@ fn no_answer_holds_a_secret_or_the_canary_of_a_followed_import() {
         }
     }
     assert!(looked.contains("looks like a secret") && looked.contains("@"), "the refusal and the @ words are shown as text");
-    assert_eq!(serde_json::from_str::<Value>(&stored).unwrap()["imported"].as_array().unwrap().len(), 1, "only the masked file was stored: {stored}");
+    assert_eq!(serde_json::from_str::<Value>(&stored).unwrap()["imported"].as_array().unwrap().len(), 2, "the two masked files were stored, the hex run was refused: {stored}");
 }

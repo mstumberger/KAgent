@@ -22,6 +22,7 @@ mod tree;
 mod types;
 pub mod vectors;
 
+pub(crate) use guard::find_secret;
 pub use children::ChildMemorySource;
 pub use embedder::ProviderEmbedder;
 pub use entry::{is_core, today, Memory, Origin};
@@ -212,6 +213,7 @@ impl MemoryHub {
         Self { store: Arc::new(store), sessions: sessions.into(), settings, events, vectors: Arc::new(vectors::VectorIndex::new(None)), embedder: Default::default(), recall_rules: Default::default() }
     }
 
+    /// The store: private to `memory/`, so no other module can write past the hub (memory.md section 11.1, the walk of `held_walk_tests.rs`).
     pub fn store(&self) -> &Arc<MemoryStore> {
         &self.store
     }
@@ -295,7 +297,8 @@ impl MemoryHub {
         Ok((memory, old))
     }
 
-    /// Change one memory under the store's lock; `edit` sees its current state.
+    /// Change one memory under the store's lock; `edit` sees its current state, a held memory too: private to `memory/`, so only the
+    /// owner's route calls it (a walk test keeps it so).
     pub fn update(&self, name: &str, edit: impl FnMut(&mut Memory) -> Result<(), MemoryError>) -> Result<Memory, MemoryError> {
         let memory = self.store.update(name, edit)?;
         self.changed(&memory.name, false);

@@ -217,13 +217,13 @@ fn secrets_are_masked_before_the_preview() {
 fn a_secret_left_after_masking_refuses_the_file() {
     let f = fx();
     put(&f.proj.path().join("CLAUDE.md"), "The commit is 0123456789abcdef0123456789abcdef01234567 ok\n");
-    put(&f.proj.path().join("AGENTS.md"), "password: hunter2hunter2\n");
+    put(&f.proj.path().join("AGENTS.md"), "A long run: QmFzZTY0U3RyaW5nV2l0aExvbmdSdW5PZlNlY3JldA== is not a name.\n");
     let s = look(&f);
     for tail in ["CLAUDE.md", "AGENTS.md"] {
         let x = at(&s, tail);
         let why = x.refusal.as_deref().unwrap_or_default();
         assert!(x.prepared.is_none() && why.contains("looks like a secret") && why.contains("after masking"), "{tail}: {x:?}");
-        assert!(!format!("{x:?}").contains("hunter2hunter2") && !format!("{x:?}").contains("0123456789abcdef0123"), "no text of a refused file is kept");
+        assert!(!format!("{x:?}").contains("QmFzZTY0") && !format!("{x:?}").contains("0123456789abcdef0123"), "no text of a refused file is kept");
     }
 }
 

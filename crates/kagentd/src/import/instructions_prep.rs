@@ -109,7 +109,7 @@ pub fn prepare(bytes: &[u8], label: &str, shown_path: &str, date: NaiveDate, tok
         None => masked,
     };
     let secrets = count(&masked).saturating_sub(before);
-    if let Some(kind) = kagent_core::secrets::find_secret(&masked) {
+    if let Some(kind) = crate::memory::find_secret(&masked) {
         return Err(format!("holds text that looks like a secret ({kind}) after masking: KAgent keeps no secret in memory"));
     }
     let hidden = masked.chars().filter(|c| *c != '\n' && kagent_core::safety::hidden_char(*c)).count();
@@ -127,7 +127,7 @@ pub fn prepare(bytes: &[u8], label: &str, shown_path: &str, date: NaiveDate, tok
     let cut_chars = text.chars().count() - kept;
     // The memory guard sees the header and the description as well (the path): a refusal now, never a failure at the import.
     let description = description_of(label, shown_path);
-    if let Some(kind) = kagent_core::secrets::find_secret(&format!("{description}\n{body}")) {
+    if let Some(kind) = crate::memory::find_secret(&format!("{description}\n{body}")) {
         return Err(format!("holds text that looks like a secret ({kind}) in its path or text: KAgent keeps no secret in memory"));
     }
     Ok(Prepared { lines: text.lines().count(), body, preview, refs, frontmatter, applies_to, secrets, hidden, cut: cut_chars })

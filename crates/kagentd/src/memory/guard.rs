@@ -7,8 +7,15 @@ pub const REFUSED: &str = "do not store secrets in memory";
 /// What in `text` looks like a secret, or `None`: an API key, an AWS access key id, a GitHub or Slack token, a PEM block, a
 /// named secret (`password: ...`) with 8 or more characters, or a run of 32 or more key-like characters outside a web
 /// address. The rules are `kagent_core::secrets` (the task file and the recordings use them too).
+///
+/// The placeholders of a masked secret (`<redacted>`, `<redacted: secret>`) are taken out first: a text whose secrets were masked
+/// (`password: <redacted>`) is no secret, and the placeholder must not trip the rule it stands for. Only the placeholder goes: a
+/// secret next to one still reads as one.
 pub fn find_secret(text: &str) -> Option<&'static str> {
-    kagent_core::secrets::find_secret(text)
+    use std::sync::OnceLock;
+    static PLACEHOLDER: OnceLock<regex::Regex> = OnceLock::new();
+    let re = PLACEHOLDER.get_or_init(|| regex::Regex::new(r"<redacted(?::[^<>\n]*)?>").expect("a fixed pattern"));
+    kagent_core::secrets::find_secret(&re.replace_all(text, ""))
 }
 
 /// For the table of the tests: whether `find_secret` finds anything.
@@ -65,6 +72,16 @@ mod tests {
         assert_eq!(find_secret("-----BEGIN OPENSSH PRIVATE KEY-----"), Some("a private key block"));
         assert_eq!(find_secret("the printer is in the hallway"), None);
         assert_eq!(REFUSED, "do not store secrets in memory");
+    }
+
+    #[test]
+    fn a_placeholder_of_a_masked_secret_is_no_secret_but_a_secret_next_to_one_is() {
+        for masked in ["password: <redacted>", "API_KEY=<redacted: secret>", "use <redacted: secret> for the API and <redacted: KAgent API token> for KAgent", "token: <redacted>"] {
+            assert!(!is_secret(masked), "{masked}");
+        }
+        for open in ["password: <redacted>hunter2hunter2", "password: hunter2hunter2 <redacted>", "sk-<redacted>abcdefghijklmnop", "<redacted> sk-abcdefghijklmnop"] {
+            assert!(is_secret(open), "{open}");
+        }
     }
 
     #[test]
