@@ -5,7 +5,6 @@
 //! functions over metadata and over the text of `/etc/passwd` and `/etc/group`, so tests feed them a made-up tree.
 
 use std::ffi::OsString;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// A program found, refused with the reason, or not there.
@@ -16,63 +15,11 @@ pub enum Binary {
     Missing,
 }
 
-/// What decides whether a file or folder can be changed by someone else.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Meta {
-    pub uid: u32,
-    pub gid: u32,
-    pub mode: u32,
-}
+// The rule itself is shared with the models folder (`models-folder.md` section 6): `kagent_core::fsperm`.
+pub use kagent_core::fsperm::{Meta, Owner};
 
-/// The daemon's user: its uid, and its primary group when that group is its own (no other member).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Owner {
-    pub uid: u32,
-    pub private_gid: Option<u32>,
-}
-
-/// `uid`'s primary group from `passwd`, when it is private: the group database lists no member of it but the user, and no other user
-/// has it as primary group.
-pub fn private_gid(uid: u32, passwd: &str, group: &str) -> Option<u32> {
-    let users: Vec<(String, u32, u32)> = passwd
-        .lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split(':').collect();
-            (f.len() >= 4).then(|| Some((f[0].to_string(), f[2].parse().ok()?, f[3].parse().ok()?))).flatten()
-        })
-        .collect();
-    let (name, _, gid) = users.iter().find(|(_, u, _)| *u == uid)?.clone();
-    if users.iter().any(|(_, u, g)| *g == gid && *u != uid) {
-        return None;
-    }
-    let line = group.lines().map(|l| l.split(':').collect::<Vec<_>>()).find(|f| f.len() >= 4 && f[2].parse::<u32>().ok() == Some(gid))?;
-    line[3].split(',').map(str::trim).filter(|m| !m.is_empty()).all(|m| m == name).then_some(gid)
-}
-
-impl Owner {
-    /// The user this daemon runs as, from `/etc/passwd` and `/etc/group`. Unreadable: no group is private.
-    pub fn of_this_process() -> Owner {
-        let uid = kagent_core::sandbox::grants::uid();
-        let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
-        Owner { uid, private_gid: private_gid(uid, &read("/etc/passwd"), &read("/etc/group")) }
-    }
-}
-
-/// Why `path` (with `m`) could be changed by someone other than the owner, root or the owner's private group, with the command that
-/// fixes it.
 fn loose(path: &Path, m: Meta, owner: &Owner) -> Option<String> {
-    let shown = path.display();
-    if m.uid != owner.uid && m.uid != 0 {
-        return Some(format!("{shown} belongs to another user (uid {})", m.uid));
-    }
-    let others = m.mode & 0o002 != 0;
-    let group = m.mode & 0o020 != 0 && Some(m.gid) != owner.private_gid;
-    match (group, others) {
-        (true, true) => Some(format!("{shown} can be written by its group and by other users; run: chmod go-w '{shown}'")),
-        (true, false) => Some(format!("{shown} can be written by its group (gid {}); run: chmod g-w '{shown}'", m.gid)),
-        (false, true) => Some(format!("{shown} can be written by other users; run: chmod o-w '{shown}'")),
-        (false, false) => None,
-    }
+    kagent_core::fsperm::writable_problem(path, m, owner)
 }
 
 /// `path` and every folder above it, up to and with `stop` (a test's temporary folder) or to `/`.
@@ -111,7 +58,7 @@ pub fn check(paths: &[PathBuf], owner: &Owner, meta: impl Fn(&Path) -> Option<Me
 }
 
 pub(crate) fn fs_meta(p: &Path) -> Option<Meta> {
-    std::fs::metadata(p).ok().map(|m| Meta { uid: m.uid(), gid: m.gid(), mode: m.mode() })
+    std::fs::metadata(p).ok().map(|m| Meta::of(&m))
 }
 
 /// `configured` (a test's program) or `name` in the absolute entries of `path_var`, resolved and checked (`chain`, `check`). `stop`

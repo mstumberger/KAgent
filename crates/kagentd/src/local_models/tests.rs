@@ -31,6 +31,8 @@ pub fn gpu(total: u64, free: u64) -> Option<Gpu> {
 
 pub async fn rig(gpu: Option<Gpu>, ram: u64) -> Rig {
     let dir = tempfile::tempdir().unwrap();
+    // The home folder exists, as on a real machine: the default models folder is made only inside it (models-folder.md section 1).
+    std::fs::create_dir_all(dir.path().join("home")).unwrap();
     let providers = Arc::new(ProviderStore::load(dir.path().join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
     let settings = Arc::new(RwLock::new(Settings::defaults()));
     let (tx, events) = tokio::sync::broadcast::channel(256);

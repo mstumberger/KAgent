@@ -38,6 +38,7 @@ pub mod router_proc;
 pub mod router_serve;
 pub mod router_trust;
 pub mod router_view;
+pub(crate) mod root;
 pub mod picks;
 pub mod picks_http;
 pub mod pull;

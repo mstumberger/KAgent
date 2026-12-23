@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use kagent_core::models_folder::refuse::{refused, Places};
+
 use crate::sections::SectionError;
 use crate::settings::Settings;
 
@@ -44,16 +46,35 @@ impl ModelsSection {
         if !(d.starts_with('/') || d == "~" || d.starts_with("~/")) {
             return Err(bad(format!("dir must be an absolute folder or start with ~/, not \"{d}\"")));
         }
-        if d.split('/').any(|p| p == "..") {
-            return Err(bad("dir may not contain ..".into()));
+        if d.split('/').any(|p| p == ".." || p == ".") {
+            return Err(bad("dir may not contain .. or .".into()));
+        }
+        // The values the models folder may never take (models-folder.md section 1).
+        let home = std::env::var("HOME").ok();
+        if let Some(why) = refused(&self.resolve(home.as_deref()), &places(home.as_deref())) {
+            return Err(bad(format!("dir {why}")));
         }
         Ok(())
     }
 
-    /// The folder: the setting with `~` read as `home`, else `~/models`.
+    /// The folder: the setting with `~` read as `home` (a trailing `/` trimmed), else `~/models`.
     pub fn resolve(&self, home: Option<&str>) -> PathBuf {
-        expand(if self.dir.trim().is_empty() { DEFAULT_DIR } else { self.dir.trim() }, home)
+        let d = self.dir.trim();
+        let d = if d.len() > 1 { d.trim_end_matches('/') } else { d };
+        expand(if d.is_empty() { DEFAULT_DIR } else { d }, home)
     }
+
+    /// Whether the folder is the default `~/models` (the only one KAgent creates).
+    pub fn is_default(&self) -> bool {
+        self.dir.trim().is_empty()
+    }
+}
+
+/// What the setting is compared with: the home folder, the user, KAgent's own folders and its source checkout.
+pub fn places(home: Option<&str>) -> Places {
+    let p = crate::paths::Paths::resolve();
+    let source = Some(PathBuf::from(kagent_core::tools::privinfo::source_dir())).filter(|s| s.is_dir());
+    Places::of_this_process(home.map(std::path::Path::new), &[p.config, p.data], source)
 }
 
 /// `~` and `~/x` read as the home folder (when there is one).
@@ -84,14 +105,15 @@ mod tests {
         assert_eq!(ModelsSection { dir: "/data/m".into(), ..Default::default() }.resolve(Some("/home/a")), PathBuf::from("/data/m"));
         assert_eq!(ModelsSection { dir: "~/ai".into(), ..Default::default() }.resolve(Some("/home/a")), PathBuf::from("/home/a/ai"));
         assert_eq!(expand("~", Some("/home/a")), PathBuf::from("/home/a"));
+        assert_eq!(ModelsSection { dir: "/data/m/".into(), ..Default::default() }.resolve(None), PathBuf::from("/data/m"), "a trailing / is trimmed");
     }
 
     #[test]
     fn a_folder_must_be_absolute_and_plain() {
-        for ok in ["", "/data/models", "~/models", "~"] {
+        for ok in ["", "/data/models", "~/models", "/data/models/"] {
             assert!(ModelsSection { dir: ok.into(), ..Default::default() }.validate().is_ok(), "{ok}");
         }
-        for bad in ["models", "../x", "/a/../b", "~user/x", "/a\0b"] {
+        for bad in ["models", "../x", "/a/../b", "/a/./b", "~user/x", "/a\0b", "~", "~/", "/", "/tmp/m", "/usr/x", "/run/x"] {
             assert!(ModelsSection { dir: bad.into(), ..Default::default() }.validate().is_err(), "{bad}");
         }
     }

@@ -1,4 +1,5 @@
 use super::*;
+use kagent_core::fsperm::private_gid;
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 
