@@ -4,7 +4,7 @@
 //! when the mode is `full`. Pure and tested; the paths are resolved with the machinery
 //! of `agent/hooks/protect.rs`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::agent::hooks::protect;
 use crate::protocol::ToolCall;
@@ -35,24 +35,40 @@ pub(super) fn asks_every_time(call: &crate::tool::CallAssessment) -> Option<Stri
     Some(reason)
 }
 
-/// Whether `text` (a path or the prefix before a wildcard) resolves inside `project`,
-/// as written and through the links that exist now.
-fn inside(text: &str, base: &Path, project: &Path) -> bool {
+/// A folder as written and as resolved now (the project path the session holds may name it through a link).
+fn spellings(folder: &Path) -> Vec<PathBuf> {
+    let mut out = vec![folder.to_path_buf()];
+    out.extend(std::fs::canonicalize(folder).ok());
+    out
+}
+
+/// Where `text` (a path or the prefix before a wildcard) can point: as written and through the links that exist now. An empty
+/// text is the base folder itself.
+fn forms_of(text: &str, base: &Path) -> Vec<PathBuf> {
     if text.is_empty() {
-        return base == project || base.starts_with(project);
+        return spellings(base);
     }
     let text = if let Some(i) = text.find(['*', '?']) { &text[..i] } else { text };
-    protect::forms(text, base).iter().any(|p| p == project || p.starts_with(project))
+    protect::forms(text, base)
+}
+
+/// Whether every form of `text` is under one of `folders`: a link inside that points outside is not inside (agents.md section 2b,
+/// full-control.md section 3.1).
+fn all_under(text: &str, base: &Path, folders: &[PathBuf]) -> bool {
+    forms_of(text, base).iter().all(|p| folders.iter().any(|f| p == f || p.starts_with(f)))
+}
+
+/// Whether `text` resolves inside `project`, as written and through the links that exist now.
+fn inside(text: &str, base: &Path, project: &Path) -> bool {
+    all_under(text, base, &spellings(project))
 }
 
 /// A redirect target: inside the project, or in the scratch folder (`/tmp`), where a
 /// build leaves its log while it runs in the background. Anything else is not confined.
 fn inside_or_scratch(text: &str, base: &Path, project: &Path) -> bool {
-    if inside(text, base, project) {
-        return true;
-    }
-    let scratch = Path::new("/tmp");
-    protect::forms(text, base).iter().any(|p| p == scratch || p.starts_with(scratch))
+    let mut folders = spellings(project);
+    folders.extend(spellings(Path::new("/tmp")));
+    all_under(text, base, &folders)
 }
 
 /// Whether `path` is the project folder or under it. A relative path resolves against
@@ -246,6 +262,25 @@ mod tests {
         assert!(!path_inside("/home/virus/other", &project));
         assert!(!path_inside("src/main.cpp", &project), "a relative path is not inside");
         assert!(!path_inside("", &project));
+    }
+
+    /// A link inside the project that points outside is not inside (full-control.md section 3.1, agents.md section 2b): every
+    /// form of the path must be the project's, not only the one as written.
+    #[test]
+    fn a_link_inside_the_project_pointing_outside_is_not_inside() {
+        let (dir, project) = project();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("keep.bin"), [0u8, 159, 146, 150]).unwrap();
+        std::os::unix::fs::symlink(outside.join("keep.bin"), project.join("keep.bin")).unwrap();
+        std::os::unix::fs::symlink(&outside, project.join("out")).unwrap();
+        let p = project.to_string_lossy().to_string();
+        assert!(!path_inside(&format!("{p}/keep.bin"), &project), "a file link to outside");
+        assert!(!path_inside(&format!("{p}/out/new.txt"), &project), "a folder link to outside");
+        assert!(!confined(&ToolCall { id: "c".into(), name: "write_file".into(), input: json!({"path": format!("{p}/keep.bin")}) }, &project));
+        assert!(!command_inside("rm -rf out/*", Some(&p), &project), "a shell operand through the link");
+        assert!(!command_inside("rm -rf *", Some(&format!("{p}/out")), &project), "a working folder through the link");
+        assert!(path_inside(&format!("{p}/build-linux/x.o"), &project), "a plain path inside stays inside");
     }
 
     #[test]

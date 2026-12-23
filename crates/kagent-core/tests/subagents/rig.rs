@@ -193,6 +193,11 @@ pub async fn rig(scripts: &[(&str, Vec<Step>)], mode: PermissionMode) -> Rig {
 
 /// `rig` with more tools in the registry (the file tools of the steering tests, as probes).
 pub async fn rig_with(scripts: &[(&str, Vec<Step>)], mode: PermissionMode, extra: Vec<Arc<dyn kagent_core::tool::Tool>>) -> Rig {
+    rig_services(scripts, mode, extra, None).await
+}
+
+/// `rig_with` with the services of the real file tools (a change journal), for `tests/child_overwrite.rs`.
+pub async fn rig_services(scripts: &[(&str, Vec<Step>)], mode: PermissionMode, extra: Vec<Arc<dyn kagent_core::tool::Tool>>, services: Option<Arc<kagent_core::tool::ToolServices>>) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let session = store.create("t").await.unwrap().id;
@@ -215,7 +220,7 @@ pub async fn rig_with(scripts: &[(&str, Vec<Step>)], mode: PermissionMode, extra
     let mut cfg = common::config();
     cfg.system_prompt = "BASE PROMPT.".into();
     let agent = Agent::new(AgentDeps {
-        services: None,
+        services,
         hooks: None,
         audit: None,
         model: Arc::new(model.clone()),

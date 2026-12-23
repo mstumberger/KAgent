@@ -283,6 +283,12 @@ impl Agent {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::NotDone, why, started, assessment.summary, origin);
         }
 
+        // A subagent's whole write over a file it did not write (agents.md section 2b): destructive when no copy can be kept.
+        let overwrite = self.overwrite_probe(session_id, &call);
+        if let Some(probe) = &overwrite {
+            assessment = super::children::overwrite::assess(probe, assessment);
+        }
+
         let requested_timeout = call.input.get("timeout_ms").and_then(Value::as_u64);
         // A call that knows its own limit (an upgrade) keeps it: the tool's limit is for the others.
         let timeout_ms = assessment.timeout_ms.unwrap_or_else(|| requested_timeout.unwrap_or(contract.default_timeout_ms).min(contract.max_timeout_ms));
@@ -370,6 +376,9 @@ impl Agent {
             None => (ToolCallStatus::Error, format!("timed out after {timeout_ms} ms")),
         };
         let (status, content) = self.outcome_after(session_id, turn_id, settles.as_ref(), &call, (status, content), assessment.read_only);
+        if let Some(probe) = &overwrite {
+            self.overwrite_done(session_id, probe, status);
+        }
         // Token guard (token-guard.md): the daemon's redactor takes its API token out of the
         // output, whatever a tool read it from (a file, the journal, a browser profile on disk).
         let redact = |text: String| match self.services.as_ref().and_then(|s| s.redact.read().ok().and_then(|r| r.clone())) {
