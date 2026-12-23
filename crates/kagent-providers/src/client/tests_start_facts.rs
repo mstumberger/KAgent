@@ -26,7 +26,7 @@ async fn the_first_request_after_a_start_already_uses_the_servers_window_and_out
     assert_eq!(f.bodies.lock().unwrap()[0]["max_tokens"], 4_096, "the first request is sized by the server's word");
     let gets = f.gets();
     assert_eq!(gets.len(), 1, "one GET in all: the first use finds the answer fresh: {gets:?}");
-    assert!(gets[0].starts_with("GET /props?model=m ") && gets[0].to_ascii_lowercase().contains("authorization: bearer k"), "same path and key as on first use: {}", gets[0]);
+    assert!(gets[0].starts_with("GET /props ") && !gets[0].contains("model=") && gets[0].to_ascii_lowercase().contains("authorization: bearer k"), "the start read names no model, same key as on first use: {}", gets[0]);
 }
 
 #[tokio::test]
@@ -78,6 +78,8 @@ async fn only_loopback_servers_are_read_at_start() {
     store.update(&disabled, |p| p.enabled = false).unwrap();
     let router = add("router", "http://127.0.0.3:8080/v1");
     store.update(&router, |p| p.machine = Some(Machine::Kagent)).unwrap();
+    let tmpl = add("tmpl", "http://127.0.0.5:8080/v1");
+    store.update(&tmpl, |p| p.template_id = crate::local::ROUTER_TEMPLATE.into()).unwrap();
     let ollama = add("ollama", "http://127.0.0.4:11434");
     store.update(&ollama, |p| p.api.api_type = ApiType::OllamaNative).unwrap();
     let client = ProvidersClient::new(store.clone()).with_server_facts();
@@ -107,4 +109,23 @@ async fn a_model_is_local_chat_when_its_server_is_on_this_machine_or_kagents_own
     })
     .unwrap();
     assert!(store.is_local_chat("custom::m"), "KAgent's own llama.cpp router, whatever address it has now");
+}
+
+#[tokio::test]
+async fn the_read_at_start_never_names_a_model_so_a_router_cannot_load_one() {
+    // A router: its own `/props` says window 0 (and a template fact); `/props?model=m` is the model's.
+    let (base, f) = fake(16_384, Some(serde_json::json!({"default_generation_settings": {"n_ctx": 0}, "chat_template_caps": {"reasoning_effort_levels": ["low"]}}))).await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = owner_store(dir.path(), &base, "", Default::default());
+    let client = ProvidersClient::new(store.clone()).with_server_facts();
+    client.read_facts_at_start().await;
+    let gets = f.gets();
+    assert_eq!(gets.len(), 1, "{gets:?}");
+    assert!(!gets.iter().any(|g| g.contains("model=")), "no GET names a model at start: {gets:?}");
+    assert_eq!(store.resolve("custom::m").unwrap().config.context_window, 32_768, "an answer without a window records nothing");
+    assert!(client.store.facts.due("custom", "m"), "nothing is held back for the model's own read");
+    *f.props.lock().unwrap() = Some(props(16_384));
+    ask(&client, "custom::m").await.unwrap();
+    assert!(f.gets()[1].starts_with("GET /props?model=m "), "the first request reads per model: {:?}", f.gets());
+    assert_eq!(store.resolve("custom::m").unwrap().config.context_window, 16_384);
 }

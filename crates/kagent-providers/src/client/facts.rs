@@ -43,16 +43,20 @@ impl ProvidersClient {
     }
 
     /// Read the facts of the servers on this machine once, when the daemon starts (local-models.md section 13E.2a). One GET per server through
-    /// `server_facts::read` (the same request as the read on first use); a server that is down leaves the default rule and is read on first use. Never fails.
+    /// `server_facts::read_bare` (`GET /props`, no model name); a server that is down leaves the default rule and is read on first use. Never fails.
     pub async fn read_facts_at_start(&self) {
         if !self.server_facts {
             return;
         }
         for target in self.start_targets() {
             let Ok(resolved) = self.store.resolve(&target) else { continue };
+            if crate::router::ensure_reached(&resolved.provider).is_err() {
+                continue;
+            }
             let (provider, model) = (resolved.provider.id.as_str(), resolved.model.id.as_str());
             // A failed read is not recorded (`learn` would hold the next one back for a minute): a server that is not up yet is read on first use.
-            if let Some(facts) = crate::server_facts::read(&resolved.provider.api.base_url, &resolved.provider.api_key, model).await {
+            // No model is named: a router cannot be made to load one. Only an answer that carries a window is kept (a router's own answer says 0).
+            if let Some(facts) = crate::server_facts::read_bare(&resolved.provider.api.base_url, &resolved.provider.api_key).await.filter(|f| f.n_ctx.is_some()) {
                 self.store.facts.put(provider, model, Some(facts));
             }
         }

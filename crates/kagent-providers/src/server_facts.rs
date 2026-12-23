@@ -128,11 +128,23 @@ pub fn is_readable(base: &str) -> bool {
 /// `None` for any failure: an address that is not a loopback literal or `localhost`, a redirect, a timeout, a status other than 200, a body
 /// over 1 MiB or not JSON.
 pub async fn read(base: &str, key: &str, model: &str) -> Option<ServerFacts> {
+    read_url(base, key, Some(model)).await
+}
+
+/// `GET <root>/props` with no model name, for the read at daemon start: a router has no model to load for it (local-models.md section 13E.2a).
+/// Same checks, client, timeout and size cap as `read`.
+pub async fn read_bare(base: &str, key: &str) -> Option<ServerFacts> {
+    read_url(base, key, None).await
+}
+
+async fn read_url(base: &str, key: &str, model: Option<&str>) -> Option<ServerFacts> {
     if !is_readable(base) {
         return None;
     }
     let mut url = reqwest::Url::parse(&format!("{}/props", crate::router::root_of(base))).ok()?;
-    url.query_pairs_mut().append_pair("model", model);
+    if let Some(model) = model {
+        url.query_pairs_mut().append_pair("model", model);
+    }
     let mut request = client()?.get(url).timeout(TIMEOUT);
     if !key.is_empty() {
         request = request.bearer_auth(key);

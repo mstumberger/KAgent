@@ -1193,10 +1193,13 @@ catch-all rule (1,000,000 / 128,000) does not know, so the loop never compacted 
   literal or exactly `localhost`; `read` calls the same function), so a provider at any other address, a LAN address too, is never contacted at start.
   A disabled provider is skipped.
 - **Which model**: one read per server, for the provider's first enabled model that speaks chat completions (a single server answers for any model; a
-  provider with several models on one server reads the others on first use). Same path, same query, same headers and key as the read on first use
+  provider with several models on one server reads the others on first use). The request is `GET <root>/props` with NO model name (a single server
+  answers the same; a router is never asked for a model, so the read cannot make it load one) and it is kept only when it carries `n_ctx`: a router's own
+  answer (window 0) records nothing and the first request reads `/props?model=<id>` as before. Same headers and key as the read on first use
   (`ProvidersClient::learn`), the same timeout (3 s), size cap (1 MiB), no redirect, no proxy and the same bounds on every number. No retry, no timer.
-- **A server that is down** at start is not an error: nothing is kept, the next request reads it as before (section 13E.2). A server that answers
-  `/props` for a model that is not loaded is not verified (section 13E.7): the read at start is the read the first request would make.
+  Before the read the provider goes through `router::ensure_reached`; one that fails it is skipped.
+- **A server that is down** at start is not an error: nothing is kept, the next request reads it as before (section 13E.2). What a router
+  answers to a bare `/props` is not verified (section 13E.7).
 - **A request in the same second** that finds nothing read yet may send its own read as well; the answers are the same and the later one replaces the earlier.
 
 ### 13E.2b The time note is said once per turn to a local model
@@ -1283,6 +1286,7 @@ test of the full window. Fixtures are "from the diagnosis of 2026-12-23, not rec
 - Where `supports_preserve_reasoning` appears in `/props` (read from `chat_template_caps`; the diagnosis saw it in the owner's `/props`, the source
   was not read for it).
 - What a router answers to `/props?model=<id>` for a model that is not loaded (an error, or a load).
+- What the owner's router answers to a bare `/props` (the read at start, section 13E.2a): expected n_ctx 0 or a template-only body, which records nothing.
 - Confirmed from the llama.cpp b13435 source (read, not run): `reasoning_effort` `off` or `none` turns thinking off (`enable_thinking` false), the
   levels sit in `chat_template_caps` (`reasoning_effort_levels`, `reasoning_effort_rejected`), and an assistant `reasoning_content` is read back in. Not
   run against the owner's build.
