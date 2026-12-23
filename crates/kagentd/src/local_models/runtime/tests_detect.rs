@@ -37,9 +37,14 @@ const OWNER_BIN: &str = "/run/media/virus/root2/models/bench-llama/llama-b13435-
 
 /// The owner's router (pid 100, port 8080, its unit) with one model process, KAgent's router (pid 200) with one, and a shell.
 pub(super) fn machine(root: &Path, presets: &Path) {
+    machine_for(root, presets, 100);
+}
+
+/// `machine` with the owner's router at `owner` (its model process at `owner + 1`): a test that starts a real process puts its pid here.
+pub(super) fn machine_for(root: &Path, presets: &Path, owner: u32) {
     let serve = "/run/media/virus/root2/models/bench-llama/router/serve.ini";
-    process(root, 100, 1, &[OWNER_BIN, "--models-preset", serve, "--models-max", "1", "--host", "127.0.0.1", "--port", "8080"], OWNER_UNIT, &[5555]);
-    process(root, 101, 100, &[OWNER_BIN, "--host", "127.0.0.1", "--port", "43275", "--alias", "qwen4-35b-a3b"], OWNER_UNIT, &[5556]);
+    process(root, owner, 1, &[OWNER_BIN, "--models-preset", serve, "--models-max", "1", "--host", "127.0.0.1", "--port", "8080"], OWNER_UNIT, &[5555]);
+    process(root, owner + 1, owner, &[OWNER_BIN, "--host", "127.0.0.1", "--port", "43275", "--alias", "qwen4-35b-a3b"], OWNER_UNIT, &[5556]);
     let ours = presets.to_string_lossy().into_owned();
     process(root, 200, 1, &["/home/u/.local/share/kagent/llama/builds/b13435-cuda-12.8/llama-server", "--models-preset", &ours, "--port", "40001"], "0::/user.slice/user-1000.slice/user@1000.service/app.slice/kagentd.service\n", &[7777]);
     process(root, 201, 200, &["/home/u/.local/share/kagent/llama/builds/b13435-cuda-12.8/llama-server", "--port", "40002"], "0::/x\n", &[7778]);

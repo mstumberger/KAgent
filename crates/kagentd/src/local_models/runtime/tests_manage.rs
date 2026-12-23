@@ -21,7 +21,7 @@ impl Foreign {
     fn start(dir: &Path) -> Self {
         let p = dir.join("foreign/llama-server");
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        kagent_core::testkit::write_program(&p, "#!/bin/sh\nsleep 60\n");
+        kagent_core::testkit::write_program(&p, "#!/bin/sh\nexec sleep 60\n");
         Foreign(std::process::Command::new(&p).spawn().unwrap())
     }
 

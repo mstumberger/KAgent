@@ -171,6 +171,8 @@ mod tests_detect;
 #[cfg(test)]
 mod tests_graphics;
 #[cfg(test)]
+mod tests_guards;
+#[cfg(test)]
 mod tests_install;
 #[cfg(test)]
 mod tests_lock;

@@ -87,11 +87,10 @@ async fn two_applies_at_once_start_one_setup_and_the_second_changes_nothing() {
     let (_, id) = g.plan(TAG).await;
     g.hub.slow(true);
     let (a, b) = tokio::join!(g.apply(&id, true), g.apply(&id, true));
-    let (ok, refused) = match (a, b) {
-        (Ok(()), Err(e)) | (Err(e), Ok(())) => ((), e),
+    let refused = match (a, b) {
+        (Ok(()), Err(e)) | (Err(e), Ok(())) => e,
         other => panic!("exactly one apply starts: {other:?}"),
     };
-    let _ = ok;
     assert!(format!("{refused:?}").contains("already running"), "{refused:?}");
     // The first one's plan, lock and downloads are still there.
     assert!(g.r.lm.setup.plan.lock().unwrap().is_some() && g.r.lm.llama_layout().lock_file().exists());

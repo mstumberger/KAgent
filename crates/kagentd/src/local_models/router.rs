@@ -16,20 +16,6 @@ use super::router_binary::{self, Binary};
 pub use super::router_flight::Hook;
 use super::{presets, LocalModels};
 
-/// How the router process is launched.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Launch {
-    /// In a scope of its own (`systemd-run --user --scope`, found through the trusted lookup) when the daemon runs under systemd; else as it
-    /// is. What the daemon always uses.
-    #[default]
-    Auto,
-    /// Never in a scope: the test rigs (a test run under systemd made empty scopes of the owner's session).
-    Direct,
-    /// Always through the trusted lookup of `systemd-run`, whether or not the process is a unit's: the test of the unit path, with a FAKE
-    /// `systemd-run` found on `path_var`.
-    Scope,
-}
-
 /// What a test changes: the binary, the waits, and where the router's HTTP is.
 #[derive(Clone)]
 pub struct Cfg {
@@ -37,8 +23,10 @@ pub struct Cfg {
     pub bin: Option<std::path::PathBuf>,
     /// Look for `llama-server` on PATH; off in a test that needs it to be missing.
     pub search_path: bool,
-    /// How the router process is launched; tests set `Direct`.
-    pub launch: Launch,
+    /// Whether the router is started in a scope of its own (`systemd-run --user --scope`, found through the trusted lookup): the daemon asks
+    /// whether it runs under systemd. A test rig says `|| false` (a test run under systemd made empty scopes of the owner's session); the
+    /// test of the unit path says `|| true` and puts a FAKE `systemd-run` on `path_var`.
+    pub scoped: fn() -> bool,
     /// Tests: the value of PATH to search instead of the process's own.
     pub path_var: Option<std::ffi::OsString>,
     pub ready_timeout: Duration,
@@ -63,7 +51,7 @@ pub struct Cfg {
 
 impl Default for Cfg {
     fn default() -> Self {
-        Self { bin: None, search_path: true, launch: Launch::Auto, path_var: None, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs, trust_root: None, restart_bound: Duration::from_secs(120), gate_wait: Duration::from_secs(300) }
+        Self { bin: None, search_path: true, scoped: crate::appwin::scope::under_systemd, path_var: None, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs, trust_root: None, restart_bound: Duration::from_secs(120), gate_wait: Duration::from_secs(300) }
     }
 }
 
@@ -208,13 +196,8 @@ impl LocalModels {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
         // The wrapper comes through the same trusted lookup as the binary; without a trusted one the router runs without a scope, as it
         // does when systemd-run is not installed (local-models.md section 13.1).
-        // A test never uses the real wrapper: its rig says `Launch::Direct` (a test run under systemd made empty scopes of the owner's session).
-        let scoped = match self.router_cfg.launch {
-            Launch::Auto => crate::appwin::scope::under_systemd(),
-            Launch::Direct => false,
-            Launch::Scope => true,
-        };
-        let systemd_run = if scoped {
+        // A test never uses the real wrapper: its rig sets `scoped` to say no (see `Cfg::scoped`).
+        let systemd_run = if (self.router_cfg.scoped)() {
             match router_binary::find_binary("systemd-run", None, true, self.router_cfg.path_var.clone().or_else(|| std::env::var_os("PATH")), &router_binary::Owner::of_this_process(), self.router_cfg.trust_root.as_deref()) {
                 Binary::Found(p) => Some(p),
                 Binary::Refused { why, .. } => {

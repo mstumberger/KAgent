@@ -119,6 +119,10 @@ pub struct Trust<'a> {
 pub fn check_build(dir: &Path, trust: &Trust) -> Binary {
     let bin = dir.join("llama-server");
     let refuse = |why: String| Binary::Refused { path: bin.clone(), why: format!("KAgent's llama.cpp build {} is not used: {why}", dir.display()) };
+    // The folder itself is never a link (a link in `<data>` or above it is walked through its real parents; this one is KAgent's own folder).
+    if std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        return refuse("its folder is a link".into());
+    }
     match std::fs::symlink_metadata(&bin) {
         Ok(m) if m.file_type().is_file() => {}
         Ok(_) => return refuse("its llama-server is not a plain file".into()),
@@ -293,6 +297,10 @@ pub fn recover(layout: &Layout) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             let Some(base) = name.strip_suffix(".old") else { continue };
+            // A link is never put back (and never followed): only a folder KAgent set aside.
+            if !e.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
             let target = layout.builds().join(base);
             if std::fs::symlink_metadata(&target).is_ok() {
                 unpack::remove_any(&e.path());

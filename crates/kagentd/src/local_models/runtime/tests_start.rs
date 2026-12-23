@@ -164,7 +164,7 @@ async fn the_router_started_under_systemd_goes_through_a_scope_with_the_argument
         for d in ["scopebin", "serverbin"] {
             std::fs::create_dir_all(base.join(d)).unwrap();
         }
-        m.router_cfg.launch = crate::local_models::router::Launch::Scope;
+        m.router_cfg.scoped = || true;
         m.router_cfg.path_var = Some(base.join("scopebin").into_os_string());
         m.router_cfg.bin = Some(base.join("serverbin/llama-server"));
     })

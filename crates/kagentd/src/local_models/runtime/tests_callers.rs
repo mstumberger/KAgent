@@ -5,10 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-#[path = "../tests_reach_src.rs"]
-mod src;
-
-use src::{functions, mask, production_files, strip_test, uses};
+use crate::local_models::tests_reach::src::{functions, mask, production_files, strip_test, uses};
 
 /// The name of every function of `code` that calls the downloader.
 fn callers(code: &str) -> Vec<String> {

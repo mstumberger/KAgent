@@ -1611,6 +1611,18 @@ after setup, update, rollback and remove; a build folder that is a link.
 
 Built and tested (each by name; the ones marked * were proved by removing the guard and watching the test fail): 1* `only_the_owners_apply_makes_a_download_and_the_hook_installs_exactly_that_plan_once` and `the_hook_does_nothing_unless_a_recorded_plan_names_the_row_and_the_file_is_in_staging`; 2* `the_request_carries_only_the_plan_id_and_the_tick_and_the_backend_is_chosen_again`; 3* `the_router_runs_in_its_builds_folder_with_no_loader_variable` and `a_build_changed_after_the_install_is_refused_at_every_start_and_never_run`; 4* `an_update_stops_kagents_router_first_...`, `a_rollback_proves_the_earlier_build_...`, `a_rollback_to_a_build_that_fails_its_check_...`, `remove_refuses_a_linked_folder_and_a_running_setup`, and `remove_deletes_only_the_builds_...` (a link inside is removed, never followed: `remove_dir_all` does not follow links, so no removal of a guard exists to try); 5 the foreign process in the update, rollback and remove tests stays alive (and `tests_detect.rs`); 6 `the_default_tag_is_pinned_and_any_other_says_its_digest_is_githubs`; 7* `only_the_owners_routes_make_the_click_and_nothing_else_reaches_setup_update_rollback_or_remove` and the route walk.
 
+Second review round (2026-12-23), each guard proved by removing it and watching its test fail: the install-time comparison of the release with
+the plan (`tests_guards::a_release_that_changed_after_the_plan_was_shown_installs_nothing`); `nvidia-smi`'s empty environment
+(`platform::gpu::tests::a_question_to_a_program_has_an_empty_environment_a_cap_and_a_timeout`, which counts the variables the program gets);
+the start-up lock handling (`tests_lock::start_up_changes_nothing_under_a_live_other_daemons_lock_and_recovers_after_a_dead_one` and
+`the_setup_lock_is_taken_over_when_it_is_stale_and_refused_when_a_live_process_holds_it`); the one-step apply
+(`tests_lock::two_applies_at_once_start_one_setup_and_the_second_changes_nothing`); the load test standing back and the tick after a failed
+router or test (`tests_graphics`, `tests_start::router_at_start_is_turned_on_only_after_...`); the CUDA flags gated by the backend
+(three tests of `tests_catalog.rs`); the link as a build folder (`tests_guards`). Condition 5 against a process that detection really sees:
+`tests_guards::a_foreign_server_that_detection_sees_is_alive_and_gets_nothing_through_setup_update_rollback_and_remove` (the test's last step sends the
+process a signal and sees it written down, so an empty log means nothing came). Not provable by removal: the equality of the resolved binary
+with `<folder>/llama-server` in `check_build` (see 13F.11).
+
 For part two, not built now: the proof (`--version`, `--list-devices`) inside the sandbox for helper programs (`kagent_core::sandbox`, as
 whisper and Piper): the build folder read-only, no network, no home folder, the GPU device nodes bound. Reason it waits: it needs the list
 of device nodes per backend (NVIDIA, Vulkan/DRI) and a load test on real hardware, which a fake cannot give. Until then the proof runs

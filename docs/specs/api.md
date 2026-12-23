@@ -551,10 +551,12 @@ None of them is reachable from a tool: a download, a registration or a server st
 | POST `/api/local-models/migrate/:id/undo` | `{deleteLastCopy}` | 202 `{id}`; 409 a run is active, or a newer run is not undone ("undo the newer run first") |
 | DELETE `/api/local-models/migrate/:id/backup` | | 204: the run's `backup/` is deleted (the owner's click, like apply, continue and undo: it holds copies of the settings and keys); 409 while the run is active |
 | GET `/api/local-models/runtime` | | the machine as the setup sees it (`local-models.md` section 13F.9): `{facts, backend, why, stop, active, previous, recordError, source, path, folder, phase: idle\|downloading\|installing\|failed, report, foreign: [{pid, program, ports, unit, scope, children, stop, vramMb}], units}`; reads only, nothing is sent to a foreign server |
-| GET `/api/local-models/runtime/setup` | `?tag=` (none: the pinned build; `newest`; or `b<digits>`) | the dry run of "Set up llama.cpp": `{tag, pinned, digestNote, backend, why, stop, assets: [{name, size, sizeMb, sha256}], host, folder, staging, diskNeededMb, diskFreeMb, writes, foreign, foreignNote, active, planId}`; changes nothing; 400 a bad tag, 502 GitHub could not be read |
-| POST `/api/local-models/runtime/setup` | `{planId, routerAtStart}` and nothing else (400) | 202: the archives are downloaded, checked, unpacked and proved, then the router starts and one token is tried; 409 the plan is not one that was shown, the plan changed, or a setup runs |
+| GET `/api/local-models/runtime/setup` | `?tag=` (none: the pinned build; `newest`; or `b<digits>`) | the dry run of "Set up llama.cpp": `{tag, pinned, digestNote, backend, why, stop, assets: [{name, size, sizeMb, sha256}], host, folder, staging, diskNeededMb, diskFreeMb, writes, foreign: [{pid, program, ports, unit, scope, children, stop, vramMb}], foreignHeldMb, graphicsFreeMb, loadTestNote, foreignNote, active, planId}`; changes nothing; 400 a bad tag, 502 GitHub could not be read |
+| POST `/api/local-models/runtime/setup` | `{planId, routerAtStart}` and nothing else (400) | 202: the archives are downloaded, checked, unpacked and proved, then the router starts and one token is tried; 409 the plan is not one that was shown, the plan changed, a setup runs (also a second click while the first one starts), or another KAgent holds the lock |
 | POST `/api/local-models/runtime/rollback` | | 200 `{active, previous}`: the earlier build is checked and proven first; 409 no earlier build, it fails its check, or a setup runs |
 | DELETE `/api/local-models/runtime` | | 204: KAgent's router stops, `<data>/llama/{builds,staging,installed.json}` are removed; 409 a setup runs |
+
+The five llama.cpp setup routes are on the owner-token router only, each an owner click; no tool, settings key or `/api/agent/*` route reaches them (`local-models.md` section 13F.9, 13F.12).
 
 `Download` is `{id, repo, file, dest, sizeBytes, sha256, doneBytes, state: queued|downloading|paused|verifying|failed, error?}`.
 `modelDownloadsChanged {downloads}` carries the whole list at every change of state and at most twice a second while one runs;
@@ -568,19 +570,6 @@ run at each change of state and at most twice a second while files are hashed. T
 no tool, no setting reaches them; `local-models.md` section 13D.5).
 `models.dir` and `models.idleMinutes` are saved with `PUT /api/settings {models: {...}}` from the page (a protected key of the
 `settings` tool).
-
-#### Set up llama.cpp (`local-models.md` section 13F; part two of the item, owner only)
-
-| Method path | Request | Response |
-|---|---|---|
-| GET `/api/local-models/runtime` | | the machine, the choice, the installed build, the foreign llama-servers with their memory (13F.3, 13F.9) |
-| GET `/api/local-models/runtime/setup` | `?tag=` | the dry run: `{backend, why, tag, assets: [{name, sizeBytes, sha256}], folder, diskNeededMb, writes, foreign, planId}`; changes nothing |
-| POST `/api/local-models/runtime/setup` | `{planId, routerAtStart}` | 202; 409 the plan changed or a setup runs |
-| POST `/api/local-models/runtime/rollback` | | 204; 409 no previous build |
-| DELETE `/api/local-models/runtime` | | 204: KAgent's build removed, nothing outside `<data>/llama/` touched |
-
-Owner-token router only, each an owner click; no tool, settings key or `/api/agent/*` route reaches them. The event `llamaSetupChanged {}`
-says to read the view again. Part one of the item has none of these routes: only the read-only fields of `runtimes.llamaServer`.
 
 ## 10. Screen watch (S48)
 
