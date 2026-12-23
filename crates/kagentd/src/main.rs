@@ -725,6 +725,7 @@ async fn run() -> anyhow::Result<()> {
     // Pushing is the owner's switch, off by default (workflows.md section 30.3).
     runs.set_push(settings_arc.read().unwrap().workflows_config().push);
     // A run's tasks are tickets (workflows.md section 7).
+    tickets.attach_workers(Arc::new(tickets::signals::worker_scope::OfRuns { engine: runs.engine.clone(), agent: Arc::downgrade(&agent) }));
     runs::tickets::TicketSync::new(tickets.clone(), runs.engine.clone()).spawn(events.subscribe());
     // The desk (factory.md section 5): after the coders' recovery, so a plan run a daemon before this one left is seen as gone.
     let desk = tickets::desk::Desk::new(tickets.clone(), agent.clone(), settings_arc.clone(), paths.data.join("desk"));

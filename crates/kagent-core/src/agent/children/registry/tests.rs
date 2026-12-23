@@ -14,6 +14,7 @@ mod clash_tests {
             interrupted: false,
             coder: None,
             watch: Watch::default(),
+            rows: Default::default(),
         }
     }
 
@@ -29,6 +30,28 @@ mod clash_tests {
         assert_eq!(c.clash("q", "/w/a.cpp"), None, "only a child of that session");
         c.finish("c1", ChildStatus::Done, None, "done".into());
         assert_eq!(c.clash("p", "/w/a.cpp"), None, "a child that ended is no writer anymore");
+    }
+
+    #[test]
+    fn the_pulse_counts_the_same_call_and_the_same_error_in_a_row_and_is_gone_with_the_child() {
+        use crate::protocol::ToolCallStatus;
+        let c = Children::default();
+        c.insert(child("p", "c1", "job-a", ChildStatus::Running));
+        let input = serde_json::json!({"path": "/w/a.rs"});
+        for _ in 0..3 {
+            c.note_call("c1", "edit_file", &input, "edit");
+            c.note_result("c1", "edit_file", "edit", ToolCallStatus::Error, "no such file");
+        }
+        let p = c.pulse("p", "c1").unwrap();
+        assert_eq!((p.same_call, p.same_call_tool.as_str(), p.same_error, p.same_error_tool.as_str()), (3, "edit_file", 3, "edit_file"));
+        assert_eq!(p.changed, vec!["/w/a.rs".to_string()]);
+        c.note_call("c1", "edit_file", &serde_json::json!({"path": "/w/b.rs"}), "edit");
+        c.note_result("c1", "edit_file", "edit", ToolCallStatus::Ok, "done");
+        let p = c.pulse("p", "c1").unwrap();
+        assert_eq!((p.same_call, p.same_error), (1, 0), "another call and an answer that worked end both rows");
+        assert!(c.pulse("q", "c1").is_none(), "only the parent's own child");
+        c.finish("c1", ChildStatus::Done, None, "done".into());
+        assert!(c.pulse("p", "c1").is_none(), "a child that ended has no pulse");
     }
 }
 
