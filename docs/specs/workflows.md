@@ -2423,6 +2423,13 @@ as `ladder` on each task of `GET /api/runs/:id`:
   (a later round committed again) leave the ladder where it was; in the last case the words say why ("not pushed (the push of <branch> was
   commit abc1234, not the task's commit def5678)", `pushNote` on the ladder). The words say "pushed <branch> at <commit>" with the branch as plain
   text. `merged_by_owner` stays unreachable.
+- The **closing sentence** about pushes is decided from the push record itself, not from the rung: "Nothing was merged." when a task is on the
+  `pushed` rung; "A push of <branch> at <commit> is in KAgent's record, but not at the task's commit. Nothing was merged." when the record holds
+  a pushed commit (`pushed` set) and no task is on the rung (asked again or failed after an earlier push, or a push of another commit);
+  "Nothing was pushed or merged." only when the record holds none. The branch and the commit come from the record only, are cut to 60 and 7
+  characters, and any character other than letters, digits and `/ - _ . +` is shown as `?`. The state `pushed` and its commit are set only by the push step
+  after git ran; the other writers of `run.pushes` (the pull request step, the owner's reopen, `prepare` replacing an entry) never set them.
+  The same sentence ends the desk's outcome and the ticket's note.
 - A **test command** of a worker: a `shell` call whose command holds `cargo test`, `cargo nextest`, `cargo check`, `cargo clippy`,
   `pytest`, `python -m pytest`, `go test`, `npm test`, `npm run test`, `pnpm test`, `pnpm run test`, `yarn test`, `make test`,
   `make check`, `ctest`, `tsc`, `vitest`, `jest` or `scripts/gate.sh`. Passed when its result is not an error. A coding agent's own
