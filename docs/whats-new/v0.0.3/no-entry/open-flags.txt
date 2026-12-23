@@ -1,0 +1,1 @@
+A security fix: the open flags now come from one definition that is right on every architecture; nothing new to see.
