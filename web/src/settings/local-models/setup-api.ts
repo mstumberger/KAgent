@@ -39,6 +39,8 @@ export interface RuntimeView {
   path: string | null;
   folder: string;
   phase: "idle" | "downloading" | "installing" | "failed";
+  /** Why the last setup failed (text), while the phase is `failed`. */
+  error?: string | null;
   report: SetupReport | null;
   foreign: ForeignServer[];
   units: { unit: string; scope: string; running: boolean }[];

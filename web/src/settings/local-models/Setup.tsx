@@ -172,7 +172,7 @@ export default function Setup({ downloads }: { downloads: Download[] }) {
         )}
         {rt?.phase === "failed" && (
           <p className="lm-error" role="alert" data-failed>
-            The last setup failed. Read the message in the Local models list or try again.
+            {rt.error ?? "The last setup failed. Try again."}
           </p>
         )}
         {running && (
