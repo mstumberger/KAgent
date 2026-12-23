@@ -197,10 +197,11 @@ impl MemoryStore {
         Ok(())
     }
 
-    /// Every memory file by name, the superseded ones included. Skipped: the index, a
-    /// name that is not valid, a link, anything that is not a regular file, and a file
-    /// that cannot be read or parsed.
-    pub fn load(&self) -> Vec<Memory> {
+    /// Every memory file by name, the superseded and the HELD ones included. Skipped: the
+    /// index, a name that is not valid, a link, anything that is not a regular file, and a
+    /// file that cannot be read or parsed. Only the memory module calls it: everything else
+    /// reads through `MemoryHub::all`, which leaves a held memory out (memory.md section 11.1).
+    pub(super) fn load(&self) -> Vec<Memory> {
         let today = today();
         let mut files = walk_memory_files(&self.dir);
         // By name (as a flat store listed), and a name is one file: if the same name is in
@@ -217,8 +218,9 @@ impl MemoryStore {
         Ok(self.load())
     }
 
-    /// One memory by name, a superseded one too.
-    pub fn get(&self, name: &str) -> Option<Memory> {
+    /// One memory by name, a superseded or a held one too. Only the memory module calls it
+    /// (`MemoryHub::get` leaves a held memory out).
+    pub(super) fn get(&self, name: &str) -> Option<Memory> {
         if is_reserved_name(name) || !frontmatter::valid_name(name) {
             return None;
         }
@@ -422,6 +424,12 @@ fn plan_new(all: &[Memory], new: &super::NewMemory, replaces: Option<&str>, mode
     let description = file::one_line(&new.description);
     check_text(name, &description, body)?;
     let existing = all.iter().find(|m| m.name == name);
+    // A held memory (memory.md section 11.1) is the owner's to accept or reject: no other writer saves over it or replaces it, and
+    // the answer says no more than that the name cannot be used (replacing answers as for an unknown name). Checked under the lock.
+    let other_writer = !matches!(new.source, MemorySource::User | MemorySource::Import);
+    if other_writer && existing.is_some_and(Memory::held) {
+        return Err(E::Invalid(format!("the name '{name}' cannot be used: choose another name")));
+    }
     if mode == SaveMode::Create && existing.is_some() {
         return Err(E::Exists(format!("a memory named '{name}' exists already; change it instead")));
     }
@@ -432,7 +440,7 @@ fn plan_new(all: &[Memory], new: &super::NewMemory, replaces: Option<&str>, mode
     let old = match replaces.map(str::trim).filter(|r| !r.is_empty()) {
         Some(old) if old == name => return Err(E::Invalid("a memory cannot replace itself: save it under its own name, without replaces".into())),
         Some(old) if is_core(old) => return Err(E::Core(format!("'{old}' is a core file and is not replaced: change its text in Settings -> Memory"))),
-        Some(old) => Some(all.iter().find(|m| m.name == old).cloned().ok_or_else(|| E::Unknown(format!("there is no memory named '{old}' to replace")))?),
+        Some(old) => Some(all.iter().find(|m| m.name == old && !(other_writer && m.held())).cloned().ok_or_else(|| E::Unknown(format!("there is no memory named '{old}' to replace")))?),
         None => None,
     };
     if existing.is_none() && all.len() >= MAX_FILES {
@@ -454,6 +462,7 @@ fn plan_new(all: &[Memory], new: &super::NewMemory, replaces: Option<&str>, mode
             project: new.project.clone(),
             modified: None,
             bytes: 0,
+            origin: new.origin.clone(),
         },
         existed: existing.is_some(),
         old,

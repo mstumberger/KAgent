@@ -24,7 +24,7 @@ pub mod vectors;
 
 pub use children::ChildMemorySource;
 pub use embedder::ProviderEmbedder;
-pub use entry::{is_core, today, Memory};
+pub use entry::{is_core, today, Memory, Origin};
 pub use recalled::HubRecall;
 pub use rule::{ProviderGate, RecallScope};
 pub use semantic::Embedder;
@@ -43,6 +43,10 @@ use kagent_core::protocol::AgentEvent;
 use crate::sections::SectionError;
 use crate::settings::Settings;
 
+#[cfg(test)]
+mod held_tests;
+#[cfg(test)]
+mod held_walk_tests;
 #[cfg(test)]
 mod hub_tests;
 #[cfg(test)]
@@ -155,7 +159,7 @@ pub(super) mod testing {
 
     /// A memory the agent writes.
     pub fn new(name: &str, r#type: MemoryType, body: &str) -> NewMemory {
-        NewMemory { name: name.into(), description: String::new(), r#type, body: body.into(), source: MemorySource::Agent, project: None }
+        NewMemory { name: name.into(), description: String::new(), r#type, body: body.into(), source: MemorySource::Agent, project: None, origin: None }
     }
 
     /// What a tool answers: whether it is an error, and the text.
@@ -230,9 +234,20 @@ impl MemoryHub {
         self.sync_in_background();
     }
 
-    /// Every memory file by name, the superseded ones included. The two core files
-    /// exist afterwards (first use creates them).
+    /// Every memory file by name, the superseded ones included, but never a HELD one (memory.md section 11.1): this and `get` are
+    /// the choke point every path to a model reads through. The two core files exist afterwards (first use creates them).
     pub fn all(&self) -> Vec<Memory> {
+        self.owner_all().into_iter().filter(|m| !m.held()).collect()
+    }
+
+    /// One memory by name, a superseded one too; a held one is not there.
+    pub fn get(&self, name: &str) -> Option<Memory> {
+        self.owner_get(name).filter(|m| !m.held())
+    }
+
+    /// Every memory file, the held ones included: for the owner's routes only (the Memory page, the import). The source walk of
+    /// `held_walk_tests.rs` fails on a caller that is not on its list.
+    pub(crate) fn owner_all(&self) -> Vec<Memory> {
         if let Some(settings) = self.settings.get().and_then(|s| s.read().ok()) {
             let persona = &settings.persona;
             self.store.set_seed(seed_text(&persona.address, &persona.language));
@@ -243,8 +258,14 @@ impl MemoryHub {
         self.store.load()
     }
 
-    pub fn get(&self, name: &str) -> Option<Memory> {
+    /// One memory by name, a held one included: for the owner's routes only, as `owner_all`.
+    pub(crate) fn owner_get(&self, name: &str) -> Option<Memory> {
         self.store.get(name)
+    }
+
+    /// Whether `name` is a held memory: the tools refuse to touch one and answer as for an unknown name (memory.md section 11.1).
+    fn is_held(&self, name: &str) -> bool {
+        self.owner_get(name).is_some_and(|m| m.held())
     }
 
     /// Check a save without writing: what the card of `memory_save` shows.

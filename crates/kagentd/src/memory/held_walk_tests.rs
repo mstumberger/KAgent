@@ -1,0 +1,113 @@
+//! The choke point of a held memory (memory.md section 11.1) holds only while every reader of the raw memory list is known: the walk
+//! reads every file built into the daemon (found from `main.rs` through its `mod` declarations, as `local_models/tests_reach.rs`
+//! does, so a test module is left out by its `#[cfg(test)]`, not by its name), with comments, strings and test items blanked, and fails
+//! with file:line on a call of the owner's readers or of the store's raw reader from a file that is not on its list.
+//!
+//! Outside `memory/` the store's raw reader cannot be called at all (`MemoryStore::load` and `get` are `pub(super)`, checked below);
+//! inside `memory/` its calls are counted here. A new reader adds its file to a list in a reviewed commit, with its reason.
+
+use std::path::{Path, PathBuf};
+
+use crate::local_models::tests_reach::src::{functions, mask, production_files, strip_test, uses};
+
+/// The owner's readers: they return a held memory.
+const OWNER_READERS: [&str; 2] = ["owner_all(", "owner_get("];
+
+/// The files that may call them, each with the reason.
+const OWNER_FILES: [(&str, &str); 2] = [
+    ("memory/mod.rs", "the definitions, `all`/`get` that filter them, and `is_held`, the check by which the tools refuse a held name"),
+    ("memory/http.rs", "the Memory page's list and its PUT (accept, edit): owner-token routes"),
+];
+
+/// The store's raw reader, called on a store (inside `memory/` only: outside it does not compile).
+const RAW_READERS: [&str; 4] = [".store().load(", ".store().get(", "store.load(", "store.get("];
+
+/// The files of `memory/` that may call it.
+const RAW_FILES: [(&str, &str); 1] = [("memory/mod.rs", "`owner_all` and `owner_get`, the only readers of the raw list")];
+
+/// Inside an allowed file, the functions that may call them: a file on a list does not let any new function of it in.
+const OWNER_FUNCTIONS: [(&str, &[&str]); 2] = [("memory/mod.rs", &["all", "get", "is_held"]), ("memory/http.rs", &["edit", "overview"])];
+const RAW_FUNCTIONS: [(&str, &[&str]); 1] = [("memory/mod.rs", &["owner_all", "owner_get"])];
+
+/// The names of the functions of production `code` that use one of `markers`, sorted.
+fn users(code: &str, markers: &[&str]) -> Vec<String> {
+    let mut names: Vec<String> = functions(code).into_iter().filter(|(_, body)| markers.iter().any(|m| uses(body, m))).map(|(name, _)| name).collect();
+    names.sort();
+    names
+}
+
+fn src_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+}
+
+/// Every `(file, line)` of production `code` that uses one of `markers`.
+fn hits(code: &str, markers: &[&str]) -> Vec<(usize, String)> {
+    code.lines().enumerate().filter(|(_, l)| markers.iter().any(|m| uses(l, m))).map(|(i, l)| (i + 1, l.trim().to_string())).collect()
+}
+
+/// The calls of `markers` in the files under `root` that are not on `allowed`; `only` limits the walk to a folder.
+fn outside(root: &Path, files: &[PathBuf], markers: &[&str], allowed: &[(&str, &str)], only: Option<&str>) -> Vec<String> {
+    let mut found = Vec::new();
+    for file in files {
+        let rel = file.strip_prefix(root).unwrap().display().to_string();
+        if only.is_some_and(|dir| !rel.starts_with(dir)) || allowed.iter().any(|(f, _)| *f == rel) {
+            continue;
+        }
+        let code = strip_test(&mask(&std::fs::read_to_string(file).unwrap()));
+        found.extend(hits(&code, markers).into_iter().map(|(line, text)| format!("{rel}:{line}: {text}")));
+    }
+    found
+}
+
+#[test]
+fn only_the_allowed_files_read_the_raw_memory_list() {
+    let root = src_root();
+    let files = production_files(&root.join("main.rs"));
+    assert!(files.iter().any(|f| f.ends_with("memory/http.rs")) && files.len() > 100, "the walk found the daemon's files: {}", files.len());
+    let owner = outside(&root, &files, &OWNER_READERS, &OWNER_FILES, None);
+    assert!(owner.is_empty(), "a held memory is read outside the owner's routes (memory.md section 11.1); add the file to OWNER_FILES with its reason only if it is an owner-only route:\n{}", owner.join("\n"));
+    let raw = outside(&root, &files, &RAW_READERS, &RAW_FILES, Some("memory/"));
+    assert!(raw.is_empty(), "the store's raw list is read past the hub's choke point:\n{}", raw.join("\n"));
+    // In each allowed file exactly the named functions read (a stale entry fails too, so a list never keeps room for a new reader).
+    for (lists, markers) in [(&OWNER_FUNCTIONS[..], &OWNER_READERS[..]), (&RAW_FUNCTIONS[..], &RAW_READERS[..])] {
+        for (file, allowed) in lists {
+            let code = strip_test(&mask(&std::fs::read_to_string(root.join(file)).unwrap()));
+            assert_eq!(users(&code, markers), *allowed, "{file}: the functions that read the raw memory list (memory.md section 11.1)");
+        }
+    }
+}
+
+#[test]
+fn the_raw_reader_of_the_store_is_fenced_to_the_memory_module() {
+    let store = strip_test(&mask(&std::fs::read_to_string(src_root().join("memory/store.rs")).unwrap()));
+    for reader in ["fn load(", "fn get("] {
+        let line = store.lines().find(|l| l.contains(reader)).unwrap_or_else(|| panic!("store.rs has `{reader}`"));
+        assert!(line.trim_start().starts_with("pub(super) fn"), "MemoryStore::{reader} must stay pub(super), so only the hub reads the raw list: {line}");
+    }
+    // The owner's readers are not public outside the crate's own routes either.
+    let hub = strip_test(&mask(&std::fs::read_to_string(src_root().join("memory/mod.rs")).unwrap()));
+    for reader in ["fn owner_all(", "fn owner_get("] {
+        let line = hub.lines().find(|l| l.contains(reader)).unwrap();
+        assert!(line.trim_start().starts_with("pub(crate) fn"), "{line}");
+    }
+}
+
+#[test]
+fn the_walk_sees_a_new_reader() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("memory")).unwrap();
+    std::fs::write(root.join("main.rs"), "mod memory;\nmod voice;\n").unwrap();
+    std::fs::write(root.join("memory/tests.rs"), "fn t(h: H) { h.owner_all() }\n").unwrap();
+    std::fs::write(root.join("memory/recall.rs"), "fn r(h: H) { h.store().get(\"x\") }\n").unwrap();
+    std::fs::write(root.join("memory/mod.rs"), "mod recall;\nfn owner_all() { self.store.load() }\n#[cfg(test)]\nmod tests;\n").unwrap();
+    std::fs::write(root.join("voice.rs"), "// owner_all( in a comment\nfn v(h: H) { let s = \"owner_get(\"; h.owner_get(\"n\") }\n").unwrap();
+    let files = production_files(&root.join("main.rs"));
+    // The test module, the comment and the string are not calls; the call in voice.rs is, and so is the raw read in recall.rs.
+    let owner = outside(root, &files, &OWNER_READERS, &OWNER_FILES, None);
+    assert!(owner.len() == 1 && owner[0].starts_with("voice.rs:2: "), "{owner:?}");
+    let raw = outside(root, &files, &RAW_READERS, &RAW_FILES, Some("memory/"));
+    assert!(raw.len() == 1 && raw[0].starts_with("memory/recall.rs:1: "), "{raw:?}");
+    let mod_rs = strip_test(&mask(&std::fs::read_to_string(root.join("memory/mod.rs")).unwrap()));
+    assert_eq!(users(&mod_rs, &RAW_READERS), ["owner_all"], "a function is named by its reader, its signature is no use");
+}

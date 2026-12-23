@@ -11,7 +11,6 @@ use kagent_core::protocol::Message;
 use kagent_core::todo::TodoStatus;
 
 use super::protocol;
-use crate::memory::today;
 use crate::watch::Severity;
 use crate::AppState;
 
@@ -207,9 +206,7 @@ pub async fn vocabulary(st: &AppState) -> Vec<String> {
         .collect();
     drop(settings);
     let (names, words) = if st.memory.enabled() {
-        let all = st.memory.all();
-        let names = all.iter().filter(|m| !m.is_core() && m.recalled(today()) && st.memory.unruled(m)).map(|m| m.name.clone()).collect();
-        (names, capitalized(&st.memory.core_text(CORE_CHARS)))
+        (st.memory.voice_names(), capitalized(&st.memory.core_text(CORE_CHARS)))
     } else {
         (Vec::new(), Vec::new())
     };

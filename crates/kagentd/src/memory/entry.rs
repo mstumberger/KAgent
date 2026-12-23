@@ -1,7 +1,8 @@
 //! A memory as it is stored (memory.md section 1): its fields, and what its source and dates make of it (superseded, unreviewed, a
-//! candidate, recalled).
+//! candidate, held, recalled).
 
 use chrono::{DateTime, NaiveDate, Utc};
+use serde::Serialize;
 
 use super::{MemorySource, MemoryType, MACHINE, USER};
 
@@ -30,6 +31,21 @@ pub struct Memory {
     /// written last is the newer (memory.md section 2).
     pub modified: Option<DateTime<Utc>>,
     pub bytes: u64,
+    /// Where an imported instruction file came from (import.md section 10.3); None for every other memory.
+    pub origin: Option<Origin>,
+}
+
+/// The file an imported memory was made from (memory.md section 1: `importedFrom`, `importedPath`, `importedHash`, `importedAt`).
+/// The path and the agent are data from another tool's file: shown escaped, never opened again without the import's own checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Origin {
+    /// The agent: `claude`, `codex`, `copilot`, `agents-md` (`[a-z0-9-]`, at most 32).
+    pub from: String,
+    /// The absolute path of the file as it was read.
+    pub path: String,
+    /// `sha256:<64 hex>` of the raw bytes of the file.
+    pub hash: String,
+    pub at: DateTime<Utc>,
 }
 
 /// Whether `name` is one of the two core files.
@@ -53,14 +69,21 @@ impl Memory {
         self.superseded_by.as_deref().is_some_and(|s| !s.is_empty()) || self.valid_until.is_some_and(|d| d <= today)
     }
 
-    /// Written by the agent, or captured from a page, and not seen by the owner.
+    /// Written by the agent, captured from a page or imported from another agent's file, and not seen by the owner.
     pub fn unreviewed(&self) -> bool {
-        matches!(self.source, MemorySource::Agent | MemorySource::Capture) && !self.reviewed
+        matches!(self.source, MemorySource::Agent | MemorySource::Capture | MemorySource::Import) && !self.reviewed
     }
 
-    /// A page the owner captured and has not accepted (extension.md section 7): a file, but not a memory yet.
+    /// A page the owner captured, or an instruction file imported, that the owner has not accepted (extension.md section 7,
+    /// memory.md section 11.1): a file, but not a memory yet. The second layer of the hold: out of recall, search, vectors, maps.
     pub fn candidate(&self) -> bool {
-        self.source == MemorySource::Capture && !self.reviewed
+        matches!(self.source, MemorySource::Capture | MemorySource::Import) && !self.reviewed
+    }
+
+    /// An imported instruction file the owner has not accepted (memory.md section 11.1): `MemoryHub::all` and `get` never return
+    /// it, so no model path sees it; only the owner's routes read it (`MemoryHub::owner_all`, `owner_get`).
+    pub fn held(&self) -> bool {
+        self.source == MemorySource::Import && !self.reviewed
     }
 
     /// Whether recall, search, the index and the vocabulary may use it: current, and not a candidate.
@@ -87,6 +110,7 @@ impl Memory {
             project: None,
             modified: None,
             bytes: body.len() as u64,
+            origin: None,
         }
     }
 }

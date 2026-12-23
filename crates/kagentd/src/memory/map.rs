@@ -157,6 +157,13 @@ impl super::MemoryHub {
         }
         memory_map(&self.all(), session_project, MapCaps::live(), &|m| self.unruled(m))
     }
+
+    /// The memory names of the live voice vocabulary (voice.md section 5): current topic memories free of a project's rule (the live
+    /// model is checked by none), read through `all`, so a held one is never among them.
+    pub fn voice_names(&self) -> Vec<String> {
+        let today = today();
+        self.all().iter().filter(|m| !m.is_core() && m.recalled(today) && self.unruled(m)).map(|m| m.name.clone()).collect()
+    }
 }
 
 #[cfg(test)]

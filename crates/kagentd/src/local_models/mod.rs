@@ -70,7 +70,7 @@ mod tests_router_review;
 #[cfg(test)]
 mod tests_router_flights;
 #[cfg(test)]
-mod tests_reach;
+pub(crate) mod tests_reach;
 #[cfg(test)]
 mod tests_callers;
 #[cfg(test)]
