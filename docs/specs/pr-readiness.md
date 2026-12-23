@@ -72,7 +72,9 @@ from the sha KAgent pushed is not a mismatch (the owner may have pushed on top):
 `gh` missing or refused by the trust rule (`ghMissing`); not logged in (`notLoggedIn`); rate limited (`rateLimited`, with a time);
 12 errors in a row (`errors`).
 
-**Store:** `<data>/readiness/watches.json`, `{schemaVersion: 1, watches: [...]}`, written atomically with private mode; an unreadable
+**Store:** `<data>/readiness/watches.json`, `{schemaVersion: 1, watches: [...], pauseNotified, callTimes: [...]}`, written atomically
+with private mode (`callTimes`: the times of the `gh` calls of the last hour, written before each call starts, so the cap of section 7
+holds across a restart and a crash); a save that fails is logged once until one works again; an unreadable
 file is logged and kept aside as `watches.json.bad`, never deleted. **Audit:** the owner's start and stop and every end write a change
 line `{readiness: {run, task, repo, number, state: "watch" | "stop" | "ended", code}}` with fixed codes only, never GitHub's words.
 
@@ -145,7 +147,9 @@ gone. The runner takes the base environment as a parameter, so a test passes a h
 ### 5.4 Limits and errors
 
 Counted spawns (`footprint::tokio_command`), stdin null, killed when dropped, cwd `<data>/readiness/cwd` (an empty folder of mode 0700
-KAgent makes: no repository's `.git` is read), 30 s per call, stdout at most 256 KiB, stderr at most 8 KiB kept. A larger stdout is the
+KAgent makes: no repository's `.git` is read; when it cannot be made, for example in a data folder KAgent cannot write, the daemon
+still starts: the error is logged once and every call answers like a `gh` that cannot be used, `ghMissing`, and the card's "gh:" line
+says "not used: KAgent could not make its own empty folder for it (<path>): <error>"), 30 s per call, stdout at most 256 KiB, stderr at most 8 KiB kept. A larger stdout is the
 error `tooLong` and a timeout is `timedOut`: never a cut answer parsed as complete. One `gh` child at a time across all watches.
 
 Exit codes (the general table of `gh`): 4 means not logged in for every call. View and Threads: 0 is an answer, anything else an error.
@@ -209,7 +213,14 @@ next poll after `min(2 min * 2^e, 30 min)`; at 12 the watch pauses `errors` with
 `rateLimit.remaining` under 200: every watch pauses until `rateLimit.resetAt` when known and in the future (at most 61 minutes), else
 15 minutes, doubling to 60 on a repeat; no retry while limited. Not logged in: every watch pauses `notLoggedIn`; AuthStatus is tried again
 after 30 minutes or on Check now. Three `notFound` in a row end the watch. Idle costs nothing: with the setting off or no active watch no
-timer runs. At daemon start the first watch is due 30 s after start, never all at once.
+timer runs. At daemon start the first watch is due 30 s after start, never all at once. The call times are stored (section 4), so a
+daemon that starts again counts the calls of the last hour it made before.
+
+**A clock set back** never silences a watch. Each step brings back what lies further ahead than any wait KAgent sets: a `next_at` later
+than the longest backoff (30 minutes) is due one interval (2 minutes) from now; a pause that ends later than the longest pause (61
+minutes) ends 61 minutes from now; a reading time in the future counts as now (so Check now waits at most its minute); a stored call time
+in the future counts as now (it still counts for an hour, and cannot hold the cap full for the day the clock was set back). A watch is
+still read at most once per interval.
 
 ## 8. Pages, notices and routes
 

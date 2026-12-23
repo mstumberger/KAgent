@@ -53,7 +53,7 @@ pub const CONFIG_DIR_TEXT: &str = "Pull request watching is paused: gh found no 
 pub fn pause_text(cause: &str, config_dir_refused: bool) -> Option<&'static str> {
     Some(match cause {
         code::NOT_LOGGED_IN if config_dir_refused => CONFIG_DIR_TEXT,
-        code::GH_MISSING => "Pull request watching is paused: KAgent cannot use gh (it is missing or others can change it). See Settings -> Workflows.",
+        code::GH_MISSING => "Pull request watching is paused: KAgent cannot use gh (it is missing, others can change it, or KAgent could not make its folder for it). See Settings -> Workflows for why.",
         code::NOT_LOGGED_IN => "Pull request watching is paused: gh is not logged in. Log in with gh yourself; KAgent never does.",
         code::RATE_LIMITED => "Pull request watching is paused: GitHub's rate limit is reached. KAgent waits for it to reset.",
         _ => return None,

@@ -66,6 +66,27 @@ impl Pace {
         Pace { auth_needed: true, ..Default::default() }
     }
 
+    /// The pace of a daemon that starts again: the stored call times of the last hour still count (a restart never resets the cap).
+    /// A time later than `now` (the clock was set back) counts as `now`.
+    pub fn restored(mut times: Vec<DateTime<Utc>>, now: DateTime<Utc>) -> Pace {
+        times.sort();
+        let mut p = Pace { calls: times.into(), ..Pace::new() };
+        p.clamp(now);
+        p.prune(now);
+        p
+    }
+
+    /// The call times to store.
+    pub fn times(&self) -> Vec<DateTime<Utc>> {
+        self.calls.iter().copied().collect()
+    }
+
+    /// A call time later than `now` (the clock was set back) becomes `now`: it still counts for an hour, and it can no longer hold
+    /// the cap full until the clock catches up. The order stays sorted.
+    pub fn clamp(&mut self, now: DateTime<Utc>) {
+        self.calls.iter_mut().filter(|t| **t > now).for_each(|t| *t = now);
+    }
+
     fn prune(&mut self, now: DateTime<Utc>) {
         while self.calls.front().is_some_and(|t| now - *t >= Duration::hours(1)) {
             self.calls.pop_front();

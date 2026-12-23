@@ -34,6 +34,31 @@ fn end(w: &mut Watch, why: &str, out: &mut Out) {
     out.events.extend(notice::end_notice(w, why));
 }
 
+/// After the clock was set back: a `next_at` later than the longest backoff is due one interval from now, a pause later than the longest
+/// pause ends at most that long from now, a reading "in the future" was read now, and a call time later than now counts as now.
+/// Says whether a watch changed.
+fn clamp(g: &mut Inner, now: DateTime<Utc>) -> bool {
+    let mut changed = false;
+    for w in g.file.watches.iter_mut().filter(|w| w.state.active()) {
+        if w.next_at > now + Duration::seconds(poll::BACKOFF_MAX_SECS) {
+            w.next_at = now + Duration::seconds(poll::MIN_INTERVAL_SECS);
+            changed = true;
+        }
+        if w.checked_at.is_some_and(|t| t > now) {
+            w.checked_at = Some(now);
+            changed = true;
+        }
+        if let WatchState::Paused { until: Some(u), .. } = &mut w.state {
+            if *u > now + Duration::seconds(poll::LIMIT_MAX_SECS) {
+                *u = now + Duration::seconds(poll::LIMIT_MAX_SECS);
+                changed = true;
+            }
+        }
+    }
+    g.pace.clamp(now);
+    changed
+}
+
 fn is_global(f: &Failed) -> bool {
     matches!(f.failure, Failure::NotLoggedIn | Failure::GhMissing | Failure::RateLimited)
 }
@@ -83,10 +108,11 @@ impl Readiness {
     }
 
     /// The setting off pauses every watch (`off`); on again, or a pause that has run out, goes on. A watch past its time ends.
+    /// A clock set back never silences a watch: a time further ahead than any wait KAgent sets is brought back (`clamp`).
     fn sync(&self, now: DateTime<Utc>, enabled: bool) {
         let mut out = Out::default();
-        let mut changed = false;
         let mut g = self.inner.lock().unwrap();
+        let mut changed = clamp(&mut g, now);
         let mut login = false;
         for w in g.file.watches.iter_mut().filter(|w| w.state.active()) {
             if !enabled {
@@ -125,8 +151,14 @@ impl Readiness {
         g.file.watches.iter().filter(|w| w.state == WatchState::Watching && w.next_at <= now).min_by_key(|w| w.next_at).map(|w| w.id.clone())
     }
 
+    /// One `gh` call: its time is counted and stored before the process starts, so a crash right after it still counts it.
     async fn call(&self, c: GhCall) -> Result<GhOut, Failed> {
-        self.inner.lock().unwrap().pace.record(self.now());
+        let now = self.now();
+        {
+            let mut g = self.inner.lock().unwrap();
+            g.pace.record(now);
+            self.persist(&mut g, now, true);
+        }
         self.d.runner.run(&c).await
     }
 

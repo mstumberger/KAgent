@@ -96,7 +96,8 @@ impl Readiness {
     pub fn new(d: Deps) -> Readiness {
         let store = Store::new(&d.dir);
         let file = store.load();
-        Readiness { d, store, inner: Mutex::new(Inner { file, pace: poll::Pace::new(), last_save: None }), wake: Notify::new() }
+        let pace = poll::Pace::restored(file.call_times.clone(), (d.clock)());
+        Readiness { d, store, inner: Mutex::new(Inner { file, pace, last_save: None }), wake: Notify::new() }
     }
 
     /// Loads the watches (each due a little after the start, never all at once) and starts the loop.
@@ -132,6 +133,7 @@ impl Readiness {
     /// Writes the file now (`important`: a state, a key or a pause changed) or when a minute has passed since the last write.
     pub(super) fn persist(&self, g: &mut Inner, now: DateTime<Utc>, important: bool) {
         if important || g.last_save.is_none_or(|t| now - t >= Duration::seconds(60)) {
+            g.file.call_times = g.pace.times();
             self.store.save(&g.file);
             g.last_save = Some(now);
         }
@@ -255,15 +257,27 @@ impl Readiness {
     }
 }
 
+/// The guard's runner over `cwd`, or, when that folder cannot be made, one that answers like a `gh` that cannot be used and says why
+/// (logged once here): a feature that is off by default never stops the daemon (pr-readiness.md section 5.4).
+pub fn daemon_runner(program: gh::ProgramSource, cwd: PathBuf, base_env: Vec<(std::ffi::OsString, std::ffi::OsString)>, redact: Option<kagent_core::tool::Redactor>) -> Runner {
+    match Runner::new(program, cwd.clone(), base_env, redact) {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!("pull request watching cannot use gh: its folder {} could not be made: {e}", cwd.display());
+            Runner::unusable(format!("KAgent could not make its own empty folder for it ({}): {e}", cwd.display()))
+        }
+    }
+}
+
 /// The daemon's watches: `gh` from the daemon's PATH (looked up at each call, refused when others can write it), the daemon's own
-/// environment as the base the guard filters, the redactor read at call time, the setting read at each step.
+/// environment as the base the guard filters, the redactor read at call time, the setting read at each step. Never fails.
 pub fn start_daemon(
     data: &std::path::Path,
     settings: Arc<std::sync::RwLock<crate::settings::Settings>>,
     events: broadcast::Sender<AgentEvent>,
     audit: Arc<AuditLog>,
     services: Arc<kagent_core::tool::ToolServices>,
-) -> std::io::Result<Arc<Readiness>> {
+) -> Arc<Readiness> {
     let redact: kagent_core::tool::Redactor = Arc::new(move |text: &str| match services.redact.read().ok().and_then(|r| r.clone()) {
         Some(f) => f(text),
         None => text.to_string(),
@@ -271,9 +285,9 @@ pub fn start_daemon(
     let path_var = std::env::var_os("PATH");
     let program: gh::ProgramSource = Arc::new(move || gh::program(path_var.clone()));
     let dir = data.join("readiness");
-    let runner = Arc::new(Runner::new(program, dir.join("cwd"), std::env::vars_os().collect(), Some(redact))?);
+    let runner = Arc::new(daemon_runner(program, dir.join("cwd"), std::env::vars_os().collect(), Some(redact)));
     let settings: SettingsFn = Arc::new(move || settings.read().unwrap().workflows_config().pr_readiness);
-    Ok(Readiness::start(Deps { dir, settings, events, audit: Some(audit), runner, clock: Arc::new(Utc::now) }))
+    Readiness::start(Deps { dir, settings, events, audit: Some(audit), runner, clock: Arc::new(Utc::now) })
 }
 
 #[cfg(test)]
@@ -284,6 +298,8 @@ mod http_tests;
 mod pace_tests;
 #[cfg(test)]
 mod poll_tests;
+#[cfg(test)]
+mod restart_tests;
 #[cfg(test)]
 mod verdict_tests;
 #[cfg(test)]

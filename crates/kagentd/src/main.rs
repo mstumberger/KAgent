@@ -938,7 +938,7 @@ async fn run() -> anyhow::Result<()> {
     }
     markets.start();
     // Pull request readiness (pr-readiness.md): the owner's gh login, read only; off until the owner switches it on.
-    let readiness = readiness::start_daemon(&paths.data, settings_arc.clone(), events.clone(), audit.clone(), services.clone())?;
+    let readiness = readiness::start_daemon(&paths.data, settings_arc.clone(), events.clone(), audit.clone(), services.clone());
     // `workflow_status` with `pull_requests` reads the stored lines (read only, no call to GitHub).
     workflow_access.set_readiness(readiness.tool_lines());
     let state = Arc::new(AppState {

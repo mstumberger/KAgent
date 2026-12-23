@@ -95,21 +95,26 @@ pub struct StoreFile {
     /// The pause cause the owner was told about (cleared when it works again): once per cause.
     #[serde(default)]
     pub pause_notified: Option<String>,
+    /// The times of the `gh` calls of the last hour (at most 120): the cap holds across a restart.
+    #[serde(default)]
+    pub call_times: Vec<DateTime<Utc>>,
 }
 
 impl Default for StoreFile {
     fn default() -> Self {
-        StoreFile { schema_version: SCHEMA, watches: Vec::new(), pause_notified: None }
+        StoreFile { schema_version: SCHEMA, watches: Vec::new(), pause_notified: None, call_times: Vec::new() }
     }
 }
 
 pub struct Store {
     path: PathBuf,
+    /// A failed save was logged; the next ones are not, until a save works again.
+    warned: std::sync::atomic::AtomicBool,
 }
 
 impl Store {
     pub fn new(dir: &Path) -> Store {
-        Store { path: dir.join("watches.json") }
+        Store { path: dir.join("watches.json"), warned: std::sync::atomic::AtomicBool::new(false) }
     }
 
     /// What is stored; a missing file is empty, an unreadable one is moved to `watches.json.bad` (or `.bad.N`, never over an older one).
@@ -136,8 +141,11 @@ impl Store {
         if let Some(dir) = self.path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Err(e) = write_with(&self.path, &bytes, Options::PRIVATE_SYNCED) {
-            tracing::warn!("the pull request watches could not be saved: {e}");
+        use std::sync::atomic::Ordering;
+        match write_with(&self.path, &bytes, Options::PRIVATE_SYNCED) {
+            Err(e) if !self.warned.swap(true, Ordering::Relaxed) => tracing::warn!("the pull request watches could not be saved: {e}"),
+            Err(_) => {}
+            Ok(()) => self.warned.store(false, Ordering::Relaxed),
         }
     }
 }

@@ -203,6 +203,13 @@ impl Runner {
         Ok(Runner { program, cwd, base_env, timeout: TIMEOUT, redact, one: tokio::sync::Mutex::new(()) })
     }
 
+    /// A runner that never starts `gh` (its folder could not be made): every call answers `ghMissing` with `why`, and the page's
+    /// "gh:" line says `why` (pr-readiness.md section 5.4). The daemon goes on.
+    pub fn unusable(why: String) -> Runner {
+        let program: ProgramSource = Arc::new(move || Binary::Refused { path: PathBuf::from("gh"), why: why.clone() });
+        Runner { program, cwd: PathBuf::new(), base_env: Vec::new(), timeout: TIMEOUT, redact: None, one: tokio::sync::Mutex::new(()) }
+    }
+
     pub fn with_timeout(mut self, timeout: Duration) -> Runner {
         self.timeout = timeout;
         self
