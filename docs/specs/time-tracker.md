@@ -218,6 +218,18 @@ own tick (at most one `pactl` a minute, counted by the footprint spawn counter),
 Fixtures of the parsers: those marked "recorded shape" follow the layout seen once in a real file (the layout only, invented content);
 the `gh`, `pactl`, Claude Code and Slack huddle ones are "from documentation, not recorded".
 
+**The environment of the helper programs.** Every program the collectors run (`git`, `gh`, `pactl`, and `acli` of the Jira backend) goes through
+one runner, `Sys::run`, and gets a CLEARED environment plus a fixed list; it never inherits the daemon's. Why: a `GH_TOKEN`, `GITHUB_TOKEN` or
+`GH_ENTERPRISE_TOKEN` in the daemon's environment would silently replace the owner's own `gh` login (the tracker would read another account's
+pull requests); `GH_DEBUG` or `DEBUG` can make `gh` print a token into the output KAgent keeps; `GIT_ASKPASS`, `GIT_SSH_COMMAND`,
+`GIT_CONFIG_*`, `GIT_TRACE*`, `GIT_EXTERNAL_DIFF`, `EDITOR`, `LD_PRELOAD` and the like can run other programs or write to files.
+- Passed from the daemon when it is set: `HOME`, `PATH`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR` (the audio
+  server's socket for `pactl`), `DBUS_SESSION_BUS_ADDRESS` (`gh` and `acli` may read their login from the keyring over D-Bus), `USER`, `LOGNAME`.
+  A `PATH` set on the `Sys` (the tests) replaces the daemon's.
+- Fixed values: `LC_ALL=C` (so `LANG` is not passed), `GIT_TERMINAL_PROMPT=0`, `GH_PROMPT_DISABLED=1`, `NO_COLOR=1`, `GH_NO_UPDATE_NOTIFIER=1`,
+  `GIT_PAGER=cat`, `PAGER=cat`.
+- Nothing else is passed. A variable is added to the list only when a collector demonstrably needs it, with the reason written here.
+
 ### 11.3 Settings
 
 `tracker.evidence`: `{git, shell, ide, browser, agents, huddles, gh, microphone}` (booleans, all false), `maxItems` (10 to 2000, 200),
