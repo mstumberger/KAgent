@@ -176,6 +176,8 @@ pub struct GhOut {
     pub code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
+    /// Checks only: `gh` said there are no (required) checks to report (`no_checks_reported`): the list is empty, not unreadable.
+    pub no_checks: bool,
 }
 
 pub type ProgramSource = Arc<dyn Fn() -> Binary + Send + Sync>;
@@ -273,8 +275,9 @@ impl Runner {
         if !answered {
             return Err(Failed { failure: classify(&raw_err), detail });
         }
+        let no_checks = kind == Kind::Checks && code == Some(1) && stdout.is_empty() && no_checks_reported(&raw_err);
         let stdout = String::from_utf8(stdout).map_err(|_| fail(Failure::Error, "gh printed text that is not UTF-8"))?;
-        Ok(GhOut { code, stdout, stderr: detail })
+        Ok(GhOut { code, stdout, stderr: detail, no_checks })
     }
 
     /// stderr for the owner's page: escapes out, the redactor, GitHub token shapes out, one line, cleaned and cut.
@@ -290,6 +293,15 @@ impl Runner {
         let one: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
         kagent_core::workflow::worktree::clean_line(&one.join(" "), DETAIL_MAX)
     }
+}
+
+/// `gh pr checks` found nothing to report: exactly one line `no required checks reported on the '<branch>' branch` (with `--required`
+/// and none required) or `no checks reported on the '<branch>' branch` (none at all), from checks.go read 2026-12-23, UNVERIFIED on a real
+/// run. Anchored on the fixed words at both ends; the branch between them is GitHub's text and is not read.
+pub fn no_checks_reported(stderr: &str) -> bool {
+    let line = stderr.strip_suffix('\n').unwrap_or(stderr);
+    let inner = line.strip_prefix("no required checks reported on the '").or_else(|| line.strip_prefix("no checks reported on the '"));
+    !line.contains('\n') && inner.and_then(|b| b.strip_suffix("' branch")).is_some_and(|b| !b.is_empty())
 }
 
 /// An error from lowercase stderr. The phrases are not documented (UNVERIFIED): a wrong guess changes the label, not the backoff.
@@ -328,6 +340,10 @@ async fn read_capped<R: AsyncRead + Unpin>(r: Option<R>, cap: usize, refuse: boo
 #[cfg(test)]
 #[path = "gh_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "gh_checks_tests.rs"]
+mod checks_tests;
 
 #[cfg(test)]
 #[path = "fake_gh_tests.rs"]

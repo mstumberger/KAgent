@@ -155,6 +155,7 @@ impl Readiness {
         let (mut checks, mut threads): (Result<Vec<CheckRow>, String>, Result<Threads, String>) = (Ok(Vec::new()), Err(String::new()));
         if open {
             checks = match self.call(GhCall::Checks(w.repo.clone(), w.number)).await {
+                Ok(o) if o.no_checks => Ok(Vec::new()),
                 Ok(o) => reading::parse_checks(&o.stdout),
                 Err(f) if is_global(&f) => return self.failed(id, f),
                 Err(f) => Err(f.detail),

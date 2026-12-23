@@ -106,6 +106,8 @@ pub enum Note {
     AutoMerge,
     /// UNSTABLE: checks that are not required fail.
     NonRequiredFail,
+    /// The required checks were read and there are none: readiness rests on the review, the merge state and the draft flag.
+    NoRequiredChecks,
 }
 
 impl Note {
@@ -114,6 +116,7 @@ impl Note {
             Note::HeadMoved => "the branch moved since KAgent pushed it",
             Note::AutoMerge => "auto-merge is already on",
             Note::NonRequiredFail => "checks that are not required fail",
+            Note::NoRequiredChecks => "it has no required checks",
         }
     }
 }
@@ -221,6 +224,9 @@ pub fn verdict(view: &View, checks: &Result<Vec<CheckRow>, String>, threads: &Re
     if view.merge_state == MergeState::Unstable {
         notes.push(Note::NonRequiredFail);
     }
+    if checks.as_ref().is_ok_and(|rows| rows.is_empty()) {
+        notes.push(Note::NoRequiredChecks);
+    }
     let verdict = if reasons.iter().any(Reason::blocking) {
         Verdict::Blocked
     } else if !reasons.is_empty() {
@@ -257,9 +263,13 @@ pub fn key(s: &Status) -> String {
 pub fn headline(repo: &Repo, number: PrNumber, s: &Status) -> String {
     let who = format!("{} #{number}", repo.shown());
     let list = |rs: &[Reason]| rs.iter().map(Reason::phrase).collect::<Vec<_>>().join("; ");
-    let notes = if s.notes.is_empty() { String::new() } else { format!(" Note: {}.", s.notes.iter().map(|n| n.phrase()).collect::<Vec<_>>().join("; ")) };
+    let none = s.notes.contains(&Note::NoRequiredChecks);
+    // Ready with no required checks says so in its own words, so the owner is never told that checks passed.
+    let shown: Vec<&str> = s.notes.iter().filter(|n| !(none && s.verdict == Verdict::Ready && **n == Note::NoRequiredChecks)).map(|n| n.phrase()).collect();
+    let notes = if shown.is_empty() { String::new() } else { format!(" Note: {}.", shown.join("; ")) };
+    let checks = if none { "it has no required checks" } else { "required checks pass" };
     let main = match s.verdict {
-        Verdict::Ready => format!("{who} is ready to merge: required checks pass, no conflict, no open review thread. KAgent does not merge it."),
+        Verdict::Ready => format!("{who} is ready to merge: {checks}, no conflict, no open review thread. KAgent does not merge it."),
         Verdict::Blocked => format!("{who} is blocked: {}.", list(&s.reasons.iter().filter(|r| r.blocking()).cloned().collect::<Vec<_>>())),
         Verdict::Waiting => format!("{who} is waiting: {}.", list(&s.reasons)),
         Verdict::Merged => format!("{who} was merged. KAgent stopped watching it."),

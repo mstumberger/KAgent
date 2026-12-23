@@ -149,7 +149,14 @@ KAgent makes: no repository's `.git` is read), 30 s per call, stdout at most 256
 error `tooLong` and a timeout is `timedOut`: never a cut answer parsed as complete. One `gh` child at a time across all watches.
 
 Exit codes (the general table of `gh`): 4 means not logged in for every call. View and Threads: 0 is an answer, anything else an error.
-Checks: 0, 1 and 8 ("checks pending") are all an answer and stdout is parsed (that 1 means a failing check is not stated: UNVERIFIED). An
+Checks: 0, 1 and 8 ("checks pending") are all an answer and stdout is parsed (that 1 means a failing check is not stated: UNVERIFIED).
+**No checks to report.** gh's source (checks.go, read 2026-12-23) returns an error before any output when there is nothing to report:
+`no checks reported on the '<branch>' branch` (no checks at all) or, with `--required`, `no required checks reported on the '<branch>'
+branch`; stdout stays empty and `--json` writes nothing. The exit code is not set there; the exit-codes page says 1 "if a command fails
+for any reason" (UNVERIFIED on a real run, and so is that the line goes to stderr). So a Checks call with exit 1, an EMPTY stdout and a
+stderr that is exactly one of those two lines (one line, the fixed words at its start and `' branch` at its end, a branch of at least one
+character between them that is not read or interpreted) is an empty list: "no required checks". Anything else stays as before: another
+message, a non-empty stdout, another exit code, or the line on another call is never this case. An
 error is classified from lowercase stderr: `rate limit` -> `rateLimited`; `could not resolve` or `not found` -> `notFound`; else `error`.
 These phrases are not documented (UNVERIFIED): a wrong guess only changes the label; the backoff still applies.
 
@@ -178,15 +185,17 @@ A poll reads View, then (when `state` is OPEN) Checks and Threads, serially. The
      `isResolved` false; outdated ones count too: how `isOutdated` relates to `isResolved` is not documented), `threadsMore` (`hasNextPage`:
      more than 100 threads, not all read), `blockedByRule` (BLOCKED and no other reason found);
    - waiting: `draft` (`isDraft`; never the deprecated DRAFT value), `checksPending` (bucket `pending`, with the count), `checksUnreadable`
-     (stdout not a JSON array of rows, or the call failed; an empty array `[]` is "no required checks"; what `gh` prints for a pull request
-     with no checks is UNVERIFIED), `reviewRequired` (REVIEW_REQUIRED), `computing` (`mergeable` or `mergeStateStatus` UNKNOWN), `unexpected`
+     (stdout not a JSON array of rows, or the call failed; an empty array `[]` and the "no checks reported" answer of section 5.4 are
+     "no required checks", not unreadable), `reviewRequired` (REVIEW_REQUIRED), `computing` (`mergeable` or `mergeStateStatus` UNKNOWN), `unexpected`
      (an enum value not in the list, or the thread answer unreadable);
    - notes, not reasons: `headMoved`, `autoMerge` (`autoMergeRequest` not null: "auto-merge is already on"; never touched),
-     `nonRequiredFail` (UNSTABLE).
+     `nonRequiredFail` (UNSTABLE), `noRequiredChecks` (the checks were read and there are none: "it has no required checks").
    - Buckets `pass` and `skipping` are green.
 3. `blocked` when any blocking reason; else `waiting` when any waiting reason; else `ready` when `mergeable` is MERGEABLE,
    `mergeStateStatus` is CLEAN, HAS_HOOKS or UNSTABLE and `reviewDecision` is APPROVED or null (null when no review rule applies is
-   UNVERIFIED); else `waiting` with `unexpected`.
+   UNVERIFIED); else `waiting` with `unexpected`. With no required checks the verdict rests on the other readings (the review
+   decision, the mergeable state, the merge state and the draft flag) and its sentence says so in plain words: "owner/name #12 is ready
+   to merge: it has no required checks, no conflict, no open review thread. KAgent does not merge it." It never says checks passed.
 4. The status key ("never twice for one state"): SHA-256 of the head sha, the verdict and the sorted reason codes, with the failing
    check names but without the pending count (3 -> 2 is not news).
 
@@ -249,8 +258,11 @@ environment variable: the runner clears it).
 ## 11. Not verified (only a real `gh` login on a real repository can show these)
 
 1. That a cleared environment still finds the login (config file vs keyring over D-Bus).
-2. The exact JSON `gh pr view --json ..` and `gh pr checks --required --json ..` print; what `gh pr checks` prints and exits for a pull
-   request with no checks, and its exit code when a check fails.
+2. The exact JSON `gh pr view --json ..` and `gh pr checks --required --json ..` print; its exit code when a check fails.
+   **On a repository without branch protection** (no required checks) and on one with no checks at all: that `gh pr checks <n>
+   -R github.com/<owner>/<name> --required --json name,state,bucket,workflow` exits 1, prints nothing on stdout and the line `no required
+   checks reported on the '<branch>' branch` (or `no checks reported ...`) on stderr, and that the watch then says "ready to merge: it has
+   no required checks". Read from gh's source, never run.
 3. That the pinned query is accepted, its point cost, and the format of `rateLimit.resetAt`.
 4. The stderr phrases for rate limit and not found; the `mergeStateStatus` of an upper pull request of a stack.
 5. `-f` raw and `-F` typed fields as described.

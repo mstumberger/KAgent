@@ -273,3 +273,46 @@ async fn lines_for_never_runs_gh() {
     assert!(h.r.lines_for("run_x")[0].contains("10 min ago"));
     assert_eq!(h.gh.calls().len(), calls);
 }
+
+/// From gh's source (checks.go, read 2026-12-23), not recorded; exit 1 is UNVERIFIED.
+const NO_REQUIRED: &str = "no required checks reported on the 'kagent/run_x/t1' branch\n";
+
+#[tokio::test]
+async fn no_required_checks_can_be_ready_and_says_so() {
+    for msg in [NO_REQUIRED, "no checks reported on the 'kagent/run_x/t1' branch\n"] {
+        let mut h = H::new();
+        h.all_ok();
+        h.put("prchecks", "", msg, 1);
+        h.watch("t1");
+        h.r.tick().await;
+        let st = h.watch_state("t1").status.unwrap();
+        assert_eq!(st.verdict, super::verdict::Verdict::Ready, "{msg:?}: {st:?}");
+        assert!(st.notes.contains(&super::verdict::Note::NoRequiredChecks));
+        let n = h.notices();
+        assert!(n.len() == 1 && n[0].contains("ready to merge: it has no required checks"), "{n:?}");
+        assert!(!n[0].contains("checks pass"), "never told checks passed: {n:?}");
+        assert!(h.r.lines_for("run_x")[0].contains("no required checks"));
+    }
+}
+
+#[tokio::test]
+async fn any_other_failed_checks_reading_stays_unreadable() {
+    for (out, err, code) in [("", "something else broke", 1), ("x", NO_REQUIRED, 1), ("", "no required checks reported on the 'x' branch; and more", 1)] {
+        let h = H::new();
+        h.all_ok();
+        h.put("prchecks", out, err, code);
+        h.watch("t1");
+        h.r.tick().await;
+        let st = h.watch_state("t1").status.unwrap();
+        assert_eq!(st.verdict, super::verdict::Verdict::Waiting, "{err:?}");
+        assert!(st.reasons.contains(&super::verdict::Reason::ChecksUnreadable), "{err:?}: {st:?}");
+    }
+    // Exit 8 (checks pending) is unchanged: its rows are read.
+    let h = H::new();
+    h.all_ok();
+    h.put("prchecks", r#"[{"name":"ci","state":"IN_PROGRESS","bucket":"pending","workflow":"w"}]"#, "", 8);
+    h.watch("t1");
+    h.r.tick().await;
+    let st = h.watch_state("t1").status.unwrap();
+    assert!(st.reasons.contains(&super::verdict::Reason::ChecksPending { count: 1 }), "{st:?}");
+}

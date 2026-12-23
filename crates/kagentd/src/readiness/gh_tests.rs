@@ -390,7 +390,7 @@ async fn a_missing_gh_says_so() {
 async fn auth_status_output_is_never_read() {
     let fake = FakeGh::new("echo gho_FAKEFAKEFAKE1234; echo gho_FAKEFAKEFAKE1234 >&2");
     let runner = fake.runner();
-    assert_eq!(runner.run(&GhCall::AuthStatus).await.unwrap(), GhOut { code: Some(0), stdout: String::new(), stderr: String::new() });
+    assert_eq!(runner.run(&GhCall::AuthStatus).await.unwrap(), GhOut { code: Some(0), stdout: String::new(), stderr: String::new(), no_checks: false });
     fake.scene("gho_FAKEFAKEFAKE1234", "gho_FAKEFAKEFAKE1234", 1);
     let e = runner.run(&GhCall::AuthStatus).await.unwrap_err();
     assert_eq!((e.failure, e.detail.as_str()), (Failure::NotLoggedIn, ""));
