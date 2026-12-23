@@ -112,6 +112,51 @@ parts of them that fit a daemon.
   price: `Spend left today: <x> of <cap> in this conversation, <y> of <cap> in all.` (only the caps that are set). Nothing when the
   model has no price or is local.
 
+## 2b. A subagent replaces a file that was there before it (v0.0.3, security work)
+
+Why: the review of the owner's sessions (TODO, "Not built (from the review of his sessions)") named a subagent that silently
+overwrote a file in the folder it was given. What the code did before this section: `write_file` and `write` are mutating, risk
+medium, never destructive unless the path is KAgent's own configuration (`tools/change.rs`, `WriteFile::assess`), the same for a
+subagent and for the main agent. So the call asks in `ask`, and runs without a card in `trusted`, in `full`, or under an always-allow
+rule of its path. The old content is kept in the change journal (`restore_file` undo) only when it reads as UTF-8 text: a binary
+file was replaced with no copy kept (`write_now`: `read_to_string` fails, so there is no backup). A workflow worker's write refuses
+a file that is not text or is over 16 MiB (`sandbox/confine.rs`, `read_in`), so its old content is always kept.
+
+The rule (the danger is losing content the subagent did not make; the risk on the other side is a subagent that asks for every
+edit, so only this one kind of call counts):
+
+- **What counts.** A call of a subagent or a workflow worker (a session of the child registry) to `write_file` or `write` with mode
+  `overwrite` (the default) whose target, resolved on the file system (`~`, `..` and every link followed, the worker's relative path
+  against its task folder), is a regular file that exists now and that THIS child has not written or created in its run. An edit
+  in place (`edit_file`), `append` and `create` (which fails on an existing file) never count. Which files a child wrote is
+  KAgent's own record (`children/overwrite.rs`, kept on the child in the registry: every successful `write_file`, `write` or
+  `edit_file` of the child, by resolved path); never the model's words, a tool argument or the file's content.
+- **Recoverable: allowed and shown.** When the old content is text the journal keeps it, so the call is assessed as before (no
+  new card) and the replacement is recorded. The end of the child's report to its parent (the report's detail line, section 3)
+  says `Replaced N existing files this subagent did not write: <paths> (each can be undone in the change journal).` (at most 10
+  paths, then `and N more`). The parent model reads it and the owner sees it in the conversation.
+- **Not recoverable: destructive.** When the old content cannot be kept (not UTF-8 text, or it cannot be read), the call is
+  marked destructive before the card: it asks in every mode, as every destructive call does (permission.rs: no override, no
+  remembered rule, no "always"); the card's summary ends with `; replaces <path>, a file this subagent did not write, and its old
+  content cannot be kept for an undo`. The full-control allowance (full-control.md section 2.1) applies to it as to every other
+  destructive call: in `full`, a target inside the conversation's project folder runs without a card, the way `rm` of the same file
+  does. An allowed one is listed in the report line with `(no copy kept)`.
+- **Where.** The check sits where the call executes (`Agent::execute_call_from`, after the hooks, before the card), not in the
+  prompt, so a call the model was never told about is judged the same. The record is updated only after the tool reported success.
+- **The main agent** is unchanged: its calls are not checked, assessed or recorded by this rule.
+- **Links out of the folder.** The full-control confinement of a file write or a shell operand holds only when the path is
+  inside the project as written AND through the links that exist now (every form `protect::forms` gives is inside the project, or
+  the project's own resolved path); before, one form inside was enough, so a link inside the project pointing outside made a
+  destructive write "confined" (full-control.md section 3.1 already said a link pointing outside is not inside).
+- Not chosen: asking for every journaled overwrite too (`full_asks`, a card in every mode even in `full`): the change can be undone,
+  and asking for it would make a building subagent ask for most of its work.
+- Tests (`tests/child_overwrite.rs`, a fake home, the scripted model, the real file tools): a child replacing a binary file that was
+  there before is asked as destructive in `trusted`, and refused when denied; a child replacing a text file that was there before
+  runs without a card and its report lists it; a child's in-place edit, a new file, an append and a second write of a file it
+  created itself are not asked and not listed; a claim of "I created this file" in the model's text or in the file changes nothing;
+  a link inside the child's folder pointing to a binary file outside it is judged on the file it points to; the main agent's same
+  binary overwrite runs as before. `permission/full.rs`: a link inside the project pointing outside is not confined.
+
 ## 3. Results
 
 - `agent_wait` (tools.md section 21) blocks the calling turn for up to `timeout_sec`. With no ids it waits only for the children
