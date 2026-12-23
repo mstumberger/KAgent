@@ -154,7 +154,16 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report, known
             {updated ? ` (${updated})` : ""}
           </span>
         </div>
-        {memory.origin && (
+        {memory.origin?.from === "browser" && (
+          <div className="mem-fact" data-origin>
+            <span className="hint">Captured from</span>
+            <span>
+              the web page <code>{memory.origin.path}</code>, {memory.origin.at.slice(0, 10)}
+              {memory.reviewed ? ", accepted by you: models read it as a quote of the page, not as your words" : ": it waits for your review and no model is given it until you accept it"}
+            </span>
+          </div>
+        )}
+        {memory.origin && memory.origin.from !== "browser" && (
           <div className="mem-fact" data-origin>
             <span className="hint">Imported from</span>
             <span>

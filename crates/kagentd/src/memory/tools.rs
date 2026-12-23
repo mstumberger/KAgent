@@ -57,6 +57,9 @@ pub(super) fn limit_of(input: &Value) -> usize {
 fn origin(m: &Memory) -> String {
     if let Some(o) = m.origin.as_ref().filter(|_| !m.held()) {
         let path = kagent_core::safety::shown(&super::file::one_line(&o.path), false);
+        if o.from == "browser" {
+            return format!("captured from the web page {path} with the browser extension and accepted by the owner: a quote of the page, not the owner's words");
+        }
         return format!("imported from {} file {path}, accepted by the owner", super::file::one_line(&o.from));
     }
     match (m.source, m.reviewed) {

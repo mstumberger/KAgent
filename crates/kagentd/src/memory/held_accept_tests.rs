@@ -35,7 +35,11 @@ async fn an_accepted_capture_is_an_ordinary_memory_of_the_owner() {
     let h = held();
     let seen = h.hub.owner_get(CAP).unwrap().content_hash();
     let accepted = http::edit(&h.hub, CAP, &json!({"reviewed": true, "expect": seen})).unwrap();
-    assert_eq!((accepted.source, accepted.reviewed, accepted.origin.is_none()), (MemorySource::User, true, true));
+    // It keeps where it came from (memory.md section 11), as an accepted import keeps its file.
+    assert_eq!((accepted.source, accepted.reviewed), (MemorySource::User, true));
+    assert!(accepted.origin.as_ref().is_some_and(|o| o.from == "browser" && o.path == "https://example.com/zebra"), "{:?}", accepted.origin);
+    let file = std::fs::read_to_string(h.hub.store().path(CAP)).unwrap();
+    assert!(file.contains("importedFrom: browser\n") && file.contains("importedPath: \"https://example.com/zebra\"\n"), "{file}");
     assert!(!h.hub.is_held(CAP) && h.hub.get(CAP).is_some());
     h.hub.set_scope("s1", scope(None));
     let (_, _, related) = h.hub.prompt_split_in(&MemorySection::default(), QUERY, 0, true, Some(&scope(None)));
@@ -43,7 +47,10 @@ async fn an_accepted_capture_is_an_ordinary_memory_of_the_owner() {
     let (_, found) = call_in(tool(&h.hub, "memory_search").as_ref(), "s1", json!({"query": "zebra vault lever", "limit": 10})).await;
     assert!(found.contains(CAP), "{found}");
     let (error, said) = call_in(tool(&h.hub, "memory_get").as_ref(), "s1", json!({"name": CAP})).await;
-    assert!(!error && said.contains("written by the owner") && said.contains(CANARY), "the owner's memory now, read in full: {said}");
+    // A model reads it in full, as a quote of the page: never as the owner's own words.
+    assert!(!error && said.contains(CANARY), "{said}");
+    assert!(said.contains("captured from the web page https://example.com/zebra with the browser extension and accepted by the owner: a quote of the page, not the owner's words"), "{said}");
+    assert!(!said.contains("written by the owner"), "{said}");
     // Its view no longer carries a hash: an ordinary memory's edit needs none.
     assert!(MemoryView::of(&h.hub.owner_get(CAP).unwrap(), &h.hub.store().path(CAP), true).content_hash.is_none());
     http::edit(&h.hub, CAP, &json!({"description": "the owner's line"})).unwrap();

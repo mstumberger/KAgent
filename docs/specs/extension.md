@@ -212,7 +212,9 @@ third source is added: `source: capture`, `reviewed: false` makes a **candidate*
   ("the name '<name>' cannot be used: choose another name"), replace it or forget it (both answer as for an unknown name).
 - **Accepting**: `PUT /api/memory/:name {"reviewed": true, "expect": "<contentHash>"}` (the button "Accept" of the page) or an edit
   with `expect`. The view of a held capture carries `contentHash` (of its name, description, type, project and body: the page title is attacker text and is bound too); no `expect` is 400, a hash that is not that of the file on disk now is 409
-  and nothing changes (the page says "changed since you opened it"). It turns the file into `source: user, reviewed: true`. Opening it
+  and nothing changes (the page says "changed since you opened it"). It turns the file into `source: user, reviewed: true` and keeps its
+  origin (`importedFrom: browser`, `importedPath: <url>`, `memory.md` section 11): a model reads it as a quote of that page, never as the
+  owner's words. Opening it
   does not accept it (the window marks only the agent's memories on open).
 - **What a capture key can do with it**: create it, nothing else. `POST /api/capture` writes with `SaveMode::Create`, so a name that
   exists (an accepted memory, another held one) is never written over; `GET /api/capture/:id` says `status: candidate|accepted|gone`

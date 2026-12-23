@@ -236,7 +236,11 @@ Plan: `models.md` section 13 (the embeddings client). Memory recall for the prom
 `source: capture` with `reviewed: false` is a **candidate**: a page the owner captured with the extension and asked to remember. It is a file and is shown
 in Settings -> Memory ("browser", "not accepted", the button Accept), but it is **not a memory**: it is **held** exactly as an imported instruction file
 (section 11.1, one rule for both sources), so no model path sees it. `PUT /api/memory/:name {reviewed: true, expect}` (the button Accept) or an edit with
-`expect` accepts it and makes it `source: user`; opening it in the window does not. The text is a quote with its source (at most 4000 characters, cut as in
+`expect` accepts it and makes it `source: user`; opening it in the window does not. **It keeps its origin**, accepted or not: the capture
+writes `importedFrom: browser`, `importedPath: <the page's URL>`, `importedHash: sha256 of the URL and the text`, `importedAt` (the keys of
+section 1), so after accept `memory_get` says "captured from the web page <url> with the browser extension and accepted by the owner: a quote
+of the page, not the owner's words", never "written by the owner", and the page shows "Captured from". (A capture accepted before this rule has
+no origin and reads as the owner's.) The text is a quote with its source (at most 4000 characters, cut as in
 `extension.md` section 6.4), the secret guard of section 4 applies (422 `refused`), the name is `web-<slug of the title>-<6 hex of the capture's hash>` so
 the same capture is the same file. At most **50 captures wait** at once (`MAX_WAITING_CAPTURES`, counted under the store's lock): the 51st is refused with
 409 `conflict` "50 pages from the browser wait for your review: accept or delete some in Settings -> Memory first", nothing written.

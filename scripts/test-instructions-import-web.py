@@ -69,7 +69,8 @@ def capture_mem():
     """A page captured with the browser extension, waiting: held like an import, with the hash of its text (memory.md section 11)."""
     return {"name": CAP, "description": "Zebra vault", "type": "reference", "path": f"/home/me/.config/kagent/memory/reference/{CAP}.md", "bytes": 120,
             "createdAt": "2026-12-23", "updatedAt": "2026-12-23", "source": "capture", "reviewed": False,
-            "content": "> The zebra vault opens with <script>alert(2)</script>.\n\nSource: [Zebra vault](https://example.com/page)", "contentHash": CH, "stale": True}
+            "content": "> The zebra vault opens with <script>alert(2)</script>.\n\nSource: [Zebra vault](https://example.com/page)", "contentHash": CH, "stale": True,
+            "origin": {"from": "browser", "path": "https://example.com/page", "hash": H, "at": "2026-12-23T21:00:00Z"}}
 
 
 def route(method, path, body):
@@ -202,6 +203,8 @@ async def checks(env, results, theme, w, h):
         await page.js(f"{LEAF}.click()")
         await page.until(f"!!{ACCEPT}", f"the capture's Accept ({attempt})")
         if attempt == "stale":
+            results[f"{t}: the capture's detail names the page it came from"] = await page.js(
+                "(() => { const o = document.querySelector('.mem-detail [data-origin]').textContent; return o.includes('Captured from') && o.includes('https://example.com/page') && o.includes('no model is given it until you accept it'); })()")
             results[f"{t}: the capture's detail says no model is given it until it is accepted, and its text is text"] = await page.js(
                 "document.querySelector('.mem-detail').textContent.includes('captured from a page with the browser extension, not accepted: no model is given it until you accept it') && document.querySelector('.mem-text').textContent.includes('<script>') && !document.querySelector('.mem-text script')")
             await page.shot(f"memory-capture-held-{theme}-{w}")
@@ -214,6 +217,9 @@ async def checks(env, results, theme, w, h):
         else:
             await page.until(f"!{ACCEPT}", "the capture accepted")
             results[f"{t}: Accept of the capture sends the hash of the text it read again and it is then the owner's"] = f'PUT /api/memory/{CAP} {{"reviewed": true, "expect": "{CH2}"}}' in calls() and next(m for m in STATE["memories"] if m["name"] == CAP)["source"] == "user"
+            await page.until("!![...document.querySelectorAll('.mem-detail [data-origin]')].find(o => o.textContent.includes('accepted by you'))", "the capture's origin after accept")
+            results[f"{t}: an accepted capture keeps where it came from and is not called the owner's words"] = await page.js(
+                "(() => { const o = document.querySelector('.mem-detail [data-origin]').textContent; return o.includes('Captured from') && o.includes('https://example.com/page') && o.includes('not as your words') && !o.includes('Imported from'); })()")
 
 
 async def main():

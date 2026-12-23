@@ -142,6 +142,7 @@ async fn a_memory_candidate_is_a_file_that_is_not_a_memory_until_the_owner_accep
     // Accepting it (the window's PUT, with the hash of the text the page showed) makes it the owner's, and then it is recalled.
     let edited = crate::memory::http::edit(&r.cap.memory, &name, &json!({"reviewed": true, "expect": m.content_hash()})).unwrap();
     assert_eq!((edited.source, edited.reviewed), (MemorySource::User, true));
+    assert!(edited.origin.as_ref().is_some_and(|o| o.from == "browser" && o.path == "https://example.com/news" && o.hash.starts_with("sha256:")), "an accepted capture keeps its page: {:?}", edited.origin);
     assert_eq!(r.cap.memory.search("printer vendorbrand9000 firmware zebra-42", 5).len(), 1);
 }
 
