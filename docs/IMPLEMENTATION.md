@@ -7110,3 +7110,23 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - **Tesseract gets `--tessdata-dir <data>/ocr/tessdata` and no environment variable.** The man page of 5.5.0 says `TESSDATA_PREFIX` is the parent of a `tessdata` folder and recommends `--tessdata-dir`; KAgent's files lie directly in the folder. The old call worked on 5.5.0 by measurement; the new one is the documented one and is proved only by the gated `real_engines` run (not by an agent). `scripts/ocr-bench/engines.py` keeps the variable: it is the record of the measurement.
 - **`second_read::choose(first, again)`**: Tesseract's page is kept unless it has no letter, has under half of OCRia's non-space characters, or is unsure while OCRia was sure; then OCRia's page is returned with a note that says why. The thresholds are chosen, not measured.
 - **A PDF's Slovenian note names only the pages OCR read**: a page counts as OCR when any `lit` item has `font_name` "OCR" or none has a font name (recorded in `lit` 2.21.4, not documented). The pages named are all OCR pages with text, when the text of the OCR pages together looks Slovenian (not page by page: a short page would fall under the 20-character floor). A born-digital PDF gets no note. A per-page second read still needs a page image and is not built.
+
+### 2026-12-23 - Spreadsheets and presentations in `read_text` (`specs/office-documents.md`; C1 to C10 of `plans/plan-ocr-office.md`)
+
+- **Built**: xlsx, ods, pptx and odp join docx and odt in `read_text`: one XML scanner (`xml_scan.rs`) under every format, one zip check and one
+  64 MB budget for all parts of a document, the `Limits` struct for every number (`Limits::DEFAULT` pinned by a test), the row printer
+  `office_grid.rs` for both spreadsheets, `office_lines.rs` for slides and pages. `pages` picks sheets or slides by number (at most 200
+  numbers; a call reads at most 50 sheets or 200 slides). `Kind::offered` is true for all six kinds; the four tests that said "a spreadsheet
+  is not read" now say it is, and a zip with no document (a jar) still goes on as an image.
+- **Decisions**: hidden sheets, rows, slides, notes and comments are read and labelled (hidden text is a way to smuggle instructions); formulas,
+  macros, external links and embedded objects are never read, run or followed, only counted; the header's `hidden` and `with notes` counts of a
+  presentation are of the slides read in this call (a hidden slide is known only after its part is read, which is not done twice); a
+  repeat count of an ODF table (odp) is never looped over beyond the answer's caps (an empty cell or row moves on, a non-empty one is written
+  as often as the row and the answer have room for, the rest is counted in a note); `Page::print` calls `Grid::overflow` when a slide's lines
+  were dropped, so a cut is always said; the plural of "1 sheets" in the past-the-end note is fixed.
+- **Not confirmed in documentation** (`[U]`, each in the spec): `show="0"` on `p:sld`; `p:ph` types `sldNum`, `dt`, `ftr`, `body`; `hMerge` and
+  `vMerge` on `a:tc`; `p:cmLst`, `p:cm authorId`, `p:cmAuthor` and the names of modern comment parts; `presentation:visibility` on a page or its
+  style; `presentation:class` values `page-number`, `date-time`, `footer`, `header`; the odp mimetype string; `dc:creator` in an annotation.
+- **Not verified**: files written by Microsoft Office or Google (only fakes written from documentation; the check on files LibreOffice writes,
+  `tests_office_real.rs`, is gated by `KAGENT_IT_OFFICE=1` and was not run by the builder), a real password-protected file, `parse_pages` with
+  a very long list of ranges (it builds every number before the 200 check; it is the PDF parser too and was left as it is).

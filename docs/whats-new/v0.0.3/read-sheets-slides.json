@@ -1,0 +1,13 @@
+{
+ "area": "Chat and conversations",
+ "title": "Spreadsheets and presentations read as text",
+ "text": "KAgent can read spreadsheets (xlsx, ods) and presentations (pptx, odp) as text, sheet by sheet and slide by slide. Hidden sheets, hidden slides, speaker notes and comments are shown with a label. Formulas are never run, links and macros never followed.",
+ "steps": [
+  "Ask KAgent in a chat to read a spreadsheet or a presentation file on this computer, for example your budget spreadsheet.",
+  "Read the answer: it starts with the kind of file, the number of sheets or slides, and notes about what was left out.",
+  "To see one part of a long file, ask for those sheets or slides by number, for example sheets 2 to 4.",
+  "Look for the word hidden next to a sheet or slide that is not shown in the program."
+ ],
+ "pictures": [],
+ "notTried": true
+}
