@@ -239,6 +239,7 @@ pub fn redact(mut rec: Recording, owner_text: bool) -> Recording {
             }
             m.images.clear();
             m.provider_state = None;
+            m.reasoning = None;
         }
         step.response.text = clean(&step.response.text);
         for call in &mut step.response.tool_calls {

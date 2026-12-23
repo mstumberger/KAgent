@@ -253,6 +253,9 @@ fn the_view_the_api_answers_and_the_capacity_errors() {
     for e in ["context_length_exceeded", "400 Bad Request", "connection refused"] {
         assert!(!is_capacity_error(e), "{e}");
     }
+    // FIXTURE: from the diagnosis of 2026-12-23, not recorded (llama.cpp's answer to a prompt over its window).
+    let full = r#"provider error 400 Bad Request: {"error":{"code":400,"message":"request (66011 tokens) exceeds the available context size (65536 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":66011,"n_ctx":65536}}"#;
+    assert!(is_capacity_error(full), "a full window of a local server is compacted and retried");
     for e in ["connection refused", "error sending request: dns error", "request timed out", "502 Bad Gateway", "504 Gateway Timeout"] {
         assert!(is_unreachable_error(e), "{e}");
     }

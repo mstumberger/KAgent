@@ -4,105 +4,38 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use tokio::sync::mpsc;
 
-use kagent_core::model::{ModelDelta, ModelOptions, ModelResponse};
-use kagent_core::protocol::{Message, Role, ToolCall, Usage};
-use kagent_core::tool::ToolSpec;
+use kagent_core::model::{ModelDelta, ModelResponse};
+use kagent_core::protocol::{ToolCall, Usage};
 
-use super::{deep_merge, parse_tool_arguments, reasoning_patch};
-use crate::rules::ModelConfig;
+use super::parse_tool_arguments;
 use crate::sse::SseEvent;
 
-pub struct BodyParams<'a> {
-    pub model_id: &'a str,
-    pub system: &'a str,
-    pub messages: &'a [Message],
-    pub tools: &'a [ToolSpec],
-    pub options: &'a ModelOptions,
-    pub config: &'a ModelConfig,
+pub use super::openai_chat_body::{build_body, BodyParams};
+
+/// What a stream's `error` says, as one short line: the message (a plain string, or the object's `message`), white space folded, a URL
+/// left out, at most `ERROR_CHARS` characters. The server's text is data: shown, never more than a cut line, never acted on.
+fn error_text(error: &Value) -> String {
+    const ERROR_CHARS: usize = 200;
+    let raw = match error {
+        Value::String(s) => s.clone(),
+        other => other.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| other.to_string()),
+    };
+    let line = raw.split_whitespace().filter(|w| !w.contains("://")).collect::<Vec<_>>().join(" ");
+    let mut out: String = line.chars().take(ERROR_CHARS).collect();
+    if out.len() < line.len() {
+        out.push_str("...");
+    }
+    if out.is_empty() { "the server sent an error".to_string() } else { out }
 }
 
-pub fn build_body(p: &BodyParams) -> Value {
-    let mut msgs = Vec::new();
-    if !p.system.is_empty() {
-        msgs.push(json!({"role": "system", "content": p.system}));
-    }
-    for m in p.messages {
-        match m.role {
-            Role::User => {
-                let images = super::image_payloads(m);
-                if images.is_empty() {
-                    msgs.push(json!({"role": "user", "content": m.content}));
-                } else {
-                    // Parts: the text (when there is some), then each image as a data URL.
-                    let mut parts: Vec<Value> = Vec::new();
-                    if !m.content.is_empty() {
-                        parts.push(json!({"type": "text", "text": m.content}));
-                    }
-                    parts.extend(images.into_iter().map(|(mime, data)| json!({"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{data}")}})));
-                    msgs.push(json!({"role": "user", "content": parts}));
-                }
-            }
-            Role::Assistant => {
-                let content = if m.content.is_empty() { Value::Null } else { json!(m.content) };
-                let calls: Vec<Value> = m
-                    .tool_calls
-                    .iter()
-                    .map(|c| {
-                        json!({
-                            "id": c.id,
-                            "type": "function",
-                            "function": {"name": c.name, "arguments": c.input.to_string()}
-                        })
-                    })
-                    .collect();
-                let mut msg = json!({"role": "assistant", "content": content});
-                if !calls.is_empty() {
-                    msg["tool_calls"] = json!(calls);
-                }
-                msgs.push(msg);
-            }
-            Role::Tool => {
-                let name = m.tool_name.clone().unwrap_or_default();
-                let mut msg = json!({
-                    "role": "tool",
-                    "tool_call_id": m.tool_call_id.clone().unwrap_or_default(),
-                    "content": m.content,
-                });
-                if !name.is_empty() {
-                    msg["name"] = json!(name);
-                }
-                msgs.push(msg);
-            }
-        }
-    }
-    let tools: Vec<Value> = p
-        .tools
-        .iter()
-        .map(|t| json!({"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.input_schema}}))
-        .collect();
-    let mut body = json!({
-        "model": p.model_id,
-        "messages": msgs,
-        "stream": true,
-        "stream_options": {"include_usage": true},
-    });
-    if !tools.is_empty() {
-        body["tools"] = json!(tools);
-    }
-    if let Some(max) = p.options.max_output_tokens.or(Some(p.config.max_output_tokens)) {
-        body["max_tokens"] = json!(max);
-    }
-    if let Some(t) = p.options.temperature {
-        body["temperature"] = json!(t);
-    }
-    if let Some(schema) = p.options.response_schema.as_ref().filter(|_| p.config.supports_json_schema) {
-        body["response_format"] = json!({"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}});
-    }
-    if let Some(patch) = reasoning_patch(p.config, crate::config::ApiType::OpenaiChatCompletions, p.options) {
-        deep_merge(&mut body, &patch);
-    }
-    deep_merge(&mut body, &p.config.request_patch);
-    body
+/// The most reasoning that is kept with one answer to be sent back (about 4,000 tokens). The cut is the same every time it is made, so the
+/// part of the request that carries it stays the same from one request to the next (the prompt cache).
+pub const MAX_KEPT_REASONING_CHARS: usize = 16_000;
+
+/// What of an answer's reasoning is stored with it: nothing for a model that does not want it back (`replay_reasoning` off), else the text up to
+/// `MAX_KEPT_REASONING_CHARS` characters (local-models.md section 13E.3).
+pub fn kept_reasoning(reasoning: Option<String>, replay: bool) -> Option<String> {
+    reasoning.filter(|_| replay).map(|r| r.chars().take(MAX_KEPT_REASONING_CHARS).collect())
 }
 
 /// Accumulates one streaming response from chat/completions SSE events.
@@ -116,6 +49,14 @@ pub struct Reducer {
     /// with an `id` of its own: a new `id` on an index starts a new call.
     slots: BTreeMap<u64, usize>,
     usage: Usage,
+    /// The first `error` event of the stream, if one came (gemini.rs): it fails the turn with the server's words.
+    error: Option<String>,
+    /// What the model thought (`reasoning_content` or `reasoning` deltas), in order.
+    reasoning: String,
+    /// The `finish_reason` of the last choice that had one: `stop`, `length`, `tool_calls`.
+    finish_reason: Option<String>,
+    /// The `max_tokens` the request carried, named in the error of an answer cut at it.
+    max_tokens: Option<u64>,
 }
 
 impl Reducer {
@@ -123,8 +64,17 @@ impl Reducer {
         Self::default()
     }
 
+    /// A reducer that knows the output limit its request carried (for the words of a cut answer).
+    pub fn with_limit(max_tokens: Option<u64>) -> Self {
+        Self { max_tokens, ..Self::default() }
+    }
+
     pub fn feed(&mut self, ev: &SseEvent, deltas: &mpsc::UnboundedSender<ModelDelta>) {
         let Ok(v) = serde_json::from_str::<Value>(&ev.data) else { return };
+        if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
+            self.error = Some(error_text(e));
+            return;
+        }
         if let Some(u) = v.get("usage").filter(|u| !u.is_null()) {
             let n = |path: &str| u.pointer(path).and_then(Value::as_u64);
             self.usage.input_tokens = n("/prompt_tokens").unwrap_or(0);
@@ -135,6 +85,9 @@ impl Reducer {
             super::read_cost(u, &mut self.usage);
         }
         let Some(choice) = v.get("choices").and_then(|c| c.get(0)) else { return };
+        if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str).filter(|r| !r.is_empty() && r.len() <= 32) {
+            self.finish_reason = Some(reason.to_string());
+        }
         let Some(delta) = choice.get("delta") else { return };
         if let Some(text) = delta.get("content").and_then(Value::as_str) {
             self.text.push_str(text);
@@ -145,6 +98,7 @@ impl Reducer {
             .or_else(|| delta.get("reasoning"))
             .and_then(Value::as_str);
         if let Some(text) = reasoning {
+            self.reasoning.push_str(text);
             let _ = deltas.send(ModelDelta::Reasoning(text.to_string()));
         }
         if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
@@ -183,8 +137,11 @@ impl Reducer {
         }
     }
 
-    pub fn finish(self) -> ModelResponse {
-        let tool_calls = self
+    pub fn finish(self) -> anyhow::Result<ModelResponse> {
+        if let Some(e) = self.error {
+            anyhow::bail!("{e}");
+        }
+        let tool_calls: Vec<ToolCall> = self
             .tool_calls
             .into_iter()
             .filter(|c| !c.name.is_empty())
@@ -194,70 +151,35 @@ impl Reducer {
                 c
             })
             .collect();
-        ModelResponse {
+        let said = !self.text.trim().is_empty();
+        let cut = self.finish_reason.as_deref() == Some("length");
+        // A cut at the output limit is a failure with its reason (local-models.md section 13E.1). A 200 with nothing, or with only
+        // thoughts, is `Ok` with an empty answer and the reason in `stop_reason`: the loop asks once more, as it always did.
+        if cut && (!said || !tool_calls.is_empty()) {
+            // A call cut inside its arguments is no call either: it is not run.
+            let limit = self.max_tokens.map_or("its output limit".to_string(), |n| format!("its output limit of {n} tokens"));
+            anyhow::bail!("the model's answer was cut at {limit}: raise it with the model's maxOutputTokens setting, or lower the reasoning level");
+        }
+        let empty = !said && tool_calls.is_empty();
+        let stop_reason = if empty {
+            Some(if self.reasoning.trim().is_empty() { "empty" } else { "reasoning_only" }.to_string())
+        } else {
+            cut.then(|| "max_tokens".to_string())
+        };
+        Ok(ModelResponse {
             text: self.text,
             tool_calls,
             usage: self.usage,
-            stop_reason: None,
+            stop_reason,
             provider_state: None,
-        }
+            reasoning: Some(self.reasoning).filter(|r| !r.trim().is_empty()).filter(|_| !empty),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn one_tool() -> ToolSpec {
-        ToolSpec { name: "sys".into(), description: "d".into(), input_schema: json!({"type": "object"}) }
-    }
-    use kagent_core::protocol::ToolCall;
-
-    struct Fx {
-        tools: Vec<ToolSpec>,
-        options: ModelOptions,
-        config: ModelConfig,
-    }
-
-    fn fx() -> Fx {
-        Fx { tools: vec![one_tool()], options: ModelOptions::default(), config: ModelConfig::default() }
-    }
-
-    fn params<'a>(f: &'a Fx, messages: &'a [Message]) -> BodyParams<'a> {
-        BodyParams {
-            model_id: "test-model",
-            system: "be brief",
-            messages,
-            tools: &f.tools,
-            options: &f.options,
-            config: &f.config,
-        }
-    }
-
-    #[test]
-    fn body_shape() {
-        let mut assistant = Message::assistant("thinking out loud", vec![ToolCall {
-            id: "call_1".into(),
-            name: "system_info".into(),
-            input: json!({"x": 1}),
-        }]);
-        assistant.provider_state = None;
-        let messages = vec![
-            Message::user("hi"),
-            assistant,
-            Message::tool_result(&ToolCall { id: "call_1".into(), name: "system_info".into(), input: json!({}) }, "result", false),
-        ];
-        let f = fx();
-        let body = build_body(&params(&f, &messages));
-        assert_eq!(body["model"], "test-model");
-        assert_eq!(body["messages"][0]["role"], "system");
-        assert_eq!(body["messages"][1]["content"], "hi");
-        assert_eq!(body["messages"][2]["tool_calls"][0]["function"]["name"], "system_info");
-        assert_eq!(body["messages"][2]["tool_calls"][0]["function"]["arguments"], "{\"x\":1}");
-        assert_eq!(body["messages"][3]["role"], "tool");
-        assert_eq!(body["messages"][3]["tool_call_id"], "call_1");
-        assert_eq!(body["tools"][0]["function"]["name"], "sys");
-        assert_eq!(body["stream"], true);
-    }
 
     #[test]
     fn reducer_accumulates_split_arguments() {
@@ -277,7 +199,7 @@ mod tests {
         for ev in &events {
             r.feed(ev, &tx);
         }
-        let out = r.finish();
+        let out = r.finish().unwrap();
         assert_eq!(out.text, "Hello");
         assert_eq!(out.usage.input_tokens, 10);
         assert_eq!(out.usage.output_tokens, 5);
@@ -291,8 +213,10 @@ mod tests {
         let usage = |data: &str| {
             let mut r = Reducer::new();
             let (tx, _rx) = mpsc::unbounded_channel();
+            // Content first: a stream that ends with nothing is an error now, and these fixtures only carry usage.
+            r.feed(&SseEvent { event: None, data: r#"{"choices":[{"delta":{"content":"hi"}}]}"#.into() }, &tx);
             r.feed(&SseEvent { event: None, data: data.into() }, &tx);
-            r.finish().usage
+            r.finish().unwrap().usage
         };
         // FIXTURE: from documentation, not recorded (OpenAI's usage details).
         let u = usage(r#"{"choices":[],"usage":{"prompt_tokens":2006,"completion_tokens":300,"prompt_tokens_details":{"cached_tokens":1920},"completion_tokens_details":{"reasoning_tokens":256}}}"#);
@@ -316,7 +240,7 @@ mod tests {
         ] {
             r.feed(&SseEvent { event: None, data: data.to_string() }, &tx);
         }
-        let out = r.finish();
+        let out = r.finish().unwrap();
         assert_eq!(out.tool_calls.len(), 2);
         assert_eq!((out.tool_calls[0].id.as_str(), out.tool_calls[0].input["path"].as_str()), ("a", Some("~/a")));
         assert_eq!((out.tool_calls[1].id.as_str(), out.tool_calls[1].input["path"].as_str()), ("b", Some("~/b")));
@@ -330,30 +254,85 @@ mod tests {
             let d = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"t","arguments":"not-json"}}]}}]}"#;
             r.feed(&SseEvent { event: None, data: d.into() }, &tx);
         }
-        let out = r.finish();
+        let out = r.finish().unwrap();
         assert_eq!(out.tool_calls[0].input, json!({"_raw": "not-json"}));
     }
 
+    /// A stream of these events, finished. FIXTURES: from the diagnosis of 2026-12-23, not recorded (the shapes llama-server streams).
+    fn finished(events: &[&str]) -> anyhow::Result<ModelResponse> {
+        let mut r = Reducer::new();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        for d in events {
+            r.feed(&SseEvent { event: None, data: d.to_string() }, &tx);
+        }
+        r.finish()
+    }
+
     #[test]
-    fn an_image_is_a_data_url_part() {
-        let f = fx();
-        let messages = vec![super::super::message_with_image("what does it say"), super::super::message_with_image(""), Message::user("plain")];
-        let body = build_body(&params(&f, &messages));
-        assert_eq!(
-            body["messages"],
-            json!([
-                {"role": "system", "content": "be brief"},
-                {"role": "user", "content": [
-                    {"type": "text", "text": "what does it say"},
-                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AQIDBA=="}}
-                ]},
-                {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AQIDBA=="}}]},
-                {"role": "user", "content": "plain"}
-            ])
-        );
-        // An image without pixels (older than the last 6 messages) is not sent.
-        let mut old = super::super::message_with_image("old");
-        old.images[0].data = None;
-        assert_eq!(build_body(&params(&f, &[old]))["messages"][1], json!({"role": "user", "content": "old"}));
+    fn a_200_with_nothing_or_only_thoughts_is_an_empty_answer_with_its_reason() {
+        let out = finished(&[
+            r#"{"choices":[{"delta":{"reasoning_content":"check disk first"}}]}"#,
+            r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
+        ])
+        .unwrap();
+        assert_eq!((out.text.as_str(), out.tool_calls.len(), out.stop_reason.as_deref()), ("", 0, Some("reasoning_only")));
+        // Nothing at all keeps its own reason.
+        let out = finished(&[r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#]).unwrap();
+        assert_eq!((out.text.as_str(), out.stop_reason.as_deref()), ("", Some("empty")));
+    }
+
+    #[test]
+    fn a_cut_answer_names_the_limit_and_the_setting() {
+        let mut r = Reducer::with_limit(Some(8192));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        r.feed(&SseEvent { event: None, data: r#"{"choices":[{"delta":{"reasoning_content":"hmm"},"finish_reason":"length"}]}"#.into() }, &tx);
+        let err = r.finish().unwrap_err().to_string();
+        assert!(err.contains("8192 tokens") && err.contains("maxOutputTokens"), "{err}");
+    }
+
+    #[test]
+    fn an_answer_cut_at_the_output_limit_is_an_error_or_marked() {
+        let cut = |delta: &str| format!(r#"{{"choices":[{{"delta":{delta},"finish_reason":"length"}}]}}"#);
+        // Thinking used the whole limit: no text, so the turn says why.
+        let err = finished(&[r#"{"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#, &cut("{}")]).unwrap_err();
+        assert!(err.to_string().contains("cut at its output limit"), "{err}");
+        // A call cut inside its arguments is not run.
+        let err = finished(&[r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"t","arguments":"{\"a\":"}}]}}]}"#, &cut("{}")]).unwrap_err();
+        assert!(err.to_string().contains("cut at its output limit"), "{err}");
+        // Text that was cut is still the model's text: returned, with the stop reason.
+        let ok = finished(&[r#"{"choices":[{"delta":{"content":"half an ans"}}]}"#, &cut("{}")]).unwrap();
+        assert_eq!((ok.text.as_str(), ok.stop_reason.as_deref()), ("half an ans", Some("max_tokens")));
+        // A finished answer has no stop reason.
+        let ok = finished(&[r#"{"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}"#]).unwrap();
+        assert_eq!(ok.stop_reason, None);
+    }
+
+    #[test]
+    fn the_reasoning_of_an_answer_is_returned_and_kept_only_for_a_server_that_wants_it() {
+        let out = finished(&[
+            r#"{"choices":[{"delta":{"reasoning_content":"check "}}]}"#,
+            r#"{"choices":[{"delta":{"reasoning":"disk first"}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"disk_info","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ])
+        .unwrap();
+        assert_eq!(out.reasoning.as_deref(), Some("check disk first"));
+        assert_eq!(kept_reasoning(out.reasoning.clone(), false), None, "off: nothing is stored");
+        assert_eq!(kept_reasoning(out.reasoning.clone(), true).as_deref(), Some("check disk first"));
+        assert_eq!(kept_reasoning(None, true), None);
+        let long = Some("é".repeat(MAX_KEPT_REASONING_CHARS + 10));
+        assert_eq!(kept_reasoning(long.clone(), true).unwrap().chars().count(), MAX_KEPT_REASONING_CHARS, "cut on a character, the same way every time");
+        assert_eq!(kept_reasoning(long.clone(), true), kept_reasoning(long, true));
+        assert_eq!(finished(&[r#"{"choices":[{"delta":{"content":"hi"}}]}"#]).unwrap().reasoning, None);
+    }
+
+    #[test]
+    fn the_error_of_a_stream_is_one_short_line_without_a_link() {
+        let long = "x".repeat(500);
+        let ev = format!(r#"{{"error":{{"message":"boom\nsee https://example.invalid/secret?token=abc {long}"}}}}"#);
+        let err = finished(&[&ev]).unwrap_err().to_string();
+        assert!(err.starts_with("boom see "), "{err}");
+        assert!(!err.contains("example.invalid") && !err.contains("token") && !err.contains('\n'), "{err}");
+        assert!(err.chars().count() <= 210, "{} chars", err.chars().count());
+        assert_eq!(finished(&[r#"{"error":"plain text"}"#]).unwrap_err().to_string(), "plain text");
     }
 }

@@ -267,6 +267,20 @@ async fn a_capacity_error_compacts_once_before_the_fallback_model_is_used() {
 }
 
 #[tokio::test]
+async fn a_full_window_of_a_local_server_is_compacted_once_and_the_same_model_retried() {
+    // The diagnosis of 2026-12-23, sequence E: llama.cpp answers 400 "exceeds the available context size" and the turn used to fail.
+    // FIXTURE: from the diagnosis of 2026-12-23, not recorded.
+    let full = "provider error 400 Bad Request: {\"error\":{\"code\":400,\"message\":\"request (66011 tokens) exceeds the available context size (65536 tokens), try increasing it\",\"type\":\"exceed_context_size_error\"}}";
+    let r = rig(vec![Reply::Fail(full), Reply::Text("SUMMARY: two questions were answered."), Reply::Text("answer after the summary")], config(65_536, 16_384), CompactionConfig::default()).await;
+    r.store.append(&r.session, &history(2, 10, 10)).await.unwrap();
+    let (result, _) = turn(&r, "question 2").await;
+    assert_eq!((result.status, result.text.as_str()), (TurnStatus::Completed, "answer after the summary"), "{:?}", result.error);
+    let seen = r.seen();
+    assert_eq!(seen.iter().map(|s| (s.model_ref.as_str(), s.summary)).collect::<Vec<_>>(), [("fake::test", false), ("fake::test", true), ("fake::test", false)], "the chat model, one summary, the same model again (no fallback)");
+    assert!(seen[2].messages[0].content.starts_with("Conversation so far (summary of the first 4 messages):"), "the retry carries the summary");
+}
+
+#[tokio::test]
 async fn a_capacity_error_with_nothing_to_compact_goes_to_the_fallback_at_once_and_fails_without_one() {
     // The first message of a session: nothing before it to summarize.
     let r = rig(vec![Reply::Fail("429 Too Many Requests"), Reply::Text("from the backup")], config(32_768, 8_192), CompactionConfig::default()).await;

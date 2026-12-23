@@ -130,7 +130,7 @@ impl Reducer {
         if let Some(e) = self.error {
             anyhow::bail!("ollama: {e}");
         }
-        Ok(ModelResponse { text: self.text, tool_calls: self.tool_calls.into_iter().filter(|c| !c.name.is_empty()).collect(), usage: self.usage, stop_reason: None, provider_state: None })
+        Ok(ModelResponse { text: self.text, tool_calls: self.tool_calls.into_iter().filter(|c| !c.name.is_empty()).collect(), usage: self.usage, stop_reason: None, provider_state: None, reasoning: None })
     }
 }
 

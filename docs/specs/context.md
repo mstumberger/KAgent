@@ -22,7 +22,7 @@ images of `vision.md`):
 | `summary` | Summary | the synthetic summary message of a compacted conversation |
 | `messages` | Messages | the owner's messages and the assistant's text (an image counts as `context::image_chars`) |
 | `toolIo` | Tool calls and results | the inputs of the assistant's tool calls and the tool results |
-| `reasoning` | Reasoning | replayed reasoning of earlier answers (`provider_state`: thinking blocks) |
+| `reasoning` | Reasoning | replayed reasoning of earlier answers (`provider_state`: thinking blocks; `reasoning`: what a local model thought, kept only for a server that wants it back, `local-models.md` section 13E.3) |
 | `notes` | Notes and reports | notes of the daemon (`via: note`), reports of subagents and background tasks (`via: agent`), the screen watch |
 
 A part with no characters is left out. `context::message_chars` counts `provider_state` too (it did not: trimming and the

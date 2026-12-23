@@ -105,6 +105,18 @@ def sse(answer):
     return body + 'data: {"choices": [], "usage": {"prompt_tokens": 120, "completion_tokens": 9}}\n\ndata: [DONE]\n\n'
 
 
+def unmerge(messages):
+    """The daemon merges neighbouring user messages into one (an owner's message and its notes: local-models.md 13E.5); the fakes read the
+    paragraphs as the separate messages they were."""
+    out = []
+    for m in messages:
+        if m.get("role") == "user" and isinstance(m.get("content"), str):
+            out += [{**m, "content": p} for p in m["content"].split("\n\n") if p]
+        else:
+            out.append(m)
+    return out
+
+
 class Chat(BaseHTTPRequestHandler):
     """POST /v1/chat/completions: a fixed answer, a tool call, or an answer that waits."""
 
@@ -115,7 +127,7 @@ class Chat(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        messages = body.get("messages") or []
+        messages = unmerge(body.get("messages") or [])
         # The daemon's notes (a user message headed "[note from the daemon"; agent-loop.md H.2a stores one after the owner's message when
         # the owner stopped the work before) are not what the owner said: the answer goes by the last message that is not a note.
         is_note = lambda m: str(m.get("content", "")).startswith("[note from the daemon")

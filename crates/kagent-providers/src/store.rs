@@ -44,6 +44,8 @@ pub struct ProviderStore {
     pub(crate) rules: RwLock<Option<crate::project_rule::RuleSource>>,
     /// The daemon's side of KAgent's own llama.cpp router (local-models.md section 13.5); none in tests that have no router.
     pub(crate) local_router: RwLock<Option<std::sync::Arc<dyn crate::router::LocalRouter>>>,
+    /// What a llama.cpp server on this machine said about itself (local-models.md section 13E.2): in memory, per provider and model.
+    pub(crate) facts: crate::server_facts::Cache,
 }
 
 /// A model reference `"<providerId>::<modelId>"` split into its parts.
@@ -154,7 +156,7 @@ impl ProviderStore {
             p.api.base_url = crate::router::UNREACHED.to_string();
             p.api_key.clear();
         }
-        Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None), rules: RwLock::new(None), local_router: RwLock::new(None) })
+        Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None), rules: RwLock::new(None), local_router: RwLock::new(None), facts: Default::default() })
     }
 
     /// Version 3 (models.md section 15.1), once, after the keys are back in memory (the keyring is read after the load, and the
@@ -452,10 +454,12 @@ impl ProviderStore {
     pub fn configs(&self, provider: &ProviderEntry, model: &ModelEntry) -> (ModelConfig, ModelConfig) {
         let api = model.api_type.unwrap_or(provider.api.api_type);
         // What the provider's own list says sits between the rules and the owner's patch, for smart models (models.md section 14).
+        // What the server itself said (a llama.cpp on this machine) comes after the list and before the owner's own values.
+        let server = self.facts.get(&provider.id, &model.id).map(|f| f.patch()).unwrap_or_default();
         let at = |personal: &ModelConfigPatch, smart: bool| {
             let layered = match (&model.details, smart) {
-                (Some(d), true) => d.patch(api).overlay(personal),
-                _ => personal.clone(),
+                (Some(d), true) => d.patch(api).overlay(&server).overlay(personal),
+                _ => server.overlay(personal),
             };
             resolve(&self.catalog, &model.id, api.as_str(), &provider.api.base_url, &provider.template_id, &layered, smart)
         };

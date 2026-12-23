@@ -3353,6 +3353,18 @@
    "match": {
     "model": ".*",
     "apiType": "openai-chat-completions",
+    "baseUrl": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:\\d+)?(/.*)?"
+   },
+   "config": {
+    "contextWindow": 32768,
+    "maxOutputTokens": 8192
+   },
+   "lastResort": true
+  },
+  {
+   "match": {
+    "model": ".*",
+    "apiType": "openai-chat-completions",
     "baseUrl": "https?://(127\\.0\\.0\\.1|localhost):11434(/v1)?/?"
    },
    "config": {

@@ -12,9 +12,11 @@ use tokio_util::sync::CancellationToken;
 
 use kagent_core::model::{HistoryRules, ModelClient, ModelDelta, ModelRequest, ModelResponse};
 
-use crate::adapters::{anthropic, gemini, ollama, openai_chat, openai_responses};
+use crate::adapters::{anthropic, gemini, ollama, openai_chat};
 
 mod adapter;
+mod build;
+mod facts;
 mod router_turn;
 use adapter::Adapter;
 use crate::config::{ApiType, Auth};
@@ -31,6 +33,8 @@ pub struct ProvidersClient {
     start_limit: Option<Duration>,
     /// The daemon's keeper of local Ollama models (footprint.md section 7.4). None in tests that do not keep.
     keep: Option<crate::keepalive::SharedKeepAlive>,
+    /// Read what a llama.cpp server on this machine says about itself after a request to it (`server_facts`). Off in tests that do not ask.
+    server_facts: bool,
 }
 
 /// How long a hosted provider may take to START answering (its response headers). A provider that holds a request longer is
@@ -52,6 +56,7 @@ impl ProvidersClient {
             usage: None,
             start_limit: None,
             keep: None,
+            server_facts: false,
         }
     }
 
@@ -103,69 +108,6 @@ impl ProvidersClient {
             ApiType::OpenaiResponses => format!("{base}/responses"),
             ApiType::OllamaNative => ollama::chat_url(base),
             ApiType::GeminiGenerateContent => gemini::stream_url(base, &resolved.model.id),
-        }
-    }
-
-    fn build(resolved: &ResolvedModel, req: &ModelRequest) -> (serde_json::Value, Adapter) {
-        match resolved.api_type() {
-            ApiType::OpenaiChatCompletions => {
-                let body = openai_chat::build_body(&openai_chat::BodyParams {
-                    model_id: &resolved.model.id,
-                    system: &req.system,
-                    messages: &req.messages,
-                    tools: &req.tools,
-                    options: &req.options,
-                    config: &resolved.config,
-                });
-                (body, Adapter::Chat(openai_chat::Reducer::new()))
-            }
-            ApiType::AnthropicMessages => {
-                let (body, prefix) = anthropic::build_body_bound(&anthropic::BodyParams {
-                    model_id: &resolved.model.id,
-                    system: &req.system,
-                    messages: &req.messages,
-                    tools: &req.tools,
-                    options: &req.options,
-                    config: &resolved.config,
-                    caching: resolved.provider.caching(),
-                    layout: req.layout,
-                    anthropic_api: resolved.provider.is_anthropic_api(),
-                });
-                (body, Adapter::Anthropic(anthropic::Reducer::bound(prefix)))
-            }
-            ApiType::OpenaiResponses => {
-                let body = openai_responses::build_body(&openai_responses::BodyParams {
-                    model_id: &resolved.model.id,
-                    system: &req.system,
-                    messages: &req.messages,
-                    tools: &req.tools,
-                    options: &req.options,
-                    config: &resolved.config,
-                });
-                (body, Adapter::Responses(openai_responses::Reducer::new()))
-            }
-            ApiType::OllamaNative => {
-                let body = ollama::build_body(&ollama::BodyParams {
-                    model_id: &resolved.model.id,
-                    system: &req.system,
-                    messages: &req.messages,
-                    tools: &req.tools,
-                    options: &req.options,
-                    config: &resolved.config,
-                });
-                (body, Adapter::Ollama(ollama::Reducer::new()))
-            }
-            ApiType::GeminiGenerateContent => {
-                let body = gemini::build_body(&gemini::BodyParams {
-                    model_id: &resolved.model.id,
-                    system: &req.system,
-                    messages: &req.messages,
-                    tools: &req.tools,
-                    options: &req.options,
-                    config: &resolved.config,
-                });
-                (body, Adapter::Gemini(gemini::Reducer::new()))
-            }
         }
     }
 
@@ -222,6 +164,11 @@ impl ProvidersClient {
         };
         crate::router::ensure_reached(&resolved.provider)?;
         let router = crate::local::is_router(&resolved.provider);
+        // A server on this machine that is not a router is asked for its window before the first request, so that the request is sized by
+        // it; a router's model is loaded by the request first (a read would not start it), so a router is read after (local-models.md section 13E.2).
+        if !router && resolved.api_type() == ApiType::OpenaiChatCompletions && self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await {
+            resolved.config = self.store.configs(&resolved.provider, &resolved.model).1;
+        }
         let mut turn = router_turn::RouterTurn { flight, retried: false, deltas: deltas.clone(), cancel: cancel.clone() };
         let (mut body, mut reducer) = Self::build(&resolved, &request);
         // The keeper says how long a local Ollama model stays loaded; the native API takes it in the body, the `/v1` route does not (it
@@ -308,6 +255,13 @@ impl ProvidersClient {
                             self.reach_again(&mut resolved, &mut turn).await?;
                         }
                     } else {
+                        // A full window is a 400: the server's own window is read now, so the next turn is sized by it.
+                        if status.as_u16() == 400 && resolved.api_type() == ApiType::OpenaiChatCompletions {
+                            if kagent_core::compact::is_capacity_error(&detail) {
+                                self.forget_facts((&resolved.provider.id, &resolved.model.id));
+                            }
+                            self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await;
+                        }
                         anyhow::bail!("provider error {status}: {}", util::short(&detail));
                     }
                 }
@@ -340,7 +294,20 @@ impl ProvidersClient {
         for ev in rest {
             reducer.feed(&ev, &deltas);
         }
-        let response = reducer.finish()?;
+        if resolved.api_type() == ApiType::OpenaiChatCompletions && self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await {
+            resolved.config = self.store.configs(&resolved.provider, &resolved.model).1;
+        }
+        let response = match reducer {
+            // The OpenAI-compatible chat family reports a failure inside a 200 stream (an `error` event, or a stream
+            // that holds nothing usable): name the provider, so the owner knows where the failure came from.
+            Adapter::Chat(r) => {
+                let mut out = r.finish().map_err(|e| anyhow::anyhow!("{}: {e}", resolved.provider.name))?;
+                // The reasoning is stored with the answer only for a server that wants it back (a router's wish is known after its first answer).
+                out.reasoning = openai_chat::kept_reasoning(out.reasoning, resolved.config.replay_reasoning);
+                out
+            }
+            other => other.finish()?,
+        };
         if let Some(sink) = &self.usage {
             sink.counted(&resolved.account(), &resolved.model.id, kagent_core::model::current_source(), &response.usage);
         }
@@ -386,3 +353,5 @@ mod tests_source;
 mod tests_start;
 #[cfg(test)]
 mod tests_router;
+#[cfg(test)]
+mod tests_llama;

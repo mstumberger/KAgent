@@ -7,6 +7,7 @@ pub mod anthropic_thinking;
 pub mod gemini;
 pub mod ollama;
 pub mod openai_chat;
+mod openai_chat_body;
 pub mod openai_responses;
 #[cfg(test)]
 mod schema_tests;

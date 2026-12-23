@@ -38,8 +38,8 @@ pub fn is_local(p: &crate::ProviderEntry) -> bool {
     is_local_url(&p.api.base_url)
 }
 
-/// A loopback IP literal or the name `localhost`.
-fn is_this_machine(base_url: &str) -> bool {
+/// A loopback IP literal or the name `localhost`: the one rule for "only this machine" (the server facts read, `is_local` of a router).
+pub fn is_this_machine(base_url: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(base_url.trim()) else { return false };
     let Some(host) = url.host_str() else { return false };
     let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();

@@ -29,7 +29,7 @@ fn openai_chat_fixture() {
         r.feed(&ev, &tx);
     }
     while rx.try_recv().is_ok() {}
-    let out = r.finish();
+    let out = r.finish().unwrap();
     assert_eq!(out.text, "The kernel is 7.0.0.43-generic.");
     assert_eq!(out.usage.input_tokens, 42);
     assert_eq!(out.usage.output_tokens, 17);

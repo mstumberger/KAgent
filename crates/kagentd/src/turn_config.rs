@@ -85,6 +85,7 @@ impl TurnConfig {
                 temperature: s.options.temperature,
                 response_schema: None,
                 keep_alive: None,
+                replay_reasoning: resolved.as_ref().is_some_and(|r| r.config.replay_reasoning),
             },
             privilege: s.privilege_method(),
             context_tokens,

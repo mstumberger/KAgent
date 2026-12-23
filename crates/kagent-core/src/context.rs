@@ -55,7 +55,7 @@ pub(crate) fn message_chars(m: &Message) -> usize {
 
 /// What a message replays of the provider's state (thinking blocks): sent with every request that carries it (context.md section 1).
 pub(crate) fn reasoning_chars(m: &Message) -> usize {
-    m.provider_state.as_ref().map_or(0, |s| s.to_string().len())
+    m.provider_state.as_ref().map_or(0, |s| s.to_string().len()) + m.reasoning.as_ref().map_or(0, String::len)
 }
 
 /// What an image costs in the estimate: about one token per 750 pixels (at most 1600), and a
@@ -71,9 +71,16 @@ pub fn history_budget_tokens(context_tokens: usize, max_output: usize, system_ch
     if context_tokens == 0 {
         return usize::MAX;
     }
-    let fixed = max_output + (system_chars + tools_chars) / CHARS_PER_TOKEN;
+    let prompt = (system_chars + tools_chars) / CHARS_PER_TOKEN;
     // Keep 10% headroom for estimation error and provider framing.
-    (context_tokens * 9 / 10).saturating_sub(fixed)
+    let room = context_tokens * 9 / 10;
+    let budget = room.saturating_sub(max_output + prompt);
+    if budget > 0 {
+        return budget;
+    }
+    // Only when the whole output limit leaves nothing (a window that is known, 65,536, next to a limit that was not, 128,000: every
+    // request was cut to the last message) the reply reserves at most a quarter of the window (local-models.md section 13E.2).
+    room.saturating_sub(max_output.min(context_tokens / 4) + prompt)
 }
 
 /// Drop the oldest messages until the rest fits the budget. Cuts only at a user
@@ -389,8 +396,40 @@ mod tests {
     }
 
     #[test]
+    fn the_reasoning_kept_for_a_server_is_counted_and_an_old_message_loads() {
+        let plain = Message::assistant("answer", vec![]);
+        let kept = Message { reasoning: Some("r".repeat(3_000)), ..plain.clone() };
+        assert_eq!(message_chars(&kept), message_chars(&plain) + 3_000);
+        assert_eq!(reasoning_chars(&kept), 3_000);
+        // A file from before the field has none; a message without reasoning does not write the key.
+        let old: Message = serde_json::from_value(json!({"role": "assistant", "content": "x"})).unwrap();
+        assert_eq!(old.reasoning, None);
+        assert!(serde_json::to_value(&plain).unwrap().get("reasoning").is_none());
+        assert_eq!(serde_json::to_value(&kept).unwrap()["reasoning"].as_str().map(str::len), Some(3_000));
+    }
+
+    #[test]
     fn budget_reserves_prompt_tools_and_output() {
         assert_eq!(history_budget_tokens(32_000, 4_000, 3_000, 9_000), 28_800 - 4_000 - 4_000);
-        assert_eq!(history_budget_tokens(1_000, 4_000, 0, 0), 0);
+        assert_eq!(history_budget_tokens(1_000, 4_000, 0, 0), 900 - 250);
+    }
+
+    #[test]
+    fn a_known_window_with_a_larger_output_limit_still_has_a_budget() {
+        // The lamma case: the server's window 65,536, the catch-all's output limit 128,000: the budget was 0 and every request was cut to the last message.
+        let budget = history_budget_tokens(65_536, 128_000, 4_000, 60_000);
+        assert_eq!(budget, 65_536 * 9 / 10 - 16_384 - 64_000 / CHARS_PER_TOKEN);
+        assert!(budget > 0);
+        assert!(history_budget_tokens(65_536, 128_000, 4_000, 60_000) > 0);
+    }
+
+    #[test]
+    fn a_large_output_limit_that_still_leaves_a_budget_keeps_the_old_budget() {
+        // glm-5v-turbo: 200,000 window, 131,072 output: the budget is what it was (180,000 - 131,072), not 130,000.
+        assert_eq!(history_budget_tokens(200_000, 131_072, 0, 0), 48_928);
+        // The catch-all, 1,000,000 / 128,000: master's value, 900,000 - 128,000 - (3,000 + 9,000) / 4.
+        assert_eq!(history_budget_tokens(1_000_000, 128_000, 3_000, 9_000), 900_000 - 128_000 - 4_000);
+        // The case where the old formula had nothing keeps a positive budget.
+        assert!(history_budget_tokens(1_000, 4_000, 0, 0) > 0);
     }
 }

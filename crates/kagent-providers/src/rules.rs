@@ -21,6 +21,9 @@ pub struct ModelConfig {
     pub supports_live: bool,
     pub supports_json_schema: bool,
     pub live_protocol: Option<String>,
+    /// Send the model's earlier reasoning back as `reasoning_content` (chat completions only; default off, a server that wants it says so).
+    #[serde(default)]
+    pub replay_reasoning: bool,
     pub request_patch: Value,
     pub roles: Vec<String>,
 }
@@ -38,6 +41,7 @@ impl Default for ModelConfig {
             supports_live: false,
             supports_json_schema: false,
             live_protocol: None,
+            replay_reasoning: false,
             request_patch: Value::Object(Default::default()),
             roles: vec!["chat".into()],
         }
@@ -87,6 +91,9 @@ impl ModelConfig {
         }
         if let Some(v) = &patch.live_protocol {
             self.live_protocol = Some(v.clone());
+        }
+        if let Some(v) = patch.replay_reasoning {
+            self.replay_reasoning = v;
         }
         if let Some(v) = &patch.request_patch {
             self.request_patch = v.clone();
@@ -167,13 +174,33 @@ pub fn resolve(
     smart: bool,
 ) -> ModelConfig {
     let mut out = ModelConfig::default();
+    // What a rule with a model name of its own (not the catch-all `.*`) sets: a last-resort rule leaves those fields alone.
+    let (mut named_window, mut named_output) = (false, false);
+    for rule in &catalog.model_rules {
+        let named = !rule.last_resort && rule.match_.model.as_deref().is_some_and(|m| m != ".*");
+        if named && rule_matches(&rule.match_, model_id, api_type, base_url, template_id) {
+            named_window |= rule.config.context_window.is_some();
+            named_output |= rule.config.max_output_tokens.is_some();
+        }
+    }
     for class in 0..=3 {
         for rule in &catalog.model_rules {
             if precedence(&rule.match_) != class {
                 continue;
             }
             if rule_matches(&rule.match_, model_id, api_type, base_url, template_id) {
-                out.apply(&rule.config);
+                if rule.last_resort {
+                    let mut patch = rule.config.clone();
+                    if named_window {
+                        patch.context_window = None;
+                    }
+                    if named_output {
+                        patch.max_output_tokens = None;
+                    }
+                    out.apply(&patch);
+                } else {
+                    out.apply(&rule.config);
+                }
             }
         }
     }
@@ -198,6 +225,7 @@ mod tests {
             ModelRule {
                 match_: RuleMatch { model: Some("mymodel".into()), ..Default::default() },
                 config: ModelConfigPatch { context_window: Some(100_000), ..Default::default() },
+                ..Default::default()
             },
             ModelRule {
                 match_: RuleMatch {
@@ -206,6 +234,7 @@ mod tests {
                     ..Default::default()
                 },
                 config: ModelConfigPatch { context_window: Some(150_000), ..Default::default() },
+                ..Default::default()
             },
             ModelRule {
                 match_: RuleMatch {
@@ -215,6 +244,7 @@ mod tests {
                     ..Default::default()
                 },
                 config: ModelConfigPatch { context_window: Some(200_000), ..Default::default() },
+                ..Default::default()
             },
         ];
         cat.templates = vec![Template { id: "t".into(), ..Default::default() }];
@@ -254,6 +284,7 @@ mod tests {
                 request_patch: Some(json!({"extra_body": {"thinking": true}})),
                 ..Default::default()
             },
+            ..Default::default()
         });
         let at = |personal: &ModelConfigPatch, smart| resolve(&cat, "mymodel", "openai-chat-completions", "https://x.example", "t", personal, smart);
 
@@ -320,5 +351,43 @@ mod tests {
         assert!(regex_matches("https://opencode\\.ai/zen/go/v1/?", "https://opencode.ai/zen/go/v1/"));
         assert!(regex_matches("https://opencode\\.ai/zen/go/v1/?", "https://opencode.ai/zen/go/v1"));
         let _ = json!({});
+    }
+
+    #[test]
+    fn a_server_on_this_machine_is_never_a_million_tokens() {
+        // The lamma case of the diagnosis of 2026-12-23: a llama-server at port 8080 got the catch-all rule (1,000,000 / 128,000).
+        let cat: BuiltinCatalog = serde_json::from_str(include_str!("../../../config/providers.builtin.json")).unwrap();
+        let at = |base: &str| {
+            let c = resolve(&cat, "qwen4-35b-a3b", "openai-chat-completions", base, "custom", &Default::default(), true);
+            (c.context_window, c.max_output_tokens)
+        };
+        for base in ["http://127.0.0.1:8080/v1", "http://localhost:8080/v1", "http://[::1]:9000/v1", "http://127.0.0.1:0/v1"] {
+            assert_eq!(at(base), (32_768, 8_192), "{base}");
+        }
+        assert_eq!(at("http://127.0.0.1:11434/v1"), (4_096, 1_024), "Ollama's port rule still wins");
+        assert_eq!(at("http://localhost:1234/v1"), (4_096, 1_024), "LM Studio's too");
+        assert_eq!(at("https://llm.example.com/v1"), (1_000_000, 128_000), "a hosted server keeps the catch-all rule");
+        assert_eq!(at("http://127.0.0.1.example.com:8080/v1"), (1_000_000, 128_000), "a name that only starts like the loopback is not it");
+        // The owner's own values win.
+        let own = ModelConfigPatch { context_window: Some(65_536), max_output_tokens: Some(16_384), ..Default::default() };
+        let c = resolve(&cat, "m", "openai-chat-completions", "http://127.0.0.1:8080/v1", "custom", &own, true);
+        assert_eq!((c.context_window, c.max_output_tokens), (65_536, 16_384));
+    }
+
+    #[test]
+    fn a_model_name_rule_wins_over_the_default_of_a_server_on_this_machine() {
+        let cat: BuiltinCatalog = serde_json::from_str(include_str!("../../../config/providers.builtin.json")).unwrap();
+        let at = |model: &str, base: &str| {
+            let c = resolve(&cat, model, "openai-chat-completions", base, "custom", &Default::default(), true);
+            (c.context_window, c.max_output_tokens)
+        };
+        // A proxy on 127.0.0.1 that serves glm-5 keeps the limits of glm-5 (the loopback default is the last resort).
+        assert_eq!(at("glm-5", "http://127.0.0.1:9000/v1"), (200_000, 64_000));
+        assert_eq!(at("claude-haiku-4-5", "http://localhost:9000/v1"), (200_000, 64_000));
+        // An unknown model on loopback gets the default; Ollama and LM Studio as before.
+        assert_eq!(at("qwen4-35b-a3b", "http://127.0.0.1:9000/v1"), (32_768, 8_192));
+        assert_eq!(at("glm-5", "http://127.0.0.1:11434/v1"), (4_096, 1_024));
+        assert_eq!(at("glm-5", "http://localhost:1234/v1"), (4_096, 1_024));
+        assert_eq!(at("glm-5", "https://llm.example.com/v1"), (200_000, 64_000));
     }
 }

@@ -256,6 +256,20 @@
      "notTried": true
     },
     {
+     "id": "local-chat",
+     "area": "Models and providers",
+     "title": "A local model in llama.cpp keeps its footing",
+     "text": "KAgent reads the real window of a llama.cpp server on this machine (from the next turn), compacts early, sends the model's thinking back where the server wants it, offers the reasoning levels the model takes, and says plainly when an answer is cut.",
+     "steps": [
+      "Choose a model of your llama.cpp server as the chat model.",
+      "Give it a task with many steps and watch it keep going without repeating a step.",
+      "Open the context view to read the window the server reported, from the second turn on.",
+      "Open the reasoning levels of the model and pick off, low, high or xhigh."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "local-models-ocr",
      "area": "Models and providers",
      "title": "Local models and reading text",

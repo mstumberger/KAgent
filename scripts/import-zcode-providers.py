@@ -297,6 +297,9 @@ def main():
     # model in providers.json after configuring the server (e.g. OLLAMA_CONTEXT_LENGTH).
     # Measured on Ollama 0.40: the OpenAI endpoint runs with the server default
     # (4096) and keeps only ~2k tokens of longer prompts.
+    # Any other server on this machine (llama.cpp's llama-server: the window is read from its /props, local-models.md section 13E.2): a
+    # modest default and the LAST resort: a rule that names the model (glm-5 behind a local proxy) keeps its limits, and the port rules below still win.
+    rules.append({"match": {"model": ".*", "apiType": "openai-chat-completions", "baseUrl": r"https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(/.*)?"}, "config": {"contextWindow": 32768, "maxOutputTokens": 8192}, "lastResort": True})
     for base in (r"https?://(127\.0\.0\.1|localhost):11434(/v1)?/?", r"https?://(127\.0\.0\.1|localhost):1234(/v1)?/?"):
         rules.append({"match": {"model": ".*", "apiType": "openai-chat-completions", "baseUrl": base}, "config": {"contextWindow": 4096, "maxOutputTokens": 1024}})
     # Native Ollama: KAgent sends num_ctx itself; 16k fits a 7-8B model in 12 GB VRAM.

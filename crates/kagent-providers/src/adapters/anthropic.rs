@@ -323,6 +323,7 @@ impl Reducer {
             usage: self.usage,
             stop_reason: self.stop_reason,
             provider_state,
+            reasoning: None,
         }
     }
 }

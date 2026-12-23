@@ -308,6 +308,10 @@ pub struct ModelConfigPatch {
     pub supports_json_schema: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_protocol: Option<String>,
+    /// Send the model's earlier reasoning back as `reasoning_content` (chat completions); a llama.cpp server whose template keeps reasoning says so
+    /// itself (local-models.md section 13E.3). Off for every other provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay_reasoning: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_patch: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -327,6 +331,7 @@ impl ModelConfigPatch {
             && self.supports_live.is_none()
             && self.supports_json_schema.is_none()
             && self.live_protocol.is_none()
+            && self.replay_reasoning.is_none()
             && self.request_patch.is_none()
             && self.roles.is_none()
     }
@@ -344,6 +349,7 @@ impl ModelConfigPatch {
             supports_live: over.supports_live.or(self.supports_live),
             supports_json_schema: over.supports_json_schema.or(self.supports_json_schema),
             live_protocol: over.live_protocol.clone().or_else(|| self.live_protocol.clone()),
+            replay_reasoning: over.replay_reasoning.or(self.replay_reasoning),
             request_patch: over.request_patch.clone().or_else(|| self.request_patch.clone()),
             roles: over.roles.clone().or_else(|| self.roles.clone()),
         }
@@ -359,11 +365,15 @@ pub struct BuiltinCatalog {
     pub model_rules: Vec<ModelRule>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct ModelRule {
     #[serde(rename = "match")]
     pub match_: RuleMatch,
     pub config: ModelConfigPatch,
+    /// A default for what no rule that names the model says: it fills a field only when no rule with a model name of its own set that
+    /// field (a local proxy on 127.0.0.1 serving `glm-5` keeps the limits of `glm-5`). Applied in its class, so rules after it still win.
+    #[serde(default, rename = "lastResort")]
+    pub last_resort: bool,
 }
 
 // deny_unknown_fields: a misspelled match key must fail loudly at load time instead of

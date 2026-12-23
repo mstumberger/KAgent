@@ -42,7 +42,11 @@ impl Agent {
         budget_tokens: usize,
         cancel: &CancellationToken,
     ) -> anyhow::Result<(Vec<Message>, usize)> {
-        let (stored, old) = history_of(state).await;
+        let (mut stored, old) = history_of(state).await;
+        // Reasoning that is not sent back is not counted either (a switch from a local model to a cloud one): local-models.md section 13E.3.
+        if !config.options.replay_reasoning {
+            stored.iter_mut().for_each(|m| m.reasoning = None);
+        }
         let from = old.as_ref().map_or(0, |(_, upto)| *upto);
         let tail = sanitize_history(&stored[from.min(stored.len())..]);
         // A model with a price has its own lower line (compaction.md section 1).
