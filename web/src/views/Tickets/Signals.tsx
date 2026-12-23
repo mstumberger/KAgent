@@ -77,7 +77,8 @@ export default function Signals({ tick, onOpenTicket, onChanged }: Props) {
         {workers.map((w) => (
           <li key={`${w.worker}:${w.kind}`} data-worker-signal={w.kind}>
             <span>
-              {open(w.key)}: <span className="tk-went-worker">worker</span> {w.what}
+              {open(w.key)}: <span className="tk-went-worker">{w.external ? "coder" : "worker"}</span> {w.what}
+              {w.external && <span className="tk-none" data-not-known="coder"> (looping, off scope and ignored notes are not known for this kind of worker)</span>}
             </span>
           </li>
         ))}

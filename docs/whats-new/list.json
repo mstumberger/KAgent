@@ -475,7 +475,7 @@
      "id": "worker-signals",
      "area": "Tickets and the desk",
      "title": "A ticket tells when its worker goes off track",
-     "text": "While a run builds a ticket, Went off marks a worker that went silent, repeats a call or an error, wrote files outside its task's files, reached its limit, or ignored your note. KAgent's own record decides, never the worker's words.",
+     "text": "While a run builds a ticket, Went off marks a worker that went silent, repeats a call or an error, wrote files outside its task's files, reached its limit, or ignored your note. KAgent's own record decides, never the worker's words. For a coder only silence and the limit are known.",
      "steps": [
       "Start a run that builds a ticket and open Tickets.",
       "Look at Went off: a worker line shows the ticket, the word worker and what happened.",

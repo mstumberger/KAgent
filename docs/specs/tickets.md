@@ -378,24 +378,42 @@ named (`steering.md` section 2). Never what the worker said: its text, its repor
 | `looping` | the worker made the same call (tool name and input equal) `WORKER_LOOP_CALLS` = 5 times in a row, or the same tool returned an error with the same text `WORKER_LOOP_ERRORS` = 3 times in a row (an answer that is not an error, or a different call or text, ends the row) | "the same call of edit_file 5 times in a row" or "the same error of shell 3 times in a row" |
 | `off_scope` | the task has `files` (the planner's list) and the worker wrote (`write_file` or `edit_file`, `changed: true`) a file that is not one of them or inside one of them, after the path is made relative to the task's worktree or else the project and cleaned of `.` and `..` (a path outside both, or that leaves them by `..`, is outside). A task with no `files` has no allowed set: no signal | "wrote 2 files outside the task's files" (a count; never a name) |
 | `over_budget` | the run's definition or the owner's raise gives the task a limit (`budget.task`, the step's, the owner's raise: the same `task_limits` the gate enforces) and the task's usage now (requests, tokens, minutes with the live seconds of the worker: `Used::of`) has reached it. No limit: no signal. The gate parks the task at its limit, so this is seen for the request that was in flight and for the units the gate does not stop at once | "tokens 12000 of 10000" (the first unit that reached its limit) |
-| `steered_ignored` | the owner's latest note to the worker (`agent_tell`, `steering`) is older than `WORKER_IGNORED_MINUTES` = 5 minutes and the worker's last tool call started before the note (or it made none), so it did no step after it | "your note 7 minutes ago: no step since" |
+| `steered_ignored` | the owner's latest note to the worker (`agent_tell`, `steering`) is older than `WORKER_IGNORED_MINUTES` = 5 minutes and the worker's last tool call started or ended before the note (or it made none), so it did no step after it (the record keeps the time of the latest start or end; a result of another tool, as with parallel calls, moves it to its end) | "your note 7 minutes ago: no step since" |
+
+**Coders.** A worker that is a coder (Claude Code and the other programs a workflow runs as a worker) writes its own stream: KAgent has no
+record of its calls, files or answers of its own. For a coder only **two** signals are known: `over_budget` (KAgent's usage, as above) and
+`silent`, from the time KAgent's own clock saw an event arrive from the coder's process (a line or a call it started or ended: the fact and
+the time, never what it says), with the long limit (`WORKER_SILENT_RUNNING_MINUTES`, 30), because a call that runs shows no events.
+`looping`, `off_scope` and `steered_ignored` are **not known** for this kind of worker: no word of the coder (its paths, "done", its steps)
+raises or clears any signal, the pulse of a coder holds none of them, and the page marks a coder's signal with "looping, off scope and
+ignored notes are not known for this kind of worker" (the field `external` of a worker signal). Reading the task's worktree with `git`
+for off scope is not built (a program spawned per look; the footprint rules).
+
+A call KAgent refused (its write set, the sandbox, the owner) counts as an error for the row of the same error (`looping`): the refusal text is
+KAgent's own. The root of `off_scope` is the task's worktree when it has one (a write in the owner's own checkout is outside), else the
+project; an entry of `files` that is the root itself or lies outside it allows nothing, and when no entry is left the signal is not known
+(no signal), never "everything is outside".
 
 The tool name shown is cut to 40 characters and kept to letters, digits and `_ - . :` (anything else is dropped), so it is one line of plain
 text. The page renders every word as text (React text, never HTML). A worker whose task has no ticket, or a ticket that is closed, shows
 nothing. `what` words of a ticket of a project with a rule are not sent in a notice (there is no notice); the route is the owner's window only.
 
 **How it is computed.** The route reads a **snapshot**: the engine's runs (a clone under its own short lock), and for each running worker one
-`Pulse` (`kagent-core` `agent/children/pulse.rs`: a copy of the child's status, times, last action, the owner's notes, the changed paths and the
+`Pulse` (`kagent-core` `agent/children/registry/pulse.rs`: a copy of the child's status, times, last action, the owner's notes, the changed paths and the
 two counters of calls in a row, taken under the registry's lock and returned at once). The rules are pure functions over that snapshot
 (`tickets/signals/worker.rs` and `worker_scope.rs`, which also holds the source of the snapshots over the engine's runs) and the clock; no lock is held while they run, nothing is awaited under a lock, and the worker
-is never asked or slowed down (the counters are two integer compares at the end of a call). The counters are in memory: a restart of the daemon
+is never asked or slowed down (at the end of a call the counters are two integer compares: the hash of an input or an error text, the first 64 KiB and the length, is made before the registry's lock is taken). The counters are in memory: a restart of the daemon
 starts them again (a worker does not survive a restart either).
 
 Not built: a signal for the **tokens a worker streams** inside one long answer (the daemon records the start of a request, not each token), and the
 stall of `budget.stall` (that one is the engine's own hold, `workflows.md` section 17.7: it stops the worker; these signals only tell).
 
 Tests: `tickets/signals/tests_worker.rs` (each rule at its threshold and one step before, a finished or absent worker, a worker whose own text says
-it is stuck, looping or done changes nothing, the words are one bounded line, the route carries `workerSignals` and an agent token is 403),
+it is stuck, looping or done changes nothing, a coder has only silent and over budget, the words are one bounded line, the route carries
+`workerSignals`), `tickets/signals/tests_source.rs` (which workers the snapshots see, the worktree as the only root, a coder has no off
+scope), `agent/children/registry/tests.rs` and `registry/pulse.rs` (a coder's events move its activity and its claims are not in its pulse, the
+same refusal three times is looping, the bounded hash), the 403 of an agent token is `agent_api/tests_walk.rs` (the sentinel
+`/tickets/signals`: every owner route is walked),
 `scripts/test-tickets-web.py` (the mark).
 
 ## 16. The Jira mirror (I7)

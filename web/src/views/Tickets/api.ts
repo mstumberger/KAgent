@@ -95,6 +95,8 @@ export interface WorkerSignal {
   kind: "silent" | "looping" | "off_scope" | "over_budget" | "steered_ignored";
   what: string;
   at: string;
+  /** The worker is a coder: looping, off scope and steered and ignored are not known for it. */
+  external?: boolean;
 }
 
 export interface Signals {
