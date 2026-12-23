@@ -10,17 +10,17 @@ import org.kde.kirigami as Kirigami
 PlasmoidItem {
     id: root
 
-    DaemonClient { id: client }
-    readonly property string agentState: client.agentState
-    readonly property string token: client.token
-    readonly property var samples: client.samples
-    readonly property int alertsOpen: client.alertsOpen
-    readonly property int watchMinutes: client.watchMinutes
-    readonly property string watchGoal: client.watchGoal
-    readonly property string detail: client.detail
-    function openUi() { client.openUi() }
-    function stopAll() { client.stopAll() }
-    function demo() { client.demo() }
+    DaemonClient { id: daemon }
+    readonly property string agentState: daemon.agentState
+    readonly property string token: daemon.token
+    readonly property var samples: daemon.samples
+    readonly property int alertsOpen: daemon.alertsOpen
+    readonly property int watchMinutes: daemon.watchMinutes
+    readonly property string watchGoal: daemon.watchGoal
+    readonly property string detail: daemon.detail
+    function openUi() { daemon.openUi() }
+    function stopAll() { daemon.stopAll() }
+    function demo() { daemon.demo() }
 
     readonly property var stateLabels: ({
         offline: i18n("KAgent is not running"),
@@ -74,114 +74,31 @@ PlasmoidItem {
 
     // ---------------------------------------------------------------- views
 
-    compactRepresentation: MouseArea {
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 4
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 6
-        Layout.minimumHeight: Kirigami.Units.gridUnit
-        hoverEnabled: true
-        onClicked: root.expanded = !root.expanded
-
-        Waveform {
-            anchors.fill: parent
-            anchors.margins: Kirigami.Units.smallSpacing / 2
-            samples: root.samples
-            agentState: root.agentState
-            style: Plasmoid.configuration.style
-        }
-        // The eye of a running screen watch: the owner is never watched without seeing it.
-        Row {
-            visible: root.watchMinutes > 0
-            anchors.top: parent.top
-            anchors.left: parent.left
-            spacing: 2
-            Kirigami.Icon {
-                source: "view-visible"
-                width: Math.round(parent.parent.height * 0.5)
-                height: width
-            }
-            PlasmaComponents.Label {
-                text: i18n("%1 min", root.watchMinutes)
-                font.pixelSize: parent.parent.height * 0.4
-                font.bold: true
-            }
-        }
-        Rectangle {
-            visible: root.alertsOpen > 0
-            anchors.top: parent.top
-            anchors.right: parent.right
-            width: Math.max(height, badgeText.implicitWidth + 6)
-            height: Math.round(parent.height * 0.55)
-            radius: height / 2
-            color: Kirigami.Theme.negativeTextColor
-            PlasmaComponents.Label {
-                id: badgeText
-                anchors.centerIn: parent
-                text: root.alertsOpen > 99 ? "99+" : root.alertsOpen
-                color: "white"
-                font.pixelSize: parent.height * 0.7
-                font.bold: true
-            }
+    readonly property color stateColor: {
+        switch (agentState) {
+        case "listening": return Kirigami.Theme.positiveTextColor
+        case "speaking": case "thinking": case "tool": return Kirigami.Theme.highlightColor
+        case "approval": return Kirigami.Theme.negativeTextColor
+        case "idle": return Kirigami.Theme.textColor
+        default: return Kirigami.Theme.disabledTextColor
         }
     }
 
-    fullRepresentation: ColumnLayout {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 20
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 8
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 10
-        Layout.minimumHeight: Kirigami.Units.gridUnit * 4
-        spacing: Kirigami.Units.smallSpacing
+    compactRepresentation: CompactView {
+        agentState: root.agentState
+        stateColor: root.stateColor
+        iconName: Plasmoid.icon
+        alertsOpen: root.alertsOpen
+        watchMinutes: root.watchMinutes
+        muted: daemon.voiceRunning && daemon.voiceMuted
+        onToggle: root.expanded = !root.expanded
+    }
 
-        Waveform {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            samples: root.samples
-            agentState: root.agentState
-            style: Plasmoid.configuration.style
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            visible: Plasmoid.configuration.showLabel
-
-            Kirigami.Icon {
-                source: Plasmoid.icon
-                Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                Layout.preferredHeight: Kirigami.Units.iconSizes.small
-            }
-            PlasmaComponents.Label {
-                Layout.fillWidth: true
-                text: root.statusText
-                elide: Text.ElideRight
-                color: root.agentState === "approval" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
-            }
-            Kirigami.Icon {
-                visible: root.watchMinutes > 0
-                source: "view-visible"
-                Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                Layout.preferredHeight: Kirigami.Units.iconSizes.small
-            }
-            PlasmaComponents.Label {
-                visible: root.watchMinutes > 0
-                text: i18n("watching, %1 min", root.watchMinutes)
-                elide: Text.ElideRight
-            }
-            PlasmaComponents.Label {
-                visible: root.alertsOpen > 0
-                text: i18np("%1 alert", "%1 alerts", root.alertsOpen)
-                color: Kirigami.Theme.negativeTextColor
-            }
-            PlasmaComponents.ToolButton {
-                icon.name: "internet-web-browser"
-                enabled: root.token !== ""
-                onClicked: root.openUi()
-                PlasmaComponents.ToolTip { text: i18n("Open KAgent") }
-            }
-            PlasmaComponents.ToolButton {
-                icon.name: "process-stop"
-                enabled: root.token !== "" && root.agentState !== "idle" && root.agentState !== "offline"
-                onClicked: root.stopAll()
-                PlasmaComponents.ToolTip { text: i18n("Stop everything") }
-            }
-        }
+    fullRepresentation: FullView {
+        client: daemon
+        statusText: root.statusText
+        stateColor: root.stateColor
+        showLabel: Plasmoid.configuration.showLabel
+        style: Plasmoid.configuration.style
     }
 }
