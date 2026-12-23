@@ -139,12 +139,22 @@ fn the_scan_finds_a_use_it_is_meant_to_find() {
 
 #[test]
 fn the_plasma_widgets_open_asks_the_daemon_to_show_its_window() {
-    let qml = std::fs::read_to_string(root().join("plasmoid/org.kde.kagent.voice/contents/ui/main.qml")).unwrap();
-    let open = qml.split("function openUi()").nth(1).expect("openUi").split("Plasmoid.contextualActions").next().unwrap();
-    assert!(open.contains("\"POST\", \"/api/ui/window\""), "{open}");
-    assert!(open.contains("\"mode\": \"full\""), "{open}");
-    assert!(!qml.contains("openUrlExternally") && !qml.contains("token="), "no address is opened and no token is put in one");
-    // The braces and parentheses of the file balance (no Plasma session here to load it).
-    let count = |c: char| qml.chars().filter(|x| *x == c).count();
-    assert_eq!((count('{'), count('(')), (count('}'), count(')')));
+    let ui = root().join("plasmoid/org.kde.kagent.voice/contents/ui");
+    let client = std::fs::read_to_string(ui.join("DaemonClient.qml")).unwrap();
+    let open = client.split("function openUi()").nth(1).expect("openUi").lines().next().unwrap();
+    assert!(open.contains("command(\"/api/ui/window\"") && open.contains("\"mode\": \"full\""), "{open}");
+    let main = std::fs::read_to_string(ui.join("main.qml")).unwrap();
+    assert!(main.contains("function openUi() { daemon.openUi() }"), "the widget's Open goes through the daemon client");
+    // No file of the widget opens an address or puts the token in one; the braces and parentheses of each file balance
+    // (no Plasma session here to load them).
+    for e in std::fs::read_dir(&ui).unwrap().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !name.ends_with(".qml") {
+            continue;
+        }
+        let qml = std::fs::read_to_string(e.path()).unwrap();
+        assert!(!qml.contains("openUrlExternally") && !qml.contains("token="), "{name}: no address is opened and no token is put in one");
+        let count = |c: char| qml.chars().filter(|x| *x == c).count();
+        assert_eq!((count('{'), count('(')), (count('}'), count(')')), "{name}");
+    }
 }
