@@ -88,9 +88,22 @@ export interface Proposal {
   to?: string;
 }
 
+/** A live signal of a ticket's worker (tickets.md section 15.1): fixed words, never the worker's text. */
+export interface WorkerSignal {
+  key: string;
+  worker: string;
+  kind: "silent" | "looping" | "off_scope" | "over_budget" | "steered_ignored";
+  what: string;
+  at: string;
+  /** The worker is a coder: looping, off scope and steered and ignored are not known for it. */
+  external?: boolean;
+}
+
 export interface Signals {
   signals: Signal[];
   proposals: Proposal[];
+  /** Absent from a daemon without them. */
+  workerSignals?: WorkerSignal[];
   truncated: boolean;
   /** The record of what was said once cannot be read: nothing new is announced and `do` starts nothing (tickets.md section 15). */
   recordBroken?: boolean;

@@ -82,6 +82,11 @@ impl Tickets {
             }
         }
         drop(look);
+        // The workers' signals (section 15.1): a snapshot of the daemon's own record, the rules pure, no lock held.
+        let open_keys: std::collections::HashSet<&str> = tickets.iter().map(|t| t.key.as_str()).collect();
+        let mut snaps = self.workers.get().map(|w| w.snapshots(now)).unwrap_or_default();
+        snaps.retain(|s| open_keys.contains(s.key.as_str()));
+        let worker_signals = super::worker::of_workers(&snaps, now);
         signals.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
         let truncated = cut || signals.len() > MAX_SIGNALS;
         signals.truncate(MAX_SIGNALS);
@@ -95,7 +100,7 @@ impl Tickets {
             // A record that cannot be read: nothing is said as new (it could not be written down, so it would be said again at every
             // look), nothing is refused, and the page says so.
             proposals.truncate(MAX_PROPOSALS);
-            return Answer { signals, proposals, truncated, record_broken: true };
+            return Answer { signals, proposals, worker_signals, truncated, record_broken: true };
         };
         proposals.retain(|p| !record.refused.contains(&p.id));
         proposals.truncate(MAX_PROPOSALS);
@@ -116,6 +121,6 @@ impl Tickets {
                 signals.iter_mut().for_each(|s| s.new = false);
             }
         }
-        Answer { signals, proposals, truncated, record_broken: false }
+        Answer { signals, proposals, worker_signals, truncated, record_broken: false }
     }
 }

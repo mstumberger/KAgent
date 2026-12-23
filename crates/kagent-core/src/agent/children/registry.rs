@@ -13,11 +13,13 @@ use super::*;
 use crate::tool::CallAssessment;
 
 mod external;
+mod pulse;
 #[cfg(test)]
 mod tests;
 mod watch_state;
 
 pub(super) use watch_state::Watch;
+pub use pulse::{plain_tool_name, Pulse};
 
 /// Tools a subagent does not have: it cannot start or manage subagents (the depth limit).
 const ORCHESTRATION: [&str; 11] = ["coder_run", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message"];
@@ -103,6 +105,8 @@ pub(super) struct Child {
     /// A coder run waiting for its slot, or ready to start: what the launcher gets.
     pub(super) coder: Option<CoderJob>,
     pub(super) watch: Watch,
+    /// The same call and the same error in a row (tickets.md section 15.1).
+    pub(super) rows: pulse::Rows,
 }
 
 /// The summary of a call without the name of the job `named` put in front of it.
@@ -416,11 +420,14 @@ impl Children {
     /// A tool call of `session` started: when it is a running child, its last action and files are updated. The child to
     /// announce (`None` for a session that is no child, and while the last announcement is younger than 500 ms).
     pub(crate) fn note_call(&self, session: &str, name: &str, input: &serde_json::Value, summary: &str) -> Option<(String, ChildView)> {
+        // The hash of the whole input is made before the lock: the lock only compares two integers.
+        let hash = pulse::bounded_hash(name, &input.to_string());
         let mut inner = self.lock();
         let child = inner.children.get_mut(session)?;
         let summary = plain(&child.view.title, summary);
         child.view.last_action = Some(live::LastAction { tool: name.into(), summary, status: live::ActionStatus::Running, at: Utc::now() });
         child.watch = Watch { active_at: Some(Utc::now()), noted: false, ran_on: child.watch.ran_on.take() };
+        child.rows.call(name, hash);
         if let Some((path, changed)) = live::touched(name, input) {
             live::add_touch(&mut child.view.files, path, changed);
         }
@@ -477,11 +484,14 @@ impl Children {
     }
 
     /// The call of `session` ended with `status` (also a call refused before it ran): always announced.
-    pub(crate) fn note_result(&self, session: &str, name: &str, summary: &str, status: crate::protocol::ToolCallStatus) -> Option<(String, ChildView)> {
+    pub(crate) fn note_result(&self, session: &str, name: &str, summary: &str, status: crate::protocol::ToolCallStatus, output: &str) -> Option<(String, ChildView)> {
+        let now = live::ActionStatus::of(status);
+        // Only an error or a refusal is hashed (never under the lock).
+        let hash = if matches!(now, live::ActionStatus::Error | live::ActionStatus::Refused) { pulse::bounded_hash(name, output) } else { 0 };
         let mut inner = self.lock();
         let child = inner.children.get_mut(session)?;
         let summary = plain(&child.view.title, summary);
-        let now = live::ActionStatus::of(status);
+        child.rows.result(name, now, hash);
         child.watch = Watch { active_at: Some(Utc::now()), noted: false, ran_on: child.watch.ran_on.take() };
         match child.view.last_action.as_mut() {
             Some(a) if a.tool == name && a.status == live::ActionStatus::Running => a.status = now,

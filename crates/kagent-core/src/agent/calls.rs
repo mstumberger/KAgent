@@ -629,7 +629,7 @@ impl Agent {
                 tracing::warn!("audit append failed: {e:#}");
             }
         }
-        self.live_end(session_id, &call.name, &summary, status);
+        self.live_end(session_id, &call.name, &summary, status, &content);
         self.conduct_record(session_id, turn_id, call, status, &content);
         let _ = self.events.send(AgentEvent::ToolCallFinished {
             session_id: session_id.into(),

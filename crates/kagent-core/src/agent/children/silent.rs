@@ -48,6 +48,7 @@ mod tests {
             interrupted: false,
             coder: None,
             watch: Default::default(),
+            rows: Default::default(),
         }
     }
 

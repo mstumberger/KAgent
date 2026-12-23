@@ -9,11 +9,17 @@ mod facts;
 pub mod http;
 pub mod settings;
 mod record;
+pub mod worker;
+pub mod worker_scope;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_change;
+#[cfg(test)]
+mod tests_source;
+#[cfg(test)]
+mod tests_worker;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -91,6 +97,8 @@ pub struct Proposal {
 pub struct Answer {
     pub signals: Vec<Signal>,
     pub proposals: Vec<Proposal>,
+    /// The live signals of the workers of tickets (tickets.md section 15.1): not said once, not written down.
+    pub worker_signals: Vec<worker::WorkerSignal>,
     /// A cap or the time limit cut the answer.
     pub truncated: bool,
     /// The record of what was said once cannot be read: nothing new is announced and `do` starts nothing (the page says so).

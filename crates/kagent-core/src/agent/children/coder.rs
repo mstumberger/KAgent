@@ -118,7 +118,7 @@ impl Agent {
         let memory = self.child_memory().map(|m| m.coder_block((!research).then_some(project.as_ref()), &req.profile.name)).unwrap_or_default();
         let text = coder_job_text(&digest, prompt, &memory);
         let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: folder, text, model: req.model.filter(|m| !m.trim().is_empty()), sandbox: None, resume };
-        let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt), decisions: false, watched: false }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job), watch: Default::default() };
+        let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt), decisions: false, watched: false }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job), watch: Default::default(), rows: Default::default() };
         let (run_now, view) = self.children.insert(child);
         if run_now {
             self.launch_coder(&id).await;

@@ -32,6 +32,7 @@ mod steer;
 pub mod write_guard;
 
 pub(crate) use registry::{Children, Restriction};
+pub use registry::{plain_tool_name, Pulse};
 /// The most one model answer of a worker may hold (tokens): a planner or reviewer writes a plan or a verdict, an implementer a report.
 pub const WORKER_READ_ONLY_MAX_OUTPUT: u64 = 2_048;
 pub const WORKER_MAX_OUTPUT: u64 = 8_192;

@@ -282,6 +282,25 @@ async def broken_record(env, results, theme):
     results[f"{t}: Set it aside posts once, the warning goes and the new name is said"] = calls().count('POST /api/tickets/signals/set-aside {}') == 1 and 'ticket-signals.json.damaged-' in said
 
 
+async def worker_signals(env, results, theme, w, h):
+    """The signals of a worker (tickets.md section 15.1): a mark per signal with its words, shown as plain text, and the block alone."""
+    page = env.page
+    t = f"{theme} {w}x{h} worker signals"
+    await env.size(w, h)
+    ws = [
+        {"key": "KA-1", "worker": "w1", "kind": "silent", "what": "no activity for 12 minutes", "at": "2026-12-23T09:00:00Z"},
+        {"key": "KA-1", "worker": "w1", "kind": "looping", "what": "the same call of <img src=x onerror=window.__pwned=1> 5 times in a row", "at": "2026-12-23T09:01:00Z"},
+        {"key": "KA-5", "worker": "w2", "kind": "steered_ignored", "what": "your note 7 minutes ago: no step since", "at": "2026-12-23T09:02:00Z"}]
+    await env.open(theme, hash=HASH, **dict(CFG, ticket_signals={"signals": [], "proposals": [], "truncated": False, "workerSignals": ws}))
+    await page.until("!!document.querySelector('.tk-went')", "the block with only worker signals")
+    rows = await page.js("[...document.querySelectorAll('.tk-went li[data-worker-signal]')].map(l => l.dataset.workerSignal + '|' + l.textContent)")
+    results[f"{t}: one mark per worker signal, with its kind and words"] = len(rows) == 3 and rows[0].startswith("silent|KA-1: worker no activity for 12 minutes") and rows[2].startswith("steered_ignored|KA-5:")
+    results[f"{t}: the words are text, never HTML"] = await page.js("document.querySelectorAll('.tk-went img').length") == 0 and await page.js("window.__pwned === undefined") and "<img" in rows[1]
+    await page.shot(f"worker-signals-{theme}-{w}")
+    await page.js("[...document.querySelectorAll('.tk-went li[data-worker-signal] button')].find(b => b.textContent === 'KA-1').click()")
+    await page.until("!!document.querySelector('aside.tk-detail')", "the ticket of a worker signal opens")
+
+
 async def narrow(env, results, theme):
     page = env.page
     t = f"{theme} 700x500"
@@ -480,6 +499,7 @@ async def main():
             await broken_record(env, results, theme)
             for w, h in ((1200, 820), (360, 740)):
                 await signals(env, results, theme, w, h)
+                await worker_signals(env, results, theme, w, h)
             for w, h in ((1200, 820), (360, 740)):
                 await desk(env, results, theme, w, h)
                 await self_desk(env, results, theme, w, h)

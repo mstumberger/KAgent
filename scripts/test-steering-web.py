@@ -64,7 +64,7 @@ async def see_checks(env, results, theme):
     # --- the pane
     n = len([c for c in calls() if c.startswith("GET /api/sessions/s1/subagents/c1")])
     await page.js("document.querySelector('.agent-row[data-child=c1] .work-line-main').click()")
-    await page.until("!!document.querySelector('.pane-subagent .worker-info .worker-todo li')", "the worker info")
+    await page.until("!!document.querySelector('.pane-subagent .worker-info .worker-todo li[data-status]')", "the worker detail (the placeholder No list has no status)")
     info = await page.js("""(() => { const w = document.querySelector('.worker-info'); return {job: w.querySelector('.worker-job').textContent, doing: w.querySelector('.worker-doing').textContent, doingStatus: w.querySelector('.worker-doing').dataset.actionStatus,
         files: [...w.querySelectorAll('.worker-files li')].map(l => l.textContent + (l.className ? ':' + l.className : '')), todo: [...w.querySelectorAll('.worker-todo li')].map(l => l.dataset.status + ':' + l.textContent),
         todoTitle: w.querySelectorAll('summary')[1].textContent, tail: [...w.querySelectorAll('.worker-tail li')].map(l => l.dataset.kind + ':' + l.textContent)}; })()""")

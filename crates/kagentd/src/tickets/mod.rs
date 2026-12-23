@@ -298,6 +298,8 @@ pub struct Tickets {
     review: OnceLock<std::sync::Weak<crate::review::Review>>,
     /// The self queue the tool's `plan_todo` asks (factory.md section 10.5); none in a test of the store.
     self_queue: OnceLock<std::sync::Weak<crate::self_queue::SelfQueue>>,
+    /// Where the live record of each running worker comes from (tickets.md section 15.1); none in a test of the store.
+    workers: OnceLock<Arc<dyn signals::worker_scope::WorkerSource>>,
     /// The one look at the files of the signals that may run (tickets.md section 15).
     files_look: std::sync::atomic::AtomicBool,
     /// The tickets a Jira mirror request runs for now (tickets.md section 16.3 step 5).
@@ -306,7 +308,7 @@ pub struct Tickets {
 
 impl Tickets {
     pub fn new(dir: impl Into<PathBuf>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new(), self_queue: OnceLock::new(), files_look: std::sync::atomic::AtomicBool::new(false), jira_busy: Default::default() })
+        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new(), self_queue: OnceLock::new(), workers: OnceLock::new(), files_look: std::sync::atomic::AtomicBool::new(false), jira_busy: Default::default() })
     }
 
     /// The agent whose sessions' folders and messages the tool reads.
@@ -322,6 +324,11 @@ impl Tickets {
 
     pub(crate) fn conversation(&self) -> Option<&Arc<dyn conversation::Conversation>> {
         self.conversation.get()
+    }
+
+    /// The workers whose live record the signals of section 15.1 read.
+    pub fn attach_workers(&self, source: Arc<dyn signals::worker_scope::WorkerSource>) {
+        let _ = self.workers.set(source);
     }
 
     /// The registry whose names the tool resolves.

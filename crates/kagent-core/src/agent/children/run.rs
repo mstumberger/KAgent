@@ -205,7 +205,7 @@ impl Agent {
             decisions: super::brief::wants_decisions(prompt),
             watched: !req.worker,
         };
-        let (run_now, view) = self.children.insert(Child { parent: req.parent.clone(), view, job, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: None, watch: Default::default() });
+        let (run_now, view) = self.children.insert(Child { parent: req.parent.clone(), view, job, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: None, watch: Default::default(), rows: Default::default() });
         if run_now {
             self.launch_child(&id).await;
         } else {
@@ -359,8 +359,8 @@ impl Agent {
     }
 
     /// The call ended.
-    pub(crate) fn live_end(&self, session_id: &str, name: &str, summary: &str, status: crate::protocol::ToolCallStatus) {
-        if let Some((parent, view)) = self.children.note_result(session_id, name, summary, status) {
+    pub(crate) fn live_end(&self, session_id: &str, name: &str, summary: &str, status: crate::protocol::ToolCallStatus, output: &str) {
+        if let Some((parent, view)) = self.children.note_result(session_id, name, summary, status, output) {
             self.child_event(&parent, &view);
         }
     }
@@ -379,6 +379,11 @@ impl Agent {
     pub fn child_of(&self, parent: &str, id: &str) -> Option<(ChildView, Option<End>, watch::Receiver<Option<End>>)> {
         let (owner, view, end, rx) = self.children.get(id)?;
         (owner == parent).then_some((view, end, rx))
+    }
+
+    /// A copy of what the daemon recorded of the running child `id` of `parent` (tickets.md section 15.1): taken in one short look.
+    pub fn worker_pulse(&self, parent: &str, id: &str) -> Option<Pulse> {
+        self.children.pulse(parent, id)
     }
 
     /// `agent_stop`: cancel the running turn of a child of `parent`; a queued child never starts.

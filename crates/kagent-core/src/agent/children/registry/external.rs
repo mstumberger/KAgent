@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use chrono::Utc;
 
-use super::{Children, PROGRESS_EVERY};
+use super::{Children, Watch, PROGRESS_EVERY};
 use crate::agent::children::{cut, live, ChildStatus, ChildView};
 
 /// What a coder's stream tells the card (`Agent::coder_call`, `coder_said`): the call it started or ended, and what it wrote.
@@ -17,7 +17,10 @@ impl Children {
         if child.view.status != ChildStatus::Running {
             return None;
         }
-        child.view.last_action = Some(live::LastAction { tool: tool.into(), summary: summary.into(), status: status.unwrap_or(live::ActionStatus::Running), at: Utc::now() });
+        let now = Utc::now();
+        // The coder's process produced an event and KAgent's clock saw it arrive: that fact (and nothing the event says) is its activity.
+        child.watch = Watch { active_at: Some(now), noted: false, ran_on: child.watch.ran_on.take() };
+        child.view.last_action = Some(live::LastAction { tool: tool.into(), summary: summary.into(), status: status.unwrap_or(live::ActionStatus::Running), at: now });
         if let Some((path, changed)) = touched {
             live::add_touch(&mut child.view.files, path, changed);
         }
@@ -39,6 +42,8 @@ impl Children {
         if line.is_empty() {
             return None;
         }
+        // A line arrived from the coder's process: its time counts as activity, its words count for nothing.
+        child.watch = Watch { active_at: Some(Utc::now()), noted: false, ran_on: child.watch.ran_on.take() };
         child.view.tail.push(line);
         let extra = child.view.tail.len().saturating_sub(live::MAX_TAIL);
         child.view.tail.drain(..extra);
