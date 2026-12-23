@@ -126,7 +126,10 @@ fn comments_are_read_with_author_and_cell() {
             ("xl/comments1.xml", comments.into()),
         ],
     );
-    assert_eq!(read(&x).text, "## Sheet 1 of 1: \"S\"\n2 (from B): x\nComments:\n- B2 (Ana): check this\n- A1 ('Bo'): line one line two\n- C3: nobody");
+    // The author's control character is shown, not dropped (a name is made plain by `safe_label`), and said in a note.
+    let doc = read(&x);
+    assert_eq!(doc.text, "## Sheet 1 of 1: \"S\"\n2 (from B): x\nComments:\n- B2 (Ana): check this\n- A1 ('Bo'U+0007): line one line two\n- C3: nobody");
+    assert_eq!(doc.notes, ["(1 hidden or direction-changing character shown as U+XXXX)"]);
 }
 
 #[test]

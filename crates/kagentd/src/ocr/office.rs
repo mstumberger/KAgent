@@ -2,7 +2,7 @@
 //! a zip of XML parts. Limits against a zip bomb are in `office_zip`, against a hostile XML in `xml_scan`, the package rules in `office_pkg`.
 //! The kind is told by the content, never by the name. `read_text` takes the kinds `Kind::offered` names; any other goes on as before.
 
-use super::office_pkg::{odf_encrypted, package_notes, Limits, ODF_PASSWORD};
+use super::office_pkg::{odf_encrypted, package_notes, safe_label, take_shown, visible, Limits, ODF_PASSWORD};
 use super::office_ods;
 use super::office_odp;
 use super::office_pptx;
@@ -109,6 +109,7 @@ pub fn read_package(bytes: &[u8], limits: &Limits, pages: Option<&[u32]>, accept
         return Ok(None);
     };
     let mut budget = Budget::new(limits.total_bytes);
+    take_shown();
     let mut notes = package_notes(&zip);
     // An encrypted ODF file is a zip whose parts are encrypted bytes; the manifest says so and is never encrypted itself.
     if kind.odf() && zip.has("META-INF/manifest.xml") {
@@ -138,6 +139,21 @@ pub fn read_package(bytes: &[u8], limits: &Limits, pages: Option<&[u32]>, accept
         }
     };
     notes.budget(budget.first_skipped.as_deref(), limits);
+    // The last step of every reader: nothing invisible, no direction change and no tag character reaches the model unmarked.
+    let mut text = visible(&text, true);
+    let mut cut = cut;
+    if let Some((end, _)) = text.char_indices().nth(limits.output_chars) {
+        text.truncate(end);
+        if notes.cut.is_none() && matches!(kind, Kind::Docx | Kind::Odt) {
+            cut = true;
+        } else {
+            notes.cut.get_or_insert_with(|| format!("cut at {} characters: the rest is not read", limits.output_chars));
+        }
+    }
+    let shown = take_shown();
+    if shown > 0 {
+        notes.left_out.push(format!("{shown} hidden or direction-changing character{} shown as U+XXXX", if shown == 1 { "" } else { "s" }));
+    }
     Ok(Some(OfficeText { kind: kind.name(), what, notes: notes.lines(), text, cut }))
 }
 
@@ -154,5 +170,5 @@ fn text_document(zip: &Zip, part: &str, format: Format, budget: &mut Budget) -> 
 /// The part `name` as UTF-8 text under the budget (`None`: it did not fit). A byte order mark is left for the scanner.
 pub fn xml_part(zip: &Zip, name: &str, budget: &mut Budget) -> Result<Option<String>, String> {
     let Some(bytes) = zip.read_counted(name, MAX_PART_BYTES, budget)? else { return Ok(None) };
-    String::from_utf8(bytes).map(Some).map_err(|_| format!("{name} is not UTF-8 text"))
+    String::from_utf8(bytes).map(Some).map_err(|_| format!("{} is not UTF-8 text", safe_label(name)))
 }

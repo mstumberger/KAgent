@@ -41,9 +41,19 @@ line, then the text.
   `(cut at 100000 characters in sheet 2 "Budget": the rest is not read; ask for pages: 3-5)` (the "ask" part only when later sheets or slides were
   asked for). A cut is always said, never silent.
 - Sections: `## Sheet 2 of 5: "Budget"`, `## Slide 3 of 12`, with ` (hidden)` or ` (very hidden)` after it. A name or an author is made safe by
-  `safe_label`: control characters removed, `"` replaced by `'`, at most 100 characters. An empty section says `(no cells with text)` or `(no text
+  `safe_label`: `"` replaced by `'`, at most 100 characters, and every control, invisible, direction-changing or tag character written as
+  `U+XXXX` (section 7). An empty section says `(no cells with text)` or `(no text
   on this slide)`. A section that cannot be read says why on its own line: `(not found in the file)`, `(not a worksheet: not read)`, `(not read:
   not a sheet)`.
+- Hidden characters: the whole text, as the last step of every reader (docx and odt included), passes `office_pkg::visible`, the rule of
+  `kagent_core::safety::shown` (`hidden_char`: control characters, zero-width characters, the direction marks and overrides U+202A-U+202E and
+  U+2066-U+2069, U+2028 and U+2029, the tag block U+E0000-U+E007F, private use) with a line break and a tab kept: each is written `U+202E`.
+  When any was found, a note `(3 hidden or direction-changing characters shown as U+XXXX)` says how many (names and authors counted too).
+- A slide's or a note's line that starts like one of the reader's own lines (`## `, `(`, `- `, `Notes:`, `Comments:`, or a `\`) gets a `\`
+  before it, so the file cannot forge a heading, a note or a comment (`office_lines::plain_line`). A row of a sheet cannot (it starts `N: `).
+- A refusal of the reader (a bomb, a damaged part, a password) comes after the fence, on one line, at most 2,000 characters:
+  `not done: [untrusted: ...] the reader refused the file: <reason>`, because the reason can name parts of the file. The file's own name and
+  path in the tool's refusals are written with `kagent_core::safety::shown` too (a downloaded name can hold a line break).
 - `pages: "2-4"` selects sheets of a workbook or slides of a presentation by their number in document order (the PDF parser, `pdf::parse_pages`;
   at most 200 numbers); a number past the end is a note, as for PDFs: `(the workbook has 3 sheets; 5 does not exist)`. A docx or an odt keeps
   refusing `pages` ("a docx document has no fixed pages"). There is no row range inside one sheet.
@@ -215,6 +225,7 @@ Each is checked BEFORE the allocation or the work it bounds. The numbers of the 
 | `<!DOCTYPE` or `<!ENTITY` (any case) in any part read | the scanner | refused, the part named (OOXML forbids DTDs; for ODF it is KAgent's policy) |
 | Two entries equal under ASCII case-insensitive matching | `Zip::open` (lowercased names sorted, neighbours compared) | refused: "the zip names X and Y, which are the same part" (the same name twice: "names X twice") |
 | An entry name with a leading `/`, a `\`, a `..` segment, a NUL or a drive letter (`C:`) | `Zip::open` | refused: "the zip has an entry named outside the document" |
+| An entry name with a control, invisible or direction-changing character (`hidden_char`), or longer than 1,024 bytes | `Zip::open`; Office and LibreOffice write neither, such a name is there to reach the model | refused: "the zip has an entry whose name holds a control, invisible or direction-changing character" / "... whose name is longer than 1024 bytes" |
 | A compression method other than stored (0) or DEFLATE (8) | `Zip::read` | refused, the method named |
 | Zip64, several disks | `Zip::open` | refused (stricter than OPC; a document under 40 MB needs neither) |
 | Macros (`.xlsm`, `.pptm`, `.docm`, an ODF file with Basic or scripts) | entry names, lowercased: ending `vbaproject.bin` or `vbadata.xml`, or starting `basic/` or `scripts/` (names not confirmed in documentation) | the text IS read (the content parts are the same XML); the note "(macros are in the file: not read and never run)"; those entries are never inflated (`Zip::read` refuses them) |
@@ -234,6 +245,11 @@ nothing to disk at all.
 Hidden sheets, hidden rows, hidden slides, speaker notes and comments ARE read and labelled, because hidden text is a way to smuggle instructions
 and the owner should see that it exists. (Rejected: leaving hidden content out; the model would act on a file the owner cannot fully see in the
 answer, and smuggled text would stay unseen.)
+
+Nothing from the file reaches the model outside the fence or unmarked: part names are refused when they hold hidden characters (section 6),
+every name in a sentence passes `safe_label`, the reader's refusals come after the fence, and every hidden, invisible or direction-changing
+character of the text is shown as `U+XXXX` (section 2). Characters that hide text from the owner in Excel, PowerPoint and the KAgent page (the tag
+block, "ASCII smuggling") would otherwise be read by the model alone.
 
 No panic on any input: every index, length and offset taken from the file is checked; arithmetic on numbers from the file is checked or saturating.
 The path rules, the credential refusals and the token guard are those of `ocr.md` section 10.5; the call is read-only and asks nothing.

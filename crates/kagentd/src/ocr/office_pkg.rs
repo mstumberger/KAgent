@@ -2,6 +2,8 @@
 //! the answer's header carries, the counts of macro, embedded and external parts (never opened), the ODF manifest's encryption check, the
 //! compound-file signature of an encrypted OOXML file, and labels made safe to print.
 
+use kagent_core::safety::hidden_char;
+
 use super::office_zip::{is_embedded, is_macro, never_inflated, Zip, MAX_TOTAL_BYTES};
 use super::xml_scan::{local_name, Event, Scanner, MAX_DEPTH};
 
@@ -156,9 +158,40 @@ pub fn odf_encrypted(manifest: &str) -> Result<bool, String> {
     Ok(false)
 }
 
-/// A name or an author from the file, safe on one line of the answer: control characters removed, `"` made `'`, at most 100 characters.
+/// A name or an author from the file, safe on one line of the answer: `"` made `'`, at most 100 characters, and every control, invisible or
+/// direction-changing character written as `U+XXXX` (`visible`), so it can neither break the line nor hide what it says.
 pub fn safe_label(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control()).map(|c| if c == '"' { '\'' } else { c }).take(100).collect()
+    let short: String = s.chars().take(100).map(|c| if c == '"' { '\'' } else { c }).collect();
+    visible(&short, false)
+}
+
+thread_local! {
+    /// Hidden characters `visible` wrote as `U+XXXX` on this thread since `read_package` began (a read runs on one thread), for its note.
+    static SHOWN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// `text` with every control, invisible, bidirectional or tag character written as `U+XXXX`: the rule of `kagent_core::safety::shown`
+/// (`hidden_char`), except that `keep_breaks` keeps a line break and a tab (the text of a document has lines and tabs). Counted for the note.
+pub fn visible(text: &str, keep_breaks: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut n = 0usize;
+    for c in text.chars() {
+        if hidden_char(c) && !(keep_breaks && matches!(c, '\n' | '\t')) {
+            out.push_str(&format!("U+{:04X}", c as u32));
+            n += 1;
+        } else {
+            out.push(c);
+        }
+    }
+    if n > 0 {
+        SHOWN.with(|s| s.set(s.get().saturating_add(n)));
+    }
+    out
+}
+
+/// The hidden characters `visible` showed since the last call, and the count set back to 0.
+pub fn take_shown() -> usize {
+    SHOWN.with(|s| s.replace(0))
 }
 
 /// One relationship of a `.rels` part (OPC 6.5.3).

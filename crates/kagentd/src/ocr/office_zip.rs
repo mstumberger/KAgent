@@ -9,6 +9,12 @@ use std::collections::HashMap;
 use std::io::Read;
 
 use flate2::read::DeflateDecoder;
+use kagent_core::safety::hidden_char;
+
+use super::office_pkg::safe_label;
+
+/// The longest name an entry may have, in bytes.
+pub const MAX_NAME: usize = 1024;
 
 /// More entries than this is not a text document.
 pub const MAX_ENTRIES: usize = 10_000;
@@ -82,6 +88,13 @@ impl<'a> Zip<'a> {
             if outside(name) {
                 return Err(bad("the zip has an entry named outside the document"));
             }
+            // Office and LibreOffice never write either; a name like that is only there to reach the model.
+            if n > MAX_NAME {
+                return Err(bad(&format!("the zip has an entry whose name is longer than {MAX_NAME} bytes")));
+            }
+            if String::from_utf8_lossy(name).chars().any(hidden_char) {
+                return Err(bad("the zip has an entry whose name holds a control, invisible or direction-changing character"));
+            }
             entries.push(Entry { name: String::from_utf8_lossy(name).into_owned(), flags, method, csize: u64::from(csize), usize: u64::from(usize_), offset: u64::from(offset) });
             at += 46 + n + m + k;
         }
@@ -112,7 +125,7 @@ impl<'a> Zip<'a> {
     /// `read` under the document's `budget`: `Ok(None)` when the part (by its header's size) no longer fits, and then every later part too.
     pub fn read_counted(&self, name: &str, max: u64, budget: &mut Budget) -> Result<Option<Vec<u8>>, String> {
         // A part that breaks a rule of its own (a bomb, a password) is refused even when it would not fit the budget.
-        let e = self.entry(name).ok_or_else(|| format!("the document has no {name}"))?;
+        let e = self.entry(name).ok_or_else(|| format!("the document has no {}", safe_label(name)))?;
         Self::check(e, name, max)?;
         if budget.first_skipped.is_some() || e.usize > budget.left {
             budget.first_skipped.get_or_insert_with(|| name.to_string());
@@ -125,6 +138,7 @@ impl<'a> Zip<'a> {
 
     /// The rules a part's header must pass before anything of it is inflated.
     fn check(e: &Entry, name: &str, max: u64) -> Result<(), String> {
+        let name = &safe_label(name);
         if never_inflated(&e.name) {
             return Err(format!("{name} is a macro or an embedded object: never read"));
         }
@@ -143,8 +157,9 @@ impl<'a> Zip<'a> {
 
     /// The bytes of the part `name`, inflated under the limits, or an error that says which limit. `max` is the most it may be (and at most `MAX_PART_BYTES`).
     pub fn read(&self, name: &str, max: u64) -> Result<Vec<u8>, String> {
-        let e = self.entry(name).ok_or_else(|| format!("the document has no {name}"))?;
+        let e = self.entry(name).ok_or_else(|| format!("the document has no {}", safe_label(name)))?;
         Self::check(e, name, max)?;
+        let name = &safe_label(name);
         let max = max.min(MAX_PART_BYTES);
         // The local header says how long its own name and extra field are; the data follows.
         let at = e.offset as usize;
@@ -199,7 +214,7 @@ fn same_part_twice(entries: &[Entry]) -> Result<(), String> {
     for pair in lower.windows(2) {
         if pair[0].0 == pair[1].0 {
             let (a, b) = (&entries[pair[0].1].name, &entries[pair[1].1].name);
-            let (sa, sb) = (super::office_pkg::safe_label(a), super::office_pkg::safe_label(b));
+            let (sa, sb) = (safe_label(a), safe_label(b));
             return Err(if a == b { format!("the zip names {sa} twice: refused") } else { format!("the zip names {sa} and {sb}, which are the same part: refused") });
         }
     }

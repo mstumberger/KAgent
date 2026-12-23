@@ -61,6 +61,8 @@ mod tests_odp;
 #[cfg(test)]
 mod tests_office_bounds;
 #[cfg(test)]
+mod tests_office_fence;
+#[cfg(test)]
 mod tests_office_tool;
 #[cfg(test)]
 mod tests_office_real;

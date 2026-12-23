@@ -54,6 +54,17 @@ impl Lines {
     }
 }
 
+/// A line of the file's text that could pass for one of the reader's own lines (`## Slide`, `Notes:`, `Comments:`, a `(...)` note, a `- `
+/// comment, or a `\` it starts with itself) gets a `\` before it, so the file cannot forge the answer's structure.
+pub fn plain_line(line: &str) -> String {
+    let forged = ["## ", "(", "- ", "Notes:", "Comments:", "\\"].iter().any(|p| line.starts_with(p));
+    if forged {
+        format!("\\{line}")
+    } else {
+        line.to_string()
+    }
+}
+
 /// What one slide or page holds.
 pub struct Page {
     pub text: Lines,
@@ -72,14 +83,15 @@ impl Page {
             grid.line("(no text on this slide)");
         }
         for l in &self.text.items {
-            grid.line(l);
+            grid.line(&plain_line(l));
         }
         let mut dropped = self.text.dropped;
         for (title, lines) in [("Notes:", &self.notes.items), ("Comments:", &self.comments)] {
             if !lines.is_empty() {
                 grid.line(title);
                 for l in lines {
-                    grid.line(l);
+                    // The comments are the reader's own `- ` lines; the notes are the file's.
+                    grid.line(&if title == "Notes:" { plain_line(l) } else { l.clone() });
                 }
             }
         }

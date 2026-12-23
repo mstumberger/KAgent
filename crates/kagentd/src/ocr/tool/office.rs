@@ -1,6 +1,7 @@
 //! `read_text` on an office document (office-documents.md): a file that is a zip with a document of a kind the reader offers. A compound file
 //! (an encrypted OOXML file or an old binary one) is refused with a plain sentence. Everything else goes on.
 
+use kagent_core::safety::shown;
 use kagent_core::tool::{ToolContext, ToolOutput};
 use tokio::io::AsyncReadExt;
 
@@ -30,7 +31,8 @@ impl ReadText {
             return Some(credential_refusal(&path));
         }
         let meta = tokio::fs::metadata(&real).await.ok().filter(|m| m.is_file())?;
-        let name = std::path::Path::new(&real).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        // The file's name and path are made plain like everything else from outside: a downloaded name can hold a line break.
+        let name = shown(&std::path::Path::new(&real).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), false);
         let mut head = Vec::with_capacity(8);
         let f = tokio::fs::File::open(&real).await.ok()?;
         f.take(8).read_to_end(&mut head).await.ok()?;
@@ -42,7 +44,7 @@ impl ReadText {
             return None;
         }
         if meta.len() as usize > MAX_PDF_BYTES {
-            return Some(ToolOutput::not_done(&format!("{path} is {} MB; the limit for a document is 40 MB", meta.len() / (1024 * 1024)), "use a smaller file"));
+            return Some(ToolOutput::not_done(&format!("{} is {} MB; the limit for a document is 40 MB", shown(&path, false), meta.len() / (1024 * 1024)), "use a smaller file"));
         }
         let wanted = match input.pages.as_deref().map(parse_pages) {
             Some(Ok(p)) if p.len() > MAX_SECTIONS => {
@@ -56,7 +58,11 @@ impl ReadText {
         let read = tokio::task::spawn_blocking(move || read_office(&bytes, wanted.as_deref())).await.ok()?;
         match read {
             Ok(None) => None,
-            Err(e) => Some(ToolOutput::not_done(&e, "tell the owner what the reader said; do not try to read the document another way")),
+            // The reader's words can name parts of the file: they come after the fence, on one line, at most 2,000 characters.
+            Err(e) => {
+                let said: String = shown(&e, false).chars().take(2_000).collect();
+                Some(ToolOutput::not_done(&format!("{UNTRUSTED_DOC} the reader refused the file: {said}"), "tell the owner what the reader said; do not try to read the document another way"))
+            }
             Ok(Some(doc)) => {
                 if input.pages.is_some() && matches!(doc.kind, "docx" | "odt") {
                     return Some(ToolOutput::not_done(&format!("pages is for a PDF; a {} document has no fixed pages", doc.kind), "leave pages out"));
