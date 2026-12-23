@@ -10,6 +10,7 @@ use serde_json::json;
 use super::discover::Approve;
 use super::fake_as::browse;
 use super::flow::{End, Start};
+use super::sock_probe::{held, listening_inode};
 use super::tests_discover::{confirm_of, two, Two};
 use crate::mcp_client::config::Auth;
 
@@ -35,17 +36,25 @@ pub(crate) async fn signed_in(t: &Two) {
     assert_eq!(t.r.mcp.oauth_wait("gozd", Duration::from_secs(5)).await.unwrap(), Some(End::SignedIn));
 }
 
-async fn port_closed(redirect: &str) -> bool {
-    let port = Url::parse(redirect).unwrap().port().unwrap();
-    // The end of an attempt is told before its task has let go of the socket: on a busy machine that is some milliseconds. A listener
-    // that stays open is still found.
-    for _ in 0..100 {
-        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err() {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+/// The socket that listens on the redirect's port now: take it while the attempt is up, ask `gone` after it ended.
+struct Socket(u64);
+
+impl Socket {
+    fn of(redirect: &str) -> Socket {
+        Socket(listening_inode(Url::parse(redirect).unwrap().port().unwrap()))
     }
-    false
+
+    /// Our listener's socket is no longer held. Not "a connect to the port fails": another test may bind the same number once it is
+    /// free. Cancel and a new attempt are signals the task takes up a moment later, so this waits for it (at most 2 seconds).
+    async fn gone(&self) -> bool {
+        for _ in 0..100 {
+            if !held(self.0) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    }
 }
 
 fn challenge(verifier: &str) -> String {
@@ -63,6 +72,7 @@ async fn the_sign_in_sends_pkce_state_and_the_canonical_resource_in_both_request
     let p = params(&url);
     assert!(url.starts_with(&format!("{}/authorize?", t.auth.base)), "{url}");
     let redirect = p["redirect_uri"].clone();
+    let socket = Socket::of(&redirect);
     assert!(redirect.starts_with("http://127.0.0.1:") && redirect.contains("/kagent-oauth/") && redirect.len() > "http://127.0.0.1:1/kagent-oauth/".len() + 20, "{redirect}");
     assert_eq!((p["response_type"].as_str(), p["code_challenge_method"].as_str(), p["resource"].clone()), ("code", "S256", format!("{}/mcp", t.base)));
     assert_eq!((p["state"].len(), p["code_challenge"].len()), (43, 43), "32 random bytes; a SHA-256");
@@ -81,7 +91,7 @@ async fn the_sign_in_sends_pkce_state_and_the_canonical_resource_in_both_request
     let rec = t.r.mcp.oauth.read("gozd").await.unwrap();
     assert!(rec.tokens.as_ref().is_some_and(|k| k.access.starts_with("access-") && k.refresh.is_some()) && rec.client.as_ref().is_some_and(|c| !c.by_hand));
     assert_eq!(t.r.mcp.server_config("gozd").unwrap().auth, Auth::Oauth);
-    assert!(port_closed(&redirect).await, "the listener is closed after use");
+    assert!(socket.gone().await, "the listener is closed after use");
     assert_eq!(t.r.mcp.oauth_waiting("gozd"), None);
     let (url2, _) = to_browser(&t).await;
     let p2 = params(&url2);
@@ -108,17 +118,19 @@ async fn the_listener_is_closed_after_the_time_limit_and_by_cancel_and_by_a_new_
     let t = two().await;
     *t.r.mcp.oauth.limit.lock().unwrap() = Duration::from_millis(200);
     let (url, _) = to_browser(&t).await;
-    let redirect = params(&url)["redirect_uri"].clone();
+    let socket = Socket::of(&params(&url)["redirect_uri"]);
     assert_eq!(t.r.mcp.oauth_wait("gozd", Duration::from_secs(5)).await.unwrap(), Some(End::TimedOut));
-    assert!(port_closed(&redirect).await, "closed after the time limit");
+    assert!(socket.gone().await, "closed after the time limit");
     assert_eq!(t.r.mcp.oauth_wait("gozd", Duration::ZERO).await.unwrap(), Some(End::TimedOut), "the end is kept for the page");
     *t.r.mcp.oauth.limit.lock().unwrap() = Duration::from_secs(60);
     let (first, _) = to_browser(&t).await;
+    let first = Socket::of(&params(&first)["redirect_uri"]);
     let (second, _) = to_browser(&t).await;
-    assert!(port_closed(&params(&first)["redirect_uri"]).await, "a new attempt closes the old one");
+    let second = Socket::of(&params(&second)["redirect_uri"]);
+    assert!(first.gone().await, "a new attempt closes the old one");
     assert!(t.r.mcp.oauth_cancel("gozd"));
     assert_eq!(t.r.mcp.oauth_wait("gozd", Duration::from_secs(5)).await.unwrap(), Some(End::Cancelled));
-    assert!(port_closed(&params(&second)["redirect_uri"]).await, "closed by Cancel");
+    assert!(second.gone().await, "closed by Cancel");
     assert_eq!(t.r.mcp.oauth.read("gozd").await.unwrap().tokens, None);
 }
 

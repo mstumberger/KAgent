@@ -1,0 +1,1 @@
+A test of the MCP sign-in listener checked the closed port in a way another parallel test could fool; the check now follows the listener's own socket.
