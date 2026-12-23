@@ -119,11 +119,16 @@ fn client() -> Option<&'static reqwest::Client> {
     CLIENT.get_or_init(|| reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().build().ok()).as_ref()
 }
 
+/// Whether a read may go to `base` at all: the one rule of `read` and of the read at daemon start (local-models.md section 13E.2a).
+pub fn is_readable(base: &str) -> bool {
+    crate::local::is_this_machine(base) && is_loopback_literal(base)
+}
+
 /// `GET <root>/props?model=<model>` of a server on this machine. Nothing is sent to any other address, and the key goes only there.
 /// `None` for any failure: an address that is not a loopback literal or `localhost`, a redirect, a timeout, a status other than 200, a body
 /// over 1 MiB or not JSON.
 pub async fn read(base: &str, key: &str, model: &str) -> Option<ServerFacts> {
-    if !crate::local::is_this_machine(base) || !is_loopback_literal(base) {
+    if !is_readable(base) {
         return None;
     }
     let mut url = reqwest::Url::parse(&format!("{}/props", crate::router::root_of(base))).ok()?;
