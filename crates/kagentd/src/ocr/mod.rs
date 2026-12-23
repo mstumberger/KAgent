@@ -61,6 +61,8 @@ mod tests_odp;
 #[cfg(test)]
 mod tests_office_tool;
 #[cfg(test)]
+mod tests_office_real;
+#[cfg(test)]
 pub(crate) mod testzip;
 #[cfg(test)]
 mod tests_tool;
