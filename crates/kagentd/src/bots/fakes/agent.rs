@@ -13,6 +13,7 @@ use tokio::sync::Notify;
 use crate::bots::desk::{AlertRow, BotDesk, DoctorLine, ModelRow, SessionRow, TicketRow};
 use crate::bots::runs_api::{BotRuns, RunView};
 use crate::bots::settings::VoiceReplies;
+use crate::bots::unanswered::Source;
 use crate::bots::voice::Transcriber;
 use crate::bots::voice_io::{Heard, NoVoice, VoiceFile, VoiceIo};
 use kagent_core::workflow::model::QuestionState;
@@ -50,6 +51,8 @@ pub struct FakeAgent {
     pub flows: Flows,
     /// The sessions whose project's rule keeps them off Telegram.
     pub withheld: Mutex<Vec<String>>,
+    /// Who raised the cards of a session (default: a conversation).
+    pub sources: Mutex<Vec<(String, Source)>>,
 }
 
 /// The runs as the bot sees them: scripted, and changed as the engine would change them.
@@ -247,6 +250,10 @@ impl BotAgent for FakeAgent {
 
     async fn withheld(&self, session: &str) -> bool {
         self.withheld.lock().unwrap().iter().any(|s| s == session)
+    }
+
+    async fn source_of(&self, session: &str) -> Source {
+        self.sources.lock().unwrap().iter().find(|(s, _)| s == session).map_or(Source::Conversation, |(_, k)| *k)
     }
 }
 

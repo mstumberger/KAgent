@@ -15,6 +15,7 @@ use serde_json::Value;
 use super::desk::BotDesk;
 use super::runs_api::BotRuns;
 use super::settings::VoiceReplies;
+use super::unanswered::Source;
 use super::voice::{GeminiTranscriber, Transcriber};
 use super::voice_io::{DaemonVoice, VoiceIo};
 use crate::settings::Settings;
@@ -72,6 +73,10 @@ pub trait BotAgent: BotDesk + BotRuns + Send + Sync {
     /// Whether the session is a conversation of a project whose rule keeps it off Telegram (routes.md section 12.12.5).
     async fn withheld(&self, _session: &str) -> bool {
         false
+    }
+    /// Who raised a card of this session, as a kind (bots.md section 4.1); a card with an outside agent's ask is told by the card itself.
+    async fn source_of(&self, _session: &str) -> Source {
+        Source::Conversation
     }
 }
 
@@ -181,6 +186,20 @@ impl BotAgent for DaemonAgent {
 
     fn pin_run_message(&self) -> bool {
         self.settings.read().unwrap().telegram_config().pin_run_message
+    }
+
+    async fn source_of(&self, session: &str) -> Source {
+        let store = self.agent.store();
+        let Ok(meta) = store.meta(session).await else { return Source::Conversation };
+        match meta.origin {
+            SessionOrigin::Task => Source::Task,
+            SessionOrigin::Run => Source::Worker,
+            SessionOrigin::Subagent => match &meta.parent {
+                Some(parent) if store.meta(parent).await.is_ok_and(|p| p.origin == SessionOrigin::Run) => Source::Worker,
+                _ => Source::Subagent,
+            },
+            _ => Source::Conversation,
+        }
     }
 
     fn transcriber(&self) -> Option<Arc<dyn Transcriber>> {

@@ -30,6 +30,10 @@ pub struct TelegramSection {
     pub pin_run_message: bool,
     /// Whether an answer also goes back as a voice note (bots.md section 3.1): after a voice note of the owner (default), always, never.
     pub voice_replies: VoiceReplies,
+    /// A card nobody answered for `unanswered_after_min` gets one line without its content (bots.md section 4.1). Off by default.
+    pub notify_unanswered: bool,
+    /// 1..=1440.
+    pub unanswered_after_min: u32,
 }
 
 /// When a Telegram answer is also sent as a voice note.
@@ -45,17 +49,20 @@ pub enum VoiceReplies {
 
 impl Default for TelegramSection {
     fn default() -> Self {
-        Self { enabled: false, notify_alerts: true, forward_approvals: false, approval_forward_sec: 20, allow_privileged: false, notify_runs: true, pin_run_message: true, voice_replies: VoiceReplies::WhenSpoken }
+        Self { enabled: false, notify_alerts: true, forward_approvals: false, approval_forward_sec: 20, allow_privileged: false, notify_runs: true, pin_run_message: true, voice_replies: VoiceReplies::WhenSpoken, notify_unanswered: false, unanswered_after_min: 15 }
     }
 }
 
 impl TelegramSection {
     /// `approvalForwardSec` outside 5..=600 makes the settings file invalid.
     pub fn validate(&self) -> Result<(), SectionError> {
-        if (5..=600).contains(&self.approval_forward_sec) {
-            return Ok(());
+        if !(5..=600).contains(&self.approval_forward_sec) {
+            return Err(SectionError::Invalid { key: "telegram".into(), message: format!("approvalForwardSec must be between 5 and 600, not {}", self.approval_forward_sec) });
         }
-        Err(SectionError::Invalid { key: "telegram".into(), message: format!("approvalForwardSec must be between 5 and 600, not {}", self.approval_forward_sec) })
+        if !(1..=1440).contains(&self.unanswered_after_min) {
+            return Err(SectionError::Invalid { key: "telegram".into(), message: format!("unansweredAfterMin must be between 1 and 1440, not {}", self.unanswered_after_min) });
+        }
+        Ok(())
     }
 }
 
@@ -180,7 +187,7 @@ mod tests {
         assert_eq!(s.telegram_config(), TelegramSection::default(), "a missing section has the defaults: off");
         assert_eq!(
             serde_json::to_value(TelegramSection::default()).unwrap(),
-            json!({"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false, "notifyRuns": true, "pinRunMessage": true, "voiceReplies": "whenSpoken"}),
+            json!({"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false, "notifyRuns": true, "pinRunMessage": true, "voiceReplies": "whenSpoken", "notifyUnanswered": false, "unansweredAfterMin": 15}),
             "config.md section 11"
         );
         s.patch(json!({"telegram": {"enabled": true, "approvalForwardSec": 600}})).unwrap();
@@ -208,6 +215,29 @@ mod tests {
         let path = dir.path().join("settings.json");
         std::fs::write(&path, json!({"telegram": {"approvalForwardSec": 2}}).to_string()).unwrap();
         assert!(Settings::load(&path).unwrap_err().to_string().contains("approvalForwardSec must be between 5 and 600"), "refused on load");
+    }
+
+    #[test]
+    fn the_unanswered_line_is_off_and_its_limit_is_one_minute_to_a_day() {
+        let mut s = Settings::defaults();
+        let t = s.telegram_config();
+        assert!(!t.notify_unanswered, "off by default");
+        assert_eq!(t.unanswered_after_min, 15);
+        s.patch(json!({"telegram": {"notifyUnanswered": true, "unansweredAfterMin": 1440}})).unwrap();
+        assert!(s.telegram_config().notify_unanswered);
+        assert_eq!(s.telegram_config().unanswered_after_min, 1440, "the top end");
+        s.patch(json!({"telegram": {"unansweredAfterMin": 1}})).unwrap();
+        assert_eq!(s.telegram_config().unanswered_after_min, 1, "the bottom end");
+        for min in [0u32, 1441] {
+            assert_eq!(
+                s.patch(json!({"telegram": {"unansweredAfterMin": min}})).unwrap_err().to_string(),
+                format!("invalid settings.telegram: unansweredAfterMin must be between 1 and 1440, not {min}")
+            );
+        }
+        assert_eq!(s.telegram_config().unanswered_after_min, 1, "a rejected patch changes nothing");
+        assert!(s.patch(json!({"telegram": {"notifyUnanswered": "yes"}})).is_err(), "a wrong type is rejected");
+        let typo = s.patch(json!({"telegram": {"notifyUnanswerd": true}})).unwrap_err();
+        assert!(typo.contains("did you mean \"notifyUnanswered\"?"), "{typo}");
     }
 
     #[test]
