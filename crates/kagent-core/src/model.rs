@@ -145,6 +145,9 @@ pub struct ModelResponse {
     pub stop_reason: Option<String>,
     /// Opaque state to store on the assistant message (see `Message::provider_state`).
     pub provider_state: Option<Value>,
+    /// What the model thought, set only when the provider wants it sent back with this answer in later requests (a llama.cpp server whose
+    /// chat template keeps reasoning, local-models.md section 13D.3); stored on the assistant message as `reasoning`.
+    pub reasoning: Option<String>,
 }
 
 /// What a model's provider allows the loop to do with the earlier messages of a conversation (context.md section 6.6).

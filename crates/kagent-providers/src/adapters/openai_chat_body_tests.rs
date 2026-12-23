@@ -107,3 +107,36 @@ fn roles_alternate_after_tool_turns_and_notes() {
     assert_eq!(roles, ["system", "user", "assistant", "tool", "assistant", "user"]);
     assert_eq!(body["messages"][5]["content"], "next\n\n[note from the daemon] time");
 }
+
+#[test]
+fn reasoning_goes_back_only_where_the_server_wants_it_and_nothing_else_changes() {
+    let call = ToolCall { id: "c1".into(), name: "sys".into(), input: json!({}) };
+    let mut thought = Message::assistant("", vec![call.clone()]);
+    thought.reasoning = Some("check disk first".into());
+    let with = vec![Message::user("hi"), thought.clone(), Message::tool_result(&call, "ok", false), Message::assistant("done", vec![])];
+    let without: Vec<Message> = with.iter().cloned().map(|m| Message { reasoning: None, ..m }).collect();
+    // Every other provider (replay off, the default): the body is the same as for messages that carry no reasoning, byte for byte.
+    let f = fx();
+    assert_eq!(build_body(&params(&f, &with)), build_body(&params(&f, &without)));
+    assert!(!build_body(&params(&f, &with)).to_string().contains("reasoning_content"));
+    // And it is the body this adapter always made (OpenAI, Gemini's compatible API, Ollama's `/v1`, an unknown server).
+    assert_eq!(
+        build_body(&params(&f, &with))["messages"],
+        json!([
+            {"role": "system", "content": "be brief"},
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": null, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "sys", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "ok", "name": "sys"},
+            {"role": "assistant", "content": "done"}
+        ])
+    );
+    // A server that keeps reasoning: `reasoning_content` on the assistant message that had it, none on the one that had none.
+    let mut f = fx();
+    f.config.replay_reasoning = true;
+    let body = build_body(&params(&f, &with));
+    assert_eq!(body["messages"][2]["reasoning_content"], "check disk first");
+    assert!(body["messages"][4].get("reasoning_content").is_none());
+    // An old stored message without reasoning loads and goes out as before, flag or not.
+    assert_eq!(build_body(&params(&f, &without)), build_body(&params(&fx(), &without)));
+}
+

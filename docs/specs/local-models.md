@@ -881,6 +881,24 @@ catch-all rule (1,000,000 / 128,000) does not know, so the loop never compacted 
   anything else.
 - The read is switched on by `ProvidersClient::with_server_facts()` (the daemon does; tests that do not ask never send it).
 
+### 13D.3 The model's reasoning is kept and sent back where the server wants it
+
+The Qwen4 template of the owner's server renders every earlier assistant message as `<think>REASONING</think>` + text (`preserve_thinking`, on by
+default). KAgent sent no reasoning, so each earlier step of a tool loop showed the model an empty think and no reason for its call (one shell call
+was repeated 12 times).
+- **Kept**: `Reducer` returns what the stream's `reasoning_content` (or `reasoning`) held; the loop stores it as `Message.reasoning` (optional,
+  left out of the file when none, so old files load), at most 16,000 characters (the same cut every time, so the prompt prefix stays the same).
+  It is stored only when `replayReasoning` is on for the model (a server that does not want it back never has it counted or stored).
+- **The capability** (`ModelConfig.replayReasoning`, default false): `/props` says `chat_template_caps.supports_preserve_reasoning: true` (the read of
+  section 13D.2), or the owner sets `replayReasoning` on the model row. OpenAI, Gemini, Anthropic, Ollama, DeepSeek and every unknown server do
+  not say it: their request bodies are exactly the ones they got before (`openai_chat_body_tests`: same body with and without a stored reasoning).
+- **Sent back**: `reasoning_content` on every earlier assistant message that has it, not only the current turn's: the template shows all of them, and a
+  prefix that stays the same keeps the server's prompt cache (sending only the current turn's would change the earlier turn's text at every new prompt).
+- **Counted**: `context::reasoning_chars` adds `Message.reasoning` (`message_chars`, the context view's Reasoning part, the compaction trigger and the
+  budget).
+- A router's wish is known after its first answer (the model must be loaded before its `/props` is read), so that first answer of a router model
+  after a start is stored with its reasoning, but the first request carried none.
+
 ## 14. Measured speed (M3)
 
 After the first real answer of a model of the library (the usage module tells the library of every counted

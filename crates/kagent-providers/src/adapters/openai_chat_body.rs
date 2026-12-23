@@ -82,6 +82,10 @@ pub fn build_body(p: &BodyParams) -> Value {
                 if !calls.is_empty() {
                     msg["tool_calls"] = json!(calls);
                 }
+                // The model's earlier reasoning goes back where a server that keeps it wants it, and nowhere else (local-models.md section 13D.3).
+                if let Some(reasoning) = m.reasoning.as_deref().filter(|r| p.config.replay_reasoning && !r.trim().is_empty()) {
+                    msg["reasoning_content"] = json!(reasoning);
+                }
                 msgs.push(msg);
             }
             Role::Tool => {

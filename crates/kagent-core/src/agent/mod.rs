@@ -597,6 +597,7 @@ impl Agent {
             let spoke = !said.trim().is_empty();
             let mut assistant = Message::assistant(said, self.calls_without_mark(session_id, &calls)).with_via(input.via);
             assistant.provider_state = response.provider_state;
+            assistant.reasoning = response.reasoning;
             if last && turn_spend.ending.is_none() && !cancel.is_cancelled() {
                 return Err(self.limit_answer((session_id, turn_id), state, input.via, assistant, &wrap, &text).await);
             }

@@ -234,3 +234,50 @@ async fn props_is_untrusted_data_numbers_in_range_only_and_never_to_another_addr
         assert_eq!(read(&http, base, "secret-key", "m").await, None, "{base}");
     }
 }
+
+/// The two steps of a tool loop: step 1 streams reasoning and a call, step 2 text. FIXTURES: from the diagnosis of 2026-12-23, not recorded.
+fn tool_loop_script() -> Vec<Vec<String>> {
+    vec![
+        vec![
+            r#"{"choices":[{"delta":{"reasoning_content":"check disk first"}}]}"#.into(),
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"disk_info","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#.into(),
+        ],
+        vec![r#"{"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}"#.into()],
+    ]
+}
+
+/// Run the loop of `tool_loop_script` against a fake whose template does (`wants`) or does not keep reasoning; the bodies it got.
+async fn run_tool_loop(wants: bool) -> (ModelResponse, Vec<Value>) {
+    let mut p = props(16_384);
+    p["chat_template_caps"] = json!({"supports_preserve_reasoning": wants});
+    let (base, f) = fake(16_384, Some(p)).await;
+    *f.script.lock().unwrap() = tool_loop_script();
+    let dir = tempfile::tempdir().unwrap();
+    let client = ProvidersClient::new(owner_store(dir.path(), &base, "", Default::default())).with_server_facts();
+    let first = ask(&client, request_for("custom::m")).await.unwrap();
+    let mut assistant = Message::assistant(first.text.clone(), first.tool_calls.clone());
+    assistant.reasoning = first.reasoning.clone();
+    let mut second = request_for("custom::m");
+    second.messages = vec![Message::user("hi"), assistant.clone(), Message::tool_result(&first.tool_calls[0], "disk ok", false)];
+    ask(&client, second).await.unwrap();
+    let bodies = f.bodies.lock().unwrap().clone();
+    (first, bodies)
+}
+
+#[tokio::test]
+async fn a_server_whose_template_keeps_reasoning_gets_it_back_on_the_next_step() {
+    // Sequence C of the diagnosis: before, the second body had no `reasoning_content` and the template showed an empty think for the step.
+    let (first, bodies) = run_tool_loop(true).await;
+    assert_eq!(first.reasoning.as_deref(), Some("check disk first"));
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies[1]["messages"][1]["role"], "assistant");
+    assert_eq!(bodies[1]["messages"][1]["reasoning_content"], "check disk first");
+    assert!(bodies[0].to_string().find("reasoning_content").is_none(), "nothing to send back on the first request");
+}
+
+#[tokio::test]
+async fn a_server_that_does_not_say_it_wants_reasoning_gets_the_body_it_always_got() {
+    let (first, bodies) = run_tool_loop(false).await;
+    assert_eq!(first.reasoning, None, "not stored: it would only be counted and never sent");
+    assert!(!bodies[1].to_string().contains("reasoning_content"));
+}

@@ -21,6 +21,9 @@ pub struct ModelConfig {
     pub supports_live: bool,
     pub supports_json_schema: bool,
     pub live_protocol: Option<String>,
+    /// Send the model's earlier reasoning back as `reasoning_content` (chat completions only; default off, a server that wants it says so).
+    #[serde(default)]
+    pub replay_reasoning: bool,
     pub request_patch: Value,
     pub roles: Vec<String>,
 }
@@ -38,6 +41,7 @@ impl Default for ModelConfig {
             supports_live: false,
             supports_json_schema: false,
             live_protocol: None,
+            replay_reasoning: false,
             request_patch: Value::Object(Default::default()),
             roles: vec!["chat".into()],
         }
@@ -87,6 +91,9 @@ impl ModelConfig {
         }
         if let Some(v) = &patch.live_protocol {
             self.live_protocol = Some(v.clone());
+        }
+        if let Some(v) = patch.replay_reasoning {
+            self.replay_reasoning = v;
         }
         if let Some(v) = &patch.request_patch {
             self.request_patch = v.clone();

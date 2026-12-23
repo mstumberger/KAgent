@@ -63,6 +63,22 @@ async fn parallel_reads_then_denied_mutation() {
 }
 
 #[tokio::test]
+async fn the_reasoning_of_an_answer_is_kept_on_its_message_and_goes_with_the_next_request() {
+    // local-models.md section 13D.3: a server that wants its reasoning back (`ModelResponse::reasoning` is set only then).
+    let spans = Arc::new(Mutex::new(Spans::default()));
+    let first = ModelResponse { tool_calls: vec![call("1", "probe_a")], reasoning: Some("check the disk first".into()), ..Default::default() };
+    let second = ModelResponse { text: "done".into(), ..Default::default() };
+    let mut r = rig(vec![first, second], spans).await;
+    r.agent.send(&r.session, "go".into(), Default::default()).await.unwrap();
+    wait_event(&mut r.events, 30, |e| matches!(e, AgentEvent::TurnFinished { .. })).await;
+    let requests = r.model.requests.lock().unwrap().clone();
+    let assistant = requests[1].iter().find(|m| m.role == Role::Assistant).expect("the first answer is in the second request");
+    assert_eq!(assistant.reasoning.as_deref(), Some("check the disk first"));
+    let stored = r.store.load_messages(&r.session).await.unwrap();
+    assert_eq!(stored.iter().filter(|m| m.reasoning.is_some()).count(), 1, "stored with the message; the final answer had none");
+}
+
+#[tokio::test]
 async fn cancel_during_approval_leaves_no_dangling_call() {
     let spans = Arc::new(Mutex::new(Spans::default()));
     let second = ModelResponse { text: "unreached".into(), ..Default::default() };

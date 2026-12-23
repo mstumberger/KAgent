@@ -353,13 +353,18 @@ impl ProvidersClient {
         for ev in rest {
             reducer.feed(&ev, &deltas);
         }
-        if resolved.api_type() == ApiType::OpenaiChatCompletions {
-            self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await;
+        if resolved.api_type() == ApiType::OpenaiChatCompletions && self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await {
+            resolved.config = self.store.configs(&resolved.provider, &resolved.model).1;
         }
         let response = match reducer {
             // The OpenAI-compatible chat family reports a failure inside a 200 stream (an `error` event, or a stream
             // that holds nothing usable): name the provider, so the owner knows where the failure came from.
-            Adapter::Chat(r) => r.finish().map_err(|e| anyhow::anyhow!("{}: {e}", resolved.provider.name))?,
+            Adapter::Chat(r) => {
+                let mut out = r.finish().map_err(|e| anyhow::anyhow!("{}: {e}", resolved.provider.name))?;
+                // The reasoning is stored with the answer only for a server that wants it back (a router's wish is known after its first answer).
+                out.reasoning = openai_chat::kept_reasoning(out.reasoning, resolved.config.replay_reasoning);
+                out
+            }
             other => other.finish()?,
         };
         if let Some(sink) = &self.usage {

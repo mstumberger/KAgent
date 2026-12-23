@@ -28,6 +28,16 @@ fn error_text(error: &Value) -> String {
     if out.is_empty() { "the server sent an error".to_string() } else { out }
 }
 
+/// The most reasoning that is kept with one answer to be sent back (about 4,000 tokens). The cut is the same every time it is made, so the
+/// part of the request that carries it stays the same from one request to the next (the prompt cache).
+pub const MAX_KEPT_REASONING_CHARS: usize = 16_000;
+
+/// What of an answer's reasoning is stored with it: nothing for a model that does not want it back (`replay_reasoning` off), else the text up to
+/// `MAX_KEPT_REASONING_CHARS` characters (local-models.md section 13D.3).
+pub fn kept_reasoning(reasoning: Option<String>, replay: bool) -> Option<String> {
+    reasoning.filter(|_| replay).map(|r| r.chars().take(MAX_KEPT_REASONING_CHARS).collect())
+}
+
 /// Accumulates one streaming response from chat/completions SSE events.
 #[derive(Default)]
 pub struct Reducer {
@@ -152,6 +162,7 @@ impl Reducer {
             usage: self.usage,
             stop_reason: cut.then(|| "max_tokens".to_string()),
             provider_state: None,
+            reasoning: Some(self.reasoning).filter(|r| !r.trim().is_empty()),
         })
     }
 }
@@ -274,6 +285,24 @@ mod tests {
         // A finished answer has no stop reason.
         let ok = finished(&[r#"{"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}"#]).unwrap();
         assert_eq!(ok.stop_reason, None);
+    }
+
+    #[test]
+    fn the_reasoning_of_an_answer_is_returned_and_kept_only_for_a_server_that_wants_it() {
+        let out = finished(&[
+            r#"{"choices":[{"delta":{"reasoning_content":"check "}}]}"#,
+            r#"{"choices":[{"delta":{"reasoning":"disk first"}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"disk_info","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ])
+        .unwrap();
+        assert_eq!(out.reasoning.as_deref(), Some("check disk first"));
+        assert_eq!(kept_reasoning(out.reasoning.clone(), false), None, "off: nothing is stored");
+        assert_eq!(kept_reasoning(out.reasoning.clone(), true).as_deref(), Some("check disk first"));
+        assert_eq!(kept_reasoning(None, true), None);
+        let long = Some("é".repeat(MAX_KEPT_REASONING_CHARS + 10));
+        assert_eq!(kept_reasoning(long.clone(), true).unwrap().chars().count(), MAX_KEPT_REASONING_CHARS, "cut on a character, the same way every time");
+        assert_eq!(kept_reasoning(long.clone(), true), kept_reasoning(long, true));
+        assert_eq!(finished(&[r#"{"choices":[{"delta":{"content":"hi"}}]}"#]).unwrap().reasoning, None);
     }
 
     #[test]

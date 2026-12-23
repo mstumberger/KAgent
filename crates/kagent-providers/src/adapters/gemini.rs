@@ -190,7 +190,7 @@ impl Reducer {
             anyhow::bail!("{e}");
         }
         let provider_state = (!self.signatures.is_empty()).then(|| json!({"thoughtSignatures": self.signatures}));
-        Ok(ModelResponse { text: self.text, tool_calls: self.tool_calls.into_iter().filter(|c| !c.name.is_empty()).collect(), usage: self.usage, stop_reason: self.stop_reason, provider_state })
+        Ok(ModelResponse { text: self.text, tool_calls: self.tool_calls.into_iter().filter(|c| !c.name.is_empty()).collect(), usage: self.usage, stop_reason: self.stop_reason, provider_state, reasoning: None })
     }
 }
 

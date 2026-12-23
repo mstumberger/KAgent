@@ -55,7 +55,7 @@ pub(crate) fn message_chars(m: &Message) -> usize {
 
 /// What a message replays of the provider's state (thinking blocks): sent with every request that carries it (context.md section 1).
 pub(crate) fn reasoning_chars(m: &Message) -> usize {
-    m.provider_state.as_ref().map_or(0, |s| s.to_string().len())
+    m.provider_state.as_ref().map_or(0, |s| s.to_string().len()) + m.reasoning.as_ref().map_or(0, String::len)
 }
 
 /// What an image costs in the estimate: about one token per 750 pixels (at most 1600), and a
@@ -388,6 +388,19 @@ mod tests {
         let plain = Message::assistant("answer", vec![]);
         let thinking = Message { provider_state: Some(json!([{"type": "thinking", "thinking": "t".repeat(3_000), "signature": "s"}])), ..plain.clone() };
         assert!(message_chars(&thinking) >= message_chars(&plain) + 3_000, "the thinking blocks go with every request that carries them (context.md section 1)");
+    }
+
+    #[test]
+    fn the_reasoning_kept_for_a_server_is_counted_and_an_old_message_loads() {
+        let plain = Message::assistant("answer", vec![]);
+        let kept = Message { reasoning: Some("r".repeat(3_000)), ..plain.clone() };
+        assert_eq!(message_chars(&kept), message_chars(&plain) + 3_000);
+        assert_eq!(reasoning_chars(&kept), 3_000);
+        // A file from before the field has none; a message without reasoning does not write the key.
+        let old: Message = serde_json::from_value(json!({"role": "assistant", "content": "x"})).unwrap();
+        assert_eq!(old.reasoning, None);
+        assert!(serde_json::to_value(&plain).unwrap().get("reasoning").is_none());
+        assert_eq!(serde_json::to_value(&kept).unwrap()["reasoning"].as_str().map(str::len), Some(3_000));
     }
 
     #[test]

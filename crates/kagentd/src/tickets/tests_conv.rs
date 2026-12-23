@@ -32,7 +32,7 @@ impl Conversation for Fake {
 }
 
 fn m(role: Role, via: Via, text: &str) -> Message {
-    Message { role, content: text.into(), tool_calls: vec![], tool_call_id: None, tool_name: None, is_error: false, via, provider_state: None, images: vec![] }
+    Message { role, content: text.into(), tool_calls: vec![], tool_call_id: None, tool_name: None, is_error: false, via, provider_state: None, reasoning: None, images: vec![] }
 }
 
 struct Rig {

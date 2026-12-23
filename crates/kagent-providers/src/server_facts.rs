@@ -26,13 +26,17 @@ const RETRY: Duration = Duration::from_secs(60);
 pub struct ServerFacts {
     /// The window it runs with (`default_generation_settings.n_ctx`).
     pub n_ctx: Option<u64>,
+    /// The chat template keeps the reasoning of earlier answers and wants it back as `reasoning_content`
+    /// (`chat_template_caps.supports_preserve_reasoning`, with preserving on, which is llama.cpp's default).
+    pub preserve_reasoning: bool,
 }
 
 impl ServerFacts {
     /// Read a `/props` body. Anything out of range is left out; an answer that holds nothing usable is `None`.
     pub fn parse(body: &Value) -> Option<Self> {
         let n_ctx = body.pointer("/default_generation_settings/n_ctx").and_then(Value::as_u64).filter(|n| (MIN_WINDOW..=MAX_WINDOW).contains(n));
-        let facts = Self { n_ctx };
+        let preserve_reasoning = body.pointer("/chat_template_caps/supports_preserve_reasoning").and_then(Value::as_bool).unwrap_or(false);
+        let facts = Self { n_ctx, preserve_reasoning };
         (facts != Self::default()).then_some(facts)
     }
 
@@ -41,6 +45,7 @@ impl ServerFacts {
         ModelConfigPatch {
             context_window: self.n_ctx,
             max_output_tokens: self.n_ctx.map(|n| MAX_OUTPUT.min(n / 4)),
+            replay_reasoning: self.preserve_reasoning.then_some(true),
             ..Default::default()
         }
     }
@@ -117,6 +122,11 @@ mod tests {
         assert_eq!((patch.context_window, patch.max_output_tokens), (Some(65_536), Some(16_384)), "a quarter of the window, never more than 16,384");
         let small = ServerFacts::parse(&json!({"default_generation_settings": {"n_ctx": 4096}})).unwrap().patch();
         assert_eq!((small.context_window, small.max_output_tokens), (Some(4_096), Some(1_024)));
+        // The template that keeps reasoning is a fact of its own; a body with only that is usable, a flag that is not a boolean is not believed.
+        let keeps = ServerFacts::parse(&json!({"chat_template_caps": {"supports_preserve_reasoning": true}})).unwrap();
+        assert_eq!((keeps.n_ctx, keeps.patch().replay_reasoning), (None, Some(true)));
+        assert_eq!(ServerFacts::parse(&json!({"chat_template_caps": {"supports_preserve_reasoning": "yes"}})), None);
+        assert_eq!(ServerFacts::parse(&json!({"chat_template_caps": {"supports_preserve_reasoning": false}, "default_generation_settings": {"n_ctx": 4096}})).unwrap().patch().replay_reasoning, None, "off is the default, never written");
         for bad in [json!({"default_generation_settings": {"n_ctx": 1023}}), json!({"default_generation_settings": {"n_ctx": 8_388_609}}), json!({"default_generation_settings": {"n_ctx": -5}}), json!({"default_generation_settings": {"n_ctx": 0}}), json!({}), json!("text"), json!(null)] {
             assert_eq!(ServerFacts::parse(&bad), None, "{bad}");
         }
@@ -126,7 +136,7 @@ mod tests {
     fn the_cache_asks_again_after_a_failure_sooner_than_after_an_answer_and_keeps_the_last_good_one() {
         let cache = Cache::default();
         assert!(cache.due("p", "m"));
-        cache.put("p", "m", Some(ServerFacts { n_ctx: Some(8_192) }));
+        cache.put("p", "m", Some(ServerFacts { n_ctx: Some(8_192), ..Default::default() }));
         assert!(!cache.due("p", "m") && cache.due("p", "other"));
         // A later failure does not forget the window.
         cache.put("p", "m", None);
