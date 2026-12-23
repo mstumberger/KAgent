@@ -16,18 +16,21 @@ pub struct WorkflowsSection {
     pub continue_after_limit: bool,
     /// The push step (workflows.md section 30.3): off by default, the prefix and the protected branches.
     pub push: kagent_core::workflow::push_names::PushPolicy,
+    /// Watching a pushed task's pull request, read only (pr-readiness.md section 3): off by default.
+    pub pr_readiness: crate::readiness::settings::PrReadiness,
 }
 
 impl Default for WorkflowsSection {
     fn default() -> Self {
-        Self { max_runs: DEFAULT_MAX_RUNS, continue_after_limit: true, push: Default::default() }
+        Self { max_runs: DEFAULT_MAX_RUNS, continue_after_limit: true, push: Default::default(), pr_readiness: Default::default() }
     }
 }
 
 impl WorkflowsSection {
     pub fn validate(&self) -> Result<(), SectionError> {
         (1..=4).contains(&self.max_runs).then_some(()).ok_or_else(|| SectionError::Invalid { key: "workflows".into(), message: format!("maxRuns must be between 1 and 4, not {}", self.max_runs) })?;
-        self.push.validate().map_err(|message| SectionError::Invalid { key: "workflows".into(), message })
+        self.push.validate().map_err(|message| SectionError::Invalid { key: "workflows".into(), message })?;
+        self.pr_readiness.validate().map_err(|message| SectionError::Invalid { key: "workflows".into(), message })
     }
 }
 
