@@ -1459,7 +1459,10 @@ Every route is on the owner-token router only (`server.rs`, the API table; `runt
   `digestNote` ("digest from GitHub, not pinned by KAgent" for an unpinned tag), `backend`, `why`, `stop` (a sentence when the setup
   cannot go on: no driver, no loader, no `tar`, too little room; then `planId` is null), `assets` (name, size, `sizeMb`, `sha256`),
   `host` (`github.com`), `folder`, `staging`, `diskNeededMb` (3 times the archives) and `diskFreeMb`, `writes`, `foreign` with
-  `foreignNote`, `active`, and `planId`: the SHA-256 of the tag, the backend, each archive's name, size and digest, and the folder (not of
+  `foreignNote` (each foreign server carries `vramMb`, computed by the SAME function as the view: `machine::foreign_view`), `foreignHeldMb`,
+  `graphicsFreeMb` (fresh machine facts through the hardware seam, never the request) and `loadTestNote` (words, null when no foreign server
+  holds memory: which server holds how much, that KAgent leaves it alone, that the install completes and that the load test is skipped
+  when its model needs more than the free memory), `active`, and `planId`: the SHA-256 of the tag, the backend, each archive's name, size and digest, and the folder (not of
   the foreign list: a pid that changes does not change the plan). The dry run remembers the plan (at most 8: `{planId, tag}`) and writes
   nothing.
 - `POST /api/local-models/runtime/setup {planId, routerAtStart}` (`deny_unknown_fields`: any other field is a 400): 202. The tag is the
@@ -1474,7 +1477,10 @@ Every route is on the owner-token router only (`server.rs`, the API table; `runt
 - **The end of a setup** (`runtime/finish.rs`), after a successful install: KAgent's own router is started with the new build (the
   lookup checks the build again, 13F.12 condition 3), `--help` is probed by that start (13.1), and the load test of stage D runs one
   token on the smallest chat model of the router's presets, then lets it go; a library with no chat model says "no model in the library
-  yet: the router was not tried with one" (`skipped`). A router of KAgent's that runs when the install finishes is stopped and started
+  yet: the router was not tried with one" (`skipped`). When another llama-server holds graphics memory and the free memory (fresh, summed
+  over the cards) is less than the model's file, the test is `skipped` with that reason ("a llama-server that is not KAgent's holds N GB ...
+  the load test needs about M GB, so it was not run"): the model is never loaded next to the foreign server in silence, and the install
+  itself still completes. The page shows the same numbers and the stop command as text BEFORE the click; KAgent never runs the command. A router of KAgent's that runs when the install finishes is stopped and started
   again from the NEW build, also the first time (when it ran a `llama-server` found on PATH and no KAgent build was recorded yet): the
   router and the load test of the report always speak about the build just installed. A router the setup started only for the test is
   stopped again unless it ran before or the owner ticked `routerAtStart`. `models.routerAtStart` is turned on, through the owner's settings

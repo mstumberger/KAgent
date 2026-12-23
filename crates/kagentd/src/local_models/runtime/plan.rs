@@ -75,7 +75,10 @@ impl LocalModels {
             None
         };
         let plan_id = plan_id(tag, choice.backend, &assets, &folder);
-        let (foreign, _) = self.foreign().await;
+        let (foreign, _) = self.foreign_view().await;
+        let held = super::machine::held_mb(&foreign);
+        let graphics_free = self.graphics_free_mb().await;
+        let load_test_note = (held > 0).then(|| format!("Another llama-server holds {} of graphics memory and {} are free now. KAgent leaves it alone. The install completes; the load test afterwards is skipped, and the report says so, when its model needs more than the free memory.", super::detect::gb(held), super::detect::gb(graphics_free)));
         let active = install::read_installed(&layout).ok().flatten().map(|i| json!({"tag": i.active.tag, "backend": i.active.backend}));
         let rows: Vec<Value> = assets.iter().map(|a| json!({"name": a.name, "size": a.size, "sizeMb": a.size.div_ceil(MB), "sha256": a.sha256})).collect();
         let json = json!({
@@ -85,7 +88,7 @@ impl LocalModels {
             "assets": rows, "host": SOURCE_HOST, "folder": folder, "staging": layout.staging().display().to_string(),
             "diskNeededMb": needed, "diskFreeMb": free,
             "writes": ["the archives, in the staging folder, deleted after the install", "the unpacked build in its own folder", "installed.json, the record of the build"],
-            "foreign": foreign,
+            "foreign": foreign, "foreignHeldMb": held, "graphicsFreeMb": graphics_free, "loadTestNote": load_test_note,
             "foreignNote": "A llama-server that is not KAgent's is left alone: KAgent never stops, changes or asks it anything. Stop it yourself with the command shown if its graphics memory is needed.",
             "active": active,
             "planId": if stop.is_none() { json!(plan_id) } else { Value::Null },
@@ -94,7 +97,7 @@ impl LocalModels {
     }
 
     fn no_plan(&self, tag: &str, stop: String, free: Option<u64>) -> Computed {
-        let json = json!({"tag": tag, "pinned": tag == pins::PINNED, "backend": null, "why": null, "stop": stop, "assets": [], "host": SOURCE_HOST, "folder": null, "diskNeededMb": null, "diskFreeMb": free, "writes": [], "foreign": [], "foreignNote": null, "active": null, "planId": null, "digestNote": null});
+        let json = json!({"tag": tag, "pinned": tag == pins::PINNED, "backend": null, "why": null, "stop": stop, "assets": [], "host": SOURCE_HOST, "folder": null, "diskNeededMb": null, "diskFreeMb": free, "writes": [], "foreign": [], "foreignHeldMb": 0, "graphicsFreeMb": null, "loadTestNote": null, "foreignNote": null, "active": null, "planId": null, "digestNote": null});
         Computed { tag: tag.into(), backend: Backend::Cpu, assets: Vec::new(), plan_id: String::new(), json, stop: Some(stop) }
     }
 

@@ -87,6 +87,11 @@ pub struct UnitFile {
     pub running: bool,
 }
 
+/// `20.2 GB` for a number of MiB, as text for a sentence.
+pub fn gb(mb: u64) -> String {
+    format!("{:.1} GB", mb as f64 / 1024.0)
+}
+
 /// What may be shown of a text read from the machine: one line, at most `max` characters, secrets scrubbed.
 pub fn shown(text: &str, max: usize) -> String {
     let line: String = text.chars().filter(|c| !c.is_control()).take(max).collect();

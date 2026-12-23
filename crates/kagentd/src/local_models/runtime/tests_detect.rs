@@ -19,7 +19,7 @@ fn the_vulkan_loader_in_the_recorded_ldconfig_lines() {
 }
 
 /// One process of the fake `/proc`.
-fn process(root: &Path, pid: u32, ppid: u32, args: &[&str], cgroup: &str, sockets: &[u64]) {
+pub(super) fn process(root: &Path, pid: u32, ppid: u32, args: &[&str], cgroup: &str, sockets: &[u64]) {
     let dir = root.join(pid.to_string());
     std::fs::create_dir_all(dir.join("fd")).unwrap();
     let mut cmdline = args.join("\0").into_bytes();
@@ -36,7 +36,7 @@ const OWNER_UNIT: &str = "0::/user.slice/user-1000.slice/user@1000.service/app.s
 const OWNER_BIN: &str = "/run/media/virus/root2/models/bench-llama/llama-b13435-cuda/llama-server";
 
 /// The owner's router (pid 100, port 8080, its unit) with one model process, KAgent's router (pid 200) with one, and a shell.
-fn machine(root: &Path, presets: &Path) {
+pub(super) fn machine(root: &Path, presets: &Path) {
     let serve = "/run/media/virus/root2/models/bench-llama/router/serve.ini";
     process(root, 100, 1, &[OWNER_BIN, "--models-preset", serve, "--models-max", "1", "--host", "127.0.0.1", "--port", "8080"], OWNER_UNIT, &[5555]);
     process(root, 101, 100, &[OWNER_BIN, "--host", "127.0.0.1", "--port", "43275", "--alias", "qwen4-35b-a3b"], OWNER_UNIT, &[5556]);

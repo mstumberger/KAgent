@@ -63,6 +63,10 @@ export interface SetupPlan {
   writes: string[];
   foreign: ForeignServer[];
   foreignNote: string | null;
+  /** Words about the graphics memory another server holds and the load test (null when none is held). */
+  loadTestNote?: string | null;
+  foreignHeldMb?: number;
+  graphicsFreeMb?: number | null;
   active: { tag: string; backend: string } | null;
   planId: string | null;
 }

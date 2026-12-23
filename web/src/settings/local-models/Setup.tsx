@@ -22,12 +22,12 @@ function Foreign({ list, note }: { list: ForeignServer[]; note: string | null })
         <div key={f.pid} className="lm-setup-server" data-pid={f.pid}>
           <code>{f.program}</code>
           <span className="hint">
-            {f.ports.length > 0 ? `port ${f.ports.join(", ")}` : "no port"}
+            pid {f.pid}, {f.ports.length > 0 ? `port ${f.ports.join(", ")}` : "no port"}
             {f.unit ? `, unit ${f.unit}` : ""}
             {typeof f.vramMb === "number" ? `, holds ${size(f.vramMb)} of graphics memory` : ""}
           </span>
           <p className="hint">
-            To stop it yourself, run: <code>{f.stop}</code>
+            KAgent leaves it alone and sends it nothing. If you need its graphics memory, stop it yourself by running this in a terminal (KAgent never runs it): <code>{f.stop}</code>
           </p>
         </div>
       ))}
@@ -65,6 +65,11 @@ function PlanView({ p }: { p: SetupPlan }) {
         </p>
       )}
       <Foreign list={p.foreign} note={p.foreignNote} />
+      {p.loadTestNote && (
+        <p className="hint" data-load-note>
+          {p.loadTestNote}
+        </p>
+      )}
     </div>
   );
 }
@@ -227,7 +232,7 @@ export default function Setup({ downloads }: { downloads: Download[] }) {
       {ask === "setup" && shown?.planId && (
         <Confirm
           title="Set up llama.cpp?"
-          body={`KAgent downloads ${shown.assets.map((a) => a.name).join(" and ")} from ${shown.host}, checks them, unpacks them into ${shown.folder} and starts its own router once to try it. It writes installed.json there${tick ? " and turns on models.routerAtStart" : ""}. A llama-server of your own is not touched.`}
+          body={`KAgent downloads ${shown.assets.map((a) => a.name).join(" and ")} from ${shown.host}, checks them, unpacks them into ${shown.folder} and starts its own router once to try it. It writes installed.json there${tick ? " and turns on models.routerAtStart" : ""}. A llama-server of your own is not touched.${shown.loadTestNote ? ` ${shown.loadTestNote}` : ""}`}
           confirmLabel="Set up"
           onCancel={() => setAsk(null)}
           onConfirm={() => {
@@ -254,7 +259,7 @@ export default function Setup({ downloads }: { downloads: Download[] }) {
       {ask === "rollback" && rt?.previous && (
         <Confirm
           title={`Roll back to ${rt.previous.tag}?`}
-          body="KAgent's router stops, the earlier build becomes the active one after it is checked again, and the router starts again if it ran."
+          body="KAgent's router stops, so a running chat with a local model ends. The earlier build becomes the active one after it is checked again, and the router starts again if it ran."
           confirmLabel="Roll back"
           onCancel={() => setAsk(null)}
           onConfirm={() => {
@@ -266,7 +271,7 @@ export default function Setup({ downloads }: { downloads: Download[] }) {
       {ask === "remove" && (
         <Confirm
           title="Remove KAgent's llama.cpp?"
-          body="KAgent's router stops and the builds, the staging folder and installed.json under KAgent's llama folder are removed. A llama-server on your PATH, your own server and your models are not touched."
+          body="KAgent's router stops, so a running chat with a local model ends. The builds, the staging folder and installed.json under KAgent's llama folder are removed. A llama-server on your PATH, your own server and your models are not touched."
           confirmLabel="Remove"
           danger
           onCancel={() => setAsk(null)}

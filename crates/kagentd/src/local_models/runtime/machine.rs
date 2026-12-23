@@ -30,6 +30,11 @@ pub fn ppid_of_stat(stat: &str) -> Option<u32> {
     stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
 }
 
+/// The memory every foreign server of the view holds together, in MiB (nothing for a server whose memory is not known).
+pub fn held_mb(foreign: &[Value]) -> u64 {
+    foreign.iter().filter_map(|f| f["vramMb"].as_u64()).sum()
+}
+
 /// The memory the process `pid` and its children hold, in MiB.
 pub fn vram_of(apps: &[(u32, u64)], pid: u32, ppid: impl Fn(u32) -> Option<u32>) -> u64 {
     apps.iter().filter(|(p, _)| *p == pid || ppid(*p) == Some(pid)).map(|(_, m)| m).sum()
@@ -46,17 +51,13 @@ impl LocalModels {
         text.map(|t| parse_compute_apps(&t)).unwrap_or_default()
     }
 
-    /// The view of 13F.9.
-    pub(crate) async fn runtime_view(&self) -> Value {
-        let facts = self.setup_facts().await;
-        let (backend, why, stop) = match choose(&facts) {
-            Ok(c) => (Some(c.backend), Some(c.why), None),
-            Err(s) => (None, None, Some(s)),
-        };
+    /// The llama-servers that are not KAgent's as the page shows them, each with `vramMb` (the memory it and its children hold, null when
+    /// `nvidia-smi` gave no answer), and the unit files. The one place that asks: the view and the dry run use it (13F.9, 13F.12 condition 5).
+    pub(crate) async fn foreign_view(&self) -> (Vec<Value>, Vec<super::detect::UnitFile>) {
         let (foreign, units) = self.foreign().await;
         let apps = self.compute_apps().await;
         let root = if self.probing() { Some(std::path::PathBuf::from("/proc")) } else { self.fixed_setup().and_then(|f| f.proc_root) };
-        let foreign: Vec<Value> = foreign
+        let foreign = foreign
             .iter()
             .map(|f| {
                 let mut v = json!(f);
@@ -65,6 +66,22 @@ impl LocalModels {
                 v
             })
             .collect();
+        (foreign, units)
+    }
+
+    /// The graphics memory that is free now on every card together, from fresh machine facts (never from a request).
+    pub(crate) async fn graphics_free_mb(&self) -> u64 {
+        self.machine().await.gpus.iter().map(|g| g.vram_free_mb).sum()
+    }
+
+    /// The view of 13F.9.
+    pub(crate) async fn runtime_view(&self) -> Value {
+        let facts = self.setup_facts().await;
+        let (backend, why, stop) = match choose(&facts) {
+            Ok(c) => (Some(c.backend), Some(c.why), None),
+            Err(s) => (None, None, Some(s)),
+        };
+        let (foreign, units) = self.foreign_view().await;
         let layout = self.llama_layout();
         let record = install::read_installed(&layout);
         let build = |b: &install::Build| json!({"tag": b.tag, "backend": b.backend, "installedAt": b.installed_at});

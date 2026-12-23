@@ -19,6 +19,20 @@ impl LocalModels {
         rows.into_iter().filter(|r| r.roles.contains(&"chat")).min_by_key(|r| crate::local_models::router_presets::size_mb(&r.path)).map(|r| r.id)
     }
 
+    /// Why the load test of `id` must not run now, when another llama-server holds graphics memory and what is free is less than the model's
+    /// file (13F.9, condition 5: the router never fights a foreign server for the cards in silence). Fresh facts, never the request's.
+    async fn load_test_room(&self, id: &str) -> Option<String> {
+        let (foreign, _) = self.foreign_view().await;
+        let held = super::machine::held_mb(&foreign);
+        if held == 0 {
+            return None;
+        }
+        let rows = self.router.st.lock().unwrap().rows.clone();
+        let need = crate::local_models::router_presets::size_mb(&rows.iter().find(|r| r.id == id)?.path);
+        let free = self.graphics_free_mb().await;
+        (free < need).then(|| format!("a llama-server that is not KAgent's holds {} of graphics memory and {} are free: the load test needs about {}, so it was not run", super::detect::gb(held), super::detect::gb(free), super::detect::gb(need)))
+    }
+
     /// Steps after the install. Never fails the setup: the build is in place; the report says what did not work.
     pub(super) async fn finish_setup(self: &std::sync::Arc<Self>, build: &Build, had_router: bool, finish: Option<Finish>) -> Value {
         let at_start = finish.as_ref().is_some_and(|f| f.router_at_start);
@@ -31,9 +45,12 @@ impl LocalModels {
                 report["router"] = json!({"state": "running"});
                 report["loadTest"] = match self.load_test_pick() {
                     None => json!({"result": "skipped", "model": null, "why": NO_MODEL}),
-                    Some(id) => match crate::local_models::migrate::apply_router::load_test(self, &id, true).await {
-                        Ok(()) => json!({"result": "passed", "model": id, "why": null}),
-                        Err(why) => json!({"result": "failed", "model": id, "why": shown(&why, 300)}),
+                    Some(id) => match self.load_test_room(&id).await {
+                        Some(why) => json!({"result": "skipped", "model": id, "why": why}),
+                        None => match crate::local_models::migrate::apply_router::load_test(self, &id, true).await {
+                            Ok(()) => json!({"result": "passed", "model": id, "why": null}),
+                            Err(why) => json!({"result": "failed", "model": id, "why": shown(&why, 300)}),
+                        },
                     },
                 };
                 test_ok = Some(report["loadTest"]["result"] != "failed");
