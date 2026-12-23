@@ -29,7 +29,7 @@ impl LocalModels {
     /// The `llama-server` to run: its real absolute path, only when the owner or root alone can change it (section 13.1). A test's
     /// binary first, then KAgent's own build (section 13F.2), then PATH.
     pub fn llama_lookup(&self) -> Binary {
-        let path = || find_binary("llama-server", self.router_cfg.bin.as_deref(), self.router_cfg.search_path, std::env::var_os("PATH"), &Owner::of_this_process(), self.router_cfg.trust_root.as_deref());
+        let path = || find_binary("llama-server", self.router_cfg.bin.as_deref(), self.router_cfg.search_path, self.router_cfg.path_var.clone().or_else(|| std::env::var_os("PATH")), &Owner::of_this_process(), self.router_cfg.trust_root.as_deref());
         if self.router_cfg.bin.is_some() {
             return path();
         }

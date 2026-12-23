@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use super::finish::NO_MODEL;
-use super::tests_apply::{rg, Rg};
+use super::tests_apply::{program, rg, rg_with, Rg};
 use super::tests_install::TAG;
 use crate::local_models::tests_router::pid_of;
 
@@ -87,5 +87,70 @@ async fn a_router_started_only_for_the_load_test_goes_down_again_unless_the_owne
     g.apply(&id, true).await.unwrap();
     g.settled().await;
     assert!(g.r.lm.router_access().is_some(), "with the tick the router stays up");
+    g.r.lm.shutdown().await;
+}
+
+/// M1 of the second review: a router that runs a `llama-server` found on PATH when the first install finishes is stopped and started again
+/// from the new build: the report's router and load test belong to the build just installed.
+#[tokio::test]
+async fn a_router_that_ran_from_path_before_the_first_install_is_restarted_from_the_new_build() {
+    let g = rg_with(|m| {
+        let path = m.dirs.data.parent().unwrap().join("pathbin");
+        std::fs::create_dir_all(&path).unwrap();
+        m.router_cfg.search_path = true;
+        m.router_cfg.path_var = Some(path.into_os_string());
+    })
+    .await;
+    let (old_ran, old_launched) = (g.r._dir.path().join("old-ran"), g.r._dir.path().join("old-launched"));
+    kagent_core::testkit::write_program(g.r._dir.path().join("pathbin/llama-server"), program(&old_ran, &old_launched, &g.help, 1));
+    g.r.lm.ensure_router().await.expect("the router starts from the PATH program");
+    let old_pid = pid_of(&g.r).unwrap();
+    let old_cwd = std::fs::read_to_string(&old_launched).unwrap();
+    assert!(old_cwd.lines().next().unwrap().ends_with("pathbin"), "it was started from the PATH program: {old_cwd}");
+    assert!(!g.launched.exists(), "the new build has not run as a server yet");
+    let dir = installed(&g).await;
+    let new_pid = pid_of(&g.r);
+    assert!(new_pid.is_some() && new_pid != Some(old_pid), "the router that answers is a new process, not the old one");
+    assert!(!kagent_core::tools::exec::group_alive(old_pid), "the old router was stopped");
+    let said = std::fs::read_to_string(&g.launched).expect("the new build ran as the router");
+    assert_eq!(std::fs::canonicalize(said.lines().next().unwrap()).unwrap(), std::fs::canonicalize(&dir).unwrap());
+    let report = g.r.lm.setup.report.lock().unwrap().clone().unwrap();
+    assert_eq!((report["router"]["state"].as_str(), report["loadTest"]["result"].as_str()), (Some("running"), Some("passed")), "{report}");
+    g.r.lm.shutdown().await;
+}
+
+/// S4: `routerAtStart` is turned on only when the router started from the new build and the load test passed or was skipped for a stated reason.
+#[tokio::test]
+async fn router_at_start_is_turned_on_only_after_a_router_that_started_and_a_load_test_that_did_not_fail() {
+    // The router cannot start (a build with no `--models-preset`): the setting stays, the report says why.
+    let g = rg().await;
+    std::fs::write(&g.help, "usage: llama-server [options]\n").unwrap();
+    g.publish(TAG);
+    let (_, id) = g.plan(TAG).await;
+    g.apply(&id, true).await.unwrap();
+    g.settled().await;
+    let report = g.r.lm.setup.report.lock().unwrap().clone().unwrap();
+    assert_eq!((g.ticks.load(std::sync::atomic::Ordering::SeqCst), report["routerAtStart"].clone()), (0, false.into()), "{report}");
+    assert!(report["note"].as_str().unwrap().contains("did not start from the new build"), "{report}");
+    // The load test fails: the setting stays, the report says so, and the router the setup started for the test is stopped.
+    let g = rg().await;
+    g.fake.fail_chat("out of memory");
+    g.publish(TAG);
+    let (_, id) = g.plan(TAG).await;
+    g.apply(&id, true).await.unwrap();
+    g.settled().await;
+    let report = g.r.lm.setup.report.lock().unwrap().clone().unwrap();
+    assert_eq!((report["loadTest"]["result"].as_str(), g.ticks.load(std::sync::atomic::Ordering::SeqCst), report["routerAtStart"].clone()), (Some("failed"), 0, false.into()), "{report}");
+    assert!(report["note"].as_str().unwrap().contains("load test failed"), "{report}");
+    assert!(g.r.lm.router_access().is_none());
+    // No model in the library (skipped for a stated reason): the setting is turned on.
+    let g = rg().await;
+    std::fs::remove_file(g.r.lm.models_dir().join("x/tiny.gguf")).unwrap();
+    g.publish(TAG);
+    let (_, id) = g.plan(TAG).await;
+    g.apply(&id, true).await.unwrap();
+    g.settled().await;
+    let report = g.r.lm.setup.report.lock().unwrap().clone().unwrap();
+    assert_eq!((report["loadTest"]["result"].as_str(), g.ticks.load(std::sync::atomic::Ordering::SeqCst), report["routerAtStart"].clone()), (Some("skipped"), 1, true.into()), "{report}");
     g.r.lm.shutdown().await;
 }

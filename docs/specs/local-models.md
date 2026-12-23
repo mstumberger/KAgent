@@ -1474,9 +1474,13 @@ Every route is on the owner-token router only (`server.rs`, the API table; `runt
 - **The end of a setup** (`runtime/finish.rs`), after a successful install: KAgent's own router is started with the new build (the
   lookup checks the build again, 13F.12 condition 3), `--help` is probed by that start (13.1), and the load test of stage D runs one
   token on the smallest chat model of the router's presets, then lets it go; a library with no chat model says "no model in the library
-  yet: the router was not tried with one" (`skipped`). A router the setup started only for the test is stopped again unless it ran before
-  or the owner ticked `routerAtStart`. `models.routerAtStart` is turned on, through the owner's settings path (a protected key), only when
-  the owner ticked it. What the router or the build printed is scrubbed, one line, at most 300 characters. A router that cannot start does
+  yet: the router was not tried with one" (`skipped`). A router of KAgent's that runs when the install finishes is stopped and started
+  again from the NEW build, also the first time (when it ran a `llama-server` found on PATH and no KAgent build was recorded yet): the
+  router and the load test of the report always speak about the build just installed. A router the setup started only for the test is
+  stopped again unless it ran before or the owner ticked `routerAtStart`. `models.routerAtStart` is turned on, through the owner's settings
+  path (a protected key), only when the owner ticked it AND the router started from the new build AND the load test passed or was skipped
+  for a stated reason (no model in the library, graphics memory held by another server, see below); when the start or the load test failed
+  the setting stays as it was and the report's `note` says so in words. What the router or the build printed is scrubbed, one line, at most 300 characters. A router that cannot start does
   not undo the install: the build is in place and the report says `router: failed` with the reason. `report` is `{build, router: {state,
   why?}, loadTest: {result: passed|failed|skipped, model, why}, routerAtStart, note}`.
 - **Update** is the same apply of a newer plan (`tag=newest` or a tag): KAgent's own router is stopped first (a router that runs a program

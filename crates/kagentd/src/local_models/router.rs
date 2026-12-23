@@ -23,6 +23,8 @@ pub struct Cfg {
     pub bin: Option<std::path::PathBuf>,
     /// Look for `llama-server` on PATH; off in a test that needs it to be missing.
     pub search_path: bool,
+    /// Tests: the value of PATH to search instead of the process's own.
+    pub path_var: Option<std::ffi::OsString>,
     pub ready_timeout: Duration,
     /// After TERM, how long the router gets before KILL.
     pub stop_wait: Duration,
@@ -45,7 +47,7 @@ pub struct Cfg {
 
 impl Default for Cfg {
     fn default() -> Self {
-        Self { bin: None, search_path: true, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs, trust_root: None, restart_bound: Duration::from_secs(120), gate_wait: Duration::from_secs(300) }
+        Self { bin: None, search_path: true, path_var: None, ready_timeout: Duration::from_secs(30), stop_wait: Duration::from_secs(40), backoff: [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(30)], crash_window: Duration::from_secs(600), http_base: None, prove_port: super::router_trust::port_is_childs, trust_root: None, restart_bound: Duration::from_secs(120), gate_wait: Duration::from_secs(300) }
     }
 }
 

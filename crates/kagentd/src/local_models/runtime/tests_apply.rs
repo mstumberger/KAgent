@@ -54,6 +54,11 @@ pub(super) struct Rg {
 /// The daemon with the setup's client and files on a fake host, the router's HTTP a fake in this process, one model `tiny` in the
 /// library, a CUDA machine, and the trust walk stopping at the rig's temporary folder.
 pub(super) async fn rg() -> Rg {
+    rg_with(|_| {}).await
+}
+
+/// `rg` with a change to the daemon's parts before they are shared (the seams a test sets: PATH, the machine).
+pub(super) async fn rg_with(change: impl FnOnce(&mut crate::local_models::LocalModels)) -> Rg {
     let hub = FakeHub::start().await;
     let fake = FakeRouter::start(&["tiny"], Duration::ZERO).await;
     let mut r = rig(None, 8000).await;
@@ -70,6 +75,7 @@ pub(super) async fn rg() -> Rg {
         m.router_cfg.backoff = [Duration::from_millis(20); 3];
         *m.setup.files_base.lock().unwrap() = Some(hub.base());
         *m.setup.fixed.lock().unwrap() = Some(Fixed { facts: cuda_facts(), ..Default::default() });
+        change(m);
     }
     let data = r.lm.dirs.data.clone();
     std::fs::create_dir_all(&data).unwrap();

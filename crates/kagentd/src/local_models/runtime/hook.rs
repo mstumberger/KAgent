@@ -82,8 +82,9 @@ impl LocalModels {
         let had_router = self.router_access().is_some();
         let done = match assets {
             Ok(assets) => {
-                // A build is in place: its router stops before it is replaced (the files of a running program are not swapped under it).
-                if install::read_installed(&layout).ok().flatten().is_some() {
+                // A build is in place, or a router runs a program found on PATH: it stops before the install, so that the end of the setup starts
+                // it again from the NEW build (the files of a running program are not swapped under it, and the report speaks of this build).
+                if had_router || install::read_installed(&layout).ok().flatten().is_some() {
                     self.stop_router().await;
                 }
                 install::install(&layout, &Staged { tag: tag.clone(), backend, assets }, &trust).await.map_err(|f| f.why)

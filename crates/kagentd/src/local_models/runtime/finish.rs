@@ -23,6 +23,8 @@ impl LocalModels {
     pub(super) async fn finish_setup(self: &std::sync::Arc<Self>, build: &Build, had_router: bool, finish: Option<Finish>) -> Value {
         let at_start = finish.as_ref().is_some_and(|f| f.router_at_start);
         let mut report = json!({"build": {"tag": build.tag, "backend": build.backend}, "router": null, "loadTest": null, "routerAtStart": false, "note": null});
+        // `None` while the router did not start from the new build; then whether the load test is no failure (passed, or skipped for a stated reason).
+        let mut test_ok: Option<bool> = None;
         match self.ensure_router().await {
             Err(why) => report["router"] = json!({"state": "failed", "why": shown(&why, 300)}),
             Ok(_) => {
@@ -34,17 +36,27 @@ impl LocalModels {
                         Err(why) => json!({"result": "failed", "model": id, "why": shown(&why, 300)}),
                     },
                 };
-                // A router the setup started only for the test goes back to what it was: stopped, unless the owner wants it up.
-                if !had_router && !at_start {
-                    self.stop_router().await;
-                }
+                test_ok = Some(report["loadTest"]["result"] != "failed");
             }
         }
-        if let Some(f) = finish.filter(|f| f.router_at_start) {
-            match f.host.set_router_at_start().await {
-                Ok(()) => report["routerAtStart"] = json!(true),
-                Err(why) => report["note"] = json!(format!("models.routerAtStart could not be turned on: {}", shown(&why, 200))),
+        let mut kept_up = false;
+        if at_start {
+            let host = finish.as_ref().map(|f| f.host.clone());
+            match (test_ok, host) {
+                (Some(true), Some(host)) => match host.set_router_at_start().await {
+                    Ok(()) => {
+                        report["routerAtStart"] = json!(true);
+                        kept_up = true;
+                    }
+                    Err(why) => report["note"] = json!(format!("models.routerAtStart could not be turned on: {}", shown(&why, 200))),
+                },
+                (Some(_), _) => report["note"] = json!("models.routerAtStart was left as it was: the load test failed, so KAgent's router is not started with the daemon"),
+                (None, _) => report["note"] = json!("models.routerAtStart was left as it was: KAgent's router did not start from the new build"),
             }
+        }
+        // A router the setup started only for the test goes back to what it was: stopped, unless the owner wants it up.
+        if test_ok.is_some() && !had_router && !kept_up {
+            self.stop_router().await;
         }
         report
     }
