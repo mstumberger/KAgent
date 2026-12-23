@@ -249,12 +249,18 @@ pub async fn replay(rec: &Recording, opts: ReplayOptions) -> ReplayReport {
     // The events of the turns, in order.
     tokio::task::yield_now().await;
     let cards = asked.lock().unwrap().clone();
-    let mut calls = Vec::new();
+    // The loop runs the read-only calls of one request together, so their `ToolCallFinished` events come as they finish. The report
+    // lists them in the order the model made the calls (the order its results go back to it, agent-loop.md section B): by the
+    // position of the call id in the recording; the sort is stable, so a call the recording does not name keeps its place.
+    let rank = |id: &str| rec.steps.iter().flat_map(|s| s.response.tool_calls.iter()).position(|c| c.id == id).unwrap_or(usize::MAX);
+    let mut finished = Vec::new();
     while let Ok(ev) = log.try_recv() {
         if let AgentEvent::ToolCallFinished { call_id, name, status, output, .. } = ev {
-            calls.push(CallReport { asked: cards.iter().any(|(id, _, _)| *id == call_id), name, status, output });
+            finished.push((rank(&call_id), CallReport { asked: cards.iter().any(|(id, _, _)| *id == call_id), name, status, output }));
         }
     }
+    finished.sort_by_key(|(r, _)| *r);
+    let calls: Vec<CallReport> = finished.into_iter().map(|(_, c)| c).collect();
     watcher.abort();
     let _ = std::fs::remove_dir_all(&dir);
     let declared = model.declared.lock().unwrap().clone();
@@ -300,6 +306,41 @@ mod tests {
         assert_eq!(report.asked[0].0, "clean");
         assert!(report.calls[1].asked && report.refused().is_empty(), "a denied card is asked, not refused: {:?}", report.calls);
         assert_eq!((report.answer.as_str(), report.requests, report.exhausted, report.status), ("all done", 2, false, TurnStatus::Completed));
+    }
+
+    /// A real tool that finishes after `wait`, so the first call of a request ends last.
+    struct Slow {
+        contract: ToolContract,
+        wait: Duration,
+    }
+
+    #[async_trait]
+    impl Tool for Slow {
+        fn contract(&self) -> &ToolContract {
+            &self.contract
+        }
+
+        async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+            tokio::time::sleep(self.wait).await;
+            Ok(ToolOutput::ok("slow"))
+        }
+    }
+
+    #[tokio::test]
+    async fn the_calls_of_one_request_are_reported_in_the_order_of_the_calls_whichever_finishes_first() {
+        let tools = vec![RecTool { name: "probe_a".into(), read_only: true, destructive: false }, RecTool { name: "probe_b".into(), read_only: true, destructive: false }];
+        let r = rec(
+            tools,
+            vec![
+                step("", vec![call("c1", "probe_a", json!({})), call("c2", "probe_b", json!({}))], vec![result("c1", "probe_a", "ok", "a done"), result("c2", "probe_b", "ok", "b done")]),
+                step("done", vec![], vec![]),
+            ],
+        );
+        // probe_a is slow: it finishes after probe_b. Its contract is read only, so both run together.
+        let slow = Arc::new(Slow { contract: ToolContract::read_only("probe_a", "slow", json!({"type": "object"})), wait: Duration::from_millis(150) });
+        let report = replay(&r, ReplayOptions { real: vec![slow], today: None }).await;
+        assert_eq!(report.ran(), ["probe_a", "probe_b"], "{}", report.render());
+        assert_eq!((report.calls[0].output.as_str(), report.calls[1].output.as_str()), ("slow", "b done"), "each result stays with its own call: {:?}", report.calls);
     }
 
     #[tokio::test]
