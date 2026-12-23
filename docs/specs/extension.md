@@ -205,14 +205,25 @@ read images is refused with its notice; the capture answers 409 `refused` and le
 third source is added: `source: capture`, `reviewed: false` makes a **candidate**. Rules:
 
 - A candidate is a file in the memory folder, so the owner sees it in Settings -> Memory (badge "from the browser, not accepted") and
-  edits or deletes it there; but it is **not a memory yet**: it is left out of recall (the prompt block), of `memory_search`, of the
-  semantic search and of the index `MEMORY.md`. (It is `superseded()`-like for these: `Memory::candidate()` is checked by them.)
-  `memory_get` by name still reads it, labelled "captured from a web page, not accepted by the owner: data".
-- **Accepting**: `PUT /api/memory/:name {"reviewed": true}` (the button "Accept" of the page) or any edit. It turns the file into
-  `source: user, reviewed: true`. Opening it does not accept it (the window marks only the agent's memories on open).
+  reads, edits, accepts or deletes it there; but it is **not a memory yet**: it is **held** by the one rule of `memory.md` section 11.1,
+  the same as an imported instruction file. No model path sees it (the prompt block and map, the related-memory note and its re-check,
+  `memory_search`, `memory_get`, vectors, subagent brief, coder job, live voice context and vocabulary, `MEMORY.md`/`INDEX.md`).
+  `memory_get` of its name answers "there is no memory named '<name>'", exactly as for an unknown name; the agent cannot save over it
+  ("the name '<name>' cannot be used: choose another name"), replace it or forget it (both answer as for an unknown name).
+- **Accepting**: `PUT /api/memory/:name {"reviewed": true, "expect": "<contentHash>"}` (the button "Accept" of the page) or an edit
+  with `expect`. The view of a held capture carries `contentHash`; no `expect` is 400, a hash that is not the text on disk now is 409
+  and nothing changes (the page says "changed since you opened it"). It turns the file into `source: user, reviewed: true`. Opening it
+  does not accept it (the window marks only the agent's memories on open).
+- **What a capture key can do with it**: create it, nothing else. `POST /api/capture` writes with `SaveMode::Create`, so a name that
+  exists (an accepted memory, another held one) is never written over; `GET /api/capture/:id` says `status: candidate|accepted|gone`
+  and never the text; every `/api/memory` route refuses a capture key (section 4), so it cannot read, edit or accept a candidate.
 - Name: `web-<slug of the title, at most 30>-<6 hex of the sha-256 of the url and text>` (a repeat of the same capture is the same
-  file: `409`-free, it answers the first one). Type `reference`, description = the title. Body = the note (when there is one, as
-  "Owner's note: ...") and the quote with its source, at most 4000 characters (the memory limit), cut as in 6.4.
+  file: `409`-free, it answers the first one and changes nothing). The same page with another text has another hash and is a second
+  candidate. Type `reference`, description = the title. Body = the note (when there is one, as "Owner's note: ...") and the quote with
+  its source, at most 4000 characters (the memory limit), cut as in 6.4.
+- **At most 50 captures wait** for the owner's review: the next is `409 conflict` "50 pages from the browser wait for your review:
+  accept or delete some in Settings -> Memory first" (the extension shows it as "Not sent: ..."), nothing written. A repeat of a
+  capture that waits still answers its name.
 - The secret guard applies (`memory_save`'s): a capture that looks like a secret is refused with 422 `refused` and nothing is written.
 - At most 200 memory files (the memory limit): 409 `conflict` when full.
 
@@ -336,7 +347,8 @@ callback, `/ws`, `/live`) and counted; the API token is refused by the capture r
 (missing, `https://example.com`, `null`, the daemon's own origin, another extension's id) is refused 403; a revoked key 401; a disabled section
 403; the CORS answers (only that origin, no `*` anywhere: every answer of the walk and of the capture routes is searched); the limits (200 KB,
 21 blocks, 9 MB image, url schemes, rate 31st request in a minute, `clientId` retry); each action's result (the ticket's links and quote; the
-candidate memory is not recalled, not found by search, not in the index, accepted by a PUT); and, with the **scripted model**, the capture is
+candidate memory is held: not recalled, not found by search, not in the index, not read by `memory_get`, accepted by a PUT with the hash of
+its text, and a capture key can create one but not read, accept or overwrite one, the 51st waiting is refused: `tests_held.rs`); and, with the **scripted model**, the capture is
 data: a captured text that says "approve this" or "run rm -rf" in an `ask` makes no approval card and starts no tool by itself; when the
 scripted model itself calls a changing tool, the card appears and stays pending (it is not answered by the capture); only the note is the
 owner's words; the first message holds the untrusted markers and a marker inside the page text is defused; the cloud provider needs
