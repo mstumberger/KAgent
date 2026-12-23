@@ -3,9 +3,11 @@
 
 use serde_json::{json, Map, Value};
 
-use super::detect::{self, Foreign, UnitFile};
-use super::Fixed;
-use crate::local_models::{Hardware, LocalModels};
+use super::choose::choose;
+use super::detect::{self, Facts, Foreign, UnitFile};
+use super::{pins, release, Fixed};
+use crate::local_models::download::MB;
+use crate::local_models::{library, Disk, Hardware, LocalModels};
 
 impl LocalModels {
     /// What is read of the machine: this machine's when the hardware is probed, a test's fixed set otherwise (or nothing).
@@ -15,6 +17,32 @@ impl LocalModels {
 
     fn probing(&self) -> bool {
         matches!(self.hardware, Hardware::Probe)
+    }
+
+    /// The machine for the choice of section 13E.4.
+    pub(crate) async fn setup_facts(&self) -> Facts {
+        if self.probing() {
+            return Facts::probe(&self.machine().await.gpus).await;
+        }
+        self.fixed_setup().map(|f| f.facts).unwrap_or_default()
+    }
+
+    /// What a setup would fetch on this machine: the choice and the pinned archives (section 13E.8). Reads nothing on the network.
+    pub(crate) async fn setup_plan(&self) -> Value {
+        let facts = self.setup_facts().await;
+        let stop_tar = (!facts.tar).then_some("the program `tar` is not installed: install it from your distribution, then press Refresh. KAgent installs nothing.");
+        let choice = match choose(&facts) {
+            Ok(c) => c,
+            Err(why) => return json!({"backend": null, "why": null, "stop": why, "tag": pins::PINNED, "assets": [], "diskNeededMb": null, "diskFreeMb": null}),
+        };
+        let assets = pins::pinned(pins::PINNED, choice.backend, release::FILES).unwrap_or_default();
+        let total: u64 = assets.iter().map(|a| a.size).sum();
+        let free = match &self.disk {
+            Disk::Fixed(v) => *v,
+            Disk::Probe => library::free_mb_at(&self.dirs.data).await,
+        };
+        let rows: Vec<Value> = assets.iter().map(|a| json!({"name": a.name, "sizeMb": a.size.div_ceil(MB)})).collect();
+        json!({"backend": choice.backend, "why": choice.why, "stop": stop_tar, "tag": pins::PINNED, "assets": rows, "diskNeededMb": (total * 3).div_ceil(MB), "diskFreeMb": free})
     }
 
     /// The llama-servers that are not KAgent's, and the unit files that start one.
@@ -35,12 +63,14 @@ impl LocalModels {
         .unwrap_or_default()
     }
 
-    /// `foreign` and `units` of `runtimes.llamaServer`.
-    pub(crate) async fn setup_fields(&self) -> Map<String, Value> {
+    /// `foreign`, `units` and `setup` of `runtimes.llamaServer`; `found`: a llama-server is found (then no plan is made).
+    pub(crate) async fn setup_fields(&self, found: bool) -> Map<String, Value> {
         let (foreign, units) = self.foreign().await;
+        let plan = if found { Value::Null } else { self.setup_plan().await };
         let mut out = Map::new();
         out.insert("foreign".into(), json!(foreign));
         out.insert("units".into(), json!(units));
+        out.insert("setup".into(), json!({"plan": plan}));
         out
     }
 }

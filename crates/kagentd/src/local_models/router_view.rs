@@ -104,7 +104,9 @@ impl LocalModels {
 
     /// `runtimes.llamaServer` of `GET /api/local-models`.
     pub async fn llama_info(&self) -> Value {
-        let mut info = match self.llama_lookup() {
+        let lookup = self.llama_lookup();
+        let found = matches!(lookup, Binary::Found(_));
+        let mut info = match lookup {
             Binary::Found(bin) => {
                 let have = super::llama_args::probe(&self.llama_help(&bin).await);
                 let missing: Vec<&str> = super::llama_args::Opt::ALL.iter().filter(|o| !have.iter().any(|(h, _)| h == *o)).map(|o| o.names()[0]).collect();
@@ -117,7 +119,7 @@ impl LocalModels {
         };
         // The setup's read-only fields (section 13E.8).
         if let Value::Object(m) = &mut info {
-            m.extend(self.setup_fields().await);
+            m.extend(self.setup_fields(found).await);
         }
         info
     }

@@ -129,3 +129,25 @@ async fn the_view_lists_the_foreign_server_and_reads_nothing_of_this_machine_in_
     assert_eq!(info["foreign"].as_array().unwrap().len(), 1);
     assert_eq!(info["installed"], false);
 }
+
+#[tokio::test]
+async fn the_view_shows_what_a_setup_would_fetch_when_no_llama_server_is_found() {
+    use kagent_core::platform::gpu::NvidiaDriver;
+    let mut r = rig(None, 8000).await;
+    Arc::get_mut(&mut r.lm).unwrap().router_cfg.search_path = false;
+    let facts = Facts { arch: "x86_64".into(), nvidia: Some(NvidiaDriver { version: "580.196.07".into(), cuda: (13, 0) }), nvidia_card: true, vulkan_loader: true, tar: true, ..Default::default() };
+    *r.lm.setup.fixed.lock().unwrap() = Some(Fixed { facts: facts.clone(), ..Default::default() });
+    let plan = r.lm.llama_info().await["setup"]["plan"].clone();
+    assert_eq!((plan["backend"].as_str(), plan["tag"].as_str(), plan["stop"].as_str()), (Some("cuda-12.8"), Some("b13435"), None));
+    let names: Vec<&str> = plan["assets"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["llama-b13435-bin-ubuntu-cuda-12.8-x64.tar.gz", "cudart-llama-b13435-bin-ubuntu-cuda-12.8-x64.tar.gz"]);
+    assert_eq!(plan["diskNeededMb"].as_u64(), Some((3 * (243_208_307u64 + 594_379_621)).div_ceil(1024 * 1024)));
+    assert_eq!(plan["diskFreeMb"].as_u64(), Some(500_000));
+    // No driver answers for an NVIDIA card: the sentence, nothing to fetch.
+    *r.lm.setup.fixed.lock().unwrap() = Some(Fixed { facts: Facts { nvidia: None, ..facts.clone() }, ..Default::default() });
+    let plan = r.lm.llama_info().await["setup"]["plan"].clone();
+    assert!(plan["stop"].as_str().unwrap().contains("install the NVIDIA driver") && plan["assets"].as_array().unwrap().is_empty());
+    // No tar: the choice stands and the sentence says what is missing.
+    *r.lm.setup.fixed.lock().unwrap() = Some(Fixed { facts: Facts { tar: false, ..facts }, ..Default::default() });
+    assert!(r.lm.llama_info().await["setup"]["plan"]["stop"].as_str().unwrap().contains("`tar` is not installed"));
+}

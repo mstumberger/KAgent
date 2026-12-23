@@ -14,6 +14,9 @@ use crate::web::{Egress, EgressRefusal};
 /// The domains of the Hub, and of GitHub's release files (the OCR helper and the language data of ocr.md section 10.3).
 pub const HUB_DOMAINS: &[&str] = &["huggingface.co", "hf.co"];
 pub const GITHUB_DOMAINS: &[&str] = &["github.com", "githubusercontent.com"];
+/// The exact hosts of the llama.cpp setup (local-models.md section 13E.5): the release API, the files, and the host the files redirect
+/// to (observed on 2026-12-23, not documented). No subdomain, no other host.
+pub const LLAMA_HOSTS: &[&str] = &["api.github.com", "github.com", "release-assets.githubusercontent.com"];
 /// The one file of the Hub the OCR client may fetch besides GitHub's release files: the licence of the model (ocr.md section 11.5). The
 /// host and this exact path, no query, nothing else of `huggingface.co`.
 pub const LICENCE_HOST: &str = "huggingface.co";
@@ -35,23 +38,35 @@ pub fn host_allowed(host: &str) -> bool {
 pub struct HubEgress {
     inner: Arc<dyn Egress>,
     domains: &'static [&'static str],
+    /// The hosts exactly, https on its own port, no user name: the setup of llama.cpp.
+    exact: bool,
     /// A test: plain http to 127.0.0.1 is allowed too (the fake Hub).
     loopback: bool,
 }
 
 impl HubEgress {
     pub fn new(inner: Arc<dyn Egress>) -> Self {
-        Self { inner, domains: HUB_DOMAINS, loopback: false }
+        Self { inner, domains: HUB_DOMAINS, exact: false, loopback: false }
     }
 
     /// The same rule for the release files of GitHub.
     pub fn github(inner: Arc<dyn Egress>) -> Self {
-        Self { inner, domains: GITHUB_DOMAINS, loopback: false }
+        Self { inner, domains: GITHUB_DOMAINS, exact: false, loopback: false }
+    }
+
+    /// The setup of llama.cpp: `LLAMA_HOSTS` exactly.
+    pub fn llama(inner: Arc<dyn Egress>) -> Self {
+        Self { inner, domains: LLAMA_HOSTS, exact: true, loopback: false }
     }
 
     #[cfg(test)]
     pub fn loopback(inner: Arc<dyn Egress>) -> Self {
-        Self { inner, domains: HUB_DOMAINS, loopback: true }
+        Self { inner, domains: HUB_DOMAINS, exact: false, loopback: true }
+    }
+
+    #[cfg(test)]
+    pub fn llama_loopback(inner: Arc<dyn Egress>) -> Self {
+        Self { inner, domains: LLAMA_HOSTS, exact: true, loopback: true }
     }
 }
 
@@ -62,6 +77,16 @@ impl Egress for HubEgress {
         let host = parsed.host_str().unwrap_or_default().to_string();
         let local = self.loopback && host == "127.0.0.1" && parsed.scheme() == "http";
         let licence = self.domains == GITHUB_DOMAINS && parsed.scheme() == "https" && host.eq_ignore_ascii_case(LICENCE_HOST) && parsed.path() == LICENCE_PATH && parsed.query().is_none() && parsed.port().is_none() && parsed.username().is_empty();
+        if self.exact && !local {
+            let h = host.trim_end_matches('.').to_ascii_lowercase();
+            if !self.domains.contains(&h.as_str()) {
+                return Err(EgressRefusal::NotAllowed(format!("\"{host}\" is not a host of llama.cpp's releases: the setup reaches {} only", self.domains.join(", "))));
+            }
+            if parsed.scheme() != "https" || parsed.port().is_some() || !parsed.username().is_empty() || parsed.password().is_some() {
+                return Err(EgressRefusal::NotAllowed("the setup of llama.cpp uses https on its usual port only, without a user name".into()));
+            }
+            return self.inner.admit(url).await;
+        }
         if !local && !licence {
             if !host_in(&host, self.domains) {
                 let reach = if self.domains == GITHUB_DOMAINS { "OCR files come from github.com and githubusercontent.com (and their subdomains) only, and the licence of the model from its one address on huggingface.co" } else { "the model library reaches huggingface.co and hf.co (and their subdomains) only" };
@@ -113,6 +138,40 @@ mod tests {
         }
         // The model library's own client does not get the extra rule: it already reaches the Hub as a whole.
         assert!(HubEgress::new(Arc::new(Unchecked)).admit(&url).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_llama_setup_reaches_exactly_its_three_hosts() {
+        let e = HubEgress::llama(Arc::new(Unchecked));
+        for ok in [
+            "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b13435",
+            "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-bin-ubuntu-x64.tar.gz",
+            "https://release-assets.githubusercontent.com/github-production-release-asset/612354784/x?sp=r&sig=1",
+            "https://GitHub.com./x",
+        ] {
+            assert!(e.admit(ok).await.is_ok(), "{ok}");
+        }
+        for bad in [
+            "https://raw.githubusercontent.com/ggml-org/llama.cpp/b13435/x",
+            "https://objects.githubusercontent.com/x",
+            "https://evil.github.com/x",
+            "https://gist.github.com/x",
+            "https://github.com.evil.example/x",
+            "https://githubusercontent.com/x",
+            "http://github.com/x",
+            "https://github.com:8443/x",
+            "https://user@github.com/x",
+            "https://huggingface.co/x",
+            "http://127.0.0.1:1/x",
+            "not a url",
+        ] {
+            assert!(e.admit(bad).await.is_err(), "{bad}");
+        }
+        assert!(e.admit("https://evil.example/x").await.unwrap_err().to_string().contains("api.github.com, github.com, release-assets.githubusercontent.com"));
+        // The test seam lets plain http to 127.0.0.1 through, nothing else more.
+        let t = HubEgress::llama_loopback(Arc::new(Unchecked));
+        assert!(t.admit("http://127.0.0.1:4000/x").await.is_ok());
+        assert!(t.admit("https://evil.github.com/x").await.is_err());
     }
 
     #[tokio::test]

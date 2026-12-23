@@ -145,6 +145,7 @@ impl LocalModels {
                 r = async {
                     match &row.url {
                         Some(url) if row.repo == crate::speech::local::install::GROUP => self.speech_files.open_url(url, have).await,
+                        Some(url) if row.repo == super::runtime::GROUP => self.llama_files.open_url(url, have).await,
                         Some(url) => self.external.open_url(url, have).await,
                         None => self.hub.open_file(&row.repo, &row.file, have).await,
                     }

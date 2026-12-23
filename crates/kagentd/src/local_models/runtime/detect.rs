@@ -5,14 +5,60 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use kagent_core::platform::gpu::{self, Gpu, NvidiaDriver};
 use serde::Serialize;
 
 use crate::local_models::router_trust::is_our_router;
 
+/// The machine as the choice of section 13E.4 sees it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Facts {
+    pub arch: String,
+    pub nvidia: Option<NvidiaDriver>,
+    /// An NVIDIA card, from `nvidia-smi` or sysfs (vendor 0x10de).
+    pub nvidia_card: bool,
+    pub amd_card: bool,
+    pub vulkan_loader: bool,
+    pub tar: bool,
+}
+
+/// The library folders looked at when `ldconfig` does not answer.
+const LIB_DIRS: [&str; 5] = ["/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", "/lib/x86_64-linux-gnu", "/lib64"];
+
 /// Whether the text of `ldconfig -p` lists the Vulkan loader.
 pub fn ldconfig_has_vulkan(out: &str) -> bool {
     out.lines().any(|l| l.trim_start().starts_with("libvulkan.so.1 "))
+}
+
+async fn vulkan_loader() -> bool {
+    if let kagent_core::platform::trusted::Found::Trusted(ldconfig) = kagent_core::platform::trusted::find("ldconfig") {
+        let run = kagent_core::footprint::tokio_command(&ldconfig).arg("-p").env_clear().kill_on_drop(true).output();
+        if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(5), run).await {
+            if ldconfig_has_vulkan(&String::from_utf8_lossy(&o.stdout[..o.stdout.len().min(4 * 1024 * 1024)])) {
+                return true;
+            }
+        }
+    }
+    LIB_DIRS.iter().any(|d| std::fs::symlink_metadata(Path::new(d).join("libvulkan.so.1")).is_ok())
+}
+
+impl Facts {
+    /// This machine now; `gpus` are the cards of section 8.
+    pub async fn probe(gpus: &[Gpu]) -> Facts {
+        let drm = tokio::task::spawn_blocking(|| gpu::read_drm(Path::new("/sys/class/drm"))).await.unwrap_or_default();
+        let (nvidia, vulkan_loader) = tokio::join!(gpu::probe_nvidia_driver(), vulkan_loader());
+        Facts {
+            arch: std::env::consts::ARCH.to_string(),
+            nvidia,
+            nvidia_card: gpus.iter().any(|g| g.source == "nvidia-smi") || gpu::has_vendor(&drm, "0x10de"),
+            amd_card: gpus.iter().any(|g| g.source == "sysfs") || gpu::has_vendor(&drm, "0x1002"),
+            vulkan_loader,
+            tar: matches!(kagent_core::platform::trusted::find("tar"), kagent_core::platform::trusted::Found::Trusted(_)),
+        }
+    }
 }
 
 /// A llama-server that is not KAgent's.

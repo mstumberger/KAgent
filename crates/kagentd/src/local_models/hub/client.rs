@@ -85,6 +85,20 @@ impl Hub {
         Self::with(egress, "https://github.com".into(), TokenStore::File(config_dir.join("no-such-token")))
     }
 
+    /// The client of the llama.cpp setup (local-models.md section 13E.5): the release API and the archives on the exact hosts of
+    /// `LLAMA_HOSTS`, no token ever.
+    pub fn llama() -> Self {
+        let egress: Arc<dyn Egress> = Arc::new(HubEgress::llama(Arc::new(Guard::new(Arc::new(SystemResolver)))));
+        Self::with(egress, crate::local_models::runtime::release::API.into(), TokenStore::None)
+    }
+
+    /// The same on a loopback fake (tests).
+    #[cfg(test)]
+    pub fn llama_for_test(base: String) -> Self {
+        let egress: Arc<dyn Egress> = Arc::new(HubEgress::llama_loopback(Arc::new(crate::web::Unchecked)));
+        Self::with(egress, base, TokenStore::None)
+    }
+
     /// The client of the local speech files (local-speech.md section 5): only the catalog's exact addresses and the Hub's file hosts, no
     /// token ever. In a debug daemon the seam `KAGENT_FAKE_SPEECH_HOST` moves the catalog to a loopback fake (a release build ignores it).
     pub fn speech() -> Self {
