@@ -357,3 +357,9 @@
 .lm-migrate-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .lm-migrate-error { color: var(--warn, inherit); }
 .lm-migrate h4 { margin: 4px 0 0; }
+
+.lm-setup { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lm-setup-assets { margin: 0; padding-left: 18px; }
+.lm-setup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.lm-setup-server { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.lm-setup code { overflow-wrap: anywhere; }

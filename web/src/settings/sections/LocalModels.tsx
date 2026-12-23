@@ -19,6 +19,7 @@ import Picks, { type PicksActions } from "../local-models/Picks";
 import { downloadsApi, libraryApi, routerApi, type Download, type LibraryFile, type LibraryView } from "../local-models/library-api";
 import Machine from "../local-models/Machine";
 import MigrateOllama from "../local-models/MigrateOllama";
+import Setup from "../local-models/Setup";
 import type { Actions } from "../local-models/Row";
 import OcrCard from "../ocr/OcrCard";
 import "../local-models/local-models.css";
@@ -269,6 +270,7 @@ export default function LocalModels({ title, description }: SectionProps) {
           <Find st={find} actions={findActions} />
           <Downloads downloads={downloads} actions={downloadActions} />
           {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} ollamaUp={view.ollama.reachable} />}
+          <Setup downloads={downloads} />
           <Llama view={view} downloads={downloads} llama={view.runtimes?.llamaServer ?? null} actions={llamaActions} />
           <MigrateOllama />
         </>

@@ -57,6 +57,8 @@ export type AgentEvent =
   | { type: "modelDownloadsChanged"; downloads: import("./settings/local-models/library-api").Download[] }
   /** A move of Ollama's models to llama.cpp changed (local-models.md section 13D): the run as `GET /api/local-models/migrate/:id` answers it. */
   | { type: "ollamaMigrationChanged"; run: import("./settings/local-models/migrate-api").MigrateRun }
+  /** The llama.cpp setup changed (local-models.md section 13F.9): read `GET /api/local-models/runtime` again. */
+  | { type: "llamaSetupChanged" }
   /** An OCR engine was installed, removed or is being installed (ocr.md section 10.4): read `GET /api/ocr` again. */
   | { type: "ocrChanged" }
   /** The limits of a provider changed level, or its counters moved (usage.md section 4). */
