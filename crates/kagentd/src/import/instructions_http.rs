@@ -43,7 +43,7 @@ fn known(hub: &MemoryHub) -> Vec<Memory> {
 enum Stand {
     New,
     /// A memory with this path and this hash exists (accepted, waiting or forgotten).
-    Same(Memory),
+    Same { name: String, on: String },
     /// A memory with this path and another hash exists: the tick adds a NEW memory, the old one is not touched.
     Changed,
 }
@@ -55,7 +55,7 @@ fn state_of(f: &Found, memories: &[Memory]) -> Stand {
         if let Some(o) = &m.origin {
             if o.path == path {
                 if o.hash == f.hash {
-                    return Stand::Same(m.clone());
+                    return Stand::Same { name: m.name.clone(), on: m.created.to_string() };
                 }
                 seen = true;
             }
@@ -73,7 +73,7 @@ fn view(f: &Found, memories: &[Memory], home: &Path) -> Value {
     let state = state_of(f, memories);
     let (word, imported) = match &state {
         Stand::New => ("new", None),
-        Stand::Same(m) => ("same", Some(json!({"name": m.name, "on": m.created.to_string()}))),
+        Stand::Same { name, on } => ("same", Some(json!({"name": name, "on": on}))),
         Stand::Changed => ("changed", None),
     };
     let scope = match &f.scope {
@@ -83,7 +83,7 @@ fn view(f: &Found, memories: &[Memory], home: &Path) -> Value {
     let mut v = json!({
         "key": f.key, "agent": f.agent.label(), "agentId": f.agent.id(), "kind": f.kind, "path": f.shown, "project": scope,
         "size": f.size, "hash": f.hash, "state": word, "importedAs": imported, "refusal": f.refusal,
-        "importable": f.refusal.is_none() && !matches!(state, Stand::Same(_)),
+        "importable": f.refusal.is_none() && !matches!(state, Stand::Same { .. }),
     });
     if let Some(p) = &f.prepared {
         let ignored: Vec<Value> = p.frontmatter.iter().map(|(k, val)| json!({"key": k, "value": val})).collect();
@@ -149,7 +149,7 @@ pub fn store(hub: &MemoryHub, found: &Scan, chosen: &[Choice]) -> Value {
             skipped.push(skip("the file changed since you looked: press Look again"));
         } else if let Some(why) = &f.refusal {
             skipped.push(skip(why));
-        } else if matches!(state_of(f, &memories), Stand::Same(_)) {
+        } else if matches!(state_of(f, &memories), Stand::Same { .. }) {
             skipped.push(skip("imported already"));
         } else if waiting(&memories) >= MAX_WAITING {
             skipped.push(skip(&format!("{MAX_WAITING} imported files wait for your review: accept or delete some first")));
