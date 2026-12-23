@@ -165,3 +165,25 @@ fn text_is_read_in_pieces() {
     assert!(!is_text(&d.root.join("cut.txt")), "a character cut at the end of the file");
     assert!(!is_text(&d.root.join("missing")));
 }
+
+/// A child's record ends with its run (S4 of review 2): the line is taken once and the record is dropped, so a resumed worker
+/// starts with an empty one; at most `MAX_CHILDREN` records are kept, the oldest dropped first.
+#[test]
+fn a_childs_record_ends_with_the_child_and_the_records_are_bounded() {
+    let d = dir();
+    let records = Records::default();
+    let made = d.root.join("made.txt");
+    std::fs::write(&made, "made\n").unwrap();
+    records.done("c1", &Probe { path: made.clone(), whole: true, existed: false, id: None, replaces: false, undo: true });
+    records.done("c1", &Probe { path: d.root.join("notes.txt"), whole: true, existed: true, id: None, replaces: true, undo: true });
+    assert!(owned(&records.snapshot("c1"), &made));
+    assert!(records.end("c1").unwrap().starts_with("Replaced 1 existing file"));
+    assert_eq!((records.end("c1"), records.len()), (None, 0), "taken once, then gone");
+    assert!(records.snapshot("c1").is_empty(), "a resumed worker's earlier file is not its own any more");
+    for i in 0..MAX_CHILDREN + 44 {
+        records.done(&format!("k{i}"), &Probe { path: d.root.join(format!("gone{i}")), whole: true, existed: false, id: None, replaces: true, undo: true });
+    }
+    assert_eq!(records.len(), MAX_CHILDREN);
+    assert_eq!(records.line("k0"), None, "the oldest records are dropped first");
+    assert!(records.line(&format!("k{}", MAX_CHILDREN + 43)).is_some(), "the newest is kept");
+}

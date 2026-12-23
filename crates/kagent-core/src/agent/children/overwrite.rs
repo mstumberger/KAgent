@@ -4,7 +4,7 @@
 //! child's report lists it; when it cannot (not UTF-8, unreadable) the call is destructive, asked like every destructive call.
 //! Only the file system and the record decide: the model's words, a tool argument's text or a file's content never do.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -26,6 +26,11 @@ const LINE_CHARS: usize = 4000;
 // A file as the file system knows it (device and inode), and the judged target of a write.
 use crate::tools::change::judged::{FileId, Judged};
 
+/// The most children whose records are kept, and the most files kept per child (agents.md section 2b): beyond them a file counts
+/// as not the child's own, which only asks or lists more.
+const MAX_CHILDREN: usize = 256;
+const MAX_FILES: usize = 4096;
+
 /// What one child wrote, and which files that were there before it replaced.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Record {
@@ -34,32 +39,40 @@ pub(crate) struct Record {
     replaced: Vec<(PathBuf, bool)>,
 }
 
-/// The records of every child, by its session id.
+/// The records of every child by its session id, and the order they were made in (the oldest is dropped first).
 #[derive(Debug, Default)]
-pub(crate) struct Records(Mutex<HashMap<String, Record>>);
+pub(crate) struct Records(Mutex<(HashMap<String, Record>, VecDeque<String>)>);
 
 impl Records {
     /// What this child wrote, for a probe off the async thread.
     fn snapshot(&self, session: &str) -> HashMap<PathBuf, FileId> {
-        self.0.lock().unwrap().get(session).map(|r| r.written.clone()).unwrap_or_default()
+        self.0.lock().unwrap().0.get(session).map(|r| r.written.clone()).unwrap_or_default()
     }
 
     /// The call of `probe` succeeded. Only a whole write or a new file makes the file the child's own: an edit or an append of a file
     /// that was there keeps the owner's content in it, so a later whole write of it is still a replacement.
     fn done(&self, session: &str, probe: &Probe) {
-        let mut all = self.0.lock().unwrap();
+        let mut guard = self.0.lock().unwrap();
+        let (all, order) = &mut *guard;
+        if !all.contains_key(session) {
+            while all.len() >= MAX_CHILDREN {
+                let Some(oldest) = order.pop_front() else { break };
+                all.remove(&oldest);
+            }
+            order.push_back(session.to_string());
+        }
         let record = all.entry(session.to_string()).or_default();
-        if probe.replaces {
+        if probe.replaces && record.replaced.len() < MAX_FILES {
             record.replaced.push((probe.path.clone(), probe.undo));
         }
         if probe.whole || !probe.existed {
             // A file the call created has a resolved path only now.
             let path = std::fs::canonicalize(&probe.path).unwrap_or_else(|_| probe.path.clone());
             match file_id(&path) {
-                Some((id, _)) => {
+                Some((id, _)) if record.written.len() < MAX_FILES || record.written.contains_key(&path) => {
                     record.written.insert(path, id);
                 }
-                None => {
+                _ => {
                     record.written.remove(&path);
                 }
             }
@@ -67,9 +80,24 @@ impl Records {
     }
 
     /// The line of the child's report about the files it replaced, or `None` when it replaced none.
-    pub(crate) fn line(&self, session: &str) -> Option<String> {
+    #[cfg(test)]
+    fn line(&self, session: &str) -> Option<String> {
         let all = self.0.lock().unwrap();
-        line(&all.get(session)?.replaced)
+        line(&all.0.get(session)?.replaced)
+    }
+
+    /// The child's run ended: its line, and its record is dropped (a resumed worker starts with an empty one).
+    pub(crate) fn end(&self, session: &str) -> Option<String> {
+        let mut guard = self.0.lock().unwrap();
+        let (all, order) = &mut *guard;
+        order.retain(|s| s != session);
+        line(&all.remove(session)?.replaced)
+    }
+
+    /// How many children have a record now.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.0.lock().unwrap().0.len()
     }
 }
 

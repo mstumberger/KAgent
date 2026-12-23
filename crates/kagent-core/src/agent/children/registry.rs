@@ -217,6 +217,7 @@ impl Children {
     }
 
     pub(crate) fn forget(&self, session_id: &str) {
+        let _ = self.files.end(session_id);
         let mut inner = self.lock();
         inner.restrictions.remove(session_id);
         if let Some(child) = inner.children.remove(session_id) {
@@ -347,7 +348,8 @@ impl Children {
 
     pub(super) fn finish_with(&self, id: &str, status: ChildStatus, error: Option<String>, output: String, detail: String) -> Option<(String, ChildView, End)> {
         // The files it replaced that were there before it, from KAgent's record (agents.md section 2b).
-        let detail = match self.files.line(id) {
+        // The record ends with the run (agents.md section 2b): taken here once, then dropped.
+        let detail = match self.files.end(id) {
             Some(line) if detail.trim().is_empty() => line,
             Some(line) => format!("{}\n{line}", detail.trim_end()),
             None => detail,

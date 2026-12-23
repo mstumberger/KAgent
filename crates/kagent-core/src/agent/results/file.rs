@@ -2,8 +2,11 @@
 //! `<data>/task-out/<session id>/<call id>.txt`, whose session owns a path, and the removal of a session's files.
 
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
+
+use crate::platform::open_flags::{O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK};
+use crate::sandbox::confine::fd_path;
 
 use crate::util::{tail_str, truncate_str};
 
@@ -33,14 +36,23 @@ pub fn preview(text: &str, saved: &Path) -> String {
     )
 }
 
-/// Write `text` to `<dir>/<session>/<call>.txt` (the file 0600, the folders 0700) and return its path.
+/// Write `text` to `<dir>/<session>/<call>.txt` (the file 0600, the folders 0700) and return its path. Both names are cleaned by
+/// `folder` (no `/`, no `..`: a call id comes from the provider). The session's folder and the file are opened without following a
+/// link, and the file is cut only when it is a regular file with one name: a link or a hard link planted at either name is never
+/// written through (context.md section 4.7).
 pub fn save(dir: &Path, session: &str, call_id: &str, text: &str) -> std::io::Result<PathBuf> {
     let target = dir.join(folder(session));
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&target)?;
-    let path = target.join(format!("{}.txt", folder(call_id)));
-    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?;
+    let held = std::fs::OpenOptions::new().read(true).custom_flags(O_DIRECTORY | O_NOFOLLOW).open(&target)?;
+    let name = format!("{}.txt", folder(call_id));
+    let mut file = std::fs::OpenOptions::new().write(true).create(true).mode(0o600).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(fd_path(&held).join(&name))?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() > 1 {
+        return Err(std::io::Error::other(format!("{name} is not a regular file with one name: not written")));
+    }
+    file.set_len(0)?;
     file.write_all(text.as_bytes())?;
-    Ok(path)
+    Ok(target.join(name))
 }
 
 /// The path without `.` and `..`, and with the links of what exists resolved.
@@ -120,6 +132,26 @@ mod tests {
         assert_eq!(std::fs::metadata(dir.path().join("sess-1")).unwrap().permissions().mode() & 0o777, 0o700);
         let odd = save(dir.path(), "../..", "..", "x").unwrap();
         assert!(odd.starts_with(dir.path()) && odd.parent().unwrap() != dir.path(), "{odd:?}");
+    }
+
+    /// A link planted at the result's name, or at the session's folder, is not written through; nor a hard link.
+    #[test]
+    fn a_planted_link_at_the_result_name_is_not_written_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("keep.txt");
+        std::fs::write(&target, "the owner's").unwrap();
+        std::fs::create_dir_all(dir.path().join("s1")).unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join("s1/c1.txt")).unwrap();
+        assert!(save(dir.path(), "s1", "c1", "agent output").is_err());
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("s2")).unwrap();
+        assert!(save(dir.path(), "s2", "keep", "agent output").is_err(), "a session folder that is a link");
+        std::fs::hard_link(&target, dir.path().join("s1/c2.txt")).unwrap();
+        assert!(save(dir.path(), "s1", "c2", "agent output").is_err(), "a second name of another file");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "the owner's", "the link's target is unchanged");
+        // A plain earlier result of the same name is replaced whole, as before.
+        save(dir.path(), "s1", "c3", "a longer first text").unwrap();
+        assert_eq!(std::fs::read_to_string(save(dir.path(), "s1", "c3", "short").unwrap()).unwrap(), "short");
     }
 
     #[test]
