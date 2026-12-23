@@ -1,9 +1,11 @@
-//! `read_text` on a docx or an odt (ocr.md section 12.9): a file that is a zip with a text document in it. Everything else goes on.
+//! `read_text` on an office document (office-documents.md): a file that is a zip with a document of a kind the reader offers. A compound file
+//! (an encrypted OOXML file or an old binary one) is refused with a plain sentence. Everything else goes on.
 
 use kagent_core::tool::{ToolContext, ToolOutput};
 use tokio::io::AsyncReadExt;
 
 use super::super::office::{read_office, MAX_CHARS};
+use super::super::office_pkg::CFB_MAGIC;
 use super::super::office_zip::is_zip;
 use super::super::pdf::{MAX_PDF_BYTES, UNTRUSTED_DOC};
 use super::{credential_refusal, expand, Deps, Input, ReadText};
@@ -25,9 +27,15 @@ impl ReadText {
             return Some(credential_refusal(&path));
         }
         let meta = tokio::fs::metadata(&real).await.ok().filter(|m| m.is_file())?;
-        let mut head = [0u8; 4];
-        let mut f = tokio::fs::File::open(&real).await.ok()?;
-        if f.read_exact(&mut head).await.is_err() || !is_zip(&head) {
+        let name = std::path::Path::new(&real).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut head = Vec::with_capacity(8);
+        let f = tokio::fs::File::open(&real).await.ok()?;
+        f.take(8).read_to_end(&mut head).await.ok()?;
+        if head.starts_with(&CFB_MAGIC) {
+            let what = format!("{name} is a password-protected Office file or an old binary one (.doc, .xls, .ppt): KAgent does not read it");
+            return Some(ToolOutput::not_done(&what, "save it without a password as docx, xlsx or pptx"));
+        }
+        if !is_zip(&head) {
             return None;
         }
         if meta.len() as usize > MAX_PDF_BYTES {
@@ -42,11 +50,11 @@ impl ReadText {
                 if input.pages.is_some() {
                     return Some(ToolOutput::not_done(&format!("pages is for a PDF; a {} document has no fixed pages", doc.kind), "leave pages out"));
                 }
-                let name = std::path::Path::new(&real).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let chars = doc.text.chars().count();
                 let note = if doc.cut { format!(", cut at {MAX_CHARS} characters: the rest is not read") } else { String::new() };
                 let body = if doc.text.is_empty() { "(the document has no text)".to_string() } else { doc.text };
-                Some(ToolOutput::ok(format!("{UNTRUSTED_DOC}\n{name}: {} document, {chars} characters{note}\n\n{body}", doc.kind)))
+                let notes: String = doc.notes.iter().map(|n| format!("\n{n}")).collect();
+                Some(ToolOutput::ok(format!("{UNTRUSTED_DOC}\n{name}: {} document, {chars} characters{note}{notes}\n\n{body}", doc.kind)))
             }
         }
     }

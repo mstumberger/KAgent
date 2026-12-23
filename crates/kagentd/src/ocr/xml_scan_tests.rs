@@ -1,6 +1,6 @@
 //! The scanner (office-documents.md section 8): order, refusals, depth, attributes, decoding.
 
-use super::{Event, Scanner, MAX_DEPTH};
+use super::{local_name, Event, Scanner, MAX_DEPTH};
 
 /// The events of `xml` as short strings: `<name>`, `<name/>`, `</name>`, `"text"`.
 fn events(xml: &str) -> Result<Vec<String>, String> {
@@ -89,6 +89,11 @@ fn an_attribute_value_is_decoded() {
 #[test]
 fn a_bom_before_the_root_is_ignored() {
     assert_eq!(events("\u{feff}<a>x</a>").unwrap(), ["<a>", "\"x\"", "</a>"]);
+}
+
+#[test]
+fn local_name_drops_any_prefix() {
+    assert_eq!((local_name("x:sheet"), local_name("sheet"), local_name("a:b:c"), local_name("")), ("sheet", "sheet", "c", ""));
 }
 
 #[test]

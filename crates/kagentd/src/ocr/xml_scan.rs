@@ -84,6 +84,11 @@ impl<'a> Attrs<'a> {
     }
 }
 
+/// The name after the last `:` (`x:sheet` -> `sheet`).
+pub fn local_name(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
+}
+
 /// `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#65;` and `&#x41;`; any other reference is kept as written, a control character other than a
 /// line break or a tab is dropped.
 pub fn decode(text: &str, out: &mut String) {

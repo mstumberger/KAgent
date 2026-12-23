@@ -9,6 +9,7 @@ pub mod install;
 pub mod lit;
 pub mod office;
 pub mod office_xml;
+pub mod office_pkg;
 pub mod office_zip;
 pub mod xml_scan;
 pub mod password;
@@ -34,6 +35,10 @@ mod tests_install;
 mod tests_office;
 #[cfg(test)]
 mod tests_second_read;
+#[cfg(test)]
+mod tests_office_limits;
+#[cfg(test)]
+pub(crate) mod testzip;
 #[cfg(test)]
 mod tests_tool;
 #[cfg(test)]

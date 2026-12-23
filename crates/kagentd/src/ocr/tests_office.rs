@@ -2,70 +2,16 @@
 //! one flat odt that has a heading, a paragraph with a tab, spaces and a line break, a sentence that tries to instruct the reader, and a table), a zip
 //! builder for the hostile ones, the limits, and the tool with its fence, its path rules and its refusals.
 
-use std::io::Write;
-
-use flate2::write::DeflateEncoder;
-use flate2::Compression;
 use serde_json::json;
 
 use super::office::{read_office, OfficeText};
 use super::office_xml::{extract, Format, MAX_DEPTH};
 use super::office_zip::{Zip, MAX_ENTRIES, MAX_RATIO};
+use super::testzip::zip_of;
 use super::tests_tool::{rig, run};
 
 const DOCX: &[u8] = include_bytes!("fixtures/sample.docx");
 const ODT: &[u8] = include_bytes!("fixtures/sample.odt");
-
-/// A zip with these parts: `(name, bytes, deflate)`. The sizes are the real ones unless a test then changes the header.
-fn zip_of(parts: &[(&str, Vec<u8>, bool)]) -> Vec<u8> {
-    let (mut out, mut central) = (Vec::new(), Vec::new());
-    for (name, data, deflate) in parts {
-        let packed = if *deflate {
-            let mut e = DeflateEncoder::new(Vec::new(), Compression::best());
-            e.write_all(data).unwrap();
-            e.finish().unwrap()
-        } else {
-            data.clone()
-        };
-        let method: u16 = if *deflate { 8 } else { 0 };
-        let offset = out.len() as u32;
-        out.extend_from_slice(b"PK\x03\x04");
-        for field in [20u16, 0, method, 0, 0] {
-            out.extend_from_slice(&field.to_le_bytes());
-        }
-        for field in [0u32, packed.len() as u32, data.len() as u32] {
-            out.extend_from_slice(&field.to_le_bytes());
-        }
-        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(&packed);
-        central.extend_from_slice(b"PK\x01\x02");
-        for field in [20u16, 20, 0, method, 0, 0] {
-            central.extend_from_slice(&field.to_le_bytes());
-        }
-        for field in [0u32, packed.len() as u32, data.len() as u32] {
-            central.extend_from_slice(&field.to_le_bytes());
-        }
-        central.extend_from_slice(&(name.len() as u16).to_le_bytes());
-        for field in [0u16, 0, 0, 0] {
-            central.extend_from_slice(&field.to_le_bytes());
-        }
-        central.extend_from_slice(&0u32.to_le_bytes());
-        central.extend_from_slice(&offset.to_le_bytes());
-        central.extend_from_slice(name.as_bytes());
-    }
-    let start = out.len() as u32;
-    out.extend_from_slice(&central);
-    out.extend_from_slice(b"PK\x05\x06");
-    out.extend_from_slice(&[0, 0, 0, 0]);
-    out.extend_from_slice(&(parts.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(parts.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
-    out.extend_from_slice(&start.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out
-}
 
 fn docx_with(body: &str) -> Vec<u8> {
     zip_of(&[("word/document.xml", format!("<w:document xmlns:w=\"x\"><w:body>{body}</w:body></w:document>").into_bytes(), true)])
