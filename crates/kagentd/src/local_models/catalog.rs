@@ -63,6 +63,24 @@ impl Flags {
         }
     }
 
+    /// These flags with every key `over` sets taken from `over`.
+    pub fn overlaid(&self, over: &Flags) -> Flags {
+        Flags {
+            cache_type_k: over.cache_type_k.clone().or_else(|| self.cache_type_k.clone()),
+            cache_type_v: over.cache_type_v.clone().or_else(|| self.cache_type_v.clone()),
+            threads: over.threads.or(self.threads),
+            flash_attn: over.flash_attn.clone().or_else(|| self.flash_attn.clone()),
+            override_tensor: over.override_tensor.clone().or_else(|| self.override_tensor.clone()),
+            load_mode: over.load_mode.clone().or_else(|| self.load_mode.clone()),
+            lazy_mode: over.lazy_mode.clone().or_else(|| self.lazy_mode.clone()),
+            batch_size: over.batch_size.or(self.batch_size),
+            ubatch_size: over.ubatch_size.or(self.ubatch_size),
+            reasoning: over.reasoning.clone().or_else(|| self.reasoning.clone()),
+            spec_type: over.spec_type.clone().or_else(|| self.spec_type.clone()),
+            spec_draft_n_max: over.spec_draft_n_max.or(self.spec_draft_n_max),
+        }
+    }
+
     fn texts(&self) -> [Option<&str>; 8] {
         [&self.cache_type_k, &self.cache_type_v, &self.flash_attn, &self.override_tensor, &self.load_mode, &self.lazy_mode, &self.reasoning, &self.spec_type].map(|v| v.as_deref())
     }
@@ -104,8 +122,8 @@ fn plain(s: &str, max: usize, extra: &[char]) -> bool {
 /// Whether an entry of the list may be offered (local-models.md section 13B.1). The reason in words when it may not.
 pub fn check(e: &Entry) -> Result<(), String> {
     if !e.is_llama() {
-        return match (&e.needs, &e.flags) {
-            (None, None) => Ok(()),
+        return match (&e.needs, &e.flags, &e.cuda_flags) {
+            (None, None, None) => Ok(()),
             _ => Err(format!("{}: only a llama entry has needs or flags", e.id)),
         };
     }
@@ -129,13 +147,15 @@ pub fn check(e: &Entry) -> Result<(), String> {
     if !(1..=262_144).contains(&e.context) {
         return Err(format!("{}: the context is not between 1 and 262144", e.id));
     }
-    let flags = e.flags.clone().unwrap_or_default();
-    if let Some(bad) = flags.texts().into_iter().flatten().find(|v| !plain(v, 64, &['_', '=', ',', '.', '-'])) {
-        return Err(format!("{}: the flag value {:?} has characters a preset does not take", e.id, bad.escape_debug().to_string()));
-    }
-    for (what, n) in [("batch-size", flags.batch_size), ("ubatch-size", flags.ubatch_size)] {
-        if n.is_some_and(|n| !(1..=65_536).contains(&n)) {
-            return Err(format!("{}: {what} is not between 1 and 65536", e.id));
+    // Both sets of flags are data and are checked the same way: the CUDA ones reach the presets of a CUDA build only, but they are checked always.
+    for flags in [e.flags.clone().unwrap_or_default(), e.cuda_flags.clone().unwrap_or_default()] {
+        if let Some(bad) = flags.texts().into_iter().flatten().find(|v| !plain(v, 64, &['_', '=', ',', '.', '-'])) {
+            return Err(format!("{}: the flag value {:?} has characters a preset does not take", e.id, bad.escape_debug().to_string()));
+        }
+        for (what, n) in [("batch-size", flags.batch_size), ("ubatch-size", flags.ubatch_size)] {
+            if n.is_some_and(|n| !(1..=65_536).contains(&n)) {
+                return Err(format!("{}: {what} is not between 1 and 65536", e.id));
+            }
         }
     }
     Ok(())
@@ -150,8 +170,9 @@ pub struct CatalogFile {
 }
 
 impl LocalModels {
-    /// The places of the llama entries' first files under the models folder now, each with its flags and context.
-    pub(crate) fn catalog_files(&self) -> Vec<CatalogFile> {
+    /// The places of the llama entries' first files under the models folder now, each with its flags and context. `cuda`: the active build is
+    /// a CUDA one, so the flags measured on CUDA are added (local-models.md section 13B.1).
+    pub(crate) fn catalog_files(&self, cuda: bool) -> Vec<CatalogFile> {
         let dir = self.models_dir();
         self.list
             .iter()
@@ -159,7 +180,7 @@ impl LocalModels {
             .filter_map(|e| {
                 let (repo, file) = hub_name(&e.id)?;
                 let path = library::dest_path(&dir, repo, file).ok()?;
-                Some(CatalogFile { path, defaults: e.flags.clone().unwrap_or_default().defaults(), ctx: e.context })
+                Some(CatalogFile { path, defaults: e.flags_for(cuda).defaults(), ctx: e.context })
             })
             .collect()
     }

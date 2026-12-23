@@ -154,3 +154,55 @@ async fn router_at_start_is_turned_on_only_after_a_router_that_started_and_a_loa
     assert_eq!((report["loadTest"]["result"].as_str(), g.ticks.load(std::sync::atomic::Ordering::SeqCst), report["routerAtStart"].clone()), (Some("skipped"), 1, true.into()), "{report}");
     g.r.lm.shutdown().await;
 }
+
+/// S6 of the second review: the unit path of the router start, with a FAKE `systemd-run` found on the seam's PATH (never the real one): the
+/// arguments KAgent passes are the scope's, the router runs behind it, and a `systemd-run` that others can write is refused (no scope).
+#[tokio::test]
+async fn the_router_started_under_systemd_goes_through_a_scope_with_the_arguments_kagent_gives() {
+    let g = rg_with(|m| {
+        let base = m.dirs.data.parent().unwrap().to_path_buf();
+        for d in ["scopebin", "serverbin"] {
+            std::fs::create_dir_all(base.join(d)).unwrap();
+        }
+        m.router_cfg.launch = crate::local_models::router::Launch::Scope;
+        m.router_cfg.path_var = Some(base.join("scopebin").into_os_string());
+        m.router_cfg.bin = Some(base.join("serverbin/llama-server"));
+    })
+    .await;
+    let dir = g.r._dir.path().to_path_buf();
+    let (ran, launched, rec) = (dir.join("fake-ran"), dir.join("fake-launched"), dir.join("scope-args"));
+    kagent_core::testkit::write_program(dir.join("serverbin/llama-server"), program(&ran, &launched, &g.help, 1));
+    // The fake `systemd-run`: answers the version and help questions KAgent asks first, records its arguments (one per line), drops its own
+    // options up to `--`, and runs the command it was given.
+    let fake = format!("#!/bin/sh\ncase \"$1\" in\n--version) echo 'systemd 258 (fake)'; exit 0;;\n--help) echo 'systemd-run --expand-environment=BOOL'; exit 0;;\nesac\nprintf '%s\\n' \"$@\" > '{}'\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n", rec.display());
+    kagent_core::testkit::write_program(dir.join("scopebin/systemd-run"), &fake);
+    g.r.lm.ensure_router().await.expect("the router starts behind the fake scope");
+    wait_for(&launched).await;
+    let args: Vec<String> = std::fs::read_to_string(&rec).unwrap().lines().map(str::to_string).collect();
+    assert_eq!(args[..5], ["--user", "--scope", "--collect", "--quiet", "--description=KAgent llama.cpp router"], "{args:?}");
+    let at = args.iter().position(|a| a == "--").expect("the scope's options end with --");
+    assert!(args[at + 1..].iter().any(|a| a.ends_with("serverbin/llama-server")) && args[at + 1..].contains(&"--models-preset".to_string()), "the router's own command follows: {args:?}");
+    let key = std::fs::read_to_string(g.r.lm.key_file()).unwrap();
+    assert!(key.trim().len() > 8 && !args.iter().any(|a| a.contains(key.trim())), "the key is in a file, never on the scope's command line: {args:?}");
+    wait_for(&launched).await;
+    assert!(launched.exists(), "the router ran behind the scope");
+    g.r.lm.stop_router().await;
+    // A `systemd-run` that other users can write (mode 757) is not used: the router starts without a scope.
+    std::fs::set_permissions(dir.join("scopebin/systemd-run"), std::os::unix::fs::PermissionsExt::from_mode(0o757)).unwrap(); // not a program
+    let _ = (std::fs::remove_file(&rec), std::fs::remove_file(&launched));
+    g.r.lm.ensure_router().await.expect("it still starts");
+    wait_for(&launched).await;
+    assert!(!rec.exists(), "the untrusted systemd-run never ran");
+    assert!(launched.exists(), "the router ran without a scope");
+    g.r.lm.shutdown().await;
+}
+
+/// The fake router answers `/health` at once, so the program that stands behind it may not have written its marker yet: wait for the file.
+async fn wait_for(path: &std::path::Path) {
+    for _ in 0..200 {
+        if path.exists() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+}

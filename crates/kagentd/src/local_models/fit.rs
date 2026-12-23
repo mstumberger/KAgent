@@ -51,9 +51,20 @@ pub struct Entry {
     /// A llama entry: its measured flags, the model's defaults in the router's presets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flags: Option<super::catalog::Flags>,
+    /// A llama entry: flags measured on a CUDA build only; they are added to `flags` when the active build is CUDA, never otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cuda_flags: Option<super::catalog::Flags>,
 }
 
 impl Entry {
+    /// The flags of the entry for a build: `flags`, and on a CUDA build the measured `cuda_flags` over them.
+    pub fn flags_for(&self, cuda: bool) -> super::catalog::Flags {
+        let base = self.flags.clone().unwrap_or_default();
+        match (&self.cuda_flags, cuda) {
+            (Some(c), true) => base.overlaid(c),
+            _ => base,
+        }
+    }
     /// Pulled through Ollama (and so recommended by section 2's rule).
     pub fn downloadable(&self) -> bool {
         self.engine == "ollama"

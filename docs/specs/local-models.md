@@ -553,14 +553,26 @@ not say whether one router serves both).
   `batch-size` and `ubatch-size` are whole numbers from 1 to 65536 (the entry fails the check otherwise); like every key they are written
   only when the installed `llama-server --help` shows the option (`-b`, `-ub`), and named once on the page when it does not.
   `deny_unknown_fields`: another key fails the file. The cards (`device`, `split-mode`, `tensor-split`, `fit`) are never in the catalog:
-  they are the machine's (13.3), because Vulkan's order differs per machine (measured). Qwen4's entry carries the CUDA measurement of 2026-12-21 (`plans/plan-llama-local-setup.md` 1.2 step 6): `batch-size 2048`,
-  `ubatch-size 256`, `spec-type draft-mtp`, `spec-draft-n-max 2` (about 85 tokens per second with CUDA against 67 with Vulkan, the same
-  acceptance of the draft on both, 65 without MTP on CUDA); the measured command's split comes from 13.3, not from the entry.
+  they are the machine's (13.3), because Vulkan's order differs per machine (measured). An entry has `flags` (every build) and an optional
+  `cudaFlags` (the same keys), added over `flags` ONLY when the build that runs is CUDA: KAgent's own build by its recorded backend
+  (`cuda-12.8`, `cuda-13.5`), any other program by the devices its `--list-devices` names (`CUDA0`); `Entry::flags_for(cuda)`. On Vulkan and
+  CPU the preset has exactly the flags the entry had before the setup branch (`git show a36d73ed:config/local-models.json`). Both sets are
+  checked as data. **Where MTP is on, and why:** Qwen4's `cudaFlags` carry the measurement of 2026-12-21 (`plans/plan-llama-local-setup.md`
+  1.2 step 6, taken on the owner's two RTX 3060 in an OpenCode session): `batch-size 2048`, `ubatch-size 256`, `spec-type draft-mtp`,
+  `spec-draft-n-max 2`; CUDA 85.3 tokens per second against Vulkan 67.5 (short generation, +26 percent), long generation 86.8 against 66.2,
+  long prompt 1608 against 1133, the same acceptance of the draft on both, 65 against 56 without MTP. **Where it stays off:** every
+  Vulkan and CPU build, because the older Vulkan record (`plans/llama-cpp-measurements.md` A4 and A5) shows MTP gave +16 percent on a long
+  prompt and 0 on a short one, its peak came within 60 MiB of the guard on card 1 at ctx 131072, it ran out of memory with `--parallel 2`
+  and did not help with two streams; so a Vulkan build keeps the speed it had, not an unmeasured one. The measured command's split comes
+  from 13.3, not from the entry. The presets file is KAgent's own, written whole at every router start from the library, the machine and
+  this list (13.2): it holds no setting of the owner's that a merge of defaults could overwrite (the owner's own server has its own
+  files, never touched), so a change of the catalog follows at the next start for everyone, which is why the CUDA flags are gated by the
+  build and not by a migration.
 - `context`: the preset's `ctx-size` for this model; 65536 for Qwen4 (plan default: speed does not change with it, 131072 leaves the desktop's
   card at 11.0 to 11.5 GB).
 - First content, from the measurements only (nothing guessed):
   - Qwen4 35B-A3B UD-IQ4_XS, two shards (20,516,282,464 and 11,520,258,240 bytes, measured), needs 2 x 12 GB, the flags above (the measured
-    winning command, without the cards and without MTP), context 65536, first in the list of llama entries.
+    winning command without the cards; MTP and the batch sizes only in a CUDA build), context 65536, first in the list of llama entries.
   - Qwen3.8 27B UD-IQ2_XS (one file, 7,625,883,648 bytes), needs 1 x 12 GB, `cache-type-k`/`cache-type-v` `q8_0`, `threads` 16, `flash-attn`
     `on`, context 32768 (the largest measured on one card; 65536 was not measured for it).
   - The repository and file paths are read from the folder layout of the measurement (`<author>/<repo>/[<folder>/]<file>`, the files'
@@ -1532,7 +1544,14 @@ the router running in the build's folder with no loader variable, a build tamper
 never run (a group-writable file, a planted link, a setuid file, a folder others can write); a library with no model, a build whose
 help has no `--models-preset`; update, rollback (also to a build that fails its check) and remove with a real foreign process this
 test starts and ends, a PATH program, a unit file, a model file and a link out of `builds/` that must all stay; the registry test of
-condition 7.
+condition 7 and the walk of `tests_callers.rs` (every caller of `start_url_download`). Second review (`tests_start.rs`, `tests_graphics.rs`,
+`tests_lock.rs`, `tests_guards.rs`): a router that ran a PATH program before the first install restarted from the new build; the tick
+only after a router that started and a load test that did not fail (each case); the dry run's `vramMb` for a foreign server (a made-up
+`/proc` and a fixed `nvidia-smi` text) and the load test skipped when the free memory is short; start-up recovery under a live other
+daemon's lock, after a dead one's, and only after the bind; two applies at once; the unit path of the router start with a FAKE
+`systemd-run` (the arguments, and one that others can write refused); the CUDA flags of Qwen4 in a CUDA build and not in a Vulkan one; a
+release that changed after the plan was shown; a REAL foreign process (own process group, writes down every signal) alive and untouched
+after setup, update, rollback and remove; a build folder that is a link.
 
 ### 13F.11 Not verified (the owner's checklist)
 
@@ -1558,6 +1577,15 @@ condition 7.
 - The speed of `batch-size 2048`, `ubatch-size 256` and `spec-type draft-mtp` on a machine other than the one measured (two RTX 3060,
   CUDA 12.8); and that every Qwen4 file offers the MTP heads the option needs.
 - Update while a local chat runs: the router stops and the chat ends (the confirmation says so; not tried with a real turn).
+- The memory a foreign server holds on the owner's PC (`--query-compute-apps` and the parent pid), the load test skipped next to it, and
+  the free memory the cards report while it runs (only fakes: a made-up `/proc`, a fixed text, fixed cards).
+- That the router started behind the real `systemd-run --user --scope` keeps its working folder and arguments (only a fake `systemd-run`
+  was run); and Qwen4 on a Vulkan build with the flags it had before (batch sizes and MTP are off there; only the CUDA numbers were measured
+  for them).
+- `real_bin != real_dir/llama-server` in `check_build` has no test: after the plain-file check it can only differ if the folder is swapped
+  between two system calls, which a test cannot make happen on purpose.
+- An owner's edit of the router's presets file is not kept (the file is written whole at every router start, 13.2); nothing was built to
+  protect one.
 
 ### 13F.12 Conditions part two must keep (the security review of part one)
 
