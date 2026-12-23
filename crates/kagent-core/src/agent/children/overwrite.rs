@@ -1,10 +1,10 @@
 //! A subagent's whole-file write over a file that was there before it (agents.md section 2b, security work). KAgent keeps its own
-//! record of the files each child wrote; a `write_file` or `write` in mode `overwrite` whose resolved target exists and is not in that
-//! record replaces content the child did not make. When the journal can keep the old content (text) the call runs as before and the
+//! record of the files each child created or wrote whole; a `write_file` or `write` in any mode but `append` and `create` whose resolved
+//! target exists and is not, as the same file, in that record replaces content the child did not make. When the journal can keep the old content (text) the call runs as before and the
 //! child's report lists it; when it cannot (not UTF-8, unreadable) the call is destructive, asked like every destructive call.
 //! Only the file system and the record decide: the model's words, a tool argument's text or a file's content never do.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -15,15 +15,22 @@ use super::write_guard::FILE_WRITES;
 use crate::protocol::{ToolCall, ToolCallStatus};
 use crate::tool::CallAssessment;
 
-/// The tools that replace a whole file in mode `overwrite`.
+/// The tools that replace a whole file (every mode but `append` and `create`).
 const WHOLE: [&str; 2] = ["write_file", "write"];
 /// Paths named in the report line; the rest are counted.
 const SHOWN: usize = 10;
+/// The longest a path is shown (characters), and the longest the whole report line is.
+const PATH_CHARS: usize = 300;
+const LINE_CHARS: usize = 4000;
+
+/// A file as the file system knows it: device and inode.
+type FileId = (u64, u64);
 
 /// What one child wrote, and which files that were there before it replaced.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Record {
-    written: HashSet<PathBuf>,
+    /// The files it created or wrote whole, by resolved path, with the file that was there right after.
+    written: HashMap<PathBuf, FileId>,
     replaced: Vec<(PathBuf, bool)>,
 }
 
@@ -32,18 +39,31 @@ pub(crate) struct Record {
 pub(crate) struct Records(Mutex<HashMap<String, Record>>);
 
 impl Records {
-    fn written(&self, session: &str, path: &Path) -> bool {
-        self.0.lock().unwrap().get(session).is_some_and(|r| r.written.contains(path))
+    /// What this child wrote, for a probe off the async thread.
+    fn snapshot(&self, session: &str) -> HashMap<PathBuf, FileId> {
+        self.0.lock().unwrap().get(session).map(|r| r.written.clone()).unwrap_or_default()
     }
 
+    /// The call of `probe` succeeded. Only a whole write or a new file makes the file the child's own: an edit or an append of a file
+    /// that was there keeps the owner's content in it, so a later whole write of it is still a replacement.
     fn done(&self, session: &str, probe: &Probe) {
         let mut all = self.0.lock().unwrap();
         let record = all.entry(session.to_string()).or_default();
         if probe.replaces {
             record.replaced.push((probe.path.clone(), probe.undo));
         }
-        // A file the call created has a resolved path only now.
-        record.written.insert(std::fs::canonicalize(&probe.path).unwrap_or_else(|_| probe.path.clone()));
+        if probe.whole || !probe.existed {
+            // A file the call created has a resolved path only now.
+            let path = std::fs::canonicalize(&probe.path).unwrap_or_else(|_| probe.path.clone());
+            match file_id(&path) {
+                Some((id, _)) => {
+                    record.written.insert(path, id);
+                }
+                None => {
+                    record.written.remove(&path);
+                }
+            }
+        }
     }
 
     /// The line of the child's report about the files it replaced, or `None` when it replaced none.
@@ -53,26 +73,62 @@ impl Records {
     }
 }
 
-/// The report line (agents.md section 2b).
+/// The device, the inode and the number of links of the file at `path` (links followed).
+fn file_id(path: &Path) -> Option<(FileId, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).ok().map(|m| ((m.dev(), m.ino()), m.nlink()))
+}
+
+/// Whether `path` is still the file this child wrote: the same inode, and no other name for it (a file moved or linked onto the
+/// path, or a hard link of it elsewhere, is not the child's own).
+fn owned(written: &HashMap<PathBuf, FileId>, path: &Path) -> bool {
+    written.get(path).is_some_and(|id| file_id(path).is_some_and(|(now, links)| now == *id && links == 1))
+}
+
+/// A path as plain text for the report and the card: control and hidden characters escaped, cut at `PATH_CHARS`. A file name is data.
+fn plain(path: &Path) -> String {
+    let mut out = String::new();
+    for (i, c) in path.to_string_lossy().chars().enumerate() {
+        if i == PATH_CHARS {
+            out.push_str("...");
+            break;
+        }
+        if c.is_control() || crate::safety::hidden_char(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The report line (agents.md section 2b), at most `LINE_CHARS` characters.
 fn line(replaced: &[(PathBuf, bool)]) -> Option<String> {
     if replaced.is_empty() {
         return None;
     }
     let n = replaced.len();
-    let mut names: Vec<String> = replaced.iter().take(SHOWN).map(|(p, undo)| if *undo { p.display().to_string() } else { format!("{} (no copy kept)", p.display()) }).collect();
+    let mut names: Vec<String> = replaced.iter().take(SHOWN).map(|(p, undo)| if *undo { plain(p) } else { format!("{} (no copy kept)", plain(p)) }).collect();
     if n > SHOWN {
         names.push(format!("and {} more", n - SHOWN));
     }
     let files = if n == 1 { "file" } else { "files" };
     let undo = if replaced.iter().all(|(_, undo)| *undo) { "each can be undone in the change journal" } else { "each can be undone in the change journal, except where no copy was kept" };
-    Some(format!("Replaced {n} existing {files} this subagent did not write: {} ({undo}).", names.join(", ")))
+    let text = format!("Replaced {n} existing {files} this subagent did not write: {} ({undo}).", names.join(", "));
+    Some(if text.chars().count() > LINE_CHARS { format!("{}...", text.chars().take(LINE_CHARS).collect::<String>()) } else { text })
 }
 
-/// What a file call of a child does to its target, decided before it runs.
+/// What a file call of a child does to its target, decided before it runs (and again right before the write).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Probe {
     /// The target, resolved: through every link when it exists.
     pub path: PathBuf,
+    /// A whole write: `write_file` or `write` in any mode but `append` and `create` (an unknown mode counts as whole).
+    pub whole: bool,
+    /// A regular file is there now.
+    pub existed: bool,
+    /// The file that is there now.
+    pub id: Option<FileId>,
     /// A whole write over an existing regular file this child did not write.
     pub replaces: bool,
     /// The old content can be kept by the journal (it reads as UTF-8 text).
@@ -98,18 +154,48 @@ fn resolved(typed: &str, root: Option<&Path>, home: &Path) -> PathBuf {
     })
 }
 
-/// The probe of a file call (`tool` in `FILE_WRITES`), with `written` telling whether this child wrote a resolved path already.
-pub(crate) fn probe(tool: &str, input: &Value, root: Option<&Path>, home: &Path, written: impl Fn(&Path) -> bool) -> Option<Probe> {
+/// Whether the file reads as UTF-8 text, read in pieces: it stops at the first byte that is not.
+fn is_text(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut carry = 0;
+    loop {
+        let n = match f.read(&mut buf[carry..]) {
+            Ok(n) => n,
+            Err(_) => return false,
+        };
+        if n == 0 {
+            return carry == 0;
+        }
+        let len = carry + n;
+        match std::str::from_utf8(&buf[..len]) {
+            Ok(_) => carry = 0,
+            // A character cut at the end of this piece: its first bytes go in front of the next one.
+            Err(e) if e.error_len().is_none() => {
+                let valid = e.valid_up_to();
+                buf.copy_within(valid..len, 0);
+                carry = len - valid;
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
+/// The probe of a file call (`tool` in `FILE_WRITES`), with `written` the files this child wrote. Blocking: it reads the file system.
+pub(crate) fn probe(tool: &str, input: &Value, root: Option<&Path>, home: &Path, written: &HashMap<PathBuf, FileId>) -> Option<Probe> {
     if !FILE_WRITES.contains(&tool) {
         return None;
     }
     let typed = input.get("path").or_else(|| input.get("file_path")).and_then(Value::as_str).filter(|p| !p.trim().is_empty())?;
     let path = resolved(typed, root, home);
-    let whole = WHOLE.contains(&tool) && input.get("mode").and_then(Value::as_str).unwrap_or("overwrite") == "overwrite";
-    let existing = std::fs::metadata(&path).is_ok_and(|m| m.is_file());
-    let replaces = whole && existing && !written(&path);
-    let undo = !replaces || std::fs::read(&path).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_ok());
-    Some(Probe { path, replaces, undo })
+    let mode = input.get("mode").and_then(Value::as_str).unwrap_or("overwrite");
+    let whole = WHOLE.contains(&tool) && !matches!(mode, "append" | "create");
+    let existed = std::fs::metadata(&path).is_ok_and(|m| m.is_file());
+    let id = file_id(&path).map(|(id, _)| id);
+    let replaces = whole && existed && !owned(written, &path);
+    let undo = !replaces || is_text(&path);
+    Some(Probe { path, whole, existed, id, replaces, undo })
 }
 
 /// The assessment of a call that replaces a file no copy of which can be kept: destructive, with what it replaces on its card.
@@ -118,18 +204,23 @@ pub(crate) fn assess(probe: &Probe, assessment: CallAssessment) -> CallAssessmen
         return assessment;
     }
     let mut a = assessment.destructive();
-    a.summary = format!("{}; replaces {}, a file this subagent did not write, and its old content cannot be kept for an undo", a.summary, probe.path.display());
+    a.summary = format!("{}; replaces {}, a file this subagent did not write, and its old content cannot be kept for an undo", a.summary, plain(&probe.path));
     a
 }
 
+/// What the second probe right before the write says when the target changed since the first (agents.md section 2b).
+pub(crate) const CHANGED: &str = "not done: the file this call writes changed while the call waited (it was created, replaced or became a link), so nothing was written. Next: call it again.";
+
 impl Agent {
-    /// The probe of a child's file call; `None` for the main agent and for every other tool.
-    pub(crate) fn overwrite_probe(&self, session_id: &str, call: &ToolCall) -> Option<Probe> {
-        if !self.is_child(session_id) {
+    /// The probe of a child's file call; `None` for the main agent and for every other tool. The file system is read off the async thread.
+    pub(crate) async fn overwrite_probe(&self, session_id: &str, call: &ToolCall) -> Option<Probe> {
+        if !self.is_child(session_id) || !FILE_WRITES.contains(&call.name.as_str()) {
             return None;
         }
         let root = self.worker_box(session_id).map(|b| b.root);
-        probe(&call.name, &call.input, root.as_deref(), &crate::tools::xdg::home(), |p| self.children.files().written(session_id, p))
+        let written = self.children.files().snapshot(session_id);
+        let (name, input, home) = (call.name.clone(), call.input.clone(), crate::tools::xdg::home());
+        tokio::task::spawn_blocking(move || probe(&name, &input, root.as_deref(), &home, &written)).await.ok().flatten()
     }
 
     /// The call of the probe ended: what it wrote goes into the child's record, only when the tool reported success.

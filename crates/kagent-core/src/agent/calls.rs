@@ -284,7 +284,7 @@ impl Agent {
         }
 
         // A subagent's whole write over a file it did not write (agents.md section 2b): destructive when no copy can be kept.
-        let overwrite = self.overwrite_probe(session_id, &call);
+        let overwrite = self.overwrite_probe(session_id, &call).await;
         if let Some(probe) = &overwrite {
             assessment = super::children::overwrite::assess(probe, assessment);
         }
@@ -352,6 +352,13 @@ impl Agent {
         // A run the allow list allowed goes to the shell tool in a task-local: the model's input cannot set it.
         // A workflow worker's box goes with the call (workflows.md section 29): the shell runs in it, the file tools are confined by it.
         let wbox = self.worker_box(session_id);
+        // The target is looked at again right before the write: a file created, swapped or made a link while the card waited is not
+        // written blind (agents.md section 2b).
+        if let Some(probe) = &overwrite {
+            if self.overwrite_probe(session_id, &call).await.as_ref() != Some(probe) {
+                return self.finish(session_id, turn_id, &call, ToolCallStatus::NotDone, super::children::overwrite::CHANGED.into(), started, assessment.summary, origin);
+            }
+        }
         let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, crate::sandbox::worker::CURRENT.scope(wbox, tool.call(call.input.clone(), ctx.clone()))));
         let outcome = tokio::select! {
             r = run => Some(r),
