@@ -641,6 +641,20 @@
       "telegram-mcp-extension-1"
      ],
      "notTried": true
+    },
+    {
+     "id": "telegram-unanswered",
+     "area": "Other programs",
+     "title": "Telegram line for a waiting card",
+     "text": "Telegram can tell you, once, that a card has waited too long: who raised it as a kind, how long, and its short id. It never says what the card is about, has no buttons and is off by default.",
+     "steps": [
+      "Open Settings, then Telegram.",
+      "Turn on Tell me about a card nobody answered.",
+      "Set the minutes before that line, 1 to 1440.",
+      "Answer the card in KAgent."
+     ],
+     "pictures": [],
+     "notTried": true
     }
    ],
    "lines": [

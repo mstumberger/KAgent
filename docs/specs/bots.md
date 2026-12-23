@@ -208,7 +208,7 @@ api.md section 6. `telegramStatus` is emitted on every change of the polling sta
   "Send my answers as voice notes" with `when I speak` (default), `always`, `never`; the limits (20 MB, 5 minutes) and the formats taken; one
   line of privacy: the audio of a clip goes to the speech-to-text provider, an answer's text to the text-to-speech provider.
 - Toggles: run progress, push alerts, the morning report (the calendar's `report.telegram`), forward approvals and
-  its delay, allow root actions.
+  its delay, allow root actions, and "Tell me about a card nobody answered" with its minutes (section 4.1; the minutes field is disabled while it is off).
 - "Send test message".
 - A line about remote control: "Whoever can write in this Telegram chat can ask KAgent
   to do things. Approvals follow the permission mode."

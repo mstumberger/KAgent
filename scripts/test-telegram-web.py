@@ -94,6 +94,11 @@ async def checks(env, results, theme):
     await page.js(f"{toggle('Pin the live message')}.click()")
     await asyncio.sleep(0.4)
     results[f"{t}: switching the pin off saves pinRunMessage false"] = 'PUT /api/telegram {"pinRunMessage": false}' in calls()
+    results[f"{t}: the line for a card nobody answered is off by default"] = await page.js(f"{toggle('Tell me about a card nobody answered')}.getAttribute('aria-checked') !== 'true' && {toggle('Tell me about a card nobody answered')}.checked !== true")
+    lib.CALLS.clear()
+    await page.js(f"{toggle('Tell me about a card nobody answered')}.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: switching it on saves notifyUnanswered true"] = 'PUT /api/telegram {"notifyUnanswered": true}' in calls()
     # T2 (bots.md section 3.1): when an answer is also a voice note.
     voice = "[aria-label=\"Voice replies\"]"
     results[f"{t}: voice replies are 'When I speak' by default"] = await page.js(f"document.querySelector('{voice}').textContent.includes('When I speak')")

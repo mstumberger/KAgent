@@ -331,7 +331,7 @@ export interface Settings {
   /** settings.agents (agent-integration.md section 6): the default of what an outside agent may read and propose. */
   agents?: { allow?: { read?: string[]; propose?: string[] } };
   /** settings.telegram (bots.md): the Telegram bot, off until the owner pairs a chat. */
-  telegram?: { enabled?: boolean; notifyAlerts?: boolean; forwardApprovals?: boolean; approvalForwardSec?: number; allowPrivileged?: boolean; notifyRuns?: boolean; pinRunMessage?: boolean; voiceReplies?: "whenSpoken" | "always" | "never" };
+  telegram?: { enabled?: boolean; notifyAlerts?: boolean; forwardApprovals?: boolean; approvalForwardSec?: number; allowPrivileged?: boolean; notifyRuns?: boolean; pinRunMessage?: boolean; voiceReplies?: "whenSpoken" | "always" | "never"; notifyUnanswered?: boolean; unansweredAfterMin?: number };
   /** settings.calendar (calendar.md): Google Calendar and the morning report. The client secret, the token and the Maps key are not here. */
   calendar?: {
     enabled?: boolean;
