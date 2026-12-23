@@ -23,6 +23,7 @@ pub mod keeper;
 pub mod library_http;
 pub mod manage;
 pub mod measure;
+pub mod migrate;
 pub mod ollama;
 pub mod placement;
 pub mod presets;

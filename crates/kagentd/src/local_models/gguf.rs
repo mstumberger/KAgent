@@ -29,6 +29,12 @@ pub struct Header {
     pub block_count: Option<u64>,
     pub expert_count: Option<u64>,
     pub has_chat_template: bool,
+    /// `split.no` of a shard of a split model: 0-based (llama.cpp writes it as a u16; section 13D.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub split_no: Option<u64>,
+    /// `split.count`: the number of shards of the set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub split_count: Option<u64>,
     /// The key table ended before the end of what was read (a huge tokenizer): later keys are unknown.
     pub partial: bool,
 }
@@ -207,6 +213,8 @@ pub fn parse(bytes: &[u8]) -> Result<Header, GgufError> {
             ("general.parameter_count", Value::Uint(n)) => h.parameters = Some(n),
             ("general.file_type", Value::Uint(n)) => file_type = Some(n),
             ("tokenizer.chat_template", _) => h.has_chat_template = true,
+            ("split.no", Value::Uint(n)) => h.split_no = Some(n),
+            ("split.count", Value::Uint(n)) => h.split_count = Some(n),
             (_, Value::Uint(n)) if !arch.is_empty() && own("context_length") => h.context_length = Some(n),
             (_, Value::Uint(n)) if !arch.is_empty() && own("block_count") => h.block_count = Some(n),
             (_, Value::Uint(n)) if !arch.is_empty() && own("expert_count") => h.expert_count = Some(n),
@@ -223,6 +231,11 @@ pub fn parse(bytes: &[u8]) -> Result<Header, GgufError> {
 /// The header of the file at `path` (its first 8 MB are read).
 pub fn read(path: &Path) -> Result<Header, GgufError> {
     let file = std::fs::File::open(path).map_err(|e| GgufError::Bad(format!("the file cannot be read ({e})")))?;
+    read_from(file)
+}
+
+/// The header out of an open file (its first 8 MB, from where it stands).
+pub fn read_from(file: impl Read) -> Result<Header, GgufError> {
     let mut bytes = Vec::new();
     file.take(READ_BYTES).read_to_end(&mut bytes).map_err(|e| GgufError::Bad(format!("the file cannot be read ({e})")))?;
     parse(&bytes)
@@ -288,6 +301,24 @@ mod tests {
         many[16..24].copy_from_slice(&u64::MAX.to_le_bytes());
         let h = parse(&many).unwrap();
         assert!(h.partial || h.has_chat_template, "reads what is there, then stops");
+    }
+
+    #[test]
+    fn the_split_keys_of_a_shard_are_read() {
+        // `split.no` and `split.count` are u16 (llama.cpp gguf-split.cpp:243-245, plans/facts-ollama-store.md section 8).
+        let mut b = TINY.to_vec();
+        let count = u64::from_le_bytes(b[16..24].try_into().unwrap());
+        b[16..24].copy_from_slice(&(count + 2).to_le_bytes());
+        for (key, v) in [("split.no", 1u16), ("split.count", 2u16)] {
+            b.extend((key.len() as u64).to_le_bytes());
+            b.extend(key.as_bytes());
+            b.extend(2u32.to_le_bytes());
+            b.extend(v.to_le_bytes());
+        }
+        let h = parse(&b).unwrap();
+        assert_eq!((h.split_no, h.split_count), (Some(1), Some(2)));
+        assert_eq!((parse(TINY).unwrap().split_no, parse(TINY).unwrap().split_count), (None, None), "a single file has neither");
+        assert!(serde_json::to_value(parse(TINY).unwrap()).unwrap().get("splitNo").is_none(), "the library's answer is unchanged for a single file");
     }
 
     #[test]
