@@ -693,7 +693,7 @@ not say whether one router serves both).
 Plan: `plans/llama-cpp-switch.md` (local), stage C. Facts: the two facts files of section 13. The daemon's own model calls that went to
 Ollama's `/api/chat` with a fixed 4096 context go through the provider layer (`ProvidersClient`, which reaches KAgent's router, section
 13.5) when their model runs in KAgent's router. **A model that is Ollama's keeps its Ollama path until stage E**: nothing of Ollama's
-provider, pull, register, keeper or adapter is removed here.
+provider, pull, register, keeper or adapter is removed here. **The removal of the keeper (`keepalive.rs`, `keep_alive`) and of `ollama list` / `ollama rm` from health moved from this stage to stage E** (the plan's stage C text said otherwise; the plan is to be read with this note).
 
 ### 13C.1 A projector in the preset (vision)
 
@@ -713,7 +713,20 @@ provider, pull, register, keeper or adapter is removed here.
   and the page says "this llama-server has no --mmproj: a model's projector is not loaded, it cannot read images".
 - KAgent's router rows get `supportsJsonSchema: true` when the row has no value of its own (the router takes `response_format` with a
   JSON schema, facts 3), and `supportsImage` true exactly when the row has the `vision` role (so the Vision picker of Settings -> Models,
-  which lists only models that read images, offers it): an owner's value on the row wins.
+  which lists only models that read images, offers it).
+- **The rows are worked out again at every router start** (after review 1; before, only a new row got its roles and flags, so a stale
+  `vision` role stayed and `supportsImage` could not follow the projector). What KAgent works out: the roles other than `chat` and `live`
+  (`vision`, `embedding`), `supportsImage` (true exactly when the row has `vision`) and `supportsJsonSchema` (true). Vision comes and goes
+  with the projector line of the presets file: a projector deleted, or a binary without `--mmproj` (the writer leaves the line out and
+  the `vision` role leaves the row with it), takes vision away at the next start; a projector added later gives it.
+- **An owner's choice is told from a derived value by a marker on the row** (`routerWrote` in `providers.json`: the roles, `supportsImage`
+  and `supportsJsonSchema` KAgent wrote at the last start; the same pattern as `rolesPinned`, which is the owner's mark for `chat` and
+  `live`). A value on the row that differs from what KAgent wrote is the owner's and stays (the owner's `chat`/`live` set stays, KAgent's
+  own `vision` still follows the projector). A value equal to what KAgent wrote counts as KAgent's (an owner who sets that same value
+  has made no choice). A row with no marker (from before) is refreshed whole once.
+- **No image to a row without `supportsImage`**: `router_pick("vision")` requires `supportsImage` true besides the role, and the look
+  itself (`look_router`) refuses a resolved row whose `supportsImage` is not true, before the request is built, with "<ref> does not read
+  images (its projector is missing): pick another vision model in Settings" (this also covers a `visionModel` set by hand).
 
 ### 13C.2 Screen watch (`screen_watch/vision.rs`)
 
@@ -725,6 +738,12 @@ provider, pull, register, keeper or adapter is removed here.
   as an image part (`ImageRef` with its pixels, `image/jpeg`, never written anywhere), `max_output_tokens` 160, temperature 0,
   `response_schema` `{met: boolean, note: string, confidence: number}` (required: `met`), no tools, no system text. No `num_ctx`: the
   context is the preset's. The answer is read by `look.rs` as before (a reply that is not the JSON counts as unreadable).
+- **A stopped watch cuts its look**: the watch's cancel token goes through `look_local`, `look_router` and `ask_router` to the request, so
+  the request leaves the router's in-flight count at once (a waiting restart and `router_serve` no longer wait up to 240 s for it).
+- **What reaches the page**: `ask_router` turns an error of the provider layer into a sentence of our own: "the local model answered
+  <status>", "the local model did not answer", "the local model did not start answering in time", "the request was stopped", else "the
+  local model could not be reached". Never the address, never the router's body, never a header or key. The log (debug) keeps at most
+  300 characters of the error with every web address cut out.
 - **Privacy, unchanged and checked at execution** (security work): the look refuses before anything is sent when the model's provider is
   not local (`is_local`) or the ref no longer resolves, with "Screen watch sends frames to a local model only: <ref> is not local". The
   frame never goes to another provider by this path; `cloudConfirm` stays the only way a frame leaves the machine.
@@ -737,6 +756,10 @@ provider, pull, register, keeper or adapter is removed here.
 - A router model is asked through the provider layer: the prompt of markets.md section 6 as the user message, `max_output_tokens` 160,
   temperature 0, `response_schema` the classification object (`event_type`, `assets`, `direction`, `scope`, `novelty`, `confidence`),
   no tools. The answer is read tolerantly as before; the headline and the answer are data.
+- **One failure ends the asking for a pass**: the first error or timeout of a model in a pass (`Markets::enrich`) means no more headlines
+  of that pass are asked (they stay unclassified, exactly as when no model is there), so `poll_prices` and `announce` wait at most one
+  limit (240 s, the first request may load the model), not ten. The next pass asks again. The markets reader has no stop signal of its
+  own, so its asks carry a token that is never cancelled.
 
 ### 13C.4 No keep-alive for a router model
 
@@ -753,7 +776,9 @@ provider, pull, register, keeper or adapter is removed here.
 - **The trained model**: when `llama-server` is found (13.1), "register" (training.md section 11) is: the file is in the library
   (`models.dir/trained/<label>/<label>.gguf`, inside the scan's depth), so it has a stable preset id (13.2) and a section of its own;
   the router is started when it is not running, and restarted once when its provider has no row for that id yet (the rows are written
-  at a start, 13.5; no request is in flight during the evaluation's start, so the restart is not delayed). The model ref is
+  at a start, 13.5). Another request in flight (a screen watch's look, a chat turn) defers that restart until it ends: `router_serve`
+  waits for it, at most `Cfg::gate_wait` (300 s), before it looks for the row, and after the limit fails with "the local router could
+  not restart for the new model: other requests were still running after <n> s" (never "no preset" for a restart that did not happen). The model ref is
   `<router provider>::<id>`; `ollama_name` of the run's model keeps the id (its name in the local runtime). Without `llama-server`,
   Ollama's registration as before.
 - **Unregister** of a router model: when the router runs, `POST /models/unload?wait=1` for its id ("model is not running" is fine); the
@@ -773,6 +798,10 @@ provider, pull, register, keeper or adapter is removed here.
   folder must be inside `models.dir` (resolved, no link on the way). A split model is ONE item named by its first shard with the size of
   all its shards, `listOnly` with "a model of N parts: remove it on the Local models page (Remove), which removes every part". A top-level
   entry of `models.dir` with no model file inside is one item as before (`models:own:<name>`).
+- **Leftovers**: a projector (`mmproj`) in a folder that holds no model file, and a later shard (`-0000k-of-0000n`, k above 1) whose
+  first shard is gone, are one item each (id `models:own:<path>`, kind "KAgent's own download, left over (no model uses it)"), moved to
+  the trash by the owner's click like a single model file and never by anything else. A projector next to a model, and the shards of a
+  whole set, are not listed. A folder that holds only such leftovers is not a second item.
 - **In use**: a file whose preset id (`<data>/models/preset-ids.json`) is the model part of any `<provider>::<model>` string of the settings
   is `inUse` ("in use by KAgent: a model in the settings is <id>"), besides the name rule of section 7.2 and the process that holds it.
 - **The prompt cache** `<data>/prompt-cache/` (13.4) is one item "llama.cpp prompt cache" with its size, `listOnly`: "kept under
@@ -800,6 +829,12 @@ provider, pull, register, keeper or adapter is removed here.
 - Health: per-file items, a split model listOnly, a preset id named by a setting is inUse, the prompt cache listOnly, a trash of a model
   file in a subfolder works and one through a link is refused.
 - The prefix test of 13C.7.
+- After review 1 (`tests_callers_fix.rs`, `store/router.rs`, `markets/tests/classify.rs`, `tests_own_models.rs`): projector deleted then
+  added again turns vision off then on and the row is not picked while it is off; a look at a row without `supportsImage` sends nothing
+  (the fake's request count); a stale role without the flag is not picked; the owner's value survives a start; a binary without
+  `--mmproj` takes `vision` from the rows; a failing model is asked once in a pass; a cancelled look frees the router's flight; an error
+  from the router shows only the status; `router_serve` waits for a deferred restart and fails clearly after the limit; leftover
+  projector and shards are listed.
 
 ### 13C.9 Not verified
 

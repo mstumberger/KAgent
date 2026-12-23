@@ -72,6 +72,8 @@ mod tests_reach;
 #[cfg(test)]
 mod tests_callers;
 #[cfg(test)]
+mod tests_callers_fix;
+#[cfg(test)]
 mod tests_prefix;
 #[cfg(test)]
 pub(crate) mod fake_router;
