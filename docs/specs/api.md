@@ -550,10 +550,16 @@ None of them is reachable from a tool: a download, a registration or a server st
 | POST `/api/local-models/migrate/:id/continue` | | 202 `{id}`: apply again (an interrupted, cancelled, failed, `filesOnly` or `waiting` run whose last attempt was an apply or a continue); 409 a run is active, the run is undone, or its last attempt was an undo (the only way on is Undo again) |
 | POST `/api/local-models/migrate/:id/undo` | `{deleteLastCopy}` | 202 `{id}`; 409 a run is active, or a newer run is not undone ("undo the newer run first") |
 | DELETE `/api/local-models/migrate/:id/backup` | | 204: the run's `backup/` is deleted (the owner's click, like apply, continue and undo: it holds copies of the settings and keys); 409 while the run is active |
+| GET `/api/local-models/runtime` | | the machine as the setup sees it (`local-models.md` section 13F.9): `{facts, backend, why, stop, active, previous, recordError, source, path, folder, phase: idle\|downloading\|installing\|failed, report, foreign: [{pid, program, ports, unit, scope, children, stop, vramMb}], units}`; reads only, nothing is sent to a foreign server |
+| GET `/api/local-models/runtime/setup` | `?tag=` (none: the pinned build; `newest`; or `b<digits>`) | the dry run of "Set up llama.cpp": `{tag, pinned, digestNote, backend, why, stop, assets: [{name, size, sizeMb, sha256}], host, folder, staging, diskNeededMb, diskFreeMb, writes, foreign, foreignNote, active, planId}`; changes nothing; 400 a bad tag, 502 GitHub could not be read |
+| POST `/api/local-models/runtime/setup` | `{planId, routerAtStart}` and nothing else (400) | 202: the archives are downloaded, checked, unpacked and proved, then the router starts and one token is tried; 409 the plan is not one that was shown, the plan changed, or a setup runs |
+| POST `/api/local-models/runtime/rollback` | | 200 `{active, previous}`: the earlier build is checked and proven first; 409 no earlier build, it fails its check, or a setup runs |
+| DELETE `/api/local-models/runtime` | | 204: KAgent's router stops, `<data>/llama/{builds,staging,installed.json}` are removed; 409 a setup runs |
 
 `Download` is `{id, repo, file, dest, sizeBytes, sha256, doneBytes, state: queued|downloading|paused|verifying|failed, error?}`.
 `modelDownloadsChanged {downloads}` carries the whole list at every change of state and at most twice a second while one runs;
 `localModelsChanged` also goes out when a server starts, stops, fails or a speed is measured (with an empty `pulls` when none runs).
+`llamaSetupChanged` (`{"type":"llamaSetupChanged"}`) goes out when the llama.cpp setup changes phase, finishes, or a build is rolled back or removed (`local-models.md` section 13F.9); the page reads `GET /api/local-models/runtime` and the view again.
 `Run` is `{id, state: running|filesOnly|waiting|done|failed|cancelled|interrupted|undoing|undone, step, startedAt, endedAt, folder, copy,
 attempt: apply|continue|undo, progress: {model, doneBytes, totalBytes} | null, error, report: Report | null, backup: {path, present}, newest}` (`attempt` is the kind of the last attempt); `Report` is `{models: [{name,
 target, how: link|copy|null, presetId, loaded, result: moved|kept|failed|skipped, reason}], refs: [{at, old, new, result: rewritten|kept|left,

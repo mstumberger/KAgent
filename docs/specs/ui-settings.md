@@ -286,7 +286,15 @@ the switch "Offload to RAM", Ollama and `llama-server` (installed, or what to in
 licence, downloads and likes, More results, the token field as a password input); **Download from Hugging Face** (a repository
 and a file typed by name, and the downloads with bar, Pause, Resume, Cancel); **Library** (the folder with its free space and
 Save, Add from disk, each file with its header, where it fits, Register with Ollama or Unregister, Start with llama-server or
-Stop server, Measure speed, Forget or Delete); then the shipped groups of section 13. A row that needs llama-server says so
+Stop server, Measure speed, Forget or Delete); then the shipped groups of section 13.
+
+**Set up llama.cpp** (`settings/local-models/Setup.tsx`, `setup-api.ts`; `local-models.md` section 13F.9): beside the llama.cpp models. Before
+any click it says what will be downloaded (the tag, whether KAgent pinned it or "digest from GitHub, not pinned by KAgent", the backend and
+why, each archive with its size, from github.com), where it goes, the disk needed and free, and that a llama-server that is not KAgent's is
+left alone (each with its ports, unit, graphics memory and the command the owner runs to stop it: KAgent never stops it). A tick "Start the
+router with KAgent" (off). Buttons: Set up llama.cpp, Check for a newer build (then Update), Roll back, Remove; each asks first and says what
+it will do. Progress comes from the downloads of the group `llama`; the end shows the router and the load test. Text that comes from the
+release or from a program is shown as text only. A row that needs llama-server says so
 and its Start is disabled with the reason when it is not installed.
 
 The dialog (`ModelDialog`, a wide `Dialog`): warnings first (non-commercial, licence not stated, gated), the facts, the files as a

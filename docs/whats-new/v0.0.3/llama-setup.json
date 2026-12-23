@@ -1,0 +1,14 @@
+{
+ "area": "Models and providers",
+ "title": "KAgent sets up llama.cpp for you",
+ "text": "One click fetches the official llama.cpp build that fits your computer, checks it against GitHub's checksum and proves it runs. It says what it downloads and where first. A server you started yourself is left alone. You can update, roll back or remove the build later.",
+ "steps": [
+  "Open Settings, then Local models.",
+  "In the card Set up llama.cpp, read what will be downloaded and where it goes.",
+  "Press Set up llama.cpp and confirm. Tick Start the router with KAgent if you want it up after a restart.",
+  "When it ends, read the report: the router and a one-token test of a model from your library.",
+  "Use Check for a newer build, Roll back or Remove later; each asks first."
+ ],
+ "pictures": [],
+ "notTried": true
+}
