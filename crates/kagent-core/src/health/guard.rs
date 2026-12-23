@@ -77,6 +77,14 @@ pub fn check_in_parent(path: &Path, expected_parent: &Path) -> Result<(), String
     Ok(())
 }
 
+/// `check_in_parent`, and the item with every folder on the way resolved must be under the resolved `home` (health.md section 6,
+/// rule 6: a link is not followed out of the folder a fix names). The resolved path is what the fix then changes.
+pub fn check_in_home(path: &Path, expected_parent: &Path, home: &Path) -> Result<PathBuf, String> {
+    check_in_parent(path, expected_parent)?;
+    let typed = path.to_str().ok_or_else(|| format!("{} is not a text path: not touched", path.display()))?;
+    crate::tools::change::home::target(home, typed).map_err(|_| format!("{} leads outside your home folder (a folder on the way is a link): not followed", path.display()))
+}
+
 /// Programs that mean root: the health module runs none of them (it only shows them as text). Any word
 /// of the command that is one of them refuses it, behind a wrapper (`nice`, `env`, `sh -c`) or not.
 pub fn is_root_program(argv: &[String]) -> bool {

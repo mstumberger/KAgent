@@ -1,6 +1,7 @@
 //! The freedesktop trash (`~/.local/share/Trash/{files,info}`): a folder is moved there, never
 //! unlinked, and can be moved back. A move to another filesystem is refused, not copied.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::tools::change::home::in_folder;
@@ -16,14 +17,17 @@ pub fn trash(path: &Path, trash_root: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&files).and_then(|_| std::fs::create_dir_all(&info)).map_err(|e| format!("the trash cannot be made: {e}"))?;
     let mut unique = name.clone();
     let mut n = 1;
-    while files.join(&unique).exists() || info.join(format!("{unique}.trashinfo")).exists() {
+    // A name that is taken, by a dangling link too, is not used: `exists` would follow the link.
+    let taken = |p: PathBuf| std::fs::symlink_metadata(p).is_ok();
+    while taken(files.join(&unique)) || taken(info.join(format!("{unique}.trashinfo"))) {
         unique = format!("{name}.{n}");
         n += 1;
     }
     let target = files.join(&unique);
     let info_file = info.join(format!("{unique}.trashinfo"));
     let text = format!("[Trash Info]\nPath={}\nDeletionDate={}\n", encode(&path.to_string_lossy()), chrono::Local::now().format("%Y-%m-%dT%H:%M:%S"));
-    std::fs::write(&info_file, text).map_err(|e| format!("the trash cannot be written: {e}"))?;
+    // Created new: never written through a link put at its name.
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&info_file).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| format!("the trash cannot be written: {e}"))?;
     match std::fs::rename(path, &target) {
         Ok(()) => Ok(target),
         Err(e) => {

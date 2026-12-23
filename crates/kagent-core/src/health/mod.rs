@@ -41,6 +41,8 @@ mod tests_fix;
 #[cfg(test)]
 mod tests_never;
 #[cfg(test)]
+mod tests_fix_link;
+#[cfg(test)]
 mod tests_own_temp;
 
 use std::os::unix::fs::MetadataExt;
