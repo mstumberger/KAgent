@@ -16,9 +16,7 @@ pub const MAX_LINE: usize = 8 * 1024 * 1024;
 /// A session file over this is skipped, whole, with a reason.
 pub const MAX_FILE: u64 = 1024 * 1024 * 1024;
 const MAX_META: u64 = 64 * 1024;
-const O_NOFOLLOW: i32 = 0o400000;
-/// Linux's `O_NONBLOCK` (x86_64 and aarch64).
-const O_NONBLOCK: i32 = 0o4000;
+use kagent_core::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 pub const R_TOO_BIG: &str = "file over 1 GiB";
 pub const R_LINK: &str = "is a link";
 pub const R_NOT_FILE: &str = "is not a regular file";

@@ -13,8 +13,7 @@ use serde::Deserialize;
 
 use super::super::gguf;
 
-/// Linux `O_NOFOLLOW` (x86_64 and aarch64 alike; the same constant as `kagent_core::sandbox::confine`).
-pub const O_NOFOLLOW: i32 = 0o400000;
+pub use kagent_core::platform::open_flags::O_NOFOLLOW;
 pub const MAX_MANIFEST: u64 = 64 * 1024;
 pub const MAX_ENTRIES: usize = 10_000;
 pub const MAX_LAYERS: usize = 64;

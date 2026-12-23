@@ -20,7 +20,7 @@ const MAX_PER_FOLDER: usize = 500;
 const MAX_LISTED: usize = 20;
 const MAX_SHOWN: usize = 200;
 const MAX_CLAUDE_JSON: u64 = 8 * 1024 * 1024;
-const O_NOFOLLOW: i32 = 0o400000;
+use kagent_core::platform::open_flags::O_NOFOLLOW;
 
 /// One command found, converted. Nothing of it has been run or read beyond the file itself.
 #[derive(Debug, Clone)]

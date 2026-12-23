@@ -4,7 +4,7 @@
 //! swapped between the check and the write leads nowhere: each name is looked up inside a folder that is already open. A file with
 //! more than one hard link is refused. Reads are opened first and the path of what was opened (`/proc/self/fd/N`) is checked against
 //! the deny list. Everything is opened with `O_NONBLOCK` and must be a regular file (or a folder, to list): a FIFO or a device made in
-//! the box never blocks a thread of the daemon. The callers do the I/O on a blocking thread. No libc: the flags are Linux's numbers.
+//! the box never blocks a thread of the daemon. The callers do the I/O on a blocking thread. The flags come from `platform::open_flags` (one definition, right on every architecture).
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
@@ -15,10 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::grants::{Forbidden, MASKED_IN_HOME};
 
-/// Linux `O_NOFOLLOW` and `O_DIRECTORY` (x86_64 and aarch64 alike).
-const O_NOFOLLOW: i32 = 0o400000;
-const O_DIRECTORY: i32 = 0o200000;
-const O_NONBLOCK: i32 = 0o4000;
+use crate::platform::open_flags::{O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK};
 /// The largest file a worker's file tool reads whole; a larger one is refused, never cut.
 pub const MAX_READ: u64 = 16 * 1024 * 1024;
 /// Where a worker's read never goes: the kernel's own files and the devices.
