@@ -20,10 +20,9 @@ const SCOPE: [&str; 4] = ["kagentd/src/local_models/", "kagentd/src/speech/local
 
 /// Functions with a marker that need no guard of their own, each with the reason (a path that only an admitted caller gives them, or a
 /// folder that is not a models folder).
-const THROUGH: [(&str, &str, &str); 38] = [
+const THROUGH: [(&str, &str, &str); 35] = [
     ("kagentd/src/local_models/catalog.rs", "dests", "builds the names of a set's files from checked parts; its callers ask the models folder for the root first"),
     ("kagentd/src/local_models/download.rs", "persist_downloads", "downloads.json in KAgent's data folder, not a models folder"),
-    ("kagentd/src/local_models/hub_api.rs", "file_rows", "names where a file would be, to show Installed; opens and writes nothing"),
     ("kagentd/src/local_models/library.rs", "placed_dest", "names where a file of the list is now, to show Installed; checks metadata and opens nothing"),
     ("kagentd/src/local_models/library.rs", "save", "library.json in KAgent's data folder, not a models folder"),
     ("kagentd/src/local_models/llama_args.rs", "names", "the option table of `--help`; no path"),
@@ -31,13 +30,11 @@ const THROUGH: [(&str, &str, &str); 38] = [
     ("kagentd/src/local_models/llama_args.rs", "cost", "the option table; no path"),
     ("kagentd/src/local_models/llama_args.rs", "router_args", "the router's own arguments: presets.ini, not a model path"),
     ("kagentd/src/local_models/llama_args.rs", "(outside a function)", "the option enum itself"),
-    ("kagentd/src/local_models/measure.rs", "measured_for", "looks a measurement up by name; opens nothing"),
     ("kagentd/src/local_models/measure.rs", "store_measured", "measured.json in KAgent's data folder, not a models folder"),
     ("kagentd/src/local_models/migrate/files.rs", "hard_link", "called by link_one only, from apply_files::blocking, which passed the target through ModelsRoot::destination"),
     ("kagentd/src/local_models/migrate/files.rs", "ready_target", "called by link_one and copy_one only, from apply_files::blocking, which passed the target through ModelsRoot::destination; it never makes the models folder"),
     ("kagentd/src/local_models/migrate/files.rs", "into_place", "called by link_one and copy_one only, after ready_target"),
     ("kagentd/src/local_models/picks.rs", "save_picks", "picks.json in KAgent's config folder"),
-    ("kagentd/src/local_models/picks.rs", "picks_view", "names where a file would be, to show Installed; opens nothing"),
     ("kagentd/src/local_models/preset_ids.rs", "library_ids", "preset-ids.json in KAgent's data folder, not a models folder"),
     ("kagentd/src/local_models/presets.rs", "lines", "writes the lines of the sections `router_presets::build` made from admitted real paths"),
     ("kagentd/src/local_models/presets.rs", "write", "writes the sections `router_presets::build` made from admitted real paths"),
