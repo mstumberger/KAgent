@@ -148,6 +148,39 @@ message are text only.
   `via: telegram`) and the message is edited to show the outcome, without its buttons. A press on an already
   resolved card answers "Already resolved" and edits nothing.
 
+### 4.1 A card nobody answered (`telegram.notifyUnanswered`)
+
+A card (the approval broker's pending list, the same source as the morning report's "Cards still unanswered", `calendar.md` section 6 item 5)
+that nobody answers while the owner is away gets ONE line in the chat. Code: `bots/unanswered.rs`, started from the event of the card in
+`bots/forward.rs`.
+
+- **Settings** (`telegram` section, so protected from the `settings` tool like every key of it, section 10): `notifyUnanswered` (default `false`) and
+  `unansweredAfterMin` (default 15, 1..=1440; outside it the settings file is invalid, like `approvalForwardSec`). Both are in the keys `PUT /api/telegram` takes.
+- **When.** A card waits `unansweredAfterMin` minutes (the daemon's clock seam, `Clock::sleep`, never a loop of sleeps). Then the rule is checked
+  again: nothing is sent when the setting is off now, the bot serves no paired chat, or the card is no longer pending (answered, cancelled, timed
+  out), so a card answered before the limit sends nothing.
+- **Once.** The card's id is written to `<config>/telegram-unanswered.json` (0600, `deny_unknown_fields`, the last 500 ids) BEFORE the line is sent,
+  so a failed send is not repeated and a restart of the daemon never sends it again.
+- **Not for a card the chat already has.** A card of a call the owner's Telegram message caused (section 4, asked there at once) and a card that
+  `forwardApprovals` sends with its buttons (the limit is not shorter than the forward delay) get no second line.
+- **The line** (plain text, through `Outgoing`: the redactor and the length cut apply):
+  `A card from <source> has waited over <n> min for your answer (id <short>). Answer it in KAgent; nothing happens until you do.`
+  `<source>` is only a kind: `an outside agent` (the card carries an agent's ask), `a subagent`, `a worker` (a subagent of a workflow run),
+  `a scheduled task`, or `a conversation`. No name of any kind is sent: nothing in this spec allows names of agents, workers or tasks to go to
+  Telegram, and an outside agent's name is its own text. `<short>` is the first 8 characters of the card's id. The line NEVER carries the
+  card's content: no tool, summary, reason, command, file path, question text, input or preview.
+- **A ruled project** (`routes.md` section 12.12.5): the line is exactly the sentence `A request waits for you in the window: a project's rule
+  keeps it off Telegram.` (no kind, no id, no minutes); the card stays in the window.
+- **Answering.** The line has no button. Approvals over Telegram exist (section 4: buttons, minted tokens, the owner check of section 10) and
+  this adds no path to them: the line is a notice, the owner answers in the window, or in the chat for a card section 4 sends there.
+- **Bursts.** A card that reaches its limit waits a short gathering pause (20 s on the clock) so that cards of one burst go out together. Of one
+  gathering at most 3 messages are sent (a ruled card's sentence counts as one for all ruled cards), and the rest are one line
+  `and <n> more cards wait for you in KAgent.` All of them are marked as told. A slow trickle is one line per card; the 20 calls a minute of
+  section 8 holds on top.
+- **Tests** (`bots/tests/unanswered.rs`, `bots/unanswered.rs`): one line for a card past the limit; never twice, also across a new `Bots` over the
+  same folder; an answered card sends nothing; off sends nothing; a secret planted in the card's command, question, summary, reason, path and agent
+  text is in nothing sent; a ruled card sends only its sentence; a burst of 6 sends 3 and "and 3 more"; the limit's bounds; the keys are protected.
+
 ## 5. Alerts and automations
 
 - New alerts of severity `review` and `high` are pushed when `notifyAlerts` is on:
