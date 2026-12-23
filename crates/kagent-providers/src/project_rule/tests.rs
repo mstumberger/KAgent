@@ -16,7 +16,7 @@ use crate::client::ProvidersClient;
 use crate::config::ModelConfigPatch;
 
 fn row(id: &str) -> crate::config::ModelEntry {
-    crate::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false }
+    crate::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None }
 }
 
 fn rules(entries: &[(&str, ProjectRule)]) -> BTreeMap<String, ProjectRule> {

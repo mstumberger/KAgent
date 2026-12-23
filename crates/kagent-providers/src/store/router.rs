@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::ProviderStore;
-use crate::config::{Machine, ModelConfigPatch, ModelEntry, ProviderEntry};
+use crate::config::{Machine, ModelConfigPatch, ModelEntry, ProviderEntry, RouterWrote};
 use crate::local::ROUTER_TEMPLATE;
 use crate::router::{InFlight, LocalRouter, UNREACHED};
 
@@ -74,30 +74,64 @@ impl ProviderStore {
             }
             for m in models {
                 match p.models.iter_mut().find(|r| r.id == m.id) {
-                    Some(row) => {
-                        row.enabled = true;
-                        row.config.context_window = Some(m.context);
-                        // The router takes a JSON schema (local-models.md section 13C.1); an owner's value on the row wins.
-                        row.config.supports_json_schema.get_or_insert(true);
-                        // A row reads images only with its projector (the `vision` role); the vision model's picker lists such rows.
-                        row.config.supports_image.get_or_insert(m.roles.iter().any(|r| r == "vision"));
-                    }
+                    Some(row) => refresh_row(row, m),
                     None => p.models.push(ModelEntry {
                         id: m.id.clone(),
                         name: m.id.clone(),
                         enabled: true,
                         roles: m.roles.clone(),
                         smart: true,
-                        config: ModelConfigPatch { context_window: Some(m.context), supports_json_schema: Some(true), supports_image: Some(m.roles.iter().any(|r| r == "vision")), ..Default::default() },
+                        config: ModelConfigPatch { context_window: Some(m.context), supports_json_schema: Some(true), supports_image: Some(reads_images(&m.roles)), ..Default::default() },
                         api_type: None,
                         details: None,
                         capabilities: Default::default(),
                         roles_pinned: true,
+                        router_wrote: Some(RouterWrote { roles: m.roles.clone(), supports_image: reads_images(&m.roles), supports_json_schema: true }),
                     }),
                 }
             }
         })
     }
+}
+
+/// A row reads images exactly when KAgent gave it the `vision` role (its preset carries a projector).
+fn reads_images(roles: &[String]) -> bool {
+    roles.iter().any(|r| r == "vision")
+}
+
+/// The roles an owner can set by hand; every other role (`vision`, `embedding`, ...) is KAgent's own to work out.
+fn owner_role(r: &String) -> bool {
+    r == "chat" || r == "live"
+}
+
+/// An existing row at a router start: what KAgent works out is worked out again. A value that differs from what KAgent wrote last time
+/// is the owner's choice and stays (`router_wrote`). A row from before the marker had only KAgent's values, so it is refreshed whole.
+/// An owner who sets the value KAgent wrote cannot be told from KAgent: that is the same as no choice.
+fn refresh_row(row: &mut ModelEntry, m: &RouterModel) {
+    row.enabled = true;
+    row.config.context_window = Some(m.context);
+    let image = reads_images(&m.roles);
+    let wrote = row.router_wrote.clone();
+    let own = |now: Option<bool>, before: Option<bool>| wrote.is_none() || now.is_none() || now == before;
+    // The owner's chat/live edit shows as a difference from what KAgent wrote.
+    let (keep_owner_roles, current): (bool, Vec<String>) = match &wrote {
+        Some(w) => (row.roles.iter().filter(|r| owner_role(r)).ne(w.roles.iter().filter(|r| owner_role(r))), row.roles.clone()),
+        None => (false, row.roles.clone()),
+    };
+    let new_roles: Vec<String> = if keep_owner_roles {
+        current.iter().filter(|r| owner_role(r)).cloned().chain(m.roles.iter().filter(|r| !owner_role(r)).cloned()).collect()
+    } else {
+        m.roles.clone()
+    };
+    if own(row.config.supports_json_schema, wrote.as_ref().map(|w| w.supports_json_schema)) {
+        row.config.supports_json_schema = Some(true);
+    }
+    if own(row.config.supports_image, wrote.as_ref().map(|w| w.supports_image)) {
+        row.config.supports_image = Some(image);
+    }
+    // An owner who set `supportsImage` on a row without a projector gets the image parts they asked for; nothing here overrides that.
+    row.roles = new_roles;
+    row.router_wrote = Some(RouterWrote { roles: m.roles.clone(), supports_image: image, supports_json_schema: true });
 }
 
 #[cfg(test)]
@@ -131,6 +165,65 @@ mod tests {
         assert_eq!(owner.models[1].config.supports_json_schema, Some(false), "the owner's value on the row wins");
         let on_disk = std::fs::read_to_string(dir.path().join("providers.json")).unwrap();
         assert!(on_disk.contains("\"machine\": \"kagent\""), "{on_disk}");
+    }
+
+    fn eyes(roles: &[&str]) -> Vec<RouterModel> {
+        vec![RouterModel { id: "eyes".into(), roles: roles.iter().map(|r| r.to_string()).collect(), context: 8192 }]
+    }
+
+    fn row(p: &ProviderEntry) -> &ModelEntry {
+        p.models.iter().find(|m| m.id == "eyes").unwrap()
+    }
+
+    #[test]
+    fn a_row_follows_its_projector_both_ways_and_a_stale_role_is_refreshed() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let on = s.put_kagent_router(&eyes(&["chat", "vision"])).unwrap();
+        assert_eq!((row(&on).config.supports_image, row(&on).roles.contains(&"vision".to_string())), (Some(true), true));
+        // The projector is gone: the role and the flag go with it.
+        let off = s.put_kagent_router(&eyes(&["chat"])).unwrap();
+        assert_eq!((row(&off).config.supports_image, row(&off).roles.clone()), (Some(false), vec!["chat".to_string()]));
+        // The projector comes later: vision is on again without a hand edit.
+        let back = s.put_kagent_router(&eyes(&["chat", "vision"])).unwrap();
+        assert_eq!((row(&back).config.supports_image, row(&back).roles.contains(&"vision".to_string())), (Some(true), true));
+    }
+
+    #[test]
+    fn a_row_from_before_the_marker_is_refreshed_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let p = s.put_kagent_router(&eyes(&["chat"])).unwrap();
+        s.update(&p.id, |p| {
+            let r = &mut p.models[0];
+            r.router_wrote = None;
+            r.roles = vec!["chat".into(), "vision".into()];
+            r.config.supports_image = Some(true);
+        })
+        .unwrap();
+        let again = s.put_kagent_router(&eyes(&["chat"])).unwrap();
+        assert_eq!((row(&again).config.supports_image, row(&again).roles.clone()), (Some(false), vec!["chat".to_string()]));
+    }
+
+    #[test]
+    fn the_owners_choice_on_a_row_survives_a_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let p = s.put_kagent_router(&eyes(&["chat"])).unwrap();
+        // The owner switches `supportsImage` on and takes `live` as a job; the projector never comes.
+        s.update(&p.id, |p| {
+            p.models[0].config.supports_image = Some(true);
+            p.models[0].roles = vec!["chat".into(), "live".into()];
+        })
+        .unwrap();
+        let again = s.put_kagent_router(&eyes(&["chat"])).unwrap();
+        assert_eq!(row(&again).config.supports_image, Some(true), "the owner's value stays");
+        assert_eq!(row(&again).roles, vec!["chat".to_string(), "live".to_string()]);
+        // KAgent's own `vision` is still its own: it comes with the projector even on a row the owner edited.
+        let with = s.put_kagent_router(&eyes(&["chat", "vision"])).unwrap();
+        assert_eq!(row(&with).roles, vec!["chat".to_string(), "live".to_string(), "vision".to_string()]);
+        let gone = s.put_kagent_router(&eyes(&["chat"])).unwrap();
+        assert_eq!(row(&gone).roles, vec!["chat".to_string(), "live".to_string()]);
     }
 
     #[test]

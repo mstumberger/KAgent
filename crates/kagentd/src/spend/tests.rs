@@ -17,7 +17,7 @@ use crate::usage::store::{Counters, Window};
 use crate::usage::UsageHub;
 
 fn row(id: &str) -> ModelEntry {
-    ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false }
+    ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None }
 }
 
 fn guard() -> (tempfile::TempDir, Guard) {

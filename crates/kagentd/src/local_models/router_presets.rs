@@ -30,6 +30,18 @@ pub struct Built {
     pub notes: Vec<String>,
 }
 
+impl Built {
+    /// A binary without `--mmproj` writes no projector (the write names it in its notes), so no row reads images: the `vision` role goes with it (13C.1).
+    pub fn apply_probe(&mut self, have: &[Probed]) {
+        if have.iter().any(|(o, _)| *o == llama_args::Opt::Mmproj) {
+            return;
+        }
+        for r in self.rows.iter_mut() {
+            r.roles.retain(|x| *x != "vision");
+        }
+    }
+}
+
 /// The size of a model in MB: of a split model, all of its shards next to the first.
 fn size_mb(path: &Path) -> u64 {
     let one = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
@@ -124,7 +136,9 @@ impl LocalModels {
         let found = self.found();
         let ids = self.library_ids(&found);
         let catalog = self.catalog_files();
-        tokio::task::spawn_blocking(move || build(&found, &ids, &machine, &devices, &catalog)).await.unwrap_or_default()
+        let mut built = tokio::task::spawn_blocking(move || build(&found, &ids, &machine, &devices, &catalog)).await.unwrap_or_default();
+        built.apply_probe(have);
+        built
     }
 }
 

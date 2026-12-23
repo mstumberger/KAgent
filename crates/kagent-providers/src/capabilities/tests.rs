@@ -5,7 +5,7 @@ use crate::listing::{self, Fetched, Source as ListSource};
 use crate::store::ProviderStore;
 
 fn row(id: &str, roles: &[&str]) -> ModelEntry {
-    ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: roles.iter().map(|r| r.to_string()).collect(), smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false }
+    ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: roles.iter().map(|r| r.to_string()).collect(), smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None }
 }
 
 fn list(file: &str, source: ListSource) -> Vec<Fetched> {

@@ -56,6 +56,8 @@ impl LocalModels {
             .models
             .iter()
             .filter(|m| m.enabled && m.roles.iter().any(|r| r == role) && !m.roles.iter().any(|r| r == "embedding"))
+            // A vision row must read images now: a stale role without its projector is never picked.
+            .filter(|m| role != "vision" || m.config.supports_image == Some(true))
             .filter_map(|m| self.path_of_preset(&m.id).map(|path| (std::fs::metadata(path).map(|x| x.len()).unwrap_or(0), m.id.clone())))
             .collect();
         rows.sort();

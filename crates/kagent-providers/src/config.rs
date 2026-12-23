@@ -196,6 +196,20 @@ pub struct ModelEntry {
     /// The owner set the roles `chat` and `live` by hand: they are no longer derived from the capabilities (media.md section 1).
     #[serde(default, skip_serializing_if = "is_false")]
     pub roles_pinned: bool,
+    /// Only on a row of KAgent's own router: what KAgent worked out and wrote at the last router start. A value on the row that is
+    /// still equal to it is KAgent's own and is worked out again at the next start; a value that differs is the owner's and is kept
+    /// (local-models.md section 13C.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub router_wrote: Option<RouterWrote>,
+}
+
+/// What KAgent wrote on a router row: the roles, whether the row reads images, whether it takes a JSON schema.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterWrote {
+    pub roles: Vec<String>,
+    pub supports_image: bool,
+    pub supports_json_schema: bool,
 }
 
 fn is_false(v: &bool) -> bool {
