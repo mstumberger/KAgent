@@ -140,7 +140,7 @@ async fn a_memory_candidate_is_a_file_that_is_not_a_memory_until_the_owner_accep
     let again: Value = send(&r, &key, page(json!({"action": "remember", "selection": "The printer vendorbrand9000 needs firmware zebra-42.", "note": "for later"}))).await.json().await.unwrap();
     assert_eq!(again["memory"]["name"], name.as_str());
     // Accepting it (the window's PUT, with the hash of the text the page showed) makes it the owner's, and then it is recalled.
-    let edited = crate::memory::http::edit(&r.cap.memory, &name, &json!({"reviewed": true, "expect": m.body_hash()})).unwrap();
+    let edited = crate::memory::http::edit(&r.cap.memory, &name, &json!({"reviewed": true, "expect": m.content_hash()})).unwrap();
     assert_eq!((edited.source, edited.reviewed), (MemorySource::User, true));
     assert_eq!(r.cap.memory.search("printer vendorbrand9000 firmware zebra-42", 5).len(), 1);
 }

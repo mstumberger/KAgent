@@ -49,7 +49,7 @@ async fn a_capture_key_creates_a_held_candidate_and_never_reads_it_back() {
     assert_eq!(state["memory"]["status"], "candidate");
     assert!(!state.to_string().contains(CANARY), "{state}");
     // Accepted, it says so; deleted, it is gone.
-    let seen = r.cap.memory.owner_get(&name).unwrap().body_hash();
+    let seen = r.cap.memory.owner_get(&name).unwrap().content_hash();
     crate::memory::http::edit(&r.cap.memory, &name, &json!({"reviewed": true, "expect": seen})).unwrap();
     let state: Value = r.with_key(Method::GET, &format!("/api/capture/{id}"), &key, Some(&origin(EXTENSION_ID))).send().await.unwrap().json().await.unwrap();
     assert_eq!(state["memory"]["status"], "accepted");
@@ -82,7 +82,7 @@ async fn a_capture_key_can_neither_read_nor_accept_a_candidate() {
     let r = rig().await;
     let key = r.pair_as(EXTENSION_ID).await;
     let (_, name) = remember(&r, &key, "Zebra vault", &format!("opens with {CANARY}")).await;
-    let seen = r.cap.memory.owner_get(&name).unwrap().body_hash();
+    let seen = r.cap.memory.owner_get(&name).unwrap().content_hash();
     let base = memory_routes(r.cap.memory.clone()).await;
     for o in [Some(origin(EXTENSION_ID)), None] {
         let with = |b: reqwest::RequestBuilder| {
@@ -119,14 +119,14 @@ async fn a_capture_never_writes_over_an_accepted_memory_or_another_held_one() {
     let key = r.pair_as(EXTENSION_ID).await;
     // The owner accepted the capture and changed its words; the same capture again answers the name and changes nothing.
     let (_, name) = remember(&r, &key, "Zebra vault", "opens to the left").await;
-    let seen = r.cap.memory.owner_get(&name).unwrap().body_hash();
+    let seen = r.cap.memory.owner_get(&name).unwrap().content_hash();
     crate::memory::http::edit(&r.cap.memory, &name, &json!({"content": "The owner's own words.", "expect": seen})).unwrap();
     let file = r.cap.memory.owner_get(&name).unwrap();
     let (_, again) = remember(&r, &key, "Zebra vault", "opens to the left").await;
     assert_eq!(again, name);
     let now = r.cap.memory.owner_get(&name).unwrap();
     assert_eq!((now.body.as_str(), now.source, now.reviewed), ("The owner's own words.", MemorySource::User, true));
-    assert_eq!(now.body_hash(), file.body_hash());
+    assert_eq!(now.content_hash(), file.content_hash());
     // A held import under the name a capture makes: the capture answers the name and the import is untouched, still held.
     let (_, other) = remember(&r, &key, "Lever notes", "pull twice").await;
     r.cap.memory.remove(&other).unwrap();

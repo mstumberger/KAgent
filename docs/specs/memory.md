@@ -254,8 +254,8 @@ reader or of `owner_*`, and keeps `MemoryHub::store` and `MemoryHub::update` (wh
 only CREATE a held capture (`SaveMode::Create`: a name that exists, accepted or held, is never written over and the capture answers that name); they never
 read its text back (`GET /api/capture/:id` says `candidate`, `accepted` or `gone`, through `MemoryHub::is_held`, a yes or no) and never accept one (every
 `/api/memory` route refuses a capture key, `extension.md` section 4).
-**Accept names the text the owner saw**: the view of a held memory carries `contentHash` (`sha256:` of its text), the page sends it back as `expect`, and the
-daemon refuses an accept or an edit of a held memory (an import or a capture, one code path in the daemon and one in the page) without it (400) or with a hash that is not the text on disk now (409, under the store's lock, nothing
+**Accept names the text the owner saw**: the view of a held memory carries `contentHash` (`sha256:` of everything a model would read of it once accepted: name, description, type, project and body, each ended by a NUL; `Memory::content_hash`, the one function the page's hash and the check both use), the page sends it back as `expect`, and the
+daemon refuses an accept or an edit of a held memory (an import or a capture, one code path in the daemon and one in the page) without it (400) or with a hash that is not that of the file on disk now, its frontmatter included (409, under the store's lock, nothing
 changed): a write between the page's read and the press is never accepted unseen. **Writes**: `<config>/memory` is a protected folder (`hooks.md` section 5): `write_file`,
 `edit_file` and a shell redirect or in-place edit into it ask for a card in every mode, so a model cannot lift the hold by editing `reviewed` or `source`; the
 memory tools write through the daemon, not through the file tools, and are not affected. Not covered (decision F6, first option): READS of the folder are not

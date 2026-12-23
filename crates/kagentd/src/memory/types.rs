@@ -205,7 +205,7 @@ impl MemoryView {
             withheld: None,
             content: content.then(|| m.body.clone()),
             origin: m.origin.clone(),
-            content_hash: (content && m.held()).then(|| m.body_hash()),
+            content_hash: (content && m.held()).then(|| m.content_hash()),
         }
     }
 }

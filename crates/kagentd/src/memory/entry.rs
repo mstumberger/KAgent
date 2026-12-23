@@ -88,10 +88,17 @@ impl Memory {
         matches!(self.source, MemorySource::Import | MemorySource::Capture) && !self.reviewed
     }
 
-    /// `sha256:<hex>` of the body: the owner's accept names the text the page showed (memory.md section 11.1).
-    pub fn body_hash(&self) -> String {
+    /// `sha256:<hex>` of everything a model would read of it once accepted: name, description, type, project and body, each
+    /// ended by a NUL. The page shows it as `contentHash` and the accept is checked against it (memory.md section 11.1): the one
+    /// function for both, for an import and a capture alike, so a change of the frontmatter alone is caught as well as of the body.
+    pub fn content_hash(&self) -> String {
         use sha2::{Digest, Sha256};
-        format!("sha256:{}", Sha256::digest(self.body.as_bytes()).iter().map(|b| format!("{b:02x}")).collect::<String>())
+        let mut h = Sha256::new();
+        for part in [self.name.as_str(), self.description.as_str(), self.r#type.as_str(), self.project.as_deref().unwrap_or(""), self.body.as_str()] {
+            h.update(part.as_bytes());
+            h.update([0u8]);
+        }
+        format!("sha256:{}", h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
     }
 
     /// Whether recall, search, the index and the vocabulary may use it: current, and not a candidate.
