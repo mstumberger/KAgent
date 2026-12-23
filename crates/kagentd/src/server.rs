@@ -392,6 +392,13 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/local-models/downloads/{id}/resume", post(crate::local_models::download_http::resume))
         .route("/local-models/pull", post(crate::local_models::http::pull))
         .route("/local-models/pull/{id}", delete(crate::local_models::http::cancel))
+        .route("/local-models/migrate", get(crate::local_models::migrate::http::preview).post(crate::local_models::migrate::http::apply))
+        .route("/local-models/migrate/runs", get(crate::local_models::migrate::http::runs))
+        .route("/local-models/migrate/{id}", get(crate::local_models::migrate::http::one))
+        .route("/local-models/migrate/{id}/cancel", post(crate::local_models::migrate::http::cancel))
+        .route("/local-models/migrate/{id}/continue", post(crate::local_models::migrate::http::resume))
+        .route("/local-models/migrate/{id}/undo", post(crate::local_models::migrate::http::undo))
+        .route("/local-models/migrate/{id}/backup", delete(crate::local_models::migrate::http::delete_backup))
         .route("/local-models/{id}", delete(crate::local_models::http::remove))
         .route("/ocr", get(crate::ocr::http::get))
         .route("/ocr/licence", get(crate::ocr::http::licence))
@@ -536,6 +543,8 @@ pub fn router(state: Arc<AppState>) -> Router {
 pub async fn serve(state: Arc<AppState>) -> anyhow::Result<()> {
     let app = router(state.clone());
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", crate::paths::port())).await?;
+    // Only the daemon that owns the port may close the run another daemon stopped in (local-models.md section 13D.4).
+    state.local_models.recover_migrations();
     {
         let s = state.settings.read().unwrap();
         crate::startup::greet(&s.startup.greeting, &s.persona);

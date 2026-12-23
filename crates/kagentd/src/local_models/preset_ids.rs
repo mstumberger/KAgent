@@ -93,6 +93,20 @@ impl LocalModels {
         }
         ids.into_iter().zip(paths).collect()
     }
+
+    /// The ids the router WOULD give `extra` (files that do not exist yet) next to the library's: `stable_ids` on a copy of the map, and
+    /// nothing is written (the preview of section 13D.2). The real id is read after the files exist.
+    pub(crate) fn predict_ids(&self, extra: &[PathBuf]) -> Vec<String> {
+        let mut paths: Vec<PathBuf> = self.found().into_iter().filter(|f| !presets::is_later_shard(&f.path)).map(|f| f.path).collect();
+        for p in extra {
+            if !paths.contains(p) {
+                paths.push(p.clone());
+            }
+        }
+        let mut map = std::fs::read(self.ids_file()).ok().and_then(|b| serde_json::from_slice::<BTreeMap<String, PathBuf>>(&b).ok()).unwrap_or_default();
+        let ids = stable_ids(&paths, &mut map);
+        extra.iter().map(|e| paths.iter().position(|p| p == e).map(|i| ids[i].clone()).unwrap_or_default()).collect()
+    }
 }
 
 #[cfg(test)]

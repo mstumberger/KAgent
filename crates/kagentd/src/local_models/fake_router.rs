@@ -30,6 +30,8 @@ pub struct Inner {
     pub reply: Option<String>,
     /// Every chat request answers 400 with this message (a router that refuses).
     pub fail_chat: Option<String>,
+    /// These models fail to load: their row becomes `unloaded` with `failed: true` and exit code 1 (a file the router cannot run).
+    pub fail_load: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -64,7 +66,12 @@ fn error(status: StatusCode, message: &str) -> Response {
 fn begin_load(st: &St, model: &str) -> Option<Duration> {
     let mut g = st.lock().unwrap();
     let wait = g.load_time;
+    let fails = g.fail_load.iter().any(|m| m == model);
     let status = g.models.get_mut(model)?;
+    if fails {
+        *status = "failed".into();
+        return Some(Duration::ZERO);
+    }
     if status == "loaded" {
         return Some(Duration::ZERO);
     }
@@ -73,7 +80,7 @@ fn begin_load(st: &St, model: &str) -> Option<Duration> {
 }
 
 fn end_load(st: &St, model: &str) {
-    if let Some(s) = st.lock().unwrap().models.get_mut(model) {
+    if let Some(s) = st.lock().unwrap().models.get_mut(model).filter(|s| *s != "failed") {
         *s = "loaded".into();
     }
 }
@@ -84,7 +91,7 @@ async fn health() -> Response {
 
 async fn list_models(State(st): State<St>, h: HeaderMap) -> Response {
     note(&st, "GET /models", &h);
-    let data: Vec<Value> = st.lock().unwrap().models.iter().map(|(id, s)| json!({"id": id, "status": {"value": s}})).collect();
+    let data: Vec<Value> = st.lock().unwrap().models.iter().map(|(id, s)| if s == "failed" { json!({"id": id, "status": {"value": "unloaded", "failed": true, "exit_code": 1}}) } else { json!({"id": id, "status": {"value": s}}) }).collect();
     Json(json!({"data": data, "object": "list"})).into_response()
 }
 
@@ -151,7 +158,7 @@ async fn chat(State(st): State<St>, h: HeaderMap, Json(b): Json<Value>) -> Respo
 
 impl FakeRouter {
     pub async fn start(models: &[&str], load_time: Duration) -> Self {
-        let inner = Arc::new(Mutex::new(Inner { models: models.iter().map(|m| (m.to_string(), "unloaded".to_string())).collect(), load_time, seen: Vec::new(), hold: None, fail_unload: false, bodies: Vec::new(), reply: None, fail_chat: None }));
+        let inner = Arc::new(Mutex::new(Inner { models: models.iter().map(|m| (m.to_string(), "unloaded".to_string())).collect(), load_time, seen: Vec::new(), hold: None, fail_unload: false, bodies: Vec::new(), reply: None, fail_chat: None, fail_load: Vec::new() }));
         let app = Router::new().route("/health", get(health)).route("/models", get(list_models)).route("/models/load", post(load)).route("/models/unload", post(unload)).route("/v1/chat/completions", post(chat)).route("/v1/models", get(v1_models)).route("/v1/embeddings", post(embeddings)).with_state(inner.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -185,6 +192,11 @@ impl FakeRouter {
     /// From now on a chat request is refused with `message`.
     pub fn fail_chat(&self, message: &str) {
         self.inner.lock().unwrap().fail_chat = Some(message.to_string());
+    }
+
+    /// From now on `model` fails to load.
+    pub fn fail_load(&self, model: &str) {
+        self.inner.lock().unwrap().fail_load.push(model.to_string());
     }
 
     pub fn bodies(&self) -> Vec<Value> {

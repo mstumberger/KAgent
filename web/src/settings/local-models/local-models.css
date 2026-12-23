@@ -344,3 +344,16 @@
   min-width: 0;
   margin-top: 4px;
 }
+
+/* Moving Ollama's models to llama.cpp (local-models.md section 13D). */
+.lm-migrate { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lm-migrate-folder { display: flex; gap: 8px; flex-wrap: wrap; }
+.lm-migrate-folder input { flex: 1 1 240px; min-width: 0; }
+.lm-migrate-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.lm-migrate-table th, .lm-migrate-table td { text-align: left; padding: 4px 6px; vertical-align: top; overflow-wrap: anywhere; }
+.lm-migrate-table th:last-child, .lm-migrate-table td:last-child { width: 80px; }
+.lm-migrate-refs, .lm-migrate-report, .lm-migrate-notes { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
+.lm-migrate-run pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lm-migrate-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.lm-migrate-error { color: var(--warn, inherit); }
+.lm-migrate h4 { margin: 4px 0 0; }

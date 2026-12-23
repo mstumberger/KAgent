@@ -34,7 +34,7 @@ impl LocalModels {
     }
 
     /// A restart that waits for requests in flight is waited for here (bounded); an error says so after the limit.
-    async fn wait_for_restart(&self) -> Result<(), String> {
+    pub(crate) async fn wait_for_restart(&self) -> Result<(), String> {
         let until = std::time::Instant::now() + self.router_cfg.gate_wait;
         loop {
             let woken = self.router.gate.notified();

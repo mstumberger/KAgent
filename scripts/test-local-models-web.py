@@ -3,16 +3,77 @@
 
 The mock and the page driver are picker_web_lib.py (its local models routes answer the view, a download, a cancel, a removal and
 the "Use for ..." save). Checks: each fit chip, the Recommended badge, a running download with progress, Cancel, a failed one
-with Retry (a read that began before it does not put the failed row back), Remove, "Use for vision", the no-GPU state and the no-Ollama state; dark and light at 1200x820 and 700x500. Screenshots
+with Retry (a read that began before it does not put the failed row back), Remove, "Use for vision", the no-GPU state and the no-Ollama state, and the
+move of Ollama's models to llama.cpp (local-models.md section 13D: no preview until the owner presses Preview, Apply with the plan id,
+progress, Cancel, the report, Undo and Continue; its routes are answered by the mock alone); dark and light at 1200x820 and 700x500. Screenshots
 go to /tmp/kagent-s47-shots/ (the library, the Hub and the runtimes are in test-library-web.py). Run from the repo root after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere,
 so the owner's web/dist is left alone)."""
 import tempfile
 import asyncio, json, sys
+import picker_web_lib
 from picker_web_lib import Env, calls, configure, held, hold, local, release, report
 from library_web_lib import CARDS, FITS, HASH, RECOMMENDED, SHIPPED, build, btn, got, place, press, row
 
 
 SHOTS = tempfile.gettempdir() + "/kagent-s47-shots"
+
+# The move from Ollama (local-models.md section 13D): every route of it is answered here, never by the test daemon, so no run of the
+# suite reads an Ollama folder of this machine.
+MIG = {"runs": []}
+PREVIEW = {
+    "planId": "p1", "ollamaFolder": "/home/me/.ollama/models", "folderFound": True, "candidates": [], "ollamaRunning": True,
+    "router": {"installed": True, "providerId": "local"},
+    "models": [
+        {"name": "qwen2.5:7b-instruct", "digest": "ab" * 32, "sizeMb": 4683, "kind": "chat", "action": "link", "reason": None, "target": "/m/from-ollama/qwen2.5-7b-instruct/qwen2.5-7b-instruct.gguf", "presetId": "qwen2.5-7b-instruct", "projector": "none", "chatTemplate": True, "split": 1},
+        {"name": "gemma3:4b", "digest": "cd" * 32, "sizeMb": 3300, "kind": "chat", "action": "link", "reason": "its projector may be merged into the model file: it is moved as a chat model without vision, and only after the router loaded it", "target": "/m/from-ollama/gemma3-4b/gemma3-4b.gguf", "presetId": "gemma3-4b", "projector": "maybeMerged", "chatTemplate": True, "split": 1},
+        {"name": "big:70b", "digest": "ef" * 32, "sizeMb": 40000, "kind": "chat", "action": "copyIfAllowed", "reason": "Ollama's folder is on another file system", "target": "/m/from-ollama/big-70b/big-70b.gguf", "presetId": "big-70b", "projector": "none", "chatTemplate": True, "split": 1},
+        {"name": "nomic-embed-text:latest", "digest": "12" * 32, "sizeMb": 274, "kind": "embedding", "action": "skip", "reason": "an embedding model: embeddings stay on Ollama in this version", "target": None, "presetId": None, "projector": "none", "chatTemplate": False, "split": 1},
+    ],
+    "refs": [
+        {"at": "chatModel", "old": "ollama::qwen2.5:7b-instruct", "new": "local::qwen2.5-7b-instruct", "why": "moves after the router loaded the file"},
+        {"at": "memory.embeddingModel", "old": "ollama::nomic-embed-text:latest", "new": None, "why": "embeddings stay on Ollama in this version (local-models.md section 13D.6)"},
+    ],
+    "projectRules": [{"folder": "/home/me/code/kagent", "providers": ["ollama"], "add": "local"}],
+    "providers": [{"id": "ollama", "name": "Ollama", "local": True, "enabled": True, "disableAfter": False, "keptBy": ["memory.embeddingModel (ollama::nomic-embed-text:latest)"]}],
+    "ownerValues": [{"ref": "ollama::qwen2.5:7b-instruct", "model": "qwen2.5:7b-instruct", "values": {"contextWindow": 16384}}],
+    "notes": [], "diskNeededMb": 40000, "freeMb": 120000,
+}
+
+
+def mig_run(state, **kw):
+    r = {"id": "ollama-20261223-090000", "state": state, "step": "files", "startedAt": "2026-12-23T08:00:00Z", "endedAt": None, "folder": "/home/me/.ollama/models", "copy": False, "attempt": "apply",
+         "progress": None, "error": None, "report": None, "backup": {"path": "/d/migrations/ollama-20261223-090000/backup", "present": True}, "newest": True}
+    r.update(kw)
+    return r
+
+
+REPORT = {"models": [{"name": "qwen2.5:7b-instruct", "target": "/m/x.gguf", "how": "link", "presetId": "qwen2.5-7b-instruct", "loaded": True, "result": "moved", "reason": None},
+                     {"name": "gemma3:4b", "target": "/m/g.gguf", "how": "link", "presetId": "gemma3-4b", "loaded": False, "result": "kept", "reason": "the router could not run it (it failed to load, exit code 1); every reference stays on Ollama"}],
+          "refs": [{"at": "chatModel", "old": "ollama::qwen2.5:7b-instruct", "new": "local::qwen2.5-7b-instruct", "result": "rewritten", "why": "the router loaded it"}],
+          "projectRules": [], "providers": [{"id": "ollama", "disabled": False, "keptBy": ["memory.embeddingModel"]}],
+          "restore": ["cp -p '/d/migrations/ollama-20261223-090000/backup/settings.json' '/c/settings.json'"]}
+
+
+def migrate_route(method, path, body):
+    if not path.startswith("/api/local-models/migrate"):
+        return None
+    line = f"{method} {path}" + (f" {json.dumps(body)}" if body else "")
+    picker_web_lib.CALLS.append(line)
+    if path == "/api/local-models/migrate" and method == "GET":
+        return 200, PREVIEW
+    if path == "/api/local-models/migrate" and method == "POST":
+        MIG["runs"] = [mig_run("running")]
+        return 202, {"id": "ollama-20261223-090000"}
+    if path == "/api/local-models/migrate/runs":
+        return 200, {"runs": MIG["runs"]}
+    if method == "DELETE":
+        return 204, b""
+    if path.endswith(("/continue", "/undo")):
+        return 202, {"id": "ollama-20261223-090000"}
+    return 204, b""
+
+
+picker_web_lib.ROUTES.append(migrate_route)
 
 
 async def main():
@@ -174,6 +235,20 @@ async def main():
         results["llama/progress: the bar counts every shard (20 of 30 GB)"] = await page.js(f"{lrow(Q4)}.textContent.includes('20.0 GB of 30.0 GB')")
         await page.js("document.querySelector('[aria-label=\"Models for llama.cpp\"]').scrollIntoView()")
         await page.shot("llama-progress")
+        # A read of the page that began before a download event answers after it: the event's rows stay (the failed shard keeps its Resume).
+        idle_llama = "document.querySelector('.ui-section-actions button[aria-busy]').getAttribute('aria-busy') === 'false'"
+        await page.until(idle_llama, "no read of the page running")
+        hold("/api/local-models/downloads")
+        await page.js("[...document.querySelectorAll('.ui-section-actions button')].find(b => b.textContent.trim() === 'Refresh').click()")
+        results["llama/stale read: the read that began before the event is still out"] = await held()
+        failed_b = [two[0], dict(two[1], state="failed", error="the connection broke off after 12 MB; Resume continues from there")]
+        await page.js(f"window.__emit({json.dumps({'type': 'modelDownloadsChanged', 'downloads': failed_b})})")
+        await page.until(f"!!{lbtn(Q4, 'Resume')}", "Resume from the event")
+        release()
+        await page.until(idle_llama, "every read of the page answered")
+        results["llama/stale read: an older read does not put the shard back over the event's failed one"] = await page.js(f"!!{lbtn(Q4, 'Resume')}")
+        await page.js(f"window.__emit({json.dumps({'type': 'modelDownloadsChanged', 'downloads': two})})")
+        await page.until(f"!!{lbtn(Q4, 'Cancel')}", "Cancel again")
         await page.js(f"{lbtn(Q4, 'Cancel')}.click()")
         await got("DELETE /api/local-models/downloads/dl-b")
         results["llama/cancel: Cancel stops every shard of the model"] = "DELETE /api/local-models/downloads/dl-a" in calls() and "DELETE /api/local-models/downloads/dl-b" in calls()
@@ -198,6 +273,82 @@ async def main():
         await got('DELETE /api/local-models/catalog {"id": "' + Q4 + '", "sizeMb": 30553}')
         await page.until(f"!!{lbtn(Q4, 'Install')}", "Install again after Remove")
         results["llama/remove: Remove deletes by id with the size shown, and the row offers Install again"] = True
+
+        # ---- the move from Ollama to llama.cpp
+        card = "document.querySelector('[aria-label=\"Move from Ollama\"]')"
+        for theme in ("dark", "light"):
+            MIG["runs"] = []
+            await show(theme, "migrate", build(installed=["qwen2.5:7b-instruct"]))
+            t = f"{theme}/move from Ollama"
+            await page.until(f"!!{card}", "the move card")
+            results[f"{t}: the card is there and nothing asked for a preview (Ollama's folder is read only after Preview)"] = await page.js("document.body.textContent.includes(\"Move Ollama's models to llama.cpp\")") and not any(c.startswith("GET /api/local-models/migrate ") or c == "GET /api/local-models/migrate" for c in calls())
+            await press(page, card, "Preview")
+            await page.until(f"!!{card}.querySelector('.lm-migrate-table')", "the preview")
+            results[f"{t}: a model to link, one kept on Ollama, the merged projector and the copy are each said"] = await page.js(f"(() => {{ const c = {card}; const r = (n) => c.querySelector(`tr[data-model=\"${{n}}\"]`); return r('qwen2.5:7b-instruct').dataset.action === 'link' && r('nomic-embed-text:latest').textContent.includes('Stays on Ollama') && r('gemma3:4b').textContent.includes('without vision') && r('big:70b').textContent.includes('Copy if allowed'); }})()")
+            results[f"{t}: each reference with its new value or why it stays, the owner's values and the provider that stays on"] = await page.js(f"(() => {{ const c = {card}.textContent; return c.includes('local::qwen2.5-7b-instruct') && c.includes('embeddings stay on Ollama') && c.includes('not carried over') && c.includes('contextWindow') && c.includes('Ollama stays on') && c.includes('/home/me/code/kagent'); }})()")
+            results[f"{t}: the copy switch says what it needs and what is free"] = await page.js(f"{card}.textContent.includes('39.1 GB needed, 117.2 GB free')")
+            await page.shot(f"migrate-preview-{theme}")
+            n_before_apply = len(calls())
+            await press(page, card, "Apply")
+            await page.until("!!document.querySelector('.ui-confirm')", "the apply confirmation")
+            results[f"{t}: Apply asks first and names what changes (the models, the references, what is turned off), and posts nothing yet"] = await page.js("(() => { const c = document.querySelector('.ui-confirm').textContent; return c.includes('Move these models to llama.cpp?') && c.includes('qwen2.5:7b-instruct') && c.includes('1 reference') && c.includes('Nothing is turned off') && c.includes(\"Ollama's folder is not changed\"); })()") and not any(c.startswith("POST /api/local-models/migrate {") for c in calls()[n_before_apply:])
+            await page.js("document.querySelector('.ui-confirm button.primary').click()")
+            await got('POST /api/local-models/migrate {"planId": "p1", "copy": false}')
+            running = mig_run("running", progress={"model": "qwen2.5:7b-instruct", "doneBytes": 1 << 30, "totalBytes": 4 << 30})
+            await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': running})})")
+            await page.until(f"{card}.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '25'", "the progress of the files")
+            results[f"{t}: Apply posts the plan id and the run shows its progress with Cancel"] = await page.js(f"!!{card}.querySelector('[data-state=running]') && [...{card}.querySelectorAll('button')].some(b => b.textContent === 'Cancel') && ![...{card}.querySelectorAll('button')].some(b => b.textContent === 'Undo')")
+            await press(page, card, "Cancel")
+            await got("POST /api/local-models/migrate/ollama-20261223-090000/cancel")
+            await page.until(f"[...{card}.querySelectorAll('button')].every(b => !b.disabled)", "the cancel's own read")
+            done = mig_run("done", step="end", report=REPORT)
+            MIG["runs"] = [done]
+            await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': done})})")
+            await page.until(f"!!{card}.querySelector('[data-state=done]')", "the done run")
+            results[f"{t}: the report says what moved, what was kept and why, and how to restore by hand"] = await page.js(f"(() => {{ const c = {card}; return c.querySelector('[data-ref=chatModel]').dataset.result === 'rewritten' && c.textContent.includes('failed to load') && c.querySelector('pre').textContent.includes('cp -p'); }})()")
+            await page.shot(f"migrate-done-{theme}")
+            await press(page, card, "Undo")
+            await page.until("!!document.querySelector('.ui-confirm')", "the undo confirmation")
+            results[f"{t}: Undo asks first and says the last copy stays"] = await page.js("document.querySelector('.ui-confirm').textContent.includes('a file whose Ollama copy is gone stays')")
+            await page.js("document.querySelector('.ui-confirm button.primary').click()")
+            await got('POST /api/local-models/migrate/ollama-20261223-090000/undo {"deleteLastCopy": false}')
+            # The page reads the runs again after an action: wait for that read before the daemon's next event.
+            await page.until(f"[...{card}.querySelectorAll('button')].every(b => !b.disabled)", "the undo's own read")
+            # An undo that left something: the page says what was put back and what was left, as text; Continue is not offered (it would
+            # apply the move again), Undo again is; and no Cancel while it undoes (the undo does not look at it).
+            undoing = mig_run("undoing", step="undo", attempt="undo", report=REPORT)
+            MIG["runs"] = [undoing]
+            await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': undoing})})")
+            await page.until(f"!!{card}.querySelector('[data-state=undoing]')", "the undoing run")
+            results[f"{t}: no Cancel while it undoes"] = await page.js(f"![...{card}.querySelectorAll('button')].some(b => b.textContent === 'Cancel')")
+            hostile = "<b id=evil>x</b> the file changed since"
+            left = dict(REPORT, undo=[{"kind": "ref", "what": "chatModel", "result": "undone"}, {"kind": "file", "what": "/m/from-ollama/x/x.gguf", "result": "left", "why": hostile}])
+            failed_undo = mig_run("failed", step="end", attempt="undo", error="the settings were not put back: refused", report=left)
+            MIG["runs"] = [failed_undo]
+            await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': failed_undo})})")
+            await page.until(f"!!{card}.querySelector('.lm-migrate-undo')", "the undo report")
+            results[f"{t}: the undo report lists what was put back and what was left, with the reason as text only"] = await page.js(f"(() => {{ const u = {card}.querySelector('.lm-migrate-undo'); return u.querySelector('[data-result=undone]').textContent.includes('chatModel') && u.querySelector('[data-result=left]').textContent.includes('the file changed since') && u.textContent.includes('<b id=evil>') && !u.querySelector('b'); }})()")
+            results[f"{t}: after a failed undo Continue is not offered and Undo again is"] = await page.js(f"(() => {{ const b = [...{card}.querySelectorAll('button')].map(x => x.textContent); return !b.includes('Continue') && b.includes('Undo again'); }})()")
+            interrupted = mig_run("interrupted", error="the daemon stopped during the files step: Continue or Undo")
+            MIG["runs"] = [interrupted]
+            await page.js(f"window.__emit({json.dumps({'type': 'ollamaMigrationChanged', 'run': interrupted})})")
+            await page.until(f"!!{card}.querySelector('[data-state=interrupted]')", "the interrupted run")
+            await press(page, card, "Continue")
+            await got("POST /api/local-models/migrate/ollama-20261223-090000/continue")
+            results[f"{t}: an interrupted run says so and Continue asks for it again"] = await page.js(f"{card}.textContent.includes('the daemon stopped during the files step')")
+            n_before_delete = len(calls())
+            await press(page, card, "Delete the backup")
+            await page.until("!!document.querySelector('.ui-confirm')", "the delete confirmation")
+            results[f"{t}: Delete the backup asks first and deletes nothing yet"] = await page.js("document.querySelector('.ui-confirm').textContent.includes('Delete the backup?')") and not any(c.startswith("DELETE ") for c in calls()[n_before_delete:])
+            await page.js("document.querySelector('.ui-confirm button.danger').click()")
+            await got("DELETE /api/local-models/migrate/ollama-20261223-090000/backup")
+            results[f"{t}: after the confirmation the daemon is asked to delete the backup"] = True
+        await env.size(700, 500)
+        await page.js(f"{card}.scrollIntoView()")
+        await press(page, card, "Preview")
+        await page.until(f"!!{card}.querySelector('.lm-migrate-table')", "the preview, narrow")
+        results["700x500/move from Ollama: the preview stays inside the page"] = await page.js(f"document.documentElement.scrollWidth <= window.innerWidth + 1 && {card}.getBoundingClientRect().right <= window.innerWidth + 1")
+        await page.shot("migrate-narrow")
 
         # ---- narrow
         for theme in ("dark", "light"):

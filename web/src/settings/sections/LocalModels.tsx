@@ -18,6 +18,7 @@ import ModelDialog from "../local-models/ModelDialog";
 import Picks, { type PicksActions } from "../local-models/Picks";
 import { downloadsApi, libraryApi, routerApi, type Download, type LibraryFile, type LibraryView } from "../local-models/library-api";
 import Machine from "../local-models/Machine";
+import MigrateOllama from "../local-models/MigrateOllama";
 import type { Actions } from "../local-models/Row";
 import OcrCard from "../ocr/OcrCard";
 import "../local-models/local-models.css";
@@ -44,8 +45,16 @@ export default function LocalModels({ title, description }: SectionProps) {
 
   // Reads of the page overlap (an event's read, an action's read, Refresh): what a read returns is used only when no
   // read that started later was used first, and pulls seen in an event are kept over a read that started before it.
-  // Otherwise a slow read that began before a Retry put the failed row back over the running one.
-  const seq = useRef<{ started: number; used: number; event: number; eventPulls: Pull[] }>({ started: 0, used: 0, event: 0, eventPulls: [] });
+  // Otherwise a slow read that began before a Retry put the failed row back over the running one. The same holds for the
+  // downloads: a read that began before a modelDownloadsChanged event does not put the older list back over the event's.
+  const seq = useRef<{ started: number; used: number; event: number; eventPulls: Pull[]; dlEvent: number; eventDownloads: Download[] }>({
+    started: 0,
+    used: 0,
+    event: 0,
+    eventPulls: [],
+    dlEvent: 0,
+    eventDownloads: [],
+  });
   const [reading, setReading] = useState(0);
   const read = useCallback(
     async (alive: () => boolean = () => true) => {
@@ -61,8 +70,9 @@ export default function LocalModels({ title, description }: SectionProps) {
         const pulls = my <= seq.current.event ? seq.current.eventPulls : next.pulls;
         known.current = pulls.map((p) => p.id);
         setPicks(mine);
-        dlIds.current = dl.map((d) => d.id);
-        setDownloads(dl);
+        const shown = my <= seq.current.dlEvent ? seq.current.eventDownloads : dl;
+        dlIds.current = shown.map((d) => d.id);
+        setDownloads(shown);
         setView({ ...next, pulls });
         setLib(files);
         setLoadError(null);
@@ -87,6 +97,8 @@ export default function LocalModels({ title, description }: SectionProps) {
         const ids = ev.downloads.map((d) => d.id);
         const ended = dlIds.current.some((id) => !ids.includes(id));
         dlIds.current = ids;
+        seq.current.dlEvent = seq.current.started;
+        seq.current.eventDownloads = ev.downloads;
         setDownloads(ev.downloads);
         if (ended) void load();
         return;
@@ -258,6 +270,7 @@ export default function LocalModels({ title, description }: SectionProps) {
           <Downloads downloads={downloads} actions={downloadActions} />
           {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} ollamaUp={view.ollama.reachable} />}
           <Llama view={view} downloads={downloads} llama={view.runtimes?.llamaServer ?? null} actions={llamaActions} />
+          <MigrateOllama />
         </>
       )}
       {view?.ollama.reachable && (

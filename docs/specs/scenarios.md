@@ -2604,3 +2604,26 @@ PDF of his own read from the window.
    `safety::programs`; `live::pipeline::tests` (the Full sentence of pipeline voice); `scripts/test-pipeline.py` 5d.
 9. **[owner]** In full, in a live voice session: "update the system, do it" asks the question and does not run it before he answers;
    "okay what does it do" after the question runs nothing; "yes" runs it.
+
+## S-llama-D Moving an Ollama install to llama.cpp (local-models.md section 13D; security work and a migration)
+
+1. **[auto]** The store is read as data (`migrate/tests_store.rs`): both manifest trees, a manifest list's `llamacpp` child, the names as
+   `/api/tags` gives them; refused and listed with the reason: a traversal or upper-case digest, a manifest or blob that is a link, a
+   manifest over 64 KB, 65 layers, a non-UTF-8 name, depth 5, `mlx` and safetensors, an adapter layer, an incomplete or inconsistent split
+   set; split shards ordered by `split.no`; `.ollama-split-*` and `*-partial` never seen.
+2. **[auto]** The preview (`tests_plan.rs`) names every ref place with `at` (each settings path, a profile line, a workflow line), matches
+   exactly (`qwen2.5:7b` is not `qwen2.5:7b-instruct`, free text is left), through `:latest`; a remote Ollama is not migrated; the
+   embedding model is kept; a vision ref without a projector layer has `new: null`; `planId` changes when a blob goes.
+3. **[auto]** Files (`tests_files.rs`): a link has the blob's inode; `EXDEV` copies only with the tick; a wrong hash and a swapped temp
+   leave no file; free space is checked first; `shards.json` gets the entry; the fake store is byte-identical with the same mtimes.
+4. **[auto]** Apply against the fake router (`tests_apply.rs`): refs rewritten only after the load test, a failed load keeps them,
+   `filesOnly` without `llama-server`, the provider turned off only when nothing names it, the project rule gets the router id,
+   `GET /api/settings` shows the new ref, the lock gives a 409, a fake key is in no journal, report, answer, event or log, the routes are
+   owner-only and no tool or setting reaches them.
+5. **[auto]** Undo and interruption (`tests_undo.rs`): a full undo restores settings, providers and files; a ref the owner changed is
+   left; a link with `nlink` 1 is kept without the tick; a run stopped after each step, then Continue, or Undo, ends clean; `.migrating`
+   files named in the journal are removed at the start.
+6. **[auto UI]** `scripts/test-local-models-web.py` (mocked API): the card "Move models from Ollama" with the preview table, the copy
+   tick, Apply with confirmation, progress, the report with kept refs and reasons, Undo with the last-copy tick, Interrupted with
+   Continue, no Ollama folder; dark and light.
+7. **[owner]** The checklist of `local-models.md` section 13D.10 on the real install.

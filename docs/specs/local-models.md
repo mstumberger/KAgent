@@ -843,6 +843,276 @@ provider, pull, register, keeper or adapter is removed here. **The removal of th
 - Whether two models of one folder really share a projector (the Hub's usual layout, not checked per repository).
 - A real trained model loaded by the router, and the restart for its preset during a real evaluation.
 
+## 13D. Moving an Ollama install to llama.cpp (v0.0.3, stage D; security work and a migration)
+
+Plan: `plans/plan-llama-migrate.md` (local). Facts: `plans/facts-ollama-store.md` (Ollama v0.40.21 and llama.cpp b12973/b13435
+sources; where it and the plan differ, the facts win and this section follows them). Stage E (removing Ollama) is not part of this.
+The owner moves the models Ollama already has on disk into the library of section 9, so KAgent's router (section 13) serves them,
+and the references to them move with them. Nothing of Ollama is changed: its folder is only read, and no Ollama API that changes
+anything is called. Every step can be undone. **Started from the page only, by the owner's click: there is no tool, no setting, no
+CLI command and no MCP or agent route that reaches it.**
+
+Code: `crates/kagentd/src/local_models/migrate/` (`store.rs` Ollama's store read as data, `plan.rs` the preview, `refs.rs` finding
+and rewriting references, `files.rs` hash, link and copy, `journal.rs`, `apply.rs`, `undo.rs`, `http.rs` the routes).
+
+### 13D.1 Ollama's store, read as data (`store.rs`)
+
+- **The folder**: the `folder` the owner typed on the card, else the first that exists of `OLLAMA_MODELS` (KAgent's own environment,
+  not the service's), `~/.ollama/models`, `/usr/share/ollama/.ollama/models` (facts 1; `pull.rs` `models_dir`). It must be an absolute
+  path to a folder that is not a symbolic link ("<folder> is a link: type the folder it points to"); `manifests`, `manifests-v2` and
+  `blobs` under it must not be links either. No folder: the preview says "no Ollama models folder at <candidates>" and offers the field.
+- **Manifests**: two trees, `manifests/<host>/<namespace>/<model>/<tag>` and `manifests-v2/<host>/<namespace>/<model>/<tag>` (facts 2;
+  v2 spells the default host `ollama.com` and a `:` in a host `%3A`). A manifest is read only when it is a regular file (its own
+  directory entry type, never followed) of at most 64 KB at depth exactly 4. The walk never follows a link, reads at most 10,000
+  entries, and skips (with a note) a name over 200 bytes, not UTF-8, with a control character, `.`, `..` or a leading `.`.
+- **The model's name**, as `/api/tags` and the Ollama provider's rows name it: `<model>:<tag>` for the default host
+  (`registry.ollama.ai` or `ollama.com`) and namespace `library`; `<namespace>/<model>:<tag>` for another namespace of the default
+  host; `<host>/<namespace>/<model>:<tag>` otherwise (`%3A` read back as `:`). The same name in both trees: `manifests-v2` wins
+  (Ollama's lookup order, facts 2).
+- **The manifest JSON** (facts 2): `schemaVersion`, `mediaType`, `config {mediaType, digest, size}`, `layers [{mediaType, digest, size}]`,
+  `runner`, `format`, `manifests` (the children of a manifest list, `application/vnd.ollama.manifest.list.v2+json`). Unknown fields are
+  ignored (it is Ollama's format, not KAgent's config). A list takes its child with runner `llamacpp`, else `ggml` (the Linux order of
+  facts 2, `mlx` never). At most 64 layers.
+- **The engine is the manifest's `runner`, never a config field.** `llamacpp`, `ggml` and no runner (a legacy GGUF manifest, facts 2)
+  can be offered. `mlx`, `format: safetensors`, any other runner: "cannot be moved: <runner> is not a GGUF model llama.cpp reads".
+- **A digest** must match `^sha256:[0-9a-f]{64}$` (upper-case hex is refused: Ollama writes lower case, facts 4). The blob path is BUILT
+  from that hex only, `<folder>/blobs/sha256-<hex>`, never taken from the manifest. Blobs are never listed, so the other names of
+  `blobs/` (`.ollama-split-*` folders, `*-partial` parts, temp files `sha256-*`, facts 4) are never seen.
+- **Layers** (facts 3): `application/vnd.ollama.image.model` is a GGUF of the weights (several for a split model), `.projector` a
+  separate vision projector (the first is used, as Ollama does; facts 6), `.template`, `.system`, `.license`, `.params`, `.messages`,
+  `.prompt` and the deprecated `.embed` are Ollama's own and are not moved. Any other type (`.adapter`, `.draft`, `.tensor`, `.json`,
+  unknown): "cannot be moved: it has a layer of type <type>". No `.model` layer, or a config with `remote_host` (a cloud model):
+  "cannot be moved: no weights on this machine".
+- **The config blob** is read under the same rules (a digest, a regular file of at most 64 KB) for `model_format` and `remote_host`.
+- **A split model** is one `.model` layer per shard, each a complete GGUF with its own `split.no` (0-based, u16) and `split.count`
+  (facts 3, 8). The shards are ordered by `split.no`, never by the manifest order. Refused (listed, not moved): a set whose
+  `split.count` differs between shards or from the number of `.model` layers, a `split.no` missing, repeated or out of range, a single
+  `.model` layer whose `split.count` is above 1, or several `.model` layers without split keys.
+- **Each blob opened** for its header or hash: its `symlink_metadata` must be a regular file, it is opened read-only with
+  `O_NOFOLLOW`, its canonical path must be `<canonical blobs>/sha256-<hex>`, and its size must equal the manifest's `size`.
+- What is read (names, tags, media types, the config, GGUF metadata) is data: it is shown as text on the page and never reaches a
+  shell, a prompt or a path other than the ones built here. No model sees it: the migration is not a tool.
+
+### 13D.2 The preview (`plan.rs`, `refs.rs`; `GET /api/local-models/migrate`)
+
+Reads only; changes nothing. For each model of the store:
+- `kind`: `embedding` (architecture with `bert`, `library.rs` `guess_roles`), `vision` (a separate `.projector` layer), `chat`, or
+  `unknown` (no header could be read).
+- `action`:
+  - `link`: the blob and `models.dir` are on the same file system and the blob is ours, so a hard link is expected;
+  - `copyIfAllowed`: another file system, or a blob owned by another user (`fs.protected_hardlinks` refuses a link then); copied only when
+    the owner ticks "copy when a link is not possible" for the run;
+  - `alreadyInLibrary`: a model KAgent registered itself (`registered.json`, section 12): its references map to that library file's
+    preset; nothing is linked; or a single-file model whose blob SHA-256 is already in `shards.json` (13B.3) as a usable file;
+  - `alreadyMigrated`: the target exists and is the blob (`(dev, ino)` equal);
+  - `skip`: with the reason (cannot be moved, an embedding model, a split set refused, a blob missing or wrong).
+- `target`: `<models.dir>/from-ollama/<slug>/<slug>.gguf`; a split model `<slug>-0000k-of-0000N.gguf` (the router finds the other
+  shards next to the first, facts 8); a separate projector `mmproj-<slug>.gguf` in the same folder (one model per folder, so the
+  projector belongs to it alone, 13C.1). `slug` = `<model>-<tag>` lower-cased, every character outside `a-z 0-9 . _ -` made `-`, no
+  leading `.` or `-`, at most 100 characters, and it passes `safe_part`. An empty slug is `model`; a slug whose folder another model
+  takes (or that holds another file) gets `-<first 6 hex of the digest>`. Two tags with the same model digest share one folder.
+- `presetId`: the PREDICTED id (`presets::model_id` of the target, and the hash suffix of 13.2 when the id is taken). The apply never
+  uses it: it reads the real id after the router restarted.
+- `projector`: `separate`, `none`, or `maybeMerged`: no projector layer and an architecture of the vision list of facts 6 (`gemma3`,
+  `gemma4`, `qwen35`, `qwen35moe`, `qwen25vl`, `qwen3vl`, `qwen3vlmoe`, `mistral3`, `deepseekocr`, `glmocr`, `llama4`,
+  `nemotron_h_omni`). **A model with a merged projector gets no vision role and no `mmproj`**: its vision tensors load only in Ollama's
+  patched server (facts 6). It may still be moved as a chat model; whether its file loads at all is what the load test (13D.3 step 5)
+  finds out. Old-format Ollama GGUFs (the compatibility table of facts 6) can fail the same way: **a reference is rewritten only after
+  the router loaded the file**. The preview says both in words.
+- `chatTemplate`: the header has `tokenizer.chat_template`. `split`: the number of shards (1 for one file). `sizeMb`.
+- `refs`: every reference `<ollama provider id>::<model>` found, each `{at, old, new | null, why}`:
+  - Settings: every string of the settings (walked as `provider_migration.rs` walks them), `at` a path such as `chatModel` or
+    `routing.routes.main.entries[1].model`. **`memory.embeddingModel` is never rewritten** ("embeddings stay on Ollama in this version",
+    section 13D.6). `imageModel`, `videoModel`, `musicModel` and speech places are kept ("not a chat or vision place").
+  - `<config>/agents/<name>.md` and `<config>/workflows/<name>.yaml`: only a line that is exactly `<indent>model: <ref>` (the ref may be
+    quoted); `at` is `agents/<name>.md:<line>` or `workflows/<name>.yaml:<line>`.
+  - Matching is exact: the provider id equal, and the model equal to the store's name or equal through `:latest` (`ollama::same_id`).
+    `qwen2.5:7b` never matches `qwen2.5:7b-instruct`, and a ref inside free text is not one.
+  - A route entry (`routing.routes.<name>.entries[i].model`) is a place of the strongest kind among the places that name the route
+    (`route::<name>`: `visionModel` makes it a vision place) and of the route's own `job` (`vision`); with none it is a chat place.
+  - `new` is `<router id>::<presetId>` when the model can be moved and the place can take it: `visionModel` needs `kind` vision (a
+    separate projector); the chat places need a chat template. Otherwise `new` is null and `why` says why ("no file on this machine",
+    "a model with a merged projector reads no images in llama.cpp", "the file has no chat template").
+  - Not rewritten and not listed: a conversation's own `model` (session meta), runs, training runs, `memory-vectors.json`.
+- `projectRules`: each rule whose `providers` list names a migrated Ollama provider, with the router id that is added after it.
+- `providers`: each Ollama provider (template `ollama` or API `ollama-native`) with `local` (its base is loopback, `pull.rs`
+  `is_local`), whether it would be turned off (`disableAfter`) and what keeps it on (`keptBy`: the refs that stay). Only loopback
+  providers are migrated; another one is listed "not migrated: not on this machine".
+- `ownerValues`: the owner's values on the Ollama rows of moved models (context window, pinned roles, the tool flag). They are not carried
+  over (the router row has its own values from the file); the preview lists them so the owner can set them again.
+- `ollamaRunning`: `GET /api/tags` answered (read only, 3 s). It is only shown (and left out of the `planId`): the manifests on disk
+  are what is read, and nothing is compared with what `/api/tags` lists. When Ollama does not run, the note says the files on disk are read. `router: {installed, providerId}`. `diskNeededMb` (the sum of `copyIfAllowed`), `freeMb`.
+- `planId`: the SHA-256 of the answer without `planId`, `ollamaRunning`, `freeMb` and `notes`.
+
+### 13D.3 Apply (`apply.rs`; `POST /api/local-models/migrate {planId, copy, folder}`)
+
+The preview is computed again; a different `planId` is a 409 ("something changed since the preview: look again"). A run that is
+active is a 409. The answer is 202 `{id}` at once; the work runs in the background with its progress as `ollamaMigrationChanged`.
+Its folder is `<data>/migrations/ollama-<yyyymmdd-hhmmss>/` (0700; files 0600): `plan.json` (the preview), `journal.jsonl`, `backup/`,
+`report.json`. **Write-ahead**: every action has a journal line `{seq, step, phase: "intent", data}` written and fsynced BEFORE it, and
+`{seq, step, phase: "done" | "failed", data}` after; a journal line that cannot be written stops the run before the next action. Each
+attempt (apply, continue, undo) starts with a `begin` line and ends with an `end` line `{state}`.
+
+1. **Lock**: `<data>/migrations/ollama.lock` made with `create_new`, holding `{pid, start, run, startedAt}`; `start` is the start time of
+   that process (field 22 of `/proc/<pid>/stat`). A lock is stale only when its pid is gone or that pid's start time is not `start` (the
+   pid was reused, or the lock has none): then it is removed with a log line. A lock of a live process is a run that is active, whether
+   it is this daemon or another one. The record `active` that makes every other apply, continue and undo answer 409 is cleared when the
+   work ends, by a drop guard, so a panic in the work (the run then ends `failed`) does not leave it set.
+2. **Backup** before the first write: `settings.json`, `providers.json`, `<data>/models/preset-ids.json`, `<data>/models/shards.json`
+   and every profile and workflow file the plan names are copied into `backup/` (0600), read back and compared by SHA-256. A failure
+   stops the run with nothing changed. The backup may hold provider keys: it stays until the owner deletes it on the card.
+3. **Files**, one model at a time, off the request thread, cancellable between 64 MB chunks: the blob is opened as in 13D.1, its
+   SHA-256 must equal the digest and `gguf.rs` must read its header. It is hard linked to `<target>.migrating` (not `.gguf`, so the
+   library scan never sees it), and the temp is checked: `symlink_metadata` a regular file, `(dev, ino)` equal to the open blob's, the
+   same size. Then it is put into place by `link(temp, target)` and the unlink of the temp, never by a rename: a target that
+   appeared meanwhile makes the link fail (`EEXIST`) and is never replaced. The target's folder is checked inside `models.dir` before it is made and after (13B.3).
+   - A link that fails with `EXDEV` (another file system) or `EPERM` (`fs.protected_hardlinks`) is copied only with the tick: free space
+     of `models.dir` at least size + 10 % (checked for all copies first and before each), hashed while copying, fsynced, compared,
+     renamed. `ENOSPC` removes the temp and fails that model only. Without the tick the model is "kept on Ollama: a link is not
+     possible (<reason>) and copying was not allowed".
+   - Any failed check removes the temp. A blob that vanished since the preview skips the model with the reason.
+   - Each file is recorded in `shards.json` (so a later Hub download of the same shard links to it) and journaled
+     `{target, dev, ino, size, sha256, how: link | copy}`.
+4. **Router**: `llama-server` not installed: the run ends `filesOnly` ("the files are ready; no reference changed: install
+   llama-server, then Continue"). Otherwise the router is started or restarted for the new presets (`ensure_router`,
+   `restart_router`, the bounded wait of 13C.5). Still busy after the limit: `waiting`, with Continue. Then the REAL preset id of each
+   target is read (`library_ids`) and its row must exist (`router_row_ref`).
+5. **Load test** of each model a reference will point at: `POST /models/load`, `GET /models` every 2 s until `loaded` (at most 180 s)
+   or `failed`; a chat model then gets one chat request with `max_tokens: 1`; then `unload?wait=1` unless it was loaded before. A
+   model that fails keeps every reference on Ollama, and the report says why (an old-format file, a merged projector).
+6. **References**: one is rewritten only when its model passed steps 3 to 5 and the router row has the role the place needs (a vision
+   place: the `vision` role and `supportsImage`, so a vision route's entry too; chat places: `chat` and a chat template); otherwise it is
+   left and listed in the report with the reason. Never `memory.embeddingModel`.
+   - Settings go through the owner's settings path (`settings_apply::apply`: the role checks, the settings lock, the save, the
+     after-change steps, `settingsChanged`), with a patch that holds the whole rewritten value of each top-level key that changed.
+     **Right before the write the settings are read again and a top-level key is written only when its value is still the one the plan
+     read**; one the owner changed meanwhile is left, reported "changed meanwhile", and the others go on (undo does the same).
+   - Profiles and workflows: only the line found, written atomically with its mode kept.
+   - Each change is journaled `{at, path, old, new}` (`path` the settings path as a list of keys and indexes).
+7. **Project rules**: the router id is added right after the Ollama id in each `providers` list that names it. Journaled.
+8. **Provider**: a migrated Ollama provider is turned off (`enabled = false`) only when no string of the settings (routes and the
+   embedding model included) and no line of a profile or workflow still names `<id>::`, and every model row of it moved. Otherwise it
+   stays on and the report names what keeps it: the place that still names it, and each model that stays on Ollama (a model that failed
+   the load test, cannot be moved, is an embedding model, or has no file here). Nothing is deleted from `providers.json`. Journaled
+   `{provider, enabledBefore}`.
+9. `done`: `report.json`, a notice "N models moved to llama.cpp; M references kept on Ollama", the lock removed.
+
+### 13D.4 Undo, cancel, continue, an interrupted run (`undo.rs`)
+
+- **Undo** (`POST .../{id}/undo {deleteLastCopy}`) puts back what it changed and says what it left. Order: first the provider, the
+  project rules and the references go back (the journal in reverse) and the settings patch is written through the owner's settings path;
+  only when it is saved are the files looked at, against the settings that are saved now. When the save is refused or fails, every file
+  stays, the run is `failed`, and the report says "the settings were not put back". A provider is turned on again only when it is still
+  off; an added project rule id is removed when it is still there; a ref gets its old value back only when its value now equals the
+  journaled `new` (otherwise "changed since, left"); a target is removed only when its `(dev, ino)` and size equal the journal's and
+  nothing names its preset id: no setting, no `model:` line of a profile and no line of a workflow. **The last copy is kept** unless the
+  owner ticks "also delete the last copy" (stage E's one-way door): a link whose `nlink` is 1 (Ollama's own copy is gone), and a COPY
+  unless Ollama's blob `blobs/sha256-<sha256>` still exists as a regular file of the journaled size. The `shards.json` entries the run
+  added are removed; the router restarts when idle (presets changed). The backup stays; the report lists the `cp` commands that restore it
+  by hand (every path quoted for `sh`: a `'` in a file name is written `'\''`). Undo of a run older than the newest is a 409 ("undo the newer run first").
+- **The journal is data when it is read back.** Before undo removes a `target` it must lie inside `<models.dir>/from-ollama` (the `inside`
+  check of the files step: no `..`, no link on the way, not the folder itself) and end in `.gguf`; before it rewrites a journal-named
+  `file` that file must be one of the profile or workflow files KAgent lists (`<config>/agents/*.md`, `<config>/workflows/*.y(a)ml`).
+  Anything else is refused, reported ("the journal names ... : refused") and never touched.
+- **A stop between a step and its line.** Before an undo or a continue the journal is settled: a `file` intent with no outcome whose
+  target is inside `from-ollama` and is the placed file (the same inode as the blob, for a link; the same SHA-256, for a copy) gets its
+  `done` line and its `shards.json` entry, so undo takes the file out and a continue does not make a second copy in `<slug>-<hex6>`.
+  A `ref` or `rules` intent with no `done` line is undone all the same (the compare-and-set of the new value makes that safe: a
+  value that is not the journaled `new` is left, and nothing is listed for an intent that was never applied).
+- **Cancel** (`POST .../{id}/cancel`): the run stops between steps or chunks; state `cancelled`; Continue and Undo are offered.
+- **Continue** (`POST .../{id}/continue`, for an interrupted, cancelled, failed, `filesOnly` or `waiting` run whose LAST ATTEMPT was an
+  apply or a continue) repeats apply on a fresh preview with the run's folder and tick, in the same run folder. It is idempotent: a target
+  that holds the blob's `(dev, ino)` is `alreadyMigrated`, a ref already rewritten no longer matches. After a failed or interrupted UNDO
+  nothing is re-applied: the run says `attempt: "undo"`, the card offers "Undo again" (the undo goes on over the journal; what it put
+  back before stays in its report), and the route refuses Continue with a 409.
+- **Killed mid-way**: once the daemon has bound its port (so a second daemon on the same data folder that fails to bind changes nothing),
+  a run whose last journal line is not an `end` line is `interrupted` at its last step, unless the lock is held by a live process; the
+  `<target>.migrating` paths its journal names (and only those) are removed; a stale lock goes. Nothing continues by itself; the card
+  offers Continue (after an apply) or "Undo again" (after an undo), and Undo.
+- States: `running`, `filesOnly`, `waiting`, `done`, `failed`, `cancelled`, `interrupted`, `undoing`, `undone`.
+- `DELETE .../{id}/backup` deletes the run's `backup/` folder (the owner's click on the card, after a confirmation that says the
+  by-hand restore stops working; the route takes an `OwnerClick` like apply, continue and undo).
+- **The card** (`MigrateOllama.tsx`): Apply asks first and names what changes (the models and how they get a file, the number of
+  references, project rules, what is turned off); Undo asks first; Delete the backup asks first; the run shows `report.undo` (what
+  was put back, what was left and why; store text only as text); after a failed or interrupted undo the buttons are "Undo again" and
+  Delete the backup, never Continue; Cancel is shown only while an apply runs (an undo is not cancelled: the route says 409).
+
+### 13D.5 Nobody but the owner starts it
+1. The routes are on the owner-token router only (`server.rs` API table); `route_walk_tests.rs` lists them as owner-only; no
+   `/api/agent/*` route and no MCP route reaches them.
+2. No tool and no `settings` key starts it (a source test that greps the daemon's files for the core functions and the route paths; it
+   is not a registry of tools).
+3. `apply`, `continue`, `undo` and the backup's deletion take an `OwnerClick` value whose constructor is private to `migrate/http.rs` (and the tests), so a future tool
+   cannot call the core without the route.
+
+### 13D.6 Memory embeddings stay on Ollama (this stage)
+Vectors carry the ref that made them and are compared only with the same ref (memory.md section 9); the router has no embedding preset
+yet. So `memory.embeddingModel` and `memory-vectors.json` are never touched, embedding blobs are not linked, and the Ollama provider
+stays on while it is named. The owner measures whether the router gives the same vectors with `scripts/embed-compare.py` (section
+13D.9); a later item adds the embedding preset (default there: re-embed once).
+
+### 13D.7 Security (summary; untrusted input is data)
+- Manifests, names, tags, layer types, the config blob, GGUF metadata and `/api/tags` answers are data; their limits are in 13D.1.
+- Nothing follows a symbolic link: entry types and `symlink_metadata` only, `O_NOFOLLOW`, canonical paths checked, the `(dev, ino)`
+  check after the link (`hard_link` uses `linkat` without `AT_SYMLINK_FOLLOW`, so a swapped-in link would be linked as a link, and the
+  check catches it).
+- The run folder's journal is read back as untrusted: see 13D.4 (paths re-checked before undo uses them).
+- **Nothing in Ollama's folder is ever written, renamed or removed** (a test compares the fake store's names, sizes, inodes, mtimes
+  and bytes after apply and after undo).
+- Secrets: the backup is 0600 in a 0700 folder. The journal, the report, the answers, the events and the logs hold refs, paths and
+  provider ids only, never a provider row's `apiKey` or `headers`, never the router's key (a test greps all of them for a fake key).
+
+### 13D.8 Tests (fakes and temporary folders only; no network, no real Ollama, no real llama-server)
+The fake store (`migrate/fake_store.rs`) is written from the facts file and marked "from documentation, not recorded": manifests in both
+trees, blobs made from `fixtures/tiny.gguf` (with `split.no`/`split.count` added for a split pair), a projector, a bert embedding, a
+`kagent/` model, a manifest list, hostile manifests. `HOME` and the data folders are temporary; the store folder is always passed in, and
+under `cfg(test)` the default lookup is an empty list, so no test can look at a real store. The router is stage A's fake
+(`fake_router.rs`, with a load that fails). The review's findings each have a test that fails on the old code: a host that refuses the
+settings write (`tests_undo.rs`), a copy whose Ollama blob is gone, a tampered journal, a stop between a step and its line for a link, a
+copy and a ref (`tests_journal.rs`), a live lock of another process, a panic in the work, Continue after an undo (`tests_lock.rs`), a vision
+route, a change made while the move runs, a model that stays on Ollama, a quote in a file name (`tests_places.rs`). The store's snapshot
+(names, sizes, inodes, mtimes, bytes) is compared after apply and after undo, for a link run and a copy run. The kill test stops the run
+after `files`, `router` and `refs` (not after every step).
+
+### 13D.9 The embeddings measurement (`scripts/embed-compare.py`; the owner runs it)
+Whether llama-server makes the same vectors as Ollama for the same file decides the later item that moves embeddings. The script changes
+nothing in KAgent and sends its texts only to loopback addresses (it refuses any other host, exit 2).
+1. `ollama list` shows the embedding model (for example `nomic-embed-text:latest`). Its blob is the `application/vnd.ollama.image.model`
+   layer of its manifest: `<ollama>/models/blobs/sha256-<hex>`.
+2. A throwaway server, not the router: `llama-server -m <blob path> --embedding --pooling <the pooling the GGUF names> --host 127.0.0.1
+   --port 18999`.
+3. `python3 -I scripts/embed-compare.py --ollama http://127.0.0.1:11434 --model nomic-embed-text:latest --llama http://127.0.0.1:18999
+   --texts scripts/embed-compare/texts.txt`. The texts file holds 60 texts of 300 to 6000 characters and 20 queries (an entry after a
+   line `### text` or `### query`). The script calls `POST /api/embed` and `POST /v1/embeddings` in batches of 16 and normalises both.
+4. It prints the dimension of each side, the lowest and the median cosine of each text's two vectors, and for each query whether its 5
+   nearest texts are the same in the same order (the ones that differ are listed).
+- **Pass**: the same dimension, the lowest cosine at least 0.999 and the same top 5 for all 20 queries (exit 0; a failure exits 1, a
+  usage or connection error 2). The owner writes the output to `plans/facts-embeddings-router.md`.
+- `--self-test` checks the arithmetic on fixed vectors without a server (equal spaces pass; a bent vector, another dimension and a
+  changed order fail; only loopback addresses are accepted).
+
+### 13D.10 Not verified (the owner's checklist)
+From the facts file's "What the sources do NOT say" and the plan:
+- [ ] Not tested here: a kill after each of the other steps (`backup`, `load`, `rules`, `provider`) and in the middle of a file's copy; the
+      production role checks of `settings_apply::apply` on the migration's patches (the tests' host saves without them, so a refusal is
+      only simulated); the `/proc` start time of a real daemon that was killed and restarted with the same pid.
+- [ ] The bytes of a real manifest and config blob match the facts file (`ls <folder>/manifests*/*/*/*`; one read with
+      `python3 -m json.tool`). The fixtures are from documentation, not recorded.
+- [ ] The layout of `manifests-v2` and of a manifest list's children in a real store (only Go code was read).
+- [ ] Where the service keeps models: `systemctl cat ollama | grep OLLAMA_MODELS`.
+- [ ] The owner and mode of the blobs and of `/usr/share/ollama`, and whether a link is possible:
+      `stat -c '%d %U %a' <ollama>/models/blobs <models.dir>`, `sysctl fs.protected_hardlinks`.
+- [ ] Whether a blob here is an old-format Ollama GGUF (the load test of step 5 shows it in the report), and whether a separate
+      projector layer is upstream-clean.
+- [ ] Whether a published split manifest can list shards out of order (the order is taken from `split.no` either way).
+- [ ] Whether stock `llama-server` accepts the preset key `mmproj` (13C.1) for a migrated vision model, and reads an image.
+- [ ] The real router loads each migrated model, including a split pair under `-0000k-of-0000N` names.
+- [ ] Tool calling of a migrated chat model with the real 50-tool prompt.
+- [ ] The embeddings measurement of 13D.9.
+- [ ] Undo on the real install: `diff` the settings and providers files against `backup/`.
+- [ ] Ollama's folder unchanged: `find <ollama>/models -newer <run>/plan.json` prints nothing; Ollama still answers after its provider is
+      turned on by hand.
+
 ## 13E. The conversation with a llama.cpp server (v0.0.3, 2026-12-23)
 
 The diagnosis of 2026-12-23 (a local model did worse in KAgent than in another harness) found that the requests did not match what the server
