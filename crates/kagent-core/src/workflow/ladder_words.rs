@@ -6,12 +6,9 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::ladder::{self, Ladder, Rung};
+use super::ladder::{self, plain, short, Ladder, Rung};
 use super::model::{Run, Task, TaskState, Verdict};
 
-fn short(sha: &str) -> &str {
-    &sha[..sha.len().min(7)]
-}
 
 /// What the tests of a ladder allow to be said.
 pub fn tests_words(l: &Ladder) -> String {
@@ -114,8 +111,21 @@ pub fn outcome(run: &Run) -> String {
     if waiting > 0 {
         parts.push(format!("{waiting} waiting for a worker's return"));
     }
-    let ending = if pushed > 0 { "Nothing was merged." } else { "Nothing was pushed or merged." };
-    format!("{}. {ending}", parts.join("; "))
+    format!("{}. {}", parts.join("; "), ending(run))
+}
+
+/// The closing sentence about pushes and merges, decided from KAgent's own push record (`run.pushes`), never from a rung alone: a task
+/// can be below `pushed` while the record holds a finished push (asked again or failed after an earlier push, or a push of another commit).
+/// Names and commit ids come only from the record, as plain text of a sane length. "Nothing was merged." is always true: KAgent never merges.
+pub fn ending(run: &Run) -> String {
+    if run.tasks.iter().any(|t| ladder::of(run, t).rung == Rung::Pushed) {
+        return "Nothing was merged.".into();
+    }
+    let Some(e) = run.pushes.iter().find(|e| e.pushed.is_some()) else { return "Nothing was pushed or merged.".into() };
+    match (e.facts.as_ref(), e.pushed.as_deref()) {
+        (Some(f), Some(at)) => format!("A push of {} at {} is in KAgent's record, but not at the task's commit. Nothing was merged.", plain(&f.branch), plain(short(at))),
+        _ => "A push is in KAgent's record (see the run's push cards). Nothing was merged.".into(),
+    }
 }
 
 /// What waits for the owner now, in one line; none when nothing does.

@@ -160,7 +160,7 @@ pub fn waiting(task: &Task) -> bool {
     }
 }
 
-/// The branch of this task's finished push in KAgent's own push record (`run.pushes`, written only by the push step after git ran), and the
+/// The branch of this task's finished push in KAgent's own push record (`run.pushes`; the state `pushed` and its commit are set only by the push step after git ran), and the
 /// note when the finished push was of another commit than `commit`, the one the ladder knows. Nothing a worker writes is read here: a failed,
 /// refused, denied or asking entry, another task's entry, a task without a recorded commit and a push of another commit all give no branch.
 fn pushed_by_record(run: &Run, task: &Task, commit: Option<&str>) -> (Option<String>, Option<String>) {
@@ -170,12 +170,19 @@ fn pushed_by_record(run: &Run, task: &Task, commit: Option<&str>) -> (Option<Str
     if at == commit {
         (Some(facts.branch.clone()), None)
     } else {
-        (None, Some(format!("the push of {} was commit {}, not the task's commit {}", facts.branch, short(at), short(commit))))
+        (None, Some(format!("the push of {} was commit {}, not the task's commit {}", plain(&facts.branch), short(at), short(commit))))
     }
 }
 
-fn short(sha: &str) -> &str {
-    &sha[..sha.len().min(7)]
+/// The first 7 characters of a commit id, cut on a character border (never a byte slice: a record read from disk may hold any text).
+pub(super) fn short(sha: &str) -> &str {
+    sha.char_indices().nth(7).map_or(sha, |(i, _)| &sha[..i])
+}
+
+/// A name from KAgent's own record as plain text for a sentence: letters, digits and `/ - _ . +` only, at most 60 characters, anything else
+/// (markup, a newline, a control character) becomes `?`.
+pub(super) fn plain(s: &str) -> String {
+    s.chars().take(60).map(|c| if c.is_alphanumeric() || "/-_.+".contains(c) { c } else { '?' }).collect()
 }
 
 /// The ladder of `task` of `run`.

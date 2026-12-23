@@ -158,9 +158,8 @@ pub fn of_run(t: &Ticket, run: &Run) -> Option<Outcome> {
                 (0, true) => format!("{accepted} of {total} tasks were accepted by the reviewer; KAgent ran no checks."),
                 _ => format!("{accepted} of {total} tasks were accepted by the reviewer; KAgent's checks: {p} of {c} passed."),
             };
-            let pushed = run.tasks.iter().any(|x| kagent_core::workflow::ladder::of(run, x).rung == kagent_core::workflow::ladder::Rung::Pushed);
-            let last = if pushed { "Nothing was merged: read the diff and merge it yourself." } else { "Nothing was pushed or merged: read the diff and merge it yourself." };
-            base(t, format!("{}:build_done:{}", t.key, run.id), Event::BuildDone, [format!("The build of {who} ended in run {}: {}.", run.id, reached(run)), verified, last.into()])
+            let last = format!("{}: read the diff and merge it yourself.", kagent_core::workflow::ladder_words::ending(run).trim_end_matches('.'));
+            base(t, format!("{}:build_done:{}", t.key, run.id), Event::BuildDone, [format!("The build of {who} ended in run {}: {}.", run.id, reached(run)), verified, last])
         }
         RunState::Failed | RunState::Stopped => {
             let how = if run.state == RunState::Failed { "failed" } else { "was stopped" };
