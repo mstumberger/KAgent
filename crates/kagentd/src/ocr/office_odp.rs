@@ -14,6 +14,11 @@ use super::xml_scan::{Event, Scanner, MAX_DEPTH};
 
 const CONTENT: &str = "content.xml";
 
+/// `presentation:visibility`: absent or `visible` shows the page; `hidden` and any value not known (failing closed) hide it.
+fn hidden_page(v: Option<&str>) -> bool {
+    !matches!(v, None | Some("visible"))
+}
+
 struct PageRef {
     hidden: bool,
 }
@@ -27,7 +32,7 @@ fn pages(xml: &str, limits: &Limits, notes: &mut Notes) -> Result<Vec<PageRef>, 
         match event.map_err(|e| format!("{CONTENT}: {e}"))? {
             Event::Start { name: "style:style", attrs, empty } => style = (!empty).then(|| attrs.get("style:name").unwrap_or_default()),
             Event::Start { name, attrs, .. } if style.is_some() && name != "style:style" => {
-                if let Some(s) = style.as_ref().filter(|_| attrs.get("presentation:visibility").as_deref() == Some("hidden")) {
+                if let Some(s) = style.as_ref().filter(|_| hidden_page(attrs.get("presentation:visibility").as_deref())) {
                     hidden_styles.push(s.clone());
                 }
             }
@@ -38,7 +43,7 @@ fn pages(xml: &str, limits: &Limits, notes: &mut Notes) -> Result<Vec<PageRef>, 
                         over = true;
                     } else {
                         let by_style = attrs.get("draw:style-name").is_some_and(|s| hidden_styles.contains(&s));
-                        out.push(PageRef { hidden: by_style || attrs.get("presentation:visibility").as_deref() == Some("hidden") });
+                        out.push(PageRef { hidden: by_style || hidden_page(attrs.get("presentation:visibility").as_deref()) });
                     }
                 }
                 depth += usize::from(!empty);

@@ -45,6 +45,8 @@ struct Deck<'a> {
     rels: Vec<Rel>,
     /// The comment authors, read the first time a slide has comments.
     authors: Option<HashMap<String, String>>,
+    /// Alternate blocks met in the slides read.
+    alternates: usize,
 }
 
 /// Where a slide is, or what to say instead.
@@ -104,6 +106,7 @@ impl Deck<'_> {
     fn read_slide(&mut self, part: &str, xml: &str) -> Result<(Page, bool), String> {
         let limits = self.limits;
         let slide = text_of(xml, part, Mode::Slide, limits)?;
+        self.alternates += slide.alternates;
         let mut page = Page::new(limits.output_chars, limits.cell_chars);
         page.text = slide.lines;
         // One notes part and one comments part per slide: a second relationship of the same kind is not read.
@@ -113,7 +116,9 @@ impl Deck<'_> {
             if rel.kind.ends_with("/notesSlide") && !seen_notes {
                 seen_notes = true;
                 if let Some(xml) = xml_part(self.zip, &p, self.budget)? {
-                    page.notes = text_of(&xml, &p, Mode::Notes, limits)?.lines;
+                    let notes = text_of(&xml, &p, Mode::Notes, limits)?;
+                    self.alternates += notes.alternates;
+                    page.notes = notes.lines;
                 }
             // The comments of a newer PowerPoint (`modernComment*.xml`) are another format: not read, said once in the header.
             } else if rel.kind.ends_with("/comments") && !seen_comments && !is_modern(&p) {
@@ -147,7 +152,7 @@ pub fn read(zip: &Zip, limits: &Limits, pages: Option<&[u32]>, budget: &mut Budg
     if zip.names().any(|n| n.to_ascii_lowercase().starts_with("ppt/comments/moderncomment")) {
         notes.left_out.push("comments of a newer PowerPoint: not read".into());
     }
-    let mut deck = Deck { zip, limits, budget, notes, rels: Vec::new(), authors: None };
+    let mut deck = Deck { zip, limits, budget, notes, rels: Vec::new(), authors: None, alternates: 0 };
     deck.rels = deck.rels_of(PRESENTATION)?;
     let asked = asked_sections(pages, total, "presentation", "slides", limits.slides_per_call, deck.notes);
     let mut grid = Grid::new(limits);
@@ -179,10 +184,18 @@ pub fn read(zip: &Zip, limits: &Limits, pages: Option<&[u32]>, budget: &mut Budg
             break;
         }
     }
+    if deck.alternates > 0 {
+        deck.notes.left_out.push(alternates_note(deck.alternates));
+    }
     let what = header(total, hidden, with_notes);
     let next = cut_at.and_then(|pos| (pos + 1 < asked.len()).then(|| ranges(&asked[pos + 1..])));
     let text = grid.finish(deck.notes, next.as_deref());
     Ok((what, text))
+}
+
+/// The note for alternate blocks: which version was read.
+pub fn alternates_note(n: usize) -> String {
+    format!("{n} alternate block{} (mc:AlternateContent): the version a viewer shows was read, the other was not", if n == 1 { "" } else { "s" })
 }
 
 /// `presentation, 12 slides (1 hidden), 4 with notes`.

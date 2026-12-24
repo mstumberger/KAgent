@@ -2,7 +2,7 @@
 //! a zip of XML parts. Limits against a zip bomb are in `office_zip`, against a hostile XML in `xml_scan`, the package rules in `office_pkg`.
 //! The kind is told by the content, never by the name. `read_text` takes the kinds `Kind::offered` names; any other goes on as before.
 
-use super::office_pkg::{odf_encrypted, package_notes, safe_label, take_shown, visible, Limits, ODF_PASSWORD};
+use super::office_pkg::{odf_encrypted, package_notes, safe_label, take_shown, visible, Limits, Notes, ODF_PASSWORD};
 use super::office_ods;
 use super::office_odp;
 use super::office_pptx;
@@ -119,8 +119,8 @@ pub fn read_package(bytes: &[u8], limits: &Limits, pages: Option<&[u32]>, accept
         }
     }
     let (what, text, cut) = match kind {
-        Kind::Docx => text_document(&zip, "word/document.xml", Format::Docx, &mut budget)?,
-        Kind::Odt => text_document(&zip, "content.xml", Format::Odt, &mut budget)?,
+        Kind::Docx => text_document(&zip, "word/document.xml", Format::Docx, &mut budget, &mut notes)?,
+        Kind::Odt => text_document(&zip, "content.xml", Format::Odt, &mut budget, &mut notes)?,
         Kind::Xlsx => {
             let (what, text) = office_xlsx::read(&zip, limits, pages, &mut budget, &mut notes)?;
             (what, text, false)
@@ -158,12 +158,15 @@ pub fn read_package(bytes: &[u8], limits: &Limits, pages: Option<&[u32]>, accept
 }
 
 /// A docx or an odt: one part of text, cut at `MAX_CHARS`.
-fn text_document(zip: &Zip, part: &str, format: Format, budget: &mut Budget) -> Result<(String, String, bool), String> {
+fn text_document(zip: &Zip, part: &str, format: Format, budget: &mut Budget, notes: &mut Notes) -> Result<(String, String, bool), String> {
     // Reopened for its errors: a document that is one but is damaged or too big says so.
-    let (text, cut) = match xml_part(zip, part, budget)? {
-        Some(xml) => office_xml::extract(&xml, format, MAX_CHARS)?,
-        None => (String::new(), false),
+    let (text, cut, alternates) = match xml_part(zip, part, budget)? {
+        Some(xml) => office_xml::extract_counted(&xml, format, MAX_CHARS)?,
+        None => (String::new(), false, 0),
     };
+    if alternates > 0 {
+        notes.left_out.push(super::office_pptx::alternates_note(alternates));
+    }
     Ok(("document".into(), text, cut))
 }
 

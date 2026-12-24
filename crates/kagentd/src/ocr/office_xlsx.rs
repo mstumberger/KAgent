@@ -5,10 +5,10 @@
 use std::borrow::Cow;
 
 use super::office::xml_part;
-use super::office_grid::Grid;
+use super::office_grid::{hidden_flag, Grid};
 use super::office_pkg::{rels, rels_part_of, safe_label, target, Limits, Notes, Rel, Target};
 use super::office_xlsx_fmt::{as_date, styles, NumKind};
-use super::office_xlsx_parts::{cell_cap, comments, shared_strings, RichText, SharedStrings};
+use super::office_xlsx_parts::{cell_cap, comments, layout, shared_strings, RichText, SharedStrings};
 use super::office_zip::{Budget, Zip};
 use super::pdf::ranges;
 use super::xml_scan::{local_name, Event, Scanner, MAX_DEPTH};
@@ -20,6 +20,8 @@ pub enum Shown {
     Visible,
     Hidden,
     VeryHidden,
+    /// A `state` the reader does not know: counted and labelled as hidden, never as visible.
+    Unknown,
 }
 
 impl Shown {
@@ -28,6 +30,7 @@ impl Shown {
             Shown::Visible => "",
             Shown::Hidden => " (hidden)",
             Shown::VeryHidden => " (very hidden)",
+            Shown::Unknown => " (hidden?)",
         }
     }
 }
@@ -48,11 +51,13 @@ fn workbook(xml: &str, limits: &Limits, notes: &mut Notes) -> Result<(Vec<SheetR
             "workbookPr" => date1904 = attrs.get("date1904").is_some_and(|v| v == "1" || v == "true"),
             "sheet" if sheets.len() >= limits.rels => over = true,
             "sheet" => {
-                // `hidden` and `veryHidden` are from the schema as remembered, not confirmed in documentation: any other value is visible.
+                // `visible`, `hidden` and `veryHidden` are from the schema as remembered, not confirmed in documentation: any other value fails
+                // closed (labelled `(hidden?)`).
                 let shown = match attrs.get("state").as_deref() {
+                    None | Some("visible") => Shown::Visible,
                     Some("hidden") => Shown::Hidden,
                     Some("veryHidden") => Shown::VeryHidden,
-                    _ => Shown::Visible,
+                    Some(_) => Shown::Unknown,
                 };
                 sheets.push(SheetRef { name: safe_label(&attrs.get("name").unwrap_or_default()), rel: attrs.rel_id(), shown });
             }
@@ -165,6 +170,13 @@ pub fn column_of(address: &str) -> Option<u64> {
 /// One sheet's cells into the grid.
 fn sheet(xml: &str, part: &str, book: &mut Book, grid: &mut Grid) -> Result<(), String> {
     let cap = cell_cap(book.limits);
+    let lay = layout(xml, part, book.limits)?;
+    for &(a, b) in &lay.hidden_cols {
+        grid.hide_columns(a, b);
+    }
+    for &m in &lay.merges {
+        grid.merge(m);
+    }
     let (mut row, mut col, mut skip) = (0u64, 0u64, 0usize);
     // The cell being read: its type, style, and the value collected from `v` or `is`.
     let mut cell: Option<(String, Option<usize>, RichText)> = None;
@@ -187,8 +199,10 @@ fn sheet(xml: &str, part: &str, book: &mut Book, grid: &mut Grid) -> Result<(), 
                 "row" if cell.is_none() => {
                     row = attrs.get("r").and_then(|r| digits(&r)).unwrap_or(row.saturating_add(1));
                     col = 0;
-                    // `hidden` on a row is not confirmed in documentation.
-                    let hidden = attrs.get("hidden").is_some_and(|h| h == "1" || h == "true");
+                    // `hidden`, `ht` and the sheet's `zeroHeight` are not confirmed in documentation. An unknown `hidden` value, a row of height
+                    // 0, and a row of a zero-height sheet that gives no height of its own are labelled hidden.
+                    let ht = attrs.get("ht").and_then(|h| h.trim().parse::<f64>().ok());
+                    let hidden = hidden_flag(attrs.get("hidden").as_deref()) || ht == Some(0.0) || (lay.zero_height && !ht.is_some_and(|h| h > 0.0));
                     grid.row(row, hidden);
                     if *empty {
                         grid.end_row();
@@ -215,8 +229,13 @@ fn sheet(xml: &str, part: &str, book: &mut Book, grid: &mut Grid) -> Result<(), 
                 "row" if cell.is_none() => grid.end_row(),
                 "c" => {
                     if let Some((t, style, r)) = cell.take() {
+                        // A `;;;` format shows the owner nothing: the cell is read and labelled.
+                        let label = match style {
+                            Some(s) if book.style(s)? == NumKind::Hidden => "(hidden by its number format) ",
+                            _ => "",
+                        };
                         let shown = if t == "inlineStr" { Cow::Owned(r.text) } else { book.value(&t, style, &r.text)? };
-                        grid.cell(col, &shown, r.cut);
+                        grid.cell_with(col, &shown, r.cut, label);
                     }
                 }
                 _ => {

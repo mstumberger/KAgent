@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use super::office_grid::one_line;
+use super::office_grid::hidden_flag;
 use super::office_lines::Lines;
 use super::office_pkg::{safe_label, Limits, Notes};
 use super::office_xlsx_parts::cell_cap;
@@ -20,6 +21,23 @@ pub enum Mode {
 pub struct Parsed {
     pub hidden: bool,
     pub lines: Lines,
+    /// `mc:AlternateContent` blocks met: one version was read, the other not (said in a note).
+    pub alternates: usize,
+}
+
+/// The namespace prefixes a viewer of today knows in `mc:Choice Requires` (from the schema as remembered, not confirmed in documentation; a
+/// prefix is the document's own name for a namespace, so this is the reviewer's rule, not a proof). A Choice that requires anything else is
+/// what an older viewer skips: the Fallback is what the owner sees, so that is what is read.
+pub const KNOWN_REQUIRES: &[&str] = &["a14", "a15", "a16", "p14", "p15", "p16", "v", "wps", "wpg", "wpc", "wpi", "wp14", "w14", "w15", "w16", "m", "o", "x14", "x15", "c14"];
+
+/// Whether a `Requires` value names only prefixes a viewer knows.
+pub fn known_requires(v: Option<&str>) -> bool {
+    v.is_some_and(|r| !r.trim().is_empty() && r.split_whitespace().all(|p| KNOWN_REQUIRES.contains(&p)))
+}
+
+/// The objects whose `cNvPr hidden` hides them and what is in them (from the schema as remembered, not confirmed in documentation).
+fn is_object(local: &str) -> bool {
+    matches!(local, "sp" | "grpSp" | "graphicFrame" | "pic" | "cxnSp")
 }
 
 fn flag(v: Option<String>) -> bool {
@@ -36,6 +54,9 @@ pub fn text_of(xml: &str, part: &str, mode: Mode, limits: &Limits) -> Result<Par
     let (mut skip, mut first) = (0usize, true);
     let (mut in_p, mut in_t, mut cur, mut cut) = (false, 0usize, String::new(), false);
     let (mut cell, mut merged, mut row): (Option<String>, bool, Vec<String>) = (None, false, Vec::new());
+    // Elements open (outside skipped ones); the objects open, each with its depth and whether it is hidden; the alternate blocks open, each
+    // with its depth and whether a Choice was taken.
+    let (mut depth, mut objs, mut alts, mut alternates): (usize, Vec<(usize, bool)>, Vec<(usize, bool)>, usize) = (0, Vec::new(), Vec::new(), 0);
     for event in Scanner::new(xml, MAX_DEPTH) {
         let event = event.map_err(|e| format!("{part}: {e}"))?;
         if skip > 0 {
@@ -49,12 +70,39 @@ pub fn text_of(xml: &str, part: &str, mode: Mode, limits: &Limits) -> Result<Par
         match event {
             Event::Start { name, attrs, empty } => {
                 if std::mem::take(&mut first) {
-                    // `show="0"` is not confirmed in documentation.
-                    hidden = local_name(name) == "sld" && attrs.get("show").is_some_and(|v| v == "0" || v == "false");
+                    // `show` is not confirmed in documentation: absent, `1` and `true` show the slide, any other value hides it (failing closed).
+                    hidden = local_name(name) == "sld" && attrs.get("show").is_some_and(|v| v != "1" && v != "true");
                 }
-                match local_name(name) {
-                    // The copy of a drawing for older readers: the same words are in the choice.
-                    "Fallback" if !empty => skip = 1,
+                let local = local_name(name);
+                if !empty {
+                    if is_object(local) {
+                        objs.push((depth, false));
+                    }
+                    if local == "AlternateContent" {
+                        alts.push((depth, false));
+                        alternates += 1;
+                    }
+                    depth += 1;
+                }
+                match local {
+                    // One version of an alternate block: the Choice when a viewer knows what it requires, else the Fallback.
+                    "Choice" if !empty => match alts.last_mut() {
+                        Some((_, taken)) if !*taken && known_requires(attrs.get("Requires").as_deref()) => *taken = true,
+                        _ => {
+                            skip = 1;
+                            depth -= 1;
+                        }
+                    },
+                    "Fallback" if !empty && alts.last().is_some_and(|a| a.1) => {
+                        skip = 1;
+                        depth -= 1;
+                    }
+                    "cNvPr" => {
+                        if let Some(o) = objs.last_mut() {
+                            // `hidden` fails closed: any value but absent, `0` and `false` hides the object.
+                            o.1 |= hidden_flag(attrs.get("hidden").as_deref());
+                        }
+                    }
                     "sp" if !empty => {
                         sp_depth += 1;
                         if sp_depth == 1 {
@@ -95,7 +143,7 @@ pub fn text_of(xml: &str, part: &str, mode: Mode, limits: &Limits) -> Result<Par
                     cut = true;
                 }
             }
-            Event::End { name } => match local_name(name) {
+            Event::End { name } => match end_of(local_name(name), &mut depth, &mut objs, &mut alts) {
                 "t" if in_t > 0 => in_t -= 1,
                 "p" if in_p => {
                     in_p = false;
@@ -111,9 +159,10 @@ pub fn text_of(xml: &str, part: &str, mode: Mode, limits: &Limits) -> Result<Par
                         }
                         None => {
                             let sink = if sp_depth > 0 { Some(&mut shape) } else if mode == Mode::Slide { Some(&mut out) } else { None };
+                            let label = if objs.iter().any(|o| o.1) { "(hidden shape) " } else { "" };
                             if let Some(sink) = sink {
                                 for line in cur.split('\n') {
-                                    sink.push(line);
+                                    sink.push_labelled(line, label);
                                 }
                             }
                         }
@@ -132,10 +181,11 @@ pub fn text_of(xml: &str, part: &str, mode: Mode, limits: &Limits) -> Result<Par
                     }
                     if !row.is_empty() {
                         let line = row.join(" | ");
+                        let label = if objs.iter().any(|o| o.1) { "(hidden shape) " } else { "" };
                         if sp_depth > 0 {
-                            shape.push(&line);
+                            shape.push_labelled(&line, label);
                         } else if mode == Mode::Slide {
-                            out.push(&line);
+                            out.push_labelled(&line, label);
                         }
                     }
                     row.clear();
@@ -144,8 +194,9 @@ pub fn text_of(xml: &str, part: &str, mode: Mode, limits: &Limits) -> Result<Par
                     sp_depth -= 1;
                     if sp_depth == 0 && keep {
                         out.dropped |= shape.dropped;
+                        // Already cleaned, escaped and labelled when the shape kept them.
                         for l in std::mem::take(&mut shape.items) {
-                            out.push(&l);
+                            out.keep_line(l);
                         }
                     }
                 }
@@ -153,7 +204,19 @@ pub fn text_of(xml: &str, part: &str, mode: Mode, limits: &Limits) -> Result<Par
             },
         }
     }
-    Ok(Parsed { hidden, lines: out })
+    Ok(Parsed { hidden, lines: out, alternates })
+}
+
+/// An element ends: the depth, and the object or alternate block it closes, are kept up to date. Returns the name, for the caller's match.
+fn end_of<'n>(local: &'n str, depth: &mut usize, objs: &mut Vec<(usize, bool)>, alts: &mut Vec<(usize, bool)>) -> &'n str {
+    *depth = depth.saturating_sub(1);
+    if is_object(local) && objs.last().is_some_and(|o| o.0 == *depth) {
+        objs.pop();
+    }
+    if local == "AlternateContent" && alts.last().is_some_and(|a| a.0 == *depth) {
+        alts.pop();
+    }
+    local
 }
 
 /// The comment authors of `ppt/commentAuthors.xml` by id, at most `limits.authors` read.

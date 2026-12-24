@@ -1,8 +1,9 @@
 //! The shared strings and the comments of an xlsx (office-documents.md section 3.2): kept under their caps, never allocated from a count the
 //! file states. The element names of the comments part are from the schema as remembered, not confirmed in documentation.
 
-use super::office_grid::one_line;
+use super::office_grid::{hidden_flag, one_line, MAX_MERGES};
 use super::office_pkg::{safe_label, Limits, Notes};
+use super::office_xlsx::{column_of, digits};
 use super::xml_scan::{local_name, Event, Scanner, MAX_DEPTH};
 
 /// Collects the text of `t` elements of a rich text (`si`, `is`, a comment's `text`), leaving out phonetic guides (`rPh`, `phoneticPr`; not
@@ -140,4 +141,48 @@ pub fn comments(xml: &str, part: &str, limits: &Limits, notes: &mut Notes) -> Re
         notes.left_out.push(format!("{over} comments past {} in one sheet: not read", limits.comments));
     }
     Ok(lines)
+}
+
+/// What a worksheet says about how it is shown, read before its cells (`cols` come before `sheetData`, `mergeCells` after it): hidden columns,
+/// merged areas and whether rows are zero height unless they say otherwise. The names `col min max hidden`, `mergeCell ref` and
+/// `sheetFormatPr zeroHeight` are from the schema as remembered, not confirmed in documentation.
+#[derive(Default)]
+pub struct Layout {
+    pub hidden_cols: Vec<(u64, u64)>,
+    pub merges: Vec<(u64, u64, u64, u64)>,
+    pub zero_height: bool,
+}
+
+pub fn layout(xml: &str, part: &str, limits: &Limits) -> Result<Layout, String> {
+    let mut lay = Layout::default();
+    for event in Scanner::new(xml, MAX_DEPTH) {
+        let Event::Start { name, attrs, .. } = event.map_err(|e| format!("{part}: {e}"))? else { continue };
+        match local_name(name) {
+            "col" if hidden_flag(attrs.get("hidden").as_deref()) && lay.hidden_cols.len() <= limits.rels => {
+                if let (Some(a), Some(b)) = (attrs.get("min").and_then(|v| digits(&v)), attrs.get("max").and_then(|v| digits(&v))) {
+                    lay.hidden_cols.push((a, b));
+                }
+            }
+            "mergeCell" if lay.merges.len() <= MAX_MERGES => {
+                if let Some(area) = attrs.get("ref").and_then(|r| area(&r)) {
+                    lay.merges.push(area);
+                }
+            }
+            "sheetFormatPr" => lay.zero_height = attrs.get("zeroHeight").is_some_and(|v| hidden_flag(Some(&v))),
+            _ => {}
+        }
+    }
+    Ok(lay)
+}
+
+/// `B2:D4` as (first row, first column, last row, last column).
+fn area(r: &str) -> Option<(u64, u64, u64, u64)> {
+    let (a, b) = r.split_once(':')?;
+    let cell = |s: &str| -> Option<(u64, u64)> {
+        let col = column_of(s)?;
+        let row = digits(s.trim_start_matches(|c: char| c.is_ascii_alphabetic()))?;
+        Some((row, col))
+    };
+    let ((r1, c1), (r2, c2)) = (cell(a)?, cell(b)?);
+    Some((r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2)))
 }

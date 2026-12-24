@@ -53,7 +53,7 @@ fn a_zip_that_is_not_a_text_document_is_not_this_readers() {
 #[test]
 fn the_text_is_the_words_in_order_without_tracked_deletions_fallbacks_and_hidden_things() {
     let body = "<w:p><w:r><w:t>kept </w:t></w:r><w:del><w:r><w:delText>deleted</w:delText><w:t>also not</w:t></w:r></w:del><w:r><w:t>words</w:t></w:r></w:p>\
-        <mc:AlternateContent><mc:Choice><w:p><w:r><w:t>box once</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>box twice</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent>\
+        <mc:AlternateContent><mc:Choice Requires=\"wps\"><w:p><w:r><w:t>box once</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>box twice</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent>\
         <w:p><w:r><w:instrText>HYPERLINK secret</w:instrText><w:t>a &lt;b&gt; &amp; &#65;&#x42; &unknown; &amp</w:t></w:r></w:p>";
     assert_eq!(text_of(&docx_with(body)).text, "kept words\nbox once\na <b> & AB &unknown; &amp");
     // An odt: comments, tracked deletions and footnote numbers are left out, the other parts of the file are never read.

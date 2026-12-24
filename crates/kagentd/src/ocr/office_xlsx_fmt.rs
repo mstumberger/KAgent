@@ -12,6 +12,8 @@ pub enum NumKind {
     Date,
     DateTime,
     Time,
+    /// `;;;` (every section empty): the cell shows nothing.
+    Hidden,
 }
 
 /// A built-in format id (the facts' table, from the SDK's NumberingFormat page): 14-17 date, 18-21 time, 22 date and time, 45 and 47 time; 46
@@ -28,6 +30,10 @@ pub fn builtin(id: u32) -> NumKind {
 /// A custom `formatCode`: quoted parts, `\x` escapes, `_x` and `*x` spacing and `[...]` brackets removed, then `y` or `d` is a date and `h` or
 /// `s` a time (case-insensitive); `m` alone decides nothing. An elapsed form (`[h]`, `[m]`, `[s]`) stays a number.
 pub fn classify(code: &str) -> NumKind {
+    // Four empty sections (`;;;`) show nothing at all, text included (the section rule is from the format grammar as remembered).
+    if code.len() >= 3 && code.chars().all(|c| c == ';') {
+        return NumKind::Hidden;
+    }
     let lower = code.to_ascii_lowercase();
     if ["[h", "[m", "[s"].iter().any(|e| lower.contains(e)) {
         return NumKind::Number;
@@ -129,6 +135,6 @@ pub fn as_date(v: &str, kind: NumKind, date1904: bool) -> Option<String> {
     match kind {
         NumKind::Date => Some(date.format("%Y-%m-%d").to_string()),
         NumKind::DateTime => Some(format!("{} {time}", date.format("%Y-%m-%d"))),
-        NumKind::Time | NumKind::Number => None,
+        NumKind::Time | NumKind::Number | NumKind::Hidden => None,
     }
 }

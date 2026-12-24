@@ -38,6 +38,11 @@ impl Lines {
     /// One line (breaks and tabs made spaces, an empty line dropped). True only when the line was kept: false when the lines are full or
     /// the line is empty, so a caller that repeats a line never loops without filling the lines.
     pub fn push(&mut self, line: &str) -> bool {
+        self.push_labelled(line, "")
+    }
+
+    /// `push` with the reader's own label before the line (`(hidden shape) `); the file's text is escaped (`plain_line`), the label is not.
+    pub fn push_labelled(&mut self, line: &str, label: &str) -> bool {
         #[cfg(test)]
         PUSHES.with(|p| p.set(p.get() + 1));
         if self.full() {
@@ -48,6 +53,7 @@ impl Lines {
         if text.is_empty() {
             return false;
         }
+        let text = format!("{label}{}", plain_line(&text));
         self.chars = self.chars.saturating_add(text.chars().count() + 1);
         self.items.push(text);
         true
@@ -62,6 +68,19 @@ pub fn plain_line(line: &str) -> String {
         format!("\\{line}")
     } else {
         line.to_string()
+    }
+}
+
+impl Lines {
+    /// A line another `Lines` already cleaned, escaped and labelled (a shape's, moved into the slide's).
+    pub fn keep_line(&mut self, line: String) -> bool {
+        if self.full() {
+            self.dropped = true;
+            return false;
+        }
+        self.chars = self.chars.saturating_add(line.chars().count() + 1);
+        self.items.push(line);
+        true
     }
 }
 
@@ -83,15 +102,14 @@ impl Page {
             grid.line("(no text on this slide)");
         }
         for l in &self.text.items {
-            grid.line(&plain_line(l));
+            grid.line(l);
         }
         let mut dropped = self.text.dropped;
         for (title, lines) in [("Notes:", &self.notes.items), ("Comments:", &self.comments)] {
             if !lines.is_empty() {
                 grid.line(title);
                 for l in lines {
-                    // The comments are the reader's own `- ` lines; the notes are the file's.
-                    grid.line(&if title == "Notes:" { plain_line(l) } else { l.clone() });
+                    grid.line(l);
                 }
             }
         }

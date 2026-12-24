@@ -4,6 +4,9 @@
 
 use super::office_pkg::{Limits, Notes};
 
+#[path = "office_grid_row.rs"]
+mod row;
+
 /// The column letters of `col` (1 is A, 16384 is XFD).
 pub fn col_name(col: u64) -> String {
     let (mut n, mut out) = (col, Vec::new());
@@ -48,6 +51,15 @@ struct Kept {
 /// The separator between two fields of a row (` | `).
 const SEP: usize = 3;
 
+/// Merged areas taken from one sheet; the covered cells of the rest are printed without their label (said in a note).
+pub const MAX_MERGES: usize = 1_000;
+
+/// An attribute that says something is hidden, failing closed: absent, `0` and `false` are visible, `1` and `true` hidden, and any other value
+/// counts as hidden too (office-documents.md section 1: an unconfirmed value is never read as visible).
+pub fn hidden_flag(v: Option<&str>) -> bool {
+    !matches!(v, None | Some("0" | "false"))
+}
+
 #[cfg(test)]
 thread_local! {
     /// The most characters one grid of this thread held at once (the answer plus the row being built), for the tests of the memory bound.
@@ -86,6 +98,13 @@ pub struct Grid<'l> {
     row_at_end: bool,
     /// The most characters held at once (the answer plus the row), for the tests.
     held_max: usize,
+    /// The section's hidden columns (inclusive ranges; sorted and merged before a lookup) and merged areas (first row, first column, last
+    /// row, last column), and whether either was past its cap.
+    hidden_cols: Vec<(u64, u64)>,
+    cols_sorted: bool,
+    merges: Vec<(u64, u64, u64, u64)>,
+    cols_over: bool,
+    merges_over: bool,
 }
 
 impl<'l> Grid<'l> {
@@ -110,6 +129,11 @@ impl<'l> Grid<'l> {
             row_chars: 0,
             row_at_end: false,
             held_max: 0,
+            hidden_cols: Vec::new(),
+            cols_sorted: true,
+            merges: Vec::new(),
+            cols_over: false,
+            merges_over: false,
         }
     }
 
@@ -162,6 +186,8 @@ impl<'l> Grid<'l> {
         }
         self.label = label;
         self.rows_in_section = 0;
+        self.hidden_cols.clear();
+        self.merges.clear();
         self.line(heading);
     }
 
@@ -181,105 +207,22 @@ impl<'l> Grid<'l> {
         self.row_chars = number.to_string().len() + 2 + if hidden { 9 } else { 0 };
     }
 
-    /// Whether `row` and `col` are inside the sheet's edges.
-    fn inside(&self, row: u64, col: u64) -> bool {
-        (1..=self.limits.max_rows).contains(&row) && (1..=self.limits.max_cols).contains(&col)
-    }
-
-    /// The characters left in the answer for the row being built (its line and its line break).
-    fn room(&self) -> usize {
-        self.limits.output_chars.saturating_sub(self.chars).saturating_sub(self.row_chars).saturating_sub(1)
-    }
-
-    /// The checks that cost nothing, in order, before any text work: the work budget, the edges, the order, the row and the document caps.
-    /// True when `n` cells from column `col` may be kept; a refusal is counted.
-    fn admit(&mut self, row: u64, col: u64, n: u64) -> bool {
-        self.looked = self.looked.saturating_add(1);
-        if self.looked > self.limits.cells_looked_at {
-            self.halt(Stop::Work);
-            return false;
-        }
-        if !self.inside(row, col) {
-            self.past_edge = self.past_edge.saturating_add(n);
-            return false;
-        }
-        if self.kept.last().is_some_and(|k| k.col.saturating_add(k.n - 1) >= col) {
-            self.out_of_order = self.out_of_order.saturating_add(n);
-            return false;
-        }
-        if self.kept_cells >= self.limits.row_cells {
-            self.row_full = self.row_full.saturating_add(n);
-            return false;
-        }
-        if self.cells >= self.limits.doc_cells {
-            self.halt(Stop::Cells);
-            return false;
-        }
-        true
-    }
-
-    /// The cell text cleaned for the row (one line, `|` escaped), cut to `room` characters when the answer ends inside it, and the gap to the
-    /// kept run before it. `None` when it prints nothing.
-    fn clean(&mut self, text: &str, cut: bool) -> Option<String> {
-        let (mut clean, long) = one_line(text, self.limits.cell_chars);
-        if clean.is_empty() && !cut {
-            return None;
-        }
-        if cut && !long {
-            clean.push_str("[...]");
-        }
-        if cut || long {
-            self.long_cells = self.long_cells.saturating_add(1);
-        }
-        Some(clean.replace('|', "\\|"))
-    }
-
-    /// Keeps `n` copies of `text` from column `col`, as many as the answer has room for: past the room the row is printed cut and the
-    /// document stops. Never more than one copy of the text is held.
-    fn keep(&mut self, col: u64, n: u64, text: String) {
-        // What the line prints before this run: `(from C)` before the first one, else the separator and the gap's empty fields.
-        let lead = match self.kept.last() {
-            None if col > 1 => 8 + col_name(col).len(),
-            None => 0,
-            Some(k) => match col - k.col - k.n {
-                gap @ 0..=3 => (gap as usize + 1) * SEP,
-                gap => 2 * SEP + format!("({gap} empty)").len(),
-            },
-        };
-        let len = text.chars().count();
-        let room = self.room().saturating_sub(lead);
-        // Copies that fit whole, and then one more that crosses the end of the answer (the line is cut inside it).
-        let fit = if len > room { 0 } else { 1 + ((room - len) / (len + SEP)) as u64 };
-        let doc_left = self.limits.doc_cells - self.cells;
-        let row_left = (self.limits.row_cells - self.kept_cells) as u64;
-        if n > row_left {
-            self.row_full = self.row_full.saturating_add(n - row_left);
-        }
-        let wanted = n.min(row_left);
-        let mut times = wanted.min(doc_left);
-        if times > fit {
-            times = fit + 1;
-            self.row_at_end = true;
-        }
-        let run = lead + len + (times as usize - 1) * (len + SEP);
-        self.row_chars = self.row_chars.saturating_add(run);
-        self.cells += times;
-        self.kept_cells += times as usize;
-        self.held_max = self.held_max.max(self.chars + self.row_chars);
-        self.kept.push(Kept { col, n: times, text });
-        if wanted > doc_left && !self.row_at_end {
-            self.halt(Stop::Cells);
-        }
-    }
-
     /// The cell at column `col` (from 1) of the current row. `cut`: the reader already left part of its text out.
     pub fn cell(&mut self, col: u64, text: &str, cut: bool) {
+        self.cell_with(col, text, cut, "");
+    }
+
+    /// `cell` with what the reader knows of how it is shown (`(hidden by its number format) `), printed before the grid's own labels.
+    pub fn cell_with(&mut self, col: u64, text: &str, cut: bool, label: &str) {
         let Some((row, _)) = self.row else { return };
         if self.stopped() || (text.is_empty() && !cut) || !self.admit(row, col, 1) {
             return;
         }
         if let Some(clean) = self.clean(text, cut) {
-            self.keep(col, 1, clean);
+            let hidden = self.col_segment(col, col.saturating_add(1)).0;
+            let merged = self.under_merge(row, col);
+            let text = format!("{label}{}{}{clean}", if hidden { "(hidden column) " } else { "" }, if merged { "(under a merge) " } else { "" });
+            self.keep(col, 1, text);
         }
     }
 
@@ -293,8 +236,17 @@ impl<'l> Grid<'l> {
         if self.stopped() || inside == 0 || text.is_empty() || !self.admit(row, col, inside) {
             return;
         }
-        if let Some(clean) = self.clean(text, false) {
-            self.keep(col, inside, clean);
+        let Some(clean) = self.clean(text, false) else { return };
+        // Split where a column becomes hidden or shown again; each stretch is kept once with its count.
+        let (mut c, end) = (col, col.saturating_add(inside));
+        while c < end && !self.stopped() {
+            let (hidden, next) = self.col_segment(c, end);
+            if c != col && !self.admit(row, c, end - c) {
+                return;
+            }
+            let text = if hidden { format!("(hidden column) {clean}") } else { clean.clone() };
+            self.keep(c, next - c, text);
+            c = next;
         }
     }
 
@@ -365,6 +317,12 @@ impl<'l> Grid<'l> {
         }
         if self.row_full > 0 {
             notes.left_out.push(format!("{} cells past {} in one row: not printed", self.row_full, l.row_cells));
+        }
+        if self.cols_over {
+            notes.left_out.push(format!("hidden column ranges past {} in one sheet: their cells are not labelled", l.rels));
+        }
+        if self.merges_over {
+            notes.left_out.push(format!("merged areas past {MAX_MERGES} in one sheet: the cells under them are not labelled"));
         }
         if self.long_cells > 0 {
             notes.left_out.push(format!("{} cells longer than {} characters: cut with [...]", self.long_cells, l.cell_chars));

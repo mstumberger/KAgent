@@ -24,6 +24,16 @@ pub fn repeat(attrs: &Attrs, name: &str) -> u64 {
     v.parse::<u64>().unwrap_or(u64::MAX).clamp(1, u64::from(u32::MAX))
 }
 
+/// `table:display`: absent or `true` shows the table; `false`, and any value not known (failing closed), hides it.
+fn shown_not(v: Option<&str>) -> bool {
+    !matches!(v, None | Some("true"))
+}
+
+/// `table:visibility` of a row or a column: absent or `visible` shows it; `collapse`, `filter` and any value not known (failing closed) hide it.
+fn collapsed(v: Option<&str>) -> bool {
+    !matches!(v, None | Some("visible"))
+}
+
 struct SheetRef {
     name: String,
     hidden: bool,
@@ -40,7 +50,7 @@ fn sheets(xml: &str, limits: &Limits, notes: &mut Notes) -> Result<Vec<SheetRef>
                 style = (!empty && attrs.get("style:family").as_deref() == Some("table")).then(|| attrs.get("style:name").unwrap_or_default());
             }
             Event::Start { name: "style:table-properties", attrs, .. } => {
-                if let Some(s) = style.as_ref().filter(|_| attrs.get("table:display").as_deref() == Some("false")) {
+                if let Some(s) = style.as_ref().filter(|_| shown_not(attrs.get("table:display").as_deref())) {
                     hidden_styles.push(s.clone());
                 }
             }
@@ -51,7 +61,7 @@ fn sheets(xml: &str, limits: &Limits, notes: &mut Notes) -> Result<Vec<SheetRef>
                         over = true;
                     } else {
                         let by_style = attrs.get("table:style-name").is_some_and(|s| hidden_styles.contains(&s));
-                        out.push(SheetRef { name: safe_label(&attrs.get("table:name").unwrap_or_default()), hidden: by_style || attrs.get("table:display").as_deref() == Some("false") });
+                        out.push(SheetRef { name: safe_label(&attrs.get("table:name").unwrap_or_default()), hidden: by_style || shown_not(attrs.get("table:display").as_deref()) });
                     }
                 }
                 depth += usize::from(!empty);
@@ -86,6 +96,8 @@ struct SheetReader<'l> {
     runs: Vec<Run>,
     /// Non-empty cells of the row past the last column.
     past: u64,
+    /// The next column a `table:table-column` describes.
+    col_pos: u64,
     cell: Option<Cell>,
     comments: Vec<String>,
     comments_over: u64,
@@ -93,7 +105,7 @@ struct SheetReader<'l> {
 
 impl<'l> SheetReader<'l> {
     fn new(limits: &'l Limits) -> Self {
-        Self { limits, depth: 0, skip: 0, row_pos: 1, row: None, col: 1, runs: Vec::new(), past: 0, cell: None, comments: Vec::new(), comments_over: 0 }
+        Self { limits, depth: 0, skip: 0, row_pos: 1, row: None, col: 1, runs: Vec::new(), past: 0, col_pos: 1, cell: None, comments: Vec::new(), comments_over: 0 }
     }
 
     fn start(&mut self, grid: &mut Grid, name: &str, attrs: &Attrs, empty: bool) {
@@ -109,12 +121,20 @@ impl<'l> SheetReader<'l> {
             "table:table-row" => {
                 self.end_row(grid);
                 // `table:visibility` is not confirmed in documentation.
-                let hidden = matches!(attrs.get("table:visibility").as_deref(), Some("collapse" | "filter"));
+                let hidden = collapsed(attrs.get("table:visibility").as_deref());
                 self.row = Some((repeat(attrs, "table:number-rows-repeated"), hidden, 0));
                 self.col = 1;
                 if empty {
                     self.end_row(grid);
                 }
+            }
+            // A column's style comes before the rows: a hidden one labels its cells (`table:visibility` not confirmed in documentation).
+            "table:table-column" if self.row.is_none() => {
+                let n = repeat(attrs, "table:number-columns-repeated");
+                if collapsed(attrs.get("table:visibility").as_deref()) {
+                    grid.hide_columns(self.col_pos, self.col_pos.saturating_add(n - 1));
+                }
+                self.col_pos = self.col_pos.saturating_add(n);
             }
             "table:table-cell" | "table:covered-table-cell" if self.row.is_some() => {
                 self.cell = Some(Cell { n: repeat(attrs, "table:number-columns-repeated"), covered: name == "table:covered-table-cell", value: value_of(attrs), ..Cell::default() });

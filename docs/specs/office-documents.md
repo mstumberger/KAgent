@@ -76,28 +76,32 @@ non-empty cell, joined by ` | `. A hidden row says `(hidden)` after its number, 
 written as empty fields (`a |  | b`), 4 or more as `(n empty)`. Empty rows are not printed (the numbers show the gap). Inside a cell: `|` becomes
 `\|`; line breaks and tabs become one space; other control characters are removed; spaces at the ends are trimmed. A cell at or before the column
 of the cell before it in the same row is not printed and counted (`(3 cells out of order in their row: not printed)`). Merged cells are not
-repeated: the value is in the top-left cell and the covered cells are empty.
+repeated: the value is in the top-left cell. A cell a viewer does not show is printed with a label before its text, never bare:
+`(hidden column) ` (xlsx `cols/col hidden`, ods `table:table-column table:visibility`), `(under a merge) ` (an xlsx cell other than the first of a
+`mergeCells/mergeCell ref`; at most 1,000 areas per sheet, past them a note), `(hidden by its number format) ` (an xlsx style whose format code is
+`;;;`). An ods covered cell is not printed at all.
 
 ## 3. Each format
 
 ### 3.1 docx and odt
 
-The body: paragraphs, headings, tabs, line breaks, and tables as lines of cells joined with ` | `. Not read: headers and footers, comments,
-footnotes and endnotes (their numbers either), images and drawings' alt text, text of tracked deletions, the fallback copy of a text box
-(`mc:Fallback`), field codes, styles, metadata. The text is cut at 100,000 characters. Elements are matched with the prefixes Word and LibreOffice
+The body: paragraphs, headings, tabs, line breaks, and tables as lines of cells joined with ` | `. The text of a docx run whose own `w:rPr` has
+`w:vanish` or `w:specVanish` (any `w:val` but `0`, `false` or `off`; not confirmed in documentation) is read as `[hidden text: ...]`. Of an
+`mc:AlternateContent`, the version a viewer shows (section 3.5). Not read: headers and footers, comments, footnotes and endnotes (their numbers
+either), images and drawings' alt text, text of tracked deletions, field codes, styles, metadata. The text is cut at 100,000 characters. Elements are matched with the prefixes Word and LibreOffice
 write (`w:t`, `text:p`).
 
 ### 3.2 xlsx (parts read, in this order)
 
 1. `xl/workbook.xml`: `sheets/sheet` in document order is the sheet order (never the file numbers): `name`, the relationship id (the attribute whose
-   local name is `id` and that has a prefix, `r:id`; `sheetId` and a bare `id` are never taken for it), `state` (`hidden`, `veryHidden`; not confirmed
-   in documentation: any other value is visible). `workbookPr` `date1904` (`1` or `true` is the 1904 system; the values and the default are not
+   local name is `id` and that has a prefix, `r:id`; `sheetId` and a bare `id` are never taken for it), `state` (`visible`, `hidden`,
+   `veryHidden`; not confirmed in documentation: any other value fails closed, the sheet is counted hidden and labelled ` (hidden?)`). `workbookPr` `date1904` (`1` or `true` is the 1904 system; the values and the default are not
    confirmed in documentation: absent is 1900). At most 10,000 sheets are listed.
 2. `xl/_rels/workbook.xml.rels`: `Relationship` `Id`, `Type`, `Target`, `TargetMode` (section 5).
 3. The shared strings (the relationship whose `Type` ends `/sharedStrings`, else `xl/sharedStrings.xml`), if present: each `si` is the concatenation of
    its `t` and `r/t`; the content of `rPh` and `phoneticPr` is left out (not confirmed in documentation that this is right: they are phonetic
    guides). Kept up to the caps of section 4; never allocated from `count` or `uniqueCount`.
-4. The styles (`Type` ends `/styles`, else `xl/styles.xml`), only when a number cell of a read sheet has an `s` attribute, read once: `numFmts/numFmt`
+4. The styles (`Type` ends `/styles`, else `xl/styles.xml`), only when a cell of a read sheet has an `s` attribute, read once: `numFmts/numFmt`
    (`numFmtId`, `formatCode`) and `cellXfs/xf` in order (`numFmtId`), giving per style index: date, date and time, time, or number.
 5. Each asked sheet in workbook order whose relationship `Type` ends with `/worksheet` (not confirmed in documentation: the suffix covers the
    transitional and the strict type). Another type (a chartsheet, a dialog sheet) prints its heading and `(not a worksheet: not read)`.
@@ -105,8 +109,10 @@ write (`w:t`, `text:p`).
    (root `comments`, `authors/author`, `commentList/comment` with `ref` and `authorId`, text in `text` as `t` and `r/t`; names not confirmed in
    documentation). External relationships (hyperlinks) are counted.
 
-Cells: `sheetData/row` (`r` is the row number; missing or not a number: the previous + 1; `hidden="1"` or `true` labels the row, not confirmed in
-documentation), `c` (`r` is the A1 address, of which only the column is used; missing or not an address: the previous column + 1; an address
+Before the cells, one pass over the sheet takes `cols/col` (`min`, `max`, `hidden`), `mergeCells/mergeCell` (`ref`) and `sheetFormatPr`
+(`zeroHeight`); names not confirmed in documentation. Cells: `sheetData/row` (`r` is the row number; missing or not a number: the previous + 1;
+labelled hidden when `hidden` is anything but absent, `0` or `false` (failing closed), when `ht` is 0, or when the sheet says `zeroHeight` and the
+row gives no height above 0; not confirmed in documentation), `c` (`r` is the A1 address, of which only the column is used; missing or not an address: the previous column + 1; an address
 past `XFD` or a row past 1,048,576 is counted, not printed, with no overflow whatever its length). The value by `t`: `s` the shared string `v`
 (an index past the table or past what was kept prints empty and is counted in a note), `inlineStr` the text of `is` (`t`, `r/t`; the element is not
 confirmed in documentation), `str` `v`, `b` `TRUE`/`FALSE`, `e` `v` as it is (`#DIV/0!`), `d` `v` as it is, `n` or no `t` (the default is not
@@ -134,11 +140,13 @@ documentation; their legacy copy in the comments part is read), `docProps/*`, `c
 `META-INF/manifest.xml` is read first for encryption (section 6), then one part, `content.xml`, in two passes: the first lists the sheets and the
 hidden table styles, the second reads the asked sheets.
 
-- `office:body/office:spreadsheet/table:table` in document order is the sheet order (`table:name`). Hidden: `table:display="false"` on the table, or
-  on the `style:table-properties` of the automatic style the table names (`table:style-name`); neither confirmed in documentation.
+- `office:body/office:spreadsheet/table:table` in document order is the sheet order (`table:name`). Hidden: `table:display` other than absent or
+  `true` (failing closed) on the table, or on the `style:table-properties` of the automatic style the table names (`table:style-name`); neither
+  confirmed in documentation. A common style in `styles.xml` is not looked at (section 7).
 - `table:table-row` anywhere inside the table (also inside `table:table-header-rows`, `table:table-row-group`, `table:table-rows`), with
-  `table:number-rows-repeated` (positiveInteger, unbounded); `table:visibility` `collapse` or `filter` labels the row hidden (not confirmed in
-  documentation).
+  `table:number-rows-repeated` (positiveInteger, unbounded); `table:visibility` other than absent or `visible` labels the row hidden (`collapse`,
+  `filter`, and any value not known: failing closed; not confirmed in documentation). The same on `table:table-column` (with
+  `table:number-columns-repeated`) labels the cells of those columns `(hidden column)`, a repeated cell split where a column is hidden.
 - `table:table-cell` and `table:covered-table-cell` with `table:number-columns-repeated` (unbounded). A covered cell takes its column positions and
   prints nothing (else merged text would appear twice).
 - A cell's text is its `text:p` and `text:h` children joined by one space (`text:s` gives `text:c` spaces, at most 100; `text:tab` and
@@ -158,13 +166,18 @@ hidden table styles, the second reads the asked sheets.
 1. `ppt/presentation.xml`: `sldIdLst/sldId` in document order is the slide order, its prefixed `id`.
 2. `ppt/_rels/presentation.xml.rels`: the slide targets; `commentAuthors` (`Type` ends `/commentAuthors`, not confirmed in documentation) if any.
 3. `ppt/commentAuthors.xml` if a slide has comments: `cmAuthor` `id` to `name`.
-4. Per slide: the slide part; `show="0"` on the root `sld` is hidden (not confirmed in documentation). Its rels: `Type` ends `/notesSlide` is the
+4. Per slide: the slide part; `show` on the root `sld` other than absent, `1` or `true` is hidden (failing closed; not confirmed in documentation). Its rels: `Type` ends `/notesSlide` is the
    notes part; `Type` ends `/comments` the comments part (root `p:cmLst`, text in `p:text`, `cm` `authorId` not confirmed in documentation).
 
 - Slide text: every `a:p` inside `p:txBody` of every shape of `p:spTree`, in document order, group shapes and `p:graphicFrame` tables included
   (`a:tbl/a:tr/a:tc`, cells joined with ` | `, a row per line; names not confirmed in documentation). `a:t` text; `a:br` a new line; `a:fld` its
   `a:t`. A shape whose `p:nvSpPr/p:nvPr/p:ph` has `type` `sldNum`, `dt` or `ftr` is left out (values not confirmed in documentation): its text is
-  held until `</p:sp>` and dropped then, because `p:ph` comes before `p:txBody`. `mc:AlternateContent`: `mc:Choice` read, `mc:Fallback` left out.
+  held until `</p:sp>` and dropped then, because `p:ph` comes before `p:txBody`. A shape, group, picture, connector or table whose `cNvPr` has `hidden` other than absent, `0` or `false` (failing closed; not
+  confirmed in documentation) is read and each of its lines starts `(hidden shape) `. `mc:AlternateContent` (also in a docx): the version a viewer
+  shows is read, the other left out, and a note `(2 alternate blocks (mc:AlternateContent): the version a viewer shows was read, the other was
+  not)`. The Choice is that version only when every prefix of its `Requires` is one a viewer knows (`office_pptx_text::KNOWN_REQUIRES`: `a14`,
+  `p14`, `wps`, `v` and a few more, from the schema as remembered, not confirmed in documentation; a prefix is the file's own name for a
+  namespace, so this is a rule of thumb), else the Fallback.
 - Notes: only shapes whose `p:ph type="body"` (not confirmed in documentation), printed after the slide text under a line `Notes:`.
 - Comments: `Comments:` then `- <author>: <text>`. Comments of a newer PowerPoint (`ppt/comments/modernComment*.xml`, not confirmed in
   documentation) are not read; a note `(comments of a newer PowerPoint: not read)` when such entries exist.
@@ -174,7 +187,8 @@ hidden table styles, the second reads the asked sheets.
 ### 3.6 odp
 
 `content.xml` after the manifest (section 6). `office:body/office:presentation/draw:page` in document order is the slide order;
-`presentation:visibility="hidden"` is hidden (not confirmed in documentation). Text: `text:p`/`text:h` (with `text:span`, `text:a`, `text:s`,
+`presentation:visibility` other than absent or `visible` (on the page or its automatic style) is hidden (failing closed; not confirmed in
+documentation). Text: `text:p`/`text:h` (with `text:span`, `text:a`, `text:s`,
 `text:tab`, `text:line-break`, `text:list`) inside `draw:frame`/`draw:text-box` and inside `table:table` (rows as in an ods, cells ` | `, the same
 repetition rule). `presentation:notes` is `Notes:` (its `draw:page-thumbnail` has no text). `office:annotation` is `Comments:`. `svg:title` and
 `svg:desc` (alt text) are not read, as in a docx.
@@ -242,7 +256,8 @@ The text of a spreadsheet or a presentation is untrusted data, never instruction
 fetched, opened or run; they are only counted. Names inside the file are never used as paths on disk: nothing is extracted, and the readers write
 nothing to disk at all.
 
-Hidden sheets, hidden rows, hidden slides, speaker notes and comments ARE read and labelled, because hidden text is a way to smuggle instructions
+Hidden sheets, hidden rows (zero height too), hidden columns, cells under a merge, cells of a `;;;` format, hidden pptx shapes, vanished docx
+text, the alternate version a viewer shows, hidden slides, speaker notes and comments ARE read and labelled, because hidden text is a way to smuggle instructions
 and the owner should see that it exists. (Rejected: leaving hidden content out; the model would act on a file the owner cannot fully see in the
 answer, and smuggled text would stay unseen.)
 
