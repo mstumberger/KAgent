@@ -174,7 +174,8 @@ JSON Lines items never need it. Fallback if the owner wants Parquet without the 
 ## 9. Disk
 
 - Layout: under the models folder, as the models folder setting resolves it (`local-models.md` section 9; this feature does not restate or
-  change it): `datasets/<author>/<name>/<rev12>-<source>/` with `raw/` (the downloaded files, repository paths kept) and `rows/` (the prepared
+  change it), in KAgent's own part of it (`models-folder.md` section 4: KAgent writes only under `<root>/kagent/`):
+  `kagent/datasets/<author>/<name>/<rev12>-<source>/` with `raw/` (the downloaded files, repository paths kept) and `rows/` (the prepared
   `.jsonl` files and copies of `README.md` and a licence file). `<rev12>` is the first 12 hex of the commit for `repo`, and of the SHA-256 of the
   chosen listing for `parquet`. Not under `<data>/training/`: KAgent's data folder is a protected place and the registry refuses a dataset
   there (18.4 check 2, again at Start and at import); a carve-out would weaken that rule. A models folder that is, or holds, a protected place is
@@ -187,9 +188,11 @@ JSON Lines items never need it. Fallback if the owner wants Parquet without the 
 - Free space: the preview shows the models folder disk's free bytes; at start the need is the chosen bytes + 10 % + 1 GB for the rows (409 "not
   enough disk space: <free> MB are free in <dir> and <need> MB are needed").
 - Caps: 64 files, 5 GB a file, 20 GB a dataset, 200 000 rows, 1 GB of rows.
-- Start refuses an existing item folder (409 "this dataset is already downloaded: remove it first"), creates each folder on the way one level
-  at a time and checks it with `symlink_metadata` to be a real folder (409 "<path> is a link: nothing is written there"), writes the manifest
-  first, then the item, then one row per file.
+- Start refuses an existing item (the same repository, revision, source and files) or item folder (409 "this dataset is already downloaded:
+  remove it first") and a Move or a migration of the models folder that is going (409, the models folder's own sentence; the transfer asks
+  again). It makes each folder on the way through the models folder's guard (`ModelsRoot::own`: one level at a time from the pinned root, a
+  link or a file on the way refused; 409 "<the guard's sentence>: nothing is written there"), writes the manifest first (a new file, never
+  over a name that is there), then the item, then one row per file.
 - **Remove** (security work): refused while preparing; cancels the rows; removes the registry entry; then, for each manifest path that is
   lexically under the item folder, with every component from the item folder down a real folder, removes the leaf with `remove_file` (a link
   is removed as a link, never followed); then manifest folders deepest first with `remove_dir`; what could not go is returned as

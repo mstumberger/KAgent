@@ -3,6 +3,23 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Where the files come from: the repository's own files at the pinned commit, or the viewer's converted Parquet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Source {
+    Repo,
+    Parquet,
+}
+
+impl Source {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Repo => "repo",
+            Self::Parquet => "parquet",
+        }
+    }
+}
+
 /// The formats KAgent reads (datasets.md section 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -124,6 +141,20 @@ pub struct Mapping {
     pub tests: Option<String>,
     #[serde(default)]
     pub explanation: Option<String>,
+}
+
+impl Mapping {
+    /// Why a column name is refused, if one is.
+    pub fn problem(&self) -> Option<String> {
+        let names = [Some(&self.instruction), Some(&self.solution), self.tests.as_ref(), self.explanation.as_ref()];
+        for n in names.into_iter().flatten() {
+            let len = n.chars().count();
+            if !(1..=200).contains(&len) || n.chars().any(char::is_control) || n.chars().any(super::cells::hidden) {
+                return Some("a column name has 1 to 200 characters and no control character".into());
+            }
+        }
+        None
+    }
 }
 
 /// A preview (datasets.md section 3): what the owner sees before the click, kept 30 minutes for the download to be checked against.

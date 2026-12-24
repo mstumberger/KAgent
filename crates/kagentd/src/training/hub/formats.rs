@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use super::cells::escaped;
 use super::listing::TreeEntry;
 use super::types::{Format, HubDataFile, NotOffered};
-use super::MAX_FILE;
+use super::{GB, MAX_FILE};
 use crate::local_models::blob::is_hex;
 use crate::training::dataset_rows::MAX_JSON_FILE;
 
@@ -107,4 +107,14 @@ pub fn classify_converted(e: &TreeEntry) -> Result<HubDataFile, NotOffered> {
 pub fn card_or_licence(path: &str) -> bool {
     let up = path.to_uppercase();
     path == "README.md" || ["LICENSE", "LICENCE", "COPYING"].iter().any(|b| up == *b || up == format!("{b}.MD") || up == format!("{b}.TXT"))
+}
+
+/// Whether a root file is a licence file of at most 1 MB.
+pub fn licence_file(path: &str, size: u64) -> bool {
+    path != "README.md" && card_or_licence(path) && size <= super::LICENCE_CAP
+}
+
+/// `n` bytes in GB with one decimal, for the sentences.
+pub fn gb(n: u64) -> String {
+    format!("{:.1}", n as f64 / GB as f64)
 }

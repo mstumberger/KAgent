@@ -3,21 +3,29 @@
 //! instructions; nothing from a dataset is executed, imported, unpickled or unpacked.
 
 pub mod cells;
+pub mod download;
 pub mod formats;
+pub mod items;
 pub mod listing;
 pub mod preview;
+pub mod remove;
 pub mod types;
 pub mod viewer;
 
 #[cfg(test)]
 mod tests_listing;
 #[cfg(test)]
+mod tests_download;
+#[cfg(test)]
 mod tests_preview;
 
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, Mutex, Weak};
 
 use crate::local_models::hub::Hub;
+use crate::local_models::download_url::DATASET_GROUP;
 use crate::local_models::LocalModels;
+use crate::training::Training;
 
 use crate::local_models::hub::HubError;
 
@@ -30,6 +38,10 @@ pub const PARQUET_REV: &str = "refs%2Fconvert%2Fparquet";
 pub const MAX_NOT_OFFERED: usize = 200;
 /// The README is read up to this, cut and not refused.
 pub const README_CAP: usize = 64 * 1024;
+/// A licence file is fetched up to this size.
+pub const LICENCE_CAP: u64 = 1024 * 1024;
+/// The files of one dataset: at most this many bytes in all.
+pub const MAX_TOTAL: u64 = 20 * GB;
 /// The tree: at most this many pages and entries (datasets.md section 3).
 pub const MAX_PAGES: usize = 10;
 pub const MAX_ENTRIES: usize = 10_000;
@@ -103,15 +115,39 @@ pub fn dataset_id(input: &str) -> Result<String, Error> {
 }
 
 /// The datasets of the Hub: the Hub client of the local models (the owner's token goes to `huggingface.co` only), the viewer's own client
-/// (no token, ever) and the previews in memory.
+/// (no token, ever), the previews in memory, the training registry the rows go to, and the downloaded items (`items.rs`).
 pub struct HubDatasets {
     pub lm: Arc<LocalModels>,
     pub viewer: Hub,
     pub previews: preview::Previews,
+    pub training: Arc<Training>,
+    /// One writer of the items' state file at a time.
+    pub(crate) write: Mutex<()>,
+    /// Whether a place is protected (`code_source::protected`): the models folder of a download must not be one (a test sets its own).
+    pub protected: fn(&Path) -> bool,
 }
 
 impl HubDatasets {
-    pub fn new(lm: Arc<LocalModels>, viewer: Hub) -> Arc<Self> {
-        Arc::new(Self { lm, viewer, previews: preview::Previews::default() })
+    pub fn new(lm: Arc<LocalModels>, viewer: Hub, training: Arc<Training>) -> Arc<Self> {
+        Arc::new(Self { lm, viewer, previews: preview::Previews::default(), training, write: Mutex::new(()), protected: crate::training::code_source::protected })
+    }
+
+    /// The done hook of the downloader for the group `training-dataset` (as OCR sets its own): a finished file is marked in its item.
+    pub fn connect(self: &Arc<Self>) {
+        let me: Weak<Self> = Arc::downgrade(self);
+        self.lm.set_done_hook(Arc::new(move |row| {
+            if let (Some(ds), true) = (me.upgrade(), row.repo == DATASET_GROUP) {
+                tokio::spawn(async move { ds.file_done(row).await });
+            }
+        }));
+    }
+
+    /// Every file of the item is in place and checked: the rows are made from them next (until then the item waits for Prepare).
+    pub(crate) async fn after_download(self: &Arc<Self>, key: &str) {
+        let _ = self.change(|items| {
+            if let Some(i) = items.iter_mut().find(|i| i.key == key) {
+                i.state = items::ItemState::NeedsPrepare;
+            }
+        });
     }
 }

@@ -43,6 +43,7 @@ fn made_up_token() -> String {
 
 struct Fx {
     r: Rig,
+    _t: crate::training::tests::Rig,
     hub: FakeHub,
     viewer: FakeHub,
     ds: Arc<HubDatasets>,
@@ -61,8 +62,9 @@ async fn fx() -> Fx {
     }
     let token = r.lm.dirs.config.join("hf.secret");
     Arc::get_mut(&mut r.lm).unwrap().hub = Hub::for_test(hub.base(), token);
-    let ds = HubDatasets::new(r.lm.clone(), Hub::viewer_for_test(viewer.base()));
-    Fx { r, hub, viewer, ds }
+    let t = crate::training::tests::rig();
+    let ds = HubDatasets::new(r.lm.clone(), Hub::viewer_for_test(viewer.base()), t.t.clone());
+    Fx { r, _t: t, hub, viewer, ds }
 }
 
 async fn set_token(f: &Fx) {
