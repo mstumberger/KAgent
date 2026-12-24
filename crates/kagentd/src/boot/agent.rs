@@ -117,7 +117,7 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     let project_registry = Arc::new(projects::Registry::open(&paths.config));
     tickets.attach_projects(project_registry.clone());
     tickets.attach_rules(content_rules.clone());
-    projects::adopt_existing(&project_registry, &agent, &tickets).await;
+    projects::adopt_existing(&project_registry, &agent, tickets).await;
     let capture = capture::Capture::new(
         paths.config.join("capture-keys.json"),
         paths.data.join("capture-items.json"),
@@ -227,7 +227,7 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     // Which tools a chat model is shown (agent-loop.md section D).
     {
         // The declare mode and the words after silent rounds (agent-loop.md I.1), read from the settings before each request.
-        settings::read_by(&agent, &settings_arc);
+        settings::read_by(&agent, settings_arc);
         // The time of day is a note at the end of a request, not a clock in the system prompt (context.md section 6.3).
         agent.set_clock_notes(true);
         // A local chat completions server gets it once per turn, so its prompt cache is kept (local-models.md section 13E.2b).

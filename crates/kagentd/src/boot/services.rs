@@ -62,10 +62,10 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
             None => text.to_string(),
         })
     };
-    let bots = bots::Bots::daemon(agent.clone(), alerts.clone(), providers.clone(), settings_arc.clone(), &paths, events.clone(), bots::Deps { audit: Some(audit.clone()), redact: Some(bots_redact), tickets: tickets.clone(), runs: runs.clone(), speech: speech.clone() }).await;
-    let calendar = calendar::Calendar::daemon(settings_arc.clone(), &paths, events.clone(), web.clone(), notifier.clone(), bots.clone(), task_store.clone()).await;
+    let bots = bots::Bots::daemon(agent.clone(), alerts.clone(), providers.clone(), settings_arc.clone(), paths, events.clone(), bots::Deps { audit: Some(audit.clone()), redact: Some(bots_redact), tickets: tickets.clone(), runs: runs.clone(), speech: speech.clone() }).await;
+    let calendar = calendar::Calendar::daemon(settings_arc.clone(), paths, events.clone(), web.clone(), notifier.clone(), bots.clone(), task_store.clone()).await;
     let _ = calendar_cell.set(calendar.clone());
-    calendar::change::register_undo(&calendar, &services);
+    calendar::change::register_undo(&calendar, services);
     let local_models = local_models::LocalModels::new(providers.clone(), settings_arc.clone(), events.clone());
     local_models.restore();
     // A migration of Ollama's models the daemon stopped in is marked `interrupted` by `server::serve`, once the port is bound (local-models.md
@@ -135,7 +135,7 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     tracker.start();
     let markets = markets::Markets::daemon(markets::Daemon {
         settings: settings_arc.clone(),
-        paths: &paths,
+        paths,
         transport: web.transport.clone(),
         providers: providers.clone(),
         local_models: local_models.clone(),
