@@ -13,7 +13,7 @@ use super::{AppWindows, Mode};
 /// The exact commands that make the host and put it where the daemon finds it (docs/WINDOW.md).
 pub const BUILD: &str = "cargo build --release --manifest-path window/Cargo.toml && scripts/desktop-integrate.sh";
 /// What nobody has seen yet (T0 of the plan): said on the card.
-pub const NOT_KNOWN: &str = "Not known yet: how it looks and whether it flickers on your graphics card and monitors, the echo with speakers, and the memory it uses. Wayland is not supported.";
+pub const NOT_KNOWN: &str = "Not known yet: how it looks and whether it flickers on your graphics card and monitors, the echo with speakers, and the memory it uses. On Wayland hide and show were checked in a nested compositor only, and the widget is not kept above other windows there.";
 /// The toast of the way back.
 pub const FALLBACK_TOAST: &str = "KAgent's own window stopped twice at its start: the Brave window is open instead. Settings -> Desktop and apps -> Window has the switch.";
 
