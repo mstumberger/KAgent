@@ -18,6 +18,9 @@ struct Protected {
     credentials: Vec<PathBuf>,
     /// `<data>`: the sealed files of the audit log (`audit.<time>.jsonl`, footprint.md section 7.5) are the audit log too.
     data: PathBuf,
+    /// `<config>/memory`: a browser capture that waits for the owner's review there is refused to reads like a credential (memory.md
+    /// section 11.1: it is held from every model, and unlike an imported file it has no original elsewhere).
+    memory: PathBuf,
 }
 
 fn home() -> PathBuf {
@@ -55,7 +58,55 @@ fn protected() -> Protected {
         folders: [config.join("agents"), config.join("memory"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("sessions"), install_root()].map(|p| lexical(&p)).to_vec(),
         credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("mcp-oauth.secret"), config.join("jira.secret"), config.join("home-assistant.secret"), config.join("runs.secret"), config.join("agent-tokens.json"), config.join("projects.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm"), codex_auth()].map(|p| lexical(&p)).to_vec(),
         data: lexical(&data),
+        // Where the folder really is (the canonical form of a path is among its `forms`); written form while it does not exist.
+        memory: std::fs::canonicalize(config.join("memory")).unwrap_or_else(|_| lexical(&config.join("memory"))),
     }
+}
+
+/// The most of a memory file read to find its frontmatter.
+const FRONTMATTER_BYTES: usize = 4096;
+
+/// Whether `path`, inside the memory folder `memory`, is a regular file whose frontmatter says `source: capture` and not `reviewed: true`:
+/// a page from the browser that waits for the owner's review (memory.md section 11). Read without following a link; nothing of it is
+/// kept or returned.
+pub fn waiting_capture_in(memory: &Path, path: &Path) -> bool {
+    use std::io::Read;
+    if !path.starts_with(memory) || path.extension().is_none_or(|e| e != "md") || !std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file()) {
+        return false;
+    }
+    let mut head = vec![0u8; FRONTMATTER_BYTES];
+    let Ok(n) = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)) else { return false };
+    let text = String::from_utf8_lossy(&head[..n]);
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some("---") {
+        return false;
+    }
+    let front: Vec<&str> = lines.take_while(|l| l.trim() != "---").map(str::trim).collect();
+    front.contains(&"source: capture") && !front.contains(&"reviewed: true")
+}
+
+/// The waiting captures under the memory folder `memory` (two levels: the folders of the types, memory.md section 13.1).
+fn waiting_captures(memory: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![(memory.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() && depth < 3 {
+                stack.push((e.path(), depth + 1));
+            } else if t.is_file() && waiting_capture_in(memory, &e.path()) {
+                out.push(e.path());
+            }
+        }
+    }
+    out
+}
+
+/// Whether a path names a browser capture that waits for the owner's review: the file tools refuse it as they refuse a credential, and
+/// a shell command that names it asks (memory.md section 11.1).
+pub fn is_waiting_capture(path: &str) -> bool {
+    let memory = protected().memory;
+    forms(path, Path::new(".")).iter().any(|p| waiting_capture_in(&memory, p))
 }
 
 impl Protected {
@@ -82,15 +133,21 @@ impl Protected {
         self.files.iter().chain(self.folders.iter()).any(|n| n.to_string_lossy().starts_with(prefix.as_ref()))
     }
 
-    /// `path` is one of the credential files.
+    /// `path` is one of the credential files, or a browser capture that waits for the owner's review.
     fn credential(&self, path: &Path) -> bool {
-        self.credentials.iter().any(|f| path == f)
+        self.credentials.iter().any(|f| path == f) || waiting_capture_in(&self.memory, path)
     }
 
-    /// A name with a wildcard (`tok*`, `kagent/*`) covers one of the credentials.
+    /// A folder in the memory folder (the folder itself too) that holds a waiting capture: `grep -r` or `cat` over it reads one.
+    fn holds_waiting(&self, path: &Path) -> bool {
+        path.starts_with(&self.memory) && path.is_dir() && waiting_captures(&self.memory).iter().any(|f| f.starts_with(path))
+    }
+
+    /// A name with a wildcard (`tok*`, `kagent/*`) covers one of the credentials, or a waiting capture.
     fn credential_wildcard(&self, prefix: &Path) -> bool {
         let prefix = prefix.to_string_lossy();
         self.credentials.iter().any(|n| n.to_string_lossy().starts_with(prefix.as_ref()))
+            || (prefix.starts_with(self.memory.to_string_lossy().as_ref()) && waiting_captures(&self.memory).iter().any(|f| f.to_string_lossy().starts_with(prefix.as_ref())))
     }
 }
 
@@ -165,7 +222,7 @@ fn credential_hits(text: &str, base: &Path, protected: &Protected) -> bool {
     if let Some(i) = text.find(['*', '?']) {
         return protected.credential_wildcard(&resolve(&text[..i], base));
     }
-    forms(text, base).iter().any(|p| protected.credential(p))
+    forms(text, base).iter().any(|p| protected.credential(p) || protected.holds_waiting(p))
 }
 
 /// Whether a file the file tools may write is KAgent's own configuration: `settings.json`
@@ -327,3 +384,5 @@ pub(crate) fn cd_target(part: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_capture;

@@ -270,8 +270,14 @@ read its text back (`GET /api/capture/:id` says `candidate`, `accepted` or `gone
 daemon refuses an accept or an edit of a held memory (an import or a capture, one code path in the daemon and one in the page) without it (400) or with a hash that is not that of the file on disk now, its frontmatter included (409, under the store's lock, nothing
 changed): a write between the page's read and the press is never accepted unseen. **Writes**: `<config>/memory` is a protected folder (`hooks.md` section 5): `write_file`,
 `edit_file` and a shell redirect or in-place edit into it ask for a card in every mode, so a model cannot lift the hold by editing `reviewed` or `source`; the
-memory tools write through the daemon, not through the file tools, and are not affected. Not covered (decision F6, first option): READS of the folder are not
-refused, so a model with file tools can open a held file under `<config>/memory/` as it can open the original instruction file; such a read is untrusted tool output. Until v0.0.3's
+memory tools write through the daemon, not through the file tools, and are not affected. Not covered for an IMPORT (decision F6, first option): reads of an imported
+file are not refused, so a model with file tools can open it under `<config>/memory/` as it can open the original instruction file; such a read is untrusted tool output.
+**A waiting CAPTURE is refused to reads** (it has no original elsewhere; what is hidden from a model is also refused at execution): the one
+check of the file tools (`kagent_core::agent::hooks::protect::is_credential`, token-guard.md section 1) treats a file under `<config>/memory/`
+whose frontmatter says `source: capture` and not `reviewed: true` as it treats a credential: `read_file` refuses it ("the file is a page captured
+from the browser that waits for the owner's review", no content), `search_files` leaves out its rows, `read_text` refuses it, and a shell
+command that names it, a folder of the memory folder that holds one, or a wildcard over one asks in every mode and is never on the allow
+list. An outside agent's token never reaches any path in KAgent's folders (`agent-integration.md`). After accept it is read as any memory. Until v0.0.3's
 `capture-held` change a capture candidate was weaker (`memory_get` read it with a label, the note's re-check did not look at it, the agent could save over,
 replace or forget it, and its accept named no hash); it is now held by the same rule and the same proofs (`held_tests.rs` plants a held import AND a held
 capture, each of no project and of a project, on every path).

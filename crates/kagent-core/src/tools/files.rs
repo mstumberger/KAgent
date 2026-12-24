@@ -79,6 +79,11 @@ impl Tool for ReadFile {
         };
         let typed = path;
         let mut path = expand(path);
+        if (self.credential)(&path) && crate::agent::hooks::protect::is_waiting_capture(&path) {
+            return Ok(ToolOutput::error(format!(
+                "{path}: refused, the file is a page captured from the browser that waits for the owner's review. No model reads it before the owner accepts it in Settings -> Memory."
+            )));
+        }
         if (self.credential)(&path) {
             return Ok(ToolOutput::error(format!(
                 "{path}: refused, the file holds a KAgent credential (the API token or a secret). The agent never reads it. If you need something from it, ask the owner."
