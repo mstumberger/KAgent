@@ -195,7 +195,8 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
 
 fn finish(hub: &Arc<Training>, id: &str, config: &RunConfig, gguf: &str, adapter: Option<&str>) -> StageEnd {
     let Some(state) = hub.state(id) else { return StageEnd::Fail("the run is gone".into()) };
-    let placed = hub.host.models_root().and_then(|root| super::register::place(&root, config, &state, Path::new(gguf), adapter.map(Path::new)));
+    let run_dir = hub.store.run_dir(id);
+    let placed = hub.host.models_root().and_then(|root| super::register::place(&root, config, &state, &run_dir, Path::new(gguf), adapter.map(Path::new)));
     match placed {
         Ok(path) => {
             hub.update(id, |s| {

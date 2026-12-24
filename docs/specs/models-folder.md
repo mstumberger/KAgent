@@ -526,6 +526,12 @@ Their MODEL files are in the folder, their records and programs stay in `<data>`
 - **Not moved** (from the plan, said so): a speech or OCR file an install made under `<data>` before this part is not found any more (the
   card says "not installed"); the Move of part 8 brings them. Nothing deletes them.
 
+**A trained model arrives through a temp name and stays inside its run** (fix round, S6). The paths of the GGUF and the adapter come
+from the trainer's JSON (a third-party program's output): they are used only when their real path lies inside the run's own folder,
+reached through no link (`training/register.rs` `in_run`), and a link anywhere in the adapter folder stops its move. Across file
+systems a file is copied to `<to>.part` (made new, 0600), synced, linked to its name (never replacing a file that is there) and the
+temp removed, then the source; a crash leaves at most a `.part`, never half a GGUF under its own name.
+
 ## 12. Ollama's store (fix round, M3)
 
 Ollama keeps its models in its own store (`$OLLAMA_MODELS`, else `~/.ollama/models`), outside the models folder and usually on the home

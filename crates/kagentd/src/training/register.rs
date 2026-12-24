@@ -20,34 +20,83 @@ pub fn model_dir(root: &ModelsRoot, label: &str) -> PathBuf {
     root.path().join("kagent").join("trained").join(label)
 }
 
-/// A file or a folder moved INTO the models folder: every file lands where the guard allows (`destination`: only below `kagent/`,
-/// folders made below the root only, never through a link); a rename, else a copy and a removal (another file system).
+/// `path` from the trainer (a third-party program's JSON) only when it lies in the run's own folder: its real path under the real
+/// `run_dir`, reached through no link (fix round S6). The trainer's words are data: never a path elsewhere.
+fn in_run(run_dir: &Path, path: &Path) -> Result<PathBuf, String> {
+    let base = std::fs::canonicalize(run_dir).map_err(|e| format!("the run's folder {} cannot be read ({e})", run_dir.display()))?;
+    let m = std::fs::symlink_metadata(path).map_err(|e| format!("{} cannot be read ({e})", path.display()))?;
+    if m.file_type().is_symlink() {
+        return Err(format!("{} is a link: the trainer's output must be files of its own run", path.display()));
+    }
+    let real = std::fs::canonicalize(path).map_err(|e| format!("{} cannot be read ({e})", path.display()))?;
+    if !real.starts_with(&base) || real == base {
+        return Err(format!("{} is not inside the run's folder {}: nothing is moved from elsewhere", path.display(), base.display()));
+    }
+    Ok(real)
+}
+
+/// A file or a folder of the run moved INTO the models folder: every file lands where the guard allows (`destination`: only below
+/// `kagent/`, folders made below the root only, never through a link); a rename, else (another file system) a copy to a temp name,
+/// synced, linked to its name without replacing anything, and the source removed. A link anywhere in it stops the move.
 fn mv(root: &ModelsRoot, from: &Path, to: &Path) -> Result<(), String> {
-    if from.is_dir() {
+    let m = std::fs::symlink_metadata(from).map_err(|e| e.to_string())?;
+    if m.file_type().is_symlink() {
+        return Err(format!("{} is a link: it is not moved", from.display()));
+    }
+    if m.is_dir() {
         for e in std::fs::read_dir(from).map_err(|e| e.to_string())? {
             let e = e.map_err(|e| e.to_string())?;
             mv(root, &e.path(), &to.join(e.file_name()))?;
         }
-        return std::fs::remove_dir_all(from).map_err(|e| e.to_string());
+        return std::fs::remove_dir(from).map_err(|e| e.to_string());
+    }
+    if !m.is_file() {
+        return Err(format!("{} is not a regular file: it is not moved", from.display()));
     }
     let to = root.destination(to).map_err(|r| r.to_string())?;
+    if std::fs::symlink_metadata(&to).is_ok() {
+        return Err(format!("{} is there already: nothing is replaced", to.display()));
+    }
     if std::fs::rename(from, &to).is_ok() {
         return Ok(());
     }
-    std::fs::copy(from, &to).map_err(|e| e.to_string())?;
+    copy_then_link(from, &to)?;
     std::fs::remove_file(from).map_err(|e| e.to_string())
 }
 
-/// Move the adapter and the GGUF to their folder in the models folder and write the provenance. The GGUF's new path.
-pub fn place(root: &ModelsRoot, config: &RunConfig, state: &State, gguf: &Path, adapter: Option<&Path>) -> Result<PathBuf, String> {
+/// Across file systems: `<to>.part` made new (0600), filled, synced, then linked to `to` (fails when `to` appeared) and removed.
+fn copy_then_link(from: &Path, to: &Path) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut part = to.as_os_str().to_os_string();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let mut src = std::fs::File::open(from).map_err(|e| e.to_string())?;
+    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(0o400000).open(&part).map_err(|e| format!("{} could not be made ({e})", part.display()))?;
+    let copied = std::io::copy(&mut src, &mut out).and_then(|_| out.flush()).and_then(|()| out.sync_all());
+    drop(out);
+    let linked = copied.and_then(|()| std::fs::hard_link(&part, to));
+    let _ = std::fs::remove_file(&part);
+    linked.map_err(|e| format!("{} could not be written ({e})", to.display()))?;
+    if let Some(dir) = to.parent() {
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+    }
+    Ok(())
+}
+
+/// Move the adapter and the GGUF of the run in `run_dir` to their folder in the models folder and write the provenance. The GGUF's
+/// new path. Both paths must be the run's own files (`in_run`).
+pub fn place(root: &ModelsRoot, config: &RunConfig, state: &State, run_dir: &Path, gguf: &Path, adapter: Option<&Path>) -> Result<PathBuf, String> {
+    let gguf = in_run(run_dir, gguf)?;
+    let adapter = adapter.filter(|a| std::fs::symlink_metadata(a).is_ok()).map(|a| in_run(run_dir, a)).transpose()?;
     let name = label(config, state);
     let dir = root.own(&Path::new("trained").join(&name)).map_err(|e| format!("{} could not be made: {e}", model_dir(root, &name).display()))?;
     let target = dir.join(format!("{name}.gguf"));
-    mv(root, gguf, &target).map_err(|e| format!("the GGUF could not be moved: {e}"))?;
-    if let Some(a) = adapter.filter(|a| a.exists()) {
+    mv(root, &gguf, &target).map_err(|e| format!("the GGUF could not be moved: {e}"))?;
+    if let Some(a) = adapter {
         let old = root.own(&Path::new("trained").join(&name).join("adapter")).map_err(|e| e.to_string())?;
         let _ = std::fs::remove_dir_all(old);
-        mv(root, a, &dir.join("adapter")).map_err(|e| format!("the adapter could not be moved: {e}"))?;
+        mv(root, &a, &dir.join("adapter")).map_err(|e| format!("the adapter could not be moved: {e}"))?;
     }
     let c = &state.counts;
     let provenance = json!({
@@ -98,7 +147,7 @@ mod tests {
         st.counts.train_accepted = 60;
         let models = d.path().join("models");
         let root = crate::local_models::root::test_root(&models);
-        let gguf = place(&root, &config, &st, &out.join("m.gguf"), Some(&out.join("adapter"))).unwrap();
+        let gguf = place(&root, &config, &st, d.path(), &out.join("m.gguf"), Some(&out.join("adapter"))).unwrap();
         assert_eq!(gguf, models.join("kagent/trained/rust-coder-9b-v1/rust-coder-9b-v1.gguf"));
         assert!(gguf.is_file() && gguf.parent().unwrap().join("adapter/adapter_config.json").is_file());
         assert!(!out.join("m.gguf").exists(), "moved, not copied");
@@ -109,5 +158,46 @@ mod tests {
         let p = provenance_of(&gguf).unwrap();
         assert_eq!((p["scores"]["trained"].as_f64(), p["offered"].as_bool()), (Some(0.6), Some(true)));
         assert!(provenance_of(&d.path().join("elsewhere.gguf")).is_none(), "another file is not a trained model");
+    }
+
+    #[test]
+    fn only_the_runs_own_files_are_placed_and_a_link_in_them_stops_the_move() {
+        let d = tempfile::tempdir().unwrap();
+        let run = d.path().join("run");
+        let out = run.join("out");
+        std::fs::create_dir_all(out.join("adapter")).unwrap();
+        let (config, st) = (test_config(), state());
+        let models = d.path().join("models");
+        let root = crate::local_models::root::test_root(&models);
+        // The trainer names a file outside its run: refused, and the file stays where it is.
+        let theirs = d.path().join("theirs.gguf");
+        std::fs::write(&theirs, b"GGUF theirs").unwrap();
+        let e = place(&root, &config, &st, &run, &theirs, None).unwrap_err();
+        assert!(e.contains("not inside the run's folder"), "{e}");
+        assert!(theirs.exists());
+        // A link in the run that points out of it: refused too.
+        std::os::unix::fs::symlink(&theirs, out.join("m.gguf")).unwrap();
+        assert!(place(&root, &config, &st, &run, &out.join("m.gguf"), None).unwrap_err().contains("is a link"));
+        std::fs::remove_file(out.join("m.gguf")).unwrap();
+        // A link inside the adapter folder stops the move of the adapter: nothing of the outside file is taken.
+        std::fs::write(out.join("m.gguf"), b"GGUF").unwrap();
+        std::os::unix::fs::symlink(&theirs, out.join("adapter/weights.bin")).unwrap();
+        let e = place(&root, &config, &st, &run, &out.join("m.gguf"), Some(&out.join("adapter"))).unwrap_err();
+        assert!(e.contains("the adapter could not be moved") && e.contains("is a link"), "{e}");
+        assert!(!models.join("kagent/trained/rust-coder-9b-v1/adapter/weights.bin").exists() && theirs.exists());
+    }
+
+    #[test]
+    fn the_copy_goes_through_a_temp_and_never_replaces_a_file() {
+        let d = tempfile::tempdir().unwrap();
+        let (from, to) = (d.path().join("a.gguf"), d.path().join("b.gguf"));
+        std::fs::write(&from, b"GGUF copy").unwrap();
+        copy_then_link(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"GGUF copy");
+        assert!(!d.path().join("b.gguf.part").exists(), "the temp is gone");
+        std::fs::write(&from, b"GGUF other").unwrap();
+        assert!(copy_then_link(&from, &to).is_err(), "a name that is there is not replaced");
+        assert_eq!(std::fs::read(&to).unwrap(), b"GGUF copy");
+        assert!(!d.path().join("b.gguf.part").exists());
     }
 }

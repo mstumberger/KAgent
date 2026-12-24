@@ -20,7 +20,7 @@ const SCOPE: [&str; 4] = ["kagentd/src/local_models/", "kagentd/src/speech/local
 
 /// Functions with a marker that need no guard of their own, each with the reason (a path that only an admitted caller gives them, or a
 /// folder that is not a models folder).
-const THROUGH: [(&str, &str, &str); 37] = [
+const THROUGH: [(&str, &str, &str); 38] = [
     ("kagentd/src/local_models/catalog.rs", "dests", "builds the names of a set's files from checked parts; its callers ask the models folder for the root first"),
     ("kagentd/src/local_models/download.rs", "persist_downloads", "downloads.json in KAgent's data folder, not a models folder"),
     ("kagentd/src/local_models/library.rs", "hub_place", "names the one place of a Hub file under kagent/hf, to show Installed; opens nothing (no old-layout lookup: see the_old_layout_lookup_does_not_come_back)"),
@@ -58,6 +58,7 @@ const THROUGH: [(&str, &str, &str); 37] = [
     ("kagentd/src/training/store.rs", "write_atomic", "the run's records"),
     ("kagentd/src/training/store.rs", "append", "the run's records"),
     ("kagentd/src/training/trainer.rs", "run", "the run's own checkpoints and output, before `place` moves the model"),
+    ("kagentd/src/training/register.rs", "copy_then_link", "called by mv only, after ModelsRoot::destination passed the destination under kagent/"),
 ];
 
 fn crates() -> PathBuf {
