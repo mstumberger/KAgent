@@ -1,0 +1,16 @@
+{
+ "area": "Models and providers",
+ "title": "Training data from Hugging Face",
+ "text": "Settings -> Training can look at a dataset on the Hugging Face Hub before it takes anything: its licence as the card states it, the files with their sizes and the first rows. Only your click on Download takes it. Every file is checked, and Remove deletes what KAgent wrote.",
+ "steps": [
+  "Open Settings, then Training, and find Datasets from Hugging Face.",
+  "Type the dataset, author/name, and press Look at it.",
+  "Read the licence, the sizes and the first rows, then choose the files and the columns.",
+  "Tick that you have read the licence and press Download.",
+  "When it says Ready, pick it among the datasets of a new run."
+ ],
+ "pictures": [
+  "training-datasets-1"
+ ],
+ "notTried": true
+}
