@@ -233,7 +233,9 @@ finish cleanly and why (v0.0.2).
 ### write_file (MUT, risk medium; S8)
 `{path (required), content (required), mode: enum [overwrite, append, create]}`.
 Only paths under `$HOME` (after canonicalize). Previous content saved in the change
-journal. System paths -> error "use edit_file with a root path from the allowlist".
+journal when it is UTF-8 text. An overwrite of an existing file that is not text keeps no copy: the change is journaled
+without an undo and the result ends with "No copy of the old content was kept (it is not UTF-8 text), so this change cannot
+be undone." (before, its undo record had no backup, which reads as "the write created it", so the undo removed the file). System paths -> error "use edit_file with a root path from the allowlist".
 rule_key `write <canonical path>`. A mode other than the three is refused; `create` on any existing file and `append` on an
 existing file that is not UTF-8 text are errors, nothing is written (agents.md section 2b). A subagent's `overwrite` of a file that was there before it and that it did not write is listed in
 its report, or destructive when the old content cannot be kept (not UTF-8 text): agents.md section 2b.

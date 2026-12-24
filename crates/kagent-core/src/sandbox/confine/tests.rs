@@ -111,7 +111,7 @@ fn a_judged_worker_write_refuses_any_other_file() {
     let a = r.root.join("src/a.rs");
     std::fs::write(&a, "judged\n").unwrap();
     let id = |p: &Path| std::fs::metadata(p).map(|m| (m.dev(), m.ino())).ok();
-    let judged = Judged { path: a.clone(), id: id(&a) };
+    let judged = Judged { path: a.clone(), id: id(&a), text: None };
     // Moved onto the name after the judgment.
     std::fs::write(r.root.join("src/b.rs"), "the owner's b\n").unwrap();
     std::fs::rename(r.root.join("src/b.rs"), &a).unwrap();
@@ -119,19 +119,19 @@ fn a_judged_worker_write_refuses_any_other_file() {
     assert_eq!(read_in_judged(&r.root, Path::new("src/a.rs"), Some(&judged)).unwrap_err(), CHANGED);
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "the owner's b\n");
     // Judged absent, a file there now.
-    let none = Judged { path: r.root.join("src/new.rs"), id: None };
+    let none = Judged { path: r.root.join("src/new.rs"), id: None, text: None };
     std::fs::write(r.root.join("src/new.rs"), "came meanwhile\n").unwrap();
     assert_eq!(write_in_judged(&r.root, Path::new("src/new.rs"), "x", false, Some(&none)).unwrap_err(), CHANGED);
     assert_eq!(std::fs::read_to_string(r.root.join("src/new.rs")).unwrap(), "came meanwhile\n");
     // Moved onto the name between the open and the cut.
-    let judged = Judged { path: a.clone(), id: id(&a) };
+    let judged = Judged { path: a.clone(), id: id(&a), text: None };
     std::fs::write(r.root.join("src/c.rs"), "the owner's c\n").unwrap();
     let (a2, c2) = (a.clone(), r.root.join("src/c.rs"));
     hook::before_cut(&a, move || std::fs::rename(&c2, &a2).unwrap());
     assert_eq!(write_in_judged(&r.root, Path::new("src/a.rs"), "x", false, Some(&judged)).unwrap_err(), CHANGED);
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "the owner's c\n");
     // The judged file itself is written.
-    let judged = Judged { path: a.clone(), id: id(&a) };
+    let judged = Judged { path: a.clone(), id: id(&a), text: None };
     write_in_judged(&r.root, Path::new("src/a.rs"), "work\n", false, Some(&judged)).unwrap();
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "work\n");
 }
@@ -158,7 +158,7 @@ fn a_judged_file_that_is_gone_is_not_created_empty() {
     let a = r.root.join("src/a.rs");
     std::fs::write(&a, "judged\n").unwrap();
     let id = std::fs::metadata(&a).map(|m| (m.dev(), m.ino())).ok();
-    let judged = Judged { path: a.clone(), id };
+    let judged = Judged { path: a.clone(), id, text: None };
     std::fs::remove_file(&a).unwrap();
     assert_eq!(write_in_judged(&r.root, Path::new("src/a.rs"), "x", false, Some(&judged)).unwrap_err(), CHANGED);
     assert!(!a.exists(), "no empty file");

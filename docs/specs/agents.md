@@ -171,7 +171,10 @@ edit, so only this one kind of call counts):
   no-follow flag) must be the same device and inode; when the judgment was "no file" the file is created new (`O_EXCL`), so a link
   or a regular file put at the name meanwhile is refused. In a task folder the worker's write (`sandbox/confine.rs`) checks the same
   on the folder it opened (its real path and the name) and on the file it opened. When the judgment names a file, the
-  write opens it and never creates one: a judged file removed meanwhile is refused as changed and no empty file is left behind. Right before the file is cut, the name is looked
+  write opens it and never creates one: a judged file removed meanwhile is refused as changed and no empty file is left behind. The
+  judgment also carries what was decided about the old content (text, so a copy is kept and no card was asked; or not): a file
+  judged text that is not text when the write reads it (rewritten in place meanwhile, the same device and inode) is refused as
+  changed, so no content is lost without the destructive card. A worker's write refuses a file that is not text anyway. Right before the file is cut, the name is looked
   up once more in the opened folder; a file moved onto it after the open is refused too. After the write the name is looked
   up once more: when it no longer holds the written file (a file moved onto it during the write), the call's outcome is unknown
   (`unknown_outcome`: "the new content was written to the file that was judged, but another file was put at <path> during the

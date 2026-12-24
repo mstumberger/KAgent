@@ -15,7 +15,7 @@ use crate::tools::change::{edit_home, write_home};
 fn judge(home: &Path, typed: &str) -> Judged {
     let path = target(home, typed).unwrap();
     let id = std::fs::metadata(&path).ok().map(|m| (m.dev(), m.ino()));
-    Judged { path, id }
+    Judged { path, id, text: None }
 }
 
 fn not_done(out: &crate::tool::ToolOutput) {
@@ -173,4 +173,31 @@ async fn a_judged_file_that_is_gone_is_not_created_empty() {
     std::fs::remove_file(s.home.join("a.txt")).unwrap();
     not_done(&write_home(&s.ctx("race-gone"), &s.home, &s.typed("a.txt"), "x", "overwrite", Some(judged)).await.unwrap());
     assert!(!s.home.join("a.txt").exists() && s.journal_paths().is_empty());
+}
+
+/// What was judged about the content is checked at the write (S4 of the security review): judged text, rewritten in place to binary
+/// meanwhile (the same inode), is refused as changed; nothing is overwritten and nothing is journaled.
+#[tokio::test]
+async fn a_file_judged_text_and_rewritten_in_place_to_binary_is_not_written() {
+    let s = scratch();
+    let a = s.home.join("a.txt");
+    std::fs::write(&a, "judged text").unwrap();
+    let mut judged = judge(&s.home, &s.typed("a.txt"));
+    judged.text = Some(true);
+    std::fs::OpenOptions::new().write(true).truncate(true).open(&a).and_then(|mut f| std::io::Write::write_all(&mut f, &[0x89, b'P', 0xff])).unwrap();
+    assert_eq!(judge(&s.home, &s.typed("a.txt")).id, judged.id, "the same file");
+    not_done(&write_home(&s.ctx("race-content"), &s.home, &s.typed("a.txt"), "x", "overwrite", Some(judged)).await.unwrap());
+    assert_eq!(std::fs::read(&a).unwrap(), [0x89, b'P', 0xff]);
+    assert!(s.journal_paths().is_empty(), "no undo that would remove the file");
+}
+
+/// The owner's overwrite of a file that is not text keeps no copy: no undo is recorded (it would remove the file) and the result
+/// says the change cannot be undone.
+#[tokio::test]
+async fn the_owners_overwrite_of_a_binary_file_has_no_undo_and_says_so() {
+    let s = scratch();
+    std::fs::write(s.home.join("logo.png"), [0x89, b'P', 0xff]).unwrap();
+    let out = write_home(&s.ctx("binary"), &s.home, &s.typed("logo.png"), "x", "overwrite", None).await.unwrap();
+    assert!(!out.is_error && out.content.ends_with("No copy of the old content was kept (it is not UTF-8 text), so this change cannot be undone."), "{}", out.content);
+    assert_eq!(s.journal_paths(), vec![(s.typed("logo.png"), String::new())], "journaled, without an undo");
 }

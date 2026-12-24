@@ -38,6 +38,7 @@ pub(crate) async fn write_home(ctx: &ToolContext, home: &Path, path_s: &str, con
     if mode != "create" && super::super::seen::stale(&ctx.session_id, &path.display().to_string()) {
         return Ok(changed_on_disk(&path.display().to_string()));
     }
+    let judged_text = judged.as_ref().and_then(|j| j.text);
     let opened = match home::open_async(path.clone(), judged).await {
         Ok(o) => o,
         Err(stop) => return Ok(stopped(stop, "not written", &path)),
@@ -49,6 +50,10 @@ pub(crate) async fn write_home(ctx: &ToolContext, home: &Path, path_s: &str, con
     // Whether the file is there is the open, not a read as text: append or create never replaces a file that is not text.
     let exists = opened.exists();
     let prev = prev.and_then(Result::ok);
+    // Judged text (a copy kept, no card), not text now: rewritten in place since the judgment (agents.md section 2b).
+    if judged_text == Some(true) && exists && prev.is_none() {
+        return Ok(changed());
+    }
     if mode == "create" && exists {
         return Ok(ToolOutput::error(format!("{} already exists (mode create)", path.display())));
     }
@@ -68,11 +73,17 @@ pub(crate) async fn write_home(ctx: &ToolContext, home: &Path, path_s: &str, con
         Err(stop) => return Ok(stopped(stop, "not written", &path)),
     }
     super::super::seen::remember(&ctx.session_id, &path.display().to_string());
-    // `root`: the undo stays inside the resolved home folder (tools.md section 8, `undo_change`).
-    let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup, "root": home.canonicalize().ok()});
+    // `root`: the undo stays inside the resolved home folder (tools.md section 8, `undo_change`). A file that was there but is not
+    // text has no copy: no undo at all, never one that would remove the file as if the write had created it.
+    let no_copy = exists && prev.is_none();
+    let undo = (!no_copy).then(|| json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup, "root": home.canonicalize().ok()}));
     // The text that was written, for the diff view (diff.md section 3).
     let after_backup = backup_file(ctx, &new_content)?;
-    record_user(ctx, "write_file", &format!("{mode} {}", path.display()), json!({"kind": "user", "action": "write_file", "path": path, "bytes": new_content.len(), "afterBackup": after_backup}), true, Some(undo), prev.map(|p| format!("{} bytes", p.len())), Some(format!("{} bytes", new_content.len())), "")
+    let mut out = record_user(ctx, "write_file", &format!("{mode} {}", path.display()), json!({"kind": "user", "action": "write_file", "path": path, "bytes": new_content.len(), "afterBackup": after_backup}), true, undo, prev.map(|p| format!("{} bytes", p.len())), Some(format!("{} bytes", new_content.len())), "")?;
+    if no_copy {
+        out.content.push_str("\nNo copy of the old content was kept (it is not UTF-8 text), so this change cannot be undone.");
+    }
+    Ok(out)
 }
 
 /// The owner's edit of a home path: resolved once, read and written through one open file (tools.md section 4).

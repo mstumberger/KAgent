@@ -168,7 +168,7 @@ pub(crate) struct Probe {
 impl Probe {
     /// What the write must find: this path, and this file there or none (`tools/change/judged.rs`).
     pub(crate) fn judged(&self) -> Judged {
-        Judged { path: self.path.clone(), id: self.id }
+        Judged { path: self.path.clone(), id: self.id, text: self.replaces.then_some(self.undo) }
     }
 }
 

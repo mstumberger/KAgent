@@ -14,11 +14,15 @@ use crate::tool::ToolOutput;
 /// A file as the file system knows it: device and inode.
 pub type FileId = (u64, u64);
 
-/// The judged target: the resolved path, and the file that was there (`None`: no file).
+/// The judged target: the resolved path, the file that was there (`None`: no file), and what was decided about its content.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Judged {
     pub path: PathBuf,
     pub id: Option<FileId>,
+    /// What the rule decided about the old content when the call replaces a file: `Some(true)` it is UTF-8 text, so a copy is kept
+    /// and no card was asked; `Some(false)` it is not (the call was asked as destructive); `None` nothing was decided. The write
+    /// refuses as changed a file judged text that is not text when it reads it (rewritten in place meanwhile).
+    pub text: Option<bool>,
 }
 
 /// What travels with one call: its judgment (none: nothing was judged, as for the main agent's own calls), and the slot the write
