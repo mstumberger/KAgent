@@ -32,6 +32,39 @@ fn patterns() -> &'static (Vec<Regex>, Regex, Regex, Regex) {
     })
 }
 
+/// Whether `value` holds a token of a known shape: a fixed pattern above (a prefix, a JWT, a Telegram token, a key block) or what the
+/// memory guard's own rules find. Judged before any exemption, also inside brackets (`{{ASIA...}}`): a known prefix always wins.
+pub fn known_secret(value: &str) -> bool {
+    patterns().0.iter().any(|re| re.is_match(value)) || kagent_core::secrets::find_secret(value).is_some()
+}
+
+/// Fake tokens of each documented shape, made here for the tests: the prefix and a filler of the right length.
+#[cfg(test)]
+pub(crate) fn fakes() -> Vec<String> {
+    let f = |n: usize| "Fk9".repeat(n).chars().take(n).collect::<String>();
+    vec![
+        format!("sk-proj-{}", f(24)),
+        format!("{}_live_{}", "sk", f(24)),
+        format!("{}_test_{}", "rk", f(24)),
+        format!("ghp_{}", f(36)),
+        format!("gho_{}", f(36)),
+        format!("github_pat_{}", f(40)),
+        format!("glpat-{}", f(20)),
+        format!("glpat-{}", "Fkq".repeat(7)),
+        format!("{}-{}-{}", concat!("xo", "xb"), "123456789012", f(24)),
+        format!("{}-{}", concat!("xo", "xp"), f(30)),
+        format!("xapp-1-{}", f(30)),
+        format!("AKIA{}", "FAKE0123456789AB"),
+        format!("ASIA{}", "FAKE0123456789AB"),
+        format!("AIza{}", f(35)),
+        format!("hf_{}", f(34)),
+        format!("npm_{}", f(36)),
+        format!("pypi-AgE{}", f(60)),
+        format!("eyJ{}.{}.{}", f(12), f(20), f(16)),
+        format!("123456789:{}", f(35)),
+    ]
+}
+
 /// `text` with the secrets taken out. A value after a name that holds KEY, TOKEN, SECRET or PASSWORD goes only when it looks like
 /// one (8 characters or more, with a letter in it, and no placeholder or description: `secret_shape`): a count of tokens stays a
 /// count, `API_KEY={{API_KEY}}` stays as it is. Then a secret named in a sentence (`prose`).
@@ -78,31 +111,6 @@ mod tests {
         assert_eq!(url, "db at postgres://dev:<redacted>@db.example:5432/x and https://example.com/a@b and ssh://git@host/r");
         let plain = "max_tokens: 100000, the key idea is simple, token_count = 12345678, see key: value";
         assert_eq!(secrets(plain), plain, "numbers and short words are left alone");
-    }
-
-    /// Fake tokens of each documented shape, made here: the prefix and a filler of the right length.
-    fn fakes() -> Vec<String> {
-        let f = |n: usize| "Fk9".repeat(n).chars().take(n).collect::<String>();
-        vec![
-            format!("sk-proj-{}", f(24)),
-            format!("{}_live_{}", "sk", f(24)),
-            format!("{}_test_{}", "rk", f(24)),
-            format!("ghp_{}", f(36)),
-            format!("gho_{}", f(36)),
-            format!("github_pat_{}", f(40)),
-            format!("glpat-{}", f(20)),
-            format!("{}-{}-{}", concat!("xo", "xb"), "123456789012", f(24)),
-            format!("{}-{}", concat!("xo", "xp"), f(30)),
-            format!("xapp-1-{}", f(30)),
-            format!("AKIA{}", "FAKE0123456789AB"),
-            format!("ASIA{}", "FAKE0123456789AB"),
-            format!("AIza{}", f(35)),
-            format!("hf_{}", f(34)),
-            format!("npm_{}", f(36)),
-            format!("pypi-AgE{}", f(60)),
-            format!("eyJ{}.{}.{}", f(12), f(20), f(16)),
-            format!("123456789:{}", f(35)),
-        ]
     }
 
     #[test]

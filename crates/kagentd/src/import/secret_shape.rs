@@ -88,7 +88,7 @@ pub fn is_description(v: &str) -> bool {
 /// Whether `value` (unquoted, its closing punctuation taken off) is no secret: a placeholder or a description, and nothing the guard's
 /// own rules find in it.
 pub fn not_a_secret(value: &str) -> bool {
-    (is_placeholder(value) || is_description(value)) && kagent_core::secrets::find_secret(value).is_none()
+    !super::redact::known_secret(value) && (is_placeholder(value) || is_description(value))
 }
 
 /// Whether `value` after a name of kind `cue` is a secret to mask. `quoted`: it stood in quotes or backticks.
@@ -96,7 +96,7 @@ pub fn is_secret(value: &str, cue: Cue, quoted: bool) -> bool {
     if value.is_empty() {
         return false;
     }
-    if kagent_core::secrets::find_secret(value).is_some() {
+    if super::redact::known_secret(value) {
         return true;
     }
     let digits = value.chars().all(|c| c.is_ascii_digit());

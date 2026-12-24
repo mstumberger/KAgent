@@ -345,6 +345,9 @@ markup: an image link loads nothing.
 - **Value**: after the connector and spaces, either a quoted run (`"`, `'` or a backtick, closed on the same line within 128 characters,
   spaces allowed) or one word up to the next space, with closing punctuation (`. , ; ! ? )`) taken off. Only the value is replaced by
   `<redacted>`; the cue and the connector stay, so the owner sees what was removed. The count of masked secrets includes it.
+- **A known prefix always wins**: before any exemption below, a value is judged by every fixed pattern of `redact` (the prefixes, the
+  JWT, the Telegram shape, a key block) and by the memory guard's own rules, anywhere inside it: `{{ASIA...}}`, `${glpat-...}` or a
+  `glpat-` token without a digit is a secret, in the import and in the guard (`redact::known_secret`).
 - **Masked** when the value, in this order: holds what the memory guard's own rules find (`kagent_core::secrets`: fail safe); is NOT a
   placeholder or a description (below); and has a secret's shape: at least 6 characters (for `pin`: 4 to 12 digits and nothing else) and
   either quoted, or with a digit or a character that is not a letter. A value of
