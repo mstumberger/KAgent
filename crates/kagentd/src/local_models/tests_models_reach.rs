@@ -10,7 +10,7 @@ use crate::local_models::tests_reach::src::{functions, mask, production_files, s
 /// What hands a model path to a runtime, or writes a model file (or a folder for one). The quoted ones are read in the source with its
 /// strings (environment variables), the others in code only.
 const MARKERS: [&str; 9] = ["presets::write(", "Opt::Model", "Opt::Mmproj", "modelfile(", "Ready {", "dest_path(", "catalog::dests(", "hard_link(", "create_dir_all("];
-const STRING_MARKERS: [&str; 3] = ["\"LITEPARSE_MODEL_DIR\"", "\"HF_HOME\"", "\"TESSDATA_PREFIX\""];
+const STRING_MARKERS: [&str; 4] = ["\"LITEPARSE_MODEL_DIR\"", "\"HF_HOME\"", "\"TESSDATA_PREFIX\"", "\"LLAMA_CACHE\""];
 
 /// What proves the function asked the models folder first.
 const GUARDS: [&str; 6] = [".admit(", "models_root(", "models_root_to_write(", "models_root_to_queue(", ".destination(", ".own("];

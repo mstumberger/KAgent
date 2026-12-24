@@ -47,13 +47,14 @@ pub enum Opt {
     SleepIdleSeconds,
     CacheDisk,
     ListDevices,
+    Offline,
 }
 
 impl Opt {
-    pub const ALL: [Opt; 34] = [
+    pub const ALL: [Opt; 35] = [
         Opt::Model, Opt::Mmproj, Opt::Host, Opt::Port, Opt::Ctx, Opt::Ngl, Opt::NCpuMoe, Opt::TensorSplit, Opt::SplitMode, Opt::MainGpu, Opt::NoWebui, Opt::Alias, Opt::Jinja, Opt::Parallel,
         Opt::Device, Opt::Fit, Opt::CacheTypeK, Opt::CacheTypeV, Opt::Threads, Opt::FlashAttn, Opt::OverrideTensor, Opt::LoadMode, Opt::LazyMode, Opt::BatchSize, Opt::UbatchSize, Opt::Reasoning, Opt::SpecType, Opt::SpecDraftNMax,
-        Opt::ModelsPreset, Opt::ApiKeyFile, Opt::ModelsMemoryMargin, Opt::SleepIdleSeconds, Opt::CacheDisk, Opt::ListDevices,
+        Opt::ModelsPreset, Opt::ApiKeyFile, Opt::ModelsMemoryMargin, Opt::SleepIdleSeconds, Opt::CacheDisk, Opt::ListDevices, Opt::Offline,
     ];
 
     /// From documentation: the names the option goes by, the long one first.
@@ -93,6 +94,7 @@ impl Opt {
             Opt::SleepIdleSeconds => &["--sleep-idle-seconds"],
             Opt::CacheDisk => &["--cache-disk", "-cdisk"],
             Opt::ListDevices => &["--list-devices"],
+            Opt::Offline => &["--offline"],
         }
     }
 
@@ -129,6 +131,7 @@ impl Opt {
             Opt::SleepIdleSeconds => "an idle model keeps the cards' memory until it is unloaded",
             Opt::CacheDisk => "a switch of models loses the prompt cache",
             Opt::ListDevices => "the cards cannot be matched to the server's devices",
+            Opt::Offline => "the router could reach the network for a model it does not have",
             _ => "it cannot start",
         }
     }
@@ -254,6 +257,8 @@ pub fn router_args(spec: &RouterSpec<'_>, available: &[Probed]) -> Result<Built,
     put(Opt::SleepIdleSeconds, Some(spec.sleep_secs.max(1).to_string()), &mut args)?;
     put(Opt::CacheDisk, Some(spec.cache_dir.display().to_string()), &mut args)?;
     put(Opt::NoWebui, None, &mut args)?;
+    // No model from the network or a cache (models-folder.md section 3): only the presets of admitted files.
+    put(Opt::Offline, None, &mut args)?;
     Ok(Built { args, skipped })
 }
 
@@ -294,7 +299,7 @@ pub(crate) mod tests {
     #[test]
     fn the_router_runs_on_loopback_with_a_key_file_a_margin_idle_sleep_and_the_disk_cache() {
         let b = router_args(&spec(), &probe(RECORDED_HELP)).unwrap();
-        assert_eq!(b.args.join(" "), "--models-preset /d/models/presets.ini --host 127.0.0.1 --port 41000 --api-key-file /d/models/router.key --models-memory-margin 500 --sleep-idle-seconds 600 --cache-disk /d/prompt-cache --no-webui");
+        assert_eq!(b.args.join(" "), "--models-preset /d/models/presets.ini --host 127.0.0.1 --port 41000 --api-key-file /d/models/router.key --models-memory-margin 500 --sleep-idle-seconds 600 --cache-disk /d/prompt-cache --no-webui --offline");
         assert!(b.skipped.is_empty());
         assert!(!b.args.iter().any(|a| a == "--api-key" || a.contains("0.0.0.0")), "never the key itself, never every address");
     }
@@ -305,6 +310,10 @@ pub(crate) mod tests {
         let b = router_args(&spec(), &probe(&old)).unwrap();
         assert!(!b.args.join(" ").contains("cache-disk") && !b.args.join(" ").contains("sleep-idle"));
         assert_eq!(b.skipped, vec!["this llama-server has no --sleep-idle-seconds: an idle model keeps the cards' memory until it is unloaded", "this llama-server has no --cache-disk: a switch of models loses the prompt cache"]);
+        let no_offline: String = RECORDED_HELP.lines().filter(|l| !l.starts_with("--offline")).collect::<Vec<_>>().join("\n");
+        let b = router_args(&spec(), &probe(&no_offline)).unwrap();
+        assert!(!b.args.iter().any(|a| a == "--offline"), "{:?}", b.args);
+        assert_eq!(b.skipped, vec!["this llama-server has no --offline: the router could reach the network for a model it does not have"]);
         let no_key: String = RECORDED_HELP.lines().filter(|l| !l.contains("--api-key-file")).collect::<Vec<_>>().join("\n");
         assert!(router_args(&spec(), &probe(&no_key)).unwrap_err().contains("--api-key-file"));
     }

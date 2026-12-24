@@ -266,7 +266,12 @@ pub async fn refresh_models(store: &ProviderStore, id: &str) -> ApiResult<kagent
         Err(e) => Err(e),
     };
     match fetched {
-        Ok(ids) => {
+        Ok(mut ids) => {
+            // KAgent's router: only its presets become rows, never an id it found elsewhere (models-folder.md section 3).
+            if provider.machine == Some(kagent_providers::config::Machine::Kagent) {
+                let hook = store.local_router();
+                ids.retain(|f| hook.as_ref().is_some_and(|h| h.admits(&f.id).is_ok()));
+            }
             // Merged into the entry as it is now, not the copy taken before the request:
             // a change saved while the fetch ran stays.
             store

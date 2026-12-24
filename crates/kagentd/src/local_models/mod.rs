@@ -34,6 +34,7 @@ pub mod presets;
 pub mod projector;
 pub mod router;
 pub mod router_cards;
+pub mod router_env;
 pub mod router_presets;
 pub mod preset_ids;
 pub mod router_binary;
@@ -74,6 +75,8 @@ mod tests_router;
 mod tests_router_review;
 #[cfg(test)]
 mod tests_router_flights;
+#[cfg(test)]
+mod tests_router_cache;
 #[cfg(test)]
 pub(crate) mod tests_reach;
 #[cfg(test)]

@@ -109,10 +109,9 @@ impl LocalModels {
             // In flight for the whole measurement (one flight, never two nested: a restart past its bound waits for this one);
             // the router is started when the owner asked for the measurement and it does not run.
             let _flight = self.router_flight().await?;
-            let a = match self.router_access() {
-                Some(a) => a,
-                None => self.ensure_router().await?,
-            };
+            // The folder is checked at every access (models-folder.md section 2): a running router is not enough.
+            let a = self.ensure_router().await?;
+            self.router_admits(model)?;
             let c = reqwest::Client::builder().timeout(Duration::from_secs(300)).build().map_err(|e| e.to_string())?;
             let body = json!({"model": model, "messages": [{"role": "user", "content": PROMPT}], "max_tokens": 64, "temperature": 0, "stream": false});
             let v: Value = c.post(format!("{}/chat/completions", a.base_url)).bearer_auth(&a.key).json(&body).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;

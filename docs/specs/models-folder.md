@@ -58,6 +58,7 @@ nothing is downloaded."** Reasons: `missing` "nothing is there: is its disk moun
 
 A removable disk can get another device number at its next mount; then the folder is `changed` until the owner's click re-pins it.
 
+
 ## 3. The guard: `kagent_core::models_folder`
 
 `crates/kagent-core/src/models_folder/` (kagent-core: the Disk page in `kagent-core/src/health/cleanup` needs the same rules). It holds
@@ -107,9 +108,37 @@ Every function that hands a model path to a runtime or writes a model file calls
    `destination` allows; the link of a checked shard, the migration's targets (the migration never creates the models folder).
 6. Speech, OCR and the trainer keep their model files in the folder (section 11): no exceptions are left on the walk test.
 
+### The llama.cpp router finds nothing but the presets (fix round, M1)
+
+llama.cpp's router has three sources of models: its cache (`LLAMA_CACHE`, else the Hugging Face cache, else `~/.cache`), `--models-dir`
+and `--models-preset` (its README); it lists and autoloads by name whatever it finds there, and `POST /models` downloads a model into
+the cache. KAgent's router gets ONLY the presets of admitted files:
+
+- **An empty cache of its own.** The child's environment is the allow list of `coders::env` WITHOUT `XDG_CACHE_HOME`, and with
+  `LLAMA_CACHE`, `HF_HUB_CACHE` and `HF_HOME` all set to `<data>/models/router-no-cache` (made 0700 by the daemon, never the user's cache).
+  At every start that folder must be a real folder (not a link) that holds no file at any depth; else the router does not start
+  ("<folder> holds files: KAgent's router keeps no cache there; remove them"). Nothing in KAgent writes there. `--models-dir` is never
+  passed, nor any `LLAMA_ARG_*` or `HF_*` variable of the daemon's own environment (the allow list keeps them out).
+- **`--offline`** ("forces use of cache, prevents network access", `--help` of b13435) is passed when the installed build's help shows
+  it; a build without it starts without it and the page notes "this llama-server has no --offline: the router could reach the network
+  for a model it does not have" (the empty cache and the id check below still hold, so nothing outside the folder is found).
+- **The daemon refuses an id that is not a preset** before any request with that id leaves: every request that turns a model of
+  KAgent's router provider into an address (`ProviderStore::reach`: chat, completions, embeddings, the vision and screen looks, the
+  market and image calls) asks the daemon's hook `LocalRouter::admits(id)` after the router runs, and an id that is not one of the
+  presets the running router was started with is refused: "<id> is not a model of KAgent's router: only files of the models folder are
+  served (Settings -> Local models)". The owner's Load (`POST /models/load`) and Unload take only such ids too, and "Fetch models" of
+  that provider keeps only preset ids, so an id the router found elsewhere never becomes a row.
+- **The router's endpoints KAgent calls** are exactly `GET /models`, `POST /models/load` and `POST /models/unload?wait=1` (and the
+  OpenAI routes under `/v1` through the providers): never `POST /models` (download) or `DELETE /models`. A source test lists them.
+- [U] not confirmed on a real build: whether a router started with `--models-preset` still lists the cache at all (the README does not
+  say a preset turns the cache off); whether `--offline` changes how presets load; whether this build reads another cache variable than
+  `LLAMA_CACHE`, `HF_HUB_CACHE`, `HF_HOME`, `XDG_CACHE_HOME` (those four names are in `libllama-common.so` of b13579, read with
+  `strings`, never run); `HOME` stays in the environment for the graphics drivers, so a fallback below `~/.cache` that ignores all three
+  variables would still be possible.
+
 The walk's markers (a function that hands a model path to a runtime or writes a model file): `presets::write(`, `Opt::Model`,
 `Opt::Mmproj`, `modelfile(`, `LITEPARSE_MODEL_DIR`, `"HF_HOME"`, `Ready {`, `dest_path(`, `catalog::dests(`, `hard_link(`,
-`create_dir_all(`, and the strings `"LITEPARSE_MODEL_DIR"`, `"HF_HOME"`, `"TESSDATA_PREFIX"`; guards: `.admit(`, `models_root(`,
+`create_dir_all(`, and the strings `"LITEPARSE_MODEL_DIR"`, `"HF_HOME"`, `"TESSDATA_PREFIX"`, `"LLAMA_CACHE"`; guards: `.admit(`, `models_root(`,
 `models_root_to_write(`, `models_root_to_queue(`, `.destination(`, `.own(`.
 
 ## 4. Layout in a shared folder (part 4)

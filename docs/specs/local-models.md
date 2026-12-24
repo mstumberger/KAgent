@@ -329,8 +329,8 @@ version made stays as the owner's and is not touched).
   github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing of the system.", no router starts, a request to the provider `local` fails with that sentence, and nothing else changes.
 - Every option is **probed** against `llama-server --help` of the installed binary (`llama_args::probe`): the first of its documented
   names that the help shows is the one used. Router options: `--models-preset`, `--host`, `--port`, `--api-key-file` are required (without
-  one the router is not started and the page says which); `--models-memory-margin`, `--sleep-idle-seconds`, `--cache-disk`, `--no-webui`
-  are wanted (left out with what that costs). Per-model options (13.2): a key the help does not show is not written, and the page says
+  one the router is not started and the page says which); `--models-memory-margin`, `--sleep-idle-seconds`, `--cache-disk`, `--no-webui`,
+  `--offline` are wanted (left out with what that costs). Per-model options (13.2): a key the help does not show is not written, and the page says
   "this llama-server has no --<name>: <what that costs>".
 - `runtimes.llamaServer` of `GET /api/local-models`: `{installed, path, options, missing, hint, router}` (`router` is 13.7's state).
 
@@ -407,14 +407,17 @@ version made stays as the owner's and is not touched).
   (default off; a protected key like the whole `models` section). A Load on the page (13.7) starts it too. Nothing starts it otherwise.
 - **Command line** (the probed names): `--models-preset <data>/models/presets.ini --host 127.0.0.1 --port <a free port> --api-key-file
   <data>/models/router.key --models-memory-margin 500 --sleep-idle-seconds <models.idleMinutes x 60; at most 60 on battery> --cache-disk
-  <data>/prompt-cache --no-webui`. Never a key, never an address other than loopback. `models.idleMinutes` is read when the router
+  <data>/prompt-cache --no-webui --offline` (`--offline` only when the help shows it). Never a key, never an address other than loopback.
+  No model comes from anywhere but the presets: the router's cache variables point at an empty folder of KAgent's and an id that is
+  not a preset is refused by the daemon (`models-folder.md` section 3, "The llama.cpp router finds nothing but the presets"). `models.idleMinutes` is read when the router
   starts: a change takes effect at its next start (a restart for changed presets, a crash, the daemon's next start), not at once.
 - **The key file** `<data>/models/router.key`: 32 random bytes as hex, one line, made new at **every start** with mode 0600 (the old
   file is removed first and never reused, so no wider mode is ever carried over). The key is never on a command line, in a log line, an event, an answer
   of the API or an error message; the client reads it from the daemon when it sends (13.5).
 - **The prompt cache** `<data>/prompt-cache/` (the router refuses to start when the folder is missing, so it is made first). Its size
   is capped by the footprint sweep (`footprint.md` section 7.2, `footprint.promptCacheMaxMb`, default 4096).
-- In its own systemd scope and process group with the allow-listed environment (`coders::env`, as M3 did), stderr kept (the last 8000
+- In its own systemd scope and process group with the allow-listed environment (`coders::env`, as M3 did) without `XDG_CACHE_HOME`
+  and with `LLAMA_CACHE`, `HF_HUB_CACHE`, `HF_HOME` = `<data>/models/router-no-cache` (empty, 0700, checked at every start), stderr kept (the last 8000
   characters) for the failure's words. Ready when `GET /health` answers 200 (it does at once with nothing loaded; up to 30 s); `/health`
   never says that a model is ready (13.6). **The port is the child's**: the port is chosen free, closed and then bound by the child, so
   another program could take it in between; after `/health`, the listening socket of 127.0.0.1:<port> (its inode in `/proc/net/tcp`)
@@ -498,7 +501,7 @@ For every provider of template `llama-router` (KAgent's own and one at another a
   started earlier still runs, `state` stays that router's and `error` carries the refusal; with nothing running it is `failed`
   (`notInstalled` when gone).
 - `POST /api/local-models/router/load {model}`: starts the router when needed, then `POST /models/load`; 202. 404 for an id that is not
-  a preset. `POST /api/local-models/router/unload {model}`: `POST /models/unload?wait=1`; 204; 409 when the router is not running or the
+  a preset of the running router (checked after it started, before the request leaves). `POST /api/local-models/router/unload {model}`: `POST /models/unload?wait=1`; 204; 409 when the router is not running or the
   model is not loaded. Both are the owner's clicks: no tool and no route of `/api/agent/*` reaches them.
 - The library row (section 9) shows the router status of its preset (`router: {id, status, failed, exitCode}`), and Load or Unload; a
   `loading` row is read again every 2 s while the page is open. The Machine card shows the router's state, port and failure. The measured

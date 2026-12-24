@@ -38,20 +38,27 @@ pub trait LocalRouter: Send + Sync {
     async fn ensure(&self) -> anyhow::Result<Access>;
     /// A request begins; it may wait while the router restarts, and fails when that takes too long.
     async fn begin(&self) -> anyhow::Result<InFlight>;
+    /// Whether `model` is one of the presets the running router was started with (models-folder.md section 3): any other id is
+    /// refused before a request with it leaves.
+    fn admits(&self, model: &str) -> anyhow::Result<()>;
 }
 
 /// The saved address of KAgent's router: it cannot be dialled. The live port is never saved (local-models.md section 13.5).
 pub const UNREACHED: &str = "http://127.0.0.1:0/v1";
 
 /// Before a request to KAgent's own router: the daemon starts it when needed, and the request is sent to where it answers now with its
-/// key; the answer holds the request in flight. Any other provider: nothing, `None`. Callers use `ProviderStore::reach`.
-pub(crate) async fn reach_entry(store: &crate::ProviderStore, provider: &mut crate::config::ProviderEntry) -> anyhow::Result<Option<InFlight>> {
+/// key; the answer holds the request in flight. `model` (a request for a model; `None` for the provider's own list) must be a preset of
+/// the running router, else nothing is sent. Any other provider: nothing, `None`. Callers use `ProviderStore::reach`.
+pub(crate) async fn reach_entry(store: &crate::ProviderStore, provider: &mut crate::config::ProviderEntry, model: Option<&str>) -> anyhow::Result<Option<InFlight>> {
     if provider.machine != Some(crate::config::Machine::Kagent) {
         return Ok(None);
     }
     let hook = store.local_router().ok_or_else(|| anyhow::anyhow!("{}: KAgent's local router is not available here", provider.name))?;
     let flight = hook.begin().await.map_err(|e| anyhow::anyhow!("{}: {e:#}", provider.name))?;
     let access = hook.ensure().await.map_err(|e| anyhow::anyhow!("{}: {e:#}", provider.name))?;
+    if let Some(m) = model {
+        hook.admits(m).map_err(|e| anyhow::anyhow!("{}: {e:#}", provider.name))?;
+    }
     provider.api.base_url = access.base_url;
     provider.api_key = access.key;
     Ok(Some(flight))
