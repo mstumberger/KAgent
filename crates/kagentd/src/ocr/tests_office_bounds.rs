@@ -155,3 +155,14 @@ fn an_odp_cell_of_control_characters_repeated_is_empty_by_the_ods_rule() {
     let page = format!("<draw:page draw:name=\"p\"><draw:frame><table:table>{row}</table:table></draw:frame></draw:page>");
     assert_eq!(super::tests_odp::read_with(&odp(&page), &Limits::DEFAULT, None).text, "## Slide 1 of 1\nb");
 }
+
+#[test]
+fn fifty_sheets_of_a_million_empty_repeated_rows_take_no_time() {
+    // The ods `cells == 0` return is a speed shortcut: an empty repeated row costs nothing, whatever its counts.
+    let row = "<table:table-row table:number-rows-repeated=\"1048576\"><table:table-cell table:number-columns-repeated=\"16384\"/></table:table-row>";
+    let tables: String = (1..=50).map(|i| format!("<table:table table:name=\"S{i}\">{row}</table:table>")).collect();
+    let started = std::time::Instant::now();
+    let doc = super::tests_ods::read_with(&ods(&tables), &Limits::DEFAULT, None);
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    assert_eq!(doc.text.matches("(no cells with text)").count(), 50);
+}

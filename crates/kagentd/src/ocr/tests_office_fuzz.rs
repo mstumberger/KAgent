@@ -2,6 +2,8 @@
 //! zip as a whole, and the XML of its parts zipped again stored), a bounded number of rounds. Whatever comes back, nothing panics and the
 //! time stays bounded.
 
+use kagent_core::safety::hidden_char;
+
 use std::time::Instant;
 
 use super::office::read_package;
@@ -78,9 +80,21 @@ fn xml_fixtures() -> Vec<Vec<(&'static str, String)>> {
 /// Bytes that make XML interesting: tag and quote characters, entity starts, digits for huge counts.
 const NOISE: &[u8] = b"<>/=\"'&;#:!?[]- \n0123456789x";
 
+/// Characters that hide or turn text: controls, direction overrides and isolates, zero-width ones, line and paragraph separators, a tag letter.
+const HIDDEN: &[char] = &['\u{1}', '\u{7}', '\u{1b}', '\u{202E}', '\u{2066}', '\u{200B}', '\u{200F}', '\u{2028}', '\u{2029}', '\u{FEFF}', '\u{E0041}', '\u{E007F}'];
+
+/// One file read twice (the default limits, and small ones with pages): each call is bounded in output, notes, time, and never lets a hidden
+/// character through.
 fn check(bytes: &[u8], small: &Limits) {
-    let _ = read_package(bytes, &Limits::DEFAULT, None, |_| true);
-    let _ = read_package(bytes, small, Some(&[1, 2, 3]), |_| true);
+    for (limits, pages) in [(&Limits::DEFAULT, None), (small, Some(&[1u32, 2, 3][..]))] {
+        let started = Instant::now();
+        if let Ok(Some(doc)) = read_package(bytes, limits, pages, |_| true) {
+            assert!(doc.text.chars().count() <= limits.output_chars, "{} characters", doc.text.chars().count());
+            assert!(doc.notes.len() <= 24, "{:?}", doc.notes);
+            assert!(doc.text.chars().all(|c| !hidden_char(c) || c == '\n' || c == '\t'), "a hidden character reached the text: {:?}", doc.text);
+        }
+        assert!(started.elapsed().as_secs_f64() < 2.0, "one call took {:?}", started.elapsed());
+    }
 }
 
 #[test]
@@ -117,12 +131,18 @@ fn mutated_documents_never_panic_and_take_bounded_time() {
                     continue;
                 }
                 let at = rng.below(data.len());
-                match rng.below(4) {
+                match rng.below(5) {
                     // Only ASCII bytes are replaced, so the part stays UTF-8 and reaches the parser.
                     0 | 1 if data[at].is_ascii() => data[at] = NOISE[rng.below(NOISE.len())],
                     2 => {
                         let at = (0..=at).rev().find(|i| data.get(*i).is_some_and(u8::is_ascii)).unwrap_or(0);
                         data.splice(at..at, b"99999999999999999999".iter().copied());
+                    }
+                    // A run of hidden characters, put before an ASCII byte so the part stays UTF-8.
+                    3 => {
+                        let at = (0..=at).rev().find(|i| data.get(*i).is_some_and(u8::is_ascii)).unwrap_or(0);
+                        let run: String = (0..1 + rng.below(50)).map(|_| HIDDEN[rng.below(HIDDEN.len())]).collect();
+                        data.splice(at..at, run.into_bytes());
                     }
                     _ => {
                         let end = (at + rng.below(40)).min(data.len());

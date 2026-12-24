@@ -226,6 +226,8 @@ impl<'l> SheetReader<'l> {
         let (past, at) = (std::mem::take(&mut self.past), self.row_pos);
         self.row_pos = self.row_pos.saturating_add(n);
         grid.count_past_edge(past.saturating_mul(n));
+        // A speed shortcut, not a bound: a row with no kept cell would only move the position each time (its gaps are one run), and `row_pos`
+        // only grows, so without it the loop below still runs at most 1,048,576 times per sheet. With it, an empty repeated row costs nothing.
         if cells == 0 {
             return;
         }

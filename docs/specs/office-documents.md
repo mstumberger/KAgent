@@ -195,7 +195,10 @@ repetition rule). `presentation:notes` is `Notes:` (its `draw:page-thumbnail` ha
 
 ## 4. Limits
 
-Each is checked BEFORE the allocation or the work it bounds. The numbers of the new readers live in `office_pkg::Limits::DEFAULT`; readers take
+Each is checked BEFORE the allocation or the work it bounds. In the grid that means: a cell's position, order and the row and document caps are
+checked first, at no cost, and only then is its text cleaned; a shared string is lent to the grid, never copied for a cell; a row counts its
+characters as its cells arrive and keeps a repeated cell once with its count, so a row never holds more than the room left in the answer plus one
+cell (a test measures what the grid held); an odp table row is bounded the same way by the room left in the row. The numbers of the new readers live in `office_pkg::Limits::DEFAULT`; readers take
 `&Limits`, so a test proves a guard with small numbers, and one test pins every default.
 
 | Limit | Value | Where | When hit |
@@ -212,6 +215,9 @@ Each is checked BEFORE the allocation or the work it bounds. The numbers of the 
 | Rows, columns of a sheet | 1,048,576, 16,384 (Excel's own) | the grid, by position | not printed, counted, a note |
 | Cells kept in one row before it is printed | 16,384 | the grid | the rest counted, a note |
 | Non-empty cells in one document | 200,000 | the grid | the cut note |
+| Cells looked at in one call, written or not (the work budget) | 2,000,000 | the grid, first of its checks | the cut note "cut at 2000000 cells looked at (the document holds more cells than are read in one call)" |
+| Hidden column ranges, merged areas of one sheet | 10,000, 1,000 | the grid | the rest not labelled, a note |
+| A zip entry's name | 1,024 bytes | `Zip::open` | refused |
 | One cell's text | 32,767 characters (Excel's) | the readers while collecting, the grid | cut with `[...]`, counted in a note |
 | Shared strings | 1,000,000 entries and 8 MB of text | the shared strings reader | later strings not kept; cells that name them print empty, a note |
 | Styles | 65,536 `xf`, 1,000 `numFmt` | the styles reader | the rest are numbers |
@@ -266,6 +272,13 @@ every name in a sentence passes `safe_label`, the reader's refusals come after t
 character of the text is shown as `U+XXXX` (section 2). Characters that hide text from the owner in Excel, PowerPoint and the KAgent page (the tag
 block, "ASCII smuggling") would otherwise be read by the model alone.
 
+**Not detected** (so the owner is not told more than is true): white text or text the colour of its fill, tiny fonts, text off the slide or behind
+another shape, an odt's hidden text and paragraphs (`text:hidden-text`, `text:hidden-paragraph`, `text:display="none"`, conditional sections),
+an odp shape hidden by its style, an ods table hidden by a common style in `styles.xml` (only automatic styles in `content.xml` are looked at),
+rows hidden by an xlsx autofilter or outline without their own `hidden`, conditional formats and number formats other than `;;;` that hide a
+value (`;;` on a number), docx `w:webHidden`, hidden text in headers, footers and footnotes (not read at all), and layouts and masters (not
+read). The `mc:Choice` rule goes by the prefix the file names (section 3.5), not by the namespace it stands for.
+
 No panic on any input: every index, length and offset taken from the file is checked; arithmetic on numbers from the file is checked or saturating.
 The path rules, the credential refusals and the token guard are those of `ocr.md` section 10.5; the call is read-only and asks nothing.
 
@@ -279,7 +292,7 @@ must close the element last opened, else the part is refused ("the end tag a doe
 viewer refuses it; an element still open at the end of the part is not an error. `local_name`
 drops any prefix: OOXML elements are matched by local name (prefixes vary in real files, `x:sheet`); ODF and docx elements by the prefixed names
 their writers use (not confirmed in documentation that every ODF writer uses LibreOffice's prefixes). `Attrs::get(name)` compares whole names,
-takes both quote kinds and decodes the value; `Attrs::get_local(name)` matches the local name; `Attrs::rel_id()` is the prefixed `id`.
+takes both quote kinds and decodes the value; `Attrs::rel_id()` is the prefixed `id`; `local_name(name)` drops the prefix of an element name.
 
 ## 9. Code and tests
 
@@ -292,7 +305,12 @@ on office files needs OCRia and an outside program for what is plain XML.)
 
 Tests: `tests_office.rs` (the two LibreOffice files `fixtures/sample.docx` and `sample.odt`, made 2026-12-16, the hostile zips and XML, the tool),
 `tests_office_limits.rs` (names, case, budget, targets, passwords, macros, the default limits), `tests_xlsx.rs`, `tests_ods.rs`, `tests_pptx.rs`,
-`tests_odp.rs`, `tests_office_fuzz.rs` (a fixed seed, mutated bytes of every fixture, a bounded number of rounds: no panic, bounded time), and a
+`tests_odp.rs`, `tests_office_bounds.rs` (the memory and work bounds: a long shared string named by a whole row, a long repeated cell, a
+refused cell and the work budget, a repeated row of control characters), `tests_office_fence.rs` (names and refusals inside the fence, hidden
+characters shown, forged slide lines), `tests_office_hidden.rs` (hidden shapes, alternates, vanished text, hidden columns, merges, zero-height rows,
+`;;;`, unknown visibility values), `tests_office_scan.rs` (page lists and end tags), `tests_office_fuzz.rs` (a fixed seed, mutated bytes of every
+fixture and runs of hidden characters, a bounded number of rounds: no panic, and each call bounded in output, notes and time, with no hidden
+character in the text), and a
 check on files LibreOffice writes, gated by `KAGENT_IT_OFFICE=1`. Fixtures are built in the test from bytes (`ocr/testzip.rs`), never committed
 binaries; those written from the specification say "from documentation, not recorded" (or "from the schema as remembered, not read" for names not
 confirmed in documentation). Each limit and refusal has a hostile fixture.

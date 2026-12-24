@@ -223,21 +223,25 @@ fn a_slide_that_is_missing_or_not_a_slide_is_named_and_the_rest_reads() {
 }
 
 #[test]
+fn a_modern_comments_part_is_not_read_even_through_a_comments_relationship_and_is_said_once() {
+    let with = |file: &str| {
+        let name = format!("ppt/comments/{file}");
+        let rels = slide_rels(&[("comments", &format!("../comments/{file}"))]);
+        one(slide("", &shape(None, &para("words"))), &[("ppt/slides/_rels/slide1.xml.rels", rels), (&name, "<p:cmLst><p:cm authorId=\"0\"><p:text>modern words</p:text></p:cm></p:cmLst>".to_string())])
+    };
+    let doc = read(&with("modernComment_100_1.xml"));
+    assert_eq!(doc.notes, ["(comments of a newer PowerPoint: not read)"]);
+    assert!(!doc.text.contains("modern words"), "{}", doc.text);
+    // The same part under a legacy name is read: the rule is the name, not the relationship.
+    assert!(read(&with("comment1.xml")).text.contains("Comments:\n- modern words"));
+}
+
+#[test]
 fn a_hostile_slide_is_refused_or_bounded() {
-    // A DTD in a slide refuses the file, named; a modern comments part is not read and said once.
+    // A DTD in a slide refuses the file, named.
     let dtd = one("<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><p:sld><a:t>&e;</a:t></p:sld>".to_string(), &[]);
     let err = read_package(&dtd, &Limits::DEFAULT, None, |_| true).unwrap_err();
     assert!(err.contains("ppt/slides/slide1.xml") && err.contains("DTD"), "{err}");
-    let modern = one(
-        slide("", &shape(None, &para("words"))),
-        &[
-            ("ppt/slides/_rels/slide1.xml.rels", slide_rels(&[("comments", "../comments/modernComment_100_1.xml")])),
-            ("ppt/comments/modernComment_100_1.xml", "<p:cmLst><p:cm authorId=\"0\"><p:text>modern words</p:text></p:cm></p:cmLst>".to_string()),
-        ],
-    );
-    let doc = read(&modern);
-    assert_eq!(doc.notes, ["(comments of a newer PowerPoint: not read)"]);
-    assert!(!doc.text.contains("modern words"), "{}", doc.text);
     // Many paragraphs in one shape are cut at the answer's cap, never held whole (few enough to stay under the zip's ratio rule).
     let many = para("x").repeat(1_500);
     let doc = read_with(&one(slide("", &shape(None, &many)), &[]), &Limits { output_chars: 200, ..Limits::DEFAULT }, None);
