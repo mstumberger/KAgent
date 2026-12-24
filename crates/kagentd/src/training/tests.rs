@@ -204,7 +204,7 @@ fn no_tool_reaches_the_training_module() {
     let mut files = Vec::new();
     walk(&root.join("src"), &mut files);
     walk(&root.join("../kagent-core/src"), &mut files);
-    let allowed = ["src/training/", "src/main.rs", "src/server.rs", "src/settings.rs", "src/settings_tool/keys.rs", "src/settings_tool/tests.rs", "src/local_models/library.rs", "src/ui.rs"];
+    let allowed = ["src/training/", "src/main.rs", "src/app_state.rs", "src/boot/services.rs", "src/server.rs", "src/settings.rs", "src/settings_tool/keys.rs", "src/settings_tool/tests.rs", "src/local_models/library.rs", "src/ui.rs"];
     let mut offenders = Vec::new();
     for f in files {
         let rel = f.strip_prefix(root).unwrap_or(&f).display().to_string();

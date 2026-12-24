@@ -74,7 +74,10 @@ fn recovery_runs_after_the_port_is_bound_and_the_wiring_in_main_recovers_nothing
     let serve = &server[server.find("pub async fn serve(").unwrap()..];
     let (bind, recover) = (serve.find("TcpListener::bind(").unwrap(), serve.find("recover_setup()").unwrap());
     assert!(bind < recover, "the setup's recovery must come after the bind");
-    assert!(!include_str!("../../main.rs").contains("recover_setup()"), "main.rs must not recover before the port is bound");
+    // The start-up wiring is main.rs and the phases it calls (boot.rs, boot/): none of them recovers.
+    for wiring in [include_str!("../../main.rs"), include_str!("../../app_state.rs"), include_str!("../../boot.rs"), include_str!("../../boot/logs.rs"), include_str!("../../boot/stores.rs"), include_str!("../../boot/tools.rs"), include_str!("../../boot/agent.rs"), include_str!("../../boot/services.rs")] {
+        assert!(!wiring.contains("recover_setup()"), "main.rs must not recover before the port is bound");
+    }
     let hook = include_str!("hook.rs");
     let connect = &hook[hook.find("pub fn connect_setup").unwrap()..hook.find("pub fn recover_setup").unwrap()];
     assert!(!connect.contains("recover(") && !connect.contains("release_lock("), "connect_setup (called before the bind) changes nothing on disk");
