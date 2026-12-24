@@ -1,0 +1,16 @@
+{
+  "_source": "from documentation, not recorded: shapes from huggingface_hub list_repo_tree and dataset_info (facts F16, F18)",
+  "id": "acme/rust-tasks",
+  "author": "acme",
+  "sha": "4a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+  "private": false,
+  "gated": false,
+  "cardData": {
+    "pretty_name": "Rust tasks",
+    "license": "mit",
+    "language": ["en"],
+    "task_categories": ["text-generation"],
+    "size_categories": ["1K<n<10K"],
+    "tags": ["code", "rust"]
+  }
+}

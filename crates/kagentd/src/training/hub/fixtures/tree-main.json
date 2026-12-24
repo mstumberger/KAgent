@@ -1,0 +1,13 @@
+{
+  "_source": "from documentation, not recorded: shapes from huggingface_hub list_repo_tree and dataset_info (facts F16, F18)",
+  "page": [
+    {"type": "file", "path": ".gitattributes", "size": 2307, "oid": "e5d27e2b1a8e6e8e5c5a2a9f8b3c1d0e9f8a7b6c"},
+    {"type": "file", "path": "README.md", "size": 391, "oid": "43bd404b159de6fba7c2f4d3264347668d43af25"},
+    {"type": "file", "path": "LICENSE", "size": 1071, "oid": "8aa26455d23acf904be3ed9dfb3a3efe3e49245a"},
+    {"type": "directory", "path": "data", "size": 0, "oid": "0000000000000000000000000000000000000001"},
+    {"type": "file", "path": "data/train-00000-of-00001.parquet", "size": 497764107, "oid": "8095a62ccb8e6c26f2ae2b4cb1c56d4da7d1d0b2", "lfs": {"sha256": "d88b0d6a6ff9c3f8151f9d3228f57092aaea997f09af009eefd7373a77b5abb9", "size": 497764107, "pointerSize": 134}},
+    {"type": "file", "path": "data/test.jsonl", "size": 52311, "oid": "1f2e3d4c5b6a79881726354453627180a9b8c7d6"},
+    {"type": "file", "path": "data/valid.jsonl", "size": 9000000, "oid": "2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d", "lfs": {"oid": "sha256:aa11bb22cc33dd44ee55ff6600112233445566778899aabbccddeeff00112233", "size": 9000000}},
+    {"type": "file", "path": "loader.py", "size": 4100, "oid": "3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e"}
+  ]
+}

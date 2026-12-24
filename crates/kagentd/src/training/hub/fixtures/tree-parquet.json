@@ -1,0 +1,9 @@
+{
+  "_source": "from documentation, not recorded: shapes from huggingface_hub list_repo_tree and dataset_info (facts F16, F18); paths of refs/convert/parquet from facts F44, F45, F49",
+  "page": [
+    {"type": "file", "path": ".gitattributes", "size": 2307, "oid": "e5d27e2b1a8e6e8e5c5a2a9f8b3c1d0e9f8a7b6c"},
+    {"type": "file", "path": "default/train/0000.parquet", "size": 1048576, "oid": "5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f80", "lfs": {"sha256": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0", "size": 1048576}},
+    {"type": "file", "path": "default/partial-train/0000.parquet", "size": 2097152, "oid": "6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091", "lfs": {"sha256": "1f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0", "size": 2097152}},
+    {"type": "file", "path": "default/test/0000.parquet", "size": 4096, "oid": "7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2"}
+  ]
+}

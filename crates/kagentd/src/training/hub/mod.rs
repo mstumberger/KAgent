@@ -1,0 +1,88 @@
+//! Training datasets from the Hugging Face Hub (datasets.md, security work): the listing and what may be downloaded (`listing`,
+//! `formats`), the cleaning and the display of untrusted text (`cells`). Everything from the Hub and the viewer is data, never
+//! instructions; nothing from a dataset is executed, imported, unpickled or unpacked.
+
+pub mod cells;
+pub mod formats;
+pub mod listing;
+pub mod types;
+
+#[cfg(test)]
+mod tests_listing;
+
+use crate::local_models::hub::HubError;
+
+pub const GB: u64 = 1024 * 1024 * 1024;
+/// The path of the Hub's dataset API (U5).
+pub const API_PATH: &str = "/api/datasets";
+/// The tree: at most this many pages and entries (datasets.md section 3).
+pub const MAX_PAGES: usize = 10;
+pub const MAX_ENTRIES: usize = 10_000;
+/// The largest file KAgent takes (datasets.md section 4).
+pub const MAX_FILE: u64 = 5 * GB;
+
+/// What a call of this feature answers instead of its result; the route maps each to its status (datasets.md section 10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// 400
+    Bad(String),
+    /// 404
+    Missing(String),
+    /// 409
+    Conflict(String),
+    /// 429: the text, the seconds to wait and the bucket when the header said.
+    Limited { text: String, wait_s: Option<u64>, bucket: Option<String> },
+    /// 502
+    Upstream(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bad(t) | Self::Missing(t) | Self::Conflict(t) | Self::Upstream(t) | Self::Limited { text: t, .. } => f.write_str(t),
+        }
+    }
+}
+
+impl Error {
+    /// A refusal of the Hub in KAgent's own words for the dataset `repo` (never the Hub's body; never a token).
+    pub fn of_hub(repo: &str, e: HubError) -> Self {
+        match e {
+            HubError::NotFound => Self::Missing(format!("the Hub has no dataset {repo}, or it is private (the Hub answers the same for both)")),
+            HubError::Unauthorized { token_set } => Self::Conflict(gated_words(repo, token_set)),
+            HubError::Limited { bucket, wait_s } => Self::Limited { text: HubError::Limited { bucket: bucket.clone(), wait_s }.to_string(), wait_s, bucket },
+            other => Self::Upstream(other.to_string()),
+        }
+    }
+}
+
+/// The sentence of a gated or private dataset (datasets.md section 10), with the dataset's address as text.
+pub fn gated_words(repo: &str, token_set: bool) -> String {
+    if token_set {
+        format!("the Hub refused the token for {repo}: accept the dataset's terms on the site with that account")
+    } else {
+        format!("{repo} is gated or private: accept its terms on {} in your browser, then paste a Hugging Face token in Settings -> Local models", dataset_url(repo))
+    }
+}
+
+/// The dataset's page, built by KAgent from a checked id (the only address the page may link to).
+pub fn dataset_url(repo: &str) -> String {
+    format!("https://huggingface.co/datasets/{repo}")
+}
+
+/// The dataset id of what the owner typed: `author/name`, or the dataset's address on the Hub; else the sentence (the input cut and cleaned).
+pub fn dataset_id(input: &str) -> Result<String, Error> {
+    let t = input.trim();
+    let rest = ["https://huggingface.co/datasets/", "http://huggingface.co/datasets/", "https://hf.co/datasets/", "huggingface.co/datasets/"].iter().find_map(|p| t.strip_prefix(p));
+    let id = match rest {
+        Some(r) => {
+            let mut parts = r.split(['/', '?', '#']);
+            format!("{}/{}", parts.next().unwrap_or(""), parts.next().unwrap_or(""))
+        }
+        None => t.to_string(),
+    };
+    if crate::local_models::hub::repo::valid_repo_id(&id) {
+        return Ok(id);
+    }
+    Err(Error::Bad(format!("\"{}\" is not a dataset id (author/name)", cells::escaped(t, 100).0)))
+}
