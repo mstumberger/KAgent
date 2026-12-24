@@ -179,12 +179,13 @@ step_daemon() { wrapped cargo build -p kagentd; }
 step_release() { wrapped cargo build --release --workspace; }
 step_suites() {
   # The voice suites wait on the clock (a pause of 1.5 s, an open call): beside another suite their `return` scenario failed 3 runs of 3, alone 3 of 3 passed.
-  local changed=() serial="test-live.py,test-pipeline.py"
+  local changed=() all=() serial="test-live.py,test-pipeline.py"
+  [ "$KEEP" = 1 ] && all=(--all-failed)
   if [ "$FAST" = 1 ]; then
     { git diff --name-only "${BASE:-HEAD}" --; git ls-files -o --exclude-standard; } >"$WORK/changed.txt"
     changed=(--changed "$WORK/changed.txt")
   fi
-  TMPDIR="$WORK/tmp" python3 "$HERE/gate_suites.py" --root "$ROOT" --work "$WORK" --jobs 2 --serial "$serial" "${changed[@]}" >"$WORK/suites.out" 2>&1; local rc=$?
+  TMPDIR="$WORK/tmp" python3 "$HERE/gate_suites.py" --root "$ROOT" --work "$WORK" --jobs 2 --serial "$serial" "${all[@]}" "${changed[@]}" >"$WORK/suites.out" 2>&1; local rc=$?
   cat "$WORK/suites.out" | grep -v '^suite .*: ok '
   COUNTS=$(grep '^SUITES ' "$WORK/suites.out" | sed 's/^SUITES //' | cut -c1-60)
   return $rc

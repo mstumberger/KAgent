@@ -2,7 +2,9 @@
 """The suites step of scripts/gate.sh (docs/specs/factory.md section 11.6): every UI and voice suite, at most two at once, each with ports of
 its own, against the fresh web/dist and the debug daemon the gate built.
 
-Usage: gate_suites.py --root DIR --work DIR [--jobs 2] [--timeout 900] [--changed FILE] [--serial a.py,b.py]
+Usage: gate_suites.py --root DIR --work DIR [--jobs 2] [--timeout 900] [--changed FILE] [--serial a.py,b.py] [--all-failed]
+`--all-failed` (the gate's --keep-going): the output of EVERY failed suite is printed, each under a line naming the suite and cut to its FAIL lines
+and its last 60 lines; without it only the first failed suite's whole output is printed.
 `--changed FILE` (the gate's --fast): the file holds the changed paths, one per line; only the suites they touch run.
 Prints one summary line last (`SUITES ok 54 suites, 6841 checks` or `SUITES FAILED ...`) and, before it, the whole output of the FIRST suite
 that failed. Exit status 0 when every suite passed."""
@@ -43,6 +45,18 @@ def touched(root, names, changed):
     return out
 
 
+TAIL = 60
+
+
+def bounded(text):
+    """The FAIL lines of a suite's output, then its last TAIL lines (a FAIL line inside the tail is not printed twice)."""
+    lines = text.splitlines()
+    tail = lines[-TAIL:]
+    head = [l for l in lines[: len(lines) - len(tail)] if re.match(r"\s*(FAIL|ERRORS?)\b", l)]
+    omitted = len(lines) - len(tail) - len(head)
+    return "\n".join(head + ([f"... ({omitted} other lines left out)"] if omitted > 0 else []) + tail)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
@@ -51,6 +65,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--changed")
     ap.add_argument("--serial", default="")
+    ap.add_argument("--all-failed", action="store_true")
     a = ap.parse_args()
     names = suites(a.root)
     if a.changed:
@@ -102,9 +117,14 @@ def main():
         rc, p, t, secs, _ = results[n]
         print(f"suite {n}: {'ok' if n not in bad else 'FAILED (' + str(rc) + ')'} {p}/{t} checks, {secs:.0f} s")
     if bad:
-        first = bad[0]
-        print(f"\n===== the whole output of {first} =====")
-        print(open(results[first][4], errors="replace").read())
+        if a.all_failed:
+            for n in bad:
+                print(f"\n===== the output of {n} (FAIL lines and the last {TAIL} lines) =====")
+                print(bounded(open(results[n][4], errors="replace").read()))
+        else:
+            first = bad[0]
+            print(f"\n===== the whole output of {first} =====")
+            print(open(results[first][4], errors="replace").read())
         print(f"SUITES FAILED {len(bad)} of {len(names)}: {', '.join(bad)}")
         return 1
     print(f"SUITES ok {len(names)} suites, {sum(results[n][1] for n in names)} checks")

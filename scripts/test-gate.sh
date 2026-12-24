@@ -195,5 +195,18 @@ check "without bubblewrap the sandbox tests are left out, and the last line says
 out=$(KAGENT_GATE_BWRAP="$work/sbx/bwrap-broken" gate "$d" --only tests); rc=$?
 check "a bubblewrap that does not run is left out with its own words" "$([ $rc = 0 ] && has "$out" 'left out: the sandbox tests (bwrap does not run here: setting up uid map: Permission denied' && echo 0 || echo 1)" "$out"
 
+# 9c. The suites step names every failed suite: the whole output of the first only without --keep-going, a bounded output of each with it.
+d=$(mk suites); mkdir -p "$d/scripts"
+for n in a b c; do
+  { echo "print('noise-$n-first')"; [ $n != c ] && { echo "print('FAIL light: the check of suite $n')"; for i in $(seq 1 100); do echo "print('filler $n $i')"; done; echo "print('WEB FAILED: 2/3 checks'); raise SystemExit(1)"; } || echo "print('WEB OK: 3/3 checks')"; } >"$d/scripts/test-$n-web.py"
+done
+suites() { (cd "$d" && mkdir -p "$work/sw" && KAGENT_DIST=x python3 scripts/gate_suites.py --root "$d" --work "$work/sw" --jobs 1 "$@" 2>&1); }
+out=$(suites)
+check "suites without --all-failed print the whole output of the first failed suite only" "$(has "$out" '=== the whole output of test-a-web.py' && has "$out" 'noise-a-first' && ! has "$out" 'the check of suite b' && echo 0 || echo 1)" "$out"
+out=$(suites --all-failed)
+check "suites with --all-failed print each failed suite under its own line, bounded to its FAIL lines and last 60 lines" "$(has "$out" '=== the output of test-a-web.py' && has "$out" '=== the output of test-b-web.py' && has "$out" 'the check of suite a' && has "$out" 'the check of suite b' && ! has "$out" 'noise-a-first' && ! has "$out" 'test-c-web.py (FAIL' && ! has "$out" '=== the output of test-c-web.py' && has "$out" 'filler b 100' && ! has "$out" 'filler b 20' && echo 0 || echo 1)" "$out"
+out=$(cd "$d" && KAGENT_GATE_CMD_SUITES= bash -c 'sed -n "/--all-failed/p" scripts/gate.sh | head -1')
+check "the gate passes --all-failed to the suites only with --keep-going" "$(has "$out" 'all=(--all-failed)' && grep -q 'KEEP" = 1 \] && all=' "$d/scripts/gate.sh" && echo 0 || echo 1)" "$out"
+
 echo "GATE TEST $([ $fail = 0 ] && echo OK || echo FAILED): $pass/$((pass + fail)) checks"
 [ $fail = 0 ]
