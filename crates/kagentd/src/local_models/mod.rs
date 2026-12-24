@@ -78,6 +78,8 @@ mod tests_router_flights;
 #[cfg(test)]
 mod tests_router_cache;
 #[cfg(test)]
+mod tests_router_folder;
+#[cfg(test)]
 pub(crate) mod tests_reach;
 #[cfg(test)]
 mod tests_models_reach;

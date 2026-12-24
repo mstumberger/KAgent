@@ -58,6 +58,14 @@ nothing is downloaded."** Reasons: `missing` "nothing is there: is its disk moun
 
 A removable disk can get another device number at its next mount; then the folder is `changed` until the owner's click re-pins it.
 
+**The router is asked again at every access** (fix round, M2). An idle model of the router sleeps and closes its file, so the disk can be
+unmounted, remounted or swapped while the router runs with presets that name paths under the mount point. `ensure_router` therefore asks
+the folder (`models_root_to_write`, which makes only the default and only at its first use) at EVERY call, also while the router runs, and
+every way a model gets loaded goes through it: a conversation's request (`ProviderStore::reach`), the owner's Load, a speed measurement,
+the vision and screen looks, the training's evaluation (`router_serve`). When the folder is not `ready`, KAgent stops ITS OWN router (its
+child, by the pid it started; never another `llama-server`, never the owner's service) and the request ends with the sentence above; the
+router's `error` carries it for the page. Back `ready` (the same pinned folder mounted again) the next request starts it as usual; another
+folder at the path stays `changed`. No timer checks the folder (footprint: nothing polls): it is checked at use.
 
 ## 3. The guard: `kagent_core::models_folder`
 

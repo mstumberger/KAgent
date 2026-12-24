@@ -134,9 +134,16 @@ impl LocalModels {
         }
     }
 
-    /// The router runs and answers here: started when it does not (the first local request, a Load, or the daemon's start).
+    /// The router runs and answers here: started when it does not (the first local request, a Load, or the daemon's start). The models
+    /// folder is asked at EVERY call, also while the router runs: a folder that is not ready (unmounted, another disk at its path, not
+    /// the pinned folder) stops KAgent's own router and answers the folder's sentence (models-folder.md section 2), so no idle model is
+    /// loaded again from whatever is at the path now.
     pub async fn ensure_router(self: &Arc<Self>) -> Result<Access, String> {
         let _one = self.router.starting.lock().await;
+        if let Err(u) = self.models_root_to_write() {
+            self.stop_for_folder(&u.to_string()).await;
+            return Err(u.to_string());
+        }
         if let Some(a) = self.router_access() {
             return Ok(a);
         }

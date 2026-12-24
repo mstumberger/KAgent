@@ -61,6 +61,18 @@ impl LocalModels {
         Err(format!("{model} is not a model of KAgent's router: only files of the models folder are served (Settings -> Local models)"))
     }
 
+    /// The models folder is not ready: KAgent's own router (its child, by its pid; never another llama-server, never the owner's
+    /// service) stops and says why (models-folder.md section 2).
+    pub(crate) async fn stop_for_folder(&self, why: &str) {
+        if self.router.st.lock().unwrap().proc.is_some() {
+            tracing::warn!("the llama.cpp router stops: {why}");
+            self.stop_router().await;
+        }
+        let mut st = self.router.st.lock().unwrap();
+        st.state = RState::Failed;
+        st.error = Some(why.to_string());
+    }
+
     /// A request begins: counted in flight at once, unless a waiting restart is past its bound; then it waits at the gate until the
     /// restart is done, at most `Cfg::gate_wait`.
     pub(crate) async fn router_flight(self: &Arc<Self>) -> Result<Flight, String> {
