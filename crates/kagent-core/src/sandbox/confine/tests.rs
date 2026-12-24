@@ -149,3 +149,17 @@ fn a_worker_write_whose_name_moved_during_the_write_says_so() {
     assert_eq!(write_in_judged(&r.root, Path::new("src/a.rs"), "work\n", false, None).unwrap_err(), MOVED);
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "the owner's b\n");
 }
+
+/// A judged file removed before the open: refused as changed, and no empty file is left behind (S3 of the security review).
+#[test]
+fn a_judged_file_that_is_gone_is_not_created_empty() {
+    use crate::tools::change::judged::{Judged, CHANGED};
+    let r = rig();
+    let a = r.root.join("src/a.rs");
+    std::fs::write(&a, "judged\n").unwrap();
+    let id = std::fs::metadata(&a).map(|m| (m.dev(), m.ino())).ok();
+    let judged = Judged { path: a.clone(), id };
+    std::fs::remove_file(&a).unwrap();
+    assert_eq!(write_in_judged(&r.root, Path::new("src/a.rs"), "x", false, Some(&judged)).unwrap_err(), CHANGED);
+    assert!(!a.exists(), "no empty file");
+}

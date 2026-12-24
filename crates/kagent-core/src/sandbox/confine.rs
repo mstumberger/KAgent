@@ -150,15 +150,18 @@ fn write_at(dir: &File, name: &OsString, shown: &Path, content: &str, create_new
     judged_path(dir, name, judged)?;
     // Judged absent: a file put at the name meanwhile (a regular file moved there too) is `EEXIST`.
     let absent = judged.is_some_and(|j| j.id.is_none());
+    // Judged present: the file is opened, never created, so a judged file removed meanwhile leaves no empty file behind.
+    let present = judged.is_some_and(|j| j.id.is_some());
     let create_new = create_new || absent;
     let mut opts = OpenOptions::new();
     opts.write(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).mode(0o644);
     if create_new {
         opts.create_new(true);
-    } else {
+    } else if !present {
         opts.create(true);
     }
     let mut f = opts.open(fd_path(dir).join(name)).map_err(|e| match e.raw_os_error() {
+        Some(2) if present => CHANGED.into(),
         Some(40) => format!("{} is a symlink: a worker never writes through one", shown.display()),
         Some(17) if absent => CHANGED.into(),
         Some(17) => format!("{} already exists (mode create)", shown.display()),

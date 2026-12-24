@@ -163,3 +163,14 @@ async fn the_scope_names_the_file_the_write_wrote() {
     let m = std::fs::metadata(s.home.join("new.txt")).unwrap();
     assert_eq!(scope.written(), Some((m.dev(), m.ino())));
 }
+
+/// The owner's path: a judged file removed before the open is refused as changed and not created (the same rule as the worker's).
+#[tokio::test]
+async fn a_judged_file_that_is_gone_is_not_created_empty() {
+    let s = scratch();
+    std::fs::write(s.home.join("a.txt"), "judged").unwrap();
+    let judged = judge(&s.home, &s.typed("a.txt"));
+    std::fs::remove_file(s.home.join("a.txt")).unwrap();
+    not_done(&write_home(&s.ctx("race-gone"), &s.home, &s.typed("a.txt"), "x", "overwrite", Some(judged)).await.unwrap());
+    assert!(!s.home.join("a.txt").exists() && s.journal_paths().is_empty());
+}
