@@ -44,7 +44,25 @@ On your screen, with your graphics card and three monitors. Tick what works; wri
 - [ ] Hide to the tray and show again: the page is where you left it; a voice session in it goes on.
 - [ ] Listen from the tray with no click: the microphone starts.
 - [ ] Alt+F4 hides the window to the tray, it does not end KAgent.
-- [ ] Wayland: not supported yet (the window does not draw after a hide). Your session is X11.
+- [ ] Wayland: hide and show work in a nested compositor (`docs/specs/shell.md` section 10.15), not yet on a real Plasma Wayland
+      session. Your session is X11; the commands are below. Known there already: the widget is not kept above other windows and
+      shows in the taskbar (GTK 3 cannot ask for that on Wayland).
 
 What was already measured without your screen (a virtual display, a throwaway daemon, a fake microphone) is in
-`docs/specs/shell.md` sections 10.11 to 10.14.
+`docs/specs/shell.md` sections 10.11 to 10.15.
+
+### On a Plasma Wayland session
+
+Log out, choose "Plasma (Wayland)" on the login screen and log in (it changes nothing in the X11 setup). In a terminal there:
+
+    echo "$XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY"          # wayland wayland-0 :0 (or :1)
+    systemctl --user show-environment | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_SESSION_TYPE)='
+    # in the KAgent folder:
+    cargo build --release --manifest-path window/Cargo.toml
+    scripts/desktop-integrate.sh
+    systemctl --user restart kagentd.service                  # so the daemon runs with this session's environment
+
+Then: Settings -> Desktop and apps -> Window, "KAgent's own window", "Switch now". From the tray hide and show the window twenty
+times; start a voice session in it, hide it, wait two minutes, show it: the page is where it was, the voice goes on, the microphone
+stays on. Look at the widget mode (above other windows? in the taskbar?). Switch back: "Brave (as today)", "Switch now" (if the
+window does not open at all, section 3). Tick here what worked; what did not goes to the Wayland item in `docs/TODO.md`.
