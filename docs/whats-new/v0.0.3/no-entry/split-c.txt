@@ -1,0 +1,1 @@
+A refactor: the kagent-core workflow, permission and integration test files are split by concern; nothing a user sees changes.
