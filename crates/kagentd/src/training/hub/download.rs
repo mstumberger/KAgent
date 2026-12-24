@@ -92,6 +92,13 @@ pub fn chosen(p: &Preview, req: &DownloadReq) -> Result<Vec<HubDataFile>, Error>
             }
         }
     }
+    // Two files must not become one rows file (`a/b.jsonl` and `a__b.jsonl`, or `x.json` and `x.jsonl`): the second would overwrite the first.
+    let mut names: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
+    for f in &out {
+        if let Some(first) = names.insert(rows_name(&f.path), &f.path) {
+            return Err(Error::Bad(format!("{} and {} would be prepared into the same rows file: choose one of them", said(first), said(&f.path))));
+        }
+    }
     let total: u64 = out.iter().map(|f| f.size).sum();
     if total > MAX_TOTAL {
         return Err(Error::Bad(format!("the files chosen are {} GB: KAgent takes at most 20 GB for one dataset", gb(total))));
@@ -307,6 +314,10 @@ impl HubDatasets {
                 f.done = true;
             }
             let all = item.state == ItemState::Downloading && item.files.iter().all(|f| f.done);
+            // The lock of the preparation is taken here, under the state file's lock (as `prepare` takes it).
+            if all {
+                (item.state, item.error) = (ItemState::Preparing, None);
+            }
             all.then(|| item.key.clone())
         });
         if let Ok(Some(key)) = all {

@@ -36,7 +36,7 @@ fn blob(b: &[u8]) -> String {
     hex(&h.finalize())
 }
 
-fn small(path: &str, b: &[u8]) -> Value {
+pub(super) fn small(path: &str, b: &[u8]) -> Value {
     json!({"type": "file", "path": path, "size": b.len(), "oid": blob(b)})
 }
 

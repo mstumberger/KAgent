@@ -241,12 +241,29 @@ pub async fn run(probe: &Probe, job: &Job) -> Output {
     run_argv(&argv, job.timeout, probe.scope.then_some(unit.as_str())).await
 }
 
-/// `run` for a program that reads Hub data: only in the strict sandbox (`strict`); otherwise nothing is started and the output says why.
-pub async fn run_strict(probe: &Probe, job: &Job) -> Output {
-    match strict(probe) {
-        Ok(_) => run(probe, job).await,
-        Err(why) => Output { broken: Some(why), ..Default::default() },
+/// The bwrap line of `job` with each file of `ro` bound read-only at its fixed place inside (pure: nothing is started). The binds come after
+/// the work folder's, so a place under it is covered, and before `/` is made read-only.
+pub fn strict_line(job: &Job, home: &str, ro: &[(PathBuf, String)]) -> Vec<String> {
+    let mut a = command_line(Mechanism::Bwrap, job, home);
+    let at = a.iter().position(|x| x == "--remount-ro").unwrap_or(a.len());
+    let binds: Vec<String> = ro.iter().flat_map(|(src, dst)| ["--ro-bind".to_string(), src.display().to_string(), dst.clone()]).collect();
+    a.splice(at..at, binds);
+    a
+}
+
+/// `run` for a program that reads Hub data: only in the strict sandbox (`strict`), the input files bound read-only (`strict_line`: no link and
+/// no copy of them in a writable place); otherwise nothing is started and the output says why.
+pub async fn run_strict(probe: &Probe, job: &Job, ro: &[(PathBuf, String)]) -> Output {
+    if let Err(why) = strict(probe) {
+        return Output { broken: Some(why), ..Default::default() };
     }
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    let mut argv = strict_line(job, &home, ro);
+    let unit = format!("kagent-training-{}", short_id());
+    if probe.scope {
+        argv = scoped(argv, &unit, job.memory_mb, job.tasks_max);
+    }
+    run_argv(&argv, job.timeout, probe.scope.then_some(unit.as_str())).await
 }
 
 pub(crate) async fn run_argv(argv: &[String], timeout: Duration, unit: Option<&str>) -> Output {

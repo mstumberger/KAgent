@@ -23,6 +23,8 @@ mod tests_budget;
 #[cfg(test)]
 mod tests_download;
 #[cfg(test)]
+mod tests_guarded;
+#[cfg(test)]
 mod tests_http;
 #[cfg(test)]
 mod tests_prepare;

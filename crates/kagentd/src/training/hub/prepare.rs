@@ -114,9 +114,8 @@ impl RowsOut {
     }
 }
 
-/// One JSON Lines or JSON file into its rows file, read with the registry's bounds.
-pub fn json_file(input: &Path, folder: &Path, data_path: &str, json: bool, m: &Mapping, t: &mut Tally, caps: Caps) -> Result<(), String> {
-    let mut file = std::fs::File::open(input).map_err(|e| format!("{} cannot be read ({e})", formats::shown_path(data_path)))?;
+/// One JSON Lines or JSON file, opened by the models folder's guard (`admit`), into its rows file, read with the registry's bounds.
+pub fn json_file(mut file: std::fs::File, folder: &Path, data_path: &str, json: bool, m: &Mapping, t: &mut Tally, caps: Caps) -> Result<(), String> {
     let mut out = RowsOut::create(folder, data_path).map_err(|e| format!("the rows of {} cannot be written ({e})", formats::shown_path(data_path)))?;
     let mut failed = None;
     each_object_in(&mut file, json, |v| {
@@ -160,16 +159,32 @@ impl HubDatasets {
         let _ = self.prepare_item(key).await;
     }
 
-    /// `POST .../datasets/{key}/prepare`, and the end of a download: only from `NeedsPrepare` or `Failed` with every file done.
+    /// `POST .../datasets/{key}/prepare`: only from `NeedsPrepare` or `Failed` with every file done. The change to `Preparing` is the lock:
+    /// made under the state file's lock before any work, so a second click (or a Remove) meets `Preparing` and is refused.
     pub async fn prepare(self: &Arc<Self>, key: &str) -> Result<(), Error> {
-        let item = self.item(key).ok_or_else(|| Error::Missing(format!("no downloaded dataset {key}")))?;
-        if !matches!(item.state, ItemState::NeedsPrepare | ItemState::Failed) || !item.files.iter().all(|f| f.done) {
-            return Err(Error::Conflict("the rows are made only after every file is downloaded".into()));
+        let started = self.change(|items| {
+            let i = items.iter_mut().find(|i| i.key == key)?;
+            let may = matches!(i.state, ItemState::NeedsPrepare | ItemState::Failed) && i.files.iter().all(|f| f.done);
+            if may {
+                (i.state, i.error) = (ItemState::Preparing, None);
+            }
+            Some(may)
+        })?;
+        match started {
+            None => return Err(Error::Missing(format!("no downloaded dataset {key}"))),
+            Some(false) => return Err(Error::Conflict("the rows are made only after every file is downloaded".into())),
+            Some(true) => {}
         }
         let me = self.clone();
         let key = key.to_string();
         tokio::spawn(async move { me.prepare_item(&key).await });
         Ok(())
+    }
+
+    /// A downloaded file opened through the models folder's guard: inside the folder, no link on the way.
+    fn admitted(&self, input: &Path) -> Result<std::fs::File, String> {
+        let root = self.lm.models_root().map_err(|u| u.to_string())?;
+        root.admit(input, kagent_core::models_folder::Want::File).map(|a| a.handle).map_err(|r| r.to_string())
     }
 
     fn set(&self, key: &str, f: impl FnOnce(&mut HubItem)) {
@@ -180,9 +195,9 @@ impl HubDatasets {
         });
     }
 
+    /// The preparation of an item already set to `Preparing` (by `prepare`, or by the last file's done hook).
     async fn prepare_item(self: &Arc<Self>, key: &str) -> Option<()> {
         let item = self.item(key)?;
-        self.set(key, |i| (i.state, i.error) = (ItemState::Preparing, None));
         let data: Vec<_> = item.files.iter().filter(|f| f.kind == FileKind::Data).cloned().collect();
         let folder = PathBuf::from(&item.folder);
         // The Parquet reader needs the environment and the sandbox; asked first, so nothing is half made.
@@ -200,17 +215,20 @@ impl HubDatasets {
             let input = folder.join(&f.rel);
             let done = match formats::format_of(&f.path) {
                 Ok(Format::Parquet) => self.parquet_file(&input, &folder, &f.path, &item.mapping, &mut t).await,
-                Ok(kind) => {
-                    let (input, folder, path, mapping, caps, mut tally) = (input.clone(), folder.clone(), f.path.clone(), item.mapping.clone(), self.caps, t);
-                    match tokio::task::spawn_blocking(move || json_file(&input, &folder, &path, kind == Format::Json, &mapping, &mut tally, caps).map(|()| tally)).await {
-                        Ok(Ok(after)) => {
-                            t = after;
-                            Ok(())
+                Ok(kind) => match self.admitted(&input) {
+                    Err(e) => Err(format!("{}: {e}", formats::shown_path(&f.path))),
+                    Ok(file) => {
+                        let (folder, path, mapping, caps, mut tally) = (folder.clone(), f.path.clone(), item.mapping.clone(), self.caps, t);
+                        match tokio::task::spawn_blocking(move || json_file(file, &folder, &path, kind == Format::Json, &mapping, &mut tally, caps).map(|()| tally)).await {
+                            Ok(Ok(after)) => {
+                                t = after;
+                                Ok(())
+                            }
+                            Ok(Err(e)) => Err(e),
+                            Err(e) => Err(format!("the reading stopped ({e})")),
                         }
-                        Ok(Err(e)) => Err(e),
-                        Err(e) => Err(format!("the reading stopped ({e})")),
                     }
-                }
+                },
                 Err(why) => Err(format!("{}: {why}", formats::shown_path(&f.path))),
             };
             if let Err(why) = done {

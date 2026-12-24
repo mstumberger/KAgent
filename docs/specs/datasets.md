@@ -144,7 +144,11 @@ takes at most 20 000 rows of a dataset; the first file usually holds more than t
    NUL and other C0 controls except `\n` and `\t`, DEL, C1 controls, and the bidi controls U+202A to U+202E and U+2066 to U+2069 are removed.
    A cell above 256 KB drops the row (counted in `dropped`); at most 200 000 rows in all (the row budget) and 1 GB written (the byte budget),
    then it stops, keeps the rows written and the item's note says "prepared the first <n> rows (cut at the row budget)" or "(cut at the byte
-   budget)", `<n>` being the daemon's own count. JSON Lines and JSON are read in the daemon with the registry's bounded reader (a line above 256 KB is not read).
+   budget)", `<n>` being the daemon's own count. Two chosen files that would make the same rows file (`a/b.jsonl` and `a__b.jsonl`, or `x.json`
+   and `x.jsonl`) are refused at the download (400 "<a> and <b> would be prepared into the same rows file: choose one of them"), never one
+   written over the other. A JSON Lines or JSON file is opened through the models folder's guard (inside the folder, no link on the way), as the
+   Parquet input is. **Prepare** takes its lock first: the item becomes `preparing` under the state file's lock before any work (the last file's
+   done hook does the same), so a second click, a Cancel or a Remove meets `preparing` and is refused. JSON Lines and JSON are read in the daemon with the registry's bounded reader (a line above 256 KB is not read).
 3. The registry then inspects the rows folder (every check of 18.4) and records the dataset, `origin: "hub"` with `hub: {repo, revision, source,
    key}`. No usable row: the item fails with the registry's own sentence.
 4. **Untrusted data.** Card text, README, feature names, file names, cell values, and viewer and Hub error bodies are data. The page renders
@@ -163,7 +167,9 @@ A script shipped with KAgent (`training/data/parquet_rows.py`, embedded in the b
 dataset) is run by the training environment's Python with `-I` inside the validator's sandbox (`kagent_core::sandbox`: no network, 2048 MB,
 16 tasks, 30 minutes a file, a fresh work folder holding only the one input file and the script, the environment folder as the read-only
 toolchain, and an environment of its own: `PATH`, `HOME`, `LANG`, `TMPDIR` and two Python switches, nothing of the daemon's). The input is
-admitted by the models folder's guard first, then linked (or copied, on another disk) into the work folder. It reads only the mapped columns
+admitted by the models folder's guard first, then bound read-only into the sandbox at `/input/data.parquet` (`sandbox::strict_line`: a
+`--ro-bind` after the work folder's bind), so the job cannot change the verified file and nothing is linked into the writable work folder or
+copied to another disk; the work folder holds only the script and the output. It reads only the mapped columns
 in batches of 256, refuses a column that is missing or not `string` or `large_string` (exit 3, one line naming the column) and writes one
 compact JSON object per row, `{"i", "s", "t"?, "e"?}`, to `out.jsonl` in the work folder (the sandbox keeps only the last 200 KB of standard
 output, too little for the rows). The daemon opens that file only when it is a plain file with one link that is not a link itself, reads it

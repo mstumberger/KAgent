@@ -1,6 +1,7 @@
 //! The Parquet reader (datasets.md section 8, security work): KAgent's own script (`training/data/parquet_rows.py`, embedded here, never
-//! taken from a dataset) run by the training environment's Python with `-I` inside the validator's sandbox: no network, 2048 MB, 16 tasks,
-//! 30 minutes a file, a fresh work folder holding only the one input file and the script, the environment as the read-only toolchain. The
+//! taken from a dataset) run by the training environment's Python with `-I` inside the strict sandbox (bwrap): no network, 2048 MB, 16 tasks,
+//! 30 minutes a file, a fresh work folder holding only the script and the output, the one input file bound read-only at `INPUT` (no link and
+//! no copy of it), the environment as the read-only toolchain. The
 //! script writes its rows to a file of the work folder (the sandbox keeps only the last 200 KB of standard output); the daemon reads that
 //! file again with its own bounds, as untrusted data, and writes the rows itself. The sandbox is never loosened to make it run.
 
@@ -29,6 +30,8 @@ const TASKS: u32 = 16;
 const OUT_CAP: u64 = 1024 * 1024 * 1024 + 1;
 /// The script's exit when it stopped at a budget; its last line of standard output names it.
 pub const STOPPED: i32 = 4;
+/// Where the input file is inside the sandbox: bound read-only there, outside the writable work folder.
+pub const INPUT: &str = "/input/data.parquet";
 
 /// What the script may still write: rows, bytes, and the largest cell (a row with a larger mapped cell is dropped, as the daemon drops it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +50,8 @@ pub fn said_budget(stdout: &str) -> &'static str {
 }
 
 pub type Probing = Arc<dyn Fn() -> BoxFuture<'static, Probe> + Send + Sync>;
-pub type Running = Arc<dyn Fn(Probe, Job) -> BoxFuture<'static, Output> + Send + Sync>;
+/// A job with its read-only input files (the host path and the place inside).
+pub type Running = Arc<dyn Fn(Probe, Job, Vec<(PathBuf, String)>) -> BoxFuture<'static, Output> + Send + Sync>;
 
 /// How the reader finds the sandbox and runs a job: the validator's cached probe and `sandbox::run` (a test gives its own).
 #[derive(Clone)]
@@ -63,7 +67,7 @@ impl Helper {
             Box::pin(async move { t.probes.get().await })
         });
         // Hub data: the strict sandbox only (bwrap); under the unshare fallback nothing starts.
-        let run: Running = Arc::new(|probe, job| Box::pin(async move { sandbox::run_strict(&probe, &job).await }));
+        let run: Running = Arc::new(|probe, job, ro| Box::pin(async move { sandbox::run_strict(&probe, &job, &ro).await }));
         Self { probe, run }
     }
 }
@@ -79,7 +83,7 @@ pub fn has_pyarrow(env: &Path) -> bool {
 pub fn job(work: &Path, env: &Path, m: &Mapping, b: Budgets) -> Job {
     let p = sandbox::Mechanism::Bwrap.points();
     let col = |c: &Option<String>| c.clone().unwrap_or_else(|| "-".into());
-    let argv = vec![format!("{}/bin/python", p.toolchain), "-I".into(), format!("{}/parquet_rows.py", p.work), format!("{}/input.parquet", p.work), format!("{}/out.jsonl", p.work), m.instruction.clone(), m.solution.clone(), col(&m.tests), col(&m.explanation), b.rows.to_string(), b.bytes.to_string(), b.cell.to_string()];
+    let argv = vec![format!("{}/bin/python", p.toolchain), "-I".into(), format!("{}/parquet_rows.py", p.work), INPUT.to_string(), format!("{}/out.jsonl", p.work), m.instruction.clone(), m.solution.clone(), col(&m.tests), col(&m.explanation), b.rows.to_string(), b.bytes.to_string(), b.cell.to_string()];
     let env_vars = [("PATH", format!("{}/bin:/usr/bin:/bin", p.toolchain)), ("HOME", p.work.to_string()), ("LANG", "C.UTF-8".into()), ("PYTHONDONTWRITEBYTECODE", "1".into()), ("PYTHONUNBUFFERED", "1".into()), ("TMPDIR", "/tmp".into())];
     Job { argv, work: work.to_path_buf(), target: None, toolchain: Some(env.to_path_buf()), env: env_vars.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(), timeout: TIMEOUT, memory_mb: MEMORY_MB, tasks_max: TASKS }
 }
@@ -132,7 +136,7 @@ impl HubDatasets {
     }
 
     /// One Parquet file into its rows file. The input is admitted by the models folder's guard (inside the folder, no link on the way), then
-    /// linked (or copied, on another disk) into the job's own folder: the job sees that one file and the script, nothing else of the machine's.
+    /// bound read-only into the sandbox at `INPUT`: the verified file cannot be changed by the job, and nothing is copied to another disk.
     pub(crate) async fn parquet_file(&self, input: &Path, folder: &Path, data_path: &str, m: &Mapping, t: &mut Tally) -> Result<(), String> {
         let shown = formats::shown_path(data_path);
         // The strict sandbox first, before the file is handed to anything: bwrap or nothing.
@@ -150,15 +154,12 @@ impl HubDatasets {
         let work = base.join(format!("ds-{:016x}", rand::random::<u64>()));
         std::fs::create_dir(&work).map_err(|e| format!("the reader's folder could not be made ({e})"))?;
         let work = Work(work);
-        let into = work.0.join("input.parquet");
-        if std::fs::hard_link(&admitted.real, &into).is_err() {
-            std::fs::copy(&admitted.real, &into).map_err(|e| format!("{shown} could not be handed to the reader ({e})"))?;
-        }
         std::fs::write(work.0.join("parquet_rows.py"), SCRIPT).map_err(|e| format!("the reader could not be written ({e})"))?;
         let caps = self.caps;
         let budgets = Budgets { rows: (caps.rows as u64).saturating_sub(t.written), bytes: caps.bytes.saturating_sub(t.bytes), cell: MAX_LINE as u64 };
         let job = job(&work.0, &self.training.env_dir(), m, budgets);
-        let out = (self.helper.run)(probe, job).await;
+        let out = (self.helper.run)(probe, job, vec![(admitted.real.clone(), INPUT.to_string())]).await;
+        drop(admitted);
         if let Some(b) = &out.broken {
             return Err(format!("the sandbox did not start: {}", super::cells::clean_cut(b, 300)));
         }

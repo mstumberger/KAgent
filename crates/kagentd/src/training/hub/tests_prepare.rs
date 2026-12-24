@@ -27,7 +27,7 @@ fn read(name: &str, body: &[u8], caps: Caps) -> (tempfile::TempDir, Vec<Value>, 
     let input = d.path().join("raw").join(name);
     std::fs::write(&input, body).unwrap();
     let mut t = Tally::default();
-    json_file(&input, d.path(), name, name.ends_with(".json"), &mapping(), &mut t, caps).unwrap();
+    json_file(std::fs::File::open(&input).unwrap(), d.path(), name, name.ends_with(".json"), &mapping(), &mut t, caps).unwrap();
     let out = std::fs::read_to_string(d.path().join("rows").join(format!("{}.jsonl", name.rsplit_once('.').unwrap().0))).unwrap();
     let rows = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     (d, rows, t)
@@ -152,12 +152,24 @@ pub(super) fn with_fake_on(f: &Fx, program: PathBuf, mechanism: Mechanism) -> (A
 
 /// `with_fake_on` with the preparation's caps.
 pub(super) fn with_fake_caps(f: &Fx, program: PathBuf, mechanism: Mechanism, caps: Caps) -> (Arc<HubDatasets>, Arc<Mutex<Vec<Job>>>) {
+    let (ds, jobs, _) = with_fake_binds(f, program, mechanism, caps);
+    (ds, jobs)
+}
+
+/// The read-only input files of each job, as the fake sandbox was given them.
+pub(super) type Binds = Arc<Mutex<Vec<Vec<(PathBuf, String)>>>>;
+
+/// `with_fake_caps` that also keeps each job's read-only binds.
+pub(super) fn with_fake_binds(f: &Fx, program: PathBuf, mechanism: Mechanism, caps: Caps) -> (Arc<HubDatasets>, Arc<Mutex<Vec<Job>>>, Binds) {
     let jobs = Arc::new(Mutex::new(Vec::new()));
     let seen = jobs.clone();
+    let binds: Binds = Arc::new(Mutex::new(Vec::new()));
+    let bound = binds.clone();
     let helper = Helper {
         probe: Arc::new(move || Box::pin(async move { Probe { mechanism: Some(mechanism), scope: false, tried: Vec::new(), missing: None } })),
-        run: Arc::new(move |_probe, job: Job| {
+        run: Arc::new(move |_probe, job: Job, ro| {
             seen.lock().unwrap().push(job.clone());
+            bound.lock().unwrap().push(ro);
             let program = program.clone();
             Box::pin(async move {
                 let out = tokio::process::Command::new(&program).arg(&job.work).output().await.unwrap();
@@ -169,7 +181,7 @@ pub(super) fn with_fake_caps(f: &Fx, program: PathBuf, mechanism: Mechanism, cap
     Arc::get_mut(&mut ds).unwrap().helper = helper;
     Arc::get_mut(&mut ds).unwrap().caps = caps;
     ds.connect();
-    (ds, jobs)
+    (ds, jobs, binds)
 }
 
 pub(super) fn mapping_iso() -> Mapping {
@@ -265,16 +277,21 @@ async fn the_helper_job_has_no_network_and_only_its_file() {
     let d = tempfile::tempdir().unwrap();
     let program = d.path().join("reader");
     kagent_core::testkit::write_program(&program, "#!/bin/sh\nls \"$1\" > \"$1/../listing-$(basename \"$1\")\"\nprintf '' > \"$1/out.jsonl\"\n");
-    let (ds, jobs) = with_fake(&f, program);
+    let (ds, jobs, binds) = with_fake_binds(&f, program, Mechanism::Bwrap, Caps::default());
     let key = parquet_item(&ds).await;
-    wait_ds(&ds, &key, ItemState::Failed).await;
+    let failed = wait_ds(&ds, &key, ItemState::Failed).await;
     let job = jobs.lock().unwrap()[0].clone();
     let name = job.work.file_name().unwrap().to_string_lossy().to_string();
     let listing = std::fs::read_to_string(job.work.parent().unwrap().join(format!("listing-{name}"))).unwrap();
-    assert_eq!(listing.lines().collect::<Vec<_>>(), vec!["input.parquet", "parquet_rows.py"], "the job's folder holds the one file and the script");
+    assert_eq!(listing.lines().collect::<Vec<_>>(), vec!["parquet_rows.py"], "the job's folder holds only the script: the input is not linked or copied there");
+    let raw = std::path::Path::new(&failed.folder).join("raw").join(super::tests_download::PARQUET);
+    let ro = binds.lock().unwrap()[0].clone();
+    assert_eq!(ro, vec![(std::fs::canonicalize(&raw).unwrap(), parquet::INPUT.to_string())], "the verified file is bound read-only");
+    assert_eq!(std::os::unix::fs::MetadataExt::nlink(&std::fs::metadata(&raw).unwrap()), 1, "no hard link of the verified file was made");
+    assert_eq!(job.argv[3], parquet::INPUT);
     assert_eq!((job.memory_mb, job.tasks_max, job.timeout.as_secs(), job.target.clone(), job.toolchain.clone()), (2048, 16, 1800, None, Some(env_dir)));
     assert_eq!(&job.argv[..2], &["/toolchain/bin/python".to_string(), "-I".into()]);
-    let line = sandbox::command_line(Mechanism::Bwrap, &job, "/home/someone");
+    let line = sandbox::strict_line(&job, "/home/someone", &ro);
     assert!(line.contains(&"--unshare-net".to_string()) && line.contains(&"--clearenv".to_string()));
     let binds: Vec<&String> = line.windows(2).filter(|w| w[0] == "--bind").map(|w| &w[1]).collect();
     assert_eq!(binds, vec![&job.work.display().to_string()], "the only writable place is the job's folder");
