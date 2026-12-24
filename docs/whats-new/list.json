@@ -411,12 +411,13 @@
      "id": "models-folder",
      "area": "Models and providers",
      "title": "One folder for all models",
-     "text": "KAgent keeps every model in one folder you choose, for example on another disk, and loads or downloads nothing anywhere else. If the disk is not mounted it says so and waits. Models from the old place are moved in by your click.",
+     "text": "KAgent keeps every model in one folder you choose, for example on another disk, and loads or downloads nothing anywhere else. If the disk is not mounted it says so and waits. Old models are moved in by your click. The Disk page can list model files stored twice, removing nothing.",
      "steps": [
       "Open Settings, then Local models, and look at the Models folder card: it shows the folder and whether it is ready.",
       "To use another disk, make a folder there, type its full path, press Save folder and confirm.",
       "Press Look what would move to see the old files, then Start; Cancel stops after the file being moved.",
-      "If the disk is missing, mount it and press Check again."
+      "If the disk is missing, mount it and press Check again.",
+      "To see what is stored twice, open System, Disk and press Find duplicate model files; it only lists."
      ],
      "pictures": [],
      "notTried": true

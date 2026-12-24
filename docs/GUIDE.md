@@ -327,6 +327,8 @@ Each of these is a card on Settings, What's new, with the same steps.
   use another disk, make sure the folder already exists there (KAgent never makes it), type its full path, press **Save folder** and confirm.
   KAgent then loads, downloads and keeps models only in that folder; if the disk is not mounted it says so, loads nothing and downloads
   nothing, and **Check again** finds it when the disk is back.
+- **Find models stored twice**: System, Disk, **Find duplicate model files**. KAgent reads the models folder (it can take minutes for big
+  files; **Cancel** stops it) and lists files with the same content, how much is stored twice, and which are KAgent's. It removes nothing.
 - **Move old files**: models KAgent downloaded before, or into the folder you used before, are not loaded until they are moved ("not loaded
   until you move them" in the Library). Press **Look what would move**, read the list (what moves, what is kept and why, the room needed), then
   **Start**. A file leaves the old place only after the new one is proven the same; **Cancel** stops after the file being moved. Files of

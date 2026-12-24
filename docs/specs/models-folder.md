@@ -187,8 +187,40 @@ subfolder that is another file system, or a file that cannot be read) the file i
 has no row to show (rows leave the list when done), so the start answers `{"rows": [], "linked": [<dest>]}`, as a split set does.
 
 The disk check counts the bytes of a file only when no file known to the lookup could be linked for it (a file found by the search is
-counted as a download: the check is cautious, never wrong the other way). A read-only "Find duplicate model files" list on the Disk page
-(part 10) groups files by size then SHA-256; nothing is deleted or linked from it.
+counted as a download: the check is cautious, never wrong the other way). A read-only "Find duplicate model files" search on the Disk page
+(part 10, below) groups files by size then SHA-256; nothing is deleted or linked from it.
+
+### 7.1 Find duplicate model files (part 10)
+
+Code: `kagent_core::health::cleanup::dupes` (the search), `dupes_state` (the one search of the daemon run), `kagentd/src/disk_dupes_api.rs`
+(the route), `web/src/views/disk/Dupes.tsx` (the card under the cleanup groups).
+
+- **Only the owner's click starts it.** No start at daemon start, no timer, no agent tool, no chat command. The route is under `/api/disk/`,
+  so an agent token gets 403 and the agent's own door has no such route.
+- **Read only by construction.** The folder is walked with the library's walk (`scan.rs`: regular files only, a link is never followed, the
+  entry cap, and a 60 second time limit; a cut is a note) and every file is opened through `ModelsRoot::admit` for reading. No rename,
+  removal, link or write exists in the code path; a test compares the folder name for name and byte for byte before and after. The result
+  carries data only: no id, no action.
+- **Where it looks.** The models folder (`ModelsRoot`) and nothing else: `.gguf`, `.bin` and `.onnx` files, KAgent's own folders under
+  `<root>/kagent/` and every other entry of the folder, each path tagged KAgent's or another program's. Another runtime's store (Ollama's)
+  is not searched. A folder that is not ready (missing, changed, unsafe, or swapped since it was opened) is `skipped` with the sentence of
+  its state: not searched, not an error.
+- **How a duplicate is decided.** Files are grouped by inode first (the same `(device, inode)` is ONE file with several names), then by
+  size; only files whose size occurs for more than one inode are read, one at a time, in 1 MiB chunks, and equal SHA-256 means duplicate.
+  A name is never a reason, and a file of another hash is not a duplicate. `wastedBytes` of a group is `size * (copies - 1)`; the total is
+  their sum. One file with several names (hard links) outside a group is listed in `linked` and costs nothing; inside a group its names
+  show under that one copy. An empty file is never a duplicate.
+- **A file that changes or goes.** Size, time and inode are checked before and after the read; a file that vanished, was replaced or changed is
+  left out with a note, never a crash. Hashes are not cached in `shards.json` (the search writes nothing; every file is read once).
+- **Cost.** The search runs on a thread of its own (renice 19, ionice idle), one file at a time. Progress is bytes done of bytes to read,
+  files done of files to read, and the current file. Cancel is a flag read between chunks: it takes effect within one chunk and the result
+  keeps what was found, `cancelled: true`. One search at a time (409 `conflict` "a search is already running").
+- **Routes.** `GET /api/disk/model-dupes` gives `{phase: idle|running|done|failed, totalBytes, doneBytes, filesTotal, filesDone, current, error,
+  result}`; `result` is `{groups: [{sizeBytes, sha256, wastedBytes, copies: [{names: [{path, own}]}]}], linked: [{sizeBytes, names}],
+  skipped: [{path, reason}], notes: [string], wastedBytes, files, cancelled}`. `POST` (no body) starts it, 202 `{started}`; `DELETE` cancels.
+- **The page.** A card "Duplicate model files" under the cleanup groups with the button "Find duplicate model files", progress with Cancel,
+  then the groups, "One file, several names" apart, the skipped roots with their reasons, and the sentence "KAgent removes nothing here".
+  Paths, reasons and notes are plain text. There is no remove, trash or link button.
 
 ## 8. A change of the folder, and Move (parts 7 and 8)
 
