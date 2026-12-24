@@ -403,9 +403,11 @@ markup: an image link loads nothing.
 
 **Not detected** (said plainly; the owner reads the card before accepting): a secret split over two lines or spelled out ("h u n t e r");
 an encoded one (base64 of a password, under the 32 character run rule); a cue in another language than English or Slovenian; a cue
-further than 4 words from its connector, or no connector ("my password hunter22"); a password that is one plain word ("the password is
+further than 4 words from its connector, or no connector ("my password hunter22"); a password that is one plain word in a sentence ("the password is
 swordfish" or `hunTer`); a value under 6 characters; a secret with no cue and no known prefix (a short random token on its own line); a secret in an
-image or a file the text links to; a cue or a prefix written with look-alike letters of another script (homoglyphs: a Cyrillic `а` in
+image or a file the text links to; a value in a markdown table cell (`| password | Hunter22x |`: no connector); a YAML block value (`password: |` with
+the value on the next line); an unquoted passphrase of several words (only its first word is judged); a quoted value longer than 128
+characters (only its first word is judged); a cue or a prefix written with look-alike letters of another script (homoglyphs: a Cyrillic `а` in
 `pаssword`); a real secret in a placeholder shape (`<swordfish>` without a digit, `{{HUNTER_22}}` in capitals); a path-shaped one; one that is a
 plain word or code in a sentence (`the password is login`); and a secret the owner types
 into a memory themselves (the guard of `memory.md` section 4 still refuses the shapes above).

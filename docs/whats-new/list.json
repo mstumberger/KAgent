@@ -704,6 +704,19 @@
      "notTried": true
     },
     {
+     "id": "import-secrets",
+     "area": "Settings and safety",
+     "title": "Passwords in imported notes are hidden",
+     "text": "When you import another agent's instruction file, a password or token written in a sentence is hidden before you accept it, and a placeholder like your-token-here no longer gets the file refused.",
+     "steps": [
+      "Open Settings, then Import.",
+      "Press Look for instruction files.",
+      "Read the first lines: a password or token shows as redacted."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "subagent-overwrite",
      "area": "Settings and safety",
      "title": "A subagent that replaces existing files says so",
