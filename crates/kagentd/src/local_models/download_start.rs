@@ -16,7 +16,7 @@ impl LocalModels {
     #[cfg(test)]
     pub async fn start_download(self: &Arc<Self>, repo: &str, file: &str) -> Outcome<DownloadRow> {
         match self.start_one(repo, file).await? {
-            Started::Queued(row) => Ok(row),
+            Started::Queued(row) => Ok(*row),
             Started::Linked(dest) => Err(Refusal::Conflict(format!("{} was linked to a file already in the folder", dest.display()))),
         }
     }
@@ -98,6 +98,6 @@ impl LocalModels {
         self.persist_downloads();
         self.emit_downloads();
         self.pump();
-        Ok(Started::Queued(row))
+        Ok(Started::Queued(Box::new(row)))
     }
 }

@@ -17,12 +17,8 @@ use crate::web::{Answer, Egress, Guard, Request, SystemResolver, Transport};
 
 pub const BASE: &str = "https://huggingface.co";
 /// The dataset viewer (datasets.md section 3): metadata only, never a file body, never a token.
-// `cfg(test)` until the preview (commit 5 of the datasets feature) calls the viewer: the release build has no caller yet, and a constant nothing
-// reads is a dead-code error. That commit removes this line and the two like it.
-#[cfg(test)]
 pub const VIEWER_BASE: &str = "https://datasets-server.huggingface.co";
 /// A viewer answer is read up to this.
-#[cfg(test)]
 pub const VIEWER_CAP: usize = 2 * 1024 * 1024;
 /// An API answer is read up to this (local-models.md section 10).
 pub const API_CAP: usize = 1024 * 1024;
@@ -119,8 +115,7 @@ impl Hub {
     }
 
     /// The client of the dataset viewer: the same host rule (`datasets-server.huggingface.co` is a subdomain of `huggingface.co`), and NO
-    /// token ever (`TokenStore::None`): a gated dataset gets no viewer preview (datasets.md section 3). (`cfg(test)` until commit 5, see `VIEWER_BASE`.)
-    #[cfg(test)]
+    /// token ever (`TokenStore::None`): a gated dataset gets no viewer preview (datasets.md section 3).
     pub fn viewer() -> Self {
         let egress: Arc<dyn Egress> = Arc::new(HubEgress::new(Arc::new(Guard::new(Arc::new(SystemResolver)))));
         Self::with(egress, VIEWER_BASE.into(), TokenStore::None)

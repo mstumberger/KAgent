@@ -5,6 +5,7 @@
 pub mod cells;
 pub mod download;
 pub mod formats;
+pub mod http;
 pub mod items;
 pub mod listing;
 pub mod parquet;
@@ -18,6 +19,8 @@ pub mod viewer;
 mod tests_listing;
 #[cfg(test)]
 mod tests_download;
+#[cfg(test)]
+mod tests_http;
 #[cfg(test)]
 mod tests_prepare;
 #[cfg(test)]
@@ -46,6 +49,8 @@ pub const README_CAP: usize = 64 * 1024;
 pub const LICENCE_CAP: u64 = 1024 * 1024;
 /// The files of one dataset: at most this many bytes in all.
 pub const MAX_TOTAL: u64 = 20 * GB;
+/// The card warns above this many bytes chosen.
+pub const WARN_TOTAL: u64 = 2 * GB;
 /// The tree: at most this many pages and entries (datasets.md section 3).
 pub const MAX_PAGES: usize = 10;
 pub const MAX_ENTRIES: usize = 10_000;

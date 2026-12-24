@@ -127,7 +127,7 @@ fn tree_entries_give_size_and_checksum() {
 
 #[test]
 fn a_path_escape_in_a_listed_name_is_never_offered() {
-    let deep = vec!["d"; 9].join("/") + ".jsonl";
+    let deep = ["d"; 9].join("/") + ".jsonl";
     let long = format!("{}.jsonl", "a".repeat(395));
     for bad in ["../x.jsonl", "a/../../b.parquet", "/abs.jsonl", ".hidden.jsonl", "a\\b.jsonl", "x\n.jsonl", "tráin.jsonl", "a/./b.jsonl", "a//b.jsonl", "", "nul\u{0}.jsonl", deep.as_str(), long.as_str()] {
         let e = entry(bad, 10, false);
@@ -136,7 +136,7 @@ fn a_path_escape_in_a_listed_name_is_never_offered() {
     }
     let n = classify(&entry("x\n\u{202e}.jsonl", 10, false)).unwrap_err();
     assert_eq!(n.path, "x\\u{000A}\\u{202E}.jsonl", "a hostile name is shown escaped, never as it is");
-    let eight = vec!["d"; 7].join("/") + "/f.jsonl";
+    let eight = ["d"; 7].join("/") + "/f.jsonl";
     assert_eq!(dest_rel(&eight).unwrap().components().count(), 8, "8 parts are fine");
     assert_eq!(dest_rel("data/train (1).jsonl").unwrap(), std::path::PathBuf::from("data/train (1).jsonl"));
 }

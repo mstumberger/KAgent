@@ -1060,7 +1060,7 @@ The owner's routes (the API token); no tool of the agent calls them. Errors as i
 
 | Route | Body | Answer |
 |---|---|---|
-| POST `/api/training/hub/preview` | `{repo}` (`author/name` or the dataset's Hub URL) | 200 `Preview` (commit, card facts, README, viewer state, splits, first rows, files and the ones not offered, mapping guess, free bytes); 400, 404, 409 (gated), 429 `{error, waitS, bucket}`, 502 |
+| POST `/api/training/hub/preview` | `{repo}` (`author/name` or the dataset's Hub URL) | 200 `Preview` (commit, card facts, README, viewer state, splits, first rows, files and the ones not offered, mapping guess, free bytes); 400, 404, 409 (gated), 429 `{error: {code: "rate_limited", message}, waitS, bucket}`, 502 |
 | POST `/api/training/hub/preview/rows` | `{previewId, config, split}` | 200 `RowsView`, or `{viewer}` when the viewer has none; 404 unknown or expired preview |
 | GET `/api/training/hub/datasets` | | 200 `{items, limits: {maxFiles, maxTotalGb, warnGb, maxFileGb}}`; an item has per-file `doneBytes` and its state |
 | POST `/api/training/hub/datasets` | `{previewId, source: "repo"\|"parquet", files[], mapping, licenceRead, licence?}` | 202 `{item}`; 400 (body, a file not offered, limits, licence not ticked), 404 (preview expired), 409 (changed on the Hub, already there, not enough disk, protected models folder) |

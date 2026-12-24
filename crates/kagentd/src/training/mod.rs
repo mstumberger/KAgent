@@ -16,8 +16,7 @@ mod eval;
 mod generate;
 pub mod host;
 pub mod http;
-// Datasets from the Hugging Face Hub (datasets.md); test-only until the routes call it.
-#[cfg(test)]
+// Datasets from the Hugging Face Hub (datasets.md).
 pub mod hub;
 pub mod prompts;
 pub mod pyenv;

@@ -22,8 +22,7 @@ pub fn clean_cut(text: &str, max: usize) -> String {
 /// `text` with every hidden character written as `\u{XXXX}` (a preview shows what is there), and whether it was cut at `max` characters.
 pub fn escaped(text: &str, max: usize) -> (String, bool) {
     let mut out = String::new();
-    let mut n = 0;
-    for c in text.chars() {
+    for (n, c) in text.chars().enumerate() {
         if n >= max {
             return (out, true);
         }
@@ -32,7 +31,6 @@ pub fn escaped(text: &str, max: usize) -> (String, bool) {
         } else {
             out.push(c);
         }
-        n += 1;
     }
     (out, false)
 }

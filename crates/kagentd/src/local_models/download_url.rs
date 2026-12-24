@@ -5,9 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::download::{download_id, need_bytes, DlState, DownloadRow, MB};
-#[cfg(test)]
-use super::download::NO_CHECKSUM;
+use super::download::{download_id, need_bytes, DlState, DownloadRow, MB, NO_CHECKSUM};
 use super::pull::{Outcome, Refusal};
 use super::{library, Disk, LocalModels};
 
@@ -23,11 +21,9 @@ pub const DATASET_CHANGED: &str = "the file changed on the Hub since you looked 
 
 /// The owner's click on Download of a dataset (datasets.md section 11): only the route's handler makes one (a source walk checks it), and
 /// `start_dataset_download` takes one, so no tool, agent token or model can start a dataset download.
-#[cfg(test)]
 pub struct DatasetClick(pub(crate) ());
 
 /// One file of a dataset, pinned by the listing the owner looked at.
-#[cfg(test)]
 pub struct PinnedFile<'a> {
     /// Unique among the downloads: `<repo>@<rev12>/<path>`.
     pub file: &'a str,
@@ -126,9 +122,7 @@ impl LocalModels {
     /// Start the download of one file of a dataset (datasets.md sections 3 and 5): the owner's click only (`DatasetClick`, made by the
     /// route's handler alone), always the group `training-dataset`, a file pinned by its size and exactly one checksum (the SHA-256 of an LFS
     /// file, or the git blob id of a small one). A file without a checksum is refused here, before anything is queued: no file is ever accepted
-    /// unverified. A row of the same file already in the list is a conflict (a dataset's folder is new at every start). (`cfg(test)` until
-    /// the routes of the datasets feature call it.)
-    #[cfg(test)]
+    /// unverified. A row of the same file already in the list is a conflict (a dataset's folder is new at every start).
     pub async fn start_dataset_download(self: &Arc<Self>, _click: &DatasetClick, p: PinnedFile<'_>) -> Outcome<DownloadRow> {
         let PinnedFile { file, url, dest, size, sha256, blob } = p;
         let sha_ok = sha256.is_some_and(|s| super::blob::is_hex(s, 64));

@@ -126,7 +126,10 @@ impl HubDatasets {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(format!("the reader's folder could not be made ({e})")),
         }
-        let work = Work(tempfile::Builder::new().prefix("ds-").tempdir_in(&base).map_err(|e| format!("the reader's folder could not be made ({e})"))?.keep());
+        // A new folder of its own (`create_dir` fails on a name that is there).
+        let work = base.join(format!("ds-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir(&work).map_err(|e| format!("the reader's folder could not be made ({e})"))?;
+        let work = Work(work);
         let into = work.0.join("input.parquet");
         if std::fs::hard_link(&admitted.real, &into).is_err() {
             std::fs::copy(&admitted.real, &into).map_err(|e| format!("{shown} could not be handed to the reader ({e})"))?;

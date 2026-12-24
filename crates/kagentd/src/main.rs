@@ -161,6 +161,8 @@ pub struct AppState {
     pub ocr: Arc<ocr::Ocr>,
     /// Training a local model (training.md): the runs, behind `/api/training`; started by the owner's click only.
     pub training: Arc<training::Training>,
+    /// Training datasets from the Hugging Face Hub (datasets.md): previews, downloads by the owner's click, rows, behind `/api/training/hub`.
+    pub hub_datasets: Arc<training::hub::HubDatasets>,
     /// The counters and limits of the providers (usage.md): behind `/api/usage` and the `usage` tool.
     pub usage: Arc<usage::UsageHub>,
     /// The routes (routes.md): which models a turn may use now.
@@ -892,6 +894,9 @@ async fn run() -> anyhow::Result<()> {
     };
     let _ = read_text_cell.set(ocr::tool::Deps { ocr: ocr.clone(), sessions: SessionStore::new(paths.sessions())?, providers: providers.clone(), open_cards });
     let training = training::Training::new(&paths.data, settings_arc.clone(), providers.clone(), events.clone(), Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone()).with_keep_alive(keeper.handle())), Arc::new(training::host::RealHost { models: local_models.clone() }));
+    // The datasets of the Hub: the viewer's own client (no token), and the downloader's done hook of the group `training-dataset`.
+    let hub_datasets = training::hub::HubDatasets::new(local_models.clone(), local_models::hub::Hub::viewer(), training.clone());
+    hub_datasets.connect();
     training.restore();
     let screen_watch = screen_watch::ScreenWatch::new(
         Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone(), ocr: ocr.clone() }),
@@ -961,6 +966,7 @@ async fn run() -> anyhow::Result<()> {
         local_models,
         ocr,
         training,
+        hub_datasets,
         usage,
         routes: route_book,
         speech,

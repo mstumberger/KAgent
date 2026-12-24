@@ -293,8 +293,7 @@ impl Training {
     }
 
     /// The rows folder of a dataset downloaded from the Hub (datasets.md section 7): every check of `inspect`, as for a dataset on disk, then
-    /// recorded with `origin: "hub"`. (`cfg(test)` until the routes call the Hub's datasets.)
-    #[cfg(test)]
+    /// recorded with `origin: "hub"`.
     pub fn add_hub_dataset(&self, path: &str, licence: Option<&str>, origin: HubOrigin) -> Result<Dataset, Refusal> {
         let mut d = inspect(path, licence).map_err(Refusal::Invalid)?;
         d.origin = "hub".into();

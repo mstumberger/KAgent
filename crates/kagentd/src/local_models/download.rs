@@ -38,7 +38,8 @@ pub enum DlState {
 /// to show it, so the answer says so).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Started {
-    Queued(DownloadRow),
+    /// Boxed: a row is large beside a path (clippy's large_enum_variant, since rows carry the blob id of a dataset file).
+    Queued(Box<DownloadRow>),
     Linked(std::path::PathBuf),
 }
 

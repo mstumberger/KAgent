@@ -238,7 +238,7 @@ async fn a_missing_or_non_string_column_is_said() {
     let d = tempfile::tempdir().unwrap();
     let program = d.path().join("reader");
     let long = "z".repeat(1000);
-    kagent_core::testkit::write_program(&program, &format!("#!/bin/sh\necho 'the column \"instruction\" is int64, not text {long}' >&2\nexit 3\n"));
+    kagent_core::testkit::write_program(&program, format!("#!/bin/sh\necho 'the column \"instruction\" is int64, not text {long}' >&2\nexit 3\n"));
     let (ds, _) = with_fake(&f, program);
     let key = parquet_item(&ds).await;
     let failed = wait_ds(&ds, &key, ItemState::Failed).await;
