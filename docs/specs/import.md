@@ -378,7 +378,8 @@ markup: an image link loads nothing.
   GH_TOKEN", "the API key is OpenAI's").
 - **The guard sees the same**: `memory::find_secret` takes out a placeholder or description value after a `password:`/`token:`/`secret:`/
   `api_key:` marker before `kagent_core::secrets` runs (`password: <your-password-here>` no longer refuses the file), and it also
-  refuses a prose secret that is left (kind "a password or token named in a sentence"). So `memory_save` and a browser capture refuse
+  refuses a prose secret that is left (kind "a password or token named in a sentence") and a token of a known prefix below that the
+  core rules do not name (kind "a token with a known prefix": `glpat-`, `hf_`, `npm_`, a Telegram token). So `memory_save` and a browser capture refuse
   "the password is hunter22" as they refuse `password: hunter2hunter2`; the import masks it first and stores it masked.
 - **Known prefixes, no cue** (masked whole as `<redacted: secret>`): `sk-` (20+), `sk_live_`/`sk_test_`/`rk_live_`/`rk_test_` (16+),
   `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` (30+), `github_pat_` (30+), `glpat-` (20+), `xoxa-`/`xoxb-`/`xoxp-`/`xoxr-`/`xoxs-` and `xapp-`
@@ -386,6 +387,10 @@ markup: an image link loads nothing.
   three base64url parts of 8+), a Telegram bot token (8 to 10 digits, `:`, 35 of `A-Za-z0-9_-`), a PEM private key block (also
   `PGP PRIVATE KEY BLOCK`, END or not). No general "random looking string" rule: a git commit id, a UUID and a SHA-256 are not masked
   (the guard's 32+ run rule still refuses a file with a long hex run: fail closed, as before).
+- **Hidden characters cannot split a cue or a prefix**: `prepare` also masks a copy of the text without the hidden characters that
+  `kagent_core::safety::shown` makes visible (spaces, tabs and line ends stay); when that copy masks more than the text, the file is
+  refused with "holds hidden characters inside a secret" and no content. The memory guard does the same: a text it would refuse
+  without them is refused as "a secret split by hidden characters". A hidden character inside a value is masked with the value.
 - **Bounded**: a 5 MB line is the test's size (an instruction file is capped at 64 KiB); the cue search is one `regex` pass; each cue looks at most 48 characters plus its value, and the scan goes on after the
   value, so the work is linear in the text. A 5 MB line and a file of nothing but cue words finish within the test's bound.
 - **Where the value goes**: nowhere. The unmasked text is only in memory inside `prepare`; `Prepared` (and its `Debug`) holds the masked
@@ -396,7 +401,8 @@ markup: an image link loads nothing.
 an encoded one (base64 of a password, under the 32 character run rule); a cue in another language than English or Slovenian; a cue
 further than 4 words from its connector, or no connector ("my password hunter22"); a password that is one plain word ("the password is
 swordfish" or `hunTer`); a value under 6 characters; a secret with no cue and no known prefix (a short random token on its own line); a secret in an
-image or a file the text links to; a real secret in a placeholder shape (`<swordfish>` without a digit, `{{HUNTER_22}}` in capitals); a path-shaped one; one that is a
+image or a file the text links to; a cue or a prefix written with look-alike letters of another script (homoglyphs: a Cyrillic `а` in
+`pаssword`); a real secret in a placeholder shape (`<swordfish>` without a digit, `{{HUNTER_22}}` in capitals); a path-shaped one; one that is a
 plain word or code in a sentence (`the password is login`); and a secret the owner types
 into a memory themselves (the guard of `memory.md` section 4 still refuses the shapes above).
 

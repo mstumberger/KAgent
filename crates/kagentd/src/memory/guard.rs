@@ -16,6 +16,21 @@ pub const REFUSED: &str = "do not store secrets in memory";
 /// `{{API_KEY}}`, `$GH_TOKEN`, a path) is taken out as well: it is no secret (`import::secret_shape`). After the core rules, a secret
 /// named in a sentence ("the password is hunter22", `import::prose`) is one too (import.md section 10.4.1).
 pub fn find_secret(text: &str) -> Option<&'static str> {
+    let found = find_in(text);
+    // Hidden characters inside a name or a token hide it from every rule: the text is judged again without them.
+    if found.is_none() && text.chars().any(crate::import::instructions_prep::hidden_inside) {
+        return find_in(&crate::import::instructions_prep::without_hidden(text)).map(|_| SECRET_WITH_HIDDEN);
+    }
+    found
+}
+
+/// The kind of a token with a known prefix of `import::redact` that the core rules do not name (`glpat-`, `hf_`, a Telegram token).
+pub const KNOWN_TOKEN: &str = "a token with a known prefix";
+
+/// The kind of a secret that hidden characters split.
+pub const SECRET_WITH_HIDDEN: &str = "a secret split by hidden characters";
+
+fn find_in(text: &str) -> Option<&'static str> {
     use std::sync::OnceLock;
     static PLACEHOLDER: OnceLock<regex::Regex> = OnceLock::new();
     static MARKED: OnceLock<regex::Regex> = OnceLock::new();
@@ -29,7 +44,9 @@ pub fn find_secret(text: &str) -> Option<&'static str> {
         let value = c[2].trim_end_matches(['.', ',', ';']);
         if crate::import::secret_shape::not_a_secret(value) { c[1].to_string() } else { c[0].to_string() }
     });
-    kagent_core::secrets::find_secret(&text).or_else(|| crate::import::prose::finds(&text).then_some(SECRET_IN_PROSE))
+    kagent_core::secrets::find_secret(&text)
+        .or_else(|| crate::import::redact::known_token(&text).then_some(KNOWN_TOKEN))
+        .or_else(|| crate::import::prose::finds(&text).then_some(SECRET_IN_PROSE))
 }
 
 /// The kind of a secret named in a sentence.

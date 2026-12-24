@@ -1,7 +1,8 @@
 //! The text of an instruction file of another agent, made ready to show and to store (import.md section 10.4, 10.3). The text is
 //! UNTRUSTED: it is data, never instructions. Pure: bytes in, a `Prepared` or a refusal out; nothing is read from a disk here.
 //!
-//! Order: not text -> refused; BOM, line ends and tabs normalised; secrets masked (the import's patterns, then the daemon's token);
+//! Order: not text -> refused; BOM, line ends and tabs normalised; secrets masked (the import's patterns, then the daemon's token); a
+//! copy without hidden characters that would mask more refuses the file;
 //! the memory guard runs on the result and a hit refuses the file; hidden characters made visible; the file's own frontmatter lifted
 //! (listed, never stored as such); the `@` words found as text; the body cut to the memory cap with its cut line.
 
@@ -61,6 +62,20 @@ pub fn hex_of(text: &str, n: usize) -> String {
     hex(&Sha256::digest(text.as_bytes()))[..n].to_string()
 }
 
+/// The refusal of a file with hidden characters inside a secret.
+pub const HIDDEN: &str = "holds hidden characters inside a secret: KAgent keeps no secret in memory";
+
+/// A hidden character (`kagent_core::safety::hidden_char`, what `shown` makes visible) that is no space: a line end or a tab
+/// separates words and stays.
+pub fn hidden_inside(c: char) -> bool {
+    !c.is_whitespace() && kagent_core::safety::hidden_char(c)
+}
+
+/// `text` without the hidden characters that could join a word.
+pub fn without_hidden(text: &str) -> String {
+    text.chars().filter(|c| !hidden_inside(*c)).collect()
+}
+
 fn count(text: &str) -> usize {
     text.matches("<redacted").count()
 }
@@ -109,6 +124,12 @@ pub fn prepare(bytes: &[u8], label: &str, shown_path: &str, date: NaiveDate, tok
         None => masked,
     };
     let secrets = count(&masked).saturating_sub(before);
+    // A hidden character inside a cue or a token (`pass` + U+200B + `word`) hides it from every rule: the text is masked again
+    // without them, and when that copy finds more, the file is refused (import.md section 10.4.1). The reason names no content.
+    let bare = without_hidden(&raw);
+    if bare.len() != raw.len() && count(&redact::secrets(&bare)) > count(&redact::secrets(&raw)) {
+        return Err(HIDDEN.into());
+    }
     if let Some(kind) = crate::memory::find_secret(&masked) {
         return Err(format!("holds text that looks like a secret ({kind}) after masking: KAgent keeps no secret in memory"));
     }

@@ -35,7 +35,12 @@ fn patterns() -> &'static (Vec<Regex>, Regex, Regex, Regex) {
 /// Whether `value` holds a token of a known shape: a fixed pattern above (a prefix, a JWT, a Telegram token, a key block) or what the
 /// memory guard's own rules find. Judged before any exemption, also inside brackets (`{{ASIA...}}`): a known prefix always wins.
 pub fn known_secret(value: &str) -> bool {
-    patterns().0.iter().any(|re| re.is_match(value)) || kagent_core::secrets::find_secret(value).is_some()
+    known_token(value) || kagent_core::secrets::find_secret(value).is_some()
+}
+
+/// Whether `text` holds a token of a fixed pattern above (the memory guard refuses these too).
+pub fn known_token(text: &str) -> bool {
+    patterns().0.iter().any(|re| re.is_match(text))
 }
 
 /// Fake tokens of each documented shape, made here for the tests: the prefix and a filler of the right length.

@@ -23,6 +23,8 @@ pub mod scan;
 pub mod secret_shape;
 pub mod sources;
 #[cfg(test)]
+mod hidden_tests;
+#[cfg(test)]
 mod instructions_hook;
 #[cfg(test)]
 mod instructions_http_tests;
