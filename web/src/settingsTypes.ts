@@ -134,4 +134,3 @@ export interface MarketRule {
   maxAgeMin?: number | null;
   note?: string;
 }
-
