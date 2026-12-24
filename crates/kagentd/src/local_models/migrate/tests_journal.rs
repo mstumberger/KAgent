@@ -19,6 +19,14 @@ async fn undo(a: &ARig, id: &str) -> Run {
     a.r.lm.run_view(id).unwrap()
 }
 
+/// The end of a test that ran the router: no more starts, a restart that the undo asked for (a task of its own) is waited for, and
+/// the router is stopped. Else that task writes into the test's folder while it is deleted, and the folder stays in `/tmp`.
+async fn finish(a: &ARig) {
+    a.r.lm.shutdown().await;
+    let _one = a.r.lm.router.starting.lock().await;
+    a.r.lm.stop_router().await;
+}
+
 fn target(run: &Run, name: &str) -> PathBuf {
     PathBuf::from(report_model(run, name)["target"].as_str().unwrap())
 }
@@ -223,6 +231,7 @@ async fn the_store_is_unchanged_after_an_undo_of_a_link_run_and_of_a_copy_run() 
         let done = undo(&a, &run.id).await;
         assert_eq!(done.state, State::Undone, "{done:?}");
         assert_eq!(a.store.snapshot(), before, "copy={copy}: after the undo");
+        finish(&a).await;
     }
 }
 
@@ -248,5 +257,6 @@ async fn a_run_killed_after_the_router_or_after_the_refs_is_interrupted_continue
         assert_eq!(run.state, State::Undone, "{step}: {run:?}");
         assert_eq!(setting(&a, "chatModel"), json!("ollama::qwen2.5:7b-instruct"), "{step}");
         assert_eq!(setting(&a, "visionModel"), json!("ollama::qwen2.5vl:7b"), "{step}");
+        finish(&a).await;
     }
 }

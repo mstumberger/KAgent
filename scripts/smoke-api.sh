@@ -14,14 +14,19 @@ export KAGENT_PORT=$PORT
 BASE="http://127.0.0.1:$PORT"
 MODEL="qwen2.5:7b-instruct"
 
-cleanup() { [[ -n "${DAEMON_PID:-}" ]] && kill "$DAEMON_PID" 2>/dev/null || true; }
+# The daemon's home is a temporary one too: its default models folder (~/models) and every `~` it reads are inside the throwaway
+# KAGENT_HOME, never the owner's real home (models-folder.md section 10). cargo keeps the real HOME for its own toolchain.
+DAEMON_HOME="$KAGENT_HOME/home"
+mkdir -m 700 "$DAEMON_HOME"
+
+cleanup() { [[ -n "${DAEMON_PID:-}" ]] && kill "$DAEMON_PID" 2>/dev/null || true; rm -rf "$KAGENT_HOME"; }
 trap cleanup EXIT
 
 echo "== building kagentd"
 cargo build -q -p kagentd
 
 echo "== starting daemon (KAGENT_HOME=$KAGENT_HOME)"
-./target/debug/kagentd serve >"$KAGENT_HOME/daemon.log" 2>&1 &
+HOME="$DAEMON_HOME" ./target/debug/kagentd serve >"$KAGENT_HOME/daemon.log" 2>&1 &
 DAEMON_PID=$!
 
 for i in $(seq 1 50); do

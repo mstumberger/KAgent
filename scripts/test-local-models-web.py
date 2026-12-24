@@ -168,15 +168,23 @@ async def main():
         await page.js(f"window.__emit({json.dumps({'type': 'localModelsChanged', 'pulls': queued})})")
         await page.until(f"{row('Embedding', 'bge-m3')}.textContent.includes('Waiting')", "the queued row")
         results["queue: a waiting download says so and can be cancelled"] = await page.js(f"!!{btn('Embedding', 'bge-m3', 'Cancel')}")
+        idle = "document.querySelector('.ui-section-actions button[aria-busy]').getAttribute('aria-busy') === 'false'"
+        await page.until(idle, "no read of the page running")
         failed = [{"id": "bge-m3", "state": "failed", "doneMb": 0, "totalMb": 1200, "error": "pull model manifest: Get registry: connection reset"}]
         local(pulls=failed)
+        # The read the failed event starts (a pull left the list) answers only after Dismiss, as on a loaded machine, and still carries the failed row.
+        hold("/api/local-models/downloads")
         await page.js(f"window.__emit({json.dumps({'type': 'localModelsChanged', 'pulls': failed})})")
         await page.until(f"{row('Embedding', 'bge-m3')}.textContent.includes('Download failed')", "the failed row")
         results["failed: the error stays on the row with Dismiss, no Retry, and the store's sentence"] = await page.js(f"{row('Embedding', 'bge-m3')}.textContent.includes('connection reset') && !{btn('Embedding', 'bge-m3', 'Retry')} && !!{btn('Embedding', 'bge-m3', 'Dismiss')} && {STORE('Embedding', 'bge-m3')}")
         await page.shot("behave-failed")
+        results["failed: the read of the failed event is still out when Dismiss is pressed"] = await held()
         await page.js(f"{btn('Embedding', 'bge-m3', 'Dismiss')}.click()")
         await asyncio.sleep(0.5)
         results["failed: Dismiss deletes the failed row"] = "DELETE /api/local-models/pull/bge-m3" in calls()
+        release()
+        await page.until(idle, "every read of the page answered")
+        results["failed: the older read does not put the failed row back over the Dismiss"] = await page.js(f"!{row('Embedding', 'bge-m3')}.textContent.includes('Download failed')")
         results["store: still no pull was posted"] = not any(c.startswith("POST /api/local-models/pull") for c in calls())
 
         # ---- Use for vision, then Remove is blocked while the setting names it

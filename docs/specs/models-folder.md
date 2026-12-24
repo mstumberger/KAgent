@@ -314,6 +314,8 @@ Code: `kagent_core::health::cleanup::dupes` (the search), `dupes_state` (the one
 `POST /api/local-models/folder/repin {confirm: true}` is the owner's click on "Use the folder that is there now" for state `changed`: it
 pins the folder as it is (same busy checks), stops the router and starts it again as above. `GET /api/local-models/folder` answers
 `{path, state, message, freeMb}`.
+A setting `models` that does not read makes the repin refuse with the settings error ("the setting models does not read"): it never pins
+the default `~/models` (follow-up E).
 
 **The previous folder.** `after_folder_change` keeps the pin the folder had before the change as `<data>/models/root.json.previous`
 (0600, the same shape as `root.json`) before the new folder is pinned. It is only READ, through the same guard: `ModelsRoot::open` with
@@ -503,7 +505,8 @@ suite's temporary folder. A suite that needs a models folder uses `daemon_lib.mo
 temporary folder is refused as a models folder (section 1) except through the seam `KAGENT_TEST_TEMP_MODELS=1`, which `test_env` sets:
 it is honoured only in a debug build (`seams.rs`) and only when the daemon's own data folder is inside a temporary folder
 (`local_models/settings.rs` `temp_models_allowed`, a pure function tested with each input, and `temp_models_ok`, asked once per
-process). Nothing is made in the owner's home and no suite sees the owner's `~/models`; `test-daemon-guard.py` checks the environment.
+process). The temporary roots are the fixed `/tmp` and `/var/tmp` (canonical), never `std::env::temp_dir()`, so `TMPDIR` cannot widen the seam.
+`scripts/smoke-api.sh` starts its throwaway daemon with `HOME=<KAGENT_HOME>/home` too, and removes its `KAGENT_HOME` when it ends. Nothing is made in the owner's home and no suite sees the owner's `~/models`; `test-daemon-guard.py` checks the environment.
 
 "Unmounted" is a missing folder; "another disk" is a folder with another inode at the path, or the folder replaced by a link. Part 2: the guard's tests in
 `crates/kagent-core/src/models_folder/tests.rs` (links out, `..`, relative, a trailing link, a swapped root, unmounted, the trust rule,

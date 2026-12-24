@@ -235,7 +235,7 @@ fn kagent_of(b: &mut Builder, prev: &ModelsRoot, known: &[shards::Known]) {
     }
     for p in w.files {
         let Ok(rel) = p.strip_prefix(&own) else { continue };
-        if rel == Path::new(kagent_core::models_folder::marker::MARKER) {
+        if kagent_core::models_folder::marker::is_marker(&Path::new(kagent_core::models_folder::scan::OWN).join(rel)) {
             continue; // the previous folder's own mark stays with it (models-folder.md section 2)
         }
         // A file of the folder in use, reached through a previous folder that holds it: never moved into itself (fix round S3).
