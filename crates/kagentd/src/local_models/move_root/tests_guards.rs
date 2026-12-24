@@ -110,3 +110,44 @@ async fn a_download_sees_the_previous_folder_before_the_default_folder_is_made()
     assert!(m.r.lm.download_rows().is_empty());
 }
 
+#[tokio::test]
+async fn files_of_a_previous_folder_nested_in_the_folder_in_use_are_not_moved_into_it() {
+    let m = mrig().await;
+    // The previous folder lies inside the kagent folder of the folder in use (a hand edit: the save refuses it).
+    let prev = m.root.join("kagent/prev");
+    std::fs::create_dir_all(&prev).unwrap();
+    m.r.settings.write().unwrap().extra.insert("models".into(), json!({"dir": prev}));
+    m.r.lm.models_root().unwrap();
+    let old = super::tests::put(&prev.join("au/Repo-GGUF/q4.gguf"), b"GGUF old");
+    m.r.lm.record_checked(&old, &super::tests::sha(b"GGUF old"));
+    let trained = super::tests::put(&prev.join("trained/lab/m.gguf"), b"GGUF trained");
+    super::tests::put(&prev.join("trained/lab/trained.json"), b"{}");
+    m.r.settings.write().unwrap().extra.insert("models".into(), json!({"dir": m.root}));
+    Arc::clone(&m.r.lm).after_folder_change().await;
+    let p = super::tests::plan(&m).await;
+    let moved: Vec<&str> = p["files"].as_array().unwrap().iter().map(|f| f["from"].as_str().unwrap()).collect();
+    assert!(!moved.contains(&old.to_str().unwrap()) && !moved.contains(&trained.to_str().unwrap()), "{p}");
+    for f in [&old, &trained] {
+        let why = p["skipped"].as_array().unwrap().iter().find(|s| s["path"] == json!(f)).map(|s| s["why"].as_str().unwrap().to_string());
+        assert!(why.is_some_and(|w| w.contains("inside the models folder in use")), "{f:?}: {p}");
+    }
+}
+
+#[tokio::test]
+async fn remove_and_add_from_disk_wait_for_a_move() {
+    let m = mrig().await;
+    let file = super::tests::put(&m.root.join("kagent/hf/au/Repo-GGUF/q4.gguf"), b"GGUF x");
+    let text = file.to_string_lossy().into_owned();
+    *m.r.lm.moves.active.lock().unwrap() = Some(Arc::new(Active { id: "move-test".into(), cancel: AtomicBool::new(false), current: Mutex::new(None) }));
+    let e = m.r.lm.delete_file(&text, 0).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(w) if w.contains("a Move of the models is going")), "{e:?}");
+    let e = m.r.lm.add_from_disk(&text).unwrap_err();
+    assert!(e.contains("a Move of the models is going"), "{e}");
+    let e = Arc::clone(&m.r.lm).remove_catalog("unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf", 1).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(w) if w.contains("a Move of the models is going")), "{e:?}");
+    assert!(file.exists(), "nothing was touched");
+    // With the Move over, the same calls get past that check.
+    *m.r.lm.moves.active.lock().unwrap() = None;
+    assert!(m.r.lm.add_from_disk(&text).err().is_none_or(|e| !e.contains("a Move")));
+    assert!(!matches!(m.r.lm.delete_file(&text, 0).await, Err(Refusal::Conflict(w)) if w.contains("a Move of the models is going")));
+}

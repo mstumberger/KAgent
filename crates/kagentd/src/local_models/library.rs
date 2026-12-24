@@ -265,6 +265,10 @@ impl LocalModels {
     /// owner saw its size. A file added from disk is only forgotten, never deleted.
     pub async fn delete_file(&self, raw: &str, size_mb: u64) -> Result<(), super::pull::Refusal> {
         use super::pull::Refusal;
+        // A Move brings files while this runs: a file removed now would fail its steps (fix round D).
+        if let Some(why) = self.models_busy() {
+            return Err(Refusal::Conflict(why));
+        }
         let path = PathBuf::from(raw);
         let root = self.models_root().map_err(|u| Refusal::Conflict(u.to_string()))?;
         let dir = root.path().to_path_buf();
@@ -309,6 +313,9 @@ impl LocalModels {
     /// `POST /api/local-models/library/add {path}`: a GGUF file, or a folder with some, inside the models folder only
     /// (`models-folder.md` section 3).
     pub fn add_from_disk(&self, raw: &str) -> Result<usize, String> {
+        if let Some(why) = self.models_busy() {
+            return Err(why);
+        }
         let path = expand(raw.trim(), self.home().as_deref());
         if !path.is_absolute() {
             return Err(format!("\"{raw}\" is not an absolute path: type the whole path of the file or folder"));

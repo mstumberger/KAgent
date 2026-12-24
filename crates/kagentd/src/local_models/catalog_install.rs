@@ -59,6 +59,9 @@ impl LocalModels {
     /// `DELETE /api/local-models/catalog {id, sizeMb}`: the owner's click. `size_mb` is the size the page showed. Refused whole, before
     /// anything is unloaded or deleted, when any file of the entry cannot be removed (section 13B.4).
     pub async fn remove_catalog(self: &Arc<Self>, id: &str, size_mb: u64) -> Outcome<()> {
+        if let Some(why) = self.models_busy() {
+            return Err(Refusal::Conflict(why));
+        }
         let entry = self.entry(id).filter(|e| e.is_llama()).cloned().ok_or_else(|| Refusal::Invalid(format!("{id} is not a llama.cpp model of the list")))?;
         let (repo, file) = catalog::hub_name(&entry.id).ok_or_else(|| Refusal::Invalid(format!("{id} names no file KAgent writes")))?;
         // Nothing is removed while the models folder is not ready (models-folder.md section 2).

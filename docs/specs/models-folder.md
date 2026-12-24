@@ -429,7 +429,10 @@ name, never the owner's own service). After the run it starts again when `models
 **Beside the Move** (fix round, S3, S5, S7, S9, S10):
 - A new folder nested with the one in use is refused at the save (by real paths): inside its `kagent/` ("is inside the kagent folder
   of the models folder in use"), or holding it ("holds the models folder in use"). The plan also skips, with its reason, any file of a
-  previous folder that is really inside the folder in use, and never moves a previous folder's mark.
+  previous folder that is really inside the folder in use (the kagent folder, the old layout and the trained folders alike: follow-up D),
+  and never moves a previous folder's mark (`marker::is_marker`).
+- Remove (the library's and the catalog's) and Add from disk are refused with the same sentence while a Move or a migration runs
+  (`models_busy()`): a file removed or added under the Move's feet would fail its steps (follow-up D).
 - Nothing writes a model file while a Move or a migration runs: `models_busy()` refuses the Hub downloads (one file or a split set),
   the speech and OCR installs and a training run, and the transfer itself fails a row that reaches it then (the row says why; Resume
   after the Move). The other direction is the Move's own check (downloads, training, the OCR install); the Move sets its slot first and

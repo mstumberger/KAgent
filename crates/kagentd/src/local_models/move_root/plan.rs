@@ -82,6 +82,11 @@ impl Builder {
     }
 }
 
+/// A file of the folder in use, reached through a previous folder that holds it (a nested folder): never moved into itself (S3).
+fn is_current(b: &Builder, which: Base, p: &Path) -> bool {
+    which == Base::Previous && std::fs::canonicalize(p).is_ok_and(|r| r.starts_with(&b.real))
+}
+
 /// A source inside the folder `base`: a regular file of its own, admitted by the guard, whose real path is its own (no link on the way).
 pub fn checked_in_root(base: &ModelsRoot, path: &Path) -> Result<std::fs::Metadata, String> {
     let m = std::fs::symlink_metadata(path).map_err(|e| format!("it cannot be read ({e})"))?;
@@ -176,6 +181,10 @@ fn old_layout(b: &mut Builder, base: &ModelsRoot, which: Base, known: &[shards::
             b.skip(&k.path, "not a place of the old layout (<author>/<repo>/<file>)");
             continue;
         }
+        if is_current(b, which, &k.path) {
+            b.skip(&k.path, "it is inside the models folder in use: not moved");
+            continue;
+        }
         let (to, kind) = if first == "from-ollama" { (rel.to_path_buf(), Kind::FromOllama) } else { (Path::new("hf").join(rel), Kind::Hf) };
         match checked_in_root(base, &k.path) {
             Ok(m) => b.add(&k.path, &m, &to, kind, which, Some((k.sha256.clone(), true))),
@@ -200,6 +209,10 @@ fn trained(b: &mut Builder, base: &ModelsRoot, which: Base) {
         }
         for p in w.files {
             let Ok(rel) = p.strip_prefix(&dir) else { continue };
+            if is_current(b, which, &p) {
+                b.skip(&p, "it is inside the models folder in use: not moved");
+                continue;
+            }
             match checked_in_root(base, &p) {
                 Ok(m) => b.add(&p, &m, &Path::new("trained").join(rel), Kind::Trained, which, None),
                 Err(why) => b.skip(&p, why),
@@ -211,7 +224,6 @@ fn trained(b: &mut Builder, base: &ModelsRoot, which: Base) {
 /// Every file under `<previous>/kagent/`: KAgent's by its place. The trainer's cache stays (a cache full of links).
 fn kagent_of(b: &mut Builder, prev: &ModelsRoot, known: &[shards::Known]) {
     let own = prev.path().join(kagent_core::models_folder::scan::OWN);
-    let current = b.real.clone();
     let cache = own.join("hf-cache");
     let skip = move |p: &Path| if p == cache { Some("the trainer's download cache: not moved, it is downloaded again into the folder when needed") } else { walk::unfinished(p) };
     let w = walk::files(&own, &skip);
@@ -227,7 +239,7 @@ fn kagent_of(b: &mut Builder, prev: &ModelsRoot, known: &[shards::Known]) {
             continue; // the previous folder's own mark stays with it (models-folder.md section 2)
         }
         // A file of the folder in use, reached through a previous folder that holds it: never moved into itself (fix round S3).
-        if std::fs::canonicalize(&p).is_ok_and(|r| r.starts_with(&current)) {
+        if is_current(b, Base::Previous, &p) {
             b.skip(&p, "it is inside the models folder in use: not moved");
             continue;
         }
