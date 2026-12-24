@@ -208,6 +208,14 @@ JSON Lines items never need it. Fallback if the owner wants Parquet without the 
   the last 30 minutes, at most 8.
 - Rows of the downloader (`training-dataset` group) also show in Settings -> Local models -> Downloads. After a restart they come back
   `paused` (the existing rule); the card shows "paused" and Resume.
+- **After a stop of the daemon** (security work), when the datasets part starts and before the done hook is set: an item left `preparing`
+  becomes `needsPrepare` ("the preparation was cut off when KAgent stopped: press Prepare") and its partial rows files
+  (`rows/<name>.jsonl.part` of its data files) are removed, only when the item's folder is still the one made at start and every folder on
+  the way is real (a link is removed as a link, never followed). An item left `downloading` with every file done becomes `needsPrepare`
+  ("every file was downloaded when KAgent stopped: press Prepare to make the rows"); one with a file whose download row is gone becomes
+  `failed` ("the download of a file was lost when KAgent stopped: remove the dataset and download it again"); one whose rows came back
+  `paused` stays `downloading` and Resume continues it. The Parquet reader's leftover work folders (real folders `ds-*` of
+  `<data>/training/work`, never a link) are removed. Nothing else outside the item folders is touched.
 - Free space: the preview shows the models folder disk's free bytes; at start the need is the chosen bytes + 10 % + 1 GB for the rows (409 "not
   enough disk space: <free> MB are free in <dir> and <need> MB are needed").
 - Caps: 64 files, 5 GB a file, 20 GB a dataset, 200 000 rows, 1 GB of rows.

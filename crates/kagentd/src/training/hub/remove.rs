@@ -9,7 +9,7 @@ use super::items::{plain_rel, read_manifest, ItemState};
 use super::{Error, HubDatasets};
 
 /// Whether every folder from `top` down to the parent of `rel` is a real folder (no link, no file), read without following a link.
-fn real_folders(top: &Path, rel: &Path) -> bool {
+pub(super) fn real_folders(top: &Path, rel: &Path) -> bool {
     let mut at = top.to_path_buf();
     let parts: Vec<_> = rel.components().collect();
     for c in &parts[..parts.len().saturating_sub(1)] {

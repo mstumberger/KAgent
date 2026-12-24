@@ -12,6 +12,7 @@ pub mod parquet;
 pub mod prepare;
 pub mod preview;
 pub mod remove;
+pub mod restart;
 pub mod types;
 pub mod viewer;
 
@@ -27,6 +28,8 @@ mod tests_http;
 mod tests_prepare;
 #[cfg(test)]
 mod tests_preview;
+#[cfg(test)]
+mod tests_restart;
 #[cfg(test)]
 mod tests_strict;
 
@@ -149,8 +152,10 @@ impl HubDatasets {
         Arc::new(Self { lm, viewer, previews: preview::Previews::default(), training, write: Mutex::new(()), protected: crate::training::code_source::protected, helper, caps: prepare::Caps::default() })
     }
 
-    /// The done hook of the downloader for the group `training-dataset` (as OCR sets its own): a finished file is marked in its item.
+    /// At start: the items a stop left stuck are put right (`restart.rs`), then the done hook of the downloader for the group
+    /// `training-dataset` is set (as OCR sets its own): a finished file is marked in its item.
     pub fn connect(self: &Arc<Self>) {
+        self.put_right();
         let me: Weak<Self> = Arc::downgrade(self);
         self.lm.set_done_hook(Arc::new(move |row| {
             if let (Some(ds), true) = (me.upgrade(), row.repo == DATASET_GROUP) {
