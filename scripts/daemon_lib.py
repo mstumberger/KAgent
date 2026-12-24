@@ -84,4 +84,3 @@ def models_folder(home):
     path = os.path.join(os.path.realpath(home), "models-folder")
     os.makedirs(path, mode=0o700, exist_ok=True)
     return path
-
