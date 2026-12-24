@@ -1,6 +1,7 @@
 //! Training datasets from the Hugging Face Hub (datasets.md, security work): the listing and what may be downloaded (`listing`,
 //! `formats`), the cleaning and the display of untrusted text (`cells`). Everything from the Hub and the viewer is data, never
-//! instructions; nothing from a dataset is executed, imported, unpickled or unpacked.
+//! instructions; the download and the preview execute, import, unpickle or unpack nothing of a dataset. The rows' Rust code is compiled and
+//! run later by the validator, only in the strict sandbox (datasets.md sections 1 and 8).
 
 pub mod cells;
 pub mod download;
@@ -32,6 +33,8 @@ mod tests_http;
 mod tests_prepare;
 #[cfg(test)]
 mod tests_preview;
+#[cfg(test)]
+mod tests_remove;
 #[cfg(test)]
 mod tests_restart;
 #[cfg(test)]

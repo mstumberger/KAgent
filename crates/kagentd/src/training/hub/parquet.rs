@@ -136,70 +136,98 @@ impl HubDatasets {
     }
 
     /// One Parquet file into its rows file. The input is admitted by the models folder's guard (inside the folder, no link on the way), then
-    /// bound read-only into the sandbox at `INPUT`: the verified file cannot be changed by the job, and nothing is copied to another disk.
+    /// bound read-only into the sandbox at `INPUT`: the verified file cannot be changed by the job, and nothing is copied to another disk. The
+    /// file work (the guard's walk, the work folder, reading up to 1 GB of output, writing the rows) runs on the blocking pool.
     pub(crate) async fn parquet_file(&self, input: &Path, folder: &Path, data_path: &str, m: &Mapping, t: &mut Tally) -> Result<(), String> {
         let shown = formats::shown_path(data_path);
         // The strict sandbox first, before the file is handed to anything: bwrap or nothing.
         let probe = (self.helper.probe)().await;
         sandbox::strict(&probe)?;
         let root = self.lm.models_root().map_err(|u| u.to_string())?;
-        let admitted = root.admit(input, kagent_core::models_folder::Want::File).map_err(|r| r.to_string())?;
-        let base = self.training.store.root.join("work");
-        match std::fs::create_dir(&base) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(format!("the reader's folder could not be made ({e})")),
-        }
-        // A new folder of its own (`create_dir` fails on a name that is there).
-        let work = base.join(format!("ds-{:016x}", rand::random::<u64>()));
-        std::fs::create_dir(&work).map_err(|e| format!("the reader's folder could not be made ({e})"))?;
-        let work = Work(work);
-        std::fs::write(work.0.join("parquet_rows.py"), SCRIPT).map_err(|e| format!("the reader could not be written ({e})"))?;
+        let (input, base) = (input.to_path_buf(), self.training.store.root.join("work"));
+        let (admitted, work) = tokio::task::spawn_blocking(move || set_up(&root, &input, &base)).await.map_err(|e| format!("the reading stopped ({e})"))??;
         let caps = self.caps;
         let budgets = Budgets { rows: (caps.rows as u64).saturating_sub(t.written), bytes: caps.bytes.saturating_sub(t.bytes), cell: MAX_LINE as u64 };
         let job = job(&work.0, &self.training.env_dir(), m, budgets);
         let out = (self.helper.run)(probe, job, vec![(admitted.real.clone(), INPUT.to_string())]).await;
         drop(admitted);
-        if let Some(b) = &out.broken {
-            return Err(format!("the sandbox did not start: {}", super::cells::clean_cut(b, 300)));
-        }
-        if out.timed_out {
-            return Err(format!("the Parquet reader took more than 30 minutes on {shown}"));
-        }
-        // Stopped at a budget: the rows it wrote are read, and the item says where it was cut.
-        let helper_cut = (out.code == Some(STOPPED)).then(|| said_budget(&out.stdout));
-        if out.code != Some(0) && helper_cut.is_none() {
-            let line = super::cells::clean_cut(out.stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given"), 300);
-            return Err(format!("{shown} could not be read: {line}"));
-        }
-        let mut file = open_out(&work.0.join("out.jsonl"))?;
-        let mut rows = RowsOut::create(folder, data_path).map_err(|e| format!("the rows of {shown} cannot be written ({e})"))?;
-        let mut failed = None;
-        let mut capped = (&mut file).take(OUT_CAP);
-        each_object_in(&mut capped, false, |v| match v.as_ref().and_then(Value::as_object).and_then(|o| named(o, m)) {
-            Some(row) => match rows.row(&row, t, caps) {
-                Ok(go) => go,
-                Err(e) => {
-                    failed = Some(e.to_string());
-                    false
-                }
-            },
-            None => {
-                t.dropped += 1;
-                true
-            }
+        let verdict = verdict(&out, &shown);
+        let (folder, data_path, m, mut tally) = (folder.to_path_buf(), data_path.to_string(), m.clone(), *t);
+        let after = tokio::task::spawn_blocking(move || {
+            let read = verdict.and_then(|cut| read_out(&work.0, &folder, &data_path, &m, &mut tally, caps, cut));
+            drop(work);
+            read.map(|()| tally)
         })
-        .map_err(|e| format!("the Parquet reader's output cannot be read ({e})"))?;
-        // The daemon's own caps hold whatever the script said (its count is never used).
-        if t.written as usize >= caps.rows {
-            t.stop(ROW_BUDGET);
-        }
-        if let Some(budget) = helper_cut {
-            t.stop(budget);
-        }
-        if let Some(e) = failed {
-            return Err(format!("the rows of {shown} cannot be written ({e})"));
-        }
-        rows.finish().map_err(|e| format!("the rows of {shown} cannot be written ({e})"))
+        .await
+        .map_err(|e| format!("the reading stopped ({e})"))??;
+        *t = after;
+        Ok(())
     }
+}
+
+/// The work folder of one job and the admitted input (blocking: the guard's walk and the folders).
+fn set_up(root: &kagent_core::models_folder::ModelsRoot, input: &Path, base: &Path) -> Result<(kagent_core::models_folder::Admitted, Work), String> {
+    let admitted = root.admit(input, kagent_core::models_folder::Want::File).map_err(|r| r.to_string())?;
+    match std::fs::create_dir(base) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(format!("the reader's folder could not be made ({e})")),
+    }
+    // A new folder of its own (`create_dir` fails on a name that is there).
+    let work = base.join(format!("ds-{:016x}", rand::random::<u64>()));
+    std::fs::create_dir(&work).map_err(|e| format!("the reader's folder could not be made ({e})"))?;
+    let work = Work(work);
+    std::fs::write(work.0.join("parquet_rows.py"), SCRIPT).map_err(|e| format!("the reader could not be written ({e})"))?;
+    Ok((admitted, work))
+}
+
+/// What the job's end means: a refusal in words, or the rows to read with the budget the script said it stopped at.
+fn verdict(out: &Output, shown: &str) -> Result<Option<&'static str>, String> {
+    if let Some(b) = &out.broken {
+        return Err(format!("the sandbox did not start: {}", super::cells::clean_cut(b, 300)));
+    }
+    if out.timed_out {
+        return Err(format!("the Parquet reader took more than 30 minutes on {shown}"));
+    }
+    // Stopped at a budget: the rows it wrote are read, and the item says where it was cut.
+    let helper_cut = (out.code == Some(STOPPED)).then(|| said_budget(&out.stdout));
+    if out.code != Some(0) && helper_cut.is_none() {
+        let line = super::cells::clean_cut(out.stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given"), 300);
+        return Err(format!("{shown} could not be read: {line}"));
+    }
+    Ok(helper_cut)
+}
+
+/// The script's output read again with the daemon's own bounds into the rows file (blocking: up to 1 GB).
+fn read_out(work: &Path, folder: &Path, data_path: &str, m: &Mapping, t: &mut Tally, caps: super::prepare::Caps, helper_cut: Option<&'static str>) -> Result<(), String> {
+    let shown = formats::shown_path(data_path);
+    let mut file = open_out(&work.join("out.jsonl"))?;
+    let mut rows = RowsOut::create(folder, data_path).map_err(|e| format!("the rows of {shown} cannot be written ({e})"))?;
+    let mut failed = None;
+    let mut capped = (&mut file).take(OUT_CAP);
+    each_object_in(&mut capped, false, |v| match v.as_ref().and_then(Value::as_object).and_then(|o| named(o, m)) {
+        Some(row) => match rows.row(&row, t, caps) {
+            Ok(go) => go,
+            Err(e) => {
+                failed = Some(e.to_string());
+                false
+            }
+        },
+        None => {
+            t.dropped += 1;
+            true
+        }
+    })
+    .map_err(|e| format!("the Parquet reader's output cannot be read ({e})"))?;
+    // The daemon's own caps hold whatever the script said (its count is never used).
+    if t.written as usize >= caps.rows {
+        t.stop(ROW_BUDGET);
+    }
+    if let Some(budget) = helper_cut {
+        t.stop(budget);
+    }
+    if let Some(e) = failed {
+        return Err(format!("the rows of {shown} cannot be written ({e})"));
+    }
+    rows.finish().map_err(|e| format!("the rows of {shown} cannot be written ({e})"))
 }

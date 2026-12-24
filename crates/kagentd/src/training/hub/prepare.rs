@@ -1,7 +1,8 @@
 //! The rows of a downloaded dataset (datasets.md section 7, security work): every data file of the item read with bounds (JSON Lines and JSON
 //! in the daemon with the registry's bounded reader, Parquet through the sandboxed reader of `parquet.rs`), the mapped columns written as
 //! `rows/<path with / replaced by __>.jsonl` with the registry's field names, every string cleaned, then the registry's own inspection. What a
-//! dataset holds is data: nothing of it is executed, and nothing of it reaches a prompt here.
+//! dataset holds is data: nothing of it is executed here and nothing of it reaches a prompt; the validator later compiles and runs the rows'
+//! Rust code, only in the strict sandbox (datasets.md section 8).
 
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -185,12 +186,6 @@ impl HubDatasets {
         Ok(())
     }
 
-    /// A downloaded file opened through the models folder's guard: inside the folder, no link on the way.
-    fn admitted(&self, input: &Path) -> Result<std::fs::File, String> {
-        let root = self.lm.models_root().map_err(|u| u.to_string())?;
-        root.admit(input, kagent_core::models_folder::Want::File).map(|a| a.handle).map_err(|r| r.to_string())
-    }
-
     fn set(&self, key: &str, f: impl FnOnce(&mut HubItem)) {
         let _ = self.change(|items| {
             if let Some(i) = items.iter_mut().find(|i| i.key == key) {
@@ -219,20 +214,23 @@ impl HubDatasets {
             let input = folder.join(&f.rel);
             let done = match formats::format_of(&f.path) {
                 Ok(Format::Parquet) => self.parquet_file(&input, &folder, &f.path, &item.mapping, &mut t).await,
-                Ok(kind) => match self.admitted(&input) {
-                    Err(e) => Err(format!("{}: {e}", formats::shown_path(&f.path))),
-                    Ok(file) => {
-                        let (folder, path, mapping, caps, mut tally) = (folder.clone(), f.path.clone(), item.mapping.clone(), self.caps, t);
-                        match tokio::task::spawn_blocking(move || json_file(file, &folder, &path, kind == Format::Json, &mapping, &mut tally, caps).map(|()| tally)).await {
-                            Ok(Ok(after)) => {
-                                t = after;
-                                Ok(())
-                            }
-                            Ok(Err(e)) => Err(e),
-                            Err(e) => Err(format!("the reading stopped ({e})")),
+                Ok(kind) => {
+                    // On the blocking pool: the guard's walk, then the reading (up to 5 GB) and the writing.
+                    let root = self.lm.models_root().map_err(|u| u.to_string());
+                    let (folder, path, mapping, caps, mut tally) = (folder.clone(), f.path.clone(), item.mapping.clone(), self.caps, t);
+                    let read = move || {
+                        let file = root.and_then(|root| root.admit(&input, kagent_core::models_folder::Want::File).map(|a| a.handle).map_err(|r| r.to_string())).map_err(|e| format!("{}: {e}", formats::shown_path(&path)))?;
+                        json_file(file, &folder, &path, kind == Format::Json, &mapping, &mut tally, caps).map(|()| tally)
+                    };
+                    match tokio::task::spawn_blocking(read).await {
+                        Ok(Ok(after)) => {
+                            t = after;
+                            Ok(())
                         }
+                        Ok(Err(e)) => Err(e),
+                        Err(e) => Err(format!("the reading stopped ({e})")),
                     }
-                },
+                }
                 Err(why) => Err(format!("{}: {why}", formats::shown_path(&f.path))),
             };
             if let Err(why) = done {

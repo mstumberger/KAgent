@@ -14,8 +14,10 @@ bounds, secrets, held-out, duplicates).
 
 1. **Only the owner's click starts a download.** The route is on the owner-token router with a click token type (`DatasetClick`, made in one
    place). No tool, agent token, MCP route, setting or model reaches it. A test walks the sources and fails when another caller appears.
-2. **Nothing from a dataset is executed, imported, unpickled or unpacked** (F56 to F59). A `.py`, a notebook, a pickle, an archive is never
-   offered, whatever the viewer says.
+2. **The download and the preview execute, import, unpickle or unpack nothing of a dataset** (F56 to F59). A `.py`, a notebook, a pickle, an
+   archive is never offered, whatever the viewer says. The rows are not inert: the validator compiles and runs their Rust `solution` and
+   `tests` like every sample (`training.md` section 18, "validated like every other sample"), and it does so only inside the strict sandbox
+   (bwrap; section 8). A Parquet file is parsed by pyarrow inside the same strict sandbox (section 8).
 3. **Rows, cards, file names and error bodies are untrusted data** (section 7.4): shown as text, bounded, control characters escaped. They
    reach no model prompt.
 4. **The same downloader as models.** Resume, the free-space check, pause, cancel and "verify before rename" are the downloader's; this
