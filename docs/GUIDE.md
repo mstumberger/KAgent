@@ -273,6 +273,21 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![A server with its tools](../web/public/whats-new/telegram-mcp-extension-1.png)
 
+- **Local models without Ollama**: Settings, Local models, the card Models for llama.cpp. Each row says what the model needs and whether it
+  fits this machine; **Install** downloads and checks every part, **Remove** frees the disk.
+
+  ![The models for llama.cpp](../web/public/whats-new/llama-models-1.png)
+
+- **Set up llama.cpp**: the card Set up llama.cpp says before any click what it downloads, where it goes and what another server already holds
+  on the graphics card. Press **Set up llama.cpp** and confirm.
+
+  ![The plan of the setup](../web/public/whats-new/llama-setup-1.png)
+
+- **Move Ollama's models**: the card Move Ollama's models to llama.cpp. **Preview** shows what would happen to each model and each setting;
+  nothing changes before **Apply**, and **Undo** puts it back.
+
+  ![The preview of the move](../web/public/whats-new/llama-migrate-1.png)
+
 ## When something goes wrong
 
 - A voice session says "Voice error": open Settings, Voice, and check that a live model is chosen and its provider has a key.

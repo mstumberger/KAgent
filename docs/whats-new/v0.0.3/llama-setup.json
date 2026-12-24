@@ -9,6 +9,8 @@
   "Read the report: the router, and a one-token test of a model (or why it was skipped).",
   "Use Check for a newer build, Roll back or Remove later; each one confirms first."
  ],
- "pictures": [],
+ "pictures": [
+  "llama-setup-1"
+ ],
  "notTried": true
 }

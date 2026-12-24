@@ -291,7 +291,9 @@
       "Press Apply, read what it will change, and confirm.",
       "Press Undo if you want it back: the card lists what was put back and what was left, and why."
      ],
-     "pictures": [],
+     "pictures": [
+      "llama-migrate-1"
+     ],
      "notTried": true
     },
     {
@@ -306,7 +308,9 @@
       "When the row says Installed, choose the model in Settings, then Models.",
       "To free the disk, press Remove and confirm the size."
      ],
-     "pictures": [],
+     "pictures": [
+      "llama-models-1"
+     ],
      "notTried": true
     },
     {
@@ -321,7 +325,9 @@
       "Read the report: the router, and a one-token test of a model (or why it was skipped).",
       "Use Check for a newer build, Roll back or Remove later; each one confirms first."
      ],
-     "pictures": [],
+     "pictures": [
+      "llama-setup-1"
+     ],
      "notTried": true
     },
     {
