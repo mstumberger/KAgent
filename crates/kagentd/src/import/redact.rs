@@ -5,6 +5,8 @@ use std::sync::OnceLock;
 
 use regex::{Captures, Regex};
 
+use super::{prose, secret_shape};
+
 fn patterns() -> &'static (Vec<Regex>, Regex, Regex, Regex) {
     static P: OnceLock<(Vec<Regex>, Regex, Regex, Regex)> = OnceLock::new();
     P.get_or_init(|| {
@@ -24,7 +26,8 @@ fn patterns() -> &'static (Vec<Regex>, Regex, Regex, Regex) {
 }
 
 /// `text` with the secrets taken out. A value after a name that holds KEY, TOKEN, SECRET or PASSWORD goes only when it looks like
-/// one (8 characters or more, with a letter in it): a count of tokens stays a count.
+/// one (8 characters or more, with a letter in it, and no placeholder or description: `secret_shape`): a count of tokens stays a
+/// count, `API_KEY={{API_KEY}}` stays as it is. Then a secret named in a sentence (`prose`).
 pub fn secrets(text: &str) -> String {
     let (fixed, bearer, named, userinfo) = patterns();
     let mut out = text.to_string();
@@ -33,16 +36,18 @@ pub fn secrets(text: &str) -> String {
     }
     out = bearer.replace_all(&out, "${1}<redacted>").into_owned();
     out = userinfo.replace_all(&out, "${1}<redacted>@").into_owned();
-    named
+    out = named
         .replace_all(&out, |c: &Captures| {
             let value = &c[4];
-            if value.chars().any(char::is_alphabetic) && !value.starts_with('<') {
+            if value.chars().any(char::is_alphabetic) && !value.starts_with("<redacted") && !secret_shape::not_a_secret(value) {
                 format!("{}{}{}<redacted>", &c[1], &c[2], &c[3])
             } else {
                 c[0].to_string()
             }
         })
-        .into_owned()
+        .into_owned();
+    // Last, a secret named in a sentence (import.md section 10.4.1): a value masked above is a placeholder and is left alone.
+    prose::mask(&out)
 }
 
 #[cfg(test)]

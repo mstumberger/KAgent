@@ -355,7 +355,8 @@ markup: an image link loads nothing.
   digits, spaces, `_`, `.`, `-`; `$NAME`, `${NAME}`; a value of only `x`, `*`, `.`, `#`, `-`, `_`, `…`; a word that is, or starts or ends
   with, `changeme`, `change-me`, `example`, `placeholder`, `dummy`, `redacted`; `your-...`/`your_...` (`your-token-here`). A description:
   a path (`/`, `~/`, `./`, `../` and only letters, digits and `. _ - / ~`); an environment variable NAME (`GH_TOKEN`: capitals and digits
-  with at least one `_`); an address without a password (`https://...`); a plain word of letters in any case, with `-` or `'` inside
+  with at least one `_`); an address without a password (`https://...`); code that names a source: an identifier with `_`, `.` or `::`
+  and no digit, or a call or index of one (`process.env.API_KEY`, `get_token()`, `os.environ['TOKEN']`); a plain word of letters in any case, with `-` or `'` inside
   ("the password is rotated monthly", "the token is stored in GH_TOKEN", "the API key is OpenAI's"), unless it is quoted. The `NAME=value` rule above uses the same test, so
   `API_KEY={{API_KEY}}` or `TOKEN=$GH_TOKEN` is no longer masked as a secret.
 - **The guard sees the same**: `memory::find_secret` takes out a placeholder or description value after a `password:`/`token:`/`secret:`/
@@ -368,7 +369,7 @@ markup: an image link loads nothing.
   three base64url parts of 8+), a Telegram bot token (8 to 10 digits, `:`, 35 of `A-Za-z0-9_-`), a PEM private key block (also
   `PGP PRIVATE KEY BLOCK`, END or not). No general "random looking string" rule: a git commit id, a UUID and a SHA-256 are not masked
   (the guard's 32+ run rule still refuses a file with a long hex run: fail closed, as before).
-- **Bounded**: the cue search is one `regex` pass; each cue looks at most 48 characters plus its value, and the scan goes on after the
+- **Bounded**: a 5 MB line is the test's size (an instruction file is capped at 64 KiB); the cue search is one `regex` pass; each cue looks at most 48 characters plus its value, and the scan goes on after the
   value, so the work is linear in the text. A 5 MB line and a file of nothing but cue words finish within the test's bound.
 - **Where the value goes**: nowhere. The unmasked text is only in memory inside `prepare`; `Prepared` (and its `Debug`) holds the masked
   text; a refusal names only the kind. `importedHash` is the sha256 of the whole raw file (not of the value) and is shown on the owner's
@@ -378,7 +379,7 @@ markup: an image link loads nothing.
 an encoded one (base64 of a password, under the 32 character run rule); a cue in another language than English or Slovenian; a cue
 further than 4 words from its connector, or no connector ("my password hunter22"); a password that is one plain word ("the password is
 swordfish" or `hunTer`); a value under 6 characters; a secret with no cue and no known prefix (a short random token on its own line); a secret in an
-image or a file the text links to; a placeholder-shaped real secret (`<hunter22>`); a path-shaped one; and a secret the owner types
+image or a file the text links to; a placeholder-shaped real secret (`<hunter22>`); a path-shaped or code-shaped one (`login("hunter22")`); and a secret the owner types
 into a memory themselves (the guard of `memory.md` section 4 still refuses the shapes above).
 
 ### 10.5 Never imported

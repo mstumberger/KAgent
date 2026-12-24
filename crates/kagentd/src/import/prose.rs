@@ -1,0 +1,163 @@
+//! A secret NAMED in a sentence (import.md section 10.4.1): "the password is hunter22", "my token: a1b2c3d4", "geslo je Kr4ljica",
+//! `"api_key": "abc123def"`. A cue word, then within a short window on the same line a connector, then the value; the value is
+//! replaced by `<redacted>` when its shape is a secret's (`secret_shape`), the cue and the connector stay.
+//!
+//! Linear: one `regex` pass finds the cues; each cue looks at a bounded window and the scan goes on after its value.
+
+use std::sync::OnceLock;
+
+use regex::Regex;
+
+use super::secret_shape::{is_secret, Cue};
+
+/// What replaces a value.
+pub const MASK: &str = "<redacted>";
+/// Closing marks right after a cue (`**Password**:`, `"token":`).
+const MARKS: usize = 4;
+/// Plain words between a cue and its connector, each at most `WORD` characters, all of them within `WINDOW` bytes.
+const FILLERS: usize = 4;
+const WORD: usize = 20;
+const WINDOW: usize = 48;
+/// The longest quoted value, in bytes.
+const QUOTED: usize = 128;
+
+fn cues() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)(?:pass(?:word|wd|phrase)|pwd|secret[ _-]?key|api[ _-]?key|access[ _-]?key|private[ _-]?key|secret|token|bearer",
+            r"|credential|pin|gesl(?:om|o|a|u|i)|[žz]eton(?:om|a|u|i)?|klju[čc](?:em|a|u|i)?)s?",
+        ))
+        .expect("a fixed pattern")
+    })
+}
+
+fn word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn kind(cue: &str) -> Cue {
+    let low = cue.to_lowercase();
+    if low.starts_with("pass") || low.starts_with("pwd") || low.starts_with("gesl") {
+        Cue::Password
+    } else if low.starts_with("pin") {
+        Cue::Pin
+    } else {
+        Cue::Other
+    }
+}
+
+/// The length of a connector at `i`, or `None`.
+fn connector(text: &str, i: usize) -> Option<usize> {
+    let rest = &text[i..];
+    for sym in [":=", "->", "=>", ":", "="] {
+        if rest.starts_with(sym) {
+            return Some(sym.len());
+        }
+    }
+    for w in ["is", "was", "are", "je"] {
+        if rest.get(..w.len()).is_some_and(|h| h.eq_ignore_ascii_case(w)) && !rest[w.len()..].starts_with(word_char) {
+            return Some(if rest[w.len()..].starts_with(':') { w.len() + 1 } else { w.len() });
+        }
+    }
+    None
+}
+
+/// The length of the plain word at `i` (letters only, at most `WORD`), or `None`.
+fn filler(text: &str, i: usize) -> Option<usize> {
+    let mut n = 0;
+    let mut len = 0;
+    for c in text[i..].chars() {
+        if !c.is_alphabetic() {
+            break;
+        }
+        n += 1;
+        len += c.len_utf8();
+        if n > WORD {
+            return None;
+        }
+    }
+    (n > 0 && !text[i + len..].starts_with(|c: char| c.is_alphanumeric() || c == '_')).then_some(len)
+}
+
+fn spaces(text: &str, mut i: usize) -> usize {
+    while text[i..].starts_with([' ', '\t']) {
+        i += 1;
+    }
+    i
+}
+
+/// Where the value of the cue that ends at `end` starts, or `None` when no connector is in the window.
+fn value_start(text: &str, end: usize, bearer: bool) -> Option<usize> {
+    let mut i = end;
+    for _ in 0..MARKS {
+        if text[i..].starts_with(['*', '_', '"', '\'', '`', ')', ']']) {
+            i += 1;
+        }
+    }
+    let limit = end + WINDOW;
+    for step in 0..=FILLERS {
+        i = spaces(text, i);
+        if i >= text.len() || i > limit || text[i..].starts_with('\n') {
+            return None;
+        }
+        if let Some(n) = connector(text, i) {
+            return Some(i + n);
+        }
+        match filler(text, i) {
+            Some(n) if step < FILLERS => i += n,
+            None if bearer && step == 0 && i > end => return Some(i),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The value at `start`: its span and whether it was quoted.
+fn value_at(text: &str, start: usize) -> Option<(usize, usize, bool)> {
+    let i = spaces(text, start);
+    let rest = &text[i..];
+    if let Some(q) = rest.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) {
+        let inner = &rest[1..];
+        let close = inner.char_indices().take_while(|(k, c)| *k <= QUOTED && *c != '\n').find(|(_, c)| *c == q).map(|(k, _)| k);
+        if let Some(k) = close {
+            return (k > 0).then_some((i + 1, i + 1 + k, true));
+        }
+    }
+    let len = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let word = rest[..len].trim_end_matches(['.', ',', ';', '!', '?', ')', ']', '"', '\'', '`']);
+    let word_start = word.len() - word.trim_start_matches(['"', '\'', '`', '(']).len();
+    (word.len() > word_start).then_some((i + word_start, i + word.len(), false))
+}
+
+/// `text` with every secret named in a sentence masked.
+pub fn mask(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut next = 0;
+    for m in cues().find_iter(text) {
+        let (s, e) = (m.start(), m.end());
+        if s < next || text[..s].ends_with(word_char) || text[e..].starts_with(word_char) {
+            continue;
+        }
+        next = e;
+        let bearer = m.as_str().get(..6).is_some_and(|h| h.eq_ignore_ascii_case("bearer"));
+        let Some(vs) = value_start(text, e, bearer) else { continue };
+        let Some((a, b, quoted)) = value_at(text, vs) else { continue };
+        next = b;
+        let value = &text[a..b];
+        if value.starts_with("<redacted") || !is_secret(value, kind(m.as_str()), quoted) {
+            continue;
+        }
+        out.push_str(&text[copied..a]);
+        out.push_str(MASK);
+        copied = b;
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
+/// Whether `text` names a secret in a sentence that `mask` would take out.
+pub fn finds(text: &str) -> bool {
+    mask(text) != text
+}
