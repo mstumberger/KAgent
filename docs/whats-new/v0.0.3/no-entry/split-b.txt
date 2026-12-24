@@ -1,0 +1,1 @@
+A refactor: the kagent-core tool files are split by concern; nothing a user sees changes.
