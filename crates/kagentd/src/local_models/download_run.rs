@@ -50,6 +50,13 @@ fn range_start(header: &str) -> Option<u64> {
 }
 
 impl LocalModels {
+    /// A download of a program or its pieces into the data folder: the llama.cpp builds (`runtime::GROUP`) and the OCR helper's archive
+    /// (`ocr::install::GROUP` into `<data>/ocr/lit/`).
+    fn program_row(&self, row: &DownloadRow) -> bool {
+        let dest = Path::new(&row.dest);
+        (row.repo == super::runtime::GROUP && dest.starts_with(&self.dirs.data)) || (row.repo == crate::ocr::install::GROUP && dest.starts_with(self.dirs.data.join("ocr").join("lit")))
+    }
+
     pub(super) async fn run_download(self: &Arc<Self>, id: &str) {
         let token = CancellationToken::new();
         self.downloads.lock().unwrap().tokens.insert(id.to_string(), token.clone());
@@ -124,9 +131,14 @@ impl LocalModels {
 
     async fn transfer(self: &Arc<Self>, row: &DownloadRow, token: &CancellationToken) -> End {
         let part = row_part(row);
-        // The rows that write into KAgent's data folder are programs and their pieces (llama.cpp builds, the OCR helper): not models.
-        let in_data = row.url.is_some() && Path::new(&row.dest).starts_with(&self.dirs.data);
+        // The rows that write into KAgent's data folder are programs and their pieces: the llama.cpp builds and the OCR helper, by their
+        // groups and places. Any other row whose destination is in the data folder (a speech or OCR model row saved before the models
+        // folder) is a model row and meets the guard below, which refuses it (fix round S10).
+        let in_data = row.url.is_some() && self.program_row(row);
         if !in_data {
+            if let Some(why) = self.models_busy() {
+                return End::Failed(why);
+            }
             // A model file (the Hub's, a speech model, the OCR language data): only where the models folder allows, its folders made only
             // below the root, never through a link (models-folder.md section 3). An unmounted disk fails here, and nothing is made on
             // another disk.

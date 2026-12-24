@@ -58,6 +58,10 @@ impl Host for RealHost {
     }
 
     fn models_root(&self) -> Result<kagent_core::models_folder::ModelsRoot, String> {
+        // Nothing starts or is placed while a Move or a migration runs (fix round S5).
+        if let Some(why) = self.models.models_busy() {
+            return Err(why);
+        }
         self.models.models_root_to_write().map_err(|u| u.to_string())
     }
 

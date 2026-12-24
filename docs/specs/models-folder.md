@@ -419,6 +419,23 @@ name, never the owner's own service). After the run it starts again when `models
 **After the Move** an old-layout file that was not moved (skipped) stays listed as "not in the folder's layout" and is not loaded
 (section 4).
 
+**Beside the Move** (fix round, S3, S5, S7, S9, S10):
+- A new folder nested with the one in use is refused at the save (by real paths): inside its `kagent/` ("is inside the kagent folder
+  of the models folder in use"), or holding it ("holds the models folder in use"). The plan also skips, with its reason, any file of a
+  previous folder that is really inside the folder in use, and never moves a previous folder's mark.
+- Nothing writes a model file while a Move or a migration runs: `models_busy()` refuses the Hub downloads (one file or a split set),
+  the speech and OCR installs and a training run, and the transfer itself fails a row that reaches it then (the row says why; Resume
+  after the Move). The other direction is the Move's own check (downloads, training, the OCR install); the Move sets its slot first and
+  then looks at the downloads again, so a download that started after its first check stops it. Not tested: that interleaving itself.
+- The Move's copy and the hashing of the duplicate lookup run on a thread of their own at idle CPU and IO priority (`renice`,
+  `ionice`; `move_root/run.rs` `polite`): a lowered priority cannot be raised again, so never on a pool thread. Tests keep the normal
+  priority.
+- A copy's temp (`<to>.moving`) is removed after a failure only when it is the file this step made (its identity from the open): a
+  name that was there already stays as it was.
+- The transfer skips the guard only for a program's download into the data folder (the llama.cpp builds, the OCR helper's archive in
+  `<data>/ocr/lit/`, by their groups and places). An old speech or OCR model row saved before the models folder, whose destination is
+  in the data folder, meets the guard and fails with its sentence: Install it again and it goes into the models folder.
+
 ## 9. The page (part 9)
 
 The **Models folder** card of Settings, Local models (`settings/local-models/FolderCard.tsx`, `MoveCard.tsx`, `folder-api.ts`), above the

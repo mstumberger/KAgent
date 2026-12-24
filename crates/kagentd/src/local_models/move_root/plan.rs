@@ -197,6 +197,7 @@ fn trained(b: &mut Builder<'_>, base: &ModelsRoot, which: Base) {
 /// Every file under `<previous>/kagent/`: KAgent's by its place. The trainer's cache stays (a cache full of links).
 fn kagent_of(b: &mut Builder<'_>, prev: &ModelsRoot, known: &[shards::Known]) {
     let own = prev.path().join(kagent_core::models_folder::scan::OWN);
+    let current = b.root.real().to_path_buf();
     let cache = own.join("hf-cache");
     let skip = move |p: &Path| if p == cache { Some("the trainer's download cache: not moved, it is downloaded again into the folder when needed") } else { walk::unfinished(p) };
     let w = walk::files(&own, &skip);
@@ -210,6 +211,11 @@ fn kagent_of(b: &mut Builder<'_>, prev: &ModelsRoot, known: &[shards::Known]) {
         let Ok(rel) = p.strip_prefix(&own) else { continue };
         if rel == Path::new(kagent_core::models_folder::marker::MARKER) {
             continue; // the previous folder's own mark stays with it (models-folder.md section 2)
+        }
+        // A file of the folder in use, reached through a previous folder that holds it: never moved into itself (fix round S3).
+        if std::fs::canonicalize(&p).is_ok_and(|r| r.starts_with(&current)) {
+            b.skip(&p, "it is inside the models folder in use: not moved");
+            continue;
         }
         let kind = match rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).as_deref() {
             Some("hf") => Kind::Hf,

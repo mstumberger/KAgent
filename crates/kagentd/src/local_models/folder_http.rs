@@ -56,10 +56,27 @@ impl LocalModels {
         if let Some(why) = kagent_core::models_folder::refuse::refused(&path, &self.refused_places()) {
             return Err(Refusal::Invalid(format!("dir {why}")));
         }
+        if let Some(why) = self.nested_with_now(&path) {
+            return Err(Refusal::Invalid(format!("dir {why}")));
+        }
         if cfg.is_default() && std::fs::symlink_metadata(&path).is_err() && path.parent().is_some_and(|h| h.is_dir()) {
             return Ok(());
         }
         ModelsRoot::first_sight(&path, &Owner::of_this_process(), &self.refused_places()).map(|_| ()).map_err(|u| Refusal::Invalid(format!("choose a folder that exists: {u}")))
+    }
+
+    /// A new folder nested with the one in use (which becomes the previous one): inside its `kagent/`, or holding it. The Move would then
+    /// walk the new folder's own files as the previous folder's and move them into themselves (fix round S3). By real paths.
+    fn nested_with_now(&self, new: &std::path::Path) -> Option<String> {
+        let now = Pin::load(&self.pin_file())?.real;
+        let new_real = std::fs::canonicalize(new).unwrap_or_else(|_| new.to_path_buf());
+        if new_real.starts_with(now.join(kagent_core::models_folder::scan::OWN)) {
+            return Some(format!("{} is inside the kagent folder of the models folder in use ({}): choose a folder outside it", new.display(), now.display()));
+        }
+        if now.starts_with(&new_real) {
+            return Some(format!("{} holds the models folder in use ({}): choose a folder beside it, not above it", new.display(), now.display()));
+        }
+        None
     }
 
     /// After the new folder was saved: it is pinned, the router stops (its models unload; the presets are written from the new folder at

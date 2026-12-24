@@ -105,6 +105,9 @@ impl Ocr {
         if self.loc.fake {
             return Err(Refusal::Conflict("this daemon runs on the test seam KAGENT_FAKE_OCR: nothing is installed".into()));
         }
+        if let Some(why) = self.lm()?.models_busy() {
+            return Err(Refusal::Conflict(why));
+        }
         match what {
             "ocria" => self.install_ocria().await,
             "tessdata" => self.install_tessdata().await,

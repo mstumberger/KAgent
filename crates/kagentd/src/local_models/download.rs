@@ -257,6 +257,9 @@ impl LocalModels {
     /// check has passed. A file with the Hub's size and SHA-256 that is already in the models folder is HARD linked to the destination
     /// and nothing is downloaded (models-folder.md section 7).
     pub async fn start_one(self: &Arc<Self>, repo: &str, file: &str) -> Outcome<Started> {
+        if let Some(why) = self.models_busy() {
+            return Err(Refusal::Conflict(why));
+        }
         if !valid_repo_id(repo) {
             return Err(Refusal::Invalid(format!("\"{repo}\" is not a repository (author/name)")));
         }
@@ -299,7 +302,7 @@ impl LocalModels {
         // The same file already in the folder (same size and SHA-256, read from its bytes): linked, nothing is fetched. Whole files are read
         // off the request's thread. A link that cannot be made (another file system) falls through to the download.
         let (lm, hash, size, to) = (self.clone(), sha.clone(), hub_file.size_bytes, dest.clone());
-        if tokio::task::spawn_blocking(move || lm.link_existing(&hash, size, &to)).await.ok().flatten().is_some() {
+        if super::move_root::run::polite(move || lm.link_existing(&hash, size, &to)).await.ok().flatten().is_some() {
             self.presets_changed();
             self.emit_downloads();
             return Ok(Started::Linked(dest));

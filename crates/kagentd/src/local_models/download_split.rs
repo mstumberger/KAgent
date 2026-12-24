@@ -44,6 +44,9 @@ impl LocalModels {
     }
 
     async fn start_split(self: &Arc<Self>, repo: &str, file: &str) -> Outcome<Value> {
+        if let Some(why) = self.models_busy() {
+            return Err(Refusal::Conflict(why));
+        }
         if !valid_repo_id(repo) {
             return Err(Refusal::Invalid(format!("\"{repo}\" is not a repository (author/name)")));
         }
@@ -111,7 +114,7 @@ impl LocalModels {
         for p in todo {
             // The candidate is read whole before the link: off the request's thread.
             let (lm, sha, size, dest) = (self.clone(), p.sha.clone(), p.size, p.dest.clone());
-            if tokio::task::spawn_blocking(move || lm.link_existing(&sha, size, &dest)).await.ok().flatten().is_some() {
+            if super::move_root::run::polite(move || lm.link_existing(&sha, size, &dest)).await.ok().flatten().is_some() {
                 linked.push(p.dest.clone());
                 continue;
             }

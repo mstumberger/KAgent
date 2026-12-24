@@ -20,6 +20,8 @@ mod tests;
 #[cfg(test)]
 mod tests_kill;
 #[cfg(test)]
+mod tests_guards;
+#[cfg(test)]
 mod tests_plan;
 
 use std::sync::atomic::AtomicBool;

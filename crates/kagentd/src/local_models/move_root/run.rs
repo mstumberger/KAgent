@@ -49,6 +49,19 @@ impl LocalModels {
     }
 
     /// Why a Move cannot start now (the daemon adds a training run and an OCR install, `http`).
+    /// Why nothing may be written into the models folder now: a Move or a migration runs, here or in another KAgent on this data folder.
+    /// Asked by every start that writes a model file (a Hub download, speech and OCR installs, a training run) and by the transfer
+    /// itself, the other direction of `move_busy` (fix round S5).
+    pub(crate) fn models_busy(&self) -> Option<String> {
+        if self.moves.active.lock().unwrap().is_some() {
+            return Some("a Move of the models is going: wait for it to end".into());
+        }
+        if self.migrations.active.lock().unwrap().is_some() {
+            return Some("a migration is going: wait for it to end".into());
+        }
+        lock::held_elsewhere(&self.dirs.data).then(|| "a migration or a Move runs in another KAgent on this data folder".into())
+    }
+
     pub(crate) fn move_busy(&self) -> Option<String> {
         if let Some(why) = self.folder_busy() {
             return Some(why.into());
@@ -116,6 +129,11 @@ impl LocalModels {
             *slot = Some(active.clone());
         }
         let guard = ActiveGuard(self.clone());
+        // Set first, then looked at: a download that started after the check above is seen here (its transfer refuses once the slot is
+        // set), so the two never run at once (fix round S5). The guard clears the slot.
+        if self.download_rows().iter().any(|r| !matches!(r.state, super::super::download::DlState::Failed)) {
+            return Err(Refusal::Conflict("a download is going or waiting (this includes speech and OCR files): finish or stop the downloads first".into()));
+        }
         let j = Journal { schema_version: 1, id: id.clone(), plan_id: plan.id(), root: root.path().to_path_buf(), started_at: chrono::Utc::now().to_rfc3339(), ended_at: None, state: RunState::Running, error: None, files: plan.files };
         j.save(&self.dirs.data).map_err(Refusal::Upstream)?;
         // A file the router holds may be moved: KAgent's own router stops first (never another program).
@@ -125,7 +143,7 @@ impl LocalModels {
         tokio::spawn(async move {
             let _guard = guard;
             let work = me.clone();
-            let ended = tokio::task::spawn_blocking(move || work.move_work(&active, root, j, held)).await;
+            let ended = polite(move || work.move_work(&active, root, j, held)).await;
             match ended {
                 Ok(Some(text)) => {
                     let _ = me.events.send(AgentEvent::keyed_notice("info", text, "local-models:move"));
@@ -212,4 +230,24 @@ impl LocalModels {
             None => Err(Refusal::Conflict("no Move is running".into())),
         }
     }
+}
+
+/// Run `f` on a thread of its own at idle CPU and IO priority (`renice`, `ionice`), so hundreds of GB of copying or hashing do not slow
+/// the owner's desktop (fix round S7). A thread of its own because a lowered priority cannot be raised again and must not stay on a
+/// pool thread. Tests keep the normal priority (no helper program runs in them). An error when `f` panicked.
+pub(crate) async fn polite<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    // The work may wait on the runtime (the Move asks the free space): the thread runs inside the caller's runtime.
+    let runtime = tokio::runtime::Handle::try_current().ok();
+    std::thread::Builder::new()
+        .name("kagent-polite".into())
+        .spawn(move || {
+            let _inside = runtime.as_ref().map(|h| h.enter());
+            if !cfg!(test) {
+                kagent_core::health::usage_state::be_polite();
+            }
+            let _ = tx.send(f());
+        })
+        .map_err(|e| e.to_string())?;
+    rx.await.map_err(|_| "the work stopped unexpectedly".to_string())
 }

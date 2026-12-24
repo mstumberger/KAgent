@@ -52,6 +52,9 @@ impl LocalSpeech {
             return Err(Refusal::Invalid(format!("read the licences of {} and {choice} first and tick \"I have read the licences\" (licenceAccepted: true)", e.name)));
         }
         let lm = self.lm()?.clone();
+        if let Some(why) = lm.models_busy() {
+            return Err(Refusal::Conflict(why));
+        }
         if self.installed(engine, choice) {
             return Err(Refusal::Conflict(format!("{choice} is already installed")));
         }
