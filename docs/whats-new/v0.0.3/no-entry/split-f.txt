@@ -1,0 +1,1 @@
+A refactor: the providers, root helper upgrade, its tests and the window files are split by concern; nothing a user sees changes.
