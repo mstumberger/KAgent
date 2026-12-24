@@ -309,7 +309,8 @@ dataset and the finer rules of the time window are separate items.
 
 A run's tasks come from the shipped taxonomy, and optionally from two more sources. **The owner's code** is never a training row: a share
 of the teacher's prompts carries an excerpt of one of his files, as a style to imitate, and the teacher still writes a new task. **A dataset on
-disk** gives rows that become samples as they are, validated like every other sample. Both are never held out: the held-out set and the
+disk** gives rows that become samples as they are, validated like every other sample; a run that holds Hub data (`datasets.md` section 8) is
+validated only in the strict sandbox (bwrap), and pauses with the sentence when only the unshare fallback works. Both are never held out: the held-out set and the
 evaluation come from the taxonomy only, so the numbers stay comparable with D4. This is security work: a file of the owner's code and a row of
 a dataset are untrusted data, never instructions; what a model must not see is also refused where the request is sent.
 

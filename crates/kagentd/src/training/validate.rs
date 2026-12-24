@@ -7,6 +7,8 @@ use std::sync::Arc;
 use serde_json::json;
 use tokio::task::JoinSet;
 
+use super::dataset_import::SourcesFile;
+use super::datasets::in_hub_item;
 use super::driver::StageEnd;
 use super::rust_check::Env;
 use super::store::Store;
@@ -55,10 +57,30 @@ fn apply(counts: &mut Counts, verdicts: &[Verdict]) {
     (counts.accepted, counts.rejected, counts.skipped, counts.rejections) = (a, r, s, reasons);
 }
 
+/// Whether the run's samples hold Hub data (datasets.md section 8): a dataset of the run that is Hub data in the registry, in the run's own
+/// record (`sources.json`), or by its place (inside a Hub item's folder).
+pub(crate) fn holds_hub_data(hub: &Training, id: &str) -> bool {
+    let Some(config) = hub.store.config(id) else { return false };
+    if config.datasets.is_empty() {
+        return false;
+    }
+    let recorded = std::fs::read_to_string(hub.store.file(id, "sources.json")).ok().and_then(|t| serde_json::from_str::<SourcesFile>(&t).ok()).map(|f| f.datasets).unwrap_or_default();
+    let registry = hub.datasets_list();
+    config.datasets.iter().any(|rd| {
+        registry.iter().any(|d| d.id == rd.id && d.is_hub_data()) || recorded.iter().any(|r| r.id == rd.id && (r.hub || in_hub_item(std::path::Path::new(&r.path))))
+    })
+}
+
 pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> StageEnd {
     let env = hub.validator_env().await;
     if let Some((kind, why)) = env.unavailable() {
         return StageEnd::Pause(Pause::new(kind, why));
+    }
+    // Rows of a Hub dataset are compiled and run only in the strict sandbox (bwrap): asked before any sample runs.
+    if holds_hub_data(hub, id) {
+        if let Err(why) = super::sandbox::strict(&env.probe) {
+            return StageEnd::Pause(Pause::new("sandbox", why));
+        }
     }
     let samples: Vec<Sample> = hub.store.read_lines(id, "samples.jsonl");
     let mut verdicts: Vec<Verdict> = hub.store.read_lines(id, "verdicts.jsonl");

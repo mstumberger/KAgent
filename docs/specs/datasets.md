@@ -170,7 +170,17 @@ bounded (a line above 256 KB dropped, at most 200 000 lines, 1 GB; the sandbox's
 `clean_text` and the mapping, and writes the `.jsonl` itself. The work folder is removed when the job ends. The script imports nothing but
 `sys`, `json` and `pyarrow.parquet`. The sandbox is never loosened to make it run.
 
-When the environment is not ready, has no `pyarrow`, or no sandbox mechanism works, the item becomes `NeedsPrepare` with the reason ("set up the
+**Hub data runs only inside the strict sandbox** (security work). Under the unshare fallback of `kagent_core::sandbox` the owner's uid can
+still write outside the home folder and reach `/run/user/<uid>`, so a hostile file is not contained there. Every program that reads Hub data
+asks `sandbox::strict` first (bwrap proven by the probe, or the sentence "data from the Hugging Face Hub runs only inside bubblewrap: install
+`bubblewrap` (`bwrap`) and make it work here; the weaker unshare sandbox does not contain a hostile file, so it is not used for this"), before
+any Hub file is handed to it, and `sandbox::run_strict` asks again when it starts the program. The two callers: the Parquet reader (the item
+becomes `NeedsPrepare` with that sentence) and the validator of a run whose samples hold Hub data (the run pauses, kind `sandbox`, with that
+sentence, before any sample is compiled). **Hub data** is a dataset that the registry recorded from the Hub (`origin: "hub"`, `hub: {...}`), that
+the run's own record at Start marks `hub: true`, or that lies inside a Hub item's folder (an ancestor holds `kagent-dataset.json`): a dataset the
+owner edits and adds again by hand is still Hub data. Other callers of the sandbox keep its fallback (a later, separate item).
+
+When the environment is not ready, has no `pyarrow`, or the strict sandbox is not there, the item becomes `NeedsPrepare` with the reason ("set up the
 training environment first: it reads Parquet", "the training environment has no pyarrow", or the sandbox's own text) and a **Prepare** button;
 JSON Lines items never need it. Fallback if the owner wants Parquet without the training environment: the `parquet` crate in a sandboxed
 `kagentd dataset-rows` helper (decision D2 of the plan).

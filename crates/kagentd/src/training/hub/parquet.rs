@@ -44,7 +44,8 @@ impl Helper {
             let t = training.clone();
             Box::pin(async move { t.probes.get().await })
         });
-        let run: Running = Arc::new(|probe, job| Box::pin(async move { sandbox::run(&probe, &job).await }));
+        // Hub data: the strict sandbox only (bwrap); under the unshare fallback nothing starts.
+        let run: Running = Arc::new(|probe, job| Box::pin(async move { sandbox::run_strict(&probe, &job).await }));
         Self { probe, run }
     }
 }
@@ -56,8 +57,9 @@ pub fn has_pyarrow(env: &Path) -> bool {
 }
 
 /// The job of one file: the environment's Python (inside the sandbox, at the toolchain place) on the script and the input of the work folder.
-pub fn job(probe: &Probe, work: &Path, env: &Path, m: &Mapping) -> Job {
-    let p = probe.mechanism.map(|x| x.points()).unwrap_or(sandbox::Mechanism::Bwrap.points());
+/// The places are bwrap's: the job runs in the strict sandbox only.
+pub fn job(work: &Path, env: &Path, m: &Mapping) -> Job {
+    let p = sandbox::Mechanism::Bwrap.points();
     let col = |c: &Option<String>| c.clone().unwrap_or_else(|| "-".into());
     let argv = vec![format!("{}/bin/python", p.toolchain), "-I".into(), format!("{}/parquet_rows.py", p.work), format!("{}/input.parquet", p.work), format!("{}/out.jsonl", p.work), m.instruction.clone(), m.solution.clone(), col(&m.tests), col(&m.explanation)];
     let env_vars = [("PATH", format!("{}/bin:/usr/bin:/bin", p.toolchain)), ("HOME", p.work.to_string()), ("LANG", "C.UTF-8".into()), ("PYTHONDONTWRITEBYTECODE", "1".into()), ("PYTHONUNBUFFERED", "1".into()), ("TMPDIR", "/tmp".into())];
@@ -99,7 +101,7 @@ fn named(v: &Map<String, Value>, m: &Mapping) -> Option<Map<String, Value>> {
 }
 
 impl HubDatasets {
-    /// Why Parquet cannot be read now, if it cannot.
+    /// Why Parquet cannot be read now, if it cannot: the environment, pyarrow, and the strict sandbox (bwrap; the unshare fallback is refused).
     pub(crate) async fn parquet_ready(&self) -> Result<(), String> {
         if self.training.env_python().is_none() {
             return Err(NO_ENV.into());
@@ -108,16 +110,16 @@ impl HubDatasets {
             return Err(NO_PYARROW.into());
         }
         let probe = (self.helper.probe)().await;
-        if probe.mechanism.is_none() {
-            return Err(probe.missing.unwrap_or_else(|| sandbox::MISSING.into()));
-        }
-        Ok(())
+        sandbox::strict(&probe).map(|_| ())
     }
 
     /// One Parquet file into its rows file. The input is admitted by the models folder's guard (inside the folder, no link on the way), then
     /// linked (or copied, on another disk) into the job's own folder: the job sees that one file and the script, nothing else of the machine's.
     pub(crate) async fn parquet_file(&self, input: &Path, folder: &Path, data_path: &str, m: &Mapping, t: &mut Tally) -> Result<(), String> {
         let shown = formats::shown_path(data_path);
+        // The strict sandbox first, before the file is handed to anything: bwrap or nothing.
+        let probe = (self.helper.probe)().await;
+        sandbox::strict(&probe)?;
         let root = self.lm.models_root().map_err(|u| u.to_string())?;
         let admitted = root.admit(input, kagent_core::models_folder::Want::File).map_err(|r| r.to_string())?;
         let base = self.training.store.root.join("work");
@@ -135,8 +137,7 @@ impl HubDatasets {
             std::fs::copy(&admitted.real, &into).map_err(|e| format!("{shown} could not be handed to the reader ({e})"))?;
         }
         std::fs::write(work.0.join("parquet_rows.py"), SCRIPT).map_err(|e| format!("the reader could not be written ({e})"))?;
-        let probe = (self.helper.probe)().await;
-        let job = job(&probe, &work.0, &self.training.env_dir(), m);
+        let job = job(&work.0, &self.training.env_dir(), m);
         let out = (self.helper.run)(probe, job).await;
         if let Some(b) = &out.broken {
             return Err(format!("the sandbox did not start: {}", super::cells::clean_cut(b, 300)));

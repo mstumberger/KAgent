@@ -33,7 +33,7 @@ fn read(name: &str, body: &[u8], caps: Caps) -> (tempfile::TempDir, Vec<Value>, 
     (d, rows, t)
 }
 
-fn line(v: Value) -> String {
+pub(super) fn line(v: Value) -> String {
     v.to_string() + "\n"
 }
 
@@ -129,7 +129,7 @@ async fn the_licence_comes_from_the_copied_card_or_file() {
 }
 
 /// A training environment that looks ready, with or without pyarrow (files only; nothing is run from it).
-fn env(f: &Fx, pyarrow: bool) -> PathBuf {
+pub(super) fn env(f: &Fx, pyarrow: bool) -> PathBuf {
     let env = f.t.t.env_dir();
     std::fs::create_dir_all(env.join("bin")).unwrap(); // not a program
     std::fs::write(env.join("ready.json"), "{}").unwrap();
@@ -141,11 +141,16 @@ fn env(f: &Fx, pyarrow: bool) -> PathBuf {
 }
 
 /// The datasets part with a fake sandbox: the probe names bwrap, and a job runs `program <work folder>` directly; each job is kept.
-fn with_fake(f: &Fx, program: PathBuf) -> (Arc<HubDatasets>, Arc<Mutex<Vec<Job>>>) {
+pub(super) fn with_fake(f: &Fx, program: PathBuf) -> (Arc<HubDatasets>, Arc<Mutex<Vec<Job>>>) {
+    with_fake_on(f, program, Mechanism::Bwrap)
+}
+
+/// `with_fake` whose probe names `mechanism`.
+pub(super) fn with_fake_on(f: &Fx, program: PathBuf, mechanism: Mechanism) -> (Arc<HubDatasets>, Arc<Mutex<Vec<Job>>>) {
     let jobs = Arc::new(Mutex::new(Vec::new()));
     let seen = jobs.clone();
     let helper = Helper {
-        probe: Arc::new(|| Box::pin(async { Probe { mechanism: Some(Mechanism::Bwrap), scope: false, tried: Vec::new(), missing: None } })),
+        probe: Arc::new(move || Box::pin(async move { Probe { mechanism: Some(mechanism), scope: false, tried: Vec::new(), missing: None } })),
         run: Arc::new(move |_probe, job: Job| {
             seen.lock().unwrap().push(job.clone());
             let program = program.clone();
@@ -161,11 +166,11 @@ fn with_fake(f: &Fx, program: PathBuf) -> (Arc<HubDatasets>, Arc<Mutex<Vec<Job>>
     (ds, jobs)
 }
 
-fn mapping_iso() -> Mapping {
+pub(super) fn mapping_iso() -> Mapping {
     Mapping { instruction: "instruction".into(), solution: "solution".into(), tests: None, explanation: None }
 }
 
-async fn parquet_item(ds: &Arc<HubDatasets>) -> String {
+pub(super) async fn parquet_item(ds: &Arc<HubDatasets>) -> String {
     let id = ds.preview("acme/tiny").await.unwrap().preview_id.clone();
     let mut r = req(&id, Source::Parquet, &[PARQUET]);
     r.mapping = mapping_iso();
@@ -173,7 +178,7 @@ async fn parquet_item(ds: &Arc<HubDatasets>) -> String {
     item.key
 }
 
-async fn wait_ds(ds: &Arc<HubDatasets>, key: &str, want: ItemState) -> super::items::HubItem {
+pub(super) async fn wait_ds(ds: &Arc<HubDatasets>, key: &str, want: ItemState) -> super::items::HubItem {
     for _ in 0..1000 {
         if let Some(i) = ds.item(key).filter(|i| i.state == want) {
             return i;

@@ -90,6 +90,17 @@ impl Dataset {
             p.parent().map(Path::to_path_buf).unwrap_or_default()
         }
     }
+
+    /// Whether this is Hub data (datasets.md section 8): recorded from the Hub, or inside a Hub item's folder (a dataset the owner edited and
+    /// added again by hand is still Hub data). Its rows run only in the strict sandbox.
+    pub fn is_hub_data(&self) -> bool {
+        self.hub.is_some() || self.origin == "hub" || in_hub_item(Path::new(&self.path))
+    }
+}
+
+/// Whether `path` is inside a folder of a Hub dataset: one of its folders up to 8 levels holds the item's manifest (`kagent-dataset.json`).
+pub fn in_hub_item(path: &Path) -> bool {
+    path.ancestors().take(8).any(|a| a.join(crate::training::hub::items::MANIFEST).is_file())
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -348,7 +359,7 @@ impl Training {
             if now.licence.is_none() && !allow {
                 return Err(Refusal::Invalid(format!("the dataset {} has no known licence: KAgent does not use it unless you allow datasets without a known licence (Settings, Training)", d.name)));
             }
-            out.push(json!({"id": d.id, "name": d.name, "path": d.path, "files": now.files, "sha256": now.sha256, "rows": now.rows, "licence": now.licence, "licenceFrom": now.licence_from}));
+            out.push(json!({"id": d.id, "name": d.name, "path": d.path, "files": now.files, "sha256": now.sha256, "rows": now.rows, "licence": now.licence, "licenceFrom": now.licence_from, "hub": d.is_hub_data()}));
         }
         Ok(out)
     }

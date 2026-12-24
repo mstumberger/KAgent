@@ -25,6 +25,8 @@ mod tests_http;
 mod tests_prepare;
 #[cfg(test)]
 mod tests_preview;
+#[cfg(test)]
+mod tests_strict;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
