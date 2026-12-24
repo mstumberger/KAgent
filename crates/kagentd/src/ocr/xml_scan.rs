@@ -148,11 +148,17 @@ fn starts_with_ignore_case(s: &str, prefix: &str) -> bool {
     s.as_bytes().get(..prefix.len()).is_some_and(|h| h.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
+/// A tag name from the file for a sentence: at most 60 characters, every hidden character shown (`office_pkg::safe_label`).
+fn short(name: &str) -> String {
+    super::office_pkg::safe_label(&name.chars().take(60).collect::<String>())
+}
+
 /// The events of one part. After an error it yields nothing more.
 pub struct Scanner<'a> {
     xml: &'a str,
     at: usize,
-    depth: usize,
+    /// The names of the open elements (at most `max_depth`): an end tag must close the last one.
+    open: Vec<&'a str>,
     max_depth: usize,
     done: bool,
 }
@@ -160,7 +166,7 @@ pub struct Scanner<'a> {
 impl<'a> Scanner<'a> {
     pub fn new(xml: &'a str, max_depth: usize) -> Self {
         let at = if xml.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
-        Self { xml, at, depth: 0, max_depth, done: false }
+        Self { xml, at, open: Vec::new(), max_depth, done: false }
     }
 
     fn next_event(&mut self) -> Result<Option<Event<'a>>, String> {
@@ -199,19 +205,25 @@ impl<'a> Scanner<'a> {
                 continue;
             }
             if let Some(name) = tag.strip_prefix('/') {
-                self.depth = self.depth.saturating_sub(1);
-                return Ok(Some(Event::End { name: name.trim() }));
+                let name = name.trim();
+                // A viewer refuses a file whose tags do not nest: so does the reader (the names in the sentence are made plain).
+                return match self.open.pop() {
+                    Some(open) if open == name => Ok(Some(Event::End { name })),
+                    Some(open) => Err(format!("the end tag {} does not close {}: refused (the XML is not well formed)", short(name), short(open))),
+                    None => Err(format!("the end tag {} closes nothing: refused (the XML is not well formed)", short(name))),
+                };
             }
             let empty = tag.ends_with('/');
             let body = if empty { &tag[..tag.len() - 1] } else { tag };
             let name_end = body.find(|c: char| c.is_whitespace()).unwrap_or(body.len());
+            let name = &body[..name_end];
             if !empty {
-                self.depth += 1;
-                if self.depth > self.max_depth {
+                if self.open.len() >= self.max_depth {
                     return Err(format!("the document nests deeper than {} levels: refused", self.max_depth));
                 }
+                self.open.push(name);
             }
-            return Ok(Some(Event::Start { name: &body[..name_end], attrs: Attrs(&body[name_end..]), empty }));
+            return Ok(Some(Event::Start { name, attrs: Attrs(&body[name_end..]), empty }));
         }
     }
 }

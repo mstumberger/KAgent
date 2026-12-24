@@ -60,8 +60,8 @@ fn depth_101_refuses_and_100_reads() {
     // Empty elements do not nest, and closing goes back up.
     let flat = "<a/>".repeat(10_000) + &"<a></a>".repeat(10_000);
     assert!(events(&flat).is_ok());
-    // A hostile run of end tags does not go below zero.
-    assert!(events(&"</a>".repeat(50)).is_ok());
+    // A hostile run of end tags closes nothing: refused (it used to be read; end tags are checked now).
+    assert!(events(&"</a>".repeat(50)).unwrap_err().contains("closes nothing"));
 }
 
 #[test]

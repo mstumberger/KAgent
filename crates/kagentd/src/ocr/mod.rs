@@ -65,6 +65,8 @@ mod tests_office_fence;
 #[cfg(test)]
 mod tests_office_hidden;
 #[cfg(test)]
+mod tests_office_scan;
+#[cfg(test)]
 mod tests_office_tool;
 #[cfg(test)]
 mod tests_office_real;

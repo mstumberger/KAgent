@@ -54,7 +54,12 @@ impl ReadText {
             Some(Err(e)) => return Some(ToolOutput::not_done(&e, "give pages like \"1-5,8\"")),
             None => None,
         };
-        let bytes = tokio::fs::read(&real).await.ok()?;
+        // The size was checked from the metadata; the read itself stops one byte past the limit, so a file that grows meanwhile is refused.
+        let mut bytes = Vec::new();
+        tokio::fs::File::open(&real).await.ok()?.take(MAX_PDF_BYTES as u64 + 1).read_to_end(&mut bytes).await.ok()?;
+        if bytes.len() > MAX_PDF_BYTES {
+            return Some(ToolOutput::not_done(&format!("{} grew past 40 MB while it was read; the limit for a document is 40 MB", shown(&path, false)), "use a smaller file"));
+        }
         let read = tokio::task::spawn_blocking(move || read_office(&bytes, wanted.as_deref())).await.ok()?;
         match read {
             Ok(None) => None,

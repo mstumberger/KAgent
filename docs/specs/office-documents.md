@@ -200,7 +200,7 @@ Each is checked BEFORE the allocation or the work it bounds. The numbers of the 
 
 | Limit | Value | Where | When hit |
 |---|---|---|---|
-| The file | 40 MB (as a PDF) | `tool/office.rs`, before the read | `not done` with the size |
+| The file | 40 MB (as a PDF) | `tool/office.rs`: the size from the metadata before the read, and the read itself stops one byte past 40 MB (a file that grows meanwhile) | `not done` with the size |
 | Zip entries | 10,000 | `Zip::open`, before the list is allocated | refused |
 | One part inflated | 32 MB, and at most 250 times its compressed size | `Zip::read`: the header before inflating, then at most that many bytes whatever the header says; the real size must equal the header's | refused, the part named |
 | All parts of one document inflated | 64 MB | `Budget`, before each part, by the header's size | that part and what follows not read; a note names the first |
@@ -208,7 +208,7 @@ Each is checked BEFORE the allocation or the work it bounds. The numbers of the 
 | Relationships in one `.rels`, sheets listed | 10,000 | rels parser, workbook | the rest ignored, a note |
 | Sheets read in one call | 50 | before a sheet part is read | `(sheets 51-80 not read: ask for pages: 51-80)` |
 | Slides read in one call | 200 | before a slide part is read | the same with slides |
-| `pages` | at most 200 numbers | the tool | `not done`, "ask for at most 200 sheets or slides" |
+| `pages` | at most 200 numbers | the tool, after `pdf::parse_pages`, which refuses more than 10,000 numbers named in all (`MAX_NAMED`) inside its loop, before a range is added | `not done`, "ask for at most 200 sheets or slides"; past 10,000 "more than 10000 pages named" |
 | Rows, columns of a sheet | 1,048,576, 16,384 (Excel's own) | the grid, by position | not printed, counted, a note |
 | Cells kept in one row before it is printed | 16,384 | the grid | the rest counted, a note |
 | Non-empty cells in one document | 200,000 | the grid | the cut note |
@@ -274,7 +274,9 @@ The path rules, the credential refusals and the token guard are those of `ocr.md
 One scanner under every format: `Scanner::new(xml, max_depth)` yields `Start {name, attrs, empty}`, `End {name}` and `Text` events in document
 order, with no XML library and so nothing that could fetch or expand anything. A `<!DOCTYPE` or an `<!ENTITY` (any case) refuses the part;
 comments and `<?...?>` are skipped; CDATA is text; only the five predefined entities and numeric references are decoded (the `;` is looked for in
-the next 11 bytes only, so 30 MB of `&` is read in linear time) and any other `&name;` stays as written; the depth is at most 100. `local_name`
+the next 11 bytes only, so 30 MB of `&` is read in linear time) and any other `&name;` stays as written; the depth is at most 100. The scanner keeps the names of the open elements (at most 100): an end tag
+must close the element last opened, else the part is refused ("the end tag a does not close b: refused (the XML is not well formed)"), as a
+viewer refuses it; an element still open at the end of the part is not an error. `local_name`
 drops any prefix: OOXML elements are matched by local name (prefixes vary in real files, `x:sheet`); ODF and docx elements by the prefixed names
 their writers use (not confirmed in documentation that every ODF writer uses LibreOffice's prefixes). `Attrs::get(name)` compares whole names,
 takes both quote kinds and decodes the value; `Attrs::get_local(name)` matches the local name; `Attrs::rel_id()` is the prefixed `id`.
