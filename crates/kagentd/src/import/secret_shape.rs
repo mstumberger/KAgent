@@ -59,10 +59,16 @@ fn is_env_name(v: &str) -> bool {
     v.starts_with(|c: char| c.is_ascii_uppercase()) && v.contains('_') && v.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
-/// An address without a password in it (the userinfo rule of `redact` takes that one).
+/// A part of 16 or more characters with both a letter and a digit: what a token in an address looks like.
+fn long_mixed(part: &str) -> bool {
+    part.chars().count() >= 16 && part.chars().any(|c| c.is_alphabetic()) && part.chars().any(|c| c.is_ascii_digit())
+}
+
+/// An address without a password in it (the userinfo rule of `redact` takes that one) and without a part that looks like a token:
+/// a webhook address (`.../services/T.../B.../<token>`) IS the secret.
 fn is_address(v: &str) -> bool {
     let low = v.to_ascii_lowercase();
-    (low.starts_with("http://") || low.starts_with("https://")) && !v.contains('@')
+    (low.starts_with("http://") || low.starts_with("https://")) && !v.contains('@') && !v.split(['/', '?', '&', '=', '#']).any(long_mixed)
 }
 
 /// A plain word of a sentence: letters, with `-` or `'` inside.
@@ -80,19 +86,16 @@ fn is_code(v: &str) -> bool {
         && (called || head.contains(['_', '.', ':']))
 }
 
-/// A description of where a secret is, or a word: never a secret by itself.
-pub fn is_description(v: &str) -> bool {
-    is_path(v) || is_env_name(v) || is_address(v) || is_word(v) || is_code(v)
-}
-
-/// Whether `value` (unquoted, its closing punctuation taken off) is no secret: a placeholder or a description, and nothing the guard's
-/// own rules find in it.
+/// Whether `value` after `NAME=` or `name:` (the key-value rules of `redact` and the memory guard) is no secret: ONLY the exempt shapes
+/// of the spec (a placeholder, `$VAR`, an environment variable name, a path, an address without a token in it), and no known token.
+/// A plain word and code are NOT exempt here: `DB_PASSWORD=postgres` is a password.
 pub fn not_a_secret(value: &str) -> bool {
-    !super::redact::known_secret(value) && (is_placeholder(value) || is_description(value))
+    !super::redact::known_secret(value) && (is_placeholder(value) || is_path(value) || is_env_name(value) || is_address(value))
 }
 
-/// Whether `value` after a name of kind `cue` is a secret to mask. `quoted`: it stood in quotes or backticks.
-pub fn is_secret(value: &str, cue: Cue, quoted: bool) -> bool {
+/// Whether `value` after a name of kind `cue` is a secret to mask. `quoted`: it stood in quotes or backticks. `sentence`: the
+/// connector was a word (`is`, `was`, `are`, `je`): only then is a plain word or code a description and not a value.
+pub fn is_secret(value: &str, cue: Cue, quoted: bool, sentence: bool) -> bool {
     if value.is_empty() {
         return false;
     }
@@ -103,11 +106,11 @@ pub fn is_secret(value: &str, cue: Cue, quoted: bool) -> bool {
     if cue == Cue::Pin {
         return digits && (4..=12).contains(&value.len());
     }
-    if value.chars().count() < MIN || is_placeholder(value) || is_path(value) || is_env_name(value) || is_address(value) || is_code(value) {
+    if value.chars().count() < MIN || is_placeholder(value) || is_path(value) || is_env_name(value) || is_address(value) {
         return false;
     }
-    if is_word(value) {
-        return quoted;
+    if is_word(value) || is_code(value) {
+        return quoted || !sentence;
     }
     if digits {
         return cue == Cue::Password;
@@ -127,15 +130,34 @@ mod tests {
     fn placeholders_are_not_secrets() {
         for v in ["<token>", "<your-password-here>", "{{API_KEY}}", "{token}", "[TOKEN]", "%APPDATA%", "$GH_TOKEN", "${GH_TOKEN}", "xxxxxxxx", "********", "...", "changeme", "CHANGEME123", "example-key", "my-example", "placeholder", "your-token-here", "your_api_key"] {
             assert!(is_placeholder(v), "{v}");
-            assert!(!is_secret(v, Cue::Other, false) && !is_secret(v, Cue::Password, true), "{v}");
+            assert!(!is_secret(v, Cue::Other, false, false) && !is_secret(v, Cue::Password, true, true), "{v}");
             assert!(not_a_secret(v), "{v}");
         }
     }
 
     #[test]
-    fn descriptions_are_not_secrets() {
-        for v in ["~/.config/gh/hosts.yml", "/run/secrets/db", "./secret.txt", "GH_TOKEN", "OPENAI_API_KEY", "https://github.com/settings/tokens", "rotated", "stored", "auto-generated", "OpenAI's", "Required", "process.env.API_KEY", "get_token(", "os.environ['TOKEN'", "std::env::var("] {
-            assert!(is_description(v) && !is_secret(v, Cue::Other, false), "{v}");
+    fn paths_names_and_addresses_are_exempt_everywhere() {
+        for v in ["~/.config/gh/hosts.yml", "/run/secrets/db", "./secret.txt", "GH_TOKEN", "OPENAI_API_KEY", "https://github.com/settings/tokens"] {
+            assert!(not_a_secret(v) && !is_secret(v, Cue::Other, false, false), "{v}");
+        }
+    }
+
+    #[test]
+    fn a_word_or_code_is_a_description_only_in_a_sentence_and_unquoted() {
+        for v in ["rotated", "stored", "auto-generated", "OpenAI's", "Required", "process.env.API_KEY", "get_token(", "os.environ['TOKEN'", "std::env::var("] {
+            assert!(!is_secret(v, Cue::Other, false, true), "a sentence: {v}");
+            assert!(is_secret(v, Cue::Other, false, false) && is_secret(v, Cue::Other, true, true), "a key-value form or quoted: {v}");
+            assert!(!not_a_secret(v), "never exempt after NAME= or name: {v}");
+        }
+    }
+
+    #[test]
+    fn a_webhook_address_is_a_secret() {
+        let slack = format!("https://hooks.slack.com/services/T00000000/B00000000/{}", "Fk9".repeat(8));
+        let discord = format!("https://discord.com/api/webhooks/123456789012345678/{}", "Fk9".repeat(23));
+        let query = format!("https://example.com/hook?key={}", "Fk9".repeat(6));
+        for v in [slack, discord, query] {
+            assert!(!not_a_secret(&v) && is_secret(&v, Cue::Other, false, true), "a token in an address");
         }
     }
 
@@ -145,16 +167,16 @@ mod tests {
         for v in ["{{x}}password=hunter2hunter2", "/x/password=abc12345xyz", "$HOME/token:abc123", "<a@b>", "your-token-sk-abcdefghijklmnopqrstuvwx"] {
             assert!(!not_a_secret(v), "{v}");
         }
-        assert!(is_secret("example-sk-abcdefghijklmnopqrstuvwx", Cue::Other, false));
+        assert!(is_secret("example-sk-abcdefghijklmnopqrstuvwx", Cue::Other, false, true));
     }
 
     #[test]
     fn the_shape_of_a_secret() {
         for (v, cue, q) in [("hunter2", Cue::Password, false), ("Kr4ljica", Cue::Password, false), ("a1b2c3", Cue::Other, false), ("swordfish", Cue::Other, true), ("123456", Cue::Password, false), ("4821", Cue::Pin, false), ("p@ss!word", Cue::Password, false)] {
-            assert!(is_secret(v, cue, q), "{v}");
+            assert!(is_secret(v, cue, q, true), "{v}");
         }
         for (v, cue) in [("hunt2", Cue::Password), ("100000", Cue::Other), ("1234", Cue::Password), ("v1", Cue::Other), ("2026-12-24", Cue::Other), ("10.0.0.1", Cue::Password), ("12:30:00", Cue::Other), ("abcd", Cue::Pin), ("1234567890123", Cue::Pin), ("swordfish", Cue::Password)] {
-            assert!(!is_secret(v, cue, false), "{v}");
+            assert!(!is_secret(v, cue, false, true), "{v}");
         }
     }
 }

@@ -25,7 +25,8 @@ pub fn find_secret(text: &str) -> Option<&'static str> {
     let marked = MARKED.get_or_init(|| regex::Regex::new(r"(?i)(?-u:\b)((?:password|token|secret|api[_-]?key)s?\s*[:=]\s*)(\S{8,})").expect("a fixed pattern"));
     let text = re.replace_all(text, "");
     let text = marked.replace_all(&text, |c: &regex::Captures| {
-        let value = c[2].trim_end_matches(['.', ',', ';', '!', '?', ')', ']', '"', '\'', '`']).trim_start_matches(['"', '\'', '`']);
+        // A quoted value is judged with its quotes, so never as one of the exempt shapes: `password: "swordfish"` stays refused.
+        let value = c[2].trim_end_matches(['.', ',', ';']);
         if crate::import::secret_shape::not_a_secret(value) { c[1].to_string() } else { c[0].to_string() }
     });
     kagent_core::secrets::find_secret(&text).or_else(|| crate::import::prose::finds(&text).then_some(SECRET_IN_PROSE))

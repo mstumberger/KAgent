@@ -354,6 +354,13 @@ markup: an image link loads nothing.
   digits only is a secret only after a password cue (`password`, `passwd`, `pwd`, `passphrase`, `geslo`) with 6 or more, or `pin`; after
   `token` or `key` it is a count (`max tokens: 100000`). Digits with only `. : , - _` between them (a version, a date, an address) are
   not a secret except for `pin`.
+- **Only more**: compared with the rules before this section, the new rules only ADD masking and refusing, except for the exempt
+  shapes: a placeholder, `$VAR`/`${VAR}`, an environment variable name, a path, and an address without a token in it. Only these are
+  exempt after `NAME=` or `name:` (the `NAME=value` rule and the memory guard); a plain word and code are a description ONLY in a
+  sentence (the connector `is`, `was`, `are`, `je`) and unquoted: `DB_PASSWORD=postgres`, `password: postgresql` and
+  `password: "swordfish"` are masked and refused. The memory guard never takes out a quoted value. An address is exempt only when no
+  part of it (split at `/ ? & = #`) has 16 or more characters with both a letter and a digit: a Slack or Discord webhook address is the
+  secret. A property test (`import/regression_tests.rs`) holds the rules of before as a reference and a corpus of inputs.
 - **Not a secret** (not masked, not refused): a placeholder: `<...>`, `{...}`, `{{...}}`, `[...]`, `%...%` holding only letters,
   digits, spaces, `_`, `.`, `-`; `$NAME`, `${NAME}`; a value of only `x`, `*`, `.`, `#`, `-`, `_`, `…`; a word that is, or starts or ends
   with, `changeme`, `change-me`, `example`, `placeholder`, `dummy`, `redacted`; `your-...`/`your_...` (`your-token-here`). A description:

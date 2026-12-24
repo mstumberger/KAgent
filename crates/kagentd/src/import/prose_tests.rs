@@ -113,8 +113,8 @@ fn a_path_an_environment_variable_name_and_code_are_not_masked() {
         "api key: OPENAI_API_KEY",
         "the token is `GH_TOKEN`",
         "token: https://github.com/settings/tokens",
-        "let token = get_token();",
-        "token = process.env.API_TOKEN",
+        "the token is get_token()",
+        "the token is process.env.API_TOKEN",
     ]
     .iter()
     .enumerate()

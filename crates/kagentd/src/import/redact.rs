@@ -79,7 +79,9 @@ pub fn secrets(text: &str) -> String {
     out = named
         .replace_all(&out, |c: &Captures| {
             let value = &c[4];
-            if value.chars().any(char::is_alphabetic) && !value.starts_with("<redacted") && !secret_shape::not_a_secret(value) {
+            // A quoted value is judged as before (no exempt shape): the memory guard never takes one out either.
+            let exempt = if c[3].is_empty() { value.starts_with("<redacted") || secret_shape::not_a_secret(value) } else { value.starts_with('<') };
+            if value.chars().any(char::is_alphabetic) && !exempt {
                 format!("{}{}{}<redacted>", &c[1], &c[2], &c[3])
             } else {
                 c[0].to_string()

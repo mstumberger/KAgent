@@ -47,17 +47,17 @@ fn kind(cue: &str) -> Cue {
     }
 }
 
-/// The length of a connector at `i`, or `None`.
-fn connector(text: &str, i: usize) -> Option<usize> {
+/// The length of a connector at `i` and whether it is a word (`is`, `je`: a sentence), or `None`.
+fn connector(text: &str, i: usize) -> Option<(usize, bool)> {
     let rest = &text[i..];
     for sym in [":=", "->", "=>", ":", "="] {
         if rest.starts_with(sym) {
-            return Some(sym.len());
+            return Some((sym.len(), false));
         }
     }
     for w in ["is", "was", "are", "je"] {
         if rest.get(..w.len()).is_some_and(|h| h.eq_ignore_ascii_case(w)) && !rest[w.len()..].starts_with(word_char) {
-            return Some(if rest[w.len()..].starts_with(':') { w.len() + 1 } else { w.len() });
+            return Some((if rest[w.len()..].starts_with(':') { w.len() + 1 } else { w.len() }, true));
         }
     }
     None
@@ -87,8 +87,9 @@ fn spaces(text: &str, mut i: usize) -> usize {
     i
 }
 
-/// Where the value of the cue that ends at `end` starts, or `None` when no connector is in the window.
-fn value_start(text: &str, end: usize, bearer: bool) -> Option<usize> {
+/// Where the value of the cue that ends at `end` starts and whether the connector was a word, or `None` when no connector is in the
+/// window.
+fn value_start(text: &str, end: usize, bearer: bool) -> Option<(usize, bool)> {
     let mut i = end;
     for _ in 0..MARKS {
         if text[i..].starts_with(['*', '_', '"', '\'', '`', ')', ']']) {
@@ -101,12 +102,12 @@ fn value_start(text: &str, end: usize, bearer: bool) -> Option<usize> {
         if i >= text.len() || i > limit || text[i..].starts_with('\n') {
             return None;
         }
-        if let Some(n) = connector(text, i) {
-            return Some(i + n);
+        if let Some((n, word)) = connector(text, i) {
+            return Some((i + n, word));
         }
         match filler(text, i) {
             Some(n) if step < FILLERS => i += n,
-            None if bearer && step == 0 && i > end => return Some(i),
+            None if bearer && step == 0 && i > end => return Some((i, false)),
             _ => return None,
         }
     }
@@ -142,11 +143,11 @@ pub fn mask(text: &str) -> String {
         }
         next = e;
         let bearer = m.as_str().get(..6).is_some_and(|h| h.eq_ignore_ascii_case("bearer"));
-        let Some(vs) = value_start(text, e, bearer) else { continue };
+        let Some((vs, sentence)) = value_start(text, e, bearer) else { continue };
         let Some((a, b, quoted)) = value_at(text, vs) else { continue };
         next = b;
         let value = &text[a..b];
-        if value.starts_with("<redacted") || !is_secret(value, kind(m.as_str()), quoted) {
+        if value.starts_with("<redacted") || !is_secret(value, kind(m.as_str()), quoted, sentence) {
             continue;
         }
         out.push_str(&text[copied..a]);

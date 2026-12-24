@@ -33,6 +33,8 @@ mod instructions_tests;
 #[cfg(test)]
 mod prose_tests;
 #[cfg(test)]
+mod regression_tests;
+#[cfg(test)]
 mod shape_tests;
 #[cfg(test)]
 mod tests;
