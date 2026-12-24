@@ -5,6 +5,9 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use kagent_core::models_folder::scan::OWN;
 use kagent_core::models_folder::ModelsRoot;
@@ -14,6 +17,32 @@ use super::super::LocalModels;
 
 /// Said on a card in place of Install, and the start of the answer of an install route.
 pub const IN_OLD_FOLDER: &str = "in the old folder: Move brings it (nothing is downloaded)";
+
+/// The longest a page reads the last walk of the previous folder without walking it again.
+pub const TTL: Duration = Duration::from_secs(120);
+
+/// What a cached lookup was read for: the folder, the generation and the stamps (time, size) of the records the plan reads.
+#[derive(PartialEq)]
+struct Key {
+    dir: PathBuf,
+    generation: u64,
+    stamps: [Option<(Option<std::time::SystemTime>, u64)>; 3],
+}
+
+/// The last lookup a view read.
+pub struct Cached {
+    key: Key,
+    at: Instant,
+    value: Arc<Waiting>,
+}
+
+impl Cached {
+    /// Tests: the lookup was read this long ago.
+    #[cfg(test)]
+    pub fn age_by(&mut self, d: Duration) {
+        self.at = Instant::now() - d - Duration::from_secs(1);
+    }
+}
 
 /// Where the Move would bring a file from, by its place below `<root>/kagent/`.
 #[derive(Debug, Default)]
@@ -58,12 +87,24 @@ impl Waiting {
 }
 
 impl LocalModels {
-    /// The Move's plan as a lookup for a view: nothing is made; empty while the models folder is not ready.
-    pub(crate) fn waiting_for_move(&self) -> Waiting {
-        match self.models_root() {
-            Ok(root) => Waiting::of_plan(&root, &self.move_plan(&root)),
-            Err(_) => Waiting::default(),
+    /// The Move's plan as a lookup for a view: nothing is made; empty while the models folder is not ready. The plan walks the previous
+    /// folder, which can wake a sleeping disk, so a page load reads the answer of the last walk (`Cached`): it is walked again when the
+    /// folder, the records or the previous pin changed, when a Move ended or the folder was changed (`Moves::generation`), and at most
+    /// `TTL` after the last walk. No timer: the age is looked at when a page asks (footprint.md).
+    pub(crate) fn waiting_for_move(&self) -> Arc<Waiting> {
+        let Ok(root) = self.models_root() else { return Arc::default() };
+        let key = Key {
+            dir: root.path().to_path_buf(),
+            generation: self.moves.generation.load(Ordering::SeqCst),
+            stamps: [self.shards_file(), self.previous_pin_file(), self.dirs.data.join("speech").join("installed.json")].map(|f| std::fs::metadata(f).ok().map(|m| (m.modified().ok(), m.len()))),
+        };
+        if let Some(c) = self.moves.waiting.lock().unwrap().as_ref().filter(|c| c.key == key && c.at.elapsed() < TTL) {
+            return c.value.clone();
         }
+        let value = Arc::new(Waiting::of_plan(&root, &self.move_plan(&root)));
+        self.moves.walks.fetch_add(1, Ordering::SeqCst);
+        *self.moves.waiting.lock().unwrap() = Some(Cached { key, at: Instant::now(), value: value.clone() });
+        value
     }
 
     /// For an install route, off the request's thread (the plan reads the folders). `make`: the route makes the default `~/models`

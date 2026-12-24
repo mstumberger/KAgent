@@ -568,6 +568,10 @@ to below `<root>/kagent/`:
   Hub download and a view make nothing. While the default folder is not made yet (the owner went back to it after deleting it), a Hub
   download plans against its place read only (`Moves::move_plan_missing`): the previous folder's and the data folder's files are seen,
   the refusal is the same, and no folder is made for a download that is refused (follow-up B).
+- The views do not walk the previous folder on every load (follow-up C): `waiting_for_move` keeps the last answer (`move_root/waiting.rs`,
+  `Cached`) and reads the plan again only when the folder, `shards.json`, the previous pin or the speech record changed, when a Move
+  ended or the folder was changed (`Moves::generation`), and at most 120 seconds (`TTL`) after the last walk; the age is looked at when
+  a page asks, no timer runs (footprint.md). The install routes never use it: they plan fresh (`waiting_now`).
 - A file no record of KAgent's names (another program's) is not the Move's and does not block an Install.
 
 ## 14. Not verified, and the known gaps (fix round)

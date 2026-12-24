@@ -82,6 +82,7 @@ impl LocalModels {
     /// After the new folder was saved: it is pinned, the router stops (its models unload; the presets are written from the new folder at
     /// the next start) and starts again at once when `routerAtStart` is set and the folder is ready.
     pub(crate) async fn after_folder_change(self: &Arc<Self>) {
+        self.moves.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // the pages read the plan again
         self.keep_previous_pin();
         let _ = self.models_root(); // the first sight of the new path pins it
         self.stop_router().await;
