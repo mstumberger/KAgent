@@ -154,6 +154,47 @@ async def main():
             await page.until("!document.querySelector('[data-not-in-layout]')", "the library list is empty after the Move")
             results["move: the list of files outside the layout is gone after the Move"] = True
             await page.shot("moved-dark-900x820")
+
+            # ---- the Disk page: Find duplicate model files, against the real daemon and real (small) files; the search removes nothing
+            def snapshot():
+                out = {}
+                for d, _, fs in os.walk(mf):
+                    out[d] = ("dir",)
+                    for f in fs:
+                        st = os.lstat(os.path.join(d, f))
+                        out[os.path.join(d, f)] = (st.st_ino, st.st_nlink, st.st_size, st.st_mtime_ns)
+                return out
+
+            async def find(theme="dark"):
+                await env.size(1200, 820)
+                await env.open(theme, ready=".sys-tabs", hash="&view=system")
+                await page.js("document.querySelector('.sys-tabs [data-tab=disk]').click()")
+                await page.until("!!document.querySelector('.dp-find')", "the duplicates button")
+                await page.js("document.querySelector('.dp-find').click()")
+                await page.until("!!document.querySelector('.dp-summary') || !!document.querySelector('.dp-skipped')", "the duplicates result", seconds=30)
+
+            dup_a, dup_b, dup_c = (os.path.join(mf, "other-prog", n) for n in ("dup-a.gguf", "dup-b.gguf", "dup-c.gguf"))
+            os.makedirs(os.path.dirname(dup_a), exist_ok=True)
+            for pth in (dup_a, dup_b):
+                with open(pth, "wb") as f:
+                    f.write(b"TWO-COPIES-OF-ONE-MODEL")
+            before = snapshot()
+            await find()
+            results["dupes: two equal files are one group with both paths, tagged another program's, 23 B stored twice"] = await page.js(f"""(() => {{ const r = document.querySelector('.dp-result'); const t = r.textContent;
+                return r.querySelectorAll('.dp-group').length === 1 && t.includes({json.dumps(dup_a)}) && t.includes({json.dumps(dup_b)}) && t.includes("another program's") && r.querySelector('.dp-summary').textContent.includes('23 B stored twice'); }})()""")
+            results["dupes: the files are the same after the search (names, inodes, sizes, times)"] = snapshot() == before
+            results["dupes: the card says KAgent removes nothing and has no remove button"] = await page.js("document.querySelector('.dp').textContent.includes('KAgent removes nothing here') && ![...document.querySelectorAll('.dp button')].some(b => /remove|delete|trash|link/i.test(b.textContent))")
+            await page.shot("dupes-dark-1200x820")
+            # one file, two names: not wasted space
+            os.remove(dup_b)
+            os.link(dup_a, dup_c)
+            await find("light")
+            results["dupes: two names of one file are shown apart as one file, and nothing is counted as stored twice"] = await page.js("document.querySelector('.dp-summary').textContent.includes('No duplicate model files found') && document.querySelector('.dp-linked').textContent.includes('One file, several names') && !document.querySelector('.dp-group:not(.dp-linked .dp-group)')")
+            # the disk is away: the root is skipped with its reason, nothing is searched
+            os.rename(mf, mf + ".away")
+            await find()
+            results["dupes: a folder that is not there is reported as not searched, with the reason"] = await page.js("document.querySelector('.dp-skipped').textContent.includes('Not searched') && document.querySelector('.dp-skipped').textContent.includes('not available')")
+            os.rename(mf + ".away", mf)
     finally:
         shutil.rmtree(mf, ignore_errors=True)
         shutil.rmtree(mf + ".away", ignore_errors=True)

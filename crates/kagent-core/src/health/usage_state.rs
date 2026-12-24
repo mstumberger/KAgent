@@ -68,7 +68,7 @@ pub fn cancel() {
 }
 
 /// `renice` and `ionice` of this thread: the walk runs at idle CPU and IO priority (no libc dependency for `setpriority`).
-fn be_polite() {
+pub(crate) fn be_polite() {
     let Some(tid) = std::fs::read_link("/proc/thread-self").ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())) else { return };
     let quiet = || (std::process::Stdio::null(), std::process::Stdio::null(), std::process::Stdio::null());
     let (i, o, e) = quiet();

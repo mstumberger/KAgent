@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../../api";
 import type { GroupStatus } from "./cleanup";
+import Dupes from "./Dupes";
 import GroupCard from "./GroupCard";
 
 export default function Cleanup() {
@@ -28,6 +29,7 @@ export default function Cleanup() {
       {error && <div className="hc-error" role="alert">{error}</div>}
       {!groups && !error && <span className="hint">loading...</span>}
       {groups?.map((g) => <GroupCard key={g.id} initial={g} />)}
+      <Dupes />
     </section>
   );
 }

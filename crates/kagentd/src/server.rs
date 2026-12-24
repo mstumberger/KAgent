@@ -201,6 +201,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/disk", get(crate::disk_api::get))
         .route("/disk/scan", get(crate::disk_api::get_scan).post(crate::disk_api::post_scan).delete(crate::disk_api::delete_scan))
         .route("/disk/open", post(crate::disk_api::post_open))
+        .route("/disk/model-dupes", get(crate::disk_dupes_api::get).post(crate::disk_dupes_api::post).delete(crate::disk_dupes_api::delete))
         .route("/disk/cleanup", get(crate::disk_cleanup_api::get_all))
         .route("/disk/cleanup/{group}", get(crate::disk_cleanup_api::get_one))
         .route("/disk/cleanup/{group}/list", post(crate::disk_cleanup_api::post_list).delete(crate::disk_cleanup_api::delete_list))

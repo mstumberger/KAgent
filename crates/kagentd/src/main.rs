@@ -80,6 +80,7 @@ mod secrets;
 mod sections;
 mod disk_api;
 mod disk_cleanup_api;
+mod disk_dupes_api;
 mod footprint_api;
 mod footprint_growth;
 mod footprint_settings;

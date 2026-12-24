@@ -6,6 +6,8 @@ pub mod browsers;
 pub mod dev;
 pub mod docker;
 pub mod docker_parse;
+pub mod dupes;
+pub mod dupes_state;
 pub mod guard;
 pub mod model;
 pub mod models;
@@ -29,6 +31,8 @@ mod tests_more;
 mod tests_browsers;
 #[cfg(test)]
 mod tests_own_models;
+#[cfg(test)]
+mod tests_dupes;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
