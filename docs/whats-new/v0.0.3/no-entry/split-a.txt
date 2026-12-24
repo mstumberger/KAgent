@@ -1,0 +1,1 @@
+A refactor: the agent loop files of kagent-core are split by concern; nothing a user sees changes.
