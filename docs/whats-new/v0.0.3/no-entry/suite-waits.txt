@@ -1,0 +1,1 @@
+Page suites wait for their conditions instead of fixed pauses, and the gate shows the output of every failed suite with --keep-going.
