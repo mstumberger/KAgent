@@ -1,7 +1,8 @@
 //! `settings.models` (local-models.md section 9, config.md): where downloaded models are kept.
 //! A protected key of the `settings` tool: the owner changes it on the screen only.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -86,7 +87,27 @@ impl ModelsSection {
 pub fn places(home: Option<&str>) -> Places {
     let p = crate::paths::Paths::resolve();
     let source = Some(PathBuf::from(kagent_core::tools::privinfo::source_dir())).filter(|s| s.is_dir());
-    Places::of_this_process(home.map(std::path::Path::new), &[p.config, p.data], source)
+    let mut places = Places::of_this_process(home.map(std::path::Path::new), &[p.config, p.data], source);
+    places.allow_temp = temp_models_ok();
+    places
+}
+
+/// The test seam of the UI suites (models-folder.md section 10, fix round M5): a models folder inside a temporary folder passes only
+/// in a debug build, only with `KAGENT_TEST_TEMP_MODELS=1`, and only when the daemon's own data folder is itself inside a temporary
+/// folder (a suite's throwaway KAGENT_HOME). Asked once per process. A release build, or the owner's daemon, never allows it.
+pub fn temp_models_ok() -> bool {
+    static OK: OnceLock<bool> = OnceLock::new();
+    *OK.get_or_init(|| {
+        let data = crate::paths::Paths::resolve().data;
+        let data = std::fs::canonicalize(&data).unwrap_or(data);
+        let roots: Vec<PathBuf> = [std::env::temp_dir(), PathBuf::from("/tmp")].iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect();
+        temp_models_allowed(cfg!(debug_assertions), crate::seams::seam("KAGENT_TEST_TEMP_MODELS").as_deref(), &data, &roots)
+    })
+}
+
+/// The rule of `temp_models_ok`, with every input given (so it is tested for a release build too).
+pub fn temp_models_allowed(debug: bool, seam: Option<&str>, data: &Path, temp_roots: &[PathBuf]) -> bool {
+    debug && seam == Some("1") && temp_roots.iter().any(|r| data != r.as_path() && data.starts_with(r))
 }
 
 /// `~` and `~/x` read as the home folder (when there is one).
@@ -109,6 +130,21 @@ impl Settings {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_temporary_models_folder_is_allowed_only_in_a_debug_build_with_the_seam_and_a_temporary_data_folder() {
+        let roots = [PathBuf::from("/tmp")];
+        let data = Path::new("/tmp/kagent-suite-x/data");
+        assert!(temp_models_allowed(true, Some("1"), data, &roots));
+        assert!(!temp_models_allowed(false, Some("1"), data, &roots), "never in a release build");
+        assert!(!temp_models_allowed(true, None, data, &roots), "never without the seam");
+        assert!(!temp_models_allowed(true, Some("yes"), data, &roots), "only the value 1");
+        assert!(!temp_models_allowed(true, Some("1"), Path::new("/home/someone/.local/share/kagent"), &roots), "never for the owner's data folder");
+        assert!(!temp_models_allowed(true, Some("1"), Path::new("/tmp"), &roots), "the temporary folder itself is not a suite's home");
+        assert!(!temp_models_allowed(true, Some("1"), Path::new("/tmpx/data"), &roots), "a name that only starts the same is not inside");
+        // The daemon under `cargo test` has no seam set: the rule is off.
+        assert!(!temp_models_ok());
+    }
 
     #[test]
     fn the_default_is_models_in_the_home_folder() {

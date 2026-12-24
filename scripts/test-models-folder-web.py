@@ -3,11 +3,13 @@
 a refused path, the states missing and changed with what the owner can do, the plan of a fake old-layout file, a plan that went stale,
 Start and the result, the list of files that are not in the layout, Cancel when nothing runs, and a page at 900 px.
 
-The daemon runs on a temporary KAGENT_HOME and a port of its own (never 7878, daemon_lib.guard). The models folder is a throwaway folder
-made in the home folder (a temporary folder is refused as a models folder, models-folder.md section 1) and removed at the end; never
-`~/models`, never the owner's models folder. No model is loaded, no network. Screenshots go to /tmp/kagent-models-folder-shots/. Run from
+The daemon runs on a temporary KAGENT_HOME and a port of its own (never 7878, daemon_lib.guard), with HOME = <KAGENT_HOME>/home
+(daemon_lib.test_env): its default `~/models` is inside the temporary folder. The models folder is `<KAGENT_HOME>/models-folder`
+(daemon_lib.models_folder), allowed by the debug-only seam KAGENT_TEST_TEMP_MODELS (models-folder.md section 10); nothing is made in the
+owner's home, the owner's `~/models` is never seen. No model is loaded, no network. Screenshots go to /tmp/kagent-models-folder-shots/. Run from
 the repo root after a build of the current tree (KAGENT_DIST names a build elsewhere)."""
 import asyncio, hashlib, json, os, shutil, sys, tempfile
+import daemon_lib
 from picker_web_lib import Env, daemon, report
 from library_web_lib import HASH
 
@@ -44,11 +46,12 @@ def record(data, path, content):
 
 async def main():
     results = {}
-    mf = tempfile.mkdtemp(prefix="kagent-test-models-", dir=os.path.expanduser("~"))
-    mf = os.path.realpath(mf)
+    mf = None
     try:
         async with Env("kagent-mfolder", SHOTS) as env:
             page, data = env.page, f"{env.home}/data"
+            mf = daemon_lib.models_folder(env.home)
+            results["the models folder and the daemon's home are inside the temporary folder, never the owner's home"] = mf.startswith(os.path.realpath(env.home) + "/") and not mf.startswith(os.path.realpath(os.path.expanduser("~")) + "/")
             # The daemon is told the folder first, so nothing ever looks at the default folder in the home.
             code, body, _ = daemon("POST", "/api/local-models/folder", {"path": mf})
             assert code == 200, (code, body)
@@ -198,8 +201,10 @@ async def main():
             results["dupes: a folder that is not there is reported as not searched, with the reason"] = await page.js("document.querySelector('.dp-skipped').textContent.includes('Not searched') && document.querySelector('.dp-skipped').textContent.includes('not available')")
             os.rename(mf + ".away", mf)
     finally:
-        shutil.rmtree(mf, ignore_errors=True)
-        shutil.rmtree(mf + ".away", ignore_errors=True)
+        # Inside the temporary KAGENT_HOME (Env removes it too); a renamed folder sits next to it there.
+        if mf:
+            shutil.rmtree(mf, ignore_errors=True)
+            shutil.rmtree(mf + ".away", ignore_errors=True)
     return report(results)
 
 

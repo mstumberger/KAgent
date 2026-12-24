@@ -440,8 +440,17 @@ is produced by "nothing to move"; a busy sentence from a running download or tra
 
 ## 10. Tests
 
-Temporary folders only (never the owner's models folder, never `~/models`). "Unmounted" is a missing folder; "another disk" is a
-folder with another inode at the path, or the folder replaced by a link. Part 2: the guard's tests in
+Temporary folders only (never the owner's models folder, never `~/models`).
+
+**The UI suites never run in the real home** (fix round, M5). Every suite daemon is started by `scripts/daemon_lib.py` `test_env`, which
+sets `HOME=<KAGENT_HOME>/home` (made 0700): the daemon's default `~/models` and everything else it finds through HOME lie inside the
+suite's temporary folder. A suite that needs a models folder uses `daemon_lib.models_folder(home)` = `<KAGENT_HOME>/models-folder`. A
+temporary folder is refused as a models folder (section 1) except through the seam `KAGENT_TEST_TEMP_MODELS=1`, which `test_env` sets:
+it is honoured only in a debug build (`seams.rs`) and only when the daemon's own data folder is inside a temporary folder
+(`local_models/settings.rs` `temp_models_allowed`, a pure function tested with each input, and `temp_models_ok`, asked once per
+process). Nothing is made in the owner's home and no suite sees the owner's `~/models`; `test-daemon-guard.py` checks the environment.
+
+"Unmounted" is a missing folder; "another disk" is a folder with another inode at the path, or the folder replaced by a link. Part 2: the guard's tests in
 `crates/kagent-core/src/models_folder/tests.rs` (links out, `..`, relative, a trailing link, a swapped root, unmounted, the trust rule,
 the refused values, no fallback, the upgrade pin). Part 3: the call sites' tests and the walk test.
 

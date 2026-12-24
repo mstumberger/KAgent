@@ -11,6 +11,12 @@ the machine and a test never touches a service of its owner.
   default a path that does not exist, so a test daemon never starts the owner's real `claude` (the desk plans a ready ticket at once).
 - KAGENT_FAKE_OLLAMA (debug builds only, crates/kagentd/src/seams.rs): the address of Ollama. By default a loopback port that is closed
   now, never 127.0.0.1:11434; a suite with an Ollama stand-in passes its address in `ollama=`.
+- HOME is `<KAGENT_HOME>/home` (made here), never the owner's home: the daemon's default models folder (`~/models`) and everything else
+  it finds through HOME are then inside the temporary folder, so a suite can never see, pin, move or delete the owner's `~/models`
+  (models-folder.md section 10, the fix round's M5). KAGENT_TEST_TEMP_MODELS=1 (debug builds only, and only when KAGENT_HOME is inside a
+  temporary folder: crates/kagentd/src/local_models/settings.rs `temp_models_ok`) lets a models folder inside the temporary folder pass,
+  so a suite keeps its models folder at `<KAGENT_HOME>/models-folder` (`models_folder(home)`). A suite that needs the real HOME for the
+  daemon passes `HOME=` in `extra` and says why.
 - A test stops only the process it started (its `Popen`), never one found by name (`pkill`, `killall`, `pgrep` and a kill)."""
 import os, socket, tempfile
 
@@ -66,4 +72,16 @@ def test_env(home, port, ollama=None, **extra):
     # KAGENT_FAKE_CODER_BIN: a test daemon never starts the owner's real Claude Code, Codex, OpenCode or Antigravity (a ready ticket is
     # planned by Claude Code at once, factory.md section 5): every tool without a binary of its own is this missing program.
     extra.setdefault("KAGENT_FAKE_CODER_BIN", "/nonexistent/kagent-coder")
+    if "HOME" not in extra:
+        os.makedirs(os.path.join(home, "home"), mode=0o700, exist_ok=True)
+        extra["HOME"] = os.path.join(home, "home")
+    extra.setdefault("KAGENT_TEST_TEMP_MODELS", "1")
     return dict(os.environ, KAGENT_HOME=home, KAGENT_PORT=str(port), KAGENT_NO_TRAY="1", KAGENT_NO_NOTIFY="1", KAGENT_FAKE_OLLAMA=ollama or closed_base(), **extra)
+
+
+def models_folder(home):
+    """A models folder for a test daemon, inside its temporary KAGENT_HOME (made 0700 here): never in the owner's home."""
+    path = os.path.join(os.path.realpath(home), "models-folder")
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    return path
+

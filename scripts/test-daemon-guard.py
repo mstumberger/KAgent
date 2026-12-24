@@ -36,6 +36,9 @@ def main():
         results["a temporary home and a free port are accepted"] = env["KAGENT_HOME"] == home and env["KAGENT_PORT"] == str(port) and env["KAGENT_NO_TRAY"] == "1"
         results["free ports are never 7878 (200 tries)"] = all(daemon_lib.free_port() != 7878 for _ in range(200))
         results["the default Ollama stand-in is never the real one"] = ":11434" not in env["KAGENT_FAKE_OLLAMA"]
+        # The daemon's HOME is inside its temporary folder: its default models folder is never the owner's ~/models (fix round M5).
+        results["the test daemon's HOME is <KAGENT_HOME>/home, never the owner's home"] = env["HOME"] == os.path.join(home, "home") and os.path.isdir(env["HOME"]) and os.path.realpath(env["HOME"]) != os.path.realpath(os.path.expanduser("~"))
+        results["the temporary models folder seam is set and its folder is inside the temporary home"] = env["KAGENT_TEST_TEMP_MODELS"] == "1" and daemon_lib.models_folder(home).startswith(os.path.realpath(home) + "/")
         try:
             import picker_web_lib
             results["the web suites' daemon address is not the owner's port"] = picker_web_lib.DAEMON_PORT != 7878 and ":7878" not in picker_web_lib.DAEMON
