@@ -1,1 +1,1 @@
-A refactor: the web test suites and web/src API type files are split by concern; nothing a user sees changes.
+A refactor: the web test suites and the web client's API type files are split by concern; nothing a user sees changes.
