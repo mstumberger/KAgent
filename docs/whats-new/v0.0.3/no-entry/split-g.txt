@@ -1,0 +1,1 @@
+A refactor: the daemon's start-up, its router doors and the root helper's ops are split by concern; nothing a user sees changes.
