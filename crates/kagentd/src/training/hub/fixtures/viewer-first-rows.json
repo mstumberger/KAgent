@@ -1,0 +1,16 @@
+{
+  "_source": "from documentation, not recorded: /first-rows of the dataset viewer (facts F52)",
+  "dataset": "acme/rust-tasks",
+  "config": "default",
+  "split": "train",
+  "features": [
+    {"feature_idx": 0, "name": "prompt", "type": {"dtype": "string", "_type": "Value"}},
+    {"feature_idx": 1, "name": "code", "type": {"dtype": "string", "_type": "Value"}},
+    {"feature_idx": 2, "name": "tests", "type": {"dtype": "string", "_type": "Value"}}
+  ],
+  "rows": [
+    {"row_idx": 0, "row": {"prompt": "Add two numbers", "code": "fn add(a: i32, b: i32) -> i32 { a + b }", "tests": "assert_eq!(add(1, 2), 3);"}, "truncated_cells": []},
+    {"row_idx": 1, "row": {"prompt": "Reverse a string", "code": "fn rev(s: &str) -> String { s.chars().rev().collect() }", "tests": "assert_eq!(rev(\"ab\"), \"ba\");"}, "truncated_cells": []}
+  ],
+  "truncated": false
+}

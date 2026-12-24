@@ -47,6 +47,9 @@ pub enum HubError {
     /// 429 of the Hub or of the dataset viewer (not GitHub): the bucket and the seconds to wait, from the `RateLimit` header when it has
     /// the documented shape (`limit.rs`). Nothing is retried by itself.
     Limited { bucket: Option<String>, wait_s: Option<u64> },
+    /// 503 of the Hub or of the dataset viewer (not GitHub): not ready yet (the viewer has not prepared a dataset), with the seconds of
+    /// `Retry-After` when it gives a number. Nothing is retried by itself.
+    Busy { retry_after_s: Option<u64> },
 }
 
 impl std::fmt::Display for HubError {
@@ -64,6 +67,8 @@ impl std::fmt::Display for HubError {
             Self::TooLarge(cap) => write!(f, "the Hub's answer is larger than {} MB", (*cap).div_ceil(1024 * 1024)),
             Self::Parse(why) => write!(f, "the Hub's answer could not be read: {why}"),
             Self::Limited { bucket, wait_s } => write!(f, "{}", super::limit::words(bucket.as_deref(), *wait_s)),
+            Self::Busy { retry_after_s: Some(s) } => write!(f, "the Hub is not ready yet: try again in {s} s"),
+            Self::Busy { retry_after_s: None } => write!(f, "the Hub is not ready yet: try again in a few minutes"),
         }
     }
 }
@@ -226,6 +231,7 @@ impl Hub {
             401 | 403 => return Err(HubError::Unauthorized { token_set: self.token().await.is_some() }),
             404 => return Err(HubError::NotFound),
             429 => return Err(limit::refusal(&answer)),
+            503 => return Err(HubError::Busy { retry_after_s: answer.header("retry-after").and_then(|v| v.trim().parse::<u64>().ok()) }),
             c => return Err(HubError::Status(c)),
         }
         let next = answer.header("link").and_then(next_link);

@@ -1,0 +1,16 @@
+{
+  "_source": "from documentation, not recorded: /info of the dataset viewer (facts F51)",
+  "dataset_info": {
+    "description": "",
+    "features": {
+      "prompt": {"dtype": "string", "_type": "Value"},
+      "code": {"dtype": "string", "_type": "Value"},
+      "tests": {"dtype": "string", "_type": "Value"}
+    },
+    "config_name": "default",
+    "splits": {"train": {"name": "train", "num_examples": 1200}, "test": {"name": "test", "num_examples": 100}}
+  },
+  "pending": [],
+  "failed": [],
+  "partial": false
+}

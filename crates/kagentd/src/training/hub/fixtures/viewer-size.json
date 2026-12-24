@@ -1,0 +1,14 @@
+{
+  "_source": "from documentation, not recorded: /size of the dataset viewer (facts F50)",
+  "size": {
+    "dataset": {"dataset": "acme/rust-tasks", "num_bytes_original_files": 600000, "num_bytes_parquet_files": 1052672, "num_rows": 1300},
+    "configs": [{"dataset": "acme/rust-tasks", "config": "default", "num_bytes_parquet_files": 1052672, "num_rows": 1300, "num_columns": 3}],
+    "splits": [
+      {"dataset": "acme/rust-tasks", "config": "default", "split": "train", "num_bytes_parquet_files": 1048576, "num_rows": 1200, "num_columns": 3},
+      {"dataset": "acme/rust-tasks", "config": "default", "split": "test", "num_bytes_parquet_files": 4096, "num_rows": 100, "num_columns": 3}
+    ]
+  },
+  "pending": [],
+  "failed": [],
+  "partial": false
+}

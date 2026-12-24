@@ -1,0 +1,10 @@
+{
+  "_source": "from documentation, not recorded: /parquet of the dataset viewer (facts F49)",
+  "parquet_files": [
+    {"dataset": "acme/rust-tasks", "config": "default", "split": "train", "url": "https://elsewhere.example/never-used.parquet", "filename": "0000.parquet", "size": 1048576},
+    {"dataset": "acme/rust-tasks", "config": "default", "split": "test", "url": "https://elsewhere.example/never-used-2.parquet", "filename": "0000.parquet", "size": 4096}
+  ],
+  "pending": [],
+  "failed": [],
+  "partial": false
+}

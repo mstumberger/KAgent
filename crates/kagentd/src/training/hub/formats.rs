@@ -22,6 +22,7 @@ pub const NO_SUM: &str = "the Hub's listing gives no checksum for it";
 pub const SIZES_DISAGREE: &str = "the Hub's listing disagrees on its size";
 /// A converted file without a hash in the converted branch's tree (datasets.md section 3, step 5).
 pub const NO_PUBLISHED_SUM: &str = "no published checksum";
+pub const TWO_LISTINGS: &str = "the two listings of the Hub disagree on its size";
 
 /// A listed path is shown at most this long.
 const SHOWN_PATH: usize = 400;
@@ -99,4 +100,11 @@ pub fn classify_converted(e: &TreeEntry) -> Result<HubDataFile, NotOffered> {
     f.config = Some(parts[0].to_string());
     f.split = Some(parts[1].to_string());
     Ok(f)
+}
+
+/// Whether a root file is the card (`README.md`) or a licence file (`LICENSE`, `LICENCE`, `COPYING`, bare or `.md` or `.txt`, any case):
+/// fetched with the data and copied beside the rows, never offered as data (datasets.md section 6).
+pub fn card_or_licence(path: &str) -> bool {
+    let up = path.to_uppercase();
+    path == "README.md" || ["LICENSE", "LICENCE", "COPYING"].iter().any(|b| up == *b || up == format!("{b}.MD") || up == format!("{b}.TXT"))
 }

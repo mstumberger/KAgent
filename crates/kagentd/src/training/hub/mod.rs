@@ -5,16 +5,31 @@
 pub mod cells;
 pub mod formats;
 pub mod listing;
+pub mod preview;
 pub mod types;
+pub mod viewer;
 
 #[cfg(test)]
 mod tests_listing;
+#[cfg(test)]
+mod tests_preview;
+
+use std::sync::Arc;
+
+use crate::local_models::hub::Hub;
+use crate::local_models::LocalModels;
 
 use crate::local_models::hub::HubError;
 
 pub const GB: u64 = 1024 * 1024 * 1024;
 /// The path of the Hub's dataset API (U5).
 pub const API_PATH: &str = "/api/datasets";
+/// The converted branch as one path segment (F2, U2).
+pub const PARQUET_REV: &str = "refs%2Fconvert%2Fparquet";
+/// At most this many not-offered files are shown (the count is kept).
+pub const MAX_NOT_OFFERED: usize = 200;
+/// The README is read up to this, cut and not refused.
+pub const README_CAP: usize = 64 * 1024;
 /// The tree: at most this many pages and entries (datasets.md section 3).
 pub const MAX_PAGES: usize = 10;
 pub const MAX_ENTRIES: usize = 10_000;
@@ -85,4 +100,18 @@ pub fn dataset_id(input: &str) -> Result<String, Error> {
         return Ok(id);
     }
     Err(Error::Bad(format!("\"{}\" is not a dataset id (author/name)", cells::escaped(t, 100).0)))
+}
+
+/// The datasets of the Hub: the Hub client of the local models (the owner's token goes to `huggingface.co` only), the viewer's own client
+/// (no token, ever) and the previews in memory.
+pub struct HubDatasets {
+    pub lm: Arc<LocalModels>,
+    pub viewer: Hub,
+    pub previews: preview::Previews,
+}
+
+impl HubDatasets {
+    pub fn new(lm: Arc<LocalModels>, viewer: Hub) -> Arc<Self> {
+        Arc::new(Self { lm, viewer, previews: preview::Previews::default() })
+    }
 }
