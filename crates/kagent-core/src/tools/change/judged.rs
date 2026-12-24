@@ -7,6 +7,9 @@
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use crate::tool::ToolOutput;
 
 /// A file as the file system knows it: device and inode.
 pub type FileId = (u64, u64);
@@ -18,14 +21,51 @@ pub struct Judged {
     pub id: Option<FileId>,
 }
 
+/// What travels with one call: its judgment (none: nothing was judged, as for the main agent's own calls), and the slot the write
+/// fills with the file it wrote, taken from the descriptor it wrote through. The record of the overwrite rule takes that file, never
+/// a new look by path (agents.md section 2b).
+#[derive(Debug, Clone, Default)]
+pub struct Scope {
+    judged: Option<Judged>,
+    written: Arc<Mutex<Option<FileId>>>,
+}
+
+impl Scope {
+    pub fn new(judged: Option<Judged>) -> Self {
+        Self { judged, written: Arc::default() }
+    }
+
+    /// The file the call wrote, when its name still held it right after the write.
+    pub fn written(&self) -> Option<FileId> {
+        *self.written.lock().unwrap()
+    }
+}
+
 tokio::task_local! {
-    /// The judgment of the call that runs now (none: nothing was judged, as for the main agent's own calls).
-    pub static JUDGED: Option<Judged>;
+    /// The scope of the call that runs now.
+    pub static JUDGED: Scope;
 }
 
 /// The judgment of the call that runs now.
 pub fn current() -> Option<Judged> {
-    JUDGED.try_with(|j| j.clone()).ok().flatten()
+    JUDGED.try_with(|s| s.judged.clone()).ok().flatten()
+}
+
+/// The write of the call that runs now wrote `id` (read from its descriptor); on the call's own task, after the blocking write.
+pub fn wrote(id: FileId) {
+    let _ = JUDGED.try_with(|s| *s.written.lock().unwrap() = Some(id));
+}
+
+/// The refusal of a write whose name stopped holding the written file during the write (`confine` returns it as its error).
+pub const MOVED: &str = "the name moved during the write";
+
+/// What the call answers then: the outcome for the name is unknown, never plain success (tools.md section 4).
+pub fn moved(path: &Path) -> ToolOutput {
+    ToolOutput::unknown(&format!(
+        "the new content was written to the file that was judged, but another file was put at {} during the write, so that name may not hold it; nothing else was changed and this change is not in the change journal. Read {} before you write it again",
+        path.display(),
+        path.display()
+    ))
 }
 
 /// What the call answers when the file is not the judged one (agents.md section 2b).
@@ -54,7 +94,8 @@ pub fn still_named(dir: &File, name: &std::ffi::OsStr, file: &File) -> bool {
 
 #[cfg(test)]
 pub(crate) mod hook {
-    //! A test-only seam between the open and the cut of a file: the race tests swap the name there, deterministically.
+    //! Test-only seams between the open and the cut of a file and right after the write: the race tests swap the name there,
+    //! deterministically.
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
@@ -69,6 +110,20 @@ pub(crate) mod hook {
 
     pub(crate) fn run(path: &Path) {
         let f = BEFORE_CUT.lock().unwrap().as_mut().and_then(|m| m.remove(path));
+        if let Some(f) = f {
+            f();
+        }
+    }
+
+    static AFTER_WRITE: Mutex<Option<HashMap<PathBuf, Hook>>> = Mutex::new(None);
+
+    /// Run `f` once, right after the content is written to the file at `path`, before the name is looked at again.
+    pub(crate) fn after_write(path: &Path, f: impl FnOnce() + Send + 'static) {
+        AFTER_WRITE.lock().unwrap().get_or_insert_with(HashMap::new).insert(path.to_path_buf(), Box::new(f));
+    }
+
+    pub(crate) fn run_after(path: &Path) {
+        let f = AFTER_WRITE.lock().unwrap().as_mut().and_then(|m| m.remove(path));
         if let Some(f) = f {
             f();
         }

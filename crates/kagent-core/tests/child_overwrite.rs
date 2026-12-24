@@ -303,40 +303,6 @@ async fn the_write_tools_refuse_an_unknown_mode_themselves() {
     assert_eq!(std::fs::read_to_string(c.folder.join("notes.txt")).unwrap(), "the owner's notes\n");
 }
 
-/// `write_file` with a step of its own before the real tool runs: what another process does between the second look and the write.
-struct Racy {
-    inner: WriteFile,
-    before: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
-}
-
-#[async_trait::async_trait]
-impl kagent_core::tool::Tool for Racy {
-    fn contract(&self) -> &kagent_core::tool::ToolContract {
-        self.inner.contract()
-    }
-    fn assess(&self, input: &Value) -> kagent_core::tool::CallAssessment {
-        self.inner.assess(input)
-    }
-    async fn call(&self, input: Value, ctx: kagent_core::tool::ToolContext) -> anyhow::Result<kagent_core::tool::ToolOutput> {
-        let step = self.before.lock().unwrap().take();
-        if let Some(step) = step {
-            step();
-        }
-        self.inner.call(input, ctx).await
-    }
-}
-
-/// The judgment of the second look goes with the call to the write (agents.md section 2b): a binary file moved onto the name after
-/// that look, outside a task folder, is not written, and nothing is recorded as replaced.
-#[tokio::test]
-async fn a_file_moved_onto_the_name_after_the_second_look_is_not_written() {
-    let racy = Arc::new(Racy { inner: WriteFile::new(), before: std::sync::Mutex::new(None) });
-    let c = case_with(PermissionMode::Trusted, false, vec![racy.clone(), Arc::new(Write::new()), Arc::new(EditFile::new())]).await;
-    let (logo, notes) = (c.folder.join("logo.png"), c.folder.join("notes.txt"));
-    *racy.before.lock().unwrap() = Some(Box::new(move || std::fs::rename(&logo, &notes).unwrap()));
-    let (out, status, _) = c.call(&c.child, "write_file", json!({"path": c.at("notes.txt"), "content": "x"}), None).await;
-    assert_eq!(status, ToolCallStatus::NotDone, "{out}");
-    assert!(out.contains("changed while the call waited"), "{out}");
-    assert_eq!(std::fs::read(c.folder.join("notes.txt")).unwrap(), BINARY, "the file moved in is unchanged");
-    assert_eq!(replaced_line(&c.report().await), "", "nothing was replaced");
-}
+/// The races between the second look and the write, through the whole call path.
+#[path = "child_overwrite/races.rs"]
+mod races;

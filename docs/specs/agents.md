@@ -171,10 +171,14 @@ edit, so only this one kind of call counts):
   no-follow flag) must be the same device and inode; when the judgment was "no file" the file is created new (`O_EXCL`), so a link
   or a regular file put at the name meanwhile is refused. In a task folder the worker's write (`sandbox/confine.rs`) checks the same
   on the folder it opened (its real path and the name) and on the file it opened. Right before the file is cut, the name is looked
-  up once more in the opened folder; a file moved onto it after the open is refused too. Left: a file moved onto the name between
-  that last look and the write is not written; the content goes to the judged file, now under another name or none, and the call
-  reports success, so nothing unjudged is written but the name may not hold the new content. A folder on the way renamed after it
-  was opened is followed by the open folder: the judged file is written where that folder is now. The record is updated only after the tool reported success.
+  up once more in the opened folder; a file moved onto it after the open is refused too. After the write the name is looked
+  up once more: when it no longer holds the written file (a file moved onto it during the write), the call's outcome is unknown
+  (`unknown_outcome`: "the new content was written to the file that was judged, but another file was put at <path> during the
+  write ..."), never success, nothing is journaled and nothing is recorded. The record is updated only after the tool reported
+  success, and it takes the file the write wrote (device and inode of the descriptor, handed back through the same task-local),
+  never a new look by path: a link put at the name after the write does not make the file it points to the child's. Left: a swap
+  that is undone again between the two looks (the name holds the written file at both; harmless), and a folder on the way renamed
+  after it was opened, which the open folder follows: the judged file is written where that folder is now.
 - **The main agent** is not under the rule: its calls are not checked, assessed or recorded by it (the tool changes above apply).
 - **Outside the rule** (not checked by it): the shell (`cp`, `mv`, `tee`, `ln`, `install`, `sed -i` are not destructive in
   `trusted`; a `>` redirect is destructive already, `safety.rs`), `undo_change` putting an old copy back over newer content, the tools

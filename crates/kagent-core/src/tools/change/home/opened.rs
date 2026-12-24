@@ -10,7 +10,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use super::super::judged::{self, Judged};
+use super::super::judged::{self, FileId, Judged};
 use super::{link_refused, open_parent};
 use crate::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 use crate::sandbox::confine::fd_path;
@@ -20,6 +20,8 @@ use crate::sandbox::confine::fd_path;
 pub(crate) enum Stop {
     /// Not the judged file, or the name changed after the open: `not_done`, nothing written.
     Changed,
+    /// Written to the judged file, but its name stopped holding it during the write: the outcome for the name is unknown.
+    Moved,
     /// Refused or failed: the sentence.
     Failed(String),
 }
@@ -76,17 +78,20 @@ impl Opened {
         Some(f.seek(SeekFrom::Start(0)).and_then(|_| f.read_to_string(&mut text)).map(|_| text))
     }
 
-    /// Cut and write the open file while its name still names it; with none at the open, create the file new.
-    pub(crate) fn write(&mut self, content: &[u8]) -> Result<(), Stop> {
+    /// Cut and write the open file while its name still names it; with none at the open, create the file new. Then the name is
+    /// looked at once more: the file written (device and inode of the descriptor) comes back only when the name still holds it.
+    pub(crate) fn write(&mut self, content: &[u8]) -> Result<FileId, Stop> {
         #[cfg(test)]
         judged::hook::run(&self.path);
         let shown = |e: std::io::Error| Stop::Failed(format!("{}: {e}", self.path.display()));
-        match &mut self.file {
+        let made;
+        let f = match &mut self.file {
             Some(f) => {
                 if !judged::still_named(&self.dir, &self.name, f) {
                     return Err(Stop::Changed);
                 }
-                f.set_len(0).and_then(|_| f.seek(SeekFrom::Start(0))).and_then(|_| f.write_all(content)).map_err(shown)
+                f.set_len(0).and_then(|_| f.seek(SeekFrom::Start(0))).and_then(|_| f.write_all(content)).map_err(shown)?;
+                &*f
             }
             None => {
                 let mut f = OpenOptions::new().write(true).create_new(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(fd_path(&self.dir).join(&self.name)).map_err(|e| match e.raw_os_error() {
@@ -94,9 +99,17 @@ impl Opened {
                     Some(libc::EEXIST) => Stop::Changed,
                     _ => Stop::Failed(format!("{}: {e}", self.path.display())),
                 })?;
-                f.write_all(content).map_err(shown)
+                f.write_all(content).map_err(shown)?;
+                made = f;
+                &made
             }
+        };
+        #[cfg(test)]
+        judged::hook::run_after(&self.path);
+        if !judged::still_named(&self.dir, &self.name, f) {
+            return Err(Stop::Moved);
         }
+        judged::id_of(f).map_err(|e| Stop::Failed(format!("{}: {e}", self.path.display())))
     }
 }
 
@@ -115,7 +128,7 @@ pub(crate) async fn text_async(mut o: Opened) -> Result<(Opened, Option<std::io:
     .map_err(|e| Stop::Failed(format!("the read did not finish: {e}")))
 }
 
-/// `Opened::write` on a blocking thread.
-pub(crate) async fn write_async(mut o: Opened, content: String) -> Result<(), Stop> {
+/// `Opened::write` on a blocking thread: the file written.
+pub(crate) async fn write_async(mut o: Opened, content: String) -> Result<FileId, Stop> {
     tokio::task::spawn_blocking(move || o.write(content.as_bytes())).await.map_err(|e| Stop::Failed(format!("the write did not finish: {e}")))?
 }

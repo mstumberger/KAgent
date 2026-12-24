@@ -50,8 +50,9 @@ impl Records {
     }
 
     /// The call of `probe` succeeded. Only a whole write or a new file makes the file the child's own: an edit or an append of a file
-    /// that was there keeps the owner's content in it, so a later whole write of it is still a replacement.
-    fn done(&self, session: &str, probe: &Probe) {
+    /// that was there keeps the owner's content in it, so a later whole write of it is still a replacement. `written` is the file the
+    /// write wrote, from its descriptor (`judged::Scope`); none: nothing is recorded, and an older entry of the path is dropped.
+    fn done(&self, session: &str, probe: &Probe, written: Option<FileId>) {
         let mut guard = self.0.lock().unwrap();
         let (all, order) = &mut *guard;
         if !all.contains_key(session) {
@@ -66,10 +67,11 @@ impl Records {
             record.replaced.push((probe.path.clone(), probe.undo));
         }
         if probe.whole || !probe.existed {
-            // A file the call created has a resolved path only now.
-            let path = std::fs::canonicalize(&probe.path).unwrap_or_else(|_| probe.path.clone());
-            match file_id(&path) {
-                Some((id, _)) if record.written.len() < MAX_FILES || record.written.contains_key(&path) => {
+            // The probe's path is resolved already (a new file: its folder); never a new look by path, which would follow a link
+            // put at the name after the write.
+            let path = probe.path.clone();
+            match written {
+                Some(id) if record.written.len() < MAX_FILES || record.written.contains_key(&path) => {
                     record.written.insert(path, id);
                 }
                 _ => {
@@ -264,10 +266,10 @@ impl Agent {
         tokio::task::spawn_blocking(move || probe(&name, &input, root.as_deref(), &home, &written)).await.ok().flatten()
     }
 
-    /// The call of the probe ended: what it wrote goes into the child's record, only when the tool reported success.
-    pub(crate) fn overwrite_done(&self, session_id: &str, probe: &Probe, status: ToolCallStatus) {
+    /// The call of the probe ended: the file it wrote goes into the child's record, only when the tool reported success.
+    pub(crate) fn overwrite_done(&self, session_id: &str, probe: &Probe, status: ToolCallStatus, written: Option<FileId>) {
         if status == ToolCallStatus::Ok {
-            self.children.files().done(session_id, probe);
+            self.children.files().done(session_id, probe, written);
         }
     }
 }

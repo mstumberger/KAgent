@@ -135,3 +135,17 @@ fn a_judged_worker_write_refuses_any_other_file() {
     write_in_judged(&r.root, Path::new("src/a.rs"), "work\n", false, Some(&judged)).unwrap();
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "work\n");
 }
+
+/// A file moved onto the name during a worker's write: the error is `MOVED`, never success (agents.md section 2b).
+#[test]
+fn a_worker_write_whose_name_moved_during_the_write_says_so() {
+    use crate::tools::change::judged::{hook, MOVED};
+    let r = rig();
+    let a = r.root.join("src/a.rs");
+    std::fs::write(&a, "old\n").unwrap();
+    std::fs::write(r.root.join("src/b.rs"), "the owner's b\n").unwrap();
+    let (a2, b2) = (a.clone(), r.root.join("src/b.rs"));
+    hook::after_write(&a, move || std::fs::rename(&b2, &a2).unwrap());
+    assert_eq!(write_in_judged(&r.root, Path::new("src/a.rs"), "work\n", false, None).unwrap_err(), MOVED);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "the owner's b\n");
+}

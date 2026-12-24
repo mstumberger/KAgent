@@ -127,3 +127,39 @@ async fn a_judged_write_of_the_judged_file_is_written() {
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(std::fs::read_to_string(s.home.join("fresh.txt")).unwrap(), "made");
 }
+
+/// A file moved onto the name during the write (after the content went to the judged file, before the last look): the call does
+/// not report success, nothing is journaled, and the scope names no file written, so the overwrite rule records nothing.
+#[tokio::test]
+async fn a_file_moved_onto_the_name_during_the_write_is_not_success_and_not_recorded() {
+    use super::super::judged::{Scope, JUDGED};
+    let s = scratch();
+    std::fs::write(s.home.join("a.txt"), "judged").unwrap();
+    std::fs::write(s.home.join("b.txt"), "the owner's b").unwrap();
+    let judged = judge(&s.home, &s.typed("a.txt"));
+    let (a, b, old) = (s.home.join("a.txt"), s.home.join("b.txt"), s.home.join("a.old"));
+    let (a2, b2, old2) = (a.clone(), b.clone(), old.clone());
+    hook::after_write(&a, move || {
+        std::fs::rename(&a2, &old2).unwrap();
+        std::fs::rename(&b2, &a2).unwrap();
+    });
+    let scope = Scope::new(Some(judged.clone()));
+    let out = JUDGED.scope(scope.clone(), write_home(&s.ctx("race-during"), &s.home, &s.typed("a.txt"), "agent text", "overwrite", Some(judged))).await.unwrap();
+    assert_eq!(out.kind, ResultKind::UnknownOutcome, "{}", out.content);
+    assert!(out.content.contains("another file was put at") && out.content.contains("not in the change journal"), "{}", out.content);
+    assert_eq!(scope.written(), None, "nothing to record as the child's own");
+    assert_eq!((std::fs::read_to_string(&a).unwrap().as_str(), std::fs::read_to_string(&old).unwrap().as_str()), ("the owner's b", "agent text"));
+    assert!(s.journal_paths().is_empty());
+}
+
+/// The scope gets the file the write wrote, from its descriptor: a new file and a rewritten one.
+#[tokio::test]
+async fn the_scope_names_the_file_the_write_wrote() {
+    use super::super::judged::{Scope, JUDGED};
+    let s = scratch();
+    let scope = Scope::new(None);
+    let out = JUDGED.scope(scope.clone(), write_home(&s.ctx("race-slot"), &s.home, &s.typed("new.txt"), "made", "create", None)).await.unwrap();
+    assert!(!out.is_error, "{}", out.content);
+    let m = std::fs::metadata(s.home.join("new.txt")).unwrap();
+    assert_eq!(scope.written(), Some((m.dev(), m.ino())));
+}

@@ -257,9 +257,10 @@ The home rule judges the file that is really written, not the name as typed (sec
   again in the opened folder; when it no longer names the opened file (a file moved onto it) the call is `not_done` and
   nothing is written. `edit_file` resolves its path once and reads and writes that one open file. This holds for the
   main agent too: without a subagent's judgment (agents.md section 2b) the write's own open is the judgment; with one,
-  the path and the file opened must also be the judged ones. Left: a file moved onto the name between that last look
-  and the write is not written (the judged file gets the content, under another name or none, and the call reports
-  success); a folder on the way renamed after it was opened is followed by the open folder; and a hard link in the home folder to a file elsewhere is written like any file (the kernel's
+  the path and the file opened must also be the judged ones. After the write the name is looked up once more: when
+  it no longer holds the written file (a file moved onto it during the write), the result is `unknown_outcome` ("the new
+  content was written to the file that was judged, but another file was put at <path> during the write ..."), never
+  success, and nothing is journaled. Left: a swap undone again between the two looks (harmless); a folder on the way renamed after it was opened is followed by the open folder; and a hard link in the home folder to a file elsewhere is written like any file (the kernel's
   `protected_hardlinks` keeps such links to files of the owner). The undo of such a write judges the recorded path again
   (section 8, `undo_change`).
 - `edit_file` on a home path and `sessions export` follow the same rule (export also refuses a folder to create whose

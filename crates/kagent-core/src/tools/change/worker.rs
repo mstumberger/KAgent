@@ -4,7 +4,7 @@
 
 use serde_json::json;
 
-use super::judged::{Judged, CHANGED};
+use super::judged::{self, Judged, CHANGED, MOVED};
 use super::{backup_file, changed_on_disk, replacement_diff};
 use crate::sandbox::confine;
 use crate::sandbox::worker::WorkerBox;
@@ -25,7 +25,7 @@ pub(super) async fn write(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, cont
     let j = judged.clone();
     let prev = match blocking(&wbox.root, &rel, move |root, rel| confine::read_in_judged(root, rel, j.as_ref())).await {
         Ok(p) => p,
-        Err(why) => return Ok(stopped(why, "not written")),
+        Err(why) => return Ok(stopped(why, "not written", &path)),
     };
     if mode == "create" && prev.is_some() {
         return Ok(ToolOutput::error(format!("{shown} already exists (mode create)")));
@@ -39,8 +39,9 @@ pub(super) async fn write(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, cont
         _ => content.to_string(),
     };
     let (text, create) = (new_content.clone(), mode == "create");
-    if let Err(why) = blocking(&wbox.root, &rel, move |root, rel| confine::write_in_judged(root, rel, &text, create, judged.as_ref())).await {
-        return Ok(stopped(why, "not written"));
+    match blocking(&wbox.root, &rel, move |root, rel| confine::write_in_judged(root, rel, &text, create, judged.as_ref())).await {
+        Ok(id) => judged::wrote(id),
+        Err(why) => return Ok(stopped(why, "not written", &path)),
     }
     super::super::seen::remember(&ctx.session_id, &shown);
     // `root`: the undo stays in the task's folder (tools.md section 8, `undo_change`).
@@ -61,7 +62,7 @@ pub(super) async fn edit(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, old: 
     let content = match blocking(&wbox.root, &rel, move |root, rel| confine::read_in_judged(root, rel, j.as_ref())).await {
         Ok(Some(c)) => c,
         Ok(None) => return Ok(ToolOutput::error(format!("{shown}: not found"))),
-        Err(why) => return Ok(stopped(why, "not edited")),
+        Err(why) => return Ok(stopped(why, "not edited", &path)),
     };
     if super::super::seen::stale(&ctx.session_id, &shown) {
         return Ok(changed_on_disk(&shown));
@@ -74,8 +75,9 @@ pub(super) async fn edit(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, old: 
     let diff = replacement_diff(&content, old, new);
     let backup = backup_file(ctx, &content)?;
     let text = updated.clone();
-    if let Err(why) = blocking(&wbox.root, &rel, move |root, rel| confine::write_in_judged(root, rel, &text, false, judged.as_ref())).await {
-        return Ok(stopped(why, "not edited"));
+    match blocking(&wbox.root, &rel, move |root, rel| confine::write_in_judged(root, rel, &text, false, judged.as_ref())).await {
+        Ok(id) => judged::wrote(id),
+        Err(why) => return Ok(stopped(why, "not edited", &path)),
     }
     super::super::seen::remember(&ctx.session_id, &shown);
     // `root`: the undo stays in the task's folder (tools.md section 8, `undo_change`).
@@ -84,10 +86,13 @@ pub(super) async fn edit(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, old: 
     record_user(ctx, "edit_file", &format!("edit {shown}"), json!({"kind": "user", "action": "edit_file", "path": path, "afterBackup": after_backup}), true, Some(undo), None, None, &diff)
 }
 
-/// A refusal of `confine`: `not_done` when the file is not the judged one (agents.md section 2b), else the error.
-fn stopped(why: String, what: &str) -> ToolOutput {
+/// A refusal of `confine`: `not_done` when the file is not the judged one (agents.md section 2b), the unknown outcome when the
+/// name moved during the write, else the error.
+fn stopped(why: String, what: &str, path: &std::path::Path) -> ToolOutput {
     if why == CHANGED {
         ToolOutput { content: why, is_error: true, kind: crate::tool::ResultKind::NotDone }
+    } else if why == MOVED {
+        judged::moved(path)
     } else {
         ToolOutput::error(format!("{what}: {why}"))
     }

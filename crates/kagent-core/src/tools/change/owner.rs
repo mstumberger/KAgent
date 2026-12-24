@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::json;
 
 use super::home::{self, Stop};
-use super::judged::{Judged, CHANGED};
+use super::judged::{self, Judged, CHANGED};
 use super::{backup_file, changed_on_disk, replacement_diff};
 use crate::tool::{ResultKind, ToolContext, ToolOutput};
 use crate::tools::privop::record_user;
@@ -18,10 +18,12 @@ fn changed() -> ToolOutput {
     ToolOutput { content: CHANGED.into(), is_error: true, kind: ResultKind::NotDone }
 }
 
-/// The answer of a stopped write: `not_done` when the file changed, else the error with `what` ("not written", "not edited").
-fn stopped(stop: Stop, what: &str) -> ToolOutput {
+/// The answer of a stopped write: `not_done` when the file changed, the unknown outcome when the name moved during the write
+/// (`path`), else the error with `what` ("not written", "not edited").
+fn stopped(stop: Stop, what: &str, path: &Path) -> ToolOutput {
     match stop {
         Stop::Changed => changed(),
+        Stop::Moved => judged::moved(path),
         Stop::Failed(why) => ToolOutput::error(format!("{what}: {why}")),
     }
 }
@@ -38,11 +40,11 @@ pub(crate) async fn write_home(ctx: &ToolContext, home: &Path, path_s: &str, con
     }
     let opened = match home::open_async(path.clone(), judged).await {
         Ok(o) => o,
-        Err(stop) => return Ok(stopped(stop, "not written")),
+        Err(stop) => return Ok(stopped(stop, "not written", &path)),
     };
     let (opened, prev) = match home::text_async(opened).await {
         Ok(x) => x,
-        Err(stop) => return Ok(stopped(stop, "not written")),
+        Err(stop) => return Ok(stopped(stop, "not written", &path)),
     };
     // Whether the file is there is the open, not a read as text: append or create never replaces a file that is not text.
     let exists = opened.exists();
@@ -61,8 +63,9 @@ pub(crate) async fn write_home(ctx: &ToolContext, home: &Path, path_s: &str, con
         ("append", Some(p)) => format!("{p}{content}"),
         _ => content.to_string(),
     };
-    if let Err(stop) = home::write_opened(opened, new_content.clone()).await {
-        return Ok(stopped(stop, "not written"));
+    match home::write_opened(opened, new_content.clone()).await {
+        Ok(id) => judged::wrote(id),
+        Err(stop) => return Ok(stopped(stop, "not written", &path)),
     }
     super::super::seen::remember(&ctx.session_id, &path.display().to_string());
     // `root`: the undo stays inside the resolved home folder (tools.md section 8, `undo_change`).
@@ -81,13 +84,13 @@ pub(crate) async fn edit_home(ctx: &ToolContext, home: &Path, path: &str, old: &
     };
     let opened = match home::open_async(p.clone(), judged).await {
         Ok(o) => o,
-        Err(stop) => return Ok(stopped(stop, "not edited")),
+        Err(stop) => return Ok(stopped(stop, "not edited", &p)),
     };
     let content = match home::text_async(opened).await {
         Ok((o, Some(Ok(c)))) => (o, c),
         Ok((_, None)) => return Ok(ToolOutput::error(format!("{}: not found", p.display()))),
         Ok((_, Some(Err(e)))) => return Ok(ToolOutput::error(format!("{}: {e}", p.display()))),
-        Err(stop) => return Ok(stopped(stop, "not edited")),
+        Err(stop) => return Ok(stopped(stop, "not edited", &p)),
     };
     let (opened, content) = content;
     if super::super::seen::stale(&ctx.session_id, &p.display().to_string()) {
@@ -100,8 +103,9 @@ pub(crate) async fn edit_home(ctx: &ToolContext, home: &Path, path: &str, old: &
     let updated = content.replacen(old, new, 1);
     let diff = replacement_diff(&content, old, new);
     let backup = backup_file(ctx, &content)?;
-    if let Err(stop) = home::write_opened(opened, updated.clone()).await {
-        return Ok(stopped(stop, "not edited"));
+    match home::write_opened(opened, updated.clone()).await {
+        Ok(id) => judged::wrote(id),
+        Err(stop) => return Ok(stopped(stop, "not edited", &p)),
     }
     super::super::seen::remember(&ctx.session_id, &p.display().to_string());
     // `root`: the undo stays inside the resolved home folder (tools.md section 8, `undo_change`).

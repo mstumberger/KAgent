@@ -362,7 +362,8 @@ impl Agent {
             }
             judged = Some(probe.judged());
         }
-        let run = crate::tools::change::judged::JUDGED.scope(judged, tool.call(call.input.clone(), ctx.clone()));
+        let scope = crate::tools::change::judged::Scope::new(judged);
+        let run = crate::tools::change::judged::JUDGED.scope(scope.clone(), tool.call(call.input.clone(), ctx.clone()));
         let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, crate::sandbox::worker::CURRENT.scope(wbox, run)));
         let outcome = tokio::select! {
             r = run => Some(r),
@@ -388,7 +389,7 @@ impl Agent {
         };
         let (status, content) = self.outcome_after(session_id, turn_id, settles.as_ref(), &call, (status, content), assessment.read_only);
         if let Some(probe) = &overwrite {
-            self.overwrite_done(session_id, probe, status);
+            self.overwrite_done(session_id, probe, status, scope.written());
         }
         // Token guard (token-guard.md): the daemon's redactor takes its API token out of the
         // output, whatever a tool read it from (a file, the journal, a browser profile on disk).

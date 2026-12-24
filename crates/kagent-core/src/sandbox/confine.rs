@@ -14,7 +14,7 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Component, Path, PathBuf};
 
 use super::grants::{Forbidden, MASKED_IN_HOME};
-use crate::tools::change::judged::{id_of, Judged, CHANGED};
+use crate::tools::change::judged::{id_of, FileId, Judged, CHANGED, MOVED};
 
 use crate::platform::open_flags::{O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK};
 /// The largest file a worker's file tool reads whole; a larger one is refused, never cut.
@@ -133,18 +133,20 @@ pub fn read_in_judged(root: &Path, rel: &Path, judged: Option<&Judged>) -> Resul
 /// Write `content` to `rel` inside `root`: created when absent (`create_new`: it must be absent), never through a symlink, never a
 /// file with another hard link. Opened without truncating, checked, then cut and written.
 pub fn write_in(root: &Path, rel: &Path, content: &str, create_new: bool) -> Result<(), String> {
-    write_in_judged(root, rel, content, create_new, None)
+    write_in_judged(root, rel, content, create_new, None).map(|_| ())
 }
 
 /// `write_in` of a judged call (agents.md section 2b): the folder and the file opened must be the judged ones, and a file judged
 /// absent is created new; else nothing is written and the error is `judged::CHANGED`.
-pub fn write_in_judged(root: &Path, rel: &Path, content: &str, create_new: bool, judged: Option<&Judged>) -> Result<(), String> {
+/// The file written (device and inode of the descriptor) comes back only when its name still holds it after the write; else the
+/// error is `judged::MOVED`.
+pub fn write_in_judged(root: &Path, rel: &Path, content: &str, create_new: bool, judged: Option<&Judged>) -> Result<FileId, String> {
     let (dir, name) = parent_of(root, rel)?;
     write_at(&dir, &name, &root.join(rel), content, create_new, judged)
 }
 
 /// The write of `write_in` into the folder `dir` that is open already (`shown` names the file in a refusal).
-fn write_at(dir: &File, name: &OsString, shown: &Path, content: &str, create_new: bool, judged: Option<&Judged>) -> Result<(), String> {
+fn write_at(dir: &File, name: &OsString, shown: &Path, content: &str, create_new: bool, judged: Option<&Judged>) -> Result<FileId, String> {
     judged_path(dir, name, judged)?;
     // Judged absent: a file put at the name meanwhile (a regular file moved there too) is `EEXIST`.
     let absent = judged.is_some_and(|j| j.id.is_none());
@@ -172,7 +174,13 @@ fn write_at(dir: &File, name: &OsString, shown: &Path, content: &str, create_new
     if judged.is_some() && !absent && !crate::tools::change::judged::still_named(dir, name, &f) {
         return Err(CHANGED.into());
     }
-    f.set_len(0).and_then(|_| f.write_all(content.as_bytes())).map_err(|e| format!("{}: {e}", shown.display()))
+    f.set_len(0).and_then(|_| f.write_all(content.as_bytes())).map_err(|e| format!("{}: {e}", shown.display()))?;
+    #[cfg(test)]
+    crate::tools::change::judged::hook::run_after(shown);
+    if !crate::tools::change::judged::still_named(dir, name, &f) {
+        return Err(MOVED.into());
+    }
+    id_of(&f).map_err(|e| format!("{}: {e}", shown.display()))
 }
 
 /// Why a worker never reads `real` (a canonical path): it is, or lies in, a path of the deny list or a credential file of the home
