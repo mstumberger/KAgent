@@ -63,7 +63,8 @@ One KAgent session per source session. Id `imp-<source>-<24 hex of sha256(source
 - **Caps** (a note of what was cut stays in the text: `[cut: N characters]`): a text 20000 characters, a tool input 1000, a tool
   result 4000; at most 20000 messages per session (`[cut: N more messages]` as the last one).
 - **Redaction**: every stored text passes `import/redact.rs` (keys of well known providers, `Authorization: Bearer`, private key
-  blocks, JWTs, `NAME=value` where the name holds KEY, TOKEN, SECRET or PASSWORD) and the daemon's token redactor.
+  blocks, JWTs, `NAME=value` where the name holds KEY, TOKEN, SECRET or PASSWORD, a secret named in a sentence and the tokens with a
+  known prefix of section 10.4.1) and the daemon's token redactor.
 - **Meta**: `title`, `createdAt` and `updatedAt` from the source, `renamed: true` (no automatic title), `project`, and
   `imported: {source, sourceId, label, stamp, hash, importedAt, messages}` (`config.md` section 18). `messages` is how many
   stored messages are the import; later messages are the owner's.
@@ -327,6 +328,58 @@ a secret (<kind>) after masking: KAgent keeps no secret in memory"; a long hex r
 hidden characters made visible with `kagent_core::safety::shown(text, true)`, so what the owner reads is what a model would later read;
 then the file's own frontmatter lifted (shown, never stored as such); then cut to 4000 characters with the cut line. The card and the Memory page show the text as plain text, never as
 markup: an image link loads nothing.
+
+#### 10.4.1 Secrets in a sentence, short tokens, placeholders (security work, S1 of the review)
+
+`import::redact::secrets` masks, after the rules above, a secret NAMED in prose (`import/prose.rs`); the value's shape is judged by
+`import/secret_shape.rs`. Every text that passes `redact::secrets` gets it (sessions, commands, coder history, instruction files).
+
+- **Cue**: a whole word (not glued to a letter, digit or `_`), any case: `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`,
+  `api key`/`apikey`/`api-key`/`api_key`, `access key`, `secret key`, `private key`, `bearer`, `credential(s)`, `pin`; Slovenian `geslo`
+  (`gesla`, `geslu`, `geslom`, `gesli`), `žeton` (`žetona`, `žetonu`, `žetonom`, `žetoni`), `ključ` (`ključa`, `ključu`, `ključem`,
+  `ključi`), each also without the diacritic (`zeton`, `kljuc`); a plural `s` is allowed.
+- **Window**: on the same line, after the cue, at most 4 closing marks (`*`, `_`, quote, backtick, `)`, `]`), then at most 4 plain
+  words (letters only, each at most 20 characters, together at most 48 characters: "the password of the NAS is"), then a connector:
+  `:`, `=`, `:=`, `->`, `=>`, or the word `is`, `was`, `are`, `je` (optionally followed by `:`). `bearer` needs no connector when the
+  next word is not a plain word. Nothing found within the window: no match, and the scan goes on after the cue.
+- **Value**: after the connector and spaces, either a quoted run (`"`, `'` or a backtick, closed on the same line within 128 characters,
+  spaces allowed) or one word up to the next space, with closing punctuation (`. , ; ! ? )`) taken off. Only the value is replaced by
+  `<redacted>`; the cue and the connector stay, so the owner sees what was removed. The count of masked secrets includes it.
+- **Masked** when the value, in this order: holds what the memory guard's own rules find (`kagent_core::secrets`: fail safe); is NOT a
+  placeholder or a description (below); and has a secret's shape: at least 6 characters (for `pin`: 4 to 12 digits and nothing else) and
+  either quoted, or with a digit or a character that is not a letter. A value of
+  digits only is a secret only after a password cue (`password`, `passwd`, `pwd`, `passphrase`, `geslo`) with 6 or more, or `pin`; after
+  `token` or `key` it is a count (`max tokens: 100000`). Digits with only `. : , - _` between them (a version, a date, an address) are
+  not a secret except for `pin`.
+- **Not a secret** (not masked, not refused): a placeholder: `<...>`, `{...}`, `{{...}}`, `[...]`, `%...%` holding only letters,
+  digits, spaces, `_`, `.`, `-`; `$NAME`, `${NAME}`; a value of only `x`, `*`, `.`, `#`, `-`, `_`, `…`; a word that is, or starts or ends
+  with, `changeme`, `change-me`, `example`, `placeholder`, `dummy`, `redacted`; `your-...`/`your_...` (`your-token-here`). A description:
+  a path (`/`, `~/`, `./`, `../` and only letters, digits and `. _ - / ~`); an environment variable NAME (`GH_TOKEN`: capitals and digits
+  with at least one `_`); an address without a password (`https://...`); a plain word of letters in any case, with `-` or `'` inside
+  ("the password is rotated monthly", "the token is stored in GH_TOKEN", "the API key is OpenAI's"), unless it is quoted. The `NAME=value` rule above uses the same test, so
+  `API_KEY={{API_KEY}}` or `TOKEN=$GH_TOKEN` is no longer masked as a secret.
+- **The guard sees the same**: `memory::find_secret` takes out a placeholder or description value after a `password:`/`token:`/`secret:`/
+  `api_key:` marker before `kagent_core::secrets` runs (`password: <your-password-here>` no longer refuses the file), and it also
+  refuses a prose secret that is left (kind "a password or token named in a sentence"). So `memory_save` and a browser capture refuse
+  "the password is hunter22" as they refuse `password: hunter2hunter2`; the import masks it first and stores it masked.
+- **Known prefixes, no cue** (masked whole as `<redacted: secret>`): `sk-` (20+), `sk_live_`/`sk_test_`/`rk_live_`/`rk_test_` (16+),
+  `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` (30+), `github_pat_` (30+), `glpat-` (20+), `xoxa-`/`xoxb-`/`xoxp-`/`xoxr-`/`xoxs-` and `xapp-`
+  (10+), `AKIA`/`ASIA` + 16 capitals or digits, `AIza` + 35, `hf_` + 34 letters or digits, `npm_` + 36, `pypi-AgE` + 50, a JWT (`eyJ` and
+  three base64url parts of 8+), a Telegram bot token (8 to 10 digits, `:`, 35 of `A-Za-z0-9_-`), a PEM private key block (also
+  `PGP PRIVATE KEY BLOCK`, END or not). No general "random looking string" rule: a git commit id, a UUID and a SHA-256 are not masked
+  (the guard's 32+ run rule still refuses a file with a long hex run: fail closed, as before).
+- **Bounded**: the cue search is one `regex` pass; each cue looks at most 48 characters plus its value, and the scan goes on after the
+  value, so the work is linear in the text. A 5 MB line and a file of nothing but cue words finish within the test's bound.
+- **Where the value goes**: nowhere. The unmasked text is only in memory inside `prepare`; `Prepared` (and its `Debug`) holds the masked
+  text; a refusal names only the kind. `importedHash` is the sha256 of the whole raw file (not of the value) and is shown on the owner's
+  card only; it is not changed.
+
+**Not detected** (said plainly; the owner reads the card before accepting): a secret split over two lines or spelled out ("h u n t e r");
+an encoded one (base64 of a password, under the 32 character run rule); a cue in another language than English or Slovenian; a cue
+further than 4 words from its connector, or no connector ("my password hunter22"); a password that is one plain word ("the password is
+swordfish" or `hunTer`); a value under 6 characters; a secret with no cue and no known prefix (a short random token on its own line); a secret in an
+image or a file the text links to; a placeholder-shaped real secret (`<hunter22>`); a path-shaped one; and a secret the owner types
+into a memory themselves (the guard of `memory.md` section 4 still refuses the shapes above).
 
 ### 10.5 Never imported
 
