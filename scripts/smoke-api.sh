@@ -19,7 +19,10 @@ MODEL="qwen2.5:7b-instruct"
 DAEMON_HOME="$KAGENT_HOME/home"
 mkdir -m 700 "$DAEMON_HOME"
 
-cleanup() { [[ -n "${DAEMON_PID:-}" ]] && kill "$DAEMON_PID" 2>/dev/null || true; rm -rf "$KAGENT_HOME"; }
+cleanup() {
+  if [[ -n "${DAEMON_PID:-}" ]] && kill -0 "$DAEMON_PID" 2>/dev/null; then kill "$DAEMON_PID"; fi
+  rm -rf "$KAGENT_HOME"
+}
 trap cleanup EXIT
 
 echo "== building kagentd"

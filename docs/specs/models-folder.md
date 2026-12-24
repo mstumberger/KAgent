@@ -583,8 +583,11 @@ to below `<root>/kagent/`:
 ## 14. Not verified, and the known gaps (fix round)
 
 Tested against fakes and temporary folders only. Not verified:
-- [U] not confirmed: that this llama.cpp build's router, started with `--models-preset` and `LLAMA_CACHE` inside the folder, fetches
-  and finds nothing outside it (M1 is enforced by the arguments and the environment KAgent gives it; the build itself was not run).
+- [U] not confirmed: that this llama.cpp build's router, started with `--models-preset`, `LLAMA_CACHE`, `HF_HUB_CACHE` and `HF_HOME` at
+  `<data>/models/router-no-cache` and `XDG_CACHE_HOME` at `<data>/models/router-xdg` (both inside KAgent's data folder, NOT inside the
+  models folder), fetches and finds nothing outside them (M1 is enforced by the arguments and the environment KAgent gives it; the
+  build itself was not run). Also [U]: whether llama-server writes a file there by itself; the first folder would then refuse every
+  start after the first (it must stay empty), the second tolerates small files that are no model (follow-up A).
 - A real unmount, a real second file system (the copy path is tested with the `exdev` seam), a real remount with new numbers (tested
   by a fake identity with the mark kept).
 - ACLs: the trust rule reads the mode bits and the owner only; an ACL that lets another user write is not seen.
@@ -592,10 +595,18 @@ Tested against fakes and temporary folders only. Not verified:
 - Piper's and whisper.cpp's real file opens: KAgent admits every file of the choice; that the programs open nothing else by name is
   from their documentation.
 
+Closed by the follow-ups (branch `v003/355-models-folder-followups`): the router's unknown cache lookups (A), a Hub download while the
+default folder is not made (B), the pages walking the previous folder on every load (C), Remove and Add from disk during a Move and the
+nesting skip in the trained and old-layout sources (D), the repin of an unreadable setting, `TMPDIR` in the test seam, the unused mark
+check, `smoke-api.sh` in the real home and the stale-read check of the Local models suite (E).
+
 Known gaps, each with its options in the fix round's report:
 - The mark identifies the folder, not the disk: a copy of the folder with its mark (a restored backup) at the same path reads as the
-  folder. The file system's UUID is not recorded.
-- The repin card shows the old and the new identity as numbers; it does not show the mark or a disk name.
+  folder. The file system's UUID is not recorded (not built: the follow-up F was larger than its limit; plan: `Pin.fsUuid` from
+  `/proc/self/mountinfo` and `/dev/disk/by-uuid`, refused on a different UUID, set at the next owner-confirmed repin).
+- The repin card shows the old and the new identity as numbers; it does not show the mark or a disk name, and its request does not send
+  the identity it showed back (not built, with the UUID).
 - Duplicates are looked for in KAgent's own stores and the models folder; the stores other tools keep on the same disk (Ollama's
-  blobs, the Hugging Face cache, LM Studio's folder) are not read.
-- A Hub download while the default folder is not made yet does not see the files of a previous folder (section 13).
+  blobs, the Hugging Face cache, LM Studio's folder) are not read (S8).
+- The trust rule reads mode bits and the owner only; ACLs are not seen.
+- Not run on the real build: llama.cpp (above), a real unmount and remount.
