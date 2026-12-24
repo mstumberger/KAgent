@@ -22,7 +22,7 @@ fn marked() -> (tempfile::TempDir, PathBuf, Pin, String) {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path().join("models");
     std::fs::create_dir(&dir).unwrap();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
     let (root, mut pin) = ModelsRoot::first_sight(&dir, &me(), &ok()).unwrap();
     assert_eq!(pin.marker, None, "a folder never marked has no mark yet");
     let id = root.mark().unwrap();
@@ -54,7 +54,7 @@ fn with_a_mark_the_mark_decides_and_a_remount_with_new_numbers_stays_ready() {
     // The same disk mounted again: a new device number (here a new inode), the same mark.
     std::fs::rename(&dir, t.path().join("away")).unwrap();
     std::fs::create_dir_all(dir.join("kagent")).unwrap();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
     std::fs::write(mark_file(&dir), format!("{id}\n")).unwrap();
     assert!(ModelsRoot::open(&dir, &pin, &me(), &ok()).is_ok(), "the same folder after a remount");
     // Another disk at the path: no mark, or another mark, even if its numbers matched.
@@ -111,12 +111,12 @@ fn a_folder_above_that_others_can_write_makes_the_folder_unsafe_unless_it_is_sti
     let above = t.path().join("shared");
     let dir = above.join("models");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::set_permissions(&above, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
+    std::fs::set_permissions(&above, std::fs::Permissions::from_mode(0o777)).unwrap(); // not a program
     let e = ModelsRoot::first_sight(&dir, &me(), &ok()).unwrap_err();
     assert!(matches!(&e.why, Why::Unsafe(w) if w.contains("a folder above the models folder") && w.contains("chmod o-w") && w.contains(&*above.to_string_lossy())), "{e}");
     std::fs::set_permissions(&above, std::fs::Permissions::from_mode(0o1777)).unwrap();
     assert!(ModelsRoot::first_sight(&dir, &me(), &ok()).is_ok(), "a sticky folder: nobody else can rename what is in it");
-    std::fs::set_permissions(&above, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&above, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
     assert!(ModelsRoot::first_sight(&dir, &me(), &ok()).is_ok());
 }

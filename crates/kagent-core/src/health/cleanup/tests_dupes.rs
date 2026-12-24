@@ -13,7 +13,7 @@ fn folder() -> (tempfile::TempDir, PathBuf, ModelsRoot) {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path().join("models");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
     let places = Places { allow_temp: true, ..Places::default() };
     let (r, _) = ModelsRoot::first_sight(&dir, &Owner::of_this_process(), &places).unwrap();
     (t, dir, r)
