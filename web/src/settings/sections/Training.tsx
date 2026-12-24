@@ -7,6 +7,7 @@ import type { PickerModel } from "../../picker";
 import type { SectionProps } from "../registry";
 import { GroupCard, Row, SectionPage } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
+import HubDataset from "../training/HubDataset";
 import Machine from "../training/Machine";
 import NewRun from "../training/NewRun";
 import { pipelineTry } from "../training/presets";
@@ -69,6 +70,7 @@ export default function Training({ title, description }: SectionProps) {
             </div>
             <Runs runs={view.runs} onOpen={(id) => setMode({ kind: "run", id })} />
           </GroupCard>
+          <HubDataset />
           <GroupCard title="Default teacher" description="A new run starts with this teacher; each run can choose another.">
             <Row label="Default teacher" hint="Any chat model of any provider, or a local one.">
               <ChooserField ariaLabel="Default teacher" models={models} value={view.settings.defaultTeacher} none={{ label: "(none: choose per run)" }} keptHint={() => "not in the list"} onChange={(value) => void save("training", { defaultTeacher: value }).then(read)} />

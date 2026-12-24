@@ -189,7 +189,7 @@ export interface Dataset {
   sha256: string;
   licence: string | null;
   licenceFrom: string | null;
-  origin: "disk" | "download";
+  origin: "disk" | "download" | "hub";
   addedAt: string;
 }
 

@@ -328,3 +328,163 @@
   width: 100%;
   max-width: 560px;
 }
+
+/* ---- datasets from the Hugging Face Hub: every string here came from outside, so every one may be long and must wrap */
+.td-hub-wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.td-hub-preview,
+.td-hub-choose,
+.td-hub-items {
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.td-hub-facts {
+  margin: 0 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+}
+
+.td-hub-fact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.td-hub-fact dt {
+  min-width: 90px;
+  color: var(--dim);
+}
+
+.td-hub-fact dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.td-hub-licence p {
+  margin: 4px 0;
+}
+
+.td-hub-readme pre {
+  max-height: 240px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rim);
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.td-hub-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 6px 0;
+}
+
+.td-hub-rows td,
+.td-hub-rows th {
+  max-width: 280px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.td-hub-cell {
+  display: inline-block;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.td-hub-cut {
+  color: var(--signal);
+  font-size: 11px;
+}
+
+.td-hub-section {
+  margin: 12px 0 4px;
+  min-width: 0;
+}
+
+.td-hub-section h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.td-hub-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px 12px;
+}
+
+.td-hub-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.td-hub-col input {
+  width: 100%;
+  min-width: 0;
+}
+
+.td-hub-itemlist .td-hub-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--rim);
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.td-hub-itemhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.td-hub-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.td-hub-bar {
+  width: 140px;
+  height: 8px;
+  border: 1px solid var(--rim);
+  border-radius: 4px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.td-hub-bar span {
+  display: block;
+  height: 100%;
+  background: var(--ice);
+}
+
+.td-hub-left {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rim);
+  border-radius: 6px;
+  font-size: 13px;
+}
