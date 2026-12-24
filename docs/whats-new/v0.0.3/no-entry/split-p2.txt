@@ -1,0 +1,1 @@
+A refactor: the web suites runs, shell, mcp-import, work and tickets are split by concern; nothing a user sees changes.
