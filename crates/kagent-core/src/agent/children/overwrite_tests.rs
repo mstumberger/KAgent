@@ -189,8 +189,21 @@ fn a_childs_record_ends_with_the_child_and_the_records_are_bounded() {
         done(&records, &format!("k{i}"), &Probe { path: d.root.join(format!("gone{i}")), whole: true, existed: false, id: None, replaces: true, undo: true });
     }
     assert_eq!(records.len(), MAX_CHILDREN);
-    assert_eq!(records.line("k0"), None, "the oldest records are dropped first");
+    assert!(records.snapshot("k0").is_empty(), "the oldest written files are dropped first (asks more)");
+    assert!(records.line("k0").is_some(), "its report line is kept: the report never lists less (S6 of the security review)");
     assert!(records.line(&format!("k{}", MAX_CHILDREN + 43)).is_some(), "the newest is kept");
+}
+
+/// The count of the report line is of every replacement, however many: the first paths are named, the rest counted.
+#[test]
+fn the_report_counts_every_replacement_past_the_cap() {
+    let records = Records::default();
+    for i in 0..MAX_FILES + 5 {
+        records.done("many", &Probe { path: format!("/f{i}").into(), whole: true, existed: true, id: None, replaces: true, undo: i != 7 }, None);
+    }
+    let line = records.line("many").unwrap();
+    assert!(line.starts_with(&format!("Replaced {} existing files", MAX_FILES + 5)), "{line}");
+    assert!(line.contains(&format!(", and {} more (", MAX_FILES + 5 - SHOWN)) && line.contains("/f7 (no copy kept)") && line.contains("except where no copy was kept"), "{line}");
 }
 
 /// The record takes the file the write wrote (its descriptor), never a new look by path: a link to the owner's file put at the name

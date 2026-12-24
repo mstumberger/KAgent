@@ -68,7 +68,7 @@ pub(crate) async fn write_home(ctx: &ToolContext, home: &Path, path_s: &str, con
         ("append", Some(p)) => format!("{p}{content}"),
         _ => content.to_string(),
     };
-    match home::write_opened(opened, new_content.clone()).await {
+    match home::write_opened(opened, new_content.clone(), ctx.cancel.clone()).await {
         Ok(id) => judged::wrote(id),
         Err(stop) => return Ok(stopped(stop, "not written", &path)),
     }
@@ -114,7 +114,7 @@ pub(crate) async fn edit_home(ctx: &ToolContext, home: &Path, path: &str, old: &
     let updated = content.replacen(old, new, 1);
     let diff = replacement_diff(&content, old, new);
     let backup = backup_file(ctx, &content)?;
-    match home::write_opened(opened, updated.clone()).await {
+    match home::write_opened(opened, updated.clone(), ctx.cancel.clone()).await {
         Ok(id) => judged::wrote(id),
         Err(stop) => return Ok(stopped(stop, "not edited", &p)),
     }

@@ -140,8 +140,10 @@ edit, so only this one kind of call counts):
   it, which only asks or lists more). A child's record ends with its run: the report line is taken from it then and the record is
   dropped, and so is it when the child is removed. A resumed worker therefore starts with an empty record: a whole write of a file
   it wrote in an earlier run counts as a replacement (listed again, or asked when its old content cannot be kept). As a second line,
-  at most 256 children's records are kept (the oldest dropped first) and at most 4096 written files per child (a file beyond that is
-  not recorded); both only ask or list more, never less; never the model's words, a tool argument or the file's content.
+  the written files of at most 256 children are kept (the oldest dropped first) and at most 4096 per child (a file beyond that is
+  not recorded); both only ask more. What a child replaced is kept apart from them (its first 10 paths and the count of all), so a
+  dropped record never shortens the report line, which counts every replacement ("and N more"). Only when more than 4096 children
+  with replacements are alive at once is the oldest one's line dropped: the one case in which a report lists less; never the model's words, a tool argument or the file's content.
 - **Recoverable: allowed and shown.** When the old content is UTF-8 text (read in pieces off the async thread, stopping at the first
   byte that is not) the journal keeps it, so the call is assessed as before (no new card) and the replacement is recorded. The
   child's report to its parent carries the line `Replaced N existing files this subagent did not write: <paths> (each can be undone in

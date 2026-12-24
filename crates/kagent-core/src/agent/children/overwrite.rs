@@ -23,30 +23,55 @@ const SHOWN: usize = 10;
 const PATH_CHARS: usize = 300;
 const LINE_CHARS: usize = 4000;
 
-// A file as the file system knows it (device and inode), and the judged target of a write.
+// A file as the file system knows it (device, inode, birth time), and the judged target of a write.
 use crate::tools::change::judged::{FileId, Judged};
 
-/// The most children whose records are kept, and the most files kept per child (agents.md section 2b): beyond them a file counts
-/// as not the child's own, which only asks or lists more.
+/// The most children whose written files are kept, and the most files kept per child (agents.md section 2b): beyond them a file
+/// counts as not the child's own, which only asks or lists more. What a child replaced is kept apart from that, small (the first
+/// `SHOWN` paths and a count), for at most `MAX_REPORTS` children: only more children than that alive at once lose a report line.
 const MAX_CHILDREN: usize = 256;
 const MAX_FILES: usize = 4096;
+const MAX_REPORTS: usize = 4096;
 
-/// What one child wrote, and which files that were there before it replaced.
+/// What one child replaced, for its report: the first `SHOWN` paths (with whether a copy was kept), the count of all, and whether
+/// one of them had no copy kept.
 #[derive(Debug, Default, Clone)]
-pub(crate) struct Record {
-    /// The files it created or wrote whole, by resolved path, with the file that was there right after.
-    written: HashMap<PathBuf, FileId>,
-    replaced: Vec<(PathBuf, bool)>,
+struct Replaced {
+    shown: Vec<(PathBuf, bool)>,
+    count: usize,
+    no_copy: bool,
 }
 
-/// The records of every child by its session id, and the order they were made in (the oldest is dropped first).
+/// The records: per child the files it created or wrote whole (by resolved path, with the file written), and per child what it
+/// replaced; each with the order the children came in (the oldest is dropped first).
 #[derive(Debug, Default)]
-pub(crate) struct Records(Mutex<(HashMap<String, Record>, VecDeque<String>)>);
+struct Inner {
+    written: HashMap<String, HashMap<PathBuf, FileId>>,
+    written_order: VecDeque<String>,
+    replaced: HashMap<String, Replaced>,
+    replaced_order: VecDeque<String>,
+}
+
+/// The records of every child by its session id.
+#[derive(Debug, Default)]
+pub(crate) struct Records(Mutex<Inner>);
+
+/// The entry of `session` in `map`, made when missing; over `cap` entries the oldest goes first.
+fn slot<'a, T: Default>(map: &'a mut HashMap<String, T>, order: &mut VecDeque<String>, cap: usize, session: &str) -> &'a mut T {
+    if !map.contains_key(session) {
+        while map.len() >= cap {
+            let Some(oldest) = order.pop_front() else { break };
+            map.remove(&oldest);
+        }
+        order.push_back(session.to_string());
+    }
+    map.entry(session.to_string()).or_default()
+}
 
 impl Records {
     /// What this child wrote, for a probe off the async thread.
     fn snapshot(&self, session: &str) -> HashMap<PathBuf, FileId> {
-        self.0.lock().unwrap().0.get(session).map(|r| r.written.clone()).unwrap_or_default()
+        self.0.lock().unwrap().written.get(session).cloned().unwrap_or_default()
     }
 
     /// The call of `probe` succeeded. Only a whole write or a new file makes the file the child's own: an edit or an append of a file
@@ -54,28 +79,26 @@ impl Records {
     /// write wrote, from its descriptor (`judged::Scope`); none: nothing is recorded, and an older entry of the path is dropped.
     fn done(&self, session: &str, probe: &Probe, written: Option<FileId>) {
         let mut guard = self.0.lock().unwrap();
-        let (all, order) = &mut *guard;
-        if !all.contains_key(session) {
-            while all.len() >= MAX_CHILDREN {
-                let Some(oldest) = order.pop_front() else { break };
-                all.remove(&oldest);
+        let inner = &mut *guard;
+        if probe.replaces {
+            let r = slot(&mut inner.replaced, &mut inner.replaced_order, MAX_REPORTS, session);
+            r.count += 1;
+            r.no_copy |= !probe.undo;
+            if r.shown.len() < SHOWN {
+                r.shown.push((probe.path.clone(), probe.undo));
             }
-            order.push_back(session.to_string());
-        }
-        let record = all.entry(session.to_string()).or_default();
-        if probe.replaces && record.replaced.len() < MAX_FILES {
-            record.replaced.push((probe.path.clone(), probe.undo));
         }
         if probe.whole || !probe.existed {
+            let record = slot(&mut inner.written, &mut inner.written_order, MAX_CHILDREN, session);
             // The probe's path is resolved already (a new file: its folder); never a new look by path, which would follow a link
             // put at the name after the write.
             let path = probe.path.clone();
             match written {
-                Some(id) if record.written.len() < MAX_FILES || record.written.contains_key(&path) => {
-                    record.written.insert(path, id);
+                Some(id) if record.len() < MAX_FILES || record.contains_key(&path) => {
+                    record.insert(path, id);
                 }
                 _ => {
-                    record.written.remove(&path);
+                    record.remove(&path);
                 }
             }
         }
@@ -85,21 +108,23 @@ impl Records {
     #[cfg(test)]
     fn line(&self, session: &str) -> Option<String> {
         let all = self.0.lock().unwrap();
-        line(&all.0.get(session)?.replaced)
+        all.replaced.get(session).and_then(report)
     }
 
-    /// The child's run ended: its line, and its record is dropped (a resumed worker starts with an empty one).
+    /// The child's run ended: its line, and its records are dropped (a resumed worker starts with empty ones).
     pub(crate) fn end(&self, session: &str) -> Option<String> {
         let mut guard = self.0.lock().unwrap();
-        let (all, order) = &mut *guard;
-        order.retain(|s| s != session);
-        line(&all.remove(session)?.replaced)
+        let inner = &mut *guard;
+        inner.written_order.retain(|s| s != session);
+        inner.written.remove(session);
+        inner.replaced_order.retain(|s| s != session);
+        inner.replaced.remove(session).as_ref().and_then(report)
     }
 
-    /// How many children have a record now.
+    /// How many children have a record of written files now.
     #[cfg(test)]
     fn len(&self) -> usize {
-        self.0.lock().unwrap().0.len()
+        self.0.lock().unwrap().written.len()
     }
 }
 
@@ -132,18 +157,24 @@ fn plain(path: &Path) -> String {
     out
 }
 
-/// The report line (agents.md section 2b), at most `LINE_CHARS` characters.
+/// The report line of these replacements (agents.md section 2b).
+#[cfg(test)]
 fn line(replaced: &[(PathBuf, bool)]) -> Option<String> {
-    if replaced.is_empty() {
+    report(&Replaced { shown: replaced.iter().take(SHOWN).cloned().collect(), count: replaced.len(), no_copy: replaced.iter().any(|(_, undo)| !*undo) })
+}
+
+/// The report line (agents.md section 2b), at most `LINE_CHARS` characters: the first paths, the count of all.
+fn report(r: &Replaced) -> Option<String> {
+    if r.count == 0 {
         return None;
     }
-    let n = replaced.len();
-    let mut names: Vec<String> = replaced.iter().take(SHOWN).map(|(p, undo)| if *undo { plain(p) } else { format!("{} (no copy kept)", plain(p)) }).collect();
-    if n > SHOWN {
-        names.push(format!("and {} more", n - SHOWN));
+    let n = r.count;
+    let mut names: Vec<String> = r.shown.iter().map(|(p, undo)| if *undo { plain(p) } else { format!("{} (no copy kept)", plain(p)) }).collect();
+    if n > names.len() {
+        names.push(format!("and {} more", n - names.len()));
     }
     let files = if n == 1 { "file" } else { "files" };
-    let undo = if replaced.iter().all(|(_, undo)| *undo) { "each can be undone in the change journal" } else { "each can be undone in the change journal, except where no copy was kept" };
+    let undo = if !r.no_copy { "each can be undone in the change journal" } else { "each can be undone in the change journal, except where no copy was kept" };
     let text = format!("Replaced {n} existing {files} this subagent did not write: {} ({undo}).", names.join(", "));
     Some(if text.chars().count() > LINE_CHARS { format!("{}...", text.chars().take(LINE_CHARS).collect::<String>()) } else { text })
 }

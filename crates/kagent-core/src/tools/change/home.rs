@@ -16,7 +16,7 @@ use crate::sandbox::confine::{fd_path, real_of};
 use crate::platform::open_flags::{O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK};
 
 mod opened;
-pub(crate) use opened::{open_async, text_async, write_async as write_opened, Stop};
+pub(crate) use opened::{open_async, text_async, write_async as write_opened, Stop, STOPPED};
 
 /// `ELOOP`: the last part is a link and `O_NOFOLLOW` was given.
 const ELOOP: i32 = 40;

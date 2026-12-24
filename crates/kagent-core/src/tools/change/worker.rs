@@ -4,6 +4,7 @@
 
 use serde_json::json;
 
+use super::home::STOPPED;
 use super::judged::{self, Judged, CHANGED, MOVED};
 use super::{backup_file, changed_on_disk, replacement_diff};
 use crate::sandbox::confine;
@@ -39,7 +40,8 @@ pub(super) async fn write(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, cont
         _ => content.to_string(),
     };
     let (text, create) = (new_content.clone(), mode == "create");
-    match blocking(&wbox.root, &rel, move |root, rel| confine::write_in_judged(root, rel, &text, create, judged.as_ref())).await {
+    let cancel = ctx.cancel.clone();
+    match blocking(&wbox.root, &rel, move |root, rel| if cancel.is_cancelled() { Err(STOPPED.into()) } else { confine::write_in_judged(root, rel, &text, create, judged.as_ref()) }).await {
         Ok(id) => judged::wrote(id),
         Err(why) => return Ok(stopped(why, "not written", &path)),
     }
@@ -75,7 +77,8 @@ pub(super) async fn edit(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, old: 
     let diff = replacement_diff(&content, old, new);
     let backup = backup_file(ctx, &content)?;
     let text = updated.clone();
-    match blocking(&wbox.root, &rel, move |root, rel| confine::write_in_judged(root, rel, &text, false, judged.as_ref())).await {
+    let cancel = ctx.cancel.clone();
+    match blocking(&wbox.root, &rel, move |root, rel| if cancel.is_cancelled() { Err(STOPPED.into()) } else { confine::write_in_judged(root, rel, &text, false, judged.as_ref()) }).await {
         Ok(id) => judged::wrote(id),
         Err(why) => return Ok(stopped(why, "not edited", &path)),
     }

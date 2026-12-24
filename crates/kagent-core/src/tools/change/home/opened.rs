@@ -113,6 +113,9 @@ impl Opened {
     }
 }
 
+/// Why a write of a call that ended before it started is not done.
+pub(crate) const STOPPED: &str = "the call was cancelled or timed out before the write began, so nothing was written";
+
 /// `Opened::open` on a blocking thread.
 pub(crate) async fn open_async(real: PathBuf, judged: Option<Judged>) -> Result<Opened, Stop> {
     tokio::task::spawn_blocking(move || Opened::open(&real, judged.as_ref())).await.map_err(|e| Stop::Failed(format!("the open did not finish: {e}")))?
@@ -128,7 +131,8 @@ pub(crate) async fn text_async(mut o: Opened) -> Result<(Opened, Option<std::io:
     .map_err(|e| Stop::Failed(format!("the read did not finish: {e}")))
 }
 
-/// `Opened::write` on a blocking thread: the file written.
-pub(crate) async fn write_async(mut o: Opened, content: String) -> Result<FileId, Stop> {
-    tokio::task::spawn_blocking(move || o.write(content.as_bytes())).await.map_err(|e| Stop::Failed(format!("the write did not finish: {e}")))?
+/// `Opened::write` on a blocking thread: the file written. A call that was cancelled or timed out meanwhile (`cancel`) writes
+/// nothing: the blocking write outlives the call's future, so it looks at the call's token before it starts.
+pub(crate) async fn write_async(mut o: Opened, content: String, cancel: tokio_util::sync::CancellationToken) -> Result<FileId, Stop> {
+    tokio::task::spawn_blocking(move || if cancel.is_cancelled() { Err(Stop::Failed(STOPPED.into())) } else { o.write(content.as_bytes()) }).await.map_err(|e| Stop::Failed(format!("the write did not finish: {e}")))?
 }

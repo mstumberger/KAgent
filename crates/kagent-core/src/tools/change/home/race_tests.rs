@@ -220,3 +220,17 @@ async fn a_reused_inode_with_another_birth_time_is_not_the_judged_file() {
     not_done(&write_home(&s.ctx("race-reborn"), &s.home, &s.typed("a.txt"), "x", "overwrite", Some(judged)).await.unwrap());
     assert_eq!(std::fs::read_to_string(s.home.join("a.txt")).unwrap(), "the owner's");
 }
+
+/// A call that was cancelled or timed out before its write began writes nothing (S6 of the security review: the blocking write
+/// outlives the call's future).
+#[tokio::test]
+async fn a_cancelled_call_does_not_begin_its_write() {
+    let s = scratch();
+    std::fs::write(s.home.join("a.txt"), "the owner's").unwrap();
+    let ctx = s.ctx("cancelled");
+    ctx.cancel.cancel();
+    let out = write_home(&ctx, &s.home, &s.typed("a.txt"), "x", "overwrite", None).await.unwrap();
+    assert!(out.is_error && out.content.contains("cancelled or timed out before the write began"), "{}", out.content);
+    assert_eq!(std::fs::read_to_string(s.home.join("a.txt")).unwrap(), "the owner's");
+    assert!(s.journal_paths().is_empty());
+}

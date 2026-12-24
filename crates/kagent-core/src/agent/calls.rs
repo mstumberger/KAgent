@@ -367,7 +367,8 @@ impl Agent {
         let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, crate::sandbox::worker::CURRENT.scope(wbox, run)));
         let outcome = tokio::select! {
             r = run => Some(r),
-            _ = tokio::time::sleep(Duration::from_millis(timeout_ms + 2_000)) => None,
+            // A timed-out call is cancelled too: a write still waiting on a blocking thread then does not start (tools.md section 4).
+            _ = tokio::time::sleep(Duration::from_millis(timeout_ms + 2_000)) => { ctx.cancel.cancel(); None }
             _ = cancel.cancelled() => { ctx.cancel.cancel(); None }
         };
         let (status, content) = match outcome {
