@@ -1,0 +1,1 @@
+A refactor: the voice, desktop and settings sections files of the daemon are split by concern; nothing a user sees changes.
