@@ -17,6 +17,9 @@ use crate::bots::fakes::{eventually, last_data, press, text, voice, FakeAgent, F
 use crate::bots::telegram::turns::final_text;
 use crate::bots::{Status, TurnEnd};
 
+mod card_buttons;
+mod pairing;
+
 pub(super) const CHAT: i64 = 42;
 const T0: Duration = Duration::from_secs(1_800_000_000);
 
@@ -116,82 +119,6 @@ fn what_the_chat_gets_for_a_turn_that_ended() {
     assert_eq!(final_text(&limit), "Let me check.\n\nStopped at the request limit of 40 model requests; what was done and what is open is in the conversation.");
     limit.text = String::new();
     assert_eq!(final_text(&limit), "Stopped at the request limit of 40 model requests; what was done and what is open is in the conversation.");
-}
-
-/// Scenario S29 item 1: the pairing table. Nothing but the pairing itself is ever answered (bots.md section 2).
-#[tokio::test]
-async fn a_wrong_an_expired_or_a_used_code_does_not_pair_and_nobody_but_the_owner_is_answered() {
-    let r = with(FakeAgent::default());
-    r.bot.set_username("kagent_bot");
-    // Nothing is paired and no code waits: a message is dropped before anything else, with no answer.
-    r.bot.handle(&text(1, CHAT, "hello?"), now(0)).await;
-    r.bot.handle(&text(2, CHAT, "/start 000000"), now(0)).await;
-    r.bot.handle(&text(3, CHAT, "/start"), now(0)).await;
-    assert!(r.api.sent().is_empty() && r.agent.sends().is_empty(), "no hint that a bot is here: {:?}", r.api.sent());
-
-    let code = r.bot.ask_code(now(0));
-    let wrong = if code.code == "000000" { "111111" } else { "000000" };
-    r.bot.handle(&text(4, CHAT, &format!("/start {wrong}")), now(60)).await;
-    assert!(r.api.sent().is_empty(), "a wrong code is not answered");
-    assert!(r.bot.code(now(60)).is_some(), "a wrong code does not use the right one up");
-    assert!(r.bot.paired().is_none());
-
-    // Expired: ten minutes and a second later (the clock is the test's).
-    r.bot.handle(&text(5, CHAT, &format!("/start {}", code.code)), now(601)).await;
-    assert!(r.api.sent().is_empty(), "an expired code is not answered");
-    assert!(r.bot.code(now(601)).is_none() && r.bot.paired().is_none());
-
-    // The first private chat with the right code pairs; the code is used up.
-    let code = r.bot.ask_code(now(700));
-    r.bot.handle(&text(6, 77, &format!("/start {}", code.code)), now(705)).await;
-    assert!(r.api.texts()[0].starts_with("Paired. This chat now talks to KAgent."), "{}", r.api.texts()[0]);
-    assert_eq!(r.bot.paired().map(|p| (p.chat_id, p.user_id, p.first_name)), Some((77, 77, "Marko".to_string())));
-    assert_eq!(Pairing::load(r.dir.path()).map(|p| p.chat_id), Some(77), "the pairing is on disk, for the next start");
-    assert_eq!(Bot::new(r.api.clone(), r.agent.clone(), GateClock::new(), r.dir.path()).restore().map(|p| p.chat_id), Some(77));
-
-    // Paired: another chat is dropped before anything else, even with the code.
-    *r.agent.status.lock().unwrap() = Status { doctor: Some(91), open_alerts: 2, running: 1, runs: 0 };
-    r.bot.handle(&text(7, 78, &format!("/start {}", code.code)), now(706)).await;
-    assert_eq!(r.api.sent().len(), 1, "a second chat gets no answer");
-    // `/start` in the paired chat answers with the status.
-    r.bot.handle(&text(8, 77, "/start"), now(707)).await;
-    let reply = &r.api.texts()[1];
-    assert!(reply.starts_with("Paired with @kagent_bot since ") && reply.ends_with("\nHealth: 91/100\nOpen alerts: 2\nRunning turns: 1"), "{reply}");
-    assert!(r.bot.code(now(707)).is_none(), "the code went the moment it was right");
-
-    // Unpair forgets the chat and the file.
-    r.bot.unpair().unwrap();
-    assert!(r.bot.paired().is_none() && !Pairing::path(r.dir.path()).exists());
-}
-
-/// Decision of 2026-11-27 (bots.md section 2): five wrong codes make a new code and lock
-/// pairing for ten minutes; then the new code pairs.
-#[tokio::test]
-async fn five_wrong_codes_make_a_new_code_and_lock_pairing_for_ten_minutes() {
-    let r = with(FakeAgent::default());
-    let old = r.bot.ask_code(now(0));
-    let wrong = if old.code == "000000" { "111111" } else { "000000" };
-    for i in 0..WRONG_CODES - 1 {
-        r.bot.handle(&text(i64::from(i) + 1, CHAT, &format!("/start {wrong}")), now(10)).await;
-    }
-    assert!(r.bot.pairing_locked_until(now(10)).is_none(), "four wrong codes do not lock");
-    r.bot.handle(&text(10, CHAT, &format!("/start {wrong}")), now(20)).await;
-    assert_eq!(r.bot.pairing_locked_until(now(20)), Some(now(20) + PAIRING_LOCK));
-    let fresh = r.bot.code(now(20)).expect("a new code waits");
-    assert_eq!(fresh.expires_at, now(20) + PAIRING_LOCK + CODE_TTL, "good for ten minutes after the lock");
-
-    // Locked: not even the right code is looked at.
-    r.bot.handle(&text(11, CHAT, &format!("/start {}", fresh.code)), now(300)).await;
-    assert!(r.bot.paired().is_none());
-    // The old code is gone even after the lock.
-    if old.code != fresh.code {
-        r.bot.handle(&text(12, CHAT, &format!("/start {}", old.code)), now(621)).await;
-        assert!(r.bot.paired().is_none(), "the code before the lock pairs nothing");
-    }
-    // After the lock, the new code pairs.
-    r.bot.handle(&text(13, CHAT, &format!("/start {}", fresh.code)), now(625)).await;
-    assert_eq!(r.bot.paired().map(|p| p.chat_id), Some(CHAT), "{:?}", r.api.texts());
-    assert_eq!(r.api.sent().len(), 1, "only the pairing itself was ever answered: {:?}", r.api.texts());
 }
 
 #[tokio::test]
@@ -337,85 +264,4 @@ async fn the_commands_of_the_chat_start_no_turn() {
     // Pressed twice: the token is used up.
     r.bot.handle(&press(5, CHAT, r.api.last_id(), &stop), now(0)).await;
     assert_eq!(r.api.answered.lock().unwrap().last().unwrap().1.as_deref(), Some("This button has expired."));
-}
-
-fn allow_deny(request: &str) -> Vec<Vec<(String, Action)>> {
-    vec![vec![
-        ("Allow once".to_string(), Action::Approval { request: request.into(), allow: true }),
-        ("Deny".to_string(), Action::Approval { request: request.into(), allow: false }),
-    ]]
-}
-
-/// Scenario S29 item 4: Allow once resolves the card; a press that stands for nothing does nothing.
-#[tokio::test]
-async fn allow_once_and_deny_answer_a_card_the_bot_sent_and_nothing_else() {
-    let r = paired();
-    let request = "6f1c2a0e-9b7d-4c3e-8a2f-0d1e2f3a4b5c";
-    let answered = |n: usize| r.api.answered.lock().unwrap()[n].1.clone();
-    // A press of a button the bot never made: nothing happens.
-    r.bot.handle(&press(1, CHAT, 500, &format!("a:{request}:allow")), now(0)).await;
-    r.bot.handle(&press(2, CHAT, 500, "t:00000000000000000000"), now(0)).await;
-    assert_eq!((answered(0).as_deref(), answered(1).as_deref()), (Some("This button has expired."), Some("This button has expired.")));
-    assert!(r.agent.resolved().is_empty() && r.api.sent().is_empty());
-
-    // A card the bot sent: Allow once resolves it and the message shows it.
-    r.agent.pending.lock().unwrap().push(card(request, false, false));
-    r.bot.card(CHAT, request, "KAgent needs your approval\n\nTool: shell", allow_deny(request)).await.unwrap();
-    let message = r.api.last_id();
-    let (allow, deny) = (last_data(&r.api, "Allow once").unwrap(), last_data(&r.api, "Deny").unwrap());
-    // Another message's id, another chat: the token is for this message in this chat.
-    r.bot.handle(&press(3, CHAT, message + 5, &allow), now(0)).await;
-    assert_eq!(answered(2).as_deref(), Some("This button has expired."));
-    assert!(r.agent.resolved().is_empty(), "a button under another message does nothing");
-    r.bot.handle(&press(4, CHAT, message, &allow), now(0)).await;
-    assert_eq!(r.agent.resolved(), [(request.to_string(), ApprovalDecision::AllowOnce)]);
-    assert_eq!(r.api.texts()[1..], ["KAgent needs your approval\n\nTool: shell\n\nAllowed once from Telegram."]);
-    assert_eq!(answered(3).as_deref(), Some("Allowed once"));
-    // Replayed, either button: the token was used up, nothing is resolved twice, nothing is edited.
-    for (id, data) in [(5, &allow), (6, &deny)] {
-        r.bot.handle(&press(id, CHAT, message, data), now(0)).await;
-    }
-    assert_eq!((answered(4).as_deref(), answered(5).as_deref(), r.api.sent().len(), r.agent.resolved().len()), (Some("This button has expired."), Some("This button has expired."), 2, 1));
-
-    // Deny.
-    r.agent.pending.lock().unwrap().push(card("r2", false, false));
-    r.bot.card(CHAT, "r2", "card two", allow_deny("r2")).await.unwrap();
-    r.bot.handle(&press(7, CHAT, r.api.last_id(), &last_data(&r.api, "Deny").unwrap()), now(0)).await;
-    assert_eq!(r.agent.resolved()[1], ("r2".to_string(), ApprovalDecision::Deny { reason: Some("denied from Telegram".into()) }));
-    assert_eq!(r.api.texts()[3], "card two\n\nDenied from Telegram.");
-
-    // Acknowledge an alert the bot pushed.
-    r.bot.card(CHAT, &cards::ack_key("alr_1"), "KAgent alert (high): hot", vec![vec![("Ack".to_string(), Action::Ack { alert: "alr_1".into() })]]).await.unwrap();
-    r.bot.handle(&press(8, CHAT, r.api.last_id(), &last_data(&r.api, "Ack").unwrap()), now(0)).await;
-    assert_eq!(*r.agent.acked.lock().unwrap(), ["alr_1".to_string()]);
-    assert_eq!(r.api.texts()[5], "KAgent alert (high): hot\n\nAcknowledged from Telegram.");
-
-    // A press from another chat is dropped before anything else, and so is one of a token made for this chat.
-    let n = r.api.answered.lock().unwrap().len();
-    r.bot.card(CHAT, "r5", "card five", allow_deny("r5")).await.unwrap();
-    r.agent.pending.lock().unwrap().push(card("r5", false, false));
-    let stolen = last_data(&r.api, "Allow once").unwrap();
-    r.bot.handle(&press(9, 43, r.api.last_id(), &stolen), now(0)).await;
-    assert_eq!((r.api.answered.lock().unwrap().len(), r.agent.resolved().len()), (n, 2), "a stranger's press gets nothing, not even an answer");
-
-    // A card answered on the desktop a moment ago: its message keeps the buttons, and a press says so.
-    r.bot.card(CHAT, "r4", "card four", allow_deny("r4")).await.unwrap();
-    let allow4 = last_data(&r.api, "Allow once").unwrap();
-    r.bot.card_gone("r4");
-    r.bot.handle(&press(10, CHAT, r.api.last_id(), &allow4), now(0)).await;
-    assert_eq!(r.api.answered.lock().unwrap()[n].1.as_deref(), Some("Already resolved"));
-    assert_eq!(r.api.texts().last().unwrap(), "card four", "nothing is edited");
-}
-
-/// A token is good for its time only: the bot's clock decides.
-#[tokio::test]
-async fn a_button_expires() {
-    let r = paired();
-    r.agent.pending.lock().unwrap().push(card("r1", false, false));
-    r.bot.card(CHAT, "r1", "card", allow_deny("r1")).await.unwrap();
-    let allow = last_data(&r.api, "Allow once").unwrap();
-    r._clock.advance(crate::bots::buttons::CARD_TTL + Duration::from_secs(1));
-    r.bot.handle(&press(1, CHAT, r.api.last_id(), &allow), now(0)).await;
-    assert_eq!(r.api.answered.lock().unwrap()[0].1.as_deref(), Some("This button has expired."));
-    assert!(r.agent.resolved().is_empty());
 }
