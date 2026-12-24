@@ -7,6 +7,8 @@ pub mod download;
 pub mod formats;
 pub mod items;
 pub mod listing;
+pub mod parquet;
+pub mod prepare;
 pub mod preview;
 pub mod remove;
 pub mod types;
@@ -16,6 +18,8 @@ pub mod viewer;
 mod tests_listing;
 #[cfg(test)]
 mod tests_download;
+#[cfg(test)]
+mod tests_prepare;
 #[cfg(test)]
 mod tests_preview;
 
@@ -125,11 +129,15 @@ pub struct HubDatasets {
     pub(crate) write: Mutex<()>,
     /// Whether a place is protected (`code_source::protected`): the models folder of a download must not be one (a test sets its own).
     pub protected: fn(&Path) -> bool,
+    /// The sandbox of the Parquet reader (a test sets a fake one).
+    pub helper: parquet::Helper,
+    pub caps: prepare::Caps,
 }
 
 impl HubDatasets {
     pub fn new(lm: Arc<LocalModels>, viewer: Hub, training: Arc<Training>) -> Arc<Self> {
-        Arc::new(Self { lm, viewer, previews: preview::Previews::default(), training, write: Mutex::new(()), protected: crate::training::code_source::protected })
+        let helper = parquet::Helper::sandboxed(training.clone());
+        Arc::new(Self { lm, viewer, previews: preview::Previews::default(), training, write: Mutex::new(()), protected: crate::training::code_source::protected, helper, caps: prepare::Caps::default() })
     }
 
     /// The done hook of the downloader for the group `training-dataset` (as OCR sets its own): a finished file is marked in its item.
@@ -140,14 +148,5 @@ impl HubDatasets {
                 tokio::spawn(async move { ds.file_done(row).await });
             }
         }));
-    }
-
-    /// Every file of the item is in place and checked: the rows are made from them next (until then the item waits for Prepare).
-    pub(crate) async fn after_download(self: &Arc<Self>, key: &str) {
-        let _ = self.change(|items| {
-            if let Some(i) = items.iter_mut().find(|i| i.key == key) {
-                i.state = items::ItemState::NeedsPrepare;
-            }
-        });
     }
 }

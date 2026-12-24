@@ -62,9 +62,22 @@ pub struct Dataset {
     pub licence: Option<String>,
     /// `owner`, `file:<name>`, `card`, or none.
     pub licence_from: Option<String>,
-    /// `disk` (the only one built).
+    /// `disk`, or `hub` for a dataset downloaded from the Hugging Face Hub (datasets.md section 7).
     pub origin: String,
+    /// Where a dataset of the Hub came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<HubOrigin>,
     pub added_at: DateTime<Utc>,
+}
+
+/// The origin of a dataset downloaded from the Hub: the repository, the commit, the source (`repo` or `parquet`) and its item's key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HubOrigin {
+    pub repo: String,
+    pub revision: String,
+    pub source: String,
+    pub key: String,
 }
 
 impl Dataset {
@@ -251,7 +264,7 @@ pub fn inspect(path: &str, owner_licence: Option<&str>) -> Result<Dataset, Strin
     };
     // The id is of the place and the content: a changed dataset added again is a new record.
     let id = format!("ds-{}", &format!("{:x}", Sha256::digest(format!("{}\n{sha256}", canonical.to_string_lossy()).as_bytes()))[..8]);
-    Ok(Dataset { id, name, path: canonical.display().to_string(), files: data, rows, sha256, licence, licence_from, origin: "disk".into(), added_at: Utc::now() })
+    Ok(Dataset { id, name, path: canonical.display().to_string(), files: data, rows, sha256, licence, licence_from, origin: "disk".into(), hub: None, added_at: Utc::now() })
 }
 
 impl Training {
@@ -276,6 +289,20 @@ impl Training {
     /// `POST /api/training/datasets`: add (or read again) the dataset at `path`.
     pub fn add_dataset(&self, path: &str, licence: Option<&str>) -> Result<Dataset, Refusal> {
         let d = inspect(path, licence).map_err(Refusal::Invalid)?;
+        self.record(d)
+    }
+
+    /// The rows folder of a dataset downloaded from the Hub (datasets.md section 7): every check of `inspect`, as for a dataset on disk, then
+    /// recorded with `origin: "hub"`. (`cfg(test)` until the routes call the Hub's datasets.)
+    #[cfg(test)]
+    pub fn add_hub_dataset(&self, path: &str, licence: Option<&str>, origin: HubOrigin) -> Result<Dataset, Refusal> {
+        let mut d = inspect(path, licence).map_err(Refusal::Invalid)?;
+        d.origin = "hub".into();
+        d.hub = Some(origin);
+        self.record(d)
+    }
+
+    fn record(&self, d: Dataset) -> Result<Dataset, Refusal> {
         let _one = WRITE.lock().unwrap_or_else(|e| e.into_inner());
         let mut r = self.registry();
         // Adding a path again replaces the record of that path (its id changes with its content).

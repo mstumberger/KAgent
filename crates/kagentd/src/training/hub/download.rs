@@ -254,6 +254,7 @@ impl HubDatasets {
             rows: None,
             dropped: None,
             dataset_id: None,
+            note: None,
             created_at: Utc::now(),
         };
         self.change(|items| items.push(item.clone()))?;

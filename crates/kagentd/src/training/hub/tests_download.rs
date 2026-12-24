@@ -288,9 +288,9 @@ async fn the_files_land_under_raw_with_their_paths_and_the_card_and_licence_besi
     let id = f.preview().await;
     let item = f.start(req(&id, Source::Repo, &["data/train.jsonl"])).await.unwrap();
     assert_eq!((item.state, item.folder.clone()), (ItemState::Downloading, f.folder("repo").display().to_string()));
-    let done = f.wait_state(&item.key, ItemState::NeedsPrepare).await;
+    let done = f.wait_state(&item.key, ItemState::Ready).await;
     assert!(done.files.iter().all(|x| x.done));
-    assert_eq!(files_under(&f.folder("repo")), vec![MANIFEST.to_string(), "raw/data/train.jsonl".into(), "rows/LICENSE".into(), "rows/README.md".into()]);
+    assert_eq!(files_under(&f.folder("repo")), vec![MANIFEST.to_string(), "raw/data/train.jsonl".into(), "rows/LICENSE".into(), "rows/README.md".into(), "rows/data__train.jsonl".into()]);
     assert_eq!(std::fs::read(f.folder("repo").join("raw/data/train.jsonl")).unwrap(), f.data);
     assert!(f.r.lm.download_rows().is_empty(), "every row ended");
 }
@@ -300,7 +300,7 @@ async fn the_commit_is_in_every_url_of_a_repo_download() {
     let f = fx().await;
     let id = f.preview().await;
     let item = f.start(req(&id, Source::Repo, &["data/train.jsonl"])).await.unwrap();
-    f.wait_state(&item.key, ItemState::NeedsPrepare).await;
+    f.wait_state(&item.key, ItemState::Ready).await;
     let files: Vec<String> = f.hub.seen().into_iter().map(|s| s.path).filter(|p| p.contains("/resolve/")).collect();
     assert!(files.len() >= 3 && files.iter().all(|p| p.starts_with(&format!("/datasets/{REPO}/resolve/{SHA}/"))), "{files:?}");
 }
@@ -334,7 +334,7 @@ async fn remove_deletes_only_its_own_files_and_follows_no_link() {
     std::fs::write(&theirs, b"the owner's").unwrap();
     let id = f.preview().await;
     let item = f.start(req(&id, Source::Repo, &["data/train.jsonl"])).await.unwrap();
-    f.wait_state(&item.key, ItemState::NeedsPrepare).await;
+    f.wait_state(&item.key, ItemState::Ready).await;
     let top = f.folder("repo");
     // A file of the dataset replaced by a link to the owner's file, and a file of the owner put beside the rows.
     std::fs::remove_file(top.join("raw/data/train.jsonl")).unwrap();
@@ -350,7 +350,7 @@ async fn remove_deletes_only_its_own_files_and_follows_no_link() {
     // A folder replaced by a link: nothing below it is deleted.
     let id = f.preview().await;
     let item = f.start(req(&id, Source::Repo, &["data/train.jsonl"])).await.unwrap_or_else(|e| panic!("{e}"));
-    f.wait_state(&item.key, ItemState::NeedsPrepare).await;
+    f.wait_state(&item.key, ItemState::Ready).await;
     let elsewhere = tempfile::tempdir().unwrap();
     std::fs::write(elsewhere.path().join("train.jsonl"), b"elsewhere").unwrap();
     std::fs::remove_dir_all(top.join("raw/data")).unwrap();
@@ -365,7 +365,7 @@ async fn remove_refuses_a_moved_folder_and_deletes_nothing() {
     let f = fx().await;
     let id = f.preview().await;
     let item = f.start(req(&id, Source::Repo, &["data/train.jsonl"])).await.unwrap();
-    f.wait_state(&item.key, ItemState::NeedsPrepare).await;
+    f.wait_state(&item.key, ItemState::Ready).await;
     let top = f.folder("repo");
     let moved = top.with_file_name("moved");
     std::fs::rename(&top, &moved).unwrap();
@@ -379,7 +379,7 @@ async fn remove_after_restart_works_from_the_state_file() {
     let f = fx().await;
     let id = f.preview().await;
     let item = f.start(req(&id, Source::Repo, &["data/train.jsonl"])).await.unwrap();
-    f.wait_state(&item.key, ItemState::NeedsPrepare).await;
+    f.wait_state(&item.key, ItemState::Ready).await;
     let again = HubDatasets::new(f.r.lm.clone(), Hub::viewer_for_test(f.viewer.base()), f.t.t.clone());
     assert_eq!(again.items().len(), 1);
     assert!(again.remove(&item.key).unwrap().is_empty());

@@ -71,6 +71,9 @@ pub struct HubItem {
     pub rows: Option<u32>,
     pub dropped: Option<u32>,
     pub dataset_id: Option<String>,
+    /// A word on a ready item: "stopped at <n> rows (enough for any run)".
+    #[serde(default)]
+    pub note: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 

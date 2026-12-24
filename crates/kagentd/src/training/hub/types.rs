@@ -155,6 +155,18 @@ impl Mapping {
         }
         None
     }
+
+    /// The `(key in the row, column)` pairs, in the order of the example format.
+    pub fn pairs(&self) -> Vec<(&'static str, &str)> {
+        let mut out = vec![("instruction", self.instruction.as_str()), ("solution", self.solution.as_str())];
+        if let Some(t) = &self.tests {
+            out.push(("tests", t));
+        }
+        if let Some(e) = &self.explanation {
+            out.push(("explanation", e));
+        }
+        out
+    }
 }
 
 /// A preview (datasets.md section 3): what the owner sees before the click, kept 30 minutes for the download to be checked against.

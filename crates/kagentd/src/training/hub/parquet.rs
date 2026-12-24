@@ -1,0 +1,173 @@
+//! The Parquet reader (datasets.md section 8, security work): KAgent's own script (`training/data/parquet_rows.py`, embedded here, never
+//! taken from a dataset) run by the training environment's Python with `-I` inside the validator's sandbox: no network, 2048 MB, 16 tasks,
+//! 30 minutes a file, a fresh work folder holding only the one input file and the script, the environment as the read-only toolchain. The
+//! script writes its rows to a file of the work folder (the sandbox keeps only the last 200 KB of standard output); the daemon reads that
+//! file again with its own bounds, as untrusted data, and writes the rows itself. The sandbox is never loosened to make it run.
+
+use std::io::Read;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use serde_json::{Map, Value};
+
+use super::prepare::{mapped, RowsOut, Tally};
+use super::types::Mapping;
+use super::{formats, HubDatasets};
+use crate::training::dataset_rows::each_object_in;
+use crate::training::sandbox::{self, Job, Output, Probe};
+
+pub const SCRIPT: &str = include_str!("../data/parquet_rows.py");
+pub const NO_ENV: &str = "set up the training environment first: it reads Parquet";
+pub const NO_PYARROW: &str = "the training environment has no pyarrow";
+const TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const MEMORY_MB: u32 = 2048;
+const TASKS: u32 = 16;
+/// The script's own output is read up to this (the rows are bounded again on the way in).
+const OUT_CAP: u64 = 1024 * 1024 * 1024 + 1;
+
+pub type Probing = Arc<dyn Fn() -> BoxFuture<'static, Probe> + Send + Sync>;
+pub type Running = Arc<dyn Fn(Probe, Job) -> BoxFuture<'static, Output> + Send + Sync>;
+
+/// How the reader finds the sandbox and runs a job: the validator's cached probe and `sandbox::run` (a test gives its own).
+#[derive(Clone)]
+pub struct Helper {
+    pub probe: Probing,
+    pub run: Running,
+}
+
+impl Helper {
+    pub fn sandboxed(training: Arc<crate::training::Training>) -> Self {
+        let probe: Probing = Arc::new(move || {
+            let t = training.clone();
+            Box::pin(async move { t.probes.get().await })
+        });
+        let run: Running = Arc::new(|probe, job| Box::pin(async move { sandbox::run(&probe, &job).await }));
+        Self { probe, run }
+    }
+}
+
+/// Whether the environment holds pyarrow: a `pyarrow` folder in a `site-packages` of its `lib/python3*` (read, never imported here).
+pub fn has_pyarrow(env: &Path) -> bool {
+    let Ok(rd) = std::fs::read_dir(env.join("lib")) else { return false };
+    rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("python3") && e.path().join("site-packages/pyarrow").is_dir())
+}
+
+/// The job of one file: the environment's Python (inside the sandbox, at the toolchain place) on the script and the input of the work folder.
+pub fn job(probe: &Probe, work: &Path, env: &Path, m: &Mapping) -> Job {
+    let p = probe.mechanism.map(|x| x.points()).unwrap_or(sandbox::Mechanism::Bwrap.points());
+    let col = |c: &Option<String>| c.clone().unwrap_or_else(|| "-".into());
+    let argv = vec![format!("{}/bin/python", p.toolchain), "-I".into(), format!("{}/parquet_rows.py", p.work), format!("{}/input.parquet", p.work), format!("{}/out.jsonl", p.work), m.instruction.clone(), m.solution.clone(), col(&m.tests), col(&m.explanation)];
+    let env_vars = [("PATH", format!("{}/bin:/usr/bin:/bin", p.toolchain)), ("HOME", p.work.to_string()), ("LANG", "C.UTF-8".into()), ("PYTHONDONTWRITEBYTECODE", "1".into()), ("PYTHONUNBUFFERED", "1".into()), ("TMPDIR", "/tmp".into())];
+    Job { argv, work: work.to_path_buf(), target: None, toolchain: Some(env.to_path_buf()), env: env_vars.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(), timeout: TIMEOUT, memory_mb: MEMORY_MB, tasks_max: TASKS }
+}
+
+/// The work folder of one job, removed when the job ends, whatever happens.
+struct Work(PathBuf);
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The script's output file, opened only when it is a plain file of the work folder that is not a link (the job has ended: nothing changes it).
+fn open_out(path: &Path) -> Result<std::fs::File, String> {
+    let meta = std::fs::symlink_metadata(path).map_err(|_| "the Parquet reader wrote no rows".to_string())?;
+    if !meta.file_type().is_file() || meta.nlink() != 1 {
+        return Err("the Parquet reader's output is not a plain file: it is not read".into());
+    }
+    let f = std::fs::File::open(path).map_err(|e| format!("the Parquet reader's output cannot be read ({e})"))?;
+    let now = f.metadata().map_err(|e| e.to_string())?;
+    if (now.dev(), now.ino()) != (meta.dev(), meta.ino()) {
+        return Err("the Parquet reader's output changed: it is not read".into());
+    }
+    Ok(f)
+}
+
+/// The script's keys back to the registry's field names; extra keys are dropped, a value that is not a string drops the row.
+fn named(v: &Map<String, Value>, m: &Mapping) -> Option<Map<String, Value>> {
+    let mut by_column = Map::new();
+    for (key, column) in [("i", Some(&m.instruction)), ("s", Some(&m.solution)), ("t", m.tests.as_ref()), ("e", m.explanation.as_ref())] {
+        if let (Some(c), Some(x)) = (column, v.get(key)) {
+            by_column.insert(c.clone(), x.clone());
+        }
+    }
+    mapped(&by_column, m)
+}
+
+impl HubDatasets {
+    /// Why Parquet cannot be read now, if it cannot.
+    pub(crate) async fn parquet_ready(&self) -> Result<(), String> {
+        if self.training.env_python().is_none() {
+            return Err(NO_ENV.into());
+        }
+        if !has_pyarrow(&self.training.env_dir()) {
+            return Err(NO_PYARROW.into());
+        }
+        let probe = (self.helper.probe)().await;
+        if probe.mechanism.is_none() {
+            return Err(probe.missing.unwrap_or_else(|| sandbox::MISSING.into()));
+        }
+        Ok(())
+    }
+
+    /// One Parquet file into its rows file. The input is admitted by the models folder's guard (inside the folder, no link on the way), then
+    /// linked (or copied, on another disk) into the job's own folder: the job sees that one file and the script, nothing else of the machine's.
+    pub(crate) async fn parquet_file(&self, input: &Path, folder: &Path, data_path: &str, m: &Mapping, t: &mut Tally) -> Result<(), String> {
+        let shown = formats::shown_path(data_path);
+        let root = self.lm.models_root().map_err(|u| u.to_string())?;
+        let admitted = root.admit(input, kagent_core::models_folder::Want::File).map_err(|r| r.to_string())?;
+        let base = self.training.store.root.join("work");
+        match std::fs::create_dir(&base) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("the reader's folder could not be made ({e})")),
+        }
+        let work = Work(tempfile::Builder::new().prefix("ds-").tempdir_in(&base).map_err(|e| format!("the reader's folder could not be made ({e})"))?.keep());
+        let into = work.0.join("input.parquet");
+        if std::fs::hard_link(&admitted.real, &into).is_err() {
+            std::fs::copy(&admitted.real, &into).map_err(|e| format!("{shown} could not be handed to the reader ({e})"))?;
+        }
+        std::fs::write(work.0.join("parquet_rows.py"), SCRIPT).map_err(|e| format!("the reader could not be written ({e})"))?;
+        let probe = (self.helper.probe)().await;
+        let job = job(&probe, &work.0, &self.training.env_dir(), m);
+        let out = (self.helper.run)(probe, job).await;
+        if let Some(b) = &out.broken {
+            return Err(format!("the sandbox did not start: {}", super::cells::clean_cut(b, 300)));
+        }
+        if out.timed_out {
+            return Err(format!("the Parquet reader took more than 30 minutes on {shown}"));
+        }
+        if out.code != Some(0) {
+            let line = super::cells::clean_cut(out.stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given"), 300);
+            return Err(format!("{shown} could not be read: {line}"));
+        }
+        let mut file = open_out(&work.0.join("out.jsonl"))?;
+        let mut rows = RowsOut::create(folder, data_path).map_err(|e| format!("the rows of {shown} cannot be written ({e})"))?;
+        let caps = self.caps;
+        let mut failed = None;
+        let mut capped = (&mut file).take(OUT_CAP);
+        each_object_in(&mut capped, false, |v| match v.as_ref().and_then(Value::as_object).and_then(|o| named(o, m)) {
+            Some(row) => match rows.row(&row, t, caps) {
+                Ok(go) => go,
+                Err(e) => {
+                    failed = Some(e.to_string());
+                    false
+                }
+            },
+            None => {
+                t.dropped += 1;
+                true
+            }
+        })
+        .map_err(|e| format!("the Parquet reader's output cannot be read ({e})"))?;
+        t.stopped |= t.written as usize >= caps.rows;
+        if let Some(e) = failed {
+            return Err(format!("the rows of {shown} cannot be written ({e})"));
+        }
+        rows.finish().map_err(|e| format!("the rows of {shown} cannot be written ({e})"))
+    }
+}

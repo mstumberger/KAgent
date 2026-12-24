@@ -39,7 +39,7 @@ pub fn dest_rel(path: &str) -> Option<PathBuf> {
 }
 
 /// The format of an extension, or the reason it is not offered.
-fn format_of(path: &str) -> Result<Format, &'static str> {
+pub fn format_of(path: &str) -> Result<Format, &'static str> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {

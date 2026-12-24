@@ -160,11 +160,15 @@ takes at most 20 000 rows of a dataset; the first file usually holds more than t
 
 A script shipped with KAgent (`training/data/parquet_rows.py`, embedded in the binary, written to the job's scratch folder, never taken from a
 dataset) is run by the training environment's Python with `-I` inside the validator's sandbox (`kagent_core::sandbox`: no network, 2048 MB,
-16 tasks, 30 minutes a file, a fresh work folder holding only the one input file, the short environment of `child_env()`). It reads only the
-mapped columns in batches of 256, refuses a column that is not `string` or `large_string` (exit 3, one line naming the column) and prints one
-compact JSON object per row to standard output, nothing else. The daemon reads that output bounded (a line above 256 KB dropped, at most
-200 000 lines, 1 GB), applies `clean_text` and the mapping keys, and writes the `.jsonl` itself. The script imports nothing but `sys`, `json`
-and `pyarrow.parquet`. The sandbox is never loosened to make it run.
+16 tasks, 30 minutes a file, a fresh work folder holding only the one input file and the script, the environment folder as the read-only
+toolchain, and an environment of its own: `PATH`, `HOME`, `LANG`, `TMPDIR` and two Python switches, nothing of the daemon's). The input is
+admitted by the models folder's guard first, then linked (or copied, on another disk) into the work folder. It reads only the mapped columns
+in batches of 256, refuses a column that is missing or not `string` or `large_string` (exit 3, one line naming the column) and writes one
+compact JSON object per row, `{"i", "s", "t"?, "e"?}`, to `out.jsonl` in the work folder (the sandbox keeps only the last 200 KB of standard
+output, too little for the rows). The daemon opens that file only when it is a plain file with one link that is not a link itself, reads it
+bounded (a line above 256 KB dropped, at most 200 000 lines, 1 GB; the sandbox's file size limit is 1 GB too), keeps only the four keys, applies
+`clean_text` and the mapping, and writes the `.jsonl` itself. The work folder is removed when the job ends. The script imports nothing but
+`sys`, `json` and `pyarrow.parquet`. The sandbox is never loosened to make it run.
 
 When the environment is not ready, has no `pyarrow`, or no sandbox mechanism works, the item becomes `NeedsPrepare` with the reason ("set up the
 training environment first: it reads Parquet", "the training environment has no pyarrow", or the sandbox's own text) and a **Prepare** button;

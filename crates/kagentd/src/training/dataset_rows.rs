@@ -94,18 +94,25 @@ pub fn each_row(path: &Path, f: impl FnMut(Result<Row, RowDrop>) -> bool) -> std
 /// Every row read from `input` (a `.json` array when `json`, else one object per line), to `f`; `f` answers false to stop. What is not
 /// read of `input` stays in it (the import hashes the rest).
 pub fn each_row_in(input: &mut impl Read, json: bool, mut f: impl FnMut(Result<Row, RowDrop>) -> bool) -> std::io::Result<()> {
+    each_object_in(input, json, |v| f(v.ok_or(RowDrop::Schema).and_then(|v| row_of(&v))))
+}
+
+/// The bounded reading under `each_row_in`: every value read from `input`, or `None` for one that cannot be read (a line above `MAX_LINE`,
+/// text that is not JSON, a `.json` file that is not an array), to `f`; `f` answers false to stop. At most `MAX_LINES` lines or values.
+/// The rows of a dataset from the Hub are read through it too (datasets.md section 7).
+pub fn each_object_in(input: &mut impl Read, json: bool, mut f: impl FnMut(Option<Value>) -> bool) -> std::io::Result<()> {
     if json {
         let mut text = String::new();
         input.take(MAX_JSON_FILE + 1).read_to_string(&mut text)?;
         let rows = match serde_json::from_str::<Value>(&text) {
             Ok(Value::Array(items)) => items,
             _ => {
-                f(Err(RowDrop::Schema));
+                f(None);
                 return Ok(());
             }
         };
-        for v in rows.iter().take(MAX_LINES) {
-            if !f(row_of(v)) {
+        for v in rows.into_iter().take(MAX_LINES) {
+            if !f(Some(v)) {
                 break;
             }
         }
@@ -121,8 +128,8 @@ pub fn each_row_in(input: &mut impl Read, json: bool, mut f: impl FnMut(Result<R
         if fits && String::from_utf8_lossy(&buf).trim().is_empty() {
             continue;
         }
-        let row = if fits { serde_json::from_slice::<Value>(&buf).map_err(|_| RowDrop::Schema).and_then(|v| row_of(&v)) } else { Err(RowDrop::Schema) };
-        if !f(row) {
+        let v = if fits { serde_json::from_slice::<Value>(&buf).ok() } else { None };
+        if !f(v) {
             break;
         }
     }
