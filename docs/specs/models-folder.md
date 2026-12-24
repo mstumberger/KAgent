@@ -138,10 +138,17 @@ llama.cpp's router has three sources of models: its cache (`LLAMA_CACHE`, else t
 and `--models-preset` (its README); it lists and autoloads by name whatever it finds there, and `POST /models` downloads a model into
 the cache. KAgent's router gets ONLY the presets of admitted files:
 
-- **An empty cache of its own.** The child's environment is the allow list of `coders::env` WITHOUT `XDG_CACHE_HOME`, and with
+- **An empty cache of its own.** The child's environment is the allow list of `coders::env` with `XDG_CACHE_HOME` at a second private folder (below), and with
   `LLAMA_CACHE`, `HF_HUB_CACHE` and `HF_HOME` all set to `<data>/models/router-no-cache` (made 0700 by the daemon, never the user's cache).
   At every start that folder must be a real folder (not a link) that holds no file at any depth; else the router does not start
-  ("<folder> holds files: KAgent's router keeps no cache there; remove them"). Nothing in KAgent writes there. `--models-dir` is never
+  ("<folder> holds files: KAgent's router keeps no cache there; remove them"). Nothing in KAgent writes there.
+  **A second folder for an unknown lookup** (follow-up A). `XDG_CACHE_HOME` of the child is `<data>/models/router-xdg` (made 0700), so a
+  lookup of llama.cpp that none of the three variables covers lands there and never in the owner's `~/.cache` (`HOME` stays for the
+  graphics drivers). Before each start the folder must be a real folder with no model file at any depth: a file with a model's
+  extension (`gguf`, `ggml`, `bin`, `safetensors`, `onnx`, `pt`, `pth`, `ckpt`, `incomplete`, `part`, `etag`), a Hugging Face layout
+  (`models--*`, `blobs`, `snapshots`), a file of 64 MiB or more, or a link refuses the start with a sentence ("<folder> holds a model
+  file (<path>)"). Other small files are tolerated: a driver's shader cache, or a file llama-server writes by itself, must not refuse
+  every start after the first. [U] not confirmed on the real build: whether llama-server writes anything there at all. `--models-dir` is never
   passed, nor any `LLAMA_ARG_*` or `HF_*` variable of the daemon's own environment (the allow list keeps them out).
 - **`--offline`** ("forces use of cache, prevents network access", `--help` of b13435) is passed when the installed build's help shows
   it; a build without it starts without it and the page notes "this llama-server has no --offline: the router could reach the network

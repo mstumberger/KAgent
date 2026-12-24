@@ -2,6 +2,7 @@
 //! cache variable at an empty folder of KAgent's, `--offline` is passed when the build has it, and an id that is not a preset is refused
 //! by the daemon before a request with it leaves. Against the fake `llama-server` and the fake router HTTP; nothing real runs.
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,10 +33,13 @@ async fn the_router_child_has_an_empty_private_cache_and_runs_offline() {
     for k in ["LLAMA_CACHE", "HF_HUB_CACHE", "HF_HOME"] {
         assert_eq!(env.iter().find(|(n, _)| n == k).map(|(_, v)| PathBuf::from(v)), Some(empty.clone()), "{k}: {env:?}");
     }
-    for k in ["XDG_CACHE_HOME", "HF_TOKEN", "LLAMA_ARG_MODELS_DIR", "LLAMA_ARG_MODEL_URL", "LLAMA_ARG_HF_REPO", "KAGENT_TOKEN"] {
+    let xdg = r.lm.dirs.data.join("models/router-xdg");
+    assert_eq!(env.iter().find(|(n, _)| n == "XDG_CACHE_HOME").map(|(_, v)| PathBuf::from(v)), Some(xdg.clone()), "inside the data folder: {env:?}");
+    assert!(xdg.starts_with(&r.lm.dirs.data));
+    assert_eq!(std::fs::symlink_metadata(&xdg).unwrap().permissions().mode() & 0o777, 0o700);
+    for k in ["HF_TOKEN", "LLAMA_ARG_MODELS_DIR", "LLAMA_ARG_MODEL_URL", "LLAMA_ARG_HF_REPO", "KAGENT_TOKEN"] {
         assert!(!env.iter().any(|(n, _)| n == k), "{k} is never passed: {env:?}");
     }
-    use std::os::unix::fs::PermissionsExt;
     let m = std::fs::symlink_metadata(&empty).unwrap();
     assert!(m.is_dir() && m.permissions().mode() & 0o777 == 0o700);
     assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0, "kept empty");
@@ -52,6 +56,22 @@ async fn a_file_in_the_empty_cache_folder_stops_the_start() {
     let e = r.lm.ensure_router().await.unwrap_err();
     assert!(e.contains("holds files"), "{e}");
     assert!(super::tests_router::logged(&log).is_empty(), "never started");
+}
+
+#[tokio::test]
+async fn a_model_file_in_the_second_cache_folder_stops_the_start_but_a_small_file_does_not() {
+    let (r, _fake, log, _bins) = router_rig(STAYS, &["tiny"], Duration::ZERO).await;
+    put_model(&r, "x/tiny.gguf");
+    let xdg = r.lm.dirs.data.join("models/router-xdg");
+    std::fs::create_dir_all(xdg.join("llama.cpp")).unwrap();
+    std::fs::write(xdg.join("llama.cpp/by-itself.json"), b"{}").unwrap();
+    std::fs::write(xdg.join("llama.cpp/a_b_m.gguf"), b"GGUF").unwrap();
+    let e = r.lm.ensure_router().await.unwrap_err();
+    assert!(e.contains("holds a model file"), "{e}");
+    assert!(super::tests_router::logged(&log).is_empty(), "never started");
+    std::fs::remove_file(xdg.join("llama.cpp/a_b_m.gguf")).unwrap();
+    r.lm.ensure_router().await.expect("a small file that is no model does not stop the start");
+    r.lm.shutdown().await;
 }
 
 #[tokio::test]
