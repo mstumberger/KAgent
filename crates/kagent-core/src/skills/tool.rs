@@ -99,6 +99,11 @@ pub fn expand_dirs(body: &str, dir: &Path) -> String {
     DIR_VARS.iter().fold(body.to_string(), |text, var| text.replace(var, &dir))
 }
 
+/// What `load_skill` may answer: every body the library accepts (`MAX_BODY_BYTES`, skills.md section 2), with room for the folder
+/// paths its variables expand to. Below that the call's budget cut a skill the library had loaded (a 24 KB `whats-new` list lost its
+/// middle): the model needs a skill's text as it is (context.md section 4.7).
+pub const LOAD_BUDGET: usize = 2 * super::library::MAX_BODY_BYTES;
+
 /// `load_skill`: the body of an enabled skill of the merged library.
 pub struct LoadSkill {
     contract: ToolContract,
@@ -110,14 +115,16 @@ pub struct LoadSkill {
 
 impl LoadSkill {
     pub fn new(library: Arc<RwLock<SkillLibrary>>, counter: Arc<SkillCounter>) -> Self {
+        let mut contract = ToolContract::read_only(
+            "load_skill",
+            "Load a skill by name: its instructions, with the frontmatter removed. The names \
+             are listed under \"Skills\" in the system prompt; load a skill before using it.",
+            json!({"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}),
+        )
+        .whole();
+        contract.max_output_bytes = LOAD_BUDGET;
         Self {
-            contract: ToolContract::read_only(
-                "load_skill",
-                "Load a skill by name: its instructions, with the frontmatter removed. The names \
-                 are listed under \"Skills\" in the system prompt; load a skill before using it.",
-                json!({"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}),
-            )
-            .whole(),
+            contract,
             library,
             counter,
             guard: None,
@@ -257,5 +264,12 @@ mod tests {
         assert_eq!(SkillUsage::load(&path).get("slow-machine"), Some(SkillUse { uses: 2, last_used: "2026-11-25T10:00:00+00:00".into() }));
         std::fs::write(&path, "{not json").unwrap();
         assert_eq!(SkillUsage::load(&path), SkillUsage::default());
+    }
+
+    #[test]
+    fn every_body_the_library_accepts_is_answered_whole() {
+        let (_d, tool, _, _) = rig();
+        let c = tool.contract();
+        assert!(c.keep_whole && c.max_output_bytes >= super::super::library::MAX_BODY_BYTES, "{}", c.max_output_bytes);
     }
 }
