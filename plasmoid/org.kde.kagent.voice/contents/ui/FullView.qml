@@ -14,9 +14,12 @@ ColumnLayout {
     required property color stateColor
     required property bool showLabel
     required property string style
+    required property bool expanded      // the popup is open: the orb animates only then
+
+    readonly property bool orbLook: Plasmoid.configuration.popupLook === "orb"
 
     Layout.preferredWidth: Kirigami.Units.gridUnit * 20
-    Layout.preferredHeight: Kirigami.Units.gridUnit * 10
+    Layout.preferredHeight: Kirigami.Units.gridUnit * (orbLook ? 18 : 10)
     Layout.minimumWidth: Kirigami.Units.gridUnit * 12
     Layout.minimumHeight: Kirigami.Units.gridUnit * 6
     spacing: Kirigami.Units.smallSpacing
@@ -74,7 +77,21 @@ ColumnLayout {
         }
     }
 
+    Orb {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.minimumHeight: Kirigami.Units.gridUnit * 6
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 10
+        visible: full.orbLook
+        samples: full.client.samples
+        level: full.client.level
+        levelWho: full.client.levelWho
+        agentState: full.client.agentState
+        animate: full.expanded
+    }
+
     Waveform {
+        visible: !full.orbLook
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: Kirigami.Units.gridUnit * 2

@@ -9,6 +9,7 @@ KCM.SimpleKCM {
     property alias cfg_fps: fps.value
     property alias cfg_showLabel: showLabel.checked
     property string cfg_style
+    property string cfg_popupLook
 
     Kirigami.FormLayout {
         QQC2.ComboBox {
@@ -22,6 +23,18 @@ KCM.SimpleKCM {
             ]
             Component.onCompleted: currentIndex = Math.max(0, indexOfValue(cfg_style))
             onActivated: cfg_style = currentValue
+        }
+        QQC2.ComboBox {
+            id: popupLook
+            Kirigami.FormData.label: i18n("Popup:")
+            textRole: "text"
+            valueRole: "value"
+            model: [
+                { text: i18n("Orb"), value: "orb" },
+                { text: i18n("Waveform"), value: "waveform" }
+            ]
+            Component.onCompleted: currentIndex = Math.max(0, indexOfValue(cfg_popupLook))
+            onActivated: cfg_popupLook = currentValue
         }
         QQC2.SpinBox {
             id: fps

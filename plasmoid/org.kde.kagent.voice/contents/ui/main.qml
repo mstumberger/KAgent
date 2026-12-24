@@ -72,8 +72,6 @@ PlasmoidItem {
 
     // ---------------------------------------------------------------- views
 
-    // ---------------------------------------------------------------- views
-
     readonly property color stateColor: {
         switch (agentState) {
         case "listening": return Kirigami.Theme.positiveTextColor
@@ -102,5 +100,6 @@ PlasmoidItem {
         stateColor: root.stateColor
         showLabel: Plasmoid.configuration.showLabel
         style: Plasmoid.configuration.style
+        expanded: root.expanded
     }
 }
