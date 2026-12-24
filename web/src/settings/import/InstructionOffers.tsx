@@ -101,9 +101,14 @@ export default function InstructionOffers() {
     setError("");
     try {
       const files = scan.files.filter((f) => picked.includes(f.key)).map((f) => ({ key: f.key, hash: f.hash }));
-      setResult(await importApi.instructionsImport(files));
-      setScan(await importApi.instructions());
-      setPicked([]);
+      const done = await importApi.instructionsImport(files);
+      try {
+        // The result is shown with the refreshed list, never before it: a file that was just imported must not still look importable.
+        setScan(await importApi.instructions());
+        setPicked([]);
+      } finally {
+        setResult(done);
+      }
     } catch (e) {
       setError(why(e));
     } finally {
