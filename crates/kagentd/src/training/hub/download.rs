@@ -236,6 +236,10 @@ impl HubDatasets {
             manifest_paths.push(format!("{out}.part"));
             manifest_paths.push(out);
         }
+        // Asked again right before the first write: a Move may have started during the calls to the Hub.
+        if let Some(why) = self.lm.models_busy() {
+            return Err(Error::Conflict(why));
+        }
         let link = |e: kagent_core::models_folder::Refused| Error::Conflict(format!("{e}: nothing is written there"));
         let folder = root.own(&rel).map_err(link)?;
         for f in &folders {
@@ -292,8 +296,13 @@ impl HubDatasets {
         }
     }
 
-    /// `POST .../datasets/{key}/cancel`: every row stopped and its part file removed; the item `cancelled`.
+    /// `POST .../datasets/{key}/cancel`: every row stopped and its part file removed; the item `cancelled`. Refused during a Move or a
+    /// migration (it removes part files in the models folder): no download runs then (a Move starts only when no row is going or waiting, and
+    /// the transfer refuses during it), so the refusal leaves nothing running.
     pub fn cancel(&self, key: &str) -> Result<(), Error> {
+        if let Some(why) = self.lm.models_busy() {
+            return Err(Error::Conflict(why));
+        }
         let item = self.item(key).ok_or_else(|| Error::Missing(format!("no downloaded dataset {key}")))?;
         if item.state == ItemState::Preparing {
             return Err(Error::Conflict("the rows are being prepared: wait until that ends".into()));

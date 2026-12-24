@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::cells::escaped;
-use super::items::{plain_rel, read_manifest, ItemState};
+use super::items::{plain_rel, read_manifest, HubItem, ItemState};
 use super::{Error, HubDatasets};
 
 /// Whether every folder from `top` down to the parent of `rel` is a real folder (no link, no file), read without following a link.
@@ -26,22 +26,53 @@ fn shown(top: &Path, p: &Path) -> String {
 }
 
 impl HubDatasets {
+    /// Where the item's files are when its recorded folder is gone: the same place under the models folder as it is now (a change of folder
+    /// plus a Move brought them there), checked as at start (a real folder, its canonical path, its manifest). `None` when they are nowhere;
+    /// a refusal with the path when something is there that is not the item's folder.
+    fn moved_to(&self, item: &HubItem) -> Result<Option<PathBuf>, Error> {
+        let Some(at) = item.folder.rfind("/kagent/datasets/") else { return Ok(None) };
+        let rel = &item.folder[at + "/kagent/".len()..];
+        if !plain_rel(rel) {
+            return Ok(None);
+        }
+        // Without the models folder the files may be on a disk that is not there now: the item stays.
+        let root = self.lm.models_root().map_err(|u| Error::Conflict(format!("{u}: nothing was deleted")))?;
+        let here = root.real().join("kagent").join(rel);
+        if here == Path::new(&item.folder) {
+            return Ok(None);
+        }
+        match std::fs::symlink_metadata(&here) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Ok(m) if m.file_type().is_dir() && std::fs::canonicalize(&here).is_ok_and(|c| c == here) && read_manifest(&here).is_some() => Ok(Some(here)),
+            _ => Err(Error::Conflict(format!("the files of this dataset are in {}, which is not a folder KAgent made (it moved or became a link): nothing was deleted", escaped(&here.display().to_string(), 400).0))),
+        }
+    }
+
     /// `DELETE /api/training/hub/datasets/{key}`: what was left in place, relative to the item's folder.
     pub fn remove(&self, key: &str) -> Result<Vec<String>, Error> {
+        // Files of the models folder are deleted: not during a Move or a migration.
+        if let Some(why) = self.lm.models_busy() {
+            return Err(Error::Conflict(why));
+        }
         let item = self.item(key).ok_or_else(|| Error::Missing(format!("no downloaded dataset {key}")))?;
         if item.state == ItemState::Preparing {
             return Err(Error::Conflict("the rows are being prepared: remove it when that ends".into()));
+        }
+        let mut top = PathBuf::from(&item.folder);
+        if std::fs::symlink_metadata(&top).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+            if let Some(found) = self.moved_to(&item)? {
+                top = found;
+            }
         }
         self.cancel_rows(&item);
         if let Some(id) = &item.dataset_id {
             // A registry entry that is gone already is fine.
             let _ = self.training.remove_dataset(id);
         }
-        let top = PathBuf::from(&item.folder);
         let moved = || Error::Conflict("the folder of this dataset moved or became a link: nothing was deleted".into());
         let mut left = Vec::new();
         match std::fs::symlink_metadata(&top) {
-            // The folder is gone already: only the item goes.
+            // The folder is gone, here and at the same place of the models folder now: only the item goes.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Ok(m) if m.file_type().is_dir() && std::fs::canonicalize(&top).is_ok_and(|c| c == top) => {
                 let Some(manifest) = read_manifest(&top) else {

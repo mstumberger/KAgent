@@ -215,7 +215,22 @@ async fn pages_follow_the_link_and_stop_at_ten() {
     other.link(&path, &format!("<{}/api/datasets/evil/y/tree/{SHA}?cursor=1>; rel=\"next\"", other.base()));
     let client = Hub::for_test(other.base(), std::env::temp_dir().join("no-such-token-file"));
     let (entries, cut) = listing::tree(&client, "acme/x", SHA).await.unwrap();
-    assert_eq!((entries.len(), cut, other.seen().len()), (1, false, 1));
+    assert_eq!((entries.len(), cut, other.seen().len()), (1, true, 1), "not followed, and the listing says it is cut");
+    // A relative next link (one `/`) is read against the Hub's address and followed.
+    let rel = FakeHub::start().await;
+    rel.json(&path, 200, json!([{"type": "file", "path": "a.jsonl", "size": 5, "oid": BLOB}]));
+    rel.link(&path, &format!("<{path}?recursive=true&cursor=next>; rel=\"next\""));
+    let client = Hub::for_test(rel.base(), std::env::temp_dir().join("no-such-token-file"));
+    let (_, cut) = listing::tree(&client, "acme/x", SHA).await.unwrap();
+    assert_eq!((rel.seen().iter().filter(|s| s.path == path).count(), cut), (10, true), "followed to the page cap");
+    // The revision written another way (decoded) is another place: not followed, cut.
+    let enc = FakeHub::start().await;
+    let conv = "/api/datasets/acme/x/tree/refs%2Fconvert%2Fparquet";
+    enc.json(conv, 200, json!([{"type": "file", "path": "a.parquet", "size": 5, "oid": BLOB}]));
+    enc.link(conv, &format!("<{}/api/datasets/acme/x/tree/refs/convert/parquet?recursive=true&cursor=2>; rel=\"next\"", enc.base()));
+    let client = Hub::for_test(enc.base(), std::env::temp_dir().join("no-such-token-file"));
+    let (_, cut) = listing::tree(&client, "acme/x", "refs%2Fconvert%2Fparquet").await.unwrap();
+    assert!(cut);
 }
 
 #[test]

@@ -1064,9 +1064,9 @@ The owner's routes (the API token); no tool of the agent calls them. Errors as i
 | POST `/api/training/hub/preview/rows` | `{previewId, config, split}` | 200 `RowsView`, or `{viewer}` when the viewer has none; 404 unknown or expired preview |
 | GET `/api/training/hub/datasets` | | 200 `{items, limits: {maxFiles, maxTotalGb, warnGb, maxFileGb}}`; an item has per-file `doneBytes` and its state |
 | POST `/api/training/hub/datasets` | `{previewId, source: "repo"\|"parquet", files[], mapping, licenceRead, licence?}` | 202 `{item}`; 400 (body, a file not offered, limits, licence not ticked), 404 (preview expired), 409 (changed on the Hub, already there, not enough disk, protected models folder) |
-| POST `/api/training/hub/datasets/:key/cancel` | | 204 |
-| POST `/api/training/hub/datasets/:key/prepare` | | 202; 409 unless the item is `needsPrepare`, or `failed` with every file done |
-| DELETE `/api/training/hub/datasets/:key` | | 200 `{leftInPlace[]}`; 409 while preparing, or when the folder moved or became a link |
+| POST `/api/training/hub/datasets/:key/cancel` | | 204; 409 while preparing, or during a Move or a migration of the models folder |
+| POST `/api/training/hub/datasets/:key/prepare` | | 202; 409 unless the item is `needsPrepare`, or `failed` with every file done; 409 during a Move or a migration |
+| DELETE `/api/training/hub/datasets/:key` | | 200 `{leftInPlace[]}`; 409 while preparing, during a Move or a migration, when the folder moved or became a link, or when the models folder is not there |
 
 `RunConfig` is `{name, language: "rust", sources: ["taxonomy", "code"?, "dataset"?], code: [{folder, sendToTeacher}], codeShare, datasets: [{id, max}], teacher, budget: {samples, maxUsd, maxRequests, requestsPerMinute, concurrency}, student, when: "now" \| "window", seed, tryPipeline}`;
 unknown keys are refused. A run's `state` is `preparing`, `generating`, `validating`, `training`, `evaluating`, `done`, `paused`, `failed` or `cancelled`; `pause` is `{kind, message}`

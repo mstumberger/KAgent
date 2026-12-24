@@ -19,6 +19,8 @@ pub mod viewer;
 #[cfg(test)]
 mod tests_listing;
 #[cfg(test)]
+mod tests_move;
+#[cfg(test)]
 mod tests_budget;
 #[cfg(test)]
 mod tests_download;

@@ -114,7 +114,8 @@ pub async fn info(hub: &Hub, repo: &str) -> Result<(String, CardFacts), Error> {
 
 /// The tree at `rev` (a commit, or the converted branch written `refs%2Fconvert%2Fparquet`), recursive, page after page by the `Link`
 /// header (U4): at most 10 pages and 10 000 entries; `true` when the listing was cut. A next page is followed only on the same address of
-/// the Hub (the link is the Hub's answer, untrusted).
+/// the Hub (the link is the Hub's answer, untrusted; a link starting with one `/` is read against the Hub's address first); a next link that
+/// is not followed cuts the listing too, so a missing page is never shown as a complete list.
 pub async fn tree(hub: &Hub, repo: &str, rev: &str) -> Result<(Vec<TreeEntry>, bool), Error> {
     let first = format!("{}{API_PATH}/{repo}/tree/{rev}?recursive=true", hub.base);
     let same_place = format!("{}{API_PATH}/{repo}/tree/{rev}?", hub.base);
@@ -136,7 +137,17 @@ pub async fn tree(hub: &Hub, repo: &str, rev: &str) -> Result<(Vec<TreeEntry>, b
         if cut {
             break;
         }
-        url = answer.next.filter(|n| n.starts_with(&same_place));
+        url = match answer.next {
+            None => None,
+            Some(n) => {
+                let n = if n.starts_with('/') && !n.starts_with("//") { format!("{}{n}", hub.base) } else { n };
+                if !n.starts_with(&same_place) {
+                    cut = true;
+                    break;
+                }
+                Some(n)
+            }
+        };
     }
     Ok((out, cut))
 }

@@ -57,6 +57,9 @@ go through a second client, `Hub::viewer()`, built with no token and the same ho
    the commit of <repo>: nothing is shown or downloaded"), `cardData`, `gated`, `private`.
 2. `GET /api/datasets/<repo>/tree/<sha>?recursive=true` (F14, U2, U4): each page 1 MB, at most 10 pages (`Link` `rel="next"`; no `Link` is
    one page) and 10 000 entries; past that `listing_cut` and "the listing has more than 10 000 entries: the first 10 000 are shown".
+   A next link is followed only at the same tree address of the Hub (a link starting with one `/` is read against the Hub's address first);
+   a next link that is not followed (another place, the revision written another way, a relative form) also sets `listing_cut`, so a
+   missing page is never shown as a complete list.
 3. `GET /datasets/<repo>/resolve/<sha>/README.md` (F1, F22), cap 64 KB, cut and not refused; 404 means no card text.
 4. The viewer (base `https://datasets-server.huggingface.co`, F46), each answer cap 2 MB (`VIEWER_CAP`), 20 s, at most 7 calls per preview
    (U10): `/is-valid`, `/splits`, `/size`, `/info?config=<first config>`, `/parquet`, `/first-rows` for the first split of the first config
@@ -234,7 +237,15 @@ JSON Lines items never need it. Fallback if the owner wants Parquet without the 
   lexically under the item folder, with every component from the item folder down a real folder, removes the leaf with `remove_file` (a link
   is removed as a link, never followed); then manifest folders deepest first with `remove_dir`; what could not go is returned as
   `leftInPlace`. The item folder's canonical path must equal the one recorded at start, else nothing is deleted (409 "the folder of this dataset
-  moved or became a link: nothing was deleted").
+  moved or became a link: nothing was deleted"). **After a change of folder plus a Move** the recorded folder is gone: Remove looks at the same
+  place under the models folder as it is now (`<root>/kagent/datasets/...`). A real folder there with its canonical path and its manifest is
+  the item's, and Remove deletes there as above; anything else there is refused with the path (409 "the files of this dataset are in <path>,
+  which is not a folder KAgent made (it moved or became a link): nothing was deleted"); nothing at either place means the files are gone and
+  only the item goes. Without the models folder (a disk that is not there) nothing is deleted and the item stays (409, the folder's sentence
+  and ": nothing was deleted"). This replaces the earlier statement that Remove refuses after a Move: it dropped the item and left the files.
+- **During a Move or a migration** of the models folder (`models_busy`), Remove, Prepare and Cancel are refused with the folder's own sentence
+  (409), and the start asks again right before its first write. Cancel is refused too: no download runs then (a Move starts only when no row
+  is going or waiting, and the transfer refuses during it), so the refusal leaves nothing running.
 
 ## 10. Errors and words
 

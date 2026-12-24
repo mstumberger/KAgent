@@ -162,6 +162,10 @@ impl HubDatasets {
     /// `POST .../datasets/{key}/prepare`: only from `NeedsPrepare` or `Failed` with every file done. The change to `Preparing` is the lock:
     /// made under the state file's lock before any work, so a second click (or a Remove) meets `Preparing` and is refused.
     pub async fn prepare(self: &Arc<Self>, key: &str) -> Result<(), Error> {
+        // The rows are written into the models folder: not during a Move or a migration.
+        if let Some(why) = self.lm.models_busy() {
+            return Err(Error::Conflict(why));
+        }
         let started = self.change(|items| {
             let i = items.iter_mut().find(|i| i.key == key)?;
             let may = matches!(i.state, ItemState::NeedsPrepare | ItemState::Failed) && i.files.iter().all(|f| f.done);
