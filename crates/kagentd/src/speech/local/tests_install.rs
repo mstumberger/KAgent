@@ -302,6 +302,27 @@ async fn whisper_gets_a_model_inside_the_folder() {
     assert!(!s.local.installed("whisper", "tiny") || s.local.ready("local-whisper", "tiny").is_err(), "a link out of the folder is never handed to the program");
 }
 
+/// Piper opens the voice's `.onnx.json` by name beside the model: a link out of the folder there is refused like one in the model's place
+/// (models-folder.md section 6, fix round S4).
+#[tokio::test]
+async fn every_file_a_voice_program_opens_is_asked_of_the_guard() {
+    let s = setup(|_| {}).await;
+    let json = b"{\"audio\":{}}".to_vec();
+    s.hub.file(&format!("{ARTUR}sl_SI-artur-medium.onnx"), b"voice weights".to_vec());
+    s.hub.file(&format!("{ARTUR}sl_SI-artur-medium.onnx.json"), json.clone());
+    s.hub.file(&format!("{ARTUR}MODEL_CARD"), b"License: CC BY 4.0".to_vec());
+    s.local.install("piper", "sl_SI-artur-medium", true).await.unwrap();
+    wait(&s.local, "piper", "sl_SI-artur-medium", "installed").await;
+    s.local.settings.write().unwrap().patch(serde_json::json!({"voice": {"piperProgram": "/usr/bin/python3"}})).unwrap();
+    assert!(s.local.ready("local-piper", "sl_SI-artur-medium").is_ok());
+    let side = s._r.lm.models_root().unwrap().real().join("kagent/speech/piper/sl_SI-artur-medium/sl_SI-artur-medium.onnx.json");
+    std::fs::remove_file(&side).unwrap();
+    let outside = s._r._dir.path().join("elsewhere.onnx.json");
+    std::fs::write(&outside, &json).unwrap();
+    std::os::unix::fs::symlink(&outside, &side).unwrap();
+    assert!(s.local.ready("local-piper", "sl_SI-artur-medium").is_err(), "the voice's settings file through a link out of the folder is not handed over");
+}
+
 #[tokio::test]
 async fn speech_is_refused_when_the_folder_is_missing() {
     let s = setup(|_| {}).await;

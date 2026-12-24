@@ -80,6 +80,8 @@ mod tests_router_cache;
 #[cfg(test)]
 mod tests_router_folder;
 #[cfg(test)]
+mod tests_folder_mark;
+#[cfg(test)]
 pub(crate) mod tests_reach;
 #[cfg(test)]
 mod tests_models_reach;

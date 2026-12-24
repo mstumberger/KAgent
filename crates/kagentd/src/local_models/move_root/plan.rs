@@ -208,6 +208,9 @@ fn kagent_of(b: &mut Builder<'_>, prev: &ModelsRoot, known: &[shards::Known]) {
     }
     for p in w.files {
         let Ok(rel) = p.strip_prefix(&own) else { continue };
+        if rel == Path::new(kagent_core::models_folder::marker::MARKER) {
+            continue; // the previous folder's own mark stays with it (models-folder.md section 2)
+        }
         let kind = match rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).as_deref() {
             Some("hf") => Kind::Hf,
             Some("from-ollama") => Kind::FromOllama,

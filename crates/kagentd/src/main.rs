@@ -877,7 +877,7 @@ async fn run() -> anyhow::Result<()> {
     }
     let _ = local_models_cell.set(local_models.clone());
     // The Disk page's cleanup groups ask the settings what KAgent uses (health.md section 7.2); nothing is listed until the owner asks.
-    disk_cleanup_api::install(settings_arc.clone(), paths.clone());
+    disk_cleanup_api::install(settings_arc.clone(), paths.clone(), Arc::downgrade(&local_models));
     let ocr = ocr::Ocr::new(&paths.data, settings_arc.clone());
     ocr.connect(local_models.clone(), events.clone());
     // The local speech engines download through the same machinery (local-speech.md section 5).

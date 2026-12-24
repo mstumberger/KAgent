@@ -38,7 +38,7 @@ Plan and reasons: `plans/plan-models-folder.md` (git-ignored). Built in parts; s
 
 At the owner's save, and at the first sight of an existing folder (an upgrade, or a hand-edited path), KAgent writes
 `<data>/models/root.json` (0600):
-`{"schemaVersion": 1, "path": "<as configured, ~ expanded>", "real": "<canonical>", "dev": N, "ino": N, "pinnedAt": "<RFC 3339>"}`.
+`{"schemaVersion": 2, "path": "<as configured, ~ expanded>", "real": "<canonical>", "dev": N, "ino": N, "pinnedAt": "<RFC 3339>", "marker": "<32 hex>"}`
 A `root.json` whose `path` is another folder does not count (the setting changed by hand): the new folder is pinned at first sight,
 only if it exists and passes section 6. Re-pinning a `changed` folder is the owner's click (part 7).
 
@@ -46,7 +46,7 @@ The state, computed on every use (no timer, no polling):
 
 | State | When |
 |---|---|
-| `ready` | the folder exists, `(dev, ino)` of what the path opens equals the pin, the trust rule passes |
+| `ready` | the folder exists, its mark equals the pin's (a pin without a mark: `(dev, ino)` of what the path opens equals the pin), the trust rule passes (the folder and every folder above it) |
 | `missing` | nothing at the path (the disk is not mounted: the mount point is gone) |
 | `changed` | something is at the path but it is not the pinned folder: another `(dev, ino)` (an empty folder made at the mount point, another disk, the folder replaced by a link to elsewhere), or not a folder |
 | `unsafe` | the trust rule fails on the folder (the sentence names the `chmod` that fixes it), or the path is one of the refused values of section 1 (the sentence says which) |
@@ -56,7 +56,23 @@ nothing is downloaded."** Reasons: `missing` "nothing is there: is its disk moun
 `unsafe` the trust rule's sentence. **Never a fallback**: `models_dir()` keeps answering the configured path; no code path uses
 `~/models` when a configured folder is not ready.
 
-A removable disk can get another device number at its next mount; then the folder is `changed` until the owner's click re-pins it.
+**The folder's mark** (fix round, S1; schema 2). A device number is reused per slot and the root of a fresh file system often has the
+same inode, so `(dev, ino)` alone can take another disk at the same path for the pinned folder. The pin therefore also holds `marker`:
+32 random hex characters written once (0600, never over an existing name, never through a link) in `<root>/kagent/.folder-id`
+(`kagent_core::models_folder::marker`). With a mark in the pin, the folder is the pinned one exactly when the file read through the held
+root (no link followed) holds that mark: a remount of the same disk with another device number stays `ready` without a re-pin, and a
+folder without the mark or with another one is `changed` even when its numbers match. A pin of schema 1 (no mark) is judged by its
+numbers; it gets the folder's mark at the next write into the folder that matched them, never at an open that found another folder. The
+mark is written at the first write into the folder (a look makes nothing in it) and at the owner's re-pin; a mark already in a folder
+(one KAgent used before) is recorded as it is at the first sight. The Move never moves a previous folder's mark. Not built: the file system UUID (from `/proc/self/mountinfo`
+or `blkid`) beside the mark, and a re-pin card that shows the mark, the device, the label and the count of KAgent's files and sends back
+the identity it showed (see the round's report).
+
+**The default is made once** (fix round, S13). `~/models` is made only at its very first use (no pin of it yet). Once a pin of it
+exists, a missing `~/models` is `missing` (an unmounted home, a folder removed by hand): never made again and pinned anew silently.
+
+**A setting that does not read** (fix round, S12). A `settings.models` section that does not parse makes the folder `unsafe` ("the
+setting models does not read (...): fix it in Settings -> Local models"), never the default `~/models`.
 
 **The router is asked again at every access** (fix round, M2). An idle model of the router sleeps and closes its file, so the disk can be
 unmounted, remounted or swapped while the router runs with presets that name paths under the mount point. `ensure_router` therefore asks
@@ -195,8 +211,20 @@ never one item. `Keep::own_files` carries the recorded old-layout files (read fr
 A model file and every folder from the models root down to it must be owned by the owner's user or root and writable by nobody else
 (group write only by the owner's PRIVATE group, `kagent_core::fsperm`, the same rule as programs). Why, although a model is data: a
 GGUF carries a chat template llama.cpp renders with `--jinja`, and its parser has had memory-safety bugs; a file another local user can
-replace is a way into the router and into the model's instructions. Programs keep their full walk from `/`; for models the folders
-ABOVE the root are not walked (the pin covers the root).
+replace is a way into the router and into the model's instructions. Programs keep their full walk from `/`.
+
+**The folders above the root** (fix round, S2). Paths go to llama-server, whisper and tesseract by name and those programs open them
+later, so every folder above the root's canonical path is checked at each open: owned by the owner's user or root, and writable by
+nobody else unless its sticky bit is set (then nobody else can rename or remove what is in it, as in `/tmp`). Otherwise the folder is
+`unsafe` with the sentence naming the folder above and its `chmod`.
+
+**Files a program opens by name** (fix round, S4). Admitting a folder does not admit what is in it, so before the folder is handed to a
+program every file KAgent's record names in it is admitted too (`Want::File`): the OCR package and the language data as the pins name
+them (`ocr/locations.rs` `models_root`), every file of a speech choice (the Piper voice's `.onnx.json` beside its `.onnx`). A link in
+the folder that points out of it fails there, before the program runs.
+
+**The Disk page** (fix round, S11) lists the models group from the PINNED folder only (`disk_cleanup_api.rs`): a folder that is not
+`ready` (another disk at the path) lists nothing of it, so its `kagent/` files are never offered as KAgent's own.
 
 Known gap (not built): a POSIX ACL entry that grants another user write shows in the group bits only as the mask; with a private group
 it is accepted. Detecting it needs `getxattr` (no `libc` dependency today).

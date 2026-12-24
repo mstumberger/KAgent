@@ -95,7 +95,17 @@ impl Locations {
             return self.path_of(which);
         }
         let root = self.folder.models_root()?;
-        root.admit(&root.path().join("kagent").join(which.rel()), Want::Folder).map(|a| a.real).map_err(|r| r.to_string())
+        let dir = root.admit(&root.path().join("kagent").join(which.rel()), Want::Folder).map_err(|r| r.to_string())?.real;
+        // The program opens the files in the folder by name: each file the pins name is admitted too, so a link in the folder that
+        // points out of the models folder fails here instead of being followed by the program (fix round S4).
+        let named: Vec<PathBuf> = match which {
+            Dir::Models => self.pins.model_files.iter().map(|f| dir.join(pins::MODEL_NAME).join(&f.name)).collect(),
+            Dir::Tessdata => self.pins.tessdata.iter().map(|f| dir.join(&f.name)).collect(),
+        };
+        for f in named {
+            root.admit(&f, Want::File).map_err(|r| r.to_string())?;
+        }
+        Ok(dir)
     }
 
     pub fn model_dir(&self) -> Result<PathBuf, String> {
@@ -133,5 +143,30 @@ mod tests {
             assert!(!loc.fake && loc.root == Path::new("/nonexistent-data/ocr"));
         }
         assert!(!Locations::under(Path::new("/nonexistent-data/ocr")).ocria_installed());
+    }
+
+    /// The guard branch that `fake` locations never run (fix round S4, S14): not ready, the admitted real path, a link inside.
+    #[test]
+    fn the_folder_handed_to_a_program_is_asked_of_the_guard_with_every_file_the_pins_name() {
+        let t = tempfile::tempdir().unwrap();
+        let models = t.path().join("models");
+        let mut loc = Locations::under(&t.path().join("data/ocr"));
+        loc.pins = Arc::new(pins::Pins { tessdata: vec![pins::Pin::new("eng.traineddata", 3, "x"), pins::Pin::new("slv.traineddata", 3, "x")], ..pins::Pins::real() });
+        let no = loc.models_root(Dir::Tessdata).unwrap_err();
+        assert!(no.contains("not ready yet"), "no folder attached: {no}");
+        std::fs::create_dir_all(models.join("kagent/ocr/tessdata")).unwrap();
+        loc.folder = ModelsLink::at(&models);
+        let dir = models.join("kagent/ocr/tessdata");
+        std::fs::write(dir.join("eng.traineddata"), b"ENG").unwrap();
+        let e = loc.models_root(Dir::Tessdata).unwrap_err();
+        assert!(e.contains("slv.traineddata"), "a named file that is not there: {e}");
+        let outside = t.path().join("theirs.traineddata");
+        std::fs::write(&outside, b"SLV").unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("slv.traineddata")).unwrap();
+        let e = loc.models_root(Dir::Tessdata).unwrap_err();
+        assert!(e.contains("slv.traineddata") && e.contains("outside"), "a link out of the folder is refused before the program runs: {e}");
+        std::fs::remove_file(dir.join("slv.traineddata")).unwrap();
+        std::fs::write(dir.join("slv.traineddata"), b"SLV").unwrap();
+        assert_eq!(loc.models_root(Dir::Tessdata).unwrap(), std::fs::canonicalize(&dir).unwrap(), "the admitted real path");
     }
 }

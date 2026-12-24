@@ -32,9 +32,10 @@ impl LocalModels {
     /// Before a download is queued: the folder's path when the folder is ready, or when it is the default `~/models` that is not made
     /// yet (the transfer makes it, `models_root_to_write`); else why not. Nothing is created.
     pub(crate) fn models_root_to_queue(&self) -> Result<PathBuf, Unavailable> {
-        let cfg = self.settings.read().unwrap().models_config();
+        let cfg = self.models_section()?;
         let path = cfg.resolve(self.home().as_deref());
-        if cfg.is_default() && std::fs::symlink_metadata(&path).is_err() && path.parent().is_some_and(|h| h.is_dir()) {
+        let pinned = Pin::load(&self.pin_file()).is_some_and(|p| p.path == path);
+        if cfg.is_default() && !pinned && std::fs::symlink_metadata(&path).is_err() && path.parent().is_some_and(|h| h.is_dir()) {
             return Ok(path);
         }
         self.models_root().map(|r| r.path().to_path_buf())
@@ -49,22 +50,54 @@ impl LocalModels {
     }
 
     fn root_with(&self, make: bool) -> Result<ModelsRoot, Unavailable> {
-        let cfg = self.settings.read().unwrap().models_config();
+        let cfg = self.models_section()?;
         let path = cfg.resolve(self.home().as_deref());
         let owner = Owner::of_this_process();
         let places = self.refused_places();
         let file = self.pin_file();
         let pin = Pin::load(&file).filter(|p| p.path == path);
-        if make && cfg.is_default() && std::fs::symlink_metadata(&path).is_err() {
+        // The default `~/models` is made only at its very first use: once a pin of it exists, a missing folder is `missing` (an
+        // unmounted home, a folder removed by hand), never made again and pinned anew without the owner (fix round S13).
+        if make && cfg.is_default() && pin.is_none() && std::fs::symlink_metadata(&path).is_err() {
             ModelsRoot::make_default(&path).map_err(|e| Unavailable { path: path.clone(), why: Why::Unsafe(format!("{} could not be made ({e})", path.display())) })?;
         } else if let Some(pin) = pin {
-            return ModelsRoot::open(&path, &pin, &owner, &places);
+            let root = ModelsRoot::open(&path, &pin, &owner, &places)?;
+            // A pin without a mark (schema 1, or pinned at a look) gets the folder's mark at a write into the folder it matched by its
+            // numbers: never at an open that found another folder (fix round S1).
+            if make && pin.marker.is_none() {
+                self.save_marked(&root, pin, &file);
+            }
+            return Ok(root);
         }
         let (root, pin) = ModelsRoot::first_sight(&path, &owner, &places)?;
-        if let Err(e) = pin.save(&file) {
+        // The mark is written at a write into the folder (here, or the next one): a look at a folder makes nothing in it.
+        if make {
+            self.save_marked(&root, pin, &file);
+        } else if let Err(e) = pin.save(&file) {
             tracing::warn!("the models folder's pin could not be saved to {}: {e}", file.display());
         }
         Ok(root)
+    }
+
+    /// The pin with the folder's mark (made when the folder has none), saved. A mark that cannot be made leaves the pin by its numbers.
+    fn save_marked(&self, root: &ModelsRoot, mut pin: Pin, file: &std::path::Path) {
+        match root.mark() {
+            Ok(m) => pin.marker = Some(m),
+            Err(e) => tracing::warn!("the models folder's mark could not be made: {e}"),
+        }
+        if let Err(e) = pin.save(file) {
+            tracing::warn!("the models folder's pin could not be saved to {}: {e}", file.display());
+        }
+    }
+
+    /// `settings.models` as it reads; a section that does not read makes the folder `unsafe`, never the default `~/models` (fix round
+    /// S12: section 2 forbids a fallback).
+    fn models_section(&self) -> Result<super::settings::ModelsSection, Unavailable> {
+        let read = self.settings.read().unwrap().section::<super::settings::ModelsSection>("models");
+        read.map_err(|e| {
+            let path = super::settings::ModelsSection::default().resolve(self.home().as_deref());
+            Unavailable { path, why: Why::Unsafe(format!("the setting models does not read ({e}): fix it in Settings -> Local models")) }
+        })
     }
 }
 

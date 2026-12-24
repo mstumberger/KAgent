@@ -61,7 +61,7 @@ pub(super) fn open_nofollow(path: &Path) -> std::io::Result<File> {
 }
 
 /// `name` inside the folder `dir` is held open: the kernel resolves the path from that folder, not from its name.
-fn under(dir: &File, name: &OsStr) -> PathBuf {
+pub(super) fn under(dir: &File, name: &OsStr) -> PathBuf {
     PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd())).join(name)
 }
 
@@ -130,6 +130,13 @@ impl ModelsRoot {
     }
 
     /// Walk to the folder `rel` below the root, making each missing folder (0700) relative to the one above it; no part may be a link.
+    /// `<root>/kagent/`, made when missing (0700) and walked from the held root: its open handle.
+    pub(super) fn own_folder(&self) -> Result<File, Refused> {
+        let shown = self.real.join(super::scan::OWN);
+        self.still()?;
+        self.make_folders(Path::new(super::scan::OWN), &shown)
+    }
+
     fn make_folders(&self, rel: &Path, path: &Path) -> Result<File, Refused> {
         use std::os::unix::fs::DirBuilderExt;
         let mut cur = (*self.dir).try_clone().map_err(|e| self.refuse(path, e))?;

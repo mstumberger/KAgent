@@ -96,7 +96,9 @@ impl LocalModels {
             return Err(Refusal::Conflict(why.into()));
         }
         let path = self.settings.read().unwrap().models_config().resolve(self.home().as_deref());
-        let (_, pin) = ModelsRoot::first_sight(&path, &Owner::of_this_process(), &self.refused_places()).map_err(|u| Refusal::Conflict(u.to_string()))?;
+        let (root, mut pin) = ModelsRoot::first_sight(&path, &Owner::of_this_process(), &self.refused_places()).map_err(|u| Refusal::Conflict(u.to_string()))?;
+        // The owner's confirm: the folder there now gets its mark (or keeps the one it has), so a later disk at the path is told apart.
+        pin.marker = Some(root.mark().map_err(|r| Refusal::Conflict(r.to_string()))?);
         pin.save(&self.pin_file()).map_err(|e| Refusal::Upstream(format!("the pin could not be saved ({e})")))?;
         self.stop_router().await;
         self.start_again_if_asked().await;

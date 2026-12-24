@@ -137,6 +137,10 @@ impl LocalSpeech {
         let dir = root.admit(&self.store.choice_dir(&e.id, choice)?, Want::Folder).map_err(|r| r.to_string())?.real;
         let main = c.files.iter().find(|f| f.name.ends_with(".bin") || f.name.ends_with(".onnx")).unwrap_or(&c.files[0]);
         let model = root.admit(&dir.join(&main.name), Want::File).map_err(|r| r.to_string())?.real;
+        // Piper reads the voice's `.onnx.json` beside it by name: every file of the choice is admitted (fix round S4).
+        for f in &c.files {
+            root.admit(&dir.join(&f.name), Want::File).map_err(|r| r.to_string())?;
+        }
         Ok(Ready { engine: e.id.clone(), choice: choice.into(), program: PathBuf::from(program), model, dir })
     }
 

@@ -4,11 +4,14 @@
 //! may never take. Paths only: the setting is the daemon's.
 
 mod admit;
+pub mod marker;
 pub mod refuse;
 pub mod scan;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_mark;
 
 use std::fs::File;
 use std::os::unix::fs::MetadataExt;
@@ -36,6 +39,10 @@ pub struct Pin {
     pub dev: u64,
     pub ino: u64,
     pub pinned_at: String,
+    /// The folder's mark (`marker.rs`, schema 2): when set, the folder is this one only when its mark matches. A pin of schema 1 has
+    /// none; it gets one at an open that matches its `(dev, ino)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker: Option<String>,
 }
 
 impl Pin {
@@ -137,6 +144,29 @@ fn look(path: &Path) -> Result<(PathBuf, File, std::fs::Metadata), Why> {
     Ok((real, dir, held))
 }
 
+/// Every folder above the root (models-folder.md section 6, fix round S2): the owner's or root's, and writable by nobody else unless its
+/// sticky bit is set (then nobody else can rename or remove what is in it). Paths go to programs by name, so a folder above that another
+/// user can change could swap what they open. ACLs are not read (`[U]`).
+fn above_problem(real: &Path, owner: &Owner) -> Option<String> {
+    for up in real.ancestors().skip(1) {
+        let m = match std::fs::metadata(up) {
+            Ok(m) => m,
+            Err(e) => return Some(format!("{}, a folder above the models folder, cannot be read ({e})", up.display())),
+        };
+        let meta = Meta::of(&m);
+        if meta.uid != owner.uid && meta.uid != 0 {
+            return Some(format!("{}, a folder above the models folder, belongs to another user (uid {})", up.display(), meta.uid));
+        }
+        if meta.mode & 0o1000 != 0 {
+            continue;
+        }
+        if let Some(why) = fsperm::writable_problem(up, meta, owner) {
+            return Some(format!("{why} (a folder above the models folder)"));
+        }
+    }
+    None
+}
+
 impl ModelsRoot {
     /// The folder at `path` against its `pin`: `ready` (an open root), else why not. Nothing is created.
     pub fn open(path: &Path, pin: &Pin, owner: &Owner, places: &Places) -> Result<ModelsRoot, Unavailable> {
@@ -152,10 +182,18 @@ impl ModelsRoot {
             return Err(no(Why::Changed));
         }
         let (real, dir, held) = look(path).map_err(no)?;
-        if (held.dev(), held.ino()) != (pin.dev, pin.ino) {
-            return Err(no(Why::Changed));
+        // With a mark, the mark decides (a remount with a new device number is the same folder; another disk with the same numbers is
+        // not). Without one, the identity on disk.
+        match &pin.marker {
+            Some(m) if marker::read(&dir).as_deref() != Some(m.as_str()) => return Err(no(Why::Changed)),
+            Some(_) => {}
+            None if (held.dev(), held.ino()) != (pin.dev, pin.ino) => return Err(no(Why::Changed)),
+            None => {}
         }
         if let Some(why) = fsperm::writable_problem(&real, Meta::of(&held), owner) {
+            return Err(no(Why::Unsafe(why)));
+        }
+        if let Some(why) = above_problem(&real, owner) {
             return Err(no(Why::Unsafe(why)));
         }
         Ok(ModelsRoot { path: path.to_path_buf(), real, dev: held.dev(), ino: held.ino(), owner: owner.clone(), dir: Arc::new(dir) })
@@ -171,8 +209,9 @@ impl ModelsRoot {
         if let Some(why) = refused(path, places) {
             return Err(no(Why::Unsafe(why)));
         }
-        let (real, _, held) = look(path).map_err(no)?;
-        let pin = Pin { schema_version: 1, path: path.to_path_buf(), real, dev: held.dev(), ino: held.ino(), pinned_at: chrono::Utc::now().to_rfc3339() };
+        let (real, dir, held) = look(path).map_err(no)?;
+        // A mark already there (a folder KAgent used before) is recorded; a folder without one gets it from the daemon (`mark`).
+        let pin = Pin { schema_version: 2, path: path.to_path_buf(), real, dev: held.dev(), ino: held.ino(), pinned_at: chrono::Utc::now().to_rfc3339(), marker: marker::read(&dir) };
         Ok((ModelsRoot::open(path, &pin, owner, places)?, pin))
     }
 
