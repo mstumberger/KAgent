@@ -140,8 +140,8 @@ $BASE` and `python3 scripts/test-whats-new.py`, `test-whats-new-entries.py` and 
 
 1. It builds the three files in memory from the entries and compares them with the committed ones; a difference fails with "run python3
    scripts/whats-new.py and commit".
-2. It validates every entry (section 2), the pictures (every one named exists, none is unnamed) and the budget (at most 30 pictures, each at
-   most 110 KB, the folder at most 2.0 MB).
+2. It validates every entry (section 2), the pictures (every one named exists, none is unnamed) and the budget (at most 60 pictures, one per feature of a version with a surface in the page, each at
+   most 110 KB, the folder at most 2.0 MB). Why 60 (raised from 30 on 2026-12-24): a version has about 50 features and the showcase gives each one picture; the bytes stay at 2.0 MB, so a picture is about 50 KB.
 3. The branch rule (below).
 
 ### 8.1 The branch rule
