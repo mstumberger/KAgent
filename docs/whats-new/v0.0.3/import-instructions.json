@@ -9,6 +9,8 @@
   "Press Import chosen.",
   "Open Settings -> Memory and accept or delete each one."
  ],
- "pictures": [],
+ "pictures": [
+  "import-instructions-1"
+ ],
  "notTried": true
 }

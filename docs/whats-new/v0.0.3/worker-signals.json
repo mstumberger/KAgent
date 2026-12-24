@@ -7,6 +7,8 @@
   "Look at Went off: a worker line shows the ticket, the word worker and what happened.",
   "Press the ticket key to open it, then open the worker to look or send a note."
  ],
- "pictures": [],
+ "pictures": [
+  "worker-signals-1"
+ ],
  "notTried": true
 }

@@ -288,6 +288,26 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![The preview of the move](../web/public/whats-new/llama-migrate-1.png)
 
+- **Instruction files of other agents**: Settings, Import, **Look for instruction files**. Read each file's first lines, tick the ones you
+  want and press **Import chosen**. Nothing in them is followed, and each one waits in Settings, Memory until you accept it.
+
+  ![The instruction files found](../web/public/whats-new/import-instructions-1.png)
+
+- **A captured page waits for your review**: a page kept with the browser extension's Remember shows in Settings, Memory, under **Needs
+  review**. Read it, then **Accept** or **Delete file**. No model is given it before you accept.
+
+  ![A captured page under Needs review](../web/public/whats-new/capture-held-1.png)
+
+- **Telegram line for a card nobody answered**: Settings, Telegram, switch on **Tell me about a card nobody answered** and set the minutes.
+  The line never says what the card asks.
+
+  ![The switch and the minutes](../web/public/whats-new/telegram-unanswered-1.png)
+
+- **When a worker goes off track**: in the Tickets view, the block **Went off** lists a worker that went silent, repeated itself or ignored your
+  note. Press the ticket key to open it.
+
+  ![Went off with three worker lines](../web/public/whats-new/worker-signals-1.png)
+
 ## When something goes wrong
 
 - A voice session says "Voice error": open Settings, Voice, and check that a live model is chosen and its provider has a key.
