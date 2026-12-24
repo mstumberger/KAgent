@@ -561,3 +561,23 @@ to below `<root>/kagent/`:
   Hub download and a view make nothing. Known gap: while the default folder is not made yet, a Hub download does not see the files of
   a previous folder (there is no folder to plan against); the data folder's speech and OCR files are seen by their own installs.
 - A file no record of KAgent's names (another program's) is not the Move's and does not block an Install.
+
+## 14. Not verified, and the known gaps (fix round)
+
+Tested against fakes and temporary folders only. Not verified:
+- [U] not confirmed: that this llama.cpp build's router, started with `--models-preset` and `LLAMA_CACHE` inside the folder, fetches
+  and finds nothing outside it (M1 is enforced by the arguments and the environment KAgent gives it; the build itself was not run).
+- A real unmount, a real second file system (the copy path is tested with the `exdev` seam), a real remount with new numbers (tested
+  by a fake identity with the mark kept).
+- ACLs: the trust rule reads the mode bits and the owner only; an ACL that lets another user write is not seen.
+- The interleaving of a Move's start and a download's start in the same instant (section 8.1, "Beside the Move").
+- Piper's and whisper.cpp's real file opens: KAgent admits every file of the choice; that the programs open nothing else by name is
+  from their documentation.
+
+Known gaps, each with its options in the fix round's report:
+- The mark identifies the folder, not the disk: a copy of the folder with its mark (a restored backup) at the same path reads as the
+  folder. The file system's UUID is not recorded.
+- The repin card shows the old and the new identity as numbers; it does not show the mark or a disk name.
+- Duplicates are looked for in KAgent's own stores and the models folder; the stores other tools keep on the same disk (Ollama's
+  blobs, the Hugging Face cache, LM Studio's folder) are not read.
+- A Hub download while the default folder is not made yet does not see the files of a previous folder (section 13).

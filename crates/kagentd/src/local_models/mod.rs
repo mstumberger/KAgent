@@ -10,6 +10,7 @@ pub mod dedupe;
 pub mod download;
 pub(crate) mod download_run;
 pub(crate) mod download_split;
+mod download_start;
 pub mod download_url;
 pub mod download_http;
 pub mod folder_http;

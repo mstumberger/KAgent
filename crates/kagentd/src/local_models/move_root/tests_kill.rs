@@ -137,3 +137,15 @@ async fn recovery_waits_for_the_folder_and_refuses_a_journal_that_names_another_
     assert_eq!(state_of(&run, &precious), "failed", "{run}");
     assert!(to.exists());
 }
+
+/// Killed after the source was unlinked and before `sourceGone` was written (fix round S14): the journal says `placed`, the source is
+/// already gone, the destination is whole. Recovery finishes it as moved, on one file system and across two.
+#[tokio::test]
+async fn a_kill_between_the_unlink_of_the_source_and_source_gone_recovers_to_moved() {
+    for exdev in [true, false] {
+        let (m, from, to) = killed(Step::Placed, exdev).await;
+        std::fs::remove_file(&from).unwrap();
+        m.r.lm.recover_moves();
+        moved(&m, &from, &to, Step::Placed);
+    }
+}

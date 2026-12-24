@@ -130,7 +130,7 @@ fn the_walk_finds_the_known_call_sites() {
         ("kagentd/src/local_models/library.rs", "found_scan"),
         ("kagentd/src/local_models/library.rs", "add_from_disk"),
         ("kagentd/src/local_models/register.rs", "register_ollama"),
-        ("kagentd/src/local_models/download.rs", "start_one"),
+        ("kagentd/src/local_models/download_start.rs", "start_one"),
         ("kagentd/src/local_models/download_split.rs", "start_split"),
         ("kagentd/src/local_models/download_run.rs", "transfer"),
         ("kagentd/src/local_models/shards.rs", "link_checked"),

@@ -354,10 +354,10 @@ fn no_tool_can_start_a_download() {
         .collect();
     let mut callers = callers;
     callers.sort();
-    assert_eq!(callers, vec!["download.rs", "tests_download.rs", "tests_models_folder.rs"], "start_download is the tests' wrapper of start_one");
+    assert_eq!(callers, vec!["download_start.rs", "tests_download.rs", "tests_models_folder.rs"], "start_download is the tests' wrapper of start_one");
     let mut ones: Vec<String> = files.iter().filter(|p| std::fs::read_to_string(p).unwrap().contains("start_one(")).map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
     ones.sort();
-    assert_eq!(ones, vec!["download.rs", "download_split.rs", "tests_dedupe.rs", "tests_download.rs"], "start_one is the route's (through start_install), and the module's own");
+    assert_eq!(ones, vec!["download_split.rs", "download_start.rs", "tests_dedupe.rs", "tests_download.rs"], "start_one is the route's (through start_install), and the module's own");
     let mut installs: Vec<String> = files.iter().filter(|p| std::fs::read_to_string(p).unwrap().contains("start_install(")).map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
     installs.sort();
     assert_eq!(installs, vec!["download_http.rs", "download_split.rs", "tests_download.rs", "tests_guards.rs", "tests_install.rs", "tests_split.rs"], "a split model starts only from the route (and the tests)");
