@@ -184,7 +184,7 @@ async fn a_download_of_the_model_or_of_a_shard_it_shares_refuses_the_removal() {
     let one = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", b"first");
     let two = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf", b"second");
     r.lm.record_checked(&two, "cd");
-    let row = |repo: &str, file: &str, dest: &str, sha: &str| DownloadRow { id: format!("{repo}/{file}"), repo: repo.into(), file: file.into(), dest: dest.into(), size_bytes: 6, sha256: sha.into(), done_bytes: 3, state: DlState::Paused, error: None, url: None, capped: false, transfer: String::new() };
+    let row = |repo: &str, file: &str, dest: &str, sha: &str| DownloadRow { id: format!("{repo}/{file}"), repo: repo.into(), file: file.into(), dest: dest.into(), size_bytes: 6, sha256: sha.into(), done_bytes: 3, state: DlState::Paused, error: None, url: None, capped: false, transfer: String::new(), blob: None };
     let cases = [
         row("unsloth/Qwen4-35B-A3B-GGUF", "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf", "/elsewhere", "ab"),
         row("unsloth/Qwen4-35B-A3B-GGUF", "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf", "/elsewhere", "cd"),

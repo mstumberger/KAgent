@@ -203,7 +203,7 @@ async fn refused_while_busy_or_not_ready() {
     let id = plan(&m).await["planId"].as_str().unwrap().to_string();
     let refused = |r: Result<String, Refusal>, what: &str| assert!(matches!(&r, Err(Refusal::Conflict(t)) if t.contains(what)), "{what}: {r:?}");
     // A download that is going.
-    let row = DownloadRow { id: "a/b::m.gguf".into(), repo: "a/b".into(), file: "m.gguf".into(), dest: "/x/m.gguf".into(), size_bytes: 10, sha256: "x".into(), done_bytes: 0, state: DlState::Downloading, error: None, url: None, capped: false, transfer: String::new() };
+    let row = DownloadRow { id: "a/b::m.gguf".into(), repo: "a/b".into(), file: "m.gguf".into(), dest: "/x/m.gguf".into(), size_bytes: 10, sha256: "x".into(), done_bytes: 0, state: DlState::Downloading, error: None, url: None, capped: false, transfer: String::new(), blob: None };
     m.r.lm.downloads.lock().unwrap().rows.push(row);
     refused(Arc::clone(&m.r.lm).move_start(test_click(), &id).await, "finish or stop the downloads");
     m.r.lm.downloads.lock().unwrap().rows.clear();

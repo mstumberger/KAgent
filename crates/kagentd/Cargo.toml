@@ -15,6 +15,9 @@ async-trait.workspace = true
 regex.workspace = true
 inotify = { version = "0.11", features = ["stream"] }
 sha2.workspace = true
+# The git blob id of a small dataset file (datasets.md section 5, local_models/blob.rs); already in Cargo.lock (0.10.7, through
+# tungstenite): nothing new is downloaded or compiled.
+sha1 = "0.10"
 rusqlite = { version = "0.43", features = ["bundled"] }
 axum.workspace = true
 base64.workspace = true

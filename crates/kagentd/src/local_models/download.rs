@@ -70,6 +70,10 @@ pub struct DownloadRow {
     /// the list finishes it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub transfer: String,
+    /// The git blob id of a small file of a dataset (datasets.md section 5): 40 or 64 lower-case hex, set exactly when `sha256` is empty.
+    /// The file is checked against it before it is put in place (`blob.rs`). Rows saved before the field read it as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blob: Option<String>,
 }
 
 /// The answer to a pause of a download of local speech.
@@ -137,6 +141,33 @@ pub(super) fn refusal(e: HubError) -> Refusal {
         other => Refusal::Upstream(other.to_string()),
     }
 }
+
+/// What a row is checked against before its file is put in place: the SHA-256, or the git blob id of a small dataset file. A row with
+/// neither (that is not capped: a capped row records what came, local-speech.md section 5) is never accepted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Check {
+    Sha256(String),
+    Blob(String),
+    /// A capped row without a hash yet: the one computed is kept (trust on first use).
+    FirstUse,
+}
+
+/// The check of `row`, or why it has none.
+pub fn check_of(row: &DownloadRow) -> Result<Check, &'static str> {
+    if !row.sha256.is_empty() {
+        return Ok(Check::Sha256(row.sha256.clone()));
+    }
+    if let Some(b) = row.blob.as_deref().filter(|b| super::blob::is_hex(b, 40) || super::blob::is_hex(b, 64)) {
+        return Ok(Check::Blob(b.to_string()));
+    }
+    if row.capped {
+        return Ok(Check::FirstUse);
+    }
+    Err(NO_CHECKSUM)
+}
+
+/// The refusal of a file without any checksum.
+pub const NO_CHECKSUM: &str = "a dataset file needs a checksum";
 
 impl LocalModels {
     pub fn download_rows(&self) -> Vec<DownloadRow> {

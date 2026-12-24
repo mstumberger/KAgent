@@ -4,6 +4,7 @@
 //! to Ollama, `http.rs` the routes and `tool.rs` the `local_models` tool.
 
 pub mod ask;
+pub mod blob;
 pub mod catalog;
 pub mod catalog_install;
 pub mod dedupe;
@@ -58,6 +59,8 @@ pub mod vision;
 
 #[cfg(test)]
 mod tests_download;
+#[cfg(test)]
+mod tests_dataset_dl;
 #[cfg(test)]
 mod tests_split;
 #[cfg(test)]

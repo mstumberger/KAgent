@@ -9,7 +9,12 @@ use crate::local_models::tests_reach::src::{functions, mask, production_files, s
 
 /// The name of every function of `code` that calls the downloader.
 fn callers(code: &str) -> Vec<String> {
-    functions(&strip_test(&mask(code))).into_iter().filter(|(_, body)| uses(body, "start_url_download(")).map(|(name, _)| name).collect()
+    callers_of(code, "start_url_download(")
+}
+
+/// The name of every function of `code` that calls `call`.
+fn callers_of(code: &str, call: &str) -> Vec<String> {
+    functions(&strip_test(&mask(code))).into_iter().filter(|(_, body)| uses(body, call)).map(|(name, _)| name).collect()
 }
 
 fn files() -> (PathBuf, Vec<PathBuf>) {
@@ -50,6 +55,22 @@ fn the_only_callers_of_the_download_are_the_owners_apply_and_ocrs_own_group() {
         }
         let text = std::fs::read_to_string(f).unwrap();
         assert!(!text.contains("&str = \"llama\""), "{rel} makes a group `llama` of its own");
+    }
+    // A dataset's files (datasets.md section 11): only the start of the datasets feature queues them, and only with its own group; the
+    // common body of the pinned downloads is called by the two pinned starts alone.
+    for f in &files {
+        let rel = f.strip_prefix(&root).unwrap().display().to_string();
+        let text = std::fs::read_to_string(f).unwrap();
+        for name in callers_of(&text, "start_dataset_download(") {
+            assert!(rel == "training/hub/download.rs" && name == "start_files", "{rel}: {name} starts a dataset download: only training/hub/download.rs start_files may");
+        }
+        for name in callers_of(&text, "queue_pinned(") {
+            assert!(rel == "local_models/download_url.rs" && (name == "start_url_download" || name == "start_dataset_download"), "{rel}: {name} queues a pinned download past its start");
+        }
+        if rel != "local_models/download_url.rs" {
+            assert!(!strip_test(&mask(&text)).contains("DATASET_GROUP") || rel == "local_models/download_run.rs" || rel.starts_with("training/hub/"), "{rel} names the dataset group");
+            assert!(!text.contains("&str = \"training-dataset\""), "{rel} makes a group `training-dataset` of its own");
+        }
     }
 }
 
