@@ -81,6 +81,9 @@ def route(method, path, body):
         return 200, lib.STUB["settings"]
     if path == "/api/training" and method == "GET":
         return 200, overview()
+    if path == "/api/training/hub/datasets" and method == "GET":
+        # The card "Datasets from Hugging Face" reads its list once (test-training-hub-web.py tests the card); none here.
+        return 200, {"items": [], "limits": {"maxFiles": 64, "maxTotalGb": 20, "warnGb": 2, "maxFileGb": 5}}
     if path == "/api/training/teacher":
         ref = urllib.parse.parse_qs(lib.QUERY["v"])["ref"][0]
         # `lanbox` is on this network (local for the price and the terms) but not on this machine (training.md section 18.3).
