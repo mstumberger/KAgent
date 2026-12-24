@@ -2,10 +2,10 @@
 //! race is made deterministic: the judgment is taken, the test changes the file system, then the write runs; or the test-only seam
 //! `judged::hook::before_cut` changes it between the open and the cut. A fake home under the target's scratch folder.
 
-use std::os::unix::fs::{symlink, MetadataExt};
+use std::os::unix::fs::symlink;
 use std::path::Path;
 
-use super::super::judged::{hook, Judged, CHANGED};
+use super::super::judged::{hook, id_of_meta, Judged, CHANGED};
 use super::target;
 use super::tests::scratch;
 use crate::tool::ResultKind;
@@ -14,7 +14,7 @@ use crate::tools::change::{edit_home, write_home};
 /// What the second look of a subagent's call would judge: the resolved path and the file there.
 fn judge(home: &Path, typed: &str) -> Judged {
     let path = target(home, typed).unwrap();
-    let id = std::fs::metadata(&path).ok().map(|m| (m.dev(), m.ino()));
+    let id = std::fs::metadata(&path).ok().map(|m| id_of_meta(&m));
     Judged { path, id, text: None }
 }
 
@@ -161,7 +161,7 @@ async fn the_scope_names_the_file_the_write_wrote() {
     let out = JUDGED.scope(scope.clone(), write_home(&s.ctx("race-slot"), &s.home, &s.typed("new.txt"), "made", "create", None)).await.unwrap();
     assert!(!out.is_error, "{}", out.content);
     let m = std::fs::metadata(s.home.join("new.txt")).unwrap();
-    assert_eq!(scope.written(), Some((m.dev(), m.ino())));
+    assert_eq!(scope.written(), Some(id_of_meta(&m)));
 }
 
 /// The owner's path: a judged file removed before the open is refused as changed and not created (the same rule as the worker's).
@@ -200,4 +200,23 @@ async fn the_owners_overwrite_of_a_binary_file_has_no_undo_and_says_so() {
     let out = write_home(&s.ctx("binary"), &s.home, &s.typed("logo.png"), "x", "overwrite", None).await.unwrap();
     assert!(!out.is_error && out.content.ends_with("No copy of the old content was kept (it is not UTF-8 text), so this change cannot be undone."), "{}", out.content);
     assert_eq!(s.journal_paths(), vec![(s.typed("logo.png"), String::new())], "journaled, without an undo");
+}
+
+/// Another birth time at the same device and inode, as when a freed inode number is reused by a new file (S5 of the security
+/// review): not the judged file. Where the file system gives no birth time, any judged birth time differs from none too.
+pub(super) fn reborn(mut j: Judged) -> Judged {
+    if let Some((dev, ino, born)) = j.id {
+        let other = born.map_or(std::time::SystemTime::UNIX_EPOCH, |t| t + std::time::Duration::from_secs(1));
+        j.id = Some((dev, ino, Some(other)));
+    }
+    j
+}
+
+#[tokio::test]
+async fn a_reused_inode_with_another_birth_time_is_not_the_judged_file() {
+    let s = scratch();
+    std::fs::write(s.home.join("a.txt"), "the owner's").unwrap();
+    let judged = reborn(judge(&s.home, &s.typed("a.txt")));
+    not_done(&write_home(&s.ctx("race-reborn"), &s.home, &s.typed("a.txt"), "x", "overwrite", Some(judged)).await.unwrap());
+    assert_eq!(std::fs::read_to_string(s.home.join("a.txt")).unwrap(), "the owner's");
 }

@@ -212,3 +212,19 @@ fn a_link_put_at_the_name_after_a_create_is_not_the_childs() {
     records.done("c2", &Probe { path: made.clone(), whole: true, existed: false, id: None, replaces: false, undo: true }, None);
     assert!(records.snapshot("c2").is_empty());
 }
+
+/// The record is of the file with its birth time: the same device and inode born at another time (a reused inode) is not the
+/// child's own (S5 of the security review).
+#[test]
+fn a_reused_inode_with_another_birth_time_is_not_the_childs() {
+    let d = dir();
+    let mine = d.root.join("mine.txt");
+    std::fs::write(&mine, "mine\n").unwrap();
+    let (dev, ino, born) = file_id(&mine).unwrap().0;
+    let other = born.map_or(std::time::SystemTime::UNIX_EPOCH, |t| t + std::time::Duration::from_secs(1));
+    let mut written = none();
+    written.insert(mine.clone(), (dev, ino, Some(other)));
+    assert!(!owned(&written, &mine));
+    written.insert(mine.clone(), (dev, ino, born));
+    assert!(owned(&written, &mine), "the same birth time (or none on both sides) is the same file");
+}

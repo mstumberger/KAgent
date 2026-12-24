@@ -110,7 +110,7 @@ fn a_judged_worker_write_refuses_any_other_file() {
     let r = rig();
     let a = r.root.join("src/a.rs");
     std::fs::write(&a, "judged\n").unwrap();
-    let id = |p: &Path| std::fs::metadata(p).map(|m| (m.dev(), m.ino())).ok();
+    let id = |p: &Path| std::fs::metadata(p).map(|m| crate::tools::change::judged::id_of_meta(&m)).ok();
     let judged = Judged { path: a.clone(), id: id(&a), text: None };
     // Moved onto the name after the judgment.
     std::fs::write(r.root.join("src/b.rs"), "the owner's b\n").unwrap();
@@ -157,7 +157,7 @@ fn a_judged_file_that_is_gone_is_not_created_empty() {
     let r = rig();
     let a = r.root.join("src/a.rs");
     std::fs::write(&a, "judged\n").unwrap();
-    let id = std::fs::metadata(&a).map(|m| (m.dev(), m.ino())).ok();
+    let id = std::fs::metadata(&a).map(|m| crate::tools::change::judged::id_of_meta(&m)).ok();
     let judged = Judged { path: a.clone(), id, text: None };
     std::fs::remove_file(&a).unwrap();
     assert_eq!(write_in_judged(&r.root, Path::new("src/a.rs"), "x", false, Some(&judged)).unwrap_err(), CHANGED);

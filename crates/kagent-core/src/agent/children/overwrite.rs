@@ -106,7 +106,7 @@ impl Records {
 /// The device, the inode and the number of links of the file at `path` (links followed).
 fn file_id(path: &Path) -> Option<(FileId, u64)> {
     use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(path).ok().map(|m| ((m.dev(), m.ino()), m.nlink()))
+    std::fs::metadata(path).ok().map(|m| (crate::tools::change::judged::id_of_meta(&m), m.nlink()))
 }
 
 /// Whether `path` is still the file this child wrote: the same inode, and no other name for it (a file moved or linked onto the

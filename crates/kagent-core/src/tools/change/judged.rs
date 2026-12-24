@@ -11,8 +11,16 @@ use std::sync::{Arc, Mutex};
 
 use crate::tool::ToolOutput;
 
-/// A file as the file system knows it: device and inode.
-pub type FileId = (u64, u64);
+/// A file as the file system knows it: device, inode, and its birth time where the file system gives one (`statx`, through
+/// `Metadata::created`), so a freed inode number reused by a new file is another file. Where the file system gives no birth
+/// time, device and inode alone (both sides `None`).
+pub type FileId = (u64, u64, Option<std::time::SystemTime>);
+
+/// The identity of the file `m` describes.
+pub fn id_of_meta(m: &std::fs::Metadata) -> FileId {
+    use std::os::unix::fs::MetadataExt;
+    (m.dev(), m.ino(), m.created().ok())
+}
 
 /// The judged target: the resolved path, the file that was there (`None`: no file), and what was decided about its content.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,8 +85,7 @@ pub const CHANGED: &str = "not done: the file this call writes changed while the
 
 /// Device and inode of an open file.
 pub fn id_of(f: &File) -> std::io::Result<FileId> {
-    use std::os::unix::fs::MetadataExt;
-    f.metadata().map(|m| (m.dev(), m.ino()))
+    f.metadata().map(|m| id_of_meta(&m))
 }
 
 /// Whether the write may go on: `real` is the path the write resolved, `found` the file it opened there (`None`: none there).
@@ -88,10 +95,9 @@ pub fn matches(judged: Option<&Judged>, real: &Path, found: Option<FileId>) -> b
 
 /// Whether `name` in the open folder `dir` is still the open file `file` (looked at without following a link).
 pub fn still_named(dir: &File, name: &std::ffi::OsStr, file: &File) -> bool {
-    use std::os::unix::fs::MetadataExt;
     let at = crate::sandbox::confine::fd_path(dir).join(name);
     match (std::fs::symlink_metadata(at), id_of(file)) {
-        (Ok(m), Ok(id)) => (m.dev(), m.ino()) == id,
+        (Ok(m), Ok(id)) => id_of_meta(&m) == id,
         _ => false,
     }
 }

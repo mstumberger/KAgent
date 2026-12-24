@@ -254,7 +254,7 @@ The home rule judges the file that is really written, not the name as typed (sec
   `/proc/self/fd`), and opens the file inside it ONCE, to read and to write, with `O_NOFOLLOW` and `O_NONBLOCK` (a FIFO
   or device is refused, a link put in place after the check is refused). The previous content (the backup, `append`,
   `edit_file`) is read from that open file and the same open file is cut and written, so the file read and the file
-  written are one (device and inode). A file that is not there is created new (`O_EXCL`): a file or a link put at the
+  written are one (device, inode and, where the file system gives one, birth time). A file that is not there is created new (`O_EXCL`): a file or a link put at the
   name meanwhile is refused as `not_done` ("changed while the call waited"). Right before the cut the name is looked up
   again in the opened folder; when it no longer names the opened file (a file moved onto it) the call is `not_done` and
   nothing is written. `edit_file` resolves its path once and reads and writes that one open file. This holds for the

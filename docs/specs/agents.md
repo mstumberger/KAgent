@@ -134,7 +134,7 @@ edit, so only this one kind of call counts):
   mode but `append` and `create` (an unknown mode counts too, though the tool refuses it) whose target, resolved on the file system
   (`~`, `..` and every link followed, the worker's relative path against its task folder), is a regular file that exists now and that
   is not one THIS child made. A child made a file when it created it or wrote it whole in this run, and only while the same file
-  (device and inode) is still at that name with no second name (a file moved or hard-linked onto it is not the child's). An edit
+  (device, inode and, where the file system gives one, birth time, so a reused inode number is another file) is still at that name with no second name (a file moved or hard-linked onto it is not the child's). An edit
   in place (`edit_file`) and an `append` never count, and they do not make the owner's file the child's: a later whole write of it
   still counts. The record is KAgent's own (`children/overwrite.rs`, per child in the registry, in memory: a daemon restart forgets
   it, which only asks or lists more). A child's record ends with its run: the report line is taken from it then and the record is
@@ -168,7 +168,7 @@ edit, so only this one kind of call counts):
   `execute_call_from` scopes around the tool's run, beside the worker's box: no tool's caller can leave it out, and a tool that
   writes reads it itself), and the write refuses anything else as `not_done` ("changed while the call waited"). Outside a task folder
   the write's own resolution (`home::target`) must give the same path; the file it opens (once, in the checked folder, with the
-  no-follow flag) must be the same device and inode; when the judgment was "no file" the file is created new (`O_EXCL`), so a link
+  no-follow flag) must be the same device and inode (and birth time where the file system gives one, `statx`); when the judgment was "no file" the file is created new (`O_EXCL`), so a link
   or a regular file put at the name meanwhile is refused. In a task folder the worker's write (`sandbox/confine.rs`) checks the same
   on the folder it opened (its real path and the name) and on the file it opened. When the judgment names a file, the
   write opens it and never creates one: a judged file removed meanwhile is refused as changed and no empty file is left behind. The
