@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use crate::local_models::tests_reach::src::{functions, mask, production_files, strip_test, uses};
 
-/// The owner's readers: they return a held memory.
-const OWNER_READERS: [&str; 2] = ["owner_all(", "owner_get("];
+/// The owner's readers: they return a held memory (and `owner_forget` hands one back).
+const OWNER_READERS: [&str; 3] = ["owner_all(", "owner_get(", "owner_forget("];
 
 /// The files that may call them, each with the reason.
 const OWNER_FILES: [(&str, &str); 3] = [
@@ -87,7 +87,7 @@ fn the_raw_reader_of_the_store_is_fenced_to_the_memory_module() {
     }
     // The owner's readers are not public outside the crate's own routes either.
     let hub = strip_test(&mask(&std::fs::read_to_string(src_root().join("memory/mod.rs")).unwrap()));
-    for reader in ["fn owner_all(", "fn owner_get("] {
+    for reader in ["fn owner_all(", "fn owner_get(", "fn owner_forget("] {
         let line = hub.lines().find(|l| l.contains(reader)).unwrap();
         assert!(line.trim_start().starts_with("pub(crate) fn"), "{line}");
     }
@@ -131,4 +131,74 @@ fn the_hubs_store_and_its_update_are_private_to_the_memory_module() {
     assert!(!private_fn("    pub fn store(&self) -> &Arc<MemoryStore> {", "store"));
     assert!(!private_fn("    pub(crate) fn update(&self, name: &str) {", "update"));
     assert!(private_fn("    fn update(&self, name: &str) {", "update"));
+}
+
+/// Every public function of `memory/` that returns a `Memory` (one, a list, in a `Result` or a tuple), with how it keeps a held one
+/// out: the marker its body must use. `store.rs`, `file.rs` and `tree.rs` are left out: the store is reached only through the hub's
+/// private `store()` (checked above) and the other two are `pub(super)`.
+const RETURNS_MEMORY: [(&str, &str, &str); 17] = [
+    ("mod.rs", "all", "held()"),
+    ("mod.rs", "get", "held()"),
+    ("mod.rs", "owner_all", "store.load("),
+    ("mod.rs", "owner_get", "store.get("),
+    ("mod.rs", "search", "search_for("),
+    ("mod.rs", "search_for", "self.all()"),
+    // Writes the caller's new memory; the one it replaces is never held (`plan_new`), tested by `held_tests.rs`.
+    ("mod.rs", "save", "store.save("),
+    ("mod.rs", "forget", "forget_as(name, false)"),
+    ("mod.rs", "owner_forget", "forget_as(name, true)"),
+    ("rule.rs", "get_in_turn", "self.get("),
+    ("rule.rs", "search_in_turn", "search_semantic_for("),
+    ("rule.rs", "search_unruled", "self.all()"),
+    ("semantic.rs", "topics", "self.all()"),
+    ("semantic.rs", "search_semantic", "search_semantic_for("),
+    ("semantic.rs", "search_semantic_for", "search_for("),
+    // The owner's routes, walked as readers above: the new memory of the owner's POST, the PUT and the Forget.
+    ("http.rs", "insert", "MemorySource::User"),
+    ("http.rs", "edit", "owner_get("),
+];
+const RETURNS_MEMORY_OWNER: [(&str, &str, &str); 1] = [("http.rs", "mark_forgotten", "owner_forget(")];
+
+/// `(file, name)` of the public methods (`&self`) of `code` whose return type names `Memory` as a word: what reads the store and hands
+/// memories out. A free function only transforms the memories it is given, read through one of these. The owner's routes in `http.rs`
+/// take the hub as an argument and are matched by `hub: &MemoryHub` as well.
+fn memory_returning(file: &str, code: &str) -> Vec<(String, String)> {
+    let head = regex::Regex::new(r"pub(\([a-z]+\))?\s+(async\s+)?fn\s+([a-z_0-9]+)").unwrap();
+    let word = regex::Regex::new(r"\bMemory\b").unwrap();
+    let mut out = Vec::new();
+    for c in head.captures_iter(code) {
+        let rest = &code[c.get(0).unwrap().end()..];
+        let sig = &rest[..rest.find('{').unwrap_or(rest.len())];
+        let method = sig.contains("&self") || sig.contains("hub: &MemoryHub");
+        if method && sig.split_once("->").is_some_and(|(_, ret)| word.is_match(ret)) {
+            out.push((file.to_string(), c[3].to_string()));
+        }
+    }
+    out
+}
+
+#[test]
+fn every_public_function_that_returns_a_memory_goes_through_the_choke_point() {
+    let root = src_root().join("memory");
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(&root).unwrap().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !name.ends_with(".rs") || name.contains("tests") || ["store.rs", "file.rs", "tree.rs"].contains(&name.as_str()) {
+            continue;
+        }
+        let code = strip_test(&mask(&std::fs::read_to_string(e.path()).unwrap()));
+        found.extend(memory_returning(&name, &code));
+    }
+    found.sort();
+    let mut listed: Vec<(String, String)> = RETURNS_MEMORY.iter().chain(RETURNS_MEMORY_OWNER.iter()).map(|(f, n, _)| (f.to_string(), n.to_string())).collect();
+    listed.sort();
+    assert_eq!(found, listed, "a public function of memory/ returns a Memory: it must read through `all`/`get` (memory.md section 11.1) and be listed in RETURNS_MEMORY with the marker that proves it");
+    for (file, name, marker) in RETURNS_MEMORY.iter().chain(RETURNS_MEMORY_OWNER.iter()) {
+        let code = strip_test(&mask(&std::fs::read_to_string(root.join(file)).unwrap()));
+        let body = functions(&code).into_iter().find(|(n, _)| n == name).map(|(_, b)| b).unwrap_or_else(|| panic!("{file}: no fn {name}"));
+        assert!(body.contains(marker), "{file} {name}: its body no longer uses `{marker}`, the way it keeps a held memory out");
+    }
+    // The check itself: a new one is seen, a function that returns something else is not.
+    let seen = memory_returning("x.rs", "    pub fn leak(&self) -> Option<Memory> {\n    pub async fn many(&self) -> Vec<Memory> {\n    pub fn view(&self) -> MemoryView {\n");
+    assert_eq!(seen, [("x.rs".to_string(), "leak".to_string()), ("x.rs".to_string(), "many".to_string())]);
 }

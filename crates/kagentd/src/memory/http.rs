@@ -222,7 +222,8 @@ pub fn mark_forgotten(hub: &MemoryHub, name: &str) -> Result<Memory, HttpError> 
         hub.remove(name).map_err(HttpError::from)?;
         return Ok(Memory { valid_until: Some(super::today()), ..m });
     }
-    hub.forget(name).map_err(HttpError::from)
+    // The owner's route: a held import is forgotten (rejected) here.
+    hub.owner_forget(name).map_err(HttpError::from)
 }
 
 /// `DELETE /api/memory/:name`.

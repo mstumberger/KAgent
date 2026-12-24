@@ -200,3 +200,24 @@ fn a_rejected_capture_stops_counting_and_the_count_equals_the_list() {
     http::mark_forgotten(&hub, "mine").unwrap();
     assert!(hub.owner_get("mine").is_some_and(|m| m.valid_until.is_some()));
 }
+
+#[test]
+fn forget_and_replace_never_hand_back_a_held_memory_and_the_owner_still_can() {
+    let h = held();
+    let unknown = |name: &str| MemoryError::Unknown(format!("there is no memory named '{name}'"));
+    for name in [HELD, HELD_ACME, CAP, CAP_ACME] {
+        // The hub's public side (what a model-side caller reaches): as a name that does not exist, nothing changed.
+        assert_eq!(h.hub.forget(name).unwrap_err(), unknown(name));
+        assert!(h.hub.owner_get(name).unwrap().valid_until.is_none());
+        // No writer replaces one, the owner's own save included: `save` never returns it as the one replaced.
+        let new = NewMemory { name: "owner-note".into(), description: String::new(), r#type: MemoryType::Reference, body: "a fact".into(), source: MemorySource::User, project: None, origin: None };
+        assert_eq!(h.hub.save(&new, Some(name), SaveMode::Overwrite).unwrap_err(), MemoryError::Unknown(format!("there is no memory named '{name}' to replace")));
+        assert!(h.hub.owner_get("owner-note").is_none());
+    }
+    // The owner's Forget: a held import is forgotten (its file stays), a held capture is rejected (deleted).
+    let forgotten = http::mark_forgotten(&h.hub, HELD).unwrap();
+    assert_eq!(forgotten.valid_until, Some(today()));
+    assert!(h.hub.owner_get(HELD).is_some_and(|m| m.valid_until == Some(today()) && m.held()), "still held, now forgotten");
+    http::mark_forgotten(&h.hub, CAP).unwrap();
+    assert!(h.hub.owner_get(CAP).is_none());
+}

@@ -311,9 +311,19 @@ impl MemoryHub {
         Ok(memory)
     }
 
-    /// Mark a memory `validUntil: today`: it stays on disk and is no longer recalled.
+    /// Mark a memory `validUntil: today`: it stays on disk and is no longer recalled. A held memory answers as one that does not
+    /// exist (memory.md section 11.1): this is the model's side; the owner's route uses `owner_forget`.
     pub fn forget(&self, name: &str) -> Result<Memory, MemoryError> {
-        let memory = self.store.forget(name)?;
+        self.forget_as(name, false)
+    }
+
+    /// `forget`, a held memory too: for the owner's routes only (the walk of `held_walk_tests.rs` lists its callers).
+    pub(crate) fn owner_forget(&self, name: &str) -> Result<Memory, MemoryError> {
+        self.forget_as(name, true)
+    }
+
+    fn forget_as(&self, name: &str, held_too: bool) -> Result<Memory, MemoryError> {
+        let memory = self.store.forget(name, held_too)?;
         self.changed(&memory.name, false);
         Ok(memory)
     }

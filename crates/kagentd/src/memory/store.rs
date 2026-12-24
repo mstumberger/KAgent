@@ -282,10 +282,12 @@ impl MemoryStore {
 
     /// Mark a topic memory `validUntil: today`: it stays on disk and is no longer
     /// recalled. One that is out of recall already is left as it is.
-    pub fn forget(&self, name: &str) -> Result<Memory, MemoryError> {
+    /// `held_too` false (every caller but the owner's route): a held memory answers as one that does not exist, checked under the
+    /// lock, so its text is never handed back (memory.md section 11.1).
+    pub fn forget(&self, name: &str, held_too: bool) -> Result<Memory, MemoryError> {
         let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut all = self.files()?;
-        let mut memory = all.iter().find(|m| m.name == name).cloned().ok_or_else(|| MemoryError::Unknown(unknown(name)))?;
+        let mut memory = all.iter().find(|m| m.name == name && (held_too || !m.held())).cloned().ok_or_else(|| MemoryError::Unknown(unknown(name)))?;
         if memory.is_core() {
             return Err(MemoryError::Core(format!("the core files '{USER}' and '{MACHINE}' are not forgotten: edit them in Settings -> Memory")));
         }
@@ -447,7 +449,9 @@ fn plan_new(all: &[Memory], new: &super::NewMemory, replaces: Option<&str>, mode
     let old = match replaces.map(str::trim).filter(|r| !r.is_empty()) {
         Some(old) if old == name => return Err(E::Invalid("a memory cannot replace itself: save it under its own name, without replaces".into())),
         Some(old) if is_core(old) => return Err(E::Core(format!("'{old}' is a core file and is not replaced: change its text in Settings -> Memory"))),
-        Some(old) => Some(all.iter().find(|m| m.name == old && !(other_writer && m.held())).cloned().ok_or_else(|| E::Unknown(format!("there is no memory named '{old}' to replace")))?),
+        // No writer replaces a held memory, the owner's own save included (the owner rejects one with Delete or Forget): `save` never
+        // hands a held memory back as the one it replaced (memory.md section 11.1).
+        Some(old) => Some(all.iter().find(|m| m.name == old && !m.held()).cloned().ok_or_else(|| E::Unknown(format!("there is no memory named '{old}' to replace")))?),
         None => None,
     };
     if existing.is_none() && all.len() >= MAX_FILES {

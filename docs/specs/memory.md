@@ -259,7 +259,10 @@ cannot save over it ("the name '<name>' cannot be used: choose another name"), r
 routes read it (`owner_all`/`owner_get`: the Memory page and the import); Accept (`PUT {reviewed: true}`) or an edit makes it `source: user` with its origin and
 project kept, and `memory_get` then says "imported from <agent> file <path>, accepted by the owner"; Reject is Delete or Forget. The page's own search goes
 through `all()` and does not find a held one (it is listed under Needs review). A source walk (`memory/held_walk_tests.rs`) fails on a new caller of the raw
-reader or of `owner_*`, and keeps `MemoryHub::store` and `MemoryHub::update` (which hand a held memory to their caller) private to `memory/`. The capture routes (a capture key)
+reader or of `owner_*`, and keeps `MemoryHub::store` and `MemoryHub::update` (which hand a held memory to their caller) private to `memory/`. `MemoryHub::forget`
+answers a held name as unknown (under the store's lock) and `save` never replaces a held memory, for any writer, so neither hands its text
+back; the owner's Forget goes through `owner_forget`, a reader the walk lists. The walk also lists every public method of `memory/` that returns
+a `Memory`, each with the marker that shows how it keeps a held one out; a new one fails until it is added. The capture routes (a capture key)
 only CREATE a held capture (`SaveMode::Create`: a name that exists, accepted or held, is never written over and the capture answers that name); they never
 read its text back (`GET /api/capture/:id` says `candidate`, `accepted` or `gone`, through `MemoryHub::is_held`, a yes or no) and never accept one (every
 `/api/memory` route refuses a capture key, `extension.md` section 4).
