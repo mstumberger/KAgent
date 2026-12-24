@@ -23,8 +23,22 @@ SET = "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set"
 DEAD = "<img src=x onerror=alert(1)>"
 
 
+# The page's requests that are out and not answered yet. The browser holds a second read of the same list back behind the first, so under load
+# a read the page issued before the item turned Ready can reach the mock after it: "no more requests" counts only from the moment none is out.
+INFLIGHT = "(() => { window.__out = 0; const f = window.fetch; window.fetch = (...a) => { window.__out++; return f.apply(window, a).finally(() => { window.__out--; }); }; })();"
+
+
 def hubcalls(prefix="POST /api/training/hub"):
     return [c for c in calls() if c.startswith(prefix)]
+
+
+async def mock_until(cond, what, seconds=15):
+    """Wait for a fact of the mock (a request it has received), as `page.until` waits for the page."""
+    end = time.time() + seconds
+    while not cond():
+        if time.time() > end:
+            raise RuntimeError(f"timeout: {what}")
+        await asyncio.sleep(0.1)
 
 
 async def open_page(env, theme, w=1200, h=820, items=None, progress=False):
@@ -32,8 +46,11 @@ async def open_page(env, theme, w=1200, h=820, items=None, progress=False):
     hub.S["progress"] = progress
     lib.STUB["settings"]["training"] = hub.overview()["settings"]
     await env.size(w, h)
-    await env.open(theme, hash=HASH)
+    await env.open(theme, hash=HASH, init=INFLIGHT)
     await env.page.until(f"!!{CARD} && !!{CARD}.querySelector('{FIELD}')", "the Datasets from Hugging Face card")
+    # The free space and the limits (the checks of the total, the 2 GB warning) come with the first read of the list: wait for its answer.
+    await mock_until(lambda: hub.S["list_reads"] >= 1, "the first read of the list")
+    await env.page.until("window.__out === 0", "the first read of the list answered")
 
 
 async def look(page, repo):
@@ -114,8 +131,9 @@ async def main():
             await page.until(f"{text('[data-testid=hub-items] [data-key]')}.includes('Ready')", "the item ready", 20)
             results[f"{t}: on the 2 s poll the item turns Ready with its rows, dropped, licence badge and note"] = await page.js(f"(() => {{ const i = {text('[data-testid=hub-items] [data-key]')}; return i.includes('1234 rows, 5 dropped') && i.includes('MIT') && i.includes('prepared the first 1234 rows (cut at the row budget)'); }})()")
             await page.shot(f"ready-{theme}")
+            await page.until("window.__out === 0", "the reads that were already out answered")
             n = len(hubcalls("GET /api/training/hub/datasets"))
-            await asyncio.sleep(5.2)
+            await asyncio.sleep(5.2)  # "nothing happens": two polls of 2 s would fall in it
             results[f"{t}: once nothing is active the page asks no more (5 s)"] = len(hubcalls("GET /api/training/hub/datasets")) == n
 
             # ---- remove: asks first, names the folder, then says what was left in place
@@ -123,12 +141,12 @@ async def main():
             await page.until("!!document.querySelector('.ui-confirm')", "the confirmation")
             results[f"{t}: Remove asks first, names the folder, and sends nothing yet"] = await page.js("document.querySelector('.ui-confirm').textContent.includes('/home/me/models/kagent/datasets/acme/rust-tasks')") and not hubcalls("DELETE")
             await page.js("[...document.querySelectorAll('.ui-confirm button')].find(b => b.textContent === 'Cancel').click()")
-            await asyncio.sleep(0.3)
+            await page.until("!document.querySelector('.ui-confirm')", "the confirmation closed")
             results[f"{t}: Cancel in the confirmation sends nothing"] = not hubcalls("DELETE") and await page.js("!document.querySelector('.ui-confirm')")
             await page.js(f"{button('Remove')}.click()")
             await page.until("!!document.querySelector('.ui-confirm')", "the confirmation again")
             await page.js("document.querySelector('.ui-confirm button.danger').click()")
-            await page.until(f"!!{CARD}.querySelector('[data-testid=hub-left]')", "the left in place lines")
+            await page.until(f"!!{CARD}.querySelector('[data-testid=hub-left]') && !{CARD}.querySelector('[data-key]')", "the left in place lines, and the item gone from the refreshed list")
             results[f"{t}: after Confirm the DELETE is sent once and what was left in place is listed as text"] = len(hubcalls("DELETE")) == 1 and await page.js(f"(() => {{ const l = {CARD}.querySelector('[data-testid=hub-left]'); return l.textContent.includes('notes-of-the-owner.txt') && l.textContent.includes({json.dumps(DEAD)}) && !l.querySelector('img') && !{CARD}.querySelector('[data-key]'); }})()")
 
             # ---- a second download from the converted Parquet; the source radio and the body
