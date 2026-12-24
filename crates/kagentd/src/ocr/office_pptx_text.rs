@@ -56,7 +56,9 @@ pub fn text_of(xml: &str, part: &str, mode: Mode, limits: &Limits) -> Result<Par
     let (mut cell, mut merged, mut row): (Option<String>, bool, Vec<String>) = (None, false, Vec::new());
     // Elements open (outside skipped ones); the objects open, each with its depth and whether it is hidden; the alternate blocks open, each
     // with its depth and whether a Choice was taken.
-    let (mut depth, mut objs, mut alts, mut alternates): (usize, Vec<(usize, bool)>, Vec<(usize, bool)>, usize) = (0, Vec::new(), Vec::new(), 0);
+    let (mut depth, mut alternates) = (0usize, 0usize);
+    let mut objs: Vec<(usize, bool)> = Vec::new();
+    let mut alts: Vec<(usize, bool)> = Vec::new();
     for event in Scanner::new(xml, MAX_DEPTH) {
         let event = event.map_err(|e| format!("{part}: {e}"))?;
         if skip > 0 {
