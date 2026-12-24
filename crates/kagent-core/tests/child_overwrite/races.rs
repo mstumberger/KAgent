@@ -78,3 +78,26 @@ async fn a_link_put_at_a_created_name_before_the_record_is_not_the_childs() {
     let report = c.report().await;
     assert!(replaced_line(&report).contains(&notes.display().to_string()), "{report}");
 }
+
+/// The worker path through the dispatcher (agents.md section 2b, workflows.md section 29.6): a child with a task folder writes through
+/// `sandbox/confine.rs`, and its judgment goes with the call there too. A file of its own is written; a binary file moved onto a name
+/// after the second look is not written over.
+#[tokio::test]
+async fn a_workers_write_through_the_dispatcher_carries_its_judgment() {
+    use kagent_core::sandbox::checks::State;
+    use kagent_core::sandbox::grants::Forbidden;
+    use kagent_core::sandbox::worker::{Commands, StateSource, WorkerBox};
+    let (racy, c) = racy_case().await;
+    let state: StateSource = Arc::new(|| Box::pin(async { State::unavailable("not used by the file tools") }));
+    let wbox = WorkerBox { root: c.folder.clone(), project: c.folder.clone(), commands: Commands::Unsandboxed, coder_files: false, forbidden: Forbidden::new(home(), &[]), state, missing: None };
+    c.r.agent.set_worker_box(&c.child, Some(wbox));
+    let (out, status, _) = c.call(&c.child, "write_file", json!({"path": "src/new.rs", "content": "fn b() {}\n"}), None).await;
+    assert_eq!(status, ToolCallStatus::Ok, "{out}");
+    assert_eq!(std::fs::read_to_string(c.folder.join("src/new.rs")).unwrap(), "fn b() {}\n", "relative to the task folder");
+    let (logo, notes) = (c.folder.join("logo.png"), c.folder.join("notes.txt"));
+    *racy.before.lock().unwrap() = Some(Box::new(move || std::fs::rename(&logo, &notes).unwrap()));
+    let (out, status, _) = c.call(&c.child, "write_file", json!({"path": "notes.txt", "content": "x"}), None).await;
+    assert_eq!(status, ToolCallStatus::NotDone, "{out}");
+    assert!(out.contains("changed while the call waited"), "{out}");
+    assert_eq!(std::fs::read(c.folder.join("notes.txt")).unwrap(), BINARY, "the file moved in is unchanged");
+}

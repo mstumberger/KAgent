@@ -287,14 +287,13 @@ async fn the_owners_write_and_edit_name_their_root_and_their_undo_stays_inside_i
     assert!(!out.is_error, "{}", out.content);
     let changes = s.journal.list(10);
     assert_eq!(changes.len(), 2);
-    for c in &changes {
-        assert_eq!(c.undo.as_ref().unwrap()["root"], json!(s.home), "{}", c.summary);
-    }
+    let edit_id = changes.iter().find(|c| c.tool == "edit_file").unwrap().id.clone();
     let write_id = changes.iter().find(|c| c.tool == "write_file").unwrap().id.clone();
-    // A link to another file of the home folder at the recorded path.
+    // A link to another file of the home folder at the recorded path: without `root` it would be followed (it stays in $HOME).
     std::fs::rename(&f, s.home.join("docs/a.moved")).unwrap();
     symlink(&other, &f).unwrap();
     s.assert_refused(&s.undo(&write_id).await, &write_id, "is a link now");
+    s.assert_refused(&s.undo(&edit_id).await, &edit_id, "is a link now");
     assert_eq!(read(&other), "the owner's other");
     // The folder on the way now leads outside the root.
     std::fs::remove_file(&f).unwrap();
@@ -310,4 +309,19 @@ async fn the_owners_write_and_edit_name_their_root_and_their_undo_stays_inside_i
     let out = s.undo(&write_id).await;
     assert!(!out.is_error, "{}", out.content);
     assert_eq!((read(&f), s.status(&write_id)), ("old".to_string(), ChangeStatus::Undone));
+}
+
+/// An owner's record written before `root` (none in it) still undoes as before: a link at the recorded path to another file inside
+/// the home folder is followed, as the write itself followed it then.
+#[tokio::test]
+async fn an_old_owner_record_without_root_follows_a_link_inside_home_as_before() {
+    let s = scratch();
+    let (f, real) = (s.home.join("docs/a.txt"), s.home.join("docs/real.txt"));
+    std::fs::write(&real, "new").unwrap();
+    symlink(&real, &f).unwrap();
+    let id = s.record(json!({"kind": "user", "action": "restore_file", "path": f, "backup": s.backup("old")}));
+    let out = s.undo(&id).await;
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!((read(&real), s.status(&id)), ("old".to_string(), ChangeStatus::Undone));
+    assert!(std::fs::symlink_metadata(&f).unwrap().file_type().is_symlink(), "the link stays");
 }
