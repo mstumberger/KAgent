@@ -90,3 +90,23 @@ async fn the_polite_thread_returns_the_work_and_a_panic_is_an_error() {
     assert!(e.is_err());
     assert_eq!(json!(polite(|| std::thread::current().name().map(String::from)).await.unwrap()), json!("kagent-polite"), "a thread of its own");
 }
+
+#[tokio::test]
+async fn a_download_sees_the_previous_folder_before_the_default_folder_is_made() {
+    use super::waiting::IN_OLD_FOLDER;
+    let m = mrig().await;
+    let own = super::tests::put(&m.root.join("kagent/hf/au/Repo-GGUF/q4.gguf"), b"GGUF prev");
+    // The owner went to another folder and back to the default `~/models`, which was never made (or was deleted).
+    let other = m.r._dir.path().join("disk2/models");
+    std::fs::create_dir_all(&other).unwrap();
+    m.r.settings.write().unwrap().extra.insert("models".into(), json!({"dir": other}));
+    Arc::clone(&m.r.lm).after_folder_change().await;
+    m.r.settings.write().unwrap().extra.remove("models");
+    let default = m.r.lm.models_dir();
+    assert!(!default.exists() && default.parent().unwrap().is_dir(), "the default folder is not made: {}", default.display());
+    let e = Arc::clone(&m.r.lm).start_install("au/Repo-GGUF", "q4.gguf").await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(t) if t.contains(IN_OLD_FOLDER) && t.contains(own.to_str().unwrap())), "{e:?}");
+    assert!(!default.exists(), "a refused download makes no folder");
+    assert!(m.r.lm.download_rows().is_empty());
+}
+

@@ -31,6 +31,13 @@ impl Waiting {
         Self { own, from }
     }
 
+    /// The same for a folder that is not made yet: `<path>/kagent` is its own place.
+    pub fn of_place(path: &Path, plan: &Plan) -> Self {
+        let own = vec![path.join(OWN)];
+        let from = plan.files.iter().filter_map(|f| Some((f.to.strip_prefix(&own[0]).ok()?.to_path_buf(), f.from.clone()))).collect();
+        Self { own, from }
+    }
+
     /// The file the Move would bring to `dest` (an absolute place an Install writes), when there is one.
     pub fn at(&self, dest: &Path) -> Option<&Path> {
         let rel = self.own.iter().find_map(|o| dest.strip_prefix(o).ok())?;
@@ -61,13 +68,20 @@ impl LocalModels {
 
     /// For an install route, off the request's thread (the plan reads the folders). `make`: the route makes the default `~/models`
     /// anyway (speech, OCR), so it is made first; a Hub download makes it only in the transfer, and with no folder yet there is no old
-    /// layout in it (a previous folder's files are then not seen: models-folder.md section 13, known gap). A folder that is not ready
+    /// layout in it (its place is planned read only, nothing is made: models-folder.md section 13). A folder that is not ready
     /// gives an empty lookup, and the install is refused for that reason anyway.
     pub(crate) async fn waiting_now(self: &std::sync::Arc<Self>, make: bool) -> Waiting {
         let me = self.clone();
-        tokio::task::spawn_blocking(move || match if make { me.models_root_to_write() } else { me.models_root() } {
-            Ok(root) => Waiting::of_plan(&root, &me.move_plan(&root)),
-            Err(_) => Waiting::default(),
+        tokio::task::spawn_blocking(move || {
+            match if make { me.models_root_to_write() } else { me.models_root() } {
+                Ok(root) => Waiting::of_plan(&root, &me.move_plan(&root)),
+                // The default folder is not made yet: plan against its place, read only, so a previous folder's file is seen and no
+                // folder is made for a download that is refused (fix round B).
+                Err(_) => match me.models_root_to_queue() {
+                    Ok(path) if !make && !path.exists() => Waiting::of_place(&path, &me.move_plan_missing(&path)),
+                    _ => Waiting::default(),
+                },
+            }
         })
         .await
         .unwrap_or_default()

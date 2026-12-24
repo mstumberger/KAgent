@@ -565,8 +565,9 @@ to below `<root>/kagent/`:
   set, also a Hub file that is not on the list) answer 409 with the same words and the path while such a file is there, before
   anything is fetched or written. There is no "download anyway": the owner moves the file (or deletes it) first.
 - Speech and OCR installs ask the folder they write to (the default `~/models` is made first, as those installs make it anyway); a
-  Hub download and a view make nothing. Known gap: while the default folder is not made yet, a Hub download does not see the files of
-  a previous folder (there is no folder to plan against); the data folder's speech and OCR files are seen by their own installs.
+  Hub download and a view make nothing. While the default folder is not made yet (the owner went back to it after deleting it), a Hub
+  download plans against its place read only (`Moves::move_plan_missing`): the previous folder's and the data folder's files are seen,
+  the refusal is the same, and no folder is made for a download that is refused (follow-up B).
 - A file no record of KAgent's names (another program's) is not the Move's and does not block an Install.
 
 ## 14. Not verified, and the known gaps (fix round)
