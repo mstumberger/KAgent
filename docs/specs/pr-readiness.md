@@ -61,8 +61,9 @@ in this order, and refuses with one sentence at the first that fails:
 
 No model, tool, agent token, MCP client, Telegram, hook, workflow step or web page can start one.
 
-**The first reading verifies the number.** `number` must echo the asked number, `isCrossRepository` must be false and `headRefName` must
-equal `facts.branch` byte for byte. Any mismatch ends the watch with `notKagents` and nothing more is read. A `headRefOid` that differs
+**Every reading verifies the number** (not only the first: a stricter check). `number` must echo the asked number, `isCrossRepository`
+must be false and `headRefName` must equal `facts.branch` byte for byte. Any mismatch ends the watch with `notKagents` and nothing more
+is read. A `headRefOid` that differs
 from the sha KAgent pushed is not a mismatch (the owner may have pushed on top): it is the note `headMoved`.
 
 **Ends:** `state` MERGED (`merged`) or CLOSED (`closed`); `maxDays` after the start (`timeLimit`); the owner's Stop (`stopped`);
@@ -173,7 +174,8 @@ stderr is never written to the log. It loses its terminal escape sequences, pass
 - Enum strings map to fixed enums; anything else is `Unexpected` (never ready); its raw value is kept for the page only when it matches
   `^[A-Z_]{1,40}$`. A missing required field makes that reading unreadable (a refusal of that reading), never a panic or a default.
 - Check and workflow names: `clean_line(.., 80)`, at most 10 kept, then "+N more"; shown on the page as text, never as markup or a link.
-- `headRefName` is compared, never shown to a model; the page shows it cleaned (120).
+- `headRefName` is compared, never stored and never shown (the page names the pull request by its repository and number). `baseRefName`
+  is kept cleaned (120) as the watch's `base` in the answer of `GET /api/readiness`; the page does not show it.
 - `headRefOid` is kept only when it is 40 or 64 lowercase hex characters, else the reading is unreadable.
 - **A model never sees GitHub's text.** It gets one code-made sentence per watch (section 9): repository (validated), number, KAgent's
   task id, the verdict word, the reasons as fixed phrases with counts, the time of the reading. Notices use the same fixed sentences.
@@ -231,7 +233,7 @@ still read at most once per interval.
   there is one. Ended: the reason and **Watch again**. Setting off: "Watching pull requests is off (Settings -> Workflows)".
 - **Settings -> Workflows**, card "Pull requests": the switch "Watch a run's pull request with your gh login, read only (KAgent never
   merges)", days 1 to 30, the state of `gh` (found at a path, not installed, not used and why), the calls used of 120 this hour.
-- **Notices**, key `readiness:<run>:<task>`, button "Open run". Sent only when the status key changes to a `ready` or `blocked` verdict,
+- **Notices**, key `readiness:<run>/<task>` (the watch's id), button "Open run". Sent only when the status key changes to a `ready` or `blocked` verdict,
   when a watch ends (not on the owner's own Stop), and once per pause cause (key `readiness:gh`, with a recovery notice). Never per poll,
   never for `waiting`. The last notified key is stored, so a restart does not repeat one. Fixed texts, for example "owner/name #12 is
   ready to merge: required checks pass, no conflict, no open review thread. KAgent does not merge it." and "owner/name #12 is blocked:

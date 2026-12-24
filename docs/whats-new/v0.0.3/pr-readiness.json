@@ -1,7 +1,7 @@
 {
  "area": "Workflows and coding agents",
  "title": "Is the pull request ready?",
- "text": "After a run pushed a task's branch and you opened its pull request, KAgent can watch it with your own GitHub login, read only. It tells you once when it is ready to merge or what is in the way: failing checks, a conflict, a draft or open review threads. It never merges.",
+ "text": "KAgent can watch a pull request a run pushed, with your own GitHub login, read only. It tells you once when it is ready to merge or blocked by failing checks, a conflict or open review threads. A draft or checks still running show on the run's page, without a notice. It never merges.",
  "steps": [
   "Open Settings, then Workflows, and switch on Pull requests.",
   "Open the run and find the pushed task.",

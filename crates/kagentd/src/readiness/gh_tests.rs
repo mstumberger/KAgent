@@ -260,7 +260,7 @@ async fn the_config_dir_is_passed_only_when_it_is_a_plain_absolute_path() {
     assert!(!ok.config_dir_refused());
     for bad in ["relative/gh", "", "~/gh", "/home/x\nGH_HOST=evil", "/home/x\u{1b}[31m", "/home/x\t"] {
         let fake = FakeGh::new("");
-        let r = Runner::new(fake.source(), fake.path().join("cwd-folder"), vec![os("GH_CONFIG_DIR", &bad)], None).unwrap();
+        let r = Runner::new(fake.source(), fake.path().join("cwd-folder"), vec![os("GH_CONFIG_DIR", bad)], None).unwrap();
         r.run(&GhCall::View(repo(), n())).await.unwrap();
         assert!(!fake.recorded("env").contains("GH_CONFIG_DIR"), "{bad:?} was passed");
         assert!(r.config_dir_refused(), "{bad:?} is named as the reason");

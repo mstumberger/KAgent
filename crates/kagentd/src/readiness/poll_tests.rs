@@ -131,8 +131,11 @@ async fn never_more_than_120_calls_an_hour_with_ten_watches() {
     assert_eq!(h.r.start_watch(h.new_watch("t11")), Err(super::StartError::TooMany));
     let end = start_time() + chrono::Duration::hours(2);
     let mut times: Vec<chrono::DateTime<chrono::Utc>> = Vec::new();
-    let mut seen = 0;
+    let (mut seen, mut rounds) = (0, 0);
     while h.now() < end {
+        // A bound on the rounds: a scheduler that stops waiting for the hour's calls fails this test instead of hanging it.
+        rounds += 1;
+        assert!(rounds < 10_000, "the loop does not move the clock at {}", h.now());
         let next = h.r.tick().await;
         let total = h.gh.calls().len();
         times.extend(std::iter::repeat_n(h.now(), total - seen));

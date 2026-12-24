@@ -21,7 +21,7 @@ async def readiness_card_checks(env, results, theme, S, fresh, put, click, pick,
     await page.until("!!document.querySelector('.wf-readiness')", "the Pull requests card")
     card = await page.js("document.querySelector('.wf-readiness').textContent")
     results[f"{t}: the Pull requests card is off by default and says KAgent never merges"] = await page.js("!document.querySelector('.wf-readiness input[type=checkbox]').checked") and "never merges" in card
-    results[f"{t}: it says where gh is and how many calls this hour"] = await page.js("(() => { const g = document.querySelector('.wf-readiness [data-readiness-gh]'), c = document.querySelector('.wf-readiness [data-readiness-calls]'); return !!g && g.textContent.startsWith('gh: ') && !!c && c.textContent.includes('of 120'); })()") or "of 120" in card
+    results[f"{t}: it says where gh is and how many calls this hour"] = await page.js("(() => { const g = document.querySelector('.wf-readiness [data-readiness-gh]'), c = document.querySelector('.wf-readiness [data-readiness-calls]'); return !!g && g.textContent.startsWith('gh: ') && !!c && c.textContent.includes('of 120'); })()")
     await page.js("document.querySelector('.wf-readiness input[type=checkbox]').click()")
     await page.until("document.querySelector('.wf-readiness input[type=checkbox]').checked", "switched on")
     results[f"{t}: switching it on saves workflows.prReadiness.enabled"] = setting().get("enabled") is True

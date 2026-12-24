@@ -70,7 +70,7 @@ pub fn recovery_notice() -> AgentEvent {
 
 /// One watch paused after too many failed readings.
 pub fn errors_notice(w: &Watch) -> AgentEvent {
-    with_open(AgentEvent::keyed_notice("warn", format!("KAgent could not read {} after 12 tries and paused it. Press Check now to try again.", who(w)), key(w)), w)
+    with_open(AgentEvent::keyed_notice("warn", format!("KAgent could not read {} after {} tries and paused it. Press Check now to try again.", who(w), super::poll::ERRORS_PAUSE), key(w)), w)
 }
 
 /// The audit data of the owner's start and stop and of every end: fixed codes, never GitHub's words.

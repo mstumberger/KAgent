@@ -1237,6 +1237,9 @@ class Mock(BaseHTTPRequestHandler):
             out = local_models(method, path, body)
             if out:
                 return self.send(out[0], out[1], "application/json", held)
+        if READINESS is not None and method == "GET" and path == "/api/readiness":
+            # A check set the watches (runs_readiness_web.py): the mock answers them, not the test daemon (whose setting is off).
+            return self.send(200, READINESS)
         if LOCAL and path == "/api/settings" and method == "PUT":
             local_settings(body)
         if path.startswith(("/api/changes", "/api/diff", "/api/ui/tools/open_in_editor")):
