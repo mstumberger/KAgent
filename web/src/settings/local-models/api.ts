@@ -72,6 +72,8 @@ export interface Recommended {
   /** A llama entry: its files under the models folder, their size in MB, and the router's id of its first file. */
   paths?: string[];
   installedMb?: number;
+  /** A file of it the Move would bring from the old folder (models-folder.md section 13): shown in place of Install. */
+  inOldFolder?: string | null;
   preset?: string | null;
 }
 

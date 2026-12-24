@@ -217,6 +217,16 @@ async def main():
             await show(theme, "llama-noollama", build(reachable=False))
             results[f"{theme}/llama without Ollama: the card is still there"] = await page.js(f"!!{lrow(Q4)} && document.body.textContent.includes('Ollama is not running')")
 
+        # A model whose file is in the old folder: the Move brings it, no Install (models-folder.md section 13).
+        v = build()
+        old = "/old/<b>place</b>/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf"
+        next(r for r in v["recommended"] if r["id"] == IQ2)["inOldFolder"] = old
+        before = len(calls())
+        await show("dark", "llama-old-folder", v)
+        results["llama/old folder: the row says the Move brings it, the path as text, a link to the Move, and no Install"] = await page.js(
+            f"(() => {{ const n = {lrow(IQ2)}.querySelector('.lm-in-old-folder'); return !!n && n.textContent.includes('in the old folder: Move brings it (nothing is downloaded)') && n.querySelector('code').textContent === {json.dumps(old)} && !n.querySelector('code b') && n.querySelector('a').getAttribute('href').includes('section=local-models') && !{lbtn(IQ2, 'Install')}; }})()")
+        results["llama/old folder: the other entry keeps its Install, and nothing was posted"] = await page.js(f"!!{lbtn(Q4, 'Install')}") and not any("POST /api/local-models/downloads" in c for c in calls()[before:])
+
         await show("dark", "llama-two", build(gpu="two12"))
         results["llama/two cards: Qwen4 is split across both and can be installed"] = await page.js(f"{lrow(Q4)}.querySelector('[data-place=allCards]').textContent.includes('Split across 2 cards') && {lbtn(Q4, 'Install')}.disabled === false")
         await page.js(f"{lbtn(Q4, 'Install')}.click()")

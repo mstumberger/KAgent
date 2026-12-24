@@ -252,3 +252,28 @@ async fn ocr_is_refused_when_the_folder_is_missing() {
     assert!(!s.ocr.ocria_installed() && !s.ocr.loc.own_tessdata());
     assert!(s.ocr.loc.models_root(super::locations::Dir::Models).is_err());
 }
+
+#[tokio::test]
+async fn the_ocr_files_in_the_old_folder_are_shown_as_the_moves_and_their_install_is_refused() {
+    use crate::local_models::move_root::waiting::IN_OLD_FOLDER;
+    let work = tempfile::tempdir().unwrap();
+    let tar = tarball(work.path(), LIT, &[]);
+    let s = setup(&tar, &[("eng.traineddata", b"ENG"), ("slv.traineddata", b"SLV")], b"aaaa").await;
+    // Where KAgent kept them before the models folder: `<data>/ocr/models/ocria-nano` and `<data>/ocr/tessdata`, named by the pins.
+    *s.r.lm.moves.cfg.ocr_pins.lock().unwrap() = Some((*s.ocr.loc.pins).clone());
+    let det = s.root.join("models/ocria-nano/det.onnx");
+    let eng = s.root.join("tessdata/eng.traineddata");
+    for (p, b) in [(&det, &b"aaaa"[..]), (&eng, &b"ENG"[..])] {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b).unwrap();
+    }
+    let v = s.ocr.view().await;
+    assert_eq!(v["ocria"]["inOldFolder"].as_str(), det.to_str(), "{v}");
+    assert_eq!(v["tesseract"]["tessdata"]["inOldFolder"].as_str(), eng.to_str(), "{v}");
+    for what in ["ocria", "tessdata"] {
+        let e = s.ocr.install(what, true).await.unwrap_err();
+        assert!(matches!(&e, Refusal::Conflict(m) if m.contains(IN_OLD_FOLDER)), "{what}: {e:?}");
+    }
+    assert_eq!(s.hub.file_requests(), 0, "nothing was downloaded");
+    assert!(!s.models.join("tessdata/eng.traineddata").exists());
+}

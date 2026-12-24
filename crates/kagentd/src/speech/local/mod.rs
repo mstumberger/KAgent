@@ -142,6 +142,8 @@ impl LocalSpeech {
 
     /// `GET /api/voice/local` (local-speech.md section 8): per engine the program, the licence, and per choice its licence, files and state.
     pub fn view(&self) -> Value {
+        // What the Move would bring from the old folder is not offered as Install (models-folder.md section 13).
+        let waiting = self.lm.get().map(|lm| lm.waiting_for_move()).unwrap_or_default();
         let engines: Vec<Value> = self
             .catalog
             .engines
@@ -163,6 +165,7 @@ impl LocalSpeech {
                             .collect();
                         let mut v = self.choice_state(&e.id, &c.id);
                         v["installed"] = json!(v["state"] == "installed");
+                        v["inOldFolder"] = json!((v["state"] != "installed").then(|| c.files.iter().find_map(|f| self.store.dest(&e.id, &c.id, &f.name).ok().and_then(|d| waiting.at(&d).map(PathBuf::from)))).flatten());
                         // Whether a fingerprint is recorded for a file of the choice: the card then offers to forget it, also when
                         // nothing is installed (security review 2, S2).
                         v["fingerprint"] = json!(c.files.iter().any(|f| self.store.known(&e.url(c, f)).ok().flatten().is_some()));

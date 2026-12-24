@@ -360,7 +360,7 @@ fn no_tool_can_start_a_download() {
     assert_eq!(ones, vec!["download.rs", "download_split.rs", "tests_dedupe.rs", "tests_download.rs"], "start_one is the route's (through start_install), and the module's own");
     let mut installs: Vec<String> = files.iter().filter(|p| std::fs::read_to_string(p).unwrap().contains("start_install(")).map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
     installs.sort();
-    assert_eq!(installs, vec!["download_http.rs", "download_split.rs", "tests_download.rs", "tests_split.rs"], "a split model starts only from the route");
+    assert_eq!(installs, vec!["download_http.rs", "download_split.rs", "tests_download.rs", "tests_install.rs", "tests_split.rs"], "a split model starts only from the route (and the tests)");
     let mut removes: Vec<String> = files.iter().filter(|p| std::fs::read_to_string(p).unwrap().contains("remove_catalog(")).map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
     removes.sort();
     assert_eq!(removes, vec!["catalog_install.rs", "library_http.rs", "tests_download.rs", "tests_install.rs"], "a llama model is removed only from the owner's route");

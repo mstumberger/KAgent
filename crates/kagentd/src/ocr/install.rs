@@ -119,6 +119,7 @@ impl Ocr {
         }
         // The model package goes into the models folder: nothing is downloaded when there is no place for it.
         self.models_root().map_err(Refusal::Conflict)?;
+        self.not_in_old_folder(&lm, Dir::Models, MODEL_NAME).await?;
         if matches!(*self.phase.lock().unwrap(), Phase::Unpacking | Phase::Pulling | Phase::Verifying) {
             return Err(Refusal::Conflict("OCRia-nano-1 is being installed".into()));
         }
@@ -145,6 +146,7 @@ impl Ocr {
             return Err(Refusal::Conflict("the language data is already downloaded".into()));
         }
         let root = self.models_root().map_err(Refusal::Conflict)?;
+        self.not_in_old_folder(&lm, Dir::Tessdata, "the language data").await?;
         let tessdata = root.own(Path::new(Dir::Tessdata.rel())).map_err(|r| Refusal::Conflict(r.to_string()))?;
         for pin in &self.loc.pins.tessdata {
             let dest = tessdata.join(&pin.name);
@@ -309,6 +311,14 @@ impl Ocr {
         }
     }
 
+    /// Refused while the Move would bring a file of `which` from the old folder (models-folder.md section 13).
+    async fn not_in_old_folder(&self, lm: &Arc<LocalModels>, which: Dir, what: &str) -> Outcome<()> {
+        match lm.waiting_now(true).await.under(Path::new(which.rel())) {
+            Some(from) => Err(Refusal::Conflict(crate::local_models::move_root::waiting::Waiting::refusal(what, from))),
+            None => Ok(()),
+        }
+    }
+
     /// `GET /api/ocr`.
     pub async fn view(&self) -> Value {
         let ocria_installed = self.ocria_installed();
@@ -335,6 +345,11 @@ impl Ocr {
         ocria["licenceSummary"] = json!(LICENCE_SUMMARY);
         ocria["licenceUrl"] = json!(MODEL_PAGE);
         ocria["name"] = json!(MODEL_NAME);
+        let waiting = match self.link.get() {
+            Some(l) => l.lm.waiting_now(false).await,
+            None => Default::default(),
+        };
+        ocria["inOldFolder"] = json!((!ocria_installed).then(|| waiting.under(Path::new(Dir::Models.rel()))).flatten());
 
         let names: Vec<&str> = self.loc.pins.tessdata.iter().map(|p| p.name.as_str()).collect();
         let rows_data = self.link.get().map(|l| rows(&l.lm, &names)).unwrap_or_default();
@@ -344,6 +359,7 @@ impl Ocr {
             tessdata["state"] = json!("installed");
         }
         tessdata["installed"] = json!(own);
+        tessdata["inOldFolder"] = json!((!own).then(|| waiting.under(Path::new(Dir::Tessdata.rel()))).flatten());
         tessdata["sizeMb"] = json!(self.loc.pins.tessdata.iter().map(|p| p.size).sum::<u64>().div_ceil(1024 * 1024));
         let system_slv = self.loc.tesseract.is_some() && self.system_langs().await.iter().any(|l| l == "slv");
         let images = self.settings.read().unwrap().extra.get("vision").and_then(|v| v.get("images")).and_then(Value::as_str).unwrap_or("picture").to_string();

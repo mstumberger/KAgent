@@ -16,6 +16,7 @@ use kagent_core::protocol::AgentEvent;
 
 use super::hub::repo::{valid_repo_id, Gated, Kind};
 use super::hub::HubError;
+use super::move_root::waiting::Waiting;
 use super::pull::{Outcome, Refusal};
 use super::{library, Disk, LocalModels};
 
@@ -271,6 +272,10 @@ impl LocalModels {
         }
         if dest.exists() {
             return Err(Refusal::Conflict(format!("{} is already in the library", dest.display())));
+        }
+        // The Move would bring it from the old folder: a download would be a second copy (models-folder.md section 13).
+        if let Some(from) = self.waiting_now(false).await.at(&dest) {
+            return Err(Refusal::Conflict(Waiting::refusal(file, from)));
         }
         let info = self.hub.repo(repo).await.map_err(refusal)?;
         let Some(hub_file) = info.file(file) else {

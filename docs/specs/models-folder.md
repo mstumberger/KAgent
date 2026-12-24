@@ -482,3 +482,22 @@ ALREADY has stay usable exactly as before (listed, chatted with, Add to Models, 
 migrated or deleted by this rule; removing Ollama is a later stage the owner has not approved. A two-way door: the constant
 `pull::NEW_INTO_OLLAMA` turns both back on.
 
+
+## 13. What the Move brings is not offered as Install (fix round, M4)
+
+A model file of KAgent's that the Move would bring (section 8.1: the previous folder, the old layout of this folder, the data folder's
+speech and OCR files, each named by KAgent's own record) is NOT offered as Install while it is there: a second download would be a
+second copy of one model. The lookup is the Move's own plan (`move_root/waiting.rs`, read only), matched on the place an Install writes
+to below `<root>/kagent/`:
+
+- Views: a speech choice (`GET /api/voice/local`), the OCR model package and the language data (`GET /api/ocr`) and a llama entry of
+  the list (`GET /api/local-models`) carry `inOldFolder`: the path of the old file, or null. The cards show, in place of Install or
+  Download, "<name> is in the old folder: Move brings it (nothing is downloaded): <path>" with a link to the Move card. The path is
+  shown as text.
+- Routes: `POST /api/voice/local/{engine}/install`, `POST /api/ocr/install` and `POST /api/local-models/downloads` (one file or a split
+  set, also a Hub file that is not on the list) answer 409 with the same words and the path while such a file is there, before
+  anything is fetched or written. There is no "download anyway": the owner moves the file (or deletes it) first.
+- Speech and OCR installs ask the folder they write to (the default `~/models` is made first, as those installs make it anyway); a
+  Hub download and a view make nothing. Known gap: while the default folder is not made yet, a Hub download does not see the files of
+  a previous folder (there is no folder to plan against); the data folder's speech and OCR files are seen by their own installs.
+- A file no record of KAgent's names (another program's) is not the Move's and does not block an Install.

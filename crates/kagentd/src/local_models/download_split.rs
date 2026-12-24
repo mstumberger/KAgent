@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use super::download::{Started, download_id, need_bytes, part_path, DlState, DownloadRow, MB};
 use super::hub::repo::{valid_repo_id, Gated};
 use super::hub::HubError;
+use super::move_root::waiting::Waiting;
 use super::pull::{Outcome, Refusal};
 use super::{catalog, LocalModels};
 
@@ -56,6 +57,10 @@ impl LocalModels {
         let rows = self.download_rows();
         if let Some(name) = names.iter().find(|n| rows.iter().any(|r| r.id == download_id(repo, n))) {
             return Err(Refusal::Conflict(format!("{name} is already in the downloads")));
+        }
+        let waiting = self.waiting_now(false).await;
+        if let Some((name, from)) = names.iter().zip(&dests).find_map(|(n, d)| waiting.at(d).map(|f| (n, f))) {
+            return Err(Refusal::Conflict(Waiting::refusal(name, from)));
         }
         let info = self.hub.repo(repo).await.map_err(refusal)?;
         let Some(set) = info.file(file) else {

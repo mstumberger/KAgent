@@ -27,6 +27,8 @@ export interface OcrView {
     licence: string | null;
     licenceSummary: string;
     licenceUrl: string;
+    /** A file of it the Move would bring from the old folder (models-folder.md section 13). */
+    inOldFolder?: string | null;
   };
   tesseract: {
     installed: boolean;
@@ -34,7 +36,7 @@ export interface OcrView {
     /** Slovenian can be read: KAgent's data or the system's. */
     slv: boolean;
     slvInSystem: boolean;
-    tessdata: OcrDownload & { installed: boolean; sizeMb: number };
+    tessdata: OcrDownload & { installed: boolean; sizeMb: number; inOldFolder?: string | null };
   };
 }
 

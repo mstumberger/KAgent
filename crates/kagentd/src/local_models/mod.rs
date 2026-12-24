@@ -338,6 +338,7 @@ impl LocalModels {
             .collect();
 
         let found = if self.list.iter().any(|e| e.is_llama()) { self.downloaded_paths() } else { Vec::new() };
+        let waiting = if self.list.iter().any(|e| e.is_llama()) { self.waiting_for_move() } else { Default::default() };
         let recommended: Vec<Value> = self
             .list
             .iter()
@@ -357,7 +358,7 @@ impl LocalModels {
                 });
                 // A llama entry: installed is in the library, not in Ollama (section 13B.2).
                 if e.is_llama() {
-                    if let (Some(row), Value::Object(extra)) = (row.as_object_mut(), self.llama_fields(e, &found)) {
+                    if let (Some(row), Value::Object(extra)) = (row.as_object_mut(), self.llama_fields(e, &found, &waiting)) {
                         row.extend(extra);
                     }
                 }

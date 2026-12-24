@@ -474,7 +474,7 @@ Local OCR (`ocr.md` section 10.4), same transport and auth:
 | Route | Body | Answer |
 |---|---|---|
 | GET `/api/ocr` | | `{engine, images, canRead, ocria: {state, installed, step, progress, error, sizeMb, licence, licenceSummary, licenceUrl}, tesseract: {installed, version, slv, slvInSystem, tessdata: {state, progress, error, installed, sizeMb}}}`; `state` is `notInstalled`, `downloading`, `paused`, `installing`, `installed` or `failed`; `licence` is the text of the model's `LICENSE` once it is on disk |
-| POST `/api/ocr/install` | `{what: "ocria"\|"tessdata", licenceAccepted?}` | 202 `{what}`; 400 for `ocria` without `licenceAccepted: true`; 409 when it is installed, being installed or the daemon runs on the test seam |
+| POST `/api/ocr/install` | `{what: "ocria"\|"tessdata", licenceAccepted?}` | 202 `{what}`; 400 for `ocria` without `licenceAccepted: true`; 409 when it is installed, being installed, the daemon runs on the test seam, or a file of it is in the old folder (the Move brings it, models-folder.md section 13); `GET /api/ocr` gives `inOldFolder` (a path or null) on `ocria` and `tesseract.tessdata` |
 | DELETE `/api/ocr/:what` | | 204 (`ocria` or `tessdata`) |
 | POST `/api/ocr/read` | multipart field `image` (PNG, JPEG or WebP, 20 MB) | the page: `{text, markdown?, lines: [{text, bbox, confidence}], width, height, engine, ms, lowConfidence, note?, plain}`; 409 when no engine is installed, 415 for another type, 413 over the limit |
 
@@ -540,7 +540,7 @@ None of them is reachable from a tool: a download, a registration or a server st
 | GET `/api/local-models/folder/move/status` | | `{run: null}` or `{run: {id, state: running\|done\|cancelled\|stopped\|failed\|interrupted, startedAt, endedAt, error, current: {from, to, sizeBytes} \| null, movedBytes, files: [{from, to, sizeBytes, how, state, why}]}}`. A file's `state` is `planned`, `linking`, `copying`, `copied`, `verified`, `placed`, `duplicate`, `sourceGone`, `recorded` (moved), `skipped` or `failed`. The page asks it every 2 s while `state` is `running`; the end is also a notice |
 | POST `/api/local-models/folder/move/cancel` | | 204: the Move stops after the file it is moving (that file ends consistently); 409 when no Move runs |
 | GET `/api/local-models/downloads` | | `{downloads: [Download]}` |
-| POST `/api/local-models/downloads` | `{repo, file}` | 202 `{rows: [Download], linked: [path]}`: one row per file to fetch, every shard of a split model (`file` names the first), and the shards already on disk that were hard linked (local-models.md section 13B.3); 400 a bad name, 409 gated without a token, no checksum, no space, already there, a set the Hub lists incomplete, 404 not on the Hub |
+| POST `/api/local-models/downloads` | `{repo, file}` | 202 `{rows: [Download], linked: [path]}`: one row per file to fetch, every shard of a split model (`file` names the first), and the shards already on disk that were hard linked (local-models.md section 13B.3); 400 a bad name, 409 gated without a token, no checksum, no space, already there, a set the Hub lists incomplete, a file the Move would bring from the old folder (models-folder.md section 13), 404 not on the Hub |
 | POST `/api/local-models/downloads/:id/pause`, `/resume` | | 204 |
 | DELETE `/api/local-models/downloads/:id` | | 204: stops and deletes the `.part` |
 | GET `/api/local-models/hub/search` | `?q=&sort=downloads\|recent&cursor=` | `{items: [{id, author, downloads, likes, createdAt, license}], next, direct}` |

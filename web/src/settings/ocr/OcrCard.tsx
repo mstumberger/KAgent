@@ -6,6 +6,7 @@ import { Badge, Confirm, GroupCard, Row, type BadgeTone } from "../ui";
 import Select from "../Select";
 import { useSettingPatch } from "../useSettingPatch";
 import { ENGINE_LABEL, ocrApi, type ImagesMode, type OcrEngineSetting, type OcrPage, type OcrPhase, type OcrView } from "./api";
+import { InOldFolder } from "../local-models/InOldFolder";
 import "./ocr.css";
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -138,7 +139,8 @@ export default function OcrCard() {
             {ocria.error}
           </p>
         )}
-        {ocria.state !== "installed" && !working && (
+        {ocria.state !== "installed" && !working && ocria.inOldFolder && <InOldFolder what="OCRia-nano-1" from={ocria.inOldFolder} />}
+        {ocria.state !== "installed" && !working && !ocria.inOldFolder && (
           <div className="ocr-licence">
             <p>{ocria.licenceSummary}</p>
             <p>
@@ -195,6 +197,8 @@ export default function OcrCard() {
                 <Badge tone="ok">Found in the system</Badge>
               ) : tess.state === "downloading" ? (
                 <Badge tone="accent">Downloading {pct(tess.progress)}</Badge>
+              ) : tess.inOldFolder ? (
+                <InOldFolder what="The language data" from={tess.inOldFolder} />
               ) : (
                 <button type="button" disabled={busy} onClick={() => void act("Download", () => ocrApi.install("tessdata"), "Downloading the language data")}>
                   {tess.state === "failed" || tess.state === "paused" ? "Try again" : "Download"}

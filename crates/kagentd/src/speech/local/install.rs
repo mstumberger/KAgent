@@ -2,6 +2,7 @@
 //! licence tick checked here, every file through the downloads of the Local models page as a capped row (group `speech`), its hash
 //! pinned, recorded on first use, or compared with the first; Remove deletes exactly what Install put there.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 use serde_json::{json, Value};
@@ -56,6 +57,11 @@ impl LocalSpeech {
         }
         if self.rows_of(engine, choice).iter().any(|r| !matches!(r.state, DlState::Failed | DlState::Paused)) {
             return Err(Refusal::Conflict(format!("{choice} is being downloaded")));
+        }
+        // A file of it in the old folder: the Move brings it, a download would be a second copy (models-folder.md section 13).
+        let waiting = lm.waiting_now(true).await;
+        if let Some(from) = c.files.iter().find_map(|f| self.store.dest(engine, choice, &f.name).ok().and_then(|d| waiting.at(&d).map(PathBuf::from))) {
+            return Err(Refusal::Conflict(crate::local_models::move_root::waiting::Waiting::refusal(choice, &from)));
         }
         self.store.make_choice_dir(engine, choice).map_err(Refusal::Conflict)?;
         let recorded = self.store.installed().map_err(Refusal::Conflict)?.into_iter().find(|x| x.engine == engine && x.choice == choice).map(|x| x.files).unwrap_or_default();

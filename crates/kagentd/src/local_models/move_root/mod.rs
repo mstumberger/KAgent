@@ -12,6 +12,7 @@ pub mod recover;
 pub mod records;
 pub mod run;
 pub mod step;
+pub mod waiting;
 mod walk;
 
 #[cfg(test)]

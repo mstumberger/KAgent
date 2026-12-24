@@ -318,3 +318,26 @@ async fn speech_is_refused_when_the_folder_is_missing() {
     assert!(format!("{e:?}").contains("is not available"), "{e:?}");
     assert!(!gone.exists(), "nothing was made where the disk should be");
 }
+
+#[tokio::test]
+async fn a_model_in_the_old_folder_is_shown_as_the_moves_and_its_install_is_refused() {
+    use crate::local_models::move_root::waiting::IN_OLD_FOLDER;
+    let s = setup(|_| {}).await;
+    // whisper tiny where KAgent kept speech files before the models folder (`<data>/speech`, named by installed.json).
+    let old = s.root.join("whisper/ggml-tiny.bin");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, b"OLD TINY").unwrap();
+    let record = serde_json::json!({"schemaVersion": 1, "choices": [{"engine": "whisper", "choice": "tiny", "files": [{"name": "ggml-tiny.bin", "size": 8, "sha256": sha(b"OLD TINY")}]}]});
+    std::fs::write(s.root.join("installed.json"), record.to_string()).unwrap();
+    s._r.lm.models_root_to_write().unwrap();
+    let v = s.local.view();
+    let tiny = v["engines"][0]["choices"].as_array().unwrap().iter().find(|c| c["id"] == "tiny").unwrap().clone();
+    assert_eq!((tiny["installed"].as_bool(), tiny["inOldFolder"].as_str()), (Some(false), old.to_str()), "{tiny}");
+    let e = s.local.install("whisper", "tiny", true).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m.contains(IN_OLD_FOLDER)), "{e:?}");
+    assert_eq!(s.hub.file_requests(), 0, "nothing was downloaded");
+    assert!(!s.models.join("whisper/ggml-tiny.bin").exists() && old.exists());
+    // Another choice is offered as before.
+    let base = v["engines"][0]["choices"].as_array().unwrap().iter().find(|c| c["id"] == "base").unwrap().clone();
+    assert!(base["inOldFolder"].is_null(), "{base}");
+}

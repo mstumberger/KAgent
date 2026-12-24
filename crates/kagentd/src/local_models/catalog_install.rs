@@ -37,7 +37,7 @@ impl LocalModels {
     }
 
     /// The fields a llama row of `GET /api/local-models` adds (section 13B.2).
-    pub(crate) fn llama_fields(&self, e: &Entry, found: &[PathBuf]) -> Value {
+    pub(crate) fn llama_fields(&self, e: &Entry, found: &[PathBuf], waiting: &super::move_root::waiting::Waiting) -> Value {
         let Some((repo, file)) = catalog::hub_name(&e.id) else { return json!({}) };
         let files = catalog::files(file);
         let (all, here) = self.places(e, found).unwrap_or_default();
@@ -46,7 +46,10 @@ impl LocalModels {
         let refs = preset.as_deref().map(|p| self.router_refs(p)).unwrap_or_default();
         let used: Vec<&str> = refs.iter().flat_map(|r| self.named_as(r)).collect();
         let size_mb = here.iter().map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum::<u64>() / MB;
+        // A file of it the Move would bring from the old folder: the page shows that in place of Install (models-folder.md section 13).
+        let old = (!installed).then(|| all.iter().filter(|p| !here.contains(p)).find_map(|p| waiting.at(p))).flatten();
         json!({
+            "inOldFolder": old,
             "repo": repo, "file": file, "parts": (files.len() > 1).then_some(files.len()), "files": files,
             "have": here.len(), "installed": installed, "paths": here, "installedMb": size_mb,
             "preset": preset, "ref": refs.first(), "usedFor": used,

@@ -215,3 +215,26 @@ async fn a_request_in_flight_on_the_loaded_model_refuses_the_removal() {
     assert!(!p.exists());
     r.lm.stop_router().await;
 }
+
+#[tokio::test]
+async fn a_catalog_model_in_the_old_layout_is_shown_as_the_moves_and_its_install_is_refused() {
+    use super::move_root::waiting::IN_OLD_FOLDER;
+    let r = rig(gpu(12288, 12000), 64000).await;
+    // KAgent's own download of the old layout (`<root>/<author>/<repo>/<file>`, named by shards.json): the Move brings it to kagent/hf.
+    let old = r.lm.models_dir().join("unsloth").join(IQ2.trim_start_matches("unsloth/"));
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, TINY).unwrap();
+    use sha2::Digest;
+    let sha: String = sha2::Sha256::digest(TINY).iter().map(|b| format!("{b:02x}")).collect();
+    r.lm.record_checked(&old, &sha);
+    let v = r.lm.view().await;
+    assert_eq!((row(&v, IQ2)["installed"].as_bool(), row(&v, IQ2)["inOldFolder"].as_str()), (Some(false), old.to_str()), "{}", row(&v, IQ2));
+    let (repo, file) = super::catalog::hub_name(IQ2).unwrap();
+    let e = r.lm.start_install(repo, file).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m.contains(IN_OLD_FOLDER) && m.contains("Move from the old folder")), "{e:?}");
+    assert!(r.lm.download_rows().is_empty(), "nothing is queued");
+    assert!(!r.lm.models_dir().join("kagent/hf").join(IQ2).exists(), "nothing is written at the new place");
+    // Another program's file at that place (no record of KAgent's names it) is not the Move's: Install stays.
+    std::fs::remove_file(r.lm.dirs.data.join("models/shards.json")).unwrap();
+    assert!(row(&r.lm.view().await, IQ2)["inOldFolder"].is_null());
+}

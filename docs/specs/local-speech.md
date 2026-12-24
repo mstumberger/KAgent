@@ -127,6 +127,9 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
   download: not a model, a tool, the `settings` tool, an agent token or `/api/agent/*`, the MCP server, the Telegram bot, voice, a
   scheduled task. A model asked for local speech that is not installed reads only: "<engine> is not installed: the owner installs it in
   Settings -> Voice (Speech)."
+- A choice whose file is still in the old place (`<data>/speech`, or the previous models folder) is not installed again: the view's
+  `inOldFolder` names the file, the card says the Move brings it, and the install answers 409 with the same words (models-folder.md
+  section 13).
 - The transfer is the Local models page's (`local_models/download*.rs`): rows, progress events, the free-space check (the caps and 10 %),
   a `.part` file, the SHA-256 computed at the end, the rename into place. A speech row is a **capped** row: `size_bytes` is the
   catalog's `maxBytes`, the answer must carry a `Content-Length` not above it and exactly that many bytes must come (a short or

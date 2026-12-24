@@ -126,6 +126,18 @@ async def main():
             await show(theme, "slv-system", view(tesseract={"slv": True, "slvInSystem": True}))
             results[f"{theme}/system data: Slovenian data found in the system has nothing to download"] = await page.js(f"{CARD}.textContent.includes('Found in the system') && !{BTN('Download')}")
 
+            # ---- the files are in the old folder: the Move brings them, no Install or Download (models-folder.md section 13)
+            old_m, old_t = "/old/<b>place</b>/ocr/models/ocria-nano/det.onnx", "/old/place/ocr/tessdata/eng.traineddata"
+            tess = dict(view()["tesseract"]["tessdata"], inOldFolder=old_t)
+            before = len(calls())
+            await show(theme, "old-folder", view(ocria={"inOldFolder": old_m}, tesseract={"tessdata": tess}))
+            t = f"{theme}/old folder"
+            results[f"{t}: both rows say the Move brings them, with the path as text and a link to the Move"] = await page.js(f"""(() => {{ const n = [...{CARD}.querySelectorAll('.lm-in-old-folder')];
+                return n.length === 2 && n.every(x => x.textContent.includes('in the old folder: Move brings it (nothing is downloaded)') && x.querySelector('a').getAttribute('href').includes('section=local-models'))
+                  && n[0].querySelector('code').textContent === {json.dumps(old_m)} && !n[0].querySelector('code b') && n[1].querySelector('code').textContent === {json.dumps(old_t)}; }})()""")
+            results[f"{t}: no Install, no licence tick and no Download is offered"] = await page.js(f"!{BTN('Install')} && !{CARD}.querySelector('.ocr-accept') && !{BTN('Download')}")
+            results[f"{t}: nothing was posted"] = not any("/api/ocr/install" in c for c in calls()[before:])
+
             # ---- downloading, installing, failed
             await show(theme, "downloading", view(ocria={"state": "downloading", "progress": 0.42}))
             t = f"{theme}/downloading"
