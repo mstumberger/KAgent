@@ -116,6 +116,24 @@ Written, not run on a real Plasma session. Canvas only: no `ShaderEffect`, no `q
   read entry exists, and that the `.js` files are pure. Text from the daemon is shown as plain text.
 - Not verified: everything on a real Plasma session (the owner's checklist below).
 
+Owner's checklist for 1b (nothing here was run by the builder; do the 1a checklist above first; every flag is [U] not confirmed: read
+`kpackagetool6 --help` and `plasmoidviewer --help` before):
+
+    # the popup shows the orb: Listen and speak, the sphere grows, the ring moves, the colour follows who speaks
+    plasmoidviewer -a plasmoid/org.kde.kagent.voice
+    plasmoidviewer -a plasmoid/org.kde.kagent.voice --location=floating --formfactor=planar
+    # the waveform demo without a voice session: right-click the widget -> Test waveform (POST /api/voice/demo)
+    # widget settings -> Popup: Waveform brings the old view back
+    # CPU of plasmashell with the popup open and closed (the orb must not animate while the popup is closed)
+    top -b -n 3 -d 2 -p "$(pgrep -x plasmashell)"
+    # install for the user (no root), then keep "KAgent Voice" on a panel
+    kpackagetool6 -t Plasma/Applet -u plasmoid/org.kde.kagent.voice || kpackagetool6 -t Plasma/Applet -i plasmoid/org.kde.kagent.voice
+    # remove
+    kpackagetool6 -t Plasma/Applet -r org.kde.kagent.voice
+
+Also to look at: the Canvas calls the orb uses all exist in QML's Context2D (`arc`, `fill`, `stroke`, `lineCap`), the colours (Signal for the
+agent, Cyan for you, amber for approval), the popup's height in orb mode, and whether reduced motion is honoured.
+
 ### Stage 2: the main window as a Kirigami app (~2-3 weeks)
 - `kagent` app: Kirigami `ApplicationWindow` with pages Chat, Voice, Alerts, Changes,
   Security, System, Providers, Tools, Settings (same as the web tabs).
