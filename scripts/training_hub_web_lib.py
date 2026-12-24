@@ -102,7 +102,7 @@ def listing():
                 if all(f["state"] == "done" for f in it["files"]):
                     it["state"] = "preparing"
             elif it["state"] == "preparing":
-                it.update(state="ready", rows=1234, dropped=5, licence="MIT", datasetId="d-1", note="stopped at 1234 rows (enough for any run)")
+                it.update(state="ready", rows=1234, dropped=5, licence="MIT", datasetId="d-1", note="prepared the first 1234 rows (cut at the row budget)")
     return {"items": S["items"], "limits": LIMITS}
 
 

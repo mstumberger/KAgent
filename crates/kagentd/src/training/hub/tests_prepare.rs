@@ -96,11 +96,11 @@ fn preparation_stops_at_200000_rows_and_says_so() {
     let body = one.repeat(200_005);
     let (_d, rows, t) = read("train.jsonl", body.as_bytes(), Caps::default());
     assert_eq!((rows.len(), t.written, t.stopped), (200_000, 200_000, true));
-    assert_eq!(super::prepare::stopped_words(t.written), "stopped at 200000 rows (enough for any run)");
+    assert_eq!(super::prepare::cut_words(t.written, t.cut.unwrap()), "prepared the first 200000 rows (cut at the row budget)");
     // The bytes cap, lowered for the test: whole rows only, then it stops.
     let written = json!({"instruction": "q", "solution": "a"}).to_string().len() as u64 + 1;
     let (_d, rows, t) = read("train.jsonl", one.repeat(100).as_bytes(), Caps { rows: 200_000, bytes: written * 10 + 5 });
-    assert_eq!((rows.len(), t.stopped), (10, true));
+    assert_eq!((rows.len(), t.stopped, t.cut), (10, true, Some(super::prepare::BYTE_BUDGET)));
 }
 
 #[tokio::test]
@@ -147,6 +147,11 @@ pub(super) fn with_fake(f: &Fx, program: PathBuf) -> (Arc<HubDatasets>, Arc<Mute
 
 /// `with_fake` whose probe names `mechanism`.
 pub(super) fn with_fake_on(f: &Fx, program: PathBuf, mechanism: Mechanism) -> (Arc<HubDatasets>, Arc<Mutex<Vec<Job>>>) {
+    with_fake_caps(f, program, mechanism, Caps::default())
+}
+
+/// `with_fake_on` with the preparation's caps.
+pub(super) fn with_fake_caps(f: &Fx, program: PathBuf, mechanism: Mechanism, caps: Caps) -> (Arc<HubDatasets>, Arc<Mutex<Vec<Job>>>) {
     let jobs = Arc::new(Mutex::new(Vec::new()));
     let seen = jobs.clone();
     let helper = Helper {
@@ -162,6 +167,7 @@ pub(super) fn with_fake_on(f: &Fx, program: PathBuf, mechanism: Mechanism) -> (A
     };
     let mut ds = HubDatasets::new(f.r.lm.clone(), Hub::viewer_for_test(f.viewer.base()), f.t.t.clone());
     Arc::get_mut(&mut ds).unwrap().helper = helper;
+    Arc::get_mut(&mut ds).unwrap().caps = caps;
     ds.connect();
     (ds, jobs)
 }
@@ -273,7 +279,7 @@ async fn the_helper_job_has_no_network_and_only_its_file() {
     let binds: Vec<&String> = line.windows(2).filter(|w| w[0] == "--bind").map(|w| &w[1]).collect();
     assert_eq!(binds, vec![&job.work.display().to_string()], "the only writable place is the job's folder");
     assert_eq!(std::fs::read_to_string(job.work.join("parquet_rows.py")).ok(), None, "removed after the job");
-    assert_eq!(parquet::SCRIPT.lines().filter(|l| l.starts_with("import ")).collect::<Vec<_>>(), vec!["import json", "import sys", "import pyarrow.parquet as pq"]);
+    assert_eq!(parquet::SCRIPT.lines().map(str::trim).filter(|l| l.starts_with("import ") || l.starts_with("from ")).collect::<Vec<_>>(), vec!["import json", "import sys", "import pyarrow.parquet as pq"]);
 }
 
 #[tokio::test]

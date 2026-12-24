@@ -112,7 +112,7 @@ async def main():
             # ---- the poll: to Ready, then it stops
             hub.S["progress"] = True
             await page.until(f"{text('[data-testid=hub-items] [data-key]')}.includes('Ready')", "the item ready", 20)
-            results[f"{t}: on the 2 s poll the item turns Ready with its rows, dropped, licence badge and note"] = await page.js(f"(() => {{ const i = {text('[data-testid=hub-items] [data-key]')}; return i.includes('1234 rows, 5 dropped') && i.includes('MIT') && i.includes('stopped at 1234 rows (enough for any run)'); }})()")
+            results[f"{t}: on the 2 s poll the item turns Ready with its rows, dropped, licence badge and note"] = await page.js(f"(() => {{ const i = {text('[data-testid=hub-items] [data-key]')}; return i.includes('1234 rows, 5 dropped') && i.includes('MIT') && i.includes('prepared the first 1234 rows (cut at the row budget)'); }})()")
             await page.shot(f"ready-{theme}")
             n = len(hubcalls("GET /api/training/hub/datasets"))
             await asyncio.sleep(5.2)

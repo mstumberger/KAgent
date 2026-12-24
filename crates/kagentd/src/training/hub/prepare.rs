@@ -30,13 +30,26 @@ impl Default for Caps {
     }
 }
 
-/// What the files gave: rows written, rows dropped, and whether a cap stopped it.
+/// What the files gave: rows written, rows dropped, and whether a budget stopped it (and which).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Tally {
     pub written: u64,
     pub dropped: u64,
     pub bytes: u64,
     pub stopped: bool,
+    /// The budget that stopped it, in words: `ROW_BUDGET` or `BYTE_BUDGET`.
+    pub cut: Option<&'static str>,
+}
+
+pub const ROW_BUDGET: &str = "the row budget";
+pub const BYTE_BUDGET: &str = "the byte budget";
+
+impl Tally {
+    /// Stopped by `budget` (the first budget reached is the one said).
+    pub fn stop(&mut self, budget: &'static str) {
+        self.stopped = true;
+        self.cut.get_or_insert(budget);
+    }
 }
 
 /// One row with the registry's field names, or `None` when a mapped cell is missing (a required one), not a string, or above 256 KB.
@@ -79,8 +92,12 @@ impl RowsOut {
     /// Write one row, when the caps allow; false when a cap is reached (the row is not written).
     pub fn row(&mut self, row: &Map<String, Value>, t: &mut Tally, caps: Caps) -> std::io::Result<bool> {
         let line = serde_json::to_string(row).unwrap_or_default();
-        if t.written as usize >= caps.rows || t.bytes + line.len() as u64 + 1 > caps.bytes {
-            t.stopped = true;
+        if t.written as usize >= caps.rows {
+            t.stop(ROW_BUDGET);
+            return Ok(false);
+        }
+        if t.bytes + line.len() as u64 + 1 > caps.bytes {
+            t.stop(BYTE_BUDGET);
             return Ok(false);
         }
         self.w.write_all(line.as_bytes())?;
@@ -122,16 +139,18 @@ pub fn json_file(input: &Path, folder: &Path, data_path: &str, json: bool, m: &M
     })
     .map_err(|e| format!("{} cannot be read ({e})", formats::shown_path(data_path)))?;
     // The reader stops after `MAX_LINES` lines: reaching the cap of rows is said as a stop.
-    t.stopped |= t.written as usize >= caps.rows;
+    if t.written as usize >= caps.rows {
+        t.stop(ROW_BUDGET);
+    }
     if let Some(e) = failed {
         return Err(format!("the rows of {} cannot be written ({e})", formats::shown_path(data_path)));
     }
     out.finish().map_err(|e| format!("the rows of {} cannot be written ({e})", formats::shown_path(data_path)))
 }
 
-/// The words of the stop at a cap.
-pub fn stopped_words(n: u64) -> String {
-    format!("stopped at {n} rows (enough for any run)")
+/// The item's note when a budget stopped the preparation: the daemon's own count of rows, never a helper's.
+pub fn cut_words(n: u64, budget: &str) -> String {
+    format!("prepared the first {n} rows (cut at {budget})")
 }
 
 impl HubDatasets {
@@ -207,7 +226,7 @@ impl HubDatasets {
                 i.rows = Some(d.rows);
                 i.dropped = Some(u32::try_from(t.dropped + t.written.saturating_sub(u64::from(d.rows))).unwrap_or(u32::MAX));
                 i.dataset_id = Some(d.id);
-                i.note = t.stopped.then(|| stopped_words(t.written));
+                i.note = t.stopped.then(|| cut_words(t.written, t.cut.unwrap_or(ROW_BUDGET)));
             }),
             Err(e) => {
                 let why = crate::training::hub::download::words(&e).to_string();

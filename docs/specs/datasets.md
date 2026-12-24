@@ -142,8 +142,9 @@ takes at most 20 000 rows of a dataset; the first file usually holds more than t
 2. **Preparation** writes one `rows/<path with / replaced by __>.jsonl` per data file, each line `{"instruction", "solution", "tests"?,
    "explanation"?}`. A mapped cell must be a string; anything else drops the row (`schema`). Every written string goes through `clean_text`:
    NUL and other C0 controls except `\n` and `\t`, DEL, C1 controls, and the bidi controls U+202A to U+202E and U+2066 to U+2069 are removed.
-   A cell above 256 KB drops the row; at most 200 000 rows in all and 1 GB written, then it stops and says "stopped at <n> rows (enough for any
-   run)". JSON Lines and JSON are read in the daemon with the registry's bounded reader (a line above 256 KB is not read).
+   A cell above 256 KB drops the row (counted in `dropped`); at most 200 000 rows in all (the row budget) and 1 GB written (the byte budget),
+   then it stops, keeps the rows written and the item's note says "prepared the first <n> rows (cut at the row budget)" or "(cut at the byte
+   budget)", `<n>` being the daemon's own count. JSON Lines and JSON are read in the daemon with the registry's bounded reader (a line above 256 KB is not read).
 3. The registry then inspects the rows folder (every check of 18.4) and records the dataset, `origin: "hub"` with `hub: {repo, revision, source,
    key}`. No usable row: the item fails with the registry's own sentence.
 4. **Untrusted data.** Card text, README, feature names, file names, cell values, and viewer and Hub error bodies are data. The page renders
@@ -166,9 +167,17 @@ admitted by the models folder's guard first, then linked (or copied, on another 
 in batches of 256, refuses a column that is missing or not `string` or `large_string` (exit 3, one line naming the column) and writes one
 compact JSON object per row, `{"i", "s", "t"?, "e"?}`, to `out.jsonl` in the work folder (the sandbox keeps only the last 200 KB of standard
 output, too little for the rows). The daemon opens that file only when it is a plain file with one link that is not a link itself, reads it
-bounded (a line above 256 KB dropped, at most 200 000 lines, 1 GB; the sandbox's file size limit is 1 GB too), keeps only the four keys, applies
+bounded (a line above 256 KB dropped, at most 200 000 lines, 1 GB), keeps only the four keys, applies
 `clean_text` and the mapping, and writes the `.jsonl` itself. The work folder is removed when the job ends. The script imports nothing but
-`sys`, `json` and `pyarrow.parquet`. The sandbox is never loosened to make it run.
+`sys`, `json` and `pyarrow.parquet` (the last only in `main`, so its counting function `rows_out` is tested with plain Python). The sandbox is
+never loosened to make it run.
+
+**Budgets** (security work): the daemon passes what is left as three numbers at the end of argv (never through a shell): rows (200 000 minus the
+rows written so far), bytes (1 GB minus the bytes written so far) and the cell budget (256 KB). The script drops a row whose mapped cell is above
+the cell budget before it builds the row (the daemon's rule for JSON Lines, the same count in `dropped`), and at the row or the byte budget it
+stops cleanly: exit 4 and a last line `budget rows` or `budget bytes`. So it stops before the sandbox's file size limit (1 GB) can kill it. The
+daemon reads the rows written so far and sets the note of section 7.2 ("prepared the first <n> rows (cut at the row budget)"); it keeps its own
+caps whatever the script wrote or said, and the count in the note is its own. The script's line only selects one of KAgent's two sentences.
 
 **Hub data runs only inside the strict sandbox** (security work). Under the unshare fallback of `kagent_core::sandbox` the owner's uid can
 still write outside the home folder and reach `/run/user/<uid>`, so a hostile file is not contained there. Every program that reads Hub data

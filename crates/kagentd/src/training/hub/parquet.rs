@@ -13,10 +13,10 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 
-use super::prepare::{mapped, RowsOut, Tally};
+use super::prepare::{mapped, RowsOut, Tally, BYTE_BUDGET, ROW_BUDGET};
 use super::types::Mapping;
 use super::{formats, HubDatasets};
-use crate::training::dataset_rows::each_object_in;
+use crate::training::dataset_rows::{each_object_in, MAX_LINE};
 use crate::training::sandbox::{self, Job, Output, Probe};
 
 pub const SCRIPT: &str = include_str!("../data/parquet_rows.py");
@@ -27,6 +27,24 @@ const MEMORY_MB: u32 = 2048;
 const TASKS: u32 = 16;
 /// The script's own output is read up to this (the rows are bounded again on the way in).
 const OUT_CAP: u64 = 1024 * 1024 * 1024 + 1;
+/// The script's exit when it stopped at a budget; its last line of standard output names it.
+pub const STOPPED: i32 = 4;
+
+/// What the script may still write: rows, bytes, and the largest cell (a row with a larger mapped cell is dropped, as the daemon drops it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Budgets {
+    pub rows: u64,
+    pub bytes: u64,
+    pub cell: u64,
+}
+
+/// The budget the script's last line names (`budget rows` or `budget bytes`); its words are never shown, only mapped to KAgent's own.
+pub fn said_budget(stdout: &str) -> &'static str {
+    match stdout.lines().rev().find(|l| !l.trim().is_empty()).map(str::trim) {
+        Some("budget bytes") => BYTE_BUDGET,
+        _ => ROW_BUDGET,
+    }
+}
 
 pub type Probing = Arc<dyn Fn() -> BoxFuture<'static, Probe> + Send + Sync>;
 pub type Running = Arc<dyn Fn(Probe, Job) -> BoxFuture<'static, Output> + Send + Sync>;
@@ -57,11 +75,11 @@ pub fn has_pyarrow(env: &Path) -> bool {
 }
 
 /// The job of one file: the environment's Python (inside the sandbox, at the toolchain place) on the script and the input of the work folder.
-/// The places are bwrap's: the job runs in the strict sandbox only.
-pub fn job(work: &Path, env: &Path, m: &Mapping) -> Job {
+/// The places are bwrap's: the job runs in the strict sandbox only. The budgets are numbers in argv, never through a shell.
+pub fn job(work: &Path, env: &Path, m: &Mapping, b: Budgets) -> Job {
     let p = sandbox::Mechanism::Bwrap.points();
     let col = |c: &Option<String>| c.clone().unwrap_or_else(|| "-".into());
-    let argv = vec![format!("{}/bin/python", p.toolchain), "-I".into(), format!("{}/parquet_rows.py", p.work), format!("{}/input.parquet", p.work), format!("{}/out.jsonl", p.work), m.instruction.clone(), m.solution.clone(), col(&m.tests), col(&m.explanation)];
+    let argv = vec![format!("{}/bin/python", p.toolchain), "-I".into(), format!("{}/parquet_rows.py", p.work), format!("{}/input.parquet", p.work), format!("{}/out.jsonl", p.work), m.instruction.clone(), m.solution.clone(), col(&m.tests), col(&m.explanation), b.rows.to_string(), b.bytes.to_string(), b.cell.to_string()];
     let env_vars = [("PATH", format!("{}/bin:/usr/bin:/bin", p.toolchain)), ("HOME", p.work.to_string()), ("LANG", "C.UTF-8".into()), ("PYTHONDONTWRITEBYTECODE", "1".into()), ("PYTHONUNBUFFERED", "1".into()), ("TMPDIR", "/tmp".into())];
     Job { argv, work: work.to_path_buf(), target: None, toolchain: Some(env.to_path_buf()), env: env_vars.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(), timeout: TIMEOUT, memory_mb: MEMORY_MB, tasks_max: TASKS }
 }
@@ -137,7 +155,9 @@ impl HubDatasets {
             std::fs::copy(&admitted.real, &into).map_err(|e| format!("{shown} could not be handed to the reader ({e})"))?;
         }
         std::fs::write(work.0.join("parquet_rows.py"), SCRIPT).map_err(|e| format!("the reader could not be written ({e})"))?;
-        let job = job(&work.0, &self.training.env_dir(), m);
+        let caps = self.caps;
+        let budgets = Budgets { rows: (caps.rows as u64).saturating_sub(t.written), bytes: caps.bytes.saturating_sub(t.bytes), cell: MAX_LINE as u64 };
+        let job = job(&work.0, &self.training.env_dir(), m, budgets);
         let out = (self.helper.run)(probe, job).await;
         if let Some(b) = &out.broken {
             return Err(format!("the sandbox did not start: {}", super::cells::clean_cut(b, 300)));
@@ -145,13 +165,14 @@ impl HubDatasets {
         if out.timed_out {
             return Err(format!("the Parquet reader took more than 30 minutes on {shown}"));
         }
-        if out.code != Some(0) {
+        // Stopped at a budget: the rows it wrote are read, and the item says where it was cut.
+        let helper_cut = (out.code == Some(STOPPED)).then(|| said_budget(&out.stdout));
+        if out.code != Some(0) && helper_cut.is_none() {
             let line = super::cells::clean_cut(out.stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given"), 300);
             return Err(format!("{shown} could not be read: {line}"));
         }
         let mut file = open_out(&work.0.join("out.jsonl"))?;
         let mut rows = RowsOut::create(folder, data_path).map_err(|e| format!("the rows of {shown} cannot be written ({e})"))?;
-        let caps = self.caps;
         let mut failed = None;
         let mut capped = (&mut file).take(OUT_CAP);
         each_object_in(&mut capped, false, |v| match v.as_ref().and_then(Value::as_object).and_then(|o| named(o, m)) {
@@ -168,7 +189,13 @@ impl HubDatasets {
             }
         })
         .map_err(|e| format!("the Parquet reader's output cannot be read ({e})"))?;
-        t.stopped |= t.written as usize >= caps.rows;
+        // The daemon's own caps hold whatever the script said (its count is never used).
+        if t.written as usize >= caps.rows {
+            t.stop(ROW_BUDGET);
+        }
+        if let Some(budget) = helper_cut {
+            t.stop(budget);
+        }
         if let Some(e) = failed {
             return Err(format!("the rows of {shown} cannot be written ({e})"));
         }
