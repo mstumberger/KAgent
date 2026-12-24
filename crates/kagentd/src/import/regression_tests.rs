@@ -90,6 +90,18 @@ fn corpus() -> Vec<(String, String, bool)> {
         // A quoted value is judged with its quotes: never one of the exempt shapes.
         s("API_KEY=\"${GH_TOKEN}\"", "${GH_TOKEN}", false),
         s("token: \"{{API_KEY}}\"", "{{API_KEY}}", false),
+        // S1, S2: a call with a literal, a bracket with a secret inside, a filler with digits or symbols.
+        s("PASSWORD=x[Kq9#pw77]", "Kq9#pw77", false),
+        s("password: {Hunter22x}", "Hunter22x", false),
+        s("password: [Hunter22x]", "Hunter22x", false),
+        s("password: %Hunter22x%", "Hunter22x", false),
+        s("token: $Hunter22x", "Hunter22x", false),
+        s("password: changeme123", "changeme123", false),
+        s("password: Example2024!", "Example2024", false),
+        s("password: Dummy#pass9", "Dummy#pass9", false),
+        s("PASSWORD=your-token-9x", "your-token-9x", false),
+        s("secret: example-secret", "example-secret", true),
+        s("token: {{TOKEN_1}}", "{{TOKEN_1}}", true),
         // M3: a webhook address is the secret.
         s(concat!("SLACK_WEBHOOK_TOKEN=https://hooks.slack.com/", "services/T00000000/", "B00000000/", "Fk9Fk9Fk9Fk9Fk9Fk9Fk9Fk9"), "Fk9Fk9Fk9Fk9Fk9Fk9Fk9Fk9", false),
         s(

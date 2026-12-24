@@ -343,8 +343,12 @@ markup: an image link loads nothing.
   `:`, `=`, `:=`, `->`, `=>`, or the word `is`, `was`, `are`, `je` (optionally followed by `:`). `bearer` needs no connector when the
   next word is not a plain word. Nothing found within the window: no match, and the scan goes on after the cue.
 - **Value**: after the connector and spaces, either a quoted run (`"`, `'` or a backtick, closed on the same line within 128 characters,
-  spaces allowed) or one word up to the next space, with closing punctuation (`. , ; ! ? )`) taken off. Only the value is replaced by
-  `<redacted>`; the cue and the connector stay, so the owner sees what was removed. The count of masked secrets includes it.
+  spaces allowed) or one word up to the next space. Only one final `.` or `,` (the end of the sentence) stays outside; every other
+  closing mark (`! ? ) ]`, a quote) is part of the value and is masked with it. A word over 256 bytes is a secret by its length and is
+  masked whole. A word that ends with `:` or `=` is the next name, not a value (`password: token: Xk9ab1` masks `Xk9ab1`). After a
+  value judged no secret the scan goes on at the end of the cue, so a cue inside that value is judged on its own; after a mask it goes
+  on after the mask. Only the value is replaced by `<redacted>`; the cue and the connector stay, so the owner sees what was removed.
+  The count of masked secrets includes it.
 - **A known prefix always wins**: before any exemption below, a value is judged by every fixed pattern of `redact` (the prefixes, the
   JWT, the Telegram shape, a key block) and by the memory guard's own rules, anywhere inside it: `{{ASIA...}}`, `${glpat-...}` or a
   `glpat-` token without a digit is a secret, in the import and in the guard (`redact::known_secret`).
@@ -361,14 +365,17 @@ markup: an image link loads nothing.
   `password: "swordfish"` are masked and refused. The memory guard never takes out a quoted value. An address is exempt only when no
   part of it (split at `/ ? & = #`) has 16 or more characters with both a letter and a digit: a Slack or Discord webhook address is the
   secret. A property test (`import/regression_tests.rs`) holds the rules of before as a reference and a corpus of inputs.
-- **Not a secret** (not masked, not refused): a placeholder: `<...>`, `{...}`, `{{...}}`, `[...]`, `%...%` holding only letters,
-  digits, spaces, `_`, `.`, `-`; `$NAME`, `${NAME}`; a value of only `x`, `*`, `.`, `#`, `-`, `_`, `…`; a word that is, or starts or ends
-  with, `changeme`, `change-me`, `example`, `placeholder`, `dummy`, `redacted`; `your-...`/`your_...` (`your-token-here`). A description:
-  a path (`/`, `~/`, `./`, `../` and only letters, digits and `. _ - / ~`); an environment variable NAME (`GH_TOKEN`: capitals and digits
-  with at least one `_`); an address without a password (`https://...`); code that names a source: an identifier with `_`, `.` or `::`
-  and no digit, or a call or index of one (`process.env.API_KEY`, `get_token()`, `os.environ['TOKEN']`); a plain word of letters in any case, with `-` or `'` inside
-  ("the password is rotated monthly", "the token is stored in GH_TOKEN", "the API key is OpenAI's"), unless it is quoted. The `NAME=value` rule above uses the same test, so
-  `API_KEY={{API_KEY}}` or `TOKEN=$GH_TOKEN` is no longer masked as a secret.
+- **Not a secret** (not masked, not refused): a placeholder: `<...>`, `{...}`, `{{...}}`, `[...]`, `%...%`, `${...}` around a name of
+  letters, digits, spaces, `_`, `.`, `-` that holds no digit unless it is a capital name (`API_KEY`, `TOKEN_1`; `{Hunter22x}` is no
+  placeholder); `$NAME` of the same kind; a value of only `x`, `*`, `.`, `#`, `-`, `_`, `…`; a filler (`changeme`, `change-me`,
+  `example`, `placeholder`, `dummy`, `redacted`) as a whole part of a value of letters joined by `-` or `_` (`example-key`,
+  `my-example`; never `changeme123` or `Example2024!`); `your-...`/`your_...` of letters only (`your-token-here`). A path (`/`, `~/`,
+  `./`, `../` and only letters, digits and `. _ - / ~`); an environment variable NAME (`GH_TOKEN`: capitals and digits with at least
+  one `_`); an address without a password and without a token in it (above). In a sentence only, unquoted: code that names a source:
+  an identifier with `_`, `.` or `::` (no single `:`) and no digit, or a call or index of one whose argument is empty, an identifier or a
+  quoted name (`process.env.API_KEY`, `get_token()`, `os.environ['TOKEN']`, `std::env::var("GH_TOKEN")`; `f(Hunter22!)` is a value);
+  and a plain word of letters in any case, with `-` or `'` inside ("the password is rotated monthly", "the token is stored in
+  GH_TOKEN", "the API key is OpenAI's").
 - **The guard sees the same**: `memory::find_secret` takes out a placeholder or description value after a `password:`/`token:`/`secret:`/
   `api_key:` marker before `kagent_core::secrets` runs (`password: <your-password-here>` no longer refuses the file), and it also
   refuses a prose secret that is left (kind "a password or token named in a sentence"). So `memory_save` and a browser capture refuse
@@ -389,7 +396,8 @@ markup: an image link loads nothing.
 an encoded one (base64 of a password, under the 32 character run rule); a cue in another language than English or Slovenian; a cue
 further than 4 words from its connector, or no connector ("my password hunter22"); a password that is one plain word ("the password is
 swordfish" or `hunTer`); a value under 6 characters; a secret with no cue and no known prefix (a short random token on its own line); a secret in an
-image or a file the text links to; a placeholder-shaped real secret (`<hunter22>`); a path-shaped or code-shaped one (`login("hunter22")`); and a secret the owner types
+image or a file the text links to; a real secret in a placeholder shape (`<swordfish>` without a digit, `{{HUNTER_22}}` in capitals); a path-shaped one; one that is a
+plain word or code in a sentence (`the password is login`); and a secret the owner types
 into a memory themselves (the guard of `memory.md` section 4 still refuses the shapes above).
 
 ### 10.5 Never imported

@@ -20,6 +20,8 @@ const WORD: usize = 20;
 const WINDOW: usize = 48;
 /// The longest quoted value, in bytes.
 const QUOTED: usize = 128;
+/// The longest unquoted value judged by its shape, in bytes; a longer word is masked whole.
+const UNQUOTED: usize = 256;
 
 fn cues() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -114,21 +116,28 @@ fn value_start(text: &str, end: usize, bearer: bool) -> Option<(usize, bool)> {
     None
 }
 
-/// The value at `start`: its span and whether it was quoted.
-fn value_at(text: &str, start: usize) -> Option<(usize, usize, bool)> {
+/// The value at `start`: its span, whether it was quoted, and whether it is a word longer than `UNQUOTED` (a secret by its length:
+/// its end is found once and the scan goes on after it, so the work stays linear).
+fn value_at(text: &str, start: usize) -> Option<(usize, usize, bool, bool)> {
     let i = spaces(text, start);
     let rest = &text[i..];
     if let Some(q) = rest.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) {
         let inner = &rest[1..];
         let close = inner.char_indices().take_while(|(k, c)| *k <= QUOTED && *c != '\n').find(|(_, c)| *c == q).map(|(k, _)| k);
         if let Some(k) = close {
-            return (k > 0).then_some((i + 1, i + 1 + k, true));
+            return (k > 0).then_some((i + 1, i + 1 + k, true, false));
         }
     }
-    let len = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    let word = rest[..len].trim_end_matches(['.', ',', ';', '!', '?', ')', ']', '"', '\'', '`']);
+    let near = rest.char_indices().take_while(|(k, _)| *k <= UNQUOTED).find(|(_, c)| c.is_whitespace()).map(|(k, _)| k);
+    let (len, long) = match near {
+        Some(k) => (k, false),
+        None if rest.len() <= UNQUOTED => (rest.len(), false),
+        None => (rest.find(char::is_whitespace).unwrap_or(rest.len()), true),
+    };
+    // One sentence end stays outside the mask; any other closing mark may be part of the secret and is masked with it.
+    let word = rest[..len].strip_suffix(['.', ',']).unwrap_or(&rest[..len]);
     let word_start = word.len() - word.trim_start_matches(['"', '\'', '`', '(']).len();
-    (word.len() > word_start).then_some((i + word_start, i + word.len(), false))
+    (word.len() > word_start).then_some((i + word_start, i + word.len(), false, long))
 }
 
 /// `text` with every secret named in a sentence masked.
@@ -144,15 +153,18 @@ pub fn mask(text: &str) -> String {
         next = e;
         let bearer = m.as_str().get(..6).is_some_and(|h| h.eq_ignore_ascii_case("bearer"));
         let Some((vs, sentence)) = value_start(text, e, bearer) else { continue };
-        let Some((a, b, quoted)) = value_at(text, vs) else { continue };
-        next = b;
+        let Some((a, b, quoted, long)) = value_at(text, vs) else { continue };
         let value = &text[a..b];
-        if value.starts_with("<redacted") || !is_secret(value, kind(m.as_str()), quoted, sentence) {
+        // A word that ends with a connector is the next name, not a value (`password: token: Xk9ab1`).
+        let key = !quoted && value.ends_with([':', '=']);
+        // A value judged no secret is looked into again: a cue inside it is judged on its own (`next` stays at the cue's end).
+        if !long && (key || value.starts_with("<redacted") || !is_secret(value, kind(m.as_str()), quoted, sentence)) {
             continue;
         }
         out.push_str(&text[copied..a]);
         out.push_str(MASK);
         copied = b;
+        next = b;
     }
     out.push_str(&text[copied..]);
     out
