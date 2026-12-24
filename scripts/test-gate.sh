@@ -74,6 +74,7 @@ check "a planted em dash fails" "$([ $rc = 1 ] && has "$out" 'em dash at src/lib
 # 6. A planted leftover file under /tmp.
 d=$(mk leak); out=$(KAGENT_GATE_CMD_TESTS="touch $leak" gate "$d"); rc=$?
 check "a leftover file under /tmp fails the sweep" "$([ $rc = 1 ] && has "$out" 'left under /tmp' && has "$out" "$(basename "$leak")" && has "$out" 'FAILED at sweep' && echo 0 || echo 1)" "$out"
+check "the sweep line says something was left behind, not 'nothing left'" "$(has "$out" 'left behind: see above' && ! grep -E '^\[gate\] sweep.*nothing left' <<<"$out" >/dev/null && echo 0 || echo 1)" "$out"
 rm -f "$leak"
 d=$(mk leak2); out=$(KAGENT_GATE_CMD_SUITES="touch \$TMPDIR/left-in-tmpdir" gate "$d"); rc=$?
 check "a file left in the suites' TMPDIR fails the sweep" "$([ $rc = 1 ] && has "$out" "left in the gate's own temporary folder" && echo 0 || echo 1)" "$out"

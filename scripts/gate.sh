@@ -225,7 +225,7 @@ step_sweep() {
   new=$(snap_untracked | fresh "$WORK/s.untracked"); [ -n "$new" ] && { echo "untracked files that were not there at the start:"; echo "$new" | sed 's/^/  /'; bad=1; }
   new=$(ls -A "$WORK/tmp" 2>/dev/null | grep -Ev "$SWEEP_NOISE|-shots$"); [ -n "$new" ] && { echo "left in the gate's own temporary folder (the TMPDIR of the suites):"; echo "$new" | sed 's/^/  /'; bad=1; }
   [ $bad = 1 ] && echo "Remove what the check left behind (the gate never deletes it for you), then run the gate again. A name another program made meanwhile can be named in KAGENT_GATE_SWEEP_IGNORE."
-  COUNTS="nothing left"
+  if [ $bad = 0 ]; then COUNTS="nothing left"; else COUNTS="left behind: see above"; fi
   return $bad
 }
 
