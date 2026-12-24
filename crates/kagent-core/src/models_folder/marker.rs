@@ -12,12 +12,12 @@ use std::path::Path;
 
 use super::admit::{open_nofollow, under, Refused};
 use super::ModelsRoot;
+use crate::platform::open_flags::O_NOFOLLOW;
 
 /// The mark's name below `<root>/kagent/`.
 pub const MARKER: &str = ".folder-id";
 /// A mark is 32 lowercase hex characters (128 random bits).
 const LEN: usize = 32;
-const O_NOFOLLOW: i32 = 0o400000;
 
 fn plain(s: &str) -> bool {
     s.len() == LEN && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))

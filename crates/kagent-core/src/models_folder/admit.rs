@@ -12,12 +12,11 @@ use std::path::{Component, Path, PathBuf};
 use super::{clean_absolute, ModelsRoot};
 use crate::fsperm::{self, Meta};
 
-/// Linux `O_NOFOLLOW` and `O_NONBLOCK` (x86_64 and aarch64 alike; the constants of `kagent_core::sandbox::confine`). `O_NONBLOCK` keeps a
-/// FIFO swapped in from blocking the open.
-const O_NOFOLLOW: i32 = 0o400000;
-const O_NONBLOCK: i32 = 0o4000;
+// `O_NOFOLLOW` and `O_NONBLOCK` from the platform module (their numbers differ by architecture). `O_NONBLOCK` keeps a FIFO swapped
+// in from blocking the open.
+use crate::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 /// `ELOOP`: the name is a link and `O_NOFOLLOW` refused it.
-const ELOOP: i32 = 40;
+const ELOOP: i32 = libc::ELOOP;
 
 /// What `admit` must find at the end of the path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

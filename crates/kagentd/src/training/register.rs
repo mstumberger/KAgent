@@ -72,7 +72,7 @@ fn copy_then_link(from: &Path, to: &Path) -> Result<(), String> {
     part.push(".part");
     let part = PathBuf::from(part);
     let mut src = std::fs::File::open(from).map_err(|e| e.to_string())?;
-    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(0o400000).open(&part).map_err(|e| format!("{} could not be made ({e})", part.display()))?;
+    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(kagent_core::platform::open_flags::O_NOFOLLOW).open(&part).map_err(|e| format!("{} could not be made ({e})", part.display()))?;
     let copied = std::io::copy(&mut src, &mut out).and_then(|_| out.flush()).and_then(|()| out.sync_all());
     drop(out);
     let linked = copied.and_then(|()| std::fs::hard_link(&part, to));
