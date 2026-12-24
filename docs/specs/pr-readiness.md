@@ -261,7 +261,13 @@ environment variable: the runner clears it).
   `gh` is killed and a long answer refused; exit codes and stderr are classified; stderr is redacted (a planted token never appears),
   cleaned and cut; a `gh` others can write is not used and a missing one says so; AuthStatus output is never read.
 - A source walk: only the guard names the `gh` program for readiness, no other readiness source starts a process, and the token commands,
-  `GH_DEBUG`, the GraphQL call and the merge mutation appear in no other non-test source.
+  the GraphQL call and the merge mutation appear in no other non-test source. The code of no source (comments and the inline test module
+  left out, so a list of what is dropped is allowed) names `GH_DEBUG` or a `GH_` variable for a child but `GH_PROMPT_DISABLED`,
+  `GH_NO_UPDATE_NOTIFIER` and `GH_TELEMETRY` (and `GH_CONFIG_DIR` in the guard only).
+- **The other `gh` caller is the time tracker** (`tracker/evidence/gh.rs`, time-tracker.md K3): it reads the owner's own pull requests as
+  evidence of work. The walk lists it as the one exception and pins it: its only `gh` commands start `auth status` and `search prs`, each
+  as a literal argv (an argv built elsewhere is a finding), and its runner (`tracker/evidence/sys.rs`) clears the environment before a
+  program starts. A new command or a runner that inherits the environment fails the walk.
 - The readings and the verdict: the documented mapping row by row; ready needs every part; UNSTABLE with green required checks is ready
   with a note; UNKNOWN never becomes ready and is counted; an unexpected enum is never ready; empty checks vs unreadable ones; outdated
   threads count and more than 100 block; merged and closed end; the key; hostile names never reach the sentence; a bad head sha; auto-merge
