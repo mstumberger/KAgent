@@ -171,6 +171,8 @@ async def main():
                 await page.js("document.querySelector('.sys-tabs [data-tab=disk]').click()")
                 await page.until("!!document.querySelector('.dp-find')", "the duplicates button")
                 await page.js("document.querySelector('.dp-find').click()")
+                # the daemon keeps the last result: wait until the click made the card forget it, then for the new one
+                await page.until("!document.querySelector('.dp-summary') && !document.querySelector('.dp-skipped')", "the running search")
                 await page.until("!!document.querySelector('.dp-summary') || !!document.querySelector('.dp-skipped')", "the duplicates result", seconds=30)
 
             dup_a, dup_b, dup_c = (os.path.join(mf, "other-prog", n) for n in ("dup-a.gguf", "dup-b.gguf", "dup-c.gguf"))
