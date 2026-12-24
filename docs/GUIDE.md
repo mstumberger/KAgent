@@ -30,7 +30,7 @@ next, and an entry can use a named key of its provider. Pick the route in the ch
 
 ![A route of four models, the first one out of quota](../web/public/whats-new/routes-1.png)
 
-No cloud key? Settings, Local models lists models that fit your graphics card, each with a Download button (they run in Ollama).
+No cloud key? Settings, Local models lists models that fit your graphics card: install them from the Hub into your models folder (KAgent runs them with llama.cpp). KAgent no longer downloads into Ollama's own store, which is outside the models folder; models Ollama already has keep working.
 
 ![Settings, Local models](images/settings-local-models.png)
 

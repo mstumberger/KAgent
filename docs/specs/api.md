@@ -465,7 +465,7 @@ Spec: `local-models.md`. Same transport, auth and error shape as section 3.
 | Method path | Request | Response |
 |---|---|---|
 | GET `/api/local-models` | | `{ollama: {reachable, version, baseUrl}, gpu: {name, vramTotalMb, vramFreeMb, source} \| null, ramTotalMb, installed: [{id, sizeMb, jobs, listed, ref, usedFor}], recommended: [Recommended], pulls: [Pull]}` |
-| POST `/api/local-models/pull` | `{id}` | 202 `{id, pulls}` once the download is queued (or, for a model Ollama already has but Settings -> Models does not list, once its row is added) |
+| POST `/api/local-models/pull` | `{id}` | 202 `{id, pulls}` for a model Ollama already has but Settings -> Models does not list, once its row is added (no byte is downloaded); a model Ollama does not have is 409 with the sentence that Ollama's store is outside the models folder (models-folder.md section 12) and nothing is queued |
 | DELETE `/api/local-models/pull/:id` | | 204: stops the running pull (Ollama keeps the partial layers, a later pull resumes), takes a queued one out of the queue, or dismisses a failed row |
 | DELETE `/api/local-models/:id` | | 204: removes an installed model of the list from Ollama and its row from the Ollama providers |
 
@@ -527,7 +527,7 @@ None of them is reachable from a tool: a download, a registration or a server st
 | DELETE `/api/local-models/library/add` | `{path}` | 204: forgets an added path, the file stays |
 | DELETE `/api/local-models/library/file` | `{path, sizeMb}` | 204: a file under `models.dir`, after the owner saw its size (409 when it differs); unregisters it first |
 | DELETE `/api/local-models/catalog` | `{id, sizeMb}` | 204: a llama entry of the list (local-models.md section 13B.4): unloaded from the router first, then its files deleted; 400 not a llama entry, 404 not installed, 409 the size differs, a setting names it, the router could not unload it (nothing deleted) |
-| POST/DELETE `/api/local-models/library/ollama` | `{path, name?}` / `{path}` | 200 `{name}` / 204: register with Ollama through a Modelfile, or unregister (409 while a setting names it) |
+| POST/DELETE `/api/local-models/library/ollama` | `{path, name?}` / `{path}` | POST: 409 with the sentence that Ollama's store is outside the models folder (Register would copy the file there; models-folder.md section 12). DELETE: 204, unregister a file registered before (409 while a setting names it) |
 | GET `/api/local-models/router` | | `{state: notInstalled\|stopped\|starting\|running\|failed, port, error, restarts, skipped, models: [{id, path, status, failed, exitCode}]}` (`local-models.md` section 13.7); never starts the router or wakes a model |
 | POST `/api/local-models/router/load` | `{model}` | 202: starts the router when needed, then loads the preset; 404 not a preset, 409 llama-server not installed |
 | POST `/api/local-models/router/unload` | `{model}` | 204 once the model's process ended; 409 the router is not running or the model is not loaded |

@@ -471,3 +471,14 @@ Their MODEL files are in the folder, their records and programs stay in `<data>`
   (`<models>/kagent/trained/<name>-v<N>/`); the scores written after the evaluation go through `destination` too.
 - **Not moved** (from the plan, said so): a speech or OCR file an install made under `<data>` before this part is not found any more (the
   card says "not installed"); the Move of part 8 brings them. Nothing deletes them.
+
+## 12. Ollama's store (fix round, M3)
+
+Ollama keeps its models in its own store (`$OLLAMA_MODELS`, else `~/.ollama/models`), outside the models folder and usually on the home
+disk. KAgent therefore no longer puts anything there: `POST /api/local-models/pull` of a model Ollama does not have and Register
+(`POST /api/local-models/library/ollama`, which makes Ollama copy the file) are refused with one sentence (`pull::OLLAMA_STORE`), the page
+shows it in place of the buttons, and the training's fallback without `llama-server` is refused the same way. The models Ollama
+ALREADY has stay usable exactly as before (listed, chatted with, Add to Models, Remove, Unregister). Nothing of Ollama's is removed,
+migrated or deleted by this rule; removing Ollama is a later stage the owner has not approved. A two-way door: the constant
+`pull::NEW_INTO_OLLAMA` turns both back on.
+

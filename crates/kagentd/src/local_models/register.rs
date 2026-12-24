@@ -1,4 +1,5 @@
-//! Registering a model file with Ollama (local-models.md section 12): a Modelfile that points at the
+//! Registering a model file with Ollama (local-models.md section 12), switched off while `LocalModels::new_into_ollama` is (models-folder.md
+//! section 12: Ollama would copy the file into its own store); Unregister stays. A Modelfile that points at the
 //! file (`FROM <path>`) and Ollama's `/api/create`, so the model appears as a model of the Ollama provider,
 //! with roles guessed from the header. Unregistering removes it from Ollama and the provider and never
 //! touches the file.
@@ -79,6 +80,10 @@ impl LocalModels {
 
     /// `POST /api/local-models/library/ollama {path, name?}`.
     pub async fn register_ollama(self: &Arc<Self>, raw: &str, name: Option<&str>) -> Outcome<String> {
+        // Ollama copies the file into its own store, outside the models folder: a second copy (models-folder.md section 12).
+        if !self.new_into_ollama {
+            return Err(Refusal::Conflict(super::pull::OLLAMA_STORE.into()));
+        }
         let path = PathBuf::from(raw);
         let found = self.found().into_iter().find(|f| f.path == path).ok_or_else(|| Refusal::Missing(format!("{raw} is not in the library: add it from disk or download it first")))?;
         let mut reg = self.registry();

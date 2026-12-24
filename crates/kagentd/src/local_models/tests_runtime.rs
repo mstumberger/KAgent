@@ -32,9 +32,16 @@ async fn wait_for(what: &str, ok: impl Fn() -> bool) {
 
 // ---- Ollama ----
 
+/// Register's code is the two-way door of models-folder.md section 12: these tests open it (the daemon keeps it shut, `tests_pull.rs`).
+async fn door_open() -> Rig {
+    let mut r = rig(gpu(12288, 12000), 64000).await;
+    Arc::get_mut(&mut r.lm).unwrap().new_into_ollama = true;
+    r
+}
+
 #[tokio::test]
 async fn a_file_is_registered_through_a_modelfile_and_appears_as_a_model_of_the_provider() {
-    let r = rig(gpu(12288, 12000), 64000).await;
+    let r = door_open().await;
     let path = put_model(&r, "kagent/hf/acme/Tiny-GGUF/Tiny-Q4_K_M.gguf");
     let name = r.lm.register_ollama(path.to_str().unwrap(), None).await.unwrap();
     assert_eq!(name, "kagent/tiny-q4_k_m");
@@ -59,7 +66,7 @@ async fn a_file_is_registered_through_a_modelfile_and_appears_as_a_model_of_the_
 
 #[tokio::test]
 async fn unregistering_removes_the_model_from_ollama_and_keeps_the_file_and_is_refused_while_a_setting_names_it() {
-    let r = rig(gpu(12288, 12000), 64000).await;
+    let r = door_open().await;
     let path = put_model(&r, "kagent/hf/acme/Tiny-GGUF/Tiny-Q4_K_M.gguf");
     let name = r.lm.register_ollama(path.to_str().unwrap(), Some("kagent/mine")).await.unwrap();
     assert_eq!(name, "kagent/mine");
@@ -79,7 +86,7 @@ async fn unregistering_removes_the_model_from_ollama_and_keeps_the_file_and_is_r
 
 #[tokio::test]
 async fn deleting_a_registered_file_unregisters_it_first() {
-    let r = rig(gpu(12288, 12000), 64000).await;
+    let r = door_open().await;
     let path = put_model(&r, "kagent/hf/acme/Tiny-GGUF/Tiny-Q4_K_M.gguf");
     r.lm.register_ollama(path.to_str().unwrap(), None).await.unwrap();
     r.lm.delete_file(path.to_str().unwrap(), 0).await.unwrap();
@@ -90,7 +97,7 @@ async fn deleting_a_registered_file_unregisters_it_first() {
 
 #[tokio::test]
 async fn an_ollama_that_refuses_gives_its_words_and_the_command_to_run_by_hand() {
-    let r = rig(gpu(12288, 12000), 64000).await;
+    let r = door_open().await;
     let path = put_model(&r, "kagent/hf/acme/Tiny-GGUF/Tiny-Q4_K_M.gguf");
     r.ollama.reject_create("unknown parameter 'modelfile'");
     let err = r.lm.register_ollama(path.to_str().unwrap(), None).await.unwrap_err();
@@ -103,7 +110,7 @@ async fn an_ollama_that_refuses_gives_its_words_and_the_command_to_run_by_hand()
 
 #[tokio::test]
 async fn no_ollama_is_a_sentence_and_nothing_else_happens() {
-    let mut r = rig(gpu(12288, 12000), 64000).await;
+    let mut r = door_open().await;
     let path = put_model(&r, "kagent/hf/acme/Tiny-GGUF/Tiny-Q4_K_M.gguf");
     let closed = {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -119,7 +126,7 @@ async fn no_ollama_is_a_sentence_and_nothing_else_happens() {
 
 #[tokio::test]
 async fn the_first_answer_of_a_registered_model_is_followed_by_one_measurement() {
-    let r = rig(gpu(12288, 12000), 64000).await;
+    let r = door_open().await;
     let path = put_model(&r, "kagent/hf/acme/Tiny-GGUF/Tiny-Q4_K_M.gguf");
     let name = r.lm.register_ollama(path.to_str().unwrap(), None).await.unwrap();
     r.ollama.load(&format!("{name}:latest"), 4096 * 1024 * 1024);

@@ -270,7 +270,7 @@ export default function LocalModels({ title, description }: SectionProps) {
           <Find st={find} actions={findActions} />
           <Downloads downloads={downloads} actions={downloadActions} />
           <FolderCard isDefault={lib?.dir.isDefault ?? null} tick={lib} onChanged={() => void read()} />
-          {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} ollamaUp={view.ollama.reachable} />}
+          {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} />}
           <Setup downloads={downloads} />
           <Llama view={view} downloads={downloads} llama={view.runtimes?.llamaServer ?? null} actions={llamaActions} />
           <MigrateOllama />

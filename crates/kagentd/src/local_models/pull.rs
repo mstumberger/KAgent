@@ -17,6 +17,14 @@ use super::{ollama, Disk, LocalModels, PullRow, PullState};
 
 /// Free space that must stay after the download (local-models.md section 3).
 pub const SPARE_MB: u64 = 2048;
+
+/// Whether KAgent puts NEW models into Ollama's own store (a pull of a model Ollama does not have, a Register that makes Ollama copy a
+/// file): the daemon's `LocalModels::new_into_ollama` starts as this. Off: that store is outside the models folder (models-folder.md
+/// section 12). A two-way door: `true` brings both back (the tests of that code open it on their rig).
+pub const NEW_INTO_OLLAMA: bool = false;
+
+/// The answer to a pull or a Register while `new_into_ollama` is off; the page says the same where the buttons were.
+pub const OLLAMA_STORE: &str = "Ollama keeps its own store outside the models folder, so KAgent no longer downloads models into it or copies files into it: add models to the models folder instead (Install from the Hub on this page).";
 const EVENT_EVERY: Duration = Duration::from_millis(500);
 const MB: u64 = 1024 * 1024;
 
@@ -143,15 +151,23 @@ impl LocalModels {
             }
         }
         let base = self.base();
-        let installed = ollama::tags(&base).await.map_err(|_| Refusal::Conflict(format!("Ollama is not reachable at {base}: start it (KAgent does not install Ollama), then try again")))?;
+        let installed = match ollama::tags(&base).await {
+            Ok(i) => i,
+            Err(_) if !self.new_into_ollama => return Err(Refusal::Conflict(OLLAMA_STORE.into())),
+            Err(_) => return Err(Refusal::Conflict(format!("Ollama is not reachable at {base}: start it (KAgent does not install Ollama), then try again"))),
+        };
         if let Some(have) = installed.iter().find(|i| ollama::same_id(id, &i.id)) {
             if self.model_ref(&have.id).is_some() {
                 return Err(Refusal::Conflict(format!("{id} is already installed")));
             }
-            // Downloaded outside KAgent and never fetched: only the Models row is missing.
+            // Downloaded outside KAgent and never fetched: only the Models row is missing (no byte is downloaded).
             self.register(id).await.map_err(Refusal::Upstream)?;
             self.emit_pulls();
             return Ok(());
+        }
+        // A model Ollama does not have would be downloaded into its own store, outside the models folder.
+        if !self.new_into_ollama {
+            return Err(Refusal::Conflict(OLLAMA_STORE.into()));
         }
         if is_local(&base) {
             if let Some(free) = self.free_mb().await {

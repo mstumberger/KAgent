@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Badge, GroupCard, Row, type BadgeTone } from "../ui";
 import { size, type LlamaServer, type PlaceClass } from "./api";
 import type { LibraryFile, LibraryView, RouterModelStatus } from "./library-api";
+import { OLLAMA_STORE } from "./ollama-store";
 
 /** The status of a file's model in the llama.cpp router (local-models.md section 13.7). */
 const ROUTER: Record<RouterModelStatus, { label: string; tone: BadgeTone }> = {
@@ -45,7 +46,7 @@ function Speed({ f }: { f: LibraryFile }) {
   );
 }
 
-function FileRow({ f, actions, llama, ollamaUp }: { f: LibraryFile; actions: LibraryActions; llama: LlamaServer | null; ollamaUp: boolean }) {
+function FileRow({ f, actions, llama }: { f: LibraryFile; actions: LibraryActions; llama: LlamaServer | null }) {
   const h = f.header;
   const place = PLACE[f.placement.class];
   const reg = f.ollama?.registered ?? false;
@@ -106,7 +107,7 @@ function FileRow({ f, actions, llama, ollamaUp }: { f: LibraryFile; actions: Lib
         </Badge>
         <div className="lm-actions">
           {!reg ? (
-            <button type="button" disabled={actions.busy || !ollamaUp || !!f.headerError} title={!ollamaUp ? "Start Ollama first" : "Make it a model of Ollama, through a Modelfile that points at this file"} onClick={() => actions.register(f.path)}>
+            <button type="button" disabled data-ollama-store="" title={OLLAMA_STORE}>
               Register with Ollama
             </button>
           ) : (
@@ -144,7 +145,7 @@ function FileRow({ f, actions, llama, ollamaUp }: { f: LibraryFile; actions: Lib
   );
 }
 
-export default function Library({ lib, actions, llama, ollamaUp }: { lib: LibraryView; actions: LibraryActions; llama: LlamaServer | null; ollamaUp: boolean }) {
+export default function Library({ lib, actions, llama }: { lib: LibraryView; actions: LibraryActions; llama: LlamaServer | null }) {
   const [path, setPath] = useState("");
   return (
     <GroupCard title="Library" description="Model files KAgent downloaded, and files you pointed it at. Nothing here is downloaded or run without your click.">
@@ -180,7 +181,7 @@ export default function Library({ lib, actions, llama, ollamaUp }: { lib: Librar
       ) : (
         <div className="lm-list" role="list" aria-label="Library files">
           {lib.files.map((f) => (
-            <FileRow key={f.path} f={f} actions={actions} llama={llama} ollamaUp={ollamaUp} />
+            <FileRow key={f.path} f={f} actions={actions} llama={llama} />
           ))}
         </div>
       )}

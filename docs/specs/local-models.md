@@ -63,6 +63,13 @@ Hand-kept, updated with releases; `{"schemaVersion": 1, "models": [...]}`:
 
 ## 3. Downloading
 
+**No new model goes into Ollama's store** (models-folder.md section 12, the owner's rule "no model outside the models folder, no
+duplication"; a two-way door: `pull::NEW_INTO_OLLAMA` is `false`). `POST /api/local-models/pull` for a model Ollama does not have yet is
+409 with the sentence `pull::OLLAMA_STORE` ("Ollama keeps its own store outside the models folder, so KAgent no longer downloads models
+into it or copies files into it: add models to the models folder instead (Install from the Hub on this page)."), and nothing is queued;
+the page shows that sentence instead of Download. A model Ollama ALREADY has keeps working as before: listed, used, "Add to Models"
+(the same route only adds the provider's row: no byte is downloaded), Remove. The text below describes the code that stays for the door.
+
 - `POST /api/local-models/pull {id}`: only an id of the shipped list (anything else is
   400: this is not a general model installer). Starts Ollama `POST /api/pull` (stream)
   and answers 202; progress goes out as `localModelsChanged {pulls}` (at most twice a
@@ -284,7 +291,10 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
   written: "KAgent's own permission rules, approvals and spoken confirmation do not depend on the
   model and stay as they are; what such a model will write is the owner's responsibility." (a
   dismissible card; the dismissal is kept in the browser only).
-- **Ollama** (`register.rs`): a downloaded or added GGUF is registered with `POST
+- **Ollama** (`register.rs`): **Register is refused** (409, the sentence `pull::OLLAMA_STORE`; fix round M3): Ollama copies the file into
+  its own store, a second copy outside the models folder. The page shows the button disabled with the sentence; Unregister of a model
+  registered before stays. The training's fallback without `llama-server` (13C.5) gets the same refusal. What follows is the code that
+  stays for the two-way door (`pull::NEW_INTO_OLLAMA`). A downloaded or added GGUF is registered with `POST
   /api/local-models/library/ollama {path, name?}`. The daemon writes a Modelfile
   (`<data>/models/modelfiles/<name>.Modelfile`: `FROM <absolute path>`, a `PARAMETER num_ctx` only when the
   header gives a context length and it is at most 32768, no template: Ollama reads the file's own) and
