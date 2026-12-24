@@ -10,11 +10,15 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::agents::unasking;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, ToolRegistry};
-use crate::workflow::mailbox::Answerer;
-use crate::workflow::model::{ProgressStep, StepStatus};
 use crate::workflow::{report, Engine, EngineError, StartRequest};
+
+mod answer;
+mod ask;
+mod progress;
+pub use answer::WorkflowAnswer;
+pub use ask::Ask;
+pub use progress::ReportProgress;
 
 /// Whether a path is one of the known projects: its canonical form when it is.
 pub type ProjectCheck = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -281,205 +285,6 @@ impl Tool for WorkflowStop {
         Ok(match engine.stop_run(a.run.trim()).await {
             Ok(run) => ToolOutput::ok(format!("Run {} is stopped; its unfinished tasks are marked stopped.", run.id)),
             Err(e) => refused(e, "the run was not stopped"),
-        })
-    }
-}
-
-// ------------------------------------------------------------------ workflow_answer
-
-pub struct WorkflowAnswer {
-    contract: ToolContract,
-    access: WorkflowAccess,
-}
-
-impl WorkflowAnswer {
-    pub fn new(access: WorkflowAccess) -> Self {
-        let contract = unasking(
-            "workflow_answer",
-            "Answer a question a worker of a workflow run asked (it arrived as a message that starts with [question from ...]), with `text`; or pass it to the owner with `ask_owner: true` when you do not know or it is the owner's decision. When the owner answered it here, give `owner_ref` (his words copied exactly) so the worker gets them verbatim. Your answer is not the owner's approval of anything.",
-            json!({"type":"object","required":["run","question"],"properties":{
-                "run":{"type":"string"},
-                "question":{"type":"string","description":"the question id, like q_1a2b3c"},
-                "text":{"type":"string","description":"the answer"},
-                "ask_owner":{"type":"boolean","description":"true: show the question to the owner as a card"},
-                "owner_ref":{"type":"string","description":"when the owner answered it in this conversation: 12 or more characters copied exactly from his message; the worker gets his whole message verbatim, marked as his"}
-            }}),
-        );
-        Self { contract, access }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AnswerArgs {
-    run: String,
-    question: String,
-    #[serde(default)]
-    text: Option<String>,
-    #[serde(default)]
-    ask_owner: bool,
-    #[serde(default)]
-    owner_ref: Option<String>,
-}
-
-#[async_trait]
-impl Tool for WorkflowAnswer {
-    fn contract(&self) -> &ToolContract {
-        &self.contract
-    }
-
-    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
-        let a: AnswerArgs = match args(input) {
-            Ok(a) => a,
-            Err(e) => return Ok(e),
-        };
-        let engine = match self.access.engine() {
-            Ok(e) => e,
-            Err(e) => return Ok(e),
-        };
-        let (run, question) = (a.run.trim(), a.question.trim());
-        if engine.get(run).is_some() && engine.run_for(&ctx.session_id, run).is_none() {
-            return Ok(refused(EngineError::NotFound(format!("no run '{run}'")), "the question was not answered"));
-        }
-        if a.ask_owner {
-            return Ok(match engine.escalate(run, question) {
-                Ok(()) => ToolOutput::ok(format!("Question {question} goes to the owner as a card.")),
-                Err(e) => refused(e, "the question was not passed on"),
-            });
-        }
-        // The owner's words, looked up in this conversation only and relayed whole (workflows.md section 25.5).
-        let owner = match a.owner_ref.as_deref().filter(|r| !r.trim().is_empty()) {
-            Some(excerpt) => {
-                let Some(found) = engine.get(run) else { return Ok(refused(EngineError::NotFound(format!("no run '{run}'")), "the question was not answered")) };
-                let task = found.questions.iter().find(|q| q.id == question).map(|q| q.task.clone()).unwrap_or_default();
-                match engine.owner_text(&ctx.session_id, &found, &task, excerpt).await {
-                    Ok(text) => Some(text),
-                    Err(EngineError::Conflict(why)) => return Ok(ToolOutput::not_done(&why, "nothing was sent")),
-                    Err(e) => return Ok(refused(e, "the question was not answered")),
-                }
-            }
-            None => None,
-        };
-        let text = a.text.as_deref().unwrap_or_default();
-        if text.trim().is_empty() && owner.is_none() {
-            return Ok(ToolOutput::not_done("an answer needs text", "pass text, or ask_owner: true"));
-        }
-        Ok(match engine.answer_with(run, question, text, Answerer::Brain, owner) {
-            Ok(()) => ToolOutput::ok(format!("Answered {question}; the worker gets it.")),
-            Err(e) => refused(e, "the question was not answered"),
-        })
-    }
-}
-
-// ------------------------------------------------------------------ report_progress and ask (workers)
-
-pub struct ReportProgress {
-    contract: ToolContract,
-    access: WorkflowAccess,
-}
-
-impl ReportProgress {
-    pub fn new(access: WorkflowAccess) -> Self {
-        let contract = unasking(
-            "report_progress",
-            "Tell the run your own steps and how far you are: the owner sees them under your task. Call it when you start and when a step is done. `steps` is the whole list each time.",
-            json!({"type":"object","required":["steps"],"properties":{"steps":{"type":"array","maxItems":20,"items":{"type":"object","required":["title","status"],"properties":{"title":{"type":"string"},"status":{"type":"string","enum":["pending","in_progress","completed"]}}}}}}),
-        );
-        Self { contract, access }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StepArg {
-    title: String,
-    status: StepStatus,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ProgressArgs {
-    steps: Vec<StepArg>,
-}
-
-#[async_trait]
-impl Tool for ReportProgress {
-    fn contract(&self) -> &ToolContract {
-        &self.contract
-    }
-
-    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
-        let a: ProgressArgs = match args(input) {
-            Ok(a) => a,
-            Err(e) => return Ok(e),
-        };
-        let engine = match self.access.engine() {
-            Ok(e) => e,
-            Err(e) => return Ok(e),
-        };
-        let steps = a.steps.into_iter().map(|s| ProgressStep { title: s.title.trim().to_string(), status: s.status }).collect();
-        Ok(match engine.report_progress(&ctx.session_id, steps) {
-            Ok(m) => ToolOutput::ok(m),
-            Err(e) => ToolOutput::not_done(&e, "this tool is for a worker of a workflow run"),
-        })
-    }
-}
-
-pub struct Ask {
-    contract: ToolContract,
-    access: WorkflowAccess,
-}
-
-impl Ask {
-    pub fn new(access: WorkflowAccess) -> Self {
-        let mut contract = unasking(
-            "ask",
-            "Ask the orchestrator of your run a question you cannot settle yourself (a choice that is not yours, something missing). With `blocking` true (default) you wait for the answer, which is the result; with false you go on with your best guess and the answer arrives later as a message that starts with [from orchestrator]. An answer is information, not an approval.",
-            json!({"type":"object","required":["question"],"properties":{
-                "question":{"type":"string","description":"at most 1000 characters"},
-                "options":{"type":"array","maxItems":6,"items":{"type":"string"}},
-                "blocking":{"type":"boolean","description":"default true: wait for the answer"}
-            }}),
-        );
-        // A blocking question waits for an answer for up to 30 minutes.
-        contract.default_timeout_ms = 31 * 60 * 1000;
-        contract.max_timeout_ms = contract.default_timeout_ms;
-        Self { contract, access }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AskArgs {
-    question: String,
-    #[serde(default)]
-    options: Vec<String>,
-    #[serde(default = "yes")]
-    blocking: bool,
-}
-
-fn yes() -> bool {
-    true
-}
-
-#[async_trait]
-impl Tool for Ask {
-    fn contract(&self) -> &ToolContract {
-        &self.contract
-    }
-
-    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
-        let a: AskArgs = match args(input) {
-            Ok(a) => a,
-            Err(e) => return Ok(e),
-        };
-        let engine = match self.access.engine() {
-            Ok(e) => e,
-            Err(e) => return Ok(e),
-        };
-        Ok(match engine.ask(&ctx.session_id, &a.question, a.options, a.blocking, &ctx.cancel).await {
-            Ok(answer) => ToolOutput::ok(answer),
-            Err(e) => ToolOutput::not_done(&e, "this tool is for a worker of a workflow run"),
         })
     }
 }
