@@ -264,7 +264,7 @@ answers a held name as unknown (under the store's lock) and `save` never replace
 back; the owner's Forget goes through `owner_forget`, a reader the walk lists. The walk also lists every public method of `memory/` that returns
 a `Memory`, each with the marker that shows how it keeps a held one out; a new one fails until it is added. The capture routes (a capture key)
 only CREATE a held capture (`SaveMode::Create`: a name that exists, accepted or held, is never written over and the capture answers that name); they never
-read its text back (`GET /api/capture/:id` says `candidate`, `accepted` or `gone`, through `MemoryHub::is_held`, a yes or no) and never accept one (every
+read its text back nor its state (`GET /api/capture/:id` names the memory only: waiting, accepted and gone answer the same) and never accept one (every
 `/api/memory` route refuses a capture key, `extension.md` section 4).
 **Accept names the text the owner saw**: the view of a held memory carries `contentHash` (`sha256:` of everything a model would read of it once accepted: name, description, type, project and body, each ended by a NUL; `Memory::content_hash`, the one function the page's hash and the check both use), the page sends it back as `expect`, and the
 daemon refuses an accept or an edit of a held memory (an import or a capture, one code path in the daemon and one in the page) without it (400) or with a hash that is not that of the file on disk now, its frontmatter included (409, under the store's lock, nothing

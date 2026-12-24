@@ -64,16 +64,8 @@ pub fn state(cap: &Capture, item: &Item) -> Value {
             Err(_) => ticket["state"] = json!("deleted"),
         }
     }
-    if let (Some(name), Some(memory)) = (&item.memory, out.get_mut("memory")) {
-        // A yes or no about the hold, never the text: a held candidate is not read past the owner's routes (memory.md section 11.1).
-        memory["status"] = json!(if cap.memory.is_held(name) {
-            "candidate"
-        } else if cap.memory.get(name).is_some() {
-            "accepted"
-        } else {
-            "gone"
-        });
-    }
+    // A memory is named, and nothing is said of what became of it (waiting, accepted, gone): a key aims a capture at any `web-*` name
+    // it likes, so its state would tell what the owner did with a page (extension.md section 7).
     out
 }
 

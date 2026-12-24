@@ -217,8 +217,8 @@ third source is added: `source: capture`, `reviewed: false` makes a **candidate*
   owner's words. Opening it
   does not accept it (the window marks only the agent's memories on open).
 - **What a capture key can do with it**: create it, nothing else. `POST /api/capture` writes with `SaveMode::Create`, so a name that
-  exists (an accepted memory, another held one) is never written over; `GET /api/capture/:id` says `status: candidate|accepted|gone`
-  and never the text; every `/api/memory` route refuses a capture key (section 4), so it cannot read, edit or accept a candidate.
+  exists (an accepted memory, another held one) is never written over; `GET /api/capture/:id` names the memory and says neither its
+  text nor its state (waiting, accepted and gone answer the same); every `/api/memory` route refuses a capture key (section 4), so it cannot read, edit or accept a candidate.
 - Name: `web-<slug of the title, at most 30>-<6 hex of the sha-256 of the url and text>` (a repeat of the same capture is the same
   file: `409`-free, it answers the first one and changes nothing). The same page with another text has another hash and is a second
   candidate. Type `reference`, description = the title. Body = the note (when there is one, as "Owner's note: ...") and the quote with
@@ -226,6 +226,9 @@ third source is added: `source: capture`, `reviewed: false` makes a **candidate*
 - **At most 50 captures wait** for the owner's review: the next is `409 conflict` "50 pages from the browser wait for your review:
   accept or delete some in Settings -> Memory first" (the extension shows it as "Not sent: ..."), nothing written. A repeat of a
   capture that waits still answers its name.
+- **Known limit**: the name is made of what the key sends, so a key can aim a capture at any `web-*` name. It learns nothing of the
+  text and writes over nothing; the one thing it can tell is, while 50 captures wait, that a name exists (a repeat answers 201, a new
+  one 409).
 - The secret guard applies (`memory_save`'s): a capture that looks like a secret is refused with 422 `refused` and nothing is written.
 - At most 200 memory files (the memory limit): 409 `conflict` when full.
 

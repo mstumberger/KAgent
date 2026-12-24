@@ -271,7 +271,7 @@ impl MemoryHub {
     }
 
     /// Whether `name` is a held memory: the tools refuse to touch one and answer as for an unknown name (memory.md section 11.1).
-    /// A yes or no, never the text: the capture's state (`capture/act.rs`) asks it too.
+    /// A yes or no, never the text.
     pub(crate) fn is_held(&self, name: &str) -> bool {
         self.owner_get(name).is_some_and(|m| m.held())
     }

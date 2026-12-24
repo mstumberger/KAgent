@@ -135,7 +135,7 @@ async fn a_memory_candidate_is_a_file_that_is_not_a_memory_until_the_owner_accep
     assert!(!block.contains("vendorbrand9000"), "{block}");
     assert!(!std::fs::read_to_string(r.dir.path().join("memory/MEMORY.md")).unwrap().contains(&name));
     let view = crate::capture::act::state(&r.cap, &r.cap.items.get(&r.cap.keys.list()[0].id, body["id"].as_str().unwrap()).unwrap());
-    assert_eq!(view["memory"]["status"], "candidate");
+    assert!(view["memory"].get("status").is_none(), "the state of a memory is not told to a capture key: {view}");
     // The same capture again is the same file.
     let again: Value = send(&r, &key, page(json!({"action": "remember", "selection": "The printer vendorbrand9000 needs firmware zebra-42.", "note": "for later"}))).await.json().await.unwrap();
     assert_eq!(again["memory"]["name"], name.as_str());

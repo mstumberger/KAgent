@@ -41,21 +41,18 @@ async fn a_capture_key_creates_a_held_candidate_and_never_reads_it_back() {
     let (body, name) = remember(&r, &key, "Zebra vault", &text).await;
     assert!(!body.to_string().contains(CANARY), "the answer carries no text: {body}");
     assert!(r.cap.memory.is_held(&name) && r.cap.memory.get(&name).is_none(), "held: no model path reads it");
-    // The capture's state is a word, never the text.
+    // The capture's record names the memory and never its text nor its state: waiting, accepted and gone answer the same, so a key
+    // cannot probe what became of a name (extension.md section 7).
     let id = body["id"].as_str().unwrap();
-    let res = r.with_key(Method::GET, &format!("/api/capture/{id}"), &key, Some(&origin(EXTENSION_ID))).send().await.unwrap();
-    assert_eq!(res.status(), 200);
-    let state: Value = res.json().await.unwrap();
-    assert_eq!(state["memory"]["status"], "candidate");
-    assert!(!state.to_string().contains(CANARY), "{state}");
-    // Accepted, it says so; deleted, it is gone.
+    let get = || async { r.with_key(Method::GET, &format!("/api/capture/{id}"), &key, Some(&origin(EXTENSION_ID))).send().await.unwrap().json::<Value>().await.unwrap() };
+    let waiting = get().await;
+    assert_eq!(waiting["memory"], json!({"name": name, "url": "http://127.0.0.1:7878/settings/memory"}));
+    assert!(!waiting.to_string().contains(CANARY), "{waiting}");
     let seen = r.cap.memory.owner_get(&name).unwrap().content_hash();
     crate::memory::http::edit(&r.cap.memory, &name, &json!({"reviewed": true, "expect": seen})).unwrap();
-    let state: Value = r.with_key(Method::GET, &format!("/api/capture/{id}"), &key, Some(&origin(EXTENSION_ID))).send().await.unwrap().json().await.unwrap();
-    assert_eq!(state["memory"]["status"], "accepted");
+    assert_eq!(get().await["memory"], waiting["memory"], "accepted answers as waiting");
     r.cap.memory.remove(&name).unwrap();
-    let state: Value = r.with_key(Method::GET, &format!("/api/capture/{id}"), &key, Some(&origin(EXTENSION_ID))).send().await.unwrap().json().await.unwrap();
-    assert_eq!(state["memory"]["status"], "gone");
+    assert_eq!(get().await["memory"], waiting["memory"], "gone answers as waiting");
 }
 
 /// The Memory page's routes behind the production guard, with the real list and edit of `memory/http.rs` over the rig's hub.
