@@ -1,8 +1,6 @@
 //! Secrets named in a sentence and placeholders (import.md section 10.4.1). Every secret here is an obviously fake string made in the
 //! test; a failure message names the case, never the text, so no secret-like value is printed.
 
-use std::time::{Duration, Instant};
-
 use super::prose::{mask, MASK};
 use super::redact::secrets;
 use crate::memory::find_secret;
@@ -194,28 +192,4 @@ fn a_refusal_holds_nothing_of_a_value() {
     assert!(why.contains("looks like a secret") && nothing_of(&fake(9), &why), "the reason holds nothing of the value");
     // The guard's own answer is a fixed kind.
     assert_eq!(find_secret(&format!("the password is {}", fake(9))), Some(crate::memory::SECRET_IN_PROSE));
-}
-
-#[test]
-fn a_hostile_input_is_scanned_in_bounded_time_without_a_panic() {
-    // 5 MB of one line, of nothing but cue words, of cues with an endless value; 1 MB of letters outside ASCII. The bound is generous
-    // for a debug build: the work is linear, a regex that backtracked or a quadratic scan would take hours here.
-    let (mb, one) = (5 * 1024 * 1024, 1024 * 1024);
-    let inputs = [
-        "a".repeat(mb),
-        "password ".repeat(mb / 9),
-        "token is ".repeat(mb / 9),
-        format!("password: {}", "x1".repeat(mb / 2)),
-        format!("password: \"{}", "y2".repeat(mb / 2)),
-        "password: password: ".repeat(mb / 20),
-        "geslo žeton ključ İs ".repeat(one / 30),
-        format!("{}token", "ž".repeat(one / 2)),
-    ];
-    for (k, text) in inputs.iter().enumerate() {
-        let start = Instant::now();
-        let out = secrets(text);
-        let _ = find_secret(&out);
-        let _ = find_secret(text);
-        assert!(start.elapsed() < Duration::from_secs(90), "input {k} took {:?}", start.elapsed());
-    }
 }

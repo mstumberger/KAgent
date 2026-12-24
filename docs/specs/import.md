@@ -391,8 +391,12 @@ markup: an image link loads nothing.
   `kagent_core::safety::shown` makes visible (spaces, tabs and line ends stay); when that copy masks more than the text, the file is
   refused with "holds hidden characters inside a secret" and no content. The memory guard does the same: a text it would refuse
   without them is refused as "a secret split by hidden characters". A hidden character inside a value is masked with the value.
-- **Bounded**: a 5 MB line is the test's size (an instruction file is capped at 64 KiB); the cue search is one `regex` pass; each cue looks at most 48 characters plus its value, and the scan goes on after the
-  value, so the work is linear in the text. A 5 MB line and a file of nothing but cue words finish within the test's bound.
+- **Bounded**: the cue search is one `regex` pass; each cue looks at most at 4 marks, 4 plain words within 48 bytes, a connector and a
+  value of at most 128 (quoted) or 256 (unquoted) bytes; a longer word is masked whole and the scan goes on after it. So the work is
+  linear in the text. The test COUNTS it: the hand loops add the bytes they look at to a counter of the tests, and on eight hostile
+  shapes of 64 KiB (the cap of an instruction file: one long line, nothing but cue words, cues with an endless value, letters outside
+  ASCII) they look at no more than 8 bytes per byte of input; one call per shape through `redact::secrets` and the guard has a bound of
+  5 s (`import/cost_tests.rs`).
 - **Where the value goes**: nowhere. The unmasked text is only in memory inside `prepare`; `Prepared` (and its `Debug`) holds the masked
   text; a refusal names only the kind. `importedHash` is the sha256 of the whole raw file (not of the value) and is shown on the owner's
   card only; it is not changed.

@@ -23,6 +23,26 @@ const QUOTED: usize = 128;
 /// The longest unquoted value judged by its shape, in bytes; a longer word is masked whole.
 const UNQUOTED: usize = 256;
 
+// The cost counter of the tests (`cost_tests.rs`): the hand loops below add the bytes they look at. The `regex` pass that finds the
+// cues is linear by the crate's own guarantee and is not counted.
+#[cfg(test)]
+thread_local! {
+    static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The bytes the hand loops have looked at on this thread.
+#[cfg(test)]
+pub fn looked() -> usize {
+    LOOKED.with(|c| c.get())
+}
+
+fn look(n: usize) {
+    #[cfg(test)]
+    LOOKED.with(|c| c.set(c.get() + n));
+    #[cfg(not(test))]
+    let _ = n;
+}
+
 fn cues() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -52,6 +72,7 @@ fn kind(cue: &str) -> Cue {
 /// The length of a connector at `i` and whether it is a word (`is`, `je`: a sentence), or `None`.
 fn connector(text: &str, i: usize) -> Option<(usize, bool)> {
     let rest = &text[i..];
+    look(rest.len().min(3));
     for sym in [":=", "->", "=>", ":", "="] {
         if rest.starts_with(sym) {
             return Some((sym.len(), false));
@@ -76,16 +97,20 @@ fn filler(text: &str, i: usize) -> Option<usize> {
         n += 1;
         len += c.len_utf8();
         if n > WORD {
+            look(len);
             return None;
         }
     }
+    look(len + 1);
     (n > 0 && !text[i + len..].starts_with(|c: char| c.is_alphanumeric() || c == '_')).then_some(len)
 }
 
 fn spaces(text: &str, mut i: usize) -> usize {
+    let from = i;
     while text[i..].starts_with([' ', '\t']) {
         i += 1;
     }
+    look(i - from + 1);
     i
 }
 
@@ -94,9 +119,11 @@ fn spaces(text: &str, mut i: usize) -> usize {
 fn value_start(text: &str, end: usize, bearer: bool) -> Option<(usize, bool)> {
     let mut i = end;
     for _ in 0..MARKS {
-        if text[i..].starts_with(['*', '_', '"', '\'', '`', ')', ']']) {
-            i += 1;
+        look(1);
+        if !text[i..].starts_with(['*', '_', '"', '\'', '`', ')', ']']) {
+            break;
         }
+        i += 1;
     }
     let limit = end + WINDOW;
     for step in 0..=FILLERS {
@@ -107,10 +134,13 @@ fn value_start(text: &str, end: usize, bearer: bool) -> Option<(usize, bool)> {
         if let Some((n, word)) = connector(text, i) {
             return Some((i + n, word));
         }
+        if step == FILLERS {
+            return None;
+        }
         match filler(text, i) {
-            Some(n) if step < FILLERS => i += n,
+            Some(n) => i += n,
             None if bearer && step == 0 && i > end => return Some((i, false)),
-            _ => return None,
+            None => return None,
         }
     }
     None
@@ -124,15 +154,21 @@ fn value_at(text: &str, start: usize) -> Option<(usize, usize, bool, bool)> {
     if let Some(q) = rest.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) {
         let inner = &rest[1..];
         let close = inner.char_indices().take_while(|(k, c)| *k <= QUOTED && *c != '\n').find(|(_, c)| *c == q).map(|(k, _)| k);
+        look(close.map_or(QUOTED, |k| k + 1).min(inner.len()));
         if let Some(k) = close {
             return (k > 0).then_some((i + 1, i + 1 + k, true, false));
         }
     }
     let near = rest.char_indices().take_while(|(k, _)| *k <= UNQUOTED).find(|(_, c)| c.is_whitespace()).map(|(k, _)| k);
+    look(near.map_or(UNQUOTED, |k| k + 1).min(rest.len()));
     let (len, long) = match near {
         Some(k) => (k, false),
         None if rest.len() <= UNQUOTED => (rest.len(), false),
-        None => (rest.find(char::is_whitespace).unwrap_or(rest.len()), true),
+        None => {
+            let len = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            look(len);
+            (len, true)
+        }
     };
     // One sentence end stays outside the mask; any other closing mark may be part of the secret and is masked with it.
     let word = rest[..len].strip_suffix(['.', ',']).unwrap_or(&rest[..len]);
@@ -147,6 +183,7 @@ pub fn mask(text: &str) -> String {
     let mut next = 0;
     for m in cues().find_iter(text) {
         let (s, e) = (m.start(), m.end());
+        look(2);
         if s < next || text[..s].ends_with(word_char) || text[e..].starts_with(word_char) {
             continue;
         }
