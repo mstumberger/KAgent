@@ -4,6 +4,8 @@ import json
 from library_web_lib import build, press
 from showcase import borrow, scene
 
+dk, _ = borrow("test-disk-web.py")
+_, FOOTPRINT_ROUTES = borrow("footprint_web_mock.py")
 lm, MIGRATE_ROUTES = borrow("test-local-models-web.py")
 setup, SETUP_ROUTES = borrow("local_setup_web_lib.py")
 HASH = "&view=settings&section=local-models"
@@ -44,8 +46,27 @@ async def to_migrate(page):
 
 
 ALL = SETUP_ROUTES + MIGRATE_ROUTES  # the page reads every card of the view, so each scene answers all of them
+GB = 1_000_000_000
+MODELS_LIST = dk.lst([
+    dk.item("models:kagent:qwen2.5-vl-7b", "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf", int(4.7 * GB), "inUse", "", False, "in use by KAgent: the vision model of the settings", last=dk.NOW - 3600),
+    dk.item("models:kagent:qwen2.5-vl-proj", "mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf (projector)", int(1.4 * GB), "inUse", "", False, "in use by KAgent: the projector of the vision model", last=dk.NOW - 3600),
+    dk.item("models:kagent:qwen3.8-27b", "Qwen3.8-27B-UD-IQ2_XS.gguf", int(7.1 * GB), "warn", warning="Downloaded again at the model's size, if you want it back.", last=dk.NOW - 86400 * 21),
+    dk.item("models:kagent:prompt-cache", "llama.cpp prompt cache", int(1.2 * GB), "listOnly", "", False, "The prompt cache is listed only: the router empties it by itself.", last=dk.NOW - 600)])
+
+
+async def to_models_list(page):
+    await page.until("!!document.querySelector('.sys-tabs')", "the System tabs")
+    await page.js("document.querySelector('.sys-tabs [data-tab=disk]').click()")
+    await page.until("document.querySelectorAll('.cl-card').length === 6", "the six cards")
+    await dk.open_card(page, "models")
+    await dk.press_list(page, "models")
+    await page.js("document.querySelector('.cl-card[data-group=models]').scrollIntoView({block: 'start'})")
+
+
 SCENES = [
     scene("llama-models-1", "Qwen4", hash=HASH, ready=READY, after=to_llama, handlers=ALL, sidebar=False, local=build(gpu="two12")),
     scene("llama-setup-1", "is left alone", hash=HASH, ready=READY, before=plan, after=to_setup, handlers=ALL, sidebar=False, local=build(installed=["qwen2.5:7b-instruct"])),
     scene("llama-migrate-1", "qwen2.5:7b-instruct", hash=HASH, ready=READY, before=migrate, after=to_migrate, handlers=ALL, sidebar=False, local=build(installed=["qwen2.5:7b-instruct"])),
+    scene("llama-callers-1", "mmproj-Qwen2.5-VL-7B", hash="&view=system", after=to_models_list, sidebar=False, handlers=FOOTPRINT_ROUTES, disk=dk.DISK, health=None,
+          cleanup={"models": {"list": MODELS_LIST}}),
 ]

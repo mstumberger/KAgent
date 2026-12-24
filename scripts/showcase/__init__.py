@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 W, H = 1000, 680
 OUT = os.path.join(os.getcwd(), "web", "public", "whats-new")
-GROUPS = ["voice", "chat", "models", "local", "tickets", "holds", "work", "machine", "other", "about"]
+GROUPS = ["voice", "chat", "models", "local", "tickets", "holds", "work", "machine", "other", "about", "pushes"]
 MAX_BYTES = 110 * 1024
 CURRENT = {"routes": []}
 

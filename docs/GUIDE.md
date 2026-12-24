@@ -308,6 +308,21 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![Went off with three worker lines](../web/public/whats-new/worker-signals-1.png)
 
+- **A task says when its branch was pushed**: in a run, the Plan tab shows the ladder of each task: edited, checked, committed, joined,
+  pushed, merged by you. The rung **pushed** is filled only when KAgent's own record shows you approved the push.
+
+  ![The ladder of a pushed task](../web/public/whats-new/pushed-rung-1.png)
+
+- **Is the pull request ready?**: switch on Pull requests in Settings, Workflows, then on a pushed task type the number and press **Watch**.
+  The verdict and what is in the way show there. KAgent only reads the pull request and never merges.
+
+  ![The watch of a pull request that is blocked](../web/public/whats-new/pr-readiness-1.png)
+
+- **Models of llama.cpp on the Disk page**: System, Disk, the card Models, **List**. Each model file and the prompt cache is one row; the model
+  in use says so and cannot be ticked.
+
+  ![The models listed on the Disk page](../web/public/whats-new/llama-callers-1.png)
+
 ## When something goes wrong
 
 - A voice session says "Voice error": open Settings, Voice, and check that a live model is chosen and its provider has a key.

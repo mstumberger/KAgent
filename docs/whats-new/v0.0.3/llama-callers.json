@@ -8,6 +8,8 @@
   "Ask KAgent to tell you when a build in the terminal finishes.",
   "On the Disk page, list Models to see each model file and the prompt cache."
  ],
- "pictures": [],
+ "pictures": [
+  "llama-callers-1"
+ ],
  "notTried": true
 }

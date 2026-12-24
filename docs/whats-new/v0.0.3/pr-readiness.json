@@ -8,6 +8,8 @@
   "Type the pull request's number and press Watch.",
   "Read its state there, or wait for the notice."
  ],
- "pictures": [],
+ "pictures": [
+  "pr-readiness-1"
+ ],
  "notTried": true
 }
