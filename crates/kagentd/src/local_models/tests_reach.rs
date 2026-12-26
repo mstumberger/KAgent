@@ -36,7 +36,7 @@ const MARKERS: [&str; 16] = [
 const REACHES: [&str; 6] = [".reach(", "reach_provider(", "reach_entry(", "ensure_reached(", "router_access(", "ensure_router("];
 
 /// Files that read an address or a key but never dial KAgent's router, each with the reason.
-const NEVER_DIALS: [(&str, &str); 23] = [
+const NEVER_DIALS: [(&str, &str); 25] = [
     ("kagentd/src/media/jobs/mod.rs", "video and music jobs run on Google Gemini's Interactions API only: any other provider is refused before a request"),
     ("kagentd/src/media/jobs/runner.rs", "ends a job at Gemini with the Gemini provider's key (KAgent's router stores none)"),
     ("kagentd/src/media/jobtool.rs", "plans and asks for a Gemini job: reads whether the address is local and whether a key is set, dials nothing"),
@@ -53,6 +53,8 @@ const NEVER_DIALS: [(&str, &str); 23] = [
     ("kagent-providers/src/project_rule.rs", "names the address in a refusal"),
     ("kagent-providers/src/router.rs", "the reach itself and the router helpers, given a reached address"),
     ("kagent-providers/src/store.rs", "the store: load, add, resolve"),
+    ("kagent-providers/src/store/load.rs", "the store: load, add, resolve"),
+    ("kagent-providers/src/store/order.rs", "the store: load, add, resolve"),
     ("kagent-providers/src/store/credentials.rs", "the store's keys"),
     ("kagent-providers/src/store/migrate.rs", "the store's migration"),
     ("kagent-providers/src/store/patch.rs", "the store's patch checks"),

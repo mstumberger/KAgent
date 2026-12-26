@@ -175,9 +175,6 @@ const PC: [u8; 4] = [192, 168, 88, 10];
 const RESOLVER: [u8; 4] = [192, 168, 88, 1];
 const FAR: [u8; 4] = [203, 0, 113, 9];
 
-fn query(name: &str, qtype: u16) -> (u16, Dir, Vec<u8>) {
-    (0x0800, Dir::Out, ipv4(PC, RESOLVER, 17, &udp(40000, 53, &dns(name, qtype, false))))
-}
 
 #[test]
 fn every_bad_field_is_refused_before_anything_is_opened() {
@@ -227,37 +224,6 @@ fn every_bad_field_is_refused_before_anything_is_opened() {
     assert_eq!(go(&mut sys, json!({"op": "net_capture", "iface": "eth0", "seconds": 1, "kind": "dns"}))["code"], "invalid_input");
 }
 
-#[test]
-fn dns_names_of_this_pc_only_and_no_payload() {
-    let frames = vec![
-        query("www.Example.com", 1),
-        query("www.example.com", 1),
-        query("www.example.com", 28),
-        // A reply (QR 1) is not a question this PC asked.
-        (0x0800, Dir::In, ipv4(RESOLVER, PC, 17, &udp(53, 40000, &dns("www.example.com", 1, true)))),
-        // Another host's query (a switch that floods, a broadcast): never parsed.
-        (0x0800, Dir::Other, ipv4([192, 168, 88, 23], RESOLVER, 17, &udp(40000, 53, &dns("other-host.example", 1, false)))),
-        // mDNS is not port 53.
-        (0x0800, Dir::Out, ipv4(PC, [224, 0, 0, 251], 17, &udp(5353, 5353, &dns("printer.local", 1, false)))),
-        // IPv6, and a name with hostile bytes.
-        (0x86dd, Dir::Out, ipv6([0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10], [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53], 17, &udp(40001, 53, &dns("a\u{1b}[31m<b>.example", 16, false)))),
-    ];
-    let mut sys = Fake::new(Feed::Once(frames));
-    let r = go(&mut sys, json!({"op": "net_capture", "iface": "eth0", "seconds": 1, "kind": "dns"}));
-    assert_eq!(r["ok"], true, "{r}");
-    assert_eq!(*sys.opened.lock().unwrap(), ["eth0"]);
-    assert_eq!(sys.alarm, Some(6), "an alarm at seconds + 5");
-    let c = &r["capture"];
-    assert_eq!((c["frames"].as_u64(), c["skipped"].as_u64(), c["dropped"].as_u64()), (Some(7), Some(1), Some(0)), "{c}");
-    let recs = c["records"].as_array().unwrap();
-    assert_eq!(recs[0], json!({"name": "www.example.com", "qtype": 1, "server": "192.168.88.1", "count": 2}));
-    assert!(recs.contains(&json!({"name": "www.example.com", "qtype": 28, "server": "192.168.88.1", "count": 1})));
-    assert!(recs.contains(&json!({"name": "a\\027\\09131m\\060b\\062.example", "qtype": 16, "server": "2001:db8::53", "count": 1})), "{recs:?}");
-    assert_eq!(recs.len(), 3, "{recs:?}");
-    let text = r.to_string();
-    assert!(!text.contains("other-host") && !text.contains("printer"), "{text}");
-    no_payload(&text);
-}
 
 fn no_payload(text: &str) {
     let mark = std::str::from_utf8(MARK).unwrap();
@@ -331,97 +297,10 @@ fn the_time_limit_ends_it() {
     assert!(r["message"].as_str().unwrap().contains("Network is down"), "{r}");
 }
 
-/// xorshift64*: the same random frames on every run, no dependency.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
-    }
-    fn bytes(&mut self, n: usize) -> Vec<u8> {
-        (0..n).map(|_| self.next() as u8).collect()
-    }
-}
-
-fn names_are_clean(t: &Tally) {
-    for r in t.records() {
-        if let Some(n) = r["name"].as_str() {
-            assert!(n.len() <= 253 && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.\\".contains(&b)), "{n:?}");
-        }
-    }
-}
-
-#[test]
-fn ten_thousand_random_and_every_truncated_frame_without_a_panic() {
-    let start = Instant::now();
-    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    let valid = [
-        query("www.example.com", 1).2,
-        ipv4(PC, FAR, 6, &tcp(43210, 443, MARK)),
-        ipv6([1; 16], [2; 16], 17, &udp(40000, 53, &dns("x.example", 28, false))),
-    ];
-    let mut tally = (Tally::default(), Tally::default());
-    for i in 0..10_000 {
-        let len = (rng.next() % 2048) as usize;
-        let mut f = rng.bytes(len);
-        // Half of them look like IP at first, so the parser goes deeper than the version check.
-        if i % 2 == 0 && !f.is_empty() {
-            f[0] = if i % 4 == 0 { 0x45 } else { 0x60 };
-            if f.len() > 9 {
-                f[9] = 17;
-                f[6] = if i % 4 == 0 { 0 } else { 17 };
-            }
-        }
-        let proto = match i % 3 {
-            0 => 0x0800,
-            1 => 0x86dd,
-            _ => rng.next() as u16,
-        };
-        tally.0.add(Kind::Dns, proto, Dir::Out, &f);
-        tally.1.add(Kind::Conns, proto, Dir::In, &f);
-    }
-    for v in &valid {
-        for cut in 0..=v.len() {
-            for proto in [0x0800, 0x86dd] {
-                tally.0.add(Kind::Dns, proto, Dir::Out, &v[..cut]);
-                tally.1.add(Kind::Conns, proto, Dir::Out, &v[..cut]);
-            }
-        }
-        // Each byte of a valid frame changed, one at a time.
-        for at in 0..v.len() {
-            let mut m = v.clone();
-            m[at] = rng.next() as u8;
-            tally.0.add(Kind::Dns, 0x0800, Dir::Out, &m);
-            tally.0.add(Kind::Dns, 0x86dd, Dir::Out, &m);
-        }
-    }
-    names_are_clean(&tally.0);
-    assert!(tally.0.records().len() <= MAX_RECORDS && tally.1.records().len() <= MAX_RECORDS);
-    no_payload(&serde_json::to_string(&tally.0.records()).unwrap());
-    assert!(start.elapsed() < Duration::from_secs(20), "bounded time: {:?}", start.elapsed());
-}
 
 const V4_FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";
 const V6_FORWARD: &str = "/proc/sys/net/ipv6/conf/all/forwarding";
 
-#[test]
-fn dns_questions_only_from_frames_this_pc_sends() {
-    // This PC answers DNS for others (libvirt, a hotspot): their questions arrive for this host and are not this PC's own.
-    let client = [192, 168, 122, 50];
-    let frames = vec![
-        (0x0800, Dir::In, ipv4(client, PC, 17, &udp(40000, 53, &dns("guest-asks.example", 1, false)))),
-        query("pc-asks.example", 1),
-    ];
-    let mut sys = Fake::new(Feed::Once(frames));
-    let r = go(&mut sys, json!({"op": "net_capture", "iface": "eth0", "seconds": 1, "kind": "dns"}));
-    let recs = r["capture"]["records"].as_array().unwrap();
-    assert_eq!(recs.len(), 1, "{recs:?}");
-    assert_eq!(recs[0]["name"], "pc-asks.example");
-    assert!(!r.to_string().contains("guest-asks"), "{r}");
-}
 
 #[test]
 fn on_loopback_each_frame_counts_once_and_each_flow_shows_once() {
@@ -477,3 +356,8 @@ fn the_answer_says_whether_this_pc_forwards() {
         assert_eq!(r["capture"]["forwards"], want, "{files:?}: {r}");
     }
 }
+
+#[path = "capture/dns.rs"]
+mod dns;
+#[path = "capture/fuzz.rs"]
+mod fuzz;
