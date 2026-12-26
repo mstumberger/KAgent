@@ -99,6 +99,7 @@ Claude Code, Codex and others do the work in their own copies of the project, pl
 KAgent has its own window and a new look.
 
 - What's new in the app: a page in Settings lists what changed in each version, with steps to try every feature, and a short notice tells you when a new version is installed (not tried for real yet).
+- KAgent's own window on Wayland: KAgent's own window was checked on Wayland in a nested KWin: it hides and shows again with the page, its state and the microphone kept. There the widget is an ordinary window, not kept above the others (not tried for real yet).
 - Its own window, the widget and toasts: KAgent has its own window without a frame, a tray icon and a compact widget in the same place. Notices come as toasts: an error stays until you close it, a recovery fades. The picture shows the toasts; the frame and the tray are not in it (not tried for real yet).
 - The window is closed when it is hidden and opened again where it was, so it costs nothing while you do not use it.
 - The side menu lists conversations and projects, can select several at once, and the side menu and the right panes are resized by their edge.

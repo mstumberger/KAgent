@@ -218,3 +218,11 @@ async fn two_switches_never_run_at_the_same_time() {
     }
     assert_eq!(worst.load(Ordering::SeqCst), 1);
 }
+
+/// The card says what was measured on Wayland (docs/specs/shell.md section 10.15), not that Wayland is unsupported.
+#[test]
+fn the_card_says_what_is_not_known_on_wayland() {
+    assert!(NOT_KNOWN.contains("On Wayland hide and show were checked in a nested compositor only"), "{NOT_KNOWN}");
+    assert!(NOT_KNOWN.contains("the widget is not kept above other windows"), "{NOT_KNOWN}");
+    assert!(!NOT_KNOWN.contains("not supported"), "{NOT_KNOWN}");
+}

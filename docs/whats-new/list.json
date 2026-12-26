@@ -614,6 +614,19 @@
      "notTried": true
     },
     {
+     "id": "window-wayland",
+     "area": "Window and look",
+     "title": "KAgent's own window on Wayland",
+     "text": "KAgent's own window was checked on Wayland in a nested KWin: it hides and shows again with the page, its state and the microphone kept. There the widget is an ordinary window, not kept above the others.",
+     "steps": [
+      "Log in to a Plasma Wayland session.",
+      "Settings -> Desktop and apps -> Window: KAgent's own window, Switch now.",
+      "Hide it from the tray and show it again."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "window-widget-toasts",
      "area": "Window and look",
      "title": "Its own window, the widget and toasts",

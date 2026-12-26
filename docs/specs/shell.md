@@ -655,7 +655,7 @@ Gemini Live, WebKit's fake microphone; WebKitGTK 2.52.6, Tauri 2.13.1, wry 0.58.
 | 8 voice with no click | pass | `listen=<marker>` started the session; both AudioContexts ran without a gesture |
 | 9 memory and CPU | the owner | software rendering: 355 MB and 12.8 % of a core with the widget shown (the orb drawing), 340 MB and 0.07 % hidden |
 | 10 long conversation | the owner | 400 messages: no frame over one tick of the virtual display's 30 Hz clock while scrolling and typing; the 16 ms line needs a real screen |
-| 11 Wayland | not supported yet | in a nested virtual `kwin_wayland` the page, the microphone and the locks work; after a hide the next show drew no frame. The owner's session is X11 |
+| 11 Wayland | see section 10.15 | in a nested virtual `kwin_wayland` the page, the microphone and the locks work; after a hide the next show drew no frame (T0). Measured again on 2026-12-24 with the same packages: hide and show work (section 10.15). The owner's session is X11 |
 
 **Tests.** `window/`: the protocol (every line, a bad line refused without quoting it, the traits of each mode), the policy (the
 origin, navigation, new windows, permissions). Daemon: `appwin/tauri_host_tests.rs`: the host is chosen only by the setting and
@@ -797,7 +797,7 @@ seen. With no stored place the widget starts at the bottom right of the primary 
   settled new layout of that size (a coarse 16 by 12 grid of mean colours), never like the old layout stretched or cut.
 
 **Not verified.** The feel of the switch on the owner's screen and GPU (the sampling on a virtual display sees about 10 frames a second);
-without a compositor; Wayland (section 10.11); several monitors with different scales (places are physical pixels; the sizes of the modes
+without a compositor; Wayland (section 10.15); several monitors with different scales (places are physical pixels; the sizes of the modes
 are logical); the behaviour of WebKit's timers in a window unmapped for long (a voice session was checked for seconds, not hours).
 - **Shown only when it has its new size and the page painted that layout** (2026-12-16). Two races let one frame of the widget's size show the
   main window's layout (1 of 235 sampled frames on a virtual display). (1) The page's `ready` says the new LAYOUT is painted, not that the
@@ -849,6 +849,47 @@ yet (flicker on his graphics card, three monitors, echo); he switches it on hims
   one toast, one log line, the setting unchanged; a host that lives or is asked to quit does not count), `window_host_api` (the status and the
   button), `scripts/test-launchers.sh` (the installer and `--uninstall` in a temporary `HOME`), `scripts/test-settings-layout-web.py` (the card),
   `crates/kagentd/tests/no_token_address.rs` (no file opens an address with `#token=`).
+
+### 10.15 Hide and show on Wayland (the Tauri host; spike of 2026-12-24, plan `plans/plan-wayland-hide-show.md`, local)
+
+**What failed.** T0 (row 11 of the table in section 10.11): in a nested virtual `kwin_wayland` with `GDK_BACKEND=wayland`, after a hide
+the next show gave no animation frame in 15 s. Only plain hide and show were tried then.
+
+**What was measured now** (2026-12-24, `kwin_wayland --virtual` 6.6.7 under a private D-Bus, WebKitGTK 2.52.6, GTK 3.24.52, Tauri 2.13.1,
+tao 0.38.0, wry 0.58.2; WebKit drew on the machine's NVIDIA GPU through DMA-BUF, KWin on software GL and, once, on its default GL; the
+fake microphone). Four measures, the host's own `hide` (a GTK unmap) and `show` (`show_all`) unchanged:
+
+| Measure | Line | Result |
+|---|---|---|
+| M0 a hide hides | KWin no longer lists the window within 500 ms | 63 of 63 hides, at most 8 ms |
+| M1 a frame after a show | the page's second animation frame within 250 ms of `show`, 20 of 20 cycles 1 s apart, 3 of 3 after a hide of 120 s | 3 spike runs of 20 and the check's run: 20 of 20 each, 16 to 50 ms (medians 24 to 32 ms); after 120 s: 23 to 25 ms; no frame while hidden; KWin got a new buffer 4 to 22 ms after `show` |
+| M2 the page's state | a marker, an input's text, a scroll position, no reload, one `opened` line | kept every time |
+| M3 the microphone | the track stays `live` and its frames keep coming; a new `getUserMedia` afterwards is granted by the handler | kept every time, also after 120 s |
+
+A hidden window switched to the other mode (the veil, section 10.13) painted while see-through (17 to 38 ms) and drew after its `show`
+(18 to 31 ms). The real page from a throwaway daemon (`windowHost` `tauri`, `windowCloseAfterSecs` 300): five hides and shows through
+`POST /api/ui/window` kept the one host, and KWin got a new frame 6 to 8 ms after each show.
+
+**The way chosen: none is needed.** The plan's stop rule says that when today's code passes, no candidate (a redraw nudge, a cycle of
+the web view, a minimize by the host or by KWin, the renderer variables, XWayland) is tried. The packages were the same in T0
+(installed 2026-12-06), so the cause of T0's failure is not known; T0's host was an earlier build (before the veil logic of section 10.13).
+Nothing in `window/` changes for Wayland, so nothing changes on X11. How the host knows it is on Wayland does not matter here: it does the
+same on both.
+
+**What stays out** (recorded only, no fix here):
+- The veil on Wayland: KWin's opacity of the window stays 1.0 while GTK's opacity is 0 (GTK 3 has no way to pass it on); the page keeps
+  painting. Whether a switch is seen half done on a real screen is not known (no picture is taken in the nested compositor).
+- The widget's traits on Wayland: KWin reports keep-above, all desktops and skip-taskbar all false in the widget's mode. GTK 3 does not
+  set them there: the widget is an ordinary window (not above other windows, in the taskbar).
+- GNOME and other Wayland compositors: not measured.
+
+**Not verified.** A real Plasma Wayland session: a real panel and taskbar, a real output's frame timing, fractional scaling, KWin on the
+NVIDIA GPU as the session runs it, a real microphone, hours of hiding. The owner's checklist is `docs/WINDOW.md` section 4.
+
+**Tests.** `scripts/test-window-wayland.py` (not a gate suite: it needs `kwin_wayland` and takes about four minutes; run before a pull
+request that touches `window/`): the measures above with their lines, 20 cycles and one after 120 s, the hidden switch, the veil and the
+traits printed as `MEASURED`, the real page from a throwaway daemon. It runs under a private D-Bus with temporary folders and checks
+before it starts anything that it cannot reach the owner's session. X11 stays checked by `scripts/test-window-x11.py`.
 
 ### 10.5 The look
 
