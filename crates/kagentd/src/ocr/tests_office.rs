@@ -2,69 +2,20 @@
 //! one flat odt that has a heading, a paragraph with a tab, spaces and a line break, a sentence that tries to instruct the reader, and a table), a zip
 //! builder for the hostile ones, the limits, and the tool with its fence, its path rules and its refusals.
 
-use std::io::Write;
-
-use flate2::write::DeflateEncoder;
-use flate2::Compression;
 use serde_json::json;
 
-use super::office::{read_office, OfficeText};
+use super::office::OfficeText;
 use super::office_xml::{extract, Format, MAX_DEPTH};
 use super::office_zip::{Zip, MAX_ENTRIES, MAX_RATIO};
+use super::testzip::zip_of;
 use super::tests_tool::{rig, run};
 
-const DOCX: &[u8] = include_bytes!("fixtures/sample.docx");
+pub(super) const DOCX: &[u8] = include_bytes!("fixtures/sample.docx");
 const ODT: &[u8] = include_bytes!("fixtures/sample.odt");
 
-/// A zip with these parts: `(name, bytes, deflate)`. The sizes are the real ones unless a test then changes the header.
-fn zip_of(parts: &[(&str, Vec<u8>, bool)]) -> Vec<u8> {
-    let (mut out, mut central) = (Vec::new(), Vec::new());
-    for (name, data, deflate) in parts {
-        let packed = if *deflate {
-            let mut e = DeflateEncoder::new(Vec::new(), Compression::best());
-            e.write_all(data).unwrap();
-            e.finish().unwrap()
-        } else {
-            data.clone()
-        };
-        let method: u16 = if *deflate { 8 } else { 0 };
-        let offset = out.len() as u32;
-        out.extend_from_slice(b"PK\x03\x04");
-        for field in [20u16, 0, method, 0, 0] {
-            out.extend_from_slice(&field.to_le_bytes());
-        }
-        for field in [0u32, packed.len() as u32, data.len() as u32] {
-            out.extend_from_slice(&field.to_le_bytes());
-        }
-        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(&packed);
-        central.extend_from_slice(b"PK\x01\x02");
-        for field in [20u16, 20, 0, method, 0, 0] {
-            central.extend_from_slice(&field.to_le_bytes());
-        }
-        for field in [0u32, packed.len() as u32, data.len() as u32] {
-            central.extend_from_slice(&field.to_le_bytes());
-        }
-        central.extend_from_slice(&(name.len() as u16).to_le_bytes());
-        for field in [0u16, 0, 0, 0] {
-            central.extend_from_slice(&field.to_le_bytes());
-        }
-        central.extend_from_slice(&0u32.to_le_bytes());
-        central.extend_from_slice(&offset.to_le_bytes());
-        central.extend_from_slice(name.as_bytes());
-    }
-    let start = out.len() as u32;
-    out.extend_from_slice(&central);
-    out.extend_from_slice(b"PK\x05\x06");
-    out.extend_from_slice(&[0, 0, 0, 0]);
-    out.extend_from_slice(&(parts.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(parts.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
-    out.extend_from_slice(&start.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out
+/// The tool's reader with every sheet or slide.
+fn read_office(bytes: &[u8]) -> Result<Option<OfficeText>, String> {
+    super::office::read_office(bytes, None)
 }
 
 fn docx_with(body: &str) -> Vec<u8> {
@@ -89,16 +40,20 @@ fn a_docx_and_an_odt_written_by_libreoffice_give_their_text_tables_included() {
 #[test]
 fn a_zip_that_is_not_a_text_document_is_not_this_readers() {
     assert_eq!(read_office(b"%PDF-1.7 not a zip").unwrap(), None);
-    assert_eq!(read_office(&zip_of(&[("xl/workbook.xml", b"<workbook/>".to_vec(), true)])).unwrap(), None, "a spreadsheet is not read");
+    // A spreadsheet is read now (it was not before the tool offered it); a zip with no document in it still goes on as an image.
+    assert_eq!(read_office(&zip_of(&[("xl/workbook.xml", b"<workbook/>".to_vec(), true)])).unwrap().unwrap().kind, "xlsx");
+    assert_eq!(read_office(&zip_of(&[("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0".to_vec(), true)])).unwrap(), None, "a jar is no document");
     assert_eq!(read_office(&zip_of(&[("content.xml", b"<office:text/>".to_vec(), true)])).unwrap(), None, "an odt names its mimetype");
-    assert_eq!(read_office(&zip_of(&[("mimetype", b"application/vnd.oasis.opendocument.spreadsheet".to_vec(), false), ("content.xml", b"<x/>".to_vec(), true)])).unwrap(), None);
+    let ods = zip_of(&[("mimetype", b"application/vnd.oasis.opendocument.spreadsheet".to_vec(), false), ("content.xml", b"<x/>".to_vec(), true)]);
+    assert_eq!(read_office(&ods).unwrap().unwrap().kind, "ods");
+    assert_eq!(read_office(&zip_of(&[("mimetype", b"application/zip".to_vec(), false), ("content.xml", b"<x/>".to_vec(), true)])).unwrap(), None);
     assert!(read_office(b"PK\x03\x04 and then nothing a zip has").unwrap_err().contains("no end record"));
 }
 
 #[test]
 fn the_text_is_the_words_in_order_without_tracked_deletions_fallbacks_and_hidden_things() {
     let body = "<w:p><w:r><w:t>kept </w:t></w:r><w:del><w:r><w:delText>deleted</w:delText><w:t>also not</w:t></w:r></w:del><w:r><w:t>words</w:t></w:r></w:p>\
-        <mc:AlternateContent><mc:Choice><w:p><w:r><w:t>box once</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>box twice</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent>\
+        <mc:AlternateContent><mc:Choice Requires=\"wps\"><w:p><w:r><w:t>box once</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>box twice</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent>\
         <w:p><w:r><w:instrText>HYPERLINK secret</w:instrText><w:t>a &lt;b&gt; &amp; &#65;&#x42; &unknown; &amp</w:t></w:r></w:p>";
     assert_eq!(text_of(&docx_with(body)).text, "kept words\nbox once\na <b> & AB &unknown; &amp");
     // An odt: comments, tracked deletions and footnote numbers are left out, the other parts of the file are never read.
@@ -211,8 +166,8 @@ async fn read_text_reads_a_docx_and_an_odt_by_file_with_the_fence_and_refuses_wh
     let dtd = r.dir.path().join("dtd.docx");
     std::fs::write(&dtd, zip_of(&[("word/document.xml", b"<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><w:p><w:t>&e;</w:t></w:p>".to_vec(), true)])).unwrap();
     assert!(run(&r, json!({"image": {"file": dtd}})).await.content.contains("DTD or an entity"));
-    let sheet = r.dir.path().join("s.xlsx");
-    std::fs::write(&sheet, zip_of(&[("xl/workbook.xml", b"<x/>".to_vec(), true)])).unwrap();
+    let sheet = r.dir.path().join("s.jar");
+    std::fs::write(&sheet, zip_of(&[("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0".to_vec(), true)])).unwrap();
     assert!(!run(&r, json!({"image": {"file": sheet}})).await.content.starts_with("[untrusted: text read from a document"));
     // The path rules are the images': the owner's credential files are never opened, whatever they are named.
     assert!(!r.dir.path().join("none.docx").exists());

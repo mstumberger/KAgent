@@ -9,7 +9,20 @@ pub mod install;
 pub mod lit;
 pub mod office;
 pub mod office_xml;
+pub mod office_grid;
+pub mod office_lines;
+pub mod office_odp;
+pub mod office_odp_page;
+pub mod office_pptx;
+pub mod office_pptx_text;
+pub mod office_ods;
+pub mod office_ods_cell;
+pub mod office_pkg;
+pub mod office_xlsx;
+pub mod office_xlsx_fmt;
+pub mod office_xlsx_parts;
 pub mod office_zip;
+pub mod xml_scan;
 pub mod password;
 pub mod unlock;
 pub mod unlocking;
@@ -33,6 +46,32 @@ mod tests_install;
 mod tests_office;
 #[cfg(test)]
 mod tests_second_read;
+#[cfg(test)]
+mod tests_office_limits;
+#[cfg(test)]
+mod tests_office_fuzz;
+#[cfg(test)]
+mod tests_ods;
+#[cfg(test)]
+mod tests_xlsx;
+#[cfg(test)]
+mod tests_pptx;
+#[cfg(test)]
+mod tests_odp;
+#[cfg(test)]
+mod tests_office_bounds;
+#[cfg(test)]
+mod tests_office_fence;
+#[cfg(test)]
+mod tests_office_hidden;
+#[cfg(test)]
+mod tests_office_scan;
+#[cfg(test)]
+mod tests_office_tool;
+#[cfg(test)]
+mod tests_office_real;
+#[cfg(test)]
+pub(crate) mod testzip;
 #[cfg(test)]
 mod tests_tool;
 #[cfg(test)]
