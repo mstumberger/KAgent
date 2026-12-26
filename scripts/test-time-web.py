@@ -219,7 +219,7 @@ async def month_checks(env, results, theme):
     await open_time(env, theme, jira="ok")
     await page.js(f"{q('time-mode-month')}.click()")
     await page.until("!!document.querySelector('[data-testid=month-table]')", "the month")
-    await asyncio.sleep(0.4)
+    await page.until("!document.querySelector('[data-testid=month-jira-state]').innerText.includes('Asking Jira')", "the answer of Jira (the Jira hours come in their own request, after the table)")
     results[f"{t}: the month has a row per day with recorded, planned and unlogged rows"] = await page.js(R("(() => { const r = document.querySelectorAll('[data-testid=month-day]'); const d = document.querySelector('[data-testid=month-day][data-date=\"{DAY}\"]'); return r.length === {NDAYS} && d.innerText.includes('40 min') && d.innerText.includes('2 h 15 min'); })()"))
     results[f"{t}: Jira hours sit in their own column and the totals row adds them"] = await page.js("document.querySelector('[data-testid=month-totals]').innerText.includes('1 h 30 min') && document.querySelector('[data-testid=month-jira-state]').innerText.includes('Jira hours from rest')")
     results[f"{t}: the target for the work days is stated"] = await page.js(f"{q('month-target')}.innerText.includes('{WORKDAYS * 8} h 00 min')")
@@ -230,6 +230,7 @@ async def month_checks(env, results, theme):
     await open_time(env, theme, jira="notConfigured")
     await page.js(f"{q('time-mode-month')}.click()")
     await page.until("!!document.querySelector('[data-testid=month-table]')", "the month")
+    await page.until("!document.querySelector('[data-testid=month-jira-state]').innerText.includes('Asking Jira')", "the answer of Jira (the Jira hours come in their own request, after the table)")
     results[f"{t}: without a backend the Jira column is empty and says why"] = await page.js("document.querySelector('[data-testid=month-jira-state]').innerText.includes('No Jira backend is connected') && document.querySelector('[data-testid=month-jira]').innerText === '-'")
 
 

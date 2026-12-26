@@ -4,7 +4,7 @@
 The mock and the page driver are picker_web_lib.py (its health routes). The Disk tab and the footprint card of Overview (health.md section 7, footprint.md) are in the same file. Dark and light at 1200x820, and 700x500; screenshots go to
 /tmp/kagent-v003-health-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
 import tempfile
-import asyncio, json, sys
+import asyncio, json, sys, time
 from picker_web_lib import Env, calls, dd_set, report
 import footprint_web_mock  # answers /api/footprint/growth for the card of Overview
 
@@ -26,6 +26,16 @@ AFTER = {**REPORT, "causes": [RAM, PKG]}
 EMPTY = {"scannedAt": "2026-11-29T10:42:00Z", "tookMs": 900, "causes": [], "unavailable": []}
 HASH = "&view=system"
 FIX_OUT = "done: removed 2 entries\nbackup: /home/me/.config/session/ksmserver_1.kagent-bak-20261129-104500\nNot yet confirmed: it applies at the next login."
+
+
+async def call_seen(pred, what, seconds=10):
+    """Wait until the mock has recorded calls for which `pred(calls())` holds: a click returns before its request has reached the mock, and under load that takes long."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if pred(calls()):
+            return
+        await asyncio.sleep(0.1)
+    raise RuntimeError(f"timeout: {what}: {calls()[-5:]}")
 
 
 async def open_tab(env, theme, **cfg):
@@ -146,6 +156,7 @@ async def disk_checks(env, results, theme):
     await page.js("window.__copied = []; Object.defineProperty(navigator, 'clipboard', {value: {writeText: (t) => { window.__copied.push(t); return Promise.resolve(); }}, configurable: true})")
     await page.js("document.querySelector('.dk-dirs li .dk-open').click()")
     await page.js("document.querySelector('.dk-dirs li .dk-copy').click()")
+    await call_seen(lambda c: 'POST /api/disk/open {"path": "/home/me/Videos"}' in c, "the open POST")
     await page.until("document.querySelector('.dk-dirs li .dk-copy').textContent === 'Copied'", "Copied")
     results[f"{t}: Open in the file manager posts the folder; Copy path copies it"] = 'POST /api/disk/open {"path": "/home/me/Videos"}' in calls() and await page.js("window.__copied") == [H + "/Videos"]
     results[f"{t}: the usage view has no delete, remove or trash button; cleanup is only the groups below"] = await page.js("""[...document.querySelectorAll('.dk > :not(.dk-free):not(.dk-cleanup) button, .dk-lists button, .dk-sel button')].every(b => !/delete|remove|trash|clean/i.test(b.textContent))""")
@@ -168,6 +179,7 @@ async def disk_checks(env, results, theme):
     await page.until("!!document.querySelector('.dk-error')", "the failure")
     results[f"{t}: a failed scan says why; the free section offers the health scan"] = await page.js("document.querySelector('.dk-error').textContent.includes('permission denied')") and await page.js("document.querySelector('.dk-find').textContent") == "Find what can be freed"
     await page.js("document.querySelector('.dk-find').click()")
+    await call_seen(lambda c: "POST /api/health/scan" in c, "the health scan POST")
     results[f"{t}: Find what can be freed runs the health scan (one POST)"] = calls().count("POST /api/health/scan") == 1
     await open_disk(env, theme, disk={"home": H, "filesystems": None, "unavailable": "df is not installed"}, health=EMPTY)
     await page.until("!!document.querySelector('.dk-fs')", "the card")
@@ -195,6 +207,8 @@ async def weekly_checks(env, results, theme):
     # --- off by default: Sunday 10:00, the default limits, never run
     await open_tab(env, theme, health=REPORT)
     await page.until("!!document.querySelector('.hc-weekly .wk-enabled')", "the Weekly check card")
+    # The card and the report come in their own requests: the card can be there before the cause cards it is compared with.
+    await page.until("document.querySelectorAll('.hc-card').length === 3", "the cause cards under the Weekly check card")
     state = await page.js("""(() => { const c = document.querySelector('.hc-weekly'); return {on: c.querySelector('.wk-enabled').checked, day: c.querySelector('.wk-day .dd-value').textContent, hour: c.querySelector('.wk-hour .dd-value').textContent, nums: [...c.querySelectorAll('.wk-num')].map(i => i.dataset.key + '=' + i.value).join(), clean: c.querySelector('.wk-clean').checked, last: c.querySelector('.wk-last').textContent, next: !!c.querySelector('.wk-next'), runDisabled: c.querySelector('.wk-run').disabled}; })()""")
     results[f"{t}: the card is above the causes, off, Sunday 10:00, the default limits, cleaning on, never run"] = state == {"on": False, "day": "Sunday", "hour": "10:00", "nums": "crashesPerWeek=3,failedUnits=1,diskFreePercent=10,journalErrorsPerDay=200", "clean": True, "last": "Never runRun now", "next": False, "runDisabled": False} and await page.js("document.querySelector('.wk-trend-empty').textContent") == "No history yet" and await page.js("document.querySelector('.hc-weekly').compareDocumentPosition(document.querySelector('.hc-card')) & Node.DOCUMENT_POSITION_FOLLOWING") > 0
     # --- the switch: one PUT, then the next run is shown
@@ -210,7 +224,8 @@ async def weekly_checks(env, results, theme):
     # --- a threshold is saved when the field is left; a value out of its range is refused under the field and the old value comes back
     set_num = """(key, v) => { const i = document.querySelector('.wk-num[data-key=' + key + ']'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v); i.dispatchEvent(new Event('input', {bubbles: true})); i.dispatchEvent(new FocusEvent('focusout', {bubbles: true})); }"""
     await page.js(f"({set_num})('crashesPerWeek', '5')")
-    await asyncio.sleep(0.4)
+    await call_seen(lambda c: c and c[-1] == 'PUT /api/health/weekly {"crashesPerWeek": 5}', "the limit's PUT")
+    await page.until("document.querySelector('.wk-num[data-key=crashesPerWeek]').value === '5'", "the limit shown")
     results[f"{t}: a limit is one PUT when the field is left"] = calls()[-1] == 'PUT /api/health/weekly {"crashesPerWeek": 5}' and await page.js("document.querySelector('.wk-num[data-key=crashesPerWeek]').value") == "5"
     await page.js(f"({set_num})('diskFreePercent', '95')")
     await page.until("!!document.querySelector('.wk-error')", "the refusal")
@@ -218,7 +233,7 @@ async def weekly_checks(env, results, theme):
     # The refusal is a 400 the browser logs as a console error: it was asked for.
     env.page.errors[:] = [e for e in env.page.errors if "400 (Bad Request)" not in e]
     await page.js("document.querySelector('.wk-clean').click()")
-    await asyncio.sleep(0.3)
+    await call_seen(lambda c: c and c[-1] == 'PUT /api/health/weekly {"cleanOwnTemp": false}', "the cleaning PUT")
     results[f"{t}: the cleaning checkbox is one PUT"] = calls()[-1] == 'PUT /api/health/weekly {"cleanOwnTemp": false}'
     # --- the last run and Run now
     await open_tab(env, theme, health=REPORT, weekly=json.loads(json.dumps(WEEKLY_DONE)))

@@ -1201,7 +1201,7 @@ again": the gate tries again up to 20 times). Output, in this form and no other:
 ```
 
 One line per step: `[gate]`, the name, `ok`, `FAIL`, `skip` or `left out`, the time, the counts. The full output is printed for the **first**
-failure only, then the gate stops (`--keep-going` runs the rest, still printing only the first failure's output); the leak sweep always runs
+failure only, then the gate stops (`--keep-going` runs the rest and still prints only the first failed step's output, except in the suites step: there every failed suite is printed, each under a line naming it and cut to its `FAIL` lines and its last 60 lines); the leak sweep always runs
 last, and its own report is printed when it fails even after another failure (it is short, and says what to remove). The exit status is 0 when every step passed, 1 on any failure, 2 for a wrong call. The last line says what was left out and why.
 
 ### 11.2 The steps, in order

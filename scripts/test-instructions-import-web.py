@@ -134,7 +134,7 @@ async def checks(env, results, theme, w, h):
         f"{OFFER('2222222222222222')}.textContent.includes('Project ~/code/acme') && {OFFER('2222222222222222')}.textContent.includes('changed since imported') && {OFFER('3333333333333333')}.textContent.includes('Imported on 2026-12-20 as codex-agents-user-aaaaaa')")
     results[f"{t}: the first lines are shown as TEXT: a script tag and an image link stay characters, no element is made"] = await page.js(
         f"(() => {{ const p = {OFFER('1111111111111111')}.querySelector('[data-preview]'); return p.textContent.includes('<script>alert(1)</script>') && p.textContent.includes({js(BEACON)}) && p.children.length === 0 && !document.querySelector('[data-instruction-offer] img, [data-instruction-offer] script'); }})()")
-    await asyncio.sleep(0.5)
+    await asyncio.sleep(0.5)  # a check that NOTHING happens: the beacon must stay unrequested for this long
     results[f"{t}: the image link of the preview was never requested"] = HITS == []
     results[f"{t}: the @ words, the file's own settings, the masks and the cut are listed as text"] = await page.js(
         f"{OFFER('1111111111111111')}.querySelector('[data-refs]').textContent.includes('@/etc/passwd') && {OFFER('1111111111111111')}.querySelector('[data-refs]').textContent.includes('not read') && "
@@ -168,7 +168,7 @@ async def checks(env, results, theme, w, h):
         "(() => { const o = document.querySelector('.mem-detail [data-origin]').textContent; return o.includes('Claude Code file') && o.includes('/home/me/.claude/CLAUDE.md') && o.includes('2026-12-23') && o.includes('no model is given it until you accept it'); })()")
     results[f"{t}: its text is text: no element is made of the script tag or the image link"] = await page.js(
         f"(() => {{ const x = document.querySelector('.mem-text'); return x.textContent.includes('<script>') && x.textContent.includes({js(BEACON)}) && !x.querySelector('img, script'); }})()")
-    await asyncio.sleep(0.5)
+    await asyncio.sleep(0.5)  # a check that NOTHING happens: the beacon must stay unrequested for this long
     results[f"{t}: the image link of the memory was never requested"] = HITS == []
     await page.shot(f"memory-held-{theme}-{w}")
     # The text changed on disk after the page showed it: the accept names the old hash, the daemon answers 409, the memory stays held.
