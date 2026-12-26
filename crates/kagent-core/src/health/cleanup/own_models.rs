@@ -5,6 +5,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::models_folder::scan as folder;
+
 use super::guard::clean_text;
 use super::model::*;
 use super::{models, scan, Cx, Keep};
@@ -14,6 +16,7 @@ use crate::health::walk;
 /// The library's depth (local-models.md section 9): files in folders up to 3 levels below the models folder.
 const DEPTH: usize = 3;
 const KIND: &str = "KAgent's own download";
+const FOREIGN: &str = "another program's model files";
 const LEFTOVER: &str = "KAgent's own download, left over (no model uses it)";
 
 fn is_gguf(p: &Path) -> bool {
@@ -37,46 +40,32 @@ fn name_of(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
 }
 
-/// The model files under `dir`: regular files only (a link is not followed), dot names skipped.
-fn model_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut entries: Vec<_> = rd.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).collect();
-    entries.sort_by_key(|e| e.file_name());
-    for e in entries {
-        let p = e.path();
-        let Ok(t) = e.file_type() else { continue };
-        if t.is_dir() && depth < DEPTH {
-            model_files(&p, depth + 1, out);
-        } else if t.is_file() && is_gguf(&p) && !is_projector(&name_of(&p)) {
-            out.push(p);
-        }
-    }
+/// The `.gguf` files of the models folder with whether each is KAgent's: under `<root>/kagent/` (its own folders), or recorded in KAgent's own
+/// files (`Keep::own_files`, an install made before that folder existed). Regular files only (no link is followed), to the library's depth,
+/// with the entry and time caps of the walk (`models-folder.md` section 4); another program's files are shown and never offered.
+fn gguf_files(keep: &Keep) -> Vec<(PathBuf, bool)> {
+    let own = |p: &Path| keep.own_files.iter().any(|o| o == p);
+    folder::walk_root(&keep.models_dir, &is_gguf).files.into_iter().map(|(p, in_kagent)| (p.clone(), in_kagent || own(&p))).collect()
 }
 
-/// The `.gguf` files that no listed model owns: a projector in a folder with no model file, and a later shard whose first shard is gone.
-/// Regular files only, to the library's depth, never through a link.
-fn leftovers(dir: &Path, depth: usize, models: &[PathBuf], out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut entries: Vec<_> = rd.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).collect();
-    entries.sort_by_key(|e| e.file_name());
-    for e in entries {
-        let p = e.path();
-        let Ok(t) = e.file_type() else { continue };
-        if t.is_dir() && depth < DEPTH {
-            leftovers(&p, depth + 1, models, out);
-        } else if t.is_file() && is_gguf(&p) {
-            let name = name_of(&p);
-            let orphan = if is_projector(&name) {
-                !models.iter().any(|m| m.parent() == p.parent())
-            } else if let Some((_, of)) = shard(&name).filter(|(part, _)| *part > 1) {
-                let stem = &name[..name.len() - "00001-of-00000.gguf".len()];
-                !p.with_file_name(format!("{stem}{:05}-of-{of:05}.gguf", 1)).is_file()
-            } else {
-                false
-            };
-            if orphan {
-                out.push(p);
-            }
+/// The `.gguf` files of KAgent's own that no listed model owns: a projector in a folder with no model file, and a later shard whose first
+/// shard is gone.
+fn leftovers(files: &[(PathBuf, bool)], models: &[PathBuf], out: &mut Vec<PathBuf>) {
+    for (p, own) in files {
+        if !own {
+            continue;
+        }
+        let name = name_of(p);
+        let orphan = if is_projector(&name) {
+            !models.iter().any(|m| m.parent() == p.parent())
+        } else if let Some((_, of)) = shard(&name).filter(|(part, _)| *part > 1) {
+            let stem = &name[..name.len() - "00001-of-00000.gguf".len()];
+            !p.with_file_name(format!("{stem}{:05}-of-{of:05}.gguf", 1)).is_file()
+        } else {
+            false
+        };
+        if orphan {
+            out.push(p.clone());
         }
     }
 }
@@ -93,10 +82,31 @@ pub fn inside_models_dir(keep: &Keep, parent: &Path) -> bool {
         return false;
     }
     let Ok(rel) = parent.strip_prefix(root) else { return false };
-    if rel.components().any(|c| !matches!(c, Component::Normal(_))) || rel.components().count() > DEPTH {
+    // KAgent's own folders are one level deeper (`kagent/hf/<author>/<repo>`).
+    if rel.components().any(|c| !matches!(c, Component::Normal(_))) || rel.components().count() > DEPTH + usize::from(rel.starts_with(folder::OWN)) {
         return false;
     }
     matches!((std::fs::canonicalize(parent), std::fs::canonicalize(root)), (Ok(p), Ok(r)) if p == r.join(rel))
+}
+
+/// Whether KAgent made `path` (a file or folder of the models folder): inside `<models_dir>/kagent/` (never that folder itself), or a file its
+/// own records name (`Keep::own_files`). Everything else in the models folder is another program's, and is never moved to the trash.
+pub fn kagent_owns(keep: &Keep, path: &Path) -> bool {
+    if keep.own_files.iter().any(|o| o == path) {
+        return true;
+    }
+    path.strip_prefix(&keep.models_dir).is_ok_and(|rel| rel.starts_with(folder::OWN) && rel != Path::new(folder::OWN))
+}
+
+/// The first folder of `rel` below the models folder: whose it is.
+fn first_folder(rel: &str) -> String {
+    rel.split('/').next().unwrap_or("").to_string()
+}
+
+/// A listing of what another program keeps in the shared models folder: its size, and never an action.
+fn foreign_item(cx: &Cx, id: String, title: String, path: &Path, rel: &str) -> Item {
+    let size = walk::size_of(path, Some(cx.budget.within(8)));
+    Item::new(id, FOREIGN, title, size.bytes).path(path).blocked(State::ListOnly, format!("belongs to another program ({}): KAgent uses it where it is and never removes it", clean_text(&first_folder(rel), 60)))
 }
 
 /// The items of the models folder.
@@ -105,10 +115,10 @@ pub fn items(cx: &Cx, holders: &Holders, seen: &[PathBuf]) -> Vec<Item> {
     if root.as_os_str().is_empty() {
         return Vec::new();
     }
-    let mut files = Vec::new();
-    model_files(&root, 0, &mut files);
+    let all = gguf_files(&cx.keep);
+    let files: Vec<(PathBuf, bool)> = all.iter().filter(|(p, _)| !is_projector(&name_of(p))).cloned().collect();
     let mut items = Vec::new();
-    for f in &files {
+    for (f, own) in &files {
         if cx.budget.stop().is_some() {
             break;
         }
@@ -117,8 +127,12 @@ pub fn items(cx: &Cx, holders: &Holders, seen: &[PathBuf]) -> Vec<Item> {
         if part > 1 || seen.iter().any(|s| f.starts_with(s)) {
             continue;
         }
-        let in_use = models::named_in_strings(&cx.keep, &name).or_else(|| preset_in_use(&cx.keep, f));
         let (id, title) = (format!("models:own:{rel}"), clean_text(&rel, 100));
+        if !own {
+            items.push(foreign_item(cx, id, title, f, &rel));
+            continue;
+        }
+        let in_use = models::named_in_strings(&cx.keep, &name).or_else(|| preset_in_use(&cx.keep, f));
         if of > 1 {
             let stem = &name[..name.len() - "00001-of-00000.gguf".len()];
             let bytes: u64 = (1..=of).filter_map(|k| std::fs::symlink_metadata(f.with_file_name(format!("{stem}{k:05}-of-{of:05}.gguf"))).ok()).map(|m| std::os::unix::fs::MetadataExt::blocks(&m) * 512).sum();
@@ -132,11 +146,11 @@ pub fn items(cx: &Cx, holders: &Holders, seen: &[PathBuf]) -> Vec<Item> {
             items.push(models::trash_item(cx, holders, id, KIND, title, f, parent, in_use));
         }
     }
-    // A projector no model uses, and the later shards of a split model whose first shard is gone: leftovers, one item per file
-    // (moved to the trash by the owner's click, like any single model file).
+    // A projector no model uses, and the later shards of a split model whose first shard is gone: leftovers of KAgent's own, one item per
+    // file (moved to the trash by the owner's click, like any single model file).
     let mut left = Vec::new();
-    let owners: Vec<PathBuf> = files.iter().filter(|f| shard(&name_of(f)).is_none_or(|(part, _)| part <= 1)).cloned().collect();
-    leftovers(&root, 0, &owners, &mut left);
+    let owners: Vec<PathBuf> = files.iter().filter(|(f, _)| shard(&name_of(f)).is_none_or(|(part, _)| part <= 1)).map(|(f, _)| f.clone()).collect();
+    leftovers(&all, &owners, &mut left);
     for f in &left {
         if cx.budget.stop().is_some() {
             break;
@@ -150,17 +164,17 @@ pub fn items(cx: &Cx, holders: &Holders, seen: &[PathBuf]) -> Vec<Item> {
             items.push(models::trash_item(cx, holders, format!("models:own:{rel}"), LEFTOVER, clean_text(&rel, 100), f, parent, in_use));
         }
     }
-    // An entry of the folder with no model file in it: one item, as before.
+    // An entry of the folder with no model file in it: another program's, listed with its size and never offered. KAgent's own folder is
+    // listed by its files and never offered whole.
     for p in models::children(&root) {
         if cx.budget.stop().is_some() {
             break;
         }
-        if seen.contains(&p) || files.iter().chain(left.iter()).any(|f| f.starts_with(&p)) {
+        if seen.contains(&p) || p.file_name().is_some_and(|n| n == folder::OWN) || all.iter().any(|(f, _)| f.starts_with(&p)) {
             continue;
         }
         let n = name_of(&p);
-        let in_use = models::named_in_strings(&cx.keep, &n);
-        items.push(models::trash_item(cx, holders, format!("models:own:{n}"), KIND, clean_text(&n, 100), &p, &root, in_use));
+        items.push(foreign_item(cx, format!("models:own:{n}"), clean_text(&n, 100), &p, &n));
     }
     items
 }

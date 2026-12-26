@@ -179,7 +179,7 @@ impl LocalModels {
             .filter(|e| e.is_llama())
             .filter_map(|e| {
                 let (repo, file) = hub_name(&e.id)?;
-                let path = library::dest_path(&dir, repo, file).ok()?;
+                let path = self.hub_place(&dir, repo, file).ok()?;
                 Some(CatalogFile { path, defaults: e.flags_for(cuda).defaults(), ctx: e.context })
             })
             .collect()

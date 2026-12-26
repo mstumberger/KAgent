@@ -6,11 +6,14 @@
 pub mod ask;
 pub mod catalog;
 pub mod catalog_install;
+pub mod dedupe;
 pub mod download;
 pub(crate) mod download_run;
 pub(crate) mod download_split;
+mod download_start;
 pub mod download_url;
 pub mod download_http;
+pub mod folder_http;
 pub mod fit;
 pub mod gguf;
 pub mod http;
@@ -21,15 +24,18 @@ pub mod library;
 pub mod llama_args;
 pub mod keeper;
 pub mod library_http;
+pub mod library_scan;
 pub mod manage;
 pub mod measure;
 pub mod migrate;
+pub mod move_root;
 pub mod ollama;
 pub mod placement;
 pub mod presets;
 pub mod projector;
 pub mod router;
 pub mod router_cards;
+pub mod router_env;
 pub mod router_presets;
 pub mod preset_ids;
 pub mod router_binary;
@@ -38,6 +44,7 @@ pub mod router_proc;
 pub mod router_serve;
 pub mod router_trust;
 pub mod router_view;
+pub(crate) mod root;
 pub mod picks;
 pub mod picks_http;
 pub mod pull;
@@ -70,7 +77,19 @@ mod tests_router_review;
 #[cfg(test)]
 mod tests_router_flights;
 #[cfg(test)]
+mod tests_router_cache;
+#[cfg(test)]
+mod tests_router_folder;
+#[cfg(test)]
+mod tests_folder_mark;
+#[cfg(test)]
 pub(crate) mod tests_reach;
+#[cfg(test)]
+mod tests_models_reach;
+#[cfg(test)]
+mod tests_models_folder;
+#[cfg(test)]
+mod tests_foreign;
 #[cfg(test)]
 mod tests_callers;
 #[cfg(test)]
@@ -87,6 +106,10 @@ pub(crate) mod fake;
 pub(crate) mod tests;
 #[cfg(test)]
 mod tests_pull;
+#[cfg(test)]
+mod tests_dedupe;
+#[cfg(test)]
+mod tests_folder;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
@@ -213,12 +236,20 @@ pub struct LocalModels {
     pub(crate) verify_gate: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
     /// Moving an Ollama install to llama.cpp (section 13D).
     pub(crate) migrations: migrate::Migrations,
+    /// Moving KAgent's model files into `<root>/kagent/` (models-folder.md section 8.1).
+    pub(crate) moves: move_root::Moves,
+    /// Tests only: their folders are temporary folders, which the setting refuses (`models-folder.md` section 1).
+    pub(crate) temp_folders_ok: bool,
+    /// New models into Ollama's own store (pull, Register): `pull::NEW_INTO_OLLAMA`, off (models-folder.md section 12).
+    pub(crate) new_into_ollama: bool,
+    /// Tests only (never set otherwise): a hard link fails the way a link to another file system does (`EXDEV`).
+    pub(crate) link_exdev: std::sync::atomic::AtomicBool,
 }
 
 impl LocalModels {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
         let dirs = Dirs::resolve();
-        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), speech_files: hub::Hub::speech(), llama_files: hub::Hub::llama(), done_hook: Mutex::new(Vec::new()), downloads: Mutex::new(Default::default()), router_cfg: Default::default(), router: Default::default(), setup: Default::default(), measuring: Mutex::new(Default::default()), ids_lock: Mutex::new(()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()), verify_gate: Mutex::new(None), migrations: Default::default() })
+        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), speech_files: hub::Hub::speech(), llama_files: hub::Hub::llama(), done_hook: Mutex::new(Vec::new()), downloads: Mutex::new(Default::default()), router_cfg: Default::default(), router: Default::default(), setup: Default::default(), measuring: Mutex::new(Default::default()), ids_lock: Mutex::new(()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()), verify_gate: Mutex::new(None), migrations: Default::default(), moves: Default::default(), temp_folders_ok: crate::local_models::settings::temp_models_ok(), new_into_ollama: pull::NEW_INTO_OLLAMA, link_exdev: Default::default() })
     }
 
     /// Ollama's address: the Ollama provider's, else the default. The debug-only seam `KAGENT_FAKE_OLLAMA` (a base URL) beats both, so a
@@ -310,6 +341,7 @@ impl LocalModels {
             .collect();
 
         let found = if self.list.iter().any(|e| e.is_llama()) { self.downloaded_paths() } else { Vec::new() };
+        let waiting = if self.list.iter().any(|e| e.is_llama()) { self.waiting_for_move() } else { Default::default() };
         let recommended: Vec<Value> = self
             .list
             .iter()
@@ -329,7 +361,7 @@ impl LocalModels {
                 });
                 // A llama entry: installed is in the library, not in Ollama (section 13B.2).
                 if e.is_llama() {
-                    if let (Some(row), Value::Object(extra)) = (row.as_object_mut(), self.llama_fields(e, &found)) {
+                    if let (Some(row), Value::Object(extra)) = (row.as_object_mut(), self.llama_fields(e, &found, &waiting)) {
                         row.extend(extra);
                     }
                 }

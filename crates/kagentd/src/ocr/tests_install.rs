@@ -38,6 +38,8 @@ struct Setup {
     hub: FakeHub,
     ocr: Arc<Ocr>,
     root: std::path::PathBuf,
+    /// `<models>/kagent/ocr`: the model package and the language data.
+    models: std::path::PathBuf,
 }
 
 async fn setup(tar: &[u8], tessdata: &[(&str, &[u8])], model_aaaa: &[u8]) -> Setup {
@@ -63,7 +65,8 @@ async fn setup(tar: &[u8], tessdata: &[(&str, &[u8])], model_aaaa: &[u8]) -> Set
     let settings = Arc::new(std::sync::RwLock::new(crate::settings::Settings::defaults()));
     let ocr = Ocr::with_locations(loc, settings);
     ocr.connect(r.lm.clone(), r.lm.events.clone());
-    Setup { r, hub, ocr, root }
+    let models = ocr.loc.folder.models_root_to_write().unwrap().path().join("kagent/ocr");
+    Setup { r, hub, ocr, root, models }
 }
 
 async fn wait_state(ocr: &Ocr, section: &str, want: &str) -> Value {
@@ -102,13 +105,13 @@ async fn a_checked_tarball_is_unpacked_the_model_pulled_and_every_file_checked()
     s.ocr.install("ocria", true).await.unwrap();
     let v = wait_state(&s.ocr, "ocria", "installed").await;
     assert_eq!(v["ocria"]["licence"], "THE LICENCE TEXT", "read from the downloaded LICENSE file");
-    assert!(s.ocr.ocria_installed() && s.root.join("lit/lit").is_file() && s.root.join("models/ocria-nano/det.onnx").is_file());
+    assert!(s.ocr.ocria_installed() && s.root.join("lit/lit").is_file() && s.models.join("models/ocria-nano/det.onnx").is_file());
     assert!(!s.root.join("lit/lit-linux-x64.tar.gz").exists(), "the tarball is removed after the unpacking");
     assert!(s.r.lm.download_rows().is_empty(), "the finished download left the list");
     assert!(matches!(s.ocr.install("ocria", true).await, Err(Refusal::Conflict(_))), "twice is a conflict");
     // Remove deletes the helper and the model.
     s.ocr.remove("ocria").await.unwrap();
-    assert!(!s.root.join("lit").exists() && !s.root.join("models").exists() && !s.ocr.ocria_installed());
+    assert!(!s.root.join("lit").exists() && !s.models.join("models").exists() && !s.ocr.ocria_installed());
 }
 
 #[tokio::test]
@@ -150,7 +153,7 @@ async fn a_model_file_that_does_not_match_its_pin_fails_the_install_and_removes_
     s.ocr.install("ocria", true).await.unwrap();
     let v = wait_state(&s.ocr, "ocria", "failed").await;
     assert!(v["ocria"]["error"].as_str().unwrap().contains("det.onnx did not match its checksum"), "{}", v["ocria"]);
-    assert!(!s.root.join("models/ocria-nano").exists() && !s.ocr.ocria_installed());
+    assert!(!s.models.join("models/ocria-nano").exists() && !s.ocr.ocria_installed());
 }
 
 #[tokio::test]
@@ -173,11 +176,11 @@ async fn the_language_data_is_two_checked_downloads_and_removable() {
     s.ocr.install("tessdata", false).await.unwrap();
     let v = wait_state(&s.ocr, "tessdata", "installed").await;
     let _ = v;
-    assert_eq!(std::fs::read(s.root.join("tessdata/slv.traineddata")).unwrap(), slv);
+    assert_eq!(std::fs::read(s.models.join("tessdata/slv.traineddata")).unwrap(), slv);
     assert!(s.ocr.loc.own_tessdata());
     assert_eq!(s.ocr.view().await["tesseract"]["tessdata"]["installed"], true);
     s.ocr.remove("tessdata").await.unwrap();
-    assert!(!s.ocr.loc.own_tessdata() && !s.root.join("tessdata").exists());
+    assert!(!s.ocr.loc.own_tessdata() && !s.models.join("tessdata").exists());
 }
 
 #[tokio::test]
@@ -196,8 +199,8 @@ async fn the_full_licence_is_fetched_only_when_asked_and_read_from_the_file_once
     assert_eq!(s.hub.seen().iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), vec!["/licence/LICENSE"]);
     assert!(s.hub.seen()[0].authorization.is_none(), "no token goes with it");
     // The package on disk: its own file, no request.
-    std::fs::create_dir_all(s.root.join("models/ocria-nano")).unwrap();
-    std::fs::write(s.root.join("models/ocria-nano/LICENSE"), "THE LICENCE TEXT").unwrap();
+    std::fs::create_dir_all(s.models.join("models/ocria-nano")).unwrap();
+    std::fs::write(s.models.join("models/ocria-nano/LICENSE"), "THE LICENCE TEXT").unwrap();
     std::fs::write(s.root.join("lit.marker"), b"").ok();
     let (text, source) = s.ocr.licence().await.unwrap();
     assert_eq!((source, text.as_str()), ("installed", "THE LICENCE TEXT"));
@@ -219,4 +222,58 @@ async fn the_fetched_licence_is_cut_at_200_kb_and_a_missing_one_says_where_to_re
     // A host that cannot be reached is the same answer, not a crash.
     s.hub.status("/licence/LICENSE", 500);
     assert!(s.ocr.licence().await.unwrap_err().to_string().contains("could not be fetched"));
+}
+
+#[tokio::test]
+async fn ocr_model_dir_is_under_the_folder() {
+    let work = tempfile::tempdir().unwrap();
+    let tar = tarball(work.path(), LIT, &[]);
+    let s = setup(&tar, &[], b"aaaa").await;
+    s.ocr.install("ocria", true).await.unwrap();
+    wait_state(&s.ocr, "ocria", "installed").await;
+    let root = s.ocr.loc.folder.models_root().unwrap();
+    let real = root.real().join("kagent/ocr/models");
+    assert_eq!(s.ocr.loc.models_root(super::locations::Dir::Models).unwrap(), real, "what lit is given is the admitted folder");
+    assert!(real.join("ocria-nano/det.onnx").is_file());
+    assert!(!s.root.join("models").exists(), "no model file under the data folder; only the program is there");
+}
+
+#[tokio::test]
+async fn ocr_is_refused_when_the_folder_is_missing() {
+    let work = tempfile::tempdir().unwrap();
+    let tar = tarball(work.path(), LIT, &[]);
+    let s = setup(&tar, &[], b"aaaa").await;
+    let gone = s.r._dir.path().join("disk/models");
+    s.r.settings.write().unwrap().extra.insert("models".into(), serde_json::json!({"dir": gone}));
+    let e = s.ocr.install("ocria", true).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m.contains("is not available")), "{e:?}");
+    assert!(s.hub.seen().is_empty(), "nothing was downloaded");
+    assert!(!s.root.join("lit").exists() && !gone.exists(), "nothing was made");
+    assert!(!s.ocr.ocria_installed() && !s.ocr.loc.own_tessdata());
+    assert!(s.ocr.loc.models_root(super::locations::Dir::Models).is_err());
+}
+
+#[tokio::test]
+async fn the_ocr_files_in_the_old_folder_are_shown_as_the_moves_and_their_install_is_refused() {
+    use crate::local_models::move_root::waiting::IN_OLD_FOLDER;
+    let work = tempfile::tempdir().unwrap();
+    let tar = tarball(work.path(), LIT, &[]);
+    let s = setup(&tar, &[("eng.traineddata", b"ENG"), ("slv.traineddata", b"SLV")], b"aaaa").await;
+    // Where KAgent kept them before the models folder: `<data>/ocr/models/ocria-nano` and `<data>/ocr/tessdata`, named by the pins.
+    *s.r.lm.moves.cfg.ocr_pins.lock().unwrap() = Some((*s.ocr.loc.pins).clone());
+    let det = s.root.join("models/ocria-nano/det.onnx");
+    let eng = s.root.join("tessdata/eng.traineddata");
+    for (p, b) in [(&det, &b"aaaa"[..]), (&eng, &b"ENG"[..])] {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b).unwrap();
+    }
+    let v = s.ocr.view().await;
+    assert_eq!(v["ocria"]["inOldFolder"].as_str(), det.to_str(), "{v}");
+    assert_eq!(v["tesseract"]["tessdata"]["inOldFolder"].as_str(), eng.to_str(), "{v}");
+    for what in ["ocria", "tessdata"] {
+        let e = s.ocr.install(what, true).await.unwrap_err();
+        assert!(matches!(&e, Refusal::Conflict(m) if m.contains(IN_OLD_FOLDER)), "{what}: {e:?}");
+    }
+    assert_eq!(s.hub.file_requests(), 0, "nothing was downloaded");
+    assert!(!s.models.join("tessdata/eng.traineddata").exists());
 }

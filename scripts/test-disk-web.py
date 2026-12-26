@@ -45,8 +45,8 @@ NA = lst([], unavailable="not available: docker needs root or the docker group h
 CFG = {"dev": {"list": DEV}, "docker": {"list": DOCKER, "errors": {"docker:container:docker:bbbbbbbbbbbb": "Error response from daemon: container is in use"}}, "models": {"list": MODELS}, "vms": {"list": VMS}, "old": {"list": OLD}, "browsers": {"list": BROWSERS}}
 
 
-async def open_disk(env, theme, cleanup=None):
-    await env.open(theme, hash=HASH, disk=DISK, health=None, cleanup=cleanup or CFG)
+async def open_disk(env, theme, cleanup=None, **cfg):
+    await env.open(theme, hash=HASH, disk=DISK, health=None, cleanup=cleanup or CFG, **cfg)
     await env.page.until("!!document.querySelector('.sys-tabs')", "the System tabs")
     await env.page.js("document.querySelector('.sys-tabs [data-tab=disk]').click()")
     await env.page.until("document.querySelectorAll('.cl-card').length === 6", "the six cards")
@@ -180,12 +180,68 @@ async def narrow(env, results, theme):
     await env.size(1200, 820)
 
 
+def dname(path, own=False):
+    return {"path": path, "own": own}
+
+
+DUP = {"groups": [{"sizeBytes": 4_000_000_000, "sha256": "ab" * 32, "wastedBytes": 4_000_000_000,
+                   "copies": [{"names": [dname("/m/kagent/hf/acme/Big.gguf", True)]}, {"names": [dname("/m/other/" + EVIL + ".gguf")]}]}],
+       "linked": [{"sizeBytes": 700_000_000, "names": [dname("/m/a/x.gguf"), dname("/m/b/x-link.gguf")]}],
+       "skipped": [{"path": "/run/media/me/second/models", "reason": "the disk is not mounted"}], "notes": ["/m/z/gone.gguf was left out: it vanished while the search ran."],
+       "wastedBytes": 4_000_000_000, "files": 6, "cancelled": False}
+DUP_NONE = {"groups": [], "linked": [], "skipped": [], "notes": [], "wastedBytes": 0, "files": 3, "cancelled": False}
+
+
+async def dupes(env, results, theme):
+    """Find duplicate model files (models-folder.md section 7): the button, progress with Cancel, a result, an empty result. Read only."""
+    page = env.page
+    t = f"{theme} dupes"
+    await env.size(1200, 820)
+    await open_disk(env, theme, {"dev": {"list": DEV}}, dupes={"result": DUP, "polls": 1})
+    btn = "document.querySelector('.dp-find')"
+    results[f"{t}: the button is there, nothing is requested before the click, and the page says KAgent removes nothing here"] = (
+        await page.js(f"{btn}.textContent") == "Find duplicate model files" and "POST /api/disk/model-dupes" not in calls()
+        and await page.js("document.querySelector('.dp').textContent.includes('KAgent removes nothing here')"))
+    await page.js(f"{btn}.click()")
+    await page.until("!!document.querySelector('.dp-cancel')", "Cancel while it runs")
+    results[f"{t}: while it runs: progress in bytes and the file, Cancel offered, the button off"] = (
+        await page.js(f"{btn}.disabled") and "POST /api/disk/model-dupes" in calls() and await page.js("!!document.querySelector('.dp-progress .dk-bar')"))
+    await page.until("!!document.querySelector('.dp-group')", "the result")
+    results[f"{t}: a group shows size, the waste, both paths tagged KAgent's or another program's"] = await page.js("""(() => { const g = document.querySelector('.dp-group'); const t = g.textContent;
+        return t.includes('4.0 GB') && t.includes('2 copies') && t.includes('/m/kagent/hf/acme/Big.gguf') && t.includes("KAgent's") && t.includes("another program's"); })()""")
+    results[f"{t}: the summary says how much is stored twice; one file with several names is shown apart"] = await page.js("""(() => { const r = document.querySelector('.dp-result');
+        return r.querySelector('.dp-summary').textContent.includes('4.0 GB stored twice') && r.querySelector('.dp-linked').textContent.includes('One file, several names') && r.querySelector('.dp-linked').textContent.includes('/m/b/x-link.gguf'); })()""")
+    results[f"{t}: the skipped root shows its reason, and a note shows"] = await page.js("document.querySelector('.dp-skipped').textContent.includes('the disk is not mounted') && document.querySelector('.dp-note').textContent.includes('left out')")
+    results[f"{t}: a hostile file name is text, and the result offers no remove, delete or link button"] = await page.js("""(() => { const r = document.querySelector('.dp');
+        return !window.__xss && !r.querySelector('img') && r.textContent.includes('onerror') && ![...r.querySelectorAll('button')].some(b => /remove|delete|trash|link/i.test(b.textContent)); })()""")
+    await page.shot(f"dupes-{theme}")
+    # an empty result: the sentence says none were found, the files looked at are counted
+    await open_disk(env, theme, {"dev": {"list": DEV}}, dupes={"result": DUP_NONE, "polls": 1})
+    await page.js(f"{btn}.click()")
+    await page.until("!!document.querySelector('.dp-summary')", "the empty result")
+    results[f"{t}: an empty result says no duplicates were found and shows no group"] = await page.js("document.querySelector('.dp-summary').textContent.includes('No duplicate model files found') && !document.querySelector('.dp-group')")
+    # Cancel: one DELETE, the search ends, the button is back
+    await open_disk(env, theme, {"dev": {"list": DEV}}, dupes={"result": DUP, "polls": 1, "hold": True, "partial": dict(DUP_NONE, cancelled=True)})
+    await page.js(f"{btn}.click()")
+    await page.until("!!document.querySelector('.dp-cancel')", "Cancel")
+    await page.js("document.querySelector('.dp-cancel').click()")
+    await page.until("!document.querySelector('.dp-cancel') && !!document.querySelector('.dp-summary')", "cancelled")
+    results[f"{t}: Cancel is one DELETE, and the partial result says it stopped early"] = calls().count("DELETE /api/disk/model-dupes") == 1 and await page.js("document.querySelector('.dp-summary').textContent.includes('stopped early') && !document.querySelector('.dp-find').disabled")
+    await env.size(700, 500)
+    await open_disk(env, theme, {"dev": {"list": DEV}}, dupes={"result": DUP, "polls": 1})
+    await page.js(f"{btn}.click()")
+    await page.until("!!document.querySelector('.dp-group')", "the result at 700")
+    results[f"{t}: at 700x500 nothing is wider than the window"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await env.size(1200, 820)
+
+
 async def main():
     results = {}
     async with Env("kagent-disk", tempfile.gettempdir() + "/kagent-v003-disk-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
             await narrow(env, results, theme)
+            await dupes(env, results, theme)
         errors = [e for e in env.page.errors if "cleanup/dev/remove" not in e]  # the 409 the suite provokes on purpose
         results["no console errors"] = not errors
         if errors:

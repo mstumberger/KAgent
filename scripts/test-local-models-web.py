@@ -2,8 +2,8 @@
 """S47: the Local models page in headless Chrome against a mocked API.
 
 The mock and the page driver are picker_web_lib.py (its local models routes answer the view, a download, a cancel, a removal and
-the "Use for ..." save). Checks: each fit chip, the Recommended badge, a running download with progress, Cancel, a failed one
-with Retry (a read that began before it does not put the failed row back), Remove, "Use for vision", the no-GPU state and the no-Ollama state, and the
+the "Use for ..." save). Checks: each fit chip, the Recommended badge, no Download into Ollama's store (its sentence instead,
+models-folder.md section 12), a running download of an older daemon with progress and Cancel, a failed one with Dismiss and no Retry, Remove, "Use for vision", the no-GPU state and the no-Ollama state, and the
 move of Ollama's models to llama.cpp (local-models.md section 13D: no preview until the owner presses Preview, Apply with the plan id,
 progress, Cancel, the report, Undo and Continue; its routes are answered by the mock alone); dark and light at 1200x820 and 700x500. Screenshots
 go to /tmp/kagent-s47-shots/ (the library, the Hub and the runtimes are in test-library-web.py). Run from the repo root after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere,
@@ -16,6 +16,11 @@ from library_web_lib import CARDS, FITS, HASH, RECOMMENDED, SHIPPED, build, btn,
 
 
 SHOTS = tempfile.gettempdir() + "/kagent-s47-shots"
+
+
+def STORE(group, mid):
+    """The row says Ollama's store is outside the models folder, where Download was (models-folder.md section 12)."""
+    return f"!!{row(group, mid)}.querySelector('[data-ollama-store]')"
 
 # The move from Ollama (local-models.md section 13D): every route of it is answered here, never by the test daemon, so no run of the
 # suite reads an Ollama folder of this machine.
@@ -112,9 +117,9 @@ async def main():
             tooBig = dict(FITS, **{k: "tooBig" for k in ("qwen2.5:7b-instruct", "qwen2.5:14b-instruct", "llama3.1:8b", "gemma3:12b", "llama3.2-vision:11b", "whisper-large-v3-turbo")}, **{"gemma3:4b": "tight"})
             await show(theme, "small", build(fits=tooBig, gpu="small", recommended={"bge-m3": ["embedding"]}))
             t = f"{theme}/4 GB"
-            results[f"{t}: Too big is a grey chip and Download is disabled with the reason"] = await page.js(f"(() => {{ const r = {row('Chat', 'qwen2.5:14b-instruct')}; const b = [...r.querySelectorAll('button')].find(x => x.textContent === 'Download'); return r.dataset.fit === 'tooBig' && r.querySelector('.ui-badge').textContent === 'Too big' && b.disabled && b.title.includes('this card has 4.0 GB'); }})()")
+            results[f"{t}: Too big is a grey chip; no Download, the store's sentence keeps the reason"] = await page.js(f"(() => {{ const r = {row('Chat', 'qwen2.5:14b-instruct')}; const s = r.querySelector('[data-ollama-store]'); return r.dataset.fit === 'tooBig' && r.querySelector('.ui-badge').textContent === 'Too big' && !{btn('Chat', 'qwen2.5:14b-instruct', 'Download')} && !!s && s.title.includes('this card has 4.0 GB'); }})()")
             results[f"{t}: no model is Recommended for chat"] = await page.js("![...document.querySelectorAll('[aria-label=\"Chat\"] .lm-row')].some(r => r.textContent.includes('Recommended'))")
-            results[f"{t}: a tight model can still be downloaded"] = await page.js(f"{btn('Vision', 'gemma3:4b', 'Download')}.disabled === false")
+            results[f"{t}: a tight model is not downloaded into Ollama's store either"] = await page.js(f"!{btn('Vision', 'gemma3:4b', 'Download')} && {STORE('Vision', 'gemma3:4b')}")
 
             # ---- no graphics card
             slow = {k: ("slow" if k.startswith(("qwen2.5:7b", "llama3.1", "gemma3:4b", "nomic", "bge")) else "tooBig") for k in FITS}
@@ -129,7 +134,7 @@ async def main():
             t = f"{theme}/two cards"
             results[f"{t}: the machine card lists both cards and their total"] = await page.js("(() => { const t = document.body.textContent; return t.includes('Graphics cards (2)') && t.includes('NVIDIA GeForce RTX 3070') && t.includes('NVIDIA GeForce RTX 3060') && t.includes('All cards together: 16.0 GB'); })()")
             results[f"{t}: each card has its own bar"] = await page.js("document.querySelectorAll('.lm-gpus .lm-gpu').length === 2 && document.querySelectorAll('.lm-gpus .lm-bar').length === 2")
-            results[f"{t}: a model that fits only across both says so and can be downloaded"] = await page.js(f"(() => {{ const r = {row('Chat', 'qwen2.5:14b-instruct')}; const b = [...r.querySelectorAll('button')].find(x => x.textContent === 'Download'); return r.querySelector('[data-place=allCards]').textContent.includes('Split across 2 cards') && !!b && b.disabled === false; }})()")
+            results[f"{t}: a model that fits only across both says so, with the store's sentence instead of Download"] = await page.js(f"{row('Chat', 'qwen2.5:14b-instruct')}.querySelector('[data-place=allCards]').textContent.includes('Split across 2 cards') && !{btn('Chat', 'qwen2.5:14b-instruct', 'Download')} && {STORE('Chat', 'qwen2.5:14b-instruct')}")
             results[f"{t}: a model that fits one card has no placement line"] = await page.js(f"!{row('Chat', 'llama3.1:8b')}.querySelector('.lm-place')")
             results[f"{t}: the offload switch is there and off"] = await page.js("(() => { const s = [...document.querySelectorAll('.ui-row')].find(r => r.textContent.includes('Offload to RAM')); return !!s && s.querySelector('input[type=checkbox]') !== null && !s.querySelector('input[type=checkbox]').checked; })()")
             await page.shot(f"two-{theme}-1200x820")
@@ -140,47 +145,39 @@ async def main():
             results[f"{t}: the page says how to start Ollama"] = await page.js("document.body.textContent.includes('Ollama is not running') && document.body.textContent.includes('ollama serve') && document.body.textContent.includes('does not install either')")
             results[f"{t}: no Ollama models, but the machine card (Ollama: Not running), the library and the models for llama.cpp"] = await page.js("(() => { const s = document.querySelector('.ui-section').textContent; return document.querySelectorAll('.lm-row:not(.lm-file):not(.lm-llama)').length === 0 && document.querySelectorAll('.lm-llama').length === 2 && s.includes('This machine') && s.includes('Not running') && s.includes('Library'); })()")
 
-        # ---- behaviour (dark): download, progress, cancel
+        # ---- behaviour (dark): no new download into Ollama's store (models-folder.md section 12); a pull an older daemon started still
+        # shows its progress and can be cancelled, a failed one can be dismissed, never retried
         await show("dark", "behave", build(installed=["qwen2.5:7b-instruct"]))
-        await page.js(f"{btn('Vision', 'gemma3:4b', 'Download')}.click()")
-        await page.until(f"!!{row('Vision', 'gemma3:4b')}.querySelector('[role=progressbar]')", "the progress bar after Download")
-        results["download: Download posts the id of the list"] = 'POST /api/local-models/pull {"id": "gemma3:4b"}' in calls()
-        results["download: both groups that list the model show the same download"] = await page.js(f"!!{row('Chat', 'gemma3:4b')}.querySelector('[role=progressbar]')")
-        results["download: the row has Cancel and no Download"] = await page.js(f"!!{btn('Vision', 'gemma3:4b', 'Cancel')} && !{btn('Vision', 'gemma3:4b', 'Download')}")
+        results["store: a model Ollama does not have says why instead of Download"] = await page.js(f"!{btn('Vision', 'gemma3:4b', 'Download')} && {STORE('Vision', 'gemma3:4b')} && {row('Vision', 'gemma3:4b')}.textContent.includes('Ollama keeps its own store outside the models folder')")
+        results["store: nothing on the page posts a pull"] = not any(c.startswith("POST /api/local-models/pull") for c in calls())
+        await page.shot("behave-store")
         pulls = [{"id": "gemma3:4b", "state": "pulling", "doneMb": 1650, "totalMb": 3300}]
         local(pulls=pulls)
         await page.js(f"window.__emit({json.dumps({'type': 'localModelsChanged', 'pulls': pulls})})")
-        await page.until(f"{row('Vision', 'gemma3:4b')}.querySelector('[role=progressbar]').getAttribute('aria-valuenow') === '50'", "50 percent after the event")
-        results["progress: the event moves the bar to half and says how much"] = await page.js(f"{row('Vision', 'gemma3:4b')}.textContent.includes('1.6 GB of 3.2 GB')")
+        await page.until(f"{row('Vision', 'gemma3:4b')}.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '50'", "50 percent after the event")
+        results["progress: a pull that runs still moves its bar and says how much"] = await page.js(f"{row('Vision', 'gemma3:4b')}.textContent.includes('1.6 GB of 3.2 GB') && !{STORE('Vision', 'gemma3:4b')}")
+        results["progress: both groups that list the model show the same download"] = await page.js(f"!!{row('Chat', 'gemma3:4b')}.querySelector('[role=progressbar]')")
         await page.shot("behave-progress")
         await page.js(f"{btn('Vision', 'gemma3:4b', 'Cancel')}.click()")
         await page.until(f"!{row('Vision', 'gemma3:4b')}.querySelector('[role=progressbar]')", "the bar gone after Cancel")
-        results["cancel: Cancel deletes the pull and the row offers Download again"] = "DELETE /api/local-models/pull/gemma3%3A4b" in calls() and await page.js(f"!!{btn('Vision', 'gemma3:4b', 'Download')}")
+        results["cancel: Cancel deletes the pull and the row says why there is no Download"] = "DELETE /api/local-models/pull/gemma3%3A4b" in calls() and await page.js(f"!{btn('Vision', 'gemma3:4b', 'Download')} && {STORE('Vision', 'gemma3:4b')}")
 
-        # ---- a queued one, and a failed one with its error and Retry
+        # ---- a queued one, and a failed one: its error and Dismiss, no Retry
         queued = [{"id": "gemma3:4b", "state": "pulling", "doneMb": 100, "totalMb": 3300}, {"id": "bge-m3", "state": "queued", "doneMb": 0, "totalMb": 1200}]
         local(pulls=queued)
         await page.js(f"window.__emit({json.dumps({'type': 'localModelsChanged', 'pulls': queued})})")
         await page.until(f"{row('Embedding', 'bge-m3')}.textContent.includes('Waiting')", "the queued row")
         results["queue: a waiting download says so and can be cancelled"] = await page.js(f"!!{btn('Embedding', 'bge-m3', 'Cancel')}")
-        idle = "document.querySelector('.ui-section-actions button[aria-busy]').getAttribute('aria-busy') === 'false'"
-        await page.until(idle, "no read of the page running")
         failed = [{"id": "bge-m3", "state": "failed", "doneMb": 0, "totalMb": 1200, "error": "pull model manifest: Get registry: connection reset"}]
         local(pulls=failed)
-        # The read the failed event starts (a pull left the list) answers only after Retry's own read, as on a loaded machine.
-        hold("/api/local-models/downloads")
         await page.js(f"window.__emit({json.dumps({'type': 'localModelsChanged', 'pulls': failed})})")
         await page.until(f"{row('Embedding', 'bge-m3')}.textContent.includes('Download failed')", "the failed row")
-        results["failed: the error stays on the row with Retry and Dismiss"] = await page.js(f"{row('Embedding', 'bge-m3')}.textContent.includes('connection reset') && !!{btn('Embedding', 'bge-m3', 'Retry')} && !!{btn('Embedding', 'bge-m3', 'Dismiss')}")
+        results["failed: the error stays on the row with Dismiss, no Retry, and the store's sentence"] = await page.js(f"{row('Embedding', 'bge-m3')}.textContent.includes('connection reset') && !{btn('Embedding', 'bge-m3', 'Retry')} && !!{btn('Embedding', 'bge-m3', 'Dismiss')} && {STORE('Embedding', 'bge-m3')}")
         await page.shot("behave-failed")
-        results["failed: the read of the failed event is still out when Retry is pressed"] = await held()
-        before = len(calls())
-        await page.js(f"{btn('Embedding', 'bge-m3', 'Retry')}.click()")
-        await page.until(f"!!{row('Embedding', 'bge-m3')}.querySelector('[role=progressbar]')", "Retry running")
-        results["failed: Retry posts the same id again"] = calls()[before:][0] == 'POST /api/local-models/pull {"id": "bge-m3"}'
-        release()
-        await page.until(idle, "every read of the page answered")
-        results["failed: the older read does not put the failed row back over the running Retry"] = await page.js(f"!!{row('Embedding', 'bge-m3')}.querySelector('[role=progressbar]') && !{row('Embedding', 'bge-m3')}.textContent.includes('Download failed')")
+        await page.js(f"{btn('Embedding', 'bge-m3', 'Dismiss')}.click()")
+        await asyncio.sleep(0.5)
+        results["failed: Dismiss deletes the failed row"] = "DELETE /api/local-models/pull/bge-m3" in calls()
+        results["store: still no pull was posted"] = not any(c.startswith("POST /api/local-models/pull") for c in calls())
 
         # ---- Use for vision, then Remove is blocked while the setting names it
         await show("dark", "use", build(installed=["gemma3:4b"]))
@@ -200,7 +197,7 @@ async def main():
         results["remove: a confirmation names the model"] = await page.js("document.body.textContent.includes('Remove Qwen 2.5 7B Instruct?')")
         await page.shot("remove-confirm")
         await page.js("document.querySelector('.ui-confirm button.danger').click()")
-        await page.until(f"!!{btn('Chat', 'qwen2.5:7b-instruct', 'Download')}", "the row offers Download after Remove")
+        await page.until(f"{STORE('Chat', 'qwen2.5:7b-instruct')}", "the row says why there is no Download after Remove")
         results["remove: the confirmed removal deletes the model by id"] = "DELETE /api/local-models/qwen2.5%3A7b-instruct" in calls()
 
         # ---- the models for llama.cpp (local-models.md section 13B.5): their own card, with or without Ollama
@@ -219,6 +216,16 @@ async def main():
             await page.shot(f"llama-one-{theme}")
             await show(theme, "llama-noollama", build(reachable=False))
             results[f"{theme}/llama without Ollama: the card is still there"] = await page.js(f"!!{lrow(Q4)} && document.body.textContent.includes('Ollama is not running')")
+
+        # A model whose file is in the old folder: the Move brings it, no Install (models-folder.md section 13).
+        v = build()
+        old = "/old/<b>place</b>/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf"
+        next(r for r in v["recommended"] if r["id"] == IQ2)["inOldFolder"] = old
+        before = len(calls())
+        await show("dark", "llama-old-folder", v)
+        results["llama/old folder: the row says the Move brings it, the path as text, a link to the Move, and no Install"] = await page.js(
+            f"(() => {{ const n = {lrow(IQ2)}.querySelector('.lm-in-old-folder'); return !!n && n.textContent.includes('in the old folder: Move brings it (nothing is downloaded)') && n.querySelector('code').textContent === {json.dumps(old)} && !n.querySelector('code b') && n.querySelector('a').getAttribute('href').includes('section=local-models') && !{lbtn(IQ2, 'Install')}; }})()")
+        results["llama/old folder: the other entry keeps its Install, and nothing was posted"] = await page.js(f"!!{lbtn(Q4, 'Install')}") and not any("POST /api/local-models/downloads" in c for c in calls()[before:])
 
         await show("dark", "llama-two", build(gpu="two12"))
         results["llama/two cards: Qwen4 is split across both and can be installed"] = await page.js(f"{lrow(Q4)}.querySelector('[data-place=allCards]').textContent.includes('Split across 2 cards') && {lbtn(Q4, 'Install')}.disabled === false")

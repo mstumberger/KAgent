@@ -44,9 +44,35 @@ impl kagent_providers::router::LocalRouter for Hook {
         let lm = self.0.upgrade().ok_or_else(|| anyhow::anyhow!("the daemon is stopping"))?;
         Ok(InFlight(Box::new(lm.router_flight().await.map_err(anyhow::Error::msg)?)))
     }
+
+    fn admits(&self, model: &str) -> anyhow::Result<()> {
+        let lm = self.0.upgrade().ok_or_else(|| anyhow::anyhow!("the daemon is stopping"))?;
+        lm.router_admits(model).map_err(anyhow::Error::msg)
+    }
 }
 
 impl LocalModels {
+    /// `model` is one of the presets the running router was started with, all of them files the models folder admitted
+    /// (models-folder.md section 3); any other id (one the router found in a cache, a row typed by hand) is refused before it is sent.
+    pub(crate) fn router_admits(&self, model: &str) -> Result<(), String> {
+        if self.router.st.lock().unwrap().rows.iter().any(|r| r.id == model) {
+            return Ok(());
+        }
+        Err(format!("{model} is not a model of KAgent's router: only files of the models folder are served (Settings -> Local models)"))
+    }
+
+    /// The models folder is not ready: KAgent's own router (its child, by its pid; never another llama-server, never the owner's
+    /// service) stops and says why (models-folder.md section 2).
+    pub(crate) async fn stop_for_folder(&self, why: &str) {
+        if self.router.st.lock().unwrap().proc.is_some() {
+            tracing::warn!("the llama.cpp router stops: {why}");
+            self.stop_router().await;
+        }
+        let mut st = self.router.st.lock().unwrap();
+        st.state = RState::Failed;
+        st.error = Some(why.to_string());
+    }
+
     /// A request begins: counted in flight at once, unless a waiting restart is past its bound; then it waits at the gate until the
     /// restart is done, at most `Cfg::gate_wait`.
     pub(crate) async fn router_flight(self: &Arc<Self>) -> Result<Flight, String> {

@@ -64,6 +64,11 @@ impl LocalModels {
         self.router_dir().join("presets.ini")
     }
 
+    /// The router's cache: an empty folder of KAgent's (models-folder.md section 3), never the user's cache.
+    pub(crate) fn no_cache_dir(&self) -> PathBuf {
+        self.router_dir().join("router-no-cache")
+    }
+
     pub(crate) fn cache_dir(&self) -> PathBuf {
         self.dirs.data.join("prompt-cache")
     }

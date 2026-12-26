@@ -30,12 +30,12 @@ impl ProviderStore {
     /// Before a request to a resolved model: KAgent's router is started when needed and the model gets its live address and key for
     /// this request; the answer holds it in flight. Every caller that turns a model into an address calls this (local-models.md 13.5).
     pub async fn reach(&self, resolved: &mut super::ResolvedModel) -> anyhow::Result<Option<InFlight>> {
-        crate::router::reach_entry(self, &mut resolved.provider).await
+        crate::router::reach_entry(self, &mut resolved.provider, Some(&resolved.model.id)).await
     }
 
-    /// The same for a provider's own calls (its model list).
+    /// The same for a provider's own calls (its model list): no model is named, so nothing can be loaded.
     pub async fn reach_provider(&self, provider: &mut ProviderEntry) -> anyhow::Result<Option<InFlight>> {
-        crate::router::reach_entry(self, provider).await
+        crate::router::reach_entry(self, provider, None).await
     }
 
     /// KAgent's own router provider, if it was made.

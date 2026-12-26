@@ -1,0 +1,15 @@
+{
+ "area": "Models and providers",
+ "title": "One folder for all models",
+ "text": "Every model lives in one folder you choose, for example on another disk; nothing loads or downloads elsewhere. A missing disk is said and waited for. Old models move in by your click and are not offered as a second download. New models skip Ollama's store. The Disk page lists files stored twice.",
+ "steps": [
+  "Open Settings, then Local models, and look at the Models folder card: it shows the folder and whether it is ready.",
+  "To use another disk, make a folder there, type its full path, press Save folder and confirm.",
+  "Press Look what would move to see the old files, then Start; Cancel stops after the file being moved.",
+  "A model that shows \"is in the old folder: Move brings it\" needs no download: press Start on the Move card instead.",
+  "If the disk is missing, mount it and press Check again.",
+  "To see what is stored twice, open System, Disk and press Find duplicate model files; it only lists."
+ ],
+ "pictures": [],
+ "notTried": true
+}

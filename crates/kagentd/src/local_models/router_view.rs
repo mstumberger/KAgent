@@ -137,6 +137,8 @@ impl LocalModels {
         // In flight while it loads: a restart for changed presets waits for it.
         let _flight = self.router_flight().await.map_err(Refusal::Upstream)?;
         let a = self.ensure_router().await.map_err(Refusal::Upstream)?;
+        // Only a preset of the router that runs now (models-folder.md section 3).
+        self.router_admits(model).map_err(Refusal::Missing)?;
         let root = kagent_providers::router::root_of(&a.base_url);
         let r = http().post(format!("{root}/models/load")).bearer_auth(&a.key).json(&json!({"model": model})).send().await.map_err(|e| Refusal::Upstream(format!("the router did not answer: {e}")))?;
         let status = r.status();
@@ -151,6 +153,7 @@ impl LocalModels {
     /// `POST /api/local-models/router/unload {model}`: the answer comes once the model's process ended (`?wait=1`).
     pub async fn router_unload(&self, model: &str) -> Outcome<()> {
         let a = self.router_access().ok_or_else(|| Refusal::Conflict("the router is not running".into()))?;
+        self.router_admits(model).map_err(Refusal::Missing)?;
         let root = kagent_providers::router::root_of(&a.base_url);
         let r = http().post(format!("{root}/models/unload?wait=1")).bearer_auth(&a.key).json(&json!({"model": model})).send().await.map_err(|e| Refusal::Upstream(format!("the router did not answer: {e}")))?;
         let status = r.status();

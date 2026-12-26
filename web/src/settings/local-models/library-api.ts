@@ -78,6 +78,8 @@ export interface LibraryView {
   dir: ModelsDir;
   added: string[];
   files: LibraryFile[];
+  /** KAgent's own files outside `kagent/` of the folder (the old layout): not loaded until the Move brings them in (models-folder.md section 4). */
+  notInLayout?: string[];
 }
 
 export type DownloadState = "queued" | "downloading" | "paused" | "verifying" | "failed";

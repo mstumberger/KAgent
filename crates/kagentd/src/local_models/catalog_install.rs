@@ -23,7 +23,9 @@ impl LocalModels {
     /// The places of an entry's files and which of them the scan found.
     fn places(&self, e: &Entry, found: &[PathBuf]) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
         let (repo, file) = catalog::hub_name(&e.id)?;
-        let all = catalog::dests(&self.models_dir(), repo, file).ok()?;
+        // Nothing is installed while the models folder is not ready (models-folder.md section 2).
+        let root = self.models_root().ok()?;
+        let all = catalog::files(file).iter().map(|f| self.hub_place(root.path(), repo, f)).collect::<Result<Vec<_>, _>>().ok()?;
         let here = all.iter().filter(|p| found.contains(p)).cloned().collect();
         Some((all, here))
     }
@@ -35,7 +37,7 @@ impl LocalModels {
     }
 
     /// The fields a llama row of `GET /api/local-models` adds (section 13B.2).
-    pub(crate) fn llama_fields(&self, e: &Entry, found: &[PathBuf]) -> Value {
+    pub(crate) fn llama_fields(&self, e: &Entry, found: &[PathBuf], waiting: &super::move_root::waiting::Waiting) -> Value {
         let Some((repo, file)) = catalog::hub_name(&e.id) else { return json!({}) };
         let files = catalog::files(file);
         let (all, here) = self.places(e, found).unwrap_or_default();
@@ -44,7 +46,10 @@ impl LocalModels {
         let refs = preset.as_deref().map(|p| self.router_refs(p)).unwrap_or_default();
         let used: Vec<&str> = refs.iter().flat_map(|r| self.named_as(r)).collect();
         let size_mb = here.iter().map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum::<u64>() / MB;
+        // A file of it the Move would bring from the old folder: the page shows that in place of Install (models-folder.md section 13).
+        let old = (!installed).then(|| all.iter().filter(|p| !here.contains(p)).find_map(|p| waiting.at(p))).flatten();
         json!({
+            "inOldFolder": old,
             "repo": repo, "file": file, "parts": (files.len() > 1).then_some(files.len()), "files": files,
             "have": here.len(), "installed": installed, "paths": here, "installedMb": size_mb,
             "preset": preset, "ref": refs.first(), "usedFor": used,
@@ -56,8 +61,9 @@ impl LocalModels {
     pub async fn remove_catalog(self: &Arc<Self>, id: &str, size_mb: u64) -> Outcome<()> {
         let entry = self.entry(id).filter(|e| e.is_llama()).cloned().ok_or_else(|| Refusal::Invalid(format!("{id} is not a llama.cpp model of the list")))?;
         let (repo, file) = catalog::hub_name(&entry.id).ok_or_else(|| Refusal::Invalid(format!("{id} names no file KAgent writes")))?;
-        let dir = self.models_dir();
-        let all = catalog::dests(&dir, repo, file).map_err(Refusal::Invalid)?;
+        // Nothing is removed while the models folder is not ready (models-folder.md section 2).
+        let dir = self.models_root().map_err(|u| Refusal::Conflict(u.to_string()))?.path().to_path_buf();
+        let all = catalog::files(file).iter().map(|f| self.hub_place(&dir, repo, f)).collect::<Result<Vec<_>, _>>().map_err(Refusal::Invalid)?;
         // Every file at one of the entry's places, link or not: each must be one the library found, a regular file under the models folder.
         let present: Vec<PathBuf> = all.iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).cloned().collect();
         if present.is_empty() {
@@ -65,7 +71,7 @@ impl LocalModels {
         }
         let found = self.downloaded_paths();
         if let Some(bad) = present.iter().find(|p| !removable(p, &dir) || !found.contains(p)) {
-            return Err(Refusal::Conflict(format!("{} is reached through a link or is not a regular file of the models folder: nothing was deleted", bad.display())));
+            return Err(Refusal::Conflict(format!("{} is another program's file, or is reached through a link or is not a regular file of the models folder: nothing was deleted", bad.display())));
         }
         let real_mb = present.iter().map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum::<u64>() / MB;
         if real_mb != size_mb {
@@ -131,11 +137,12 @@ fn refusal_text(r: Refusal) -> String {
     }
 }
 
-/// The folders the download made go with their last file; the models folder stays.
+/// The folders the download made go with their last file, under KAgent's own folder only; the models folder and another program's folders stay.
 fn remove_empty_folders(gone: &[PathBuf], dir: &Path) {
+    let own = dir.join(kagent_core::models_folder::scan::OWN);
     for p in gone {
         let mut up = p.parent().map(Path::to_path_buf);
-        while let Some(d) = up.filter(|d| d != dir && d.starts_with(dir)) {
+        while let Some(d) = up.filter(|d| *d != own && d.starts_with(&own)) {
             if std::fs::remove_dir(&d).is_err() {
                 break;
             }

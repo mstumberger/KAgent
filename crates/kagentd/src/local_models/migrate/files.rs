@@ -137,9 +137,9 @@ fn checked_blob(blobs: &Path, blob: &Blob, io: &Io<'_>) -> Result<(File, (u64, u
 /// The target's folder made inside the models folder (checked before and after, as section 13B.3), and the target and its temp free.
 fn ready_target(target: &Path, models_dir: &Path) -> Result<PathBuf, Fail> {
     let parent = target.parent().ok_or_else(|| Fail::Bad("the target has no folder".into()))?;
-    // The models folder itself is the owner's setting; it is made when it does not exist yet, as a download does.
-    if std::fs::symlink_metadata(models_dir).is_err() {
-        std::fs::create_dir_all(models_dir).map_err(|e| Fail::Bad(format!("the models folder {} cannot be made ({e})", models_dir.display())))?;
+    // The models folder is never made here (models-folder.md section 3): on an unmounted disk that would make it on another one.
+    if !std::fs::symlink_metadata(models_dir).is_ok_and(|m| m.is_dir()) {
+        return Err(Fail::Bad(format!("the models folder {} is not there: nothing is moved into it", models_dir.display())));
     }
     if !shards::folder_inside(parent, models_dir) {
         return Err(Fail::Bad(format!("{} is not a folder inside the models folder", parent.display())));

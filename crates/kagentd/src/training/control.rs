@@ -34,6 +34,8 @@ impl Training {
         if super::taxonomy::shipped(&config.language).is_none() {
             return Err(Refusal::Invalid(format!("no taxonomy for {}", config.language)));
         }
+        // The trainer's base models and the trained model live in the models folder: no run starts while it is not available.
+        self.host.models_root().map_err(Refusal::Conflict)?;
         let info = (self.teachers)(&config.teacher).map_err(|e| Refusal::Invalid(format!("the teacher cannot be used: {e}")))?;
         super::budget::check_config(&config.budget, &info.pricing).map_err(Refusal::Invalid)?;
         if let Some(id) = self.live_id() {

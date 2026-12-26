@@ -2,7 +2,8 @@
 """The `kagent` command against a real debug daemon (agent-integration.md sections 2 to 7): a temporary KAGENT_HOME on a spare port
 (KAGENT_TEST_PORT + 1, default 18903), two agent tokens made through the owner's API, the real `kagent` binary and its exit codes.
 The owner answers every card through the OWNER'S API, as the window does. The proposed change writes one file in a temporary folder under
-$HOME (the write tools take paths inside it) and is undone; nothing else on the machine changes. Run from the repo root after
+the daemon's $HOME (the write tools take paths inside it), which is a temporary folder of its own, never the owner's home (models-folder.md
+section 10), and is undone; nothing else on the machine changes. Run from the repo root after
 `cargo build -p kagentd` (it builds the daemon and `kagent`)."""
 import json, os, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
 import daemon_lib
@@ -12,7 +13,10 @@ PORT = int(os.environ.get("KAGENT_TEST_PORT", "18902")) + 1
 BASE = f"http://127.0.0.1:{PORT}"
 KAGENT, KAGENTD = f"{ROOT}/target/debug/kagent", f"{ROOT}/target/debug/kagentd"
 home = tempfile.mkdtemp(prefix="kagent-agent-cli-")
-work = tempfile.mkdtemp(prefix="kagent-agent-e2e-", dir=os.path.expanduser("~"))
+# The daemon's HOME: a temporary folder of its own (outside KAGENT_HOME, whose folders are KAgent's), so the write lands in a home that
+# is not the owner's.
+daemon_home = tempfile.mkdtemp(prefix="kagent-agent-home-")
+work = tempfile.mkdtemp(prefix="kagent-agent-e2e-", dir=daemon_home)
 results = {}
 OWNER = {"v": ""}
 
@@ -77,7 +81,7 @@ def owner_says(decision):
 proc = None
 try:
     subprocess.run(["cargo", "build", "-q", "-p", "kagentd"], check=False, timeout=600) if "--build" in sys.argv else None
-    env = daemon_lib.test_env(home, PORT)
+    env = daemon_lib.test_env(home, PORT, HOME=daemon_home)
     proc = subprocess.Popen([KAGENTD, "serve"], env=env, stdout=subprocess.DEVNULL, stderr=open(f"{home}-daemon.log", "wb"))
     for _ in range(150):
         if os.path.exists(f"{home}/config/token"):
@@ -155,7 +159,8 @@ try:
 
     # Doors: the tokens reach only their own routes.
     s, _ = api("GET", "/api/state", token=open(a_file).read())
-    results["an agent token is refused by the owner's API"] = s == 401
+    # agent-integration.md section 2: a value of the shape `at_...` on an owner's route is 403 `forbidden` (401 is for any other value).
+    results["an agent token is refused by the owner's API (403)"] = s == 403
     s, _ = api("GET", "/api/agent/status", token=OWNER["v"])
     results["the owner's token is refused by the agent routes"] = s == 401
 
@@ -182,7 +187,7 @@ finally:
         except Exception:
             proc.kill()
     shutil.rmtree(home, ignore_errors=True)
-    shutil.rmtree(work, ignore_errors=True)
+    shutil.rmtree(daemon_home, ignore_errors=True)
     try:
         os.remove(f"{home}-daemon.log")
     except OSError:

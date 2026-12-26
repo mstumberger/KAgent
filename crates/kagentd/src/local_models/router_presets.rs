@@ -10,6 +10,7 @@ use super::presets::{self, ModelPreset};
 use super::projector;
 use super::router_cards::{self, Device};
 use super::{library, placement, LocalModels, Machine};
+use kagent_core::models_folder::{ModelsRoot, Want};
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -58,11 +59,19 @@ pub(crate) fn size_mb(path: &Path) -> u64 {
 
 /// The presets for these files on this machine, each with its stable id (`LocalModels::library_ids`, a later shard has none). A file
 /// that is the first file of a llama entry of the list gets the entry's flags and context (local-models.md section 13B.2). Pure but
-/// for reading the files' headers and sizes.
-pub fn build(found: &[library::Found], ids: &[(String, PathBuf)], machine: &Machine, devices: &[Device], catalog: &[CatalogFile]) -> Built {
+/// for reading the files' headers and sizes. Every model and projector is admitted by the models folder first (`models-folder.md` section
+/// 3): the REAL path goes into the preset, a refused file is a note.
+pub fn build(root: &ModelsRoot, found: &[library::Found], ids: &[(String, PathBuf)], machine: &Machine, devices: &[Device], catalog: &[CatalogFile]) -> Built {
     let mut out = Built::default();
     for f in found {
         let Some(id) = ids.iter().find(|(_, p)| *p == f.path).map(|(id, _)| id.clone()) else { continue };
+        let model = match root.admit(&f.path, Want::File) {
+            Ok(a) => a.real,
+            Err(why) => {
+                out.notes.push(format!("{} is not in the presets: {why}", f.path.display()));
+                continue;
+            }
+        };
         // A split model is loaded only with all of its shards next to the first (local-models.md section 13B.2).
         let parts = catalog::files(f.path.file_name().and_then(|n| n.to_str()).unwrap_or(""));
         if parts.len() > 1 {
@@ -100,7 +109,13 @@ pub fn build(found: &[library::Found], ids: &[(String, PathBuf)], machine: &Mach
         let ctx = entry.map(|c| c.ctx).unwrap_or_else(|| presets::context_for(header.context_length));
         // Vision only with the projector in the preset (local-models.md section 13C.1).
         let mmproj = match projector::projector_of(&f.path, f.source, &id) {
-            projector::Projector::Use(p) => Some(p),
+            projector::Projector::Use(p) => match root.admit(&p, Want::File) {
+                Ok(a) => Some(a.real),
+                Err(why) => {
+                    out.notes.push(format!("{id}: its projector is not offered: {why}"));
+                    None
+                }
+            },
             projector::Projector::Note(n) => {
                 if !out.notes.contains(&n) {
                     out.notes.push(n);
@@ -114,9 +129,16 @@ pub fn build(found: &[library::Found], ids: &[(String, PathBuf)], machine: &Mach
             roles.retain(|r| *r != "vision");
         }
         out.rows.push(PresetRow { id: id.clone(), path: f.path.clone(), roles, ctx });
-        out.presets.push(ModelPreset { id, model: f.path.clone(), mmproj, cards, gpu_layers: plan.gpu_layers, cpu_moe: plan.cpu_moe, ctx, jinja: header.has_chat_template, defaults: entry.map(|c| c.defaults.clone()).unwrap_or_default() });
+        out.presets.push(ModelPreset { id, model, mmproj, cards, gpu_layers: plan.gpu_layers, cpu_moe: plan.cpu_moe, ctx, jinja: header.has_chat_template, defaults: entry.map(|c| c.defaults.clone()).unwrap_or_default() });
     }
     out
+}
+
+/// Tests: the models folder `dir` (a temporary folder), open as the daemon opens it.
+#[cfg(test)]
+pub(crate) fn test_root(dir: &Path) -> ModelsRoot {
+    let places = kagent_core::models_folder::refuse::Places { allow_temp: true, ..Default::default() };
+    ModelsRoot::first_sight(dir, &kagent_core::fsperm::Owner::of_this_process(), &places).unwrap().0
 }
 
 impl LocalModels {
@@ -139,13 +161,17 @@ impl LocalModels {
         devices.iter().any(|d| d.name.starts_with("CUDA"))
     }
 
-    /// The presets of the library on this machine now.
+    /// The presets of the library on this machine now; none, with the sentence, when the models folder is not ready.
     pub(crate) async fn build_presets(&self, bin: &Path, have: &[Probed]) -> Built {
+        let root = match self.models_root() {
+            Ok(r) => r,
+            Err(u) => return Built { notes: vec![u.to_string()], ..Default::default() },
+        };
         let (machine, devices) = (self.machine().await, self.list_devices(bin, have).await);
         let found = self.found();
         let ids = self.library_ids(&found);
         let catalog = self.catalog_files(self.is_cuda_build(bin, &devices));
-        let mut built = tokio::task::spawn_blocking(move || build(&found, &ids, &machine, &devices, &catalog)).await.unwrap_or_default();
+        let mut built = tokio::task::spawn_blocking(move || build(&root, &found, &ids, &machine, &devices, &catalog)).await.unwrap_or_default();
         built.apply_probe(have);
         built
     }
@@ -158,11 +184,11 @@ mod tests {
 
     const TINY: &[u8] = include_bytes!("fixtures/tiny.gguf");
 
-    /// `build` with the ids a fresh library gives.
+    /// `build` with the ids a fresh library gives, in the models folder that holds the files.
     fn built(found: &[library::Found], machine: &Machine, devices: &[Device]) -> Built {
         let paths: Vec<PathBuf> = found.iter().filter(|f| !presets::is_later_shard(&f.path)).map(|f| f.path.clone()).collect();
         let ids = super::super::preset_ids::stable_ids(&paths, &mut Default::default());
-        build(found, &ids.into_iter().zip(paths).collect::<Vec<_>>(), machine, devices, &[])
+        build(&test_root(found[0].path.parent().unwrap()), found, &ids.into_iter().zip(paths).collect::<Vec<_>>(), machine, devices, &[])
     }
 
     fn machine() -> Machine {
@@ -211,6 +237,33 @@ mod tests {
         let text = presets::write(&b.presets, &llama_args::probe(llama_args::tests::RECORDED_HELP)).text;
         let model = format!("model = {}\nmmproj = {}\n", dir.path().join("eyes.gguf").display(), proj.display());
         assert!(text.contains(&model), "the projector right after the model: {text}");
+    }
+
+    #[test]
+    fn a_projector_through_a_link_out_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let gb = 1024 * 1024 * 1024;
+        let root_dir = dir.path().join("models");
+        std::fs::create_dir_all(root_dir.join("r")).unwrap();
+        let model = put(&root_dir.join("r"), "eyes.gguf", gb);
+        // A projector another user could replace is not offered; the model keeps its section without vision.
+        let proj = root_dir.join("r/mmproj-eyes-f16.gguf");
+        std::fs::write(&proj, b"GGUF").unwrap();
+        std::fs::set_permissions(&proj, std::os::unix::fs::PermissionsExt::from_mode(0o666)).unwrap();
+        let b = built(std::slice::from_ref(&model), &machine(), &[]);
+        assert!(b.presets[0].mmproj.is_none() && !b.rows[0].roles.contains(&"vision"), "{:?}", b.rows[0].roles);
+        assert!(b.notes.iter().any(|n| n.contains("its projector is not offered") && n.contains("chmod")), "{:?}", b.notes);
+        // A model whose folder is a link out of the models folder gets no section, so neither it nor its projector is written.
+        let away = dir.path().join("away");
+        std::fs::create_dir_all(&away).unwrap();
+        put(&away, "far.gguf", gb);
+        std::fs::write(away.join("mmproj-far-f16.gguf"), b"GGUF").unwrap();
+        std::os::unix::fs::symlink(&away, root_dir.join("linked")).unwrap();
+        let far = library::Found { path: root_dir.join("linked/far.gguf"), source: library::Source::Disk, has_projector: true };
+        let b = built(&[model, far], &machine(), &[]);
+        let text = presets::write(&b.presets, &llama_args::probe(llama_args::tests::RECORDED_HELP)).text;
+        assert!(!text.contains("far.gguf") && !text.contains("away"), "{text}");
+        assert!(b.notes.iter().any(|n| n.contains("far.gguf is not in the presets") && n.contains("outside the folder")), "{:?}", b.notes);
     }
 
     #[test]

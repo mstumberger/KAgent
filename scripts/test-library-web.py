@@ -2,13 +2,22 @@
 """The model library page in headless Chrome against a mocked API (local-models.md sections 9 to 14): the folder and the files
 with their headers, Add from disk, downloads from the Hub with progress, pause, resume and cancel, a delete that asks with the
 size, search of the Hub, the model dialog with the card as plain text, the token, the owner's list with its note about models
-with their refusals removed, registration with Ollama, the llama.cpp router's Load and Unload (installed or not) with each model's status, and the measured speed; dark and
+with their refusals removed, Register with Ollama switched off with its reason (Unregister stays), the llama.cpp router's Load and Unload (installed or not) with each model's status, and the measured speed; dark and
 light. The mock and the page driver are picker_web_lib.py. Screenshots go to /tmp/kagent-library-shots/. Run from the repo root
 after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere, so the owner's web/dist is left alone)."""
 import tempfile
 import asyncio, json, sys
 from picker_web_lib import Env, calls, configure, local, report
 from library_web_lib import CARDS, HASH, build, got, place, press
+
+
+async def got_prefix(start):
+    """Waits until the mock saw a call that starts with `start` (the path of a file is the mock's own)."""
+    for _ in range(100):
+        if any(c.startswith(start) for c in calls()):
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"no call {start}...: {calls()[-5:]}")
 
 SHOTS = tempfile.gettempdir() + "/kagent-library-shots"
 
@@ -26,11 +35,11 @@ async def main():
         # ---- the library: the folder, files with their headers, Add from disk, Forget
         files = [{"path": "/home/me/models/unsloth/Qwen3-Coder-GGUF/qwen3-coder-q4.gguf", "name": "qwen3-coder-q4.gguf", "sizeMb": 18000, "source": "downloaded", "header": {"version": 3, "architecture": "qwen3moe", "name": "Qwen3 Coder", "sizeLabel": "30B-A3B", "parameters": 30532122624, "quantisation": "Q4_K_M", "contextLength": 262144, "blockCount": 48, "expertCount": 128, "hasChatTemplate": True, "partial": False}, "headerError": None, "sizeLabel": "30B-A3B", "roles": ["chat"], "hasProjector": False, "sparse": True, "placement": place(19800, CARDS["rtx"], True) | {"class": "offload", "note": "About 8.5 GB stay in RAM and 11.0 GB on the cards: slower"}},
                  {"path": "/mnt/old/broken.gguf", "name": "broken.gguf", "sizeMb": 1, "source": "disk", "header": None, "headerError": "not a GGUF file (it does not start with GGUF)", "sizeLabel": None, "roles": ["chat"], "hasProjector": False, "sparse": False, "placement": place(10, CARDS["rtx"])}]
-        lib = {"dir": {"path": "/home/me/models", "setting": "", "isDefault": True, "exists": True, "freeMb": 61704}, "added": ["/mnt/old/broken.gguf"], "files": files}
+        lib = {"dir": {"path": "/home/me/models", "setting": "", "isDefault": True, "exists": True, "freeMb": 61704}, "added": ["/mnt/old/broken.gguf"], "files": files, "notInLayout": ["/home/me/models/old/Thing/old.gguf"]}
         for theme in ("dark", "light"):
             await show(theme, "library", dict(build(), library=lib))
             t = f"{theme}/library"
-            results[f"{t}: the folder and its free space are shown"] = await page.js("(() => { const t = document.body.textContent; return t.includes('Folder for models') && t.includes('60.3 GB free on its disk') && document.querySelector('input[aria-label=\"Folder for models\"]').placeholder.includes('/home/me/models'); })()")
+            results[f"{t}: the folder is changed on the Models folder card, not in the library; files outside the layout are listed as not loaded"] = await page.js("(() => { const lib = [...document.querySelectorAll('section.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Library'); return !!document.querySelector('.lm-folder') && !lib.querySelector('input[aria-label=\"Folder for models\"]') && lib.querySelector('[data-not-in-layout]').textContent.includes('/home/me/models/old/Thing/old.gguf') && lib.querySelector('[data-not-in-layout]').textContent.includes('not loaded until you move them'); })()")
             results[f"{t}: a file shows what its header says"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]'); const t = r.textContent; return t.includes('Q4_K_M') && t.includes('30B-A3B') && t.includes('qwen3moe') && t.includes('262,144') && t.includes('Sparse') && r.dataset.place === 'offload'; })()")
             results[f"{t}: a damaged file is listed with the reason and Forget"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"broken.gguf\"]'); return r.textContent.includes('not a GGUF file') && r.textContent.includes('From disk') && [...r.querySelectorAll('button')].some(b => b.textContent === 'Forget'); })()")
             results[f"{t}: a downloaded file has no Forget"] = await page.js("![...document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').querySelectorAll('button')].some(b => b.textContent === 'Forget')")
@@ -43,11 +52,6 @@ async def main():
         await press(page, "document.querySelector('.lm-file[data-file=\"broken.gguf\"]')", "Forget")
         await page.until("!document.querySelector('.lm-file[data-file=\"broken.gguf\"]')", "the forgotten file leaves the list")
         results["library: Forget deletes the path from the list"] = 'DELETE /api/local-models/library/add {"path": "/mnt/old/broken.gguf"}' in calls()
-        await page.js("(() => { const i = document.querySelector('input[aria-label=\"Folder for models\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '/data/ai'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
-        await page.until("[...document.querySelectorAll('button')].some(b => b.textContent === 'Save folder' && !b.disabled)", "Save folder enabled")
-        await page.click_text_when("", "button", "Save folder", "the Save folder button")
-        await got('PUT /api/settings {"models": {"dir": "/data/ai"}}')
-        results["library: Save folder puts models.dir to the settings"] = 'PUT /api/settings {"models": {"dir": "/data/ai"}}' in calls()
 
         # ---- downloads from the Hub: start, progress by event, pause, resume, a failed one, cancel; delete asks with the size
         interrupted = {"id": "dl-9", "repo": "acme/Old-GGUF", "file": "old-Q4_K_M.gguf", "dest": "/home/me/models/acme/Old-GGUF/old-Q4_K_M.gguf", "sizeBytes": 4_000_000_000, "sha256": "cd" * 32, "doneBytes": 1_000_000_000, "state": "failed", "error": "the connection broke off after 953 MB; Resume continues from there"}
@@ -208,15 +212,18 @@ async def main():
         view["runtimes"] = {"llamaServer": llama_ok}
         await show("dark", "rt-ok", view)
         results["runtimes: with llama-server installed the machine card says so and that the router starts at the first request"] = await page.js("document.body.textContent.includes('Installed, 1 options missing') && !document.querySelector('[data-runtime=\"llama-server\"]') && !!document.querySelector('[data-router=stopped]') && document.body.textContent.includes('it starts at the first local request')")
-        await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Register with Ollama")
-        await got('POST /api/local-models/library/ollama {"path": "/home/me/models/unsloth/Qwen3-Coder-GGUF/qwen3-coder-q4.gguf"}')
-        await page.until("document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('Registered with Ollama as kagent/qwen3-coder-q4')", "registered")
+        # Register would copy the file into Ollama's own store, outside the models folder (models-folder.md section 12): off, with why.
+        results["runtimes: Register with Ollama is off and says Ollama's store is outside the models folder"] = await page.js("(() => { const b = [...document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').querySelectorAll('button')].find(x => x.textContent === 'Register with Ollama'); return !!b && b.disabled && b.hasAttribute('data-ollama-store') && b.title.includes('Ollama keeps its own store outside the models folder'); })()")
+        await page.js("[...document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').querySelectorAll('button')].find(x => x.textContent === 'Register with Ollama').click()")
+        await asyncio.sleep(0.3)
+        results["runtimes: a click on the switched-off Register posts nothing"] = not any(c.startswith("POST /api/local-models/library/ollama") for c in calls())
         await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Measure speed")
         await got('POST /api/local-models/library/measure {"path": "/home/me/models/unsloth/Qwen3-Coder-GGUF/qwen3-coder-q4.gguf"}')
         await page.until("document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('16.0 tokens/s')", "the measured speed replaces the words")
-        results["runtimes: Register, then Measure speed, replace 'not measured yet' with the numbers"] = await page.js("!document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('not measured yet')")
-        await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Unregister")
-        await got('DELETE /api/local-models/library/ollama {"path": "/home/me/models/unsloth/Qwen3-Coder-GGUF/qwen3-coder-q4.gguf"}')
+        results["runtimes: Measure speed replaces 'not measured yet' with the numbers"] = await page.js("!document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('not measured yet')")
+        # A file registered before keeps its Unregister.
+        await press(page, "document.querySelector('.lm-file[data-file=\"small.gguf\"]')", "Unregister")
+        await got_prefix('DELETE /api/local-models/library/ollama {"path": ')
         await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Load")
         await got('POST /api/local-models/router/load {"model": "qwen3-coder-q4"}')
         await page.until("!!document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"] [data-router-status=loading]')", "the model is loading")

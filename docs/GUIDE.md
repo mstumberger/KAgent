@@ -30,7 +30,7 @@ next, and an entry can use a named key of its provider. Pick the route in the ch
 
 ![A route of four models, the first one out of quota](../web/public/whats-new/routes-1.png)
 
-No cloud key? Settings, Local models lists models that fit your graphics card, each with a Download button (they run in Ollama).
+No cloud key? Settings, Local models lists models that fit your graphics card: install them from the Hub into your models folder (KAgent runs them with llama.cpp). KAgent no longer downloads into Ollama's own store, which is outside the models folder; models Ollama already has keep working.
 
 ![Settings, Local models](images/settings-local-models.png)
 
@@ -322,6 +322,17 @@ Each of these is a card on Settings, What's new, with the same steps.
   in use says so and cannot be ticked.
 
   ![The models listed on the Disk page](../web/public/whats-new/llama-callers-1.png)
+
+- **One folder for models**: Settings, Local models, **Models folder**. It shows where KAgent keeps every model and whether it is ready. To
+  use another disk, make sure the folder already exists there (KAgent never makes it), type its full path, press **Save folder** and confirm.
+  KAgent then loads, downloads and keeps models only in that folder; if the disk is not mounted it says so, loads nothing and downloads
+  nothing, and **Check again** finds it when the disk is back.
+- **Find models stored twice**: System, Disk, **Find duplicate model files**. KAgent reads the models folder (it can take minutes for big
+  files; **Cancel** stops it) and lists files with the same content, how much is stored twice, and which are KAgent's. It removes nothing.
+- **Move old files**: models KAgent downloaded before, or into the folder you used before, are not loaded until they are moved ("not loaded
+  until you move them" in the Library). Press **Look what would move**, read the list (what moves, what is kept and why, the room needed), then
+  **Start**. A file leaves the old place only after the new one is proven the same; **Cancel** stops after the file being moved. Files of
+  other programs in the folder are never moved or removed.
 
 ## When something goes wrong
 

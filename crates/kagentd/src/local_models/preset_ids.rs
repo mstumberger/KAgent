@@ -62,6 +62,14 @@ pub fn rebuilt(paths: &[PathBuf]) -> BTreeMap<String, PathBuf> {
     map
 }
 
+/// In `map`, the id of `from` names `to`, and an id `to` had is dropped; whether anything changed.
+pub fn move_id(map: &mut BTreeMap<String, PathBuf>, from: &Path, to: &Path) -> bool {
+    let Some(id) = map.iter().find(|(_, p)| *p == from).map(|(id, _)| id.clone()) else { return false };
+    map.retain(|_, p| p != to);
+    map.insert(id, to.to_path_buf());
+    true
+}
+
 impl LocalModels {
     fn ids_file(&self) -> PathBuf {
         self.router_dir().join("preset-ids.json")
@@ -92,6 +100,20 @@ impl LocalModels {
             }
         }
         ids.into_iter().zip(paths).collect()
+    }
+
+    /// The Move put the file at `to`: the id that named `from` names `to` (every setting that names the id stays); an id `to` got
+    /// meanwhile is dropped. Nothing when no id names `from`.
+    pub(crate) fn move_preset_id(&self, from: &Path, to: &Path) {
+        let _one = self.ids_lock.lock().unwrap();
+        let file = self.ids_file();
+        let Some(mut map) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<BTreeMap<String, PathBuf>>(&b).ok()) else { return };
+        if !move_id(&mut map, from, to) {
+            return;
+        }
+        if let Err(e) = kagent_core::atomic::write_with(&file, &serde_json::to_vec_pretty(&map).unwrap_or_default(), kagent_core::atomic::Options::PRIVATE) {
+            tracing::warn!("preset-ids.json could not follow a moved file: {e}");
+        }
     }
 
     /// The ids the router WOULD give `extra` (files that do not exist yet) next to the library's: `stable_ids` on a copy of the map, and

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::pull::{Outcome, Refusal};
-use super::{library, ollama, LocalModels};
+use super::{ollama, LocalModels};
 
 const PROMPT: &str = "Count from one to twenty in words.";
 
@@ -50,7 +50,7 @@ impl LocalModels {
 
     /// The measurement of a file of a repository for the owner's list: `null` until there is one.
     pub(super) fn measured_for(&self, repo: &str, file: &str) -> Value {
-        library::dest_path(&self.models_dir(), repo, file).ok().and_then(|p| self.measured_of(&p.to_string_lossy())).map(|m| json!(m)).unwrap_or(Value::Null)
+        self.hub_place(&self.models_dir(), repo, file).ok().and_then(|p| self.measured_of(&p.to_string_lossy())).map(|m| json!(m)).unwrap_or(Value::Null)
     }
 
     fn store_measured(&self, path: &str, m: Measured) {
@@ -62,6 +62,16 @@ impl LocalModels {
             let _ = std::fs::create_dir_all(d);
         }
         let _ = kagent_core::atomic::write(&file, serde_json::to_string_pretty(&all).unwrap_or_default().as_bytes());
+    }
+
+    /// The Move put the file at `to`: its measurement goes with it (models-folder.md section 8.1).
+    pub(crate) fn move_measured(&self, from: &std::path::Path, to: &std::path::Path) {
+        let mut all = self.measured_all();
+        let Some(m) = all.files.remove(&*from.to_string_lossy()) else { return };
+        all.files.insert(to.to_string_lossy().into_owned(), m);
+        if let Err(e) = kagent_core::atomic::write(&self.measured_file(), serde_json::to_string_pretty(&all).unwrap_or_default().as_bytes()) {
+            tracing::warn!("measured.json could not follow a moved file: {e}");
+        }
     }
 
     /// A model answered (the usage module counted it): when it is a file of the library that has no
@@ -99,10 +109,9 @@ impl LocalModels {
             // In flight for the whole measurement (one flight, never two nested: a restart past its bound waits for this one);
             // the router is started when the owner asked for the measurement and it does not run.
             let _flight = self.router_flight().await?;
-            let a = match self.router_access() {
-                Some(a) => a,
-                None => self.ensure_router().await?,
-            };
+            // The folder is checked at every access (models-folder.md section 2): a running router is not enough.
+            let a = self.ensure_router().await?;
+            self.router_admits(model)?;
             let c = reqwest::Client::builder().timeout(Duration::from_secs(300)).build().map_err(|e| e.to_string())?;
             let body = json!({"model": model, "messages": [{"role": "user", "content": PROMPT}], "max_tokens": 64, "temperature": 0, "stream": false});
             let v: Value = c.post(format!("{}/chat/completions", a.base_url)).bearer_auth(&a.key).json(&body).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;

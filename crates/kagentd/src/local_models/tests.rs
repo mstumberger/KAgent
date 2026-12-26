@@ -31,6 +31,8 @@ pub fn gpu(total: u64, free: u64) -> Option<Gpu> {
 
 pub async fn rig(gpu: Option<Gpu>, ram: u64) -> Rig {
     let dir = tempfile::tempdir().unwrap();
+    // The home folder exists, as on a real machine: the default models folder is made only inside it (models-folder.md section 1).
+    std::fs::create_dir_all(dir.path().join("home")).unwrap();
     let providers = Arc::new(ProviderStore::load(dir.path().join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
     let settings = Arc::new(RwLock::new(Settings::defaults()));
     let (tx, events) = tokio::sync::broadcast::channel(256);
@@ -43,6 +45,7 @@ pub async fn rig(gpu: Option<Gpu>, ram: u64) -> Rig {
         m.router_cfg.scoped = || false;
         m.hardware = Hardware::Fixed { gpu, ram_total_mb: ram };
         m.dirs = super::Dirs { config: dir.path().join("config"), data: dir.path().join("data"), home: Some(dir.path().join("home").to_string_lossy().into_owned()) };
+        m.temp_folders_ok = true;
         m.disk = super::Disk::Fixed(Some(500_000));
         m.hub = super::hub::Hub::for_test("http://127.0.0.1:1".into(), dir.path().join("config/hf.secret"));
     }

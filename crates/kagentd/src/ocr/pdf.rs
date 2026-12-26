@@ -126,12 +126,13 @@ impl Ocr {
         }))
     }
 
-    fn lit_pages(&self, file: &Path, pages: &str, count: usize, format: &str) -> Program {
+    fn lit_pages(&self, file: &Path, pages: &str, count: usize, format: &str) -> Result<Program, OcrError> {
+        let models = self.loc.models_root(super::locations::Dir::Models).map_err(|why| OcrError::Failed(format!("OCRia: {why}")))?;
         let mut p = Program::new(&self.loc.lit).arg("parse").arg(file).args(["--format", format, "--target-pages", pages, "--max-pages", &count.to_string(), "-q", "--num-workers", "1", "--ocr-backend", "ocria-nano"]);
         if format == "markdown" {
             p = p.args(["--image-mode", "off"]);
         }
-        p.env("LITEPARSE_MODEL_DIR", &self.loc.models)
+        Ok(p.env("LITEPARSE_MODEL_DIR", models))
     }
 
     /// Read the pages `wanted` (sorted, each once) of the PDF at `file`.
@@ -142,7 +143,7 @@ impl Ocr {
         let started = Instant::now();
         let limit = limit_for(wanted.len());
         let work = async {
-            let raw = self.lit_pages(file, &ranges(wanted), wanted.len(), "json").run_with(limit, CAP).await.map_err(|e| run_error(e, limit))?;
+            let raw = self.lit_pages(file, &ranges(wanted), wanted.len(), "json")?.run_with(limit, CAP).await.map_err(|e| run_error(e, limit))?;
             let doc = lit::parse_doc(&raw)?;
             let mut pages: Vec<PdfPage> = doc.pages.into_iter().filter(|p| wanted.contains(&p.page)).map(|p| PdfPage { n: p.page, ocr: lit::ocr_page(&p), page: page_of(p) }).collect();
             pages.sort_by_key(|p| p.n);
@@ -155,7 +156,7 @@ impl Ocr {
             }
             if markdown {
                 for p in &mut pages {
-                    let md = self.lit_pages(file, &p.n.to_string(), 1, "markdown").run_with(limit, CAP).await.map_err(|e| OcrError::Failed(format!("page {}: {}", p.n, run_error(e, limit))))?;
+                    let md = self.lit_pages(file, &p.n.to_string(), 1, "markdown")?.run_with(limit, CAP).await.map_err(|e| OcrError::Failed(format!("page {}: {}", p.n, run_error(e, limit))))?;
                     p.page.markdown = Some(String::from_utf8_lossy(&md).trim().to_string()).filter(|m| !m.is_empty());
                 }
             }

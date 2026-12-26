@@ -48,6 +48,7 @@ pub fn keep_from(settings: &Value, models_dir: PathBuf, paths: &Paths) -> Keep {
     Keep {
         model_refs,
         settings_strings: strings.into_iter().map(|s| s.to_ascii_lowercase()).collect(),
+        own_files: recorded_files(&paths.data),
         models_dir,
         own_dirs: vec![paths.config.clone(), paths.data.clone()],
         ocr_root: Some(paths.data.join("ocr")),
@@ -58,12 +59,36 @@ pub fn keep_from(settings: &Value, models_dir: PathBuf, paths: &Paths) -> Keep {
     }
 }
 
+/// The files KAgent's own record (`<data>/models/shards.json`) says it made, still as recorded (size and modification time): read, never written.
+fn recorded_files(data: &std::path::Path) -> Vec<PathBuf> {
+    let Some(v) = std::fs::read(data.join("models/shards.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return Vec::new() };
+    let rows = v.get("files").and_then(Value::as_array).cloned().unwrap_or_default();
+    rows.iter()
+        .filter_map(|k| {
+            let path = PathBuf::from(k.get("path")?.as_str()?);
+            let meta = std::fs::symlink_metadata(&path).ok().filter(|m| m.file_type().is_file())?;
+            let ns = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+            // A row of another program's file (a hash read for the search of duplicates) never makes it KAgent's.
+            if k.get("origin").and_then(Value::as_str) == Some("foreign") {
+                return None;
+            }
+            (k.get("sizeBytes")?.as_u64()? == meta.len() && u128::from(k.get("modifiedNs")?.as_u64()?) == ns).then_some(path)
+        })
+        .collect()
+}
+
 /// Tell the core where `Keep` comes from; read fresh at every listing and removal.
-pub fn install(settings: Arc<RwLock<Settings>>, paths: Paths) {
+/// The models folder the Disk page lists: the pinned one when it is ready, else none (an empty path lists nothing).
+pub(crate) fn pinned_dir(models: &std::sync::Weak<crate::local_models::LocalModels>) -> PathBuf {
+    models.upgrade().and_then(|lm| lm.models_root().ok()).map(|r| r.path().to_path_buf()).unwrap_or_default()
+}
+
+/// The models group lists the PINNED folder only: another disk at the path, or a folder that is not ready, lists nothing of it (fix
+/// round S11), so its `kagent/` files are never offered as KAgent's own.
+pub fn install(settings: Arc<RwLock<Settings>>, paths: Paths, models: std::sync::Weak<crate::local_models::LocalModels>) {
     kagent_core::health::cleanup::set_keep_source(move || {
+        let models_dir = pinned_dir(&models);
         let s = settings.read().unwrap();
-        let home = std::env::var("HOME").ok();
-        let models_dir = s.models_config().resolve(home.as_deref());
         keep_from(&serde_json::to_value(&*s).unwrap_or_default(), models_dir, &paths)
     });
 }
@@ -195,5 +220,21 @@ mod tests {
         ] {
             assert!(!src.contains("cleanup::") && !src.contains("disk_cleanup"), "{name}.rs reaches the cleanup groups: only the owner's press on the Disk page may");
         }
+    }
+
+    #[test]
+    fn a_row_of_another_programs_file_is_not_a_file_kagent_made() {
+        let d = tempfile::tempdir().unwrap();
+        let (own, other) = (d.path().join("own.gguf"), d.path().join("other.gguf"));
+        std::fs::write(&own, b"a").unwrap();
+        std::fs::write(&other, b"b").unwrap();
+        let row = |p: &std::path::Path, origin: &str| {
+            let m = std::fs::metadata(p).unwrap();
+            let ns = m.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64;
+            json!({"path": p, "sha256": "x", "sizeBytes": m.len(), "modifiedNs": ns, "origin": origin})
+        };
+        std::fs::create_dir_all(d.path().join("models")).unwrap();
+        std::fs::write(d.path().join("models/shards.json"), json!({"schemaVersion": 1, "files": [row(&own, "download"), row(&other, "foreign")]}).to_string()).unwrap();
+        assert_eq!(recorded_files(d.path()), vec![own], "the hash row of the other program's file does not make it KAgent's");
     }
 }

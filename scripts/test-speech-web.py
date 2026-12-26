@@ -65,7 +65,7 @@ def local_view(v):
                 st = STATE["local"][(e["id"], c["id"])] = {"state": "installed"}
                 STATE["known"].add((e["id"], c["id"]))
             files = [{"name": f["name"], "url": e["repository"] + c.get("path", "") + f["name"], "host": "huggingface.co", "documented": f["documented"], "maxBytes": f["maxBytes"], "sha256": f["sha256"], "known": None, "replaces": f["name"] in STATE["replaces"]} for f in c["files"]]
-            choices.append({"id": c["id"], "licence": c["licence"], "files": files, "installed": st["state"] == "installed", "fingerprint": (e["id"], c["id"]) in STATE["known"], "state": st["state"], "progress": st.get("progress"), "error": None})
+            choices.append({"id": c["id"], "licence": c["licence"], "files": files, "installed": st["state"] == "installed", "fingerprint": (e["id"], c["id"]) in STATE["known"], "state": st["state"], "progress": st.get("progress"), "error": None, "inOldFolder": st.get("inOldFolder")})
         path = v.get("whisperProgram" if e["id"] == "whisper" else "piperProgram", "")
         engines.append({"id": e["id"], "provider": e["provider"], "name": e["name"], "program": {"what": e["program"], "path": path, "install": e["install"], "ok": bool(path), "why": ""}, "projectUrl": e["projectUrl"], "licence": e["licence"], "choices": choices})
     return {"engines": engines, "checksumNote": CHECKSUM_NOTE, "sandbox": {"ok": True, "why": ""}}
@@ -297,6 +297,17 @@ async def local_engines(env, results, t, theme, w):
     results[f"{t}: Piper's licence is GPL-3.0 and the card says KAgent runs it as a separate program, not linked"] = await page.js(f"(() => {{ const l = {ploc}.querySelector('.sp-licences').textContent; return l.includes('GPL-3.0') && l.includes('not linking') && l.includes('CC BY 4.0'); }})()")
     results[f"{t}: Piper offers the two voices of the catalog"] = await lib.dd_values(page, "section[aria-label='Text to speech'] [data-provider=local-piper] .dd-trigger") == ["sl_SI-artur-medium", "en_US-lessac-medium"]
     await page.shot(f"local-piper-{theme}-{w}")
+    # A voice whose file is in the old folder: the Move brings it, no Install (models-folder.md section 13).
+    old = "/old/<b>place</b>/speech/piper/en_US-lessac-medium/en_US-lessac-medium.onnx"
+    STATE["local"][("piper", "en_US-lessac-medium")] = {"state": "notInstalled", "inOldFolder": old}
+    before = len(calls())
+    await lib.dd_set(page, "section[aria-label='Text to speech'] [data-provider=local-piper] .dd-trigger", "en_US-lessac-medium")
+    await page.until(f"!!{ploc}.querySelector('.lm-in-old-folder')", "the old-folder note")
+    results[f"{t}: a voice in the old folder says the Move brings it, the path as text, a link to the Move, and no Install"] = await page.js(
+        f"(() => {{ const n = {ploc}.querySelector('.lm-in-old-folder'); return n.textContent.includes('in the old folder: Move brings it (nothing is downloaded)') && n.querySelector('code').textContent === {json.dumps(old)} && !n.querySelector('code b') && n.querySelector('a').getAttribute('href').includes('section=local-models') && !{ploc}.querySelector('.sp-install'); }})()")
+    results[f"{t}: nothing was installed for it"] = not any("/install" in c for c in calls()[before:])
+    STATE["local"].pop(("piper", "en_US-lessac-medium"))
+    await lib.dd_set(page, "section[aria-label='Text to speech'] [data-provider=local-piper] .dd-trigger", "sl_SI-artur-medium")
 
 
 async def hosted_forms(env, results, t, theme, w):

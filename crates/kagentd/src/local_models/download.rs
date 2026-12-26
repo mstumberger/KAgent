@@ -14,7 +14,6 @@ use tokio_util::sync::CancellationToken;
 
 use kagent_core::protocol::AgentEvent;
 
-use super::hub::repo::{valid_repo_id, Gated, Kind};
 use super::hub::HubError;
 use super::pull::{Outcome, Refusal};
 use super::{library, Disk, LocalModels};
@@ -33,6 +32,14 @@ pub enum DlState {
     /// All bytes are here: the checksum is being computed.
     Verifying,
     Failed,
+}
+
+/// What the start of one file did: queued a download, or linked a file that is already in the folder (a single download leaves no row
+/// to show it, so the answer says so).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Started {
+    Queued(DownloadRow),
+    Linked(std::path::PathBuf),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +104,9 @@ pub fn download_id(repo: &str, file: &str) -> String {
     format!("dl-{}", h[..5].iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
+/// The note of a queued model file while the models folder is not ready.
+pub const WAITING: &str = "waiting for the models folder";
+
 /// What the free space must cover for `remaining` bytes: the bytes and 10 %.
 pub fn need_bytes(remaining: u64) -> u64 {
     remaining + remaining / 10
@@ -120,7 +130,7 @@ pub fn part_path(dest: &str) -> PathBuf {
     p
 }
 
-fn refusal(e: HubError) -> Refusal {
+pub(super) fn refusal(e: HubError) -> Refusal {
     match e {
         HubError::Unauthorized { .. } => Refusal::Conflict(e.to_string()),
         HubError::NotFound => Refusal::Missing(e.to_string()),
@@ -232,78 +242,21 @@ impl LocalModels {
         }
     }
 
-    /// `POST /api/local-models/downloads {repo, file}`: the owner's click. Nothing is written until every
-    /// check has passed.
-    pub async fn start_download(self: &Arc<Self>, repo: &str, file: &str) -> Outcome<DownloadRow> {
-        if !valid_repo_id(repo) {
-            return Err(Refusal::Invalid(format!("\"{repo}\" is not a repository (author/name)")));
-        }
-        if !file.to_ascii_lowercase().ends_with(".gguf") {
-            return Err(Refusal::Invalid("only .gguf files are downloaded".into()));
-        }
-        let dest = library::dest_path(&self.models_dir(), repo, file).map_err(Refusal::Invalid)?;
-        let id = download_id(repo, file);
-        if let Some(r) = self.download_rows().iter().find(|r| r.id == id) {
-            return Err(Refusal::Conflict(format!("{file} is already in the downloads ({:?})", r.state).to_lowercase()));
-        }
-        if dest.exists() {
-            return Err(Refusal::Conflict(format!("{} is already in the library", dest.display())));
-        }
-        let info = self.hub.repo(repo).await.map_err(refusal)?;
-        let Some(hub_file) = info.file(file) else {
-            return Err(Refusal::Missing(format!("{repo} has no file {file}")));
-        };
-        if hub_file.kind == Kind::Imatrix {
-            return Err(Refusal::Invalid("an imatrix file is not a model".into()));
-        }
-        if let Some(n) = hub_file.parts {
-            return Err(Refusal::Invalid(format!("{file} is split into {n} parts: download them with another tool and use Add from disk")));
-        }
-        let Some(sha) = hub_file.sha256.clone() else {
-            return Err(Refusal::Conflict(format!("the Hub publishes no checksum for {file}, so it could not be verified: it is not downloaded")));
-        };
-        if hub_file.size_bytes == 0 {
-            return Err(Refusal::Conflict(format!("the Hub gives no size for {file}")));
-        }
-        if info.gated != Gated::No && self.hub.token().await.is_none() {
-            return Err(refusal(HubError::Unauthorized { token_set: false }));
-        }
-        let have = std::fs::metadata(part_path(&dest.to_string_lossy())).map(|m| m.len()).unwrap_or(0).min(hub_file.size_bytes);
-        let need = need_bytes(hub_file.size_bytes - have);
-        if let Some(free) = self.models_free_mb().await {
-            if free * MB < need {
-                return Err(Refusal::Conflict(format!(
-                    "not enough disk space for {file}: {free} MB are free where models are kept ({}) and {} MB are needed (the file and 10 % more). Free some space or choose another folder.",
-                    self.models_dir().display(),
-                    need.div_ceil(MB)
-                )));
-            }
-        }
-        let row = DownloadRow { id: id.clone(), repo: repo.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: hub_file.size_bytes, sha256: sha, done_bytes: have, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new() };
-        {
-            // Looked at again under the lock: two quick starts of the same file never queue it twice.
-            let mut d = self.downloads.lock().unwrap();
-            if d.rows.iter().any(|r| r.id == id) {
-                return Err(Refusal::Conflict(format!("{file} is already in the downloads")));
-            }
-            d.rows.push(row.clone());
-        }
-        self.persist_downloads();
-        self.emit_downloads();
-        self.pump();
-        Ok(row)
-    }
-
-    /// Start queued rows while fewer than two are running.
+    /// Start queued rows while fewer than two are running. A model file of the Hub waits while the models folder is not ready
+    /// (models-folder.md section 2): it stays queued with the note, and the next pump after the folder is back starts it.
     pub(super) fn pump(self: &Arc<Self>) {
+        let ready = self.models_root_to_queue().is_ok();
         loop {
             let next = {
                 let mut d = self.downloads.lock().unwrap();
                 let active = d.rows.iter().filter(|r| matches!(r.state, DlState::Downloading | DlState::Verifying)).count();
+                for r in d.rows.iter_mut().filter(|r| r.state == DlState::Queued && r.url.is_none()) {
+                    r.error = (!ready).then(|| WAITING.to_string());
+                }
                 if active >= MAX_ACTIVE {
                     None
                 } else {
-                    d.rows.iter_mut().find(|r| r.state == DlState::Queued).map(|r| {
+                    d.rows.iter_mut().find(|r| r.state == DlState::Queued && (ready || r.url.is_some())).map(|r| {
                         r.state = DlState::Downloading;
                         r.id.clone()
                     })

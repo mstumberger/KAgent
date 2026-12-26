@@ -1,4 +1,5 @@
-//! Registering a model file with Ollama (local-models.md section 12): a Modelfile that points at the
+//! Registering a model file with Ollama (local-models.md section 12), switched off while `LocalModels::new_into_ollama` is (models-folder.md
+//! section 12: Ollama would copy the file into its own store); Unregister stays. A Modelfile that points at the
 //! file (`FROM <path>`) and Ollama's `/api/create`, so the model appears as a model of the Ollama provider,
 //! with roles guessed from the header. Unregistering removes it from Ollama and the provider and never
 //! touches the file.
@@ -57,6 +58,16 @@ impl LocalModels {
         kagent_core::atomic::write(&file, serde_json::to_string_pretty(&r).unwrap_or_default().as_bytes()).map_err(io)
     }
 
+    /// The Move put the file at `to`: its registration goes with it (models-folder.md section 8.1).
+    pub(crate) fn move_registered(&self, from: &std::path::Path, to: &std::path::Path) {
+        let mut reg = self.registry();
+        let Some(name) = reg.ollama.remove(&*from.to_string_lossy()) else { return };
+        reg.ollama.insert(to.to_string_lossy().into_owned(), name);
+        if let Err(e) = self.save_registry(reg) {
+            tracing::warn!("registered.json could not follow a moved file: {e:?}");
+        }
+    }
+
     /// The name Ollama knows the file by, when it is registered.
     pub fn ollama_name_of(&self, path: &str) -> Option<String> {
         self.registry().ollama.get(path).cloned()
@@ -69,6 +80,10 @@ impl LocalModels {
 
     /// `POST /api/local-models/library/ollama {path, name?}`.
     pub async fn register_ollama(self: &Arc<Self>, raw: &str, name: Option<&str>) -> Outcome<String> {
+        // Ollama copies the file into its own store, outside the models folder: a second copy (models-folder.md section 12).
+        if !self.new_into_ollama {
+            return Err(Refusal::Conflict(super::pull::OLLAMA_STORE.into()));
+        }
         let path = PathBuf::from(raw);
         let found = self.found().into_iter().find(|f| f.path == path).ok_or_else(|| Refusal::Missing(format!("{raw} is not in the library: add it from disk or download it first")))?;
         let mut reg = self.registry();
@@ -91,8 +106,10 @@ impl LocalModels {
         if installed.iter().any(|i| ollama::same_id(&name, &i.id)) {
             return Err(Refusal::Conflict(format!("Ollama already has a model called {name}")));
         }
-        let header = library::header_of(&path).ok();
-        let text = modelfile(&path, header.as_ref().and_then(|h| h.context_length));
+        // Only a file the models folder admits, by its real path (models-folder.md section 3).
+        let real = self.models_root().map_err(|u| Refusal::Conflict(u.to_string()))?.admit(&path, kagent_core::models_folder::Want::File).map_err(|r| Refusal::Invalid(r.to_string()))?.real;
+        let header = library::header_of(&real).ok();
+        let text = modelfile(&real, header.as_ref().and_then(|h| h.context_length));
         let mf = self.dirs.data.join("models").join("modelfiles").join(format!("{}.Modelfile", name.replace('/', "__").replace(':', "_")));
         if let Some(dir) = mf.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Refusal::Upstream(format!("the Modelfile could not be written ({e})")))?;

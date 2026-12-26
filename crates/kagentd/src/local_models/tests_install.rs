@@ -18,7 +18,7 @@ const IQ2_PRESET: &str = "qwen3.8-27b-ud-iq2_xs";
 const TINY: &[u8] = include_bytes!("fixtures/tiny.gguf");
 
 fn place(lm: &LocalModels, name: &str, bytes: &[u8]) -> PathBuf {
-    let p = lm.models_dir().join("unsloth").join(name);
+    let p = lm.models_dir().join("kagent/hf/unsloth").join(name);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(&p, bytes).unwrap();
     p
@@ -56,7 +56,7 @@ fn a_split_model_with_a_missing_shard_gets_no_preset_and_a_note() {
     let found = vec![library::Found { path: first.clone(), source: library::Source::Downloaded, has_projector: false }];
     let g = kagent_core::platform::gpu::Gpu { name: "NVIDIA GeForce RTX 3060".into(), vram_total_mb: 12288, vram_free_mb: 12000, source: "nvidia-smi".into() };
     let machine = Machine { gpus: vec![g], ram_total_mb: 64000, ram_free_mb: 48000 };
-    let b = router_presets::build(&found, &[("big".into(), first.clone())], &machine, &[], &[]);
+    let b = router_presets::build(&router_presets::test_root(dir.path()), &found, &[("big".into(), first.clone())], &machine, &[], &[]);
     assert!(b.presets.is_empty());
     assert_eq!(b.notes, vec![format!("{} is not in the presets: 1 of 2 parts are there", first.display())]);
 }
@@ -116,9 +116,10 @@ async fn remove_deletes_only_the_entrys_files_and_a_shared_shard_keeps_the_other
     let ino = std::fs::metadata(&other).unwrap().ino();
     r.lm.record_checked(&two, "aa");
     r.lm.record_checked(&other, "aa");
-    // A file of the same name added from disk is not the entry's.
-    let away = tempfile::tempdir().unwrap();
-    let added = away.path().join("Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf");
+    // A file of the same name added from disk is not the entry's (added from a folder inside the models folder: models-folder.md section 3).
+    let away = r.lm.models_dir().join("away");
+    std::fs::create_dir_all(&away).unwrap();
+    let added = away.join("Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf");
     std::fs::write(&added, b"elsewhere").unwrap();
     r.lm.add_from_disk(&added.to_string_lossy()).unwrap();
     r.lm.remove_catalog(QWEN4, 0).await.unwrap();
@@ -141,7 +142,7 @@ async fn a_link_at_the_files_place_is_refused_whole_and_its_target_stays() {
     let away = tempfile::tempdir().unwrap();
     let target = away.path().join("mine.gguf");
     std::fs::write(&target, TINY).unwrap();
-    let p = r.lm.models_dir().join("unsloth").join(IQ2_PLACE);
+    let p = r.lm.models_dir().join("kagent/hf/unsloth").join(IQ2_PLACE);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&target, &p).unwrap();
     let e = r.lm.remove_catalog(IQ2, 0).await.unwrap_err();
@@ -156,7 +157,7 @@ async fn a_folder_on_the_way_that_links_out_is_refused_whole_and_the_files_stay(
     let one = place(&r.lm, "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", b"first");
     let away = tempfile::tempdir().unwrap();
     std::fs::write(away.path().join("Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf"), b"second").unwrap();
-    let folder = r.lm.models_dir().join("unsloth/Qwen4-35B-A3B-GGUF");
+    let folder = r.lm.models_dir().join("kagent/hf/unsloth/Qwen4-35B-A3B-GGUF");
     std::fs::rename(&folder, away.path().join("moved")).unwrap();
     std::os::unix::fs::symlink(away.path(), &folder).unwrap();
     let e = r.lm.remove_catalog(QWEN4, 0).await.unwrap_err();
@@ -213,4 +214,27 @@ async fn a_request_in_flight_on_the_loaded_model_refuses_the_removal() {
     r.lm.remove_catalog(IQ2, 0).await.unwrap();
     assert!(!p.exists());
     r.lm.stop_router().await;
+}
+
+#[tokio::test]
+async fn a_catalog_model_in_the_old_layout_is_shown_as_the_moves_and_its_install_is_refused() {
+    use super::move_root::waiting::IN_OLD_FOLDER;
+    let r = rig(gpu(12288, 12000), 64000).await;
+    // KAgent's own download of the old layout (`<root>/<author>/<repo>/<file>`, named by shards.json): the Move brings it to kagent/hf.
+    let old = r.lm.models_dir().join("unsloth").join(IQ2.trim_start_matches("unsloth/"));
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, TINY).unwrap();
+    use sha2::Digest;
+    let sha: String = sha2::Sha256::digest(TINY).iter().map(|b| format!("{b:02x}")).collect();
+    r.lm.record_checked(&old, &sha);
+    let v = r.lm.view().await;
+    assert_eq!((row(&v, IQ2)["installed"].as_bool(), row(&v, IQ2)["inOldFolder"].as_str()), (Some(false), old.to_str()), "{}", row(&v, IQ2));
+    let (repo, file) = super::catalog::hub_name(IQ2).unwrap();
+    let e = r.lm.start_install(repo, file).await.unwrap_err();
+    assert!(matches!(&e, Refusal::Conflict(m) if m.contains(IN_OLD_FOLDER) && m.contains("Move from the old folder")), "{e:?}");
+    assert!(r.lm.download_rows().is_empty(), "nothing is queued");
+    assert!(!r.lm.models_dir().join("kagent/hf").join(IQ2).exists(), "nothing is written at the new place");
+    // Another program's file at that place (no record of KAgent's names it) is not the Move's: Install stays.
+    std::fs::remove_file(r.lm.dirs.data.join("models/shards.json")).unwrap();
+    assert!(row(&r.lm.view().await, IQ2)["inOldFolder"].is_null());
 }

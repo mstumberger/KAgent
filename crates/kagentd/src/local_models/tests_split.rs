@@ -65,7 +65,7 @@ async fn setup(free_mb: u64, sums: &[(&str, Option<&str>)]) -> Setup {
 }
 
 fn dest(lm: &LocalModels, file: &str) -> PathBuf {
-    lm.models_dir().join(REPO).join(file.rsplit('/').next().unwrap())
+    lm.models_dir().join("kagent/hf").join(REPO).join(file.rsplit('/').next().unwrap())
 }
 
 async fn settle(lm: &Arc<LocalModels>, what: &str, done: impl Fn(&LocalModels) -> bool) {
@@ -144,12 +144,14 @@ async fn a_checked_file_that_changed_is_a_symlink_or_lies_outside_is_not_linked(
     let f = std::fs::OpenOptions::new().write(true).open(dest(&s.r.lm, IQ2)).unwrap();
     f.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000)).unwrap();
     drop(f);
+    // Its record is not trusted any more (the time differs), but its bytes are read again (models-folder.md section 7): they still
+    // have the shard's SHA-256, so it is linked, and it is never linked on the record alone.
     let v = install(&s, XL1).await;
-    assert_eq!(v["linked"], json!([]), "a changed file is never trusted");
-    assert_eq!(v["rows"].as_array().unwrap().len(), 2);
-    assert!(!s.r.lm.known_files().iter().any(|k| k.path == dest(&s.r.lm, IQ2)), "the stale entry left the lookup");
+    assert_eq!(v["linked"], json!([dest(&s.r.lm, XL2)]), "{v}");
+    assert_eq!(v["rows"].as_array().unwrap().len(), 1);
+    assert!(!s.r.lm.recorded_files().contains(&dest(&s.r.lm, IQ2)), "a file that changed is not KAgent's by its old record");
     let ino = |p: &Path| std::fs::metadata(p).unwrap().ino();
-    assert_ne!(ino(&dest(&s.r.lm, IQ2)), ino(&dest(&s.r.lm, XL2)));
+    assert_eq!(ino(&dest(&s.r.lm, IQ2)), ino(&dest(&s.r.lm, XL2)));
 }
 
 #[tokio::test]
@@ -222,7 +224,9 @@ async fn a_checked_file_rewritten_with_its_size_and_time_kept_is_read_again_and_
     let v = install(&s, XL1).await;
     assert_eq!(v["linked"], json!([]), "a file whose SHA-256 changed is never linked: {v}");
     assert_eq!(std::fs::read(dest(&s.r.lm, XL2)).unwrap(), s.shared, "downloaded instead");
-    assert!(!s.r.lm.known_files().iter().any(|k| k.path == p), "the changed file left the lookup");
+    // The old record is gone: the file was read again and the lookup holds what it is now (a hash only, not KAgent's).
+    assert!(!s.r.lm.known_files().iter().any(|k| k.path == p && k.sha256 == sha(&s.shared)), "the old hash left the lookup");
+    assert!(!s.r.lm.recorded_files().contains(&p), "a file that changed is not KAgent's any more");
 }
 
 #[tokio::test]
@@ -231,7 +235,7 @@ async fn a_link_never_creates_a_folder_outside_the_models_folder() {
     install(&s, IQ1).await;
     // The repository's folder is replaced by a link to an empty folder outside: the start must not create anything there.
     let away = tempfile::tempdir().unwrap();
-    let repo_dir = s.r.lm.models_dir().join("acme");
+    let repo_dir = s.r.lm.models_dir().join("kagent/hf/acme");
     std::fs::rename(&repo_dir, s.r.lm.models_dir().join("kept")).unwrap();
     std::os::unix::fs::symlink(away.path(), &repo_dir).unwrap();
     s.r.lm.record_checked(&s.r.lm.models_dir().join("kept/Big-GGUF/Big-IQ4-00002-of-00002.gguf"), &sha(&s.shared));

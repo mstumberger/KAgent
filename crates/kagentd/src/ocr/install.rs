@@ -10,7 +10,9 @@ use kagent_core::protocol::AgentEvent;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
+use super::locations::Dir;
 use super::pins::{MODEL_NAME, MODEL_PAGE, MODEL_SPEC};
+use kagent_core::models_folder::Want;
 use super::run::Program;
 use super::{unpack, Ocr};
 use crate::local_models::download::{DlState, DownloadRow};
@@ -66,6 +68,7 @@ impl Ocr {
                 tokio::spawn(async move { ocr.after_download(row).await });
             }
         }));
+        self.loc.folder.attach(lm.clone());
         let _ = self.link.set(Link { lm, events });
     }
 
@@ -83,6 +86,12 @@ impl Ocr {
         self.loc.lit.parent().map(Path::to_path_buf).unwrap_or_default()
     }
 
+    /// The models folder, asked of the guard before the model package or the language data is written, read or removed (the default
+    /// `~/models` is made when it is missing; a folder that is not ready makes every install, and every read, say why).
+    fn models_root(&self) -> Result<kagent_core::models_folder::ModelsRoot, String> {
+        self.loc.folder.models_root_to_write()
+    }
+
     fn set_phase(&self, p: Phase) {
         *self.phase.lock().unwrap() = p;
         self.changed();
@@ -96,6 +105,9 @@ impl Ocr {
         if self.loc.fake {
             return Err(Refusal::Conflict("this daemon runs on the test seam KAGENT_FAKE_OCR: nothing is installed".into()));
         }
+        if let Some(why) = self.lm()?.models_busy() {
+            return Err(Refusal::Conflict(why));
+        }
         match what {
             "ocria" => self.install_ocria().await,
             "tessdata" => self.install_tessdata().await,
@@ -108,6 +120,9 @@ impl Ocr {
         if self.ocria_installed() {
             return Err(Refusal::Conflict("OCRia-nano-1 is already installed".into()));
         }
+        // The model package goes into the models folder: nothing is downloaded when there is no place for it.
+        self.models_root().map_err(Refusal::Conflict)?;
+        self.not_in_old_folder(&lm, Dir::Models, MODEL_NAME).await?;
         if matches!(*self.phase.lock().unwrap(), Phase::Unpacking | Phase::Pulling | Phase::Verifying) {
             return Err(Refusal::Conflict("OCRia-nano-1 is being installed".into()));
         }
@@ -133,9 +148,11 @@ impl Ocr {
         if self.loc.own_tessdata() {
             return Err(Refusal::Conflict("the language data is already downloaded".into()));
         }
-        std::fs::create_dir_all(&self.loc.tessdata).map_err(|e| Refusal::Conflict(format!("{} could not be made ({e})", self.loc.tessdata.display())))?;
+        let root = self.models_root().map_err(Refusal::Conflict)?;
+        self.not_in_old_folder(&lm, Dir::Tessdata, "the language data").await?;
+        let tessdata = root.own(Path::new(Dir::Tessdata.rel())).map_err(|r| Refusal::Conflict(r.to_string()))?;
         for pin in &self.loc.pins.tessdata {
-            let dest = self.loc.tessdata.join(&pin.name);
+            let dest = tessdata.join(&pin.name);
             if std::fs::metadata(&dest).is_ok_and(|m| m.len() == pin.size) {
                 continue;
             }
@@ -163,7 +180,7 @@ impl Ocr {
             Ok(()) => self.set_phase(Phase::Idle),
             Err(why) => {
                 tracing::warn!("OCRia install failed: {why}");
-                let _ = std::fs::remove_dir_all(self.loc.model_dir());
+                self.remove_model_dir();
                 let _ = std::fs::remove_file(self.lit_dir().join(&self.loc.pins.tarball.name));
                 self.set_phase(Phase::Failed(why));
             }
@@ -192,8 +209,9 @@ impl Ocr {
             return Err(format!("the helper is not the version that was checked (expected lit {})", pins.lit_version));
         }
         self.set_phase(Phase::Pulling);
-        std::fs::create_dir_all(&self.loc.models).map_err(|e| format!("{} could not be made ({e})", self.loc.models.display()))?;
-        let mut pull = Program::new(&self.loc.lit).args(["models", "pull", MODEL_SPEC, "-q"]).env("LITEPARSE_MODEL_DIR", &self.loc.models);
+        let root = self.models_root()?;
+        let models = root.own(Path::new(Dir::Models.rel())).map_err(|r| r.to_string())?;
+        let mut pull = Program::new(&self.loc.lit).args(["models", "pull", MODEL_SPEC, "-q"]).env("LITEPARSE_MODEL_DIR", &models);
         // Where the certificates are, when the owner's system says so: nothing else of the environment goes.
         for var in ["SSL_CERT_FILE", "SSL_CERT_DIR"] {
             if let Some(v) = std::env::var_os(var) {
@@ -207,7 +225,7 @@ impl Ocr {
 
     /// Every pinned file of the package is there with its size and its SHA-256.
     async fn verify_model(&self) -> Result<(), String> {
-        let (dir, pins) = (self.loc.model_dir(), self.loc.pins.model_files.clone());
+        let (dir, pins) = (self.loc.model_dir()?, self.loc.pins.model_files.clone());
         tokio::task::spawn_blocking(move || {
             for pin in &pins {
                 let path = dir.join(&pin.name);
@@ -236,9 +254,11 @@ impl Ocr {
         for row in rows(&lm, &names.iter().map(String::as_str).collect::<Vec<_>>()) {
             let _ = lm.cancel_download(&row.id);
         }
+        // The folders of model files are asked of the guard: when the models folder is not ready nothing is deleted, and it says why.
+        self.loc.folder.models_root().map_err(Refusal::Conflict)?;
         let gone = match what {
-            "ocria" => [self.lit_dir(), self.loc.models.clone()].iter().all(|d| !d.exists() || std::fs::remove_dir_all(d).is_ok()),
-            _ => if self.loc.tessdata.exists() { std::fs::remove_dir_all(&self.loc.tessdata).is_ok() } else { true },
+            "ocria" => (!self.lit_dir().exists() || std::fs::remove_dir_all(self.lit_dir()).is_ok()) && self.remove_folder(Dir::Models),
+            _ => self.remove_folder(Dir::Tessdata),
         };
         if !gone {
             return Err(Refusal::Conflict("the files could not be deleted: check the folder's rights".into()));
@@ -250,9 +270,32 @@ impl Ocr {
         Ok(())
     }
 
+    /// Delete the model package's folder: only the folder of KAgent's own, inside the models folder, by its real path.
+    fn remove_model_dir(&self) {
+        let Ok(dir) = self.loc.model_dir() else { return };
+        if let Some(real) = self.models_root().ok().and_then(|root| root.admit(&dir, Want::Folder).ok()).map(|a| a.real) {
+            let _ = std::fs::remove_dir_all(real);
+        }
+    }
+
+    /// Delete `which` (KAgent's own folder in the models folder, the whole of it). Nothing there is nothing to do; a folder that is not
+    /// ready, or is not what it was, is not deleted and says so (false).
+    fn remove_folder(&self, which: Dir) -> bool {
+        let Ok(dir) = self.loc.path_of(which) else { return false };
+        if std::fs::symlink_metadata(&dir).is_err() {
+            return true;
+        }
+        match self.models_root().ok().and_then(|root| root.admit(&dir, Want::Folder).ok()) {
+            Some(a) => std::fs::remove_dir_all(a.real).is_ok(),
+            None => false,
+        }
+    }
+
     /// The text of the model's `LICENSE` once it is on disk.
     fn licence_text(&self) -> Option<String> {
-        let text = std::fs::read_to_string(self.loc.model_dir().join("LICENSE")).ok()?;
+        let file = self.loc.model_dir().ok()?.join("LICENSE");
+        let file = self.loc.folder.models_root().ok()?.admit(&file, Want::File).ok()?.real;
+        let text = std::fs::read_to_string(file).ok()?;
         Some(text.chars().take(100_000).collect())
     }
 
@@ -268,6 +311,14 @@ impl Ocr {
             Ok(Some((text, cut))) => Ok((if cut { format!("{text}\n[the licence is longer: the rest is on the model page]") } else { text }, "huggingface")),
             Ok(None) => Err(Failed("the publisher's page has no licence file at the expected address: read it on the model page".into())),
             Err(e) => Err(Failed(format!("the licence could not be fetched ({e}): read it on the model page"))),
+        }
+    }
+
+    /// Refused while the Move would bring a file of `which` from the old folder (models-folder.md section 13).
+    async fn not_in_old_folder(&self, lm: &Arc<LocalModels>, which: Dir, what: &str) -> Outcome<()> {
+        match lm.waiting_now(true).await.under(Path::new(which.rel())) {
+            Some(from) => Err(Refusal::Conflict(crate::local_models::move_root::waiting::Waiting::refusal(what, from))),
+            None => Ok(()),
         }
     }
 
@@ -297,6 +348,11 @@ impl Ocr {
         ocria["licenceSummary"] = json!(LICENCE_SUMMARY);
         ocria["licenceUrl"] = json!(MODEL_PAGE);
         ocria["name"] = json!(MODEL_NAME);
+        let waiting = match self.link.get() {
+            Some(l) => l.lm.waiting_now(false).await,
+            None => Default::default(),
+        };
+        ocria["inOldFolder"] = json!((!ocria_installed).then(|| waiting.under(Path::new(Dir::Models.rel()))).flatten());
 
         let names: Vec<&str> = self.loc.pins.tessdata.iter().map(|p| p.name.as_str()).collect();
         let rows_data = self.link.get().map(|l| rows(&l.lm, &names)).unwrap_or_default();
@@ -306,6 +362,7 @@ impl Ocr {
             tessdata["state"] = json!("installed");
         }
         tessdata["installed"] = json!(own);
+        tessdata["inOldFolder"] = json!((!own).then(|| waiting.under(Path::new(Dir::Tessdata.rel()))).flatten());
         tessdata["sizeMb"] = json!(self.loc.pins.tessdata.iter().map(|p| p.size).sum::<u64>().div_ceil(1024 * 1024));
         let system_slv = self.loc.tesseract.is_some() && self.system_langs().await.iter().any(|l| l == "slv");
         let images = self.settings.read().unwrap().extra.get("vision").and_then(|v| v.get("images")).and_then(Value::as_str).unwrap_or("picture").to_string();

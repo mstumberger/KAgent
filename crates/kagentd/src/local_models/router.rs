@@ -134,9 +134,16 @@ impl LocalModels {
         }
     }
 
-    /// The router runs and answers here: started when it does not (the first local request, a Load, or the daemon's start).
+    /// The router runs and answers here: started when it does not (the first local request, a Load, or the daemon's start). The models
+    /// folder is asked at EVERY call, also while the router runs: a folder that is not ready (unmounted, another disk at its path, not
+    /// the pinned folder) stops KAgent's own router and answers the folder's sentence (models-folder.md section 2), so no idle model is
+    /// loaded again from whatever is at the path now.
     pub async fn ensure_router(self: &Arc<Self>) -> Result<Access, String> {
         let _one = self.router.starting.lock().await;
+        if let Err(u) = self.models_root_to_write() {
+            self.stop_for_folder(&u.to_string()).await;
+            return Err(u.to_string());
+        }
         if let Some(a) = self.router_access() {
             return Ok(a);
         }
@@ -168,6 +175,10 @@ impl LocalModels {
             Binary::Refused { why, .. } => return fail(self, RState::Failed, why),
             Binary::Missing => return fail(self, RState::NotInstalled, NOT_INSTALLED.into()),
         };
+        // No model is loaded from anywhere but a ready models folder (models-folder.md section 2); the default ~/models is made here.
+        if let Err(u) = self.models_root_to_write() {
+            return fail(self, RState::Failed, u.to_string());
+        }
         let have = llama_args::probe(&self.llama_help(&bin).await);
         let built = self.build_presets(&bin, &have).await;
         let written = presets::write(&built.presets, &have);
@@ -175,6 +186,7 @@ impl LocalModels {
         let prepared = (|| -> std::io::Result<String> {
             std::fs::create_dir_all(&dir)?;
             std::fs::create_dir_all(self.cache_dir())?;
+            super::router_env::ready_no_cache(&self.no_cache_dir()).map_err(std::io::Error::other)?;
             kagent_core::atomic::write_with(&self.presets_file(), written.text.as_bytes(), kagent_core::atomic::Options::PRIVATE)?;
             router_proc::new_key(&self.key_file())
         })();
@@ -210,7 +222,8 @@ impl LocalModels {
             None
         };
         let argv = crate::coders::env::command(&bin.display().to_string(), &args.args, false, &shell, systemd_run.as_deref().map(|p| (p, "KAgent llama.cpp router")));
-        let env = crate::coders::env::build(std::env::vars(), &[]);
+        // No cache of the user's: every cache variable points at the empty folder (models-folder.md section 3).
+        let env = super::router_env::router_env(std::env::vars(), &self.no_cache_dir());
         // The router runs in the folder of the program itself (a build that was just checked), never in a folder a third party could put a
         // library in: ggml loads backends from the current folder too (13F.7, 13F.12 condition 3).
         let cwd = bin.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| dir.clone());

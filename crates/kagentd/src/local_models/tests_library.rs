@@ -39,7 +39,7 @@ async fn the_folder_is_models_in_the_home_until_the_setting_says_otherwise() {
 #[tokio::test]
 async fn a_downloaded_file_is_listed_with_its_header_placement_and_roles() {
     let r = rig(gpu(12288, 12000), 64000).await;
-    let dir = home(&r).join("models");
+    let dir = home(&r).join("models/kagent/hf");
     put(&dir, "TitleOS/Tiny-GGUF/tiny-q4.gguf", TINY);
     put(&dir, "TitleOS/Tiny-GGUF/tiny.mmproj-f16.gguf", TINY);
     let v = r.lm.library_view(false).await;
@@ -70,11 +70,12 @@ async fn a_damaged_or_foreign_file_is_listed_with_the_reason_and_the_rest_is_unh
 #[tokio::test]
 async fn add_from_disk_lists_a_file_or_a_folder_and_forgetting_keeps_the_file() {
     let r = rig(gpu(12288, 12000), 64000).await;
-    let other = tempfile::tempdir().unwrap();
-    let one = put(other.path(), "x/one.gguf", TINY);
-    put(other.path(), "x/two.gguf", TINY);
+    // Only a path inside the models folder is added (models-folder.md section 3): a folder deeper than the folder's own scan.
+    let other = r.lm.models_dir().join("a/b/c");
+    let one = put(&other, "x/one.gguf", TINY);
+    put(&other, "x/two.gguf", TINY);
     assert_eq!(r.lm.add_from_disk(one.to_str().unwrap()), Ok(1));
-    assert_eq!(r.lm.add_from_disk(other.path().to_str().unwrap()), Ok(2), "a folder");
+    assert_eq!(r.lm.add_from_disk(other.to_str().unwrap()), Ok(2), "a folder");
     assert_eq!(r.lm.add_from_disk(one.to_str().unwrap()), Ok(1), "adding twice is harmless");
     let v = r.lm.library_view(false).await;
     assert_eq!(v["files"].as_array().unwrap().len(), 2, "one and two, each once: {v}");
@@ -82,16 +83,20 @@ async fn add_from_disk_lists_a_file_or_a_folder_and_forgetting_keeps_the_file() 
     assert_eq!(v["added"].as_array().unwrap().len(), 2);
 
     // Refusals say why.
-    let note = put(other.path(), "notes.txt", b"x");
+    let note = put(&other, "notes.txt", b"x");
     assert!(r.lm.add_from_disk(note.to_str().unwrap()).unwrap_err().contains("not a .gguf file"));
     assert!(r.lm.add_from_disk("relative/m.gguf").unwrap_err().contains("not an absolute path"));
     assert!(r.lm.add_from_disk("/definitely/not/here.gguf").unwrap_err().contains("does not exist"));
-    let empty = tempfile::tempdir().unwrap();
-    assert!(r.lm.add_from_disk(empty.path().to_str().unwrap()).unwrap_err().contains("no .gguf file"));
+    let empty = r.lm.models_dir().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(r.lm.add_from_disk(empty.to_str().unwrap()).unwrap_err().contains("no .gguf file"));
+    let outside = tempfile::tempdir().unwrap();
+    let far = put(outside.path(), "far.gguf", TINY);
+    assert!(r.lm.add_from_disk(far.to_str().unwrap()).unwrap_err().contains("only files inside the models folder"), "outside the models folder");
 
     r.lm.forget_from_disk(one.to_str().unwrap()).unwrap();
-    r.lm.forget_from_disk(other.path().to_str().unwrap()).unwrap();
-    assert!(r.lm.forget_from_disk(other.path().to_str().unwrap()).is_err());
+    r.lm.forget_from_disk(other.to_str().unwrap()).unwrap();
+    assert!(r.lm.forget_from_disk(other.to_str().unwrap()).is_err());
     assert!(one.exists(), "the file is not touched");
     assert!(r.lm.library_view(false).await["files"].as_array().unwrap().is_empty());
 }

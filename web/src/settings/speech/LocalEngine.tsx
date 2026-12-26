@@ -6,6 +6,7 @@ import Select from "../Select";
 import { Badge, Row } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import { speechApi, type LocalChoice, type LocalEngine as Engine, type LocalView, type SpeechKind, type SpeechPick, type VoiceProvider } from "./api";
+import { InOldFolder } from "../local-models/InOldFolder";
 
 const NO_PROGRAM = "KAgent does not download programs: neither project publishes a Linux program to download.";
 
@@ -174,7 +175,11 @@ export default function LocalEngine({ p, kind, pick, reload }: { p: VoiceProvide
               {`The download of ${choice.id} failed: ${choice.error ?? "no reason given"}. Nothing of it was kept.`}
             </p>
           )}
-          <InstallPanel key={choice.id} engine={engine} choice={choice} note={view.checksumNote} busy={busy} onInstall={() => void act(() => speechApi.install(engine.id, choice.id, true))} />
+          {choice.inOldFolder ? (
+            <InOldFolder what={choice.id} from={choice.inOldFolder} />
+          ) : (
+            <InstallPanel key={choice.id} engine={engine} choice={choice} note={view.checksumNote} busy={busy} onInstall={() => void act(() => speechApi.install(engine.id, choice.id, true))} />
+          )}
           {choice.fingerprint && <div className="sp-forget">{removeBlock}</div>}
         </>
       )}

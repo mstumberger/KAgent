@@ -55,19 +55,22 @@ pub fn parse_tsv(raw: &str) -> Result<Page, OcrError> {
 }
 
 impl Tesseract {
-    fn program(&self, image: &Path) -> Option<Program> {
-        let mut p = Program::new(self.loc.tesseract.as_ref()?).arg(image).arg("stdout");
+    /// The call of `tesseract`; KAgent's own language data is asked of the models folder's guard (an error when it is not ready).
+    fn program(&self, image: &Path) -> Result<Program, OcrError> {
+        let Some(tesseract) = self.loc.tesseract.as_ref() else { return Err(OcrError::NotInstalled("Tesseract is not installed on this system".into())) };
+        let mut p = Program::new(tesseract).arg(image).arg("stdout");
         if self.own_data {
-            p = p.arg("--tessdata-dir").arg(&self.loc.tessdata);
+            let data = self.loc.models_root(super::locations::Dir::Tessdata).map_err(|why| OcrError::Failed(format!("Tesseract: {why}")))?;
+            p = p.arg("--tessdata-dir").arg(data);
         }
-        Some(p.args(["-l", &self.langs, "--psm", "6", "-c", "tessedit_create_tsv=1"]))
+        Ok(p.args(["-l", &self.langs, "--psm", "6", "-c", "tessedit_create_tsv=1"]))
     }
 }
 
 #[async_trait]
 impl OcrEngine for Tesseract {
     async fn read(&self, image: &Path, _opts: &ReadOptions) -> Result<Page, OcrError> {
-        let program = self.program(image).ok_or_else(|| OcrError::NotInstalled("Tesseract is not installed on this system".into()))?;
+        let program = self.program(image)?;
         let raw = program.run().await.map_err(|e: RunError| OcrError::Failed(format!("Tesseract: {e}")))?;
         parse_tsv(&String::from_utf8_lossy(&raw))
     }

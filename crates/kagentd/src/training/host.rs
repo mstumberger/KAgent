@@ -1,7 +1,7 @@
 //! What a run asks of the machine's local runtime (training.md sections 10 and 11): what is loaded, the card's memory, the clock, the folder
 //! of models, and registering a model. The daemon's is over `LocalModels`; the tests use a fake of each.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -17,7 +17,9 @@ pub trait Host: Send + Sync {
     /// The largest card's memory, total and free (MB).
     async fn vram(&self) -> Option<(u64, u64)>;
     fn now(&self) -> DateTime<Local>;
-    fn models_dir(&self) -> PathBuf;
+    /// The models folder, open and checked (the default `~/models` is made when missing); why not when it is not ready. Training and
+    /// its output live there (models-folder.md section 4): a run is not started, and a model is not placed, without it.
+    fn models_root(&self) -> Result<kagent_core::models_folder::ModelsRoot, String>;
     /// Register a model file with the runtime under `name` (Ollama) or serve it by KAgent's router (its preset id); the name it has
     /// there, and the model ref the providers know it by.
     async fn register(&self, path: &Path, name: &str) -> Result<Registered, String>;
@@ -55,8 +57,12 @@ impl Host for RealHost {
         Local::now()
     }
 
-    fn models_dir(&self) -> PathBuf {
-        self.models.models_dir()
+    fn models_root(&self) -> Result<kagent_core::models_folder::ModelsRoot, String> {
+        // Nothing starts or is placed while a Move or a migration runs (fix round S5).
+        if let Some(why) = self.models.models_busy() {
+            return Err(why);
+        }
+        self.models.models_root_to_write().map_err(|u| u.to_string())
     }
 
     /// With `llama-server` installed the file is served by KAgent's router under its preset id (local-models.md section 13C.5); else

@@ -63,6 +63,13 @@ Hand-kept, updated with releases; `{"schemaVersion": 1, "models": [...]}`:
 
 ## 3. Downloading
 
+**No new model goes into Ollama's store** (models-folder.md section 12, the owner's rule "no model outside the models folder, no
+duplication"; a two-way door: `pull::NEW_INTO_OLLAMA` is `false`). `POST /api/local-models/pull` for a model Ollama does not have yet is
+409 with the sentence `pull::OLLAMA_STORE` ("Ollama keeps its own store outside the models folder, so KAgent no longer downloads models
+into it or copies files into it: add models to the models folder instead (Install from the Hub on this page)."), and nothing is queued;
+the page shows that sentence instead of Download. A model Ollama ALREADY has keeps working as before: listed, used, "Add to Models"
+(the same route only adds the provider's row: no byte is downloaded), Remove. The text below describes the code that stays for the door.
+
 - `POST /api/local-models/pull {id}`: only an id of the shipped list (anything else is
   400: this is not a general model installer). Starts Ollama `POST /api/pull` (stream)
   and answers 202; progress goes out as `localModelsChanged {pulls}` (at most twice a
@@ -163,8 +170,11 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
 
 - Setting `models.dir` (`settings.models.dir`, string; empty means `~/models`; absolute or `~/...`;
   a protected key, changed on the screen only). The page shows it with the free space of its disk
-  (`df -Pk`, as section 3) and a field to change it. A folder that does not exist is created at
-  the first download, never earlier.
+  (`df -Pk`, as section 3) and a field to change it. It is THE models folder: nothing is loaded or
+  written outside it, and a configured folder is never created (only the default `~/models`, at the
+  first download): `models-folder.md` (the checks, the pin and its four states, the guard `admit`).
+  Add from disk accepts only a path inside it (`models-folder.md` section 3). The page changes it on the **Models folder** card, not in the
+  Library (`models-folder.md` section 9); files of the old layout are listed there as not loaded until the Move brings them in.
 - Layout: `<dir>/<author>/<repo>/<file>`. Every part is checked: no `..`, no `/` inside a part, no
   leading dot, nothing but the characters of a Hub name; a file name that fails is refused before any
   byte is written.
@@ -230,6 +240,8 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
 
 ## 11. Downloads (M1, M2)
 
+- A download of a model file is refused with the sentence of `models-folder.md` section 2 when the models folder is not `ready`; a queued
+  row waits for it; the file goes only where `ModelsRoot::destination` allows (`models-folder.md` section 3).
 - A row may carry a `url` instead of a Hub file: the OCR helper and language data (`ocr.md` section 10.3) come down through the same machinery (resume, free-space check, SHA-256 before the file is put in place, pause, cancel, the list) from `github.com` and `githubusercontent.com` over https only, with no token. `download_url.rs` starts them; the finished row calls the hook the OCR module set.
 
 - `POST /api/local-models/downloads {repo, file}` is the **only** way a download starts: it is an
@@ -279,7 +291,10 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
   written: "KAgent's own permission rules, approvals and spoken confirmation do not depend on the
   model and stay as they are; what such a model will write is the owner's responsibility." (a
   dismissible card; the dismissal is kept in the browser only).
-- **Ollama** (`register.rs`): a downloaded or added GGUF is registered with `POST
+- **Ollama** (`register.rs`): **Register is refused** (409, the sentence `pull::OLLAMA_STORE`; fix round M3): Ollama copies the file into
+  its own store, a second copy outside the models folder. The page shows the button disabled with the sentence; Unregister of a model
+  registered before stays. The training's fallback without `llama-server` (13C.5) gets the same refusal. What follows is the code that
+  stays for the two-way door (`pull::NEW_INTO_OLLAMA`). A downloaded or added GGUF is registered with `POST
   /api/local-models/library/ollama {path, name?}`. The daemon writes a Modelfile
   (`<data>/models/modelfiles/<name>.Modelfile`: `FROM <absolute path>`, a `PARAMETER num_ctx` only when the
   header gives a context length and it is at most 32768, no template: Ollama reads the file's own) and
@@ -324,8 +339,8 @@ version made stays as the owner's and is not touched).
   github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing of the system.", no router starts, a request to the provider `local` fails with that sentence, and nothing else changes.
 - Every option is **probed** against `llama-server --help` of the installed binary (`llama_args::probe`): the first of its documented
   names that the help shows is the one used. Router options: `--models-preset`, `--host`, `--port`, `--api-key-file` are required (without
-  one the router is not started and the page says which); `--models-memory-margin`, `--sleep-idle-seconds`, `--cache-disk`, `--no-webui`
-  are wanted (left out with what that costs). Per-model options (13.2): a key the help does not show is not written, and the page says
+  one the router is not started and the page says which); `--models-memory-margin`, `--sleep-idle-seconds`, `--cache-disk`, `--no-webui`,
+  `--offline` are wanted (left out with what that costs). Per-model options (13.2): a key the help does not show is not written, and the page says
   "this llama-server has no --<name>: <what that costs>".
 - `runtimes.llamaServer` of `GET /api/local-models`: `{installed, path, options, missing, hint, router}` (`router` is 13.7's state).
 
@@ -402,14 +417,17 @@ version made stays as the owner's and is not touched).
   (default off; a protected key like the whole `models` section). A Load on the page (13.7) starts it too. Nothing starts it otherwise.
 - **Command line** (the probed names): `--models-preset <data>/models/presets.ini --host 127.0.0.1 --port <a free port> --api-key-file
   <data>/models/router.key --models-memory-margin 500 --sleep-idle-seconds <models.idleMinutes x 60; at most 60 on battery> --cache-disk
-  <data>/prompt-cache --no-webui`. Never a key, never an address other than loopback. `models.idleMinutes` is read when the router
+  <data>/prompt-cache --no-webui --offline` (`--offline` only when the help shows it). Never a key, never an address other than loopback.
+  No model comes from anywhere but the presets: the router's cache variables point at an empty folder of KAgent's and an id that is
+  not a preset is refused by the daemon (`models-folder.md` section 3, "The llama.cpp router finds nothing but the presets"). `models.idleMinutes` is read when the router
   starts: a change takes effect at its next start (a restart for changed presets, a crash, the daemon's next start), not at once.
 - **The key file** `<data>/models/router.key`: 32 random bytes as hex, one line, made new at **every start** with mode 0600 (the old
   file is removed first and never reused, so no wider mode is ever carried over). The key is never on a command line, in a log line, an event, an answer
   of the API or an error message; the client reads it from the daemon when it sends (13.5).
 - **The prompt cache** `<data>/prompt-cache/` (the router refuses to start when the folder is missing, so it is made first). Its size
   is capped by the footprint sweep (`footprint.md` section 7.2, `footprint.promptCacheMaxMb`, default 4096).
-- In its own systemd scope and process group with the allow-listed environment (`coders::env`, as M3 did), stderr kept (the last 8000
+- In its own systemd scope and process group with the allow-listed environment (`coders::env`, as M3 did) without `XDG_CACHE_HOME`
+  and with `LLAMA_CACHE`, `HF_HUB_CACHE`, `HF_HOME` = `<data>/models/router-no-cache` (empty, 0700, checked at every start), stderr kept (the last 8000
   characters) for the failure's words. Ready when `GET /health` answers 200 (it does at once with nothing loaded; up to 30 s); `/health`
   never says that a model is ready (13.6). **The port is the child's**: the port is chosen free, closed and then bound by the child, so
   another program could take it in between; after `/health`, the listening socket of 127.0.0.1:<port> (its inode in `/proc/net/tcp`)
@@ -493,7 +511,7 @@ For every provider of template `llama-router` (KAgent's own and one at another a
   started earlier still runs, `state` stays that router's and `error` carries the refusal; with nothing running it is `failed`
   (`notInstalled` when gone).
 - `POST /api/local-models/router/load {model}`: starts the router when needed, then `POST /models/load`; 202. 404 for an id that is not
-  a preset. `POST /api/local-models/router/unload {model}`: `POST /models/unload?wait=1`; 204; 409 when the router is not running or the
+  a preset of the running router (checked after it started, before the request leaves). `POST /api/local-models/router/unload {model}`: `POST /models/unload?wait=1`; 204; 409 when the router is not running or the
   model is not loaded. Both are the owner's clicks: no tool and no route of `/api/agent/*` reaches them.
 - The library row (section 9) shows the router status of its preset (`router: {id, status, failed, exitCode}`), and Load or Unload; a
   `loading` row is read again every 2 s while the page is open. The Machine card shows the router's state, port and failure. The measured
@@ -605,6 +623,7 @@ not say whether one router serves both).
 
 ### 13B.3 Download: a split model is all of its shards, a shard on disk is linked
 
+- The link's destination and every candidate go through the guard of `models-folder.md` section 3 (and section 7 for files of other programs).
 - **Install** is `POST /api/local-models/downloads {repo, file}` of section 11, the owner's click, unchanged for a single file. A file of the
   Hub that is a split set (`parts: N`) is now downloadable: the start looks the repository up again (`blobs=true`) and takes the set's shards
   from that answer, each with its own size and SHA-256 (`shards` on the row of section 10). Refused before anything is written: a shard
@@ -810,6 +829,7 @@ provider, pull, register, keeper or adapter is removed here. **The removal of th
 
 ### 13C.6 Health cleanup by model files (`health.md` section 7.2)
 
+- Files and folders of other programs in a shared models folder are never offered to the trash (`models-folder.md` sections 4 and 5, part 4).
 - KAgent's models folder is listed **per model file**, not per top-level folder: every `.gguf` that is not a projector, to the library's
   depth (3), never through a link. A single file is one item (id `models:own:<path relative to models.dir>`, so a file at the top keeps the id it had), moved to the trash; its
   folder must be inside `models.dir` (resolved, no link on the way). A split model is ONE item named by its first shard with the size of
@@ -864,6 +884,8 @@ provider, pull, register, keeper or adapter is removed here. **The removal of th
 
 Plan: `plans/plan-llama-migrate.md` (local). Facts: `plans/facts-ollama-store.md` (Ollama v0.40.21 and llama.cpp b12973/b13435
 sources; where it and the plan differ, the facts win and this section follows them). Stage E (removing Ollama) is not part of this.
+The migration never creates the models folder and refuses when it is not `ready`; its target becomes `<models.dir>/kagent/from-ollama/`
+in part 4 (`models-folder.md` sections 3 and 4).
 The owner moves the models Ollama already has on disk into the library of section 9, so KAgent's router (section 13) serves them,
 and the references to them move with them. Nothing of Ollama is changed: its folder is only read, and no Ollama API that changes
 anything is called. Every step can be undone. **Started from the page only, by the owner's click: there is no tool, no setting, no
@@ -1708,7 +1730,7 @@ from the library never is. "Measure speed" on a row (`POST /api/local-models/lib
 
 ## 15. The page (M1 to M3)
 
-Under the Machine card (cards, models folder, runtimes): a **Library** card (files in the folder and
+Under the Machine card (cards, models folder, runtimes): the **Models folder** card (`models-folder.md` section 9) and a **Library** card (files in the folder and
 added from disk, with Register / Unregister / Load / Unload (the router, section 13.7) / Delete and Add from disk); a **Find
 models** card (search box, sort, hits, "Open" for the dialog); **My list** (section 12), the
 verified note (once), and the shipped groups of section 4 unchanged. The dialog is a `Dialog` (wide)

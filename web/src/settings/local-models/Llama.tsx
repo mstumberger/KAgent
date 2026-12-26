@@ -3,6 +3,7 @@
 import { Badge, GroupCard } from "../ui";
 import { cardsOf, size, type LlamaServer, type LocalModelsView, type Recommended } from "./api";
 import type { Download } from "./library-api";
+import { InOldFolder } from "./InOldFolder";
 
 const MB = 1024 * 1024;
 
@@ -92,7 +93,8 @@ function LlamaRow({ m, view, downloads, actions }: { m: Recommended; view: Local
       <div className="lm-side">
         <div className="lm-actions">
           {rows.length > 0 && <Progress m={m} rows={rows} actions={actions} />}
-          {rows.length === 0 && !m.installed && m.repo && m.file && (
+          {rows.length === 0 && !m.installed && m.inOldFolder && <InOldFolder what={m.name} from={m.inOldFolder} />}
+          {rows.length === 0 && !m.installed && !m.inOldFolder && m.repo && m.file && (
             <button type="button" className="primary" disabled={actions.busy || blocked !== null} title={blocked ?? `Download ${m.name} from the Hub`} onClick={() => actions.install(m.repo as string, m.file as string)}>
               Install
             </button>

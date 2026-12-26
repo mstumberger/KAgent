@@ -26,9 +26,13 @@ fn pulls(r: &Rig) -> Vec<(String, String)> {
     r.lm.pull_rows().iter().map(|p| (p.id.clone(), serde_json::to_value(p.state).unwrap().as_str().unwrap().to_string())).collect()
 }
 
+/// The pull worker is the code of the two-way door (models-folder.md section 12): these tests open the door; the daemon keeps it shut
+/// (`no_new_model_goes_into_ollamas_store...` below).
 async fn rig12() -> Rig {
     let mut r = rig(gpu(12288, 9550), 64000).await;
-    std::sync::Arc::get_mut(&mut r.lm).unwrap().disk = Disk::Fixed(Some(500_000));
+    let m = std::sync::Arc::get_mut(&mut r.lm).unwrap();
+    m.disk = Disk::Fixed(Some(500_000));
+    m.new_into_ollama = true;
     r
 }
 
@@ -279,4 +283,40 @@ async fn remove_is_refused_while_a_setting_names_the_model() {
     assert!(matches!(r.lm.remove("gemma3:4b").await.unwrap_err(), Refusal::Missing(_)));
     assert!(matches!(r.lm.remove("mistral:7b").await.unwrap_err(), Refusal::Invalid(_)));
     assert!(matches!(r.lm.remove("whisper-small").await.unwrap_err(), Refusal::Invalid(_)));
+}
+
+#[tokio::test]
+async fn no_new_model_goes_into_ollamas_store_and_what_ollama_has_stays_usable() {
+    use super::pull::OLLAMA_STORE;
+    // The daemon's own setting: the door is shut (models-folder.md section 12).
+    let r = rig(gpu(12288, 9550), 64000).await;
+    assert!(!r.lm.new_into_ollama);
+    let store = r._dir.path().join("ollama-store");
+    std::fs::create_dir_all(&store).unwrap();
+    r.ollama.script("gemma3:4b", happy(&[("aaa", 3000 * MB)], 2));
+    let e = r.lm.pull("gemma3:4b").await.unwrap_err();
+    assert_eq!(e, Refusal::Conflict(OLLAMA_STORE.into()));
+    assert_eq!(http_error(e).0, StatusCode::CONFLICT);
+    assert!(r.ollama.starts().is_empty() && r.ollama.seen_at("/api/pull").is_empty(), "Ollama was never asked to download");
+    assert!(r.lm.pull_rows().is_empty(), "nothing is queued");
+    // Register: refused before a Modelfile is written or Ollama is asked to copy the file.
+    let dir = r.lm.models_dir().join("kagent/hf/a/b");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("m.gguf"), include_bytes!("fixtures/tiny.gguf")).unwrap();
+    let e = r.lm.register_ollama(dir.join("m.gguf").to_str().unwrap(), None).await.unwrap_err();
+    assert_eq!(e, Refusal::Conflict(OLLAMA_STORE.into()));
+    assert!(r.ollama.seen_at("/api/create").is_empty());
+    assert!(!r.lm.dirs.data.join("models/modelfiles").exists(), "no Modelfile");
+    assert_eq!(std::fs::read_dir(&store).unwrap().count(), 0, "nothing under the store");
+    // A model Ollama ALREADY has: listed, and Add to Models (the same route) only adds its row: no download.
+    r.ollama.install("qwen2.5:7b-instruct", 4683 * MB);
+    let v = r.lm.view().await;
+    assert!(v["installed"].as_array().unwrap().iter().any(|m| m["id"] == "qwen2.5:7b-instruct"), "{v}");
+    r.lm.pull("qwen2.5:7b-instruct").await.unwrap();
+    assert!(r.ollama.seen_at("/api/pull").is_empty(), "still no download");
+    assert!(r.lm.model_ref("qwen2.5:7b-instruct").is_some(), "it resolves as a model of the Ollama provider");
+    // Ollama not reachable: the same sentence, never "start Ollama" (nothing would be downloaded anyway).
+    let mut r2 = rig(gpu(12288, 9550), 64000).await;
+    std::sync::Arc::get_mut(&mut r2.lm).unwrap().base_override = Some("http://127.0.0.1:1".into());
+    assert_eq!(r2.lm.pull("gemma3:4b").await.unwrap_err(), Refusal::Conflict(OLLAMA_STORE.into()));
 }

@@ -304,6 +304,10 @@ impl Settings {
             return Err(format!("invalid settings: unknown desktop.editor '{editor}'"));
         }
         next.validate_sections().map_err(|e| e.to_string())?;
+        // A change that touches the models folder may not name one of the refused values; a file that already holds one still saves other changes.
+        if patch.get("models").is_some_and(|m| m.get("dir").is_some()) {
+            next.section::<crate::local_models::settings::ModelsSection>("models").and_then(|m| m.validate()).map_err(|e| e.to_string())?;
+        }
         limits::check_silent_rounds(next.silent_rounds)?;
         // The code graph is switched on only with a checkout that holds its server (mcp-client.md section 10.2).
         if patch.get(crate::code_graph::setup::KEY).is_some() {
@@ -376,7 +380,8 @@ impl Settings {
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::media::settings::MediaSection>("media")?.validate()?;
         self.section::<crate::spend::settings::SpendSection>("spend")?.validate()?;
-        self.section::<crate::local_models::settings::ModelsSection>("models")?.validate()?;
+        // The shape only: a refused folder in the file makes the models folder unsafe, not the settings fail to load (a save checks it).
+        self.section::<crate::local_models::settings::ModelsSection>("models")?.validate_shape()?;
         self.section::<crate::health_weekly::HealthSection>("health")?.validate()?;
         self.section::<crate::footprint_settings::FootprintSection>("footprint")?.validate()?;
         self.section::<crate::ocr::settings::OcrSection>("ocr")?.validate()?;

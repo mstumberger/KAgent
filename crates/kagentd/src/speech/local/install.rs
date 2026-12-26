@@ -2,6 +2,7 @@
 //! licence tick checked here, every file through the downloads of the Local models page as a capped row (group `speech`), its hash
 //! pinned, recorded on first use, or compared with the first; Remove deletes exactly what Install put there.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 use serde_json::{json, Value};
@@ -29,6 +30,7 @@ impl LocalSpeech {
                 local.finished(&row);
             }
         }));
+        self.link.attach(lm.clone());
         let _ = self.lm.set(lm);
     }
 
@@ -50,11 +52,19 @@ impl LocalSpeech {
             return Err(Refusal::Invalid(format!("read the licences of {} and {choice} first and tick \"I have read the licences\" (licenceAccepted: true)", e.name)));
         }
         let lm = self.lm()?.clone();
+        if let Some(why) = lm.models_busy() {
+            return Err(Refusal::Conflict(why));
+        }
         if self.installed(engine, choice) {
             return Err(Refusal::Conflict(format!("{choice} is already installed")));
         }
         if self.rows_of(engine, choice).iter().any(|r| !matches!(r.state, DlState::Failed | DlState::Paused)) {
             return Err(Refusal::Conflict(format!("{choice} is being downloaded")));
+        }
+        // A file of it in the old folder: the Move brings it, a download would be a second copy (models-folder.md section 13).
+        let waiting = lm.waiting_now(true).await;
+        if let Some(from) = c.files.iter().find_map(|f| self.store.dest(engine, choice, &f.name).ok().and_then(|d| waiting.at(&d).map(PathBuf::from))) {
+            return Err(Refusal::Conflict(crate::local_models::move_root::waiting::Waiting::refusal(choice, &from)));
         }
         self.store.make_choice_dir(engine, choice).map_err(Refusal::Conflict)?;
         let recorded = self.store.installed().map_err(Refusal::Conflict)?.into_iter().find(|x| x.engine == engine && x.choice == choice).map(|x| x.files).unwrap_or_default();
@@ -104,6 +114,13 @@ impl LocalSpeech {
         Ok(())
     }
 
+    /// Delete a downloaded file that must not stay: only a plain file inside the models folder, by its real path.
+    fn discard(&self, dest: &str) {
+        if let Ok(a) = self.models_root().map_err(|e| e.to_string()).and_then(|r| r.admit(std::path::Path::new(dest), kagent_core::models_folder::Want::File).map_err(|e| e.to_string())) {
+            let _ = std::fs::remove_file(a.real);
+        }
+    }
+
     /// A speech row finished: its bytes passed the size rules and the pinned hash, if there was one. Record the hash on first use, and
     /// the file as installed; a hash that differs from the one recorded first deletes the file.
     pub(super) fn finished(&self, row: &DownloadRow) {
@@ -113,14 +130,14 @@ impl LocalSpeech {
         // the file goes and nothing is recorded. The mark is held while the file is recorded, so a Remove cannot fall in between.
         let mut removed = self.removed.lock().unwrap();
         if removed.remove(&row.file) || row.sha256.is_empty() {
-            let _ = std::fs::remove_file(&row.dest);
+            self.discard(&row.dest);
             return;
         }
         let Some(url) = row.url.clone() else { return };
         let size = std::fs::metadata(&row.dest).map(|m| m.len()).unwrap_or(0);
         if let Err(why) = self.store.remember(&url, Known { sha256: row.sha256.clone(), size }) {
             tracing::warn!("local speech: {name}: {why}");
-            let _ = std::fs::remove_file(&row.dest);
+            self.discard(&row.dest);
             return;
         }
         if let Err(why) = self.store.add_file(engine, choice, InstalledFile { name: name.into(), size, sha256: row.sha256.clone() }) {

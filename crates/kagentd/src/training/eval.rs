@@ -155,7 +155,10 @@ async fn finish(hub: &Arc<Training>, id: &str, config: &super::types::RunConfig,
     report["offer"] = json!({"offered": offer.offered, "reasons": offer.reasons});
     report["baseModel"] = json!(base);
     let _ = super::store::write_atomic(&hub.store.file(id, "eval.json"), &serde_json::to_string_pretty(&report).unwrap_or_default());
-    let _ = super::register::record_scores(gguf, json!({"heldout": report["heldout"], "general": report["general"]}), offer.offered);
+    match hub.host.models_root().and_then(|root| super::register::record_scores(&root, gguf, json!({"heldout": report["heldout"], "general": report["general"]}), offer.offered)) {
+        Ok(()) => {}
+        Err(why) => hub.store.log(id, &format!("the scores could not be written next to the model: {why}")),
+    }
     if !offer.offered {
         // Not better than its base: it leaves the runtime again (the file stays, tagged "trained here").
         if let Err(e) = hub.host.unregister(gguf).await {

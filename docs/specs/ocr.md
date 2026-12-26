@@ -280,6 +280,8 @@ hold two process wrappers and a parser, and the agent loop in `kagent-core` reac
 
 ### 10.3 Files on disk (`<data>` is the daemon's data folder)
 
+The model package and the language data move to `<models.dir>/kagent/ocr/` in part 5 of `models-folder.md`; the helper `lit` is a program and stays.
+
 ```
 <data>/ocr/lit/lit, libpdfium.so          the helper program, unpacked from the release tarball (Apache-2.0)
 <data>/ocr/models/ocria-nano/...          `lit models pull ocria-nano@1.0.0` with LITEPARSE_MODEL_DIR=<data>/ocr/models

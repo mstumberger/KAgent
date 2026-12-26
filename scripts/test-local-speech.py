@@ -105,11 +105,14 @@ try:
             break
         time.sleep(0.1)
     c = choice(view, "whisper", "tiny")
-    model = f"{home}/data/speech/whisper/ggml-tiny.bin"
+    # The model goes into the models folder (models-folder.md section 11): the default ~/models of the daemon's HOME, which test_env keeps
+    # inside the temporary folder; the records stay in <data>/speech.
+    speech = f"{home}/home/models/kagent/speech"
+    model = f"{speech}/whisper/ggml-tiny.bin"
     results["the owner's Install fetched exactly the catalog's file and it is installed"] = ok and c["state"] == "installed" and SEEN == [TINY] and open(model, "rb").read() == MODEL
     results["the view shows the licence first-hand data and no published checksum"] = c["licence"]["name"].startswith("MIT") and c["files"][0]["sha256"] is None and c["files"][0]["host"] == "127.0.0.1"
     mode = stat.S_IMODE(os.stat(f"{home}/data/speech").st_mode)
-    results["the speech folder is the user's only (0700)"] = mode == 0o700
+    results["the speech records folder is the user's only (0700)"] = mode == 0o700
 
     # The fake whisper: what it prints is the transcript; it also says it ran with no network and no home folder.
     prog = f"{progs}/whisper/bin/whisper-cli"
@@ -127,10 +130,10 @@ try:
     leftovers = os.listdir(f"{home}/data/speech/run") if os.path.isdir(f"{home}/data/speech/run") else []
     results["the run's folder is removed after the run"] = leftovers == []
 
-    with open(f"{home}/data/speech/whisper/notes.txt", "w") as f:
+    with open(f"{speech}/whisper/notes.txt", "w") as f:
         f.write("the owner's")
     s, gone = api("DELETE", "/api/voice/local/whisper/tiny")
-    results["Remove deletes the model and leaves the planted neighbour"] = s == 200 and gone.get("freedBytes") == len(MODEL) and not os.path.exists(model) and os.path.exists(f"{home}/data/speech/whisper/notes.txt")
+    results["Remove deletes the model and leaves the planted neighbour"] = s == 200 and gone.get("freedBytes") == len(MODEL) and not os.path.exists(model) and os.path.exists(f"{speech}/whisper/notes.txt")
     s, t = api("POST", "/api/voice/test/stt", {"audio": pcm, "rate": 16000})
     results[f"after Remove, speech to text says it is not installed (400, got {s})"] = s == 400 and "not installed" in json.dumps(t)
 finally:

@@ -117,6 +117,11 @@ impl LocalRouter for Hook {
         self.in_flight.fetch_add(1, Ordering::SeqCst);
         Ok(InFlight(Box::new(Guard(self.in_flight.clone()))))
     }
+
+    /// The daemon's presets here: `m` only.
+    fn admits(&self, model: &str) -> anyhow::Result<()> {
+        if model == "m" { Ok(()) } else { anyhow::bail!("{model} is not a model of KAgent's router") }
+    }
 }
 
 /// A store with KAgent's router provider (its stored address is stale: the hook's is used) and the hook set.
@@ -349,4 +354,30 @@ async fn a_404_from_the_address_is_not_called_a_missing_model() {
     let (tx, _rx) = mpsc::unbounded_channel();
     let err = format!("{:#}", client.complete(request_for("local::m"), tx, CancellationToken::new()).await.unwrap_err());
     assert!(err.contains("the address answered 404") && !err.contains("not in the library"), "{err}");
+}
+
+#[tokio::test]
+async fn an_id_that_is_not_a_preset_of_kagents_router_is_refused_before_a_request_leaves() {
+    // models-folder.md section 3: a model the router found in a cache (or anywhere but the presets) is never asked for.
+    let dir = tempfile::tempdir().unwrap();
+    let (root, f) = fake(vec![]).await;
+    let (store, hook) = store_with_router(dir.path(), &root);
+    store.update("local", |p| {
+        let mut row = p.models[0].clone();
+        row.id = "from-the-cache".into();
+        p.models.push(row);
+    }).unwrap();
+    let mut resolved = store.resolve("local::from-the-cache").unwrap();
+    let e = format!("{:#}", store.reach(&mut resolved).await.err().expect("refused"));
+    assert!(e.contains("from-the-cache is not a model of KAgent's router"), "{e}");
+    assert_eq!(hook.in_flight.load(Ordering::SeqCst), 0, "the flight ended with the refusal");
+    let client = ProvidersClient::new(store.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let e = format!("{:#}", client.complete(request_for("local::from-the-cache"), tx, CancellationToken::new()).await.unwrap_err());
+    assert!(e.contains("is not a model of KAgent's router"), "{e}");
+    assert_eq!(f.chats.load(Ordering::SeqCst), 0);
+    assert!(f.seen.lock().unwrap().is_empty(), "nothing was sent to the router: {:?}", f.seen.lock().unwrap());
+    // The preset itself is reached.
+    let mut ok = store.resolve("local::m").unwrap();
+    assert!(store.reach(&mut ok).await.unwrap().is_some());
 }

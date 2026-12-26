@@ -363,3 +363,22 @@
 .lm-setup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .lm-setup-server { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .lm-setup code { overflow-wrap: anywhere; }
+
+/* The models folder card and the Move (models-folder.md section 9): paths are long, they wrap anywhere. */
+.lm-folder .lm-path,
+.lm-folder-state,
+.lm-folder-what { margin: 0 0 6px; }
+.lm-path code,
+.lm-longpath {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.lm-move { margin-top: 12px; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lm-move h4 { margin: 0; }
+.lm-move p { margin: 0; overflow-wrap: anywhere; }
+.lm-move-files,
+.lm-move-skipped { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.lm-move-run, .lm-move-plan { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lm-notin { margin: 8px 12px; overflow-wrap: anywhere; }
+.lm-notin ul { margin: 4px 0 0; padding-left: 18px; }

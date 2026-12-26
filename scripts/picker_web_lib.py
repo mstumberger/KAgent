@@ -480,6 +480,24 @@ def disk_route(method, path, body):
         CALLS.append("DELETE /api/disk/scan")
         st.update(phase="done", result=d.get("usage"))
         return 200, st
+    if path == "/api/disk/model-dupes" and CFG.get("dupes") is not None:
+        # The read-only duplicate model files search (models-folder.md section 7): CFG["dupes"] = {"result": report, "polls": n}; without it the real daemon answers.
+        dp = CFG.get("dupes") or {}
+        ds = CFG.setdefault("_dupes_state", {"phase": "idle", "totalBytes": 0, "doneBytes": 0, "filesTotal": 0, "filesDone": 0, "current": "", "error": None, "result": None})
+        if method == "GET":
+            if ds["phase"] == "running" and not dp.get("hold"):
+                ds["_polls"] = ds.get("_polls", 0) + 1
+                if ds["_polls"] > dp.get("polls", 1):
+                    ds.update(phase="done", result=dp.get("result"))
+                else:
+                    ds.update(totalBytes=8_000_000_000, doneBytes=2_000_000_000 * ds["_polls"], current="/models/a/Big.gguf")
+            return 200, {k: v for k, v in ds.items() if k != "_polls"}
+        CALLS.append(f"{method} /api/disk/model-dupes")
+        if method == "POST":
+            ds.update(phase="running", result=None, _polls=0, doneBytes=0)
+            return 202, {"started": True}
+        ds.update(phase="done", result=dp.get("partial"))
+        return 200, {k: v for k, v in ds.items() if k != "_polls"}
     if path == "/api/disk/open" and method == "POST":
         CALLS.append(f"POST /api/disk/open {json.dumps(body)}")
         return 200, {"opened": body.get("path")}

@@ -2,6 +2,7 @@
 // the fit chip, the note, and what can be done with it right now.
 import { Badge, type BadgeTone } from "../ui";
 import { size, type Fit, type Job, type LocalModelsView, type Pull, type Recommended } from "./api";
+import { OLLAMA_STORE } from "./ollama-store";
 
 const FIT: Record<Fit, { label: string; tone: BadgeTone; title: string }> = {
   fits: { label: "Fits", tone: "ok", title: "Fits in this card's memory with room to spare" },
@@ -96,19 +97,14 @@ export default function Row({ m, job, view, actions }: { m: Recommended; job: Jo
           {!m.downloadable && <span className="hint">Not usable yet</span>}
           {m.downloadable && pull && pull.state !== "failed" && <Progress pull={pull} onCancel={() => actions.cancel(m.id)} />}
           {m.downloadable && pull?.state === "failed" && (
-            <>
-              <button type="button" disabled={actions.busy} onClick={() => actions.download(m.id)}>
-                Retry
-              </button>
-              <button type="button" disabled={actions.busy} onClick={() => actions.cancel(m.id)}>
-                Dismiss
-              </button>
-            </>
-          )}
-          {m.downloadable && !pull && !m.installed && (
-            <button type="button" className="primary" disabled={actions.busy || blocked !== null} title={blocked ?? `Download ${m.name} through Ollama`} onClick={() => actions.download(m.id)}>
-              Download
+            <button type="button" disabled={actions.busy} onClick={() => actions.cancel(m.id)}>
+              Dismiss
             </button>
+          )}
+          {m.downloadable && !m.installed && (!pull || pull.state === "failed") && (
+            <span className="hint lm-ollama-store" data-ollama-store="" title={blocked ?? undefined}>
+              {OLLAMA_STORE}
+            </span>
           )}
           {m.downloadable && !pull && m.installed && (
             <>

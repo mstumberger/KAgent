@@ -24,7 +24,8 @@ project-scoped skills.
   - A line that is not `key: value` is ignored. It never invalidates the skill.
 - A skill without frontmatter is valid: its name is the directory name and its
   description is the first non-empty line of the body (cut at 140 chars).
-- The body follows the frontmatter. At most 100 KB, else the skill is skipped.
+- The body follows the frontmatter. At most 100 KB, else the skill is skipped. `load_skill` answers every body the library accepts
+  whole: its output budget is twice the body limit (room for the expanded folder variables), never the 24 000 bytes of other tools.
 - One level of comments (`#`) inside the frontmatter is ignored.
 
 ## 2. Roots and precedence

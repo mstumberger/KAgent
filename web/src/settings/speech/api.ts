@@ -105,6 +105,8 @@ export interface LocalChoice {
   state: "installed" | "downloading" | "failed" | "notInstalled";
   progress: number | null;
   error: string | null;
+  /** A file of it the Move would bring from the old folder (models-folder.md section 13): shown in place of Install. */
+  inOldFolder?: string | null;
 }
 
 export interface LocalEngine {

@@ -6,6 +6,8 @@ pub mod browsers;
 pub mod dev;
 pub mod docker;
 pub mod docker_parse;
+pub mod dupes;
+pub mod dupes_state;
 pub mod guard;
 pub mod model;
 pub mod models;
@@ -29,6 +31,8 @@ mod tests_more;
 mod tests_browsers;
 #[cfg(test)]
 mod tests_own_models;
+#[cfg(test)]
+mod tests_dupes;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -78,6 +82,9 @@ pub struct Keep {
     /// Every string of the settings, lowercase (a file of the models folder is in use when its name appears in one).
     pub settings_strings: Vec<String>,
     pub models_dir: PathBuf,
+    /// Files outside `<models_dir>/kagent/` that KAgent's own records say it made (an install made before that folder existed): the only
+    /// other files of the models folder that may be offered. Everything else there is another program's.
+    pub own_files: Vec<PathBuf>,
     /// `<config>`, `<data>` and the default folders of KAgent: never offered anywhere.
     pub own_dirs: Vec<PathBuf>,
     pub ocr_root: Option<PathBuf>,

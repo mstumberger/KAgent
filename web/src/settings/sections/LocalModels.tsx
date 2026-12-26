@@ -7,6 +7,7 @@ import type { SectionProps } from "../registry";
 import { Confirm, EmptyState, GroupCard, SectionPage } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import { localModelsApi, size, type LocalModelsView, type Pull, type Recommended } from "../local-models/api";
+import FolderCard from "../local-models/FolderCard";
 import Group from "../local-models/Group";
 import { JOBS } from "../local-models/jobs";
 import Library, { type LibraryActions } from "../local-models/Library";
@@ -216,7 +217,6 @@ export default function LocalModels({ title, description }: SectionProps) {
 
   const libraryActions: LibraryActions = {
     busy,
-    saveDir: (dir) => void act("Saving the folder", async () => void (await save("models", { dir })), "Folder for models saved"),
     add: (path) => void act("Add from disk", () => libraryApi.add(path), "Added from disk"),
     forget: (path) => void act("Forget", () => libraryApi.forget(path), "Taken off the list"),
     remove: (f) => setDeleting(f),
@@ -269,7 +269,8 @@ export default function LocalModels({ title, description }: SectionProps) {
           <Picks picks={picks} actions={picksActions} />
           <Find st={find} actions={findActions} />
           <Downloads downloads={downloads} actions={downloadActions} />
-          {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} ollamaUp={view.ollama.reachable} />}
+          <FolderCard isDefault={lib?.dir.isDefault ?? null} tick={lib} onChanged={() => void read()} />
+          {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} />}
           <Setup downloads={downloads} />
           <Llama view={view} downloads={downloads} llama={view.runtimes?.llamaServer ?? null} actions={llamaActions} />
           <MigrateOllama />
