@@ -1,0 +1,163 @@
+//! Starting a run: plain, self build and candidate (moved from engine.rs).
+
+use super::*;
+
+impl Engine {
+    /// Start a run (workflows.md section 3).
+    pub async fn start_run(self: &Arc<Self>, req: StartRequest) -> Result<Run, EngineError> {
+        self.start_inner_on(req, None, None, None).await
+    }
+
+    /// Start the self build of a ticket (factory.md section 10.7): the definition must work in worktrees, and the first task's worktree
+    /// is on `self_branch` (`self/<key>-<slug>`, checked here by its pattern).
+    pub async fn start_self_run(self: &Arc<Self>, req: StartRequest, self_branch: &str) -> Result<Run, EngineError> {
+        if !super::super::worktree::valid_self_branch(self_branch) {
+            return Err(EngineError::Invalid(format!("'{self_branch}' is not the branch of a self build")));
+        }
+        self.start_inner_on(req, None, Some(self_branch.to_string()), None).await
+    }
+
+    /// Start a run that is a candidate of a comparison (workflows.md section 22): its own copy of the definition, the comparison's base.
+    pub(in crate::workflow) async fn start_inner(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>) -> Result<Run, EngineError> {
+        self.start_inner_on(req, candidate, None, None).await
+    }
+
+    pub(in crate::workflow) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::super::rerun::Pinned>) -> Result<Run, EngineError> {
+        let mut def = match (&candidate, &pinned) {
+            (_, Some(p)) => p.definition.clone(),
+            (Some(c), _) => c.definition.clone(),
+            (None, None) => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
+        };
+        let team = def.has_team();
+        for (role, model) in &req.models {
+            let step = def.steps.iter_mut().find(|s| s.role.word() == role).ok_or_else(|| EngineError::Invalid(format!("models.{role}: the workflow has no {role} step")))?;
+            if team && matches!(step.role, Role::Implementer | Role::Reviewer) {
+                return Err(EngineError::Invalid(format!("models.{role}: the team decides who is the {role} (workflows.md section 26.1)")));
+            }
+            if step.worker.is_none() {
+                return Err(EngineError::Invalid(format!("models.{role}: the {role} step has no worker")));
+            }
+            step.model = (!model.trim().is_empty()).then(|| model.trim().to_string());
+        }
+        let profiles = self.profiles.clone();
+        let agent = self.agent.clone();
+        def.check(&|kind, p| match kind {
+            Kind::Subagent => profiles(p).is_some(),
+            Kind::Coder => agent.coder_profile(p).is_some(),
+        })
+        .map_err(EngineError::Invalid)?;
+        // A push or pull request step needs the owner's switch (workflows.md section 30.3), also for a re-run of an older run.
+        if let Some(why) = super::super::push_def::setting_problem(&def, &self.config().push) {
+            return Err(EngineError::Invalid(why));
+        }
+        self.check_coders(&def)?;
+        if self_branch.is_some() && !def.isolated() {
+            return Err(EngineError::Invalid(format!("a self build runs only in a worktree: workflow {} works in the project's folder", def.name)));
+        }
+        // What the run runs with, written now and used by its workers (workflows.md section 28); a re-run carries the old run's.
+        let pins = match pinned {
+            Some(p) => p.pins,
+            None => self.make_pins(&def),
+        };
+        let attended = req.attended;
+        let goal = req.goal.trim().to_string();
+        if goal.is_empty() || goal.chars().count() > MAX_GOAL_CHARS {
+            return Err(EngineError::Invalid(format!("goal: 1 to {MAX_GOAL_CHARS} characters")));
+        }
+        let project = std::fs::canonicalize(req.project.trim()).ok().filter(|p| p.is_dir()).ok_or_else(|| EngineError::Invalid(format!("project: '{}' is not a folder", req.project)))?.to_string_lossy().to_string();
+        // The project's provider rule (workflows.md section 21): the workers that run whatever the plan says are checked now.
+        self.check_rule_at_start(&def, &project, Some(&pins))?;
+        // `isolation: worktree` needs a repository with a commit: nothing runs without worktrees behind the owner's back (section 13.6).
+        if def.isolated() {
+            let p = project.clone();
+            tokio::task::spawn_blocking(move || super::super::worktree::inspect(&p)).await.map_err(|e| EngineError::Failed(e.to_string()))?.map_err(|e| EngineError::Invalid(format!("isolation: worktree: {e}")))?;
+        }
+        // Check commands not approved for this project: the owner is shown them, or an unattended start is refused (section 16.3).
+        let pending = self.pending_checks(&def, &project, attended)?;
+        // From here to the run's insertion no push is answered and no other start passes (section 30.6): an approval's check that no other
+        // run of the project is active holds until its push ended.
+        let _starts = self.push_lock.lock().await;
+        // The push address, recorded now, before any worker runs (section 30.6): every push of the run goes there, or nowhere. Never while
+        // another run of the project is active: its worker could have pointed the remote elsewhere a moment ago.
+        let pushes = def.doing(super::super::definition::Do::Push).is_some() || def.doing(super::super::definition::Do::PullRequest).is_some();
+        if pushes && self.list(Some(&project)).iter().any(|r| r.state.is_active()) {
+            return Err(EngineError::Conflict("another run is working in this project: a run with a push step starts when it ended".into()));
+        }
+        let push_address = match def.doing(super::super::definition::Do::Push) {
+            Some(_) => {
+                let (p, remote) = (project.clone(), super::super::push_def::remote_of(&def).unwrap_or_else(|| "origin".into()));
+                let rec = tokio::task::spawn_blocking(move || super::super::push::record(&p, &remote, None)).await.map_err(|e| EngineError::Failed(e.to_string()))?;
+                Some(rec.map_err(|e| EngineError::Invalid(format!("the push step: {e}")))?)
+            }
+            None => None,
+        };
+        let max = self.config().max_runs;
+        if self.list(None).iter().filter(|r| r.state.is_active()).count() >= max {
+            return Err(EngineError::Conflict(format!("{max} runs are active already (workflows.maxRuns): wait for one to end, or stop one")));
+        }
+        let title = title_of(&goal);
+        let mut meta = self.agent.store().create_with(&format!("Run: {title}"), SessionOrigin::Run, None).await.map_err(|e| EngineError::Failed(e.to_string()))?;
+        meta.project = Some(project.clone());
+        self.agent.store().save_meta(&meta).await.map_err(|e| EngineError::Failed(e.to_string()))?;
+        let now = Utc::now();
+        let planned = def.step(Role::Planner).is_some();
+        let id = format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let pins = self.signed_pins(pins, &super::super::pins::Signed { id: &id, workflow: &def.name, project: &project, goal: &goal });
+        let mut run = Run {
+            id,
+            workflow: def.name.clone(),
+            definition: def,
+            project,
+            goal: goal.clone(),
+            title,
+            state: if !pending.is_empty() { RunState::AwaitingChecks } else if planned { RunState::Planning } else { RunState::Working },
+            reason: String::new(),
+            origin_session: req.origin_session.filter(|s| !s.is_empty()),
+            run_session: meta.id,
+            ticket: req.ticket.filter(|t| !t.trim().is_empty()),
+            plan_summary: String::new(),
+            tasks: Vec::new(),
+            questions: Vec::new(),
+            messages: Vec::new(),
+            planner_session: None,
+            feedback: None,
+            rejections: 0,
+            schedule: req.schedule.filter(|s| !s.is_empty()),
+            report: String::new(),
+            parked_until: None,
+            planner_park: None,
+            planner_parks: 0,
+            base: candidate.as_ref().map(|c| c.base.clone()),
+            stack: Vec::new(),
+            conflicts: Default::default(),
+            usage: Default::default(),
+            planner_usage: Default::default(),
+            pending_checks: pending,
+            raised: Default::default(),
+            over: Vec::new(),
+            warned: Vec::new(),
+            compare: candidate.as_ref().map(|c| c.tag.clone()),
+            joined: None,
+            self_branch,
+            pins: Some(pins),
+            worker_sandbox: None, pushes: vec![], push_address,
+            created_at: now,
+            updated_at: now,
+        };
+        if !planned {
+            let plan = super::super::plan::single(&goal);
+            run.plan_summary = plan.summary.clone();
+            run.tasks = plan.tasks;
+        }
+        self.store.save(&run).map_err(|e| EngineError::Failed(format!("the run cannot be saved: {e}")))?;
+        let out = run.clone();
+        self.insert_cell(run);
+        self.announce(&out);
+        if out.state == RunState::AwaitingChecks {
+            self.needs_owner(&out.id, "approve its check commands for this project: they run after each round, as you, without a sandbox");
+        } else {
+            self.spawn_driver(&out.id);
+        }
+        Ok(out)
+    }
+}
