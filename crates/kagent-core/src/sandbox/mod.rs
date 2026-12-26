@@ -14,6 +14,9 @@ pub mod sysrun;
 pub mod worker;
 pub mod worker_tools;
 
+#[cfg(test)]
+mod tests_strict;
+
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -79,6 +82,20 @@ pub(crate) fn short_id() -> String {
 }
 
 pub const MISSING: &str = "No way to cut the network was found. Install `bubblewrap` (`bwrap`) or allow unprivileged user namespaces; KAgent will not run model-written code without it.";
+
+/// The refusal of the strict sandbox (datasets.md section 8): data from the Hub runs only under bubblewrap.
+pub const NEEDS_BWRAP: &str = "data from the Hugging Face Hub runs only inside bubblewrap: install `bubblewrap` (`bwrap`) and make it work here; the weaker unshare sandbox does not contain a hostile file, so it is not used for this";
+
+/// The strict sandbox, for Hub data (datasets.md section 8, security work): the bwrap mechanism the probe proved, or the sentence. Under the
+/// unshare fallback `/` stays writable for the owner's uid and `/run/user` is visible, so a hostile file is not contained there; every caller
+/// that hands Hub data to a program asks here first, and `run_strict` asks again.
+pub fn strict(probe: &Probe) -> Result<Mechanism, String> {
+    match probe.mechanism {
+        Some(Mechanism::Bwrap) => Ok(Mechanism::Bwrap),
+        Some(Mechanism::Unshare) => Err(NEEDS_BWRAP.into()),
+        None => Err(probe.missing.clone().unwrap_or_else(|| MISSING.into())),
+    }
+}
 
 /// What one command may use and see.
 #[derive(Debug, Clone)]
@@ -217,6 +234,31 @@ pub async fn run(probe: &Probe, job: &Job) -> Output {
     let Some(mechanism) = probe.mechanism else { return Output { broken: Some(MISSING.into()), ..Default::default() } };
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
     let mut argv = command_line(mechanism, job, &home);
+    let unit = format!("kagent-training-{}", short_id());
+    if probe.scope {
+        argv = scoped(argv, &unit, job.memory_mb, job.tasks_max);
+    }
+    run_argv(&argv, job.timeout, probe.scope.then_some(unit.as_str())).await
+}
+
+/// The bwrap line of `job` with each file of `ro` bound read-only at its fixed place inside (pure: nothing is started). The binds come after
+/// the work folder's, so a place under it is covered, and before `/` is made read-only.
+pub fn strict_line(job: &Job, home: &str, ro: &[(PathBuf, String)]) -> Vec<String> {
+    let mut a = command_line(Mechanism::Bwrap, job, home);
+    let at = a.iter().position(|x| x == "--remount-ro").unwrap_or(a.len());
+    let binds: Vec<String> = ro.iter().flat_map(|(src, dst)| ["--ro-bind".to_string(), src.display().to_string(), dst.clone()]).collect();
+    a.splice(at..at, binds);
+    a
+}
+
+/// `run` for a program that reads Hub data: only in the strict sandbox (`strict`), the input files bound read-only (`strict_line`: no link and
+/// no copy of them in a writable place); otherwise nothing is started and the output says why.
+pub async fn run_strict(probe: &Probe, job: &Job, ro: &[(PathBuf, String)]) -> Output {
+    if let Err(why) = strict(probe) {
+        return Output { broken: Some(why), ..Default::default() };
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
+    let mut argv = strict_line(job, &home, ro);
     let unit = format!("kagent-training-{}", short_id());
     if probe.scope {
         argv = scoped(argv, &unit, job.memory_mb, job.tasks_max);

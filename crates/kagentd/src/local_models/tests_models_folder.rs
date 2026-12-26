@@ -87,7 +87,7 @@ async fn a_queued_download_waits_and_resumes_when_the_folder_is_back() {
     let r = rig(None, 64000).await;
     let dir = unmounted(&r);
     let dest = dir.join("a/b/m.gguf");
-    let row = DownloadRow { id: "dl-0000000001".into(), repo: "a/b".into(), file: "m.gguf".into(), dest: dest.to_string_lossy().into_owned(), size_bytes: 10, sha256: "0".repeat(64), done_bytes: 0, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new() };
+    let row = DownloadRow { id: "dl-0000000001".into(), repo: "a/b".into(), file: "m.gguf".into(), dest: dest.to_string_lossy().into_owned(), size_bytes: 10, sha256: "0".repeat(64), done_bytes: 0, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new(), blob: None };
     r.lm.downloads.lock().unwrap().rows.push(row);
     r.lm.pump();
     let now = r.lm.download_rows();
@@ -108,7 +108,7 @@ async fn a_transfer_never_writes_outside_the_folder() {
     std::fs::create_dir_all(&dir).unwrap();
     // A row whose destination is outside (a damaged downloads.json): the transfer refuses before a byte or a folder is written.
     let outside = r._dir.path().join("elsewhere/a/b/m.gguf");
-    let row = DownloadRow { id: "dl-0000000002".into(), repo: "a/b".into(), file: "m.gguf".into(), dest: outside.to_string_lossy().into_owned(), size_bytes: 10, sha256: "0".repeat(64), done_bytes: 0, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new() };
+    let row = DownloadRow { id: "dl-0000000002".into(), repo: "a/b".into(), file: "m.gguf".into(), dest: outside.to_string_lossy().into_owned(), size_bytes: 10, sha256: "0".repeat(64), done_bytes: 0, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new(), blob: None };
     r.lm.downloads.lock().unwrap().rows.push(row);
     r.lm.pump();
     for _ in 0..200 {

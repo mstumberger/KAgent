@@ -11,7 +11,7 @@ use super::router::RState;
 use super::tests::rig;
 
 fn row(state: DlState) -> DownloadRow {
-    DownloadRow { id: "a/b::m.gguf".into(), repo: "a/b".into(), file: "m.gguf".into(), dest: "/x/m.gguf".into(), size_bytes: 10, sha256: "x".into(), done_bytes: 0, state, error: None, url: None, capped: false, transfer: String::new() }
+    DownloadRow { id: "a/b::m.gguf".into(), repo: "a/b".into(), file: "m.gguf".into(), dest: "/x/m.gguf".into(), size_bytes: 10, sha256: "x".into(), done_bytes: 0, state, error: None, url: None, capped: false, transfer: String::new(), blob: None }
 }
 
 #[tokio::test]

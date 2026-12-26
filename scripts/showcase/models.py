@@ -10,6 +10,7 @@ ocr, OCR_ROUTES = borrow("test-ocr-web.py")
 media, MEDIA_ROUTES = borrow("test-media-web.py")
 compare, COMPARE_ROUTES = borrow("test-compare-web.py")
 training, TRAINING_ROUTES = borrow("test-training-web.py")
+hubds, HUBDS_ROUTES = borrow("training_hub_web_lib.py")
 AT = "2026-12-22T{:02d}:00:00Z"
 
 # ---- usage: a week of requests by provider and source
@@ -126,6 +127,24 @@ async def open_trained(page):
     await page.js("[...document.querySelectorAll('h3, h4, .ui-card-title')].find(e => e.textContent.trim() === 'Training')?.scrollIntoView({block: 'start'})")
 
 
+# ---- training datasets: a dataset looked at on the Hub, its licence ticked, nothing downloaded yet
+def hub_reset():
+    hubds.reset()
+    # Ordinary rows: the suite's own rows hold hostile text on purpose, and a picture shows an ordinary dataset.
+    rows = [["Write a function that adds two numbers.", "fn add(a: i32, b: i32) -> i32 { a + b }"], ["Reverse a string without allocating.", "fn rev(s: &str) -> impl Iterator<Item = char> + '_ { s.chars().rev() }"]]
+    hubds.S["fixtures"]["acme/rust-tasks"]["firstRows"] = dict(hubds.ROWS, rows=[[hubds.cell(c) for c in r] for r in rows])
+
+
+async def hub_look(page):
+    await page.until("!!document.querySelector('[aria-label=\"Dataset on Hugging Face\"]')", "the card of datasets from Hugging Face")
+    await page.js("""(() => { const i = document.querySelector('[aria-label="Dataset on Hugging Face"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'acme/rust-tasks'); i.dispatchEvent(new Event('input', {bubbles: true})); })()""")
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Look at it').click()")
+    await page.until("!!document.querySelector('[data-testid=hub-preview]')", "the preview")
+    await page.js("document.querySelector('[data-testid=hub-licence-tick] input').click()")
+    await page.js("document.querySelector('[data-testid=hub-licence]').scrollIntoView({block: 'start'})")
+
+
 SETTINGS = "&view=settings&section="
 SCENES = [
     scene("usage-spend-1", "Anthropic", hash=SETTINGS + "usage", ready=".ui-section-head", init=usage.INIT, after=to_bars, report=ROWS, usage=usage.USAGE),
@@ -138,4 +157,5 @@ SCENES = [
           sessions={"s1": {"title": "Poster for the club", "updatedAt": AT.format(9)}}, messages={"s1": MEDIA_CHAT}),
     scene("compare-1", "Add the health route", hash="&view=runs", before=comparisons, after=open_compare, handlers=COMPARE_ROUTES, sidebar=False, **compare.cfg([])),
     scene("training-1", "rust-coder-v5", hash=SETTINGS + "training", before=trained, after=open_trained, handlers=TRAINING_ROUTES, models=training.MODELS),
+    scene("training-datasets-1", "Datasets from Hugging Face", hash=SETTINGS + "training", before=hub_reset, after=hub_look, handlers=HUBDS_ROUTES),
 ]

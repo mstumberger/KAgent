@@ -5,12 +5,48 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::download::{download_id, need_bytes, DlState, DownloadRow, MB};
+use super::download::{download_id, need_bytes, DlState, DownloadRow, MB, NO_CHECKSUM};
 use super::pull::{Outcome, Refusal};
 use super::{library, Disk, LocalModels};
 
 /// Called with the row of a download that finished (its checksum matched and the file is in place).
 pub type DoneHook = Arc<dyn Fn(DownloadRow) + Send + Sync>;
+
+/// The group of the downloads of a dataset's files (datasets.md section 9): their rows show in the downloads list under this name.
+pub const DATASET_GROUP: &str = "training-dataset";
+/// A small dataset file whose git blob id is not the listing's (datasets.md section 5).
+pub const BLOB_MISMATCH: &str = "the file did not match the Hub's git id and was deleted";
+/// A dataset file whose SHA-256 is not the listing's: the listing is the pin, so the file changed on the Hub (datasets.md section 5).
+pub const DATASET_CHANGED: &str = "the file changed on the Hub since you looked at it: look at it again";
+
+/// The owner's click on Download of a dataset (datasets.md section 11): only the route's handler makes one (a source walk checks it), and
+/// `start_dataset_download` takes one, so no tool, agent token or model can start a dataset download.
+pub struct DatasetClick(pub(crate) ());
+
+/// One file of a dataset, pinned by the listing the owner looked at.
+pub struct PinnedFile<'a> {
+    /// Unique among the downloads: `<repo>@<rev12>/<path>`.
+    pub file: &'a str,
+    /// The resolver address on `huggingface.co`, with the pinned revision in it.
+    pub url: &'a str,
+    pub dest: PathBuf,
+    pub size: u64,
+    /// The SHA-256 of an LFS file (64 hex), or
+    pub sha256: Option<&'a str>,
+    /// the git blob id of a small file (40 or 64 hex): exactly one of the two.
+    pub blob: Option<&'a str>,
+}
+
+/// A pinned file as the queue takes it.
+struct Pinned<'a> {
+    group: &'a str,
+    file: &'a str,
+    url: &'a str,
+    dest: PathBuf,
+    size: u64,
+    sha256: String,
+    blob: Option<String>,
+}
 
 /// What a capped download (a local speech file) is.
 pub struct CappedFile<'a> {
@@ -61,7 +97,7 @@ impl LocalModels {
                 return Err(Refusal::Conflict(format!("not enough disk space for {file}: {free} MB are free in {} and up to {} MB are needed (the file and 10 % more)", dir.display(), need_bytes(cap).div_ceil(MB))));
             }
         }
-        let row = DownloadRow { id: download_id(group, file), repo: group.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: cap, sha256: sha256.unwrap_or_default().into(), done_bytes: 0, state: DlState::Queued, error: None, url: Some(url.into()), capped: true, transfer: uuid::Uuid::new_v4().simple().to_string() };
+        let row = DownloadRow { id: download_id(group, file), repo: group.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: cap, sha256: sha256.unwrap_or_default().into(), done_bytes: 0, state: DlState::Queued, error: None, url: Some(url.into()), capped: true, transfer: uuid::Uuid::new_v4().simple().to_string(), blob: None };
         self.downloads.lock().unwrap().rows.push(row.clone());
         self.persist_downloads();
         self.emit_downloads();
@@ -80,6 +116,33 @@ impl LocalModels {
                 _ => Err(Refusal::Conflict(format!("{file} is already downloading"))),
             };
         }
+        self.queue_pinned(Pinned { group, file, url, dest, size, sha256: sha256.into(), blob: None }).await
+    }
+
+    /// Start the download of one file of a dataset (datasets.md sections 3 and 5): the owner's click only (`DatasetClick`, made by the
+    /// route's handler alone), always the group `training-dataset`, a file pinned by its size and exactly one checksum (the SHA-256 of an LFS
+    /// file, or the git blob id of a small one). A file without a checksum is refused here, before anything is queued: no file is ever accepted
+    /// unverified. A row of the same file already in the list is a conflict (a dataset's folder is new at every start).
+    pub async fn start_dataset_download(self: &Arc<Self>, _click: &DatasetClick, p: PinnedFile<'_>) -> Outcome<DownloadRow> {
+        let PinnedFile { file, url, dest, size, sha256, blob } = p;
+        let sha_ok = sha256.is_some_and(|s| super::blob::is_hex(s, 64));
+        let blob_ok = blob.is_some_and(|b| super::blob::is_hex(b, 40) || super::blob::is_hex(b, 64));
+        if sha_ok == blob_ok || sha256.is_some() != sha_ok || blob.is_some() != blob_ok {
+            return Err(Refusal::Invalid(NO_CHECKSUM.into()));
+        }
+        if let Some(row) = self.url_row(DATASET_GROUP, file) {
+            return Err(Refusal::Conflict(format!("{file} is already in the downloads ({:?})", row.state).to_lowercase()));
+        }
+        if std::fs::symlink_metadata(&dest).is_ok() {
+            return Err(Refusal::Conflict(format!("{} is already there", dest.display())));
+        }
+        let (sha256, blob) = (sha256.unwrap_or_default().to_string(), blob.map(String::from));
+        self.queue_pinned(Pinned { group: DATASET_GROUP, file, url, dest, size, sha256, blob }).await
+    }
+
+    /// The common body of the pinned downloads: the free space for the rest of the file and 10 %, the row persisted and queued.
+    async fn queue_pinned(self: &Arc<Self>, p: Pinned<'_>) -> Outcome<DownloadRow> {
+        let Pinned { group, file, url, dest, size, sha256, blob } = p;
         if dest.exists() {
             return Err(Refusal::Conflict(format!("{} is already there", dest.display())));
         }
@@ -101,15 +164,23 @@ impl LocalModels {
             file: file.into(),
             dest: dest.to_string_lossy().into_owned(),
             size_bytes: size,
-            sha256: sha256.into(),
+            sha256,
             done_bytes: have,
             state: DlState::Queued,
             error: None,
             url: Some(url.into()),
             capped: false,
             transfer: String::new(),
+            blob,
         };
-        self.downloads.lock().unwrap().rows.push(row.clone());
+        {
+            // Looked at again under the lock: two quick starts of the same file never queue it twice.
+            let mut d = self.downloads.lock().unwrap();
+            if d.rows.iter().any(|r| r.id == row.id) {
+                return Err(Refusal::Conflict(format!("{file} is already in the downloads")));
+            }
+            d.rows.push(row.clone());
+        }
         self.persist_downloads();
         self.emit_downloads();
         self.pump();

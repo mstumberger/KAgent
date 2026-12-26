@@ -119,7 +119,7 @@ impl LocalModels {
                 continue;
             }
             let done_bytes = have(&p);
-            queued.push(DownloadRow { id: download_id(repo, &p.file), repo: repo.into(), file: p.file, dest: p.dest.to_string_lossy().into_owned(), size_bytes: p.size, sha256: p.sha, done_bytes, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new() });
+            queued.push(DownloadRow { id: download_id(repo, &p.file), repo: repo.into(), file: p.file, dest: p.dest.to_string_lossy().into_owned(), size_bytes: p.size, sha256: p.sha, done_bytes, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new(), blob: None });
         }
         if queued.is_empty() {
             // Every missing shard was linked: the model is complete now.

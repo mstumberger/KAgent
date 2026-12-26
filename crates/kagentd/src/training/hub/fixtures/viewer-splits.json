@@ -1,0 +1,9 @@
+{
+  "_source": "from documentation, not recorded: /splits of the dataset viewer (facts F48)",
+  "splits": [
+    {"dataset": "acme/rust-tasks", "config": "default", "split": "train"},
+    {"dataset": "acme/rust-tasks", "config": "default", "split": "test"}
+  ],
+  "pending": [],
+  "failed": []
+}

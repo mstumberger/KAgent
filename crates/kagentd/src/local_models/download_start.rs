@@ -16,7 +16,7 @@ impl LocalModels {
     #[cfg(test)]
     pub async fn start_download(self: &Arc<Self>, repo: &str, file: &str) -> Outcome<DownloadRow> {
         match self.start_one(repo, file).await? {
-            Started::Queued(row) => Ok(row),
+            Started::Queued(row) => Ok(*row),
             Started::Linked(dest) => Err(Refusal::Conflict(format!("{} was linked to a file already in the folder", dest.display()))),
         }
     }
@@ -86,7 +86,7 @@ impl LocalModels {
                 )));
             }
         }
-        let row = DownloadRow { id: id.clone(), repo: repo.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: hub_file.size_bytes, sha256: sha, done_bytes: have, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new() };
+        let row = DownloadRow { id: id.clone(), repo: repo.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: hub_file.size_bytes, sha256: sha, done_bytes: have, state: DlState::Queued, error: None, url: None, capped: false, transfer: String::new(), blob: None };
         {
             // Looked at again under the lock: two quick starts of the same file never queue it twice.
             let mut d = self.downloads.lock().unwrap();
@@ -98,6 +98,6 @@ impl LocalModels {
         self.persist_downloads();
         self.emit_downloads();
         self.pump();
-        Ok(Started::Queued(row))
+        Ok(Started::Queued(Box::new(row)))
     }
 }

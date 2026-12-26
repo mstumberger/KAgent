@@ -236,6 +236,11 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![A finished training run](../web/public/whats-new/training-1.png)
 
+- **Training data from Hugging Face**: Settings, Training, **Datasets from Hugging Face**: type the dataset, press **Look at it**, read the licence,
+  the sizes and the first rows, choose the files, tick that you have read the licence and press **Download**.
+
+  ![A dataset looked at before the download](../web/public/whats-new/training-datasets-1.png)
+
 - **Session review**: Tickets, **Review**, **Review today's sessions**. Accept a finding to make a ticket, drop it, or join it to another.
 
   ![Findings of the session review](../web/public/whats-new/session-review-1.png)

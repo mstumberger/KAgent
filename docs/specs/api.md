@@ -1056,6 +1056,18 @@ The owner's routes (the API token); no tool of the agent calls them. Errors as i
 | POST `/api/training/datasets` | `{path, licence?}` | 201 `{dataset}`: `{id, name, path, files[], rows, sha256, licence, licenceFrom, origin, addedAt}`; 400 with the refusal (section 18.4) |
 | DELETE `/api/training/datasets/:id` | | 204; the registry entry only, the files are never deleted; 404 unknown |
 
+**Datasets from the Hub** (`datasets.md`; all owner-token routes, an agent token or a run token is refused; bodies refuse unknown keys):
+
+| Route | Body | Answer |
+|---|---|---|
+| POST `/api/training/hub/preview` | `{repo}` (`author/name` or the dataset's Hub URL) | 200 `Preview` (commit, card facts, README, viewer state, splits, first rows, files and the ones not offered, mapping guess, free bytes); 400, 404, 409 (gated), 429 `{error: {code: "rate_limited", message}, waitS, bucket}`, 502 |
+| POST `/api/training/hub/preview/rows` | `{previewId, config, split}` | 200 `RowsView`, or `{viewer}` when the viewer has none; 404 unknown or expired preview |
+| GET `/api/training/hub/datasets` | | 200 `{items, limits: {maxFiles, maxTotalGb, warnGb, maxFileGb}}`; an item has per-file `doneBytes` and its state |
+| POST `/api/training/hub/datasets` | `{previewId, source: "repo"\|"parquet", files[], mapping, licenceRead, licence?}` | 202 `{item}`; 400 (body, a file not offered, limits, licence not ticked), 404 (preview expired), 409 (changed on the Hub, already there, not enough disk, protected models folder) |
+| POST `/api/training/hub/datasets/:key/cancel` | | 204; 409 while preparing, or during a Move or a migration of the models folder |
+| POST `/api/training/hub/datasets/:key/prepare` | | 202; 409 unless the item is `needsPrepare`, or `failed` with every file done; 409 during a Move or a migration |
+| DELETE `/api/training/hub/datasets/:key` | | 200 `{leftInPlace[]}`; 409 while preparing, during a Move or a migration, when the folder moved or became a link, or when the models folder is not there |
+
 `RunConfig` is `{name, language: "rust", sources: ["taxonomy", "code"?, "dataset"?], code: [{folder, sendToTeacher}], codeShare, datasets: [{id, max}], teacher, budget: {samples, maxUsd, maxRequests, requestsPerMinute, concurrency}, student, when: "now" \| "window", seed, tryPipeline}`;
 unknown keys are refused. A run's `state` is `preparing`, `generating`, `validating`, `training`, `evaluating`, `done`, `paused`, `failed` or `cancelled`; `pause` is `{kind, message}`
 with `kind` one of `owner`, `budget-dollars`, `budget-requests`, `restart`, `environment`, `window`, `card`, `sandbox`.

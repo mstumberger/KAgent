@@ -26,12 +26,15 @@ pub struct Recorded {
     pub files: Vec<DataFile>,
     pub licence: Option<String>,
     pub licence_from: Option<String>,
+    /// Hub data (datasets.md section 8): its rows are validated only in the strict sandbox.
+    #[serde(default)]
+    pub hub: bool,
 }
 
 #[derive(Deserialize)]
-struct SourcesFile {
+pub(crate) struct SourcesFile {
     #[serde(default)]
-    datasets: Vec<Recorded>,
+    pub(crate) datasets: Vec<Recorded>,
 }
 
 /// A reader that hashes every byte it gives.

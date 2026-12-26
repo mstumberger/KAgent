@@ -13,7 +13,9 @@ use tokio_util::sync::CancellationToken;
 
 use kagent_core::protocol::AgentEvent;
 
-use super::download::{row_part, DlState, DownloadRow, Stop, MB};
+use super::blob::git_blob_id;
+use super::download::{check_of, row_part, Check, DlState, DownloadRow, Stop, MB};
+use super::download_url::{BLOB_MISMATCH, DATASET_CHANGED, DATASET_GROUP};
 use super::LocalModels;
 
 /// What a failed capped row (local speech) says it does next: it never resumes (local-speech.md section 5).
@@ -170,6 +172,9 @@ impl LocalModels {
                     match &row.url {
                         Some(url) if row.repo == crate::speech::local::install::GROUP => self.speech_files.open_url(url, have).await,
                         Some(url) if row.repo == super::runtime::GROUP => self.llama_files.open_url(url, have).await,
+                        // A file of a dataset (datasets.md section 3): the Hub's own client, so the Hub's hosts only, https only, every
+                        // redirect admitted again, and the owner's token to the Hub's own authority only (`Hub::fetch`).
+                        Some(url) if row.repo == DATASET_GROUP => self.hub.open_url(url, have).await,
                         Some(url) => self.external.open_url(url, have).await,
                         None => self.hub.open_file(&row.repo, &row.file, have).await,
                     }
@@ -255,12 +260,33 @@ impl LocalModels {
                 p.forget();
             }
         }
+        // Every row is checked against something before its file is put in place: its SHA-256, the git blob id of a small dataset file
+        // (datasets.md section 5), or, for a capped row without a hash, the hash it records. A row with none is never accepted.
+        let check = match check_of(row) {
+            Ok(c) => c,
+            Err(why) => {
+                let _ = tokio::fs::remove_file(&part).await;
+                return End::Failed(why.into());
+            }
+        };
+        if let Check::Blob(want) = &check {
+            let (p, len) = (part.clone(), want.len());
+            let got = match tokio::task::spawn_blocking(move || git_blob_id(&p, len)).await {
+                Ok(Ok(h)) => h,
+                _ => return End::Failed("the downloaded file could not be read back for its checksum".into()),
+            };
+            if got != *want {
+                let _ = tokio::fs::remove_file(&part).await;
+                return End::Failed(BLOB_MISMATCH.into());
+            }
+            return self.put_in_place(row, token, &part).await;
+        }
         let p = part.clone();
         let hash = match tokio::task::spawn_blocking(move || sha256_file(&p)).await {
             Ok(Ok(h)) => h,
             _ => return End::Failed("the downloaded file could not be read back for its checksum".into()),
         };
-        if row.capped && row.sha256.is_empty() {
+        if check == Check::FirstUse {
             // No hash is known: this one is kept in the row, and the owner of the group records it (trust on first use).
             self.set_hash(&row.id, &hash);
         } else if hash != row.sha256 {
@@ -268,15 +294,22 @@ impl LocalModels {
             if row.capped {
                 return End::Failed("the file differs from its checksum (the published one, or the one of the first download) and was deleted".into());
             }
+            if row.repo == DATASET_GROUP {
+                return End::Failed(DATASET_CHANGED.into());
+            }
             return End::Failed(format!("the file did not match its checksum and was deleted ({} MB were downloaded); press Resume to download it again", row.size_bytes / MB));
         }
-        // Only the transfer of the row in the list, not cancelled, puts its file in place.
+        self.put_in_place(row, token, &part).await
+    }
+
+    /// Only the transfer of the row in the list, not cancelled, puts its checked file in place.
+    async fn put_in_place(&self, row: &DownloadRow, token: &CancellationToken, part: &Path) -> End {
         let current = self.downloads.lock().unwrap().rows.iter().any(|r| r.id == row.id && r.transfer == row.transfer);
         if token.is_cancelled() || !current {
-            let _ = tokio::fs::remove_file(&part).await;
+            let _ = tokio::fs::remove_file(part).await;
             return End::Stopped;
         }
-        if let Err(e) = tokio::fs::rename(&part, &row.dest).await {
+        if let Err(e) = tokio::fs::rename(part, &row.dest).await {
             return End::Failed(format!("the file could not be moved into place ({e})"));
         }
         End::Done

@@ -11,10 +11,15 @@ use reqwest::Url;
 use serde_json::Value;
 
 use super::hosts::HubEgress;
+use super::limit;
 use crate::secrets::{TokenStore, HF_TOKEN};
 use crate::web::{Answer, Egress, Guard, Request, SystemResolver, Transport};
 
 pub const BASE: &str = "https://huggingface.co";
+/// The dataset viewer (datasets.md section 3): metadata only, never a file body, never a token.
+pub const VIEWER_BASE: &str = "https://datasets-server.huggingface.co";
+/// A viewer answer is read up to this.
+pub const VIEWER_CAP: usize = 2 * 1024 * 1024;
 /// An API answer is read up to this (local-models.md section 10).
 pub const API_CAP: usize = 1024 * 1024;
 const API_TIMEOUT: Duration = Duration::from_secs(20);
@@ -32,8 +37,15 @@ pub enum HubError {
     RateLimited { reset: Option<i64> },
     /// Nothing came back, or the host was refused: in words, without a URL query or a token.
     Net(String),
-    TooLarge,
+    /// More than this many bytes (the cap of the call).
+    TooLarge(usize),
     Parse(String),
+    /// 429 of the Hub or of the dataset viewer (not GitHub): the bucket and the seconds to wait, from the `RateLimit` header when it has
+    /// the documented shape (`limit.rs`). Nothing is retried by itself.
+    Limited { bucket: Option<String>, wait_s: Option<u64> },
+    /// 503 of the Hub or of the dataset viewer (not GitHub): not ready yet (the viewer has not prepared a dataset), with the seconds of
+    /// `Retry-After` when it gives a number. Nothing is retried by itself.
+    Busy { retry_after_s: Option<u64> },
 }
 
 impl std::fmt::Display for HubError {
@@ -48,8 +60,11 @@ impl std::fmt::Display for HubError {
                 write!(f, "GitHub's rate limit is used up, try again later{}", at.unwrap_or_default())
             }
             Self::Net(why) => write!(f, "the Hub could not be reached: {why}"),
-            Self::TooLarge => write!(f, "the Hub's answer is larger than {} MB", API_CAP / (1024 * 1024)),
+            Self::TooLarge(cap) => write!(f, "the Hub's answer is larger than {} MB", (*cap).div_ceil(1024 * 1024)),
             Self::Parse(why) => write!(f, "the Hub's answer could not be read: {why}"),
+            Self::Limited { bucket, wait_s } => write!(f, "{}", super::limit::words(bucket.as_deref(), *wait_s)),
+            Self::Busy { retry_after_s: Some(s) } => write!(f, "the Hub is not ready yet: try again in {s} s"),
+            Self::Busy { retry_after_s: None } => write!(f, "the Hub is not ready yet: try again in a few minutes"),
         }
     }
 }
@@ -97,6 +112,20 @@ impl Hub {
         let api = Transport { egress: egress.clone(), user_agent: user_agent.clone(), accept: "application/json".into(), timeout: API_TIMEOUT };
         let files = Transport { egress, user_agent, accept: "*/*".into(), timeout: FILE_TIMEOUT };
         Self { api, files, base, token, github: false }
+    }
+
+    /// The client of the dataset viewer: the same host rule (`datasets-server.huggingface.co` is a subdomain of `huggingface.co`), and NO
+    /// token ever (`TokenStore::None`): a gated dataset gets no viewer preview (datasets.md section 3).
+    pub fn viewer() -> Self {
+        let egress: Arc<dyn Egress> = Arc::new(HubEgress::new(Arc::new(Guard::new(Arc::new(SystemResolver)))));
+        Self::with(egress, VIEWER_BASE.into(), TokenStore::None)
+    }
+
+    /// The viewer on a loopback fake (tests).
+    #[cfg(test)]
+    pub fn viewer_for_test(base: String) -> Self {
+        let egress: Arc<dyn Egress> = Arc::new(HubEgress::loopback(Arc::new(crate::web::Unchecked)));
+        Self::with(egress, base, TokenStore::None)
     }
 
     /// The client of the release files of GitHub (ocr.md section 10.3): no token is ever sent, the egress allows GitHub's hosts only.
@@ -184,17 +213,25 @@ impl Hub {
 
     /// `GET <base><path>` as JSON (a path that starts with `/api/`).
     pub async fn get_json(&self, path: &str) -> Result<Json, HubError> {
-        let answer = self.fetch(&self.api, &format!("{}{path}", self.base), 0).await?;
+        self.get_json_capped(&format!("{}{path}", self.base), API_CAP).await
+    }
+
+    /// `GET <url>` as JSON for a whole address (the egress of this client says which are allowed) and a cap on the body: the dataset
+    /// viewer's answers are read up to 2 MB.
+    pub async fn get_json_capped(&self, url: &str, cap: usize) -> Result<Json, HubError> {
+        let answer = self.fetch(&self.api, url, 0).await?;
         match answer.status {
             200 => {}
             401 | 403 | 429 if self.github => return Err(github_refusal(&answer)),
             401 | 403 => return Err(HubError::Unauthorized { token_set: self.token().await.is_some() }),
             404 => return Err(HubError::NotFound),
+            429 => return Err(limit::refusal(&answer)),
+            503 => return Err(HubError::Busy { retry_after_s: answer.header("retry-after").and_then(|v| v.trim().parse::<u64>().ok()) }),
             c => return Err(HubError::Status(c)),
         }
         let next = answer.header("link").and_then(next_link);
-        let body = answer.body(API_CAP).await.map_err(|f| match f {
-            crate::web::Fail::TooLarge(_) => HubError::TooLarge,
+        let body = answer.body(cap).await.map_err(|f| match f {
+            crate::web::Fail::TooLarge(_) => HubError::TooLarge(cap),
             other => HubError::Net(other.to_string()),
         })?;
         let value = serde_json::from_slice(&body).map_err(|e| HubError::Parse(e.to_string()))?;
@@ -214,6 +251,7 @@ impl Hub {
             404 => return Ok(None),
             401 | 403 | 429 if self.github => return Err(github_refusal(&answer)),
             401 | 403 => return Err(HubError::Unauthorized { token_set: self.token().await.is_some() }),
+            429 => return Err(limit::refusal(&answer)),
             c => return Err(HubError::Status(c)),
         }
         let media = answer.media_type();
@@ -252,6 +290,7 @@ impl Hub {
         match answer.status {
             200 | 206 => Ok(answer),
             404 => Err(HubError::NotFound),
+            429 if !self.github => Err(limit::refusal(&answer)),
             c => Err(HubError::Status(c)),
         }
     }
@@ -265,6 +304,7 @@ impl Hub {
             200 | 206 => Ok(answer),
             401 | 403 => Err(HubError::Unauthorized { token_set: self.token().await.is_some() }),
             404 => Err(HubError::NotFound),
+            429 if !self.github => Err(limit::refusal(&answer)),
             c => Err(HubError::Status(c)),
         }
     }

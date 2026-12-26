@@ -16,6 +16,8 @@ mod eval;
 mod generate;
 pub mod host;
 pub mod http;
+// Datasets from the Hugging Face Hub (datasets.md).
+pub mod hub;
 pub mod prompts;
 pub mod pyenv;
 pub mod register;
