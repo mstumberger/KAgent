@@ -69,6 +69,11 @@ impl LocalModels {
         self.router_dir().join("router-no-cache")
     }
 
+    /// `XDG_CACHE_HOME` of the router: a second private folder of KAgent's, so no lookup lands in the user's `~/.cache`.
+    pub(crate) fn xdg_cache_dir(&self) -> PathBuf {
+        self.router_dir().join("router-xdg")
+    }
+
     pub(crate) fn cache_dir(&self) -> PathBuf {
         self.dirs.data.join("prompt-cache")
     }

@@ -1,0 +1,1 @@
+Fixes inside the models folder work: the router's cache stays in KAgent's folders, and Remove waits for a Move; nothing new to see.

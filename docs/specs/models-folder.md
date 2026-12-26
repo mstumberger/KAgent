@@ -138,10 +138,17 @@ llama.cpp's router has three sources of models: its cache (`LLAMA_CACHE`, else t
 and `--models-preset` (its README); it lists and autoloads by name whatever it finds there, and `POST /models` downloads a model into
 the cache. KAgent's router gets ONLY the presets of admitted files:
 
-- **An empty cache of its own.** The child's environment is the allow list of `coders::env` WITHOUT `XDG_CACHE_HOME`, and with
+- **An empty cache of its own.** The child's environment is the allow list of `coders::env` with `XDG_CACHE_HOME` at a second private folder (below), and with
   `LLAMA_CACHE`, `HF_HUB_CACHE` and `HF_HOME` all set to `<data>/models/router-no-cache` (made 0700 by the daemon, never the user's cache).
   At every start that folder must be a real folder (not a link) that holds no file at any depth; else the router does not start
-  ("<folder> holds files: KAgent's router keeps no cache there; remove them"). Nothing in KAgent writes there. `--models-dir` is never
+  ("<folder> holds files: KAgent's router keeps no cache there; remove them"). Nothing in KAgent writes there.
+  **A second folder for an unknown lookup** (follow-up A). `XDG_CACHE_HOME` of the child is `<data>/models/router-xdg` (made 0700), so a
+  lookup of llama.cpp that none of the three variables covers lands there and never in the owner's `~/.cache` (`HOME` stays for the
+  graphics drivers). Before each start the folder must be a real folder with no model file at any depth: a file with a model's
+  extension (`gguf`, `ggml`, `bin`, `safetensors`, `onnx`, `pt`, `pth`, `ckpt`, `incomplete`, `part`, `etag`), a Hugging Face layout
+  (`models--*`, `blobs`, `snapshots`), a file of 64 MiB or more, or a link refuses the start with a sentence ("<folder> holds a model
+  file (<path>)"). Other small files are tolerated: a driver's shader cache, or a file llama-server writes by itself, must not refuse
+  every start after the first. [U] not confirmed on the real build: whether llama-server writes anything there at all. `--models-dir` is never
   passed, nor any `LLAMA_ARG_*` or `HF_*` variable of the daemon's own environment (the allow list keeps them out).
 - **`--offline`** ("forces use of cache, prevents network access", `--help` of b13435) is passed when the installed build's help shows
   it; a build without it starts without it and the page notes "this llama-server has no --offline: the router could reach the network
@@ -307,6 +314,8 @@ Code: `kagent_core::health::cleanup::dupes` (the search), `dupes_state` (the one
 `POST /api/local-models/folder/repin {confirm: true}` is the owner's click on "Use the folder that is there now" for state `changed`: it
 pins the folder as it is (same busy checks), stops the router and starts it again as above. `GET /api/local-models/folder` answers
 `{path, state, message, freeMb}`.
+A setting `models` that does not read makes the repin refuse with the settings error ("the setting models does not read"): it never pins
+the default `~/models` (follow-up E).
 
 **The previous folder.** `after_folder_change` keeps the pin the folder had before the change as `<data>/models/root.json.previous`
 (0600, the same shape as `root.json`) before the new folder is pinned. It is only READ, through the same guard: `ModelsRoot::open` with
@@ -422,7 +431,10 @@ name, never the owner's own service). After the run it starts again when `models
 **Beside the Move** (fix round, S3, S5, S7, S9, S10):
 - A new folder nested with the one in use is refused at the save (by real paths): inside its `kagent/` ("is inside the kagent folder
   of the models folder in use"), or holding it ("holds the models folder in use"). The plan also skips, with its reason, any file of a
-  previous folder that is really inside the folder in use, and never moves a previous folder's mark.
+  previous folder that is really inside the folder in use (the kagent folder, the old layout and the trained folders alike: follow-up D),
+  and never moves a previous folder's mark (`marker::is_marker`).
+- Remove (the library's and the catalog's) and Add from disk are refused with the same sentence while a Move or a migration runs
+  (`models_busy()`): a file removed or added under the Move's feet would fail its steps (follow-up D).
 - Nothing writes a model file while a Move or a migration runs: `models_busy()` refuses the Hub downloads (one file or a split set),
   the speech and OCR installs and a training run, and the transfer itself fails a row that reaches it then (the row says why; Resume
   after the Move). The other direction is the Move's own check (downloads, training, the OCR install); the Move sets its slot first and
@@ -493,7 +505,8 @@ suite's temporary folder. A suite that needs a models folder uses `daemon_lib.mo
 temporary folder is refused as a models folder (section 1) except through the seam `KAGENT_TEST_TEMP_MODELS=1`, which `test_env` sets:
 it is honoured only in a debug build (`seams.rs`) and only when the daemon's own data folder is inside a temporary folder
 (`local_models/settings.rs` `temp_models_allowed`, a pure function tested with each input, and `temp_models_ok`, asked once per
-process). Nothing is made in the owner's home and no suite sees the owner's `~/models`; `test-daemon-guard.py` checks the environment.
+process). The temporary roots are the fixed `/tmp` and `/var/tmp` (canonical), never `std::env::temp_dir()`, so `TMPDIR` cannot widen the seam.
+`scripts/smoke-api.sh` starts its throwaway daemon with `HOME=<KAGENT_HOME>/home` too, and removes its `KAGENT_HOME` when it ends. Nothing is made in the owner's home and no suite sees the owner's `~/models`; `test-daemon-guard.py` checks the environment.
 
 "Unmounted" is a missing folder; "another disk" is a folder with another inode at the path, or the folder replaced by a link. Part 2: the guard's tests in
 `crates/kagent-core/src/models_folder/tests.rs` (links out, `..`, relative, a trailing link, a swapped root, unmounted, the trust rule,
@@ -558,15 +571,23 @@ to below `<root>/kagent/`:
   set, also a Hub file that is not on the list) answer 409 with the same words and the path while such a file is there, before
   anything is fetched or written. There is no "download anyway": the owner moves the file (or deletes it) first.
 - Speech and OCR installs ask the folder they write to (the default `~/models` is made first, as those installs make it anyway); a
-  Hub download and a view make nothing. Known gap: while the default folder is not made yet, a Hub download does not see the files of
-  a previous folder (there is no folder to plan against); the data folder's speech and OCR files are seen by their own installs.
+  Hub download and a view make nothing. While the default folder is not made yet (the owner went back to it after deleting it), a Hub
+  download plans against its place read only (`Moves::move_plan_missing`): the previous folder's and the data folder's files are seen,
+  the refusal is the same, and no folder is made for a download that is refused (follow-up B).
+- The views do not walk the previous folder on every load (follow-up C): `waiting_for_move` keeps the last answer (`move_root/waiting.rs`,
+  `Cached`) and reads the plan again only when the folder, `shards.json`, the previous pin or the speech record changed, when a Move
+  ended or the folder was changed (`Moves::generation`), and at most 120 seconds (`TTL`) after the last walk; the age is looked at when
+  a page asks, no timer runs (footprint.md). The install routes never use it: they plan fresh (`waiting_now`).
 - A file no record of KAgent's names (another program's) is not the Move's and does not block an Install.
 
 ## 14. Not verified, and the known gaps (fix round)
 
 Tested against fakes and temporary folders only. Not verified:
-- [U] not confirmed: that this llama.cpp build's router, started with `--models-preset` and `LLAMA_CACHE` inside the folder, fetches
-  and finds nothing outside it (M1 is enforced by the arguments and the environment KAgent gives it; the build itself was not run).
+- [U] not confirmed: that this llama.cpp build's router, started with `--models-preset`, `LLAMA_CACHE`, `HF_HUB_CACHE` and `HF_HOME` at
+  `<data>/models/router-no-cache` and `XDG_CACHE_HOME` at `<data>/models/router-xdg` (both inside KAgent's data folder, NOT inside the
+  models folder), fetches and finds nothing outside them (M1 is enforced by the arguments and the environment KAgent gives it; the
+  build itself was not run). Also [U]: whether llama-server writes a file there by itself; the first folder would then refuse every
+  start after the first (it must stay empty), the second tolerates small files that are no model (follow-up A).
 - A real unmount, a real second file system (the copy path is tested with the `exdev` seam), a real remount with new numbers (tested
   by a fake identity with the mark kept).
 - ACLs: the trust rule reads the mode bits and the owner only; an ACL that lets another user write is not seen.
@@ -574,10 +595,18 @@ Tested against fakes and temporary folders only. Not verified:
 - Piper's and whisper.cpp's real file opens: KAgent admits every file of the choice; that the programs open nothing else by name is
   from their documentation.
 
+Closed by the follow-ups (branch `v003/355-models-folder-followups`): the router's unknown cache lookups (A), a Hub download while the
+default folder is not made (B), the pages walking the previous folder on every load (C), Remove and Add from disk during a Move and the
+nesting skip in the trained and old-layout sources (D), the repin of an unreadable setting, `TMPDIR` in the test seam, the unused mark
+check, `smoke-api.sh` in the real home and the stale-read check of the Local models suite (E).
+
 Known gaps, each with its options in the fix round's report:
 - The mark identifies the folder, not the disk: a copy of the folder with its mark (a restored backup) at the same path reads as the
-  folder. The file system's UUID is not recorded.
-- The repin card shows the old and the new identity as numbers; it does not show the mark or a disk name.
+  folder. The file system's UUID is not recorded (not built: the follow-up F was larger than its limit; plan: `Pin.fsUuid` from
+  `/proc/self/mountinfo` and `/dev/disk/by-uuid`, refused on a different UUID, set at the next owner-confirmed repin).
+- The repin card shows the old and the new identity as numbers; it does not show the mark or a disk name, and its request does not send
+  the identity it showed back (not built, with the UUID).
 - Duplicates are looked for in KAgent's own stores and the models folder; the stores other tools keep on the same disk (Ollama's
-  blobs, the Hugging Face cache, LM Studio's folder) are not read.
-- A Hub download while the default folder is not made yet does not see the files of a previous folder (section 13).
+  blobs, the Hugging Face cache, LM Studio's folder) are not read (S8).
+- The trust rule reads mode bits and the owner only; ACLs are not seen.
+- Not run on the real build: llama.cpp (above), a real unmount and remount.

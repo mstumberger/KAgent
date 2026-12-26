@@ -100,9 +100,14 @@ pub fn temp_models_ok() -> bool {
     *OK.get_or_init(|| {
         let data = crate::paths::Paths::resolve().data;
         let data = std::fs::canonicalize(&data).unwrap_or(data);
-        let roots: Vec<PathBuf> = [std::env::temp_dir(), PathBuf::from("/tmp")].iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect();
-        temp_models_allowed(cfg!(debug_assertions), crate::seams::seam("KAGENT_TEST_TEMP_MODELS").as_deref(), &data, &roots)
+        temp_models_allowed(cfg!(debug_assertions), crate::seams::seam("KAGENT_TEST_TEMP_MODELS").as_deref(), &data, &temp_roots())
     })
+}
+
+/// The temporary roots, fixed: `/tmp` and `/var/tmp` (canonical). Never the temporary folder of the process, which follows `TMPDIR`, so an
+/// environment variable cannot widen the seam to another folder (fix round E).
+fn temp_roots() -> Vec<PathBuf> {
+    ["/tmp", "/var/tmp"].iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect()
 }
 
 /// The rule of `temp_models_ok`, with every input given (so it is tested for a release build too).
@@ -144,6 +149,12 @@ mod tests {
         assert!(!temp_models_allowed(true, Some("1"), Path::new("/tmpx/data"), &roots), "a name that only starts the same is not inside");
         // The daemon under `cargo test` has no seam set: the rule is off.
         assert!(!temp_models_ok());
+        // The roots are the two fixed ones, whatever TMPDIR says.
+        let fixed: Vec<PathBuf> = ["/tmp", "/var/tmp"].iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect();
+        assert_eq!(temp_roots(), fixed);
+        // Nothing of the production code reads TMPDIR (through `temp_dir`) to decide it.
+        let code = include_str!("settings.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(!code.contains(&["std::env::temp", "_dir()"].concat()), "TMPDIR must not widen the seam");
     }
 
     #[test]

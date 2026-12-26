@@ -51,15 +51,17 @@ pub fn plain(rel: &Path) -> bool {
         })
 }
 
-struct Builder<'a> {
-    root: &'a ModelsRoot,
+struct Builder {
+    /// The folder in use (`path`) and its real path: where `<root>/kagent/...` destinations are.
+    path: PathBuf,
+    real: PathBuf,
     root_dev: u64,
     exdev: bool,
     plan: Plan,
     to_seen: HashSet<PathBuf>,
 }
 
-impl Builder<'_> {
+impl Builder {
     fn skip(&mut self, p: &Path, why: impl Into<String>) {
         self.plan.skipped.push((p.to_path_buf(), why.into()));
     }
@@ -69,7 +71,7 @@ impl Builder<'_> {
         if !plain(rel_to) {
             return self.skip(from, "its name is not a plain name");
         }
-        let to = self.root.path().join(kagent_core::models_folder::scan::OWN).join(rel_to);
+        let to = self.path.join(kagent_core::models_folder::scan::OWN).join(rel_to);
         if !self.to_seen.insert(to.clone()) {
             return self.skip(from, format!("another file of this Move goes to {}", to.display()));
         }
@@ -78,6 +80,11 @@ impl Builder<'_> {
         let modified_ns = shards::now_of(from).map(|(_, t)| t).unwrap_or(0);
         self.plan.files.push(Entry { from: from.into(), to, size_bytes: m.len(), modified_ns, dev: m.dev(), ino: m.ino(), how, kind, base, record_sha256, record_time, state: Step::Planned, sha256: None, temp_dev: None, temp_ino: None, why: None });
     }
+}
+
+/// A file of the folder in use, reached through a previous folder that holds it (a nested folder): never moved into itself (S3).
+fn is_current(b: &Builder, which: Base, p: &Path) -> bool {
+    which == Base::Previous && std::fs::canonicalize(p).is_ok_and(|r| r.starts_with(&b.real))
 }
 
 /// A source inside the folder `base`: a regular file of its own, admitted by the guard, whose real path is its own (no link on the way).
@@ -114,15 +121,27 @@ impl LocalModels {
 
     /// The plan against the folder in use (`root`, ready).
     pub(crate) fn move_plan(&self, root: &ModelsRoot) -> Plan {
-        let root_dev = std::fs::metadata(root.real()).map(|m| m.dev()).unwrap_or(0);
+        self.plan_for(root.path().to_path_buf(), root.real().to_path_buf(), Some(root))
+    }
+
+    /// The plan against the default folder that is not made yet (`path`): read only, nothing is made. The folder in use holds nothing
+    /// to bring, so only the previous folder and the data folder are read (a refused Hub download still sees them, fix round B).
+    pub(crate) fn move_plan_missing(&self, path: &Path) -> Plan {
+        self.plan_for(path.to_path_buf(), path.to_path_buf(), None)
+    }
+
+    fn plan_for(&self, path: PathBuf, real: PathBuf, root: Option<&ModelsRoot>) -> Plan {
+        let root_dev = std::fs::metadata(root.map_or(path.parent().unwrap_or(&path), |r| r.real())).map(|m| m.dev()).unwrap_or(0);
         let exdev = self.moves.cfg.exdev.load(std::sync::atomic::Ordering::SeqCst);
-        let mut b = Builder { root, root_dev, exdev, plan: Plan::default(), to_seen: HashSet::new() };
+        let mut b = Builder { path, real, root_dev, exdev, plan: Plan::default(), to_seen: HashSet::new() };
         let known: Vec<shards::Known> = self.known_files().into_iter().filter(|k| k.origin != Origin::Foreign).collect();
-        old_layout(&mut b, root, Base::Folder, &known);
-        trained(&mut b, root, Base::Folder);
+        if let Some(root) = root {
+            old_layout(&mut b, root, Base::Folder, &known);
+            trained(&mut b, root, Base::Folder);
+        }
         if let Some(prev) = Pin::load(&self.previous_pin_file()) {
             match ModelsRoot::open(&prev.path, &prev, &Owner::of_this_process(), &self.refused_places()) {
-                Ok(p) if p.real() == root.real() => {}
+                Ok(p) if p.real() == b.real => {}
                 Ok(p) => {
                     b.plan.previous = Some(json!({"path": p.path(), "state": "ready", "message": null}));
                     old_layout(&mut b, &p, Base::Previous, &known);
@@ -144,7 +163,7 @@ impl LocalModels {
 }
 
 /// The old layout of `base` (`<base>/<author>/<repo>/<file>`, `<base>/from-ollama/<slug>/<file>`) as `shards.json` names it.
-fn old_layout(b: &mut Builder<'_>, base: &ModelsRoot, which: Base, known: &[shards::Known]) {
+fn old_layout(b: &mut Builder, base: &ModelsRoot, which: Base, known: &[shards::Known]) {
     for k in known {
         let Ok(rel) = k.path.strip_prefix(base.path()) else { continue };
         let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
@@ -162,6 +181,10 @@ fn old_layout(b: &mut Builder<'_>, base: &ModelsRoot, which: Base, known: &[shar
             b.skip(&k.path, "not a place of the old layout (<author>/<repo>/<file>)");
             continue;
         }
+        if is_current(b, which, &k.path) {
+            b.skip(&k.path, "it is inside the models folder in use: not moved");
+            continue;
+        }
         let (to, kind) = if first == "from-ollama" { (rel.to_path_buf(), Kind::FromOllama) } else { (Path::new("hf").join(rel), Kind::Hf) };
         match checked_in_root(base, &k.path) {
             Ok(m) => b.add(&k.path, &m, &to, kind, which, Some((k.sha256.clone(), true))),
@@ -171,7 +194,7 @@ fn old_layout(b: &mut Builder<'_>, base: &ModelsRoot, which: Base, known: &[shar
 }
 
 /// `<base>/trained/<label>/` folders with a `trained.json` of their own: every file in them.
-fn trained(b: &mut Builder<'_>, base: &ModelsRoot, which: Base) {
+fn trained(b: &mut Builder, base: &ModelsRoot, which: Base) {
     let dir = base.path().join("trained");
     let Ok(rd) = std::fs::read_dir(&dir) else { return };
     let mut labels: Vec<_> = rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect();
@@ -186,6 +209,10 @@ fn trained(b: &mut Builder<'_>, base: &ModelsRoot, which: Base) {
         }
         for p in w.files {
             let Ok(rel) = p.strip_prefix(&dir) else { continue };
+            if is_current(b, which, &p) {
+                b.skip(&p, "it is inside the models folder in use: not moved");
+                continue;
+            }
             match checked_in_root(base, &p) {
                 Ok(m) => b.add(&p, &m, &Path::new("trained").join(rel), Kind::Trained, which, None),
                 Err(why) => b.skip(&p, why),
@@ -195,9 +222,8 @@ fn trained(b: &mut Builder<'_>, base: &ModelsRoot, which: Base) {
 }
 
 /// Every file under `<previous>/kagent/`: KAgent's by its place. The trainer's cache stays (a cache full of links).
-fn kagent_of(b: &mut Builder<'_>, prev: &ModelsRoot, known: &[shards::Known]) {
+fn kagent_of(b: &mut Builder, prev: &ModelsRoot, known: &[shards::Known]) {
     let own = prev.path().join(kagent_core::models_folder::scan::OWN);
-    let current = b.root.real().to_path_buf();
     let cache = own.join("hf-cache");
     let skip = move |p: &Path| if p == cache { Some("the trainer's download cache: not moved, it is downloaded again into the folder when needed") } else { walk::unfinished(p) };
     let w = walk::files(&own, &skip);
@@ -209,11 +235,11 @@ fn kagent_of(b: &mut Builder<'_>, prev: &ModelsRoot, known: &[shards::Known]) {
     }
     for p in w.files {
         let Ok(rel) = p.strip_prefix(&own) else { continue };
-        if rel == Path::new(kagent_core::models_folder::marker::MARKER) {
+        if kagent_core::models_folder::marker::is_marker(&Path::new(kagent_core::models_folder::scan::OWN).join(rel)) {
             continue; // the previous folder's own mark stays with it (models-folder.md section 2)
         }
         // A file of the folder in use, reached through a previous folder that holds it: never moved into itself (fix round S3).
-        if std::fs::canonicalize(&p).is_ok_and(|r| r.starts_with(&current)) {
+        if is_current(b, Base::Previous, &p) {
             b.skip(&p, "it is inside the models folder in use: not moved");
             continue;
         }
@@ -234,7 +260,7 @@ fn kagent_of(b: &mut Builder<'_>, prev: &ModelsRoot, known: &[shards::Known]) {
 }
 
 /// A file of KAgent's data folder named by a record with its size and hash.
-fn data_file(b: &mut Builder<'_>, base: &Path, rel: &Path, to: &Path, size: u64, sha256: &str, kind: Kind) {
+fn data_file(b: &mut Builder, base: &Path, rel: &Path, to: &Path, size: u64, sha256: &str, kind: Kind) {
     if !plain(rel) {
         return b.skip(&base.join(rel), "its name in the record is not a plain name");
     }
@@ -250,7 +276,7 @@ fn data_file(b: &mut Builder<'_>, base: &Path, rel: &Path, to: &Path, size: u64,
 }
 
 /// `<data>/speech/<engine>/<file>` and `<data>/speech/piper/<voice>/<file>` as `installed.json` names them.
-fn speech(b: &mut Builder<'_>, base: &Path) {
+fn speech(b: &mut Builder, base: &Path) {
     let Ok(text) = std::fs::read_to_string(base.join("installed.json")) else { return };
     let Ok(v) = serde_json::from_str::<Value>(&text) else {
         return b.skip(&base.join("installed.json"), "it is not valid: the speech files it names are not moved");
@@ -266,7 +292,7 @@ fn speech(b: &mut Builder<'_>, base: &Path) {
 }
 
 /// `<data>/ocr/models/<package>/<file>` and `<data>/ocr/tessdata/<file>` as the pins name them.
-fn ocr(b: &mut Builder<'_>, base: &Path, pins: &crate::ocr::pins::Pins) {
+fn ocr(b: &mut Builder, base: &Path, pins: &crate::ocr::pins::Pins) {
     let package = Path::new("models").join(crate::ocr::pins::MODEL_NAME);
     for p in &pins.model_files {
         let rel = package.join(&p.name);

@@ -82,6 +82,7 @@ impl LocalModels {
     /// After the new folder was saved: it is pinned, the router stops (its models unload; the presets are written from the new folder at
     /// the next start) and starts again at once when `routerAtStart` is set and the folder is ready.
     pub(crate) async fn after_folder_change(self: &Arc<Self>) {
+        self.moves.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // the pages read the plan again
         self.keep_previous_pin();
         let _ = self.models_root(); // the first sight of the new path pins it
         self.stop_router().await;
@@ -112,7 +113,8 @@ impl LocalModels {
         if let Some(why) = self.folder_busy() {
             return Err(Refusal::Conflict(why.into()));
         }
-        let path = self.settings.read().unwrap().models_config().resolve(self.home().as_deref());
+        // A setting that does not read is never replaced by the default folder: the repin refuses with the settings error (fix round E).
+        let path = self.models_section().map_err(|u| Refusal::Conflict(u.to_string()))?.resolve(self.home().as_deref());
         let (root, mut pin) = ModelsRoot::first_sight(&path, &Owner::of_this_process(), &self.refused_places()).map_err(|u| Refusal::Conflict(u.to_string()))?;
         // The owner's confirm: the folder there now gets its mark (or keeps the one it has), so a later disk at the path is told apart.
         pin.marker = Some(root.mark().map_err(|r| Refusal::Conflict(r.to_string()))?);

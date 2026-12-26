@@ -146,3 +146,17 @@ async fn only_the_owners_click_starts_a_move() {
         }
     }
 }
+
+#[tokio::test]
+async fn the_previous_folders_mark_stays_with_it() {
+    let m = mrig().await;
+    let own = put(&m.root.join("kagent/hf/au/Repo-GGUF/q4.gguf"), b"GGUF prev");
+    let mark = put(&m.root.join("kagent").join(kagent_core::models_folder::marker::MARKER), b"0123456789abcdef0123456789abcdef\n");
+    let new_root = m.r._dir.path().join("disk2/models");
+    std::fs::create_dir_all(&new_root).unwrap();
+    m.r.settings.write().unwrap().extra.insert("models".into(), json!({"dir": new_root}));
+    Arc::clone(&m.r.lm).after_folder_change().await;
+    let p = plan(&m).await;
+    assert_eq!(froms(&p), vec![own], "{p}");
+    assert!(skipped_why(&p, &mark).is_empty(), "the mark is not even listed as skipped: {p}");
+}

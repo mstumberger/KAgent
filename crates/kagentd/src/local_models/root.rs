@@ -92,7 +92,7 @@ impl LocalModels {
 
     /// `settings.models` as it reads; a section that does not read makes the folder `unsafe`, never the default `~/models` (fix round
     /// S12: section 2 forbids a fallback).
-    fn models_section(&self) -> Result<super::settings::ModelsSection, Unavailable> {
+    pub(crate) fn models_section(&self) -> Result<super::settings::ModelsSection, Unavailable> {
         let read = self.settings.read().unwrap().section::<super::settings::ModelsSection>("models");
         read.map_err(|e| {
             let path = super::settings::ModelsSection::default().resolve(self.home().as_deref());

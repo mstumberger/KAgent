@@ -187,6 +187,7 @@ impl LocalModels {
             std::fs::create_dir_all(&dir)?;
             std::fs::create_dir_all(self.cache_dir())?;
             super::router_env::ready_no_cache(&self.no_cache_dir()).map_err(std::io::Error::other)?;
+            super::router_env::ready_xdg(&self.xdg_cache_dir()).map_err(std::io::Error::other)?;
             kagent_core::atomic::write_with(&self.presets_file(), written.text.as_bytes(), kagent_core::atomic::Options::PRIVATE)?;
             router_proc::new_key(&self.key_file())
         })();
@@ -222,8 +223,8 @@ impl LocalModels {
             None
         };
         let argv = crate::coders::env::command(&bin.display().to_string(), &args.args, false, &shell, systemd_run.as_deref().map(|p| (p, "KAgent llama.cpp router")));
-        // No cache of the user's: every cache variable points at the empty folder (models-folder.md section 3).
-        let env = super::router_env::router_env(std::env::vars(), &self.no_cache_dir());
+        // No cache of the user's: every cache variable points at the empty folder, `XDG_CACHE_HOME` at a second one (models-folder.md section 3).
+        let env = super::router_env::router_env(std::env::vars(), &self.no_cache_dir(), &self.xdg_cache_dir());
         // The router runs in the folder of the program itself (a build that was just checked), never in a folder a third party could put a
         // library in: ggml loads backends from the current folder too (13F.7, 13F.12 condition 3).
         let cwd = bin.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| dir.clone());

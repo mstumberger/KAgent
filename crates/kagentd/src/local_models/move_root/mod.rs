@@ -23,8 +23,10 @@ mod tests_kill;
 mod tests_guards;
 #[cfg(test)]
 mod tests_plan;
+#[cfg(test)]
+mod tests_waiting;
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex};
 
 /// What a test changes.
@@ -44,4 +46,10 @@ pub struct Cfg {
 pub struct Moves {
     pub(crate) cfg: Cfg,
     pub(crate) active: Mutex<Option<Arc<run::Active>>>,
+    /// What the views last read of the plan (`waiting`), and what it was read for.
+    pub(crate) waiting: Mutex<Option<waiting::Cached>>,
+    /// Counts the Moves that ended and the folder changes: a new count means the cached lookup is stale.
+    pub(crate) generation: AtomicU64,
+    /// Tests: how many times a view walked the previous folder.
+    pub(crate) walks: AtomicUsize,
 }

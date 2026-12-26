@@ -63,6 +63,10 @@ async fn a_models_setting_that_does_not_read_is_unsafe_and_never_the_default() {
     assert!(e.to_string().contains("the setting models does not read"), "{e}");
     assert!(r.lm.models_root_to_queue().is_err());
     assert!(!r.lm.models_dir().exists() && !std::path::Path::new("/x").join("kagent").exists(), "nothing was made");
+    // The owner's repin does not take the default folder either: it refuses with the settings error, and pins and makes nothing.
+    let e = Arc::clone(&r.lm).repin_folder().await.unwrap_err();
+    assert!(matches!(&e, crate::local_models::pull::Refusal::Conflict(m) if m.contains("the setting models does not read")), "{e:?}");
+    assert!(!r.lm.models_dir().exists() && !r.lm.pin_file().exists(), "nothing was pinned or made");
 }
 
 #[tokio::test]

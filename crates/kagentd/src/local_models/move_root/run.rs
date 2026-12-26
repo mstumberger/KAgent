@@ -32,6 +32,7 @@ struct ActiveGuard(Arc<LocalModels>);
 impl Drop for ActiveGuard {
     fn drop(&mut self) {
         *self.0.moves.active.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.0.moves.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // the pages read the plan again
     }
 }
 
