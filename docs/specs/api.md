@@ -1203,3 +1203,14 @@ The owner's routes only (the session token): an agent token and a capture key ar
 
 `GET /api/state` has `whatsNew`: the installed version (`"v0.0.3"`). The owner's token only (a read, no side effect); an agent token is
 refused. The pictures are files of the web build, `/whats-new/<name>.png`, served from the same origin as the page.
+
+## 33. Pull request readiness (v0.0.3, `pr-readiness.md` section 8)
+
+Owner token only (an agent token gets 403). Every answer passes the redactor; GitHub's text appears only cleaned and cut.
+
+| Route | Body | Answer |
+|---|---|---|
+| GET `/api/readiness` | | `{enabled, ghStatus: {state, path?, why?}, calls: {used, cap, resetsAt}, watches: [Watch]}` |
+| POST `/api/runs/{id}/pulls/{task}/watch` | `{pr: "12" \| "https://github.com/<owner>/<name>/pull/12"}` | the watch; 400 bad input, 404 no run or task, 409 off, not pushed, not `github.com`, repository refused, 10 active or already watched |
+| POST `/api/runs/{id}/pulls/{task}/watch/check` | | the watch; 429 when read under 60 s ago or the hourly cap is used, with the time |
+| DELETE `/api/runs/{id}/pulls/{task}/watch` | | the ended watch (`stopped`) |

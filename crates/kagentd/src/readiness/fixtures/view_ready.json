@@ -1,0 +1,13 @@
+{
+ "autoMergeRequest": null,
+ "baseRefName": "main",
+ "headRefName": "kagent/run_x/t1",
+ "headRefOid": "0123456789abcdef0123456789abcdef01234567",
+ "isCrossRepository": false,
+ "isDraft": false,
+ "mergeStateStatus": "CLEAN",
+ "mergeable": "MERGEABLE",
+ "number": 12,
+ "reviewDecision": "APPROVED",
+ "state": "OPEN"
+}

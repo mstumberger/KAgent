@@ -528,6 +528,20 @@
      "notTried": true
     },
     {
+     "id": "pr-readiness",
+     "area": "Workflows and coding agents",
+     "title": "Is the pull request ready?",
+     "text": "KAgent can watch a pull request a run pushed, with your own GitHub login, read only. It tells you once when it is ready to merge or blocked by failing checks, a conflict or open review threads. A draft or checks still running show on the run's page, without a notice. It never merges.",
+     "steps": [
+      "Open Settings, then Workflows, and switch on Pull requests.",
+      "Open the run and find the pushed task.",
+      "Type the pull request's number and press Watch.",
+      "Read its state there, or wait for the notice."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "pushed-rung",
      "area": "Workflows and coding agents",
      "title": "A task says when its branch was pushed",

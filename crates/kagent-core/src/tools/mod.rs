@@ -51,6 +51,9 @@ mod shell_ask_tests;
 pub mod tasktools;
 pub mod workflow;
 pub mod workflow_message;
+pub mod workflow_pulls;
+#[cfg(test)]
+mod workflow_pulls_tests;
 pub mod terminal;
 pub mod terminal_x11;
 pub mod named_target;

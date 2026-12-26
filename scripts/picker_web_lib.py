@@ -285,6 +285,10 @@ def run_row(r):
             "done": sum(t["state"] == "done" for t in r["tasks"]), "total": len(r["tasks"]), "needsOwner": needs, "ticket": r.get("ticket"), "comparison": r.get("comparison"), "createdAt": r["createdAt"], "updatedAt": r["updatedAt"]}
 
 
+# The answer of GET /api/readiness when a check sets one (the watches of the runs page).
+READINESS = None
+
+
 def runs_route(method, path, body):
     """The runs routes of the mock (workflows.md section 6): None when the path is not one, else (status, body). Calls are in CALLS."""
     err = lambda status, code, message: (status, {"error": {"code": code, "message": message}})
@@ -878,6 +882,9 @@ def stub(method, path, body):
         # The page asks a ticket before it opens a socket (token-guard.md section 4.2); the stand-in's socket is faked in the page.
         return j(200, {"ticket": "0" * 64, "expiresInSecs": 30})
     # What views and settings pages read when they open: the stand-in has nothing, which is an empty answer, not a 404 (the browser logs a 404 as a console error).
+    if method == "GET" and path == "/api/readiness":
+        # Watching pull requests (pr-readiness.md): off with no watch, unless a check sets READINESS (runs_readiness_web.py).
+        return j(200, READINESS or {"enabled": False, "ghStatus": {"state": "missing"}, "calls": {"used": 0, "cap": 120, "resetsAt": None}, "watches": []})
     if method == "GET" and path == "/api/agents":
         return j(200, {"agents": [], "invalid": []})
     if method == "GET" and path == "/api/tools":
@@ -1230,6 +1237,9 @@ class Mock(BaseHTTPRequestHandler):
             out = local_models(method, path, body)
             if out:
                 return self.send(out[0], out[1], "application/json", held)
+        if READINESS is not None and method == "GET" and path == "/api/readiness":
+            # A check set the watches (runs_readiness_web.py): the mock answers them, not the test daemon (whose setting is off).
+            return self.send(200, READINESS)
         if LOCAL and path == "/api/settings" and method == "PUT":
             local_settings(body)
         if path.startswith(("/api/changes", "/api/diff", "/api/ui/tools/open_in_editor")):

@@ -72,6 +72,7 @@ mod plan_api;
 mod fork_api;
 mod project_api;
 mod projects;
+mod readiness;
 mod project_rules;
 mod prompt;
 mod seams;
@@ -187,6 +188,8 @@ pub struct AppState {
     pub growth: Arc<footprint_growth::Growth>,
     pub keeper: Arc<local_models::keeper::Keeper>,
     pub audit: Arc<kagent_core::audit::AuditLog>,
+    /// The watches of pushed pull requests (pr-readiness.md): the owner's `gh` login, read only, off by default.
+    pub readiness: Arc<readiness::Readiness>,
     /// Market watch (markets.md): off until the owner switches it on, on the screen.
     pub markets: Arc<markets::Markets>,
     /// The time tracker (time-tracker.md): off until the owner switches it on, on the screen.
@@ -726,7 +729,7 @@ async fn run() -> anyhow::Result<()> {
             kagent_core::tools::xdg::projects(&roots).into_iter().filter_map(|p| std::fs::canonicalize(p).ok()).find(|p| *p == wanted).map(|p| p.to_string_lossy().to_string())
         })
     };
-    let runs = runs::Runs::start(agent.clone(), workflow_access, subagents.profiles.clone(), coders.clone(), paths.data.join("runs"), paths.config.join("workflows"), settings_arc.read().unwrap().workflows_config().max_runs, settings_arc.read().unwrap().workflows_config().continue_after_limit, project_check);
+    let runs = runs::Runs::start(agent.clone(), workflow_access.clone(), subagents.profiles.clone(), coders.clone(), paths.data.join("runs"), paths.config.join("workflows"), settings_arc.read().unwrap().workflows_config().max_runs, settings_arc.read().unwrap().workflows_config().continue_after_limit, project_check);
     // A run belongs to its project: what the Brain and the conversation that started it receive of it follows the rule (routes.md 12.11).
     runs.engine.set_content_rules(content_rules.clone());
     // Pushing is the owner's switch, off by default (workflows.md section 30.3).
@@ -934,7 +937,12 @@ async fn run() -> anyhow::Result<()> {
         calendar.set_work_data(Arc::new(move |since| calendar::work::gather(&engine.list(None), &agent.broker().pending(), since)));
     }
     markets.start();
+    // Pull request readiness (pr-readiness.md): the owner's gh login, read only; off until the owner switches it on.
+    let readiness = readiness::start_daemon(&paths.data, settings_arc.clone(), events.clone(), audit.clone(), services.clone());
+    // `workflow_status` with `pull_requests` reads the stored lines (read only, no call to GitHub).
+    workflow_access.set_readiness(readiness.tool_lines());
     let state = Arc::new(AppState {
+        readiness,
         allow_list: allow_store,
         projects: project_registry,
         markets,

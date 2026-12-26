@@ -1,0 +1,26 @@
+[
+ {
+  "bucket": "pending",
+  "name": "build",
+  "state": "IN_PROGRESS",
+  "workflow": "CI"
+ },
+ {
+  "bucket": "pending",
+  "name": "test",
+  "state": "QUEUED",
+  "workflow": "CI"
+ },
+ {
+  "bucket": "pending",
+  "name": "lint",
+  "state": "PENDING",
+  "workflow": "CI"
+ },
+ {
+  "bucket": "pass",
+  "name": "docs",
+  "state": "SUCCESS",
+  "workflow": "CI"
+ }
+]

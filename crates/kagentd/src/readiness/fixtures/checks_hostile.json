@@ -1,0 +1,26 @@
+[
+ {
+  "bucket": "fail",
+  "name": "\u001b[31mred\u001b[0m",
+  "state": "FAILURE",
+  "workflow": "\u202eevil"
+ },
+ {
+  "bucket": "fail",
+  "name": "$(rm -rf ~)",
+  "state": "FAILURE",
+  "workflow": "CI"
+ },
+ {
+  "bucket": "fail",
+  "name": "<img src=x onerror=alert(1)>",
+  "state": "FAILURE",
+  "workflow": "CI"
+ },
+ {
+  "bucket": "fail",
+  "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "state": "FAILURE",
+  "workflow": "CI"
+ }
+]

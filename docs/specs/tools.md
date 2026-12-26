@@ -963,7 +963,7 @@ Registered by the daemon like `usage` (a cell the tracker fills) and listed in `
 | Tool | Assess | Input | What |
 |---|---|---|---|
 | `workflow_run` | MUT, risk medium, `always_ask` (the summary names the workflow, the project and the workers) | `{workflow, goal, project?, ticket?}` | starts a run (`workflows.md`), the calling session answers its workers' questions; "Started run run_1a2b3c4d \"title\" (plan-only): planning." |
-| `workflow_status` | RO | `{run?}` | one run with its tasks and open questions, or the runs of the calling session's project |
+| `workflow_status` | RO | `{run?, pull_requests?}` | one run with its tasks and open questions, or the runs of the calling session's project; `pull_requests` (with `run`): the stored readiness sentences of that run's pull requests, never a fresh `gh` call, refused when `workflows.prReadiness` is off (`pr-readiness.md` section 9) |
 | `workflow_stop` | MUT, risk low, `always_ask` | `{run}` | stops a run |
 | `workflow_answer` | MUT, no approval (it answers a worker, it approves nothing) | `{run, question, text?, ask_owner?, owner_ref?}` | the answer reaches the worker; a text that starts like the owner's or a coworker's message is refused; `ask_owner` turns the question into a card; `owner_ref` relays the owner's message verbatim (`workflows.md` 25.5) |
 | `workflow_message` | MUT, no approval (it informs a worker, it approves nothing) | `{run, task, text, owner_ref?}` | a message of the orchestrator to the worker of a task (`workflows.md` 25.4): an acknowledgement, a repeat or a third round trip without a change is refused; `owner_ref` (an exact excerpt of one owner message of this conversation) puts the whole message before the text as `[owner said, verbatim] ...` |

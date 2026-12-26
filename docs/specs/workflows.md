@@ -3116,3 +3116,4 @@ token gets no route. Web: the Push card and the run page's entries.
 
 A real forge adapter (GitHub, GitLab), pushing from a coder run outside a workflow, a push in voice, deleting a remote branch, pushing
 anything but a run's own task branches. **Not verified**: a real remote over ssh or https, a real forge, a real credential helper.
+Watching a pushed task's pull request until it is ready (read only, with the owner's `gh` login): `pr-readiness.md`.

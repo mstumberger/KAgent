@@ -629,6 +629,7 @@ Spec: `workflows.md`.
   `do: push` and `do: pull_request` (each push and pull request still asks the owner); `prefix` 1 to 40 characters ending in `/`, a valid
   reference name; `protected` at most 20 patterns (`*` within one path component) added to the fixed `main`, `master`, `develop`,
   `release/*`, `trunk`. Unknown keys fail.
+  `prReadiness` (OH-6, `pr-readiness.md` section 3): `{enabled: false, maxDays: 7}`; `maxDays` 1 to 30; unknown keys fail.
 - `run.json` has `pushes` (A-push, `workflows.md` section 30.8): one entry per task branch of a push step, with the card's facts, its state
   and the sha KAgent last pushed (the lease of the next push). Never a URL's user part. And `pushAddress` `{remote, url, urlHash}`: the push
   address recorded when the run started (section 30.6), the one place it is kept; a URL with credentials never gets this far.

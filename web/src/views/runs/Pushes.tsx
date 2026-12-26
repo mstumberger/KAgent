@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { errorMessage, runsApi, type Run } from "./api";
 import { pushApi, stale, type PullEntry, type PushEntry } from "./pushApi";
+import Readiness from "./Readiness";
 
 const short = (sha?: string) => (sha ?? "").slice(0, 8);
 const WORDS: Record<PushEntry["state"], string> = { asking: "asks you", pushed: "pushed", denied: "not pushed: you said no", failed: "not pushed", refused: "refused" };
@@ -85,6 +86,8 @@ function Card({ run, e, onError, onChanged }: { run: Run; e: PushEntry; onError:
         </>
       )}
       {e.pullRequest && <Pull p={e.pullRequest} busy={busy} onAnswer={(approve) => answer(approve, true)} />}
+      {/* Watching the pull request the owner opened by hand (pr-readiness.md): read only, only for a pushed task. */}
+      {e.state === "pushed" && <Readiness run={run.id} task={e.task} onError={onError} />}
       {(e.state === "asking" || e.state === "failed") && f && (
         <div className="row">
           {/* A failed card older than a day no longer guards KAgent's window, so its Push waits until it is reopened. */}
