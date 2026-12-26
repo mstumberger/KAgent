@@ -1,5 +1,5 @@
 //! Voice notes on Telegram (bots.md section 3.1): in through the speech-to-text provider, out through text to speech when the owner spoke.
-//! The speech providers are the fake of `fakes/agent.rs`; Telegram is `FakeApi`. Nothing here leaves the machine.
+//! The speech providers are the fake of `fakes/agent/voice.rs`; Telegram is `FakeApi`. Nothing here leaves the machine.
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
