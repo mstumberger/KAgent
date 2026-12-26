@@ -110,7 +110,10 @@ fn recovery_runs_after_the_port_is_bound() {
     let serve = &server[server.find("pub async fn serve(").unwrap()..];
     let (bind, recover) = (serve.find("TcpListener::bind(").unwrap(), serve.find("recover_migrations()").unwrap());
     assert!(bind < recover, "recovery must come after the bind");
-    assert!(!include_str!("../../main.rs").contains("recover_migrations()"), "main.rs must not recover before the port is bound");
+    // The start-up wiring is main.rs and the phases it calls (boot.rs, boot/): none of them recovers.
+    for wiring in [include_str!("../../main.rs"), include_str!("../../app_state.rs"), include_str!("../../boot.rs"), include_str!("../../boot/logs.rs"), include_str!("../../boot/stores.rs"), include_str!("../../boot/tools.rs"), include_str!("../../boot/agent.rs"), include_str!("../../boot/services.rs")] {
+        assert!(!wiring.contains("recover_migrations()"), "main.rs must not recover before the port is bound");
+    }
 }
 
 #[tokio::test]
