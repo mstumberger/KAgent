@@ -140,8 +140,8 @@ $BASE` and `python3 scripts/test-whats-new.py`, `test-whats-new-entries.py` and 
 
 1. It builds the three files in memory from the entries and compares them with the committed ones; a difference fails with "run python3
    scripts/whats-new.py and commit".
-2. It validates every entry (section 2), the pictures (every one named exists, none is unnamed) and the budget (at most 30 pictures, each at
-   most 110 KB, the folder at most 2.0 MB).
+2. It validates every entry (section 2), the pictures (every one named exists, none is unnamed) and the budget (at most 60 pictures, one per feature of a version with a surface in the page, each at
+   most 110 KB, the folder at most 2.0 MB). Why 60 (raised from 30 on 2026-12-24): a version has about 50 features and the showcase gives each one picture; the bytes stay at 2.0 MB, so a picture is about 50 KB.
 3. The branch rule (below).
 
 ### 8.1 The branch rule
@@ -176,8 +176,17 @@ three generated files made by running the generator). A tree without the folder 
 this tree: nothing to check" and passes, and so does the gate's step; a tree with the folder but without one of the scripts fails with that
 reason. A conflict in a generated file between two branches is fixed by running the generator again, never by hand.
 
-## 9. The showcase (a later part)
+## 9. The showcase: one picture per feature
 
-Pictures made against the mock by `take-screenshots.py --showcase` (invented data, a temporary home, never the owner's data and never port
-7878), and the 26 entries of v0.0.3, come in a second pull request; this part ships the view, the source, the check and the one entry that
-this feature needs for its own gate.
+The pictures of the entries are real renders of the real page against the mock, with invented data (a stand-in of the daemon, a temporary
+home, never the owner's data and never port 7878). One command makes them, from the scenes in `scripts/showcase/` (one small `scene(...)`
+per picture, in the file of its area; a scene may borrow the answers of a UI suite):
+
+    (cd web && npx vite build --outDir <a temporary folder>)
+    KAGENT_DIST=<that folder> KAGENT_SHOTS=<id>-1 python3 scripts/take-screenshots.py --showcase
+
+`KAGENT_SHOTS` takes one or more picture names (comma separated); without it every scene runs. Another run beside a gate sets its own
+`KAGENT_TEST_PORT` and `KAGENT_TEST_CDP`. A feature's builder does three things: adds a scene named `<entry id>-<n>`, runs the command, and
+names the picture in the entry (`"pictures": ["<entry id>-1"]`) before running `python3 scripts/whats-new.py`. A picture is 1000x680, 256
+colours, at most 110 KB (about 50 KB in practice). A feature with no surface in the page (a daemon-only change, a tool only a model calls,
+sound, the Plasma widget) gets no picture and is not faked: `scripts/test-whats-new-shipped.py` and the budget of section 8 hold the rest.

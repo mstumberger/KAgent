@@ -8,6 +8,8 @@
   "Set the minutes before that line, 1 to 1440.",
   "Answer the card in KAgent."
  ],
- "pictures": [],
+ "pictures": [
+  "telegram-unanswered-1"
+ ],
  "notTried": true
 }

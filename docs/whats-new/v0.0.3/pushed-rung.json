@@ -7,6 +7,8 @@
   "Open the run and look at the ladder of the task.",
   "Read the rung pushed with the branch name, or the reason it was not reached."
  ],
- "pictures": [],
+ "pictures": [
+  "pushed-rung-1"
+ ],
  "notTried": true
 }

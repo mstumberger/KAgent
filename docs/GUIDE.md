@@ -273,6 +273,56 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![A server with its tools](../web/public/whats-new/telegram-mcp-extension-1.png)
 
+- **Local models without Ollama**: Settings, Local models, the card Models for llama.cpp. Each row says what the model needs and whether it
+  fits this machine; **Install** downloads and checks every part, **Remove** frees the disk.
+
+  ![The models for llama.cpp](../web/public/whats-new/llama-models-1.png)
+
+- **Set up llama.cpp**: the card Set up llama.cpp says before any click what it downloads, where it goes and what another server already holds
+  on the graphics card. Press **Set up llama.cpp** and confirm.
+
+  ![The plan of the setup](../web/public/whats-new/llama-setup-1.png)
+
+- **Move Ollama's models**: the card Move Ollama's models to llama.cpp. **Preview** shows what would happen to each model and each setting;
+  nothing changes before **Apply**, and **Undo** puts it back.
+
+  ![The preview of the move](../web/public/whats-new/llama-migrate-1.png)
+
+- **Instruction files of other agents**: Settings, Import, **Look for instruction files**. Read each file's first lines, tick the ones you
+  want and press **Import chosen**. Nothing in them is followed, and each one waits in Settings, Memory until you accept it.
+
+  ![The instruction files found](../web/public/whats-new/import-instructions-1.png)
+
+- **A captured page waits for your review**: a page kept with the browser extension's Remember shows in Settings, Memory, under **Needs
+  review**. Read it, then **Accept** or **Delete file**. No model is given it before you accept.
+
+  ![A captured page under Needs review](../web/public/whats-new/capture-held-1.png)
+
+- **Telegram line for a card nobody answered**: Settings, Telegram, switch on **Tell me about a card nobody answered** and set the minutes.
+  The line never says what the card asks.
+
+  ![The switch and the minutes](../web/public/whats-new/telegram-unanswered-1.png)
+
+- **When a worker goes off track**: in the Tickets view, the block **Went off** lists a worker that went silent, repeated itself or ignored your
+  note. Press the ticket key to open it.
+
+  ![Went off with three worker lines](../web/public/whats-new/worker-signals-1.png)
+
+- **A task says when its branch was pushed**: in a run, the Plan tab shows the ladder of each task: edited, checked, committed, joined,
+  pushed, merged by you. The rung **pushed** is filled only when KAgent's own record shows you approved the push.
+
+  ![The ladder of a pushed task](../web/public/whats-new/pushed-rung-1.png)
+
+- **Is the pull request ready?**: switch on Pull requests in Settings, Workflows, then on a pushed task type the number and press **Watch**.
+  The verdict and what is in the way show there. KAgent only reads the pull request and never merges.
+
+  ![The watch of a pull request that is blocked](../web/public/whats-new/pr-readiness-1.png)
+
+- **Models of llama.cpp on the Disk page**: System, Disk, the card Models, **List**. Each model file and the prompt cache is one row; the model
+  in use says so and cannot be ticked.
+
+  ![The models listed on the Disk page](../web/public/whats-new/llama-callers-1.png)
+
 ## When something goes wrong
 
 - A voice session says "Voice error": open Settings, Voice, and check that a live model is chosen and its provider has a key.

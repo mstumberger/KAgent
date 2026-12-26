@@ -8,6 +8,8 @@
   "Press Apply, read what it will change, and confirm.",
   "Press Undo if you want it back: the card lists what was put back and what was left, and why."
  ],
- "pictures": [],
+ "pictures": [
+  "llama-migrate-1"
+ ],
  "notTried": true
 }

@@ -277,7 +277,9 @@
       "Ask KAgent to tell you when a build in the terminal finishes.",
       "On the Disk page, list Models to see each model file and the prompt cache."
      ],
-     "pictures": [],
+     "pictures": [
+      "llama-callers-1"
+     ],
      "notTried": true
     },
     {
@@ -291,7 +293,9 @@
       "Press Apply, read what it will change, and confirm.",
       "Press Undo if you want it back: the card lists what was put back and what was left, and why."
      ],
-     "pictures": [],
+     "pictures": [
+      "llama-migrate-1"
+     ],
      "notTried": true
     },
     {
@@ -306,7 +310,9 @@
       "When the row says Installed, choose the model in Settings, then Models.",
       "To free the disk, press Remove and confirm the size."
      ],
-     "pictures": [],
+     "pictures": [
+      "llama-models-1"
+     ],
      "notTried": true
     },
     {
@@ -321,7 +327,9 @@
       "Read the report: the router, and a one-token test of a model (or why it was skipped).",
       "Use Check for a newer build, Roll back or Remove later; each one confirms first."
      ],
-     "pictures": [],
+     "pictures": [
+      "llama-setup-1"
+     ],
      "notTried": true
     },
     {
@@ -521,7 +529,9 @@
       "Look at Went off: a worker line shows the ticket, the word worker and what happened.",
       "Press the ticket key to open it, then open the worker to look or send a note."
      ],
-     "pictures": [],
+     "pictures": [
+      "worker-signals-1"
+     ],
      "notTried": true
     },
     {
@@ -565,7 +575,9 @@
       "Type the pull request's number and press Watch.",
       "Read its state there, or wait for the notice."
      ],
-     "pictures": [],
+     "pictures": [
+      "pr-readiness-1"
+     ],
      "notTried": true
     },
     {
@@ -578,7 +590,9 @@
       "Open the run and look at the ladder of the task.",
       "Read the rung pushed with the branch name, or the reason it was not reached."
      ],
-     "pictures": [],
+     "pictures": [
+      "pushed-rung-1"
+     ],
      "notTried": true
     },
     {
@@ -667,7 +681,9 @@
       "Open Settings, then Memory, then Needs review.",
       "Read the page and press Accept, or delete it."
      ],
-     "pictures": [],
+     "pictures": [
+      "capture-held-1"
+     ],
      "notTried": true
     },
     {
@@ -682,7 +698,9 @@
       "Press Import chosen.",
       "Open Settings -> Memory and accept or delete each one."
      ],
-     "pictures": [],
+     "pictures": [
+      "import-instructions-1"
+     ],
      "notTried": true
     },
     {
@@ -775,7 +793,9 @@
       "Set the minutes before that line, 1 to 1440.",
       "Answer the card in KAgent."
      ],
-     "pictures": [],
+     "pictures": [
+      "telegram-unanswered-1"
+     ],
      "notTried": true
     }
    ],

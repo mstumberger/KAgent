@@ -7,6 +7,7 @@ from showcase import borrow, scene
 shots, _ = borrow("take-screenshots.py")
 review, _ = borrow("test-review-web.py")
 queue, QUEUE_ROUTES = borrow("test-self-queue-web.py")
+tk, _ = borrow("test-tickets-web.py")
 
 
 def building():
@@ -54,10 +55,22 @@ async def to_queue(page):
     await page.js(f"({queue.CARD}).scrollIntoView({{block: 'start'}})")
 
 
+WORKER_SIGNALS = [
+    {"key": "KA-1", "worker": "w1", "kind": "silent", "what": "no activity for 12 minutes", "at": "2026-12-23T09:00:00Z"},
+    {"key": "KA-1", "worker": "w1", "kind": "looping", "what": "the same call of read_file 5 times in a row", "at": "2026-12-23T09:01:00Z"},
+    {"key": "KA-5", "worker": "w2", "kind": "steered_ignored", "what": "your note 7 minutes ago: no step since", "at": "2026-12-23T09:02:00Z"}]
+
+
+async def to_went(page):
+    await page.until("!!document.querySelector('.tk-went li[data-worker-signal]')", "the worker signals")
+
+
 SCENES = [
     scene("ticket-plan-go-1", "Ask for changes", hash="&view=tickets", ready=".tickets", after=open_ticket, sidebar=False, **shots.TICKETS),
     scene("ticket-plan-go-2", "Fix the contact form", hash="&view=tickets", ready=".tickets", after=open_ticket, sidebar=False, **building()),
     scene("session-review-1", "Ask which disk before a cleanup", hash="&view=tickets", init=review.INIT, after=to_review, sidebar=False, **review_cfg()),
     scene("self-queue-1", "Self queue", hash="&view=settings&section=coders", before=queue_on, after=to_queue, handlers=QUEUE_ROUTES + [coder_sessions],
           settings={"selfQueue": {"enabled": True, "day": "saturday", "at": "08:00", "plansPerWeekend": 10, "buildsPerDay": 3}}),
+    scene("worker-signals-1", "no activity for 12 minutes", hash="&view=tickets", ready=".tickets", after=to_went, sidebar=False,
+          **dict(tk.CFG, ticket_signals={"signals": [], "proposals": [], "truncated": False, "workerSignals": WORKER_SIGNALS})),
 ]

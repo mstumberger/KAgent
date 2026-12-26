@@ -9,6 +9,8 @@
   "When the row says Installed, choose the model in Settings, then Models.",
   "To free the disk, press Remove and confirm the size."
  ],
- "pictures": [],
+ "pictures": [
+  "llama-models-1"
+ ],
  "notTried": true
 }
