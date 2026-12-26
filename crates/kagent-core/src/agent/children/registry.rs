@@ -14,66 +14,22 @@ use crate::tool::CallAssessment;
 
 mod external;
 mod pulse;
+mod queue;
+mod restriction;
+mod steer;
 #[cfg(test)]
 mod tests;
 mod watch_state;
 
 pub(super) use watch_state::Watch;
 pub use pulse::{plain_tool_name, Pulse};
+pub(crate) use restriction::Restriction;
 
 /// Tools a subagent does not have: it cannot start or manage subagents (the depth limit).
 const ORCHESTRATION: [&str; 11] = ["coder_run", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message"];
 /// Memory tools a child does not have: it reads memory but does not write it (memory.md section 12.7, `B.3`). What it learned comes
 /// back in its answer and the parent decides. The read-only memory tools (`memory_search`, `memory_get`, `session_search`) stay.
 const MEMORY_WRITE: [&str; 2] = ["memory_save", "memory_forget"];
-
-/// What a session may do beyond the enabled groups: a subagent's profile.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Restriction {
-    /// The groups its tools must be in; `None` = every enabled group.
-    pub groups: Option<Vec<String>>,
-    /// Every call that is not read-only is refused (`explore`).
-    pub read_only: bool,
-    /// A subagent: it has no tools over subagents.
-    pub child: bool,
-    /// A worker of a workflow run: it has `report_progress` and `ask`.
-    pub worker: bool,
-    /// The planner of a run: a worker with no task, so `report_progress` has nothing to record for it (it has `ask`).
-    pub planner: bool,
-    /// The next answer must follow this JSON schema (workflows.md section 3.2): the request declares no tools, as a provider
-    /// that is held to a schema cannot also call them.
-    pub answer_schema: Option<serde_json::Value>,
-    /// The write-set and actions of a workflow worker's task (workflows.md section 25.6).
-    pub write_guard: Option<super::write_guard::WriteGuard>,
-    /// The sandbox box of a workflow worker (workflows.md section 29): its commands, its file tools, a coder's files-only box.
-    pub worker_box: Option<crate::sandbox::worker::WorkerBox>,
-}
-
-impl Restriction {
-    /// Why the box of a workflow worker refuses `tool` (workflows.md section 29.12): a worker of a sandboxed project has only the tools
-    /// of the list, the web only with the owner's tick; a worker without its box has nothing that reads or changes the machine.
-    pub(crate) fn worker_refusal(&self, tool: &str) -> Option<String> {
-        use crate::sandbox::worker::Commands;
-        use crate::sandbox::worker_tools::{refusal, refusal_without_box};
-        if !self.worker {
-            return None;
-        }
-        match self.worker_box.as_ref().map(|b| &b.commands) {
-            None => refusal_without_box(tool),
-            Some(Commands::Sandboxed { network, .. }) => refusal(tool, *network),
-            Some(Commands::Unsandboxed) => None,
-        }
-    }
-
-    pub(crate) fn allows(&self, tool: &str) -> bool {
-        self.worker_refusal(tool).is_none()
-            && !(self.child && ORCHESTRATION.contains(&tool))
-            && !(self.child && MEMORY_WRITE.contains(&tool))
-            && (self.worker || !WORKER_ONLY.contains(&tool))
-            && !(self.planner && tool == "report_progress")
-            && self.groups.as_ref().map_or(!crate::tools::is_mcp(tool) || crate::tools::is_code_graph(tool), |groups| groups.iter().any(|g| g == crate::tools::group_of(tool)))
-    }
-}
 
 #[derive(Clone)]
 pub(super) struct Job {
@@ -402,117 +358,5 @@ impl Children {
             .filter(|c| c.parent == parent)
             .map(|c| c.view.clone())
             .collect()
-    }
-
-    /// The children still waiting for a slot, oldest first.
-    pub(super) fn queued(&self) -> Vec<String> {
-        self.lock().queue.iter().cloned().collect()
-    }
-
-    /// The next child in turn, when a slot is free: it takes the slot.
-    pub(super) fn next_queued(&self) -> Option<String> {
-        let mut inner = self.lock();
-        if inner.running >= inner.max {
-            return None;
-        }
-        loop {
-            // An entry that is gone, or was cancelled while it waited, is skipped.
-            let id = inner.queue.pop_front()?;
-            let Some(child) = inner.children.get_mut(&id) else { continue };
-            if child.view.status != ChildStatus::Queued {
-                continue;
-            }
-            child.view.status = ChildStatus::Running;
-            inner.running += 1;
-            return Some(id);
-        }
-    }
-
-    pub(super) fn set_max(&self, max: usize) {
-        self.lock().max = max;
-    }
-
-    /// A tool call of `session` started: when it is a running child, its last action and files are updated. The child to
-    /// announce (`None` for a session that is no child, and while the last announcement is younger than 500 ms).
-    pub(crate) fn note_call(&self, session: &str, name: &str, input: &serde_json::Value, summary: &str) -> Option<(String, ChildView)> {
-        // The hash of the whole input is made before the lock: the lock only compares two integers.
-        let hash = pulse::bounded_hash(name, &input.to_string());
-        let mut inner = self.lock();
-        let child = inner.children.get_mut(session)?;
-        let summary = plain(&child.view.title, summary);
-        child.view.last_action = Some(live::LastAction { tool: name.into(), summary, status: live::ActionStatus::Running, at: Utc::now() });
-        child.watch = Watch { active_at: Some(Utc::now()), noted: false, ran_on: child.watch.ran_on.take() };
-        child.rows.call(name, hash);
-        if let Some((path, changed)) = live::touched(name, input) {
-            live::add_touch(&mut child.view.files, path, changed);
-        }
-        if child.last_emit.is_some_and(|at| at.elapsed() < PROGRESS_EVERY) {
-            return None;
-        }
-        child.last_emit = Some(Instant::now());
-        Some((child.parent.clone(), child.view.clone()))
-    }
-
-    /// The owner's message to child `id`: a receipt `queued` on its view. Its id, the parent and the view to announce.
-    pub(crate) fn steer_add(&self, id: &str, text: &str, interrupt: bool) -> Option<(String, String, ChildView)> {
-        let mut inner = self.lock();
-        let child = inner.children.get_mut(id)?;
-        let steer_id = format!("st_{}", &uuid::Uuid::new_v4().simple().to_string()[..6]);
-        child.view.steering.push(live::Steering { id: steer_id.clone(), text: text.into(), interrupt, state: live::SteerState::Queued, at: Utc::now(), delivered_at: None });
-        if child.view.steering.len() > live::MAX_STEERING {
-            // The oldest that was read goes first.
-            let at = child.view.steering.iter().position(|s| s.state == live::SteerState::Delivered).unwrap_or(0);
-            child.view.steering.remove(at);
-        }
-        Some((steer_id, child.parent.clone(), child.view.clone()))
-    }
-
-    /// The worker read these messages: the receipts become `delivered`. The view to announce, when any changed.
-    pub(crate) fn steer_delivered(&self, id: &str, steer_ids: &[String]) -> Option<(String, ChildView)> {
-        let mut inner = self.lock();
-        let child = inner.children.get_mut(id)?;
-        let mut changed = false;
-        for s in child.view.steering.iter_mut().filter(|s| s.state == live::SteerState::Queued && steer_ids.contains(&s.id)) {
-            s.state = live::SteerState::Delivered;
-            s.delivered_at = Some(Utc::now());
-            changed = true;
-        }
-        changed.then(|| (child.parent.clone(), child.view.clone()))
-    }
-
-    /// The ids of the receipts of an interrupt that wait to be read.
-    pub(crate) fn queued_interrupts(&self, id: &str) -> Vec<String> {
-        let inner = self.lock();
-        inner.children.get(id).map(|c| c.view.steering.iter().filter(|s| s.interrupt && s.state == live::SteerState::Queued).map(|s| s.id.clone()).collect()).unwrap_or_default()
-    }
-
-    /// Mark (or unmark) child `id` as interrupted.
-    pub(crate) fn mark_interrupt(&self, id: &str, yes: bool) {
-        if let Some(child) = self.lock().children.get_mut(id) {
-            child.interrupted = yes;
-        }
-    }
-
-    /// Was `id` interrupted? Reading it clears it.
-    pub(crate) fn take_interrupt(&self, id: &str) -> bool {
-        self.lock().children.get_mut(id).is_some_and(|c| std::mem::take(&mut c.interrupted))
-    }
-
-    /// The call of `session` ended with `status` (also a call refused before it ran): always announced.
-    pub(crate) fn note_result(&self, session: &str, name: &str, summary: &str, status: crate::protocol::ToolCallStatus, output: &str) -> Option<(String, ChildView)> {
-        let now = live::ActionStatus::of(status);
-        // Only an error or a refusal is hashed (never under the lock).
-        let hash = if matches!(now, live::ActionStatus::Error | live::ActionStatus::Refused) { pulse::bounded_hash(name, output) } else { 0 };
-        let mut inner = self.lock();
-        let child = inner.children.get_mut(session)?;
-        let summary = plain(&child.view.title, summary);
-        child.rows.result(name, now, hash);
-        child.watch = Watch { active_at: Some(Utc::now()), noted: false, ran_on: child.watch.ran_on.take() };
-        match child.view.last_action.as_mut() {
-            Some(a) if a.tool == name && a.status == live::ActionStatus::Running => a.status = now,
-            _ => child.view.last_action = Some(live::LastAction { tool: name.into(), summary, status: now, at: Utc::now() }),
-        }
-        child.last_emit = Some(Instant::now());
-        Some((child.parent.clone(), child.view.clone()))
     }
 }

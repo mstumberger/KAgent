@@ -10,14 +10,14 @@
 
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::model::{ModelClient, ModelDelta, ModelOptions, ModelRequest};
-use crate::permission::{PermissionBroker, PermissionEngine};
-use crate::protocol::{AgentEvent, Message, ToolCall, Usage, Via};
-use crate::session::SessionStore;
-use crate::tool::ToolRegistry;
+use crate::model::{ModelDelta, ModelOptions, ModelRequest};
+use crate::protocol::{AgentEvent, Message, ToolCall, Usage};
+mod base;
+pub use base::Agent;
+mod send;
 pub mod cache;
 mod calls;
 pub mod outside;
@@ -72,7 +72,7 @@ pub mod vision;
 pub use crate::context::sanitize_history;
 use crate::compact::Step;
 use crate::context::history_budget_tokens;
-use state::{SessionState, Taken, TurnInput};
+use state::{SessionState, TurnInput};
 pub use config::{AgentConfig, AgentDeps, CompactionSource, ConfigSource, RuleSink, SendOutcome, TurnContext, TurnOpts};
 pub use hooks::{AgentHooks, HookEvent, HookInput, HookVerdict, ToolHooks};
 pub use tap::{call_hash, CallTap, Permit, RequestGate, StreamTap, Streamed, UsageTap};
@@ -92,239 +92,7 @@ pub const NO_ANSWER: &str = "the model gave no answer (asked twice): try again, 
 /// The same, when the model's stream carried only reasoning (`ModelResponse::stop_reason` is `reasoning_only`).
 pub const NO_ANSWER_THOUGHT: &str = "the model only thought and gave no answer (asked twice): try again, lower its reasoning level, or choose another chat model";
 
-pub struct Agent {
-    pub(crate) audit: Option<Arc<crate::audit::AuditLog>>,
-    pub(crate) model: Arc<dyn ModelClient>,
-    tools: Arc<ToolRegistry>,
-    permissions: Arc<PermissionEngine>,
-    broker: Arc<PermissionBroker>,
-    store: SessionStore,
-    pub(crate) events: broadcast::Sender<AgentEvent>,
-    config: ConfigSource,
-    on_rules_changed: Option<RuleSink>,
-    sessions: Sessions,
-    /// Session titles refined in the background (see `title.rs`).
-    refined: title::Refined,
-    tool_groups: Mutex<Option<Vec<String>>>,
-    /// Groups behind a switch (`set_group_gate`).
-    group_gates: Mutex<Vec<(&'static str, GroupGate)>>,
-    services: Option<Arc<crate::tool::ToolServices>>,
-    compaction: Mutex<Option<CompactionSource>>,
-    /// The subagents of this run and what a restricted session may do (`children.rs`).
-    pub(crate) children: children::Children,
-    /// The daemon's hooks of the loop, and the context they added (`hooks.rs`).
-    pub(crate) hooks: hooks::HookState,
-    /// Providers that failed and have not answered since (`notice.rs`).
-    pub(crate) failing: notice::Failing,
-    /// Notes of the daemon into running turns (`notes.rs`).
-    pub(crate) notes: notes::Notes,
-    /// `tools.declare` and the tools found with `tool_search`, by session (`declare.rs`).
-    declare: Mutex<Option<declare::DeclareSource>>,
-    found: Mutex<std::collections::HashMap<String, Vec<String>>>,
-    /// What keeps the start of a conversation's requests the same for a provider's prompt cache (`cache.rs`).
-    pub(crate) cache: cache::CacheState,
-    /// Where the conversations that switched on "Record for tests" are written (`recording.rs`).
-    recorder: Mutex<Option<Arc<crate::recording::Recorder>>>,
-    /// Who reads images for a Brain (`vision.rs`).
-    vision: Mutex<Option<vision::VisionSource>>,
-    /// The text of images read on this machine, when the daemon has OCR (`vision.rs`).
-    local_reader: Mutex<Option<Arc<dyn vision::LocalReader>>>,
-    /// What was read locally, by `<session>:<image>`: `None` is "could not be read".
-    local_read: Mutex<std::collections::HashMap<String, Option<vision::LocalText>>>,
-    /// The daemon's routes (`routes.rs`).
-    routes: Mutex<Option<Arc<dyn routes::Routes>>>,
-    /// The provider rules per project (routes.md section 12), from the daemon. Unset: no rule anywhere.
-    project_rules: Mutex<Option<Arc<dyn project_rules::ProjectRules>>>,
-    /// Descriptions made for an image that was not stored with one, by `<session>:<image>`.
-    described: Mutex<std::collections::HashMap<String, String>>,
-    /// The outside agents whose calls run now (`outside.rs`).
-    callers: outside::Callers,
-    /// The workflow engine's ear on the answers of every session (`tap.rs`).
-    pub(crate) tap: tap::TapSlot,
-    /// The project checks a workflow run of this agent is running: its Stop all cancels them (workflows.md section 16.4).
-    pub(crate) checks: Arc<crate::workflow::checks::run::LiveChecks>,
-    /// The spend guard: its source, the notes given and a switch card's answer (`spend.rs`).
-    pub(crate) spend: spend::SpendState,
-    /// Big results saved to files, the reads that answer "unchanged" and the repeat note (`results.rs`).
-    pub(crate) results: results::ResultsState,
-    /// The memories recalled for a turn and their project rule, from the daemon (`recalled.rs`).
-    recall: Mutex<Option<Arc<dyn recalled::Recall>>>,
-    /// The owner's memory a child starts with, under the project rule (memory.md section 12.7), from the daemon. Unset: no memory in a brief.
-    child_memory: Mutex<Option<Arc<dyn children::ChildMemory>>>,
-    /// The folder of each loaded session, read without waiting (`folders.rs`).
-    pub(crate) folders: folders::Folders,
-    /// Calls whose card only a click answers (`root_calls.rs`, network-guard.md section 13.5).
-    click_only: Mutex<std::collections::HashSet<String>>,
-    pub(crate) conduct: conduct::ConductState, // agent-loop.md section I, `attended.rs`
-}
-
 impl Agent {
-    pub fn new(deps: AgentDeps) -> Arc<Self> {
-        Arc::new(Self {
-            audit: deps.audit,
-            model: deps.model,
-            tools: deps.tools,
-            permissions: deps.permissions,
-            broker: deps.broker,
-            store: deps.store,
-            events: deps.events,
-            config: deps.config,
-            on_rules_changed: deps.on_rules_changed,
-            sessions: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            refined: Default::default(),
-            tool_groups: Mutex::new(None),
-            group_gates: Mutex::new(Vec::new()),
-            services: deps.services,
-            compaction: Mutex::new(None),
-            children: Default::default(),
-            hooks: hooks::HookState::new(deps.hooks),
-            failing: Default::default(),
-            notes: Default::default(),
-            declare: Mutex::new(None),
-            found: Mutex::new(std::collections::HashMap::new()),
-            cache: Default::default(),
-            recorder: Mutex::new(None),
-            vision: Mutex::new(None),
-            local_reader: Mutex::new(None),
-            local_read: Mutex::new(std::collections::HashMap::new()),
-            routes: Mutex::new(None),
-            project_rules: Mutex::new(None),
-            described: Mutex::new(std::collections::HashMap::new()),
-            callers: Default::default(),
-            tap: Default::default(),
-            checks: Default::default(),
-            spend: Default::default(),
-            results: Default::default(),
-            recall: Mutex::new(None),
-            child_memory: Mutex::new(None),
-            click_only: Mutex::new(std::collections::HashSet::new()),
-            folders: Default::default(),
-            conduct: Default::default(),
-        })
-    }
-
-    pub fn tools(&self) -> &Arc<ToolRegistry> {
-        &self.tools
-    }
-    pub fn store(&self) -> &SessionStore {
-        &self.store
-    }
-    pub fn broker(&self) -> &Arc<PermissionBroker> {
-        &self.broker
-    }
-    pub fn permissions(&self) -> &Arc<PermissionEngine> {
-        &self.permissions
-    }
-    pub fn audit(&self) -> Option<&Arc<crate::audit::AuditLog>> {
-        self.audit.as_ref()
-    }
-    pub fn services(&self) -> Option<&Arc<crate::tool::ToolServices>> {
-        self.services.as_ref()
-    }
-
-    /// The configuration for no turn in particular (live voice, compaction): the source
-    /// is asked with an empty context, so it sees no user message.
-    pub fn config(&self) -> AgentConfig {
-        (self.config)(TurnContext::default())
-    }
-
-    /// Start a turn, or queue the input as steering when one is running.
-    pub fn send(
-        self: &Arc<Self>,
-        session_id: &str,
-        input: String,
-        via: Via,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<SendOutcome>> + Send + '_>> {
-        self.send_with(session_id, input, via, TurnOpts::default())
-    }
-
-    /// `send` with options of this one turn (`TurnOpts`).
-    pub fn send_with(
-        self: &Arc<Self>,
-        session_id: &str,
-        input: String,
-        via: Via,
-        opts: TurnOpts,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<SendOutcome>> + Send + '_>> {
-        let this = self.clone();
-        let sid = session_id.to_string();
-        let plan = opts.plan;
-        let input = TurnInput { text: input, via, system_suffix: opts.system_suffix, images: opts.images, resume: false, after_limit: false };
-        Box::pin(async move {
-            // Before the turn starts (plan-todo.md section 2), so its first call is restricted too.
-            if plan {
-                this.set_planning(&sid, true).await?;
-            }
-            this.start(&sid, input).await
-        })
-    }
-
-    pub(super) async fn start(self: Arc<Self>, session_id: &str, input: TurnInput) -> anyhow::Result<SendOutcome> {
-        let state = self.state(session_id).await?;
-        // The owner spoke or wrote: a message typed earlier may now be sent (tools/message.rs).
-        if matches!(input.via, Via::Text | Via::Voice | Via::Telegram) {
-            crate::tools::message::owner_turn(session_id);
-        }
-        // Images nobody can read refuse the turn before it starts (vision.md section 2).
-        self.check_images(session_id, &state, &input.images).await?;
-        match state.take(&input) {
-            Taken::Turn(cancel) => {
-                let turn_id = uuid::Uuid::new_v4().to_string();
-                let handle = self.spawn_turn(session_id, turn_id.clone(), input, state, cancel);
-                Ok(SendOutcome::Started { turn_id, handle })
-            }
-            Taken::Queued if input.resume => {
-                // A retry never queues: it would append the owner's message again.
-                state.pending.lock().unwrap().pop_back();
-                Err(last_turn::RetryRefused::Running.into())
-            }
-            Taken::Queued => {
-                // The running turn is told what the new message means (agent-loop.md C.2): it replaces the task.
-                if matches!(input.via, Via::Text | Via::Voice | Via::Telegram) {
-                    self.notes.push(session_id, notes::NoteKind::Owner, "", notes::owner_message(&input.text));
-                }
-                Ok(SendOutcome::Queued)
-            }
-        }
-    }
-
-    /// A note for every session whose turn is running: the owner changed a setting (agent-loop.md C.2).
-    pub fn note_running(&self, kind: notes::NoteKind, key: &str, text: &str) {
-        let running: Vec<String> = self.sessions.lock().unwrap().iter().filter(|(_, s)| s.running.lock().unwrap().is_some()).map(|(id, _)| id.clone()).collect();
-        for id in running {
-            self.notes.push(&id, kind, key, text.to_string());
-        }
-    }
-
-    /// Before a model request: what changed on disk, the model, the todo list; then the notes as one stored message.
-    async fn push_notes(&self, session_id: &str, state: &SessionState, model_ref: &str, turn_start: bool) -> anyhow::Result<()> {
-        self.clock_check(session_id, chrono::Local::now(), turn_start, model_ref);
-        // A subagent's model request ends its silence (agents.md section 2a); its model is the one its end reports the budget of.
-        self.children.active(session_id, chrono::Utc::now(), model_ref);
-        for path in crate::tools::seen::changed(session_id) {
-            self.notes.push(session_id, notes::NoteKind::File, &path, notes::file_changed(&path));
-        }
-        self.notes.brain_check(session_id, model_ref);
-        // The task file, after a compaction and at the start of a continued turn (agent-loop.md E.3), unless the request still
-        // carries a copy of it (context.md section 4.5).
-        if state.task_note_due.swap(false, std::sync::atomic::Ordering::Relaxed) && !self.task_note_visible(state).await {
-            if let Some(note) = self.task_note(state).await {
-                self.notes.push(session_id, notes::NoteKind::Task, "", note);
-            }
-        }
-        let open: Vec<String> = state.meta.lock().await.todo.iter().filter(|t| t.status != crate::todo::TodoStatus::Completed).map(|t| t.content.clone()).collect();
-        self.notes.todo_check(session_id, &open);
-        // The owner's messages to a worker come first, as their own message (steering.md section 3).
-        let steer = self.notes.drain_steer(session_id);
-        let mut out: Vec<Message> = Vec::new();
-        if !steer.is_empty() {
-            out.push(notes::steer_message(&steer.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>()));
-            self.steer_delivered(session_id, &steer.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>());
-        }
-        out.extend(self.notes.drain(session_id));
-        self.push_messages(session_id, state, out).await
-    }
-
     #[allow(clippy::too_many_arguments)]
     async fn turn_loop(
         &self,
