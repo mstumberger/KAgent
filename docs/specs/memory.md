@@ -148,6 +148,12 @@ Recalled memories related to the owner's latest message (from the memory store: 
 characters, or a run of 32 or more hex or base64 characters. Error: "do not store
 secrets in memory".
 
+Before those rules run, the placeholders of a masked secret (`<redacted>`, `<redacted: ...>`) are taken out, and so is a value after
+`password:`/`token:`/`secret:`/`api_key:` that is a placeholder or a description (`<your-password-here>`, `{{API_KEY}}`, `$GH_TOKEN`,
+a path, an environment variable name): such a value is no secret and refuses nothing. After them, a secret named in a sentence ("the
+password is hunter22", "geslo je Kr4ljica", `"token": "abc123def"`) is refused too (kind "a password or token named in a sentence").
+The exact rule, its shapes and what it does not detect are in `import.md` section 10.4.1.
+
 ## 5. Voice
 
 - Routed brain turns get the same prompt as chat (`voice.md`).

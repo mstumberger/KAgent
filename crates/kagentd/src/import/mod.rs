@@ -17,9 +17,15 @@ pub mod mcp;
 pub mod mcp_http;
 mod mcp_zcode;
 pub mod model;
+pub mod prose;
 pub mod redact;
 pub mod scan;
+pub mod secret_shape;
 pub mod sources;
+#[cfg(test)]
+mod cost_tests;
+#[cfg(test)]
+mod hidden_tests;
 #[cfg(test)]
 mod instructions_hook;
 #[cfg(test)]
@@ -28,6 +34,12 @@ mod instructions_http_tests;
 mod instructions_guard_tests;
 #[cfg(test)]
 mod instructions_tests;
+#[cfg(test)]
+mod prose_tests;
+#[cfg(test)]
+mod regression_tests;
+#[cfg(test)]
+mod shape_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
