@@ -65,7 +65,8 @@ fn state_of(f: &Found, memories: &[Memory]) -> Stand {
 }
 
 fn waiting(memories: &[Memory]) -> usize {
-    memories.iter().filter(|m| m.held()).count()
+    // Held imports only: a waiting browser capture has its own cap (memory.md section 11).
+    memories.iter().filter(|m| m.held() && m.source == crate::memory::MemorySource::Import).count()
 }
 
 /// What the card shows of one file. The text is the text AS IT WILL BE STORED (masked, hidden characters visible), never markup.

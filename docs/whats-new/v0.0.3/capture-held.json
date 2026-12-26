@@ -1,0 +1,12 @@
+{
+ "area": "Settings and safety",
+ "title": "Captured pages wait for your review like imported files",
+ "text": "A page kept with the browser extension's Remember waits in Settings -> Memory like an imported file: no model is given it, even by name, until you accept it. If its text changed after you opened it, Accept says so. At most 50 captured pages wait at once.",
+ "steps": [
+  "Capture a page with the extension's Remember.",
+  "Open Settings, then Memory, then Needs review.",
+  "Read the page and press Accept, or delete it."
+ ],
+ "pictures": [],
+ "notTried": true
+}

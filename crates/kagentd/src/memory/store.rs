@@ -282,10 +282,12 @@ impl MemoryStore {
 
     /// Mark a topic memory `validUntil: today`: it stays on disk and is no longer
     /// recalled. One that is out of recall already is left as it is.
-    pub fn forget(&self, name: &str) -> Result<Memory, MemoryError> {
+    /// `held_too` false (every caller but the owner's route): a held memory answers as one that does not exist, checked under the
+    /// lock, so its text is never handed back (memory.md section 11.1).
+    pub fn forget(&self, name: &str, held_too: bool) -> Result<Memory, MemoryError> {
         let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut all = self.files()?;
-        let mut memory = all.iter().find(|m| m.name == name).cloned().ok_or_else(|| MemoryError::Unknown(unknown(name)))?;
+        let mut memory = all.iter().find(|m| m.name == name && (held_too || !m.held())).cloned().ok_or_else(|| MemoryError::Unknown(unknown(name)))?;
         if memory.is_core() {
             return Err(MemoryError::Core(format!("the core files '{USER}' and '{MACHINE}' are not forgotten: edit them in Settings -> Memory")));
         }
@@ -424,14 +426,21 @@ fn plan_new(all: &[Memory], new: &super::NewMemory, replaces: Option<&str>, mode
     let description = file::one_line(&new.description);
     check_text(name, &description, body)?;
     let existing = all.iter().find(|m| m.name == name);
-    // A held memory (memory.md section 11.1) is the owner's to accept or reject: no other writer saves over it or replaces it, and
-    // the answer says no more than that the name cannot be used (replacing answers as for an unknown name). Checked under the lock.
+    // Create never writes over a file: the browser capture answers the name it found (extension.md section 7), the owner's POST and
+    // the import say it exists.
+    if mode == SaveMode::Create && existing.is_some() {
+        return Err(E::Exists(format!("a memory named '{name}' exists already; change it instead")));
+    }
+    // A held memory (memory.md section 11.1: an import or a capture not accepted) is the owner's to accept or reject: no other writer
+    // saves over it or replaces it, and the answer says no more than that the name cannot be used (replacing answers as for an
+    // unknown name). Checked under the lock.
     let other_writer = !matches!(new.source, MemorySource::User | MemorySource::Import);
     if other_writer && existing.is_some_and(Memory::held) {
         return Err(E::Invalid(format!("the name '{name}' cannot be used: choose another name")));
     }
-    if mode == SaveMode::Create && existing.is_some() {
-        return Err(E::Exists(format!("a memory named '{name}' exists already; change it instead")));
+    // A page cannot fill the store with candidates: counted here, under the lock (memory.md section 11).
+    if existing.is_none() && new.source == MemorySource::Capture && all.iter().filter(|m| m.source == MemorySource::Capture && m.held() && !m.superseded(today)).count() >= super::MAX_WAITING_CAPTURES {
+        return Err(E::Waiting);
     }
     // A memory of one project is not overwritten from a turn of another, or of none (memory.md section 12.1).
     if existing.is_some_and(|m| m.project.is_some() && m.project != new.project) {
@@ -440,7 +449,9 @@ fn plan_new(all: &[Memory], new: &super::NewMemory, replaces: Option<&str>, mode
     let old = match replaces.map(str::trim).filter(|r| !r.is_empty()) {
         Some(old) if old == name => return Err(E::Invalid("a memory cannot replace itself: save it under its own name, without replaces".into())),
         Some(old) if is_core(old) => return Err(E::Core(format!("'{old}' is a core file and is not replaced: change its text in Settings -> Memory"))),
-        Some(old) => Some(all.iter().find(|m| m.name == old && !(other_writer && m.held())).cloned().ok_or_else(|| E::Unknown(format!("there is no memory named '{old}' to replace")))?),
+        // No writer replaces a held memory, the owner's own save included (the owner rejects one with Delete or Forget): `save` never
+        // hands a held memory back as the one it replaced (memory.md section 11.1).
+        Some(old) => Some(all.iter().find(|m| m.name == old && !m.held()).cloned().ok_or_else(|| E::Unknown(format!("there is no memory named '{old}' to replace")))?),
         None => None,
     };
     if existing.is_none() && all.len() >= MAX_FILES {

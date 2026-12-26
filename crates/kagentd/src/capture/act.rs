@@ -13,9 +13,12 @@ use super::input::{Action, Checked};
 use super::items::Item;
 use super::keys::KeyView;
 use super::Capture;
-use crate::memory::{MemoryError, MemorySource, MemoryType, NewMemory, SaveMode};
+use crate::memory::{MemoryError, MemorySource, MemoryType, NewMemory, Origin, SaveMode};
 use crate::server::{bad_request, ApiResult, HttpError};
 use crate::tickets::{By, Create, Link, LinkKind, State, TicketError};
+
+/// The `from` of a capture's origin (memory.md section 11): the page's URL is its `path`.
+pub const BROWSER: &str = "browser";
 
 /// The memory file's size limit (memory.md section 1).
 const MEMORY_CHARS: usize = 4000;
@@ -61,13 +64,8 @@ pub fn state(cap: &Capture, item: &Item) -> Value {
             Err(_) => ticket["state"] = json!("deleted"),
         }
     }
-    if let (Some(name), Some(memory)) = (&item.memory, out.get_mut("memory")) {
-        memory["status"] = json!(match cap.memory.get(name) {
-            None => "gone",
-            Some(m) if m.candidate() => "candidate",
-            Some(_) => "accepted",
-        });
-    }
+    // A memory is named, and nothing is said of what became of it (waiting, accepted, gone): a key aims a capture at any `web-*` name
+    // it likes, so its state would tell what the owner did with a page (extension.md section 7).
     out
 }
 
@@ -169,17 +167,23 @@ fn slug(title: &str) -> String {
     s.chars().take(30).collect::<String>().trim_matches('-').to_string()
 }
 
-/// The candidate file of a capture (extension.md section 7). The same capture is the same file: asked twice, it answers the first.
+/// The candidate file of a capture (extension.md section 7), HELD until the owner accepts it (memory.md section 11.1). Written with
+/// `SaveMode::Create`: a name that exists (the same capture, an accepted memory, another held one) is never written over, and the
+/// capture answers that name.
 fn make_candidate(cap: &Capture, c: &Checked) -> ApiResult<String> {
     let digest = Sha256::digest(format!("{}\n{}", c.url, compose::body(c)).as_bytes());
     let hex: String = digest.iter().take(3).map(|b| format!("{b:02x}")).collect();
     let name = format!("web-{}-{hex}", slug(&c.title)).replace("web--", "web-");
-    let new = NewMemory { name: name.clone(), description: c.title.clone(), r#type: MemoryType::Reference, body: compose::memory_body(c, MEMORY_CHARS), source: MemorySource::Capture, project: None, origin: None };
+    // Where it came from stays with it, accepted or not (memory.md section 11): a model reads "captured from the web page <url>",
+    // never "written by the owner".
+    let full: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let origin = Origin { from: BROWSER.into(), path: c.url.clone(), hash: format!("sha256:{full}"), at: Utc::now() };
+    let new = NewMemory { name: name.clone(), description: c.title.clone(), r#type: MemoryType::Reference, body: compose::memory_body(c, MEMORY_CHARS), source: MemorySource::Capture, project: None, origin: Some(origin) };
     match cap.memory.save(&new, None, SaveMode::Create) {
         Ok(_) | Err(MemoryError::Exists(_)) => Ok(name),
         Err(MemoryError::Invalid(m)) if m.contains("looks like") => Err(HttpError(StatusCode::UNPROCESSABLE_ENTITY, "refused", m)),
         Err(MemoryError::Invalid(m)) => Err(bad_request(m)),
-        Err(MemoryError::Full) => Err(HttpError(StatusCode::CONFLICT, "conflict", MemoryError::Full.to_string())),
+        Err(e @ (MemoryError::Full | MemoryError::Waiting)) => Err(HttpError(StatusCode::CONFLICT, "conflict", e.to_string())),
         Err(e) => Err(HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())),
     }
 }

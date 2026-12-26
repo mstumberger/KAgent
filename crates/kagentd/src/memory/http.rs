@@ -85,7 +85,7 @@ impl From<MemoryError> for HttpError {
             MemoryError::Invalid(m) => HttpError(StatusCode::BAD_REQUEST, "invalid_input", m),
             MemoryError::Unknown(m) => HttpError(StatusCode::NOT_FOUND, "not_found", m),
             MemoryError::Exists(m) | MemoryError::Core(m) => HttpError(StatusCode::CONFLICT, "conflict", m),
-            MemoryError::Full => HttpError(StatusCode::CONFLICT, "conflict", e.to_string()),
+            MemoryError::Full | MemoryError::Waiting => HttpError(StatusCode::CONFLICT, "conflict", e.to_string()),
             MemoryError::Io(m) => HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", m),
         }
     }
@@ -175,16 +175,17 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
     }
     // Any change but the flag makes the memory the owner's (memory.md section 1).
     let edits = description.is_some() || r#type.is_some() || content.is_some();
-    let r#type = match &r#type { Some(t) => type_of(t, None)?, None => current.r#type };
+    // A type left out keeps the one on disk under the lock, not the one read before it.
+    let r#type = match &r#type { Some(t) => Some(type_of(t, None)?), None => None };
     let expect = optional(body, "expect")?.map(str::to_string);
     hub.update(name, move |m| {
         // A held memory is accepted or changed only as the owner SAW it: the page sends the hash of the text it showed, and a file that
         // changed since (a write by a file tool, another process) is refused under the store's lock, nothing changed (memory.md 11.1).
         if m.held() {
             match expect.as_deref() {
-                Some(h) if h == m.body_hash() => {}
+                Some(h) if h == m.content_hash() => {}
                 Some(_) => return Err(MemoryError::Exists(format!("'{}' changed since you opened it: open it again and read it before you accept it", m.name))),
-                None => return Err(MemoryError::Invalid("expect is required for an imported file that waits: the hash of the text you saw (contentHash)".into())),
+                None => return Err(MemoryError::Invalid("expect is required for an imported file or a browser capture that waits: the hash of the text you saw (contentHash)".into())),
             }
         }
         if edits {
@@ -194,7 +195,9 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
         if let Some(d) = description {
             m.description = one_line(d);
         }
-        m.r#type = r#type;
+        if let Some(t) = r#type {
+            m.r#type = t;
+        }
         if let Some(c) = content {
             m.body = c.trim().to_string();
         }
@@ -211,9 +214,16 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
     .map_err(HttpError::from)
 }
 
-/// `POST /api/memory/:name/forget`: "Forget" of the UI, as `memory_forget` does it.
+/// `POST /api/memory/:name/forget`: "Forget" of the UI, as `memory_forget` does it. A waiting browser capture is REJECTED: its file
+/// is deleted, so it stops counting toward the cap and nothing of it stays for a reader (memory.md section 11); the answer is the
+/// memory as it was, marked forgotten today.
 pub fn mark_forgotten(hub: &MemoryHub, name: &str) -> Result<Memory, HttpError> {
-    hub.forget(name).map_err(HttpError::from)
+    if let Some(m) = hub.owner_get(name).filter(|m| m.held() && m.source == MemorySource::Capture) {
+        hub.remove(name).map_err(HttpError::from)?;
+        return Ok(Memory { valid_until: Some(super::today()), ..m });
+    }
+    // The owner's route: a held import is forgotten (rejected) here.
+    hub.owner_forget(name).map_err(HttpError::from)
 }
 
 /// `DELETE /api/memory/:name`.

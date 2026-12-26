@@ -16,6 +16,10 @@ else XDG); the rules read the environment at each check.
 
 - `read_file` refuses them with an error and without a card, in every mode: "refused, the
   file holds a KAgent credential".
+- The same check refuses a page captured from the browser that waits for the owner's review (a file under `<config>/memory/` with
+  `source: capture` and not `reviewed: true`, `memory.md` section 11.1): `read_file` says "the file is a page captured from the browser
+  that waits for the owner's review", the search leaves out its rows, and a shell command that names it, a folder of the memory folder
+  holding one or a wildcard over one asks (section 2). An imported file that waits is not refused (decision F6).
 - `search_files` leaves out the rows that come from them.
 - `list_dir` shows their names and sizes only.
 

@@ -136,7 +136,7 @@ fn a_changed_file_adds_a_new_memory_and_leaves_the_accepted_one_untouched() {
     let first = s.found.iter().find(|f| f.path.ends_with("AGENTS.md")).unwrap().name.clone();
     store(&r.hub, &s, &[choose(&s, "AGENTS.md")]);
     // The owner accepts it (what the Memory page's PUT does): the owner's memory now.
-    let seen = r.hub.owner_get(&first).unwrap().body_hash();
+    let seen = r.hub.owner_get(&first).unwrap().content_hash();
     crate::memory::http::edit(&r.hub, &first, &json!({"reviewed": true, "expect": seen})).unwrap();
     let accepted = tree(&r.dir.path().join("memory")).into_iter().find(|(p, _)| p.ends_with(format!("{first}.md"))).expect("the accepted file");
     put(&r.proj.path().join("AGENTS.md"), "Run the gate. A new rule was added.\n");

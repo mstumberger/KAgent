@@ -51,10 +51,11 @@ impl Recall for HubRecall {
         self.0.recall_rules.recalled.lock().unwrap().remove(session_id).unwrap_or_default()
     }
 
-    /// The scope recorded for the turn now running in `session_id` decides, as for the prompt; a memory that is gone, or a session
-    /// with no scope, is withheld (fail closed).
+    /// The scope recorded for the turn now running in `session_id` decides, as for the prompt; a memory that is gone, a held one
+    /// (`get` leaves it out, and `candidate` is checked again as the second layer, memory.md section 11.1), or a session with no
+    /// scope, is withheld (fail closed).
     fn allowed(&self, session_id: &str, name: &str) -> bool {
-        let Some(memory) = self.0.get(name) else { return false };
+        let Some(memory) = self.0.get(name).filter(|m| !m.candidate()) else { return false };
         self.0.recall_allowed(&memory, self.0.scope_of(session_id).as_ref())
     }
 }

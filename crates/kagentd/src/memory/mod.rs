@@ -45,6 +45,8 @@ use crate::sections::SectionError;
 use crate::settings::Settings;
 
 #[cfg(test)]
+mod held_accept_tests;
+#[cfg(test)]
 mod held_tests;
 #[cfg(test)]
 mod held_walk_tests;
@@ -67,6 +69,9 @@ mod tests;
 
 /// At most this many memory files, the two core files included (memory.md section 1).
 pub const MAX_FILES: usize = 200;
+/// At most this many captures of the browser extension wait for the owner's review at once (memory.md section 11), as the
+/// import's `MAX_WAITING`: a page cannot fill the store with candidates.
+pub const MAX_WAITING_CAPTURES: usize = 50;
 /// At most this many characters in the body of one memory.
 pub const MAX_BODY_CHARS: usize = 4000;
 /// At most this many characters in the description of one memory.
@@ -266,7 +271,8 @@ impl MemoryHub {
     }
 
     /// Whether `name` is a held memory: the tools refuse to touch one and answer as for an unknown name (memory.md section 11.1).
-    fn is_held(&self, name: &str) -> bool {
+    /// A yes or no, never the text.
+    pub(crate) fn is_held(&self, name: &str) -> bool {
         self.owner_get(name).is_some_and(|m| m.held())
     }
 
@@ -305,9 +311,19 @@ impl MemoryHub {
         Ok(memory)
     }
 
-    /// Mark a memory `validUntil: today`: it stays on disk and is no longer recalled.
+    /// Mark a memory `validUntil: today`: it stays on disk and is no longer recalled. A held memory answers as one that does not
+    /// exist (memory.md section 11.1): this is the model's side; the owner's route uses `owner_forget`.
     pub fn forget(&self, name: &str) -> Result<Memory, MemoryError> {
-        let memory = self.store.forget(name)?;
+        self.forget_as(name, false)
+    }
+
+    /// `forget`, a held memory too: for the owner's routes only (the walk of `held_walk_tests.rs` lists its callers).
+    pub(crate) fn owner_forget(&self, name: &str) -> Result<Memory, MemoryError> {
+        self.forget_as(name, true)
+    }
+
+    fn forget_as(&self, name: &str, held_too: bool) -> Result<Memory, MemoryError> {
+        let memory = self.store.forget(name, held_too)?;
         self.changed(&memory.name, false);
         Ok(memory)
     }
