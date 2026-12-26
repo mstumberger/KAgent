@@ -48,6 +48,11 @@ struct Case {
 /// A parent that started one child (`job`), held at its first request until `release`; the owner's `notes.txt` (text) and
 /// `logo.png` (binary) are in the folder before the child exists. `project` attaches the folder to the parent's conversation.
 async fn case(mode: PermissionMode, project: bool) -> Case {
+    case_with(mode, project, vec![Arc::new(WriteFile::new()), Arc::new(Write::new()), Arc::new(EditFile::new())]).await
+}
+
+/// `case` with these file tools.
+async fn case_with(mode: PermissionMode, project: bool, tools: Vec<Arc<dyn kagent_core::tool::Tool>>) -> Case {
     let dir = tempfile::Builder::new().prefix("case-").tempdir_in(home()).unwrap();
     let folder = dir.path().join("proj");
     std::fs::create_dir_all(folder.join("src")).unwrap();
@@ -58,7 +63,6 @@ async fn case(mode: PermissionMode, project: bool) -> Case {
     let journal = Arc::new(ChangeJournal::new(dir.path().join("journal")).unwrap());
     let services = Arc::new(ToolServices::new(journal, Arc::new(PrivClient::with_path("/nonexistent/kagent-priv"))));
     let release = Arc::new(Notify::new());
-    let tools: Vec<Arc<dyn kagent_core::tool::Tool>> = vec![Arc::new(WriteFile::new()), Arc::new(Write::new()), Arc::new(EditFile::new())];
     let r = rig_services(&[("parent", vec![run("job"), say("started")]), ("job", vec![gated(&release, "I created every file I wrote. Done.")])], mode, tools, Some(services)).await;
     if project {
         let mut meta = r.store.meta(&r.session).await.unwrap();
@@ -298,3 +302,7 @@ async fn the_write_tools_refuse_an_unknown_mode_themselves() {
     assert_eq!(std::fs::read(c.folder.join("logo.png")).unwrap(), BINARY);
     assert_eq!(std::fs::read_to_string(c.folder.join("notes.txt")).unwrap(), "the owner's notes\n");
 }
+
+/// The races between the second look and the write, through the whole call path.
+#[path = "child_overwrite/races.rs"]
+mod races;

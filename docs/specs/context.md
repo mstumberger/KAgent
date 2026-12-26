@@ -164,7 +164,9 @@ answers as before.
 
 A tool result over 8,000 bytes (`BIG_RESULT`; a tool whose own `max_output_bytes` is smaller keeps its limit and the old cut) is not
 kept whole in the history. After the redaction of secrets, exactly as for every result (`token-guard.md`), the whole text is written
-to `<data>/task-out/<session id>/<call id>.txt` (the file 0600, the session's folder 0700; names are cut to letters, digits, `-`, `_`).
+to `<data>/task-out/<session id>/<call id>.txt` (the file 0600, the session's folder 0700; names are cut to letters, digits, `-`, `_`, so a call id from the provider can hold
+no `/` and no `..`). The session's folder and the file are opened without following a link; the file is cut and written only
+when it is a regular file with one name, so a link or a hard link planted at that name is never written through.
 The model gets this, in the stored message too (the history is append-only, so the prefix does not change, section 6):
 
 ```

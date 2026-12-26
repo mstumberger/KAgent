@@ -233,7 +233,9 @@ finish cleanly and why (v0.0.2).
 ### write_file (MUT, risk medium; S8)
 `{path (required), content (required), mode: enum [overwrite, append, create]}`.
 Only paths under `$HOME` (after canonicalize). Previous content saved in the change
-journal. System paths -> error "use edit_file with a root path from the allowlist".
+journal when it is UTF-8 text. An overwrite of an existing file that is not text keeps no copy: the change is journaled
+without an undo and the result ends with "No copy of the old content was kept (it is not UTF-8 text), so this change cannot
+be undone." (before, its undo record had no backup, which reads as "the write created it", so the undo removed the file). System paths -> error "use edit_file with a root path from the allowlist".
 rule_key `write <canonical path>`. A mode other than the three is refused; `create` on any existing file and `append` on an
 existing file that is not UTF-8 text are errors, nothing is written (agents.md section 2b). A subagent's `overwrite` of a file that was there before it and that it did not write is listed in
 its report, or destructive when the old content cannot be kept (not UTF-8 text): agents.md section 2b.
@@ -249,9 +251,22 @@ The home rule judges the file that is really written, not the name as typed (sec
 - The card, the rule key, the change journal (`path` of the record and of the undo) and the result name the resolved
   path, the file that was written.
 - The write opens the resolved folder, checks that the folder it opened is the one judged (its real path through
-  `/proc/self/fd`), and opens the file inside it with `O_NOFOLLOW` and `O_NONBLOCK` (a FIFO or device is refused, a
-  link put in place after the check is refused). The read of the previous content (backup, `edit_file`) is opened the
-  same way. Left: a hard link in the home folder to a file elsewhere is written like any file (the kernel's
+  `/proc/self/fd`), and opens the file inside it ONCE, to read and to write, with `O_NOFOLLOW` and `O_NONBLOCK` (a FIFO
+  or device is refused, a link put in place after the check is refused). The previous content (the backup, `append`,
+  `edit_file`) is read from that open file and the same open file is cut and written, so the file read and the file
+  written are one (device, inode and, where the file system gives one, birth time). A file that is not there is created new (`O_EXCL`): a file or a link put at the
+  name meanwhile is refused as `not_done` ("changed while the call waited"). Right before the cut the name is looked up
+  again in the opened folder; when it no longer names the opened file (a file moved onto it) the call is `not_done` and
+  nothing is written. `edit_file` resolves its path once and reads and writes that one open file. This holds for the
+  main agent too: without a subagent's judgment (agents.md section 2b) the write's own open is the judgment; with one,
+  the path and the file opened must also be the judged ones. After the write the name is looked up once more: when
+  it no longer holds the written file (a file moved onto it during the write), the result is `unknown_outcome` ("the new
+  content was written to the file that was judged, but another file was put at <path> during the write ..."), never
+  success, and nothing is journaled. A call that timed out or was cancelled is cancelled for its tool too, and a write
+  that had not begun by then (it runs on a blocking thread that outlives the call) does not begin: "the call was cancelled
+  or timed out before the write began, so nothing was written". Left: a swap undone again between the two looks
+  (harmless); a write already running when the call times out finishes, unjournaled and unrecorded, while the call
+  reports the time-out; a folder on the way renamed after it was opened is followed by the open folder; and a hard link in the home folder to a file elsewhere is written like any file (the kernel's
   `protected_hardlinks` keeps such links to files of the owner). The undo of such a write judges the recorded path again
   (section 8, `undo_change`).
 - `edit_file` on a home path and `sessions export` follow the same rule (export also refuses a folder to create whose
@@ -532,8 +547,10 @@ after a change.
 A file undo at a recorded path (security work, v0.0.3) is judged like a fresh write, at the moment it runs, because a link
 may have been put at that path after the change was journaled:
 - Each record stays inside its own folder. A record may carry `root`, the resolved folder the change was made in (a
-  workflow worker's task folder, the folder a health fix named, a Disk page group's folder); a record without one (the
-  owner's `write_file` and `edit_file`, and every record written before this rule) has the resolved `$HOME`. A
+  workflow worker's task folder, the folder a health fix named, a Disk page group's folder, and for the owner's
+  `write_file` and `edit_file` the resolved `$HOME`); a record without one (every record written before this rule) has
+  the resolved `$HOME`. So the undo of an owner's write refuses a link at the recorded path, also one to another file
+  inside `$HOME` (the write recorded the resolved file, never a link), and a home folder that resolves elsewhere now. A
   `restore_moved` record without `root` has the resolved `$HOME` or `/var/crash` (where health moves crash reports from),
   and its trashed copy must be in a folder under the resolved `$HOME`. `root` is optional: old records load and undo.
 - `restore_file` with a backup writes the old content back. With `root`: the folder `root` must still resolve to itself,

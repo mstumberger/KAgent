@@ -16,6 +16,11 @@ use super::parse;
 mod worker;
 /// The home rule: the file really written is judged, a link as the last part too (tools.md section 4).
 pub(crate) mod home;
+/// The file a subagent's write was judged on (agents.md section 2b).
+pub(crate) mod judged;
+/// The owner's write and edit of a home path, through one open file (tools.md section 4).
+mod owner;
+pub(crate) use owner::{edit_home, write_home};
 use crate::agent::hooks::protect;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
@@ -356,50 +361,12 @@ async fn write_now(ctx: &ToolContext, path_s: &str, content: &str, mode: &str) -
     if !matches!(mode, "overwrite" | "append" | "create") {
         return Ok(ToolOutput::error(format!("mode must be overwrite, append or create, not {mode:?}: nothing was written")));
     }
+    // What the second look of a subagent's call judged (agents.md section 2b): read here, on the call's own task.
+    let judged = judged::current();
     if let Some(wbox) = crate::sandbox::worker::WorkerBox::current() {
-        return worker::write(ctx, &wbox, path_s, content, mode).await;
+        return worker::write(ctx, &wbox, path_s, content, mode, judged).await;
     }
-    write_home(ctx, &home(), path_s, content, mode).await
-}
-
-/// The owner's write under `home`: the resolved file is judged and written, and the journal names it (tools.md section 4).
-async fn write_home(ctx: &ToolContext, home: &Path, path_s: &str, content: &str, mode: &str) -> anyhow::Result<ToolOutput> {
-    let path = match home::target(home, path_s) {
-        Ok(p) => p,
-        Err(home::Refused::Link(why)) => return Ok(ToolOutput::error(why)),
-        Err(home::Refused::Outside) => return Ok(ToolOutput::error(format!("{path_s} is not inside your home directory (or its folder does not exist). System files: use edit_file on an allowed kagent-* config path."))),
-    };
-    if mode != "create" && super::seen::stale(&ctx.session_id, &path.display().to_string()) {
-        return Ok(changed_on_disk(&path.display().to_string()));
-    }
-    let prev = match home::read_async(path.clone()).await {
-        Ok(r) => r.ok(),
-        Err(why) => return Ok(ToolOutput::error(format!("not written: {why}"))),
-    };
-    // Whether the resolved file is there is its metadata, not a read as text: append or create never replaces a file that is not text.
-    let exists = tokio::fs::symlink_metadata(&path).await.is_ok();
-    if mode == "create" && exists {
-        return Ok(ToolOutput::error(format!("{} already exists (mode create)", path.display())));
-    }
-    if mode == "append" && exists && prev.is_none() {
-        return Ok(ToolOutput::error(format!("{} is not UTF-8 text: append would replace it; nothing was written", path.display())));
-    }
-    let backup = match &prev {
-        Some(p) => Some(backup_file(ctx, p)?),
-        None => None,
-    };
-    let new_content = match (mode, &prev) {
-        ("append", Some(p)) => format!("{p}{content}"),
-        _ => content.to_string(),
-    };
-    if let Err(why) = home::write_async(path.clone(), new_content.clone(), mode == "create").await {
-        return Ok(ToolOutput::error(format!("not written: {why}")));
-    }
-    super::seen::remember(&ctx.session_id, &path.display().to_string());
-    let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup});
-    // The text that was written, for the diff view (diff.md section 3).
-    let after_backup = backup_file(ctx, &new_content)?;
-    record_user(ctx, "write_file", &format!("{mode} {}", path.display()), json!({"kind": "user", "action": "write_file", "path": path, "bytes": new_content.len(), "afterBackup": after_backup}), true, Some(undo), prev.map(|p| format!("{} bytes", p.len())), Some(format!("{} bytes", new_content.len())), "")
+    write_home(ctx, &home(), path_s, content, mode, judged).await
 }
 
 /// `write`: the write of `write_file` under the name coding models know (Claude Code's
@@ -552,45 +519,32 @@ impl Tool for EditFile {
             return Ok(ToolOutput::error("old must not be empty"));
         }
         // A workflow worker edits only inside its task's folder, never a system file (workflows.md section 29.6).
+        let judged = judged::current();
         if let Some(wbox) = crate::sandbox::worker::WorkerBox::current() {
-            return worker::edit(&ctx, &wbox, &path, old, new).await;
+            return worker::edit(&ctx, &wbox, &path, old, new, judged).await;
         }
-        edit_home(&ctx, &home(), &path, old, new).await
+        if root_editable(&path) {
+            return edit_root(&ctx, &path, old, new).await;
+        }
+        edit_home(&ctx, &home(), &path, old, new, judged).await
     }
 }
 
-/// The owner's edit: a root path through the helper, a home path judged and written as `write_home` does (tools.md section 4).
-async fn edit_home(ctx: &ToolContext, home: &Path, path: &str, old: &str, new: &str) -> anyhow::Result<ToolOutput> {
-    let content = match read_any(ctx, home, path).await {
+/// The owner's edit of a system file KAgent manages: read and written through the root helper.
+async fn edit_root(ctx: &ToolContext, path: &str, old: &str, new: &str) -> anyhow::Result<ToolOutput> {
+    let content = match read_any(ctx, &home(), path).await {
         Ok(c) => c,
         Err(e) => return Ok(ToolOutput::error(format!("{e:#}"))),
     };
-    let resolved = home::target(home, path).ok();
-    if !root_editable(path) && resolved.as_ref().is_some_and(|p| super::seen::stale(&ctx.session_id, &p.display().to_string())) {
-        return Ok(changed_on_disk(path));
-    }
     let count = content.matches(old).count();
     if count != 1 {
         return Ok(ToolOutput::error(format!("`old` occurs {count} times in {path}; it must occur exactly once. Include more surrounding text.")));
     }
     let updated = content.replacen(old, new, 1);
     let diff = replacement_diff(&content, old, new);
-    if root_editable(path) {
-        let mut out = apply_root(ctx, "edit_file", &format!("edit {path}"), json!({"op": "write_file", "path": path, "content": updated, "mode": "0644"})).await?;
-        out.content.push_str(&diff);
-        return Ok(out);
-    }
-    let Some(p) = resolved else {
-        return Ok(ToolOutput::error(format!("{path} is neither in $HOME nor an allowed kagent-* system config path")));
-    };
-    let backup = backup_file(ctx, &content)?;
-    if let Err(why) = home::write_async(p.clone(), updated.clone(), false).await {
-        return Ok(ToolOutput::error(format!("not edited: {why}")));
-    }
-    super::seen::remember(&ctx.session_id, &p.display().to_string());
-    let undo = json!({"kind": "user", "action": "restore_file", "path": p, "backup": backup});
-    let after_backup = backup_file(ctx, &updated)?;
-    record_user(ctx, "edit_file", &format!("edit {}", p.display()), json!({"kind": "user", "action": "edit_file", "path": p, "afterBackup": after_backup}), true, Some(undo), None, None, &diff)
+    let mut out = apply_root(ctx, "edit_file", &format!("edit {path}"), json!({"op": "write_file", "path": path, "content": updated, "mode": "0644"})).await?;
+    out.content.push_str(&diff);
+    Ok(out)
 }
 
 /// A file the session read has changed since: nothing is written (agent-loop.md C.2).

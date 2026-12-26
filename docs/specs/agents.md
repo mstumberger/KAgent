@@ -134,10 +134,16 @@ edit, so only this one kind of call counts):
   mode but `append` and `create` (an unknown mode counts too, though the tool refuses it) whose target, resolved on the file system
   (`~`, `..` and every link followed, the worker's relative path against its task folder), is a regular file that exists now and that
   is not one THIS child made. A child made a file when it created it or wrote it whole in this run, and only while the same file
-  (device and inode) is still at that name with no second name (a file moved or hard-linked onto it is not the child's). An edit
+  (device, inode and, where the file system gives one, birth time, so a reused inode number is another file) is still at that name with no second name (a file moved or hard-linked onto it is not the child's). An edit
   in place (`edit_file`) and an `append` never count, and they do not make the owner's file the child's: a later whole write of it
   still counts. The record is KAgent's own (`children/overwrite.rs`, per child in the registry, in memory: a daemon restart forgets
-  it, which only asks or lists more); never the model's words, a tool argument or the file's content.
+  it, which only asks or lists more). A child's record ends with its run: the report line is taken from it then and the record is
+  dropped, and so is it when the child is removed. A resumed worker therefore starts with an empty record: a whole write of a file
+  it wrote in an earlier run counts as a replacement (listed again, or asked when its old content cannot be kept). As a second line,
+  the written files of at most 256 children are kept (the oldest dropped first) and at most 4096 per child (a file beyond that is
+  not recorded); both only ask more. What a child replaced is kept apart from them (its first 10 paths and the count of all), so a
+  dropped record never shortens the report line, which counts every replacement ("and N more"). Only when more than 4096 children
+  with replacements are alive at once is the oldest one's line dropped: the one case in which a report lists less; never the model's words, a tool argument or the file's content.
 - **Recoverable: allowed and shown.** When the old content is UTF-8 text (read in pieces off the async thread, stopping at the first
   byte that is not) the journal keeps it, so the call is assessed as before (no new card) and the replacement is recorded. The
   child's report to its parent carries the line `Replaced N existing files this subagent did not write: <paths> (each can be undone in
@@ -159,13 +165,26 @@ edit, so only this one kind of call counts):
   (`tools/change/home.rs`, `target`: the folder and a link as the last part resolved), the same file the write resolves; in a task
   folder the probe follows `..` and links where the worker's write (`sandbox/confine.rs`) refuses them, so a card may name a file the
   write then refuses (a card for a write that is not done), and whenever the write succeeds both name the same file: never a
-  replacement nobody judged. In a task folder a link put in place after the second look is refused by the write (it opens every name
-  with the no-follow flag, no link anywhere on the path). Outside a task folder the write resolves the path again (`write_home`,
-  `home::target`): a link at the name, or a folder swapped for a link, between the second look and that resolution sends the write to
-  another file of the home folder that nothing judged (also one no copy can be kept of); it never leaves the home folder, which
-  `target` checks. Only a link put in place after that resolution is refused (the checked folder is opened and the file in it with
-  the no-follow flag). In both, a regular file moved onto the name in that moment is written without being judged. Both windows are
-  left open. The record is updated only after the tool reported success.
+  replacement nobody judged. The second look and the write judge ONE file: what the second look found (the resolved path, and the
+  device and inode of the file there, or "no file") goes with the call to the tool (`tools/change/judged.rs`, a task-local that
+  `execute_call_from` scopes around the tool's run, beside the worker's box: no tool's caller can leave it out, and a tool that
+  writes reads it itself), and the write refuses anything else as `not_done` ("changed while the call waited"). Outside a task folder
+  the write's own resolution (`home::target`) must give the same path; the file it opens (once, in the checked folder, with the
+  no-follow flag) must be the same device and inode (and birth time where the file system gives one, `statx`); when the judgment was "no file" the file is created new (`O_EXCL`), so a link
+  or a regular file put at the name meanwhile is refused. In a task folder the worker's write (`sandbox/confine.rs`) checks the same
+  on the folder it opened (its real path and the name) and on the file it opened. When the judgment names a file, the
+  write opens it and never creates one: a judged file removed meanwhile is refused as changed and no empty file is left behind. The
+  judgment also carries what was decided about the old content (text, so a copy is kept and no card was asked; or not): a file
+  judged text that is not text when the write reads it (rewritten in place meanwhile, the same device and inode) is refused as
+  changed, so no content is lost without the destructive card. A worker's write refuses a file that is not text anyway. Right before the file is cut, the name is looked
+  up once more in the opened folder; a file moved onto it after the open is refused too. After the write the name is looked
+  up once more: when it no longer holds the written file (a file moved onto it during the write), the call's outcome is unknown
+  (`unknown_outcome`: "the new content was written to the file that was judged, but another file was put at <path> during the
+  write ..."), never success, nothing is journaled and nothing is recorded. The record is updated only after the tool reported
+  success, and it takes the file the write wrote (device and inode of the descriptor, handed back through the same task-local),
+  never a new look by path: a link put at the name after the write does not make the file it points to the child's. Left: a swap
+  that is undone again between the two looks (the name holds the written file at both; harmless), and a folder on the way renamed
+  after it was opened, which the open folder follows: the judged file is written where that folder is now.
 - **The main agent** is not under the rule: its calls are not checked, assessed or recorded by it (the tool changes above apply).
 - **Outside the rule** (not checked by it): the shell (`cp`, `mv`, `tee`, `ln`, `install`, `sed -i` are not destructive in
   `trusted`; a `>` redirect is destructive already, `safety.rs`), `undo_change` putting an old copy back over newer content, the tools

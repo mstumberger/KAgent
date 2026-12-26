@@ -80,7 +80,7 @@ fn a_folder_swapped_after_the_check_leads_nowhere() {
     let (dir, name) = parent_of(&r.root, Path::new("src/a.rs")).unwrap();
     std::fs::rename(r.root.join("src"), r.root.join("src.old")).unwrap();
     std::os::unix::fs::symlink(&r.outside, r.root.join("src")).unwrap();
-    write_at(&dir, &name, &r.root.join("src/a.rs"), "work\n", false).unwrap();
+    write_at(&dir, &name, &r.root.join("src/a.rs"), "work\n", false, None).unwrap();
     assert_eq!(std::fs::read_to_string(r.root.join("src.old/a.rs")).unwrap(), "work\n", "the write went into the folder that was checked");
     assert!(!r.outside.join("a.rs").exists(), "nothing lands outside");
     // A later write by the swapped name is refused: the path now goes through a symlink.
@@ -100,4 +100,66 @@ fn a_read_is_checked_by_what_was_opened() {
     assert_eq!(real, r.outside.join("keep.txt"), "other reads are as before");
     assert!(open_read(&r.home, &f, false).is_ok(), "the home folder can be listed");
     assert!(open_read(&r.home, &f, true).is_err(), "but not searched: it holds the deny list");
+}
+
+/// A worker's judged write (agents.md section 2b): a regular file moved onto the judged name, a file put where none was judged, and
+/// a file moved onto the name right before the cut are not written.
+#[test]
+fn a_judged_worker_write_refuses_any_other_file() {
+    use crate::tools::change::judged::{hook, Judged, CHANGED};
+    let r = rig();
+    let a = r.root.join("src/a.rs");
+    std::fs::write(&a, "judged\n").unwrap();
+    let id = |p: &Path| std::fs::metadata(p).map(|m| crate::tools::change::judged::id_of_meta(&m)).ok();
+    let judged = Judged { path: a.clone(), id: id(&a), text: None };
+    // Moved onto the name after the judgment.
+    std::fs::write(r.root.join("src/b.rs"), "the owner's b\n").unwrap();
+    std::fs::rename(r.root.join("src/b.rs"), &a).unwrap();
+    assert_eq!(write_in_judged(&r.root, Path::new("src/a.rs"), "x", false, Some(&judged)).unwrap_err(), CHANGED);
+    assert_eq!(read_in_judged(&r.root, Path::new("src/a.rs"), Some(&judged)).unwrap_err(), CHANGED);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "the owner's b\n");
+    // Judged absent, a file there now.
+    let none = Judged { path: r.root.join("src/new.rs"), id: None, text: None };
+    std::fs::write(r.root.join("src/new.rs"), "came meanwhile\n").unwrap();
+    assert_eq!(write_in_judged(&r.root, Path::new("src/new.rs"), "x", false, Some(&none)).unwrap_err(), CHANGED);
+    assert_eq!(std::fs::read_to_string(r.root.join("src/new.rs")).unwrap(), "came meanwhile\n");
+    // Moved onto the name between the open and the cut.
+    let judged = Judged { path: a.clone(), id: id(&a), text: None };
+    std::fs::write(r.root.join("src/c.rs"), "the owner's c\n").unwrap();
+    let (a2, c2) = (a.clone(), r.root.join("src/c.rs"));
+    hook::before_cut(&a, move || std::fs::rename(&c2, &a2).unwrap());
+    assert_eq!(write_in_judged(&r.root, Path::new("src/a.rs"), "x", false, Some(&judged)).unwrap_err(), CHANGED);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "the owner's c\n");
+    // The judged file itself is written.
+    let judged = Judged { path: a.clone(), id: id(&a), text: None };
+    write_in_judged(&r.root, Path::new("src/a.rs"), "work\n", false, Some(&judged)).unwrap();
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "work\n");
+}
+
+/// A file moved onto the name during a worker's write: the error is `MOVED`, never success (agents.md section 2b).
+#[test]
+fn a_worker_write_whose_name_moved_during_the_write_says_so() {
+    use crate::tools::change::judged::{hook, MOVED};
+    let r = rig();
+    let a = r.root.join("src/a.rs");
+    std::fs::write(&a, "old\n").unwrap();
+    std::fs::write(r.root.join("src/b.rs"), "the owner's b\n").unwrap();
+    let (a2, b2) = (a.clone(), r.root.join("src/b.rs"));
+    hook::after_write(&a, move || std::fs::rename(&b2, &a2).unwrap());
+    assert_eq!(write_in_judged(&r.root, Path::new("src/a.rs"), "work\n", false, None).unwrap_err(), MOVED);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "the owner's b\n");
+}
+
+/// A judged file removed before the open: refused as changed, and no empty file is left behind (S3 of the security review).
+#[test]
+fn a_judged_file_that_is_gone_is_not_created_empty() {
+    use crate::tools::change::judged::{Judged, CHANGED};
+    let r = rig();
+    let a = r.root.join("src/a.rs");
+    std::fs::write(&a, "judged\n").unwrap();
+    let id = std::fs::metadata(&a).map(|m| crate::tools::change::judged::id_of_meta(&m)).ok();
+    let judged = Judged { path: a.clone(), id, text: None };
+    std::fs::remove_file(&a).unwrap();
+    assert_eq!(write_in_judged(&r.root, Path::new("src/a.rs"), "x", false, Some(&judged)).unwrap_err(), CHANGED);
+    assert!(!a.exists(), "no empty file");
 }

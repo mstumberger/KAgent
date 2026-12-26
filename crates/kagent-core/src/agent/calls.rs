@@ -354,15 +354,21 @@ impl Agent {
         let wbox = self.worker_box(session_id);
         // The target is looked at again right before the write: a file created, swapped or made a link while the card waited is not
         // written blind (agents.md section 2b).
+        // What that look judged goes with the call to the write, which refuses any other file (`tools/change/judged.rs`).
+        let mut judged = None;
         if let Some(probe) = &overwrite {
             if self.overwrite_probe(session_id, &call).await.as_ref() != Some(probe) {
                 return self.finish(session_id, turn_id, &call, ToolCallStatus::NotDone, super::children::overwrite::CHANGED.into(), started, assessment.summary, origin);
             }
+            judged = Some(probe.judged());
         }
-        let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, crate::sandbox::worker::CURRENT.scope(wbox, tool.call(call.input.clone(), ctx.clone()))));
+        let scope = crate::tools::change::judged::Scope::new(judged);
+        let run = crate::tools::change::judged::JUDGED.scope(scope.clone(), tool.call(call.input.clone(), ctx.clone()));
+        let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, crate::sandbox::worker::CURRENT.scope(wbox, run)));
         let outcome = tokio::select! {
             r = run => Some(r),
-            _ = tokio::time::sleep(Duration::from_millis(timeout_ms + 2_000)) => None,
+            // A timed-out call is cancelled too: a write still waiting on a blocking thread then does not start (tools.md section 4).
+            _ = tokio::time::sleep(Duration::from_millis(timeout_ms + 2_000)) => { ctx.cancel.cancel(); None }
             _ = cancel.cancelled() => { ctx.cancel.cancel(); None }
         };
         let (status, content) = match outcome {
@@ -384,7 +390,7 @@ impl Agent {
         };
         let (status, content) = self.outcome_after(session_id, turn_id, settles.as_ref(), &call, (status, content), assessment.read_only);
         if let Some(probe) = &overwrite {
-            self.overwrite_done(session_id, probe, status);
+            self.overwrite_done(session_id, probe, status, scope.written());
         }
         // Token guard (token-guard.md): the daemon's redactor takes its API token out of the
         // output, whatever a tool read it from (a file, the journal, a browser profile on disk).

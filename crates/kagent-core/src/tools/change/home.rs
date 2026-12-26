@@ -14,6 +14,10 @@ use std::path::{Path, PathBuf};
 use crate::sandbox::confine::{fd_path, real_of};
 
 use crate::platform::open_flags::{O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK};
+
+mod opened;
+pub(crate) use opened::{open_async, text_async, write_async as write_opened, Stop, STOPPED};
+
 /// `ELOOP`: the last part is a link and `O_NOFOLLOW` was given.
 const ELOOP: i32 = 40;
 
@@ -65,7 +69,7 @@ pub(crate) fn existing_inside(home: &Path, dir: &Path) -> bool {
 }
 
 /// The folder of the resolved file `real`, opened, and the file's name. The folder opened must be the one judged.
-fn open_parent(real: &Path) -> Result<(File, OsString), String> {
+pub(crate) fn open_parent(real: &Path) -> Result<(File, OsString), String> {
     let (Some(dir), Some(name)) = (real.parent(), real.file_name()) else {
         return Err(format!("{} names no file", real.display()));
     };
@@ -84,7 +88,7 @@ pub(crate) fn in_folder(real: &Path) -> Result<(File, PathBuf), String> {
     Ok((dir, at))
 }
 
-fn link_refused(real: &Path) -> String {
+pub(crate) fn link_refused(real: &Path) -> String {
     format!("{} became a link after it was checked: a file is never written through one", real.display())
 }
 
@@ -144,3 +148,5 @@ pub(crate) async fn write_async(real: PathBuf, content: String, create_new: bool
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod race_tests;

@@ -12,14 +12,14 @@ use crate::tool::{ToolContext, ToolServices};
 use crate::tools::change::{edit_home, write_home};
 
 /// A fake home `home/` and a folder `outside/` beside it, both resolved, and the journal folder.
-struct Scratch {
+pub(super) struct Scratch {
     _dir: tempfile::TempDir,
-    home: PathBuf,
-    outside: PathBuf,
+    pub(super) home: PathBuf,
+    pub(super) outside: PathBuf,
     journal: Arc<crate::journal::ChangeJournal>,
 }
 
-fn scratch() -> Scratch {
+pub(super) fn scratch() -> Scratch {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/home-path-link-tests");
     std::fs::create_dir_all(&base).unwrap();
     let dir = tempfile::tempdir_in(&base).unwrap();
@@ -32,17 +32,17 @@ fn scratch() -> Scratch {
 }
 
 impl Scratch {
-    fn ctx(&self, session: &str) -> ToolContext {
+    pub(super) fn ctx(&self, session: &str) -> ToolContext {
         let services = Arc::new(ToolServices::new(self.journal.clone(), Arc::new(crate::tools::privop::PrivClient::direct("/unused"))));
         let mut ctx = crate::tools::root_tests::ctx(services);
         ctx.session_id = format!("home-path-link-{session}");
         ctx
     }
-    fn typed(&self, name: &str) -> String {
+    pub(super) fn typed(&self, name: &str) -> String {
         self.home.join(name).display().to_string()
     }
     /// Every path the journal recorded: the record's and the undo's.
-    fn journal_paths(&self) -> Vec<(String, String)> {
+    pub(super) fn journal_paths(&self) -> Vec<(String, String)> {
         let s = |v: &Value| v["path"].as_str().unwrap_or_default().to_string();
         self.journal.list(50).iter().map(|c| (s(&c.op), c.undo.as_ref().map(s).unwrap_or_default())).collect()
     }
@@ -57,11 +57,11 @@ async fn a_last_part_link_to_a_file_outside_home_is_refused_and_that_file_is_unc
     let typed = s.typed("note.txt");
     let ctx = s.ctx("outside");
     for mode in ["overwrite", "append", "create"] {
-        let out = write_home(&ctx, &s.home, &typed, "agent text", mode).await.unwrap();
+        let out = write_home(&ctx, &s.home, &typed, "agent text", mode, None).await.unwrap();
         assert!(out.is_error, "{mode}: {}", out.content);
         assert_eq!(out.content, format!("{typed} is a link to a place outside your home directory, so nothing was written"), "{mode}");
     }
-    let edit = edit_home(&ctx, &s.home, &typed, "outside", "agent").await.unwrap();
+    let edit = edit_home(&ctx, &s.home, &typed, "outside", "agent", None).await.unwrap();
     assert!(edit.is_error && edit.content.contains("is a link to a place outside your home directory"), "{}", edit.content);
     assert_eq!(std::fs::read_to_string(&secret).unwrap(), "outside text", "the outside file is unchanged");
     assert!(s.journal_paths().is_empty(), "nothing recorded");
@@ -79,7 +79,7 @@ async fn a_dangling_link_is_refused_and_nothing_is_created_at_its_target() {
     for (name, made) in [("dangling-out", &out_target), ("dangling-in", &in_target)] {
         let typed = s.typed(name);
         for mode in ["overwrite", "create"] {
-            let out = write_home(&ctx, &s.home, &typed, "x", mode).await.unwrap();
+            let out = write_home(&ctx, &s.home, &typed, "x", mode, None).await.unwrap();
             assert!(out.is_error, "{name} {mode}: {}", out.content);
             assert_eq!(out.content, format!("{typed} is a link whose target does not exist (or its links loop): a file is never created through a link, so nothing was written"));
         }
@@ -100,11 +100,11 @@ async fn a_link_to_a_file_inside_home_is_written_and_the_journal_names_the_resol
     let link = s.home.join("alias.txt");
     symlink(&real, &link).unwrap();
     let ctx = s.ctx("inside");
-    let out = write_home(&ctx, &s.home, &link.display().to_string(), "new", "overwrite").await.unwrap();
+    let out = write_home(&ctx, &s.home, &link.display().to_string(), "new", "overwrite", None).await.unwrap();
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link stays a link");
-    let edit = edit_home(&ctx, &s.home, &link.display().to_string(), "new", "edited").await.unwrap();
+    let edit = edit_home(&ctx, &s.home, &link.display().to_string(), "new", "edited", None).await.unwrap();
     assert!(!edit.is_error, "{}", edit.content);
     assert_eq!(std::fs::read_to_string(&real).unwrap(), "edited");
     let real_s = real.display().to_string();
@@ -118,7 +118,7 @@ async fn a_chain_of_links_that_ends_outside_is_refused() {
     std::fs::write(&secret, "outside text").unwrap();
     symlink(&secret, s.home.join("b")).unwrap();
     symlink(s.home.join("b"), s.home.join("a")).unwrap();
-    let out = write_home(&s.ctx("chain"), &s.home, &s.typed("a"), "x", "overwrite").await.unwrap();
+    let out = write_home(&s.ctx("chain"), &s.home, &s.typed("a"), "x", "overwrite", None).await.unwrap();
     assert_eq!((out.is_error, out.content), (true, format!("{} is a link to a place outside your home directory, so nothing was written", s.typed("a"))));
     assert_eq!(std::fs::read_to_string(&secret).unwrap(), "outside text");
 }
@@ -130,12 +130,12 @@ async fn a_link_in_a_middle_part_behaves_as_before() {
     symlink(s.home.join("realdir"), s.home.join("dirlink")).unwrap();
     symlink(&s.outside, s.home.join("outlink")).unwrap();
     let ctx = s.ctx("middle");
-    let out = write_home(&ctx, &s.home, &s.typed("dirlink/f.txt"), "in", "overwrite").await.unwrap();
+    let out = write_home(&ctx, &s.home, &s.typed("dirlink/f.txt"), "in", "overwrite", None).await.unwrap();
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(std::fs::read_to_string(s.home.join("realdir/f.txt")).unwrap(), "in");
     let resolved = s.home.join("realdir/f.txt").display().to_string();
     assert_eq!(s.journal_paths(), vec![(resolved.clone(), resolved)]);
-    let out = write_home(&ctx, &s.home, &s.typed("outlink/f.txt"), "x", "overwrite").await.unwrap();
+    let out = write_home(&ctx, &s.home, &s.typed("outlink/f.txt"), "x", "overwrite", None).await.unwrap();
     assert!(out.is_error && out.content.starts_with(&format!("{} is not inside your home directory", s.typed("outlink/f.txt"))), "{}", out.content);
     assert!(!s.outside.join("f.txt").exists());
 }
@@ -158,14 +158,14 @@ async fn plain_files_are_written_as_before() {
     let s = scratch();
     let ctx = s.ctx("plain");
     let typed = s.typed("plain.txt");
-    let out = write_home(&ctx, &s.home, &typed, "one", "create").await.unwrap();
+    let out = write_home(&ctx, &s.home, &typed, "one", "create", None).await.unwrap();
     assert!(!out.is_error, "{}", out.content);
-    let out = write_home(&ctx, &s.home, &typed, "two", "append").await.unwrap();
+    let out = write_home(&ctx, &s.home, &typed, "two", "append", None).await.unwrap();
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(std::fs::read_to_string(s.home.join("plain.txt")).unwrap(), "onetwo");
-    let again = write_home(&ctx, &s.home, &typed, "x", "create").await.unwrap();
+    let again = write_home(&ctx, &s.home, &typed, "x", "create", None).await.unwrap();
     assert_eq!((again.is_error, again.content), (true, format!("{typed} already exists (mode create)")));
-    let out = write_home(&ctx, &s.home, &typed, "three", "overwrite").await.unwrap();
+    let out = write_home(&ctx, &s.home, &typed, "three", "overwrite", None).await.unwrap();
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(std::fs::read_to_string(s.home.join("plain.txt")).unwrap(), "three");
     assert_eq!(s.journal_paths().len(), 3);

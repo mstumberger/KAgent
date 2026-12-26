@@ -16,6 +16,11 @@ fn dir() -> Dir {
     Dir { _tmp: tmp, root }
 }
 
+/// `done` with the file now at the probe's path as the one written (what a write whose name kept its file reports).
+fn done(records: &Records, session: &str, probe: &Probe) {
+    records.done(session, probe, file_id(&probe.path).map(|(id, _)| id));
+}
+
 fn none() -> HashMap<PathBuf, FileId> {
     HashMap::new()
 }
@@ -96,21 +101,21 @@ fn the_record_keeps_what_the_child_made_and_the_report_lists_what_it_replaced() 
     let records = Records::default();
     assert_eq!(records.line("c1"), None);
     let new = d.root.join("made.txt");
-    records.done("c1", &Probe { path: new.clone(), whole: true, existed: false, id: None, replaces: false, undo: true });
+    done(&records, "c1", &Probe { path: new.clone(), whole: true, existed: false, id: None, replaces: false, undo: true });
     assert!(records.snapshot("c1").is_empty(), "a file that is not there after the call is not recorded");
     std::fs::write(&new, "made\n").unwrap();
-    records.done("c1", &Probe { path: new.clone(), whole: true, existed: false, id: None, replaces: false, undo: true });
+    done(&records, "c1", &Probe { path: new.clone(), whole: true, existed: false, id: None, replaces: false, undo: true });
     assert!(owned(&records.snapshot("c1"), &new) && records.snapshot("c2").is_empty(), "per child");
     let notes = d.root.join("notes.txt");
-    records.done("c1", &Probe { path: notes.clone(), whole: false, existed: true, id: None, replaces: false, undo: true });
+    done(&records, "c1", &Probe { path: notes.clone(), whole: false, existed: true, id: None, replaces: false, undo: true });
     assert!(!records.snapshot("c1").contains_key(&notes), "an edit or an append of a file that was there");
-    records.done("c1", &Probe { path: notes.clone(), whole: true, existed: true, id: None, replaces: true, undo: true });
+    done(&records, "c1", &Probe { path: notes.clone(), whole: true, existed: true, id: None, replaces: true, undo: true });
     assert_eq!(records.line("c1").unwrap(), format!("Replaced 1 existing file this subagent did not write: {} (each can be undone in the change journal).", notes.display()));
-    records.done("c1", &Probe { path: d.root.join("logo.png"), whole: true, existed: true, id: None, replaces: true, undo: false });
+    done(&records, "c1", &Probe { path: d.root.join("logo.png"), whole: true, existed: true, id: None, replaces: true, undo: false });
     let line = records.line("c1").unwrap();
     assert!(line.starts_with("Replaced 2 existing files") && line.contains("logo.png (no copy kept)") && line.contains("except where no copy was kept"), "{line}");
     for i in 0..12 {
-        records.done("c3", &Probe { path: format!("/f{i}").into(), whole: true, existed: true, id: None, replaces: true, undo: true });
+        done(&records, "c3", &Probe { path: format!("/f{i}").into(), whole: true, existed: true, id: None, replaces: true, undo: true });
     }
     assert!(records.line("c3").unwrap().contains(", and 2 more ("), "{}", records.line("c3").unwrap());
 }
@@ -164,4 +169,75 @@ fn text_is_read_in_pieces() {
     std::fs::write(d.root.join("cut.txt"), [b'a', 0xc3]).unwrap();
     assert!(!is_text(&d.root.join("cut.txt")), "a character cut at the end of the file");
     assert!(!is_text(&d.root.join("missing")));
+}
+
+/// A child's record ends with its run (S4 of review 2): the line is taken once and the record is dropped, so a resumed worker
+/// starts with an empty one; at most `MAX_CHILDREN` records are kept, the oldest dropped first.
+#[test]
+fn a_childs_record_ends_with_the_child_and_the_records_are_bounded() {
+    let d = dir();
+    let records = Records::default();
+    let made = d.root.join("made.txt");
+    std::fs::write(&made, "made\n").unwrap();
+    done(&records, "c1", &Probe { path: made.clone(), whole: true, existed: false, id: None, replaces: false, undo: true });
+    done(&records, "c1", &Probe { path: d.root.join("notes.txt"), whole: true, existed: true, id: None, replaces: true, undo: true });
+    assert!(owned(&records.snapshot("c1"), &made));
+    assert!(records.end("c1").unwrap().starts_with("Replaced 1 existing file"));
+    assert_eq!((records.end("c1"), records.len()), (None, 0), "taken once, then gone");
+    assert!(records.snapshot("c1").is_empty(), "a resumed worker's earlier file is not its own any more");
+    for i in 0..MAX_CHILDREN + 44 {
+        done(&records, &format!("k{i}"), &Probe { path: d.root.join(format!("gone{i}")), whole: true, existed: false, id: None, replaces: true, undo: true });
+    }
+    assert_eq!(records.len(), MAX_CHILDREN);
+    assert!(records.snapshot("k0").is_empty(), "the oldest written files are dropped first (asks more)");
+    assert!(records.line("k0").is_some(), "its report line is kept: the report never lists less (S6 of the security review)");
+    assert!(records.line(&format!("k{}", MAX_CHILDREN + 43)).is_some(), "the newest is kept");
+}
+
+/// The count of the report line is of every replacement, however many: the first paths are named, the rest counted.
+#[test]
+fn the_report_counts_every_replacement_past_the_cap() {
+    let records = Records::default();
+    for i in 0..MAX_FILES + 5 {
+        records.done("many", &Probe { path: format!("/f{i}").into(), whole: true, existed: true, id: None, replaces: true, undo: i != 7 }, None);
+    }
+    let line = records.line("many").unwrap();
+    assert!(line.starts_with(&format!("Replaced {} existing files", MAX_FILES + 5)), "{line}");
+    assert!(line.contains(&format!(", and {} more (", MAX_FILES + 5 - SHOWN)) && line.contains("/f7 (no copy kept)") && line.contains("except where no copy was kept"), "{line}");
+}
+
+/// The record takes the file the write wrote (its descriptor), never a new look by path: a link to the owner's file put at the name
+/// right after a create does not make the owner's file the child's (S1 of the security review).
+#[test]
+fn a_link_put_at_the_name_after_a_create_is_not_the_childs() {
+    let d = dir();
+    let records = Records::default();
+    let made = d.root.join("made.txt");
+    std::fs::write(&made, "made\n").unwrap();
+    let wrote = file_id(&made).map(|(id, _)| id);
+    let owners = d.root.join("notes.txt");
+    std::fs::rename(&made, d.root.join("made.old")).unwrap();
+    std::os::unix::fs::symlink(&owners, &made).unwrap();
+    records.done("c1", &Probe { path: made.clone(), whole: true, existed: false, id: None, replaces: false, undo: true }, wrote);
+    let written = records.snapshot("c1");
+    assert!(!owned(&written, &owners) && !owned(&written, &made), "the owner's file is not the child's");
+    // A write whose name moved reports no file: nothing is recorded.
+    records.done("c2", &Probe { path: made.clone(), whole: true, existed: false, id: None, replaces: false, undo: true }, None);
+    assert!(records.snapshot("c2").is_empty());
+}
+
+/// The record is of the file with its birth time: the same device and inode born at another time (a reused inode) is not the
+/// child's own (S5 of the security review).
+#[test]
+fn a_reused_inode_with_another_birth_time_is_not_the_childs() {
+    let d = dir();
+    let mine = d.root.join("mine.txt");
+    std::fs::write(&mine, "mine\n").unwrap();
+    let (dev, ino, born) = file_id(&mine).unwrap().0;
+    let other = born.map_or(std::time::SystemTime::UNIX_EPOCH, |t| t + std::time::Duration::from_secs(1));
+    let mut written = none();
+    written.insert(mine.clone(), (dev, ino, Some(other)));
+    assert!(!owned(&written, &mine));
+    written.insert(mine.clone(), (dev, ino, born));
+    assert!(owned(&written, &mine), "the same birth time (or none on both sides) is the same file");
 }

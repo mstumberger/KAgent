@@ -1,0 +1,1 @@
+A security fix: file writes, edits, undos and trash moves refuse a file swapped in while they ran; nothing new to see.

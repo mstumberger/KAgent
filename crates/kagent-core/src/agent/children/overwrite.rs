@@ -4,7 +4,7 @@
 //! child's report lists it; when it cannot (not UTF-8, unreadable) the call is destructive, asked like every destructive call.
 //! Only the file system and the record decide: the model's words, a tool argument's text or a file's content never do.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -23,60 +23,115 @@ const SHOWN: usize = 10;
 const PATH_CHARS: usize = 300;
 const LINE_CHARS: usize = 4000;
 
-/// A file as the file system knows it: device and inode.
-type FileId = (u64, u64);
+// A file as the file system knows it (device, inode, birth time), and the judged target of a write.
+use crate::tools::change::judged::{FileId, Judged};
 
-/// What one child wrote, and which files that were there before it replaced.
+/// The most children whose written files are kept, and the most files kept per child (agents.md section 2b): beyond them a file
+/// counts as not the child's own, which only asks or lists more. What a child replaced is kept apart from that, small (the first
+/// `SHOWN` paths and a count), for at most `MAX_REPORTS` children: only more children than that alive at once lose a report line.
+const MAX_CHILDREN: usize = 256;
+const MAX_FILES: usize = 4096;
+const MAX_REPORTS: usize = 4096;
+
+/// What one child replaced, for its report: the first `SHOWN` paths (with whether a copy was kept), the count of all, and whether
+/// one of them had no copy kept.
 #[derive(Debug, Default, Clone)]
-pub(crate) struct Record {
-    /// The files it created or wrote whole, by resolved path, with the file that was there right after.
-    written: HashMap<PathBuf, FileId>,
-    replaced: Vec<(PathBuf, bool)>,
+struct Replaced {
+    shown: Vec<(PathBuf, bool)>,
+    count: usize,
+    no_copy: bool,
 }
 
-/// The records of every child, by its session id.
+/// The records: per child the files it created or wrote whole (by resolved path, with the file written), and per child what it
+/// replaced; each with the order the children came in (the oldest is dropped first).
 #[derive(Debug, Default)]
-pub(crate) struct Records(Mutex<HashMap<String, Record>>);
+struct Inner {
+    written: HashMap<String, HashMap<PathBuf, FileId>>,
+    written_order: VecDeque<String>,
+    replaced: HashMap<String, Replaced>,
+    replaced_order: VecDeque<String>,
+}
+
+/// The records of every child by its session id.
+#[derive(Debug, Default)]
+pub(crate) struct Records(Mutex<Inner>);
+
+/// The entry of `session` in `map`, made when missing; over `cap` entries the oldest goes first.
+fn slot<'a, T: Default>(map: &'a mut HashMap<String, T>, order: &mut VecDeque<String>, cap: usize, session: &str) -> &'a mut T {
+    if !map.contains_key(session) {
+        while map.len() >= cap {
+            let Some(oldest) = order.pop_front() else { break };
+            map.remove(&oldest);
+        }
+        order.push_back(session.to_string());
+    }
+    map.entry(session.to_string()).or_default()
+}
 
 impl Records {
     /// What this child wrote, for a probe off the async thread.
     fn snapshot(&self, session: &str) -> HashMap<PathBuf, FileId> {
-        self.0.lock().unwrap().get(session).map(|r| r.written.clone()).unwrap_or_default()
+        self.0.lock().unwrap().written.get(session).cloned().unwrap_or_default()
     }
 
     /// The call of `probe` succeeded. Only a whole write or a new file makes the file the child's own: an edit or an append of a file
-    /// that was there keeps the owner's content in it, so a later whole write of it is still a replacement.
-    fn done(&self, session: &str, probe: &Probe) {
-        let mut all = self.0.lock().unwrap();
-        let record = all.entry(session.to_string()).or_default();
+    /// that was there keeps the owner's content in it, so a later whole write of it is still a replacement. `written` is the file the
+    /// write wrote, from its descriptor (`judged::Scope`); none: nothing is recorded, and an older entry of the path is dropped.
+    fn done(&self, session: &str, probe: &Probe, written: Option<FileId>) {
+        let mut guard = self.0.lock().unwrap();
+        let inner = &mut *guard;
         if probe.replaces {
-            record.replaced.push((probe.path.clone(), probe.undo));
+            let r = slot(&mut inner.replaced, &mut inner.replaced_order, MAX_REPORTS, session);
+            r.count += 1;
+            r.no_copy |= !probe.undo;
+            if r.shown.len() < SHOWN {
+                r.shown.push((probe.path.clone(), probe.undo));
+            }
         }
         if probe.whole || !probe.existed {
-            // A file the call created has a resolved path only now.
-            let path = std::fs::canonicalize(&probe.path).unwrap_or_else(|_| probe.path.clone());
-            match file_id(&path) {
-                Some((id, _)) => {
-                    record.written.insert(path, id);
+            let record = slot(&mut inner.written, &mut inner.written_order, MAX_CHILDREN, session);
+            // The probe's path is resolved already (a new file: its folder); never a new look by path, which would follow a link
+            // put at the name after the write.
+            let path = probe.path.clone();
+            match written {
+                Some(id) if record.len() < MAX_FILES || record.contains_key(&path) => {
+                    record.insert(path, id);
                 }
-                None => {
-                    record.written.remove(&path);
+                _ => {
+                    record.remove(&path);
                 }
             }
         }
     }
 
     /// The line of the child's report about the files it replaced, or `None` when it replaced none.
-    pub(crate) fn line(&self, session: &str) -> Option<String> {
+    #[cfg(test)]
+    fn line(&self, session: &str) -> Option<String> {
         let all = self.0.lock().unwrap();
-        line(&all.get(session)?.replaced)
+        all.replaced.get(session).and_then(report)
+    }
+
+    /// The child's run ended: its line, and its records are dropped (a resumed worker starts with empty ones).
+    pub(crate) fn end(&self, session: &str) -> Option<String> {
+        let mut guard = self.0.lock().unwrap();
+        let inner = &mut *guard;
+        inner.written_order.retain(|s| s != session);
+        inner.written.remove(session);
+        inner.replaced_order.retain(|s| s != session);
+        inner.replaced.remove(session).as_ref().and_then(report)
+    }
+
+    /// How many children have a record of written files now.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.0.lock().unwrap().written.len()
     }
 }
 
 /// The device, the inode and the number of links of the file at `path` (links followed).
 fn file_id(path: &Path) -> Option<(FileId, u64)> {
     use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(path).ok().map(|m| ((m.dev(), m.ino()), m.nlink()))
+    std::fs::metadata(path).ok().map(|m| (crate::tools::change::judged::id_of_meta(&m), m.nlink()))
 }
 
 /// Whether `path` is still the file this child wrote: the same inode, and no other name for it (a file moved or linked onto the
@@ -102,18 +157,24 @@ fn plain(path: &Path) -> String {
     out
 }
 
-/// The report line (agents.md section 2b), at most `LINE_CHARS` characters.
+/// The report line of these replacements (agents.md section 2b).
+#[cfg(test)]
 fn line(replaced: &[(PathBuf, bool)]) -> Option<String> {
-    if replaced.is_empty() {
+    report(&Replaced { shown: replaced.iter().take(SHOWN).cloned().collect(), count: replaced.len(), no_copy: replaced.iter().any(|(_, undo)| !*undo) })
+}
+
+/// The report line (agents.md section 2b), at most `LINE_CHARS` characters: the first paths, the count of all.
+fn report(r: &Replaced) -> Option<String> {
+    if r.count == 0 {
         return None;
     }
-    let n = replaced.len();
-    let mut names: Vec<String> = replaced.iter().take(SHOWN).map(|(p, undo)| if *undo { plain(p) } else { format!("{} (no copy kept)", plain(p)) }).collect();
-    if n > SHOWN {
-        names.push(format!("and {} more", n - SHOWN));
+    let n = r.count;
+    let mut names: Vec<String> = r.shown.iter().map(|(p, undo)| if *undo { plain(p) } else { format!("{} (no copy kept)", plain(p)) }).collect();
+    if n > names.len() {
+        names.push(format!("and {} more", n - names.len()));
     }
     let files = if n == 1 { "file" } else { "files" };
-    let undo = if replaced.iter().all(|(_, undo)| *undo) { "each can be undone in the change journal" } else { "each can be undone in the change journal, except where no copy was kept" };
+    let undo = if !r.no_copy { "each can be undone in the change journal" } else { "each can be undone in the change journal, except where no copy was kept" };
     let text = format!("Replaced {n} existing {files} this subagent did not write: {} ({undo}).", names.join(", "));
     Some(if text.chars().count() > LINE_CHARS { format!("{}...", text.chars().take(LINE_CHARS).collect::<String>()) } else { text })
 }
@@ -133,6 +194,13 @@ pub(crate) struct Probe {
     pub replaces: bool,
     /// The old content can be kept by the journal (it reads as UTF-8 text).
     pub undo: bool,
+}
+
+impl Probe {
+    /// What the write must find: this path, and this file there or none (`tools/change/judged.rs`).
+    pub(crate) fn judged(&self) -> Judged {
+        Judged { path: self.path.clone(), id: self.id, text: self.replaces.then_some(self.undo) }
+    }
 }
 
 /// The path a file call names, as the tools take it: `~` is the home, a relative path is the task folder's (`root`) or this process's.
@@ -215,7 +283,7 @@ pub(crate) fn assess(probe: &Probe, assessment: CallAssessment) -> CallAssessmen
 }
 
 /// What the second probe right before the write says when the target changed since the first (agents.md section 2b).
-pub(crate) const CHANGED: &str = "not done: the file this call writes changed while the call waited (it was created, replaced or became a link), so nothing was written. Next: call it again.";
+pub(crate) const CHANGED: &str = crate::tools::change::judged::CHANGED;
 
 impl Agent {
     /// The probe of a child's file call; `None` for the main agent and for every other tool. The file system is read off the async thread.
@@ -229,10 +297,10 @@ impl Agent {
         tokio::task::spawn_blocking(move || probe(&name, &input, root.as_deref(), &home, &written)).await.ok().flatten()
     }
 
-    /// The call of the probe ended: what it wrote goes into the child's record, only when the tool reported success.
-    pub(crate) fn overwrite_done(&self, session_id: &str, probe: &Probe, status: ToolCallStatus) {
+    /// The call of the probe ended: the file it wrote goes into the child's record, only when the tool reported success.
+    pub(crate) fn overwrite_done(&self, session_id: &str, probe: &Probe, status: ToolCallStatus, written: Option<FileId>) {
         if status == ToolCallStatus::Ok {
-            self.children.files().done(session_id, probe);
+            self.children.files().done(session_id, probe, written);
         }
     }
 }

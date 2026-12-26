@@ -14,6 +14,7 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Component, Path, PathBuf};
 
 use super::grants::{Forbidden, MASKED_IN_HOME};
+use crate::tools::change::judged::{id_of, FileId, Judged, CHANGED, MOVED};
 
 use crate::platform::open_flags::{O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK};
 /// The largest file a worker's file tool reads whole; a larger one is refused, never cut.
@@ -92,16 +93,34 @@ fn check_file(f: &File, shown: &Path) -> Result<(), String> {
 
 /// The text of the file `rel` inside `root` (`None`: there is none), read without following a symlink.
 pub fn read_in(root: &Path, rel: &Path) -> Result<Option<String>, String> {
+    read_in_judged(root, rel, None)
+}
+
+/// Whether the folder `dir` and the name in it are the judged path (agents.md section 2b). No judgment: yes.
+fn judged_path(dir: &File, name: &OsString, judged: Option<&Judged>) -> Result<(), String> {
+    match judged {
+        Some(j) if real_of(dir)?.join(name) != j.path => Err(CHANGED.into()),
+        _ => Ok(()),
+    }
+}
+
+/// `read_in` of a judged call: the folder and the file opened must be the judged ones, else the error is `judged::CHANGED`.
+pub fn read_in_judged(root: &Path, rel: &Path, judged: Option<&Judged>) -> Result<Option<String>, String> {
     let (dir, name) = parent_of(root, rel)?;
+    judged_path(&dir, &name, judged)?;
     let shown = root.join(rel);
     let mut f = match OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(fd_path(&dir).join(&name)) {
         Ok(f) => f,
+        Err(e) if e.raw_os_error() == Some(2) && judged.is_some_and(|j| j.id.is_some()) => return Err(CHANGED.into()),
         Err(e) if e.raw_os_error() == Some(2) => return Ok(None),
         Err(e) if e.raw_os_error() == Some(6) => return Err(format!("{} is not a regular file", shown.display())),
         Err(e) if e.raw_os_error() == Some(40) => return Err(format!("{} is a symlink: a worker never writes through one", shown.display())),
         Err(e) => return Err(format!("{}: {e}", shown.display())),
     };
     check_file(&f, &shown)?;
+    if judged.is_some_and(|j| j.id != id_of(&f).ok()) {
+        return Err(CHANGED.into());
+    }
     let size = f.metadata().map(|m| m.len()).unwrap_or(0);
     if size > MAX_READ {
         return Err(format!("{} is larger than {} MiB ({size} bytes): a worker's file tools do not cut it, so it is not changed", shown.display(), MAX_READ / 1024 / 1024));
@@ -114,27 +133,57 @@ pub fn read_in(root: &Path, rel: &Path) -> Result<Option<String>, String> {
 /// Write `content` to `rel` inside `root`: created when absent (`create_new`: it must be absent), never through a symlink, never a
 /// file with another hard link. Opened without truncating, checked, then cut and written.
 pub fn write_in(root: &Path, rel: &Path, content: &str, create_new: bool) -> Result<(), String> {
+    write_in_judged(root, rel, content, create_new, None).map(|_| ())
+}
+
+/// `write_in` of a judged call (agents.md section 2b): the folder and the file opened must be the judged ones, and a file judged
+/// absent is created new; else nothing is written and the error is `judged::CHANGED`.
+/// The file written (device and inode of the descriptor) comes back only when its name still holds it after the write; else the
+/// error is `judged::MOVED`.
+pub fn write_in_judged(root: &Path, rel: &Path, content: &str, create_new: bool, judged: Option<&Judged>) -> Result<FileId, String> {
     let (dir, name) = parent_of(root, rel)?;
-    write_at(&dir, &name, &root.join(rel), content, create_new)
+    write_at(&dir, &name, &root.join(rel), content, create_new, judged)
 }
 
 /// The write of `write_in` into the folder `dir` that is open already (`shown` names the file in a refusal).
-fn write_at(dir: &File, name: &OsString, shown: &Path, content: &str, create_new: bool) -> Result<(), String> {
+fn write_at(dir: &File, name: &OsString, shown: &Path, content: &str, create_new: bool, judged: Option<&Judged>) -> Result<FileId, String> {
+    judged_path(dir, name, judged)?;
+    // Judged absent: a file put at the name meanwhile (a regular file moved there too) is `EEXIST`.
+    let absent = judged.is_some_and(|j| j.id.is_none());
+    // Judged present: the file is opened, never created, so a judged file removed meanwhile leaves no empty file behind.
+    let present = judged.is_some_and(|j| j.id.is_some());
+    let create_new = create_new || absent;
     let mut opts = OpenOptions::new();
     opts.write(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).mode(0o644);
     if create_new {
         opts.create_new(true);
-    } else {
+    } else if !present {
         opts.create(true);
     }
     let mut f = opts.open(fd_path(dir).join(name)).map_err(|e| match e.raw_os_error() {
+        Some(2) if present => CHANGED.into(),
         Some(40) => format!("{} is a symlink: a worker never writes through one", shown.display()),
+        Some(17) if absent => CHANGED.into(),
         Some(17) => format!("{} already exists (mode create)", shown.display()),
         Some(6) => format!("{} is not a regular file", shown.display()),
         _ => format!("{}: {e}", shown.display()),
     })?;
     check_file(&f, shown)?;
-    f.set_len(0).and_then(|_| f.write_all(content.as_bytes())).map_err(|e| format!("{}: {e}", shown.display()))
+    if judged.is_some_and(|j| !absent && j.id != id_of(&f).ok()) {
+        return Err(CHANGED.into());
+    }
+    #[cfg(test)]
+    crate::tools::change::judged::hook::run(shown);
+    if judged.is_some() && !absent && !crate::tools::change::judged::still_named(dir, name, &f) {
+        return Err(CHANGED.into());
+    }
+    f.set_len(0).and_then(|_| f.write_all(content.as_bytes())).map_err(|e| format!("{}: {e}", shown.display()))?;
+    #[cfg(test)]
+    crate::tools::change::judged::hook::run_after(shown);
+    if !crate::tools::change::judged::still_named(dir, name, &f) {
+        return Err(MOVED.into());
+    }
+    id_of(&f).map_err(|e| format!("{}: {e}", shown.display()))
 }
 
 /// Why a worker never reads `real` (a canonical path): it is, or lies in, a path of the deny list or a credential file of the home
