@@ -7,6 +7,7 @@
     <entry name="port" type="Int"><default>7878</default></entry>
     <entry name="tokenPath" type="String"><default>~/.config/kagent/token</default></entry>
     <entry name="style" type="String"><default>bars</default></entry>
+    <entry name="popupLook" type="String"><default>orb</default></entry>
     <entry name="fps" type="Int"><default>20</default></entry>
     <entry name="showLabel" type="Bool"><default>true</default></entry>
   </group>

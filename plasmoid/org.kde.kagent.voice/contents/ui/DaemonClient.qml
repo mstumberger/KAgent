@@ -7,6 +7,7 @@
 import QtQuick
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
+import "orb.js" as OrbJs
 
 Item {
     id: client
@@ -20,6 +21,9 @@ Item {
     property bool busy: false
     property int failures: 0
     property var samples: []
+    // The orb: the loudness of the last poll, smoothed (0..1), and who spoke last ("user", "assistant" or "").
+    property real level: 0
+    property string levelWho: ""
     property int alertsOpen: 0
     // The running screen watch (screen-watch.md): the minutes left (0: none runs) and its goal.
     property int watchMinutes: 0
@@ -113,11 +117,14 @@ Item {
                 seq = d.seq < seq ? 0 : d.seq     // d.seq < seq: the daemon restarted
                 agentState = d.state || "idle"
                 detail = d.detail || ""
+                level = OrbJs.smoothLevel(level, d.frames || [])
+                levelWho = OrbJs.whoOf(d.frames || [], levelWho)
                 pushSamples(d.frames || [])
             } else {
                 failures += 1
                 agentState = "offline"
                 detail = ""
+                level = 0
                 voiceRunning = false
                 alertsOpen = 0
                 watchMinutes = 0

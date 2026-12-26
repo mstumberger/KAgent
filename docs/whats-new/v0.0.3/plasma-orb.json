@@ -1,0 +1,12 @@
+{
+ "area": "Voice",
+ "title": "The orb in the Plasma widget",
+ "text": "The popup of the KAgent panel widget shows the voice orb: a glass sphere that follows who speaks and how loud, with the last moments of voice around it. The widget settings switch back to the waveform.",
+ "steps": [
+  "Update the widget with kpackagetool6 from the project folder.",
+  "Click the widget in the panel: the orb is in the popup.",
+  "Widget settings -> Popup: Orb or Waveform."
+ ],
+ "pictures": [],
+ "notTried": true
+}

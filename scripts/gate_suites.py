@@ -10,7 +10,7 @@ import argparse, concurrent.futures, glob, os, re, subprocess, sys, threading, t
 
 VOICE = ["test-live.py", "test-pipeline.py"]
 # Shell suites with no daemon and no browser (the install script against a temporary home).
-SHELL = ["test-install.sh"]
+SHELL = ["test-install.sh", "test-plasmoid.sh"]
 
 
 def suites(root):

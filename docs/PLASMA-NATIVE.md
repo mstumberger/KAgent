@@ -69,7 +69,7 @@ or Plasma session was available, so every QML file is unverified beyond careful 
 | Link to the daemon (`DaemonClient.qml`): loopback only (`127.0.0.1`, the port is the only address setting), the token read from the owner's token file and sent only in the `Authorization` header, every text from the daemon shown as plain text | written, not run |
 | Fix found while reading: `main.qml` had a screen-watch request after the alert timer's one-line handler (a QML syntax error); it is inside the handler now | written, not run |
 | Volume slider, permission picker, last exchange | not built: they need a route the widget can call with the owner token (`voice.volume` and permissions are protected settings, `last exchange` has no route) |
-| 1b the orb | not built: Canvas first (no `qsb` build dependency: the owner has not decided); `Waveform.qml` stays Canvas |
+| 1b the orb | written, not run: Canvas (no `qsb` build dependency: the owner has not decided); `Waveform.qml` stays Canvas, see "Stage 1b" below |
 | 1c always-on-top floating window | not built (after the owner has seen 1a) |
 
 Owner's checklist for 1a (nothing here was run by the builder):
@@ -88,6 +88,51 @@ Not confirmed on a documentation page: the `kpackagetool6` flags (the install pa
 `PlasmaCore.Action` as QML names, the `Kirigami.Theme` colour names used, `xhr.timeout`, the `executable` data engine (used to read the token
 file). Voice Listen needs `voice.audio = daemon` (the default is `page`: the daemon then answers 409 with a
 sentence and the popup shows it).
+
+### Stage 1b: the orb (2026-12-24)
+
+Written, not run on a real Plasma session. Canvas only: no `ShaderEffect`, no `qsb`, no new dependency.
+
+- Where: the popup (full representation) shows the orb above the buttons when the setting `popupLook` is `orb` (the default) and the old
+  waveform when it is `waveform`. The panel icon (compact representation) does not change: the orb needs room.
+- What it draws, a port of the web look `orb` (`web/src/voice/Orb.tsx:105-150`) with the daemon's levels instead of an analyser: a glass
+  sphere whose radius follows the loudness, a halo, a ring of 48 thin strokes around it whose lengths are the last 48 envelope values
+  (the levels are a time envelope, not a spectrum: the ring shows the last moments of voice, newest at the top, going clockwise), and the
+  waveform inside the sphere (the last envelope values as a line, kept inside the sphere).
+- Colour: whoever spoke in the newest frame. The agent is Signal `#00FF9F` (`docs/specs/brand.md:39`), the owner is Cyan `#00E0FF`
+  (`brand.md:42`), approval is `#FFB547` (`brand.md:84`), offline is `Kirigami.Theme.disabledTextColor`. Thinking and tool: the sphere
+  breathes and the ring sweeps slowly (as the scanner of `Waveform.qml`).
+- Motion: repaint when new samples come (the fps setting) and, only while the popup is open and the state is not `offline`, a breathing
+  timer at 10 per second. Nothing animates while the popup is closed. [U] not confirmed how Plasma reports reduced motion to a widget:
+  `Kirigami.Units.longDuration === 0` is used as "no animation".
+- Level: the client has two new properties, `level` (0..1: the highest `rms` of the frames of the last poll, smoothed, rise 0.5 and fall
+  0.12 per tick) and `levelWho` (`user`, `assistant` or empty). The drawing rules are pure JavaScript in `contents/ui/orb.js`, tested
+  with node by `scripts/test-plasmoid-orb.mjs` (run by `scripts/test-plasmoid.sh`, a suite of the gate).
+- [U] Canvas `createRadialGradient` and `clip` are not confirmed for QML's Context2D (the installed type files do not list its methods).
+  The build takes the fallback: the sphere is drawn with concentric `arc` fills of falling alpha and the inner line is kept inside the sphere
+  by its amplitude, with no clip. If the owner finds both work, the gradient can replace the fills.
+- Security: no route is added, the token is read and sent as in 1a (only in the `Authorization` header to 127.0.0.1). The test file
+  `crates/kagentd/tests/plasmoid_files.rs` checks that, that the widget reaches only loopback, that every config entry is read and every
+  read entry exists, and that the `.js` files are pure. Text from the daemon is shown as plain text.
+- Not verified: everything on a real Plasma session (the owner's checklist below).
+
+Owner's checklist for 1b (nothing here was run by the builder; do the 1a checklist above first; every flag is [U] not confirmed: read
+`kpackagetool6 --help` and `plasmoidviewer --help` before):
+
+    # the popup shows the orb: Listen and speak, the sphere grows, the ring moves, the colour follows who speaks
+    plasmoidviewer -a plasmoid/org.kde.kagent.voice
+    plasmoidviewer -a plasmoid/org.kde.kagent.voice --location=floating --formfactor=planar
+    # the waveform demo without a voice session: right-click the widget -> Test waveform (POST /api/voice/demo)
+    # widget settings -> Popup: Waveform brings the old view back
+    # CPU of plasmashell with the popup open and closed (the orb must not animate while the popup is closed)
+    top -b -n 3 -d 2 -p "$(pgrep -x plasmashell)"
+    # install for the user (no root), then keep "KAgent Voice" on a panel
+    kpackagetool6 -t Plasma/Applet -u plasmoid/org.kde.kagent.voice || kpackagetool6 -t Plasma/Applet -i plasmoid/org.kde.kagent.voice
+    # remove
+    kpackagetool6 -t Plasma/Applet -r org.kde.kagent.voice
+
+Also to look at: the Canvas calls the orb uses all exist in QML's Context2D (`arc`, `fill`, `stroke`, `lineCap`), the colours (Signal for the
+agent, Cyan for you, amber for approval), the popup's height in orb mode, and whether reduced motion is honoured.
 
 ### Stage 2: the main window as a Kirigami app (~2-3 weeks)
 - `kagent` app: Kirigami `ApplicationWindow` with pages Chat, Voice, Alerts, Changes,
