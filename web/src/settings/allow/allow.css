@@ -9,7 +9,7 @@
 }
 
 .al-entry {
-  border: 1px solid var(--border, rgba(127, 127, 127, 0.3));
+  border: 1px solid var(--rim);
   border-radius: 8px;
   padding: 8px 10px;
   min-width: 0;

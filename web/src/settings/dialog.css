@@ -9,7 +9,7 @@
   background: var(--glass);
   border: 1px solid var(--rim-strong);
   border-radius: var(--radius-l);
-  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 24px 60px -20px color-mix(in srgb, var(--black) 60%, transparent);
 }
 
 .ui-dialog.wide {

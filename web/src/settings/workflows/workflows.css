@@ -2,11 +2,11 @@
 .wf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .wf-table-wrap { overflow-x: auto; max-width: 100%; }
 .wf-table { border-collapse: collapse; width: 100%; font-size: 13px; }
-.wf-table th, .wf-table td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line, rgba(128, 128, 128, 0.25)); vertical-align: top; overflow-wrap: anywhere; }
+.wf-table th, .wf-table td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--rim); vertical-align: top; overflow-wrap: anywhere; }
 .wf-table th { color: var(--dim); font-weight: 500; }
 .wf-form { display: flex; flex-direction: column; gap: 14px; }
 .wf-steps { display: flex; flex-direction: column; gap: 12px; }
-.wf-step { border: 1px solid var(--line, rgba(128, 128, 128, 0.3)); border-radius: 10px; padding: 10px 14px 12px; margin: 0; min-width: 0; }
+.wf-step { border: 1px solid var(--rim); border-radius: 10px; padding: 10px 14px 12px; margin: 0; min-width: 0; }
 .wf-step[aria-invalid="true"] { border-color: var(--bad); }
 .wf-step legend { font-weight: 600; padding: 0 6px; text-transform: capitalize; }
 .wf-step-n { display: inline-block; min-width: 1.4em; text-align: center; color: var(--dim); }
@@ -31,13 +31,13 @@ button.link { background: none; border: 0; padding: 0; color: var(--link); text-
 .wf-check textarea { width: 100%; box-sizing: border-box; font-family: var(--font-mono); }
 .wf-approvals { margin-top: 18px; }
 .wf-approval-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.wf-approval-list li { border: 1px solid var(--line, rgba(128, 128, 128, 0.3)); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
+.wf-approval-list li { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
 .wf-approval-list code { overflow-wrap: anywhere; max-width: 100%; }
 /* The sandbox of checks (workflows.md section 23.8). */
 .wf-sandbox { margin-top: 18px; }
 .wf-sandbox-state[data-available="no"] { color: var(--bad); }
 .wf-sandbox-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.wf-sandbox-project { border: 1px solid var(--line, rgba(128, 128, 128, 0.3)); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
+.wf-sandbox-project { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
 .wf-sandbox-project code { overflow-wrap: anywhere; max-width: 100%; }
 .wf-sandbox-grants { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .wf-sandbox-grants textarea { width: 100%; box-sizing: border-box; font-family: var(--font-mono); }
