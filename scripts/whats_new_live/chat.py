@@ -42,11 +42,11 @@ async def chat_pictures_pdf(s):
     png, pdf = os.path.join(s.work, "shot.png"), os.path.join(s.work, "report.pdf")
     live_lib.make_png(png, 320, 200)
     make_pdf(pdf, "Quarterly walk report 4711")
-    s.fake_ocr("Quarterly walk report 4711")
+    await s.fake_ocr("Quarterly walk report 4711")
     try:
         return await _pictures_pdf(s, png, pdf)
     finally:
-        s.restart(KAGENT_FAKE_OCR=None)
+        await s.restart(KAGENT_FAKE_OCR=None)
 
 
 async def _pictures_pdf(s, png, pdf):

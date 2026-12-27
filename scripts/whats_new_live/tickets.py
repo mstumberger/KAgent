@@ -36,10 +36,11 @@ async def ticket_plan_go(s):
     await s.wait(lambda: s.api("GET", f"/api/tickets/{key}/desk")["phase"] == "planned", "the plan of the coding agent", 40)
     await s.open(f"/tickets/{key}", ready="main")
     await s.sees("add tests/parser.rs", "go", "ask for changes", "drop", seconds=20)
-    check(not s.api("GET", "/api/runs").get("runs"), "no build before the go")
+    runs = lambda: [r for r in s.api("GET", "/api/runs").get("runs") or [] if key in json.dumps(r)]
+    check(not runs(), "no build before the go")
     await s.click("Go", "button")
     await s.wait(lambda: s.api("GET", f"/api/tickets/{key}/desk")["phase"] != "planned", "the build to start", 30)
-    await s.wait(lambda: s.api("GET", "/api/runs").get("runs"), "a run of the build", 30)
+    await s.wait(runs, "a run of the build", 30)
     await s.open("/runs", ready="main")
     await s.sees(key, seconds=20)
     return "a ticket made in the form is planned by the fake coder, the plan stands with Go, Ask for changes and Drop, only Go starts a run"

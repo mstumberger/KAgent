@@ -139,8 +139,7 @@ async def pr_readiness(s):
     gh_dir = tempfile.mkdtemp(prefix="wnl-gh-", dir=os.environ.get("XDG_RUNTIME_DIR"))
     os.chmod(gh_dir, 0o700)
     s.script(os.path.join(gh_dir, "gh"), f'echo "$@" >> "{s.work}/gh.log"\ncase "$1 $2" in "auth status") exit 0;; "pr view") cat "{s.work}/gh-view.json";; "pr checks") cat "{s.work}/gh-checks.json";; "api --hostname") cat "{s.work}/gh-threads.json";; *) exit 1;; esac')
-    await s.page.send("Page.navigate", url="about:blank")
-    s.restart(PATH=f"{gh_dir}:{s.fakebin}:/usr/bin:/bin")
+    await s.restart(PATH=f"{gh_dir}:{s.fakebin}:/usr/bin:/bin")
     await s.settings("workflows")
     await s.sees("pull requests")
     await s.page.js("document.querySelector('[aria-label=\"Pull requests\"] input[type=checkbox]').click()")
@@ -154,8 +153,7 @@ async def pr_readiness(s):
     await s.sees("ready to merge", seconds=60)
     calls = open(os.path.join(s.work, "gh.log")).read()
     check("merge" not in calls.replace("mergeable", "").replace("mergeStateStatus", "").replace("autoMergeRequest", ""), "gh is never asked to merge")
-    await s.page.send("Page.navigate", url="about:blank")
-    s.restart(PATH=None)
+    await s.restart(PATH=None)
     shutil.rmtree(gh_dir)
     return "watching is switched on, PR 7 typed on the run's page reads ready to merge from a fake gh, which is never asked to merge"
 
@@ -163,7 +161,7 @@ async def pr_readiness(s):
 async def coders_diff(s):
     repo = s.project()
     coder = s.script(os.path.join(s.fakebin, "coder"), FAKE_CODER.split("\n", 1)[1])
-    s.restart(KAGENT_FAKE_CODER_BIN=coder)
+    await s.restart(KAGENT_FAKE_CODER_BIN=coder)
     try:
         await s.settings("coders")
         await s.sees("claude code", "codex", "opencode", "antigravity")
@@ -190,8 +188,7 @@ async def coders_diff(s):
         await s.wait(lambda: approve(s) or not os.path.exists(note), "the undo's card")
         await s.wait(lambda: not os.path.exists(note), "the change to be taken back")
     finally:
-        await s.page.send("Page.navigate", url="about:blank")
-        s.restart(KAGENT_FAKE_CODER_BIN=s.claude)
+        await s.restart(KAGENT_FAKE_CODER_BIN=s.claude)
     return "a fake Claude Code does a job from the chat after its card; a change is shown unified and side by side and taken back with Undo"
 
 

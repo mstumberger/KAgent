@@ -38,6 +38,8 @@ async def run(args):
             t0 = time.time()
             stack.errors()
             try:
+                # Each walk starts like a new window: what an earlier one left in the page's storage (a tab, a panel) is gone.
+                await stack.fresh_page()
                 note = await asyncio.wait_for(walk(stack), 120)
                 errors = stack.errors()
                 if errors:

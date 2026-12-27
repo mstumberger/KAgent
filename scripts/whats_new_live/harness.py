@@ -126,7 +126,9 @@ class Stack:
                 self.daemon.wait(timeout=5)
             self.daemon = None
 
-    def restart(self, **env_extra):
+    async def restart(self, **env_extra):
+        # The page leaves first: an open page would log its requests to the stopped daemon as errors.
+        await self.page.send("Page.navigate", url="about:blank")
         self.stop_daemon()
         self.env_extra.update(env_extra)
         for k in [k for k, v in self.env_extra.items() if v is None]:
@@ -166,7 +168,7 @@ class Stack:
             self.api("POST", "/api/projects", {"path": self._project})
         return self._project
 
-    def fake_ocr(self, text, tesseract=None):
+    async def fake_ocr(self, text, tesseract=None):
         """Restart the daemon with fake OCR programs (the seam KAGENT_FAKE_OCR): `lit` says `text` for every page, `tesseract` (when
         given) says it too. Undo with `restart(KAGENT_FAKE_OCR=None)`."""
         folder = os.path.join(self.work, "ocr")
@@ -182,7 +184,7 @@ class Stack:
             self.script(os.path.join(folder, "tesseract"), "cat <<'T'\n" + "\n".join(rows) + "\nT")
             os.makedirs(os.path.join(folder, "tessdata"), exist_ok=True)
             open(os.path.join(folder, "tessdata", "slv.traineddata"), "w").close()
-        self.restart(KAGENT_FAKE_OCR=folder)
+        await self.restart(KAGENT_FAKE_OCR=folder)
 
     def script(self, path, body):
         """A fake program: a shell script."""
@@ -218,6 +220,12 @@ class Stack:
         await self.page.send("Page.navigate", url=BASE + path)
         await self.page.until(f"!!document.querySelector({json.dumps(ready)}) && !document.body.innerText.includes('No token')", f"the page {path}", 20)
         await asyncio.sleep(0.4)
+
+    async def fresh_page(self):
+        if (await self.page.js("location.origin")) == BASE:
+            await self.page.js("localStorage.clear()")
+        await self.page.send("Page.navigate", url="about:blank")
+        self.errors()
 
     async def settings(self, section):
         await self.open(f"/settings/{section}", ready=".ui-section-head, .settings, main h1, main h2")

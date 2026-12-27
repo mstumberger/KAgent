@@ -85,7 +85,7 @@ async def models_folder(s):
     await s.click("Disk", "button")
     await s.click("Find duplicate model files", "button")
     await s.sees("duplicate", seconds=20)
-    s.restart()
+    await s.restart()
     return "another folder is saved after a confirmation, Look what would move reads the old one and moves nothing, Disk looks for files stored twice (moving downloaded files needs a download from the Hub)"
 
 
@@ -94,7 +94,7 @@ async def local_models_ocr(s):
     await s.sees("graphics card", "text from images", "tesseract", "i have read the licence")
     await s.page.js("[...document.querySelectorAll('label')].find(l => l.textContent.includes('I have read the licence')).querySelector('input').click()")
     await s.page.until("[...document.querySelectorAll('button')].some(b => b.textContent === 'Install' && !b.disabled)", "Install enabled after the licence")
-    s.fake_ocr("INVOICE 4711 total 12 euro")
+    await s.fake_ocr("INVOICE 4711 total 12 euro")
     try:
         s.api("PUT", "/api/settings", {"vision": {"images": "textOnly"}})
         png = os.path.join(s.work, "scan.png")
@@ -107,12 +107,12 @@ async def local_models_ocr(s):
         check("INVOICE 4711 total 12 euro" in json.dumps(s.model.requests[-1]), "the text read from the picture reached the model")
     finally:
         s.api("PUT", "/api/settings", {"vision": {"images": "picture"}})
-        s.restart(KAGENT_FAKE_OCR=None)
+        await s.restart(KAGENT_FAKE_OCR=None)
     raise NotLive("downloading a recommended model or the reading engines needs the real download hosts", "the card shows the graphics card and the licence tick enables Install; with fake engines a screenshot's text reaches the model")
 
 
 async def ocr_slovenian_better(s):
-    s.fake_ocr("Čokolada je na sliki in še žemlja za malico", tesseract="Čokolada je na sliki, še žemlja in kruh za malico")
+    await s.fake_ocr("Čokolada je na sliki in še žemlja za malico", tesseract="Čokolada je na sliki, še žemlja in kruh za malico")
     try:
         png = os.path.join(s.work, "slo.png")
         live_lib.make_png(png, 320, 200)
@@ -126,7 +126,7 @@ async def ocr_slovenian_better(s):
         await s.page.js("[...document.querySelectorAll('.tool-head')].at(-1).click()")
         await s.sees("read again with tesseract")
     finally:
-        s.restart(KAGENT_FAKE_OCR=None)
+        await s.restart(KAGENT_FAKE_OCR=None)
     return "Slovenian text is read twice, Tesseract's reading is kept and the note says why (fake engines)"
 
 

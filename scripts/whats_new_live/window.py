@@ -67,7 +67,8 @@ async def worker_signals(s):
     try:
         rid = run_id(s.api("POST", "/api/runs", {"workflow": "implement-review", "project": repo, "goal": "look at the readme", "ticket": key}))
         # The signal stands on the ticket of the run's task.
-        key = (await s.wait(lambda: s.api("GET", "/api/tickets/signals").get("workerSignals"), "a worker signal", 40))[0]["key"]
+        key = await s.wait(lambda: s.api("GET", f"/api/runs/{rid}")["tasks"][0].get("kaTicket"), "the ticket of the task", 20)
+        await s.wait(lambda: any(x["key"] == key for x in s.api("GET", "/api/tickets/signals").get("workerSignals") or []), "a worker signal", 40)
         await s.open("/tickets", ready="main")
         await s.sees("went off", key, "worker", "the same call of read_file 5 times in a row", seconds=30)
         await s.shot("worker-signals-mark")

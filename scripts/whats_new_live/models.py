@@ -73,7 +73,7 @@ async def usage_spend(s):
 async def media(s):
     # A picture model that is not on this machine, so it asks first: its address is reached through the fake model as the proxy.
     proxy = s.model.base[:-len("/v1")]
-    s.restart(HTTP_PROXY=proxy, http_proxy=proxy)
+    await s.restart(HTTP_PROXY=proxy, http_proxy=proxy)
     pid = None
     try:
         pid = s.api("POST", "/api/providers", {"templateId": "custom", "name": "Cloud", "baseUrl": "http://images.invalid/v1", "apiKey": "fake-" + "key-111111"})["id"]
@@ -84,7 +84,7 @@ async def media(s):
         s.api("PUT", "/api/settings", {"imageModel": ""})
         if pid:
             s.api("DELETE", f"/api/providers/{pid}")
-        s.restart(HTTP_PROXY=None, http_proxy=None)
+        await s.restart(HTTP_PROXY=None, http_proxy=None)
     return "a price is typed for the picture model, the card names provider, model and estimate, two pictures come with Save and Save as recipe (speech and Telegram are not walked)"
 
 
@@ -138,7 +138,7 @@ async def local_chat(s):
 
 
 async def local_chat_start(s):
-    s.restart()
+    await s.restart()
     sid = await chat_page(s, "local start")
     s.model.say("first turn", "First turn answered.")
     await s.send("first turn")
