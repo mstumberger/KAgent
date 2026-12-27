@@ -20,6 +20,8 @@ mod tests_built;
 #[cfg(test)]
 mod tests_gate;
 #[cfg(test)]
+mod tests_models;
+#[cfg(test)]
 mod tests_team;
 
 use std::sync::{Arc, RwLock, Weak};

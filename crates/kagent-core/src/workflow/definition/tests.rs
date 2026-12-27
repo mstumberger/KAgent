@@ -76,3 +76,17 @@ fn a_reviewer_after_an_implementer_needs_on_changes() {
     let t = FULL.replace("    on_changes: {back_to: build, max_rounds: 3, then: owner}\n", "");
     assert!(err(&t).starts_with("steps[2].on_changes"));
 }
+
+#[test]
+fn a_coder_step_may_name_its_tools_model_and_a_malformed_one_is_refused() {
+    let coder = FULL.replace("kind: subagent, profile: implementer", "kind: coder, profile: claude-edit");
+    let with = |m: &str| coder.replace("kind: coder, profile: claude-edit}", &format!("kind: coder, profile: claude-edit}}\n    model: \"{m}\""));
+    let d = Definition::parse(&with("sonnet"), "full", &known).unwrap();
+    assert_eq!(d.steps[1].model.as_deref(), Some("sonnet"));
+    Definition::parse(&with("claude-opus-9.9"), "full", &known).unwrap();
+    for bad in ["--x", "a b", "-p", ""] {
+        let e = err(&with(bad));
+        assert!(e.starts_with("steps[1].model: ") && e.contains("is not a model name of a coding agent"), "{bad:?}: {e}");
+    }
+    assert!(err(&with("p::m")).contains("is a model ref of KAgent's providers"));
+}

@@ -49,6 +49,10 @@ def route(method, path, body):
         if method == "DELETE":
             return 200, {"deleted": name}
         return 200, {"name": (body or {}).get("rename") or name, "builtIn": False, "source": "owner", **{k: v for k, v in (body or {}).items() if k not in ("rename", "confirmSkip")}}
+    if path == "/api/settings" and method == "PUT" and "desk" in (body or {}):
+        STATE["puts"].append(body["desk"])
+        lib.merge(lib.STUB["settings"], body)
+        return 200, lib.STUB["settings"]
     if path == "/api/settings" and method == "PUT" and "coders" in (body or {}):
         STATE["puts"].append(body["coders"])
         lib.merge(lib.STUB["settings"], body)
@@ -246,6 +250,12 @@ async def research_checks(env, results, theme):
         await page.click_when(".cd-research [role=switch], .cd-research input[type=checkbox], .cd-research button[aria-label=\"Machine research\"]", ".cd-research [role=switch], .cd-research input[type=checkbox], .cd-research button[aria-label=\"Machine research\"]")
         await asyncio.sleep(0.4)
         results[f"{t}: the switch puts research false"] = any(p.get("research") is False for p in STATE["puts"])
+        await page.until("!!document.querySelector('input[aria-label=\"Model for plans\"]')", "the desk card's models")
+        await page.js(f"({SET})('input[aria-label=\"Model for plans\"]', 'opus')")
+        await page.until("!document.querySelector('button[aria-label=\"Save the models\"]').disabled", "Save the models is on")
+        await page.click_when("button[aria-label=\"Save the models\"]", "button[aria-label=\"Save the models\"]")
+        await asyncio.sleep(0.4)
+        results[f"{t}: Save puts the model for plans in the desk section"] = STATE["puts"][-1] == {"planModel": "opus"}
 
 
 COMMAND = {"id": "u1", "role": "user", "content": "use Claude Code to add a unit test for the parser"}
