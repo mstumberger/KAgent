@@ -125,13 +125,13 @@ pub fn by_rule(alerts: &[Shown]) -> String {
 /// The card's text (rule 4): the counts, then every alert by title, high severity first, then the others that always ask.
 pub fn card(sel: &Selection, note: Option<&str>) -> String {
     let mut out = format!("{} will be marked as acknowledged. They stay in the list; nothing is deleted.\n\n{}\n", count(sel.alerts.len()), by_rule(&sel.alerts));
-    let parts: [(&str, fn(&Shown) -> bool); 3] = [
-        ("High severity", |a| a.severity == Severity::High),
-        ("Could be an intruder's work: look before you allow", |a| a.severity != Severity::High && a.asks),
-        ("Others", |a| a.severity != Severity::High && !a.asks),
-    ];
-    for (head, belongs) in parts {
-        let rows: Vec<String> = sel.alerts.iter().filter(|a| belongs(a)).map(|a| format!("- [{}] \"{}\" x{} ({})", a.rule, a.title, a.count, a.id)).collect();
+    let part = |a: &Shown| match (a.severity, a.asks) {
+        (Severity::High, _) => 0,
+        (_, true) => 1,
+        _ => 2,
+    };
+    for (i, head) in ["High severity", "Could be an intruder's work: look before you allow", "Others"].into_iter().enumerate() {
+        let rows: Vec<String> = sel.alerts.iter().filter(|a| part(a) == i).map(|a| format!("- [{}] \"{}\" x{} ({})", a.rule, a.title, a.count, a.id)).collect();
         if !rows.is_empty() {
             out.push_str(&format!("\n{head} ({}):\n{}\n", rows.len(), rows.join("\n")));
         }
