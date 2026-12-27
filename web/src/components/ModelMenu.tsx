@@ -162,7 +162,7 @@ export default function ModelMenu({ sessionId, onOpenChange }: { sessionId: stri
   const setOpen = (next: boolean, refocus = false) => {
     setOpenState(next);
     onOpenChange?.(next);
-    if (next) void refreshModels();
+    if (next) void refreshModels(true);
     if (refocus) trigger.current?.focus();
   };
   useOverlay(open, () => setOpen(false));

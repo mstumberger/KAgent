@@ -34,9 +34,9 @@ function liveVoice(): string | undefined {
   return (getStore().state?.settings.liveVoice as string) || undefined;
 }
 
-/** Open the sheet of the model picker; the list is read again when it is old. */
+/** Open the sheet of the model picker; the list is read again, so it shows what the daemon knows now. */
 function openModels() {
-  void refreshModels();
+  void refreshModels(true);
   openSheet("models");
 }
 

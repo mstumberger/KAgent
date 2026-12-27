@@ -205,7 +205,7 @@ export async function newSession(project?: string): Promise<string> {
   return meta.id;
 }
 
-/** The picker's models, read again when older than 10 s; a daemon that cannot answer leaves the last list. */
+/** The picker's models, read again when older than 10 s or when `force`; a daemon that cannot answer leaves the last list. */
 export async function refreshModels(force = false) {
   const models = await picker.list(force).catch(() => null);
   if (models) patch({ models });

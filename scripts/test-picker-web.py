@@ -334,6 +334,24 @@ async def main():
                 await page.until(f"{VOICE} !== {json.dumps(label_before)}", "Space reaches the voice with no sheet", 8)
                 results[f"widget {theme}: with no sheet Space still reaches the voice"] = True
 
+            # ================================================================ the daemon learns a model's facts after the page read the list
+            learned = json.loads(json.dumps(MODELS))
+            for m in learned:
+                if m["id"] == "claude-opus-4-6":
+                    m["config"].update(reasoningLevels=["off", "low", "high", "xhigh"], contextWindow=65536)
+            for where, query, width, height, trigger in (("window", "", 1200, 820, ".mm-trigger"), ("widget", "?overlay", 340, 460, ".widget-model")):
+                await size(width, height)
+                # The page reads the list at its start; the change comes right after, well inside the 10 s the list is kept.
+                await open_page("dark", query=query, session={"model": "anthropic::claude-opus-4-6"})
+                CFG["models"] = learned
+                await page.js(f"document.querySelector('{trigger}').click()")
+                await page.until("!!document.querySelector('.mm-body')", f"the chooser ({where})")
+                try:
+                    await page.until(f"(t => t.includes('4 levels') && t.includes('65.5k'))({ROW('claude-opus-4-6')}.textContent) && document.querySelector('.mm-effort input').max === '4'", "the new facts", 5)
+                    results[f"facts, {where}: opening the chooser shows the levels and window the daemon has now, without a reload"] = True
+                except Exception:
+                    results[f"facts, {where}: opening the chooser shows the levels and window the daemon has now, without a reload"] = False
+
             await size(1200, 820)
             results["no console errors"] = not page.errors
             if page.errors:
