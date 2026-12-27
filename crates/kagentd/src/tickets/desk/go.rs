@@ -27,7 +27,8 @@ pub const NEEDS_CLICK: &str = "this ticket needs your click in the window";
 pub const MAX_CHANGES: usize = 2000;
 
 /// Who asks for the go. Only the two of the owner can get past the first line of `go`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Caller {
     /// The owner's click in the window (the owner's token on the route).
     OwnerWindow,

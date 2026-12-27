@@ -2,12 +2,15 @@
 //! `claude-plan` coder run on the owner's subscription, the plan comes back to the ticket (never as a turn of a chat model), and the
 //! owner's go starts the build. `plan.rs` makes the plan, `go.rs` is the owner's go, `built.rs` sees the build end, `store.rs` keeps the state, `brief.rs` writes the brief and the hashes.
 
+pub mod auto;
 pub mod brief;
 mod built;
 pub mod go;
 pub mod http;
+pub mod limit;
 mod models;
 mod plan;
+pub mod queue;
 pub mod recommend;
 pub mod settings;
 pub mod store;

@@ -6,13 +6,10 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration as Days, Local, NaiveDate, Utc};
 
-use super::{store::Limit, SelfQueue, OFF};
+use super::{SelfQueue, OFF};
 use crate::tickets::desk::{Phase, Trigger};
 use crate::tickets::outcome::{Event, Outcome, SELF_KEY};
 use crate::tickets::{Kind, State, Ticket};
-
-/// A limit that gave no reset time holds this long.
-const LIMIT_HOURS: i64 = 5;
 
 /// What a run of the queue came to.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -165,27 +162,14 @@ impl SelfQueue {
         }
     }
 
-    /// A Claude Code limit was seen (factory.md 10.4): kept until its reset, or for five hours.
+    /// A Claude Code limit was seen (factory.md 10.4): the hold is the desk's, shared with its own queue (`tickets/desk/limit.rs`).
     pub fn limit_seen(&self, said: &str, now: DateTime<Utc>) {
-        let until = kagent_core::workflow::limit::reset_time(said, now).filter(|t| *t > now).unwrap_or(now + Days::hours(LIMIT_HOURS));
-        let said = crate::tickets::outcome::make::clean(said, 200);
-        if let Err(e) = self.files.save_limit(&Limit { until, said }) {
-            tracing::warn!("the self queue's limit was not written: {e}");
-        }
+        self.desk.limit_seen(said, now);
     }
 
     /// Why no plan run may start now (the reserve of factory.md 10.4), or `None`.
     pub fn held(&self, now: DateTime<Utc>) -> Option<String> {
-        let local = |t: DateTime<Utc>| t.with_timezone(&Local).format("%H:%M").to_string();
-        if let Some(l) = self.files.limit().filter(|l| l.until > now) {
-            return Some(format!("Waits: Claude Code's usage limit was reached ({}); it is kept for you until {}.", l.said, local(l.until)));
-        }
-        let engine = self.engine.get()?;
-        let parked = engine.list(None).into_iter().filter(|r| r.state == kagent_core::workflow::RunState::Parked).min_by_key(|r| r.parked_until)?;
-        Some(match parked.parked_until {
-            Some(t) => format!("Waits: run {} is parked for a usage limit; the rest is kept for you until {}.", parked.id, local(t)),
-            None => format!("Waits: run {} is parked for a usage limit; the rest is kept for you until it goes on.", parked.id),
-        })
+        self.desk.held(now).map(|h| h.why)
     }
 
     /// The one line of the task's run.

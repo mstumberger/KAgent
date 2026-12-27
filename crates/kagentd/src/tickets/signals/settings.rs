@@ -45,9 +45,13 @@ impl IssuesSection {
     /// doubt, the stricter one holds (`off` over `propose` over `do`).
     pub fn mode(&self, project: Option<&str>) -> OnChange {
         let Some(project) = project else { return self.on_change };
-        let (clean_p, real_p) = (clean(project), real(project));
-        self.projects.iter().filter(|(k, _)| clean(k) == clean_p || real(k) == real_p).map(|(_, m)| *m).min().unwrap_or(self.on_change)
+        self.projects.iter().filter(|(k, _)| same_folder(k, project)).map(|(_, m)| *m).min().unwrap_or(self.on_change)
     }
+}
+
+/// Two spellings of one folder (`/a/`, `/b/../a`, a link to it).
+pub(crate) fn same_folder(written: &str, project: &str) -> bool {
+    clean(written) == clean(project) || real(written) == real(project)
 }
 
 /// `/a//b/./c/../d/` as `/a/b/d`, by the text alone.
