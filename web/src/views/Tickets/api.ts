@@ -163,6 +163,8 @@ export interface DeskView {
   /** The model the plan run and the build asked for and the one the run reported (coders.md section 3.2). */
   planModel?: ModelRun | null;
   buildModel?: ModelRun | null;
+  /** The model Claude Code alone would build the waiting plan with (factory.md section 5.6). */
+  buildChoice?: { model: string | null; source: "plan" | "fallback" | "setting" | "security"; recommended: string | null; reason: string | null } | null;
 }
 
 export interface ModelRun {

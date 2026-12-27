@@ -379,7 +379,8 @@ The model of a run is, first that is not empty: the one the caller named (a work
 `desk.planModel`, `desk.buildModel`, `desk.securityBuildModel`, `factory.md` section 5.2), the profile's, none (no `--model`).
 
 Model names KAgent suggests in its forms for Claude Code: `fable`, `opus`, `sonnet`, `haiku` (**from documentation, not tried**
-with the real program). The list stands in one place, `web/src/settings/coders/models.ts`. They are suggestions only: any name
+with the real program). The list stands in one place, `web/src/settings/coders/models.json`, which the
+page and the daemon both read (the daemon for the plan's recommendation, `factory.md` section 5.6). They are suggestions only: any name
 of the allowed shape is passed on, and the tool decides what it means.
 
 **The model really used** is data the tool printed: Claude Code's `system` line (`model`) and the `message.model` of its own

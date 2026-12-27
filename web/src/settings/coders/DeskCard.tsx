@@ -16,8 +16,8 @@ interface DeskSettings {
 
 const MODELS = [
   { key: "planModel", label: "Model for plans", hint: "What plan runs ask for. Fable may be billed as usage credits: check /model in Claude Code." },
-  { key: "buildModel", label: "Model for builds", hint: "The implementer of a build by Claude Code alone. A team build uses its members'." },
-  { key: "securityBuildModel", label: "Model for security builds", hint: "The same, for a ticket marked security." },
+  { key: "buildModel", label: "Model for builds", hint: "The implementer of a build by Claude Code alone. auto: the model the plan recommends. A team build uses its members'." },
+  { key: "securityBuildModel", label: "Model for security builds", hint: "For a ticket marked security: never less than opus." },
 ] as const;
 
 export default function DeskCard() {
@@ -60,6 +60,7 @@ export default function DeskCard() {
         }}
       >
         <datalist id="desk-models">
+          <option value="auto" />
           {CODER_MODELS.map((m) => (
             <option key={m} value={m} />
           ))}

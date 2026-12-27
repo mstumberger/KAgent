@@ -8,10 +8,11 @@ use kagent_core::workflow::RunState;
 use serde_json::json;
 
 use super::go::{Caller, TEAM_WORKFLOW};
+use super::recommend::Source;
 use super::settings::Build;
 use super::tests::{line, Rig};
 use super::tests_go::build_rig;
-use super::Phase;
+use super::{DeskError, Phase};
 use crate::tickets::Kind;
 
 /// Each run writes the model it was given (`-`: none), then reports `reports` as its model (empty: none), then the plan.
@@ -48,7 +49,7 @@ async fn the_plan_and_the_build_ask_for_the_models_of_the_settings_and_keep_the_
     assert!(view.build_model.is_none(), "nothing was built yet");
     r.desk.go(&t.key, e.plan_hash.as_deref().unwrap(), Caller::OwnerWindow).await.unwrap();
     built(&r, &t.key).await;
-    assert_eq!(models(&r), ["plan fable", "edit sonnet"]);
+    assert_eq!(models(&r), ["plan fable", "edit sonnet"], "a plan that recommends nothing builds with sonnet");
     let view = r.desk.view(&t.key).unwrap();
     let engine = r.desk.engine.get().unwrap();
     let run = engine.get(view.build_run.as_deref().unwrap()).unwrap();
@@ -77,7 +78,7 @@ async fn empty_settings_name_no_model_and_a_run_that_reports_none_stays_not_repo
 #[tokio::test]
 async fn a_security_ticket_is_built_with_the_security_model() {
     let r = build_rig().await;
-    tool(&r, "", "## Plan\n1. Change crates/kagentd/src/agent_api/mod.rs.\n");
+    tool(&r, "", "## Plan\n1. Change crates/kagentd/src/agent_api/mod.rs.\n\nBuild model: haiku\n");
     let t = r.create(Kind::Project, None);
     let e = r.phase(&t.key, Phase::Planned).await;
     assert!(e.security, "{e:?}");
@@ -100,6 +101,57 @@ async fn a_team_build_ignores_the_build_model() {
     let _ = engine.stop_run(&run.id).await;
 }
 
+/// Plan with `lines` at its end, say go, and give back what the build's coder was asked for and the choice shown before.
+async fn planned_and_built(lines: &str, patch: serde_json::Value) -> (Vec<String>, super::recommend::BuildChoice) {
+    let r = build_rig().await;
+    r.settings.write().unwrap().patch(patch).unwrap();
+    tool(&r, "", &format!("## Plan\n1. Add built.txt.\n\n{lines}\n"));
+    let t = r.create(Kind::Project, None);
+    let e = r.phase(&t.key, Phase::Planned).await;
+    let choice = r.desk.view(&t.key).unwrap().build_choice.unwrap();
+    r.desk.go(&t.key, e.plan_hash.as_deref().unwrap(), Caller::OwnerWindow).await.unwrap();
+    built(&r, &t.key).await;
+    (models(&r), choice)
+}
+
+#[tokio::test]
+async fn the_build_takes_the_model_the_plan_recommends() {
+    for name in ["opus", "sonnet", "haiku"] {
+        let (asked, choice) = planned_and_built(&format!("Build model: {name}\nBuild model reason: it fits"), json!({})).await;
+        assert_eq!(asked, ["plan fable".to_string(), format!("edit {name}")]);
+        assert_eq!((choice.model.as_deref(), choice.source, choice.reason.as_deref()), (Some(name), Source::Plan, Some("it fits")));
+    }
+}
+
+#[tokio::test]
+async fn a_hostile_or_conflicting_recommendation_never_reaches_the_coder() {
+    for lines in ["Build model: made-up-model", "Build model: opus;touch x", "Build model: --dangerously-skip-permissions", "Build model: haiku\nBuild model: opus"] {
+        let (asked, choice) = planned_and_built(lines, json!({})).await;
+        assert_eq!(asked, ["plan fable", "edit sonnet"], "{lines:?}");
+        assert_eq!((choice.source, choice.recommended), (Source::Fallback, None), "{lines:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_fixed_build_model_wins_over_the_plan() {
+    let (asked, choice) = planned_and_built("Build model: haiku", json!({"desk": {"buildModel": "opus"}})).await;
+    assert_eq!(asked, ["plan fable", "edit opus"]);
+    assert_eq!((choice.source, choice.recommended.as_deref()), (Source::Setting, Some("haiku")));
+}
+
+#[tokio::test]
+async fn a_recommendation_changed_after_it_was_read_needs_a_new_go() {
+    let r = build_rig().await;
+    tool(&r, "", "## Plan\n\nBuild model: haiku\n");
+    let t = r.create(Kind::Project, None);
+    let e = r.phase(&t.key, Phase::Planned).await;
+    let file = e.plan_file.clone().unwrap();
+    std::fs::write(&file, std::fs::read_to_string(&file).unwrap().replace("haiku", "opus")).unwrap();
+    let err = r.desk.go(&t.key, e.plan_hash.as_deref().unwrap(), Caller::OwnerWindow).await.unwrap_err();
+    assert!(matches!(err, DeskError::Stale(_)), "{err:?}");
+    assert_eq!(models(&r), ["plan fable"]);
+}
+
 #[test]
 fn a_model_that_could_be_read_as_a_flag_is_refused_in_the_settings() {
     for key in ["planModel", "buildModel", "securityBuildModel"] {
@@ -110,5 +162,6 @@ fn a_model_that_could_be_read_as_a_flag_is_refused_in_the_settings() {
         }
         crate::settings::Settings::defaults().patch(json!({"desk": {key: "claude-opus-9.9"}})).unwrap();
         crate::settings::Settings::defaults().patch(json!({"desk": {key: ""}})).unwrap();
+        assert_eq!(crate::settings::Settings::defaults().patch(json!({"desk": {key: "auto"}})).is_ok(), key == "buildModel", "{key}");
     }
 }

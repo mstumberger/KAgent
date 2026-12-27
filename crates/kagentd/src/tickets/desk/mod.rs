@@ -8,6 +8,7 @@ pub mod go;
 pub mod http;
 mod models;
 mod plan;
+pub mod recommend;
 pub mod settings;
 pub mod store;
 
@@ -145,6 +146,8 @@ pub struct View {
     /// The models of the plan run and of the build: asked, used (null: not reported), differs.
     pub plan_model: Option<models::ModelRun>,
     pub build_model: Option<models::ModelRun>,
+    /// The model Claude Code alone would build the waiting plan with, and what the plan recommended (factory.md section 5.6).
+    pub build_choice: Option<recommend::BuildChoice>,
 }
 
 /// Whether the desk handles a ticket of this kind at all: `project`, `self` and (to say that it waits) `machine`.
@@ -264,6 +267,8 @@ impl Desk {
             _ => false,
         };
         let blocked = self.blocked(&t);
+        let security = e.security || t.labels.iter().any(|l| l == brief::SECURITY_LABEL);
+        let build_choice = plan.as_deref().filter(|_| e.phase == Phase::Planned && matches!(t.kind, Some(Kind::Project | Kind::SelfWork))).map(|p| recommend::choice(&self.config(), security, p));
         let busy = matches!(e.phase, Phase::Planning | Phase::Building | Phase::Dropped);
         Ok(View {
             key: key.into(),
@@ -273,7 +278,8 @@ impl Desk {
             reason: e.reason.clone(),
             plan_run: e.plan_run.clone(),
             build_run: e.build_run.clone(),
-            security: e.security || t.labels.iter().any(|l| l == brief::SECURITY_LABEL),
+            security,
+            build_choice,
             security_paths: e.security_paths.clone(),
             plan,
             plan_hash: e.plan_hash.clone(),

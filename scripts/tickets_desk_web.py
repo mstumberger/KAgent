@@ -13,7 +13,7 @@ def desk_views():
     """Fresh views each time: the mock changes them on Plan, Go, Ask for changes and Drop."""
     base = {"round": 1, "reason": "", "planRun": "s1", "buildRun": None, "security": False, "securityPaths": [], "plan": None, "planHash": None, "stale": False, "autoPlan": True, "canPlan": False, "canGo": False, "planBlocked": None, "build": "single", "teamWorkflow": "team-ticket"}
     return {
-        "KA-7": dict(base, key="KA-7", kind="project", phase="planned", planModel={"asked": "fable", "used": "made-up-model-1", "differs": True}, plan=PLAN, planHash="h7", canGo=True, canPlan=True),
+        "KA-7": dict(base, key="KA-7", kind="project", phase="planned", planModel={"asked": "fable", "used": "made-up-model-1", "differs": True}, buildChoice={"model": "opus", "source": "plan", "recommended": "opus", "reason": "<img src=x onerror=1> hard"}, plan=PLAN, planHash="h7", canGo=True, canPlan=True),
         "KA-8": dict(base, key="KA-8", kind="machine", phase="planned", research=True, canPlan=True, planRun="s8", plan=REPORT, planHash="h8"),
         "KA-9": dict(base, key="KA-9", kind="self", phase="planned", plan="Change `crates/kagentd/src/agent_api/door.rs`.", planHash="h9", stale=True, canPlan=True, security=True, securityPaths=["crates/kagentd/src/agent_api/door.rs"]),
         "KA-10": dict(base, key="KA-10", kind="project", phase="failed", reason="The plan run stopped: Claude Code's usage limit is reached (usage limit reached: resets at 5pm).", canPlan=True),
@@ -95,6 +95,8 @@ async def desk(env, results, theme, w, h):
     results[f"{t}: a planned ticket offers Go, Ask for changes and Drop, not Plan"] = block["buttons"] == ["Go", "Ask for changes", "Drop"]
     line = await page.js("document.querySelector('.tk-desk [data-model-line=plan]')?.textContent ?? ''")
     results[f"{t}: the model the plan run used is shown, marked when it is not the one asked for"] = line == "Plan model: made-up-model-1 (asked for fable, a different model was used)"
+    choice = await page.js("(() => { const p = document.querySelector('.tk-desk [data-build-choice]'); return p ? [p.textContent, !!p.querySelector('img')] : null; })()")
+    results[f"{t}: the recommended build model and the planner's reason stand beside the plan, as text"] = choice == ["Claude Code alone would build with opus (as the plan recommends). The plan's reason: <img src=x onerror=1> hard", False]
     safe = await page.js("(() => { const p = document.querySelector('.tk-plan'); return {img: !!p.querySelector('img'), script: !!p.querySelector('script'), owned: window.__owned ?? 0, text: p.textContent.includes('onerror')}; })()")
     results[f"{t}: raw HTML in the plan is text, never an element, and nothing of it ran"] = safe == {"img": False, "script": False, "owned": 0, "text": True}
     box = await page.js("(() => { const d = document.querySelector('.tk-desk').getBoundingClientRect(), a = document.querySelector('aside.tk-detail').getBoundingClientRect(); return d.left >= a.left - 1 && d.right <= a.right + 1 && document.documentElement.scrollWidth <= innerWidth; })()")

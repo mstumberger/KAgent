@@ -107,9 +107,9 @@ impl Desk {
                 }
             };
             // The model of the single build (factory.md section 5.6), when its implementer is a coding agent; a team's members have their own.
-            let model = if security { &config.security_build_model } else { &config.build_model };
+            let (model, _) = super::recommend::build_model(&config, security, &plan);
             let coder = def.as_ref().and_then(|d| d.step(Role::Implementer)).and_then(|s| s.worker.as_ref()).is_some_and(|w| w.kind == WorkerKind::Coder);
-            let models: std::collections::HashMap<String, String> = (build == Build::Single && coder && !model.is_empty()).then(|| (Role::Implementer.word().to_string(), model.clone())).into_iter().collect();
+            let models: std::collections::HashMap<String, String> = model.filter(|_| build == Build::Single && coder).map(|m| (Role::Implementer.word().to_string(), m)).into_iter().collect();
             // A self ticket goes through the bar of factory.md section 10.7: one at a time, the day's cap, worktrees only, the daemon's checkout.
             let self_bar = if t.kind == Some(Kind::SelfWork) {
                 let bar = self.self_bar.get().cloned().ok_or_else(|| DeskError::Conflict(NO_BAR.into()))?;

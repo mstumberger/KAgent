@@ -88,7 +88,14 @@ pub fn plan_prompt(t: &Ticket, changes: Option<(&str, &str)>) -> String {
         out.push('\n');
     }
     out.push_str(RETURN);
+    out.push_str(&build_model_lines());
     cut(&out, BRIEF_CHARS)
+}
+
+/// The two machine-read lines a plan ends with (factory.md section 5.3; read by `recommend.rs`).
+fn build_model_lines() -> String {
+    let names = super::recommend::recommendable().join(", ");
+    format!("\nEnd the plan with these two lines, once, each on its own line, with nothing else on them:\nBuild model: <one of {names}>\nBuild model reason: <one line>\nRecommend the cheapest of these that can build this plan safely: haiku for a trivial change, sonnet for ordinary work, opus for hard or security-sensitive work.")
 }
 
 pub fn sha(text: &str) -> String {
