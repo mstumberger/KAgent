@@ -5,6 +5,7 @@ import type { PickerModel } from "../../picker";
 import { CODER_MODELS } from "../coders/models";
 import { ROLE_ABOUT, hasWorker, type Step, type Workers } from "./api";
 import Select from "../Select";
+import ProtectField from "./ProtectField";
 
 interface Props {
   step: Step;
@@ -140,6 +141,7 @@ export default function StepCard({ step, index, count, workers, models, implemen
             <span className="hint">The project must be a git repository with a commit. A task that depends on another starts on that task's branch. KAgent commits each round there and never pushes or merges.</span>
           </label>
         )}
+        {step.role === "implementer" && <ProtectField label={`Step ${index + 1} protected paths`} value={step.protect ?? []} onChange={(protect) => set({ protect })} />}
         {step.role === "reviewer" && (
           <>
             <label className="ui-field">

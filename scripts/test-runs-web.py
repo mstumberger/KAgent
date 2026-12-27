@@ -16,6 +16,7 @@ from runs_class_web import class_checks
 from runs_merge_web import merge_checks
 from runs_rule_web import rule_checks
 from runs_pins_web import pins_checks
+from runs_protect_web import protect_checks
 from runs_push_web import push_checks
 from runs_readiness_web import readiness_checks
 from runs_team_web import team_checks
@@ -238,13 +239,14 @@ async def main():
             await merge_checks(env, results, theme, CFG)
             await rule_checks(env, results, theme, CFG)
             await pins_checks(env, results, theme, CFG)
+            await protect_checks(env, results, theme, CFG)
             await push_checks(env, results, theme, CFG)
             await readiness_checks(env, results, theme, CFG)
             await team_checks(env, results, theme, CFG)
             await findings_checks(env, results, theme, CFG)
             await review_checks(env, results, theme)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
-        errors = [e for e in env.page.errors if not ("/api/runs" in e and ("status of 409" in e or "status of 404" in e))]
+        errors = [e for e in env.page.errors if not ("/api/runs" in e and ("status of 409" in e or "status of 404" in e or ("run_pppp4/protect" in e and "status of 400" in e)))]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])
