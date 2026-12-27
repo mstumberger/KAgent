@@ -319,5 +319,6 @@ async fn watch(desk: Arc<Desk>, key: String, session: String, run: String) {
             return;
         }
     };
+    desk.keep_model(&key, &run).await;
     desk.finish(&key, &run, end).await;
 }

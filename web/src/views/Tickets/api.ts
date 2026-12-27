@@ -160,6 +160,16 @@ export interface DeskView {
   ticketBuild?: DeskBuild | null;
   /** What the check after a self build found (factory.md section 10.8). */
   afterBuild?: AfterBuild | null;
+  /** The model the plan run and the build asked for and the one the run reported (coders.md section 3.2). */
+  planModel?: ModelRun | null;
+  buildModel?: ModelRun | null;
+}
+
+export interface ModelRun {
+  asked: string | null;
+  /** Null: the tool did not report one. */
+  used: string | null;
+  differs: boolean;
 }
 
 /** The second check of a self build: safety files in its diff, and what changed of the owner's branches and checkout. */

@@ -110,6 +110,13 @@ pub fn parse_stream(line: &str) -> Option<Vec<Event>> {
             }
         }
         Some("assistant") => {
+            // The model of the run's own answers (from documentation, not recorded): a replaced model shows here. A subagent of the
+            // tool has its own model, so its lines (`parent_tool_use_id`) do not count.
+            if v.get("parent_tool_use_id").is_none_or(Value::is_null) {
+                if let Some(model) = v.pointer("/message/model").and_then(Value::as_str) {
+                    out.push(Event::Model(model.to_string()));
+                }
+            }
             for block in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
                 match block.get("type").and_then(Value::as_str) {
                     Some("text") => out.push(Event::Text(block.get("text").and_then(Value::as_str).unwrap_or_default().to_string())),

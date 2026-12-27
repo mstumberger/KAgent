@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import Markdown from "../../components/Markdown";
 import { openSession } from "../../store";
 import Select from "../../settings/Select";
-import { errorMessage, ticketsApi, type DeskBuild, type DeskView, type Ticket } from "./api";
+import { errorMessage, ticketsApi, type DeskBuild, type DeskView, type ModelRun, type Ticket } from "./api";
 
 const PHASE: Record<DeskView["phase"], string> = {
   waiting: "Waiting",
@@ -26,6 +26,17 @@ const RESEARCH_PHASE: Record<DeskView["phase"], string> = {
 };
 
 /** Shown for a ticket of kind project, self or machine; `stamp` changes when the ticket does, so the block is read again. */
+/** Which model a run really used, as the run reported it; "not reported" is never guessed from what was asked. */
+function ModelLine({ what, run }: { what: string; run: ModelRun }) {
+  const asked = run.asked ? `asked for ${run.asked}` : "";
+  return (
+    <p className="tk-desk-reason" data-model-line={what.toLowerCase()} data-differs={run.differs ? "true" : undefined}>
+      {what} model: {run.used ?? "not reported"}
+      {asked && ` (${asked}${run.differs ? ", a different model was used" : ""})`}
+    </p>
+  );
+}
+
 export default function Desk({ ticket }: { ticket: Ticket }) {
   const key = ticket.key;
   const [data, setData] = useState<{ key: string; view: DeskView } | null>(null);
@@ -97,6 +108,8 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
               {!flagged && <p>Checked after the build: no safety file changed, and your branches and checkout are as they were.</p>}
             </div>
           )}
+          {v.planModel && <ModelLine what={research ? "Research" : "Plan"} run={v.planModel} />}
+          {v.buildModel && <ModelLine what="Build" run={v.buildModel} />}
           {v.reason && <p className="tk-desk-reason">{v.reason}</p>}
           {v.planBlocked && v.planBlocked !== v.reason && <p className="tk-desk-reason">{v.planBlocked}</p>}
           {v.security && v.phase === "planned" && <p className="tk-desk-reason">This plan touches the safety of the system ({v.securityPaths.join(", ") || "the label security"}): only your click here starts it.</p>}

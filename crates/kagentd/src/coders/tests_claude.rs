@@ -85,7 +85,7 @@ async fn what_the_result_line_says_about_usage_is_passed_on_and_a_stream_without
     let child = r.agent.start_coder(CoderRequest { profile: claude_profile(), ..r.request("job-usage") }).await.unwrap();
     r.wait(&child.id, ChildStatus::Done).await;
     // (The parent's own turn after the notice is heard too: it is the one with a model.)
-    let said: Vec<_> = heard.lock().unwrap().iter().filter(|x| x.model.is_none()).cloned().collect();
+    let said: Vec<_> = heard.lock().unwrap().iter().filter(|x| x.model.as_deref().is_none_or(|m| !m.contains("::"))).cloned().collect();
     assert_eq!(said.len(), 1, "{said:?}");
     assert_eq!((said[0].requests, said[0].input_tokens, said[0].output_tokens, said[0].cost), (Some(4), Some(900), Some(120), Some(0.25)), "cached input is not added");
 
@@ -94,7 +94,8 @@ async fn what_the_result_line_says_about_usage_is_passed_on_and_a_stream_without
     let heard = listen(&r);
     let child = r.agent.start_coder(CoderRequest { profile: claude_profile(), ..r.request("job-nousage") }).await.unwrap();
     r.wait(&child.id, ChildStatus::Done).await;
-    let said: Vec<_> = heard.lock().unwrap().iter().filter(|x| x.model.is_none()).cloned().collect();
+    let said: Vec<_> = heard.lock().unwrap().iter().filter(|x| x.model.as_deref().is_none_or(|m| !m.contains("::"))).cloned().collect();
+    assert_eq!(said[0].model.as_deref(), Some("claude-sonnet-4-5"), "the init line's model goes with the report");
     assert_eq!((said[0].requests, said[0].input_tokens, said[0].output_tokens, said[0].cost), (Some(5), None, None, Some(0.1234)));
 }
 
@@ -144,4 +145,25 @@ async fn a_coder_process_is_not_started_when_the_rule_refuses_it_where_the_proce
         }
     }
     assert!(!r.dir.path().join("out/args").exists(), "the tool never ran");
+}
+
+/// Made-up model names in the shape the real lines have (from documentation, not recorded).
+#[tokio::test]
+async fn the_model_the_tool_reports_is_kept_and_a_report_without_one_says_so() {
+    let replaced = concat!(
+        r#"{"type":"system","subtype":"init","model":"made-up-asked"}"#, "\n",
+        r#"{"type":"assistant","message":{"model":"made-up-replacement","content":[{"type":"text","text":"hi"}]}}"#, "\n",
+        r#"{"type":"assistant","parent_tool_use_id":"toolu_9","message":{"model":"made-up-helper","content":[{"type":"text","text":"sub"}]}}"#, "\n",
+        r#"{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"note"}]}}"#, "\n",
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#,
+    );
+    for (stream, used, says) in [(replaced, Some("made-up-replacement"), "claude made-up-replacement in "), (r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#, None, "claude fable (asked, model not reported) in ")] {
+        let r = claude_rig(stream).await;
+        let child = r.agent.start_coder(CoderRequest { profile: claude_profile(), model: Some("fable".into()), ..r.request("job-model") }).await.unwrap();
+        r.wait(&child.id, ChildStatus::Done).await;
+        let (_, end, _) = r.agent.child_of(&r.parent, &child.id).unwrap();
+        assert!(end.unwrap().detail.starts_with(says), "{says}");
+        let coder = r.agent.store().meta(&child.id).await.unwrap().coder.unwrap();
+        assert_eq!((coder.model_asked.as_deref(), coder.model_used.as_deref()), (Some("fable"), used));
+    }
 }

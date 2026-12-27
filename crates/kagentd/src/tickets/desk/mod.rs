@@ -6,6 +6,7 @@ pub mod brief;
 mod built;
 pub mod go;
 pub mod http;
+mod models;
 mod plan;
 pub mod settings;
 pub mod store;
@@ -139,6 +140,9 @@ pub struct View {
     pub ticket_build: Option<settings::Build>,
     /// What the check after a self build found (section 10.8).
     pub after_build: Option<store::AfterBuild>,
+    /// The models of the plan run and of the build: asked, used (null: not reported), differs.
+    pub plan_model: Option<models::ModelRun>,
+    pub build_model: Option<models::ModelRun>,
 }
 
 /// Whether the desk handles a ticket of this kind at all: `project`, `self` and (to say that it waits) `machine`.
@@ -277,6 +281,8 @@ impl Desk {
             team_workflow: self.config().team_workflow,
             ticket_build: e.build,
             after_build: e.after_build.clone(),
+            plan_model: self.plan_model(&e),
+            build_model: self.build_model(&e),
             can_plan: blocked.is_none() && !busy && t.ready,
             can_go: e.phase == Phase::Planned && !stale && matches!(t.kind, Some(Kind::Project | Kind::SelfWork)),
             plan_blocked: blocked,
