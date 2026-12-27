@@ -212,4 +212,3 @@ fn hides_a_danger(c: &Cmd) -> bool {
     };
     c.name != "eval" && !mentioned(&texts.join(" ")).is_empty()
 }
-
