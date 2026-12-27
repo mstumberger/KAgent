@@ -141,6 +141,8 @@ async def import_mcp_checks(env, results, theme, w, h):
     sent = [json.loads(c.split(" ", 2)[2]) for c in calls() if c.startswith("POST /api/import/mcp")]
     confirm = [b for b in sent if b.get("confirm") and b["key"] == "claude:user:viaenv"]
     results[f"{t}: Confirm adds ONE server: key, name, tick and the typed value, nothing for the others"] = len(confirm) == 1 and confirm[0]["key"] == "claude:user:viaenv" and confirm[0]["values"] == {"Authorization": "Bearer " + SECRET_WORD} and confirm[0]["name"] == "viaenv"
+    # The page says "added" first and reads the offers again after that: the offer goes with that answer.
+    await page.until(f"!{offer('claude:user:viaenv')}", "the offer of the added server gone")
     results[f"{t}: it says the server is added with every tool off and the offer is gone"] = await page.js(
         f"document.querySelector('[data-added=viaenv]').textContent.includes('every tool off') && !{offer('claude:user:viaenv')} && !document.body.textContent.includes({js_str(SECRET_WORD)})")
 
