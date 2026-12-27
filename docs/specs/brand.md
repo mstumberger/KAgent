@@ -131,6 +131,16 @@ reload. In the `si` skin the orb that hears the owner is a lighter green, not Cy
 | microphone muted | `--signal` | amber | `--signal` |
 | voice error | `--bad` | red | `--bad` |
 
+The widget (`?compact`) writes the owner's voice in the same green, not in Cyan. Real
+links stay Cyan (`--link`, `--widget-link`).
+
+| Widget part | Token | `si` | KAgent skin |
+|---|---|---|---|
+| "Listening" status text, the owner's name on a line | `--widget-you` | `--ok-light` | unchanged |
+| the background of the owner's line | `--widget-you-bg` | `--ok-light` at 10 percent | unchanged |
+| the owner's line in the overlay | `--widget-you-soft` | `--ok-light` | unchanged |
+| the dot while connecting or reconnecting | `--widget-focus` | `--ok-light` | unchanged |
+
 The white highlight and waveform of the glass are light, not a skin colour. The looks
 `kitt` (scanner bar) and `hal` (red eye) are red by design in both skins (section 7).
 

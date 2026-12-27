@@ -39,18 +39,19 @@
   --widget-ink-soft: #cfd4d9;
   --widget-dim: #a6adb5;
   --widget-dot: #6b727a;
-  --widget-you: #00e0ff;
-  --widget-you-soft: #66e8ff;
+  /* the owner's voice and the voice connecting: the orb's hearing green, brand.md section 5.1 */
+  --widget-you: var(--ok-light);
+  --widget-you-soft: var(--ok-light);
   --widget-ok: #00824f;
   --widget-warn: #ffb547;
   --widget-warn-text: #ffd08a;
   --widget-bad: #ff6b7d;
   --widget-bad-strong: #ff6b7d;
-  --widget-focus: #00e0ff;
+  --widget-focus: var(--ok-light);
   --widget-agent: #00824f;
   --widget-stop: #ff6b7d;
   --widget-link: #00e0ff;
-  --widget-you-bg: rgba(0, 224, 255, 0.1);
+  --widget-you-bg: rgba(51, 166, 119, 0.1); /* --ok-light at 10 percent */
   --widget-warn-bg: rgba(255, 181, 71, 0.25);
   --orb-you: var(--ok-light); /* hearing the owner: the lighter green, brand.md section 5.1 */
   color-scheme: dark;
