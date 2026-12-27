@@ -4,7 +4,8 @@
 // that needs approval does.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useStore } from "../../store";
-import { errorMessage, moment, tasksApi, type Task, type TaskInput, type TaskKind } from "./api";
+import { DEFAULT_POLICY, errorMessage, moment, tasksApi, type Policy, type Task, type TaskInput, type TaskKind } from "./api";
+import PolicyFields from "./PolicyFields";
 import Select from "../../settings/Select";
 
 /** The presets: a chip fills the field with its words. Custom is on for any other text. */
@@ -28,6 +29,8 @@ interface Draft {
   session: "new" | "reuse";
   /** Minutes, as typed; null while untouched (settings.tasks gives it). */
   timeoutMin: string | null;
+  /** Null while untouched: a task without a policy. */
+  policy: Policy | null;
 }
 
 /** settings.tasks: the value a policy field has until the owner chooses one here. */
@@ -41,7 +44,7 @@ function defaultsOf(settings: unknown): { deliver: string[]; onApproval: "deny" 
 export default function TaskForm({ onAdded, onError }: { onAdded: (tasks: Task[]) => void; onError: (message: string) => void }) {
   // Read from the store on each render: the settings may arrive after the form mounts.
   const defaults = defaultsOf(useStore().state?.settings);
-  const [form, setForm] = useState<Draft>({ kind: "agent", what: "", title: "", schedule: "", deliver: null, onApproval: null, session: "new", timeoutMin: null });
+  const [form, setForm] = useState<Draft>({ kind: "agent", what: "", title: "", schedule: "", deliver: null, onApproval: null, session: "new", timeoutMin: null, policy: null });
   const [busy, setBusy] = useState(false);
   // What the daemon makes of a schedule text: `for` is the text it is about.
   const [preview, setPreview] = useState<{ for: string; ok: boolean; text: string; next: string | null }>({ for: "", ok: true, text: "", next: null });
@@ -81,6 +84,7 @@ export default function TaskForm({ onAdded, onError }: { onAdded: (tasks: Task[]
       const input: TaskInput = { what: form.what, kind: form.kind };
       if (form.title.trim()) input.title = form.title.trim();
       if (schedule) input.schedule = schedule;
+      if (schedule && form.policy !== null) input.policy = form.policy;
       // What was not chosen here is left out: the daemon takes it from settings.tasks.
       // The session of a run is always kept.
       if (form.deliver !== null) input.deliver = form.kind === "agent" ? [...form.deliver.filter((c) => c !== "session"), "session"] : form.deliver.filter((c) => c !== "session");
@@ -90,7 +94,7 @@ export default function TaskForm({ onAdded, onError }: { onAdded: (tasks: Task[]
         if (form.timeoutMin !== null) input.timeoutMin = Number(form.timeoutMin);
       }
       onAdded((await tasksApi.add(input)).tasks);
-      setForm((f) => ({ ...f, what: "", title: "", schedule: "" }));
+      setForm((f) => ({ ...f, what: "", title: "", schedule: "", policy: null }));
     } catch (err) {
       onError(errorMessage(err));
     }
@@ -164,6 +168,7 @@ export default function TaskForm({ onAdded, onError }: { onAdded: (tasks: Task[]
       <div className="task-preview" aria-live="polite">
         {runs}
       </div>
+      {schedule && <PolicyFields value={form.policy ?? DEFAULT_POLICY} onChange={(policy) => set("policy", policy)} />}
       <fieldset className="task-checks">
         <legend className="hint">Deliver to</legend>
         <label>

@@ -3,7 +3,10 @@
 import { useState, type FormEvent } from "react";
 import { setPlace, setView } from "../../store";
 import { Badge, GroupCard, Toggle } from "../ui";
-import { tasksApi } from "../../views/tasks/api";
+import { DEFAULT_POLICY, tasksApi, type Policy } from "../../views/tasks/api";
+import Decisions from "../../views/tasks/Decisions";
+import PolicyFields from "../../views/tasks/PolicyFields";
+import "../../views/tasks/tasks.css";
 import { workflowsApi, type Schedule } from "./api";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "-");
@@ -47,6 +50,7 @@ export default function ScheduleCard({ name, schedule, onChanged }: Props) {
   const [goal, setGoal] = useState(schedule?.goal ?? "");
   const [project, setProject] = useState(schedule?.project ?? "");
   const [enabled, setEnabled] = useState(schedule?.enabled ?? true);
+  const [policy, setPolicy] = useState<Policy>(schedule?.policy ?? DEFAULT_POLICY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -65,7 +69,7 @@ export default function ScheduleCard({ name, schedule, onChanged }: Props) {
   };
   const save = (e: FormEvent) => {
     e.preventDefault();
-    void run(() => workflowsApi.putSchedule(name, { schedule: text, goal, project, enabled }), schedule ? "Schedule saved" : "Schedule made");
+    void run(() => workflowsApi.putSchedule(name, { schedule: text, goal, project, enabled, policy }), schedule ? "Schedule saved" : "Schedule made");
   };
   const flip = (on: boolean) => {
     setEnabled(on);
@@ -74,7 +78,7 @@ export default function ScheduleCard({ name, schedule, onChanged }: Props) {
   };
 
   return (
-    <GroupCard title="Schedule" description="Starts a run of this workflow on its own. It is also a task on the Tasks page, where it can be switched off. A run that is still going when the time comes again is skipped.">
+    <GroupCard title="Schedule" description="Starts a run of this workflow on its own. It is also a task on the Tasks page, where it can be switched off. A time that does not start a run is listed with its reason.">
       <form className="ui-form wf-schedule" onSubmit={save} aria-label={`Schedule of ${name}`}>
         {schedule?.problem && (
           <p className="sb-error" role="alert" data-error="problem">
@@ -99,6 +103,7 @@ export default function ScheduleCard({ name, schedule, onChanged }: Props) {
           <span className="ui-field-label">Project folder</span>
           <input value={project} placeholder="/home/me/code/project" aria-label="Project folder" onChange={(e) => setProject(e.target.value)} />
         </label>
+        <PolicyFields value={policy} onChange={setPolicy} />
         {error && (
           <p className="sb-error" role="alert" data-error="schedule">
             {error}
@@ -116,6 +121,7 @@ export default function ScheduleCard({ name, schedule, onChanged }: Props) {
         </div>
       </form>
       {schedule && <Runs schedule={schedule} />}
+      {schedule && <Decisions list={schedule.decisions ?? []} />}
       {confirmRemove && (
         <div className="wf-confirm" role="alertdialog" aria-label="Remove the schedule">
           <p>Remove the schedule of {name}? Runs that started from it go on.</p>

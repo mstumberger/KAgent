@@ -12,6 +12,27 @@ export type Schedule =
   | { type: "interval"; unit: "minute" | "hour" | "day" | "week" | "month"; n: number; at?: string; weekdays?: number[]; from?: string }
   | { type: "cron"; expr: string };
 
+/** What a time that cannot simply start a run does (automations.md section 10). */
+export interface Policy {
+  missed: "skip" | "catch_up_one";
+  overlap: "skip" | "queue_one";
+  cooldownSec: number;
+  cooldownFrom: "start" | "finish";
+  failedCounts: boolean;
+}
+
+export const DEFAULT_POLICY: Policy = { missed: "skip", overlap: "skip", cooldownSec: 0, cooldownFrom: "start", failedCounts: true };
+
+/** A time that did not (only) start a run. */
+export interface Decision {
+  at: string;
+  slot: string;
+  decision: "missed" | "overlap" | "cooldown" | "too_old" | "not_usable" | "refused" | "queued" | "caught_up";
+  reason: string;
+  count?: number;
+  run?: string;
+}
+
 export interface TaskRun {
   /** When the run started; of a missed run, when it should have. */
   at: string;
@@ -55,6 +76,10 @@ export interface Task {
   builtin?: string;
   /** What a task of kind `workflow` starts (workflows.md section 12.4): `what` is its goal. */
   workflow?: { name: string; project: string };
+  /** Left out when it is the default. */
+  policy?: Policy;
+  /** Left out when there are none. */
+  decisions?: Decision[];
 }
 
 /** What adds a task, or changes one (then a field left out keeps its value). `what`
@@ -72,6 +97,7 @@ export interface TaskInput {
   timeoutMin?: number;
   enabled?: boolean;
   done?: boolean;
+  policy?: Policy;
 }
 
 /** `GET /api/tasks/preview`: what a schedule text comes to. */

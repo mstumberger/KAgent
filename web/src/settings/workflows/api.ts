@@ -1,6 +1,7 @@
 // The workflow definitions and their schedules (workflows.md section 12; api.md section 13). The daemon's validator decides what a
 // definition may be: these are the shapes it answers and takes, nothing is checked here beyond what a form needs to build the body.
 import { api } from "../../api";
+import type { Decision, Policy } from "../../views/tasks/api";
 
 export type Role = "planner" | "implementer" | "reviewer" | "orchestrator";
 export const ROLES: Role[] = ["planner", "implementer", "reviewer", "orchestrator"];
@@ -127,6 +128,9 @@ export interface Schedule {
   /** Why it does not run (the definition was deleted or is not valid), else null. */
   problem: string | null;
   runs: RunLine[];
+  policy?: Policy;
+  /** The last times that did not run. */
+  decisions?: Decision[];
 }
 
 export interface Row {
@@ -160,6 +164,7 @@ export interface ScheduleBody {
   goal: string;
   project: string;
   enabled?: boolean;
+  policy?: Policy;
 }
 
 /** One group of the scorecard: the rows of a role, worker, model (and class) summed. Counts only (workflows.md section 18.2). */
