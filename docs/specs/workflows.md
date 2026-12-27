@@ -3299,16 +3299,27 @@ protected paths like `<data>/runs` (28.5). `name` is like a workflow name. A rev
 
 ```json
 {"name": "auth-work", "revision": 3, "createdAt": "...", "note": "added the two refactors",
- "runs": [{"run": "run_1a2b3c4d", "workflow": "plan-implement-review", "base": "<40 hex>", "definitionHash": "<sha256>", "goalHash": "<sha256>"}]}
+ "runs": [{"run": "run_1a2b3c4d", "workflow": "plan-implement-review", "base": "<40 hex>", "definitionHash": "<sha256>", "goalHash": "<sha256>",
+           "planHash": "<sha256>", "protectedHash": "<sha256>"}]}
 ```
 
-Adding or removing a run writes revision n+1 with the runs of revision n changed. Revisions are never deleted.
+Adding or removing a run writes revision n+1 with the runs of revision n changed. The old revisions of a set that lives are never
+deleted.
+
+**Deleting a set** is the owner's alone (a button with a confirmation on the page, `DELETE /api/evalsets/:name`, a Step-up for a phone;
+no tool and no agent route). It removes every revision of the set and so frees its runs (32.2). It is refused while a backtest of the
+set is open. A backtest of a deleted set keeps its record and its facts and says that its set was deleted, also when a new set takes the
+name later.
 
 ### 32.2 Who can join
 
 A run joins only when it is **final**, has pins that verify (28.5), has a recorded base commit (`Run.base`, so it worked in worktrees)
 and has its plan recorded. For a definition with a planner step the plan is the run's `plan.json`; a definition without one has no plan
-file, its plan is the one task made from the goal, which the run record holds. The refusal names what is missing, every part of it.
+file, its plan is the one task made from the goal, which the run record holds. The recorded base commit must be a commit id (40 or 64
+hex digits) and nothing else is ever given to git as one. The refusal names what is missing, every part of it.
+
+The row binds what a replay takes from the run and the run's signature does not cover: `planHash` is over the plan as a replay reads it
+(the summary and each task's planned fields) and `protectedHash` over the run's protected paths.
 
 **A run that is in any revision of any set cannot be deleted, and its record folder is never trimmed.** `Engine::deletable(run)` is the
 one test every delete or trim of a run's folder calls; today nothing deletes a run, and a test fails when a new function removes a run
@@ -3329,6 +3340,9 @@ A backtest (`bt_<8 hex>`, `<data>/backtests/<id>.json`) is a set revision, one v
   (names of profiles that exist). A variant that changes nothing, or names the planner, is refused; so is one for a role a run's
   definition does not have, and any variant of a role that a team decides (26.1). A model of the implementer replaces the model of both
   the routine and the hard worker (19.2), and a profile replaces both workers.
+- A profile the variant names for a role runs **as it is today**, also when the source run used a profile of that name. A run records one
+  content per profile, so a variant is refused when the profile it names is also used by a role of the run that the variant does not
+  change: name both roles, or another profile.
 - The **budget** (requests, tokens, minutes) is required: at least one. It is merged over the definition's run limits for each replay.
 - One backtest at a time on the daemon, and in it one replay at a time, in the set's order. `workflows.maxRuns` counts a replay.
 
@@ -3342,9 +3356,25 @@ push step and no pull request step**: a replay sends nothing anywhere.
 
 Everything else is a normal run: worktrees, the engine's checks (approved per project as always: unapproved ones make the backtest wait
 in `awaiting_checks` with the card, as in 22.3), the budget, the provider rule, parks, and cards that wait for the owner like any
-attended run. Before a replay starts the source's record is checked again (signature, hashes, the goal). A base commit that is no
-longer in the repository makes that item `unavailable` with the reason; it is **never** replayed from another commit. So does a project
-folder that is gone, a profile that is gone or a model that cannot be used.
+attended run.
+
+**What a replay trusts.** Before a replay starts the source is checked again, all of it before the free disk space is read and before a
+card of check commands is shown: the project folder is there; the run's record verifies (signature, hashes); the definition, the goal
+and the base commit are the ones of the set's row, and so are the plan and the protected paths (`planHash`, `protectedHash`; a
+difference is "changed since it joined the set"); the loaded plan passes the checks a planner's plan passes (write-sets, team
+assignees, path patterns), and the protected patterns pass the pattern check; the base commit is in the repository. A row written
+without the two hashes is refused: remove the run from the set and add it again. Any of these makes that item `unavailable` with the
+reason and the backtest goes on. A base commit that is no longer in the repository is **never** replaced by another one.
+
+**What a replay needs today** is only what it runs: the profile and the effective model of the implementer (routine and hard), of the
+reviewer and of the team's members, after the variant. The planner does not run, so its profile, its model and the provider rule for it
+are not checked. A profile that is gone or a model that cannot be used makes the item `unavailable`.
+
+A failed task of a replay is not retried (15): start a new backtest.
+
+**Once per item.** A replay is tagged with its backtest and its source. Before an item starts one, a run that already carries that tag
+is taken as the item's replay (the daemon can stop between the two saves). When the backtest's record cannot be saved after a replay
+started, the replay is stopped and the backtest halts: it starts nothing more by itself.
 
 ### 32.5 States, disk and worktrees
 
@@ -3359,7 +3389,8 @@ that build output comes on top.
 
 **Worktrees.** With `removeWorktrees` (ticked by default) the worktrees of a finished replay, successful, failed or stopped, are removed
 by the rules of 13.7: never forced, the branch stays. A refusal is listed on the item (`kept`). The next replay starts only after that,
-so never more than one replay's worktrees exist unless one was kept.
+so never more than one replay's worktrees exist unless one was kept. The daemon looks at the worktrees only after the replay's driver has
+left, however long a `git worktree add` under way takes, so a stop leaves none behind unlisted.
 
 Stop stops the running replay and starts no more. A backtest a Paired device started stops when the device is revoked.
 
@@ -3372,12 +3403,15 @@ finished run is `null` in every field. A total per role is given only with `pair
 that number; a pair where one side is missing is left out of the total and counted as `missing`. No rate, no winner, no highlight; under
 5 pairs the words "too few to compare" (18.3).
 
+"First pass" is `null` when no reviewer took part in the task.
+
 Replays write scorecard rows like any run (they are real work of that model) with `backtest: true`. The Scorecard leaves them out unless
-"Include backtests" is ticked, and `workflow_status` never counts them.
+"Include backtests" is ticked: its rows, its "rows since" date and its list of workflows. `workflow_status` never counts them, and
+neither does the estimate of a comparison (22) or the morning report's counts of runs, which give one line "a backtest ran N replays".
 
 ### 32.7 Who can do what
 
-Only the owner starts, continues and stops a backtest: no tool, no `/api/agent/*` route, no MCP tool, no schedule, no event trigger and
+Only the owner makes, changes and deletes a set and starts, continues and stops a backtest: no tool, no `/api/agent/*` route, no MCP tool, no schedule, no event trigger and
 no bot command. Routes:
 
 | Route | What |
@@ -3385,6 +3419,7 @@ no bot command. Routes:
 | `GET /api/evalsets` | every set with its latest revision |
 | `POST /api/evalsets` `{name, add, note}` | a new set (revision 1) |
 | `GET /api/evalsets/:name` | its revisions, the size of the checkout and the free space |
+| `DELETE /api/evalsets/:name` | the set with all its revisions; refused while a backtest of it is open |
 | `POST /api/evalsets/:name/revisions` `{add, remove, note}` | the next revision |
 | `GET /api/backtests`, `GET /api/backtests/:id` | the records; one with its comparison |
 | `POST /api/backtests` `{set, revision, variant, budget, removeWorktrees}` | start |
