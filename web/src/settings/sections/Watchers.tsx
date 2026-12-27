@@ -1,32 +1,34 @@
 // Watchers: when they hold back notifications that can wait.
 import { useStore } from "../../store";
 import type { SectionProps } from "../registry";
-import { Field, GroupCard, SectionPage, Toggle } from "../ui";
-import { useDraft } from "../useDraft";
+import FormBar from "../form/FormBar";
+import TimeRange from "../form/TimeRange";
+import { parseRange } from "../form/limits";
+import { GroupCard, Row, SectionPage, Toggle } from "../ui";
+import { useCardForm } from "../useCardForm";
 import { useSettingPatch } from "../useSettingPatch";
 
 /** `23:00-07:00`: from and to, over midnight allowed. */
-const QUIET = /^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d$/;
 const DEFAULT = "23:00-07:00";
 
 export default function Watchers({ title, description }: SectionProps) {
   const settings = useStore().state?.settings;
   const { save } = useSettingPatch();
-  const [quiet, setQuiet, dirty] = useDraft(settings?.watchers?.quietHours ?? DEFAULT);
-  const valid = QUIET.test(quiet.trim());
+  const form = useCardForm({
+    stored: { quietHours: settings?.watchers?.quietHours ?? DEFAULT },
+    check: (d) => ({ quietHours: parseRange(d.quietHours) ? "" : "both times are needed, HH:MM" }),
+    save: async (changed) => !!(await save("watchers", changed)),
+  });
 
   return (
     <SectionPage title={title} description={description}>
       <GroupCard title="Quiet hours" description="No non-critical notifications in this window of the day.">
-        <Field label="Quiet hours" hint="From and to, HH:MM-HH:MM. A window over midnight is allowed.">
-          <input value={quiet} placeholder={DEFAULT} onChange={(e) => setQuiet(e.target.value)} />
-        </Field>
-        <div className="row">
-          <button className="primary" disabled={!dirty || !valid} onClick={() => void save("watchers", { quietHours: quiet.trim() })}>
-            Save quiet hours
-          </button>
-          {!valid && dirty && <span className="ui-inline-bad">Write the hours as HH:MM-HH:MM, for example {DEFAULT}.</span>}
-        </div>
+        <form className="ui-form">
+          <Row label="Quiet hours" hint="From and to. A window over midnight is allowed.">
+            <TimeRange ariaLabel="Quiet hours" value={form.draft.quietHours} problem={form.problems.quietHours} onChange={(quietHours) => form.set({ quietHours })} />
+          </Row>
+          <FormBar form={form} />
+        </form>
       </GroupCard>
       <GroupCard title="Spoken alerts" description="Said in an open voice session, at a pause, at most 3 in 10 minutes. Network alerts have their own switch in Settings -> Network.">
         <Toggle
