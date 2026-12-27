@@ -89,6 +89,7 @@ A wish becomes a ticket, a plan is made for it, and the build starts only on you
 
 Claude Code, Codex and others do the work in their own copies of the project, planned, built and reviewed in rounds.
 
+- Backtest: past runs can be collected in a set and replayed from the same commit and plan with another model; the page shows the recorded facts of both side by side (not tried for real yet).
 - Coding agents and the changes: claude Code, Codex, OpenCode and Antigravity can do the work as coding agents, with profiles you define. What changed is shown side by side or unified, file by file, and can be opened in your editor or taken back (not tried for real yet).
 - Hand a coding task to another coding agent: KAgent can hand unfinished work from Claude Code to Codex, or back, or pick it up again in a new run. It reads where the first coder stopped, writes a short note (what is done with evidence, what is open, the branch, what to leave alone) and starts the other coder with it. Nothing is pushed (not tried for real yet).
 - Is the pull request ready?: KAgent can watch a pull request a run pushed, with your own GitHub login, read only. It tells you once when it is ready to merge or blocked by failing checks, a conflict or open review threads. A draft or checks still running show on the run's page, without a notice. It never merges (not tried for real yet).

@@ -609,6 +609,19 @@
      "notTried": true
     },
     {
+     "id": "backtest",
+     "area": "Workflows and coding agents",
+     "title": "Backtest",
+     "text": "Past runs can be collected in a set and replayed from the same commit and plan with another model; the page shows the recorded facts of both side by side.",
+     "steps": [
+      "Open a run that ended and choose Add to a set.",
+      "Open Runs, then Backtest, and pick the set.",
+      "Name the model or profile to try, set a limit for each replay and start."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "coders-diff",
      "area": "Workflows and coding agents",
      "title": "Coding agents and the changes",
