@@ -78,3 +78,19 @@ async fn a_run_without_pins_or_base_or_plan_cannot_join_and_says_which() {
     assert!(!w.dir.path().join("evalsets").exists(), "nothing was written");
     assert!(refused(w.engine.create_set("Not A Name", &[flat], "")).contains("lower case"));
 }
+
+#[tokio::test]
+async fn a_run_in_a_set_is_not_deletable() {
+    let w = repo().await;
+    let (a, b) = (finished(&w, "one").await, finished(&w, "two").await);
+    assert!(w.engine.deletable(&a).is_ok());
+    w.engine.create_set("auth-work", std::slice::from_ref(&a), "").unwrap();
+    w.engine.revise_set("auth-work", std::slice::from_ref(&b), std::slice::from_ref(&a), "swapped").unwrap();
+    let why = w.engine.deletable(&a).unwrap_err().to_string();
+    assert_eq!(why, format!("run {a} is in the evaluation set auth-work: its record is kept"), "an old revision holds it too");
+    assert!(w.engine.deletable(&b).is_err());
+    assert!(w.engine.deletable("run_00000000").is_ok());
+    // A set that cannot be read keeps every run.
+    std::fs::write(w.dir.path().join("evalsets/auth-work/rev-3.json"), "{oops").unwrap();
+    assert!(w.engine.deletable("run_00000000").unwrap_err().to_string().contains("is kept"));
+}

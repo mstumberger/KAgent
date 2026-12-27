@@ -35,6 +35,16 @@ impl Engine {
         }
     }
 
+    /// May the run's record be deleted or trimmed (workflows.md section 32.2)? The ONE test every delete or trim of a run's folder calls.
+    /// A run in any revision of any set may not, and neither may any run while a set cannot be read.
+    pub fn deletable(&self, run: &str) -> Result<(), EngineError> {
+        match self.evalsets.holds(run) {
+            Ok(None) => Ok(()),
+            Ok(Some(set)) => Err(EngineError::Conflict(format!("run {run} is in the evaluation set {set}: its record is kept"))),
+            Err(why) => Err(EngineError::Failed(format!("run {run} is kept: {why}"))),
+        }
+    }
+
     /// The run's pins are the daemon's and match its definition (section 28.5).
     pub(crate) fn record_verifies(&self, run: &Run) -> Result<(), String> {
         let pins = run.pins.as_ref().ok_or("it has no recorded pins")?;
