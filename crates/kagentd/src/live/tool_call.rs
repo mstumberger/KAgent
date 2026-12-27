@@ -97,6 +97,9 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                 if let Some(why) = look::refusal(look::is_locked().await, look::open_cards(st.agent.broker().pending().iter().map(|a| a.session_id.as_str()), &session)) {
                     return refuse("denied", json!({"status": "error", "output": why}));
                 }
+                if kagent_core::remote::shown::code_on_screen() {
+                    return refuse("denied", json!({"status": "error", "output": kagent_core::remote::shown::ON_SCREEN}));
+                }
                 // Asked out loud once per voice session, whatever the permission mode: the frame leaves the machine.
                 let say = look::question(look::target_of(&c.args));
                 match confirm.step_once(&c.name, &c.args, &assessment, &say, Instant::now()) {

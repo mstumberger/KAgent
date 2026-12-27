@@ -1,7 +1,7 @@
 //! What the tests share: a throwaway config folder, a stand-in for the daemon, a door that lets one certificate in, and a TLS client.
 //! Everything is on 127.0.0.1; no key of these tests exists anywhere else.
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use hyper::body::Bytes;
+use hyper::StatusCode;
 use kagent_core::remote::wire::{DeviceList, Hello, ToDaemon, ToGateway};
 use kagent_core::remote::{Around, Refusal};
 use rcgen::{CertificateParams, KeyPair};
@@ -88,7 +90,12 @@ pub fn set_mode(path: &Path, mode: u32) {
 }
 
 /// The daemon's end of the connection that stands: it is lost when this is dropped.
-type Standing = (watch::Sender<DeviceList>, mpsc::UnboundedSender<ToGateway>, mpsc::UnboundedReceiver<ToDaemon>, oneshot::Sender<()>);
+pub struct Standing {
+    pub devices: watch::Sender<DeviceList>,
+    pub orders: mpsc::UnboundedSender<ToGateway>,
+    pub said: mpsc::UnboundedReceiver<ToDaemon>,
+    _lost: oneshot::Sender<()>,
+}
 
 /// A stand-in for the daemon. `refuse`: the key is not taken; `up` false: no answer.
 #[derive(Default)]
@@ -97,6 +104,9 @@ pub struct Daemon {
     pub refuse: std::sync::atomic::AtomicBool,
     pub asked: AtomicUsize,
     pub hellos: Mutex<Vec<Hello>>,
+    /// What a pairing request is answered with, and what came.
+    pub pairs: Mutex<Option<(u16, serde_json::Value)>>,
+    pub paired: Mutex<Vec<(Bytes, IpAddr)>>,
     link: Mutex<Option<Standing>>,
 }
 
@@ -105,6 +115,23 @@ impl Daemon {
         let d = Self::default();
         d.up.store(true, Ordering::SeqCst);
         Arc::new(d)
+    }
+    /// Say something to the Gateway.
+    pub fn order(&self, order: ToGateway) {
+        self.link.lock().unwrap().as_ref().unwrap().orders.send(order).unwrap();
+    }
+    pub fn list(&self, list: DeviceList) {
+        self.link.lock().unwrap().as_ref().unwrap().devices.send_replace(list);
+    }
+    /// The next thing the Gateway says.
+    pub async fn said(&self) -> ToDaemon {
+        for _ in 0..1000 {
+            if let Ok(message) = self.link.lock().unwrap().as_mut().unwrap().said.try_recv() {
+                return message;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the Gateway said nothing");
     }
     /// The daemon goes away: its connection is lost.
     pub fn stop(&self) {
@@ -125,11 +152,18 @@ impl Control for Daemon {
         }
         assert_eq!(key.expose(), key_text());
         self.hellos.lock().unwrap().push(hello.clone());
-        let (hold, lost) = oneshot::channel();
+        let (_lost, lost) = oneshot::channel();
         let (devices, list) = watch::channel(DeviceList::default());
         let ((orders, ordered), (say, said)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
-        *self.link.lock().unwrap() = Some((devices, orders, said, hold));
+        *self.link.lock().unwrap() = Some(Standing { devices, orders, said, _lost });
         Ok(Link { devices: list, orders: ordered, say, lost })
+    }
+
+    async fn pair(&self, key: &GatewayKey, body: Bytes, source: IpAddr) -> Result<(StatusCode, Bytes), ControlError> {
+        assert_eq!(key.expose(), key_text());
+        self.paired.lock().unwrap().push((body, source));
+        let (status, body) = self.pairs.lock().unwrap().clone().ok_or(ControlError::Unreachable)?;
+        Ok((StatusCode::from_u16(status).unwrap(), body.to_string().into()))
     }
 }
 

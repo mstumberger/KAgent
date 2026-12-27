@@ -9,6 +9,8 @@ pub mod door;
 pub mod gateway;
 pub mod http;
 pub mod key;
+pub mod pairing;
+mod proof;
 pub mod save;
 pub mod step_up;
 pub mod unit;
@@ -21,11 +23,13 @@ mod tests_control;
 #[cfg(test)]
 mod tests_door;
 #[cfg(test)]
+mod tests_pairing;
+#[cfg(test)]
 mod tests_routes;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use kagent_core::audit::{AuditKind, AuditLog};
@@ -34,16 +38,25 @@ use kagent_core::remote::{check, Around, Listen, Mode, Refusal, RemoteSection, K
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, watch};
 
+use crate::notify::Notifier;
 use crate::settings::Settings;
 
 /// Refusals of a request with no device behind it are written at most this often per code: whoever reaches the port could fill the log.
 const NOTE_EVERY: Duration = Duration::from_secs(60);
+
+/// The event and the code of a line that is held back.
+type Quiet = (&'static str, &'static str);
 
 pub struct Remote {
     pub key: key::GatewayKey,
     pub devices: devices::Devices,
     /// The Gateway, while its control connection stands.
     control: control::Control,
+    pairing: pairing::Pairing,
+    /// Asked by the tools that look at the screen (`kagent_core::remote::shown`).
+    shown: OnceLock<Arc<kagent_core::remote::shown::Source>>,
+    /// Tells the owner on the desktop of a new phone; `None`: nobody is told (a unit test).
+    notifier: Option<Arc<Notifier>>,
     /// The Gateway's systemd unit; `None` for a daemon that leaves systemd alone.
     unit: Option<Arc<dyn unit::Unit>>,
     /// Why systemd did not do the last thing it was asked.
@@ -54,8 +67,8 @@ pub struct Remote {
     events: broadcast::Sender<AgentEvent>,
     /// Changes when the Gateway key ends or the Gateway must run with other settings: every open remote socket and the control connection close.
     cut: watch::Sender<()>,
-    /// Per code: when its last line was written, and how many came since.
-    quiet: Mutex<HashMap<&'static str, (Instant, u64)>>,
+    /// Per event and code: when its last line was written, and how many came since.
+    quiet: Mutex<HashMap<Quiet, (Instant, u64)>>,
 }
 
 /// `settings.remote`, read by the parser of the Gateway: typed, every range checked. No key: the defaults, so off.
@@ -68,14 +81,33 @@ pub fn mode(s: &Settings) -> Mode {
     section(s).map(|r| r.mode).unwrap_or_default()
 }
 
+/// What remote access reaches beside the daemon. The default is nothing.
+#[derive(Default)]
+pub struct Outside {
+    /// How systemd is asked to start and stop the Gateway.
+    pub unit: Option<Arc<dyn unit::Unit>>,
+    pub notifier: Option<Arc<Notifier>>,
+}
+
 impl Remote {
-    /// Reads what `<config>` holds; makes no file. `unit`: how systemd is asked to start and stop the Gateway.
-    pub fn open(config: &Path, settings: Arc<RwLock<Settings>>, audit: Arc<AuditLog>, events: broadcast::Sender<AgentEvent>, unit: Option<Arc<dyn unit::Unit>>) -> Arc<Self> {
+    /// The daemon runs: the tools that look at the screen ask whether a pairing code is on it, and a phone that never came is forgotten.
+    pub fn start(self: &Arc<Self>) {
+        let remote = Arc::downgrade(self);
+        let source: Arc<kagent_core::remote::shown::Source> = Arc::new(move || remote.upgrade().is_some_and(|r| r.code_in_force()));
+        kagent_core::remote::shown::follow(self.shown.get_or_init(|| source));
+        self.forget_unseen_later();
+    }
+
+    /// Reads what `<config>` holds; makes no file. `outside`: what it reaches beside the daemon, systemd and the desktop.
+    pub fn open(config: &Path, settings: Arc<RwLock<Settings>>, audit: Arc<AuditLog>, events: broadcast::Sender<AgentEvent>, outside: Outside) -> Arc<Self> {
         let remote = Self {
             key: key::GatewayKey::load(config),
             devices: devices::Devices::load(config.join("remote-devices.json")),
             control: Default::default(),
-            unit,
+            pairing: Default::default(),
+            shown: OnceLock::new(),
+            notifier: outside.notifier,
+            unit: outside.unit,
             unit_failed: Default::default(),
             settings,
             settings_file: config.join("settings.json"),
@@ -154,21 +186,21 @@ impl Remote {
     }
 
     /// `note` for a refusal with no device behind it: at most one line a minute per code, with how many it stands for.
-    fn note_quietly(&self, code: &'static str, now: Instant) {
+    fn note_quietly(&self, event: &'static str, code: &'static str, now: Instant) {
         let count = {
             let mut quiet = self.quiet.lock().unwrap();
-            match quiet.get_mut(code) {
+            match quiet.get_mut(&(event, code)) {
                 Some((last, waiting)) if now.saturating_duration_since(*last) < NOTE_EVERY => {
                     *waiting += 1;
                     return;
                 }
                 other => {
                     let count = 1 + other.map_or(0, |(_, waiting)| *waiting);
-                    quiet.insert(code, (now, 0));
+                    quiet.insert((event, code), (now, 0));
                     count
                 }
             }
         };
-        self.note(json!({"event": "refused", "code": code, "count": count}));
+        self.note(json!({"event": event, "code": code, "count": count}));
     }
 }

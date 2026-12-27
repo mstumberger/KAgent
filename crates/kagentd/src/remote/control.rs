@@ -64,6 +64,16 @@ impl Remote {
         self.control.live.lock().unwrap().as_ref().is_some_and(|l| l.out.send(message).is_ok())
     }
 
+    /// The list changed: the Gateway lets in who is on it now.
+    pub fn send_devices(&self) {
+        // Read under the lock, as in `attach`: of two changes at once the later list is sent last.
+        let live = self.control.live.lock().unwrap();
+        if let Some(l) = live.as_ref() {
+            // A connection that is ending needs no list.
+            let _ = l.out.send(ToGateway::Devices(self.devices.for_the_gateway()));
+        }
+    }
+
     /// A Gateway that runs with other settings than those in force is not taken: after a change of the mode an old one must not go on.
     fn takes(&self, hello: &Hello) -> bool {
         let Ok(listen) = self.listens() else { return false };
@@ -115,12 +125,15 @@ impl Remote {
             ToDaemon::RefusedHandshakes { count, sources, since } => self.note(json!({"event": "refusedHandshakes", "count": count, "sources": sources, "since": since})),
             // A second hello changes nothing.
             ToDaemon::Hello(_) => {}
-            ToDaemon::PairingState { .. } | ToDaemon::Dropped { .. } | ToDaemon::RemoteSession { .. } => {}
+            ToDaemon::PairingState { open, error } => self.listener_is(open, error),
+            ToDaemon::Dropped { .. } | ToDaemon::RemoteSession { .. } => {}
         }
     }
 
     /// What ends with the Gateway.
-    fn gateway_is_gone(&self) {}
+    fn gateway_is_gone(&self) {
+        self.pairing_lost();
+    }
 }
 
 /// `GET /api/gateway/control`, behind the Gateway's own door.

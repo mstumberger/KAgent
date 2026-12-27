@@ -108,6 +108,19 @@ async fn an_approval_card_on_the_screen_stops_a_monitor_watch_from_looking() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_pairing_code_on_the_screen_stops_a_watch_of_a_window_too() {
+    let r = rig();
+    r.fake.code.store(true, Ordering::SeqCst);
+    r.sw.start(args("g")).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(r.fake.captures.load(Ordering::SeqCst), 0);
+    r.fake.code.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    assert!(r.fake.captures.load(Ordering::SeqCst) > 0);
+    r.sw.stop();
+}
+
+#[tokio::test(start_paused = true)]
 async fn slow_looks_double_the_interval_and_say_so() {
     let r = rig();
     // Half of 10 s is 5 s: looks of 6 s are slow.

@@ -334,8 +334,9 @@ The daemon keeps for every open remote socket which device it belongs to, so it 
 ### 7.1 The pairing code and the QR code
 
 - `POST /api/remote/pairing-code` (the window only): the code is 20 random bytes as **32 characters** of the base32 alphabet `A-Z2-7`. Valid **120 s**, **one use**, in the daemon's memory only. A new request replaces it. The page shows it as a QR code only, never as text.
-- The answer: `{payload, qr: {size, rows: [string of 0 and 1]}, expiresAt, ttlSec: 120}`; the page draws `qr` as SVG (the daemon makes it with the crate `qrcodegen`; no new web dependency). This answer is the one that holds the code.
-- The payload, UTF-8 JSON on one line, at most 512 bytes, QR byte mode, error correction M:
+- The answer: `{payload, expiresAt, ttlSec: 120}`, `Cache-Control: no-store`; the page draws `payload` as a QR code. This answer is the one that holds the code.
+- The code ends when it is used, after 120 s, when the owner ends it, at a new code, at the 5th wrong code, and with the control connection or the pairing listener.
+- The payload, UTF-8 JSON on one line, at most 512 bytes (`n` is cut until it fits), QR byte mode, error correction M:
 
 ```json
 {"k":"kagent-pair","v":1,"h":"192.0.2.10","p":7443,"ph":"192.0.2.10","pp":7444,"f":"<43 characters>","c":"<32 characters>","m":"m_0123456789abcdef","n":"tower","t":1798761600}
@@ -356,7 +357,7 @@ It is no link and has no scheme: no app and no web page can start a pairing by o
 ### 7.2 Before a code is made
 
 409 `conflict` with the sentence: `turn remote access on first`; `the Gateway is not running: <its last sentence>`; `set a pairing address: a phone is paired in your home network only` (no pairing address); `10 phones are paired: revoke one first`.
-After the checks the daemon sends `pairing open` and waits up to 3 s for `pairingState`; a failure is 409 `the pairing listener cannot open: <reason>` and the code is dropped.
+After the checks the daemon sends `pairing open` and waits up to 3 s for `pairingState`; a failure is 409 `the pairing listener cannot open: <reason>` and no code comes into force. The code is in force only from that word on.
 
 ### 7.3 The exchange
 
@@ -375,27 +376,27 @@ deviceKey: <...>
 stepUpKey: <...>
 ```
 
-4. It sends `{"v":1,"name","deviceKey","stepUpKey","proof","deviceSig","stepUpSig"}`: `proof` is HMAC-SHA256 of the statement with the code's 32 ASCII characters as the key; the two signatures are ECDSA P-256 with SHA-256 over the statement by each key (the second shows the first fingerprint prompt, so a phone where Step-up cannot work is not paired). This is the certificate request: no PKCS#10, no other form is accepted. **The code itself is never sent.**
-5. The Gateway checks sizes and shapes only and forwards it to `POST /api/gateway/pair`.
+4. It sends `{"v":1,"name","deviceKey","stepUpKey","proof","deviceSig","stepUpSig"}`: `proof` is HMAC-SHA256 of the statement with the code's 32 ASCII characters as the key; the two signatures are ECDSA P-256 with SHA-256 over the statement by each key, in ASN.1 DER (`SHA256withECDSA` of Android) (the second shows the first fingerprint prompt, so a phone where Step-up cannot work is not paired). `proof` and the signatures are base64url without padding too, as the keys (122 characters each; the proof 43). This is the certificate request: no PKCS#10, no other form is accepted, an unknown field is a bad shape. **The code itself is never sent.**
+5. The Gateway checks sizes and shapes only and forwards the same bytes to `POST /api/gateway/pair`, with the phone's address in `X-KAgent-Source` (for the audit log only). Of the daemon's refusals it passes on those of 7.4; anything else is 503 `daemon_unreachable`.
 6. The daemon checks, in this order: a code is in force; the shapes (a P-256 point on the curve, a clean name); the proof, in constant time, over a statement it builds itself with its **own** `m` and `f`; both signatures; fewer than 10 devices; neither key known. Then the code is used up, and the device is written to `<config>/remote-devices.json`:
-   `{id: "d_<8 hex>", name, tlsKey, stepUpKey, pairedAt, lastSeen: null, failures: 0}`. It answers `{deviceId, name}` and sends the new `devices` list.
-7. The Gateway signs the client certificate for exactly `deviceKey` and answers `{deviceId, certificate (PEM), machine, advertise, port}`. The listener closes.
+   `{id: "d_<8 hex>", name, tlsKey, stepUpKey, pairedAt, lastSeen: null, failures: 0}`. It sends the new `devices` list and answers `{deviceId, name, machine}`.
+7. The Gateway waits until the list it holds has this id with exactly `deviceKey` (5 s at most, else 503), signs the client certificate for that key (subject `CN=<device id>`, client authentication only, 10 years) and answers `{deviceId, certificate (PEM), machine, advertise, port}`. The listener closes.
 8. The app connects to `h:p` with it and shows "Connected to <n>".
 
 **Why the proof**: a compromised Gateway cannot put its own Step-up key in the place of the phone's, because it never sees the code and cannot make the HMAC; 160 random bits cannot be guessed from the proof. So the key the daemon checks Step-up with is the phone's.
 
-A device that is not seen within 10 minutes after pairing (the answer was lost) is removed. At every pairing the daemon raises a desktop notification and a notice: "A phone was paired: <name>. Not you? Revoke it in Settings -> Remote access."
+A device that is not seen within 10 minutes after pairing (the answer was lost) is removed from the list (`revoked` with the cause `unseen` in the audit log; it is not among the revoked ids, because it never had a use). At every pairing the daemon raises a desktop notification and a notice: "A phone was paired: <name>. Not you? Revoke it in Settings -> Remote access."
 
 ### 7.4 Refusals and the lock
 
 | Case | Status, code | Counts as a wrong code |
 |---|---|---|
 | no code in force, used or expired | 403 `no_code` | no |
-| a bad shape | 400 `invalid_input` | no |
+| a bad shape, the two keys the same, a point that is not on the curve | 400 `invalid_input` | no |
 | the proof is wrong | 403 `wrong_code` | yes |
 | the 5th wrong code | 403 `locked` | the code is discarded and the listener closes |
 | a signature is wrong | 403 `wrong_key` | yes |
-| a key that is known already | 409 `conflict` | no |
+| a key that is known already (as either key of a device), 10 devices | 409 `conflict` | no; the code stays in force |
 
 **The lock**: after 5 wrong codes pairing stays shut until the owner makes a new code at the machine; no time opens it. The page says "Pairing was stopped after 5 wrong codes. Make a new code." Paired devices are not touched by any of this.
 
@@ -587,7 +588,9 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 | `stopped` | `status` (`null`: not known at that moment), `sentence` | the Gateway ended, was lost, or was cut off by a new key or new settings |
 | `pairingCode` | `expiresAt` | a code was made |
 | `paired` | `device`, `source` | 7.3 |
-| `pairingRefused` | `code`, `wrong` (how many so far), `source` | each refusal of 7.4 |
+| `pairingRefused` | `code`, `wrong` (how many so far), `source` | `wrong_code`, `wrong_key`, `locked`, `conflict` |
+| `pairingRefused` | `code`, `count` | `no_code`, `invalid_input`: at most one line a minute per code |
+| `pairingClosed` | `cause`: `paired`, `expired`, `ended` (by the owner), `replaced`, `locked`, `lost` (the Gateway or its listener) | a code ended |
 | `refusedHandshakes` | `count`, `sources`, `since` | at most one line a minute, never one per try |
 | `sessionOpened`, `sessionClosed` | `device`, `remoteSession`; on close `requests`, `seconds` | 8.1 |
 | `request` | `device`, `remoteSession`, `method`, `route` (the pattern, `/api/tasks/:id`), `status` | each remote request that is not a `GET`; reads are only counted |

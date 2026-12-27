@@ -71,6 +71,10 @@ impl Env for RealEnv {
         crate::screen::live::is_locked().await
     }
 
+    fn code_shown(&self) -> bool {
+        kagent_core::remote::shown::code_on_screen()
+    }
+
     fn cards_open(&self) -> usize {
         self.agent.broker().pending().len()
     }

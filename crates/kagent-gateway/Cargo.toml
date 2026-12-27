@@ -30,7 +30,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 # These were in Cargo.lock before (axum, reqwest and tokio use them).
 http-body-util = "0.1"
-hyper = { version = "1", features = ["http1", "server"] }
+hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 libc = "0.2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

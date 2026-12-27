@@ -1,18 +1,23 @@
 //! The real control connection (remote.md section 6.3): a WebSocket to the daemon on loopback, opened with the Gateway key. It stands from
 //! the first device list on; an error, a message that is none of the table or 10 s of silence end it.
 
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::{SinkExt, StreamExt};
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::body::Bytes;
+use hyper::header::{AUTHORIZATION, CONTENT_TYPE, HOST};
+use hyper::{Request, StatusCode};
+use hyper_util::rt::TokioIo;
+use kagent_core::remote::pair::SOURCE_HEADER;
 use kagent_core::remote::wire::{DeviceList, Hello, ToDaemon, ToGateway, MOST, PING, SILENCE};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinSet;
 use tokio::time::{interval, sleep_until, timeout, Instant};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
-use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{client_async_with_config, WebSocketStream};
@@ -21,6 +26,9 @@ use crate::control::{Control, ControlError, GatewayKey, Link};
 
 /// The daemon has this long for each step of the beginning.
 const STEP: Duration = Duration::from_secs(10);
+
+/// The most bytes of an answer to a pairing.
+const MOST_ANSWER: usize = 16 * 1024;
 
 /// The daemon on this machine.
 pub struct Daemon {
@@ -44,6 +52,25 @@ impl Daemon {
             Err(Error::Http(answer)) if answer.status() == StatusCode::UNAUTHORIZED => Err(ControlError::KeyRefused),
             Err(_) => Err(ControlError::Unreachable),
         }
+    }
+
+    /// One request on a connection of its own. `None`: no whole answer came.
+    async fn post(&self, key: &GatewayKey, body: Bytes, source: IpAddr) -> Option<(StatusCode, Bytes)> {
+        let request = Request::post("/api/gateway/pair")
+            .header(HOST, format!("127.0.0.1:{}", self.port))
+            .header(AUTHORIZATION, format!("Bearer {}", key.expose()))
+            .header(CONTENT_TYPE, "application/json")
+            .header(SOURCE_HEADER, source.to_string())
+            .body(Full::new(body))
+            .ok()?;
+        let tcp = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).await.ok()?;
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(tcp)).await.ok()?;
+        // Ends with this call, whatever comes.
+        let mut running = JoinSet::new();
+        running.spawn(connection);
+        let answer = sender.send_request(request).await.ok()?;
+        let status = answer.status();
+        Some((status, Limited::new(answer.into_body(), MOST_ANSWER).collect().await.ok()?.to_bytes()))
     }
 }
 
@@ -79,6 +106,10 @@ impl Control for Daemon {
             drop(stands);
         });
         Ok(Link { devices, orders, say, lost })
+    }
+
+    async fn pair(&self, key: &GatewayKey, body: Bytes, source: IpAddr) -> Result<(StatusCode, Bytes), ControlError> {
+        timeout(STEP, self.post(key, body, source)).await.ok().flatten().ok_or(ControlError::Unreachable)
     }
 }
 

@@ -132,7 +132,7 @@ impl Remote {
             Refusal::Unknown(Some(id)) => json!({"id": id}),
             Refusal::Unknown(None) => Value::Null,
             Refusal::Revoked { id, name } => json!({"id": id, "name": name}),
-            Refusal::Key | Refusal::Off | Refusal::Browser => return self.note_quietly(refusal.code(), Instant::now()),
+            Refusal::Key | Refusal::Off | Refusal::Browser => return self.note_quietly("refused", refusal.code(), Instant::now()),
         };
         self.note(json!({"event": "refused", "device": device, "route": pattern(route), "code": refusal.code()}));
     }

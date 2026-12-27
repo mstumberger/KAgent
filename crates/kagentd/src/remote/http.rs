@@ -1,12 +1,14 @@
-//! `/api/remote` (api.md section 34): reading the state, and what only the owner's click at the machine does: the settings and the Gateway
-//! key. The key is in no answer.
+//! `/api/remote` (api.md section 34): reading the state, and what only the owner's click at the machine does: the settings, the Gateway key
+//! and the pairing code. The key is in no answer; the code is in one, that of the click that made it.
 
 use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use kagent_core::remote::pair::CODE_SECS;
 use serde_json::{json, Value};
 
 use super::save::NotSaved;
@@ -19,6 +21,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>(remote: Arc<Remote>) -> Router<S
         .route("/remote", get(view))
         .route("/remote/settings", put(settings))
         .route("/remote/key", post(issue).delete(revoke))
+        .route("/remote/pairing-code", post(make_code).delete(delete_code))
         .with_state(remote)
 }
 
@@ -68,4 +71,19 @@ async fn revoke(State(remote): State<Arc<Remote>>, headers: HeaderMap) -> ApiRes
     }
     // Stopping the work a device started comes with the revoke of a device (remote.md section 10.2).
     Ok(Json(json!({"stoppedTurns": 0, "stoppedRuns": 0})))
+}
+
+async fn make_code(State(remote): State<Arc<Remote>>, headers: HeaderMap) -> ApiResult<Response> {
+    window_only(&headers)?;
+    // A task of its own: a window that goes away in the middle leaves no listener open without its code.
+    let made = tokio::spawn(async move { remote.make_code().await }).await.map_err(|_| failed("no pairing code was made".into()))?;
+    let made = made.map_err(|sentence| HttpError(StatusCode::CONFLICT, "conflict", sentence))?;
+    let body = Json(json!({"payload": made.payload, "expiresAt": made.expires_at, "ttlSec": CODE_SECS}));
+    Ok(([(header::CACHE_CONTROL, "no-store")], body).into_response())
+}
+
+async fn delete_code(State(remote): State<Arc<Remote>>, headers: HeaderMap) -> ApiResult<StatusCode> {
+    window_only(&headers)?;
+    remote.delete_code();
+    Ok(StatusCode::NO_CONTENT)
 }

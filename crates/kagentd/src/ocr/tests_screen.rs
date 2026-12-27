@@ -219,3 +219,24 @@ fn the_brain_is_local_by_the_address_of_its_provider() {
     s.chat_model = "nobody::m".into();
     assert!(!super::screen::brain_is_local(&s, &providers));
 }
+
+/// remote.md section 3.3: every tool that takes a picture of the screen goes through `capture_file`.
+#[tokio::test]
+async fn a_pairing_code_on_the_screen_is_never_captured() {
+    let _seams = crate::seams::test_guard();
+    let r = rig(&lit_json("QR"), Some("http://127.0.0.1:11434/v1")).await;
+    r.show_screen();
+    let shown = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let asked = shown.clone();
+    let source: Arc<kagent_core::remote::shown::Source> = Arc::new(move || asked.load(Ordering::SeqCst));
+    kagent_core::remote::shown::follow(&source);
+    let before = r.files();
+    let refused = read(&r, json!({"image": {"screen": true}})).await;
+    let after = r.files();
+    shown.store(false, Ordering::SeqCst);
+    let out = read(&r, json!({"image": {"screen": true}})).await;
+    done();
+    assert!(refused.is_error && refused.content.contains("a pairing code is on the screen"), "{}", refused.content);
+    assert_eq!(before, after);
+    assert!(!out.is_error, "{}", out.content);
+}

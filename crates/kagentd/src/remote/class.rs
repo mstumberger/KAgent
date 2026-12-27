@@ -56,6 +56,7 @@ pub(super) const REFUSED: &[(&str, &str, &str)] = &[
     ("/extension/pairing-code", "POST", "pairing of the browser extension"),
     ("/remote/key", "POST DELETE", REMOTE_ITSELF),
     ("/remote/settings", "PUT", REMOTE_ITSELF),
+    ("/remote/pairing-code", "POST DELETE", REMOTE_ITSELF),
 ];
 
 static CLASSES: LazyLock<HashMap<(&'static str, &'static str), Class>> = LazyLock::new(|| {

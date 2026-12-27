@@ -118,8 +118,9 @@ pub fn standing() -> Vec<String> {
     sources.iter().flat_map(|s| s()).collect()
 }
 
+/// A confirmation of the review is open, or a pairing code is on the page (remote.md section 3.3).
 pub fn confirm_open() -> bool {
-    OPENERS.lock().unwrap_or_else(|e| e.into_inner()).open(now_ms())
+    OPENERS.lock().unwrap_or_else(|e| e.into_inner()).open(now_ms()) || crate::remote::shown::code_on_screen()
 }
 
 /// The refusal while a standing card waits (`push:<run>:<task>` or `pull:<run>:<task>`): it names the run and the page, and sends the model

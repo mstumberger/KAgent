@@ -136,7 +136,7 @@ async fn a_source_the_mode_does_not_take_is_closed_before_tls_and_counted() {
         let counts = Arc::<Counts>::default();
         let (stop, lost) = tokio::sync::oneshot::channel();
         let devices = tokio::sync::watch::channel(Default::default()).1;
-        let task = tokio::spawn(serve(listener, tls_config(&ready.identity, door.verifier(devices)), sources, counts.clone(), lost));
+        let task = tokio::spawn(serve(listener, tls_config(&ready.identity, Some(door.verifier(devices))), sources, counts.clone(), lost));
         let got = ask(port, client(&ready.identity.fingerprint, Some(&phone), &TLS13), HEALTH).await;
         assert_eq!(!got.is_empty(), answered, "{mode} home={home}");
         assert_eq!(counts.sources.load(Ordering::Relaxed), u64::from(!answered), "{mode} home={home}");

@@ -49,10 +49,13 @@ impl Remote {
         let gateway = self.gateway_view().await;
         // A section that cannot be read shows the defaults; `gateway` says why it is off.
         let settings = section(&self.settings.read().unwrap()).unwrap_or_default();
+        let (pairing, stopped) = self.pairing_view();
         json!({
             "settings": settings,
             "key": {"issued": self.key.exists(), "issuedAt": self.key.issued_at()},
             "gateway": gateway,
+            "pairing": pairing,
+            "pairingStopped": stopped,
             "limits": {"devices": MAX_DEVICES},
         })
     }

@@ -3,12 +3,14 @@
 //!
 //! Security work. The check of a phone's certificate is not built yet and closed until it is (`door::Closed`: nobody is let in).
 
+pub mod authority;
 pub mod control;
 pub mod daemon;
 pub mod door;
 pub mod files;
 pub mod health;
 pub mod identity;
+pub mod pairing;
 pub mod serve;
 pub mod start;
 
@@ -18,6 +20,8 @@ mod daemon_tests;
 mod guard_tests;
 #[cfg(test)]
 mod identity_tests;
+#[cfg(test)]
+mod pairing_tests;
 #[cfg(test)]
 mod serve_tests;
 #[cfg(test)]

@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use kagent_core::remote::shown::{code_on_screen, ON_SCREEN};
 use kagent_core::tool::ToolContext;
 use kagent_core::tools::exec::exec;
 use kagent_core::tools::xdg::which;
@@ -17,6 +18,9 @@ use super::{capture_argv, live};
 pub async fn capture_file(dir: &Path, target: &str, window: &str, ctx: &ToolContext, open_cards: usize) -> Result<PathBuf, String> {
     if let Some(why) = live::refusal(live::is_locked().await, open_cards) {
         return Err(why);
+    }
+    if code_on_screen() {
+        return Err(ON_SCREEN.into());
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("the screenshot folder {} could not be made ({e})", dir.display()))?;
     let path = dir.join(format!("screen-{}.png", chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")));

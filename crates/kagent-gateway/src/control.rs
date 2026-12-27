@@ -1,7 +1,11 @@
 //! The Gateway's connection to the daemon (remote.md section 6.3), as a seam: `daemon.rs` is the real one. Without it nobody is let in: the network listener opens only
 //! after `connect` succeeded, and everything closes when `Link::lost` ends.
 
+use std::net::IpAddr;
+
 use async_trait::async_trait;
+use hyper::body::Bytes;
+use hyper::StatusCode;
 use kagent_core::remote::wire::{DeviceList, Hello, ToDaemon, ToGateway};
 use kagent_core::remote::Listen;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -67,4 +71,7 @@ pub enum ControlError {
 pub trait Control: Send + Sync {
     /// Connect, say hello, and return only when the daemon took the key and sent the device list.
     async fn connect(&self, key: &GatewayKey, hello: &Hello) -> Result<Link, ControlError>;
+
+    /// Pass a phone's pairing request on (section 7.3): the daemon's status and body.
+    async fn pair(&self, key: &GatewayKey, body: Bytes, source: IpAddr) -> Result<(StatusCode, Bytes), ControlError>;
 }

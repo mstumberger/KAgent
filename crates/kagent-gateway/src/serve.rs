@@ -27,10 +27,11 @@ use crate::control::{hello, Control, ControlError, Link};
 use crate::door::Door;
 use crate::health;
 use crate::identity::Identity;
+use crate::pairing::Desk;
 use crate::start::Ready;
 
 /// A connection that has not finished its handshake by then is closed; so is one that takes longer to send a request's headers.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
 
 /// How long the daemon is asked before the Gateway gives up.
 #[derive(Debug, Clone, Copy)]
@@ -85,13 +86,26 @@ impl Gateway {
                 Ok(l) => l,
                 Err(refusal) => return refusal,
             };
-            let tls = tls_config(&self.ready.identity, self.door.verifier(link.devices));
+            let tls = tls_config(&self.ready.identity, Some(self.door.verifier(link.devices.clone())));
             let listener = match bind(SocketAddr::new(listen.address, listen.port)) {
                 Ok(l) => l,
                 Err(e) => return Refusal::CannotListen(listen.address, listen.port, e.kind().to_string()),
             };
             tracing::info!("listening on {} (mode {})", SocketAddr::new(listen.address, listen.port), listen.mode);
-            serve(listener, tls, listen.sources, self.counts.clone(), link.lost).await;
+            let desk = Arc::new(Desk {
+                listen: listen.clone(),
+                tls: tls_config(&self.ready.identity, None),
+                authority: self.ready.authority.clone(),
+                control: self.control.clone(),
+                key: self.ready.key.clone(),
+                devices: link.devices,
+                say: link.say,
+            });
+            // Both listeners end with the control connection. No connection belongs to a device yet, so none is dropped for one.
+            tokio::select! {
+                _ = serve(listener, tls, listen.sources, self.counts.clone(), link.lost) => {}
+                _ = desk.attend(link.orders, |_| 0) => {}
+            }
             tracing::warn!("KAgent is gone: every connection and the listener are closed");
             sleep(self.timing.retry).await;
         }
@@ -115,13 +129,15 @@ impl Gateway {
     }
 }
 
-/// TLS 1.3 only, a client certificate always asked for, nothing to resume and no early data (section 5.1).
-pub fn tls_config(identity: &Identity, verifier: Arc<dyn ClientCertVerifier>) -> Arc<ServerConfig> {
-    let mut c = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_protocol_versions(&[&rustls::version::TLS13])
-        .expect("ring has the TLS 1.3 suites")
-        .with_client_cert_verifier(verifier)
-        .with_cert_resolver(Arc::new(SingleCertAndKey::from(identity.certified.clone())));
+/// TLS 1.3 only, nothing to resume and no early data (section 5.1). `verifier`: a client certificate is always asked for and judged by it;
+/// `None` is the pairing listener alone, whose phones have none yet.
+pub fn tls_config(identity: &Identity, verifier: Option<Arc<dyn ClientCertVerifier>>) -> Arc<ServerConfig> {
+    let builder = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_protocol_versions(&[&rustls::version::TLS13]).expect("ring has the TLS 1.3 suites");
+    let mut c = match verifier {
+        Some(verifier) => builder.with_client_cert_verifier(verifier),
+        None => builder.with_no_client_auth(),
+    }
+    .with_cert_resolver(Arc::new(SingleCertAndKey::from(identity.certified.clone())));
     c.alpn_protocols = vec![b"http/1.1".to_vec()];
     c.session_storage = Arc::new(NoServerSessionStorage {});
     c.send_tls13_tickets = 0;
@@ -185,10 +201,10 @@ async fn one(stream: TcpStream, tls: Arc<ServerConfig>, counts: Arc<Counts>) {
     }
 }
 
-type Tls = tokio_rustls::server::TlsStream<tokio::io::Join<tokio::io::Chain<Cursor<[u8; 6]>, tokio::net::tcp::OwnedReadHalf>, tokio::net::tcp::OwnedWriteHalf>>;
+pub(crate) type Tls = tokio_rustls::server::TlsStream<tokio::io::Join<tokio::io::Chain<Cursor<[u8; 6]>, tokio::net::tcp::OwnedReadHalf>, tokio::net::tcp::OwnedWriteHalf>>;
 
 /// Bytes that are no TLS hello get no reply at all, not even an alert: the first six are read before the TLS library sees any.
-async fn handshake(stream: TcpStream, tls: Arc<ServerConfig>) -> Option<Tls> {
+pub(crate) async fn handshake(stream: TcpStream, tls: Arc<ServerConfig>) -> Option<Tls> {
     stream.set_nodelay(true).ok()?;
     let (mut read, write) = stream.into_split();
     let mut head = [0u8; 6];

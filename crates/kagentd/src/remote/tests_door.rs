@@ -224,10 +224,10 @@ fn a_flood_of_bad_keys_is_counted_not_written() {
     let r = rig();
     let start = Instant::now();
     for i in 0..100 {
-        r.remote.note_quietly("gateway_key_refused", start + Duration::from_millis(i));
+        r.remote.note_quietly("refused", "gateway_key_refused", start + Duration::from_millis(i));
     }
-    r.remote.note_quietly("remote_off", start);
-    r.remote.note_quietly("gateway_key_refused", start + NOTE_EVERY);
+    r.remote.note_quietly("refused", "remote_off", start);
+    r.remote.note_quietly("refused", "gateway_key_refused", start + NOTE_EVERY);
     let counts: Vec<Value> = r.notes().iter().map(|n| n["count"].clone()).collect();
     assert_eq!(counts, [json!(1), json!(1), json!(100)]);
 }
