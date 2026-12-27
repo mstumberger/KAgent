@@ -107,7 +107,7 @@ it, and Auto, Dark and Light stay on the Appearance page. The KAgent skin still 
   recoloured.
 - The tab icon of the page is the mark on an Ink tile (`web/public/favicon.svg`).
 - The voice orb is an animation, not a logo: it keeps its shape and takes the skin's
-  colours (Signal for speaking, Cyan for listening) through the tokens.
+  colours through the tokens (section 5.1).
 - **The shell, taken from ZCode** (owner, 2026-12-06; ZCode `ui/src/app-shell/WorkspaceShellLayout.tsx`, the Linux branch of
   `workspaceShellWindowChrome.ts`): the window is a grey frame (`--shell-bg`) that holds the side menu with no line of its
   own; the view is a darker panel with 4 px of frame above, right and below it, corners of 12 px and a 1 px line of 10
@@ -115,6 +115,24 @@ it, and Auto, Dark and Light stay on the Appearance page. The KAgent skin still 
 - **Behind the conversation** (owner, 2026-12-06): one large, faint copy of the mark (`si-mark.svg`, unchanged) in the
   middle of the chat pane, at 9 percent in the dark form and 12 percent in the light one. It stays in place while
   the messages scroll over it and takes no click (`brand/brand.css`, `.chat-main::before`). Only in the `si` skin.
+
+### 5.1 The colours of the voice orb
+
+The orb (`web/src/voice/Orb.tsx`: the Voice tab and the widget) reads its colours from the
+tokens on the page, and reads them again when `data-skin` or `data-theme` changes, with no
+reload. In the `si` skin the orb that hears the owner is a lighter green, not Cyan (owner,
+2026-12-27; this replaces the board's "Cyan for listening").
+
+| State | Token | `si` (dark and light) | KAgent skin |
+|---|---|---|---|
+| ready, connecting, reconnecting, listening with no sound, thinking | `--ice` | `#00824F` | `--ice` |
+| KAgent speaking | `--ice` | `#00824F` | `--ice` |
+| hearing the owner | `--orb-you` | `--ok-light`, `#33A677` | `--ok` |
+| microphone muted | `--signal` | amber | `--signal` |
+| voice error | `--bad` | red | `--bad` |
+
+The white highlight and waveform of the glass are light, not a skin colour. The looks
+`kitt` (scanner bar) and `hal` (red eye) are red by design in both skins (section 7).
 
 ## 6. What does not follow the skin
 
