@@ -769,7 +769,8 @@ A ticket you move to todo starts work by itself and reports on Telegram. One par
 - [x] 1 The desk leaves `building`.
   Built: on `tickets/desk-leaves-building` (`factory.md` section 5.4; phase `built`, `tickets/desk/built.rs`, `Run.desk`). Not verified: a real build with the real `claude` in the running program.
 - [ ] 2 A model per coding-agent step; the desk's plan and build models.
-- [ ] 3 The trigger: who moved it, a persisted queue, limits (security work).
+- [x] 3 The trigger: who moved it, a persisted queue, limits (security work).
+  Built: on `tickets/todo-starts-plan` (`factory.md` section 12; `tickets/mover.rs`, `tickets/desk/auto.rs`, `queue.rs`, `pump.rs`, `limit.rs`; `desk.auto`, off by default). Not verified: a real move with the real `claude`; there is no switch, Pause, Resume or Start in the window yet (part 8: `PUT /api/settings`, `/api/desk/*`).
 - [ ] 4 A workflow per ticket, project and default. 5 The five shipped ticket workflows. 6 The plan check before the owner.
 - [ ] 7 Telegram: tells (7a), then Go, Changes, Drop and Start (7b).
 - [ ] 8 The window. 9 Trivial tickets.
