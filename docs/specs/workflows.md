@@ -755,8 +755,8 @@ run commands, and its words are untrusted: 14.3); a stop or a pause by the owner
 ### 15.3 The owner's Retry
 
 `POST /api/runs/:id/tasks/:task/retry` (owner routes only; no tool of the Brain, no route of `/api/agent/*`, not in MCP): a `failed` task goes
-back to the stage it failed in (derived from its rounds: no round -> implementing; a round with no verdict -> in review; a `changes` verdict
--> changes), `error` and `park` are cleared, `parks` and `autoRetries` are 0 (the owner's decision renews both), and the next worker opens attempt
+back to the stage it failed in (derived from its rounds: no round -> implementing; a round the engine **accepted** (`accepted` on the round,
+31.3) with no verdict -> in review; anything else -> changes, a new implementer round that passes every check of a round), `error` and `park` are cleared, `parks` and `autoRetries` are 0 (the owner's decision renews both), and the next worker opens attempt
 n+1 with `auto: false`. Its dependents: a `blocked` task whose blocking tasks are no longer failed, dropped, stopped or blocked goes back to `waiting`
 with its error cleared, repeatedly (a chain), so `blocked` is no longer final for them. Today (before H2) a failed task leaves its dependents
 `blocked` for good and the run `failed` when nothing else runs. Allowed when the run is `working` or `parked`, and when it is `failed` (the run
@@ -3183,15 +3183,35 @@ would have changed." It is recorded in `writeRefusals` with `how: "protect"` and
 
 This is the line that cannot be talked around: a shell command, a coding agent and an ignored file are all seen by it.
 
-- **The base** (`protectBase` on the task): when the task's first implementer round starts, the engine hashes what the patterns match in
-  the task's folder. Per path: the SHA-256 of a file (with a mark when it is executable), the hash of a symlink's text (and of the file it
+- **The base**. A task with a worktree of its own has its base on the task (`protectBase`), taken when its first implementer round starts.
+  Tasks that work in the project's folder share **one base, on the run** (`protectBase` of the run), taken when the run starts: what a task
+  that failed left changed there is still a violation for the next one, never its base. A re-run is a new run: its base is the folder as it
+  is when the re-run starts, so what an earlier run left changed is the owner's to look at first. The engine hashes what the patterns match
+  in the folder. Per path: the SHA-256 of a file (with a mark when it is executable), the hash of a symlink's text (and of the file it
   leads to inside the folder), `absent` or `folder` for a pattern without a wildcard. It does not use git, so ignored files and a folder
-  without git are covered. The base is **kept for the whole task**, all its rounds and attempts: a new base at the next round would make a
-  change that was not undone the new normal.
+  without git are covered. The base is **kept**, for all rounds and attempts: a new base at the next round would make a change that was not
+  undone the new normal. It is written also when nothing is protected yet (empty), so a task that has none has not started.
 - **Symlinks**: a link is never followed out of the task's folder. A link inside the folder that lies on a protected path is recorded, and
-  what it leads to is hashed under the protected name, so a change to the target is a change to the protected path.
+  what it leads to is hashed under the protected name, so a change to the target is a change to the protected path. A link that is not
+  protected itself is recorded by its text when a protected name lies behind it (`**/gate.sh` and a link to a folder that holds a
+  `gate.sh`), and always when it leads to a folder outside, whose content is not read: pointing it elsewhere, or making a new one, is a
+  violation.
 - **The check**: before a round is accepted (after the write-set's check of 25.6; before KAgent's commit, the conflict check and the
   project's checks) the engine hashes again. A path that changed, appeared or is gone is a violation.
+- **The commit**: in a worktree, what is accepted is a commit. After KAgent's commit the engine compares the committed tree (of `HEAD` and
+  of the task's branch) with the task's base commit by git's object ids: a protected path that differs there is a violation, unless the
+  committed content is exactly what the base holds for it (a change from before the owner added the protection).
+- **The project's checks** run code the worker wrote. In a sandboxed project the protected paths are bound read-only for them too. The
+  engine looks again after **each** check that ran unsandboxed and once after the last check of any kind, folder and commit: a violation
+  ends the checks, and the round is not accepted (it keeps its commit and the results so far, with `changes`).
+- **Every way out of a round** looks first. A round that goes back or to the owner for another reason (a finding not answered, a path
+  outside the write-set) names the protected paths it changed as well, as findings, records and in the notice.
+- **Accepted** is a mark on the round (`accepted`), written in one place, when the round passed all of this and goes to review. A blocked,
+  unanswered or refused round never has it, so the owner's Retry (15.3) of a later failure starts an implementer round and not a review.
+- **The owner's Accept** of a task that needs him looks again, in the page and from Telegram alike. When a protected path is changed, or
+  cannot be checked, the first Accept is refused (409) with the paths, and a notice names them; Accept again accepts the task with exactly
+  those changes. When they changed meanwhile, it is refused and named again. In the project's folder the accepted content of those paths
+  becomes the run's base.
 - **A violation**: the round is not accepted, nothing is committed, **no check runs**. A `must` finding per path ("<path> is protected: undo
   your change to it", at most 50) goes back to the same implementer within the round limit, and each is recorded (`how: "protect_diff"`). A
   second round of the same task with a violation sends the task to the owner at once ("task T: its worker changed the protected path
@@ -3201,8 +3221,11 @@ This is the line that cannot be talked around: a shell command, a coding agent a
   closed: the task fails with the reason and nothing is accepted.
 - **The byte cap** counts all protected files together; there is no limit per file. A file is hashed whole or the snapshot is an error
   ("the protected files are larger than 4 GiB together: narrow the patterns"): no file is ever left out, cut or taken as unchanged.
-- **Added during a run**: the pattern and its base, taken at that moment, are added together to every task that has started. A change made
-  before the owner added it is therefore not blamed on the round; a change to a path that was protected before still is.
+- **Added during a run**: the pattern and its base, taken at that moment, are added together to the run's base and to every task that has
+  one; a task that has none yet takes the whole of it when its first round starts. A change made before the owner added it is therefore not
+  blamed on the round; a change to a path that was protected before still is. When a task's folder cannot be read, nothing is added and
+  the owner is told which task it was (409): drop or stop that task, or repair its folder. Only a task that has ended and whose folder is
+  gone is passed over.
 - **Blocked**: when the implementer's answer has a line that starts with `Blocked:` and a file tool refused a protected path in the same
   round, the task goes to the owner ("task T: its worker reports it is blocked by a protected path: <the line, at most 200 characters, as
   data>"). The violation check comes first. Nothing is committed or checked in that round.
@@ -3230,12 +3253,21 @@ What it does **not** protect, said on the card:
 - a build that writes into a protected folder as its normal output is a violation: protect files, not build folders;
 - the owner's own change to a protected file in a shared folder, while a task works there, is blamed on the task (KAgent cannot tell who
   wrote it), and so is the change of another task beside it: accept or drop the task;
-- what a check itself changes while it runs is seen only when the task has another round;
-- a worker that is **not** sandboxed can tamper with git's own index, so that KAgent's commit holds something else than the folder does:
-  the snapshot reads the folder.
+- a check that changes a protected file and puts it back before it ends, unsandboxed, is not seen.
+
+Known limits:
+
+- the read-only binds of 31.4 are worked out just before `bwrap` starts: a process that is still running outside the box can swap a folder
+  in between. The checks of 31.3 look at the content afterwards;
+- the hash of a protected file is kept in the run's `run.json` without a salt: who can read that file can test a guess of a short secret in
+  a small protected file against it;
+- the comparison of the commit covers the paths the patterns match, not the target of a protected link that no pattern matches, and not a
+  submodule's commit id; the folder's snapshot covers both. A commit that changes so many files that git's list is over 4 MB cannot be compared: the
+  round fails.
 
 ### 31.6 Tests
 
-`crates/kagent-core/tests/workflow/protect.rs` (the rules above on the scripted model), units in `workflow/protect.rs`,
+`crates/kagent-core/tests/workflow/protect.rs`, `protect_ways.rs` (every way a round is accepted) and `protect_add.rs` (what the owner adds,
+restart, re-run), on the scripted model; units in `workflow/protect.rs`,
 `crates/kagentd/src/runs/protect_tests.rs` (the route, no DELETE or PUT, no agent or MCP way), `tests/sandbox/worker.rs` (the read-only
 binds, with the real `bwrap`), `scripts/runs_protect_web.py` (the card and the form).
