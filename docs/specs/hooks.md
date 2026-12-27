@@ -83,7 +83,8 @@ spawned and the call path is unchanged.
 
 - `write_file` and `edit_file` on `<config>/settings.json`, `<config>/agents/*`, `<config>/memory/*` (the memory files: a held memory's (an import's or a capture's)
   `reviewed` and `source` live there, `memory.md` section 11.1; reads are not refused),
-  `<config>/telegram.json`, `<data>/audit.jsonl`, `<data>/scorecard.jsonl` and `<data>/tasks.json` are
+  `<config>/telegram.json`, `<data>/audit.jsonl`, `<data>/scorecard.jsonl`, `<data>/tasks.json` and everything in
+  `<data>/desk` and `<data>/tickets` (`factory.md` section 12.4) are
   `destructive` in every mode (the gate that asks in `full` too, the finding of S27:
   `always_ask` is let through by `full`) and never rememberable; the card says
   "changes KAgent's own files" and names the file. The paths are read from the environment at each

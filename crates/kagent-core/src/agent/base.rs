@@ -43,6 +43,8 @@ pub struct Agent {
     pub(super) found: Mutex<std::collections::HashMap<String, Vec<String>>>,
     /// What keeps the start of a conversation's requests the same for a provider's prompt cache (`cache.rs`).
     pub(crate) cache: cache::CacheState,
+    /// Told first by the kill switch, whichever door it was pressed at.
+    pub(super) on_stop_all: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Where the conversations that switched on "Record for tests" are written (`recording.rs`).
     pub(super) recorder: Mutex<Option<Arc<crate::recording::Recorder>>>,
     /// Who reads images for a Brain (`vision.rs`).
@@ -103,6 +105,7 @@ impl Agent {
             declare: Mutex::new(None),
             found: Mutex::new(std::collections::HashMap::new()),
             cache: Default::default(),
+            on_stop_all: Mutex::new(None),
             recorder: Mutex::new(None),
             vision: Mutex::new(None),
             local_reader: Mutex::new(None),

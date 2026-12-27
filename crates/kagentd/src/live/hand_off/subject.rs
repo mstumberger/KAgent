@@ -274,6 +274,7 @@ impl Subjects {
         self.end(session);
         let hash = s.o.plan_hash.clone().unwrap_or_default();
         match desk.go(&key, &hash, Caller::OwnerVoice).await {
+            Ok(view) if view.go_waits => Reply::Window { say: format!("{key} waits for a free run: too many are going on. I start it by itself when one ends.") },
             Ok(view) => Reply::Started { key: key.clone(), say: format!("I started building {key}: run {}. I will tell you when it is done.", view.build_run.unwrap_or_default()) },
             Err(e) => Reply::Window { say: format!("I did not start {key}: {}. Click Go on the ticket in the window.", e.message()) },
         }

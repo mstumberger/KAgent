@@ -6,6 +6,7 @@ use std::sync::Arc;
 use kagent_core::workflow::definition::{Kind as WorkerKind, Role};
 use kagent_core::workflow::{Engine, EngineError, StartRequest};
 
+use super::queue::WaitingGo;
 use super::settings::Build;
 use super::{brief, store::Phase, Desk, DeskError, Trigger, View};
 use crate::tickets::{By, Kind, State, Update};
@@ -27,7 +28,8 @@ pub const NEEDS_CLICK: &str = "this ticket needs your click in the window";
 pub const MAX_CHANGES: usize = 2000;
 
 /// Who asks for the go. Only the two of the owner can get past the first line of `go`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Caller {
     /// The owner's click in the window (the owner's token on the route).
     OwnerWindow,
@@ -61,6 +63,15 @@ impl Desk {
 
     /// The go with the owner's choice beside it (factory.md section 7.1): none follows `desk.build` (a go by voice always does).
     pub async fn go_with(&self, key: &str, plan_hash: &str, caller: Caller, build: Option<Build>) -> Result<View, DeskError> {
+        self.go_checked(key, plan_hash, caller, build, false).await
+    }
+
+    /// A go that waited for a free run, made again (section 12.7): it must still wait, and the ticket must not be put away.
+    pub(super) async fn go_again(&self, g: &WaitingGo) -> Result<View, DeskError> {
+        self.go_checked(&g.key, &g.plan_hash, g.caller, g.build, true).await
+    }
+
+    async fn go_checked(&self, key: &str, plan_hash: &str, caller: Caller, build: Option<Build>, waited: bool) -> Result<View, DeskError> {
         if !matches!(caller, Caller::OwnerWindow | Caller::OwnerVoice) {
             return Err(DeskError::Forbidden(ONLY_OWNER.into()));
         }
@@ -68,6 +79,9 @@ impl Desk {
             let _guard = self.lock.lock().await;
             let t = self.tickets.get(key)?;
             let mut e = self.entry(key);
+            if waited && (super::pump::put_away(t.state) || !self.queue.get().is_some_and(|q| q.go_waits(key))) {
+                return Err(DeskError::Conflict(super::pump::gone(t.state)));
+            }
             match t.kind {
                 Some(Kind::Project | Kind::SelfWork) => {}
                 Some(Kind::Machine) => return Err(DeskError::Conflict("a ticket for this computer is not built: a change its research recommends is made in chat with KAgent's own tools, each with its card".into())),
@@ -124,12 +138,22 @@ impl Desk {
                 Some((_, branch)) => engine.start_self_run(req, branch).await,
                 None => engine.start_run(req).await,
             };
-            let run = started.map_err(|err| match err {
-                EngineError::Invalid(m) => DeskError::Invalid(m),
-                EngineError::NotFound(m) => DeskError::NotFound(m),
-                EngineError::Conflict(m) => DeskError::Conflict(m),
-                EngineError::Failed(m) => DeskError::Failed(m),
-            })?;
+            let run = match started {
+                Ok(run) => run,
+                // The most runs are active: the Go waits, bound to its plan, and is made again in full (section 12.7).
+                Err(EngineError::Conflict(m)) if engine.full() => {
+                    let go = WaitingGo { key: key.into(), plan_hash: plan_hash.into(), caller, build: Some(build), at: chrono::Utc::now() };
+                    if self.keep_go(go, &mut e, &m)? {
+                        drop(_guard);
+                        return self.view(key);
+                    }
+                    return Err(DeskError::Conflict(m));
+                }
+                Err(EngineError::Invalid(m)) => return Err(DeskError::Invalid(m)),
+                Err(EngineError::NotFound(m)) => return Err(DeskError::NotFound(m)),
+                Err(EngineError::Conflict(m)) => return Err(DeskError::Conflict(m)),
+                Err(EngineError::Failed(m)) => return Err(DeskError::Failed(m)),
+            };
             if let Some((bar, _)) = &self_bar {
                 bar.started(key, &run);
             }
@@ -138,6 +162,7 @@ impl Desk {
             e.after_build = None;
             e.reason.clear();
             self.save(&mut e, None)?;
+            self.forget_go(key);
             let how = if caller == Caller::OwnerVoice { "by voice" } else { "in the window" };
             let with = if build == Build::Team { format!(" with the team ({workflow})") } else { String::new() };
             let note = format!("Go by the owner ({how}): run {} builds plan {}{with}.", run.id, e.round);
@@ -197,6 +222,7 @@ impl Desk {
             e.phase = Phase::Dropped;
             e.reason = "Dropped at the desk.".into();
             self.save(&mut e, None)?;
+            self.forget_go(key);
             self.tickets.update(key, Update { state: Some(State::Dropped), note: Some("Dropped at the desk.".into()), ..Default::default() }, By::Owner)?;
         }
         self.view(key)

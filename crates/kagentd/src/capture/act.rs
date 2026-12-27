@@ -110,6 +110,8 @@ fn make_ticket(cap: &Capture, c: &Checked, folder: Option<String>) -> ApiResult<
         kind: None,
         context: None,
         answers: vec![],
+        // A page wrote it: never started by a move, fenced in a brief (factory.md section 12.3).
+        outside_text: true,
     };
     cap.tickets.create(input, By::Owner).map_err(ticket_error)
 }

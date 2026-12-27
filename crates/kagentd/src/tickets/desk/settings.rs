@@ -1,9 +1,12 @@
 //! `settings.desk` (factory.md section 5.2, config.md section 31): whether a ready ticket is planned at once, and the plan runs of a
 //! day. Both are protected: the `settings` tool cannot change them (`settings_tool/keys.rs`).
 
+use std::collections::BTreeMap;
+
 use kagent_core::workflow::definition::valid_coder_model;
 use serde::{Deserialize, Serialize};
 
+use super::auto::AutoProject;
 use crate::sections::SectionError;
 use crate::settings::Settings;
 
@@ -24,7 +27,11 @@ pub struct DeskSection {
     pub build_model: String,
     /// The same for a ticket marked security.
     pub security_build_model: String,
+    /// A project's folder to its switch: the owner's move of a ready ticket to `todo` starts the plan (factory.md section 12.2). Default: none.
+    pub auto: BTreeMap<String, AutoProject>,
 }
+
+const MAX_AUTO: usize = 100;
 
 /// `desk.buildModel` that takes the model the plan recommends.
 pub const AUTO_MODEL: &str = "auto";
@@ -40,7 +47,7 @@ pub enum Build {
 
 impl Default for DeskSection {
     fn default() -> Self {
-        Self { auto_plan: true, plans_per_day: 10, build: Build::Single, team_workflow: super::go::TEAM_WORKFLOW.into(), plan_model: "fable".into(), build_model: AUTO_MODEL.into(), security_build_model: "opus".into() }
+        Self { auto_plan: true, plans_per_day: 10, build: Build::Single, team_workflow: super::go::TEAM_WORKFLOW.into(), plan_model: "fable".into(), build_model: AUTO_MODEL.into(), security_build_model: "opus".into(), auto: BTreeMap::new() }
     }
 }
 
@@ -51,6 +58,12 @@ impl DeskSection {
         }
         if !kagent_core::workflow::definition::valid_name(&self.team_workflow) {
             return Err(SectionError::Invalid { key: "desk".into(), message: "teamWorkflow must be a workflow name (lower case letters, digits and hyphens)".into() });
+        }
+        if self.auto.len() > MAX_AUTO {
+            return Err(SectionError::Invalid { key: "desk".into(), message: format!("auto holds at most {MAX_AUTO} folders, not {}", self.auto.len()) });
+        }
+        if let Some(p) = self.auto.keys().find(|p| !p.starts_with('/')) {
+            return Err(SectionError::Invalid { key: "desk".into(), message: format!("auto: {p:?} is not an absolute folder") });
         }
         for (name, model) in [("planModel", &self.plan_model), ("buildModel", &self.build_model), ("securityBuildModel", &self.security_build_model)] {
             if model == AUTO_MODEL && name != "buildModel" {
@@ -78,7 +91,7 @@ mod tests {
     #[test]
     fn the_defaults_plan_at_once_ten_a_day_and_the_range_and_typos_are_refused() {
         let s = Settings::defaults();
-        assert_eq!(s.desk_config(), DeskSection { auto_plan: true, plans_per_day: 10, build: Build::Single, team_workflow: "team-ticket".into(), plan_model: "fable".into(), build_model: "auto".into(), security_build_model: "opus".into() });
+        assert_eq!(s.desk_config(), DeskSection { auto_plan: true, plans_per_day: 10, build: Build::Single, team_workflow: "team-ticket".into(), plan_model: "fable".into(), build_model: "auto".into(), security_build_model: "opus".into(), auto: BTreeMap::new() });
         let mut bad = Settings::defaults();
         bad.patch(json!({"desk": {"plansPerDay": 0}})).unwrap_err();
         let mut typo = Settings::defaults();

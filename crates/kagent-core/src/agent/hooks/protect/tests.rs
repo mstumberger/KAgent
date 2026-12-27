@@ -229,6 +229,23 @@ fn the_scorecard_file_is_protected_in_every_written_form() {
     assert!(!is_protected("/tmp/project/scorecard.jsonl"), "a file of that name elsewhere is nothing");
 }
 
+/// factory.md section 12.4: the desk's queue, counts and limit decide what starts unattended, and a ticket's file holds who wrote its text.
+#[test]
+fn the_desks_and_the_tickets_files_are_protected() {
+    let f = files();
+    for name in ["desk", "desk/queue.json", "desk/queue.seen", "desk/count.json", "desk/limit.json", "desk/KA-1.json", "desk/KA-1/plan-1.md", "tickets", "tickets/inbox.json"] {
+        let path = format!("{}/{name}", f.data);
+        assert!(is_protected(&path), "{path}");
+        for cmd in [format!("rm -r {path}"), format!("cp -r /tmp/x {path}"), format!("mv {path} /tmp/x")] {
+            assert!(protected_command(&cmd, None), "{cmd}");
+        }
+    }
+    for cmd in [format!("cd {}/desk && rm queue.json", f.data), format!("echo '{{}}' > {}/desk/count.json", f.data), format!("sed -i /outsideText/d {}/tickets/kagent.json", f.data)] {
+        assert!(protected_command(&cmd, None), "{cmd}");
+    }
+    assert!(!is_protected("/tmp/project/desk/queue.json") && !is_protected(&format!("{}/desk.md", f.data)));
+}
+
 /// network-guard.md section 8: the registry of the router blocks. Deleting its rows would reset the caps; a forged row would make the
 /// agent's unblock delete an entry of the owner's.
 #[test]

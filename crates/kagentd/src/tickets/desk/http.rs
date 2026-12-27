@@ -85,6 +85,32 @@ pub async fn post_drop(State(st): State<Arc<AppState>>, Path(key): Path<String>,
     Ok(Json(st.desk.drop_ticket(&key).await?).into_response())
 }
 
+/// `POST /api/tickets/:key/desk/start {}`: the owner looked at a ticket that waits and queues it as it is now (factory.md section 12.6).
+pub async fn post_start(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let _: Empty = serde_json::from_value(body).map_err(|e| shape("expected {}", e))?;
+    st.desk.press_start(&key).await?;
+    Ok(Json(st.desk.queue_view()).into_response())
+}
+
+/// `GET /api/desk/queue`.
+pub async fn get_queue(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    Ok(Json(st.desk.queue_view()).into_response())
+}
+
+/// `POST /api/desk/pause {}`.
+pub async fn post_pause(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let _: Empty = serde_json::from_value(body).map_err(|e| shape("expected {}", e))?;
+    st.desk.pause_queue(super::doors::PAUSED_BY_OWNER);
+    Ok(Json(st.desk.queue_view()).into_response())
+}
+
+/// `POST /api/desk/resume {}`.
+pub async fn post_resume(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let _: Empty = serde_json::from_value(body).map_err(|e| shape("expected {}", e))?;
+    st.desk.resume_queue();
+    Ok(Json(st.desk.queue_view()).into_response())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BuildBody {

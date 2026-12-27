@@ -67,7 +67,7 @@ type AuditRecord = /* config.md section 6 */;
 | POST `/api/sessions/:id/images` | multipart, the file in the field `file` | `ImageRef` `{id, mime: "image/png"\|"image/jpeg", width, height, bytes}` (S46, `vision.md` section 1): re-encoded, longest side 1568, EXIF dropped; 413 over 8 MB, 415 for a type that is not PNG, JPEG or WebP, 400 for a file that does not decode, 404 unknown session |
 | GET `/api/sessions/:id/images/:imageId` | | the stored image (`Cache-Control: private`, bearer token); 404 |
 | POST `/api/sessions/:id/cancel` | | `{cancelled: boolean}` |
-| POST `/api/stop-all` | | `{cancelledTurns: number, killedProcesses: number}` |
+| POST `/api/stop-all` | | `{cancelledTurns: number, killedProcesses: number, queue: string \| null}` (`queue`: the pause of the desk's queue could not be written and why, `factory.md` 12.6) |
 | POST `/api/approvals/:requestId` | `{decision: "allowOnce"\|"allowSession"\|"allowAlways"\|"deny"\|"answer", reason?, answer?}` | 204, or 404 if already resolved. `answer` (tools.md section 19b) answers a question card: `answer` is `{"<question>": "<label>" \| ["<label>", ...]}` |
 | GET `/api/system` | | `system_info` JSON |
 | GET `/api/voice/levels?since=<seq>` | | `{seq, state: "speaking"\|"listening"\|"thinking"\|"tool"\|"approval"\|"idle", detail, bands: 16, frames: [{seq, tMs, who: "user"\|"assistant", rms, bands: number[16]}]}` (max 96 frames, newest; 0..1 loudness envelope) |
@@ -648,7 +648,7 @@ Specs: `tickets.md`, `diff.md`, `steering.md`. Same transport, auth and error sh
 | GET `/api/tickets` | query `project` (a path or `inbox`), `state`, `label`, `q` | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}`; every Ticket the routes send carries `missing: [{item, question}]` while it is not ready (`factory.md` section 8.3) |
 | POST `/api/tickets` | `{project?, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?}` | `201` Ticket; 400 for a folder that is not one, a limit, a bad field; 409 at 500 tickets |
 | POST `/api/tickets/:key/comments` | the same body (owner only, no agent route) | `202 {via: "ticket", state: "noted", comments, notes}`: the comments on the ticket's diff become one note `by: owner` of the ticket; 400, 404, 409 when the ticket holds 200 notes (`diff.md` section 10) |
-| PUT `/api/tickets/:key` | any of those but `project`, and `note?` | Ticket; 404 unknown key |
+| PUT `/api/tickets/:key` | any of those but `project`, and `note?`, `textIsMine?: true` (the text of a captured ticket is the owner's own now: `factory.md` 12.3) | Ticket; 404 unknown key |
 | DELETE `/api/tickets/:key` | | `204`; 404 |
 | GET `/api/tickets/:key/related` | | `{key, related: [{kind, id, title, state?, why, score}], truncated}`: related work from local stores, `tickets.md` section 11; 404 |
 | POST `/api/tickets/check` | `{kind?, project?: path or null, doneWhen?: [string]}` | `{ready, missing: [{item: "project"\|"doneWhen", question}]}`: the daemon's check of a draft, nothing stored (`factory.md` section 8.3); 400 for another field |
@@ -665,6 +665,9 @@ Specs: `tickets.md`, `diff.md`, `steering.md`. Same transport, auth and error sh
 | POST `/api/tickets/:key/desk/go` | `{planHash, build?: "single" \| "team"}` (`build` absent: `desk.build`; `factory.md` section 7) | the desk's state with `buildRun`; 409 `stale` when the ticket or the plan changed after the plan was read, 409 when no plan waits; the engine's 400 for a project it cannot build in (`factory.md` 5.6); for a `self` ticket also the bar of `factory.md` section 10.7 (409 one at a time, the day's cap, the team for a `security` ticket; 400 a workflow without worktrees). The owner's token only |
 | POST `/api/tickets/:key/desk/changes` | `{text}` (1..2000) | the desk's state, a new plan round (`factory.md` 5.7) |
 | POST `/api/tickets/:key/desk/drop` | `{}` | the desk's state; the ticket is `dropped` |
+| POST `/api/tickets/:key/desk/start` | `{}` | the queue (below) with this ticket in it as it is now (`factory.md` 12.6); 400 not ready, 404, 409 when it is not in `todo`, its project is off, its text came from outside, a plan waits or it is being worked on. The owner's token only |
+| GET `/api/desk/queue` | | `{paused, why, items: [{key, title, state: "queued"\|"started"\|"held", position, reason, at, notBefore, tries}], goes: [{key, at}], unsaved: string \| null}`: what waits for its plan or for a free run (`factory.md` 12.4) |
+| POST `/api/desk/pause`, `/api/desk/resume` | `{}` | the queue; the kill switch pauses it too, and only resume goes on (`factory.md` 12.6). The owner's token only |
 | POST `/api/tickets/:key/desk/build` | `{build: "single" \| "team"}` | the desk's state with `ticketBuild`: who builds this ticket (`factory.md` section 10.6); 400 for another value. The owner's token only |
 | GET `/api/self-queue` | | the self queue (`factory.md` section 10.9): `{enabled, day, at, plansPerWeekend, buildsPerDay, nextRun, lastWeekend, lastResult, buildsToday, building, held, running}` |
 | GET `/api/review` | | the session review (`factory.md` section 9): `{enabled, sessionsPerDay, today, running, last, findings}` |

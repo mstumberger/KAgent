@@ -77,6 +77,12 @@ pub fn missing(kind: Option<Kind>, has_project: bool, done_when: &[String]) -> V
 }
 
 impl Ticket {
+    /// Whether the owner was the last to write `doneWhen`, by the history; one that was cut and does not say is no.
+    pub fn done_when_is_owners(&self) -> bool {
+        let last = self.history.iter().rev().find(|e| e.what == "doneWhen");
+        last.or_else(|| self.history.first().filter(|e| e.what == "created")).is_some_and(|e| e.by == super::By::Owner)
+    }
+
     pub fn missing(&self) -> Vec<Missing> {
         missing(self.kind, self.project.is_some(), &self.done_when)
     }

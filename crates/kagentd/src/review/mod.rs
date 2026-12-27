@@ -15,9 +15,9 @@ pub mod source;
 pub mod store;
 
 #[cfg(test)]
-mod fixture;
+pub(crate) mod fixture;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod tests_decide;
 #[cfg(test)]

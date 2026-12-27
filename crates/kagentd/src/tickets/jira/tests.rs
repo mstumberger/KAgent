@@ -318,3 +318,19 @@ fn only_the_owners_routes_mirror_a_ticket() {
     let agent = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/agent_api/routes.rs")).unwrap();
     assert!(!agent.contains("jira"), "the agent door has no Jira route");
 }
+
+/// factory.md section 12.1: in a project where a move starts the plan, the mirror of a ticket in `todo` leaves no record.
+#[tokio::test]
+async fn the_mirror_of_a_ticket_in_todo_starts_nothing() {
+    use crate::tickets::desk::tests_auto::{backlog, items, queue_rig};
+    let desk = queue_rig().await;
+    let mut r = rig(true).await;
+    r.tickets = desk.tickets.clone();
+    let t = backlog(&desk, "one", crate::tickets::Priority::Medium);
+    r.tickets.update(&t.key, Update { state: Some(crate::tickets::State::Todo), ..Default::default() }, By::Agent).unwrap();
+    let made = r.tickets.jira_create(&t.key, &r.create_req(&t.key), &r.env).await.unwrap();
+    assert!(made.jira.is_some() && r.creates() == 1, "the mirror was made");
+    assert!(items(&desk).is_empty());
+    desk.desk.pass(chrono::Utc::now()).await;
+    assert!(desk.starts().is_empty());
+}

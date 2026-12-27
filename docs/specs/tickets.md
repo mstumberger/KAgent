@@ -192,7 +192,7 @@ characters is left out of the links (it stays in the description). `ticket_and_s
 **Description**: the owner's note first (his words), then the captured text **as a quote** (every line prefixed `> `, a block under its `[tag]`), then
 `Source: [title](url)`, the text-fragment address, and `Captured <date> with the KAgent browser extension.`; the quote is cut to fit 20 000 characters and
 says `(cut: N of M characters)`. What a page said is therefore always a quote with its source, never the ticket's own text, and the description is
-data: no tool or approval ever reads it as an instruction.
+data: no tool or approval ever reads it as an instruction. The ticket carries `outsideText: true` (section 14).
 
 ## 11. Related work (I5)
 
@@ -288,6 +288,14 @@ starts the workflow `implement-review-ticket` with the ticket's key; when that r
 build's run ends (done, failed or stopped) the desk's phase goes from `building` to `built`, and the ticket can be planned again
 (`factory.md` section 5.4). The tool
 `tickets` has no go: a call with `action: go` is `not_done` ("only the owner says go, in the window"). A ticket of kind `machine` waits.
+
+**A move to `todo`** (`factory.md` section 12, security work): in a project where the owner switched it on (`desk.auto`, off by default), HIS move of a
+ready ticket to `todo` in the window starts the plan, and only the plan. The store learns who moved a ticket from the caller (`Mover`,
+`tickets/mover.rs`), never from a field; `create` and `update` mean "somebody else" and start nothing by a move. The tool, a voice call, an agent
+token, a capture, a run, the self queue, Telegram and Jira are all "somebody else".
+
+`outsideText` (true only on a ticket made from a capture; left out while false; refused in a body; an edit keeps it, only `textIsMine: true` from the owner's window clears it, `factory.md` 12.3): the text came from outside KAgent. It is fenced as untrusted in
+every brief, a move never starts the ticket, and the mark goes when the owner changes the description in the window.
 
 ## 15. Signals, priorities to accept, and what a change may start (I5 rest, A-tk-signals)
 

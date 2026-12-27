@@ -203,6 +203,18 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     if left > 0 {
         tracing::info!("{left} plan run(s) of the desk were cut off by the restart");
     }
+    // The queue of tickets the owner moved to todo (factory.md section 12): sealed with the key of the runs; without the key nothing starts.
+    match runs::key::load_or_create(&paths.config.join("runs.secret")) {
+        Ok(key) => desk.open_queue(key),
+        Err(e) => tracing::warn!("the queue of plans is not running, so a move to todo starts nothing: {e}"),
+    }
+    let halted = Arc::downgrade(&desk);
+    agent.set_on_stop_all(Arc::new(move || {
+        if let Some(desk) = halted.upgrade() {
+            desk.pause_queue(tickets::desk::doors::STOPPED);
+        }
+    }));
+    desk.run_queue();
     // Compaction (compaction.md section 1) reads its settings before every model request.
     let (settings_for_compaction, providers_for_compaction) = (settings_arc.clone(), providers.clone());
     agent.set_compaction_source(Arc::new(move || {

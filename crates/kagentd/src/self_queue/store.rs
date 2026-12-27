@@ -1,5 +1,5 @@
 //! The self queue's files (factory.md section 10, config.md section 33), all 0600 and atomic: the weekend that ran, the day's count of self
-//! builds, the last Claude Code limit seen, the build runs checked after their end, and the owner's snapshot per ticket.
+//! builds, the build runs checked after their end, and the owner's snapshot per ticket.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -20,14 +20,6 @@ pub struct State {
 struct Count {
     day: Option<NaiveDate>,
     count: u32,
-}
-
-/// The last Claude Code limit seen: the queue holds until `until`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Limit {
-    pub until: DateTime<Utc>,
-    pub said: String,
 }
 
 /// The owner's repository when a self build started (factory.md section 10.7).
@@ -79,14 +71,6 @@ impl Files {
     pub fn add_build(&self, today: NaiveDate) -> Result<(), String> {
         let n = self.builds(today) + 1;
         self.put("builds.json", &Count { day: Some(today), count: n })
-    }
-
-    pub fn limit(&self) -> Option<Limit> {
-        std::fs::read(self.dir.join("limit.json")).ok().and_then(|b| serde_json::from_slice(&b).ok())
-    }
-
-    pub fn save_limit(&self, l: &Limit) -> Result<(), String> {
-        self.put("limit.json", l)
     }
 
     pub fn checked(&self) -> Vec<String> {
