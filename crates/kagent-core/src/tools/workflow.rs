@@ -130,7 +130,7 @@ impl Tool for WorkflowRun {
         let a: RunArgs = serde_json::from_value(input.clone()).ok()?;
         let engine = self.access.engine().ok()?;
         let def = engine.definition(&a.workflow).ok()?;
-        engine.worker_outside(&def, &engine.agent().holding(&ctx.session_id))
+        engine.worker_outside(&def, &engine.agent().authority(&ctx.session_id))
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -165,7 +165,7 @@ impl Tool for WorkflowRun {
         let origin = engine.agent().store().meta(&ctx.session_id).await.ok().map(|m| m.origin);
         let attended = matches!(origin, Some(crate::session::SessionOrigin::Chat | crate::session::SessionOrigin::Voice));
         let req = StartRequest { workflow: a.workflow, project, goal: a.goal, origin_session: Some(ctx.session_id.clone()), ticket: a.ticket, models: HashMap::new(), schedule: None, attended, desk: false };
-        Ok(match engine.start_run_from(req, &engine.agent().holding(&ctx.session_id)).await {
+        Ok(match engine.start_run_from(req, &engine.agent().authority(&ctx.session_id)).await {
             Ok(run) => ToolOutput::ok(format!("Started run {} \"{}\" ({}): {}. It goes on by itself; ask workflow_status for how it is doing. You are told when it ends or needs the owner.", run.id, run.title, run.workflow, run.state.word())),
             Err(e) => refused(e, "the run did not start"),
         })

@@ -210,7 +210,7 @@ edit, so only this one kind of call counts):
 Why: delegation must not be a way around a limit. A conversation or a task that may not do something may not have it done by a
 subagent, a coding agent or a workflow either.
 
-1. **What a session holds** (`agent/children/authority.rs`, `Holding`): its tool groups (every enabled group, or the list its
+1. **What a session holds** (`agent/children/authority.rs`, `Authority`): its tool groups (every enabled group, or the list its
    restriction names), whether it is read-only, whether it is planning, and whether it is an unattended task with
    `onApproval: deny`. No list means every enabled group: a parent with no list allows any list, a child with no list fits only
    under a parent with no list.
