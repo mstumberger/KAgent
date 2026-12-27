@@ -7,7 +7,7 @@ mod clash_tests {
         Child {
             parent: parent.into(),
             view: ChildView::new(id.into(), title.into(), "general".into(), status),
-            job: Job { model_ref: String::new(), max_iterations: 3, block: String::new(), text: None, fixed_return: false, decisions: false, watched: true },
+            job: Job { model_ref: String::new(), max_iterations: 3, block: String::new(), text: None, fixed_return: false, decisions: false, watched: true, contract: None },
             started: None,
             end: watch::channel(None).0,
             last_emit: None,

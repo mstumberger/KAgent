@@ -2,7 +2,7 @@
 //! do (its tool groups, read-only, no tools over subagents) and the children of this daemon
 //! run with their queue. The orchestration that uses it is `run.rs`.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -17,6 +17,7 @@ mod external;
 mod pulse;
 mod queue;
 mod restriction;
+mod retry;
 mod steer;
 #[cfg(test)]
 mod tests;
@@ -44,6 +45,8 @@ pub(super) struct Job {
     pub(super) fixed_return: bool,
     /// The shape is a subagent's: the answer has "Decisions taken" (plan T8).
     pub(super) decisions: bool,
+    /// The shape its answer must have (agents.md section 12); none for a workflow worker.
+    pub(super) contract: Option<contract::OutputContract>,
     /// A subagent of `agent_run`: its silence is reported to its parent (agents.md section 2a). Not a workflow worker, not a coder.
     pub(super) watched: bool,
 }
@@ -87,6 +90,10 @@ struct Inner {
     restrictions: HashMap<String, Restriction>,
     /// The Paired devices that wrote to a child (remote.md section 9.2), for as long as it is known.
     words: HashMap<String, Vec<RemoteOrigin>>,
+    /// The children on their one extra request (agents.md section 12.4).
+    retrying: HashSet<String>,
+    /// The children the owner asked to stop.
+    stopped: HashSet<String>,
 }
 
 /// The subagents of this daemon run, and what each restricted session may do.
@@ -182,6 +189,8 @@ impl Children {
         let mut inner = self.lock();
         inner.restrictions.remove(session_id);
         inner.words.remove(session_id);
+        inner.retrying.remove(session_id);
+        inner.stopped.remove(session_id);
         if let Some(child) = inner.children.remove(session_id) {
             if child.view.status == ChildStatus::Running {
                 inner.running = inner.running.saturating_sub(1);
@@ -197,6 +206,9 @@ impl Children {
         let Some(r) = inner.restrictions.get(session_id) else {
             return WORKER_ONLY.contains(&tool).then(|| format!("{tool} is for a worker of a workflow run"));
         };
+        if inner.retrying.contains(session_id) {
+            return Some("no tool now: answer in words, with the JSON value your job asked for".into());
+        }
         if WORKER_ONLY.contains(&tool) && !r.worker {
             return Some(format!("{tool} is for a worker of a workflow run"));
         }
@@ -260,6 +272,7 @@ impl Children {
         child.watch = Watch::default();
         child.end = watch::channel(None).0;
         child.interrupted = false;
+        inner.stopped.remove(id);
         if run_now {
             inner.running += 1;
         } else {

@@ -96,6 +96,8 @@ pub struct Seen {
     pub last_user: String,
     /// Every user message as it was sent (with the note mark), one per line block.
     pub raw_users: String,
+    /// The JSON schema the answer is held to, when there is one.
+    pub schema: Option<Value>,
 }
 
 /// The description of the job in the block of a subagent's system prompt; `parent` else.
@@ -154,6 +156,7 @@ impl ModelClient for JobModel {
             ui_actions: request.tools.iter().find(|t| t.name == "ui").map_or(Value::Null, |t| t.input_schema["properties"]["action"]["enum"].clone()),
             last_user,
             raw_users,
+            schema: request.options.response_schema.clone(),
         });
         let step = self.queue.lock().unwrap().get_mut(&tag).and_then(|steps| steps.pop_front());
         let _ = deltas.send(ModelDelta::Text(format!("request of {tag}")));

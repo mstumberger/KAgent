@@ -41,7 +41,7 @@ mod tests {
         Child {
             parent: parent.into(),
             view: ChildView::new(id.into(), format!("job {id}"), "general".into(), ChildStatus::Running),
-            job: Job { model_ref: String::new(), max_iterations: 3, block: String::new(), text: None, fixed_return: false, decisions: false, watched },
+            job: Job { model_ref: String::new(), max_iterations: 3, block: String::new(), text: None, fixed_return: false, decisions: false, watched, contract: None },
             started: None,
             end: watch::channel(None).0,
             last_emit: None,
