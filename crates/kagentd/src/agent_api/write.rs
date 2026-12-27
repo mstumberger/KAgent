@@ -149,7 +149,7 @@ fn watch_card(api: Arc<AgentApi>, id: String, token: TokenView, request: Approva
     }
     tokio::spawn(async move {
         let (summary, request_id) = (request.summary.clone(), request.request_id.clone());
-        let (decision, via) = api.agent.broker().request_via(request, &cancel).await;
+        let (decision, via, by) = api.agent.broker().request_answered(request, &cancel).await;
         let allowed = !matches!(decision, ApprovalDecision::Deny { .. });
         let (to, how) = match (&decision, via) {
             (ApprovalDecision::Deny { .. }, ApprovalVia::Timeout | ApprovalVia::Cancel) => (State::Expired, via.label()),
@@ -159,7 +159,8 @@ fn watch_card(api: Arc<AgentApi>, id: String, token: TokenView, request: Approva
         // Moved only while it waits: a revoked token or a past TTL got there first.
         api.proposals.transition(&id, &[State::PendingApproval], to, Some(how));
         if let Some(audit) = api.agent.audit() {
-            let data = json!({"requestId": request_id, "proposalId": id, "token": token.name, "tool": "proposal", "summary": summary, "decision": if allowed { "allowOnce" } else { "deny" }, "via": how});
+            let mut data = json!({"requestId": request_id, "proposalId": id, "token": token.name, "tool": "proposal", "summary": summary, "decision": if allowed { "allowOnce" } else { "deny" }, "via": how});
+            kagent_core::audit::remote::answered(&mut data, by);
             if let Err(e) = audit.append(kagent_core::audit::AuditKind::Approval, &session_of(&token.id), data) {
                 tracing::warn!("audit append failed: {e:#}");
             }

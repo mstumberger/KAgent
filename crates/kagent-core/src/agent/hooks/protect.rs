@@ -10,13 +10,14 @@ use std::path::{Component, Path, PathBuf};
 
 pub mod boundary;
 mod change;
+pub mod gateway;
 pub mod own_api;
 
 pub use change::{change_reason, journal_command, protected_change, protected_command};
 pub use own_api::own_port;
 
 /// Why a command line is refused in every permission mode, with no card (token-guard.md section 2): it reads a credential or calls
-/// KAgent's own API. `None`: it does neither, as far as reading it tells.
+/// KAgent's own API, on its own port or through the Gateway. `None`: it does neither, as far as reading it tells.
 pub fn refusal(command: &str, cwd: Option<&str>) -> Option<String> {
     boundary::credential_refusal(command, cwd).or_else(|| own_api::refusal(command))
 }
@@ -47,16 +48,27 @@ pub fn command_folder(cwd: Option<&str>) -> PathBuf {
     }
 }
 
-/// One credential file, and what it is in words.
+/// One credential file, or a folder of them, and what it is in words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Credential {
     pub path: PathBuf,
     pub what: &'static str,
+    /// Every file in the folder `path` is one, whatever its name, and the folder itself counts (`<config>/gateway`).
+    pub folder: bool,
 }
 
 impl Credential {
+    fn file(path: PathBuf, what: &'static str) -> Self {
+        Self { path, what, folder: false }
+    }
+
     fn capture(path: &Path) -> Self {
-        Self { path: path.to_path_buf(), what: "a page captured from the browser that waits for the owner's review" }
+        Self::file(path.to_path_buf(), "a page captured from the browser that waits for the owner's review")
+    }
+
+    /// `path` is this file, or this folder or anything in it.
+    fn holds(&self, path: &Path) -> bool {
+        path == self.path || (self.folder && path.starts_with(&self.path))
     }
 
     /// The sentence for the model and the owner (token-guard.md section 2).
@@ -79,10 +91,10 @@ pub fn tilde(p: &Path) -> String {
 /// files that hold a credential.
 struct Protected {
     files: Vec<PathBuf>,
-    /// `<config>/memory`: the memory files; a model that could write there could lift the hold of an imported file (change `reviewed` or `source`) or plant a memory of the owner's (memory.md section 11.1); the memory tools write through the daemon, not through the file tools, and READS of the folder stay as they are. `<config>/agents`, `<config>/workflows` and `<config>/coders`: every file in them is a profile or a recipe the agent runs with (workflows.md section 12.1). `<data>/runs`: the daemon's record of every workflow run (`run.json` with its pins, the plan, the long messages); a run's worktree is in the project, never here (workflows.md section 28.5). `<data>/sessions`: the conversations, whose record holds the project its rule follows (routes.md section 12.12.4). `<data>/desk` and `<data>/tickets`: the queue, the counts and the limit that say what starts unattended, the plans a Go is for, and the mark of a text from outside (factory.md section 12.4).
+    /// `<config>/memory`: the memory files; a model that could write there could lift the hold of an imported file (change `reviewed` or `source`) or plant a memory of the owner's (memory.md section 11.1); the memory tools write through the daemon, not through the file tools, and READS of the folder stay as they are. `<config>/agents`, `<config>/workflows` and `<config>/coders`: every file in them is a profile or a recipe the agent runs with (workflows.md section 12.1). `<data>/runs`: the daemon's record of every workflow run (`run.json` with its pins, the plan, the long messages); a run's worktree is in the project, never here (workflows.md section 28.5). `<data>/sessions`: the conversations, whose record holds the project its rule follows (routes.md section 12.12.4). `<data>/desk` and `<data>/tickets`: the queue, the counts and the limit that say what starts unattended, the plans a Go is for, and the mark of a text from outside (factory.md section 12.4). `<config>/gateway`: the Gateway's keys and certificates (remote.md section 3.3).
     folders: Vec<PathBuf>,
-    /// The API token, and the secret files of the features that have a file fallback.
-    credentials: Vec<PathBuf>,
+    /// The API token, the secret files of the features that have a file fallback, and the Gateway's folder.
+    credentials: Vec<Credential>,
     /// `<data>`: the sealed files of the audit log (`audit.<time>.jsonl`, footprint.md section 7.5) are the audit log too.
     data: PathBuf,
     /// `<config>/memory`: a browser capture that waits for the owner's review there is refused to reads like a credential (memory.md
@@ -121,9 +133,9 @@ fn install_root() -> PathBuf {
 fn protected() -> Protected {
     let (config, data) = dirs();
     Protected {
-        files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), data.join("net.sqlite"), data.join("net.sqlite-wal"), data.join("net.sqlite-shm"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json"), config.join("allow-list.json"), config.join("allow-list-rules-backup.json"), config.join("providers.json"), config.join("projects.json"), data.join("usage.sqlite"), data.join("usage.sqlite-wal"), data.join("usage.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
-        folders: [config.join("agents"), config.join("memory"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("sessions"), data.join("desk"), data.join("tickets"), install_root()].map(|p| lexical(&p)).to_vec(),
-        credentials: credentials().into_iter().map(|c| c.path).collect(),
+        files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), data.join("net.sqlite"), data.join("net.sqlite-wal"), data.join("net.sqlite-shm"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json"), config.join("allow-list.json"), config.join("allow-list-rules-backup.json"), config.join("providers.json"), config.join("projects.json"), data.join("usage.sqlite"), data.join("usage.sqlite-wal"), data.join("usage.sqlite-shm"), config.join("gateway-key.json"), config.join("remote-devices.json"), config.join("remote-push.secret")].map(|p| lexical(&p)).to_vec(),
+        folders: [config.join("agents"), config.join("memory"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("sessions"), data.join("desk"), data.join("tickets"), config.join("gateway"), install_root()].map(|p| lexical(&p)).to_vec(),
+        credentials: credentials(),
         data: lexical(&data),
         // Where the folder really is (the canonical form of a path is among its `forms`); written form while it does not exist.
         memory: memory_folder(),
@@ -137,28 +149,29 @@ pub fn credentials() -> Vec<Credential> {
     let mut out: Vec<Credential> = [("token", "KAgent's own access token"), ("router.secret", "the router's password"), ("telegram.secret", "the Telegram bot's token"), ("jira.secret", "the Jira token"), ("home-assistant.secret", "the Home Assistant token"), ("runs.secret", "the key that signs KAgent's runs"), ("agent-tokens.json", "the list of agent tokens"), ("projects.json", "the owner's list of projects and their rules")]
         .into_iter()
         .chain(["search.secret", "calendar.json", "maps.secret", "mcp.secret", "mcp-oauth.secret", "market-data.secret", "hf.secret", "voice-local.secret", "voice-groq.secret", "voice-openai.secret", "voice-deepgram.secret", "voice-elevenlabs.secret"].map(|n| (n, key)))
-        .map(|(name, what)| Credential { path: config.join(name), what })
+        .map(|(name, what)| Credential::file(config.join(name), what))
         .collect();
     // Any other secret file of a later feature, whatever its name.
     for e in std::fs::read_dir(&config).into_iter().flatten().flatten() {
         if e.path().extension().is_some_and(|x| x == "secret") && !out.iter().any(|c| c.path == e.path()) {
-            out.push(Credential { path: e.path(), what: key });
+            out.push(Credential::file(e.path(), key));
         }
     }
+    out.extend(gateway::credentials(&config));
     if holds_provider_key(&config.join("providers.json")) {
-        out.push(Credential { path: config.join("providers.json"), what: "the model providers' keys" });
+        out.push(Credential::file(config.join("providers.json"), "the model providers' keys"));
     }
-    out.extend(["tracker.sqlite", "tracker.sqlite-wal", "tracker.sqlite-shm"].map(|n| Credential { path: data.join(n), what: "the owner's time tracker records" }));
+    out.extend(["tracker.sqlite", "tracker.sqlite-wal", "tracker.sqlite-shm"].map(|n| Credential::file(data.join(n), "the owner's time tracker records")));
     // The agent token of the `kagent` program (agent-integration.md section 4).
     let agent = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(".config")).join("kagent-agent/token");
-    out.push(Credential { path: agent, what: "the access token of the kagent program" });
-    out.push(Credential { path: codex_auth(), what: "the sign-in of the Codex coding tool" });
+    out.push(Credential::file(agent, "the access token of the kagent program"));
+    out.push(Credential::file(codex_auth(), "the sign-in of the Codex coding tool"));
     let mut all: Vec<Credential> = Vec::new();
     for c in out {
         let c = Credential { path: lexical(&c.path), ..c };
         if let (Some(parent), Some(name)) = (c.path.parent().and_then(|p| std::fs::canonicalize(p).ok()), c.path.file_name()) {
             if parent.join(name) != c.path {
-                all.push(Credential { path: parent.join(name), what: c.what });
+                all.push(Credential { path: parent.join(name), ..c });
             }
         }
         all.push(c);
@@ -235,9 +248,9 @@ fn is_waiting(path: &Path) -> bool {
 }
 
 impl Protected {
-    /// `path` is one of the files, or inside the folder of the profiles or of the workflows.
+    /// `path` is one of the files, or inside the folder of the profiles or of the workflows, or the Gateway's unit.
     fn holds(&self, path: &Path) -> bool {
-        self.files.iter().any(|f| path == f) || self.folders.iter().any(|d| path.starts_with(d)) || self.sealed_audit(path)
+        self.files.iter().any(|f| path == f) || self.folders.iter().any(|d| path.starts_with(d)) || self.sealed_audit(path) || gateway::is_unit(path)
     }
 
     /// `<data>/audit.<digits, T, Z>.jsonl`.
@@ -254,12 +267,12 @@ impl Protected {
 
     /// A name with a wildcard (`settings*`, `kagent/*`) covers one of them or a folder above one, or something in one of the folders.
     fn wildcard_covers(&self, pattern: &Path) -> bool {
-        self.folders.iter().any(|d| pattern.starts_with(d)) || self.files.iter().chain(self.folders.iter()).any(|n| n.ancestors().any(|a| boundary::covers(pattern, a)))
+        self.folders.iter().any(|d| pattern.starts_with(d)) || self.files.iter().chain(self.folders.iter()).chain([&gateway::unit_file(&home())]).any(|n| n.ancestors().any(|a| boundary::covers(pattern, a)))
     }
 
-    /// `path` is one of the credential files, or a browser capture that waits for the owner's review.
+    /// `path` is one of the credential files, in a folder of them, or a browser capture that waits for the owner's review.
     fn credential(&self, path: &Path) -> bool {
-        self.credentials.iter().any(|f| path == f) || waiting_capture_in(&self.memory, path)
+        self.credentials.iter().any(|c| c.holds(path)) || waiting_capture_in(&self.memory, path)
     }
 }
 
@@ -357,3 +370,5 @@ fn cd_target_word(c: &crate::safety::shape::Cmd) -> Option<String> {
 mod tests;
 #[cfg(test)]
 mod tests_capture;
+#[cfg(test)]
+mod tests_gateway;

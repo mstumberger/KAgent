@@ -185,3 +185,20 @@ async fn the_caps_of_the_sweep_the_keep_alive_and_the_battery_switch_are_the_own
     let got = run(&t, json!({"action": "get", "key": "footprint.screenshotDays"})).await;
     assert!(!got.is_error && got.content.contains('7'), "the agent may read a cap: {}", got.content);
 }
+
+/// remote.md section 3.3: of remote access the agent sees the mode and nothing else, and a value above the section counts as it.
+#[tokio::test]
+async fn of_remote_access_only_the_mode_is_shown() {
+    let h = host();
+    let t = tool(&h);
+    let all = run(&t, json!({"action": "get"})).await;
+    assert!(!all.is_error && !all.content.contains("allowedDevices") && !all.content.contains("advertise"), "{}", all.content);
+    let mode = run(&t, json!({"action": "get", "key": "remote.mode"})).await;
+    assert!(!mode.is_error && mode.content.contains("off"), "{}", mode.content);
+    let port = run(&t, json!({"action": "get", "key": "remote.port"})).await;
+    assert!(port.is_error && port.content.contains("read on the screen only"), "{}", port.content);
+    for key in ["remote", "remote.mode", "tasks", "hooks", "startup"] {
+        assert!(keys::touches_protected(key), "{key}");
+    }
+    assert!(!keys::touches_protected("persona") && !keys::touches_protected("remotely"));
+}

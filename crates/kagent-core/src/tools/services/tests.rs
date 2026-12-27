@@ -35,3 +35,19 @@ fn unit_validation() {
     assert!(protected_unit("kagentd"));
     assert!(!protected_unit("nginx.service"));
 }
+
+/// remote.md section 3.3: the Gateway's unit is refused before a card and when the call runs.
+#[tokio::test]
+async fn the_gateways_unit_is_refused_for_every_action() {
+    let t = Systemd::new();
+    let ctx = ToolContext::standalone(std::time::Duration::from_secs(5), 16_000);
+    for unit in ["kagent-gateway", "kagent-gateway.service"] {
+        for action in ["status", "start", "stop", "restart", "enable", "disable"] {
+            let input = json!({"action": action, "unit": unit, "scope": "user"});
+            assert!(t.precheck(&input, &ctx).await.is_some_and(|w| w.contains("remote access is the owner's")), "{action} {unit}");
+            let out = t.call(input, ctx.clone()).await.unwrap();
+            assert!(out.is_error && out.content.contains("remote access is the owner's"), "{action} {unit}: {}", out.content);
+        }
+    }
+    assert_eq!(t.precheck(&json!({"action": "status", "unit": "other"}), &ctx).await, None);
+}

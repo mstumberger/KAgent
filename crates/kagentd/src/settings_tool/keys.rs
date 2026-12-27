@@ -116,6 +116,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "health.weekly.cleanOwnTemp",
     // home-assistant.md section 2: which server gets the owner's token, whether it is on, and how many devices one action may change.
     "home",
+    // remote.md section 3.3: who may reach this machine from outside; the agent sees the mode and changes nothing.
+    "remote",
 ];
 
 fn under(key: &str, prefix: &str) -> bool {
@@ -148,6 +150,7 @@ fn known_defaults() -> Value {
         "desktop": {"editor": "", "projectRoots": []},
         "mcp": {"enabled": true},
         "watchers": {"enabled": true, "disabled": [], "quietHours": "23:00-07:00", "spoken": false},
+        "remote": {"mode": "off"},
         "sentinel": {"honeytokens": false, "persistenceWatch": true},
         "mikrotik": {"host": "", "user": "kagent-ro", "fingerprint": "", "flowPort": 2055, "honeypotIp": "", "trapUser": "", "https": false},
     })

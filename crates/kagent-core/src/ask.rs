@@ -189,9 +189,10 @@ impl Tool for AskOwner {
             click_only: false,
         };
         let request_id = request.request_id.clone();
-        let (decision, via) = agent.broker().request_via(request, &ctx.cancel).await;
+        let (decision, via, by) = agent.broker().request_answered(request, &ctx.cancel).await;
         if let Some(audit) = &agent.audit {
-            let data = json!({ "requestId": request_id, "tool": ASK_TOOL, "summary": ASK_SUMMARY, "decision": decision.label(), "via": via.label() });
+            let mut data = json!({ "requestId": request_id, "tool": ASK_TOOL, "summary": ASK_SUMMARY, "decision": decision.label(), "via": via.label() });
+            crate::audit::remote::answered(&mut data, by);
             if let Err(e) = audit.append(crate::audit::AuditKind::Approval, &ctx.session_id, data) {
                 tracing::warn!("audit append failed: {e:#}");
             }

@@ -98,7 +98,7 @@ own `Origin` (`from_the_window`, as the Jira log route; else 403 `not_the_window
 | `/api/agent/*`, MCP, Telegram, tasks, workflows, subagents | no route and no tool touches it; a test walks the registry as `agent_api/allow.rs` does |
 | `read_file`, `search_files` | `<config>/gateway/`, `<config>/gateway-key.json` and `<config>/remote-devices.json` join the credentials of `hooks/protect.rs` (refused in every mode) |
 | `write_file`, `edit_file` | the same files, and `~/.config/systemd/user/kagent-gateway.service` with its `.d` folder, are protected files: destructive, a card every time |
-| `shell` | a command that names one of these files, the program `kagent-gateway` or its unit is marked destructive (a card in every mode, never remembered, no allow-list entry). A command that names port 7443, 7444 or the ports now set counts as `own_api` does for 7878 |
+| `shell`, `terminal`, `input` | a command that reads or names one of these files is refused in every mode, as `<config>/token` is (`token-guard.md` section 2), and so is a call to port 7443, 7444 or the ports now set, on this machine or any private address, as one to 7878 is. A command that names the program `kagent-gateway` or its unit is marked destructive (a card in every mode, never remembered, no allow-list entry) |
 | `systemd` tool on `kagent-gateway.service` | refused: "remote access is the owner's, in Settings -> Remote access" |
 | `input`, `message`, `terminal` | do not click or type into KAgent's window (`time-tracker.md` 13.7.1). While a pairing code is in force the daemon counts it as an open confirmation there |
 | `screen`, screen watch, "look at my screen" | refused while a pairing code is in force: "a pairing code is on the screen" |
@@ -572,12 +572,13 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 | `refusedHandshakes` | `count`, `sources`, `since` | at most one line a minute, never one per try |
 | `sessionOpened`, `sessionClosed` | `device`, `remoteSession`; on close `requests`, `seconds` | 8.1 |
 | `request` | `device`, `remoteSession`, `method`, `route` (the pattern, `/api/tasks/:id`), `status` | each remote request that is not a `GET`; reads are only counted |
-| `refused` | `device`, `route`, `code` | `machine_only`, `device_revoked`, `unknown_device` |
+| `refused` | `device`, `route`, `code`; `method` for `machine_only` | `machine_only` (instead of a `request` line), `device_revoked`, `unknown_device` (`device` is `null` for a header that is no device id: its text is not written down) |
+| `refused` | `code`, `count` | `gateway_key_refused`, `remote_off`, `forbidden` (no device is known): at most one line a minute per code, `count` says how many it stands for |
 | `stepUp` | `device`, `given: bool`, `code?`, `subject` (request id, or method and pattern), `digest` | each check of 9.4 |
 | `revoked` | `device`, `cause`, `stoppedTurns`, `stoppedRuns` | 10 |
 | `pushAddress`, `pushFailed` | `device`; `status` | `remote-app.md` 4 |
 
-Records that exist gain, only when a device is behind them: `toolCall`, `change` and `undo`: `remote: {device, name, remoteSession}` beside their `origin`; `approval`: the same and `stepUp: true|false`, with `via` still `click` (or `voice`).
+Records that exist gain, only when a device is behind them: `toolCall`, `change`, `undo` and `worklog`: `remote: {device, name, remoteSession}` beside their `origin`; `approval`: the same and `stepUp: true|false`, with `via` still `click` (or `voice`).
 
 ```json
 {"seq": 812, "ts": "2027-01-10T19:02:11.004Z", "kind": "approval", "sessionId": "s1",

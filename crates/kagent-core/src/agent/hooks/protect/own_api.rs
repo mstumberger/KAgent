@@ -1,11 +1,13 @@
 //! The refusal of a command that calls KAgent's own API (token-guard.md section 2; security work): the port the daemon has, as an
-//! address on this machine. The digits alone are no address.
+//! address on this machine. The digits alone are no address. The Gateway's ports lead to the same API (remote.md section 3.3).
 
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use super::boundary::{braces, INSTEAD};
+use super::gateway;
 use crate::safety::shape::{line, variants, Cmd, Role, MESSAGES};
 
 /// The port of the API: 7878, or `KAGENT_PORT` for an instance under `KAGENT_HOME`. Without `KAGENT_HOME` the variable is ignored: the
@@ -24,18 +26,30 @@ const SHOWS: &[&str] = &["ss", "lsof", "netstat", "fuser", "cat", "head", "tail"
 
 /// Why `command` is refused for calling KAgent's own API.
 pub fn refusal(command: &str) -> Option<String> {
-    refusal_at(command, own_port())
+    refusal_at(command, own_port()).or_else(|| gateway_refusal(command))
+}
+
+/// Whether a host is one that the port in question answers on.
+type Here = fn(&str) -> bool;
+
+/// Why `command` is refused for calling the Gateway, which passes requests on to the API.
+fn gateway_refusal(command: &str) -> Option<String> {
+    let port = gateway::ports().into_iter().find(|p| reaches(command, *p, gateway::answers_on))?;
+    Some(format!("refused: this calls KAgent's Gateway (port {port}), the door of the owner's phone to KAgent's own API; through it a command could change KAgent's settings or approve its own requests. {INSTEAD}."))
 }
 
 pub fn refusal_at(command: &str, port: u16) -> Option<String> {
+    reaches(command, port, local).then(|| format!("refused: this calls KAgent's own API (port {port} on this machine); through it a command could change KAgent's settings or approve its own requests. {INSTEAD}."))
+}
+
+fn reaches(command: &str, port: u16, here: Here) -> bool {
     let known = [("HOSTNAME", hostname())];
-    let calls = variants(command, &known).iter().any(|text| {
+    variants(command, &known).iter().any(|text| {
         let line = line(text);
         // Another program of the line may call the address that this one prints (`echo URL | xargs curl`, `curl $(cat f)`).
         let fed = line.fed || line.cmds.iter().any(|c| CLIENTS.contains(&c.name.as_str()) && c.args.iter().any(|a| matches!(a.text.as_str(), "-K" | "--config" | "-i" | "--input-file" | "-")));
-        line.cmds.iter().any(|c| calls(c, port, fed))
-    });
-    calls.then(|| format!("refused: this calls KAgent's own API (port {port} on this machine); through it a command could change KAgent's settings or approve its own requests. {INSTEAD}."))
+        line.cmds.iter().any(|c| calls(c, port, here, fed))
+    })
 }
 
 const CLIENTS: &[&str] = &["curl", "wget", "aria2c", "nc", "ncat", "netcat", "socat"];
@@ -60,10 +74,10 @@ fn written_out(text: &str, port: u16) -> String {
     std::iter::once(text.to_string()).chain(braces(&ranges)).collect::<Vec<_>>().join(" ")
 }
 
-fn calls(c: &Cmd, port: u16, fed: bool) -> bool {
+fn calls(c: &Cmd, port: u16, here: Here, fed: bool) -> bool {
     if SHOWS.contains(&c.name.as_str()) || (c.role() == Role::Prose && !fed && !c.sub) {
         // A redirect still opens it (`cat < /dev/tcp/127.0.0.1/...`).
-        return c.reads.iter().chain(c.writes.iter().map(|(_, w)| w)).any(|w| addressed(&w.text, port));
+        return c.reads.iter().chain(c.writes.iter().map(|(_, w)| w)).any(|w| addressed(&w.text, port, here));
     }
     let mut texts: Vec<&str> = c.before.iter().chain(c.args.iter().enumerate().filter(|(i, _)| fed || c.role() == Role::Prose || !c.prose(*i)).map(|(_, w)| w)).chain(&c.reads).chain(c.writes.iter().map(|(_, w)| w)).map(|w| w.text.as_str()).collect();
     if c.role() == Role::Code || !(MESSAGES.contains(&c.name.as_str()) || matches!(c.name.as_str(), "patch" | "mail")) {
@@ -74,20 +88,20 @@ fn calls(c: &Cmd, port: u16, fed: bool) -> bool {
         return true;
     }
     let all = texts.iter().map(|t| written_out(t, port)).collect::<Vec<_>>().join(" ");
-    if addressed(&all, port) {
+    if addressed(&all, port, here) {
         return true;
     }
     // Host and port apart: `nc 127.0.0.1 7878`, `connect(("127.0.0.1", 7878))`, `"http://127.0.0.1:%d" % 7878`.
     let apart = c.role() == Role::Code || matches!(c.name.as_str(), "nc" | "ncat" | "netcat" | "telnet" | "socat") || (c.name == "curl" && c.args.iter().any(|a| a.text.starts_with("--resolve") || a.text.starts_with("--connect-to")));
-    apart && all.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|w| w == digits) && words(&all).any(|w| w != "0" && (local(w) || w.rsplit(':').next().is_some_and(|h| h != "0" && local(h))))
+    apart && all.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|w| w == digits) && words(&all).any(|w| w != "0" && (here(w) || w.rsplit(':').next().is_some_and(|h| h != "0" && here(h))))
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|ch: char| ch.is_whitespace() || "\"'(),;/@=[]{}".contains(ch)).map(|w| w.trim_end_matches(':').split(":%").next().unwrap_or(w)).map(|w| w.split(":{").next().unwrap_or(w)).filter(|w| !w.is_empty())
 }
 
-/// `host:port` with a host of this machine, or bash's `/dev/tcp/host/port`.
-fn addressed(text: &str, port: u16) -> bool {
+/// `host:port` with a host the port answers on, or bash's `/dev/tcp/host/port`.
+fn addressed(text: &str, port: u16, here: Here) -> bool {
     static AT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\[[0-9A-Fa-f:.%]+\]|[0-9A-Za-z_.-]+)\\?:([0-9]{1,5})(?:[^0-9]|$)").expect("static"));
     static DEV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/dev/(?:tcp|udp)/([^/\s]+)/([0-9]{1,5})(?:[^0-9]|$)").expect("static"));
     let digits = port.to_string();
@@ -95,28 +109,42 @@ fn addressed(text: &str, port: u16) -> bool {
     let mut from = 0;
     while let Some(m) = AT.captures_at(text, from) {
         let host = m.get(1).expect("group");
-        if m[2].trim_start_matches('0') == digits && local(host.as_str()) {
+        if m[2].trim_start_matches('0') == digits && here(host.as_str()) {
             return true;
         }
         from = m.get(2).expect("group").start();
     }
-    DEV.captures_iter(text).any(|m| m[2] == digits && local(&m[1]))
+    DEV.captures_iter(text).any(|m| m[2] == digits && here(&m[1]))
 }
 
-fn hostname() -> String {
+pub(super) fn hostname() -> String {
     std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_lowercase()).unwrap_or_default()
 }
 
 /// Whether `host` is this machine: a loopback address in any form `inet_aton` reads, `localhost`, or the machine's name.
-fn local(host: &str) -> bool {
-    let h = host.trim_matches(['[', ']']).trim_end_matches('.').to_lowercase();
+pub(super) fn local(host: &str) -> bool {
+    let h = plain(host);
     if h == "localhost" || h.ends_with(".localhost") || h == "localhost.localdomain" || h == "ip6-localhost" || h == "ip6-loopback" || (!h.is_empty() && h == hostname()) {
         return true;
     }
-    if let Ok(v6) = h.split('%').next().unwrap_or(&h).parse::<std::net::Ipv6Addr>() {
-        return v6.is_loopback() || v6.is_unspecified() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback() || v4.is_unspecified());
+    match ip(&h) {
+        Some(IpAddr::V6(v6)) => v6.is_loopback() || v6.is_unspecified(),
+        Some(IpAddr::V4(v4)) => v4.is_loopback() || v4.is_unspecified(),
+        None => false,
     }
-    v4(&h).is_some_and(|n| n >> 24 == 127 || n == 0)
+}
+
+/// A host as it is compared: without its brackets and its last dot, in small letters.
+pub(super) fn plain(host: &str) -> String {
+    host.trim_matches(['[', ']']).trim_end_matches('.').to_lowercase()
+}
+
+/// The address a (`plain`) host is written as: IPv6 without its zone, an IPv4 one also in the forms of `v4` and mapped into IPv6.
+pub(super) fn ip(h: &str) -> Option<IpAddr> {
+    match h.split('%').next().unwrap_or(h).parse::<Ipv6Addr>() {
+        Ok(v6) => Some(v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4)),
+        Err(_) => v4(h).map(|n| IpAddr::V4(n.into())),
+    }
 }
 
 /// An IPv4 address in the forms `inet_aton` reads: `127.0.0.1`, `127.1`, `2130706433`, `0x7f.1`, `0177.0.0.1`.

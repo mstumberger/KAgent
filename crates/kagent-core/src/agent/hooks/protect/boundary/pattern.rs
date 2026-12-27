@@ -56,6 +56,12 @@ pub(in crate::agent::hooks::protect) fn covers(pattern: &Path, path: &Path) -> b
     a.len() == b.len() && a.iter().zip(&b).all(|(p, n)| part(p, n))
 }
 
+/// Whether a pattern covers a credential: the file, or the folder of them or something in it (`<config>/gatew*/tls.key`). A `**` right
+/// before the last name says nothing of the folder: the files known in it are on the list by themselves.
+pub(super) fn covers_credential(pattern: &Path, c: &Credential) -> bool {
+    covers(pattern, &c.path) || c.folder && pattern.ancestors().skip(1).filter(|a| !a.ends_with("**")).any(|a| covers(a, &c.path))
+}
+
 fn part(pattern: &Component, name: &Component) -> bool {
     let (p, n): (Vec<char>, Vec<char>) = (pattern.as_os_str().to_string_lossy().chars().collect(), name.as_os_str().to_string_lossy().chars().collect());
     // A wildcard of the shell does not match a hidden name.
@@ -99,5 +105,6 @@ pub(super) fn ends_as(text: &str, path: &Path, depth: usize) -> bool {
 
 /// The credential a path ends in when its start is not known: `<anything>/kagent/token`.
 pub(super) fn tail(text: &str, list: &[Credential], depth: usize) -> Option<Credential> {
-    list.iter().find(|c| ends_as(text, &c.path, depth)).cloned()
+    let inside = |c: &Credential| c.folder && Path::new(text).ancestors().skip(1).any(|a| ends_as(&a.to_string_lossy(), &c.path, depth));
+    list.iter().find(|c| ends_as(text, &c.path, depth) || inside(c)).cloned()
 }

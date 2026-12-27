@@ -177,7 +177,7 @@ impl AuditLog {
     }
 
     pub fn append(&self, kind: AuditKind, session_id: &str, data: Value) -> anyhow::Result<String> {
-        let data = data;
+        let data = remote::stamp(kind, data);
         let mut tail = self.tail.lock().unwrap();
         let limit = self.rotate_at.load(std::sync::atomic::Ordering::Relaxed);
         if limit > 0 && tail.size >= limit {

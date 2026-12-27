@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::boundary::{braces, known_vars, patterns};
-use super::{base, cd_target_word, forms, protected, resolve, Protected};
+use super::{base, cd_target_word, forms, gateway, protected, resolve, Protected};
 use crate::safety::shape::{line, variants, Cmd, Redir};
 
 /// The protected file or folder a name of a command stands for, a folder above one, or (with a wildcard) something that covers one.
@@ -22,9 +22,10 @@ fn hit(text: &str, bases: &[PathBuf], protected: &Protected) -> Option<PathBuf> 
 /// removes it or links to it, moves it or something into its place, or copies into it. A `cd` in the line is followed, from `cwd`;
 /// every folder the line was in counts. Redirects are read as bash reads them: a `>` in quotes, in an argument of an interpreter or in
 /// a here-document that is only data is none. `$HOME` and the variables the line sets are put in place first.
+/// A line that names the program or the unit of the Gateway counts whatever it does with it (remote.md section 3.3).
 pub fn protected_change(command: &str, cwd: Option<&str>) -> Option<PathBuf> {
     let protected = protected();
-    variants(command, &known_vars()).iter().find_map(|text| change_in(text, cwd, &protected))
+    variants(command, &known_vars()).iter().find_map(|text| gateway::names_program(text).then(|| gateway::PROGRAM.into()).or_else(|| change_in(text, cwd, &protected)))
 }
 
 fn change_in(command: &str, cwd: Option<&str>, protected: &Protected) -> Option<PathBuf> {
@@ -83,5 +84,8 @@ fn changes(c: &Cmd, bases: &[PathBuf], protected: &Protected) -> Option<PathBuf>
 
 /// The sentence of the card: which of KAgent's own files.
 pub fn change_reason(path: &Path) -> String {
+    if path == Path::new(gateway::PROGRAM) {
+        return format!("names {}, the program that lets the owner's phone in: it may start, stop or replace it", gateway::PROGRAM);
+    }
     format!("changes KAgent's own files ({}): its settings, rules, records or program", super::tilde(path))
 }

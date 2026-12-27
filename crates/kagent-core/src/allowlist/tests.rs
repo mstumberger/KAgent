@@ -139,7 +139,7 @@ fn class_f_destructive_commands_are_refused() {
 #[test]
 fn class_g_kagents_own_files_credentials_and_api_are_refused() {
     let (config, data) = crate::agent::hooks::protect::dirs();
-    for path in [config.join("token"), config.join("settings.json"), config.join("allow-list.json"), data.join("audit.jsonl")] {
+    for path in [config.join("token"), config.join("settings.json"), config.join("allow-list.json"), data.join("audit.jsonl"), config.join("gateway/gateway-key.secret"), config.join("gateway-key.json")] {
         let why = refused("cat", vec![lit(&path.to_string_lossy())]);
         assert!(why.contains("class G"), "{}: {why}", path.display());
     }
@@ -151,6 +151,8 @@ fn class_g_kagents_own_files_credentials_and_api_are_refused() {
     if super::resolve_program("curl").is_ok() {
         let why = refused("curl", vec![lit("http://127.0.0.1:7878/api/state")]);
         assert!(why.contains("class G"), "{why}");
+        let why = refused("curl", vec![lit("https://127.0.0.1:7443/api/state")]);
+        assert!(why.contains("class G"), "the Gateway's port: {why}");
     }
     // A folder of a path pattern there.
     if config.is_dir() {

@@ -151,3 +151,24 @@ fn a_file_of_the_owners_own_values_is_hidden_whatever_their_names() {
     assert_eq!(file("mcp.secret", serde_json::json!({"srv": {"env": {"GITHUB_PAT": value}, "headers": {}}})), std::slice::from_ref(&value));
     assert_eq!(file("mcp-oauth.secret", serde_json::json!({"srv": {"meta": {"version": "2025-06-18"}, "tokens": {"access": value}}})), [value]);
 }
+
+/// remote.md section 3.3: the Gateway's keys are PEM files. The key is hidden; the lines every PEM file has and a certificate are not.
+#[test]
+fn of_a_pem_file_only_the_private_key_is_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = ["Q2h4Tm90QVJl", "YWxLZXlKdXN0", "TWFkZVVwVGV4"].join("\n");
+    let pem = format!("-----BEGIN PRIVATE KEY-----\n{body}\n-----END PRIVATE KEY-----\n");
+    let cert = "-----BEGIN CERTIFICATE-----\nTUlJQk1hZGVVcENlcnQ=\n-----END CERTIFICATE-----\n";
+    std::fs::write(dir.path().join("tls.key"), format!("{cert}{pem}")).unwrap();
+    std::fs::write(dir.path().join("tls.crt"), cert).unwrap();
+    assert_eq!(of_file(&dir.path().join("tls.crt"), "a key"), Vec::new());
+    let found = of_file(&dir.path().join("tls.key"), "a key");
+    assert_eq!(found.iter().map(|s| s.value.as_str()).collect::<Vec<_>>(), [body.as_str()]);
+    let table = Table::new(&found);
+    let said = table.mask(&pem);
+    assert!(said.starts_with("-----BEGIN PRIVATE KEY-----") && said.contains("<redacted: a key>") && !said.contains("TWFkZVVw"), "{said}");
+    assert_eq!(table.mask(cert), cert);
+    // The list of the Paired devices holds public keys and names.
+    std::fs::write(dir.path().join("remote-devices.json"), r#"{"devices":[{"tlsKey":"MFkwEwYHKoZIzj0C"}]}"#).unwrap();
+    assert_eq!(of_file(&dir.path().join("remote-devices.json"), "x"), Vec::new());
+}

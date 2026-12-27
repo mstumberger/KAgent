@@ -266,9 +266,9 @@ impl Agent {
         };
         let can_remember = request.can_remember;
         let (request_id, request_summary, request_reason) = (request.request_id.clone(), request.summary.clone(), request.reason.clone());
-        let (decision, via) = self.broker.request_via(request, cancel).await;
+        let (decision, via, by) = self.broker.request_answered(request, cancel).await;
         if let Some(audit) = &self.audit {
-            let data = serde_json::json!({
+            let mut data = serde_json::json!({
                 "requestId": request_id,
                 "callId": call.id,
                 "tool": call.name,
@@ -277,6 +277,7 @@ impl Agent {
                 "decision": decision.label(),
                 "via": via.label(),
             });
+            crate::audit::remote::answered(&mut data, by);
             if let Err(e) = audit.append(crate::audit::AuditKind::Approval, session_id, data) {
                 tracing::warn!("audit append failed: {e:#}");
             }

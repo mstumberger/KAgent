@@ -50,10 +50,15 @@ fn mode_is_on(s: &Settings) -> bool {
     matches!(s.extra.get("remote").and_then(|r| r.get("mode")).and_then(Value::as_str), Some("lan" | "vpn" | "public"))
 }
 
+/// The ports `settings.remote` names. (Moves to the typed struct too.)
+fn ports(s: &Settings) -> Vec<u16> {
+    ["port", "pairingPort"].iter().filter_map(|k| s.extra.get("remote")?.get(k)?.as_u64()).filter_map(|p| u16::try_from(p).ok()).collect()
+}
+
 impl Remote {
     /// Reads what `<config>` holds; makes no file.
     pub fn open(config: &Path, settings: Arc<RwLock<Settings>>, audit: Arc<AuditLog>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self {
+        let remote = Self {
             key: key::GatewayKey::load(config),
             devices: devices::Devices::load(config.join("remote-devices.json")),
             settings,
@@ -61,7 +66,14 @@ impl Remote {
             events,
             cut: watch::Sender::new(()),
             quiet: Default::default(),
-        })
+        };
+        remote.after_settings();
+        Arc::new(remote)
+    }
+
+    /// `settings.remote` was read or changed: the shell's guard knows the ports (remote.md section 3.3).
+    pub fn after_settings(&self) {
+        kagent_core::agent::hooks::protect::gateway::set_ports(ports(&self.settings.read().unwrap()));
     }
 
     pub fn is_on(&self) -> bool {

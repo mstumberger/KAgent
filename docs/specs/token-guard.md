@@ -30,6 +30,10 @@ KAgent's own API, nor one whose path argument resolves into `<config>` or `<data
 `<data>/net.sqlite` and its `-wal` and `-shm` are protected files too (`network-guard.md` section 5.3, 2026-12-06): the registry of the
 router blocks, whose rows the caps count and the unblock trusts. `sqlite3` with a protected file as an operand counts as a change.
 
+Remote access (v0.0.4, `remote.md` section 3.3): the folder `<config>/gateway/` with every file in it, whatever its name (the Gateway key, its TLS keys),
+`<config>/gateway-key.json`, `<config>/remote-devices.json` and `<config>/remote-push.secret`. They are protected files too, and so is the unit
+`kagent-gateway.service` with its `.d` folder.
+
 ## 2. Commands: refused, never asked (security, the owner's rule of 2026-12-27)
 
 A command that reads a credential or calls KAgent's own API is **refused in every permission mode**, `full` included, from chat, voice,
@@ -47,7 +51,8 @@ owner to do it in the app." The code is `agent/hooks/protect/boundary.rs` with `
 
 **One list.** The credential files are those of section 1, from `hooks/protect.rs`, for every tool: `read_file`, `read_text`, the project
 notes, the restore after a compaction and the commands. Every `<config>/*.secret` is on it, whatever its name, also the agent token of the
-`kagent` program (`kagent-agent/token` beside `<config>`), and `providers.json` while a provider key stands in it (no keyring).
+`kagent` program (`kagent-agent/token` beside `<config>`), and `providers.json` while a provider key stands in it (no keyring). An entry can be a folder
+(`<config>/gateway`): then the folder and any path in it count, also one through a wildcard or with an unknown start.
 
 **What is caught by reading the command** (quotes removed as bash does, `safety/shape.rs`):
 
@@ -84,6 +89,14 @@ the start line with the token, and the redactor of section 3 takes it out.
 `/dev/tcp/`; for `http` and `xh` also `:port` alone. Braces and curl's ranges are written out first (`localhost:{7878,1}`). It counts as an address (`host:port`, or host and port as two arguments), in any program except those that only print or search
 text. The digits alone (`grep 7878 x`, `ss -ltn | grep 7878`, a file name) are not a hit.
 
+**The Gateway's ports** (7443, 7444 and the ports now set, `protect/gateway.rs`) lead to the same API and are refused by the same rule. The Gateway listens on an
+address of the home network or a VPN, never on loopback, and which one is this machine's changes: so beside the hosts above every private address counts
+(`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, link-local, `fc00::/7`) and the machine's name with a domain. The cost, taken on purpose: another
+machine of the home that answers on one of these ports is refused too.
+
+**A card, not a refusal**: a command that names the program or the unit `kagent-gateway`, whatever it does with it (stop, disable, replace), asks in every mode
+through `protect::protected_change`, as a change of one of KAgent's own files does. It reads no secret and calls no API.
+
 **The limit.** A shell cannot be analysed fully. This reading does not see:
 
 - a path or a port computed at run time (`base64 -d`, arithmetic, `dirname` of another file, letters joined in code), or one whose folder and
@@ -116,11 +129,14 @@ can still USE the token without printing it. Only a separate proof for the owner
   `credential`, `authorization`, `cookie` or `hash` in it, or is `access`, `refresh`, `auth`, `bearer`, `pass` or `pin`; a name that ends in
   `ref`, `type`, `endpoint`, `url`, `uri`, `name` or `id` only speaks about one. The account of a calendar, the scopes and the version of a
   sign-in are ordinary text. In `mcp.secret` every value counts (the owner's variables have any name). Of an address and its secret in one
-  entry (`jira.secret`) only the secret counts. Addresses and file paths are not secrets, nor is a placeholder for a server that needs no key
+  entry (`jira.secret`) only the secret counts. Of a PEM file only the private keys count, not
+  their first and last lines and not a certificate; the list of the Paired devices holds public keys and counts as no secret. Addresses and file paths are not secrets, nor is a placeholder for a server that needs no key
   (`none`, `ollama`, `lm-studio`...) or a provider key under 8 characters.
 - **The rule**: any run of N or more consecutive characters of a known secret is replaced, where N is half the secret's length, at least 6
   and at most 8. A secret of 4 to 5 characters is replaced only where it stands alone; a shorter one is not. The base64 and hex forms of
   a secret count as secrets too. The text put in place is `<redacted: KAgent API token>`, or the name of the other secret.
+- A Gateway key (`gk_` and 64 hex characters) is also replaced by its shape, with `<redacted: KAgent Gateway key>`, before the rest: the daemon keeps only
+  its hash, and a key that was replaced or revoked is in no file any more.
 - Costs, taken on purpose: a word that shares 6 to 8 characters in a row with a password is hidden too, and a piece shorter than N passes.
   Pieces shorter than N taken in many calls, or a copy changed another way (reversed, characters replaced, compressed), are not recognised.
 - `kagentd` prints the URL with the token only when stdout is a terminal. Under systemd
@@ -133,6 +149,7 @@ can still USE the token without printing it. Only a separate proof for the owner
   commands that read a credential or call the API (as an argument, quoted, inside `$(...)`,
   in backticks, through a wildcard, after a `cd`, a call to the own port), and those that do not.
 - `agent/hooks/protect/boundary_tests.rs`, `boundary_more_tests.rs`: each shape of section 2, and the false alarms that must run.
+- `agent/hooks/protect/tests_gateway.rs`: the same for the Gateway's folder, files and ports, and the card for its program and unit.
 - `tests/refused_credentials.rs`: each shape through the whole call path, with a program that would leave a marker file, in `ask`, `trusted` and
   `full`, with a session allowance, an Always rule, an override and an allow-list entry present: no card, nothing ran.
 - `redact/tests.rs`: whole, partial, encoded and short secrets, and text that must stay.
