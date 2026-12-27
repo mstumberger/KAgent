@@ -1259,7 +1259,7 @@ everywhere here.
 | PUT `/api/remote/settings` | window | a part of `settings.remote` | `RemoteView`; 400 with the sentence of `remote.md` section 4.4, nothing saved |
 | POST `/api/remote/key` | window | | `RemoteView`; issues the Gateway key (replaces one); the key is in no answer |
 | DELETE `/api/remote/key` | window | | `{stoppedTurns, stoppedRuns}`: all remote access ends; 404 without a key |
-| POST `/api/remote/pairing-code` | window | | `{payload, expiresAt, ttlSec: 120}`, `payload` is the text of the QR code; 409 with the sentence of `remote.md` section 7.2 |
+| POST `/api/remote/pairing-code` | window | | `{payload, qr, expiresAt, ttlSec: 120}`, `payload` is the text of the QR code, `qr` its matrix `{size, rows}` (`rows[y][x]` `1` dark, no quiet zone; `remote.md` section 7.1); 409 with the sentence of `remote.md` section 7.2 |
 | DELETE `/api/remote/pairing-code` | window | | 204; ends a code early, also when there is none |
 | GET `/api/remote/devices` | both | | `{devices}`, as in `RemoteView` |
 | DELETE `/api/remote/devices/:id` | both | | `{revoked, stoppedTurns, stoppedRuns}` (`remote.md` section 10); 404 |

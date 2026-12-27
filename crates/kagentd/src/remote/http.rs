@@ -13,7 +13,7 @@ use kagent_core::remote::pair::CODE_SECS;
 use serde_json::{json, Value};
 
 use super::save::NotSaved;
-use super::Remote;
+use super::{qr, Remote};
 use crate::server::{bad_request, not_found, ApiResult, HttpError};
 
 /// The routes, relative to `/api`; the caller puts them behind `guard_api`.
@@ -82,9 +82,14 @@ async fn revoke(State(remote): State<Arc<Remote>>, headers: HeaderMap) -> ApiRes
 async fn make_code(State(remote): State<Arc<Remote>>, headers: HeaderMap) -> ApiResult<Response> {
     window_only(&headers)?;
     // A task of its own: a window that goes away in the middle leaves no listener open without its code.
-    let made = tokio::spawn(async move { remote.make_code().await }).await.map_err(|_| failed("no pairing code was made".into()))?;
+    let making = remote.clone();
+    let made = tokio::spawn(async move { making.make_code().await }).await.map_err(|_| failed("no pairing code was made".into()))?;
     let made = made.map_err(|sentence| HttpError(StatusCode::CONFLICT, "conflict", sentence))?;
-    let body = Json(json!({"payload": made.payload, "expiresAt": made.expires_at, "ttlSec": CODE_SECS}));
+    let Some(qr) = qr::matrix(&made.payload) else {
+        remote.delete_code();
+        return Err(failed("no pairing code was made: it does not fit a QR code".into()));
+    };
+    let body = Json(json!({"payload": made.payload, "qr": qr, "expiresAt": made.expires_at, "ttlSec": CODE_SECS}));
     Ok(([(header::CACHE_CONTROL, "no-store")], body).into_response())
 }
 

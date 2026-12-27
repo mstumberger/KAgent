@@ -31,6 +31,8 @@ reqwest.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The proof and the signatures of a pairing (remote.md section 7.3). The same ring that rustls uses: no new crate is downloaded.
 ring = "0.17"
+# The QR code of a pairing code, as a matrix the window draws (remote.md section 7.1). No image or SVG feature.
+qrcode = { version = "0.14.1", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

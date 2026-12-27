@@ -11,6 +11,7 @@ pub mod http;
 pub mod key;
 pub mod pairing;
 mod proof;
+mod qr;
 pub mod save;
 pub mod sessions;
 pub mod step_up;

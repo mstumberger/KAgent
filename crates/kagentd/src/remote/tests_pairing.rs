@@ -156,7 +156,9 @@ async fn a_phone_that_knows_the_code_is_paired_once() {
     let (mut r, key) = ready();
     let g = gate(&r, &key, None).await;
     let a = click(&r, "POST").await;
-    assert_eq!((a.0, &a.1["ttlSec"], a.1.as_object().unwrap().len()), (200, &json!(120), 3));
+    assert_eq!((a.0, &a.1["ttlSec"], a.1.as_object().unwrap().len()), (200, &json!(120), 4));
+    let drawn = crate::remote::qr::matrix(a.1["payload"].as_str().unwrap()).unwrap();
+    assert!(a.1["qr"] == json!(drawn), "the matrix is that of the payload");
     let qr: Value = serde_json::from_str(a.1["payload"].as_str().unwrap()).unwrap();
     let mut names: Vec<&str> = qr.as_object().unwrap().keys().map(String::as_str).collect();
     names.sort();

@@ -338,7 +338,9 @@ The daemon keeps for every open remote socket which device it belongs to, so it 
 ### 7.1 The pairing code and the QR code
 
 - `POST /api/remote/pairing-code` (the window only): the code is 20 random bytes as **32 characters** of the base32 alphabet `A-Z2-7`. Valid **120 s**, **one use**, in the daemon's memory only. A new request replaces it. The page shows it as a QR code only, never as text.
-- The answer: `{payload, expiresAt, ttlSec: 120}`, `Cache-Control: no-store`; the page draws `payload` as a QR code. This answer is the one that holds the code.
+- The answer: `{payload, qr, expiresAt, ttlSec: 120}`, `Cache-Control: no-store`. This answer is the one that holds the code: `payload` is the text of the QR code and `qr` is that text already encoded, so the page needs no encoder.
+  `qr` is `{size, rows}`: `rows` holds `size` strings of `size` characters, `1` a dark module and `0` a light one, without the quiet zone. The daemon makes it with the crate `qrcode` (0.14, no image or SVG feature):
+  byte mode, error correction M, the smallest version that holds the text. The page draws it as SVG, dark on white in every skin, with a quiet zone of four modules.
 - The code ends when it is used, after 120 s, when the owner ends it, at a new code, at the 5th wrong code, and with the control connection or the pairing listener.
 - The payload, UTF-8 JSON on one line, at most 512 bytes (`n` is cut until it fits), QR byte mode, error correction M:
 
