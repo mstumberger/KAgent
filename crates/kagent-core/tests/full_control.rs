@@ -250,7 +250,7 @@ async fn an_install_or_a_whole_disk_search_next_to_a_confined_rm_asks_in_full() 
         let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
         let card = next_card(&mut events).await;
         assert!(card.reason.starts_with(names), "{command}: {}", card.reason);
-        assert!(card.reason.ends_with("; also potentially destructive"), "{command}: {}", card.reason);
+        assert!(card.reason.contains("; also: deletes ") && card.reason.contains(&project.display().to_string()), "{command}: {}", card.reason);
         assert!(!card.can_remember, "{command}: an install is asked every time");
         assert!(r.broker.resolve(&card.request_id, kagent_core::permission::ApprovalDecision::Deny { reason: Some("no".into()) }, kagent_core::permission::ApprovalVia::Click));
         let result = handle.wait().await;

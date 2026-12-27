@@ -274,7 +274,7 @@ async fn an_approval_card_is_forwarded_after_its_delay_and_a_button_resolves_it(
     assert!(r.api.until(|s| s.keyboard.is_some()).await, "{:?}", r.api.sent());
     assert_eq!(r.clock.sleeps(), [Duration::from_secs(5)], "sent once it waited approvalForwardSec");
     let sent = r.api.sent().last().unwrap().clone();
-    assert_eq!((sent.chat, sent.text.as_str()), (42, "KAgent needs your approval\n\nTool: shell\nrestart the kagent service\nRisk: medium\nWhy: changes system state"));
+    assert_eq!((sent.chat, sent.text.as_str()), (42, "KAgent needs your approval\n\nTool: shell\nrestart the kagent service\nRisk: medium\nWhy: changes system state\n\nThe whole command:\nsystemctl restart kagent"));
     let keyboard = sent.keyboard.clone().unwrap();
     let data = |label: &str| data(&keyboard, label).unwrap();
     assert!(data("Allow once").starts_with("t:") && !data("Allow once").contains(request), "a button holds a token, not the request");
