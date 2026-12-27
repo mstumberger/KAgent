@@ -1,6 +1,6 @@
 """The page-side helpers of the suites: the size of a PNG, the Dropdown helpers (dd_*) and the calls to the mock's own `/__` routes while the page runs.
 Moved from scripts/picker_web_lib.py, which imports every name back by name."""
-import asyncio, json, urllib.request
+import asyncio, json, time, urllib.request
 from picker_fixtures_web_lib import PORT
 
 
@@ -38,13 +38,28 @@ async def dd_open(page, trigger_sel):
     await page.until("!!document.querySelector('.dd-list')", f"the list of {trigger_sel}")
 
 
-async def dd_set(page, trigger_sel, value):
+async def dd_set(page, trigger_sel, value, seconds=10):
     """Choose the option whose value is `value` in the Dropdown of `trigger_sel`."""
-    await dd_open(page, trigger_sel)
     option = f"[...document.querySelectorAll('.dd-list [role=option]')].find(o => o.dataset.value === {json.dumps(value)})"
-    # The list is drawn before its options under load, and drawn again when they arrive: found and clicked in one step.
-    await page.until(f"(() => {{ const o = {option}; if (!o) return false; o.click(); return true; }})()", f"the option {value!r} of {trigger_sel}")
-    await page.until("!document.querySelector('.dd-list')", "the list closed by the pick")
+    # The option is found and clicked in one evaluation. The list closes on any scroll or click outside it, at any time
+    # between two evaluations: when it is not open, it is opened again. Under load it can be open before its option is there.
+    pick = f"(() => {{ if (!document.querySelector('.dd-list')) return 'closed'; const o = {option}; if (!o) return 'missing'; o.click(); return 'picked'; }})()"
+    failed = f"dropdown {trigger_sel!r}: the option {value!r} could not be picked"
+    end = time.time() + seconds
+    state = "closed"
+    while state != "picked":
+        if time.time() >= end:
+            why = "the list kept closing" if state == "closed" else "the open list has no such option"
+            raise RuntimeError(f"{failed}: {why}")
+        if state == "closed":
+            try:
+                await dd_open(page, trigger_sel)
+            except RuntimeError as e:
+                raise RuntimeError(f"{failed}: {e}") from e
+        else:
+            await asyncio.sleep(0.1)
+        state = await page.js(pick)
+    await page.until("!document.querySelector('.dd-list')", f"the list closed by the pick of {value!r} in {trigger_sel}")
 
 
 async def dd_values(page, trigger_sel):
