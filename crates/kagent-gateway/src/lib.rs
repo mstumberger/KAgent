@@ -20,6 +20,7 @@ pub mod pairing;
 pub mod pass;
 pub mod serve;
 pub mod sessions;
+pub mod socket;
 pub mod start;
 pub mod target;
 
@@ -37,6 +38,8 @@ mod pairing_tests;
 mod pass_tests;
 #[cfg(test)]
 mod serve_tests;
+#[cfg(test)]
+mod socket_tests;
 #[cfg(test)]
 mod start_tests;
 #[cfg(test)]

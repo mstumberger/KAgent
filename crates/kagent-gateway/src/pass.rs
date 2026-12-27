@@ -6,14 +6,14 @@
 
 use std::convert::Infallible;
 use std::net::Ipv4Addr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Body, Bytes, Incoming};
 use hyper::header::{self, HeaderName, HeaderValue};
 use hyper::service::service_fn;
-use hyper::{HeaderMap, Request, Response, StatusCode};
+use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -27,6 +27,7 @@ use crate::control::GatewayKey;
 use crate::health::{own, NOT_FOUND};
 use crate::line::{Line, Wire};
 use crate::sessions::Presence;
+use crate::socket::Socket;
 use crate::target::{way, Way};
 
 /// The daemon has this long to begin its answer.
@@ -54,6 +55,10 @@ pub const PASSED: [HeaderName; 10] = [
     STEP_UP,
 ];
 
+/// What passes beside them of a request that opens a socket. `Connection` and `Upgrade` are the Gateway's own, and an extension is never
+/// offered: the size of a packed frame would say nothing of its message.
+const SOCKET: [HeaderName; 3] = [header::SEC_WEBSOCKET_KEY, header::SEC_WEBSOCKET_VERSION, header::SEC_WEBSOCKET_PROTOCOL];
+
 /// What belongs to one connection and not to the answer.
 const HOPS: [HeaderName; 7] = [header::CONNECTION, HeaderName::from_static("keep-alive"), header::TRANSFER_ENCODING, header::TE, header::TRAILER, header::UPGRADE, HeaderName::from_static("proxy-connection")];
 
@@ -76,6 +81,8 @@ pub struct Guest {
     /// Who it is, by its certificate.
     pub presence: Presence,
     line: Arc<Line>,
+    /// A socket the daemon took: carried when the HTTP library is done with the connection.
+    socket: Mutex<Option<Socket<Held>>>,
 }
 
 /// Until the answer is over: the connection rests again, and the way to the daemon is closed with it.
@@ -124,14 +131,19 @@ type Passed = (Response<Incoming>, JoinSet<()>);
 /// Serve one connection until it ends.
 pub async fn converse<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(io: T, daemon: Daemon, presence: Presence) {
     let line = Line::new();
-    let guest = Arc::new(Guest { daemon, presence, line: line.clone() });
+    let guest = Arc::new(Guest { daemon, presence, line: line.clone(), socket: Mutex::default() });
+    let asked = guest.clone();
     let service = service_fn(move |req| {
-        let guest = guest.clone();
+        let guest = asked.clone();
         async move { Ok::<_, Infallible>(guest.answer(req).await) }
     });
     let connection = hyper::server::conn::http1::Builder::new().max_buf_size(BUFFER).serve_connection(TokioIo::new(Wire::new(io, line)), service).with_upgrades();
     if let Err(e) = connection.await {
         tracing::debug!("a connection ended: {e}");
+    }
+    let socket = guest.socket.lock().unwrap().take();
+    if let Some(socket) = socket {
+        socket.carry().await;
     }
 }
 
@@ -147,11 +159,19 @@ impl Guest {
             let most = most(parts.method.as_str(), parts.uri.path());
             Request::from_parts(parts, Upload::new(body, most, progress.clone()))
         };
-        let req = upload(req);
+        let mut req = upload(req);
+        let phone = is_socket(&req).then(|| hyper::upgrade::on(&mut req));
         let passed = if judged { self.pass(req).await } else { Err(ONE_AT_A_TIME.into()) };
         let mut reply = match passed {
-            Ok((answer, way)) => {
+            Ok((mut answer, way)) => {
                 held._way = Some(way);
+                let held = match phone.filter(|_| answer.status() == StatusCode::SWITCHING_PROTOCOLS) {
+                    Some(phone) => {
+                        *self.socket.lock().unwrap() = Some(Socket { phone, daemon: hyper::upgrade::on(&mut answer), held });
+                        None
+                    }
+                    None => Some(held),
+                };
                 answer.map(|body| Answer::daemon(body, held))
             }
             Err(here) => here.response().map(|body| Answer::here(body, held)),
@@ -167,9 +187,9 @@ impl Guest {
             return Err(BROWSER.into());
         }
         match way(req.uri().path()) {
-            Way::Api => {}
+            Way::Api | Way::Events | Way::Live => {}
             Way::Own => return Err(Own::Other(Box::new(own(req.method(), req.uri().path())))),
-            Way::Events | Way::Live | Way::Nowhere => return Err(NOT_FOUND.into()),
+            Way::Nowhere => return Err(NOT_FOUND.into()),
         }
         let most = most(req.method().as_str(), req.uri().path());
         if req.body().size_hint().lower() > most {
@@ -180,11 +200,12 @@ impl Guest {
 
     async fn forward(&self, req: Request<Upload>) -> Result<Passed, Own> {
         let progress = req.body().progress();
+        let socket = is_socket(&req);
         let (parts, body) = req.into_parts();
         let mut out = Request::new(body);
         *out.method_mut() = parts.method;
         *out.uri_mut() = parts.uri;
-        *out.headers_mut() = self.headers(&parts.headers).ok_or(UNREACHABLE)?;
+        *out.headers_mut() = self.headers(&parts.headers, socket).ok_or(UNREACHABLE)?;
 
         let tcp = TcpStream::connect((Ipv4Addr::LOCALHOST, self.daemon.port)).await.map_err(|_| UNREACHABLE)?;
         tcp.set_nodelay(true).map_err(|_| UNREACHABLE)?;
@@ -193,7 +214,7 @@ impl Guest {
         let mut running = JoinSet::new();
         running.spawn(async move {
             // Its end is seen by who waits for the answer.
-            let _ = connection.await;
+            let _ = connection.with_upgrades().await;
         });
         let mut answer = match timeout(ANSWER, sender.send_request(out)).await {
             Ok(Ok(answer)) => answer,
@@ -204,6 +225,10 @@ impl Guest {
         if answer.status() == StatusCode::UNAUTHORIZED {
             return Err(unauthorized(answer).await);
         }
+        if answer.status() == StatusCode::SWITCHING_PROTOCOLS {
+            // Nobody but a socket asked to leave HTTP.
+            return if socket { Ok((answer, running)) } else { Err(UNREACHABLE.into()) };
+        }
         for name in HOPS {
             answer.headers_mut().remove(name);
         }
@@ -211,10 +236,10 @@ impl Guest {
     }
 
     /// The headers of the request to the daemon: those that pass, and the Gateway's own.
-    fn headers(&self, theirs: &HeaderMap) -> Option<HeaderMap> {
+    fn headers(&self, theirs: &HeaderMap, socket: bool) -> Option<HeaderMap> {
         let mut out = HeaderMap::new();
-        for name in PASSED {
-            for value in theirs.get_all(&name) {
+        for name in PASSED.iter().chain(SOCKET.iter().filter(|_| socket)) {
+            for value in theirs.get_all(name) {
                 out.append(name.clone(), value.clone());
             }
         }
@@ -224,8 +249,18 @@ impl Guest {
         out.insert(header::AUTHORIZATION, key);
         out.insert(DEVICE, HeaderValue::from_str(self.presence.device()).ok()?);
         out.insert(REMOTE_SESSION, HeaderValue::from_str(self.presence.session()).ok()?);
+        if socket {
+            out.insert(header::CONNECTION, HeaderValue::from_static("Upgrade"));
+            out.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
+        }
         Some(out)
     }
+}
+
+/// A request that opens one of the two sockets.
+fn is_socket<B>(req: &Request<B>) -> bool {
+    let has = |name: HeaderName, word: &str| req.headers().get_all(name).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).any(|w| w.trim().eq_ignore_ascii_case(word));
+    req.method() == Method::GET && matches!(way(req.uri().path()), Way::Events | Way::Live) && has(header::UPGRADE, "websocket") && has(header::CONNECTION, "upgrade")
 }
 
 /// A 401 of the Gateway key is a fault of this machine and nothing the phone can mend; any other one passes.

@@ -328,6 +328,7 @@ only: the sentence is made of it and of the settings now in force, and for 20 an
 
 1. The app asks `POST /api/socket-ticket` (it passes). The daemon binds the ticket to the **device** besides its socket and session.
 2. The app opens `/ws?ticket=` or `/live?ticket=&session=` at the Gateway, which forwards the upgrade with the Gateway key and the device headers.
+   From the daemon's 101 on the bytes go both ways as they are, pings too: the Gateway only measures the phone's frames (8.3). The socket ends at once with either side, with the device's place in the list and with the control connection.
 3. The daemon's gate: with a Gateway key the ticket must be bound to that device; without one it must be bound to none. Else 401, and the ticket is used up. A stale `?token=` socket is never accepted with a Gateway key: 401.
 
 **Until the Step-up exists** (section 9.4) `/live` is 403 `step_up_required` for a remote origin, whatever its ticket: a spoken yes can allow a card of 9.2 A.
@@ -427,7 +428,7 @@ HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body 
 
 - **Paths**: `/api/...`, `/ws` and `/live` are forwarded, byte for byte as they came. The Gateway answers `/gateway/health` (`{"ok": true}` and nothing else), `/gateway/version` and `/gateway/apk` (`remote-app.md` section 6) itself. Everything else is 404 `not_found`, `/` too: the web UI is never served. 404 also for `/api/agent`, `/api/capture`, `/api/gateway`, `/api/ticket`, `/api/calendar/oauth` and anything under them. 400 `invalid_input`, and the connection closes, for a target that is not origin form, a decoded `.` or `..` part, `//`, a backslash (raw or encoded), a percent sign without two hex digits, a control character (raw anywhere, encoded in the path: a query may hold `%0A`), a `#`, or any other byte that is not printable ASCII. The path is decoded once, as the daemon does it, and an encoded slash counts as a slash in these checks and in the 404 list (`/api/agent%2Fstatus`); elsewhere it stays part of an id. These lists are a second wall: the daemon's class (6.4) decides.
 - **The head is judged as raw bytes**, before the HTTP library reads it, because the library is kinder than this page: HTTP/1.1 only, lines end with `\r\n` and nothing else, no continued line, one body length. Anything else is 400 and the connection closes. A request that was sent before the one before it was answered (pipelining) is 400 too.
-- **Request headers forwarded**: `Accept`, `Accept-Language`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since`, `X-KAgent-Step-Up`, and for the two sockets the upgrade headers. Everything else is dropped, `Expect`, the trailers of a body and `X-Forwarded-*` too. Of the answer only the headers of the connection itself are changed (`Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`).
+- **Request headers forwarded**: `Accept`, `Accept-Language`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since`, `X-KAgent-Step-Up`, and for the two sockets `Sec-WebSocket-Key`, `-Version` and `-Protocol`, with `Connection: Upgrade` and `Upgrade: websocket` of the Gateway's own. `Sec-WebSocket-Extensions` is not forwarded: the size of a packed frame says nothing of its message. Everything else is dropped, `Expect`, the trailers of a body and `X-Forwarded-*` too. Of the answer only the headers of the connection itself are changed (`Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`).
 - **Set by the Gateway**: `Host: 127.0.0.1:<port>`, `Authorization: Bearer <Gateway key>`, `X-KAgent-Device`, `X-KAgent-Remote-Session`. What the phone sent under these names is dropped first: a device cannot name another device.
 - **Refused**: a request with an `Origin` header (403 `forbidden`), with both `Content-Length` and `Transfer-Encoding` or a repeated `Content-Length`, equal or not, or a `Transfer-Encoding` other than `chunked` (400 and the connection closes).
 - A daemon that does not answer: 503 `daemon_unreachable`. A 401 `gateway_key_refused` from the daemon becomes 503 `gateway_key_refused`; every other 401 passes. One connection to the daemon for each request, closed with it: a phone that goes away ends its request. No answer within 15 minutes: 504 `timeout`.
@@ -444,7 +445,7 @@ HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body 
 | a body of which nothing arrives, an answer of which the phone takes nothing | 120 s | 408 `timeout`; closed |
 | requests per device | 20 a second, 100 at once in a burst; 32 running | 429 `rate_limited` with `Retry-After` |
 | sockets per device | 4 on `/ws`, 1 on `/live` | 429 |
-| a message on a socket, from the phone | 1 MiB | the socket is closed (1009) |
+| a message on a socket, from the phone | 1 MiB, its fragments together | the socket is closed (1009); no byte of the content past the limit reaches the daemon |
 | an idle connection | 120 s (a socket: the daemon's ping) | closed |
 
 ### 8.4 Failures and growing waits

@@ -135,8 +135,8 @@ impl<H> Answer<H> {
         Self { from: Source::Here(body), held: Some(held) }
     }
 
-    pub fn daemon(body: Incoming, held: H) -> Self {
-        Self { from: Source::Daemon(body), held: Some(held) }
+    pub fn daemon(body: Incoming, held: Option<H>) -> Self {
+        Self { from: Source::Daemon(body), held }
     }
 }
 

@@ -17,11 +17,11 @@ use crate::test_rig::{key_text, read_until, Backend};
 const ID: &str = "d_1a2b3c4d";
 const OK: &str = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}";
 
-struct Phone {
-    io: DuplexStream,
+pub struct Phone {
+    pub io: DuplexStream,
     seat: Seat,
     _said: mpsc::UnboundedReceiver<ToDaemon>,
-    task: JoinHandle<()>,
+    pub task: JoinHandle<()>,
 }
 
 impl Drop for Phone {
@@ -30,7 +30,7 @@ impl Drop for Phone {
     }
 }
 
-fn connect(port: u16) -> Phone {
+pub fn connect(port: u16) -> Phone {
     let (say, said) = mpsc::unbounded_channel();
     let seat = Sessions::new(say, LINGER).enter(ID);
     let (io, ours) = tokio::io::duplex(64 * 1024);
@@ -40,8 +40,12 @@ fn connect(port: u16) -> Phone {
 }
 
 impl Phone {
+    pub fn seat(&self) -> &Seat {
+        &self.seat
+    }
+
     /// Send and read until the Gateway closes.
-    async fn ask(mut self, request: &str) -> String {
+    pub async fn ask(mut self, request: &str) -> String {
         self.io.write_all(request.as_bytes()).await.unwrap();
         let mut out = String::new();
         tokio::time::timeout(Duration::from_secs(3600), self.io.read_to_string(&mut out)).await.expect("neither answers nor closes").unwrap();
@@ -50,16 +54,16 @@ impl Phone {
 }
 
 /// `request` on a connection of its own, which closes after the answer.
-async fn once(port: u16, line: &str, headers: &str) -> String {
+pub async fn once(port: u16, line: &str, headers: &str) -> String {
     connect(port).ask(&format!("{line} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{headers}\r\n")).await
 }
 
-fn status(answer: &str) -> u16 {
+pub fn status(answer: &str) -> u16 {
     answer.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or_else(|| panic!("no answer: {answer:?}"))
 }
 
 /// The header lines of a request, in the order of their names.
-fn lines(request: &str) -> Vec<String> {
+pub fn lines(request: &str) -> Vec<String> {
     let mut lines: Vec<String> = request.split_once("\r\n\r\n").unwrap().0.lines().skip(1).map(str::to_string).collect();
     lines.sort();
     lines
