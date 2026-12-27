@@ -1,9 +1,10 @@
 use std::os::unix::fs::symlink;
 
+use kagent_core::remote::wire::ToDaemon;
 use kagent_core::remote::{Around, Refusal, Unsafe, ACKNOWLEDGEMENT};
 use serde_json::json;
 
-use crate::control::{GatewayKey, Hello};
+use crate::control::{hello, GatewayKey};
 use crate::start::{effective_uid, prepare, Place};
 use crate::test_rig::{key_text, set_mode, Rig};
 
@@ -129,7 +130,7 @@ fn only_a_whole_gateway_key_counts_and_no_text_shows_it() {
 #[test]
 fn hello_is_the_message_of_the_spec() {
     let ready = Rig::new(json!({"mode": "lan", "address": "::ffff:127.0.0.1", "advertise": "home.example"})).prepare().unwrap();
-    let hello = serde_json::to_value(Hello::new(&ready.listen, &ready.identity.fingerprint)).unwrap();
+    let hello = serde_json::to_value(ToDaemon::Hello(hello(&ready.listen, &ready.identity.fingerprint))).unwrap();
     assert_eq!(
         hello,
         json!({"type": "hello", "version": env!("CARGO_PKG_VERSION"), "mode": "lan", "address": "127.0.0.1", "port": 7443, "advertise": "home.example",

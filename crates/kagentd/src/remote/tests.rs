@@ -11,7 +11,27 @@ use super::*;
 pub const PHONE: &str = "d_1a2b3c4d";
 pub const OLD_PHONE: &str = "d_00000001";
 
+/// Stands in for systemd: what it was asked, and what it answers.
+#[derive(Default)]
+pub struct FakeUnit {
+    pub asked: Mutex<Vec<String>>,
+    /// The output of `show`.
+    pub shows: Mutex<String>,
+    pub fails: Mutex<Option<String>>,
+}
+
+impl unit::Unit for FakeUnit {
+    fn systemctl(&self, args: &[&str]) -> Result<String, String> {
+        if args[0] == "show" {
+            return Ok(self.shows.lock().unwrap().clone());
+        }
+        self.asked.lock().unwrap().push(args.join(" "));
+        self.fails.lock().unwrap().clone().map_or_else(|| Ok(String::new()), Err)
+    }
+}
+
 pub struct Rig {
+    pub unit: Arc<FakeUnit>,
     pub dir: tempfile::TempDir,
     pub remote: Arc<Remote>,
     pub settings: Arc<RwLock<Settings>>,
@@ -29,7 +49,8 @@ pub fn rig() -> Rig {
     settings.write().unwrap().extra.insert("remote".into(), json!({"mode": "lan", "address": "192.168.1.5"}));
     let audit = Arc::new(AuditLog::open(&dir.path().join("audit.jsonl")).unwrap());
     let (tx, events) = broadcast::channel(64);
-    let remote = Remote::open(dir.path(), settings.clone(), audit, tx);
+    let unit = Arc::new(FakeUnit::default());
+    let remote = Remote::open(dir.path(), settings.clone(), audit, tx, Some(unit.clone()));
     remote
         .devices
         .update(|f| {
@@ -37,7 +58,7 @@ pub fn rig() -> Rig {
             f.revoked.push(RevokedDevice { id: OLD_PHONE.into(), name: "Old".into(), at: chrono::Utc::now(), cause: "window".into() });
         })
         .unwrap();
-    Rig { dir, remote, settings, events }
+    Rig { unit, dir, remote, settings, events }
 }
 
 impl Rig {

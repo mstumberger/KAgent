@@ -8,6 +8,7 @@ mod refusal;
 mod settings;
 #[cfg(test)]
 mod tests;
+pub mod wire;
 
 pub use check::{check, Around, Listen, SourceRule};
 pub use classify::{classify, AddressClass};

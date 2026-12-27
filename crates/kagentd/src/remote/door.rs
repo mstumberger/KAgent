@@ -10,10 +10,11 @@ use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use kagent_core::audit::remote::{scope, RemoteOrigin};
+use kagent_core::remote::wire::{is_device_id, is_short_id};
 use serde_json::{json, Value};
 
 use super::class::{self, Class};
-use super::devices::{is_id, is_short_id, Standing};
+use super::devices::Standing;
 use super::{key, step_up, Remote};
 use crate::server::{not_found, HttpError};
 
@@ -103,7 +104,7 @@ impl Remote {
     /// The Paired device behind a request of the Gateway. A Remote session that is missing or malformed is left out: it only names.
     pub fn authenticate(&self, headers: &HeaderMap) -> Result<RemoteOrigin, Refusal> {
         self.authenticate_gateway(headers)?;
-        let id = single(headers, DEVICE).filter(|id| is_id(id)).ok_or(Refusal::Unknown(None))?.to_string();
+        let id = single(headers, DEVICE).filter(|id| is_device_id(id)).ok_or(Refusal::Unknown(None))?.to_string();
         match self.devices.standing(&id) {
             Standing::Paired { name } => {
                 let remote_session = single(headers, REMOTE_SESSION).filter(|s| is_short_id(s, "rs_")).map(str::to_string);

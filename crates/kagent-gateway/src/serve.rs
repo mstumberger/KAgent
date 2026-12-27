@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
+use kagent_core::remote::wire::Hello;
 use kagent_core::remote::{Listen, Mode, Refusal, SourceRule};
 use rustls::server::danger::ClientCertVerifier;
 use rustls::server::NoServerSessionStorage;
@@ -22,7 +23,7 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout, Instant};
 use tokio_rustls::TlsAcceptor;
 
-use crate::control::{Control, ControlError, Hello, Link};
+use crate::control::{hello, Control, ControlError, Link};
 use crate::door::Door;
 use crate::health;
 use crate::identity::Identity;
@@ -78,7 +79,7 @@ impl Gateway {
         if listen.mode == Mode::Public {
             tracing::warn!("{}", public_warning(listen));
         }
-        let hello = Hello::new(listen, &self.ready.identity.fingerprint);
+        let hello = hello(listen, &self.ready.identity.fingerprint);
         loop {
             let link = match self.connect(&hello).await {
                 Ok(l) => l,

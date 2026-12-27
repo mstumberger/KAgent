@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::RwLock;
 
 use chrono::{DateTime, Utc};
+use kagent_core::remote::wire::{is_device_id, DeviceKey, DeviceList};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -61,22 +62,12 @@ impl DeviceFile {
             Err("another schema version")
         } else if self.devices.len() > MAX_DEVICES {
             Err("too many devices")
-        } else if !self.devices.iter().all(|d| is_id(&d.id) && seen.insert(&d.id)) {
+        } else if !self.devices.iter().all(|d| is_device_id(&d.id) && seen.insert(&d.id)) {
             Err("a device id is malformed or there twice")
         } else {
             Ok(())
         }
     }
-}
-
-/// `<letter prefix>_<8 lowercase hex>`.
-pub fn is_short_id(value: &str, prefix: &str) -> bool {
-    value.strip_prefix(prefix).is_some_and(|h| h.len() == 8 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
-}
-
-/// `d_<8 hex>`.
-pub fn is_id(id: &str) -> bool {
-    is_short_id(id, "d_")
 }
 
 /// What the list says about an id.
@@ -127,6 +118,15 @@ impl Devices {
             return Standing::Revoked { name: r.name.clone() };
         }
         file.devices.iter().find(|d| d.id == id).map_or(Standing::Unknown, |d| Standing::Paired { name: d.name.clone() })
+    }
+
+    /// What the Gateway's door is told: every Paired device with its TLS key, and the revoked ids.
+    pub fn for_the_gateway(&self) -> DeviceList {
+        let file = self.file.read().unwrap();
+        DeviceList {
+            devices: file.devices.iter().filter(|d| !file.revoked.iter().any(|r| r.id == d.id)).map(|d| DeviceKey { id: d.id.clone(), tls_key: d.tls_key.clone() }).collect(),
+            revoked: file.revoked.iter().map(|r| r.id.clone()).collect(),
+        }
     }
 
     /// Change the list and write it (0600, whole); nothing changes when it cannot be written. Built for the tests only

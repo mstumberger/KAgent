@@ -1,10 +1,10 @@
 //! KAgent's Gateway (docs/specs/remote.md): the only program of KAgent with a network listener. It starts in the mode of
 //! `settings.remote` or refuses with one sentence, never runs as root, and answers over TLS 1.3 only.
 //!
-//! Security work. Two parts are not built yet and are closed until they are: the control connection to the daemon (`control::NotBuilt`:
-//! the listener never opens) and the check of a phone's certificate (`door::Closed`: nobody is let in).
+//! Security work. The check of a phone's certificate is not built yet and closed until it is (`door::Closed`: nobody is let in).
 
 pub mod control;
+pub mod daemon;
 pub mod door;
 pub mod files;
 pub mod health;
@@ -12,6 +12,8 @@ pub mod identity;
 pub mod serve;
 pub mod start;
 
+#[cfg(test)]
+mod daemon_tests;
 #[cfg(test)]
 mod guard_tests;
 #[cfg(test)]

@@ -3,22 +3,28 @@
 //! line holds the key or its hash.
 
 pub mod class;
+pub mod control;
 pub mod devices;
 pub mod door;
 pub mod gateway;
 pub mod http;
 pub mod key;
+pub mod save;
 pub mod step_up;
+pub mod unit;
+pub mod view;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_control;
 #[cfg(test)]
 mod tests_door;
 #[cfg(test)]
 mod tests_routes;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -36,10 +42,17 @@ const NOTE_EVERY: Duration = Duration::from_secs(60);
 pub struct Remote {
     pub key: key::GatewayKey,
     pub devices: devices::Devices,
+    /// The Gateway, while its control connection stands.
+    control: control::Control,
+    /// The Gateway's systemd unit; `None` for a daemon that leaves systemd alone.
+    unit: Option<Arc<dyn unit::Unit>>,
+    /// Why systemd did not do the last thing it was asked.
+    unit_failed: Mutex<Option<String>>,
     settings: Arc<RwLock<Settings>>,
+    settings_file: PathBuf,
     audit: Arc<AuditLog>,
     events: broadcast::Sender<AgentEvent>,
-    /// Changes when the Gateway key ends: every open remote socket closes.
+    /// Changes when the Gateway key ends or the Gateway must run with other settings: every open remote socket and the control connection close.
     cut: watch::Sender<()>,
     /// Per code: when its last line was written, and how many came since.
     quiet: Mutex<HashMap<&'static str, (Instant, u64)>>,
@@ -56,12 +69,16 @@ pub fn mode(s: &Settings) -> Mode {
 }
 
 impl Remote {
-    /// Reads what `<config>` holds; makes no file.
-    pub fn open(config: &Path, settings: Arc<RwLock<Settings>>, audit: Arc<AuditLog>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
+    /// Reads what `<config>` holds; makes no file. `unit`: how systemd is asked to start and stop the Gateway.
+    pub fn open(config: &Path, settings: Arc<RwLock<Settings>>, audit: Arc<AuditLog>, events: broadcast::Sender<AgentEvent>, unit: Option<Arc<dyn unit::Unit>>) -> Arc<Self> {
         let remote = Self {
             key: key::GatewayKey::load(config),
             devices: devices::Devices::load(config.join("remote-devices.json")),
+            control: Default::default(),
+            unit,
+            unit_failed: Default::default(),
             settings,
+            settings_file: config.join("settings.json"),
             audit,
             events,
             cut: watch::Sender::new(()),
@@ -114,8 +131,13 @@ impl Remote {
         gone.map(|()| true)
     }
 
-    fn key_changed(&self) {
+    /// Close the control connection and every remote socket: until a Gateway stands again nobody is in.
+    fn cut_off(&self) {
         self.cut.send_replace(());
+    }
+
+    fn key_changed(&self) {
+        self.cut_off();
         let _ = self.events.send(AgentEvent::RemoteChanged);
     }
 

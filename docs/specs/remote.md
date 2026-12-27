@@ -1,6 +1,6 @@
 # Spec: remote access, the daemon and the Gateway (v0.0.4)
 
-Status: planned for v0.0.4, nothing built. The phone's side (the app, push, the views) is `remote-app.md`. The words are in `GLOSSARY.md`: Gateway,
+Status: planned for v0.0.4, being built part by part. The phone's side (the app, push, the views) is `remote-app.md`. The words are in `GLOSSARY.md`: Gateway,
 Paired device, Remote session, Step-up, Gateway key. A "pairing code" is never called a ticket; a "Remote session" is never called a session alone.
 
 **This is security work.** Remote access can lead to root on this machine. Three rules hold everywhere below:
@@ -87,8 +87,10 @@ own `Origin` (`from_the_window`, as the Jira log route; else 403 `not_the_window
 - The Gateway key gets 403 `machine_only` on it (section 6.4). An agent token gets 403, as on every owner route.
 - The daemon runs the check of section 4 before it saves: 400 with the same sentence the Gateway would print; nothing is saved.
 - After a save the daemon applies it with fixed argument lists: `systemctl --user enable kagent-gateway.service` and `restart` for a mode, `disable --now`
-  for `off`. Not under `KAGENT_HOME` (as `startup_unit.rs`). A failure is shown with systemd's exit status; the setting stays saved.
-- A `mode` other than `off` needs an issued Gateway key: the window issues one in the same click when there is none (section 6.1).
+  for `off`. Not under `KAGENT_HOME` (as `startup_unit.rs`). A failure is shown with systemd's exit status; the setting stays saved, and saving the same again tries again.
+- A save that changes anything the Gateway reads (all but `push`) closes the control connection and every remote socket first, so nobody is in until the Gateway stands with the new settings. A save of `push` alone leaves it alone.
+- A section in the file that cannot be read counts as the defaults for the patch: the owner repairs it from the page.
+- A `mode` other than `off` needs an issued Gateway key: the window issues one in the same click, before it saves, when there is none (section 6.1). Without one the save is 400 with the sentence of status 22.
 
 ### 3.3 The agent cannot reach it
 
@@ -278,7 +280,11 @@ A router file of its own; it takes the Gateway key and nothing else (the owner's
 | to the daemon | `{"type":"remoteSession","device","id","state":"opened"\|"closed","requests","at"}` | section 8.1 |
 | to the daemon | `{"type":"refusedHandshakes","count","sources","since"}` | at most once a minute, only when not 0 |
 
-  A ping every 5 s; 10 s without an answer is a loss. **Without the control connection the Gateway lets nobody in**: at a loss it closes every connection and both listeners at once and tries again every 2 s; after 60 s it ends with 26 and systemd starts it again.
+  A message with another type or an unknown field ends the connection. `until` and `at` are RFC 3339 times. `sources` is a number: how many different addresses. A `pairing` message is always answered with a `pairingState`, and the
+  Gateway sends `pairingState` with `open: false` by itself when the time is over.
+- The daemon takes a `hello` only when its `mode`, `address`, `port` and `advertise` are those of the settings now in force; else it closes and sends no list. So a Gateway that was started before a change (from `public` to `lan`, and
+  systemd did not restart it) lets nobody in. For the Gateway a connection stands from the first `devices` message on. A 401 ends it with 24 at once; every other failure, 403 `remote_off` too, is tried again.
+- A ping every 5 s; 10 s in which nothing was heard is a loss. **Without the control connection the Gateway lets nobody in**: at a loss it closes every connection and both listeners at once and tries again every 2 s; after 60 s it ends with 26 and systemd starts it again.
 - `POST /api/gateway/pair`: section 7.3.
 
 ### 6.4 What a Gateway key is refused
@@ -308,6 +314,10 @@ Step-up), changes, alerts, tickets, desk, review, runs, compare, tasks, time and
 ### 6.5 The routes of `/api/remote`
 
 Bodies and errors in `api.md` section 34. `GET /api/remote` is for the window and the app alike; it never holds a key, a code, a credential or a push address.
+
+`gateway.state`: `off` (the mode); `running` (the control connection stands); `refused` (the settings or the missing key refuse a start, systemd could not do it, or the Gateway ended with a status: `status` and `sentence` say which);
+`starting` (systemd runs it and it is not connected yet; `status` is that of the end before, when there was one); `lost` (not connected, and nothing more is known; always so under `KAGENT_HOME`). systemd keeps the number of the last end
+only: the sentence is made of it and of the settings now in force, and for 20 and 21 it names the Gateway's log.
 
 ### 6.6 The two WebSockets through the Gateway
 
@@ -574,7 +584,7 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 | `keyIssued`, `keyRevoked` | | 6.1 |
 | `settings` | `mode`, `address`, `port`, `changed: [key]` | a save of 3.2 |
 | `started` | `mode`, `address`, `port`, `fingerprint`, `public: bool` (true: the warning of 4.5 was logged) | each `hello` |
-| `stopped` | `status`, `sentence` | the Gateway ended or was lost |
+| `stopped` | `status` (`null`: not known at that moment), `sentence` | the Gateway ended, was lost, or was cut off by a new key or new settings |
 | `pairingCode` | `expiresAt` | a code was made |
 | `paired` | `device`, `source` | 7.3 |
 | `pairingRefused` | `code`, `wrong` (how many so far), `source` | each refusal of 7.4 |

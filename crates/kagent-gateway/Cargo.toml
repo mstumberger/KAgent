@@ -20,6 +20,7 @@ kagent-core = { path = "../kagent-core" }
 async-trait.workspace = true
 base64.workspace = true
 chrono.workspace = true
+futures.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -35,6 +36,8 @@ libc = "0.2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 socket2 = "0.6"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+# The control connection, over loopback TCP: the version the daemon has, without its TLS.
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
 # New (remote.md section 5.1): makes the certificates. Without its `pem` feature: that text is written in identity.rs.
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 # New: the dates and the public key of a certificate that is already there.
@@ -45,3 +48,5 @@ kagent-core = { path = "../kagent-core", features = ["testkit"] }
 # A client that speaks TLS 1.2 only, to see it refused.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile.workspace = true
+# The silence of the control connection, without waiting for it.
+tokio = { workspace = true, features = ["test-util"] }

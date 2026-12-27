@@ -9,7 +9,7 @@ use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::{CertificateError, DigitallySignedStruct, DistinguishedName, Error, SignatureScheme};
 use tokio::sync::watch;
 
-use crate::control::DeviceList;
+use kagent_core::remote::wire::DeviceList;
 
 pub trait Door: Send + Sync {
     /// The check of a client certificate, for as long as one control connection stands. `devices` is always the daemon's current list.

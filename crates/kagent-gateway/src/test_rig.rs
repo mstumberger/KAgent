@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use kagent_core::remote::wire::{DeviceList, Hello, ToDaemon, ToGateway};
 use kagent_core::remote::{Around, Refusal};
 use rcgen::{CertificateParams, KeyPair};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -19,9 +20,9 @@ use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, DistinguishedName, Error, SignatureScheme, SupportedProtocolVersion};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::control::{Control, ControlError, DeviceList, GatewayKey, Hello, Link};
+use crate::control::{Control, ControlError, GatewayKey, Link};
 use crate::door::Door;
 use crate::identity::fingerprint_of;
 use crate::start::{prepare, Place, Ready};
@@ -86,6 +87,9 @@ pub fn set_mode(path: &Path, mode: u32) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap(); // not a program
 }
 
+/// The daemon's end of the connection that stands: it is lost when this is dropped.
+type Standing = (watch::Sender<DeviceList>, mpsc::UnboundedSender<ToGateway>, mpsc::UnboundedReceiver<ToDaemon>, oneshot::Sender<()>);
+
 /// A stand-in for the daemon. `refuse`: the key is not taken; `up` false: no answer.
 #[derive(Default)]
 pub struct Daemon {
@@ -93,7 +97,7 @@ pub struct Daemon {
     pub refuse: std::sync::atomic::AtomicBool,
     pub asked: AtomicUsize,
     pub hellos: Mutex<Vec<Hello>>,
-    link: Mutex<Option<oneshot::Sender<()>>>,
+    link: Mutex<Option<Standing>>,
 }
 
 impl Daemon {
@@ -121,9 +125,11 @@ impl Control for Daemon {
         }
         assert_eq!(key.expose(), key_text());
         self.hellos.lock().unwrap().push(hello.clone());
-        let (tx, lost) = oneshot::channel();
-        *self.link.lock().unwrap() = Some(tx);
-        Ok(Link { devices: watch::channel(DeviceList::default()).1, lost })
+        let (hold, lost) = oneshot::channel();
+        let (devices, list) = watch::channel(DeviceList::default());
+        let ((orders, ordered), (say, said)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
+        *self.link.lock().unwrap() = Some((devices, orders, said, hold));
+        Ok(Link { devices: list, orders: ordered, say, lost })
     }
 }
 
