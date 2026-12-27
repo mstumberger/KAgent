@@ -7,7 +7,8 @@ use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
+use kagent_core::audit::remote::RemoteOrigin;
 use kagent_core::remote::pair::CODE_SECS;
 use serde_json::{json, Value};
 
@@ -19,6 +20,7 @@ use crate::server::{bad_request, not_found, ApiResult, HttpError};
 pub fn routes<S: Clone + Send + Sync + 'static>(remote: Arc<Remote>) -> Router<S> {
     Router::new()
         .route("/remote", get(view))
+        .route("/remote/devices", get(devices))
         .route("/remote/settings", put(settings))
         .route("/remote/key", post(issue).delete(revoke))
         .route("/remote/pairing-code", post(make_code).delete(delete_code))
@@ -38,8 +40,12 @@ fn failed(why: String) -> HttpError {
     HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", why)
 }
 
-async fn view(State(remote): State<Arc<Remote>>) -> Json<Value> {
-    Json(remote.view().await)
+async fn view(State(remote): State<Arc<Remote>>, origin: Option<Extension<RemoteOrigin>>) -> Json<Value> {
+    Json(remote.view_for(origin.as_ref().map(|o| o.device.as_str())).await)
+}
+
+async fn devices(State(remote): State<Arc<Remote>>, origin: Option<Extension<RemoteOrigin>>) -> Json<Value> {
+    Json(json!({"devices": remote.devices_view(origin.as_ref().map(|o| o.device.as_str()))}))
 }
 
 async fn settings(State(remote): State<Arc<Remote>>, headers: HeaderMap, Json(patch): Json<Value>) -> ApiResult<Json<Value>> {

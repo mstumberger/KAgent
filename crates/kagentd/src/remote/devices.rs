@@ -15,6 +15,7 @@ use serde_json::Value;
 const SCHEMA: u32 = 1;
 /// A phone that was paired and not seen for this long is forgotten.
 const UNSEEN: TimeDelta = TimeDelta::minutes(10);
+const SEEN_EVERY: TimeDelta = TimeDelta::minutes(1);
 pub const MAX_DEVICES: usize = 10;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -126,6 +127,24 @@ impl Devices {
             devices: file.devices.iter().filter(|d| !file.revoked.iter().any(|r| r.id == d.id)).map(|d| DeviceKey { id: d.id.clone(), tls_key: d.tls_key.clone() }).collect(),
             revoked: file.revoked.iter().map(|r| r.id.clone()).collect(),
         }
+    }
+
+    pub fn all(&self) -> Vec<Device> {
+        self.file.read().unwrap().devices.clone()
+    }
+
+    /// A device was here; written at most once a minute.
+    pub fn seen(&self, id: &str, now: DateTime<Utc>) -> Result<(), String> {
+        let fresh = |d: &Device| d.last_seen.is_some_and(|at| (now - at).abs() < SEEN_EVERY);
+        if self.file.read().unwrap().devices.iter().find(|d| d.id == id).is_none_or(fresh) {
+            return Ok(());
+        }
+        self.update(|f| {
+            if let Some(d) = f.devices.iter_mut().find(|d| d.id == id) {
+                d.last_seen = Some(now);
+            }
+            Ok(())
+        })
     }
 
     pub fn count(&self) -> usize {

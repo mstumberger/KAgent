@@ -45,11 +45,15 @@ fn run() -> Refusal {
         Ok(r) => r,
         Err(refusal) => return refusal,
     };
+    let door = match door::Paired::new(&ready.authority.cert) {
+        Ok(door) => Arc::new(door),
+        Err(refusal) => return refusal,
+    };
     let gateway = serve::Gateway {
         ready,
         daemon_port: around.daemon_port,
         control: Arc::new(daemon::Daemon { port: around.daemon_port }),
-        door: Arc::new(door::Closed),
+        door,
         timing: serve::Timing::default(),
         counts: Arc::default(),
     };

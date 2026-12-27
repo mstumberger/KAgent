@@ -1261,6 +1261,7 @@ everywhere here.
 | DELETE `/api/remote/key` | window | | `{stoppedTurns, stoppedRuns}`: all remote access ends; 404 without a key |
 | POST `/api/remote/pairing-code` | window | | `{payload, expiresAt, ttlSec: 120}`, `payload` is the text of the QR code; 409 with the sentence of `remote.md` section 7.2 |
 | DELETE `/api/remote/pairing-code` | window | | 204; ends a code early, also when there is none |
+| GET `/api/remote/devices` | both | | `{devices}`, as in `RemoteView` |
 | DELETE `/api/remote/devices/:id` | both | | `{revoked, stoppedTurns, stoppedRuns}` (`remote.md` section 10); 404 |
 | PUT `/api/remote/push/credential` | window | `{serviceAccount: string}` (16 KB) | `RemoteView`; 400 for a wrong shape or another project; never returned |
 | DELETE `/api/remote/push/credential` | window | | `RemoteView` |

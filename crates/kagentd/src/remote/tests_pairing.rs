@@ -57,7 +57,7 @@ async fn gate(r: &Rig, key: &str, trouble: Option<&'static str>) -> Gate {
     Gate { told, say: tx, task, _daemon: daemon }
 }
 
-struct Phone {
+pub struct Phone {
     device: EcdsaKeyPair,
     step_up: EcdsaKeyPair,
 }
@@ -75,12 +75,12 @@ fn info(point: &[u8]) -> String {
 }
 
 impl Phone {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self { device: new_key(), step_up: new_key() }
     }
 
     /// What the app sends after it read `qr`, with `code` in place of the one in it.
-    fn request(&self, qr: &Value, code: &str, name: &str) -> Value {
+    pub fn request(&self, qr: &Value, code: &str, name: &str) -> Value {
         let mut request = PairRequest {
             v: 1,
             name: name.into(),
@@ -297,6 +297,12 @@ async fn a_request_for_anything_else_than_what_the_daemon_knows_is_a_wrong_code(
     let mut swapped = phone.right(&qr);
     swapped["deviceKey"] = json!(info(new_key().public_key().as_ref()));
     assert_eq!(pair(&r, &key, &swapped).await.code(), (403, "wrong_code"));
+    // The lock would end this code: the other two go with a new one.
+    assert_eq!(r.remote.view().await["pairing"]["wrong"], 3);
+    let qr = code(&r).await;
+    let mut swapped = phone.right(&qr);
+    swapped["stepUpKey"] = json!(info(new_key().public_key().as_ref()));
+    assert_eq!(pair(&r, &key, &swapped).await.code(), (403, "wrong_code"), "the key that will answer for the owner");
     let mut renamed = phone.right(&qr);
     renamed["name"] = json!("Another");
     assert_eq!(pair(&r, &key, &renamed).await.code(), (403, "wrong_code"));
@@ -340,6 +346,9 @@ async fn a_malformed_request_is_refused_and_counts_for_nothing() {
     let mut mixed = Phone::new();
     mixed.step_up = phone.device;
     assert_eq!(pair(&r, &key, &mixed.right(&qr)).await.code(), (409, "conflict"), "a known key in the other place");
+    r.list(|f| f.devices.extend((1..9).map(|n| device(&format!("d_0000001{n}"), "x"))));
+    let eleventh = pair(&r, &key, &Phone::new().right(&qr)).await;
+    assert_eq!((eleventh.code(), r.remote.devices.count()), ((409, "conflict"), 10));
     assert!(r.remote.code_in_force(), "the code was not used");
 }
 
@@ -369,6 +378,14 @@ async fn a_code_ends_by_time_by_the_owner_by_a_new_one_and_with_the_gateway() {
     until_over(&r).await;
     assert_eq!((cause(&r), &r.remote.view().await["pairing"]), (json!("lost"), &Value::Null));
 
+    // The answer to the owner's click says it already.
+    let g = gate(&r, &key, None).await;
+    code(&r).await;
+    r.remote.save(json!({"mode": "off"})).unwrap();
+    assert!(!r.remote.code_in_force() && r.remote.gateway().is_none(), "remote access was turned off");
+    r.remote.save(json!({"mode": "lan"})).unwrap();
+    drop(g);
+
     let _g = gate(&r, &key, None).await;
     let late = code(&r).await;
     let request = serde_json::to_vec(&phone.right(&late)).unwrap();
@@ -381,28 +398,4 @@ async fn a_code_ends_by_time_by_the_owner_by_a_new_one_and_with_the_gateway() {
     assert_eq!((refused.0.as_u16(), refused.1), (403, "no_code"), "an expired code, before anything else is looked at");
     r.remote.delete_code();
     assert_eq!(cause(&r), "expired");
-}
-
-#[tokio::test]
-async fn a_phone_that_never_came_is_forgotten() {
-    let r = rig();
-    let now = chrono::Utc::now();
-    let minutes = |n: i64| now - chrono::TimeDelta::minutes(n);
-    let add = |id: &str, paired: i64, seen: Option<i64>| {
-        let d = devices::Device { paired_at: minutes(paired), last_seen: seen.map(minutes), ..device(id, "x") };
-        r.list(|f| f.devices.push(d));
-    };
-    add("d_0000000a", 11, None);
-    add("d_0000000b", 9, None);
-    add("d_0000000c", 500, Some(400));
-    r.remote.forget_unseen_later();
-    for _ in 0..1000 {
-        if !events(&r, "revoked").is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(events(&r, "revoked"), [json!({"event": "revoked", "device": {"id": "d_0000000a", "name": "x"}, "cause": "unseen", "stoppedTurns": 0, "stoppedRuns": 0})]);
-    let left: Vec<String> = r.remote.devices.for_the_gateway().devices.into_iter().map(|d| d.id).collect();
-    assert_eq!(left, [PHONE, "d_0000000b", "d_0000000c"]);
 }

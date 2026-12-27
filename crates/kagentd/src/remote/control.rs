@@ -20,7 +20,7 @@ use tokio::time::{interval, timeout, Instant};
 use super::Remote;
 
 const LOST: &str = "the connection to the Gateway was lost";
-const CUT: &str = "the Gateway key or the remote-access settings changed";
+pub(super) const CUT: &str = "the Gateway key or the remote-access settings changed";
 const REPLACED: &str = "another Gateway took the connection";
 
 /// The Gateway as the daemon knows it.
@@ -101,7 +101,7 @@ impl Remote {
     }
 
     /// The connection `id` ended (`None`: whichever stands). One that was replaced already is over.
-    fn detach(&self, id: Option<u64>, why: &str) {
+    pub(super) fn detach(&self, id: Option<u64>, why: &str) {
         {
             let mut live = self.control.live.lock().unwrap();
             if live.as_ref().is_none_or(|l| id.is_some_and(|id| id != l.id)) {
@@ -126,13 +126,16 @@ impl Remote {
             // A second hello changes nothing.
             ToDaemon::Hello(_) => {}
             ToDaemon::PairingState { open, error } => self.listener_is(open, error),
-            ToDaemon::Dropped { .. } | ToDaemon::RemoteSession { .. } => {}
+            ToDaemon::RemoteSession { device, id, state, requests, .. } => self.session(&device, &id, state, requests),
+            // Its answer to a `drop`, which the end of a device sends (section 10).
+            ToDaemon::Dropped { device, connections } => tracing::info!("{connections} connections of {} were closed", one_line(&device)),
         }
     }
 
     /// What ends with the Gateway.
     fn gateway_is_gone(&self) {
         self.pairing_lost();
+        self.sessions_lost();
     }
 }
 

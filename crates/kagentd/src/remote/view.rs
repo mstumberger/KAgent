@@ -46,6 +46,11 @@ impl Remote {
     }
 
     pub async fn view(self: &Arc<Self>) -> Value {
+        self.view_for(None).await
+    }
+
+    /// `this`: the Paired device that asks, when one does.
+    pub async fn view_for(self: &Arc<Self>, this: Option<&str>) -> Value {
         let gateway = self.gateway_view().await;
         // A section that cannot be read shows the defaults; `gateway` says why it is off.
         let settings = section(&self.settings.read().unwrap()).unwrap_or_default();
@@ -54,8 +59,10 @@ impl Remote {
             "settings": settings,
             "key": {"issued": self.key.exists(), "issuedAt": self.key.issued_at()},
             "gateway": gateway,
+            "devices": self.devices_view(this),
             "pairing": pairing,
             "pairingStopped": stopped,
+            "push": {"credential": false, "lastError": null},
             "limits": {"devices": MAX_DEVICES},
         })
     }

@@ -3,14 +3,14 @@
 
 use std::convert::Infallible;
 use std::io::Cursor;
-use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
-use kagent_core::remote::wire::Hello;
+use kagent_core::remote::wire::{DeviceList, Hello};
 use kagent_core::remote::{Listen, Mode, Refusal, SourceRule};
 use rustls::server::danger::ClientCertVerifier;
 use rustls::server::NoServerSessionStorage;
@@ -18,16 +18,18 @@ use rustls::sign::SingleCertAndKey;
 use rustls::ServerConfig;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout, Instant};
 use tokio_rustls::TlsAcceptor;
 
 use crate::control::{hello, Control, ControlError, Link};
+use crate::counts::Counts;
 use crate::door::Door;
 use crate::health;
 use crate::identity::Identity;
 use crate::pairing::Desk;
+use crate::sessions::{Sessions, LINGER};
 use crate::start::Ready;
 
 /// A connection that has not finished its handshake by then is closed; so is one that takes longer to send a request's headers.
@@ -46,13 +48,21 @@ impl Default for Timing {
     }
 }
 
-/// Connections that got nothing.
-#[derive(Debug, Default)]
-pub struct Counts {
-    /// Closed before TLS: a source the mode does not take.
-    pub sources: AtomicU64,
-    /// No TLS hello, a refused or an unfinished handshake.
-    pub handshakes: AtomicU64,
+/// What a connection of the main listener is judged by and counted in, for as long as one control connection stands.
+pub struct Hall {
+    pub tls: Arc<ServerConfig>,
+    pub sources: SourceRule,
+    pub counts: Arc<Counts>,
+    pub door: Arc<dyn Door>,
+    pub devices: watch::Receiver<DeviceList>,
+    pub sessions: Arc<Sessions>,
+}
+
+impl Hall {
+    pub fn new(ready: &Ready, door: Arc<dyn Door>, counts: Arc<Counts>, devices: watch::Receiver<DeviceList>, sessions: Arc<Sessions>) -> Arc<Self> {
+        let tls = tls_config(&ready.identity, Some(door.verifier(devices.clone())));
+        Arc::new(Self { tls, sources: ready.listen.sources, counts, door, devices, sessions })
+    }
 }
 
 pub struct Gateway {
@@ -86,7 +96,8 @@ impl Gateway {
                 Ok(l) => l,
                 Err(refusal) => return refusal,
             };
-            let tls = tls_config(&self.ready.identity, Some(self.door.verifier(link.devices.clone())));
+            let sessions = Sessions::new(link.say.clone(), LINGER);
+            let hall = Hall::new(&self.ready, self.door.clone(), self.counts.clone(), link.devices.clone(), sessions.clone());
             let listener = match bind(SocketAddr::new(listen.address, listen.port)) {
                 Ok(l) => l,
                 Err(e) => return Refusal::CannotListen(listen.address, listen.port, e.kind().to_string()),
@@ -99,12 +110,14 @@ impl Gateway {
                 control: self.control.clone(),
                 key: self.ready.key.clone(),
                 devices: link.devices,
-                say: link.say,
+                say: link.say.clone(),
             });
-            // Both listeners end with the control connection. No connection belongs to a device yet, so none is dropped for one.
+            // Everything ends with the control connection, both listeners and every connection.
             tokio::select! {
-                _ = serve(listener, tls, listen.sources, self.counts.clone(), link.lost) => {}
-                _ = desk.attend(link.orders, |_| 0) => {}
+                _ = serve(listener, hall, link.lost) => {}
+                _ = desk.attend(link.orders, |device| sessions.drop_device(device)) => {}
+                _ = sessions.tend() => {}
+                _ = self.counts.report(&link.say) => {}
             }
             tracing::warn!("KAgent is gone: every connection and the listener are closed");
             sleep(self.timing.retry).await;
@@ -159,7 +172,7 @@ pub fn bind(at: SocketAddr) -> std::io::Result<TcpListener> {
 }
 
 /// Accept until `lost` ends; then the listener and every connection are closed before this returns.
-pub async fn serve(listener: TcpListener, tls: Arc<ServerConfig>, sources: SourceRule, counts: Arc<Counts>, mut lost: oneshot::Receiver<()>) {
+pub async fn serve(listener: TcpListener, hall: Arc<Hall>, mut lost: oneshot::Receiver<()>) {
     let mut open = JoinSet::new();
     loop {
         tokio::select! {
@@ -167,11 +180,11 @@ pub async fn serve(listener: TcpListener, tls: Arc<ServerConfig>, sources: Sourc
             _ = &mut lost => break,
             Some(_) = open.join_next(), if !open.is_empty() => {}
             got = listener.accept() => match got {
-                Ok((_, from)) if !sources.takes(from.ip()) => {
-                    counts.sources.fetch_add(1, Ordering::Relaxed);
+                Ok((_, from)) if !hall.sources.takes(from.ip()) => {
+                    hall.counts.sources.fetch_add(1, Ordering::Relaxed);
                 }
-                Ok((stream, _)) => {
-                    open.spawn(one(stream, tls.clone(), counts.clone()));
+                Ok((stream, from)) => {
+                    open.spawn(one(stream, from.ip(), hall.clone()));
                 }
                 // No descriptor left, or the caller went away: without a pause this would spin.
                 Err(_) => sleep(Duration::from_millis(100)).await,
@@ -182,22 +195,38 @@ pub async fn serve(listener: TcpListener, tls: Arc<ServerConfig>, sources: Sourc
     open.shutdown().await;
 }
 
-async fn one(stream: TcpStream, tls: Arc<ServerConfig>, counts: Arc<Counts>) {
-    let Ok(Some(mut io)) = timeout(PATIENCE, handshake(stream, tls)).await else {
-        counts.handshakes.fetch_add(1, Ordering::Relaxed);
-        return;
+async fn one(stream: TcpStream, from: IpAddr, hall: Arc<Hall>) {
+    let Ok(Some(mut io)) = timeout(PATIENCE, handshake(stream, hall.tls.clone())).await else {
+        return hall.counts.refused(from);
     };
-    // The verifier already demanded it. Checked again here, so that no verifier can make a certificate optional.
-    if io.get_ref().1.peer_certificates().is_none_or(|c| c.is_empty()) {
-        counts.handshakes.fetch_add(1, Ordering::Relaxed);
+    // The verifier already demanded a certificate of a Paired device. Asked again here, so that no verifier can make it optional.
+    let cert = io.get_ref().1.peer_certificates().and_then(|c| c.first()).cloned();
+    let who = |list: &DeviceList| cert.as_ref().and_then(|c| hall.door.who(c, list));
+    let device = who(&hall.devices.borrow());
+    let Some(device) = device else {
+        hall.counts.refused(from);
         // The connection ends either way; a failed goodbye changes nothing.
         let _ = io.shutdown().await;
         return;
-    }
-    let service = service_fn(|req| async move { Ok::<_, Infallible>(health::answer(&req)) });
-    let served = hyper::server::conn::http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(PATIENCE).max_buf_size(24 * 1024).serve_connection(TokioIo::new(io), service).await;
-    if let Err(e) = served {
-        tracing::debug!("a connection ended: {e}");
+    };
+    let mut seat = hall.sessions.enter(&device);
+    let mut devices = hall.devices.clone();
+    let count = seat.counter();
+    let service = service_fn(|req| {
+        count.one();
+        async move { Ok::<_, Infallible>(health::answer(&req)) }
+    });
+    let served = hyper::server::conn::http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(PATIENCE).max_buf_size(24 * 1024).serve_connection(TokioIo::new(io), service);
+    tokio::select! {
+        biased;
+        // The daemon wants the device out, or its list no longer has it.
+        _ = &mut seat.gone => {}
+        _ = devices.wait_for(|list| who(list).as_ref() != Some(&device)) => {}
+        end = served => {
+            if let Err(e) = end {
+                tracing::debug!("a connection ended: {e}");
+            }
+        }
     }
 }
 

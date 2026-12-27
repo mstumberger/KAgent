@@ -394,3 +394,4 @@
 /netguard/lockdown | GET | POST DELETE
 /netguard/dns/session | GET | POST DELETE
 /remote | GET |
+/remote/devices | GET |

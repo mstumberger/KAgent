@@ -222,6 +222,8 @@ Files, all in `<config>/gateway/` (0700; each file 0600, written atomically, nev
 2. its **public key** is the `tlsKey` of a device in the list the daemon gave (section 6.3), and its subject is that device's id;
 3. that device is not revoked.
 
+The same is asked once more after the handshake and at every new list: a device that is no longer let in loses its open connections at once. A certificate has one name and no chain, and the Gateway does not name its authority to a client.
+
 With TLS 1.3 the phone may learn of the refusal at its first read: the app treats a certificate alert there as a refused handshake.
 
 **The app accepts a Gateway** when the SHA-256 of the certificate's SubjectPublicKeyInfo is the fingerprint of the QR code. Nothing else counts: no system authority, no host name, no date.
@@ -315,6 +317,8 @@ Step-up), changes, alerts, tickets, desk, review, runs, compare, tasks, time and
 
 Bodies and errors in `api.md` section 34. `GET /api/remote` is for the window and the app alike; it never holds a key, a code, a credential or a push address.
 
+`GET /api/remote/devices` answers the `devices` of that view alone. `connected` is an open Remote session (8.1); `thisDevice` is true for the phone that asks.
+
 `gateway.state`: `off` (the mode); `running` (the control connection stands); `refused` (the settings or the missing key refuse a start, systemd could not do it, or the Gateway ended with a status: `status` and `sentence` say which);
 `starting` (systemd runs it and it is not connected yet; `status` is that of the end before, when there was one); `lost` (not connected, and nothing more is known; always so under `KAGENT_HOME`). systemd keeps the number of the last end
 only: the sentence is made of it and of the settings now in force, and for 20 and 21 it names the Gateway's log.
@@ -393,7 +397,7 @@ A device that is not seen within 10 minutes after pairing (the answer was lost) 
 |---|---|---|
 | no code in force, used or expired | 403 `no_code` | no |
 | a bad shape, the two keys the same, a point that is not on the curve | 400 `invalid_input` | no |
-| the proof is wrong | 403 `wrong_code` | yes |
+| the proof is wrong; also a proof with the code before, while a new one is in force | 403 `wrong_code` | yes |
 | the 5th wrong code | 403 `locked` | the code is discarded and the listener closes |
 | a signature is wrong | 403 `wrong_key` | yes |
 | a key that is known already (as either key of a device), 10 devices | 409 `conflict` | no; the code stays in force |
@@ -592,7 +596,7 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 | `pairingRefused` | `code`, `count` | `no_code`, `invalid_input`: at most one line a minute per code |
 | `pairingClosed` | `cause`: `paired`, `expired`, `ended` (by the owner), `replaced`, `locked`, `lost` (the Gateway or its listener) | a code ended |
 | `refusedHandshakes` | `count`, `sources`, `since` | at most one line a minute, never one per try |
-| `sessionOpened`, `sessionClosed` | `device`, `remoteSession`; on close `requests`, `seconds` | 8.1 |
+| `sessionOpened`, `sessionClosed` | `device`, `remoteSession`; on close `requests` (`null`: the Gateway went away before it said), `seconds` | 8.1 |
 | `request` | `device`, `remoteSession`, `method`, `route` (the pattern, `/api/tasks/:id`), `status` | each remote request that is not a `GET`; reads are only counted |
 | `refused` | `device`, `route`, `code`; `method` for `machine_only` | `machine_only` (instead of a `request` line), `device_revoked`, `unknown_device` (`device` is `null` for a header that is no device id: its text is not written down) |
 | `refused` | `code`, `count` | `gateway_key_refused`, `remote_off`, `forbidden` (no device is known): at most one line a minute per code, `count` says how many it stands for |

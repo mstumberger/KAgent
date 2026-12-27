@@ -178,6 +178,9 @@ impl Door for Allowed {
     fn verifier(&self, _: watch::Receiver<DeviceList>) -> Arc<dyn ClientCertVerifier> {
         Arc::new(self.clone())
     }
+    fn who(&self, cert: &CertificateDer<'_>, _: &DeviceList) -> Option<String> {
+        self.certs.iter().any(|c| c == cert).then(|| "d_0000000a".to_string())
+    }
 }
 
 fn provider() -> CryptoProvider {
@@ -238,6 +241,12 @@ pub struct Phone {
 }
 
 impl Phone {
+    /// A phone with a certificate somebody else makes for its key.
+    pub fn with(make: impl FnOnce(&KeyPair) -> CertificateDer<'static>) -> Self {
+        let key = KeyPair::generate().unwrap();
+        let cert = make(&key);
+        Self { key, cert }
+    }
     pub fn new() -> Self {
         let key = KeyPair::generate().unwrap();
         let cert = CertificateParams::default().self_signed(&key).unwrap().der().clone();

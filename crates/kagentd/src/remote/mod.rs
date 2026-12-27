@@ -12,6 +12,7 @@ pub mod key;
 pub mod pairing;
 mod proof;
 pub mod save;
+pub mod sessions;
 pub mod step_up;
 pub mod unit;
 pub mod view;
@@ -26,6 +27,8 @@ mod tests_door;
 mod tests_pairing;
 #[cfg(test)]
 mod tests_routes;
+#[cfg(test)]
+mod tests_sessions;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -53,6 +56,7 @@ pub struct Remote {
     /// The Gateway, while its control connection stands.
     control: control::Control,
     pairing: pairing::Pairing,
+    sessions: sessions::Sessions,
     /// Asked by the tools that look at the screen (`kagent_core::remote::shown`).
     shown: OnceLock<Arc<kagent_core::remote::shown::Source>>,
     /// Tells the owner on the desktop of a new phone; `None`: nobody is told (a unit test).
@@ -105,6 +109,7 @@ impl Remote {
             devices: devices::Devices::load(config.join("remote-devices.json")),
             control: Default::default(),
             pairing: Default::default(),
+            sessions: Default::default(),
             shown: OnceLock::new(),
             notifier: outside.notifier,
             unit: outside.unit,
@@ -163,9 +168,11 @@ impl Remote {
         gone.map(|()| true)
     }
 
-    /// Close the control connection and every remote socket: until a Gateway stands again nobody is in.
+    /// Close the control connection and every remote socket: until a Gateway stands again nobody is in. What ends with the Gateway, a
+    /// pairing code too, has ended when this returns; the sockets close a moment later.
     fn cut_off(&self) {
         self.cut.send_replace(());
+        self.detach(None, control::CUT);
     }
 
     fn key_changed(&self) {
