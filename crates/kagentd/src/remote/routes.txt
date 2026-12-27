@@ -1,7 +1,7 @@
 # What a phone may do with every route (docs/specs/remote.md sections 6.4 and 9.2). One route per line:
 #   path under /api | methods that pass | methods that need a Step-up
 # The routes a phone never gets are in class.rs. A route in neither is refused, and the walk (tests_routes.rs) fails for it.
-# PUT /settings is not here: its class depends on the body (class::of_settings).
+# PUT /settings, PUT /skills/{name}/enabled and PATCH /projects/{name} are not here: the body decides (class::of_body).
 # A data file: it names routes and calls nothing, so the source tests that look for callers of a module do not count it.
 /state | GET |
 /providers/templates | GET |
@@ -43,7 +43,7 @@
 /sessions/{id}/fork | POST |
 /sessions/{id}/images-notice | PUT |
 /projects | GET POST |
-/projects/{name} | DELETE PATCH |
+/projects/{name} | DELETE |
 /project-rules/view | GET |
 /approvals/{id} | POST |
 /stop-all | POST |
@@ -100,14 +100,13 @@
 /media/jobs/{id} | GET |
 /media/jobs/{id}/cancel | POST |
 /media/jobs/{id}/retry | POST |
-/media/recipes | GET POST |
-/media/recipes/{name} | PUT DELETE |
+/media/recipes | GET | POST
+/media/recipes/{name} | DELETE | PUT
 /media/recipes/{name}/render | POST |
-/skills | GET POST |
+/skills | GET | POST
 /skills/rescan | POST |
-/skills/{name} | GET PUT DELETE |
-/skills/{name}/enabled | PUT |
-/skills/{name}/project | DELETE |
+/skills/{name} | GET DELETE | PUT
+/skills/{name}/project |  | DELETE
 /skills/import-sources | GET |
 /skills/import |  | POST
 /skills/sources | GET | POST

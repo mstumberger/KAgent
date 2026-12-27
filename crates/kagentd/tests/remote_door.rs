@@ -216,6 +216,40 @@ async fn a_phone_reaches_what_it_may_and_the_key_is_nowhere_else() {
     });
 }
 
+/// remote.md section 9.2 B: what changes the agent's instructions or its reach. The window does each as before.
+#[tokio::test]
+async fn what_the_agent_is_told_or_may_reach_needs_a_step_up_from_a_phone_only() {
+    let d = start_with_remote().await;
+    let key = d.issue().await;
+    let folder = d.home.path().join("a-project");
+    std::fs::create_dir_all(&folder).unwrap();
+    assert_eq!(d.window(Method::POST, "/api/projects", json!({"path": folder, "name": "Mine"})).await.0, 201);
+    let skill = json!({"name": "from-the-owner", "description": "What it is for", "body": "Do it so."});
+    let changed = json!({"description": "What it is for now", "body": "Do it another way."});
+    let steps = [
+        (Method::POST, "/api/skills", skill, 201),
+        (Method::PUT, "/api/skills/from-the-owner", changed, 200),
+        (Method::PUT, "/api/skills/from-the-owner/enabled", json!({"enabled": true}), 200),
+        (Method::PATCH, "/api/projects/Mine", json!({"coderProfile": "claude-plan"}), 200),
+        (Method::PUT, "/api/settings", json!({"memory": {"embeddingModel": ""}}), 200),
+        (Method::PUT, "/api/settings", json!({"desktop": {"projectRoots": [folder]}}), 200),
+        (Method::PUT, "/api/settings", json!({"skills": {"disabled": []}}), 200),
+    ];
+    for (method, path, body, done) in steps {
+        assert_eq!(d.phone(&key, method.clone(), path, body.clone()).await, (403, "step_up_required".into()), "{method} {path} {body}");
+        let (status, answer) = d.window(method.clone(), path, body.clone()).await;
+        assert_eq!(status, done, "the window: {method} {path} {body}: {answer}");
+    }
+    // What only takes something away, or gives the agent nothing, passes from the phone.
+    for (method, path, body) in [
+        (Method::PUT, "/api/skills/from-the-owner/enabled", json!({"enabled": false})),
+        (Method::PATCH, "/api/projects/Mine", json!({"note": "a note"})),
+        (Method::PUT, "/api/settings", json!({"memory": {"recallCount": 4}})),
+    ] {
+        assert_eq!(d.phone(&key, method.clone(), path, body.clone()).await, (200, String::new()), "{method} {path} {body}");
+    }
+}
+
 #[tokio::test]
 async fn every_refused_row_is_refused_and_changes_nothing() {
     let d = start_with_remote().await;

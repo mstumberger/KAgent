@@ -27,9 +27,16 @@ pub enum Class {
     StepUp,
     /// Done at the machine only; the words say what it is.
     Refused(&'static str),
-    /// `PUT /api/settings`: `of_settings` reads the body.
-    Settings,
+    /// What the body asks decides (`BY_BODY`, `of_body`).
+    Body,
 }
+
+/// `(path under /api, method)` of the routes whose class is read from the body.
+pub(super) const BY_BODY: &[(&str, &str)] = &[("/settings", "PUT"), ("/skills/{name}/enabled", "PUT"), ("/projects/{name}", "PATCH")];
+
+/// Settings the agent itself may change when it is asked to, and that still change what it is told or may reach: from a phone they need a
+/// Step-up as the protected ones do (section 9.2). `skills.disabled` is the switch of a skill by its other name.
+const WIDENS: &[&str] = &["memory.embeddingModel", "desktop.projectRoots", "skills.disabled"];
 
 const REMOTE_ITSELF: &str = "remote access is changed in Settings -> Remote access";
 /// Why a route that is in no table is refused.
@@ -60,7 +67,7 @@ pub(super) const REFUSED: &[(&str, &str, &str)] = &[
 ];
 
 static CLASSES: LazyLock<HashMap<(&'static str, &'static str), Class>> = LazyLock::new(|| {
-    let mut all = HashMap::from([(("/settings", "PUT"), Class::Settings)]);
+    let mut all: HashMap<_, _> = BY_BODY.iter().map(|row| (*row, Class::Body)).collect();
     for (path, pass, step_up) in rows() {
         all.extend(pass.split_whitespace().map(|m| ((path, m), Class::Pass)));
         all.extend(step_up.split_whitespace().map(|m| ((path, m), Class::StepUp)));
@@ -93,7 +100,7 @@ pub fn may_need_step_up(method: &str, target: &str) -> bool {
         let row: Vec<&str> = row.split('/').collect();
         row.len() == parts.len() && row.iter().zip(&parts).all(|(r, p)| r == p || (r.starts_with('{') && !p.is_empty()))
     };
-    (method, path) == ("PUT", "/settings") || rows().any(|(row, _, step_up)| step_up.split_whitespace().any(|m| m == method) && is(row))
+    BY_BODY.iter().any(|(row, m)| *m == method && is(row)) || rows().any(|(row, _, step_up)| step_up.split_whitespace().any(|m| m == method) && is(row))
 }
 
 /// Whether a refusal counts toward the ten failures that unpair a device (section 8.4): what the table of refused rows names. A wrong method,
@@ -102,15 +109,33 @@ pub fn counts(what: &str) -> bool {
     what != UNDECIDED
 }
 
-/// The class of `PUT /api/settings` with this body. The body is read with the parser of the handler, so both see the same keys.
-pub fn of_settings(body: &[u8]) -> Class {
+/// The class of a route of `BY_BODY` with this body. The body is read with the parser of the handler, so both see the same keys.
+pub fn of_body(route: &str, body: &[u8]) -> Class {
+    let asked = || serde_json::from_slice::<Value>(body).ok();
+    let harmless = match route {
+        "/api/settings" => return of_settings(body),
+        // Off only takes something from the agent.
+        "/api/skills/{name}/enabled" => asked().is_some_and(|b| b.get("enabled") == Some(&Value::Bool(false))),
+        // A coder profile can be one that skips the checks of its tool.
+        "/api/projects/{name}" => asked().is_some_and(|b| b.as_object().is_some_and(|b| !b.contains_key("coderProfile"))),
+        _ => false,
+    };
+    if harmless {
+        Class::Pass
+    } else {
+        Class::StepUp
+    }
+}
+
+fn of_settings(body: &[u8]) -> Class {
     // Not JSON: the handler answers 400 and changes nothing.
     let Ok(patch) = serde_json::from_slice::<Value>(body) else { return Class::Pass };
     let Value::Object(keys) = &patch else { return Class::StepUp };
     if keys.contains_key("remote") {
         return Class::Refused(REMOTE_ITSELF);
     }
-    let protected = crate::settings_tool::keys::leaves(&patch).iter().any(|leaf| crate::settings_tool::keys::touches_protected(leaf));
+    use crate::settings_tool::keys::{leaves, touches, touches_protected};
+    let protected = leaves(&patch).iter().any(|leaf| touches_protected(leaf) || touches(leaf, WIDENS));
     if protected {
         Class::StepUp
     } else {

@@ -130,7 +130,12 @@ pub fn is_protected(key: &str) -> bool {
 
 /// A path that is protected or stands above a protected one: a value set there changes the protected setting too.
 pub fn touches_protected(path: &str) -> bool {
-    is_protected(path) || PROTECTED_KEYS.iter().any(|p| under(p, path))
+    touches(path, PROTECTED_KEYS)
+}
+
+/// A path that is one of `keys`, or stands under or above one.
+pub fn touches(path: &str, keys: &[&str]) -> bool {
+    keys.iter().any(|k| under(path, k) || under(k, path))
 }
 
 /// A value that must not be shown: a key, token, secret or password by its name.

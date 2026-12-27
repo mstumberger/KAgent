@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::class::{decided, of, rows, Class, REFUSED};
+use super::class::{decided, of, of_body, rows, Class, REFUSED};
 use crate::server::route_walk::owner_routes;
 
 const METHODS: [&str; 5] = ["get", "post", "put", "delete", "patch"];
@@ -55,13 +55,14 @@ fn the_tables_hold_no_route_that_is_gone_and_none_twice() {
 fn what_sends_code_out_or_widens_what_the_agent_may_do_needs_a_step_up() {
     // The rows are data (`routes_pinned.txt`), as the table is: source walks of other modules count who names their routes in `.rs` files.
     let rows: Vec<&str> = include_str!("routes_pinned.txt").lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
-    assert_eq!(rows.len(), 27, "a pinned row was taken out");
+    assert_eq!(rows.len(), 34, "a pinned row was taken out");
     for row in rows {
         let parts: Vec<&str> = row.split_whitespace().collect();
         let [class, method, path] = parts[..] else { panic!("not a row: {row}") };
         let want = match class {
             "stepUp" => Class::StepUp,
             "pass" => Class::Pass,
+            "body" => Class::Body,
             other => panic!("not a class: {other}"),
         };
         assert_eq!(decided(method, &format!("/api{path}")), Some(want), "{method} {path}");
@@ -74,7 +75,40 @@ fn what_nobody_decided_is_refused() {
         assert!(matches!(of(m, p), Class::Refused(_)), "{m} {p}");
     }
     assert_eq!(of("HEAD", "/api/state"), Class::Pass);
-    assert_eq!(of("PUT", "/api/settings"), Class::Settings);
+    assert_eq!(of("PUT", "/api/settings"), Class::Body);
+}
+
+/// remote.md section 9.2 B: the same route changes what the agent is told or may reach, or does not.
+#[test]
+fn what_the_body_asks_decides() {
+    let is = |route: &str, body: &str| of_body(route, body.as_bytes());
+    let (switch, project, settings) = ("/api/skills/{name}/enabled", "/api/projects/{name}", "/api/settings");
+    for (route, body) in [
+        (switch, r#"{"enabled":false}"#),
+        (project, r#"{"name":"Tower","note":"x","hidden":true}"#),
+        (settings, r#"{"memory":{"enabled":true},"desktop":{"editor":"kate"},"skills":{"indexBudgetChars":900}}"#),
+    ] {
+        assert_eq!(is(route, body), Class::Pass, "{route} {body}");
+    }
+    for (route, body) in [
+        (switch, r#"{"enabled":true}"#),
+        (switch, r#"{"enabled":false,"enabled":true}"#),
+        (switch, r#"{"enabled":"false"}"#),
+        (switch, "{}"),
+        (switch, ""),
+        (project, r#"{"name":"Tower","coderProfile":"mine"}"#),
+        (project, r#"{"coderProfile":""}"#),
+        (project, r#"{"coder\u0050rofile":"mine"}"#),
+        (project, "[]"),
+        (settings, r#"{"memory":{"embeddingModel":"p::m"}}"#),
+        (settings, r#"{"memory":null}"#),
+        (settings, r#"{"desktop":{"projectRoots":["/"]}}"#),
+        (settings, r#"{"desktop":null}"#),
+        (settings, r#"{"skills":{"disabled":[]}}"#),
+        ("/api/other", r#"{"enabled":false}"#),
+    ] {
+        assert_eq!(is(route, body), Class::StepUp, "{route} {body}");
+    }
 }
 
 #[test]

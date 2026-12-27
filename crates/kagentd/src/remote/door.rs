@@ -201,7 +201,7 @@ pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, next: Next) -> Re
     let Some(route) = route else { return not_found("no such route").into_response() };
     let method = req.method().clone();
     let (class, mut req) = match class::of(method.as_str(), &route) {
-        Class::Settings => match remote.while_here(&origin, &mut cut, read_settings(req)).await {
+        Class::Body => match remote.while_here(&origin, &mut cut, read_class(&route, req)).await {
             Some(Ok(read)) => read,
             Some(Err(e)) => return e.into_response(),
             None => return remote.out_now(&origin, &route),
@@ -275,11 +275,11 @@ pub(super) fn body_refused() -> HttpError {
     HttpError(StatusCode::PAYLOAD_TOO_LARGE, "invalid_input", "the body is too large or was cut off".into())
 }
 
-/// The class of a settings patch, and the request with the same bytes.
-async fn read_settings(req: Request) -> Result<(Class, Request), HttpError> {
+/// The class of a request that its body decides, and the request with the same bytes.
+async fn read_class(route: &str, req: Request) -> Result<(Class, Request), HttpError> {
     let (parts, body) = req.into_parts();
     let bytes = axum::body::to_bytes(body, BODY_BYTES).await.map_err(|_| body_refused())?;
-    Ok((class::of_settings(&bytes), Request::from_parts(parts, Body::from(bytes))))
+    Ok((class::of_body(route, &bytes), Request::from_parts(parts, Body::from(bytes))))
 }
 
 /// In front of a route that takes no bearer value and is still not a phone's: the OAuth callback of the calendar (section 6.4).
