@@ -28,6 +28,7 @@ pub fn full_registry_with(dir: &std::path::Path, search: &kagent_core::tools::di
     let alerts = watch::AlertManager::new(data.join("alerts.json"), events.clone(), None, false);
     let mut registry = kagent_core::tools::builtin_registry();
     registry.register(Arc::new(watch::ListAlerts::new(alerts.clone())));
+    registry.register(Arc::new(watch::ack::AckAlerts::new(alerts.clone())));
     for t in net::tools::all(net::Net::new(Default::default(), &config, &data, alerts)) {
         registry.register(t);
     }

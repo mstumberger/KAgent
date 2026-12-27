@@ -69,6 +69,7 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     let Stores { token, providers, events, audit, content_rules, skills, alerts, .. } = stores;
     let mut registry = builtin_registry();
     registry.register(Arc::new(watch::ListAlerts::new(alerts.clone())));
+    registry.register(Arc::new(watch::ack::AckAlerts::new(alerts.clone())));
     // MikroTik router + traffic (S15): idle until configured in settings.mikrotik.
     let router_cfg: net::mikrotik::RouterConfig = settings
         .extra

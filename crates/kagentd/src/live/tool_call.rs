@@ -243,6 +243,7 @@ fn verb_of(tool: &str) -> &'static str {
         "router_block_ip" => "block",
         "router_unblock_ip" => "unblock",
         "network_quarantine" => "quarantine",
+        "ack_alerts" => "acknowledge",
         _ => "release",
     }
 }

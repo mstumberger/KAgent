@@ -152,11 +152,11 @@ mod tests {
     use crate::session::last_turn::LastStatus;
 
     fn input(text: &str, via: Via) -> TurnInput {
-        TurnInput { text: text.into(), via, system_suffix: None, images: Vec::new(), resume: false, after_limit: false }
+        TurnInput { text: text.into(), via, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false }
     }
 
     fn last(status: LastStatus, paused: bool) -> LastTurn {
-        LastTurn { turn_id: "t".into(), status, error: None, class: None, model: String::new(), at: chrono::Utc::now(), paused }
+        LastTurn { turn_id: "t".into(), status, error: None, class: None, model: String::new(), at: chrono::Utc::now(), paused, by_owner: false }
     }
 
     #[test]

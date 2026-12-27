@@ -10,10 +10,12 @@
  "cause": "repeated password failures for invalid users",
  "evidence": [{"kind": "log|process|file|flow|router", "text": "...", "data": {}}],
  "proposal": "block 203.0.113.9 on the router for 1 day (router_block_ip)",
- "dedupeKey": "ssh-bruteforce:203.0.113.9"}
+ "dedupeKey": "ssh-bruteforce:203.0.113.9",
+ "note": "...", "ackedBy": {"by": "owner|telegram|agent", "sessionId": "...", "at": "..."}}
 ```
+- `note` and `ackedBy` are there once the alert was acknowledged. `agent`: KAgent did it, asked in the conversation `sessionId`.
 - Same `dedupeKey` within the rule's cooldown -> increment `count`, update `lastSeen`,
-  emit `alertUpdated` (no new notification unless severity rises).
+  emit `alertUpdated` (no new notification unless severity rises or the alert opens again, section 1.2).
 - `proposal` text: rules give a static template; for `review`/`high` the daemon may
   replace it with a fast-model suggestion (single call, evidence only, 15 s timeout,
   static template on failure). The model never acts from a watcher; actions happen
@@ -31,6 +33,63 @@
   3 in 10 minutes and then "and N more", quiet hours holding `review` (`network-guard.md` section 13.3). The network rules (`guard-`,
   `flow-`, `router-`, `lan-`) follow `netguard.spoken` instead.
 - Every raised alert is written to the audit log (`kind: alert`).
+
+### 1.1 Acknowledging through the agent (`ack_alerts`, v0.0.3; security work)
+
+The alerts are how the owner learns of an intruder, so neither an intruder nor text in an alert may use KAgent to hide them. The tool
+is `watch/ack.rs`; its schema and output are in `tools.md` section 10.
+
+1. **It only acknowledges.** No alert is deleted or resolved. An acknowledged alert stays in the list, with `ackedBy` and the note.
+2. **Alerts that always ask**: severity `high`, and every alert whose rule is not on the short list of machine health rules (`oom-kill`,
+   `disk-space`, `thermal`, `throttling`, `dkms-broken`, `security-updates`). So honeytokens, persistence, SSH, sudo, AppArmor, kernel
+   modules, the network and the router always ask at any severity, and so does a rule nobody classified yet. A failed unit, a segfault
+   and a kernel warning ask too: a protection that was stopped and an exploit that crashed its target look like that. One such alert in the selection makes the whole call ask: every time, in every mode, `full` included,
+   before any override, Always rule, session allowance or allow list, and its card offers neither Always nor This session.
+3. **Only where the owner is.** Refused when the call runs, before any card: from a task or schedule, a workflow, a subagent or
+   worker, an outside agent (agent API, MCP), a call a hook rewrote in one of those places, and in every turn the owner's own message did not
+   start. The owner's own are a message typed in the window, a request by voice and a message in their Telegram chat; the code that
+   receives one marks it (`TurnOpts.by_owner`), and a turn without the mark is refused, so a new way to start a turn is refused until
+   someone decides otherwise. Without it are: the starting task of `/alerts/:id/investigate`, the screen watch, a subagent's or
+   workflow's report, a page captured with the browser extension, comments on a diff, and KRunner (any program of the session can call
+   it). A turn tried again is what it was (`lastTurn.byOwner`, `api.md` section 21). A message the owner writes
+   while such a turn runs does not lift it: the refusal says to ask again in the next message, which starts a turn of the owner.
+   Hooks of `AlertRaised` run programs and reach KAgent only as an outside agent.
+4. **The card is the daemon's.** Counts and titles come from the stored alerts, never from the model. Titles are text of other programs:
+   each is cleaned to one line, cut and quoted (`net/guard/clean.rs`), and shown as text. A title can match the owner's `text` filter
+   and nothing more, which is why the card lists every alert.
+5. **What was shown is what is acknowledged.** The ids are kept when the card is made. Left out, and said in the answer: an alert that
+   came later (not in the set), one that is no longer open, one whose severity rose since, and one that always asks and
+   happened again since. A call with no kept set is refused.
+6. **Channels.** Voice: the card goes up first and is what the answer counts for, whatever the severity; outside `full` only a
+   click answers it; in `full` also any plain yes the owner says after the question ("yes", "sure", "go ahead", "potrdi"), whole, with no
+   "not", "but" or question in it (`live/confirm.rs`, `live/full_yes.rs`): no special word is needed. The daemon counts only words of the
+   owner's own speech, for the alerts on that card. A request by voice is always the owner's own (rule 3). Telegram:
+   a message there shows only a summary, not the list, so a selection with an alert that always asks is refused there and its card is
+   never forwarded (`bots.md` section 4); the owner does it in the app. Other alerts follow the normal rules there.
+7. **Audit.** One record of kind `alert` with `action: acknowledged`, who, the conversation, the call and each alert's id, rule, severity
+   and title, written before the alerts change: when it cannot be written nothing is acknowledged. The owner's own Acknowledge (the
+   window, Telegram) writes the same record.
+
+The Alerts view has **Acknowledge all shown**: a dialog names the count and lists by title every alert that always asks (`asks` of
+`GET /api/alerts`), the `high` ones first, and counts the others by rule. Only the alerts that were in the list when it opened are
+acknowledged: `POST /api/alerts/:id/ack` for each, with the `severity` and `count` that were shown. One that changed since (rule 5) is
+not acknowledged: the route answers 409, the dialog goes on with the others, reads the list again and shows the changed ones as they
+are now, to be acknowledged or left.
+
+### 1.2 An acknowledged alert opens again
+
+Acknowledging covers what the owner saw, not what comes after it. When an acknowledged alert's key is hit again within its cooldown:
+
+- **its severity rose**, or it is one that **always asks** (section 1.1, rule 2) and something new happened: the same alert is `open`
+  again, without its note and `ackedBy`, with the text of the new hit, and it is notified like a new one. Later hits only count, until
+  the owner acknowledges it again.
+- **a health rule at the same severity**: it stays acknowledged; `count` and `lastSeen` go on.
+
+Some checks read the same thing on every pass and find the same trouble until it is gone: the persistence watch (against its baseline,
+every 10 minutes), the disk check, `guard-containment-missing` and `guard-sniffer-stuck`. They give what they read (`hit_standing`,
+kept as `state`): the persistence watch the hash of the content, the others nothing more than that it is still so. The same state again
+is no new occurrence: it does not add to `count` and opens nothing. So an acknowledged unit file stays quiet as it is, and another edit of
+it opens its alert again. After the cooldown a hit raises a new alert, as before.
 
 ## 2. Watcher framework (S13)
 

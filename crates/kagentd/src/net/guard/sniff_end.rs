@@ -47,7 +47,7 @@ impl Net {
         }
         if !ok {
             tracing::warn!("router sniffer: stop failed: {last}");
-            self.alerts.hit(Hit {
+            let stuck = Hit {
                 rule: "guard-sniffer-stuck",
                 key: "sniffer-stuck".into(),
                 severity: Severity::High,
@@ -57,7 +57,9 @@ impl Net {
                 proposal: "press Stop on the DNS card, or stop it on the router (/tool sniffer stop); KAgent tries again at each poll".into(),
                 threshold: None,
                 cooldown: Duration::from_secs(3600),
-            });
+            };
+            // Tried again at each poll: the same trouble, not a new one.
+            self.alerts.hit_standing(stuck, "");
         }
         let detail = if ok { put_back.clone().map(|e| format!("the sniffer stopped, but its settings were not written back: {e}")).unwrap_or_default() } else { last.clone() };
         {

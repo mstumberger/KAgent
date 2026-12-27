@@ -205,6 +205,7 @@ pub async fn post_message(
     };
     let mut opts = st.skills.turn_opts_in(&text, Some(&scope));
     opts.plan = plan;
+    opts.by_owner = true;
     opts.images = images::message_images(st.agent.store(), &id, &image_ids).await?;
     // A PDF on the message (ocr.md section 12.8): its first pages, as fenced text, after what the owner typed.
     let text = images::with_documents(&st.ocr, st.agent.store(), &id, text, &document_ids).await?;

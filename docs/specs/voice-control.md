@@ -141,6 +141,8 @@ turn sent with `Via::Voice` (the Brain turn of `routed` and `auto`).
 - The yes is the owner's own "confirm", "approve" or "potrdi" in the first utterance after the question; a "not" in it is a no; the
   repeated call comes within 30 s; any other utterance in between voids it.
 - `guard_pause` is a plain `always_ask` call: a plain yes.
+- `ack_alerts` follows the same rules from voice (the card first, so the yes counts for the alerts on it), for every severity
+  (`alerts.md` section 1.1).
 
 ## 5. The owner's name
 

@@ -329,7 +329,7 @@ pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCa
             calls.think_used.store(true, Ordering::Relaxed);
             let started = std::time::Instant::now();
             // While a brain turn runs the text is queued behind it, so it steers the first.
-            match st.agent.send_with(session, text, Via::Voice, TurnOpts::default()).await {
+            match st.agent.send_with(session, text, Via::Voice, TurnOpts { by_owner: true, ..Default::default() }).await {
                 Ok(SendOutcome::Started { .. }) => {}
                 Ok(SendOutcome::Queued) => calls.take_over(id),
                 Err(e) => return (sorry(&format!("{e:#}")), FAILED),

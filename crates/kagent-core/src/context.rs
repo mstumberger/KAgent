@@ -184,7 +184,7 @@ const GROUP_HINTS: [(&str, &[&str]); 21] = [
     ("calendar", &["calendar", "event", "meeting", "schedule", "koledar", "dogodek", "sestanek"]),
     // The owner's home through Home Assistant (home-assistant.md section 5).
     ("home", &["home assistant", "light", "lamp", "heating", "thermostat", "radiator", "blind", "curtain", "garage", "front door", "the door", "alarm", "vacuum", "the lock", "unlock", "in the house", "at home", "luč", "svetil", "ogrevanj", "termostat", "rolet", "garaž", "sesalnik", "odkleni", "zakleni", "doma"]),
-    ("security", &["intrud", "hack", "honeytoken", "attack", "breach", "malware", "rootkit", "suspicious", "vdor", "napad", "sumljiv"]),
+    ("security", &["alert", "opozoril", "intrud", "hack", "honeytoken", "attack", "breach", "malware", "rootkit", "suspicious", "vdor", "napad", "sumljiv"]),
     ("trace", &["trace", "latency", "ebpf", "syscall", "who is writing", "what is writing", "retransmit", "stutter", " lag", "zatika"]),
     ("network", &["on my network", "network threat", "mining", "who is talking", "what is blocked", "live connections", "v omrežju", "omrežju"]),
     ("router", &["router", "mikrotik", " lan ", "traffic", "block ip", "devices on my network", "usmerjev", "promet", "omrež"]),

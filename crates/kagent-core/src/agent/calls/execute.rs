@@ -61,7 +61,7 @@ impl Agent {
             let _ = tokio::time::timeout(Duration::from_secs(20), tool.prime_with(&call.input, &lookup)).await;
         }
         // A subagent's summary carries the name of its job (its approval card).
-        let assessment = self.named(session_id, tool.assess(&call.input));
+        let assessment = self.named(session_id, tool.assess_for(&call.input, &self.site(session_id, &call.id, origin)));
         // What the lookup found can make the call one only the owner, present, may confirm (a garage door): asked again with it.
         if assessment.owner_only || assessment.attended_only {
             if let Some(why) = self.root_refusal(session_id, &call, &assessment, origin).await {

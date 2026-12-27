@@ -715,6 +715,20 @@
      "notTried": true
     },
     {
+     "id": "alerts-ack",
+     "area": "Settings and safety",
+     "title": "Acknowledge alerts by asking",
+     "text": "Say \"ack all alerts\", or name some of them, and KAgent acknowledges them. A card lists them. High severity and anything that could be an intruder's work asks you every time. An acknowledged one opens again if something new happens. The Alerts view has a button for all alerts shown.",
+     "steps": [
+      "Ask KAgent: ack all alerts, or: acknowledge the systemd ones.",
+      "Read the card: the counts, then every alert by its title.",
+      "Press Allow once. The alerts stay in the list, marked as acknowledged.",
+      "Or open Alerts and press Acknowledge all shown."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "allow-list-root",
      "area": "Settings and safety",
      "title": "Allowed commands and root",

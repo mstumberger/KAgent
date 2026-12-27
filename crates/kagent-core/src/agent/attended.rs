@@ -3,7 +3,7 @@
 //! description there. It is refused there too when it runs (`owner_only`). The list is EMPTY: `ui voice_start` was the one entry, and the
 //! tool no longer has it at all (voice-audio.md section 4, rule 2). The machinery stays for the next such action, and its tests set a list.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use super::Agent;
@@ -21,9 +21,26 @@ pub fn set_attended_actions(list: &[(&str, &str)]) {
     *ATTENDED_ACTIONS.lock().unwrap() = list.iter().map(|(t, a)| (t.to_string(), a.to_string())).collect();
 }
 
-/// The sessions whose running turn came from Telegram.
+/// The sessions whose running turn came from Telegram, and who started the last turn of each: `None` the owner, else what did.
 #[derive(Default)]
-pub(crate) struct Places(Mutex<HashSet<String>>);
+pub(crate) struct Places(Mutex<HashSet<String>>, Mutex<HashMap<String, Option<&'static str>>>);
+
+/// What the first message of an alert's session starts with (alerts.md section 1): its turn was started by the alert, not by the owner.
+pub const ALERT_TASK: &str = "[Starting task of this alert session]";
+
+/// Every turn nobody marked as the owner's (`TurnOpts::by_owner`): a captured page, a comment on a diff, KRunner, whatever comes next.
+const NOT_THE_OWNERS: &str = "a turn that no message of the owner started";
+
+/// What started a turn with this input; `None` only for the owner's own message. Not on this list is refused, never allowed.
+fn started_by(input: &super::state::TurnInput) -> Option<&'static str> {
+    match input.via {
+        _ if input.text.starts_with(ALERT_TASK) => Some("a turn an alert started"),
+        Via::Watch => Some("a turn the screen watch started"),
+        Via::Agent => Some("a turn a report started"),
+        Via::Text | Via::Voice | Via::Telegram if input.by_owner => None,
+        _ => Some(NOT_THE_OWNERS),
+    }
+}
 
 /// `spec` without `action`: out of the `action` enum, and out of the description (`voice_start / voice_stop` reads `voice_stop`).
 pub fn without_action(mut spec: ToolSpec, action: &str) -> ToolSpec {
@@ -37,10 +54,18 @@ pub fn without_action(mut spec: ToolSpec, action: &str) -> ToolSpec {
 }
 
 impl Agent {
+    /// The call `Tool::assess_for` is asked about.
+    pub(crate) fn site<'a>(&self, session_id: &'a str, call_id: &'a str, origin: crate::permission::Origin) -> crate::tool::CallSite<'a> {
+        // A call from voice is the owner's session, whatever ran in the conversation before it.
+        let started_by = if origin == crate::permission::Origin::Voice { None } else { self.conduct.places.1.lock().unwrap().get(session_id).copied().unwrap_or(Some(NOT_THE_OWNERS)) };
+        crate::tool::CallSite { session_id, call_id, origin, started_by }
+    }
+
     /// A turn starts: where it came from is kept, and a new turn of the owner with a task file gets the file first, then his message,
     /// read last (agent-loop.md I.2). Whether the task note was given.
     pub(crate) async fn turn_opening(&self, session_id: &str, state: &super::state::SessionState, input: &super::state::TurnInput) -> anyhow::Result<bool> {
         self.mark_place(session_id, input.via);
+        self.conduct.places.1.lock().unwrap().insert(session_id.to_string(), started_by(input));
         Ok(!input.resume && self.task_note_before(session_id, state, &input.text, input.via).await?)
     }
 

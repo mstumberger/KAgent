@@ -262,12 +262,15 @@ async fn an_alert_reaches_the_hooks_of_its_event() {
         proposal: "Free disk space".into(),
         dedupe_key: "disk:/".into(),
         note: None,
+        acked_by: None,
+        state: None,
     };
     let out = tempfile::tempdir().unwrap();
     let r = rig(vec![sh("hook_alert05", Event::AlertRaised, format!("cat > '{}'", out.path().join("alert.json").display()))]);
     r.hub.raised(&alert);
     let path = out.path().join("alert.json");
-    until("the hook of the alert to run", || path.exists()).await;
+    // The shell makes the file before `cat` fills it: wait for the whole text.
+    until("the hook of the alert to run", || std::fs::read_to_string(&path).is_ok_and(|t| serde_json::from_str::<Value>(&t).is_ok())).await;
     let seen = read(&path);
     assert_eq!((seen["event"].as_str(), seen["sessionId"].as_str(), seen["alert"]["id"].as_str(), seen["alert"]["title"].as_str()), (Some("AlertRaised"), Some("watch"), Some("alr_20261126_101530_1a2b3c"), Some("Disk nearly full")));
     // With no hook for the event nothing is started.

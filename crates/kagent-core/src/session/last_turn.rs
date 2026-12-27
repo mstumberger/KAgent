@@ -39,4 +39,7 @@ pub struct LastTurn {
     /// (agent-loop.md H.2a); carried into the `running` record of the next turn, so a restart keeps it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
+    /// The turn was started by the owner's own message (`TurnOpts::by_owner`): a turn tried again is what it was.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_owner: bool,
 }

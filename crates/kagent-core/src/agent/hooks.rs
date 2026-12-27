@@ -237,7 +237,7 @@ impl Agent {
             )));
         }
         call.input = input;
-        *assessment = self.named(session_id, tool.assess(&call.input));
+        *assessment = self.named(session_id, tool.assess_for(&call.input, &self.site(session_id, &call.id, origin)));
         if let Some(reason) = self.child_refusal(session_id, &call.name, assessment) {
             return Err(HookRefusal::Denied(reason));
         }

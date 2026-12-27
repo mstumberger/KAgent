@@ -208,7 +208,9 @@ pub async fn watch(data: PathBuf, home: PathBuf, alerts: Arc<AlertManager>, canc
             Some(base) => {
                 carry_over(&mut now, &base, decision);
                 for hit in diff(&base, &now, true) {
-                    alerts.hit(hit);
+                    // The same difference is found on every pass until the owner takes a new baseline: only another content is news.
+                    let content = now.get(hit.evidence.as_str()).cloned().unwrap_or_default();
+                    alerts.hit_standing(hit, &content);
                 }
             }
         }

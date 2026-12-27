@@ -131,7 +131,7 @@ impl Agent {
     pub fn voice_gate(&self, session_id: &str, call: &ToolCall) -> Option<(CallAssessment, bool)> {
         let tool = self.tools.get(&call.name)?;
         let input = normalize_input(&tool.contract().input_schema, call.input.clone());
-        let assessment = self.named(session_id, tool.assess(&input));
+        let assessment = self.named(session_id, tool.assess_for(&input, &self.site(session_id, &call.id, Origin::Voice)));
         // Every entry of the allow list applies from voice (allow-list.md section 9): a matched call is not asked out loud.
         let listed = self.listed_sync(session_id, call, &assessment, Origin::Voice);
         let engine_asks = matches!(self.permissions.evaluate_listed(session_id, &call.name, &assessment, Origin::Voice, listed.as_ref().map(|l| l.entry.as_str())), Decision::Ask { .. });

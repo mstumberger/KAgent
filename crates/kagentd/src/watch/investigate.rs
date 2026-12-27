@@ -5,8 +5,8 @@
 use super::Alert;
 
 /// The marker the message starts with; the system prompt's rule about the newest request
-/// names "the starting task" too (`prompt.rs`).
-pub const STARTING_TASK: &str = "[Starting task of this alert session]";
+/// names "the starting task" too (`prompt.rs`). The agent knows by it that an alert started the turn.
+pub const STARTING_TASK: &str = kagent_core::agent::attended::ALERT_TASK;
 
 /// An alert's title, cause and evidence come from logs, the router, DHCP host names and other programs (network-guard.md section 7):
 /// fenced, each on one line, cleaned.

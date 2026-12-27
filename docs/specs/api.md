@@ -95,8 +95,8 @@ type AuditRecord = /* config.md section 6 */;
 | GET `/api/changes?limit=50` | | `Change[]` |
 | POST `/api/changes/:id/undo` | | `Change` (status updated); goes through approval like a tool call (undo_change) |
 | POST `/api/changes/:id/comments` | `{comments: [{path, line, side: "new" \| "old", text}]}` (the limits of `diff.md` section 9; owner only, no agent route) | `202 {via: "conversation" \| "steering", state, comments}`: one note with the owner's words by file and line, sent as his message to the conversation that made the change (a turn starts, or `queued` behind the running one); a running subagent is told by steering; 400 for a bad comment, 404 for an unknown change or a conversation that is gone, 409 for an ended subagent (`diff.md` section 10) |
-| GET `/api/alerts?status=open` | | `Alert[]` |
-| POST `/api/alerts/:id/ack` | `{note?}` | `Alert` |
+| GET `/api/alerts?status=open` | | `Alert[]`, each with `asks: boolean`: acknowledging it always asks (`alerts.md` section 1.1, rule 2) |
+| POST `/api/alerts/:id/ack` | `{note?, severity?, count?}`; `severity` and `count` (both or neither, else 400) are the alert as it was shown | `Alert` with `ackedBy: {by, sessionId?, at}`; writes an audit record (`alerts.md` section 1.1); 404 for an unknown id; 409 `changed` when it is not what was shown any more (rule 5 there); 500 when the record cannot be written; nothing is changed then |
 | POST `/api/alerts/:id/investigate` | | `{sessionId}`: new session seeded with the alert evidence, turn started |
 | POST `/api/sentinel/honeytokens` | `{enable: boolean}` | `{tokens: [{path, kind}]}` |
 | POST `/api/sentinel/rebaseline` | | `{takenAt, items: number}` |
@@ -1105,6 +1105,7 @@ A turn that ended without an answer must leave a trace in the conversation, also
   `{turnId, status: "running"|"completed"|"failed"|"cancelled", error?, class?: "quota"|"key"|"busy"|"down"|"other", model, at, paused?}`.
   `paused: true` (left out when false): the work the owner stopped (a `cancelled` turn before) is still paused after this turn, which only
   answered small talk (agent-loop.md H.2a); it is carried into the `running` record of the next turn, so a restart keeps it.
+  `byOwner: true` (left out when false): the owner's own message started the turn (typed, said, or from their Telegram); a retry keeps it.
   `model` is the reference of the model that was asked last, `at` the time of the end (of the start, while `running`).
   `error` is plain text: redacted with the daemon's redactor and cut at 300 characters. `class` is `ErrorClass::of(error)` and only on `failed`.
 - It is NOT a message: it never goes to a model, is not counted in `messageCount` and compaction ignores it. A new turn replaces it at its start
@@ -1115,6 +1116,8 @@ A turn that ended without an answer must leave a trace in the conversation, also
   409 `conflict` while a turn runs, 400 `invalid_input` when the history does not end where a model can go on: it ends with the owner's message,
   or with tool calls and their results of a turn that was cut off; it is 400 for an empty history and when the last message is an answer; 404
   unknown session; 409 for the session of a subagent. The messages stay as they are (the owner's message is not copied).
+  The turn is what it was: a retry of a turn a report started is that report's turn again (its `via` and `byOwner`), so what is refused
+  there (`alerts.md` section 1.1, rule 3) stays refused, and work the owner stopped stays paused in it (agent-loop.md H.2a).
 - The chat draws `lastTurn` under the last message when its status is `failed` ("No answer: <error>", the model's name, "Try again" and
   "Choose another model") or `cancelled` ("Stopped." and "Try again"). Text only, never Markdown or HTML. A failed turn whose conversation
   ends with an answer in words (the last stored message that is not a note is the assistant's and has text: the model's words or the

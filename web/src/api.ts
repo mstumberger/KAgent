@@ -205,7 +205,11 @@ export interface Alert {
   cause: string;
   evidence: { kind: string; text: string }[];
   proposal: string;
+  /** Acknowledging it always asks: high, or it can be an intruder's trace (alerts.md section 1.1, rule 2). */
+  asks?: boolean;
   note?: string;
+  /** Who acknowledged it (alerts.md section 1.1). */
+  ackedBy?: { by: "owner" | "telegram" | "agent"; sessionId?: string; at: string };
 }
 
 export interface Change {

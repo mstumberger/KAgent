@@ -28,7 +28,7 @@ impl Agent {
         let this = self.clone();
         let sid = session_id.to_string();
         let plan = opts.plan;
-        let input = TurnInput { text: input, via, system_suffix: opts.system_suffix, images: opts.images, resume: false, after_limit: false };
+        let input = TurnInput { text: input, via, system_suffix: opts.system_suffix, images: opts.images, resume: false, after_limit: false, by_owner: opts.by_owner };
         Box::pin(async move {
             // Before the turn starts (plan-todo.md section 2), so its first call is restricted too.
             if plan {

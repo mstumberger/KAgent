@@ -65,7 +65,7 @@ impl Agent {
             via: input.via,
         });
         let mut usage = Usage::default();
-        self.turn_began(session_id, turn_id, state).await;
+        self.turn_began(session_id, turn_id, state, input.by_owner).await;
         let run = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(
             self.turn_loop(session_id, turn_id, input, state, cancel, &mut usage, cell.text.clone()),
         ));

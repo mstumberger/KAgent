@@ -9,8 +9,9 @@ use std::time::Duration;
 use super::{ApprovalDecision, ApprovalRequest, ApprovalVia, Origin, PermissionMode};
 use crate::session::SessionOrigin;
 
-/// The changes of the network guard that voice confirms like a root action (network-guard.md section 13.4).
-pub const GUARD_TOOLS: [&str; 4] = ["router_block_ip", "router_unblock_ip", "network_quarantine", "network_release"];
+/// The changes of the network guard that voice confirms like a root action (network-guard.md section 13.4), and the acknowledging of
+/// alerts (alerts.md section 1.1): the card goes up first, so the owner's yes counts for the alerts it lists.
+pub const GUARD_TOOLS: [&str; 5] = ["router_block_ip", "router_unblock_ip", "network_quarantine", "network_release", "ack_alerts"];
 
 pub fn is_guard(tool: &str) -> bool {
     GUARD_TOOLS.contains(&tool)

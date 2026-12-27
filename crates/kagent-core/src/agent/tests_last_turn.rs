@@ -126,7 +126,7 @@ async fn the_error_is_cut_and_a_stop_is_cancelled_without_an_error() {
 async fn a_restart_marks_a_turn_that_was_running_as_failed() {
     let r = rig(vec![]).await;
     let mut meta = r.agent.store().meta(&r.session).await.unwrap();
-    meta.last_turn = Some(crate::session::last_turn::LastTurn { turn_id: "t1".into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: chrono::Utc::now(), paused: false });
+    meta.last_turn = Some(crate::session::last_turn::LastTurn { turn_id: "t1".into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: chrono::Utc::now(), paused: false, by_owner: false });
     r.agent.store().save_meta(&meta).await.unwrap();
     assert_eq!(r.agent.mark_interrupted_turns().await, 1);
     let l = last(&r).await;
@@ -157,6 +157,26 @@ async fn retry_goes_on_from_the_history_and_does_not_copy_the_owners_message() {
     assert_eq!(last(&r).await.status, LastStatus::Completed);
 }
 
+/// Who started a turn is kept with its end, and a turn tried again is what it was (alerts.md section 1.1, rule 3).
+#[tokio::test]
+async fn a_retry_keeps_who_started_the_turn() {
+    for (via, by_owner, want) in [(Via::Text, true, (Via::Text, true)), (Via::Voice, true, (Via::Text, true)), (Via::Text, false, (Via::Text, false)), (Via::Agent, false, (Via::Agent, false)), (Via::Agent, true, (Via::Agent, false))] {
+        let r = rig(vec![Step::Fail("busy".into()), Step::Say("hi")]).await;
+        let opts = crate::agent::TurnOpts { by_owner, ..Default::default() };
+        let SendOutcome::Started { handle, .. } = r.agent.send_with(&r.session, "q".into(), via, opts).await.unwrap() else { panic!("idle") };
+        handle.wait().await;
+        assert_eq!(last(&r).await.by_owner, by_owner, "{via:?}: kept at the end");
+        let mut events = r.agent.events.subscribe();
+        let Ok(SendOutcome::Started { handle, .. }) = r.agent.retry(&r.session).await else { panic!("started") };
+        handle.wait().await;
+        let started = std::iter::from_fn(|| events.try_recv().ok()).find_map(|e| match e {
+            crate::protocol::AgentEvent::TurnStarted { via, .. } => Some(via),
+            _ => None,
+        });
+        assert_eq!((started.unwrap(), last(&r).await.by_owner), want, "{via:?} {by_owner}");
+    }
+}
+
 #[tokio::test]
 async fn retry_is_refused_while_a_turn_runs() {
     let r = rig(vec![Step::Hold]).await;
@@ -173,10 +193,10 @@ async fn retry_is_refused_while_a_turn_runs() {
 async fn a_stop_before_the_turn_began_still_pauses() {
     let r = rig(vec![]).await;
     let state = r.agent.state(&r.session).await.unwrap();
-    let input = super::state::TurnInput { text: "q".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false };
+    let input = super::state::TurnInput { text: "q".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false };
     let super::state::Taken::Turn(_token) = state.take(&input) else { panic!("idle") };
     assert!(r.agent.stop_by_owner(&r.session).await, "the turn holds its token");
-    r.agent.turn_began(&r.session, "t1", &state).await;
+    r.agent.turn_began(&r.session, "t1", &state, false).await;
     r.agent.turn_ended(&r.session, "t1", &state, TurnStatus::Cancelled, None).await;
     assert!(last(&r).await.paused, "the owner's Stop is not lost to the turn's start");
 }
@@ -223,6 +243,7 @@ async fn at_the_limit(r: &Rig) {
         model: "fake::test".into(),
         at: chrono::Utc::now(),
         paused: false,
+        by_owner: false,
     });
 }
 
