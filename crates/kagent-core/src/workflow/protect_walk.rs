@@ -274,7 +274,7 @@ impl Walk {
             let real = self.root.join(rel);
             let meta = std::fs::symlink_metadata(&real).map_err(|e| self.unread(&real, &e))?;
             if meta.is_dir() {
-                into = Some(real).filter(|_| beyond);
+                into = beyond.then_some(real);
             } else {
                 what = format!("{what}:{}", self.file(&real, &meta)?);
             }

@@ -107,10 +107,10 @@ fn a_folder_swapped_for_a_link_is_a_change() {
 fn what_cannot_be_read_or_is_too_much_is_an_error() {
     let (_d, root) = folder(&["keep/a", "keep/shut/b"]);
     if !kagent_is_root() {
-        std::fs::set_permissions(root.join("keep/a"), std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(root.join("keep/a"), std::fs::Permissions::from_mode(0o000)).unwrap();
         assert!(snapshot(&root, &list(&["keep"])).unwrap_err().contains("keep/a cannot be read"));
         std::fs::set_permissions(root.join("keep/a"), std::fs::Permissions::from_mode(0o644)).unwrap();
-        std::fs::set_permissions(root.join("keep/shut"), std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(root.join("keep/shut"), std::fs::Permissions::from_mode(0o000)).unwrap();
         let shut = snapshot(&root, &list(&["keep"]));
         std::fs::set_permissions(root.join("keep/shut"), std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
         assert!(shut.unwrap_err().contains("keep/shut cannot be read"));
