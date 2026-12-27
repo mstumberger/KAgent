@@ -13,6 +13,10 @@ in `config.md` (settings, providers) and `crates/kagent-core/src/protocol.rs`
   (`token-guard.md` section 4.2); the token is in no address. Missing/wrong -> 401. Compare in constant time. The one exception is
   the four routes of the browser extension (section 16): they take a capture key, not this token, and the token is not
   accepted there.
+- Remote access (v0.0.4, off by default; `remote.md`, section 34): the daemon still binds loopback only. Its Gateway sends `Authorization: Bearer
+  gk_...` (the Gateway key) with `X-KAgent-Device`: such a request has a **remote origin**, a Paired device. Every route has one class for it: passes,
+  needs a Step-up (403 `step_up_required`), or is done at the machine only (403 `machine_only`) (`remote.md` sections 6.4 and 9.2). A request with the
+  Gateway key and an `Origin` is 403; a socket ticket it asked for opens a socket for that device only.
 - No CORS headers (same-origin only), except on those four routes, for the paired extension's origin only; no
   wildcard anywhere. The web app is served from `/` (static
   `web/dist`, SPA fallback to `index.html`) without auth; it gets the token once for a window ticket
@@ -1242,3 +1246,46 @@ Owner token only (an agent token gets 403). Every answer passes the redactor; Gi
 | POST `/api/runs/{id}/pulls/{task}/watch` | `{pr: "12" \| "https://github.com/<owner>/<name>/pull/12"}` | the watch; 400 bad input, 404 no run or task, 409 off, not pushed, not `github.com`, repository refused, 10 active or already watched |
 | POST `/api/runs/{id}/pulls/{task}/watch/check` | | the watch; 429 when read under 60 s ago or the hourly cap is used, with the time |
 | DELETE `/api/runs/{id}/pulls/{task}/watch` | | the ended watch (`stopped`) |
+
+## 34. Remote access (v0.0.4, `remote.md`, `remote-app.md`)
+
+Three doors. **Window**: the owner's token and KAgent's own `Origin` (else 403 `not_the_window`); the Gateway key gets 403 `machine_only`. **Both**: the owner's
+token, or the Gateway key with a Paired device. **Device**: the Gateway key with a Paired device; the owner's token gets 403 `forbidden`. An agent token gets 403
+everywhere here.
+
+| Method and path | Door | Body | Answer and errors |
+|---|---|---|---|
+| GET `/api/remote` | both | | `RemoteView` |
+| PUT `/api/remote/settings` | window | a part of `settings.remote` | `RemoteView`; 400 with the sentence of `remote.md` section 4.4, nothing saved |
+| POST `/api/remote/key` | window | | `RemoteView`; issues the Gateway key (replaces one); the key is in no answer |
+| DELETE `/api/remote/key` | window | | `{stoppedTurns, stoppedRuns}`: all remote access ends; 404 without a key |
+| POST `/api/remote/pairing-code` | window | | `{payload, qr: {size, rows}, expiresAt, ttlSec: 120}`; 409 with the sentence of `remote.md` section 7.2 |
+| DELETE `/api/remote/pairing-code` | window | | 204; ends a code early, also when there is none |
+| DELETE `/api/remote/devices/:id` | both | | `{revoked, stoppedTurns, stoppedRuns}` (`remote.md` section 10); 404 |
+| PUT `/api/remote/push/credential` | window | `{serviceAccount: string}` (16 KB) | `RemoteView`; 400 for a wrong shape or another project; never returned |
+| DELETE `/api/remote/push/credential` | window | | `RemoteView` |
+| POST `/api/remote/push/test` | window | `{device}` | `{ok, error?}`: one wake-up; 404 unknown device, 409 `conflict` push is off or the device has no push address |
+| GET `/api/remote/push` | device | | `{enabled, projectId, applicationId, apiKey, senderId, registered}` (client values, no secret) |
+| PUT `/api/remote/push/address` | device | `{address}` (1 to 4096 printable characters) | 204; for the asking device only; 409 `conflict` while push is off |
+| DELETE `/api/remote/push/address` | device | | 204 |
+| GET `/api/remote/attention` | device | | `{items: [{id, kind: "approval"\|"alert"\|"turn"\|"run", target, sessionId?, title, at}]}`: what still needs the owner (`remote-app.md` section 4.3) |
+| POST `/api/remote/attention/seen` | device | `{ids: [string]}` (1 to 50) | 204; unknown ids are ignored |
+| POST `/api/remote/step-up/challenge` | device | `{kind: "approval", requestId, decision}` or `{kind: "request", method, target, bodySha256}` | `{challengeId, content, statement, expiresAt}` (`remote.md` section 9.3); 400 for another shape or a request that needs none; 404 no such card; 429 `slow_down` with `Retry-After` |
+
+`RemoteView`: `{settings, key: {issued, issuedAt: string|null}, gateway: {state: "off"|"starting"|"running"|"refused"|"lost", status: number|null, sentence: string|null, address, port,
+fingerprint: string|null, version: string|null, since: string|null}, devices: [{id, name, pairedAt, lastSeen: string|null, connected, failures, push: bool, thisDevice: bool}], pairing:
+{expiresAt, wrong} | null, pairingStopped: bool, push: {credential: bool, lastError: string|null}, limits: {devices: 10}}`. No key, hash, code, public key, credential or push address is in it.
+
+The Gateway's own door (the Gateway key without a device; the owner's token is 401; never forwarded):
+
+| Method and path | Body | Answer |
+|---|---|---|
+| GET `/api/gateway/control` | WebSocket, the key in the bearer header | the messages of `remote.md` section 6.3 |
+| POST `/api/gateway/pair` | `{v, name, deviceKey, stepUpKey, proof, deviceSig, stepUpSig}` | `{deviceId, name}`; 403 `no_code`, `wrong_code`, `wrong_key`, `locked`; 400; 409 (`remote.md` section 7.4) |
+
+Codes a remote origin can get on any route: 401 `gateway_key_refused`; 403 `remote_off`, `unknown_device`, `device_revoked`, `machine_only`, `step_up_required`, `step_up_unknown`,
+`step_up_expired`, `step_up_mismatch`, `step_up_bad_signature`; 429 `slow_down`. The Step-up travels in `X-KAgent-Step-Up: <challengeId>.<signature>` on the unchanged request.
+The Gateway itself adds 426 `app_too_old`, 429 `rate_limited`, 503 `daemon_unreachable` and `gateway_key_refused`, 504 `timeout`, in the error shape of section 1.
+
+Additions to earlier answers: `lastTurn` (section 21) has `startedBy: {device, name}` when a Paired device started the turn. Event `{"type":"remoteChanged"}` after a pairing, a revoke, a change of
+the settings, the key, the pairing code or the Gateway's state: read `GET /api/remote` again. A `/ws` or `/live` socket of a revoked device closes with 4003.
