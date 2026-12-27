@@ -91,4 +91,6 @@ async fn only_the_note_is_the_owners_words() {
     assert_eq!(owner_lines, vec!["Summarise it in one line."]);
     assert!(messages[0].content.contains("[untrusted:"), "the rest is marked as the page's");
     assert_eq!(messages[0].via, kagent_core::protocol::Via::Text);
+    // Not a message of the owner (alerts.md section 1.1, rule 3): what only they may ask for is refused in this turn.
+    assert!(!r.cap.agent.store().meta(session).await.unwrap().last_turn.unwrap().by_owner);
 }

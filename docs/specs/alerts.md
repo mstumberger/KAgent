@@ -46,8 +46,12 @@ is `watch/ack.rs`; its schema and output are in `tools.md` section 10.
    and a kernel warning ask too: a protection that was stopped and an exploit that crashed its target look like that. One such alert in the selection makes the whole call ask: every time, in every mode, `full` included,
    before any override, Always rule, session allowance or allow list, and its card offers neither Always nor This session.
 3. **Only where the owner is.** Refused when the call runs, before any card: from a task or schedule, a workflow, a subagent or
-   worker, an outside agent (agent API, MCP), a call a hook rewrote in one of those places, and in the turn an alert itself started
-   (the starting task of `/alerts/:id/investigate`, also when it is retried) or the screen watch started. A message the owner writes
+   worker, an outside agent (agent API, MCP), a call a hook rewrote in one of those places, and in every turn the owner's own message did not
+   start. The owner's own are a message typed in the window, a request by voice and a message in their Telegram chat; the code that
+   receives one marks it (`TurnOpts.by_owner`), and a turn without the mark is refused, so a new way to start a turn is refused until
+   someone decides otherwise. Without it are: the starting task of `/alerts/:id/investigate`, the screen watch, a subagent's or
+   workflow's report, a page captured with the browser extension, comments on a diff, and KRunner (any program of the session can call
+   it). A turn tried again is what it was (`lastTurn.byOwner`, `api.md` section 21). A message the owner writes
    while such a turn runs does not lift it: the refusal says to ask again in the next message, which starts a turn of the owner.
    Hooks of `AlertRaised` run programs and reach KAgent only as an outside agent.
 4. **The card is the daemon's.** Counts and titles come from the stored alerts, never from the model. Titles are text of other programs:

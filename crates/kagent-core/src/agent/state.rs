@@ -54,6 +54,8 @@ pub(crate) struct TurnInput {
     pub resume: bool,
     /// "Continue" after the request limit (`Agent::retry`): the turn stores the go-on note at its first request (context.md section 5).
     pub after_limit: bool,
+    /// `TurnOpts::by_owner`; of a turn tried again: the stored turn's (`LastTurn::by_owner`).
+    pub by_owner: bool,
 }
 
 /// What `take` did with a sent input.

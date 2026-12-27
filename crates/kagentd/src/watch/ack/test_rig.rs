@@ -88,7 +88,12 @@ pub async fn rig_with(mode: PermissionMode, hooks: Option<Arc<dyn ToolHooks>>) -
         config: Arc::new(move |_| cfg.clone()),
         on_rules_changed: None,
     });
-    Rig { dir, alerts, agent, events, model, session }
+    let r = Rig { dir, alerts, agent, events, model, session };
+    // The owner wrote here: what is called next is asked in a turn of theirs.
+    let hello = TurnOpts { by_owner: true, ..Default::default() };
+    let SendOutcome::Started { handle, .. } = r.agent.send_with(&r.session, "hello".into(), Via::Text, hello).await.unwrap() else { panic!("nothing runs") };
+    handle.wait().await;
+    r
 }
 
 impl Rig {
@@ -158,11 +163,15 @@ impl Rig {
         self.agent.store().create_with("s", origin, None).await.unwrap().id
     }
 
-    /// A whole turn of `session` started by `text`, the model asking for one call; the cards and the tool results.
+    /// A whole turn of `session` started by the message `text`, the model asking for one call; the cards and the tool results.
     pub async fn turn(&self, session: &str, text: &str, via: Via, input: Value) -> (Vec<ApprovalRequest>, Vec<String>) {
+        self.turn_with(session, text, via, TurnOpts { by_owner: true, ..Default::default() }, input).await
+    }
+
+    pub async fn turn_with(&self, session: &str, text: &str, via: Via, opts: TurnOpts, input: Value) -> (Vec<ApprovalRequest>, Vec<String>) {
         self.model.0.lock().unwrap().push_back(vec![ack(input)]);
         let rx = self.events.subscribe();
-        let SendOutcome::Started { handle, .. } = self.agent.send_with(session, text.into(), via, TurnOpts::default()).await.unwrap() else { panic!("nothing runs") };
+        let SendOutcome::Started { handle, .. } = self.agent.send_with(session, text.into(), via, opts).await.unwrap() else { panic!("nothing runs") };
         self.results(session, handle, rx).await
     }
 
