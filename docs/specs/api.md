@@ -513,8 +513,8 @@ A window reads `GET /api/local-models` again when a pull leaves the list (the in
 ### 9.1 The model library (`local-models.md` sections 8 to 14)
 
 `GET /api/local-models` also answers `gpus` (every card, in order), `vramSumMb`, `ramFreeMb`, `modelsDir`
-(`{path, setting, isDefault, exists, freeMb}`), `runtimes.llamaServer` (`{installed, path, source, options, missing, hint, router, foreign,
-units, setup}`, `local-models.md` sections 13.1 and 13F.8) and,
+(`{path, setting, isDefault, exists, freeMb}`), `runtimes.llamaServer` (`{installed, available, yours, path, source, options, missing, hint, router,
+foreign, units, setup}`, `local-models.md` sections 13.1, 13.1a and 13F.8) and,
 on each `recommended` row, `placement` (`{class: oneCard|allCards|offload|cpu|tooBig, needMb, gpuMb, ramMb, offloadPossible, note}`)
 and `sparse`; `?offload=1` places any model partly in RAM. `gpu` stays the largest card. Every route below needs the daemon token;
 every refusal is the error shape of section 3 (400 invalid, 404 missing, 409 the state says no, 502 the Hub or Ollama failed).
