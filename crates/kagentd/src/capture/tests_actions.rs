@@ -59,6 +59,29 @@ async fn a_ticket_is_a_backlog_item_with_the_quote_the_links_and_the_project() {
     }
 }
 
+/// factory.md sections 12.1 and 12.3: in a project where a move starts the plan, a capture leaves no record, and a page's text is not
+/// started even by the owner's own move.
+#[tokio::test]
+async fn a_capture_never_starts_a_plan() {
+    let r = rig().await;
+    let project = r.dir.path().join("projects/kagent").to_string_lossy().to_string();
+    r.settings.write().unwrap().patch(json!({"desk": {"auto": {project: {"on": true}}}})).unwrap();
+    let desk = crate::tickets::desk::Desk::new(r.cap.tickets.clone(), r.cap.agent.clone(), r.settings.clone(), r.dir.path().join("desk"));
+    desk.open_queue(vec![7; 32]);
+    let key = r.pair_as(EXTENSION_ID).await;
+    let body: Value = send(&r, &key, page(json!({"project": "kagent"}))).await.json().await.unwrap();
+    let k = body["ticket"]["key"].as_str().unwrap();
+    assert_eq!(desk.queue_view()["items"], json!([]));
+    crate::tickets::http::change(&r.cap.tickets, k, &json!({"kind": "project", "doneWhen": ["it works"]})).unwrap();
+    crate::tickets::http::change(&r.cap.tickets, k, &json!({"state": "todo"})).unwrap();
+    assert_eq!(desk.queue_view()["items"], json!([]));
+    assert_eq!(r.cap.tickets.get(k).unwrap().notes.last().unwrap().text, crate::tickets::desk::auto::OUTSIDE);
+    // Said on purpose, it is his: the next move starts it.
+    crate::tickets::http::change(&r.cap.tickets, k, &json!({"textIsMine": true, "state": "backlog"})).unwrap();
+    crate::tickets::http::change(&r.cap.tickets, k, &json!({"state": "todo"})).unwrap();
+    assert_eq!(desk.queue_view()["items"][0]["key"], json!(k));
+}
+
 #[tokio::test]
 async fn the_state_of_a_capture_is_for_the_key_that_made_it_and_follows_the_ticket() {
     let r = rig().await;

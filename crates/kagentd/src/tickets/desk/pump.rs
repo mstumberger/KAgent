@@ -1,13 +1,11 @@
-//! The queue at work (factory.md sections 12.4 to 12.7, security work): the hook of a saved change, the one task that starts what waits, and
-//! the owner's Pause, Resume and Start. Every record is checked again before its plan starts; only plans start here, and a Go the owner
+//! The queue at work (factory.md sections 12.4 to 12.7, security work): the hook of a saved change and the one task that starts what waits
+//! (the owner's Pause, Resume and Start are in `doors.rs`). Every record is checked again before its plan starts; only plans start here, and a Go the owner
 //! said already. An empty queue sets no timer.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use kagent_core::protocol::AgentEvent;
-use serde_json::{json, Value};
 
 use super::auto::{self, Check, Now, Want};
 use super::limit::next_day;
@@ -22,9 +20,6 @@ const RETRY_SECS: i64 = 60;
 
 pub const PAUSED: &str = "Waits: the queue of plans is paused. Press Resume to go on.";
 pub const ONE_AT_A_TIME: &str = "Waits: tickets you moved to todo are planned one at a time.";
-pub const STOPPED: &str = "you pressed stop";
-pub const PAUSED_BY_OWNER: &str = "you paused it";
-const NO_QUEUE: &str = "the queue of plans is not running in this process";
 
 /// The states in which nobody waits for a build any more.
 pub(super) fn put_away(s: State) -> bool {
@@ -378,73 +373,5 @@ impl Desk {
         if let Some(q) = self.queue.get() {
             q.forget_go(key);
         }
-    }
-
-    /// The kill switch, or the owner's Pause: nothing starts until Resume, over a restart too.
-    pub fn pause_queue(&self, why: &str) {
-        if let Some(q) = self.queue.get() {
-            q.change(|d| {
-                if !d.paused {
-                    d.paused = true;
-                    d.why = why.into();
-                }
-            });
-            if let Some(text) = self.pause_unsaved() {
-                self.tickets.tell(AgentEvent::keyed_notice("error", text, "desk:queue"));
-            }
-            self.wake();
-        }
-    }
-
-    /// The pause holds and is not in the file: what the owner must know when he pressed Stop.
-    pub fn pause_unsaved(&self) -> Option<String> {
-        let q = self.queue.get().filter(|q| q.paused())?;
-        q.unsaved().map(|e| format!("The queue of plans is paused, but the pause is not on disk yet ({e}): a restart of KAgent now would forget it. Free some space, then press Stop again."))
-    }
-
-    pub fn resume_queue(&self) {
-        if let Some(q) = self.queue.get() {
-            q.change(|d| {
-                d.paused = false;
-                d.why.clear();
-            });
-            self.wake();
-        }
-    }
-
-    /// The owner looked at the ticket and clicked Start (section 12.6): a new record of the ticket as it is now.
-    pub async fn press_start(&self, key: &str) -> Result<(), DeskError> {
-        let q = self.queue.get().ok_or_else(|| DeskError::Failed(NO_QUEUE.into()))?;
-        let _one = self.pumping.lock().await;
-        let t = self.tickets.get(key)?;
-        let e = self.entry(key);
-        if matches!(e.phase, Phase::Planning | Phase::Building) {
-            return Err(DeskError::Conflict(format!("{key} is being worked on already ({})", e.phase.word())));
-        }
-        if t.state != State::Todo {
-            return Err(DeskError::Conflict(format!("{key} is not in todo: move it there first")));
-        }
-        let item = Item::new(key, Mover::OwnerWindow, Self::brief_hash(&t), e.round);
-        match self.check_item(&item, Some(&t), &e) {
-            Check::Ok => q.put(item),
-            Check::Drop(why) => return Err(DeskError::Conflict(why)),
-            _ => return Err(DeskError::Invalid(format!("{key} is not a ready ticket of kind project, self or machine"))),
-        }
-        self.wake();
-        Ok(())
-    }
-
-    /// `GET /api/desk/queue`.
-    pub fn queue_view(&self) -> Value {
-        let Some(q) = self.queue.get() else { return json!({"paused": true, "why": NO_QUEUE, "items": [], "goes": [], "unsaved": null}) };
-        let d = q.get();
-        let mut items: Vec<(Item, Option<Ticket>)> = d.items.into_iter().map(|i| (i.clone(), self.tickets.get(&i.key).ok())).collect();
-        items.sort_by_key(|(i, t)| (i.state != ItemState::Started, i.state == ItemState::Held, t.as_ref().map_or(u8::MAX, |t| auto::rank(t.priority)), i.at));
-        let rows: Vec<Value> = items
-            .iter()
-            .enumerate()
-            .map(|(n, (i, t))| json!({"key": i.key, "title": t.as_ref().map(|t| &t.title), "state": i.state, "position": n + 1, "reason": i.reason, "at": i.at, "notBefore": i.not_before, "tries": i.tries}))
-            .collect();
-        json!({"paused": d.paused, "why": d.why, "items": rows, "goes": d.goes.iter().map(|g| json!({"key": g.key, "at": g.at})).collect::<Vec<_>>(), "unsaved": q.unsaved()})
     }
 }

@@ -8,10 +8,11 @@ use chrono::{Duration, Utc};
 use kagent_core::protocol::AgentEvent;
 use serde_json::json;
 
-use super::pump::STOPPED;
+use super::doors::STOPPED;
 use super::tests::Rig;
-use super::tests_auto::{backlog, drag, queue_rig};
-use super::tests_queue::{file, restarted};
+use super::tests_auto::{backlog, drag, items, queue_rig};
+use super::tests_queue::{file, restarted, slow};
+use super::Phase;
 use crate::tickets::Priority;
 
 /// The daemon starts again: the queue is empty, paused, and says why; nothing starts.
@@ -85,6 +86,34 @@ async fn a_pause_that_cannot_be_written_holds_is_told_and_is_written_later() {
     assert_eq!(r.desk.queue_view()["unsaved"], json!(null));
     let again = restarted(&r).await;
     assert_eq!((again.queue_view()["paused"].clone(), again.queue_view()["why"].clone()), (json!(true), json!(STOPPED)));
+}
+
+#[tokio::test]
+async fn the_kill_switch_while_a_plan_is_being_started_ends_that_plan() {
+    let r = queue_rig().await;
+    let desk = Arc::downgrade(&r.desk);
+    r.agent.set_on_stop_all(Arc::new(move || {
+        desk.upgrade().unwrap().pause_queue(STOPPED);
+    }));
+    let t = backlog(&r, "one", Priority::Medium);
+    drag(&r, &t.key, "todo");
+    slow(&r);
+    // The start waits for the desk's lock: its record says `started`, its run does not exist yet, so Stop cannot see the run.
+    let lock = r.desk.hold_state().await;
+    let look = tokio::spawn({
+        let desk = r.desk.clone();
+        async move { desk.pass(Utc::now()).await }
+    });
+    while items(&r)[0].state != super::queue::ItemState::Started {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    r.agent.stop_all().await;
+    drop(lock);
+    look.await.unwrap();
+    let e = r.phase(&t.key, Phase::Failed).await;
+    assert!(e.plan_file.is_none(), "{e:?}");
+    r.desk.pass(Utc::now()).await;
+    assert!(r.starts().len() <= 1 && r.desk.entry(&t.key).phase == Phase::Failed, "and nothing takes its place");
 }
 
 #[tokio::test]

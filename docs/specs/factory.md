@@ -1507,4 +1507,4 @@ and `in_progress` keep the go.) While the queue is paused a go is not taken into
 `tickets/tests_callers.rs` (the table of every caller), `tickets/tests_mover.rs` (who may name a mover, text from outside), `desk/tests_auto.rs`
 (the rules), `desk/tests_queue.rs` (file, pump, restart, limits, goes), `desk/tests_hold.rs` (an old or missing file, a pause that is not on disk, holds),
 `settings_tool/tests` (`desk.auto`), `agent_api/tests_walk.rs` (the routes). The real Claude Code is never started. Files:
-`crates/kagentd/src/tickets/mover.rs`, `crates/kagentd/src/tickets/desk/{auto, queue, pump, limit}.rs`.
+`crates/kagentd/src/tickets/mover.rs`, `crates/kagentd/src/tickets/desk/{auto, queue, pump, doors, limit}.rs`.

@@ -18,7 +18,7 @@ fn captured(h: &Tickets) -> Ticket {
 }
 
 /// The production part of every source of the crate, with its path from `src/`.
-fn sources() -> Vec<(String, String)> {
+pub(super) fn sources() -> Vec<(String, String)> {
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let p = e.path();

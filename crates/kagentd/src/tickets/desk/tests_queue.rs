@@ -8,8 +8,9 @@ use chrono::Utc;
 use kagent_core::workflow::EngineConfig;
 use serde_json::json;
 
+use super::doors::STOPPED;
 use super::go::{Caller, STALE};
-use super::pump::{nap, ONE_AT_A_TIME, PAUSED, STOPPED};
+use super::pump::{nap, ONE_AT_A_TIME, PAUSED};
 use super::queue::{ItemState, Queue, REFUSED};
 use super::tests::{line, Rig};
 use super::tests_auto::{backlog, drag, items, queue_rig, KEY};

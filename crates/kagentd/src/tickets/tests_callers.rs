@@ -1,6 +1,7 @@
 //! Every caller that makes or moves a ticket (factory.md section 12.1, security work), in a project where a move to `todo` starts the plan:
 //! only the owner's window leaves a record. That no other source file can name a mover is `tests_mover.rs`; an agent token is refused by
-//! every route of the owner in `agent_api/tests_walk.rs`.
+//! every route of the owner in `agent_api/tests_walk.rs`; a capture is in `capture/tests_actions.rs`, the Jira mirror in `jira/tests.rs`, the voice interview's create is
+//! `create_as(.., OwnerVoice)` here. Telegram's `/ticket` needs the whole daemon: its one call, `create(.., By::Owner)`, stands in.
 
 use std::time::Duration;
 
@@ -118,11 +119,47 @@ async fn an_accepted_finding_of_the_review_starts_nothing_until_the_owner_drags_
     assert_eq!(items(&x.r).len(), 1, "the owner's own move does");
 }
 
+#[tokio::test]
+async fn the_self_queue_plans_by_its_own_rules_and_leaves_no_record() {
+    let r = queue_rig().await;
+    let saturday = crate::self_queue::tests::saturday();
+    crate::self_queue::tests::on(&r, json!({}));
+    let (q, _) = crate::self_queue::tests::queue_at(&r, saturday, Default::default());
+    let t = crate::self_queue::tests::accepted(&r, "one");
+    q.weekend_at(saturday).await.unwrap();
+    r.phase(&t.key, desk::Phase::Planned).await;
+    assert!(items(&r).is_empty() && r.starts().len() == 1, "its own start, and nothing in the queue of a move");
+}
+
+#[test]
+fn nobody_else_uses_the_windows_functions_or_names_a_mover() {
+    let mut window = Vec::new();
+    let mut mover = Vec::new();
+    for (file, text) in super::tests_mover::sources() {
+        let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        // The two functions behind the routes give the owner's mover: the routes are their only callers (`server.rs` names the routes).
+        let inside = file == "tickets/http.rs";
+        let named = ["tickets::http::create", "tickets::http::change", "http::change(", "http::create(", "tickets::http::{", "tickets::http::*", "tickets::http;", "tickets::http as"];
+        if !inside && named.iter().any(|n| code.contains(n)) {
+            window.push(file.clone());
+        }
+        if inside {
+            assert_eq!((code.matches("create(&st.tickets").count(), code.matches("change(&st.tickets").count()), (1, 1), "one route each");
+        }
+        if code.contains("Mover::") {
+            mover.push(file);
+        }
+    }
+    mover.sort();
+    assert!(window.is_empty(), "{window:?}: this caller counts as the owner in the window: decide in factory.md section 12.1");
+    assert_eq!(mover, ["live/hand_off/interview.rs", "tickets/desk/doors.rs", "tickets/http.rs", "tickets/ops.rs"], "a new place that names a mover: decide in factory.md section 12.1");
+}
+
 #[test]
 fn the_kill_switch_of_the_daemon_is_wired_to_the_queue() {
     // Every door of the kill switch ends in `Agent::stop_all` (`desk/tests_queue.rs` shows the pause); the boot gives it the queue.
     let boot = include_str!("../boot/agent.rs");
     let at = |s: &str| boot.find(s).unwrap_or_else(|| panic!("{s} is not in boot/agent.rs"));
     assert!(at("desk.recover()") < at("desk.open_queue(") && at("desk.open_queue(") < at("desk.run_queue()"), "what a restart cut off is known before the first look");
-    assert!(boot.contains("set_on_stop_all(") && boot.contains("desk.pause_queue(tickets::desk::pump::STOPPED)"));
+    assert!(boot.contains("set_on_stop_all(") && boot.contains("desk.pause_queue(tickets::desk::doors::STOPPED)"));
 }

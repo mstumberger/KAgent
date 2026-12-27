@@ -1,11 +1,12 @@
 //! The desk (factory flow part 4, factory.md section 5): a ready ticket of kind `project` or `self` is planned by Claude Code as a
 //! `claude-plan` coder run on the owner's subscription, the plan comes back to the ticket (never as a turn of a chat model), and the
 //! owner's go starts the build. `plan.rs` makes the plan, `go.rs` is the owner's go, `built.rs` sees the build end, `store.rs` keeps the state, `brief.rs` writes the brief and the hashes.
-//! `auto.rs`, `queue.rs` and `pump.rs` start the plan of a ticket the owner moved to todo (section 12), `limit.rs` holds unattended work.
+//! `auto.rs`, `queue.rs`, `pump.rs` and `doors.rs` start the plan of a ticket the owner moved to todo (section 12), `limit.rs` holds unattended work.
 
 pub mod auto;
 pub mod brief;
 mod built;
+pub mod doors;
 pub mod go;
 pub mod http;
 pub mod limit;

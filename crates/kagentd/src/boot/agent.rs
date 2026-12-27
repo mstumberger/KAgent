@@ -211,7 +211,7 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     let halted = Arc::downgrade(&desk);
     agent.set_on_stop_all(Arc::new(move || {
         if let Some(desk) = halted.upgrade() {
-            desk.pause_queue(tickets::desk::pump::STOPPED);
+            desk.pause_queue(tickets::desk::doors::STOPPED);
         }
     }));
     desk.run_queue();

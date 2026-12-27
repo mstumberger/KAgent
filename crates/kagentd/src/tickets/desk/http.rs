@@ -100,7 +100,7 @@ pub async fn get_queue(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
 /// `POST /api/desk/pause {}`.
 pub async fn post_pause(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let _: Empty = serde_json::from_value(body).map_err(|e| shape("expected {}", e))?;
-    st.desk.pause_queue(super::pump::PAUSED_BY_OWNER);
+    st.desk.pause_queue(super::doors::PAUSED_BY_OWNER);
     Ok(Json(st.desk.queue_view()).into_response())
 }
 
