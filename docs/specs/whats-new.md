@@ -190,3 +190,24 @@ per picture, in the file of its area; a scene may borrow the answers of a UI sui
 names the picture in the entry (`"pictures": ["<entry id>-1"]`) before running `python3 scripts/whats-new.py`. A picture is 1000x680, 256
 colours, at most 110 KB (about 50 KB in practice). A feature with no surface in the page (a daemon-only change, a tool only a model calls,
 sound, the Plasma widget) gets no picture and is not faked: `scripts/test-whats-new-shipped.py` and the budget of section 8 hold the rest.
+
+## 10. The live walk: `scripts/test-whats-new-live.py`
+
+The page suites run the page against a mock of the API. The live walk runs the real daemon: a THROWAWAY `kagentd` built from this tree
+(a debug build, because the test seams exist only there), with a temporary `KAGENT_HOME`, its own port (7931, never 7878), the fresh
+`web/dist` served by it, and a headless Chrome with a muted fake microphone. Everything a feature needs from outside is a fake: the model
+is a scripted provider of the OpenAI chat format on loopback, the live voice model is the fake Gemini of the voice suite, programs are
+fakes written to the temporary folder, proxies point at a closed port so nothing leaves the machine.
+
+The rule: EVERY entry file of the newest version has a walk, or one stated reason why it cannot be walked live. The script fails when an
+entry has neither, or when a walk names an entry that does not exist, so a new feature cannot be forgotten.
+
+- A walk does the entry's happy flow the way a user would (the real page, a real chat turn, the real settings card) and asserts what the
+  entry says the user gets.
+- "not walkable live": the feature needs real hardware, a real account, root or another program that no fake can stand in for. The walk
+  still checks the nearest thing (usually that its page or card renders and saves against the real daemon), and the table says both.
+- A walk that fails because the daemon or the page does not do what the entry says stays a failing walk. It is never weakened.
+
+`python3 scripts/test-whats-new-live.py [--only id,id] [--shots DIR] [--keep-home]` prints a table (entry id, area, result, one line why)
+and exits 1 on any fail. Screenshots of the end state of each walk go to a temporary folder, or to `--shots DIR`. It builds nothing: build
+`target/debug/kagentd` and `web/dist` first. The walks are in `scripts/whats_new_live/`, one file per area.

@@ -1,0 +1,1 @@
+A live walk script checks every What's new entry against a real throwaway daemon; no feature or behaviour of the app changes.
