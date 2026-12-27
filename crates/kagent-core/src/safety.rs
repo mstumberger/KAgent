@@ -3,6 +3,7 @@
 //! full control, "Should we reboot?" (a question) and the mis-heard words "Ezel" and "b"
 //! each rebooted the PC without asking. The daemon enforces this; the model cannot skip it.
 
+pub(crate) mod handed;
 mod lex;
 mod lex_fd;
 mod lex_here;

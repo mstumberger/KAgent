@@ -691,7 +691,10 @@ Covered: `system_power` reboot/poweroff, `process_signal` TERM/KILL/INT/HUP/QUIT
 `windows close`, `shell` / `terminal send` / `input type` whose text matches
 `safety::looks_destructive` (for redirects: only a file target, section 5). A danger word (`rm`, `kill`, `dd`...) counts where a program runs:
 at a command position, behind `sudo`, `xargs`, `find -exec`, `bash -c`, `$(...)`, or anywhere in the words of a program that runs other
-commands (`ssh`, `docker`, `eval`, `trap`...). `echo "rm"`, `grep kill x` and a commit message are not. A line that cannot be read surely, or whose
+commands (`ssh`, `docker`, `eval`, `trap`...), their here-document, and what is piped into them (`echo 'rm x' | ssh host bash`). Behind a program that is
+not known (`safety/handed.rs` has the list of those that take only names, files or their own subcommands) a bare danger word asks as well:
+`konsole -e rm x`, `sshpass -p x ssh host rm x`; so do `awk` code with `system(...)`, a command in a setting of `git -c`, and a forced push
+(`--force`, `-f`, `+branch`), which rewrites the remote and asks inside a project too. `echo "rm"`, `grep kill x`, `cargo test truncate` and a commit message are not. A line that cannot be read surely, or whose
 program is built at run time, is judged by the words anywhere in it, as before; so is text typed into a window or terminal whose first word is
 no program on this machine (a sentence to another agent).
 

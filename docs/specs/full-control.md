@@ -129,10 +129,11 @@ was judged, so `bash -c 'rm -rf ~/x'` counted as inside):
   inside both with and without it.
 - `rm`, `mv`, `cp`, `ln`, `tee`, `truncate`, `sed -i`...: every operand and every `--option=path` is inside. `find -delete` and `-exec`: the
   folders searched, and the command it runs. `xargs rm`: only behind a `find` whose folders are inside. `git`: its folder, `-C`,
-  `--git-dir` and `--work-tree`. A redirect: the project or `/tmp`; a device is never inside but `/dev/null`, `stdout`, `stderr`, `tty`.
+  `--git-dir` and `--work-tree`; a forced push and a command in a setting (`git -c alias.x='!...'`) never are. A redirect: the project or `/tmp`; a device is never inside but `/dev/null`, `stdout`, `stderr`, `tty`.
 - A variable the line sets itself is put in place with every value it gets. Any other name built when the line runs is not inside.
 - Not inside, so it asks: root, ending processes, power, packages, disks, `eval` and what the scanner cannot read surely, a shell that
-  runs what nobody can read first, and a danger word given to `ssh`, `docker`, a wrapper that is not taken apart or an interpreter.
+  runs what nobody can read first, and a danger word given to `ssh`, `docker`, a wrapper that is not taken apart or an interpreter, in
+  its words, its here-document or through a pipe.
 - Not seen (known limits): the content of a script file run by its name, a build's own rules, and the file functions of an interpreter
   (`shutil.rmtree`), which are not a destructive call for the scanner either.
 

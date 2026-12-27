@@ -47,7 +47,7 @@ pub(crate) const RUNNERS: &[&str] = &[
 const STARTS: &[&str] = &["system", "subprocess", "popen", "exec", "spawn", "command.new", "qx", "`"];
 
 /// What a program of the line destroys by itself.
-fn class_of(p: &Program) -> Option<Class> {
+pub(super) fn class_of(p: &Program) -> Option<Class> {
     let name = p.name.to_lowercase();
     let args: Vec<String> = p.args.iter().map(|a| a.to_lowercase()).collect();
     let any = |names: &[&str]| args.iter().any(|a| names.contains(&a.as_str()));
@@ -70,7 +70,7 @@ fn class_of(p: &Program) -> Option<Class> {
             let lost = match args.get(i).map(String::as_str) {
                 Some("reset") => any(&["--hard"]),
                 Some("clean") => true,
-                Some("push") => starts("--force") || any(&["-f"]),
+                Some("push") => forces_push(&args),
                 Some("checkout") => any(&["--"]),
                 Some("branch") => any(&["-d"]),
                 _ => false,
@@ -81,6 +81,12 @@ fn class_of(p: &Program) -> Option<Class> {
         "apt" | "apt-get" | "dnf" | "pacman" if any(&["remove", "purge", "autoremove", "-r", "-rns"]) => Some(Class::Package),
         _ => None,
     }
+}
+
+/// `git push` that rewrites the branch on the remote: `--force`, `-f` (also in a cluster), `+branch`.
+pub(crate) fn forces_push(args: &[String]) -> bool {
+    let after = args.iter().skip_while(|a| *a != "push").skip(1);
+    after.into_iter().any(|a| a.starts_with("--force") || (a.starts_with('-') && !a.starts_with("--") && a.contains('f')) || (a.starts_with('+') && a.len() > 1))
 }
 
 /// The words of a text that are danger words wherever they stand: for a line that cannot be read surely, and for prose.
@@ -98,7 +104,7 @@ pub fn mentioned(text: &str) -> Vec<Class> {
     add(["rm", "rmdir", "shred", "unlink", "wipefs"].iter().any(|w| has(w)) || c.contains("find ") && c.contains(" -delete"), Class::Delete);
     add(words.iter().any(|w| w.starts_with("mkfs") || ["dd", "fdisk", "parted", "sgdisk", "mkswap"].contains(w)), Class::Disk);
     add(["kill", "pkill", "killall", "xkill"].iter().any(|w| has(w)), Class::Kill);
-    add(["git reset --hard", "git clean", "git push --force", "git push -f", "git checkout -- ", "git branch -d"].iter().any(|g| c.contains(g)), Class::Git);
+    add(["git reset --hard", "git clean", "git push --force", "git push -f", "git checkout -- ", "git branch -d"].iter().any(|g| c.contains(g)) || c.contains("git push") && c.contains(" +"), Class::Git);
     add(has("truncate"), Class::Overwrite);
     add(["apt", "apt-get", "dnf", "pacman"].iter().any(|w| has(w)) && ["remove", "purge", "autoremove", "-r", "-rns"].iter().any(|w| has(w)), Class::Package);
     out
@@ -111,13 +117,11 @@ fn hits(cmd: &str) -> Vec<(Class, Option<Program>)> {
     // Fail closed: what cannot be read surely, or is built when it runs, is judged by its words, as text.
     if super::scan::scan(cmd).odd || progs.iter().any(|p| p.name.is_empty() || p.unread_input) {
         out.extend(mentioned(cmd).into_iter().map(|c| (c, None)));
-    } else {
-        for p in progs.iter().filter(|p| RUNNERS.contains(&p.name.as_str())) {
-            out.extend(mentioned(&p.args.join(" ")).into_iter().map(|c| (c, None)));
-        }
     }
+    let read = line(cmd);
+    out.extend(super::handed::handed(cmd, &read, &progs).into_iter().map(|c| (c, None)));
     // The code of an interpreter that starts a program holds a command as a text.
-    for c in line(cmd).cmds.iter().filter(|c| c.role() == Role::Code) {
+    for c in read.cmds.iter().filter(|c| c.role() == Role::Code) {
         let code = c.args.iter().map(|a| a.text.as_str()).chain(c.inputs.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
         let lower = code.to_lowercase();
         if STARTS.iter().any(|s| lower.contains(s)) {
@@ -128,6 +132,11 @@ fn hits(cmd: &str) -> Vec<(Class, Option<Program>)> {
         out.push((Class::Overwrite, None));
     }
     out
+}
+
+/// The classes of what the line destroys.
+pub(super) fn classes(cmd: &str) -> Vec<Class> {
+    hits(cmd).into_iter().map(|(c, _)| c).collect()
 }
 
 /// The first class of the line, in the order a card names them.

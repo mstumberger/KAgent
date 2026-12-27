@@ -176,3 +176,64 @@ fn the_code_of_an_interpreter_that_runs_a_command_is_judged_by_its_words() {
     }
     assert_eq!(first_class("python3 -c \"print('rm')\""), None);
 }
+
+/// Security review of 2026-12-27 (H2): a command for another shell, and a danger word behind a program this does not know.
+#[test]
+fn a_command_that_goes_to_another_shell_or_through_an_unknown_wrapper_asks() {
+    let missed: Vec<&str> = [
+        "ssh host <<'EOF'\nrm -rf /data\nEOF",
+        "ssh host bash -s <<'EOF'\nrm -rf /data\nEOF",
+        "ssh host <<< 'rm -rf /data'",
+        "echo 'rm -rf /data' | ssh host bash",
+        "cat <<'EOF' | ssh host sh\nrm -rf /data\nEOF",
+        "docker exec -i web sh <<'EOF'\nrm -rf /data\nEOF",
+        "sshpass -p x ssh host rm -rf /data",
+        "konsole -e rm -rf ~/x",
+        "xterm -e 'rm -rf ~/x'",
+        "konsole -e \"bash -c 'rm -rf ~/x'\"",
+        "some-wrapper --flag /bin/rm x",
+        "awk 'BEGIN{system(\"rm -rf ~/x\")}'",
+        "awk '{print | \"rm x\"}' list",
+        "git -c alias.x='!rm -rf ~/x' x",
+        "git push origin +main",
+        "git push -uf origin main",
+        "git -C sub push --force",
+    ]
+    .into_iter()
+    .filter(|c| !looks_destructive(c))
+    .collect();
+    assert!(missed.is_empty(), "must ask: {missed:#?}");
+    let hit: Vec<&str> = [
+        "ssh host uptime",
+        "ssh host <<'EOF'\nuptime\nEOF",
+        "cat notes | ssh host 'cat > /tmp/notes'",
+        "grep -rln 'rm -rf' src | xargs sed -n 1p",
+        "npm run kill",
+        "cargo test -- kill",
+        "pytest -k shutdown",
+        "man -k reboot",
+        "apt-get install parted",
+        "touch kill",
+        "cp dd /tmp/dd-copy",
+        "awk '{print $1}' kill.txt",
+        "git -c user.name='A B' commit -m x",
+        "git push origin main",
+        "git push -u origin feature",
+        "konsole -e htop",
+        "make -j8 clean",
+        "./gradlew build --info",
+        "bash build.sh release",
+        "docker compose up -d",
+        "docker ps | grep web",
+        "systemctl --user restart app.service",
+        "for f in a b; do echo $f; done",
+        "tmux new -d -s build 'make all'",
+        "ffmpeg -i a.mp4 -vf 'scale=1280:-1, fps=30' b.mp4",
+        "kdialog --msgbox 'kill it, rm it'",
+        "some-tool --name 'the old kill switch' src/kill",
+    ]
+    .into_iter()
+    .filter(|c| looks_destructive(c))
+    .collect();
+    assert!(hit.is_empty(), "nothing is lost by: {hit:#?}");
+}

@@ -133,3 +133,9 @@ fn the_same_commands_on_the_project_stay_without_a_card() {
         "echo x > build/log 2>/dev/null",
     ]);
 }
+
+/// A forced push rewrites the remote, which is outside every project (security review of 2026-12-27).
+#[test]
+fn a_forced_push_and_a_hidden_git_command_are_not_the_projects() {
+    none_inside(&owned(&["git push --force", "git push -f origin main", "git push origin +main", "git push --force-with-lease", "bash -c 'git push --force'", "git -c alias.x='!rm -rf ~/x' x", "git -c alias.x='!rm -rf ~/x' reset --hard"]));
+}

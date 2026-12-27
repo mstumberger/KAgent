@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use super::{inside, inside_or_scratch};
 use crate::agent::hooks::protect;
-use crate::safety::loss::{mentioned, writes_nothing, RUNNERS};
+use crate::safety::handed::{git_setting, is_runner};
+use crate::safety::loss::{forces_push, mentioned, writes_nothing};
 use crate::safety::shape::{line, settled, Cmd, Line, Role, Word};
 use crate::safety::{is_root, is_shell};
 
@@ -34,6 +35,10 @@ const UNKNOWN: &str = "/";
 pub fn command_inside(command: &str, cwd: Option<&str>, project: &Path) -> bool {
     // What the scanner cannot read surely, or a shell that runs what nobody can read first.
     if crate::safety::odd(command) || crate::safety::programs(command).iter().any(|p| p.root || p.name.is_empty() || p.name.contains(['$', '`']) || p.unread_input) {
+        return false;
+    }
+    // A remote or contained shell that runs what the line prints: none of it is in the project.
+    if crate::safety::programs(command).iter().any(|p| p.piped && is_runner(&p.name, &p.args)) && !mentioned(command).is_empty() {
         return false;
     }
     let Some(texts) = settled(command, &[("HOME", protect::home().to_string_lossy().to_string())]) else { return false };
@@ -127,6 +132,8 @@ fn cmd_inside(c: &Cmd, before: Option<&Cmd>, base: &Path, project: &Path) -> boo
     }
     match name {
         "find" => find_inside(c, base, project),
+        // A forced push rewrites the remote, and a command in a setting runs anywhere.
+        "git" if forces_push(&texts_of(c)) || !git_setting(c).is_empty() => false,
         "git" => !git_loses(c) || git_folders(c).all(|w| w.is_some_and(|w| operand(&w, base, project))) && inside("", base, project),
         _ => !hides_a_danger(c),
     }
@@ -180,7 +187,7 @@ fn find_inside(c: &Cmd, base: &Path, project: &Path) -> bool {
 
 fn git_loses(c: &Cmd) -> bool {
     let lower = joined(&c.args).to_lowercase();
-    ["reset --hard", "clean", "push --force", "push -f", "checkout --", "branch -d", "stash drop"].iter().any(|verb| lower.contains(verb))
+    ["reset --hard", "clean", "checkout --", "branch -d", "stash drop"].iter().any(|verb| lower.contains(verb))
 }
 
 /// The folders `git` is told to work in (`None`: the option has no value).
@@ -192,6 +199,10 @@ fn git_folders(c: &Cmd) -> impl Iterator<Item = Option<Word>> + '_ {
     })
 }
 
+fn texts_of(c: &Cmd) -> Vec<String> {
+    c.args.iter().map(|w| w.text.clone()).collect()
+}
+
 fn joined(args: &[Word]) -> String {
     args.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ")
 }
@@ -200,7 +211,7 @@ fn joined(args: &[Word]) -> String {
 /// contained shell, a wrapper that is not taken apart, the code of an interpreter. The text of a local shell was read as commands.
 fn hides_a_danger(c: &Cmd) -> bool {
     let shell = is_shell(&c.name) || c.name == "eval";
-    if !shell && RUNNERS.contains(&c.name.as_str()) {
+    if !shell && is_runner(&c.name, &texts_of(c)) {
         let all = format!("{}\n{}", joined(&c.args), c.inputs.join("\n"));
         return !mentioned(&all).is_empty() || crate::safety::loss::first_class(&all).is_some();
     }

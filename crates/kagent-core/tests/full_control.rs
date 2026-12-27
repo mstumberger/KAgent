@@ -258,3 +258,47 @@ async fn an_install_or_a_whole_disk_search_next_to_a_confined_rm_asks_in_full() 
         assert!(r.spans.lock().unwrap().is_empty(), "{command}: nothing ran");
     }
 }
+
+/// One call in `mode` with the working folder in the project: whether a card was raised (it is denied) or it ran.
+async fn asks(mode: PermissionMode, command: &str) -> bool {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Schranz");
+    std::fs::create_dir_all(project.join("build")).unwrap();
+    let r = rig(mode, Some(&project), vec![calls(json!({"command": command, "cwd": project.display().to_string()})), says("ok")]).await;
+    let mut events = r.events.resubscribe();
+    let outcome = r.agent.send_with(&r.session, "go".into(), Via::Text, TurnOpts::default()).await.unwrap();
+    let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
+    let wait = handle.wait();
+    tokio::pin!(wait);
+    loop {
+        tokio::select! {
+            _ = &mut wait => return r.spans.lock().unwrap().is_empty(),
+            e = events.recv() => if let Ok(AgentEvent::ApprovalRequested(card)) = e {
+                r.broker.resolve(&card.request_id, kagent_core::permission::ApprovalDecision::Deny { reason: Some("no".into()) }, kagent_core::permission::ApprovalVia::Click);
+            }
+        }
+    }
+}
+
+/// Security review of 2026-12-27 (H2): what another shell or an unknown program is told to destroy asks, in `full` and in `trusted`.
+#[tokio::test]
+async fn a_command_for_another_shell_asks_in_full_and_in_trusted() {
+    let mut silent = Vec::new();
+    for mode in [PermissionMode::Full, PermissionMode::Trusted] {
+        for command in [
+            "ssh host <<'EOF'\nrm -rf /data\nEOF",
+            "echo 'rm -rf /data' | ssh host bash",
+            "sshpass -p x ssh host rm -rf /data",
+            "konsole -e rm -rf ~/x",
+            "awk 'BEGIN{system(\"rm -rf ~/x\")}'",
+            "git -c alias.x='!rm -rf ~/x' x",
+            "git push --force",
+            "git push origin +main",
+        ] {
+            if !asks(mode, command).await {
+                silent.push((mode, command));
+            }
+        }
+    }
+    assert!(silent.is_empty(), "ran without a card: {silent:#?}");
+}

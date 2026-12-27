@@ -125,13 +125,14 @@ pub fn check(a: &mut crate::tool::CallAssessment, key: &str, text: &str, enter: 
     // What it destroys, and a write into KAgent's own folders (its settings, the conversations of `<data>/sessions`, whose stored note
     // would come back marked): asks in every mode, as from the shell (security review 3, S7 iv).
     for line in &readings {
-        if !a.destructive {
-            super::shell::judge(a, line, None);
-        }
+        // A sentence first: its first word is no program, so nothing in it is an argument of one.
         if !a.destructive && is_prose(line) {
             if let Some(why) = crate::safety::mentions_danger(line) {
                 *a = a.clone().destructive(format!("types a text that speaks of something that can lose data ({why})"));
             }
+        }
+        if !a.destructive {
+            super::shell::judge(a, line, None);
         }
     }
 }
