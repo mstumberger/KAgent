@@ -185,6 +185,13 @@ impl Files {
         serde_json::from_slice(&std::fs::read(self.dir.join("limit.json")).ok()?).ok()
     }
 
+    /// Where the self queue kept it before; read only while there is no `limit.json` of the desk.
+    pub fn old_limit(&self) -> Option<super::limit::Limit> {
+        let own = self.dir.join("limit.json");
+        let old = self.dir.parent()?.join("self/limit.json");
+        (!own.exists()).then(|| std::fs::read(old).ok())?.and_then(|b| serde_json::from_slice(&b).ok())
+    }
+
     pub fn save_limit(&self, l: &super::limit::Limit) -> Result<(), String> {
         write(&self.dir.join("limit.json"), &serde_json::to_vec_pretty(l).map_err(|e| e.to_string())?)
     }

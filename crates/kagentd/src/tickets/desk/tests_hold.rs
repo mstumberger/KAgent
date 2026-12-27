@@ -4,7 +4,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
-use chrono::Utc;
+use chrono::{Duration, Utc};
 use kagent_core::protocol::AgentEvent;
 use serde_json::json;
 
@@ -85,4 +85,34 @@ async fn a_pause_that_cannot_be_written_holds_is_told_and_is_written_later() {
     assert_eq!(r.desk.queue_view()["unsaved"], json!(null));
     let again = restarted(&r).await;
     assert_eq!((again.queue_view()["paused"].clone(), again.queue_view()["why"].clone()), (json!(true), json!(STOPPED)));
+}
+
+#[tokio::test]
+async fn a_hold_ends_after_eight_days_at_most() {
+    let r = queue_rig().await;
+    let now = Utc::now();
+    r.desk.limit_seen("usage limit reached|4102444800", now);
+    assert_eq!(r.desk.held(now).unwrap().until, Some(now + Duration::days(8)));
+    // One that stands in the file already (an older version wrote it, or the clock was set back) is cut once, not pushed on.
+    let path = r.dir.path().join("data/desk/limit.json");
+    std::fs::write(&path, r#"{"until": "2100-01-01T00:00:00Z", "said": "limit"}"#).unwrap();
+    let until = r.desk.held(now).unwrap().until;
+    assert_eq!(until, Some(now + Duration::days(8)));
+    assert_eq!(r.desk.held(now + Duration::days(1)).unwrap().until, until);
+    assert!(r.desk.held(now + Duration::days(9)).is_none());
+}
+
+#[tokio::test]
+async fn the_hold_the_self_queue_kept_before_is_read_once() {
+    let r = queue_rig().await;
+    let now = Utc::now();
+    let old = r.dir.path().join("data/self/limit.json");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    let until = now + Duration::hours(3);
+    std::fs::write(&old, json!({"until": until, "said": "usage limit"}).to_string()).unwrap();
+    assert_eq!(r.desk.held(now).map(|h| h.until), Some(Some(until)));
+    assert!(old.exists(), "nothing is removed");
+    // From now on the desk's own file counts, the old one whatever it says does not.
+    std::fs::write(&old, json!({"until": now + Duration::days(7), "said": "usage limit"}).to_string()).unwrap();
+    assert!(r.desk.held(now + Duration::hours(4)).is_none());
 }

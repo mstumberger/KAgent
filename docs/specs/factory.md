@@ -1450,6 +1450,11 @@ moved it to todo. Look at it, then click Start or Plan." A record of a ticket th
 | the project's rule, the research switch | as 5.1 | that ticket waits, the next one goes |
 | `desk.plansPerDay`, `coders.researchPerDay` | 10, its own | waits for the next day |
 
+**The hold of a limit has an end.** A reset more than 8 days away (a text that was read wrong, a clock that was set back) is cut to 8 days from now
+and logged. The hold the self queue kept before (`<data>/self/limit.json`) is taken over while the desk has none of its own; that file is not
+removed and no longer counts once the desk's is there. **To end a hold today** the owner deletes `<data>/desk/limit.json` himself: it is read
+at every look, so no restart is needed (the look comes with the next change of a run or the settings, or with Resume). There is no route for it.
+
 **Exactly once.** The item is written as `started` before the run starts. After a restart an item whose start left no trace, or whose plan was cut
 off by the restart (5.5), is queued once more; a plan that could not start is tried once more a minute later. `tries` is at most 2, then the
 ticket keeps its reason and the Plan button. A plan that failed for another reason is not tried again: move the ticket again or click Plan.
