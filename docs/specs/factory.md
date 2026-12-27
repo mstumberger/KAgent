@@ -379,18 +379,37 @@ One file per ticket, `<data>/desk/<key>.json` (0600, atomic; a key that is not `
 
 | Field | Meaning |
 |---|---|
-| `phase` | `waiting` (no run; `reason` says why), `planning`, `planned`, `failed` (the last run failed, was cancelled or hit a limit; `reason`), `building`, `dropped` |
+| `phase` | `waiting` (no run; `reason` says why), `planning`, `planned`, `failed` (the last run failed, was cancelled or hit a limit; `reason`), `building`, `built` (the build's run ended; `reason` says how), `dropped` |
 | `round` | the plan round, from 1 |
 | `planRun`, `planSession` | the coder run (its session id) and its parent |
 | `planFile`, `planHash` | the plan's file and the sha-256 of the plan text and of the brief it was made from (5.6) |
 | `briefHash` | the sha-256 of the ticket's brief (the text of 5.3 before the round's changes) when the run started |
 | `security` | the plan named a safety file, or the ticket has the label |
-| `buildRun` | the workflow run that Go started |
-| `reason` | the words the ticket shows for `waiting` and `failed` |
+| `buildRun` | the workflow run that Go started; kept after it ended |
+| `reason` | the words the ticket shows for `waiting`, `failed` and `built` |
 
 `GET /api/tickets/:key/desk` answers `{phase, round, reason, planRun, buildRun, security, plan, planHash, stale, autoPlan,
 canPlan, canGo, planBlocked, research}`: `research` is true for a `machine` ticket (its "plan" is the research report); `plan` is the text of the file; `stale` is true when the ticket's brief now differs from the one the plan
 was made from; `canPlan` is false for a refused rule, the research switch off, and while planning or building.
+
+**The phases** (who moves a ticket from one to another):
+
+| From | To | When |
+|---|---|---|
+| `waiting`, `planned`, `failed`, `built` | `planning` | a plan starts (5.1, 5.7) |
+| `planning` | `planned` | the run brought its plan |
+| `planning` | `failed` | the run failed, was stopped, hit a limit, or the daemon restarted (5.5) |
+| `planned` | `building` | the owner's go (5.6) |
+| `building` | `built` | the build's run ended: `done`, `failed` or `stopped` |
+| any but `building`, `dropped` | `dropped` | Drop (5.7) |
+
+**When a build ends.** The desk follows the runs (`runUpdated`). When the run in `buildRun` is `done`, `failed` or `stopped`, the phase
+becomes `built`, `reason` says how it ended ("The build ended: run run_ab12cd34 is done.", "... failed: <the run's reason>.",
+"... was stopped: <the run's reason>.") and the ticket gets that sentence as a note `by: agent`. Once a run has ended it never works
+again, so this happens once. A run that is planning, working, `paused`, `parked` or waits for the owner (its plan, its checks, a task)
+has not ended: the phase stays `building` until it does. From `built` the ticket can be planned again (round N+1, then a new Go) or
+dropped; there is no Go from `built`, and nothing starts by itself. A held reason of Plan (a rule, the day's cap) is written while
+the phase stays `built`.
 
 ### 5.5 A run that does not bring a plan, and a restart
 
@@ -401,7 +420,10 @@ was made from; `canPlan` is false for a refused rule, the research switch off, a
 - **A daemon restart** in the middle of a plan run: the coder's own recovery kills the leftover process (`coders.md` section 2). At start
   the desk reads its files; a `planning` file whose run the agent does not know becomes `failed` with "KAgent was stopped while the plan
   was made: plan again." and the same note. Plan starts round N+1 (a new parent session). A `planned` file stays planned (the owner can
-  still Go); a `building` file stays, the run's own restart rules apply (`workflows.md` section 3.5).
+  still Go). A `building` file whose run has ended (while the daemon was stopped, or before the desk followed builds) becomes `built`
+  at start, as in 5.4; so does one whose run cannot be read any more ("The build ended: run run_ab12cd34 cannot be read any more.").
+  Any other `building` file stays, the run's own restart rules apply (`workflows.md` section 3.5): after a restart such a run is
+  `paused`, to continue or stop on its board.
 
 ### 5.6 The go
 
@@ -428,14 +450,18 @@ was made from; `canPlan` is false for a refused rule, the research switch off, a
   owner`). The run follows the ticket as every run with a ticket does (`tickets.md` section 9), except its end: a run of
   `implement-review-ticket` that ends `done` moves the ticket to **`in_review`** (not `done`) with the note "The build is done: read the
   diff and merge it yourself." The owner closes the ticket.
+- **Which runs are the build of a ticket** is recorded on the run: the go starts it with `desk: true`, whatever the workflow is called.
+  Everything that treats a build as one (the end in `in_review`, the outcomes of section 6, the check of 10.8) reads that flag. A run
+  file from before the flag, and a run with a ticket that somebody started by hand, has no flag: it still counts when its workflow is
+  `implement-review-ticket` or has a team, so it ends in `in_review` and never closes a ticket by itself.
 
 ### 5.7 Ask for changes, Drop
 
 - `POST /api/tickets/:key/desk/changes {text}` (1 to 2000 characters, the owner's words): a new round; the brief adds the previous plan
   and his text, both fenced (5.3); the text is also a note `by: owner` on the ticket. Counted against the day's cap; refused 409 while a
   run is planning or building.
-- `POST /api/tickets/:key/desk/plan`: the Plan button (the first plan with `autoPlan` off, or a plan again after `failed`, a cap or a
-  `stale` plan). The same checks as 5.1 except the switch.
+- `POST /api/tickets/:key/desk/plan`: the Plan button (the first plan with `autoPlan` off, or a plan again after `failed`, a cap, a
+  `stale` plan or `built`). The same checks as 5.1 except the switch.
 - `POST /api/tickets/:key/desk/drop`: the ticket becomes `dropped` (note `by: owner` "Dropped at the desk."); the phase `dropped`. A
   plan run going on is stopped first. While a build runs Drop is refused (409, "stop run X on its board first"): the run is the board's.
   The plan files stay.
@@ -451,7 +477,7 @@ ticket marked `security` ("this ticket needs your click in the window"). Part 5 
 
 The ticket's detail pane (`web/src/views/Tickets/Desk.tsx`) shows, for a ticket of kind `project`, `self` or `machine`, a block "Plan":
 the phase in words, the reason, the plan as markdown (`Markdown` of the chat: raw HTML is not rendered, links are not followed by
-themselves), "security" when marked, and the buttons by phase: Plan (`waiting` that may plan, `failed`, `stale`), Go (`planned`, not
+themselves), "security" when marked, and the buttons by phase: Plan (`waiting` that may plan, `failed`, `stale`, `built`, which reads "Build ended"), Go (`planned`, not
 `stale`), Ask for changes (a text field and Send, `planned`), Drop (every phase but `dropped` and `building`), and a link to the plan run's session and
 to the build run's board. Go sends the hash the page shows; a 409 `stale` reloads the block and says so.
 

@@ -284,7 +284,9 @@ from voice keeps `tickets` (the check of this section is its interview).
 A ready ticket of kind `project` or `self` is planned by Claude Code (`claude-plan`) with the ticket as its brief; the plan comes back to the
 ticket (a note `by: agent`, the plan's file, a `conversation` link to the plan run, state `in_review`) and never as a turn of a chat model.
 The owner reads it in the detail pane and clicks Go, asks for changes or drops it (`/api/tickets/:key/desk/*`, `api.md` section 12). Go
-starts the workflow `implement-review-ticket` with the ticket's key; when that run is done the ticket is `in_review`, not `done`. The tool
+starts the workflow `implement-review-ticket` with the ticket's key; when that run is done the ticket is `in_review`, not `done`. When the
+build's run ends (done, failed or stopped) the desk's phase goes from `building` to `built`, and the ticket can be planned again
+(`factory.md` section 5.4). The tool
 `tickets` has no go: a call with `action: go` is `not_done` ("only the owner says go, in the window"). A ticket of kind `machine` waits.
 
 ## 15. Signals, priorities to accept, and what a change may start (I5 rest, A-tk-signals)
