@@ -85,6 +85,12 @@ pub fn step_problem(step: &Step) -> Option<String> {
 /// engine is gone, and the reader refuses.
 pub type Source = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
 
+/// The line of an answer that says the worker is blocked (`Blocked: ...`, a list or bold mark before it allowed): data, one clean line.
+pub fn blocked_line(answer: &str) -> Option<String> {
+    let line = answer.lines().map(|l| l.trim_start_matches([' ', '\t', '*', '-', '`', '>'])).find(|l| l.starts_with("Blocked:"))?;
+    Some(super::worktree::clean_line(line, 200))
+}
+
 /// The sentence of a file tool that refuses `path` (section 31.2).
 pub fn tool_refusal(path: &str) -> String {
     format!("{path} is protected by the owner for this run and no worker may change it. Do not try another way. If the task cannot be done without it, stop and end your answer with a line `Blocked: {path} is protected` and say what you would have changed.")
@@ -231,6 +237,13 @@ mod tests {
         let list = ["scripts/gate.sh".to_string()];
         assert_eq!(covers(&root, &list, "a", dir.path()).as_deref(), Some("a"));
         assert!(tool_refusal("x").contains("`Blocked: x is protected`"));
+    }
+
+    #[test]
+    fn a_blocked_line_is_one_clean_line_of_the_answer() {
+        assert_eq!(blocked_line("Result: nothing\n  **Blocked: x is\u{202E} protected\nmore").as_deref(), Some("Blocked: x is protected"));
+        assert_eq!(blocked_line("I was not Blocked: at all\nblocked"), None);
+        assert!(blocked_line(&format!("Blocked: {}", "x".repeat(900))).unwrap().chars().count() <= 203);
     }
 
     #[test]

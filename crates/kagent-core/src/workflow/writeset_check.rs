@@ -190,7 +190,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 
 impl Engine {
     /// The folder a task works in: its worktree, else the project.
-    fn task_folder(run: &Run, task: &Task) -> String {
+    pub(super) fn task_folder(run: &Run, task: &Task) -> String {
         task.worktree.as_ref().map_or_else(|| run.project.clone(), |w| w.path.clone())
     }
 

@@ -39,6 +39,7 @@ pub mod model;
 pub mod prompts;
 pub mod protect;
 mod protect_run;
+pub mod protect_walk;
 pub mod push;
 pub mod push_config;
 pub mod push_def;

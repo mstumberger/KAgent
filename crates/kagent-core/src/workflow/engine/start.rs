@@ -95,6 +95,9 @@ impl Engine {
         let project = std::fs::canonicalize(req.project.trim()).ok().filter(|p| p.is_dir()).ok_or_else(|| EngineError::Invalid(format!("project: '{}' is not a folder", req.project)))?.to_string_lossy().to_string();
         // The project's provider rule (workflows.md section 21): the workers that run whatever the plan says are checked now.
         self.check_rule_at_start(&def, &project, Some(&pins))?;
+        // The protected paths, copied now: the run enforces this copy, and it does not start when they cannot be read (section 31).
+        let protected = super::super::protect::at_start(&def, carried, Utc::now());
+        super::super::protect_run::readable(&project, &super::super::protect::patterns(&protected)).await?;
         // `isolation: worktree` needs a repository with a commit: nothing runs without worktrees behind the owner's back (section 13.6).
         if def.isolated() {
             let p = project.clone();
@@ -128,8 +131,6 @@ impl Engine {
         meta.project = Some(project.clone());
         self.agent.store().save_meta(&meta).await.map_err(|e| EngineError::Failed(e.to_string()))?;
         let now = Utc::now();
-        // The protected paths, copied now: the run enforces this copy (workflows.md section 31.1).
-        let protected = super::super::protect::at_start(&def, carried, now);
         let planned = def.step(Role::Planner).is_some();
         let id = format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let pins = self.signed_pins(pins, &super::super::pins::Signed { id: &id, workflow: &def.name, project: &project, goal: &goal });

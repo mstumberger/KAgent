@@ -150,6 +150,7 @@ impl Engine {
         let what = format!("Implement {}: {}", task.id, task.title);
         // HEAD and, in a shared folder, the baseline of a task with a write-set (workflows.md section 25.6).
         let head = self.round_start(run, task).await;
+        self.protect_round_start(&run.id, &task.id).await?;
         let sent = prompts::answer_ids(&findings);
         let first = self.run_worker(&run.id, &task.id, Role::Implementer, &what, Prompt { fresh: fresh.clone(), resume }, task.round, cancel).await?;
         let round = task.round;
@@ -168,6 +169,10 @@ impl Engine {
         }
         if !outside.is_empty() {
             return self.refuse_round(run, task, round, out.text, outside, cancel);
+        }
+        // The protected paths of the run, read again: nothing is committed or checked when one changed (workflows.md section 31.3).
+        if self.protect_gate(run, task, round, &out.text, cancel).await? {
+            return Ok(());
         }
         // What the round left in the worktree is committed by KAgent, so the branch holds it (workflows.md section 13.6).
         let commit = self.commit_round(run, task, round).await?;

@@ -3199,6 +3199,8 @@ This is the line that cannot be talked around: a shell command, a coding agent a
 - **Not read**: more than 5000 protected files, more than 4 GiB of them, more than 500000 names looked at, or a file or folder that cannot
   be read. The start of the run is refused ("protect: more than 5000 files are protected: narrow the patterns"); later the round fails
   closed: the task fails with the reason and nothing is accepted.
+- **The byte cap** counts all protected files together; there is no limit per file. A file is hashed whole or the snapshot is an error
+  ("the protected files are larger than 4 GiB together: narrow the patterns"): no file is ever left out, cut or taken as unchanged.
 - **Added during a run**: the pattern and its base, taken at that moment, are added together to every task that has started. A change made
   before the owner added it is therefore not blamed on the round; a change to a path that was protected before still is.
 - **Blocked**: when the implementer's answer has a line that starts with `Blocked:` and a file tool refused a protected path in the same
