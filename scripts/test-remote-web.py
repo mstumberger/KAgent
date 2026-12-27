@@ -7,7 +7,7 @@ The state sentences, a refusal under its field, mode public and its acknowledgem
 for module against the daemon's matrix with its countdown, how a code ends (stopped, 5 wrong codes, used, expired, the page left or reloaded, the Gateway gone), the
 device list from the device file, dark and light. Screenshots go to <temp>/kagent-remote-web-shots/. Run from the repo root after
 `cargo build -p kagentd` and `pnpm build` in web/; KAGENT_TEST_PORT and KAGENT_TEST_CDP choose the ports."""
-import asyncio, base64, hashlib, hmac, json, os, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import asyncio, base64, hashlib, hmac, json, os, shutil, subprocess, sys, tempfile, time, traceback, urllib.error, urllib.request
 
 import websockets
 
@@ -21,9 +21,11 @@ SHOTS = tempfile.gettempdir() + "/kagent-remote-web-shots"
 BASE = f"http://127.0.0.1:{PORT}"
 ACK = "I understand that anyone on the internet can reach this Gateway"
 FINGERPRINT = "Zm9yLXRoZS10ZXN0LW9ubHktbm90LWEtcmVhbC1rZXk"
-# Keeps the answer that made a code, so the picture can be compared with the daemon's matrix; `__down` makes the view unreadable.
+# Keeps the answer that made a code, so the picture can be compared with the daemon's matrix; `__ends` counts the page's requests that end
+# a code; `__down` makes the view unreadable.
 SPY = """(() => { const real = window.fetch; window.fetch = async (url, init) => {
   if (window.__down && String(url).endsWith('/api/remote')) return new Response(JSON.stringify({error: {code: 'internal', message: 'the daemon is busy'}}), {status: 500});
+  if (String(url).endsWith('/api/remote/pairing-code') && init && init.method === 'DELETE') window.__ends = (window.__ends || 0) + 1;
   const answer = await real(url, init);
   if (String(url).endsWith('/api/remote/pairing-code') && init && init.method === 'POST' && answer.ok) window.__made = await answer.clone().json();
   return answer; }; })()"""
@@ -36,7 +38,7 @@ SVG = "document.querySelector('svg.remote-qr')"
 
 
 # ---- the daemon
-def call(method, path, token, body=None, window=True):
+def send(method, path, token, body=None, window=True):
     """`window`: with the Origin of KAgent's window; the Gateway sends none."""
     req = urllib.request.Request(BASE + path, method=method, data=None if body is None else json.dumps(body).encode(),
                                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", **({"Origin": BASE} if window else {})})
@@ -46,6 +48,15 @@ def call(method, path, token, body=None, window=True):
             return r.status, json.loads(raw) if raw else None
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"null")
+
+
+async def call(method, path, token, body=None, window=True, expect=200):
+    """A request while the fake Gateway runs: in a thread of its own, because the daemon may wait for the Gateway's answer (the pairing
+    listener) before it answers this, and that answer comes from this event loop. Another status than `expect` ends the suite there."""
+    status, answer = await asyncio.to_thread(send, method, path, token, body, window)
+    if status != expect:
+        raise RuntimeError(f"{method} {path}: {status}, not {expect}: {answer}")
+    return answer
 
 
 def stored(home):
@@ -302,18 +313,18 @@ async def checks(page, home, token, results):
     await press(page, "Stop")
     results["Stop removes the QR code at once, says so and leaves the focus on Pair a phone"] = (
         await page.js(f"!{SVG}") and await page.js(TEXT(".remote-over")) == "You stopped pairing. The code no longer works."
-        and await page.js("document.activeElement.textContent.trim()") == "Pair a phone" and call("GET", "/api/remote", token)[1]["pairing"] is None)
+        and await page.js("document.activeElement.textContent.trim()") == "Pair a phone" and (await call("GET", "/api/remote", token))["pairing"] is None)
 
     payload = await new_code(page)
     wrong = pair_request(payload, "Stranger", code="A" * 32)
-    codes = [call("POST", "/api/gateway/pair", gateway_key(home), wrong, window=False)[1]["error"]["code"] for _ in range(5)]
+    codes = [(await call("POST", "/api/gateway/pair", gateway_key(home), wrong, window=False, expect=403))["error"]["code"] for _ in range(5)]
     await page.until(f"!{SVG}", "locked")
     results["5 wrong codes: the QR code is gone and the page says pairing stopped"] = codes == ["wrong_code"] * 4 + ["locked"] and await page.js(TEXT(".remote-over")) == "Pairing was stopped after 5 wrong codes. Make a new code."
 
     payload = await new_code(page)
-    status, answer = call("POST", "/api/gateway/pair", gateway_key(home), pair_request(payload, "New phone"), window=False)
+    paired = await call("POST", "/api/gateway/pair", gateway_key(home), pair_request(payload, "New phone"), window=False)
     await page.until(f"!{SVG} && document.querySelectorAll('[data-device]').length === 2", "paired")
-    results["a used code: the QR code is gone, the page names the phone and lists it"] = status == 200 and await page.js(TEXT(".remote-over")) == "The code was used: New phone was paired." and "New phone" in await page.js(PAGE_TEXT)
+    results["a used code: the QR code is gone, the page names the phone and lists it"] = paired["name"] == "New phone" and await page.js(TEXT(".remote-over")) == "The code was used: New phone was paired." and "New phone" in await page.js(PAGE_TEXT)
 
     await new_code(page)
     await page.js("window.__now = Date.now; Date.now = () => window.__now() + 200000")
@@ -321,12 +332,12 @@ async def checks(page, home, token, results):
     results["an expired code is not drawn, and the page says so"] = await page.js(TEXT(".remote-over")) == "The code expired. Make a new one."
     await page.js("Date.now = window.__now")
 
-    def pairing():
-        return call("GET", "/api/remote", token)[1]["pairing"]
+    async def pairing():
+        return (await call("GET", "/api/remote", token))["pairing"]
 
     async def ended():
         for _ in range(50):
-            if pairing() is None:
+            if await pairing() is None:
                 return True
             await asyncio.sleep(0.1)
         return False
@@ -335,13 +346,16 @@ async def checks(page, home, token, results):
 
     async def back():
         await page.js(section("Remote access"))
+        # The button is there once the view was read.
         await page.until(f"!!{BUTTON('Pair a phone')}", "back")
-        await asyncio.sleep(0.5)
+
+    ends = lambda: page.js("window.__ends || 0")
 
     await new_code(page)
+    # The stops of the checks above are counted too: only what is sent from here on matters.
+    sent = await ends()
     await page.js("window.dispatchEvent(new Event('blur')); document.dispatchEvent(new Event('visibilitychange'))")
-    await asyncio.sleep(0.5)
-    results["a window that only loses the focus ends nothing: the code stays and is drawn"] = pairing() is not None and await page.js(f"!!{SVG}")
+    results["a window that only loses the focus ends nothing: the code stays and is drawn"] = await ends() == sent and await pairing() is not None and await page.js(f"!!{SVG}")
 
     await page.js(section("General"))
     gone = await ended()
@@ -356,27 +370,28 @@ async def checks(page, home, token, results):
     await load(page, token, "dark")
 
     await new_code(page)
-    before = pairing()
+    before = await pairing()
     await page.send("Page.reload")
     results["a reload of the window ends the code (the request goes out as the page unloads)"] = before is not None and await ended()
     await load(page, token, "dark")
 
+    sent = await ends()
     await page.js("window.__made = null")
     await page.js(f"(() => {{ {BUTTON('Pair a phone')}.click(); {section('General')}; }})()")
-    await asyncio.sleep(1)
-    results["left while the code is being made: it ends when it arrives"] = await page.js("!!window.__made") and await ended()
+    await page.until(f"!!window.__made && (window.__ends || 0) === {sent + 1}", "the answer of a code whose page was left")
+    results["left while the code is being made: it ends when it arrives"] = await ended()
     await back()
 
-    status = call("POST", "/api/remote/pairing-code", token)[0]
+    await call("POST", "/api/remote/pairing-code", token)
     await page.until(f"!!{BUTTON('Stop')}", "a code made elsewhere")
     told = "A pairing code is in force." in await page.js(PAGE_TEXT) and await page.js(f"!{SVG}")
+    sent = await ends()
     await page.js(section("General"))
-    await asyncio.sleep(1)
-    kept = pairing() is not None
+    await page.until("!document.querySelector('.remote-state')", "the section left")
+    kept = await ends() == sent and await pairing() is not None
     await back()
-    results["a code made elsewhere is named and not drawn, leaving does not end it, and Stop does"] = status == 200 and told and kept
     await press(page, "Stop")
-    results["a code made elsewhere is named and not drawn, leaving does not end it, and Stop does"] &= await ended()
+    results["a code made elsewhere is named and not drawn, leaving does not end it, and Stop does"] = told and kept and await ended()
 
     await new_code(page)
     await gateway.close()
@@ -398,7 +413,7 @@ async def checks(page, home, token, results):
             await load(page, token, theme)
             fits = await page.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ui-section-scroll').scrollWidth <= document.querySelector('.ui-section-scroll').clientWidth")
             results[f"{w}x{h} {theme}: the page fits"] = fits
-    set_back = call("PUT", "/api/remote/settings", token, {"advertise": ""})[0]
+    await call("PUT", "/api/remote/settings", token, {"advertise": ""})
     await size(page, 340, 700)
     await load(page, token, "light")
     await gateway.close()
@@ -406,7 +421,7 @@ async def checks(page, home, token, results):
     await page.until(f"{TEXT('.remote-state')}.startsWith('Remote access is on')", "connected again")
     await new_code(page)
     await page.js(f"{SVG}.scrollIntoView({{block: 'center'}})")
-    results["340x700 light: the QR code fits the width, square and dark on white"] = set_back == 200 and await drawn(page) and await page.js(
+    results["340x700 light: the QR code fits the width, square and dark on white"] = await drawn(page) and await page.js(
         f"(() => {{ const r = {SVG}.getBoundingClientRect(); return r.right <= innerWidth && Math.abs(r.width - r.height) < 1 && document.documentElement.scrollWidth <= innerWidth; }})()")
     await page.shot("qr-light-narrow")
     await gateway.close()
@@ -431,7 +446,7 @@ async def main():
             try:
                 with open(f"{home}/config/token") as f:
                     token = f.read().strip()
-                if call("GET", "/api/state", token)[0] == 200:
+                if send("GET", "/api/state", token)[0] == 200:
                     break
             except (OSError, urllib.error.URLError):
                 pass
@@ -452,12 +467,17 @@ async def main():
         reader = asyncio.create_task(page.reader())
         for domain in ("Page", "Runtime", "Log"):
             await page.send(f"{domain}.enable")
-        await checks(page, home, token, results)
-        # The refusals asked for above are answers with an error status; the browser logs each.
-        errors = [e for e in page.errors if not any(f"status of {s}" in e for s in (400, 409))]
-        results["no console errors"] = not errors
-        if errors:
-            print("ERRORS", errors[:5])
+        try:
+            await checks(page, home, token, results)
+            # The refusals asked for above are answers with an error status; the browser logs each.
+            errors = [e for e in page.errors if not any(f"status of {s}" in e for s in (400, 409))]
+            results["no console errors"] = not errors
+            if errors:
+                print("ERRORS", errors[:5])
+        except Exception as e:
+            # The tally below still shows which checks ran; this one fails the suite.
+            traceback.print_exc()
+            results[f"the suite ran to its end (it stopped: {type(e).__name__})"] = False
     finally:
         if reader:
             reader.cancel()
