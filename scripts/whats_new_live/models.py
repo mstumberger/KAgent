@@ -2,7 +2,7 @@
 import json
 
 from whats_new_live.chat import chat_page
-from whats_new_live.harness import Failed, check
+from whats_new_live.harness import CHAT_MODEL, Failed, check
 
 
 async def model_chooser(s):
@@ -110,6 +110,19 @@ async def _media(s, pid):
 
 
 async def local_chat(s):
+    # A provider the daemon has read nothing about yet: with the shared one the result depends on the walks before this one.
+    made = s.api("POST", "/api/providers", {"templateId": "custom", "name": "Llama walk", "baseUrl": s.model.base, "apiKey": "fake-" + "key-111111"})
+    pid = made.get("id") or made["provider"]["id"]
+    s.api("POST", f"/api/providers/{pid}/fetch-models")
+    s.api("PUT", f"/api/providers/{pid}", {"models": [{"id": "fake-chat", "enabled": True}]})
+    s.api("PUT", "/api/settings", {"chatModel": f"{pid}::fake-chat"})
+    try:
+        return await read_window(s, f"{pid}::fake-chat")
+    finally:
+        s.api("PUT", "/api/settings", {"chatModel": CHAT_MODEL})
+
+
+async def read_window(s, ref):
     sid = await chat_page(s, "local chat")
     s.model.say("think", "Thought about it.")
     await s.send("think it over")
@@ -122,9 +135,10 @@ async def local_chat(s):
     await s.sees("65.5k")
     await s.shot("local-chat-window")
     await s.page.key("Escape", "Escape", 27)
-    levels = lambda: next(m for m in s.api("GET", "/api/models")["chat"] if m["ref"] == "custom::fake-chat")["config"]["reasoningLevels"]
+    levels = lambda: next(m for m in s.api("GET", "/api/models")["chat"] if m["ref"] == ref)["config"]["reasoningLevels"]
     check(levels() == ["off", "low", "high", "xhigh"], f"the daemon offers the server's levels: {levels()}")
     await s.click("Model and effort", "button")
+    # The chooser's row of this model: the one marked as chosen.
     row = "(document.querySelector('.mc-model') || {}).textContent || ''"
     try:
         await s.page.until(f"({row}).includes('4 levels') && ({row}).includes('65.5k')", "the chooser's row of the local model", 8)
