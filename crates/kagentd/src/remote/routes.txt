@@ -2,6 +2,7 @@
 #   path under /api | methods that pass | methods that need a Step-up
 # The routes a phone never gets are in class.rs. A route in neither is refused, and the walk (tests_routes.rs) fails for it.
 # PUT /settings, PUT /skills/{name}/enabled and PATCH /projects/{name} are not here: the body decides (class::of_body).
+# POST /sessions, PUT /sessions/{id}/project, POST /runs and POST /compare are not here or without that method: the handler decides (class::BY_HANDLER).
 # A data file: it names routes and calls nothing, so the source tests that look for callers of a module do not count it.
 /state | GET |
 /providers/templates | GET |
@@ -15,7 +16,7 @@
 /models | GET |
 /tools | GET |
 /ui/tools/{name}/call | POST |
-/sessions | GET POST |
+/sessions | GET |
 /sessions/{id} | GET DELETE |
 /sessions/{id}/messages | POST |
 /sessions/{id}/images | POST |
@@ -36,13 +37,12 @@
 /background/{task_id}/stop | POST |
 /sessions/{id}/plan | POST |
 /sessions/{id}/model | PUT |
-/sessions/{id}/project | PUT |
 /sessions/{id}/pin | PUT |
 /sessions/{id}/title | PUT |
 /sessions/{id}/archive | PUT |
 /sessions/{id}/fork | POST |
 /sessions/{id}/images-notice | PUT |
-/projects | GET POST |
+/projects | GET | POST
 /projects/{name} | DELETE |
 /project-rules/view | GET |
 /approvals/{id} | POST |
@@ -148,7 +148,7 @@
 /workflows/{name} | GET | PUT DELETE
 /workflows/{name}/duplicate |  | POST
 /workflows/{name}/schedule | GET | PUT DELETE
-/runs | GET POST |
+/runs | GET |
 /runs/{id} | GET |
 /runs/{id}/rerun | POST |
 /runs/{id}/pins | GET |
@@ -174,7 +174,7 @@
 /runs/{id}/pulls/{task}/watch/check | POST |
 /readiness | GET |
 /runs/{id}/pushes/{task}/reopen | POST |
-/compare | GET POST |
+/compare | GET |
 /compare/estimate | POST |
 /compare/{id} | GET DELETE |
 /compare/{id}/stop | POST |

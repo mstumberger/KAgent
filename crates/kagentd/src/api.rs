@@ -140,6 +140,7 @@ pub async fn create_session(State(st): State<Arc<AppState>>, Json(body): Json<Va
     let default_model = st.settings.read().unwrap().chat_model.clone();
     // The folder is checked first: a refused create makes no session.
     let (body, folder) = crate::project_api::split_create(&body).await?;
+    crate::project_api::phone::may_go(crate::project_api::phone::Folders::of(&st).await.as_ref(), folder.as_deref(), None)?;
     let mut meta = crate::model_api::create(st.agent.store(), &st.providers, &default_model, &body).await?;
     if let Some(folder) = folder {
         meta = crate::project_api::create_in(st.agent.store(), meta, folder).await?;

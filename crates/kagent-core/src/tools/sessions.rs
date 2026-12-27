@@ -151,7 +151,12 @@ impl Tool for Sessions {
     fn assess(&self, input: &Value) -> CallAssessment {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
         let a = CallAssessment::from_contract(&self.contract, format!("sessions {action}"), format!("sessions {action}"));
-        if matches!(action, "export" | "archive" | "move") { a } else { a.as_read_only() }
+        match action {
+            "export" | "archive" => a,
+            // The folder decides what a conversation is told and may touch: `PUT /api/sessions/:id/project` (remote.md section 9.2).
+            "move" => a.widening(),
+            _ => a.as_read_only(),
+        }
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");

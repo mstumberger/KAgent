@@ -102,6 +102,7 @@ struct KeepBody {
 }
 
 pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    crate::project_api::phone::may_run_in(&st, &body).await?;
     let c = start(&st.runs.engine, &body).await?;
     Ok(redacted(&st, StatusCode::CREATED, view(&st.runs.engine, &c.id, false).await?))
 }

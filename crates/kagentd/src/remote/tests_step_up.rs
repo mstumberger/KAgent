@@ -314,10 +314,10 @@ async fn what_a_challenge_is_made_for() {
         async move { d.phone(None, "POST", CHALLENGE, &body.to_string()).await.code().0 }
     };
     let request = |method: &str, target: &str| json!({"kind": "request", "method": method, "target": target, "bodySha256": empty});
-    for (method, target) in [("POST", "/api/hooks"), ("DELETE", "/api/hooks/x?y=z"), ("PUT", "/api/settings"), ("POST", "/api/sentinel/rebaseline")] {
+    for (method, target) in [("POST", "/api/hooks"), ("DELETE", "/api/hooks/x?y=z"), ("PUT", "/api/settings"), ("POST", "/api/sentinel/rebaseline"), ("POST", "/api/sessions")] {
         assert_eq!(ask(request(method, target)).await, 200, "{method} {target}");
     }
-    for (method, target) in [("GET", "/api/hooks"), ("POST", "/api/sessions"), ("POST", "/api/remote/key"), ("POST", "/api/approvals/r-1"), ("PUT", "/api/hooks/"), ("PUT", "/api/hooks/a b"), ("PUT", "/api/hooks/a\nb"), ("PUT", "/hooks/a"), ("PUT", "http://x/api/hooks/a"), ("put", "/api/hooks/a"), ("POST", "")] {
+    for (method, target) in [("GET", "/api/hooks"), ("POST", "/api/sessions/s/messages"), ("POST", "/api/remote/key"), ("POST", "/api/approvals/r-1"), ("PUT", "/api/hooks/"), ("PUT", "/api/hooks/a b"), ("PUT", "/api/hooks/a\nb"), ("PUT", "/hooks/a"), ("PUT", "http://x/api/hooks/a"), ("put", "/api/hooks/a"), ("POST", "")] {
         assert_eq!(ask(request(method, target)).await, 400, "{method} {target}");
     }
     for odd in [

@@ -29,10 +29,16 @@ pub enum Class {
     Refused(&'static str),
     /// What the body asks decides (`BY_BODY`, `of_body`).
     Body,
+    /// The handler decides, on what it finds there, and answers `step_up_required` itself (`BY_HANDLER`).
+    Handler,
 }
 
 /// `(path under /api, method)` of the routes whose class is read from the body.
 pub(super) const BY_BODY: &[(&str, &str)] = &[("/settings", "PUT"), ("/skills/{name}/enabled", "PUT"), ("/projects/{name}", "PATCH")];
+
+/// `(path under /api, method)` of the routes whose handler asks for the Step-up (`audit::remote::unsigned`): the text of the request does not
+/// say whether a folder is one of the owner's projects.
+pub(super) const BY_HANDLER: &[(&str, &str)] = &[("/sessions", "POST"), ("/sessions/{id}/project", "PUT"), ("/runs", "POST"), ("/compare", "POST")];
 
 const REMOTE_ITSELF: &str = "remote access is changed in Settings -> Remote access";
 /// Why a route that is in no table is refused.
@@ -64,6 +70,7 @@ pub(super) const REFUSED: &[(&str, &str, &str)] = &[
 
 static CLASSES: LazyLock<HashMap<(&'static str, &'static str), Class>> = LazyLock::new(|| {
     let mut all: HashMap<_, _> = BY_BODY.iter().map(|row| (*row, Class::Body)).collect();
+    all.extend(BY_HANDLER.iter().map(|row| (*row, Class::Handler)));
     for (path, pass, step_up) in rows() {
         all.extend(pass.split_whitespace().map(|m| ((path, m), Class::Pass)));
         all.extend(step_up.split_whitespace().map(|m| ((path, m), Class::StepUp)));
@@ -96,7 +103,7 @@ pub fn may_need_step_up(method: &str, target: &str) -> bool {
         let row: Vec<&str> = row.split('/').collect();
         row.len() == parts.len() && row.iter().zip(&parts).all(|(r, p)| r == p || (r.starts_with('{') && !p.is_empty()))
     };
-    BY_BODY.iter().any(|(row, m)| *m == method && is(row)) || rows().any(|(row, _, step_up)| step_up.split_whitespace().any(|m| m == method) && is(row))
+    BY_BODY.iter().chain(BY_HANDLER).any(|(row, m)| *m == method && is(row)) || rows().any(|(row, _, step_up)| step_up.split_whitespace().any(|m| m == method) && is(row))
 }
 
 /// Whether a refusal counts toward the ten failures that unpair a device (section 8.4): what the table of refused rows names. A wrong method,

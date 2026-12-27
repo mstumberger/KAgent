@@ -197,6 +197,7 @@ pub async fn list(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<Strin
 }
 
 pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    crate::project_api::phone::may_run_in(&st, &body).await?;
     let run = start(&st.runs.engine, &body, true).await?;
     Ok(redacted(&st, StatusCode::CREATED, run_view(&st, &run)))
 }

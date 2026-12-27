@@ -232,3 +232,48 @@ async fn an_undo_as_root_of_a_guard_or_of_a_skill_needs_the_signature_in_every_m
     s.change("chg_window2", json!({"op": "sysctl_set", "key": "vm.swappiness", "value": "60"}));
     assert_eq!(s.window_calls("undo_change", json!({"change_id": "chg_window2"})).await, Some(json!("error")), "no card, and no helper");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn full_control_asks_a_phone_before_a_destructive_call_in_the_project() {
+    let model = Model::new().await;
+    let s = Stage::up().await;
+    s.answered_by(&model).await;
+    let a = Paired::new(&s).await;
+    let project = std::fs::canonicalize(s.victim("work")).unwrap();
+    let session = s.new_session().await;
+    let line = format!("PUT /api/sessions/{session}/project");
+    let body = json!({"path": project}).to_string();
+    // A folder that is no project of the owner needs the Step-up; his own window needs none.
+    assert_eq!(a.ask(&line, JSON, body.as_bytes()).await.code(), (403, "step_up_required".into()));
+    for (route, body) in [("POST /api/sessions", json!({"project": project})), ("POST /api/runs", json!({"workflow": "plan-only", "project": project, "goal": "g"})), ("POST /api/compare", json!({"project": project})), ("POST /api/projects", json!({"path": project}))] {
+        assert_eq!(a.ask(route, JSON, body.to_string().as_bytes()).await.code(), (403, "step_up_required".into()), "{route}");
+    }
+    let target = format!("/api/sessions/{session}/project");
+    let signed = a.signs(&a.for_request("PUT", &target, body.as_bytes()).await);
+    let done = a.ask(&line, &format!("{JSON}{signed}"), body.as_bytes()).await;
+    assert_eq!((done.status, &done.json()["project"]), (200, &json!(project)));
+    // No folder needs nothing, and neither does one the owner has added.
+    assert_eq!(a.ask(&line, JSON, br#"{"path": null}"#).await.status, 200);
+    assert_eq!(a.ask("POST /api/sessions", JSON, b"{}").await.status, 201);
+    assert_eq!(s.daemon.window(Method::POST, "/api/projects", json!({"path": project})).await.0, 201);
+    assert_eq!(a.ask(&line, JSON, body.as_bytes()).await.status, 200);
+
+    let say = json!({"text": "delete it"}).to_string();
+    for mode in MODES {
+        s.mode(mode).await;
+        let folder = project.join(format!("inner-{mode}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        model.calls("shell", json!({"command": format!("rm -r {}", folder.display())}));
+        assert!(a.ask(&format!("POST /api/sessions/{session}/messages"), JSON, say.as_bytes()).await.status < 300);
+        s.signs_card(&a, "shell", || folder.exists()).await;
+        s.no_card().await;
+        assert!(!folder.exists(), "{mode}");
+    }
+    // The window in full control: no card, as before.
+    let folder = project.join("inner");
+    std::fs::create_dir_all(&folder).unwrap();
+    model.calls("shell", json!({"command": format!("rm -r {}", folder.display())}));
+    assert!(s.daemon.window(Method::POST, &format!("/api/sessions/{session}/messages"), json!({"text": "delete it"})).await.0 < 300);
+    is_gone(&folder).await;
+    assert!(s.approvals().iter().all(|l| l["remote"]["device"] == json!(a.id)), "nobody was asked at the window");
+}

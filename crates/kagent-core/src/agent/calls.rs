@@ -204,8 +204,9 @@ impl Agent {
         // conversation's project folder runs without a card, for the agent and for its
         // subagents alike. It never overturns a denial, an override `ask`, a hook of the
         // owner's, a root action, a call that asks in every mode (`full_asks`: an install next to a confined `rm`, security review 1
-        // of #309), or any origin but the chat.
+        // of #309), or any origin but the chat. Nor a phone's call: a destructive card needs its Step-up (remote.md section 9.2).
         if matches!(decision, Decision::Ask { .. })
+            && crate::audit::remote::current().is_none()
             && !assessment.full_asks
             && self.permissions.mode() == PermissionMode::Full
             && origin == Origin::Chat

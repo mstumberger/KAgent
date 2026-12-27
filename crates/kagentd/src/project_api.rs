@@ -22,6 +22,8 @@ use crate::server::{bad_request, not_found, ApiResult, HttpError};
 use crate::settings::Settings;
 use crate::AppState;
 
+pub mod phone;
+
 const PATH_SHAPE: &str = "expected {path: a folder, or null to detach}";
 const PIN_SHAPE: &str = "expected {pinned: true or false}";
 const TITLE_SHAPE: &str = "expected {title: 1 to 120 characters}";
@@ -60,8 +62,8 @@ async fn check_with(path: &str, own: (PathBuf, PathBuf)) -> Result<PathBuf, Http
 }
 
 /// Set or clear the folder of session `id`; the answer is its meta. Every check runs
-/// before anything is written.
-pub async fn set_project(agent: &Arc<Agent>, id: &str, body: &Value) -> Result<SessionMeta, HttpError> {
+/// before anything is written. `folders`: what a phone may choose from (`phone.rs`); `None` for the window.
+pub async fn set_project(agent: &Arc<Agent>, id: &str, body: &Value, folders: Option<&phone::Folders>) -> Result<SessionMeta, HttpError> {
     let current = agent.store().meta(id).await.map_err(|_| not_found(format!("session {id} not found")))?;
     if current.origin == SessionOrigin::Subagent {
         return Err(conflict("the session of a subagent cannot be changed: it has the folder of the session that started it"));
@@ -70,6 +72,8 @@ pub async fn set_project(agent: &Arc<Agent>, id: &str, body: &Value) -> Result<S
         Some(path) => Some(check(&path).await?.to_string_lossy().to_string()),
         None => None,
     };
+    let leaves = current.project.as_deref().filter(|now| path.as_deref() != Some(*now)).and_then(|now| agent.rule_of(now));
+    phone::may_go(folders, path.as_deref().map(std::path::Path::new), leaves)?;
     agent.set_project(id, path).await.map_err(internal)
 }
 
@@ -201,7 +205,7 @@ pub async fn split_create(body: &Value) -> Result<(Value, Option<PathBuf>), Http
 }
 
 pub async fn put_project(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
-    Ok(Json(set_project(&st.agent, &id, &body).await?).into_response())
+    Ok(Json(set_project(&st.agent, &id, &body, phone::Folders::of(&st).await.as_ref()).await?).into_response())
 }
 
 pub async fn put_pin(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {

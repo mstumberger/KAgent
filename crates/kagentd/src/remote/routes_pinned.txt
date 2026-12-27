@@ -1,4 +1,4 @@
-# remote.md section 9.2 B: rows that looked harmless once (stepUp), and what stays open because it reads, narrows, ends or runs nothing (pass); `body`: what the body asks decides (class.rs `of_body`).
+# remote.md section 9.2 B: rows that looked harmless once (stepUp), and what stays open because it reads, narrows, ends or runs nothing (pass); `body`: what the body asks decides (class.rs `of_body`); `handler`: the handler decides (class.rs `BY_HANDLER`).
 # Read by tests_routes.rs: a row whose class changes fails there. One row: class, method, route under /api.
 stepUp POST /runs/{id}/pushes/{task}
 stepUp POST /runs/{id}/pulls/{task}
@@ -34,3 +34,8 @@ pass POST /mcp/servers/{name}/oauth/cancel
 pass POST /allow-list/check
 pass POST /import/instructions
 pass DELETE /remote/devices/{id}
+handler POST /sessions
+handler PUT /sessions/{id}/project
+handler POST /runs
+handler POST /compare
+stepUp POST /projects
