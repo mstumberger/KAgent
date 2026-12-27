@@ -322,8 +322,15 @@ of the ticket is queued or running another start answers 409 "a plan of KA-14 is
 |---|---|---|
 | `autoPlan` | `true` | a ready ticket of `project` or `self` is planned at once; off: it waits for the Plan button |
 | `plansPerDay` | `10` (1..100) | plan runs the desk starts in one local day, every start counted (the seam, Plan, Ask for changes) |
+| `planModel` | `fable` | the model a plan run asks for (`claude --model`); empty: none |
+| `buildModel` | `auto` | the model the implementer of a single build asks for; `auto`: the one the plan recommends (5.6); empty: none. A team build ignores it |
+| `securityBuildModel` | `opus` | the model for a ticket marked security (5.3), never less than `opus` |
 
-Both are **protected** (`settings_tool/keys.rs` `PROTECTED_KEYS` holds `desk`): the `settings` tool cannot set them and the agent API has
+The three models follow `coders.md` section 3.2 (shape only; the aliases are from documentation, not tried). "Empty" means the
+profile's own model, else no `--model` at all. Only `buildModel` takes `auto`. A machine ticket's research run takes none of them. `fable` may be billed as usage
+credits on some plans: look at Claude Code's `/model` before relying on the default.
+
+All are **protected** (`settings_tool/keys.rs` `PROTECTED_KEYS` holds `desk`): the `settings` tool cannot set them and the agent API has
 no route that writes settings. The count is kept in `<data>/desk/count.json` (`{"day": "2026-12-15", "count": 3}`, the local date), read
 before and written after each start, so a restart does not reset it. A day that is not today counts 0.
 
@@ -336,6 +343,8 @@ before and written after each start, so a restart does not reset it. A day that 
   (`Agent::notify` gives a turn only to a chat or voice session). The plan's return starts no turn of any chat model.
 - **The tool is not installed, the rate cap of `coders.launchesPerMinute`, a project that is gone**: the start fails at once; the ticket
   says why (5.5) and keeps the Plan button. A failed start is not counted against the day.
+- **The model**: `desk.planModel` (5.2). The model asked for and the one the run reported are kept on the desk's state
+  (`planModelAsked`, `planModelUsed`) when the run ends.
 - **The brief** (the prompt of the run; the coder's job text adds the fixed last paragraph of `coders.md` section 3):
 
   ```
@@ -360,6 +369,10 @@ before and written after each start, so a restart does not reset it. A day that 
   ```
   Return the plan in markdown: a summary, the steps in order, the files each step changes, how each done-when line will be checked,
   the risks, and what cannot be verified.
+  End the plan with these two lines, once, each on its own line, with nothing else on them:
+  Build model: <one of opus, sonnet, haiku>
+  Build model reason: <one line>
+  Recommend the cheapest of these that can build this plan safely: haiku for a trivial change, sonnet for ordinary work, opus for hard or security-sensitive work.
   ```
 
   Every quoted block is fenced and a ``` inside it becomes `'''` (as `workflows.md` section 13.8), so a transcript cannot close its
@@ -389,7 +402,8 @@ One file per ticket, `<data>/desk/<key>.json` (0600, atomic; a key that is not `
 | `reason` | the words the ticket shows for `waiting`, `failed` and `built` |
 
 `GET /api/tickets/:key/desk` answers `{phase, round, reason, planRun, buildRun, security, plan, planHash, stale, autoPlan,
-canPlan, canGo, planBlocked, research}`: `research` is true for a `machine` ticket (its "plan" is the research report); `plan` is the text of the file; `stale` is true when the ticket's brief now differs from the one the plan
+canPlan, canGo, planBlocked, research, planModel, buildModel, buildChoice}` (`buildChoice`: 5.6; `planModel` and `buildModel` are `{asked, used, differs}` or null: `used` is what
+the run reported, null when it reported nothing; `differs` when both are there and `used` does not contain `asked`): `research` is true for a `machine` ticket (its "plan" is the research report); `plan` is the text of the file; `stale` is true when the ticket's brief now differs from the one the plan
 was made from; `canPlan` is false for a refused rule, the research switch off, and while planning or building.
 
 **The phases** (who moves a ticket from one to another):
@@ -454,6 +468,22 @@ the phase stays `built`.
   Everything that treats a build as one (the end in `in_review`, the outcomes of section 6, the check of 10.8) reads that flag. A run
   file from before the flag, and a run with a ticket that somebody started by hand, has no flag: it still counts when its workflow is
   `implement-review-ticket` or has a team, so it ends in `in_review` and never closes a ticket by itself.
+
+**The build's model** (single build only, security work: the plan is untrusted output of a model). The go passes it as the implementer's
+model of the run (`workflows.md` section 2.1), when the workflow's implementer is a coding agent:
+
+1. A ticket marked security: `desk.securityBuildModel` when its name holds `opus` or `fable`, else `opus`. The plan cannot lower it.
+2. Else `desk.buildModel` when it is a name, or empty (none is passed): a fixed setting wins over the plan.
+3. Else (`auto`) the plan's recommendation, else `sonnet`.
+
+**The recommendation** is read from the plan's file, strictly: of all lines that speak of the build model (start with `build model:`
+in any case, after spaces and markdown marks) there is exactly one, and it is exactly `Build model: <name>` with a name of the
+`recommendable` list in `web/src/settings/coders/models.json` (`opus`, `sonnet`, `haiku`; `fable` is not recommendable, it may cost
+usage credits). Anything else (no line, two lines, another name, more text, a flag) counts as no recommendation. The reason is the
+next line, `Build model reason: <text>`, control characters removed, cut at 200, shown as text. Because it is read from the plan's
+file, the plan hash of the go binds it: a changed recommendation is a `stale` go. The desk's view shows the choice before Go
+(`buildChoice`: `{model, source: plan | fallback | setting | security, recommended, reason}`). The settings are the owner's own and
+are not part of the hash.
 
 ### 5.7 Ask for changes, Drop
 

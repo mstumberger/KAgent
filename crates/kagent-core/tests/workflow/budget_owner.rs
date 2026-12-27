@@ -126,7 +126,7 @@ async fn another_model_cannot_make_a_review_by_the_same_model_and_a_coder_has_no
     let id = w.start("coded", "build the thing").await.id;
     w.until_state(&id, RunState::Parked).await;
     let e = refused(w.engine.switch_model(&id, "T1", "other::model", limits(9)).unwrap_err());
-    assert!(e.contains("is a coding agent: it uses the model of its profile"), "{e}");
+    assert!(e.contains("is a coding agent: it takes its model from its step or profile"), "{e}");
 }
 
 #[tokio::test]

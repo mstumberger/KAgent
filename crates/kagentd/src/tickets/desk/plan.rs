@@ -155,7 +155,9 @@ impl Desk {
         store.save_meta(&meta).await.map_err(|e| e.to_string())?;
         let folder = folder.unwrap_or_default();
         let description = cut(&format!("{} {}: {}", if machine { "Research" } else { "Plan" }, t.key, t.title), kagent_core::agent::children::MAX_DESCRIPTION_CHARS);
-        let req = CoderRequest { parent: meta.id.clone(), description, prompt, profile, project: folder, model: None, resume: None, isolation: Default::default() };
+        // `desk.planModel` for a plan run; a research run names none (factory.md section 5.3).
+        let model = (!machine).then(|| self.config().plan_model).filter(|m| !m.is_empty());
+        let req = CoderRequest { parent: meta.id.clone(), description, prompt, profile, project: folder, model, resume: None, isolation: Default::default() };
         match self.agent.start_coder(req).await {
             Ok(view) => Ok((meta.id, view.id)),
             Err(e) => {
@@ -317,5 +319,6 @@ async fn watch(desk: Arc<Desk>, key: String, session: String, run: String) {
             return;
         }
     };
+    desk.keep_model(&key, &run).await;
     desk.finish(&key, &run, end).await;
 }

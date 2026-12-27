@@ -70,21 +70,20 @@ impl Definition {
             }
             (None, true) => return Err(format!("{at}.worker: a {} step needs {{kind: subagent, profile: <name>}}", s.role.word())),
             (Some(_), false) => return Err(format!("{at}.worker: the orchestrator step has no worker")),
-            (Some(w), true) => {
-                if !known_profile(w.kind, &w.profile) {
-                    return Err(match w.kind {
-                        Kind::Subagent => format!("{at}.worker.profile: no profile '{}' (Settings -> Subagents, or planner, implementer, reviewer, general, explore)", w.profile),
-                        Kind::Coder => format!("{at}.worker.profile: no coding agent profile '{}' (Settings -> Coding agents: claude-plan, claude-edit, agy-plan, agy-edit, opencode-plan, opencode-edit)", w.profile),
-                    });
-                }
-                if w.kind == Kind::Coder && s.model.is_some() {
-                    return Err(format!("{at}.model: a coding agent uses the model of its profile; leave `model` out of a `kind: coder` step"));
-                }
+            (Some(w), true) if !known_profile(w.kind, &w.profile) => {
+                return Err(match w.kind {
+                    Kind::Subagent => format!("{at}.worker.profile: no profile '{}' (Settings -> Subagents, or planner, implementer, reviewer, general, explore)", w.profile),
+                    Kind::Coder => format!("{at}.worker.profile: no coding agent profile '{}' (Settings -> Coding agents: claude-plan, claude-edit, agy-plan, agy-edit, opencode-plan, opencode-edit)", w.profile),
+                });
             }
             _ => {}
         }
         if let Some(m) = &s.model {
-            if !valid_model_ref(m) {
+            if s.worker.as_ref().is_some_and(|w| w.kind == Kind::Coder) {
+                if let Some(why) = coder_model_problem(m) {
+                    return Err(format!("{at}.model: {why}"));
+                }
+            } else if !valid_model_ref(m) {
                 return Err(format!("{at}.model: '{m}' is not a model ref (<providerId>::<modelId>)"));
             }
         }

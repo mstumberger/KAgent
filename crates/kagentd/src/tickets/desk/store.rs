@@ -51,6 +51,11 @@ pub struct Entry {
     pub plan_file: Option<String>,
     #[serde(default)]
     pub plan_hash: Option<String>,
+    /// The model the last plan run asked for and the one it reported (coders.md section 3.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_model_asked: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_model_used: Option<String>,
     #[serde(default)]
     pub brief_hash: Option<String>,
     #[serde(default)]
@@ -92,7 +97,7 @@ pub struct AfterBuild {
 
 impl Entry {
     pub fn new(key: &str) -> Self {
-        Self { key: key.into(), phase: Phase::Waiting, round: 0, plan_run: None, plan_session: None, plan_file: None, plan_hash: None, brief_hash: None, security: false, security_paths: Vec::new(), build_run: None, reason: String::new(), batch: false, build: None, after_build: None, updated_at: Utc::now() }
+        Self { key: key.into(), phase: Phase::Waiting, round: 0, plan_run: None, plan_session: None, plan_file: None, plan_hash: None, plan_model_asked: None, plan_model_used: None, brief_hash: None, security: false, security_paths: Vec::new(), build_run: None, reason: String::new(), batch: false, build: None, after_build: None, updated_at: Utc::now() }
     }
 }
 
@@ -204,6 +209,13 @@ mod tests {
         for bad in ["", "KA", "../KA-1", "KA-1/..", "ka-1", "KA-", "-1", "KA-1-2", "KA-1x", "KA 1"] {
             assert!(!valid_key(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_state_written_before_the_models_loads() {
+        let old = r#"{"key":"KA-1","phase":"planned","round":1,"planRun":"x","updatedAt":"2026-12-01T10:00:00Z"}"#;
+        let e: Entry = serde_json::from_str(old).unwrap();
+        assert_eq!((e.plan_model_asked, e.plan_model_used), (None, None));
     }
 
     #[test]

@@ -33,7 +33,10 @@ pub struct Feed {
     /// Tokens the steps reported; a step that said a value out of range makes the sum one that the totals refuse (u64::MAX / NaN).
     tokens_in: Option<u64>,
     tokens_out: Option<u64>,
-    model: String,
+    /// The model the run asked for; empty: none.
+    asked: String,
+    /// The model the tool reported it used.
+    used: Option<String>,
     /// Lines of the stream that were understood, and the rest of stdout (plain text).
     pub recognised: usize,
     plain: String,
@@ -46,8 +49,8 @@ pub struct Feed {
 }
 
 impl Feed {
-    pub fn new(agent: Arc<Agent>, id: String, redact: Redact, adapter: Arc<dyn Adapter>, model: String) -> Self {
-        Self { agent, id, redact, adapter, pending: HashMap::new(), final_verdict: None, last_text: String::new(), errors: Vec::new(), turns: 0, cost: None, tokens_in: None, tokens_out: None, model, recognised: 0, plain: String::new(), ignored: 0, session: None, resumed: false }
+    pub fn new(agent: Arc<Agent>, id: String, redact: Redact, adapter: Arc<dyn Adapter>, asked: String) -> Self {
+        Self { agent, id, redact, adapter, pending: HashMap::new(), final_verdict: None, last_text: String::new(), errors: Vec::new(), turns: 0, cost: None, tokens_in: None, tokens_out: None, asked, used: None, recognised: 0, plain: String::new(), ignored: 0, session: None, resumed: false }
     }
 
     /// One line of stdout.
@@ -77,7 +80,13 @@ impl Feed {
                 }
                 self.agent.coder_session_id(&self.id, &id).await
             }
-            Event::Model(model) => self.model = model,
+            // The tool's words are data: only something shaped like a model name is kept (`<synthetic>` and the like are not).
+            Event::Model(model) => {
+                if reported_model(&model) && (self.redact)(&model) == model && self.used.as_deref() != Some(model.as_str()) {
+                    self.agent.coder_model_used(&self.id, &model).await;
+                    self.used = Some(model);
+                }
+            }
             Event::Text(text) => {
                 let text = (self.redact)(text.trim());
                 if text.is_empty() {
@@ -193,8 +202,13 @@ impl Feed {
         if self.resumed {
             v.cost = None;
         }
-        let usage = Reported { model: None, requests: v.turns, input_tokens: v.input_tokens.or(self.tokens_in), output_tokens: v.output_tokens.or(self.tokens_out), cost: v.cost };
-        let mut detail = report_line(tool, &self.model, folder, v.turns, v.cost.filter(|c| c.is_finite() && *c >= 0.0), &v.denied);
+        let usage = Reported { model: self.used.clone(), requests: v.turns, input_tokens: v.input_tokens.or(self.tokens_in), output_tokens: v.output_tokens.or(self.tokens_out), cost: v.cost };
+        let named = match &self.used {
+            Some(used) => used.clone(),
+            None if !self.asked.is_empty() => format!("{} (asked, model not reported)", self.asked),
+            None => String::new(),
+        };
+        let mut detail = report_line(tool, &named, folder, v.turns, v.cost.filter(|c| c.is_finite() && *c >= 0.0), &v.denied);
         if self.resumed {
             detail.push_str(", cost unknown");
         }
@@ -207,6 +221,11 @@ impl Feed {
         };
         CoderEnd { status: if v.ok { ChildStatus::Done } else { ChildStatus::Failed }, text: v.text, detail, error, usage }
     }
+}
+
+/// Whether a tool's word is a model name: letters, digits and `. _ : / @ + - [ ]`, at most 100, starting with a letter or digit.
+fn reported_model(model: &str) -> bool {
+    model.len() <= 100 && model.starts_with(|c: char| c.is_ascii_alphanumeric()) && model.chars().all(|c| c.is_ascii_alphanumeric() || "._:/@+-[]".contains(c))
 }
 
 fn tail(text: &str, chars: usize) -> String {

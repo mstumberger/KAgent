@@ -1,0 +1,12 @@
+{
+ "area": "Tickets and the desk",
+ "title": "Pick the model for plans and builds",
+ "text": "A plan now recommends which Claude model should build it, you see that before you say go, and the ticket shows the model that was really used. You can also fix the models yourself.",
+ "steps": [
+  "Open Settings, Coding agents, Ticket plans.",
+  "Keep the build model on auto to follow the plan, or name one yourself.",
+  "Plan a ticket and read which model would build it."
+ ],
+ "pictures": [],
+ "notTried": true
+}

@@ -1,6 +1,7 @@
 //! `settings.desk` (factory.md section 5.2, config.md section 31): whether a ready ticket is planned at once, and the plan runs of a
 //! day. Both are protected: the `settings` tool cannot change them (`settings_tool/keys.rs`).
 
+use kagent_core::workflow::definition::valid_coder_model;
 use serde::{Deserialize, Serialize};
 
 use crate::sections::SectionError;
@@ -17,7 +18,16 @@ pub struct DeskSection {
     pub build: Build,
     /// The workflow of a team build: it must have a team (workflows.md section 26).
     pub team_workflow: String,
+    /// The model a plan run asks for (`claude --model`, coders.md section 3.2); empty: none is named.
+    pub plan_model: String,
+    /// The model the implementer of a single build asks for; `auto`: the one the plan recommends; empty: the workflow's own.
+    pub build_model: String,
+    /// The same for a ticket marked security.
+    pub security_build_model: String,
 }
+
+/// `desk.buildModel` that takes the model the plan recommends.
+pub const AUTO_MODEL: &str = "auto";
 
 /// Claude Code alone (the build of factory.md section 5.6), or the team of a workflow with a roster (section 7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -30,7 +40,7 @@ pub enum Build {
 
 impl Default for DeskSection {
     fn default() -> Self {
-        Self { auto_plan: true, plans_per_day: 10, build: Build::Single, team_workflow: super::go::TEAM_WORKFLOW.into() }
+        Self { auto_plan: true, plans_per_day: 10, build: Build::Single, team_workflow: super::go::TEAM_WORKFLOW.into(), plan_model: "fable".into(), build_model: AUTO_MODEL.into(), security_build_model: "opus".into() }
     }
 }
 
@@ -41,6 +51,14 @@ impl DeskSection {
         }
         if !kagent_core::workflow::definition::valid_name(&self.team_workflow) {
             return Err(SectionError::Invalid { key: "desk".into(), message: "teamWorkflow must be a workflow name (lower case letters, digits and hyphens)".into() });
+        }
+        for (name, model) in [("planModel", &self.plan_model), ("buildModel", &self.build_model), ("securityBuildModel", &self.security_build_model)] {
+            if model == AUTO_MODEL && name != "buildModel" {
+                return Err(SectionError::Invalid { key: "desk".into(), message: format!("{name} cannot be `auto`: only buildModel follows the plan's recommendation") });
+            }
+            if !model.is_empty() && !valid_coder_model(model) {
+                return Err(SectionError::Invalid { key: "desk".into(), message: format!("{name} must be a model name of a coding agent (letters, digits and . _ : / @ + - only, at most 100, starting with a letter or digit) or empty") });
+            }
         }
         Ok(())
     }
@@ -60,7 +78,7 @@ mod tests {
     #[test]
     fn the_defaults_plan_at_once_ten_a_day_and_the_range_and_typos_are_refused() {
         let s = Settings::defaults();
-        assert_eq!(s.desk_config(), DeskSection { auto_plan: true, plans_per_day: 10, build: Build::Single, team_workflow: "team-ticket".into() });
+        assert_eq!(s.desk_config(), DeskSection { auto_plan: true, plans_per_day: 10, build: Build::Single, team_workflow: "team-ticket".into(), plan_model: "fable".into(), build_model: "auto".into(), security_build_model: "opus".into() });
         let mut bad = Settings::defaults();
         bad.patch(json!({"desk": {"plansPerDay": 0}})).unwrap_err();
         let mut typo = Settings::defaults();

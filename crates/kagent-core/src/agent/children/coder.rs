@@ -95,6 +95,9 @@ impl Agent {
             tool: req.profile.tool,
             session_id: resume_id.clone(),
             profile: req.profile.name.clone(),
+            // What `RunSpec::model` takes: the caller's, else the profile's.
+            model_asked: req.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).or_else(|| Some(req.profile.model.trim()).filter(|m| !m.is_empty())).map(str::to_string),
+            model_used: None,
             project: req.project.to_string_lossy().to_string(),
             resume: resume_id,
             worktree: tree.as_ref().map(|t| t.path.clone()),
@@ -224,6 +227,19 @@ impl Agent {
         if let Some(coder) = meta.coder.as_mut() {
             if coder.session_id.as_deref() != Some(tool_session) {
                 coder.session_id = Some(tool_session.to_string());
+                let _ = self.store.save_meta(&meta).await;
+                let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: id.into(), meta: Box::new(meta.clone()) });
+            }
+        }
+    }
+
+    /// The model the tool says it uses (`CoderMeta.model_used`): the caller checked its shape; the latest one wins.
+    pub async fn coder_model_used(&self, id: &str, model: &str) {
+        let Ok(state) = self.state(id).await else { return };
+        let mut meta = state.meta.lock().await;
+        if let Some(coder) = meta.coder.as_mut() {
+            if coder.model_used.as_deref() != Some(model) {
+                coder.model_used = Some(model.to_string());
                 let _ = self.store.save_meta(&meta).await;
                 let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: id.into(), meta: Box::new(meta.clone()) });
             }

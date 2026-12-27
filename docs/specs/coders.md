@@ -373,6 +373,22 @@ tables, the model from its pattern, the job from stdin. The environment is the s
 tool's own credentials file is never read, copied or shown. What a tool prints (its text, its commands' output, its errors) is untrusted
 data wherever it is shown or given to a model: it is redacted, cut, stored as a message of the run's session and never acted on.
 
+### 3.2 Which model a run asks for, and which it used
+
+The model of a run is, first that is not empty: the one the caller named (a workflow step, `workflows.md` section 2.1; the desk's
+`desk.planModel`, `desk.buildModel`, `desk.securityBuildModel`, `factory.md` section 5.2), the profile's, none (no `--model`).
+
+Model names KAgent suggests in its forms for Claude Code: `fable`, `opus`, `sonnet`, `haiku` (**from documentation, not tried**
+with the real program). The list stands in one place, `web/src/settings/coders/models.json`, which the
+page and the daemon both read (the daemon for the plan's recommendation, `factory.md` section 5.6). They are suggestions only: any name
+of the allowed shape is passed on, and the tool decides what it means.
+
+**The model really used** is data the tool printed: Claude Code's `system` line (`model`) and the `message.model` of its own
+`assistant` lines (not those of its subagents, `parent_tool_use_id`; from documentation, not recorded), the later one winning, so a
+model the tool replaced is seen. A value that is not a model name by its shape (`<synthetic>`, spaces) is dropped. It is kept in the
+run's session (`coder.modelUsed`, beside `coder.modelAsked`) and in the report's third line; when the tool reported none the line
+says `<asked> (asked, model not reported)`.
+
 ## 4. The tool
 
 `coder_run` (tools.md section 25), in the group `coders` (`group_of`,

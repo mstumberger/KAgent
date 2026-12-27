@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kagent_core::agent::children::{CoderMode, CoderProfile, CoderTool};
+use kagent_core::workflow::definition::valid_coder_model;
 use serde::{Deserialize, Serialize};
 
 use super::settings::valid_profile_name;
@@ -73,12 +74,6 @@ pub struct OwnerProfile {
     pub skip_permissions: bool,
 }
 
-/// `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$`
-pub fn valid_model(model: &str) -> bool {
-    let mut chars = model.chars();
-    model.len() <= 100 && chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && chars.all(|c| c.is_ascii_alphanumeric() || "._:/@+-".contains(c))
-}
-
 impl OwnerProfile {
     /// Whether the profile is allowed; `shipped` are the names of the shipped profiles (which it cannot take).
     pub fn validate(&self, shipped: &[String]) -> Result<(), String> {
@@ -92,7 +87,7 @@ impl OwnerProfile {
         if d == 0 || d > 500 || self.description.chars().any(char::is_control) {
             return Err("description: 1 to 500 characters, no control characters".into());
         }
-        if !self.model.is_empty() && !valid_model(&self.model) {
+        if !self.model.is_empty() && !valid_coder_model(&self.model) {
             return Err(format!("model '{}': letters, digits and . _ : / @ + - only, at most 100, not starting with a symbol", self.model));
         }
         let table = flag_table(self.tool);

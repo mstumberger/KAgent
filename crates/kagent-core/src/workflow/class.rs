@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::attempts::clean;
-use super::definition::{valid_model_ref, Definition, Kind, Role, Step, WorkerRef};
+use super::definition::{coder_model_problem, valid_model_ref, Definition, Kind, Role, Step, WorkerRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -110,11 +110,12 @@ impl Definition {
                 Kind::Coder => format!("{at}.hard.worker.profile: no coding agent profile '{}' (Settings -> Coding agents)", w.profile),
             });
         }
-        if w.kind == Kind::Coder && h.model.is_some() {
-            return Err(format!("{at}.hard.model: a coding agent uses the model of its profile; leave `model` out of a `kind: coder` worker"));
-        }
         if let Some(m) = &h.model {
-            if !valid_model_ref(m) {
+            if w.kind == Kind::Coder {
+                if let Some(why) = coder_model_problem(m) {
+                    return Err(format!("{at}.hard.model: {why}"));
+                }
+            } else if !valid_model_ref(m) {
                 return Err(format!("{at}.hard.model: '{m}' is not a model ref (<providerId>::<modelId>)"));
             }
         }

@@ -109,7 +109,7 @@ impl Engine {
         };
         let session = match (resumed, profile) {
             (Some(s), _) => s,
-            (None, None) => self.start_coder_worker(role, worker, run.pins.as_ref(), &run.run_session, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone(), created).await?,
+            (None, None) => self.start_coder_worker(role, worker, model, run.pins.as_ref(), &run.run_session, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone(), created).await?,
             (None, Some(profile)) => {
                 let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true, no_digest: run.compare.is_some() && role == Role::Reviewer, strong: None };
                 match self.agent.start_child_in(req, folder.clone(), Some(created)).await {

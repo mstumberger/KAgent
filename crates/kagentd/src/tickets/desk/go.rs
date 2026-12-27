@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use kagent_core::workflow::definition::{Kind as WorkerKind, Role};
 use kagent_core::workflow::{Engine, EngineError, StartRequest};
 
 use super::settings::Build;
@@ -105,6 +106,10 @@ impl Desk {
                     (name, Some(def))
                 }
             };
+            // The model of the single build (factory.md section 5.6), when its implementer is a coding agent; a team's members have their own.
+            let (model, _) = super::recommend::build_model(&config, security, &plan);
+            let coder = def.as_ref().and_then(|d| d.step(Role::Implementer)).and_then(|s| s.worker.as_ref()).is_some_and(|w| w.kind == WorkerKind::Coder);
+            let models: std::collections::HashMap<String, String> = model.filter(|_| build == Build::Single && coder).map(|m| (Role::Implementer.word().to_string(), m)).into_iter().collect();
             // A self ticket goes through the bar of factory.md section 10.7: one at a time, the day's cap, worktrees only, the daemon's checkout.
             let self_bar = if t.kind == Some(Kind::SelfWork) {
                 let bar = self.self_bar.get().cloned().ok_or_else(|| DeskError::Conflict(NO_BAR.into()))?;
@@ -114,7 +119,7 @@ impl Desk {
             } else {
                 None
             };
-            let req = StartRequest { workflow: workflow.clone(), project, goal: brief::build_goal(&t, e.round, &plan), origin_session: None, ticket: Some(key.to_string()), models: Default::default(), schedule: None, attended: true, desk: true };
+            let req = StartRequest { workflow: workflow.clone(), project, goal: brief::build_goal(&t, e.round, &plan), origin_session: None, ticket: Some(key.to_string()), models, schedule: None, attended: true, desk: true };
             let started = match &self_bar {
                 Some((_, branch)) => engine.start_self_run(req, branch).await,
                 None => engine.start_run(req).await,

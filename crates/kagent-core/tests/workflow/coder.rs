@@ -240,3 +240,28 @@ async fn the_shipped_workflow_with_a_coder_is_valid_and_has_a_subagent_reviewer(
     let err = w.engine.start_run(StartRequest { workflow: "implement-review-coder".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false }).await.unwrap_err();
     assert!(err.to_string().contains("not installed"), "{err}");
 }
+
+#[tokio::test]
+async fn the_steps_model_goes_to_every_run_of_the_coder_and_a_step_without_one_names_none() {
+    for (definition, want) in [(CODED.replace("profile: claude-edit}", "profile: claude-edit}\n    model: made-up-model"), Some("made-up-model")), (CODED.to_string(), None)] {
+        let (w, fake) = coded().await;
+        w.defs.lock().unwrap().insert("coded".into(), definition);
+        fake.play(Play::Report(&["a.rs"], "first try"));
+        fake.play(Play::Report(&["a.rs"], "second try\nf1: fixed - done"));
+        w.model.script("Review T1: build the thing", vec![changes("the loop never ends"), pass()]);
+        let run = w.start("coded", "build the thing").await;
+        w.until_state(&run.id, RunState::Done).await;
+        let models: Vec<Option<String>> = fake.started.lock().unwrap().iter().map(|j| j.model.clone()).collect();
+        assert_eq!(models, vec![want.map(String::from); 2]);
+    }
+}
+
+/// A run's `models` entry for a coder step is checked like the definition's.
+#[tokio::test]
+async fn a_model_given_at_the_start_for_a_coder_step_is_checked() {
+    let (w, fake) = coded().await;
+    let request = |m: &str| StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "build the thing".into(), origin_session: None, ticket: None, models: [("implementer".to_string(), m.to_string())].into(), schedule: None, attended: true, desk: false };
+    let e = w.engine.start_run(request("--x")).await.unwrap_err();
+    assert!(format!("{e:?}").contains("is not a model name of a coding agent"), "{e:?}");
+    assert!(fake.started.lock().unwrap().is_empty());
+}

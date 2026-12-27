@@ -130,7 +130,7 @@ async fn an_opencode_run_reports_the_tokens_and_cost_of_its_steps_summed_and_ant
     r.agent.set_usage_tap(Arc::new(move |_, reported| sink.lock().unwrap().push(reported)));
     let child = r.agent.start_coder(CoderRequest { profile: profile_of(CoderTool::Opencode, CoderMode::Edit), ..r.request("job-oc-usage") }).await.unwrap();
     r.wait(&child.id, ChildStatus::Done).await;
-    let said: Vec<_> = log.lock().unwrap().iter().filter(|x| x.model.is_none()).cloned().collect();
+    let said: Vec<_> = log.lock().unwrap().iter().filter(|x| x.model.as_deref().is_none_or(|m| !m.contains("::"))).cloned().collect();
     assert_eq!((said[0].requests, said[0].input_tokens, said[0].output_tokens), (Some(2), Some(300), Some(30)));
     assert!((said[0].cost.unwrap() - 0.03).abs() < 1e-9, "{:?}", said[0].cost);
 
@@ -142,7 +142,7 @@ async fn an_opencode_run_reports_the_tokens_and_cost_of_its_steps_summed_and_ant
     r.agent.set_usage_tap(Arc::new(move |_, reported| sink.lock().unwrap().push(reported)));
     let child = r.agent.start_coder(CoderRequest { profile: profile_of(CoderTool::Agy, CoderMode::Edit), ..r.request("job-agy-usage") }).await.unwrap();
     r.wait(&child.id, ChildStatus::Done).await;
-    let said: Vec<_> = log.lock().unwrap().iter().filter(|x| x.model.is_none()).cloned().collect();
+    let said: Vec<_> = log.lock().unwrap().iter().filter(|x| x.model.as_deref().is_none_or(|m| !m.contains("::"))).cloned().collect();
     assert_eq!((said[0].input_tokens, said[0].output_tokens, said[0].cost), (None, None, None));
 }
 

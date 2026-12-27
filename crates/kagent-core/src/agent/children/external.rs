@@ -99,6 +99,11 @@ pub struct CoderMeta {
     #[serde(default)]
     pub session_id: Option<String>,
     pub profile: String,
+    /// The model the run asked for (the caller's, else the profile's) and the one the tool reported it used (coders.md section 3.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_asked: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_used: Option<String>,
     pub project: String,
     #[serde(default)]
     pub resume: Option<String>,
@@ -271,6 +276,12 @@ pub fn report_line(tool: CoderTool, model: &str, folder: &Path, turns: Option<u6
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_coder_meta_written_before_the_models_loads() {
+        let old: CoderMeta = serde_json::from_str(r#"{"tool":"claude","profile":"claude-plan","project":"/p"}"#).unwrap();
+        assert_eq!((old.model_asked, old.model_used), (None, None));
+    }
 
     #[test]
     fn the_tools_have_stable_words() {

@@ -99,6 +99,7 @@ export default function Side({ run, task, onOpenWorker }: Props) {
                 <span className="rn-agent-word">{word}</span>
                 {w.role === "implementer" && report && <span className="rn-agent-note">{firstLine(report)}</span>}
                 <span className="rn-agent-note">{elapsed(w.startedAt, w.endedAt, now)}</span>
+                {(w.model || state(w)?.tool) && <span className="rn-agent-note" data-model={w.model ?? ""}>{w.model ?? "model not reported"}</span>}
               </button>
             );
           })}

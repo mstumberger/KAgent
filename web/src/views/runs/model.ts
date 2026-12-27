@@ -122,12 +122,14 @@ export interface WorkerRow {
   round: number;
   startedAt: string;
   endedAt: string | null;
+  /** The model the worker reported (coders.md section 3.2); null: none. */
+  model: string | null;
 }
 
 /** Every worker of a run in the order they started: the planner's (when it is known), then each task's. */
 export function workersOf(run: Run): WorkerRow[] {
   const rows: WorkerRow[] = [];
-  for (const t of run.tasks) for (const w of t.workers) rows.push({ session: w.session, task: t.id, role: w.role, title: `${w.role === "reviewer" ? "Review" : "Implement"} ${t.id}`, round: w.round, startedAt: w.startedAt, endedAt: w.endedAt });
+  for (const t of run.tasks) for (const w of t.workers) rows.push({ session: w.session, task: t.id, role: w.role, title: `${w.role === "reviewer" ? "Review" : "Implement"} ${t.id}`, round: w.round, startedAt: w.startedAt, endedAt: w.endedAt, model: w.model ?? null });
   return rows.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 }
 

@@ -53,7 +53,7 @@ fn a_coding_agent_is_a_worker_with_a_coder_profile_and_a_worktree_is_refused_cle
     assert!(wrong.starts_with("steps[1].worker.profile: no coding agent profile 'implementer'") && wrong.contains("claude-edit"), "{wrong}");
     assert!(err(&FULL.replace("kind: subagent, profile: reviewer", "kind: subagent, profile: claude-edit")).starts_with("steps[2].worker.profile: no profile 'claude-edit'"));
     // The model is the profile's own.
-    assert!(err(&coder.replace("kind: coder, profile: claude-edit}", "kind: coder, profile: claude-edit}\n    model: \"a::b\"")).starts_with("steps[1].model: a coding agent uses the model of its profile"));
+    assert!(err(&coder.replace("kind: coder, profile: claude-edit}", "kind: coder, profile: claude-edit}\n    model: \"a::b\"")).starts_with("steps[1].model: 'a::b' is a model ref of KAgent's providers"));
     // Planner and reviewer steps may be coders too (the engine checks their mode when the run starts).
     assert!(Definition::parse(&FULL.replace("kind: subagent, profile: planner", "kind: coder, profile: claude-plan"), "full", &known).is_ok());
     // A worktree per task is the implementer's (W5); on another step it is refused clearly.
@@ -75,4 +75,18 @@ fn roles_are_unique_and_ordered() {
 fn a_reviewer_after_an_implementer_needs_on_changes() {
     let t = FULL.replace("    on_changes: {back_to: build, max_rounds: 3, then: owner}\n", "");
     assert!(err(&t).starts_with("steps[2].on_changes"));
+}
+
+#[test]
+fn a_coder_step_may_name_its_tools_model_and_a_malformed_one_is_refused() {
+    let coder = FULL.replace("kind: subagent, profile: implementer", "kind: coder, profile: claude-edit");
+    let with = |m: &str| coder.replace("kind: coder, profile: claude-edit}", &format!("kind: coder, profile: claude-edit}}\n    model: \"{m}\""));
+    let d = Definition::parse(&with("sonnet"), "full", &known).unwrap();
+    assert_eq!(d.steps[1].model.as_deref(), Some("sonnet"));
+    Definition::parse(&with("claude-opus-9.9"), "full", &known).unwrap();
+    for bad in ["--x", "a b", "-p", ""] {
+        let e = err(&with(bad));
+        assert!(e.starts_with("steps[1].model: ") && e.contains("is not a model name of a coding agent"), "{bad:?}: {e}");
+    }
+    assert!(err(&with("p::m")).contains("is a model ref of KAgent's providers"));
 }
