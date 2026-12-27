@@ -273,18 +273,10 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     // cannot write them (hooks.md section 5); a change applies from the next event.
     let hooks = Arc::new(hooks::HookHub::new(settings_arc.clone(), paths.settings(), audit.clone(), events.clone()));
     *services.hooks.write().unwrap() = Some(hooks.clone());
-    // Token guard (token-guard.md): the daemon's API token never reaches the model, whatever a
-    // tool read it from (a file, the journal, a browser profile on disk).
-    {
-        let token = token.clone();
-        *services.redact.write().unwrap() = Some(Arc::new(move |text: &str| {
-            if token.is_empty() {
-                text.to_string()
-            } else {
-                text.replace(token.as_str(), "<redacted: KAgent API token>")
-            }
-        }));
-    }
+    // Token guard (token-guard.md section 3): no credential reaches the model, whatever a tool read it from.
+    let redactor = secrets::redactor(token.clone(), providers.clone());
+    kagent_core::tools::background::Background::shared().set_redactor(redactor.clone());
+    *services.redact.write().unwrap() = Some(redactor);
     alerts.set_alert_hooks(hooks.clone());
     // MCP servers (mcp-client.md): their tools are the registry's second source, behind the permission engine like any tool.
     let mcp = {

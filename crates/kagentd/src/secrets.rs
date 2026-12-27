@@ -134,6 +134,19 @@ pub async fn attach(store: Arc<ProviderStore>) -> bool {
     true
 }
 
+/// The daemon's redactor (token-guard.md section 3): its API token, the credential files, the provider keys in memory and each secret that
+/// passed through a `TokenStore`.
+pub fn redactor(token: impl AsRef<str>, providers: Arc<ProviderStore>) -> kagent_core::tool::Redactor {
+    use kagent_core::redact::{Masker, Secret, API_TOKEN};
+    let token = Secret { label: API_TOKEN.into(), value: token.as_ref().to_string() };
+    let masker = Masker::new(move || {
+        let file = providers.providers();
+        let keys = file.providers.iter().map(|(id, p)| (id, &p.api_key)).chain(file.credentials.iter().flat_map(|(id, list)| list.iter().map(move |c| (id, &c.api_key))));
+        std::iter::once(token.clone()).chain(keys.filter(|(_, k)| !k.is_empty()).map(|(id, k)| Secret { label: format!("the key of {id}"), value: k.clone() })).collect()
+    });
+    Arc::new(move |text: &str| masker.mask(text))
+}
+
 /// Where one secret lives in the keyring and in the fallback file: the Telegram bot
 /// token, the calendar's OAuth record and the Maps key are three of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,6 +208,23 @@ impl TokenStore {
     /// The token, or `None` when none is stored. A keyring that does not answer is not
     /// fatal: the file is read, where a write of such a moment left the token.
     pub async fn get(&self) -> anyhow::Result<Option<String>> {
+        let kept = self.read().await?;
+        if let Some(value) = &kept {
+            self.note(value);
+        }
+        Ok(kept)
+    }
+
+    /// A secret that passes here is known to the redactor from now on (token-guard.md section 3).
+    fn note(&self, value: &str) {
+        let label = match self {
+            Self::Keyring(slot) => slot.label,
+            _ => "a key that KAgent keeps",
+        };
+        kagent_core::redact::note(label, value);
+    }
+
+    async fn read(&self) -> anyhow::Result<Option<String>> {
         match self {
             Self::None => Ok(None),
             Self::File(path) => Ok(read_secret(path)),
@@ -210,6 +240,7 @@ impl TokenStore {
 
     /// Keep the token.
     pub async fn set(&self, token: &str) -> anyhow::Result<()> {
+        self.note(token);
         match self {
             Self::None => anyhow::bail!("this client never keeps a token"),
             Self::File(path) => write_secret(path, token),
@@ -285,6 +316,24 @@ async fn connect() -> Option<SecretService<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// token-guard.md section 3: the token, a provider's key and a secret that passed through a store, whole and in part.
+    #[tokio::test]
+    async fn the_redactor_knows_the_token_the_provider_keys_and_the_stored_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = |a: &str| [a, "-made", "-up-", "for", "-this-test"].concat();
+        let file = dir.path().join("providers.json");
+        std::fs::write(&file, serde_json::json!({"providers": {"acme": {"id": "acme", "name": "Acme", "api": {"type": "openai-chat-completions", "baseUrl": "http://127.0.0.1:7992"}, "apiKey": made("provider")}}}).to_string()).unwrap();
+        let store = Arc::new(ProviderStore::load(file, ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
+        assert_eq!(store.provider("acme").unwrap().api_key, made("provider"), "the fixture holds a key");
+        let mask = redactor(made("token"), store);
+        TokenStore::File(dir.path().join("x.secret")).set(&made("stored")).await.unwrap();
+        assert_eq!(mask(&format!("a {} b", made("token"))), "a <redacted: KAgent API token> b");
+        assert_eq!(mask(&made("provider")), "<redacted: the key of acme>");
+        assert!(mask(&made("stored")).starts_with("<redacted: "));
+        assert!(mask(&made("token")[3..14]).contains("<redacted: "), "a part of it");
+        assert_eq!(mask("nothing of ours"), "nothing of ours");
+    }
 
     #[tokio::test]
     async fn the_token_file_round_trips_private_and_forgets() {
