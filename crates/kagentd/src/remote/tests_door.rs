@@ -100,7 +100,7 @@ async fn every_row_of_the_door() {
     assert_eq!(row(vec![k(), d(PHONE)]).await, refused(403, "remote_off"));
     r.mode(json!("vpn"));
     assert_eq!(row(vec![k(), d(PHONE)]).await, refused(200, ""));
-    r.remote.revoke_key().unwrap();
+    r.remote.revoke_key().await.unwrap();
     assert_eq!(row(vec![k(), d(PHONE)]).await, refused(401, "gateway_key_refused"));
 }
 
@@ -240,8 +240,8 @@ fn a_flood_of_bad_keys_is_counted_not_written() {
     assert_eq!(counts, [json!(1), json!(1), json!(100)]);
 }
 
-#[test]
-fn a_socket_of_a_phone_needs_the_same_door_and_hears_of_the_end() {
+#[tokio::test]
+async fn a_socket_of_a_phone_needs_the_same_door_and_hears_of_the_end() {
     let r = rig();
     let key = r.issue();
     let mut headers = HeaderMap::new();
@@ -252,7 +252,7 @@ fn a_socket_of_a_phone_needs_the_same_door_and_hears_of_the_end() {
     let cut = r.remote.cut();
     assert_eq!(r.remote.authenticate_socket(&headers, "/ws").unwrap().unwrap().device, PHONE);
     assert!(!cut.has_changed().unwrap());
-    r.remote.revoke_key().unwrap();
+    r.remote.revoke_key().await.unwrap();
     assert!(cut.has_changed().unwrap());
     assert_eq!(r.remote.authenticate_socket(&headers, "/ws").unwrap_err().1, "gateway_key_refused");
 }

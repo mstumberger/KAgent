@@ -26,3 +26,4 @@ pass DELETE /training/env/setup
 pass POST /mcp/servers/{name}/oauth/cancel
 pass POST /allow-list/check
 pass POST /import/instructions
+pass DELETE /remote/devices/{id}

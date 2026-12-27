@@ -1,6 +1,7 @@
 //! The door for the Gateway key (remote.md sections 6.2 and 6.4): who the request is from, what its route allows a phone, and the audit
 //! line. `server/door.rs` hands every request with a `gk_` value here, and nothing of it reaches a handler before this says yes.
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -13,6 +14,7 @@ use chrono::Utc;
 use kagent_core::audit::remote::{scope, RemoteOrigin};
 use kagent_core::remote::wire::{is_device_id, is_short_id};
 use serde_json::{json, Value};
+use tokio::sync::watch;
 
 use super::class::{self, Class};
 use super::devices::Standing;
@@ -20,6 +22,8 @@ use super::{key, step_up, Remote};
 use crate::server::{not_found, HttpError};
 
 pub const DEVICE: &str = "x-kagent-device";
+/// The one route a device that goes out is not cut off from.
+const REVOKE: &str = "/api/remote/devices/{id}";
 pub const REMOTE_SESSION: &str = "x-kagent-remote-session";
 /// The most of a settings patch that is read to find its class: the body limit of the API (api.md section 1).
 const SETTINGS_BYTES: usize = 2 * 1024 * 1024;
@@ -102,14 +106,22 @@ impl Remote {
         }
     }
 
-    /// The Paired device behind a request of the Gateway. A Remote session that is missing or malformed is left out: it only names.
+    /// The Paired device behind a request of the Gateway, with how long it may be here.
     pub fn authenticate(&self, headers: &HeaderMap) -> Result<RemoteOrigin, Refusal> {
+        let known = self.known(headers)?;
+        let stay = self.stays.of(&known.device);
+        // Read again with the stay in hand: a revoke in between is seen here, one after this ends the stay (`stays.rs`).
+        Ok(RemoteOrigin { stay, ..self.known(headers)? })
+    }
+
+    /// Who the headers name. A Remote session that is missing or malformed is left out: it only names.
+    fn known(&self, headers: &HeaderMap) -> Result<RemoteOrigin, Refusal> {
         self.authenticate_gateway(headers)?;
         let id = single(headers, DEVICE).filter(|id| is_device_id(id)).ok_or(Refusal::Unknown(None))?.to_string();
         match self.devices.standing(&id) {
             Standing::Paired { name } => {
                 let remote_session = single(headers, REMOTE_SESSION).filter(|s| is_short_id(s, "rs_")).map(str::to_string);
-                Ok(RemoteOrigin { device: id, name, remote_session })
+                Ok(RemoteOrigin { device: id, name, remote_session, ..Default::default() })
             }
             Standing::Revoked { name } => Err(Refusal::Revoked { id, name }),
             Standing::Unknown => Err(Refusal::Unknown(Some(id))),
@@ -125,6 +137,27 @@ impl Remote {
             self.note_refusal(&r, route);
             r.error()
         })
+    }
+
+    /// `work` for a request of `origin`; dropped, with `None`, when the device is out or every connection is cut before it is done.
+    async fn while_here<F: Future>(&self, origin: &RemoteOrigin, cut: &mut watch::Receiver<()>, work: F) -> Option<F::Output> {
+        tokio::select! {
+            biased;
+            () = origin.stay.over() => None,
+            _ = cut.changed() => None,
+            done = work => Some(done),
+        }
+    }
+
+    /// The answer to a request whose device went out, or whose connections were cut, while it ran.
+    fn out_now(&self, origin: &RemoteOrigin, route: &str) -> Response {
+        let why = match self.devices.standing(&origin.device) {
+            Standing::Revoked { .. } | Standing::Unknown => Refusal::Revoked { id: origin.device.clone(), name: origin.name.clone() },
+            Standing::Paired { .. } if origin.stay.is_over() || !self.key.exists() => Refusal::Key,
+            Standing::Paired { .. } => Refusal::Off,
+        };
+        self.note_refusal(&why, route);
+        why.error().into_response()
     }
 
     /// The audit line of a refused request.
@@ -154,6 +187,8 @@ impl Remote {
 pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, next: Next) -> Response {
     let Some(remote) = remote else { return Refusal::Key.error().into_response() };
     let route = req.extensions().get::<MatchedPath>().map(|m| m.as_str().to_string());
+    // Before the credentials are read: an end in between still ends this request.
+    let mut cut = remote.cut();
     let origin = match remote.authenticate(req.headers()) {
         Ok(origin) => origin,
         Err(refusal) => {
@@ -165,15 +200,16 @@ pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, next: Next) -> Re
     let Some(route) = route else { return not_found("no such route").into_response() };
     let method = req.method().clone();
     let (class, mut req) = match class::of(method.as_str(), &route) {
-        Class::Settings => match read_settings(req).await {
-            Ok(read) => read,
-            Err(e) => return e.into_response(),
+        Class::Settings => match remote.while_here(&origin, &mut cut, read_settings(req)).await {
+            Some(Ok(read)) => read,
+            Some(Err(e)) => return e.into_response(),
+            None => return remote.out_now(&origin, &route),
         },
         class => (class, req),
     };
     if let Class::Refused(what) = class {
         remote.note_class_refusal(&origin, &method, &route, "machine_only");
-        remote.device_failed(&origin, Utc::now());
+        remote.device_failed(&origin, Utc::now()).await;
         return forbidden("machine_only", format!("at the machine only: {what}")).into_response();
     }
     if let Some(seconds) = req.headers().get(step_up::HEADER).and_then(|_| remote.slowed(&origin.device, Utc::now())) {
@@ -187,7 +223,18 @@ pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, next: Next) -> Re
         return step_up_required().into_response();
     }
     req.extensions_mut().insert(origin.clone());
-    let res = scope(Some(origin.clone()), next.run(req)).await;
+    let handler = scope(Some(origin.clone()), next.run(req));
+    let res = if (&method, route.as_str()) == (&Method::DELETE, REVOKE) {
+        // A device may revoke itself, and gets its answer. Whether it may still ask is judged with the change (`revoke.rs`).
+        handler.await
+    } else {
+        // Held until the handler is done or dropped: a revoke waits for that.
+        let Some(_running) = remote.stays.enter(&origin.device, &origin.stay) else { return remote.out_now(&origin, &route) };
+        match remote.while_here(&origin, &mut cut, handler).await {
+            Some(res) => res,
+            None => return remote.out_now(&origin, &route),
+        }
+    };
     remote.note_request(&origin, &method, &route, res.status());
     res
 }

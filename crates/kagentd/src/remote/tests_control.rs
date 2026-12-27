@@ -148,7 +148,7 @@ async fn one_at_a_time_and_the_second_closes_the_first() {
     assert_eq!(read(&mut first).await, None);
     // The end of the first does not end the second.
     until_state(&r, "running").await;
-    assert!(r.remote.tell_gateway(kagent_core::remote::wire::ToGateway::Pairing { open: false, until: None }));
+    assert!(r.remote.tell_gateway(kagent_core::remote::wire::ToGateway::Pairing { open: false, until: None }).is_some());
     assert_eq!(read(&mut second).await.unwrap()["type"], "pairing");
     // A message of no table ends it.
     say(&mut second, json!({"type": "letMeIn"})).await;
@@ -161,7 +161,7 @@ async fn the_end_of_the_key_or_a_change_of_the_mode_closes_it() {
     let s = served(&r).await;
     let key = r.issue();
     let mut ws = standing(&s, &key).await;
-    r.remote.revoke_key().unwrap();
+    r.remote.revoke_key().await.unwrap();
     assert_eq!(read(&mut ws).await, None);
     assert_eq!(dial(&s, &auth(&key)).await.err(), Some(401));
     let key = r.issue();

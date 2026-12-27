@@ -45,7 +45,7 @@ async fn a_turn_keeps_the_device_that_started_it_and_a_card_names_who_answered()
         config: Arc::new(move |_| cfg.clone()),
         on_rules_changed: None,
     });
-    let phone = RemoteOrigin { device: "d_1a2b3c4d".into(), name: "Pixel".into(), remote_session: Some("rs_5e6f7a8b".into()) };
+    let phone = RemoteOrigin { device: "d_1a2b3c4d".into(), name: "Pixel".into(), remote_session: Some("rs_5e6f7a8b".into()), ..Default::default() };
     // The phone starts a turn and the window answers its card; then the other way round.
     for (starts, answers) in [(Some(phone.clone()), None), (None, Some(phone.clone()))] {
         scope(starts, async { agent.send(&session, "go".into(), Default::default()).await }).await.unwrap();

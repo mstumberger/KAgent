@@ -3,15 +3,17 @@
 
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Extension, Json, Router};
 use kagent_core::audit::remote::RemoteOrigin;
 use kagent_core::remote::pair::CODE_SECS;
 use serde_json::{json, Value};
 
+use super::door::Refusal;
+use super::revoke::NotRevoked;
 use super::save::NotSaved;
 use super::{qr, Remote};
 use crate::server::{bad_request, not_found, ApiResult, HttpError};
@@ -21,6 +23,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>(remote: Arc<Remote>) -> Router<S
     Router::new()
         .route("/remote", get(view))
         .route("/remote/devices", get(devices))
+        .route("/remote/devices/{id}", delete(revoke_device))
         .route("/remote/settings", put(settings))
         .route("/remote/key", post(issue).delete(revoke))
         .route("/remote/pairing-code", post(make_code).delete(delete_code))
@@ -72,11 +75,23 @@ async fn issue(State(remote): State<Arc<Remote>>, headers: HeaderMap) -> ApiResu
 
 async fn revoke(State(remote): State<Arc<Remote>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     window_only(&headers)?;
-    if !remote.revoke_key().map_err(failed)? {
-        return Err(not_found("there is no Gateway key"));
+    let stopped = remote.revoke_key().await.map_err(failed)?.ok_or_else(|| not_found("there is no Gateway key"))?;
+    Ok(Json(json!({"stoppedTurns": stopped.turns, "stoppedRuns": stopped.runs})))
+}
+
+/// The one change of remote access a phone can make too: any device, itself included, without a Step-up (remote.md section 10.1).
+async fn revoke_device(State(remote): State<Arc<Remote>>, Path(id): Path<String>, by: Option<Extension<RemoteOrigin>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let by = by.map(|Extension(by)| by);
+    if by.is_none() {
+        window_only(&headers)?;
     }
-    // Stopping the work a device started comes with the revoke of a device (remote.md section 10.2).
-    Ok(Json(json!({"stoppedTurns": 0, "stoppedRuns": 0})))
+    let asker = by.clone().unwrap_or_default();
+    let stopped = remote.revoke_device(id.clone(), by).await.map_err(|why| match why {
+        NotRevoked::Unknown => not_found("no such phone is paired"),
+        NotRevoked::AskerIsOut => Refusal::Revoked { id: asker.device, name: asker.name }.error(),
+        NotRevoked::NotWritten(why) => failed(format!("the phone is out, but the list of phones could not be written and it would be back after a restart: end the Gateway key ({why})")),
+    })?;
+    Ok(Json(json!({"revoked": id, "stoppedTurns": stopped.turns, "stoppedRuns": stopped.runs})))
 }
 
 async fn make_code(State(remote): State<Arc<Remote>>, headers: HeaderMap) -> ApiResult<Response> {

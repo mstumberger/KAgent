@@ -147,7 +147,7 @@ impl Remote {
     async fn open_listener(&self, until: DateTime<Utc>) -> Result<(), String> {
         let (tx, opened) = oneshot::channel();
         self.pairing.state.lock().unwrap().opening = Some(tx);
-        if !self.tell_gateway(ToGateway::Pairing { open: true, until: Some(until) }) {
+        if self.tell_gateway(ToGateway::Pairing { open: true, until: Some(until) }).is_none() {
             return Err("the Gateway went away".into());
         }
         let answer = timeout(OPENING, opened).await;
@@ -319,6 +319,8 @@ impl Remote {
         if !gone.is_empty() {
             self.send_devices();
             for d in gone {
+                self.stays.end(&d.id);
+                self.left.send_replace(());
                 self.note(json!({"event": "revoked", "device": {"id": d.id, "name": d.name}, "cause": "unseen", "stoppedTurns": 0, "stoppedRuns": 0}));
             }
             let _ = self.events.send(AgentEvent::RemoteChanged);

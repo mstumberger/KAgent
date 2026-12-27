@@ -223,14 +223,15 @@ async fn one(stream: TcpStream, from: IpAddr, hall: Arc<Hall>, shaking: Shaking)
         return;
     };
     let mut devices = hall.devices.clone();
-    let served = converse(io, hall.daemon.clone(), seat.presence());
-    tokio::select! {
-        biased;
-        // The daemon wants the device out, or its list no longer has it.
-        _ = &mut seat.gone => {}
-        _ = devices.wait_for(|list| who(list).as_ref() != Some(&device)) => {}
-        _ = served => {}
-    }
+    let presence = seat.presence();
+    let leave = async {
+        tokio::select! {
+            // The daemon wants the device out, or its list no longer has it.
+            _ = &mut seat.gone => {}
+            _ = devices.wait_for(|list| who(list).as_ref() != Some(&device)) => {}
+        }
+    };
+    converse(io, hall.daemon.clone(), presence, leave).await;
 }
 
 pub(crate) type Tls = tokio_rustls::server::TlsStream<tokio::io::Join<tokio::io::Chain<Cursor<[u8; 6]>, tokio::net::tcp::OwnedReadHalf>, tokio::net::tcp::OwnedWriteHalf>>;

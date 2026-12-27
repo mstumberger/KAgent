@@ -328,7 +328,7 @@ only: the sentence is made of it and of the settings now in force, and for 20 an
 
 1. The app asks `POST /api/socket-ticket` (it passes). The daemon binds the ticket to the **device** besides its socket and session.
 2. The app opens `/ws?ticket=` or `/live?ticket=&session=` at the Gateway, which forwards the upgrade with the Gateway key and the device headers.
-   From the daemon's 101 on the bytes go both ways as they are, pings too: the Gateway only measures the phone's frames (8.3). The socket ends at once with either side, with the device's place in the list and with the control connection.
+   From the daemon's 101 on the bytes go both ways as they are, pings too: the Gateway only measures the phone's frames (8.3). The socket ends at once with either side and with the control connection, and within 300 ms with the device's place in the list: that long the daemon's close frame (4003) has to pass.
 3. The daemon's gate: with a Gateway key the ticket must be bound to that device; without one it must be bound to none. Else 401, and the ticket is used up. A stale `?token=` socket is never accepted with a Gateway key: 401.
 
 **Until the Step-up exists** (section 9.4) `/live` is 403 `step_up_required` for a remote origin, whatever its ticket: a spoken yes can allow a card of 9.2 A.
@@ -372,7 +372,7 @@ After the checks the daemon sends `pairing open` and waits up to 3 s for `pairin
 The pairing listener is open **only while a code is valid**. TLS as in section 5 but **without a client certificate**. It takes one request, `POST /pair` (`application/json`, 8 KB at most), and closes the connection after the answer. At most 4 connections, 10 s each; more, and every other path or method, is closed without an answer. The source rule 4 of section 4.1 applies in every mode, `public` too: private sources only.
 
 1. The app scans the QR code, checks `k`, `v`, `t`, and connects to `ph:pp`, accepting only the fingerprint `f`.
-2. The app makes two P-256 keys in the hardware keystore, with StrongBox where the phone has it: the **device key** (TLS) and the **Step-up key** (use needs the owner every time, section 9.5). Private keys never leave the keystore. A key that is not in a trusted environment or StrongBox (`KeyInfo.securityLevel`) ends the pairing on the phone.
+2. The app makes two **new** P-256 keys for every pairing (the keys of a revoked phone are refused, 7.5) in the hardware keystore, with StrongBox where the phone has it: the **device key** (TLS) and the **Step-up key** (use needs the owner every time, section 9.5). Private keys never leave the keystore. A key that is not in a trusted environment or StrongBox (`KeyInfo.securityLevel`) ends the pairing on the phone.
 3. The app builds the pairing statement, UTF-8, lines ended by `\n`, keys as base64url of the 91-byte SubjectPublicKeyInfo:
 
 ```
@@ -404,13 +404,13 @@ A device that is not seen within 10 minutes after pairing (the answer was lost) 
 | the proof is wrong; also a proof with the code before, while a new one is in force | 403 `wrong_code` | yes |
 | the 5th wrong code | 403 `locked` | the code is discarded and the listener closes |
 | a signature is wrong | 403 `wrong_key` | yes |
-| a key that is known already (as either key of a device), 10 devices | 409 `conflict` | no; the code stays in force |
+| a key that is known already (as either key of a device), a key of a revoked device, 10 devices | 409 `conflict` | no; the code stays in force |
 
 **The lock**: after 5 wrong codes pairing stays shut until the owner makes a new code at the machine; no time opens it. The page says "Pairing was stopped after 5 wrong codes. Make a new code." Paired devices are not touched by any of this.
 
 ### 7.5 `remote-devices.json`
 
-`{schemaVersion: 1, machine, devices: [...], revoked: [{id, name, at, cause}]}` (0600, atomic; the last 50 revoked). `push` of a device is in `remote-app.md` section 4.2. `lastSeen` is written at most once a minute. A file that cannot be read is moved to `.damaged` and **nobody is paired**.
+`{schemaVersion: 1, machine, devices: [...], revoked: [{id, name, at, cause}], revokedKeys: [...]}` (0600, atomic; the last 50 revoked). `revokedKeys` holds both public keys of every device that was ever revoked, without a limit: none of them is paired again. `push` of a device is in `remote-app.md` section 4.2. `lastSeen` is written at most once a minute. A file that cannot be read is moved to `.damaged` and **nobody is paired**.
 
 ### 7.6 Who cannot start it
 
@@ -567,7 +567,14 @@ In this order:
 5. The work it started is stopped (10.2).
 6. The audit line, the event `remoteChanged`, and a notice in the window when it was not done there.
 
-Steps 1 to 4 take **less than a second** from the request. The answer is `{revoked: id, stoppedTurns, stoppedRuns}`; a device that revokes itself gets it before its connections close. If the Gateway does not confirm `drop` within a second, the control connection is closed, which lets nobody in (6.3). The cause is `window`, `device:<id>` or `failures`.
+Steps 1 to 4 take **less than a second** from the request. The answer is `{revoked: id, stoppedTurns, stoppedRuns}`. If the Gateway does not confirm `drop` within a second, the control connection is closed, which lets nobody in (6.3). The cause is `window`, `device:<id>` or `failures`.
+
+- **A device that revokes itself**, or is unpaired by its tenth failure, gets its answer first: steps 1 to 3 as above, then the work is stopped for at most 500 ms, then the Gateway is told. A connection of a device that is out has 300 ms at the Gateway to end the answer or the close frame that is on its way; no new request is taken on it.
+- **A request that is running** when its device goes out is dropped where it is and answered 403 `device_revoked` (401 `gateway_key_refused` when the key ended, 403 `remote_off` when the mode did): the daemon checks the device before the handler and holds the handler to the device's stay while it runs. The revoke waits for those handlers (500 ms at most) before it stops the work and answers, so nothing of that device changes state after the answer. Known limit: work a handler had already given to a thread or a task of its own, a file being written, ends by itself.
+- Whether the asking phone is still Paired is judged under the same lock that changes the list: of two phones that revoke each other at once, one does; the other gets 403 `device_revoked`.
+- The revoke goes on when the asker goes away in the middle.
+- **The list cannot be written** (a full disk): the device is out all the same, in memory, and steps 2 to 6 happen; the answer is 500 and says that the phone would be back after a restart, and to end the Gateway key. The next change of the list that is written writes it too.
+- `DELETE /api/remote/key` takes the same way for every device: the key first, then the stays, the connections and the work.
 
 ### 10.2 Whose work it is
 
@@ -593,7 +600,8 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 
 | `event` | More data | When |
 |---|---|---|
-| `keyIssued`, `keyRevoked` | | 6.1 |
+| `keyIssued` | | 6.1 |
+| `keyRevoked` | `stoppedTurns`, `stoppedRuns` | 6.1, 10 |
 | `settings` | `mode`, `address`, `port`, `changed: [key]` | a save of 3.2 |
 | `started` | `mode`, `address`, `port`, `fingerprint`, `public: bool` (true: the warning of 4.5 was logged) | each `hello` |
 | `stopped` | `status` (`null`: not known at that moment), `sentence` | the Gateway ended, was lost, or was cut off by a new key or new settings |

@@ -5,7 +5,9 @@
 //! SECURITY: nothing of a request is written to the log, and no text of a phone is ever a part of a command.
 
 use std::convert::Infallible;
+use std::future::Future;
 use std::net::Ipv4Addr;
+use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -33,6 +35,8 @@ use crate::target::{way, Way};
 
 /// The daemon has this long to begin its answer.
 const ANSWER: Duration = Duration::from_secs(15 * 60);
+/// A connection whose device is out has this long to end its answer or its socket: a phone that revoked itself hears that it is done.
+const GOODBYE: Duration = Duration::from_millis(300);
 /// The most of a 401 that is read to see what it is.
 const MOST_401: usize = 16 * 1024;
 /// A whole head fits: `head.rs` lets none pass that is larger.
@@ -131,8 +135,9 @@ impl Own {
 /// The daemon's answer, the connection it comes on, and the place it takes.
 type Passed = (Response<Incoming>, JoinSet<()>, OwnedSemaphorePermit);
 
-/// Serve one connection until it ends.
-pub async fn converse<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(io: T, daemon: Daemon, presence: Presence) {
+/// Serve one connection until it ends. `leave` ends when its device is out: no request is taken after that, and what is on its way has
+/// `GOODBYE` to end. The daemon refuses the device already.
+pub async fn converse<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(io: T, daemon: Daemon, presence: Presence, leave: impl Future<Output = ()>) {
     let line = Line::new();
     let guest = Arc::new(Guest { daemon, presence, line: line.clone(), socket: Mutex::default() });
     let asked = guest.clone();
@@ -141,12 +146,27 @@ pub async fn converse<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(io: T,
         async move { Ok::<_, Infallible>(guest.answer(req).await) }
     });
     let connection = hyper::server::conn::http1::Builder::new().max_buf_size(BUFFER).serve_connection(TokioIo::new(Wire::new(io, line)), service).with_upgrades();
-    if let Err(e) = connection.await {
+    let (mut connection, mut leave) = (pin!(connection), pin!(leave));
+    let ended = tokio::select! {
+        biased;
+        () = &mut leave => {
+            connection.as_mut().graceful_shutdown();
+            let _ = timeout(GOODBYE, connection).await;
+            return;
+        }
+        ended = &mut connection => ended,
+    };
+    if let Err(e) = ended {
         tracing::debug!("a connection ended: {e}");
     }
     let socket = guest.socket.lock().unwrap().take();
-    if let Some(socket) = socket {
-        socket.carry().await;
+    let Some(socket) = socket else { return };
+    let mut carried = pin!(socket.carry());
+    tokio::select! {
+        biased;
+        // The daemon closes the socket of a device that is out with a word of its own (4003).
+        () = &mut leave => drop(timeout(GOODBYE, carried).await),
+        () = &mut carried => {}
     }
 }
 

@@ -13,11 +13,14 @@ pub mod key;
 pub mod pairing;
 mod proof;
 mod qr;
+pub mod revoke;
 pub mod save;
 pub mod sessions;
+mod stays;
 pub mod step_up;
 pub mod unit;
 pub mod view;
+pub mod work;
 
 #[cfg(test)]
 mod tests;
@@ -29,6 +32,8 @@ mod tests_door;
 mod tests_failures;
 #[cfg(test)]
 mod tests_pairing;
+#[cfg(test)]
+mod tests_revoke;
 #[cfg(test)]
 mod tests_routes;
 #[cfg(test)]
@@ -79,6 +84,12 @@ pub struct Remote {
     cut: watch::Sender<()>,
     /// Changes when a device was taken off the list: its sockets close.
     left: watch::Sender<()>,
+    /// How long each device may be here.
+    stays: stays::Stays,
+    /// The devices whose connections the Gateway said it closed.
+    dropped: broadcast::Sender<String>,
+    /// Stops what a device started; set when the daemon stands.
+    work: OnceLock<Arc<dyn revoke::Work>>,
     /// Per event and code: when its last line was written, and how many came since.
     quiet: Mutex<HashMap<Quiet, (Instant, u64)>>,
 }
@@ -128,6 +139,9 @@ impl Remote {
             events,
             cut: watch::Sender::new(()),
             left: watch::Sender::new(()),
+            stays: Default::default(),
+            dropped: broadcast::channel(64).0,
+            work: OnceLock::new(),
             quiet: Default::default(),
         };
         remote.after_settings();
@@ -164,17 +178,6 @@ impl Remote {
         made?;
         self.note(json!({"event": "keyIssued"}));
         Ok(())
-    }
-
-    /// End all remote access. `Ok(false)`: there was no key.
-    pub fn revoke_key(&self) -> Result<bool, String> {
-        if !self.key.exists() {
-            return Ok(false);
-        }
-        let gone = self.key.revoke();
-        self.key_changed();
-        self.note(json!({"event": "keyRevoked"}));
-        gone.map(|()| true)
     }
 
     /// Close the control connection and every remote socket: until a Gateway stands again nobody is in. What ends with the Gateway, a

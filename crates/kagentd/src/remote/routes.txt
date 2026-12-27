@@ -395,3 +395,4 @@
 /netguard/dns/session | GET | POST DELETE
 /remote | GET |
 /remote/devices | GET |
+/remote/devices/{id} | DELETE |

@@ -34,7 +34,7 @@ pub fn connect(port: u16) -> Phone {
     let (say, said) = mpsc::unbounded_channel();
     let seat = Sessions::new(say, LINGER).enter(ID).unwrap();
     let (io, ours) = tokio::io::duplex(64 * 1024);
-    let task = tokio::spawn(converse(ours, daemon(port), seat.presence()));
+    let task = tokio::spawn(converse(ours, daemon(port), seat.presence(), std::future::pending()));
     Phone { io, seat, _said: said, task }
 }
 
