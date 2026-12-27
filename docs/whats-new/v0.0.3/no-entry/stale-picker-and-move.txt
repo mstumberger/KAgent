@@ -1,0 +1,1 @@
+Two page fixes: the model chooser reads a model's facts again when opened, and a Move that ends at once is shown as done.

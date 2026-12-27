@@ -291,7 +291,7 @@ and cut at 90 px, which hid most of a model's name.)
 ### 5.6 New conversations and the store
 
 - `web/src/picker.ts`: the types (`PickerModel`: a `ModelView` with `providerId` and
-  `providerName`), `list()` (GET `/api/models`, kept for 10 s), `label(ref)`, `last()`
+  `providerName`), `list()` (GET `/api/models`, kept for 10 s unless forced), `label(ref)`, `last()`
   and `remember(choice)` over localStorage `kagent.picker`.
 - `newSession()` posts `{model, reasoningLevel}` from `picker.last()` when the remembered
   model is still in the list (the list is read first when it is older than 10 s); a
@@ -300,7 +300,8 @@ and cut at 90 px, which hid most of a model's name.)
   `picker.remember`.
 - `handleEvent` gets `sessionMetaChanged`: it replaces `metas[sessionId]` when the store
   has it and patches the session's row.
-- `init()` and every opening of the menu read the list when it is older than 10 s.
+- `init()` and every opening of the menu (and of the widget's sheet) read the list again, whatever its age: the daemon learns a
+  server's window and levels after a request to it, and sends no event for that.
 - `events.ts` and `api.ts` (`SessionMeta`) get the event and the two fields. `api.ts` is
   at its budget: the other types go into `picker.ts`.
 
