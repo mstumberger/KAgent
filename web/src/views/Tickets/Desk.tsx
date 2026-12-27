@@ -13,6 +13,7 @@ const PHASE: Record<DeskView["phase"], string> = {
   planned: "Plan ready",
   failed: "No plan",
   building: "Building",
+  built: "Build ended",
   dropped: "Dropped",
 };
 

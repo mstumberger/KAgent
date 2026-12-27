@@ -123,7 +123,7 @@ impl Desk {
     /// Wait, with `why` on the ticket (once: the same reason twice is not noted again). The error for a click.
     fn wait(&self, e: &mut Entry, why: String) -> Result<DeskError, DeskError> {
         let changed = e.reason != why || e.phase != Phase::Waiting;
-        if e.phase != Phase::Failed && e.phase != Phase::Planned {
+        if !matches!(e.phase, Phase::Failed | Phase::Planned | Phase::Built) {
             e.phase = Phase::Waiting;
         }
         e.reason = why.clone();

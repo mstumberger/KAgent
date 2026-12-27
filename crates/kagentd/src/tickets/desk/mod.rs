@@ -1,8 +1,9 @@
 //! The desk (factory flow part 4, factory.md section 5): a ready ticket of kind `project` or `self` is planned by Claude Code as a
 //! `claude-plan` coder run on the owner's subscription, the plan comes back to the ticket (never as a turn of a chat model), and the
-//! owner's go starts the build. `plan.rs` makes the plan, `go.rs` is the owner's go, `store.rs` keeps the state, `brief.rs` writes the brief and the hashes.
+//! owner's go starts the build. `plan.rs` makes the plan, `go.rs` is the owner's go, `built.rs` sees the build end, `store.rs` keeps the state, `brief.rs` writes the brief and the hashes.
 
 pub mod brief;
+mod built;
 pub mod go;
 pub mod http;
 mod plan;
@@ -204,6 +205,11 @@ impl Desk {
             return d;
         }
         store::today()
+    }
+
+    /// The desk's lock, for another part of the daemon that reads and writes a ticket's desk state (the self queue's check).
+    pub(crate) async fn hold_state(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lock.lock().await
     }
 
     /// The state of `key` now (a ticket the desk never saw is `waiting` with no reason).

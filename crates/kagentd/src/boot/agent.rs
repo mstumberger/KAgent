@@ -180,6 +180,8 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     // The desk (factory.md section 5): after the coders' recovery, so a plan run a daemon before this one left is seen as gone.
     let desk = tickets::desk::Desk::new(tickets.clone(), agent.clone(), settings_arc.clone(), paths.data.join("desk"));
     desk.attach_engine(runs.engine.clone());
+    // A build that ended frees its ticket (factory.md section 5.4): once now, then as the runs change.
+    desk.follow_builds(events.subscribe());
     // Outcomes (factory.md section 6): the end of a plan run and the states of a build, told once.
     let outcomes = tickets::outcome::Outcomes::new(tickets.clone(), events.clone(), paths.data.join("outcomes.json"));
     desk.attach_outcomes(outcomes.clone());

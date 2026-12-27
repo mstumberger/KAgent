@@ -1,0 +1,1 @@
+A fix: after a ticket's build ended or failed, the ticket stayed in the building phase for good and could not be planned or dropped.
