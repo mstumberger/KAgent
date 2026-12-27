@@ -877,6 +877,31 @@ class Page:
         return r
 
 
+def launch_chrome(cdp, profile):
+    """The headless Chrome of a suite: muted, a fake microphone and camera, its DevTools on `cdp`, its profile in `profile`."""
+    return subprocess.Popen(["google-chrome", "--headless=new", "--mute-audio", f"--remote-debugging-port={cdp}", f"--user-data-dir={profile}", "--use-fake-device-for-media-stream",
+                             "--use-fake-ui-for-media-stream", "--no-first-run", "--disable-gpu", "--hide-scrollbars", "--window-size=1200,820", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+async def open_page(cdp):
+    """The first tab of the Chrome on `cdp` as a Page: (websocket, page, the task that reads it)."""
+    tabs = []
+    for _ in range(100):
+        try:
+            tabs = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{cdp}/json").read())
+            if any(t["type"] == "page" for t in tabs):
+                break
+        except Exception:
+            time.sleep(0.2)
+    tab = next(t for t in tabs if t["type"] == "page")
+    ws = await websockets.connect(tab["webSocketDebuggerUrl"], max_size=2**26)
+    page = Page(ws)
+    reader = asyncio.create_task(page.reader())
+    for domain in ("Page", "Runtime", "Log"):
+        await page.send(f"{domain}.enable")
+    return ws, page, reader
+
+
 class Env:
     """A real kagentd on a temporary KAGENT_HOME behind the mock, and a headless Chrome page (S42: the start of test-picker-web.py as one helper)."""
 
@@ -904,22 +929,8 @@ class Env:
         server = Quiet(("127.0.0.1", PORT), Mock)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         profile = self.profile = tempfile.mkdtemp(prefix=f"{self.prefix}-chrome-")
-        self.chrome = subprocess.Popen(["google-chrome", "--headless=new", "--mute-audio", f"--remote-debugging-port={CDP}", f"--user-data-dir={profile}", "--use-fake-device-for-media-stream",
-                                        "--use-fake-ui-for-media-stream", "--no-first-run", "--disable-gpu", "--hide-scrollbars", "--window-size=1200,820", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tabs = []
-        for _ in range(100):
-            try:
-                tabs = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{CDP}/json").read())
-                if any(t["type"] == "page" for t in tabs):
-                    break
-            except Exception:
-                time.sleep(0.2)
-        tab = next(t for t in tabs if t["type"] == "page")
-        self.ws = await websockets.connect(tab["webSocketDebuggerUrl"], max_size=2**26)
-        self.page = Page(self.ws)
-        self.reader = asyncio.create_task(self.page.reader())
-        for domain in ("Page", "Runtime", "Log"):
-            await self.page.send(f"{domain}.enable")
+        self.chrome = launch_chrome(CDP, profile)
+        self.ws, self.page, self.reader = await open_page(CDP)
         return self
 
     async def open(self, theme, query="", ready=None, init="", hash="", path="", **cfg):
