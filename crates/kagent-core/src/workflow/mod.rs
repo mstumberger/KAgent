@@ -4,6 +4,7 @@
 pub mod answers;
 pub mod approval;
 pub mod attempts;
+pub mod backtest;
 pub mod behind;
 pub mod budget;
 pub mod budget_view;

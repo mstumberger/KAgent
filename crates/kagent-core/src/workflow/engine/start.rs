@@ -7,13 +7,13 @@ use crate::audit::remote;
 impl Engine {
     /// Start a run (workflows.md section 3).
     pub async fn start_run(self: &Arc<Self>, req: StartRequest) -> Result<Run, EngineError> {
-        self.start_inner_on(req, None, None, None, None).await
+        self.start_inner_on(req, None, None, None, None, None).await
     }
 
     /// `start_run` for a conversation that holds `limit` (`workflow_run`): a definition with a worker that holds more is refused
     /// (agents.md section 2c), tested on the definition the run starts with.
     pub async fn start_run_from(self: &Arc<Self>, req: StartRequest, limit: &Authority) -> Result<Run, EngineError> {
-        self.start_inner_on(req, None, None, None, Some(limit)).await
+        self.start_inner_on(req, None, None, None, Some(limit), None).await
     }
 
     /// The first worker of `def` that holds more than `limit`, as the refusal that names it.
@@ -34,7 +34,7 @@ impl Engine {
         if !super::super::worktree::valid_self_branch(self_branch) {
             return Err(EngineError::Invalid(format!("'{self_branch}' is not the branch of a self build")));
         }
-        self.start_inner_on(req, None, Some(self_branch.to_string()), None, None).await
+        self.start_inner_on(req, None, Some(self_branch.to_string()), None, None, None).await
     }
 
     /// Are the most runs active that `workflows.maxRuns` allows?
@@ -44,10 +44,10 @@ impl Engine {
 
     /// Start a run that is a candidate of a comparison (workflows.md section 22): its own copy of the definition, the comparison's base.
     pub(in crate::workflow) async fn start_inner(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>) -> Result<Run, EngineError> {
-        self.start_inner_on(req, candidate, None, None, None).await
+        self.start_inner_on(req, candidate, None, None, None, None).await
     }
 
-    pub(in crate::workflow) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::super::rerun::Pinned>, limit: Option<&Authority>) -> Result<Run, EngineError> {
+    pub(in crate::workflow) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::super::rerun::Pinned>, limit: Option<&Authority>, replay: Option<super::super::backtest::Replay>) -> Result<Run, EngineError> {
         let mut def = match (&candidate, &pinned) {
             (_, Some(p)) => p.definition.clone(),
             (Some(c), _) => c.definition.clone(),
@@ -107,6 +107,13 @@ impl Engine {
             return Err(EngineError::Invalid(format!("goal: 1 to {MAX_GOAL_CHARS} characters")));
         }
         let project = std::fs::canonicalize(req.project.trim()).ok().filter(|p| p.is_dir()).ok_or_else(|| EngineError::Invalid(format!("project: '{}' is not a folder", req.project)))?.to_string_lossy().to_string();
+        // A replay starts at the recorded commit or not at all (workflows.md section 32.4).
+        if let Some(r) = &replay {
+            let (p, sha) = (project.clone(), r.base.sha.clone());
+            if !def.isolated() || !tokio::task::spawn_blocking(move || super::super::worktree::has_commit(&p, &sha)).await.map_err(|e| EngineError::Failed(e.to_string()))? {
+                return Err(EngineError::Invalid(format!("the recorded base commit {} is not in the repository any more: it is not replayed from another one", r.base.sha)));
+            }
+        }
         // The project's provider rule (workflows.md section 21): the workers that run whatever the plan says are checked now.
         self.check_rule_at_start(&def, &project, Some(&pins))?;
         // The protected paths, copied now: the run enforces this copy, and it does not start when they cannot be read (section 31).
@@ -146,7 +153,12 @@ impl Engine {
         meta.project = Some(project.clone());
         self.agent.store().save_meta(&meta).await.map_err(|e| EngineError::Failed(e.to_string()))?;
         let now = Utc::now();
-        let planned = def.step(Role::Planner).is_some();
+        // A replay has its plan already: no planner runs and there is no plan gate.
+        let planned = def.step(Role::Planner).is_some() && replay.is_none();
+        let (base, plan, backtest) = match replay {
+            Some(r) => (Some(r.base), Some(r.plan), Some(r.tag)),
+            None => (candidate.as_ref().map(|c| c.base.clone()), (!planned).then(|| super::super::plan::single(&goal)), None),
+        };
         let id = format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let pins = self.signed_pins(pins, &super::super::pins::Signed { id: &id, workflow: &def.name, project: &project, goal: &goal });
         let mut run = Run {
@@ -173,7 +185,7 @@ impl Engine {
             parked_until: None,
             planner_park: None,
             planner_parks: 0,
-            base: candidate.as_ref().map(|c| c.base.clone()),
+            base,
             stack: Vec::new(),
             conflicts: Default::default(),
             usage: Default::default(),
@@ -188,6 +200,7 @@ impl Engine {
             pins: Some(pins),
             worker_sandbox: None, pushes: vec![], push_address,
             desk: req.desk,
+            backtest,
             started_by: remote::current(),
             words: Vec::new(),
             protected,
@@ -197,8 +210,7 @@ impl Engine {
             created_at: now,
             updated_at: now,
         };
-        if !planned {
-            let plan = super::super::plan::single(&goal);
+        if let Some(plan) = plan {
             run.plan_summary = plan.summary.clone();
             run.tasks = plan.tasks;
         }

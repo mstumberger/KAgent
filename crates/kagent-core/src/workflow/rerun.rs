@@ -87,6 +87,11 @@ impl Engine {
         if !std::path::Path::new(&old.project).is_dir() {
             return Err(EngineError::Invalid(format!("the project folder {} no longer exists: nothing is started in another one", old.project)));
         }
+        self.pins_usable(pins)
+    }
+
+    /// Every profile of the pins exists and every model of them can be used now.
+    pub(super) fn pins_usable(&self, pins: &Pins) -> Result<(), EngineError> {
         for p in &pins.profiles {
             let found = match p.kind {
                 Kind::Subagent => (self.profiles)(&p.name).is_some(),
@@ -112,7 +117,7 @@ impl Engine {
         let mut pins = old.pins.clone().ok_or_else(|| EngineError::Invalid("no pins".into()))?;
         pins.rerun_of = Some(old.id.clone());
         let req = StartRequest { workflow: old.workflow.clone(), project: old.project.clone(), goal: old.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: old.event.clone() };
-        self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins, protected: old.protected.clone() }), None).await
+        self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins, protected: old.protected.clone() }), None, None).await
     }
 
     /// The profile of a run's subagent worker: today's, with the prompt and the model the run recorded (workflows.md section 28). `None`: the
