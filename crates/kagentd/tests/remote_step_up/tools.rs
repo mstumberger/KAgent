@@ -7,6 +7,11 @@ use super::*;
 
 const MODES: [&str; 3] = ["ask", "trusted", "full"];
 
+/// For a call whose effect the test does not look at while its card waits.
+fn nothing_to_look_at() -> bool {
+    true
+}
+
 impl Stage {
     /// The direct call of a tool from the phone `a`: its card comes up, takes no yes without the signature, and one with it. The answer of
     /// the call. `untouched` is asked while the card waits.
@@ -117,14 +122,14 @@ async fn a_tool_call_that_widens_needs_the_signature_in_every_mode() {
         assert_eq!(s.daemon.window(Method::DELETE, &format!("/api/sessions/{session}"), Value::Null).await.0, 204);
 
         let roots = json!([format!("/tmp/of-{mode}")]);
-        let done = s.signs_call(&a, "settings", json!({"action": "set", "changes": {"desktop.projectRoots": roots}}), || true).await;
+        let done = s.signs_call(&a, "settings", json!({"action": "set", "changes": {"desktop.projectRoots": roots}}), nothing_to_look_at).await;
         assert_eq!((&done["status"], &s.state_settings().await["desktop"]["projectRoots"]), (&json!("ok"), &roots), "{mode}: {done}");
 
         let task = json!({"action": "add", "title": format!("of {mode}"), "kind": "remind", "what": "say hello", "schedule": "weekdays 03:00"});
-        assert_eq!(s.signs_call(&a, "tasks", task, || true).await["status"], "ok", "{mode}");
+        assert_eq!(s.signs_call(&a, "tasks", task, nothing_to_look_at).await["status"], "ok", "{mode}");
 
         // The guard is not set up here: what counts is that its card is signed.
-        s.signs_call(&a, "guard_pause", json!({"minutes": 5}), || true).await;
+        s.signs_call(&a, "guard_pause", json!({"minutes": 5}), nothing_to_look_at).await;
         let written = s.skill(&format!("file-{mode}"));
         std::fs::create_dir_all(written.parent().unwrap()).unwrap();
         s.signs_call(&a, "shell", json!({"command": format!("echo x > {}", written.display())}), || !written.exists()).await;
@@ -172,7 +177,7 @@ async fn a_spoken_call_that_widens_waits_for_the_phone_in_full_too() {
     }
     assert_eq!(s.card().await["requestId"], card["requestId"], "no word allowed it");
     assert_ne!(s.state_settings().await["desktop"]["projectRoots"], json!(["/"]));
-    s.signs_card(&p, "settings", || true).await;
+    s.signs_card(&p, "settings", nothing_to_look_at).await;
     s.no_card().await;
     assert_eq!(s.state_settings().await["desktop"]["projectRoots"], json!(["/"]));
 }
@@ -226,7 +231,7 @@ async fn an_undo_as_root_of_a_guard_or_of_a_skill_needs_the_signature_in_every_m
         s.change(&id, json!({"kind": "user", "action": "restore_file", "path": root.join("SKILL.md"), "root": root}));
         let done = s.signs_call(&a, "undo_change", json!({"change_id": id}), || skill.exists()).await;
         assert!(done["status"] == "ok" && !skill.exists(), "{mode}: {done}");
-        assert_eq!(s.signs_call(&a, "undo_change", json!({"change_id": id}), || true).await["status"], "error", "once");
+        assert_eq!(s.signs_call(&a, "undo_change", json!({"change_id": id}), nothing_to_look_at).await["status"], "error", "once");
     }
 
     // An ordinary undo is asked as ever, and the window as before: in full control nothing is.
