@@ -90,7 +90,7 @@ struct Protected {
     memory: PathBuf,
 }
 
-fn home() -> PathBuf {
+pub(crate) fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
 }
 
@@ -337,59 +337,6 @@ pub fn resolved(path: &str) -> PathBuf {
 pub fn is_credential(path: &str) -> bool {
     let protected = protected();
     forms(path, Path::new(".")).iter().any(|p| protected.credential(p))
-}
-
-/// The programs that wrap the one that changes a file.
-const WRAPPERS: [&str; 7] = ["sudo", "command", "nohup", "time", "builtin", "exec", "env"];
-
-/// The program a command runs: past variables set for the call, options of a wrapper, and
-/// the wrappers. Shared with the confinement check of full control (`permission/full.rs`).
-pub(crate) fn program_of(part: &str) -> &str {
-    let part = part.trim_start_matches(['(', '{', '!', ' ']);
-    let tokens: Vec<&str> = part.split_whitespace().collect();
-    let mut i = 0;
-    while let Some(t) = tokens.get(i) {
-        let assignment = t.contains('=') && !t.starts_with('-') && !t.contains('/');
-        if !(assignment || t.starts_with('-') || WRAPPERS.contains(t)) {
-            break;
-        }
-        i += 1;
-    }
-    tokens.get(i).and_then(|t| t.rsplit('/').next()).unwrap_or("")
-}
-
-/// `a>b` and `2>>c` are three words to the shell: the pieces up to a redirect. Shared
-/// with the confinement check of full control (`permission/full.rs`).
-pub(crate) fn split_redirects(word: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut rest = word;
-    while let Some(i) = rest.find('>') {
-        let op = if rest[i..].starts_with(">>") { 2 } else { 1 };
-        if i > 0 {
-            out.push(&rest[..i]);
-        }
-        out.push(&rest[i..i + op]);
-        rest = &rest[i + op..];
-    }
-    if !rest.is_empty() {
-        out.push(rest);
-    }
-    out
-}
-
-/// `cd` at the start of a command: the folder it names, or the home folder when alone.
-/// Shared with the confinement check of full control (`permission/full.rs`).
-pub(crate) fn cd_target(part: &str) -> Option<&str> {
-    let part = part.trim_start_matches(['(', '{', '!', ' ']);
-    if part == "cd" {
-        return Some("~");
-    }
-    let rest = part.strip_prefix("cd")?;
-    if !rest.starts_with(char::is_whitespace) {
-        return None;
-    }
-    let rest = rest.trim();
-    (!rest.is_empty() && !rest.starts_with('-')).then_some(rest)
 }
 
 /// The folder a parsed `cd` or `pushd` goes to.

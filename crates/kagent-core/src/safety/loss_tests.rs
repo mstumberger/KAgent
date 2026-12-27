@@ -162,3 +162,17 @@ fn every_destructive_line_has_a_sentence_and_hidden_characters_are_written_out()
     let odd = said("rm a\u{202e}b", "/tmp");
     assert!(odd.contains("U+202E") && !odd.contains('\u{202e}'), "{odd}");
 }
+
+/// Code of an interpreter that starts a program is a command given as a text; code that only names one is not.
+#[test]
+fn the_code_of_an_interpreter_that_runs_a_command_is_judged_by_its_words() {
+    for cmd in [
+        "python3 -c \"import os; os.system('rm -rf ~/x')\"",
+        "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['rm', '-rf', '/srv/x'])\nEOF",
+        "node -e \"require('child_process').execSync('rm -rf ~/x')\"",
+        "perl -e 'system(\"rm -rf ~/x\")'",
+    ] {
+        assert_eq!(first_class(cmd), Some(Class::Delete), "{cmd}");
+    }
+    assert_eq!(first_class("python3 -c \"print('rm')\""), None);
+}

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::programs::{programs, Program};
-use super::shape::{line, Redir, Word};
+use super::shape::{line, Redir, Role, Word};
 use crate::agent::hooks::protect::{command_folder, resolve, tilde};
 use crate::tool::Risk;
 
@@ -38,10 +38,13 @@ impl Class {
 const ORDER: [Class; 7] = [Class::Power, Class::Delete, Class::Disk, Class::Kill, Class::Git, Class::Overwrite, Class::Package];
 
 /// Programs that run a command given in their words, which the parser does not take apart: a danger word anywhere in them counts.
-const RUNNERS: &[&str] = &[
+pub(crate) const RUNNERS: &[&str] = &[
     "eval", "ssh", "docker", "podman", "distrobox", "toolbox", "adb", "parallel", "busybox", "toybox", "trap", "tmux", "screen", "at", "batch", "kubectl", "lxc", "machinectl", "nsenter", "entr",
     "start-stop-daemon", "hyperfine", "alias", "nix-shell", "expect", "make-chroot-jail", "fakeroot", "bwrap", "setpriv", "gdb",
 ];
+
+/// How the code of an interpreter starts a program (`os.system`, `subprocess.run`, `execSync`, `spawn`, `popen`, backticks).
+const STARTS: &[&str] = &["system", "subprocess", "popen", "exec", "spawn", "command.new", "qx", "`"];
 
 /// What a program of the line destroys by itself.
 fn class_of(p: &Program) -> Option<Class> {
@@ -111,6 +114,14 @@ fn hits(cmd: &str) -> Vec<(Class, Option<Program>)> {
     } else {
         for p in progs.iter().filter(|p| RUNNERS.contains(&p.name.as_str())) {
             out.extend(mentioned(&p.args.join(" ")).into_iter().map(|c| (c, None)));
+        }
+    }
+    // The code of an interpreter that starts a program holds a command as a text.
+    for c in line(cmd).cmds.iter().filter(|c| c.role() == Role::Code) {
+        let code = c.args.iter().map(|a| a.text.as_str()).chain(c.inputs.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
+        let lower = code.to_lowercase();
+        if STARTS.iter().any(|s| lower.contains(s)) {
+            out.extend(mentioned(&code).into_iter().map(|c| (c, None)));
         }
     }
     if super::scan::destructive_redirect(cmd) {
