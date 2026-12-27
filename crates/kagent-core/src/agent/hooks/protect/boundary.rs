@@ -49,7 +49,7 @@ pub fn credential_refusal(command: &str, cwd: Option<&str>) -> Option<String> {
     })
 }
 
-fn known_vars() -> Vec<(&'static str, String)> {
+pub(super) fn known_vars() -> Vec<(&'static str, String)> {
     let (config, data) = dirs();
     let up = |p: &Path| p.parent().unwrap_or(p).display().to_string();
     // The working folder is every folder the line goes to (`bases`).

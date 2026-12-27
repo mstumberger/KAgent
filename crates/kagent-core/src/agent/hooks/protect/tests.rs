@@ -145,14 +145,19 @@ fn the_shell_sees_a_redirect_or_an_in_place_edit_of_a_protected_file() {
         // (A redirect to an absolute path is "destructive" for a reason of its own, `safety.rs`.)
         assert!(!Shell::new().assess(&json!({ "command": command })).destructive || crate::safety::looks_destructive(command), "{command}");
     }
+    // Through a variable of the line, in braces and by the owner's own name.
+    for command in [format!("F={settings}; cp /tmp/new.json $F"), format!("D={config}; rm \"$D/settings.json\""), format!("cp /tmp/x {config}/{{settings,other}}.json")] {
+        assert!(protected_command(&command, None), "must ask: {command}");
+    }
     // A relative name is judged from the folder the call starts in, and from the one a `cd` names.
     assert!(!protected_command("echo x > settings.json", Some("/tmp")));
     assert!(protected_command("echo x > settings.json", Some(&f.config)));
     assert!(!protected_command("cat x", Some("~")));
     if let Some(suffix) = &f.home_form {
         let tail = suffix.strip_prefix('/').unwrap_or(suffix);
-        for written in [format!("$HOME/{tail}/settings.json"), format!("${{HOME}}/{tail}/telegram.json"), format!("~/{tail}/settings.json")] {
+        for written in [format!("$HOME/{tail}/settings.json"), format!("${{HOME}}/{tail}/telegram.json"), format!("~/{tail}/settings.json"), format!("~{}/{tail}/settings.json", home().file_name().unwrap().to_string_lossy())] {
             assert!(protected_command(&format!("echo x > {written}"), None), "{written}");
+            assert!(protected_command(&format!("cp /tmp/x {written}"), None), "cp {written}");
         }
         assert!(protected_command("echo x > settings.json", Some(&format!("~/{tail}"))), "the folder of the call, written with ~");
         assert!(protected_command("cd ~ && echo x > .config/kagent/settings.json", None), "a `cd` with ~");

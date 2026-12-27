@@ -2,29 +2,35 @@
 
 use std::path::{Path, PathBuf};
 
-use super::boundary::patterns;
+use super::boundary::{braces, known_vars, patterns};
 use super::{base, cd_target_word, forms, protected, resolve, Protected};
-use crate::safety::shape::{line, Cmd, Redir};
+use crate::safety::shape::{line, variants, Cmd, Redir};
 
 /// The protected file or folder a name of a command stands for, a folder above one, or (with a wildcard) something that covers one.
 fn hit(text: &str, bases: &[PathBuf], protected: &Protected) -> Option<PathBuf> {
-    bases.iter().find_map(|b| {
-        if text.contains(['*', '?', '[']) {
-            return patterns(text, b).into_iter().find(|p| protected.wildcard_covers(p));
-        }
-        forms(text, b).into_iter().find(|p| protected.holds_or_above(p))
+    braces(text).iter().find_map(|text| {
+        bases.iter().find_map(|b| {
+            if text.contains(['*', '?', '[']) {
+                return patterns(text, b).into_iter().find(|p| protected.wildcard_covers(p));
+            }
+            forms(text, b).into_iter().find(|p| protected.holds_or_above(p))
+        })
     })
 }
 
 /// The file of KAgent's own that a command line changes: a part of it redirects into such a file, edits it in place (`tee`, `sed -i`),
 /// removes it or links to it, moves it or something into its place, or copies into it. A `cd` in the line is followed, from `cwd`;
 /// every folder the line was in counts. Redirects are read as bash reads them: a `>` in quotes, in an argument of an interpreter or in
-/// a here-document that is only data is none.
+/// a here-document that is only data is none. `$HOME` and the variables the line sets are put in place first.
 pub fn protected_change(command: &str, cwd: Option<&str>) -> Option<PathBuf> {
     let protected = protected();
+    variants(command, &known_vars()).iter().find_map(|text| change_in(text, cwd, &protected))
+}
+
+fn change_in(command: &str, cwd: Option<&str>, protected: &Protected) -> Option<PathBuf> {
     let mut bases = vec![base(cwd)];
     for c in &line(command).cmds {
-        if let Some(found) = changes(c, &bases, &protected) {
+        if let Some(found) = changes(c, &bases, protected) {
             return Some(found);
         }
         if let Some(dir) = cd_target_word(c) {
