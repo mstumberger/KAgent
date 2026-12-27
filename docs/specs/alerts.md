@@ -60,8 +60,10 @@ is `watch/ack.rs`; its schema and output are in `tools.md` section 10.
 5. **What was shown is what is acknowledged.** The ids are kept when the card is made. Left out, and said in the answer: an alert that
    came later (not in the set), one that is no longer open, one whose severity rose since, and one that always asks and
    happened again since. A call with no kept set is refused.
-6. **Channels.** Voice: the card goes up first and is what the answer counts for, whatever the severity; outside `full` it takes a
-   click, in `full` also the owner's spoken "confirm" (the rules of a network guard change, `voice-control.md` section 4). Telegram:
+6. **Channels.** Voice: the card goes up first and is what the answer counts for, whatever the severity; outside `full` only a
+   click answers it; in `full` also any plain yes the owner says after the question ("yes", "sure", "go ahead", "potrdi"), whole, with no
+   "not", "but" or question in it (`live/confirm.rs`, `live/full_yes.rs`): no special word is needed. The daemon counts only words of the
+   owner's own speech, for the alerts on that card. A request by voice is always the owner's own (rule 3). Telegram:
    a message there shows only a summary, not the list, so a selection with an alert that always asks is refused there and its card is
    never forwarded (`bots.md` section 4); the owner does it in the app. Other alerts follow the normal rules there.
 7. **Audit.** One record of kind `alert` with `action: acknowledged`, who, the conversation, the call and each alert's id, rule, severity

@@ -7142,6 +7142,9 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - **After the review** (section 1.2): an acknowledged alert opens again when its severity rises or when one that always asks sees new
   activity. The persistence watch finds the same difference every 10 minutes until a new baseline, so a check that reads a state gives it
   (`hit_standing`, `Alert.state`) and only another state counts; without it every acknowledged unit would come back within 10 minutes.
+  Who started a turn is a list of what is allowed, not of what is refused: `TurnOpts.by_owner`, set at three doors (the window's message
+  route, the Telegram chat, the voice Brain), kept in `lastTurn.byOwner` for a retry, which also keeps the `via` of a report's turn. KRunner
+  and comments on a diff are refused too. The page sends what it showed and gets a 409 for an alert that changed.
 - **Found, not changed**: `persist-unit` reports every unit file snapd writes on a refresh (`sentinel/persistence.rs`); after 24 hours or a
   restart of the daemon the same difference is raised as a new alert (the cooldown is only in memory) until a new baseline is taken.
 - **Not verified**: a real model choosing the tool from "ack all alerts", a real voice call, a real Telegram chat.

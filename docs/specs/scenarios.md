@@ -2654,9 +2654,11 @@ PDF of his own read from the window.
 Automatic (scripted model, temporary folders):
 1. `kagentd` `watch/ack/tests.rs`: ids, every filter, `all`; the card's text; an alert that came, rose, repeated or was closed while the card
    waited; hostile alert text; the audit record; `tool_search` finds the tool for "ack", "acknowledge", "dismiss" and "clear alerts".
-2. `kagentd` `watch/ack/tests_guard.rs`: refused in every place without the owner, with the widest permissions; high severity and intrusion
-   rules ask in every mode; Telegram; voice.
-3. `scripts/test-alerts-web.py`: the card, and "Acknowledge all shown" with an alert that arrives while its dialog is open.
+2. `kagentd` `watch/ack/tests_guard.rs`: refused in every place without the owner, with the widest permissions, and in every turn
+   the owner's message did not start, also when it is tried again; high severity and intrusion rules ask in every mode; Telegram; voice.
+3. `kagentd` `watch/tests.rs`: an acknowledged alert opens again on a rise and on new activity, not on the same state read again.
+4. `kagentd` `watch/ack/route.rs`: 409 for an alert that is not what was shown, 500 without an audit record; nothing is acknowledged then.
+5. `scripts/test-alerts-web.py`: the card, and "Acknowledge all shown" with an alert that arrives or changes while its dialog is open.
 
 The owner's: with some open alerts, type or say "ack all alerts", "acknowledge the systemd ones", "dismiss the cups alert". A card lists the
 alerts; after Allow once they are gone from Alerts and back under "show acknowledged".

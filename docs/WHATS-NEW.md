@@ -117,7 +117,7 @@ KAgent has its own window and a new look.
 
 One Settings place for everything, and tighter rules for what runs on your machine.
 
-- Acknowledge alerts by asking: say "ack all alerts", or name some of them, and KAgent acknowledges them. A card lists what it will acknowledge. High severity and anything that could be an intruder's work asks you every time. The Alerts view has a button for all alerts shown (not tried for real yet).
+- Acknowledge alerts by asking: say "ack all alerts", or name some of them, and KAgent acknowledges them. A card lists them. High severity and anything that could be an intruder's work asks you every time. It opens again if something new happens. The Alerts view has a button for all alerts shown (not tried for real yet).
 - Allowed commands and root: allowed commands in Settings -> Tools and permissions run without a card: one program with fixed arguments. Root, shells and interpreters are never allowed there, a root command with hidden characters is refused, and every command with sudo asks you.
 - Captured pages wait for your review like imported files: a page kept with the browser extension's Remember waits in Settings -> Memory like an imported file: no model is given it, even by name, until you accept it. If its text changed after you opened it, Accept says so. At most 50 captured pages wait at once (not tried for real yet).
 - Import instruction files of other agents: settings -> Import finds the instruction files that Claude Code, Codex and Copilot keep for your projects and for you, shows their first lines, and keeps each one you choose as a memory that waits for your review. Nothing in them is followed, and no model is given one until you accept it (not tried for real yet).
