@@ -305,4 +305,12 @@ impl Agent {
         self.post_tool_hook(session_id, &call, &content, is_error, duration_ms).await;
         done
     }
+
+    /// `text` without any credential KAgent knows (token-guard.md section 3); nothing else in it is touched, unlike `redacted`.
+    pub(in crate::agent) fn without_credentials(&self, text: &str) -> String {
+        match self.services.as_ref().and_then(|s| s.redact.read().ok().and_then(|r| r.clone())) {
+            Some(redact) => redact(text),
+            None => text.to_string(),
+        }
+    }
 }

@@ -32,18 +32,18 @@ function AgentSays({ agent, input }: { agent: NonNullable<ApprovalRequest["agent
   return (
     <div className="approval-agent">
       <div className="approval-agent-head">
-        <span className="approval-agent-name">{agent.name}</span> is an agent outside KAgent and asks you to run this. Nothing runs unless you allow it here.
+        <span className="approval-agent-name">{visible(agent.name)}</span> is an agent outside KAgent and asks you to run this. Nothing runs unless you allow it here.
       </div>
       <ol className="approval-agent-calls" aria-label="What will run">
         {callsOf(input).map((c, i) => (
           <li key={i}>
-            <code>{c.tool}</code> <code>{JSON.stringify(c.input)}</code>
+            <code>{visible(c.tool)}</code> <code>{visible(JSON.stringify(c.input))}</code>
           </li>
         ))}
       </ol>
       <div className="approval-agent-says" role="note">
         <span className="approval-agent-label">The agent says (its own words, not KAgent's)</span>
-        <q>{agent.reason}</q>
+        <q>{visible(agent.reason)}</q>
       </div>
     </div>
   );
@@ -87,10 +87,10 @@ function ToolCard({ a }: { a: ApprovalRequest }) {
     <div className={`approval-card ${a.privileged ? "privileged" : ""} ${a.agent ? "agent" : ""}`} data-agent={a.agent?.name}>
       {a.agent && <AgentSays agent={a.agent} input={a.input} />}
       <div className="approval-title">
-        {a.summary} <span className={`risk risk-${a.risk}`}>{a.risk}</span>
+        {visible(a.summary)} <span className={`risk risk-${a.risk}`}>{a.risk}</span>
         {a.privileged && <span className="risk risk-critical">root</span>}
       </div>
-      <div className={`approval-reason${a.rootAction && a.destructive ? " root-banner-destructive" : ""}`}>{a.reason}</div>
+      <div className={`approval-reason${a.rootAction && a.destructive ? " root-banner-destructive" : ""}`}>{visible(a.reason)}</div>
       {a.rootAction && (
         <div className="root-banner" role="note">
           <span className="root-banner-badge">{a.privileged ? "runs as root" : a.tool === "ack_alerts" ? "acknowledges alerts" : "changes the router"}</span>
@@ -99,7 +99,7 @@ function ToolCard({ a }: { a: ApprovalRequest }) {
         </div>
       )}
       <WholeCommand a={a} />
-      {a.preview && <pre className="approval-preview">{a.preview}</pre>}
+      {a.preview && <pre className="approval-preview">{visible(a.preview)}</pre>}
       <div className="approval-actions">
         <button className="primary" onClick={() => void decideApproval(a.requestId, "allowOnce")}>
           Allow once

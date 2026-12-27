@@ -209,7 +209,7 @@ impl Agent {
             let project = self.project_folder(session_id).await;
             if let Some(project) = project {
                 if crate::permission::full::confined(call, Path::new(&project)) {
-                    tracing::info!(session = session_id, tool = call.name, "full control: destructive call confined to the project {project}: {}", assessment.summary);
+                    tracing::info!(session = session_id, tool = call.name, "full control: destructive call confined to the project {project}: {}", self.without_credentials(&assessment.summary));
                     return Ok(false);
                 }
             }
@@ -327,14 +327,6 @@ impl Agent {
             // An answer belongs to a question card (`ask_owner`), never to a tool call; whoever
             // sent one here meant to allow the call.
             ApprovalDecision::Answer { .. } => Ok(false),
-        }
-    }
-
-    /// `text` without any credential KAgent knows (token-guard.md section 3); nothing else in it is touched, unlike `redacted`.
-    pub(super) fn without_credentials(&self, text: &str) -> String {
-        match self.services.as_ref().and_then(|s| s.redact.read().ok().and_then(|r| r.clone())) {
-            Some(redact) => redact(text),
-            None => text.to_string(),
         }
     }
 
