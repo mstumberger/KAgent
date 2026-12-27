@@ -6,6 +6,7 @@ mod common;
 mod attempts;
 mod authority;
 mod backtest;
+mod backtest_run;
 mod budget;
 mod budget_owner;
 mod budget_shown;
