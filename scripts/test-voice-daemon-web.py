@@ -140,11 +140,11 @@ async def card(env, results, w, h):
     trigger = lambda label: f"{ROW(label)}.querySelector('.dd-trigger')"
     options = "[...document.querySelectorAll('[role=option]')].map(o => o.textContent.trim())"
     await page.js(f"{trigger('Speaker')}.dispatchEvent(new MouseEvent('click', {{bubbles: true, detail: 1}}))")
-    await page.until(f"{options}.length > 0", "the speakers")
+    await page.until(f"{options}.length > 1", "the speakers")  # the row shows before the devices are read
     results[f"{t}: the speakers of the daemon are listed"] = await page.js(f"JSON.stringify({options}) === JSON.stringify(['(default)', 'alsa_output.pci.analog-stereo'])")
     await page.js("document.querySelector('[role=option]').click()")
     await page.js(f"{trigger('Microphone')}.dispatchEvent(new MouseEvent('click', {{bubbles: true, detail: 1}}))")
-    await page.until(f"{options}.length > 0", "the microphones")
+    await page.until(f"{options}.length > 1", "the microphones")
     results[f"{t}: the microphones of the daemon are listed"] = await page.js(f"JSON.stringify({options}) === JSON.stringify(['(default)', 'alsa_input.usb-Mic.analog-stereo', 'bluez_input.AA_BB.0'])")
     await page.shot(f"card-{w}")
     await page.js("[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'bluez_input.AA_BB.0').click()")
