@@ -12,6 +12,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use kagent_core::audit::remote::{scope, RemoteOrigin};
+use kagent_core::remote::step_up::Now;
 use kagent_core::remote::wire::{is_device_id, is_short_id};
 use serde_json::{json, Value};
 use tokio::sync::watch;
@@ -25,8 +26,8 @@ pub const DEVICE: &str = "x-kagent-device";
 /// The one route a device that goes out is not cut off from.
 const REVOKE: &str = "/api/remote/devices/{id}";
 pub const REMOTE_SESSION: &str = "x-kagent-remote-session";
-/// The most of a settings patch that is read to find its class: the body limit of the API (api.md section 1).
-const SETTINGS_BYTES: usize = 2 * 1024 * 1024;
+/// The most of a body that is read here, for the class of a settings patch or for a Step-up: the body limit of the API (api.md section 1).
+pub(super) const BODY_BYTES: usize = 2 * 1024 * 1024;
 
 /// Why a request with a Gateway key goes no further.
 #[derive(Debug, PartialEq, Eq)]
@@ -74,7 +75,7 @@ pub fn presents_key(headers: &HeaderMap) -> bool {
 }
 
 /// The value of a header that is there exactly once.
-fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(super) fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let mut all = headers.get_all(name).iter();
     let first = all.next()?;
     if all.next().is_some() {
@@ -88,7 +89,7 @@ fn forbidden(code: &'static str, message: String) -> HttpError {
 }
 
 /// `/api/tasks/{id}` as the audit log writes it: `/api/tasks/:id`.
-fn pattern(route: &str) -> String {
+pub(super) fn pattern(route: &str) -> String {
     route.replace('{', ":").replace('}', "")
 }
 
@@ -214,18 +215,37 @@ pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, next: Next) -> Re
         }
         return forbidden("machine_only", format!("at the machine only: {what}")).into_response();
     }
-    if let Some(seconds) = req.headers().get(step_up::HEADER).and_then(|_| remote.slowed(&origin.device, Utc::now())) {
-        remote.note_request(&origin, &method, &route, StatusCode::TOO_MANY_REQUESTS);
-        return slow_down(seconds);
-    }
-    if step_up::proof(&origin, &req).is_some() {
-        remote.step_up_accepted(&origin.device);
+    let mut given = false;
+    if req.headers().contains_key(step_up::HEADER) {
+        if let Some(seconds) = remote.slowed(&origin.device, Utc::now()) {
+            remote.note_request(&origin, &method, &route, StatusCode::TOO_MANY_REQUESTS);
+            return slow_down(seconds);
+        }
+        // Whatever the class: a Step-up that is wrong is refused also where none is needed.
+        match remote.while_here(&origin, &mut cut, remote.step_up(&origin, &route, req, Now::read())).await {
+            None => return remote.out_now(&origin, &route),
+            Some(Err(why)) => {
+                let refused = why.error();
+                remote.note_request(&origin, &method, &route, refused.0);
+                if matches!(why, step_up::Refused::Wrong(wrong) if wrong.counts()) {
+                    remote.device_failed(&origin, Utc::now()).await;
+                }
+                return refused.into_response();
+            }
+            Some(Ok((checked, proof))) => {
+                remote.step_up_accepted(&origin.device);
+                req = checked;
+                // For the broker, which compares it with the card again (`api::resolve_approval`).
+                req.extensions_mut().insert(proof);
+                given = true;
+            }
+        }
     } else if class == Class::StepUp {
         remote.note_request(&origin, &method, &route, StatusCode::FORBIDDEN);
         return step_up_required().into_response();
     }
     req.extensions_mut().insert(origin.clone());
-    let handler = scope(Some(origin.clone()), next.run(req));
+    let handler = scope(Some(RemoteOrigin { step_up: given, ..origin.clone() }), next.run(req));
     let res = if (&method, route.as_str()) == (&Method::DELETE, REVOKE) {
         // A device may revoke itself, and gets its answer. Whether it may still ask is judged with the change (`revoke.rs`).
         handler.await
@@ -242,7 +262,7 @@ pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, next: Next) -> Re
 }
 
 /// Too many failures in a row: a Step-up waits (section 8.4).
-fn slow_down(seconds: u64) -> Response {
+pub(super) fn slow_down(seconds: u64) -> Response {
     let error = HttpError(StatusCode::TOO_MANY_REQUESTS, "slow_down", format!("too many refused requests: try again in {seconds} s"));
     ([(header::RETRY_AFTER, seconds.to_string())], error).into_response()
 }
@@ -251,10 +271,14 @@ pub fn step_up_required() -> HttpError {
     forbidden("step_up_required", "this needs your fingerprint or PIN on the phone".into())
 }
 
+pub(super) fn body_refused() -> HttpError {
+    HttpError(StatusCode::PAYLOAD_TOO_LARGE, "invalid_input", "the body is too large or was cut off".into())
+}
+
 /// The class of a settings patch, and the request with the same bytes.
 async fn read_settings(req: Request) -> Result<(Class, Request), HttpError> {
     let (parts, body) = req.into_parts();
-    let bytes = axum::body::to_bytes(body, SETTINGS_BYTES).await.map_err(|_| HttpError(StatusCode::PAYLOAD_TOO_LARGE, "invalid_input", "the body is too large or was cut off".into()))?;
+    let bytes = axum::body::to_bytes(body, BODY_BYTES).await.map_err(|_| body_refused())?;
     Ok((class::of_settings(&bytes), Request::from_parts(parts, Body::from(bytes))))
 }
 

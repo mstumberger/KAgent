@@ -39,6 +39,10 @@ mod tests_routes;
 #[cfg(test)]
 mod tests_sessions;
 #[cfg(test)]
+mod tests_step_up;
+#[cfg(test)]
+mod tests_step_up_cards;
+#[cfg(test)]
 mod tests_vectors;
 
 use std::collections::HashMap;

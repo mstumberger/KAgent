@@ -125,9 +125,13 @@ async fn the_origin_is_the_devices_and_only_with_the_key() {
 async fn a_class_decides_before_the_handler() {
     let r = rig();
     let key = auth(&r.issue());
-    let phone = [("authorization", key.as_str()), ("x-kagent-device", PHONE), ("x-kagent-step-up", "made-up")];
+    let phone = [("authorization", key.as_str()), ("x-kagent-device", PHONE)];
     assert_eq!(send(&r, "POST", "/api/sessions", &phone, "").await.0, 200);
-    assert_eq!(send(&r, "POST", "/api/providers", &phone, "").await.code(), (403, "step_up_required"), "whatever the header says");
+    assert_eq!(send(&r, "POST", "/api/providers", &phone, "").await.code(), (403, "step_up_required"));
+    let made_up = [phone[0], phone[1], ("x-kagent-step-up", "made-up")];
+    for path in ["/api/sessions", "/api/providers"] {
+        assert_eq!(send(&r, "POST", path, &made_up, "").await.code(), (403, "step_up_unknown"), "{path}: checked also where none is needed");
+    }
     let refused = send(&r, "POST", "/api/voice/start", &phone, "").await;
     assert_eq!(refused.code(), (403, "machine_only"));
     assert_eq!(refused.1["error"]["message"], "at the machine only: the desktop's own microphone");

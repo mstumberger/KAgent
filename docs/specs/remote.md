@@ -477,7 +477,7 @@ HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body 
 **Per Paired device, in the daemon** (`failures` and `failedAt`, stored). A failure is: a Step-up answered `step_up_unknown`, `step_up_mismatch` or `step_up_bad_signature` (9.4), or a request answered `machine_only` for a row the table of 6.4 names (`PUT /api/settings` with `remote` is one). A wrong method on a known route, an unknown route and a route nobody decided about are refused as before and do not count: they come from an app of another version more often than from a thief. An expired challenge, a missing one, a fingerprint the phone refused and an ordinary 4xx do not count.
 
 - "In a row" ends with a Step-up that was accepted, or after 24 hours without a failure. Ordinary requests do not end it (else a thief could reset it at will).
-- From the 3rd on, Step-up challenges and requests that carry one answer 429 `slow_down` with `Retry-After`: 2 s, doubled each time, at most 5 minutes.
+- From the 3rd on, `POST /api/remote/step-up/challenge` and requests that carry a Step-up answer 429 `slow_down` with `Retry-After` (they count for nothing, and a challenge that was asked before stays): 2 s, doubled each time, at most 5 minutes.
 - **The 10th in a row unpairs the device**: a revoke with cause `failures` (section 10), and a notice in the window. Other devices keep working.
 
 ## 9. Step-up
@@ -496,7 +496,7 @@ In every mode, `lan` too. It never makes a card where the window has none, and i
 | `destructive` | `safety::destructive_reason` (`tools.md` section 16, `allow-list.md` section 4 class F), KAgent's own files and credentials (`token-guard.md` section 2, `hooks.md` section 5) |
 | any card, with the decision `allowAlways` | it writes a rule or an entry of the allow list: `rules` is a protected key, `allow-list.json` a protected file |
 
-`deny` never needs one. A plan, a question (`answer`) and a spend card do not. An `answer` on a card of the table does: the loop takes an answer to a tool call as an allow.
+`deny` never needs one. A plan, a question (`answer`) and a spend card do not. An `answer` on a card of the table does: the loop takes an answer to a tool call as an allow. No challenge is made for it, because its words would not be signed: from a phone such a card is allowed with the three decisions above or not at all.
 The broker checks this itself (`PermissionBroker::resolve`), so no other handler goes around it.
 
 **B. A request that changes a protected setting or its like, without a card.** Today the window saves these directly, so the approval is the owner's own click; from the phone that click is signed. The table `remote/routes.txt` has them as class `stepUp` (every method but `GET` unless said):
@@ -555,14 +555,16 @@ Checked in this order. The challenge is taken out at step 2, so every try uses i
 | Step | Refused when | Code |
 |---|---|---|
 | 1 | the device is not paired now | `device_revoked` |
-| 2 | the id is malformed, unknown, used, or made for another device | `step_up_unknown` |
+| 2 | the header is malformed or there twice, or the id is unknown, used, or made for another device or another Remote session (it is used up then too) | `step_up_unknown` |
 | 3 | it is older than 60 s | `step_up_expired` |
 | 4 | the kind, the request id or method and target, or the decision is not the challenge's | `step_up_mismatch` |
 | 5 | the digest is not that of the card **as it waits now**, or of the body that arrived | `step_up_mismatch` |
 | 6 | the signature is not valid for the `stepUpKey` recorded at pairing | `step_up_bad_signature` |
 | 7 | the card was answered meanwhile | 404 `not_found`, as today |
 
-- **Enforced in the broker, not in the route**: `PermissionBroker::resolve` with a remote origin takes a `StepUpProof`, a type only the check above can make, and returns false for a card of 9.2 A without one. A new route or a bug in a handler cannot allow such a card.
+The lengths and characters of the header are judged before anything else is done with it. The body is read once, at most the 2 MiB of the API (413 `invalid_input` above that, and no failure).
+
+- **Enforced in the broker, not in the route**: `PermissionBroker::resolve_proven` takes a `StepUpProof`, a type only the check above can make, and compares it once more with the card, the decision and the device under the lock it answers under; every way to answer a card returns false for a card of 9.2 A without one when a device is behind the caller, and for a yes of a device that is out. A new route or a bug in a handler cannot allow such a card.
 - For class B the check is a middleware behind the bearer check and before the handler; it reads the body (within the limit) to hash it and gives the same bytes on.
 - The signature check uses `ring` (in the tree). A replay fails at step 2; a daemon restart forgets all challenges.
 - A header on a request that needs none is checked all the same and refused when wrong.
@@ -641,7 +643,7 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 | `request` | `device`, `remoteSession`, `method`, `route` (the pattern, `/api/tasks/:id`), `status` | each remote request that is not a `GET`; reads are only counted |
 | `refused` | `device`, `route`, `code`; `method` for `machine_only` | `machine_only` (instead of a `request` line), `device_revoked`, `unknown_device` (`device` is `null` for a header that is no device id: its text is not written down) |
 | `refused` | `code`, `count` | `gateway_key_refused`, `remote_off`, `forbidden` (no device is known): at most one line a minute per code, `count` says how many it stands for |
-| `stepUp` | `device`, `given: bool`, `code?`, `subject` (request id, or method and pattern), `digest` | each check of 9.4 |
+| `stepUp` | `device`, `remoteSession`, `given: bool`, `code?`, `subject` (request id, or method and pattern); for an approval `tool` and `digest` (not for a request: a short secret in a body could be guessed from its hash) | each check of 9.4; a challenge that was asked has no line |
 | `revoked` | `device`, `cause`, `stoppedTurns`, `stoppedRuns` | 10 |
 | `pushAddress`, `pushFailed` | `device`; `status` | `remote-app.md` 4 |
 

@@ -125,8 +125,9 @@ async fn through_the_door_only_what_the_table_names_counts_and_an_ordinary_reque
     }
     assert_eq!(send(&r, "POST", "/api/providers", &phone, "").await.code(), (403, "step_up_required"), "without one nothing waits");
     r.list(|f| f.devices[0].failed_at = Some(Utc::now() - TimeDelta::seconds(3)));
-    assert_eq!(send(&r, "POST", "/api/providers", &with_step_up, "").await.code(), (403, "step_up_required"), "the wait is over");
-    for _ in 4..=10 {
+    assert_eq!(send(&r, "POST", "/api/providers", &with_step_up, "").await.code(), (403, "step_up_unknown"), "the wait is over");
+    assert_eq!(count(&r), 4, "and a wrong Step-up counts");
+    for _ in 5..=10 {
         assert_eq!(send(&r, "DELETE", "/api/remote/key", &phone, "").await.code(), (403, "machine_only"));
     }
     assert_eq!(send(&r, "GET", "/api/state", &phone, "").await.code(), (403, "device_revoked"));
