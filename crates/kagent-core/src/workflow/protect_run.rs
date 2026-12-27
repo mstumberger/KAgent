@@ -8,8 +8,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::engine::{Engine, EngineError};
 use super::model::{Finding, Round, Run, Task, TaskState, Verdict};
-use super::protect::{self, Source};
-use super::protect_walk::{changed, snapshot, Snapshot};
+use super::protect::{self, By, Source};
+use super::protect_walk::{changed, grow, snapshot, Snapshot};
 use super::worker::Stop;
 
 /// Findings and records of one round at most; the rest is counted.
@@ -33,6 +33,55 @@ impl Engine {
     pub(super) fn protected_of(self: &Arc<Self>, run: &str) -> Source {
         let (me, id): (Weak<Engine>, String) = (Arc::downgrade(self), run.to_string());
         Arc::new(move || me.upgrade()?.get(&id).map(|r| protect::patterns(&r.protected)))
+    }
+
+    /// The owner protects more paths of a run that has not ended (section 31.1). They are added with their base, in one step, to the run
+    /// and to every task that has started; there is no way to take one away.
+    pub async fn protect_add(&self, id: &str, patterns: &[String]) -> Result<Run, EngineError> {
+        if patterns.is_empty() {
+            return Err(EngineError::Invalid(format!("protect: 1 to {} patterns", protect::MAX_STEP)));
+        }
+        if let Some(why) = protect::list_problem(patterns) {
+            return Err(EngineError::Invalid(why));
+        }
+        let _one = self.protect_lock.lock().await;
+        let run = self.get(id).ok_or_else(|| EngineError::NotFound(format!("no run '{id}'")))?;
+        let ended = |r: &Run| EngineError::Conflict(format!("the run is {}: a protection is added while a run goes", r.state.word()));
+        if run.state.is_final() {
+            return Err(ended(&run));
+        }
+        let mut all = run.protected.clone();
+        protect::add(&mut all, patterns, By::Owner, self.now());
+        if all.len() > protect::MAX_RUN {
+            return Err(EngineError::Invalid(format!("protect: at most {} patterns on a run", protect::MAX_RUN)));
+        }
+        let (old, added) = (protect::patterns(&run.protected), protect::patterns(&all[run.protected.len()..]));
+        if added.is_empty() {
+            return Ok(run);
+        }
+        readable(&run.project, &protect::patterns(&all)).await?;
+        let mut fresh: Vec<(String, Snapshot)> = Vec::new();
+        for t in run.tasks.iter().filter(|t| t.round > 0 && !matches!(t.state, TaskState::Done | TaskState::Dropped)) {
+            // A task's folder that cannot be read does not hold up the owner's protection: without its base the round is not accepted.
+            if let Ok(s) = read(Self::task_folder(&run, t), added.clone()).await {
+                fresh.push((t.id.clone(), s));
+            }
+        }
+        let applied = self.modify(id, |r| {
+            // Stopped or done while the folders were read.
+            if r.state.is_final() {
+                return false;
+            }
+            r.protected = all;
+            for (task, s) in fresh {
+                if let Some(t) = r.task_mut(&task) {
+                    grow(t.protect_base.get_or_insert_with(Snapshot::default), &old, s);
+                }
+            }
+            true
+        })?;
+        let run = self.get(id).ok_or_else(|| EngineError::NotFound(format!("no run '{id}'")))?;
+        if applied { Ok(run) } else { Err(ended(&run)) }
     }
 
     /// Before the task's first implementer round: the base. A task that has one keeps it.

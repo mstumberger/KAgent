@@ -9,6 +9,7 @@ pub mod defs;
 pub mod http;
 pub mod key;
 pub mod pins;
+pub mod protect;
 pub mod push;
 pub mod schedule;
 pub mod scorecard;
@@ -17,6 +18,8 @@ pub mod tickets;
 
 #[cfg(test)]
 mod pins_tests;
+#[cfg(test)]
+mod protect_tests;
 #[cfg(test)]
 mod push_tests;
 #[cfg(test)]
