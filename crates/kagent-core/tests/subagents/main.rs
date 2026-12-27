@@ -9,6 +9,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod attended;
+mod authority;
 mod lead;
 mod revoke;
 mod coder;

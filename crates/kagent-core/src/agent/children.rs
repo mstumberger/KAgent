@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::protocol::{Message, Via};
 use crate::session::{SessionMeta, SessionOrigin};
 
+pub mod authority;
 mod budget;
 pub mod answer_store;
 pub mod brief;
