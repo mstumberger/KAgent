@@ -209,7 +209,9 @@ pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, next: Next) -> Re
     };
     if let Class::Refused(what) = class {
         remote.note_class_refusal(&origin, &method, &route, "machine_only");
-        remote.device_failed(&origin, Utc::now()).await;
+        if class::counts(what) {
+            remote.device_failed(&origin, Utc::now()).await;
+        }
         return forbidden("machine_only", format!("at the machine only: {what}")).into_response();
     }
     if let Some(seconds) = req.headers().get(step_up::HEADER).and_then(|_| remote.slowed(&origin.device, Utc::now())) {

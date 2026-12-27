@@ -83,6 +83,12 @@ pub fn of(method: &str, route: &str) -> Class {
     decided(method, route).unwrap_or(Class::Refused(UNDECIDED))
 }
 
+/// Whether a refusal counts toward the ten failures that unpair a device (section 8.4): what the table of refused rows names. A wrong method,
+/// an unknown route and one nobody decided about are refused all the same, and are more often an older or newer app than an attack.
+pub fn counts(what: &str) -> bool {
+    what != UNDECIDED
+}
+
 /// The class of `PUT /api/settings` with this body. The body is read with the parser of the handler, so both see the same keys.
 pub fn of_settings(body: &[u8]) -> Class {
     // Not JSON: the handler answers 400 and changes nothing.

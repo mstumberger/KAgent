@@ -12,6 +12,9 @@ use super::*;
 
 const OTHER: &str = "d_00000002";
 
+/// A wrong method on a known route, and a route nobody decided about.
+const UNDECIDED: [(&str, &str); 2] = [("PUT", "/api/sessions"), ("GET", "/api/nobody-decided")];
+
 fn origin(id: &str) -> RemoteOrigin {
     RemoteOrigin { device: id.into(), name: "Pixel".into(), ..Default::default() }
 }
@@ -96,7 +99,7 @@ fn the_last_fifty_are_remembered() {
 }
 
 #[tokio::test]
-async fn through_the_door_only_machine_only_counts_and_an_ordinary_request_ends_no_row() {
+async fn through_the_door_only_what_the_table_names_counts_and_an_ordinary_request_ends_no_row() {
     let r = rig();
     let key = auth(&r.issue());
     let phone = [("authorization", key.as_str()), ("x-kagent-device", PHONE)];
@@ -104,6 +107,13 @@ async fn through_the_door_only_machine_only_counts_and_an_ordinary_request_ends_
     for (method, path, status) in [("GET", "/api/state", 200), ("POST", "/api/providers", 403), ("GET", "/api/no-such-route", 404)] {
         assert_eq!(send(&r, method, path, &phone, "").await.0, status);
         assert_eq!(count(&r), 0, "{path}");
+    }
+    // Refused as every other, and no failure: a wrong method on a known route, and a route nobody decided about.
+    for (method, path) in UNDECIDED {
+        for _ in 0..=MOST_FAILURES {
+            assert_eq!(send(&r, method, path, &phone, "").await.code(), (403, "machine_only"), "{method} {path}");
+        }
+        assert_eq!(count(&r), 0, "{method} {path}");
     }
     for n in 1..=3 {
         assert_eq!(send(&r, "POST", "/api/voice/start", &phone, "").await.code(), (403, "machine_only"));

@@ -216,3 +216,41 @@ async fn a_revoked_phone_is_out_at_once_and_all_the_others_go_on() {
     let c = Paired::new(&s).await;
     assert!(c.is_in().await, "a phone that is paired now is in, so the Gateway does listen");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn off_closes_what_is_open_and_stops_no_work_and_the_end_of_the_key_stops_it() {
+    let model = Model::new().await;
+    let mut s = Stage::with_model(&model).await;
+    let (a, b) = (Paired::new(&s).await, Paired::new(&s).await);
+    let (of_a, own) = (s.session("Of A").await, s.session("Of the window").await);
+    a.says(&of_a, "question of A").await;
+    assert_eq!(s.daemon.window(Method::POST, &format!("/api/sessions/{own}/messages"), json!({"text": "question of the window"})).await.0, 200);
+    model.was_asked("question of A").await;
+    model.was_asked("question of the window").await;
+    let (mut socket_a, mut socket_b) = (a.events().await, b.events().await);
+    let mut rests = b.connect().await.unwrap();
+    rests.write_all(b"GET /gateway/health HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
+    assert!(rests.read(&mut [0; 1024]).await.unwrap() > 0);
+
+    let since = Instant::now();
+    assert_eq!(s.daemon.window(Method::PUT, "/api/remote/settings", json!({"mode": "off"})).await.0, 200);
+    for socket in [&mut socket_a, &mut socket_b] {
+        let (_, after) = end_of(socket, since).await;
+        assert!(after < SECOND, "{after:?}");
+    }
+    let closed = tokio::time::timeout(Duration::from_secs(20), rests.read(&mut [0; 64])).await.expect("a connection that rests closes too");
+    assert!(matches!(closed, Ok(0) | Err(_)) && since.elapsed() < SECOND, "{closed:?} after {:?}", since.elapsed());
+    assert!(!a.is_in().await && !b.is_in().await);
+    for session in [&of_a, &own] {
+        assert_eq!(s.meta(session).await["lastTurn"]["status"], "running", "off stops no work");
+    }
+    assert!(s.revokes().is_empty() && s.daemon.view().await["devices"].as_array().unwrap().len() == 2, "and unpairs nobody");
+    let refusal = tokio::time::timeout(Duration::from_secs(20), &mut s.gateway).await.unwrap().unwrap();
+    assert_eq!(refusal.status(), 26, "{refusal}");
+
+    // The end of the key stops what the phones left running, and nothing else.
+    assert_eq!(s.daemon.window(Method::DELETE, "/api/remote/key", json!({})).await, (200, json!({"stoppedTurns": 1, "stoppedRuns": 0})));
+    assert_eq!(s.turn_ended(&of_a).await["status"], "cancelled");
+    assert_eq!(s.meta(&own).await["lastTurn"]["status"], "running");
+    assert_eq!(s.revokes(), [json!({"event": "keyRevoked", "stoppedTurns": 1, "stoppedRuns": 0})]);
+}

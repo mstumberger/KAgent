@@ -457,7 +457,7 @@ HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body 
 - Open connections are never touched by this count.
 - When the 4096 places are full, a source a Paired device came from is dropped after all others.
 
-**Per Paired device, in the daemon** (`failures` and `failedAt`, stored). A failure is: a Step-up answered `step_up_unknown`, `step_up_mismatch` or `step_up_bad_signature` (9.4), or a request answered `machine_only`. An expired challenge, a missing one, a fingerprint the phone refused and an ordinary 4xx do not count.
+**Per Paired device, in the daemon** (`failures` and `failedAt`, stored). A failure is: a Step-up answered `step_up_unknown`, `step_up_mismatch` or `step_up_bad_signature` (9.4), or a request answered `machine_only` for a row the table of 6.4 names (`PUT /api/settings` with `remote` is one). A wrong method on a known route, an unknown route and a route nobody decided about are refused as before and do not count: they come from an app of another version more often than from a thief. An expired challenge, a missing one, a fingerprint the phone refused and an ordinary 4xx do not count.
 
 - "In a row" ends with a Step-up that was accepted, or after 24 hours without a failure. Ordinary requests do not end it (else a thief could reset it at will).
 - From the 3rd on, Step-up challenges and requests that carry one answer 429 `slow_down` with `Retry-After`: 2 s, doubled each time, at most 5 minutes.
@@ -575,6 +575,7 @@ Steps 1 to 4 take **less than a second** from the request. The answer is `{revok
 - The revoke goes on when the asker goes away in the middle.
 - **The list cannot be written** (a full disk): the device is out all the same, in memory, and steps 2 to 6 happen; the answer is 500 and says that the phone would be back after a restart, and to end the Gateway key. The next change of the list that is written writes it too.
 - `DELETE /api/remote/key` takes the same way for every device: the key first, then the stays, the connections and the work.
+- **Mode `off` is no revoke**: saving it closes the control connection and every connection and socket of every device at once (within a second), and stops nothing else. The turns and runs a device started go on and stay its own: a revoke, or the end of the key, stops them later. The devices stay paired.
 
 ### 10.2 Whose work it is
 
