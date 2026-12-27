@@ -1,0 +1,12 @@
+{
+ "area": "The machine",
+ "title": "Schedule policies",
+ "text": "A scheduled task can catch up a missed time (up to 24 hours late), wait for the last run to end, and keep a pause between runs. Every time that did not run is listed with its reason. Set it on Tasks or on a workflow's Schedule card. KAgent can set it too, and always asks you first.",
+ "steps": [
+  "Open Tasks and type when a task runs; the rows for missed times, overlap and the pause appear.",
+  "For a task you have, open its row and Missed times, overlap and pause, then press Save policy.",
+  "Open a row to read the times that did not run, each with its reason."
+ ],
+ "pictures": [],
+ "notTried": true
+}
