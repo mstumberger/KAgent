@@ -17,6 +17,8 @@ use super::templates;
 use crate::sections::TasksSection;
 
 #[cfg(test)]
+mod policy_claim_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_remote;
@@ -24,6 +26,7 @@ mod tests_remote;
 mod builtin;
 mod error;
 pub(crate) mod claim;
+mod decisions;
 pub mod policy;
 mod record;
 mod workflow;
@@ -64,6 +67,8 @@ struct Running {
     agent: bool,
     /// The Paired device that ran it by hand: behind the run.
     by: Option<RemoteOrigin>,
+    /// The scheduled time this run is for; none for "run now".
+    slot: Option<DateTime<Local>>,
 }
 
 pub struct TaskStore {

@@ -196,7 +196,7 @@ impl Runner {
     /// One pass: start a run for each due task, at most `max_agent` agent tasks at
     /// once. How many were started.
     pub fn spawn_due(self: &Arc<Self>, max_agent: u32) -> usize {
-        let claimed = self.store.claim((self.now)(), max_agent);
+        let claimed = self.store.claim_with((self.now)(), max_agent, &self.others());
         for task in &claimed {
             let (runner, task) = (self.clone(), task.clone());
             let limit = Duration::from_secs(u64::from(task.timeout_min) * 60);

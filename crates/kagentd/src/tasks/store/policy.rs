@@ -148,6 +148,14 @@ pub struct Last {
     pub failed: bool,
 }
 
+/// What a task has running outside the store: the workflow runs of its schedule.
+#[derive(Debug, Clone, Default)]
+pub struct Other {
+    /// The run that is not final: its id, and what to say about it.
+    pub going: Option<(String, String)>,
+    pub last: Option<Last>,
+}
+
 /// A time that is due.
 #[derive(Debug, Clone, Copy)]
 pub struct Due {

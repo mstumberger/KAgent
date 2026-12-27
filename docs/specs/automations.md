@@ -211,7 +211,9 @@ A task says what to do with a time that cannot simply start a run, and every tim
    starts it when the run has ended, however late. A further time that comes while one is kept is an `overlap`. For a task of kind `workflow`
    "the last run" is the workflow run of this schedule that is not final; with `skip` the start is tried and skipped as section 8 says
    (run status `ok`, result `skipped: ...`), and the decision is written beside it. There is no run status of its own for a skip.
-   A time that comes while a run of the task itself still goes is an `overlap`, never `missed`, and is recorded at once.
+   A time that comes while a run of the task itself still goes is never `missed`. With a policy that is not the default it is decided at
+   once. A task without a policy behaves as before there were policies: the time waits while it is on time (section 2) and runs if the run
+   ends by then; when the run goes longer, the time is recorded as an `overlap` and used up. Such a time was recorded `missed` in the run history before; it is now only the `overlap` decision.
 4. `cooldownSec` (0 to 604800, 0 = none): a time that comes sooner than this after the last run is not run. `cooldownFrom` is the moment
    counted from, `start` or `finish` of the last run (a run without a finish: `finish` means the time is not run). `failedCounts: false`: a
    last run that ended `failed`, `timeout` or `cancelled` (a workflow run: `failed` or `stopped`) starts no cooldown. A kept (`queued`) time

@@ -106,6 +106,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tasks/{id}", put(crate::tasks::http::update).delete(crate::tasks::http::delete))
         .route("/tasks/{id}/run", post(crate::tasks::http::run))
         .route("/tasks/{id}/runs", get(crate::tasks::http::runs))
+        .route("/tasks/{id}/decisions", get(crate::tasks::http::decisions))
         .route("/tasks/{id}/cancel", post(crate::tasks::http::cancel))
         .route("/tasks/templates", get(crate::tasks::http::templates))
         .route("/tasks/templates/{id}", post(crate::tasks::http::add_template))

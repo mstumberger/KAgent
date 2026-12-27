@@ -1,15 +1,21 @@
 //! One pass of the runner (automations.md sections 2 and 3): which tasks start now, how
 //! a claimed task is marked, and how a due time that does not start a run is recorded.
 
-use super::policy::{decide, Due, Last, Missed, Tick, Word, CATCH_UP_WINDOW};
+use super::decisions;
+use super::policy::{decide, Decision, Due, Last, Missed, Other, Tick, Word, CATCH_UP_WINDOW};
 use super::*;
 use crate::tasks::schedule::Schedule;
 
 impl TaskStore {
-    /// One pass of the runner: the tasks to start now. Each is marked running and gets its next `nextRun`, computed from the slot it
-    /// runs, never from when it ends. What a due time comes to is `decide` (automations.md section 10). At most `max_agent` agent tasks
-    /// run at once; the others wait for a later pass.
+    /// `claim_with` when nothing outside the store runs: the tasks to start now.
     pub fn claim(&self, now: DateTime<Local>, max_agent: u32) -> Vec<Task> {
+        self.claim_with(now, max_agent, &HashMap::new())
+    }
+
+    /// One pass of the runner: the tasks to start now. Each is marked running and gets its next `nextRun`, computed from the slot it
+    /// runs, never from when it ends. A due time that does not start a run is a decision (`decide`, automations.md section 10). At most
+    /// `max_agent` agent tasks run at once; the others wait for a later pass. `others` is what runs outside the store (workflow runs).
+    pub fn claim_with(&self, now: DateTime<Local>, max_agent: u32, others: &HashMap<String, Other>) -> Vec<Task> {
         let mut inner = self.inner.lock().unwrap();
         let busy = inner.running.values().filter(|r| r.agent).count();
         let mut free = (max_agent.max(1) as usize).saturating_sub(busy);
@@ -35,7 +41,7 @@ impl TaskStore {
                 // What was due anyway is the schedule's run, whoever asked for it too.
                 let by = inner.requested.remove(&id).flatten().filter(|_| due.is_none());
                 free -= usize::from(agent);
-                claimed.extend(self.start(&mut inner, i, now, due, by));
+                claimed.extend(self.start(&mut inner, i, now, due, None, by));
                 continue;
             }
             // The weekly health check waits for mains (footprint.md section 7.3): its slot moves 30 minutes on. "Run now" still runs it.
@@ -44,8 +50,11 @@ impl TaskStore {
                 changed = true;
                 continue;
             }
-            let running = own.then_some("the run before is still going");
-            let last = last_of(task);
+            let other = others.get(&id);
+            let going = other.and_then(|o| o.going.as_ref());
+            let running = if own { Some(format!("the run that started {} is still going", task.last_run.unwrap_or(now).format("%a %H:%M"))) } else { going.map(|g| g.1.clone()) };
+            let run = going.map(|g| g.0.clone());
+            let last = other.and_then(|o| o.last.clone()).or_else(|| last_of(task));
             let policy = task.policy;
             let limit = if matches!(task.schedule, Some(Schedule::Once { .. })) { ON_TIME_ONCE } else { ON_TIME };
             // A time that comes while the task's own run goes is an overlap, never missed. The self queue's slot runs late while its
@@ -55,15 +64,17 @@ impl TaskStore {
 
             if let Some(kept) = kept {
                 if let Some(slot) = due {
+                    let why = "one time is already waiting for the last run to end".to_string();
+                    decisions::note(&mut inner.tasks[i], decisions::record(now, slot, Word::Overlap, why, run));
                     advance(&mut inner.tasks[i], now, slot);
                     changed = true;
                 }
                 let due = Due { slot: kept, on_time, times: 1 };
-                let ready = matches!(decide(now, &due, running, last.as_ref(), &policy, true), Tick::Start { .. });
+                let ready = matches!(decide(now, &due, running.as_deref(), last.as_ref(), &policy, true), Tick::Start { .. });
                 if ready && !own && (!agent || free > 0) {
                     free -= usize::from(agent);
                     inner.tasks[i].queued_slot = None;
-                    claimed.extend(self.start(&mut inner, i, now, None, None));
+                    claimed.extend(self.start(&mut inner, i, now, None, Some(kept), None));
                 }
                 continue;
             }
@@ -74,28 +85,41 @@ impl TaskStore {
                 continue;
             }
             if policy.is_default() && !own && !weekend_late && now - slot > limit && went_during(task, slot) {
+                let why = "the run before it was still going at that time".to_string();
+                decisions::note(&mut inner.tasks[i], decisions::record(now, slot, Word::Overlap, why, run));
                 advance(&mut inner.tasks[i], now, slot);
                 changed = true;
                 continue;
             }
             let due = Due { slot, on_time, times: times(task, slot, now) };
-            match decide(now, &due, running, last.as_ref(), &policy, false) {
-                Tick::Start { .. } => {
+            match decide(now, &due, running.as_deref(), last.as_ref(), &policy, false) {
+                Tick::Start { caught_up } => {
                     if agent && free == 0 {
                         continue;
                     }
                     free -= usize::from(agent);
-                    claimed.extend(self.start(&mut inner, i, now, Some(slot), None));
+                    if caught_up > 0 {
+                        let why = format!("one run for {caught_up} missed time{}", if caught_up == 1 { "" } else { "s" });
+                        let decision = Decision { count: Some(caught_up), ..decisions::record(now, slot, Word::CaughtUp, why, None) };
+                        decisions::note(&mut inner.tasks[i], decision);
+                    }
+                    claimed.extend(self.start(&mut inner, i, now, Some(slot), Some(slot), None));
                 }
-                Tick::Skip(word, _) => {
+                // A workflow run of this schedule still goes: the engine's truth is the starter's, which skips it and records it.
+                Tick::Skip(Word::Overlap, _) if !own && inner.tasks[i].kind == super::KIND_WORKFLOW => {
+                    claimed.extend(self.start(&mut inner, i, now, Some(slot), Some(slot), None));
+                }
+                Tick::Skip(word, why) => {
                     if matches!(word, Word::Missed | Word::TooOld) {
                         missed.push(self.miss(&mut inner, i, slot));
                     }
+                    decisions::note(&mut inner.tasks[i], decisions::record(now, slot, word, why, run));
                     advance(&mut inner.tasks[i], now, slot);
                     changed = true;
                 }
-                Tick::Queue(_) => {
+                Tick::Queue(why) => {
                     inner.tasks[i].queued_slot = Some(slot);
+                    decisions::note(&mut inner.tasks[i], decisions::record(now, slot, Word::Queued, format!("kept until the last run ends: {why}"), run));
                     advance(&mut inner.tasks[i], now, slot);
                     changed = true;
                 }
@@ -112,8 +136,9 @@ impl TaskStore {
     }
 
     /// Claim a task: marked running, a run record opened, and the next `nextRun` set. `slot` is the due time of the schedule,
-    /// `by` the Paired device that asked for the run (none for the machine and the schedule).
-    fn start(&self, inner: &mut Inner, i: usize, now: DateTime<Local>, slot: Option<DateTime<Local>>, by: Option<RemoteOrigin>) -> Option<Task> {
+    /// `scheduled` the time the run is for (none for "run now"), `by` the Paired device that asked for it
+    /// (none for the machine and the schedule).
+    fn start(&self, inner: &mut Inner, i: usize, now: DateTime<Local>, slot: Option<DateTime<Local>>, scheduled: Option<DateTime<Local>>, by: Option<RemoteOrigin>) -> Option<Task> {
         let task = &mut inner.tasks[i];
         task.last_run = Some(now);
         task.last_status = Some(RunStatus::Running);
@@ -142,7 +167,7 @@ impl TaskStore {
         let token = CancellationToken::new();
         let agent = task.kind == "agent";
         let claimed = task.clone();
-        inner.running.insert(claimed.id.clone(), Running { token, agent, by });
+        inner.running.insert(claimed.id.clone(), Running { token, agent, by, slot: scheduled });
         Some(claimed)
     }
 

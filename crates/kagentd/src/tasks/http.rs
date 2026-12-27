@@ -56,6 +56,10 @@ pub fn runs_of(store: &TaskStore, id: &str) -> Result<Value, TaskError> {
     Ok(json!({ "runs": store.runs(id)? }))
 }
 
+pub fn decisions_of(store: &TaskStore, id: &str) -> Result<Value, TaskError> {
+    Ok(json!({ "decisions": store.decisions(id)? }))
+}
+
 pub fn cancel_run(store: &TaskStore, id: &str) -> Result<Value, TaskError> {
     Ok(json!({ "cancelled": store.cancel(id)? }))
 }
@@ -95,6 +99,10 @@ pub async fn run(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> Api
 
 pub async fn runs(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     Ok(Json(runs_of(&st.tasks, &id).map_err(http_error)?))
+}
+
+pub async fn decisions(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(decisions_of(&st.tasks, &id).map_err(http_error)?))
 }
 
 pub async fn cancel(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -162,6 +170,8 @@ mod tests {
         assert_eq!(store.get(&id).unwrap().title, "Stand up", "a refused change changes nothing, not even its valid part");
         assert_eq!(request_run(&store, &id).unwrap()["tasks"].as_array().unwrap().len(), 1);
         assert_eq!(runs_of(&store, &id).unwrap(), json!({"runs": []}));
+        assert_eq!(decisions_of(&store, &id).unwrap(), json!({"decisions": []}));
+        assert!(matches!(decisions_of(&store, "nope"), Err(TaskError::NotFound(_))));
         assert_eq!(cancel_run(&store, &id).unwrap(), json!({"cancelled": true}), "the run that was asked for and not started is dropped");
         assert_eq!(cancel_run(&store, &id).unwrap(), json!({"cancelled": false}));
         assert_eq!(remove_task(&store, &id).unwrap(), json!({"tasks": []}));
