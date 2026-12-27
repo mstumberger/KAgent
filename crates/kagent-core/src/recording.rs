@@ -212,7 +212,7 @@ impl Recorder {
     }
 }
 
-fn scrub_value(v: &mut Value) {
+pub(crate) fn scrub_value(v: &mut Value) {
     match v {
         Value::String(s) => *s = crate::secrets::scrub(s),
         Value::Array(a) => a.iter_mut().for_each(scrub_value),
