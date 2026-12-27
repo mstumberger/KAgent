@@ -294,7 +294,7 @@ HOW, and the owner reads that before any build starts. The desk is Claude Code a
 
 `tickets::desk::ticket_ready` is called by the store's `create` for every ticket made ready with a kind of work (`project`, `self`,
 `machine`), whoever made it (`hand_off`, the `tickets` tool, the window). A legacy ticket (no kind) and a `note` never reach the desk, nor does a ticket made in `backlog`
-("not now": the owner moves it or clicks Plan; section 9.5).
+("not now": the owner clicks Plan, or moves it to todo in a project where that starts the plan, section 12; section 9.5).
 What happens is decided in this order; the first that holds wins, and it is written on the ticket as the desk's state (5.4):
 
 | Holds | The desk | The ticket says |
@@ -456,7 +456,7 @@ the phase stays `built`.
   KA-14` and `attended: true`. The goal is the build brief: "Build ticket KA-14 by the plan the owner approved.", the title, the
   done-when lines, the owner's answers and the approved plan (the whole goal at most 8000 characters; a longer plan is cut and says "the
   whole plan is on ticket KA-14"). The engine's own checks apply: the project's rule for `claude-edit` and the reviewer, a git
-  repository with a commit (else 400 with the engine's words), `workflows.maxRuns`.
+  repository with a commit (else 400 with the engine's words), `workflows.maxRuns` (at that limit the go waits: section 12.7).
 - The worktree and its branch are the engine's (`<project>/.kagent/worktrees/<run>-t1`, branch `kagent/<run>/t1`, `workflows.md`
   13.6); KAgent commits there, never on the working branch, and never pushes or merges (13.8). A `self` ticket's build is on the branch `self/<key>-<slug>`
   (section 10.7).
@@ -1120,8 +1120,8 @@ ready, look at them in the window.` A go said after it is `window` (6.6: a go is
 learns only that its limit is reached (`usage limit reached: <its words>`, `coders/feed.rs`) and, often, when it resets
 (`workflow::limit::reset_time`). So the reserve of the queue is: **no plan run is started while a Claude Code limit is known**:
 
-- a plan run that ended on Claude Code's usage limit (seen by the queue or by the desk) is kept in `<data>/self/limit.json` (`{until,
-  said}`, over restarts) until its reset, or for 5 hours when it gave none;
+- a plan run that ended on Claude Code's usage limit (seen by this queue or by the queue of section 12, which shares the hold) is kept in
+  `<data>/desk/limit.json` (`{until, said}`, over restarts) until its reset, or for 5 hours when it gave none;
 - a workflow run that is `parked` for a limit (`workflows.md` section 13.2) holds the queue until its `parkedUntil`.
 
 The ticket says `Waits: Claude Code's usage limit was reached (<its words>); it is kept for you until 14:00.` Not verified: the share of the
@@ -1175,7 +1175,8 @@ rebuilds the running daemon.
 
 The **safety paths** (5.3's list, used for the plan and for the diff): `permission`, `agent_api/`, `priv-ops`/`priv_ops`, `protect.rs`,
 `token-guard`/`token_guard`, `coders/env.rs`, and added by this part, each with its reason: `tickets/desk/go.rs` (the go itself: who may
-start a build), `self_queue/` (this bar), `settings_tool/keys.rs` (which settings the agent may not change), `workflow/gitrun.rs` (the git
+start a build), `tickets/mover.rs`, `tickets/desk/auto.rs`, `tickets/desk/queue.rs` and `tickets/desk/pump.rs` (section 12: what may start a
+plan by itself), `self_queue/` (this bar), `settings_tool/keys.rs` (which settings the agent may not change), `workflow/gitrun.rs` (the git
 calls KAgent allows).
 
 1. **In the plan** (5.3, unchanged): a plan that names one marks the ticket `security`.
@@ -1357,3 +1358,118 @@ exec fails with "Text file busy" (os error 26) at times (a rename does not help:
 
 Files: `scripts/gate.sh`, `scripts/gate-known.txt`, `scripts/test-gate.sh`, `crates/kagent-core/src/workflow/checks/gate.rs`,
 `crates/kagentd/src/runs/tickets.rs`, `workflows/implement-review-ticket.yaml`, `workflows/team-ticket.yaml`.
+
+## 12. A move to todo starts the plan (security work)
+
+Why: the owner drags a ticket to `todo` and means "work on this". In a project he switched on, that move starts the PLAN by itself. **Only
+the plan**: the build waits for his Go as in 5.6, and nothing here can say Go. Off by default, per project.
+
+This decides what may start unattended work on the owner's machine, so it is security work. The rules, each enforced in code:
+
+1. Only the owner's own action in the window (his token on `POST` and `PUT /api/tickets`) leaves a record that starts work.
+2. The mover is what the daemon knows about the CALLER. It is never read from a body, a tool's input, a file or a history line.
+3. A record is sealed; a queue file that somebody else wrote or changed starts nothing.
+4. Text of a ticket is data: it cannot switch the start on, choose a project or change a limit. Text from outside is fenced, and a ticket
+   that holds it is never started by a move.
+5. Everything is checked again when the plan starts, not only when the record is made.
+6. The kill switch pauses the queue, over a restart too.
+
+### 12.1 Who moved it
+
+`Mover` (`tickets/mover.rs`) is separate from `By`, the word in the history, which also says `owner` for captures, reviews and comments:
+
+| Mover | Given only by | Leaves a record |
+|---|---|---|
+| `owner_window` | the handlers of `POST /api/tickets` and `PUT /api/tickets/:key`, and the Start route (12.6) | yes |
+| `owner_voice` | the finished `hand_off` interview (4.5), create only | no: its ticket is planned at creation, as 5.1 says |
+| `other` | every other caller; the default | never |
+
+`Tickets::create` and `update` mean `other`; only `create_as` and `update_as` take a mover, so a caller nobody thought of starts nothing.
+
+**What counts**: a change INTO `todo` from another state, or a create in `todo`, by `owner_window`, of a ready ticket of kind `project`,
+`self` or `machine`, whose project is on (12.2), and which holds no outside text (12.3). A changed title, a drag inside the column and
+KAgent's own moves count for nothing. A ticket the window creates in such a project goes through the queue INSTEAD of the start of 5.1,
+never both; everywhere else, and for every other maker (a model's tickets too), 5.1 holds unchanged.
+
+### 12.2 The switch
+
+`desk.auto: {"<folder>": {"on": true}}` (`config.md` section 31), default empty: off everywhere. The Inbox has no folder and is never on. A
+folder is the same folder however it is written; when two spellings disagree, off wins (the rule of `issues.projects`). It is inside the
+protected `desk`: the `settings` tool cannot set it. `desk.autoPlan` is about created tickets and does not hold a move.
+
+### 12.3 Text from outside
+
+`Ticket.outsideText` is set by the daemon on a ticket made from a capture (`tickets.md` section 10), never from a body. Such a ticket is not
+started by a move, whatever kind it was given: the ticket says "Not planned by the move: its text came from outside KAgent. Read it, then
+click Plan." In every brief its title and description are fenced as untrusted data instead of "what the owner wants", and in the build's
+goal its title too. The mark goes when the owner changes the description in the window. **A capture made before this part has no mark**:
+look at your old captures before you switch a project on.
+
+### 12.4 The queue
+
+`<data>/desk/queue.json` (0600, atomic): `{paused, why, items, goes, seal}`.
+
+- An item: `{key, mover, at, briefHash, round, state: queued | started | held, reason, notBefore, tries}`. `briefHash` is the ticket's brief as the
+  move left it, `round` the desk's plan round then.
+- A waiting go (12.7): `{key, planHash, caller, build, at}`.
+- `seal` is HMAC-SHA256 of the rest, keyed with `<config>/runs.secret`, which no tool can read. A file that does not verify, or cannot be
+  read, is set aside as `queue.json.refused`; the queue starts empty and PAUSED and says why. Without the key there is no queue: nothing starts.
+
+The hook runs after the ticket is saved and outside the store's lock; it only appends and wakes the pump. The queue and the ticket are two
+files: a crash between them loses a start, never invents one. Moving the ticket out of `todo` before the start removes its record.
+
+### 12.5 The pump
+
+One task (`desk/pump.rs`). It wakes on a new record, the end of a plan, a change of a run, a settings change, and the time a hold ends. With an
+empty queue it sets **no timer** (`footprint.md`); a timed wait is slept in pieces of at most 5 minutes, so a suspended machine is not late.
+
+**Checked again at the start**, under the desk's lock: the mover may start; the ticket exists, is `todo` and ready; the project is still on; no
+other plan was made since; the brief is the one of the move. A changed brief makes the item `held`: "Not planned: the ticket changed after you
+moved it to todo. Look at it, then click Start or Plan." A record of a ticket that left `todo` is removed.
+
+**The limits**, the first that holds writes its reason on the ticket once:
+
+| Limit | Default | The rest |
+|---|---|---|
+| the queue is paused (the kill switch, Pause, a refused file) | - | waits until Resume |
+| the project is not on | off | the record is removed and the ticket says so |
+| Claude Code's limit is known, or a run is parked (10.4, shared) | on | waits until the reset |
+| plans started by a move | 1 at a time | first in, first out; `urgent`, then `high`, go first |
+| the project's rule, the research switch | as 5.1 | that ticket waits, the next one goes |
+| `desk.plansPerDay`, `coders.researchPerDay` | 10, its own | waits for the next day |
+
+**Exactly once.** The item is written as `started` before the run starts. After a restart an item whose start left no trace, or whose plan was cut
+off by the restart (5.5), is queued once more; a plan that could not start is tried once more a minute later. `tries` is at most 2, then the
+ticket keeps its reason and the Plan button. A plan that failed for another reason is not tried again: move the ticket again or click Plan.
+
+**Moving again**: with a plan that waits and is not stale nothing starts ("Plan 2 waits for your Go."); after an ended build a new round starts;
+a ticket moved back from `dropped` is opened at the desk again. A plan that is running is stopped only by its own Stop.
+
+### 12.6 Pause, Resume, Start
+
+- The kill switch is `Agent::stop_all` (the route, the tray, KRunner, Telegram `/stop`): it pauses the queue before it cancels anything, and a
+  plan that was just being started is cancelled too. The pause is in the file, so a restart keeps it. Only the owner's Resume ends it.
+- `GET /api/desk/queue`: `{paused, why, items: [{key, title, state, position, reason, at, notBefore, tries}], goes: [{key, at}]}`, in the order they start.
+- `POST /api/desk/pause {}`, `POST /api/desk/resume {}`: the queue.
+- `POST /api/tickets/:key/desk/start {}`: the owner looked at a `held` ticket (or its record was lost) and queues it as it is now; 409 with the
+  reason when a move would not start it. All four are the owner's token only (an agent token is 403).
+
+### 12.7 A go at `workflows.maxRuns`
+
+A go that passes every check of 5.6 while the most runs are active waits in `goes` in place of being refused, bound to its plan hash. The ticket says so
+(a note `by: agent`: an owner's note would change the brief and make the plan stale) and the desk's view has `goWaits: true`. When a run ends the
+go is made again IN FULL, as the same caller: a plan or a ticket that changed meanwhile refuses it, and the ticket says why. A new plan or Drop
+removes it. While the queue is paused a go is not taken into it: it is refused as before.
+
+### 12.8 Decisions
+
+1. An event and a sealed queue, not a scan: a scan would have to guess who moved the ticket.
+2. The hand-off leaves no record: its ticket is planned at creation already.
+3. The owner's own edit after the move holds the ticket like anyone's: the record is bound to what stood there at the move.
+4. The pause hangs on `Agent::stop_all`, so every door of the kill switch has it.
+
+### 12.9 Tests
+
+`tickets/tests_mover.rs` (every caller), `desk/tests_auto.rs` (the rules), `desk/tests_queue.rs` (file, pump, restart, limits, goes),
+`settings_tool/tests` (`desk.auto`), `agent_api/tests_walk.rs` (the routes). The real Claude Code is never started. Files:
+`crates/kagentd/src/tickets/mover.rs`, `crates/kagentd/src/tickets/desk/{auto, queue, pump, limit}.rs`.
