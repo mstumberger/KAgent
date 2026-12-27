@@ -3337,7 +3337,7 @@ A backtest (`bt_<8 hex>`, `<data>/backtests/<id>.json`) is a set revision, one v
 A replay of a source run is an ordinary run with: the source's recorded definition with the variant applied, the source's pins for what
 the variant does not change, the source's goal, **the source's recorded base commit as its base**, **the source's plan as recorded** (no
 planner runs and there is no plan gate; the tasks with their classes, members, write-sets and titles are the source's) and the source's
-protected paths (31). It carries `backtest: {id, source}`. It takes no ticket, conversation or schedule, and its definition has **no
+protected paths (31). It carries `backtest: {id, source}`. It takes no ticket, conversation or schedule, gets no ticket of its own, and its definition has **no
 push step and no pull request step**: a replay sends nothing anywhere.
 
 Everything else is a normal run: worktrees, the engine's checks (approved per project as always: unapproved ones make the backtest wait

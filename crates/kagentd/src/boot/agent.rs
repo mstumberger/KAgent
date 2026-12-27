@@ -174,6 +174,7 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     runs.engine.set_content_rules(content_rules.clone());
     // Pushing is the owner's switch, off by default (workflows.md section 30.3).
     runs.set_push(settings_arc.read().unwrap().workflows_config().push);
+    runs.set_backtest_min_free_gb(settings_arc.read().unwrap().workflows_config().backtest.min_free_gb);
     // A run's tasks are tickets (workflows.md section 7).
     tickets.attach_workers(Arc::new(tickets::signals::worker_scope::OfRuns { engine: runs.engine.clone(), agent: Arc::downgrade(&agent) }));
     runs::tickets::TicketSync::new(tickets.clone(), runs.engine.clone()).spawn(events.subscribe());

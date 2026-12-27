@@ -13,7 +13,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
             if !["tests", "training", "local_models"].contains(&name.as_str()) {
                 sources(&path, out);
             }
-        } else if name.ends_with(".rs") && !name.contains("test") {
+        } else if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") && !name.starts_with("test") {
             out.push(path);
         }
     }
