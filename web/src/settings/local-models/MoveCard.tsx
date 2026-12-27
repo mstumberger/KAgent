@@ -117,6 +117,8 @@ export default function MoveCard({ ready, tick, onDone }: { ready: boolean; tick
   const [stale, setStale] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const was = useRef<string | undefined>(undefined);
+  // The Move this card started and has not yet told the end of.
+  const started = useRef<string | null>(null);
 
   // The last Move, when the card opens and when the page reads again.
   useEffect(() => {
@@ -151,9 +153,12 @@ export default function MoveCard({ ready, tick, onDone }: { ready: boolean; tick
     };
   }, [running]);
 
-  // The end of a run: the library and the folder are read again once.
+  // The end of a run: the library and the folder are read again once. A Move started here may have ended before the first status read.
   useEffect(() => {
-    if (was.current === "running" && run && run.state !== "running") onDone();
+    if (run && run.state !== "running" && (was.current === "running" || started.current === run.id)) {
+      started.current = null;
+      onDone();
+    }
     was.current = run?.state;
   }, [run, onDone]);
 
@@ -182,6 +187,7 @@ export default function MoveCard({ ready, tick, onDone }: { ready: boolean; tick
       .then(async ({ id }) => {
         setPlan(null);
         setSaid(null);
+        started.current = id;
         const r = await moveApi.status().catch(() => ({ run: null }));
         // The journal may still be the last run's for a moment: the page shows the new run as running until the status says so.
         setRun(r.run && r.run.id === id ? r.run : { id, state: "running", error: null, files: [] });

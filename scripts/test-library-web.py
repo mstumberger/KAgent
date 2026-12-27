@@ -7,6 +7,7 @@ light. The mock and the page driver are picker_web_lib.py. Screenshots go to /tm
 after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere, so the owner's web/dist is left alone)."""
 import tempfile
 import asyncio, json, sys
+import picker_web_lib
 from picker_web_lib import Env, calls, configure, local, report
 from library_web_lib import CARDS, HASH, build, got, place, press
 
@@ -20,6 +21,27 @@ async def got_prefix(start):
     raise AssertionError(f"no call {start}...: {calls()[-5:]}")
 
 SHOTS = tempfile.gettempdir() + "/kagent-library-shots"
+
+
+def ended_move(reads):
+    """The models folder and a Move that has already ended when the page first asks for its status; `reads` collects the folder reads."""
+    run = None
+
+    def route(method, path, body):
+        nonlocal run
+        if method == "GET" and path == "/api/local-models/folder":
+            reads.append(path)
+            return 200, {"path": "/home/me/models", "state": "ready", "message": None, "freeMb": 61704}
+        if method == "GET" and path == "/api/local-models/folder/move":
+            return 200, {"planId": "p1", "folder": {"path": "/home/me/models", "state": "ready"}, "previous": None, "skipped": [], "totalBytes": 21, "copyBytes": 0, "neededMb": 0, "freeMb": 61704, "enoughRoom": True, "stopsRouter": False, "busy": None, "run": run,
+                         "files": [{"from": "/home/me/models/old.gguf", "to": "/home/me/models/kagent/old.gguf", "sizeBytes": 21, "how": "rename"}]}
+        if method == "POST" and path == "/api/local-models/folder/move":
+            run = {"id": "mv1", "state": "done", "error": None, "files": [{"from": "/home/me/models/old.gguf", "to": "/home/me/models/kagent/old.gguf", "sizeBytes": 21, "state": "recorded"}]}
+            return 202, {"id": "mv1"}
+        if method == "GET" and path == "/api/local-models/folder/move/status":
+            return 200, {"run": run}
+        return None
+    return route
 
 
 async def main():
@@ -240,6 +262,21 @@ async def main():
             await show(theme, "narrow", dict(build(installed=["qwen2.5:7b-instruct"]), library=lib), w=700, h=500)
             results[f"{theme}/700x500: no horizontal scroll"] = await page.js("document.documentElement.scrollWidth <= window.innerWidth + 1 && document.querySelector('.ui-section-scroll').scrollWidth <= document.querySelector('.ui-section-scroll').clientWidth + 1")
             results[f"{theme}/700x500: the library card stays inside the page"] = await page.js("[...document.querySelectorAll('.lm-file, .lm-dir')].every(r => r.getBoundingClientRect().right <= window.innerWidth + 1)")
+
+        # ---- a Move that is over before the page's first status read is still a finished Move: the library and folder are read again, once
+        reads = []
+        picker_web_lib.ROUTES.append(ended_move(reads))
+        await show("dark", "moved", dict(build(), library=lib))
+        card = "document.querySelector('.lm-move')"
+        await press(page, card, "Look what would move")
+        await page.until(f"!!{card}.querySelector('.lm-move-plan')", "the plan")
+        await asyncio.sleep(0.5)
+        before = len(reads)
+        await press(page, card, "Start")
+        await page.until("document.querySelector('.lm-move-run')?.dataset.runState === 'done'", "the run that has ended")
+        await asyncio.sleep(1.5)
+        results["move: a Move that ended before the first status read is shown as done and read again exactly once"] = len(reads) - before == 1
+        picker_web_lib.ROUTES.pop()
 
         results["no console errors"] = not page.errors
         if page.errors:
