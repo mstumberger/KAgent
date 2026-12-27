@@ -18,11 +18,13 @@ pub mod identity;
 pub mod line;
 pub mod pairing;
 pub mod pass;
+pub mod quota;
 pub mod serve;
 pub mod sessions;
 pub mod socket;
 pub mod start;
 pub mod target;
+pub mod waits;
 
 #[cfg(test)]
 mod daemon_tests;
@@ -32,6 +34,8 @@ mod door_tests;
 mod guard_tests;
 #[cfg(test)]
 mod identity_tests;
+#[cfg(test)]
+mod limit_tests;
 #[cfg(test)]
 mod pairing_tests;
 #[cfg(test)]

@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -11,17 +11,21 @@ use kagent_core::remote::wire::ToDaemon;
 use tokio::sync::mpsc;
 use tokio::time::{interval_at, Instant};
 
+use crate::waits::Waits;
+
 /// Whoever reaches the port chooses the address he comes from: more than these are not told apart.
 const MOST_SOURCES: usize = 4096;
 pub const EVERY: Duration = Duration::from_secs(60);
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Counts {
     /// Closed before TLS: a source the mode does not take.
     pub sources: AtomicU64,
     /// No TLS hello, a refused or an unfinished handshake.
     pub handshakes: AtomicU64,
     waiting: Mutex<Waiting>,
+    /// What the failures of a source bring it.
+    pub waits: Arc<Waits>,
 }
 
 /// What the daemon was not told yet.
@@ -33,8 +37,15 @@ struct Waiting {
 }
 
 impl Counts {
+    /// A handshake was refused, or never came: it counts against its source.
     pub fn refused(&self, from: IpAddr) {
         self.handshakes.fetch_add(1, Ordering::Relaxed);
+        self.waits.failed(from, Instant::now());
+        self.closed(from);
+    }
+
+    /// A connection was closed before TLS: told to the daemon, and no failure (section 8.4).
+    pub fn closed(&self, from: IpAddr) {
         let mut w = self.waiting.lock().unwrap();
         w.count += 1;
         w.since.get_or_insert_with(Utc::now);

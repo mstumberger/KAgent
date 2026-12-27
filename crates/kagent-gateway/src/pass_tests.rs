@@ -32,10 +32,9 @@ impl Drop for Phone {
 
 pub fn connect(port: u16) -> Phone {
     let (say, said) = mpsc::unbounded_channel();
-    let seat = Sessions::new(say, LINGER).enter(ID);
+    let seat = Sessions::new(say, LINGER).enter(ID).unwrap();
     let (io, ours) = tokio::io::duplex(64 * 1024);
-    let daemon = Daemon { port, key: GatewayKey::parse(key_text().as_bytes()).unwrap() };
-    let task = tokio::spawn(converse(ours, daemon, seat.presence()));
+    let task = tokio::spawn(converse(ours, daemon(port), seat.presence()));
     Phone { io, seat, _said: said, task }
 }
 
@@ -51,6 +50,10 @@ impl Phone {
         tokio::time::timeout(Duration::from_secs(3600), self.io.read_to_string(&mut out)).await.expect("neither answers nor closes").unwrap();
         out
     }
+}
+
+pub fn daemon(port: u16) -> Daemon {
+    Daemon { port, key: GatewayKey::parse(key_text().as_bytes()).unwrap() }
 }
 
 /// `request` on a connection of its own, which closes after the answer.

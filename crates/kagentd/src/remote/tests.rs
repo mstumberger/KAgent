@@ -39,7 +39,7 @@ pub struct Rig {
 }
 
 pub fn device(id: &str, name: &str) -> Device {
-    Device { id: id.into(), name: name.into(), tls_key: "tls".into(), step_up_key: "su".into(), paired_at: chrono::Utc::now(), last_seen: Some(chrono::Utc::now()), failures: 0, push: None }
+    Device { id: id.into(), name: name.into(), tls_key: "tls".into(), step_up_key: "su".into(), paired_at: chrono::Utc::now(), last_seen: Some(chrono::Utc::now()), failures: 0, failed_at: None, push: None }
 }
 
 /// A folder of its own with mode `lan`, one Paired device and one revoked, and no key.

@@ -28,6 +28,7 @@ use crate::pairing::Desk;
 use crate::pass::{converse, Daemon};
 use crate::sessions::{Sessions, LINGER};
 use crate::start::Ready;
+use crate::waits::Shaking;
 
 /// A connection that has not finished its handshake by then is closed.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
@@ -178,12 +179,7 @@ pub async fn serve(listener: TcpListener, hall: Arc<Hall>, mut lost: oneshot::Re
             _ = &mut lost => break,
             Some(_) = open.join_next(), if !open.is_empty() => {}
             got = listener.accept() => match got {
-                Ok((_, from)) if !hall.sources.takes(from.ip()) => {
-                    hall.counts.sources.fetch_add(1, Ordering::Relaxed);
-                }
-                Ok((stream, from)) => {
-                    open.spawn(one(stream, from.ip(), hall.clone()));
-                }
+                Ok((stream, from)) => arrive(stream, from.ip(), &hall, &mut open),
                 // No descriptor left, or the caller went away: without a pause this would spin.
                 Err(_) => sleep(Duration::from_millis(100)).await,
             },
@@ -193,7 +189,20 @@ pub async fn serve(listener: TcpListener, hall: Arc<Hall>, mut lost: oneshot::Re
     open.shutdown().await;
 }
 
-async fn one(stream: TcpStream, from: IpAddr, hall: Arc<Hall>) {
+/// A connection from `from`: closed before TLS, or on its way.
+pub(crate) fn arrive(stream: TcpStream, from: IpAddr, hall: &Arc<Hall>, open: &mut JoinSet<()>) {
+    if !hall.sources.takes(from) {
+        hall.counts.sources.fetch_add(1, Ordering::Relaxed);
+        return hall.counts.closed(from);
+    }
+    match hall.counts.waits.knock(from, Instant::now()) {
+        Some(shaking) => drop(open.spawn(one(stream, from, hall.clone(), shaking))),
+        // Its source is shut out, or no place is free.
+        None => hall.counts.closed(from),
+    }
+}
+
+async fn one(stream: TcpStream, from: IpAddr, hall: Arc<Hall>, shaking: Shaking) {
     let Ok(Some(mut io)) = timeout(PATIENCE, handshake(stream, hall.tls.clone())).await else {
         return hall.counts.refused(from);
     };
@@ -207,7 +216,12 @@ async fn one(stream: TcpStream, from: IpAddr, hall: Arc<Hall>) {
         let _ = io.shutdown().await;
         return;
     };
-    let mut seat = hall.sessions.enter(&device);
+    hall.counts.waits.let_in(from, Instant::now());
+    drop(shaking);
+    let Some(mut seat) = hall.sessions.enter(&device) else {
+        let _ = io.shutdown().await;
+        return;
+    };
     let mut devices = hall.devices.clone();
     let served = converse(io, hall.daemon.clone(), seat.presence());
     tokio::select! {

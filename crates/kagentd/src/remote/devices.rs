@@ -30,6 +30,9 @@ pub struct Device {
     pub last_seen: Option<DateTime<Utc>>,
     #[serde(default)]
     pub failures: u32,
+    /// When the last of them was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_at: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push: Option<Value>,
 }
@@ -190,7 +193,7 @@ impl Devices {
             }
             let taken = |id: &String| f.devices.iter().any(|d| d.id == *id) || f.revoked.iter().any(|r| r.id == *id);
             let id = std::iter::repeat_with(|| format!("d_{}", hex(4))).find(|id| !taken(id)).unwrap_or_default();
-            let device = Device { id, name: request.name.clone(), tls_key: request.device_key.clone(), step_up_key: request.step_up_key.clone(), paired_at: now, last_seen: None, failures: 0, push: None };
+            let device = Device { id, name: request.name.clone(), tls_key: request.device_key.clone(), step_up_key: request.step_up_key.clone(), paired_at: now, last_seen: None, failures: 0, failed_at: None, push: None };
             f.devices.push(device.clone());
             Ok(device)
         })

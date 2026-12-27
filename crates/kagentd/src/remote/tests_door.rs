@@ -35,6 +35,14 @@ pub fn app(r: &Rig) -> Router {
     Router::new().merge(gateway::routes(r.remote.clone())).nest("/api", api)
 }
 
+/// The Gateway refuses a body that is too large before the daemon is asked: its limits are the ones of the routes.
+#[test]
+fn the_gateway_and_the_daemon_agree_on_the_size_of_a_body() {
+    use kagent_gateway::body::{MOST_BODY, MOST_FILE, MOST_IMAGE, MOST_READ};
+    let ours = [2 * 1024 * 1024, crate::api::UPLOAD_BODY_BYTES, crate::api::ARTIFACT_BODY_BYTES, crate::ocr::http::UPLOAD_BODY_BYTES];
+    assert_eq!([MOST_BODY, MOST_IMAGE, MOST_FILE, MOST_READ], ours.map(|n| n as u64));
+}
+
 pub struct Answer(pub u16, pub Value);
 
 impl Answer {

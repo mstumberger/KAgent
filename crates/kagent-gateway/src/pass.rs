@@ -18,6 +18,7 @@ use hyper_util::rt::TokioIo;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
+use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
@@ -88,6 +89,8 @@ pub struct Guest {
 /// Until the answer is over: the connection rests again, and the way to the daemon is closed with it.
 struct Held {
     guest: Arc<Guest>,
+    /// Its place among what the device may run at once.
+    _place: Option<OwnedSemaphorePermit>,
     progress: Arc<Progress>,
     _way: Option<JoinSet<()>>,
 }
@@ -125,8 +128,8 @@ impl Own {
     }
 }
 
-/// The daemon's answer, and the connection it comes on.
-type Passed = (Response<Incoming>, JoinSet<()>);
+/// The daemon's answer, the connection it comes on, and the place it takes.
+type Passed = (Response<Incoming>, JoinSet<()>, OwnedSemaphorePermit);
 
 /// Serve one connection until it ends.
 pub async fn converse<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(io: T, daemon: Daemon, presence: Presence) {
@@ -152,7 +155,7 @@ impl Guest {
         self.presence.asks();
         let progress = Arc::new(Progress::default());
         // Made first: whatever ends this early, the connection rests again.
-        let mut held = Held { guest: self.clone(), progress: progress.clone(), _way: None };
+        let mut held = Held { guest: self.clone(), _place: None, progress: progress.clone(), _way: None };
         let judged = self.line.arrived();
         let upload = |req: Request<Incoming>| {
             let (parts, body) = req.into_parts();
@@ -163,8 +166,8 @@ impl Guest {
         let phone = is_socket(&req).then(|| hyper::upgrade::on(&mut req));
         let passed = if judged { self.pass(req).await } else { Err(ONE_AT_A_TIME.into()) };
         let mut reply = match passed {
-            Ok((mut answer, way)) => {
-                held._way = Some(way);
+            Ok((mut answer, way, place)) => {
+                (held._way, held._place) = (Some(way), Some(place));
                 let held = match phone.filter(|_| answer.status() == StatusCode::SWITCHING_PROTOCOLS) {
                     Some(phone) => {
                         *self.socket.lock().unwrap() = Some(Socket { phone, daemon: hyper::upgrade::on(&mut answer), held });
@@ -183,10 +186,13 @@ impl Guest {
     }
 
     async fn pass(&self, req: Request<Upload>) -> Result<Passed, Own> {
+        let quota = self.presence.quota();
+        quota.count()?;
         if req.headers().contains_key(header::ORIGIN) {
             return Err(BROWSER.into());
         }
-        match way(req.uri().path()) {
+        let to = way(req.uri().path());
+        match to {
             Way::Api | Way::Events | Way::Live => {}
             Way::Own => return Err(Own::Other(Box::new(own(req.method(), req.uri().path())))),
             Way::Nowhere => return Err(NOT_FOUND.into()),
@@ -195,10 +201,12 @@ impl Guest {
         if req.body().size_hint().lower() > most {
             return Err(TOO_LARGE.into());
         }
-        self.forward(req).await
+        let place = quota.place(to, is_socket(&req))?;
+        let (answer, way) = self.forward(req).await?;
+        Ok((answer, way, place))
     }
 
-    async fn forward(&self, req: Request<Upload>) -> Result<Passed, Own> {
+    async fn forward(&self, req: Request<Upload>) -> Result<(Response<Incoming>, JoinSet<()>), Own> {
         let progress = req.body().progress();
         let socket = is_socket(&req);
         let (parts, body) = req.into_parts();

@@ -2,7 +2,7 @@
 
 use http_body_util::Full;
 use hyper::body::Bytes;
-use hyper::header::{HeaderValue, CONTENT_TYPE};
+use hyper::header::{HeaderValue, CONTENT_TYPE, RETRY_AFTER};
 use hyper::{Response, StatusCode};
 use serde_json::{json, Value};
 
@@ -24,7 +24,12 @@ impl Refused {
     }
 
     pub fn response(&self) -> Response<Full<Bytes>> {
-        refuse(self.status, self.code, self.message)
+        let mut r = refuse(self.status, self.code, self.message);
+        if self.status == StatusCode::TOO_MANY_REQUESTS {
+            // Places and turns are free again within a second.
+            r.headers_mut().insert(RETRY_AFTER, HeaderValue::from_static("1"));
+        }
+        r
     }
 
     /// The whole answer as bytes, for a request that was refused before the HTTP library saw it. The connection closes after it.

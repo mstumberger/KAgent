@@ -89,6 +89,7 @@ async fn the_health_answer_says_ok_and_nothing_else() {
 async fn nobody_but_an_allowed_phone_gets_an_answer() {
     let phone = Phone::new();
     let r = up(&phone).await;
+    assert_ne!(ask(r.port, client(&r.pin, Some(&phone), &TLS13), HEALTH).await, "", "a source a Paired device came from is not shut out by what follows");
     counted(&r.counts, 1).await; // `up` itself knocked once, with no hello
     assert_eq!(ask(r.port, client(&r.pin, None, &TLS13), HEALTH).await, "", "no certificate");
     assert_eq!(ask(r.port, client(&r.pin, Some(&Phone::new()), &TLS13), HEALTH).await, "", "a stranger's certificate");
@@ -108,10 +109,13 @@ async fn a_verifier_that_makes_the_certificate_optional_still_opens_nothing() {
 
 #[tokio::test]
 async fn bytes_that_are_no_tls_hello_get_no_reply_at_all() {
-    let r = up(&Phone::new()).await;
+    let phone = Phone::new();
+    let r = up(&phone).await;
+    assert_ne!(ask(r.port, client(&r.pin, Some(&phone), &TLS13), HEALTH).await, "", "so that no wait answers for the check below");
     for bytes in [HEALTH.as_bytes(), b"SSH-2.0-x\r\n", &[0u8; 64], &[22, 3, 1, 0, 5, 2, 0, 0, 0, 0], &[21, 3, 3, 0, 2, 1, 0]] {
         assert_eq!(raw(r.port, bytes).await, b"", "{bytes:?}");
     }
+    counted(&r.counts, 6).await;
 }
 
 #[tokio::test]
