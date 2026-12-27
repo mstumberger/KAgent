@@ -108,6 +108,7 @@ fn a_long_list_is_cut_and_says_so() {
         kind: None,
         ready: true,
         context: None,
+        outside_text: false,
         notes: vec![],
         history: vec![],
         out_of_line: vec![],

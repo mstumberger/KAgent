@@ -33,6 +33,9 @@ pub struct Create {
     /// The owner's own words, already checked against the conversation by the tool; kept as notes `by: owner`.
     #[serde(skip)]
     pub answers: Vec<String>,
+    /// Set only by the daemon, for a text it took from outside (a capture): factory.md section 12.3.
+    #[serde(skip)]
+    pub outside_text: bool,
 }
 
 /// What a change may touch; a field left out is kept. `parent` and `assignee` take `null` to clear.
@@ -78,8 +81,21 @@ pub struct Listing {
 
 
 impl Tickets {
-    /// A new ticket. `project` is the folder, `None` for the Inbox.
+    /// A new ticket. `project` is the folder, `None` for the Inbox. Made by `Mover::Other`: nothing starts by it but what section 5.1 starts.
     pub fn create(&self, input: Create, by: By) -> Result<Ticket, TicketError> {
+        self.create_as(input, by, Mover::Other)
+    }
+
+    /// As `create`, by a caller that knows who asked (factory.md section 12.1).
+    pub fn create_as(&self, input: Create, by: By, mover: Mover) -> Result<Ticket, TicketError> {
+        let ticket = self.create_saved(input, by)?;
+        tracing::debug!(key = %ticket.key, ?mover, "ticket made");
+        // A ready ticket of a work kind goes to the desk (factory.md section 5.1), whoever made it.
+        desk::ticket_ready(self, &ticket);
+        Ok(ticket)
+    }
+
+    fn create_saved(&self, input: Create, by: By) -> Result<Ticket, TicketError> {
         let _guard = self.lock.lock().unwrap();
         let project = input.project.clone();
         let title = clean_title(&input.title)?;
@@ -133,6 +149,7 @@ impl Tickets {
             kind: input.kind,
             ready: false,
             context: input.context,
+            outside_text: input.outside_text,
             notes,
             history,
             out_of_line: Vec::new(),
@@ -144,8 +161,6 @@ impl Tickets {
         file.tickets.push(ticket.clone());
         self.save(&file)?;
         self.announce(&key, project.as_deref(), false);
-        // A ready ticket of a work kind goes to the desk (factory.md section 5.1), whoever made it.
-        desk::ticket_ready(self, &ticket);
         Ok(ticket)
     }
 
@@ -163,8 +178,21 @@ impl Tickets {
         Ok(file.tickets.into_iter().find(|t| t.key == key).expect("located"))
     }
 
-    /// Change a ticket. The answer is the ticket and the history lines this change added.
+    /// Change a ticket. The answer is the ticket and the history lines this change added. Made by `Mover::Other`: a move by it starts nothing.
     pub fn update(&self, key: &str, input: Update, by: By) -> Result<(Ticket, Vec<String>), TicketError> {
+        self.update_as(key, input, by, Mover::Other)
+    }
+
+    /// As `update`, by a caller that knows who asked (factory.md section 12.1). What a change starts comes after the save, outside the lock.
+    pub fn update_as(&self, key: &str, input: Update, by: By, mover: Mover) -> Result<(Ticket, Vec<String>), TicketError> {
+        let (old, new, said) = self.update_saved(key, input, by, mover)?;
+        if !said.is_empty() {
+            super::signals::change::changed(self, &old, &new, by);
+        }
+        Ok((new, said))
+    }
+
+    fn update_saved(&self, key: &str, input: Update, by: By, mover: Mover) -> Result<(Ticket, Ticket, Vec<String>), TicketError> {
         let _guard = self.lock.lock().unwrap();
         if input.project.is_some() {
             return Err(invalid("project cannot be changed: make a new ticket in the other project"));
@@ -186,6 +214,10 @@ impl Tickets {
             if d != t.description {
                 said.push("description".into());
                 t.description = d;
+                // The owner wrote it himself now: his words, not a page's (factory.md section 12.3).
+                if mover == Mover::OwnerWindow {
+                    t.outside_text = false;
+                }
             }
         }
         if let Some(s) = input.state {
@@ -264,7 +296,7 @@ impl Tickets {
             said.push("note added".into());
         }
         if said.is_empty() {
-            return Ok((t, said));
+            return Ok((old, t, said));
         }
         // A ticket of a kind that is not ready may rest; it may not be put to work (factory.md section 3.3).
         let missing = t.missing();
@@ -282,8 +314,7 @@ impl Tickets {
         for m in marked {
             self.announce(&m, t.project.as_deref(), false);
         }
-        super::signals::change::changed(self, &old, &t, by);
-        Ok((t, said))
+        Ok((old, t, said))
     }
 
     /// Delete a ticket; its children lose their parent. The key is not reused (the counter only grows).

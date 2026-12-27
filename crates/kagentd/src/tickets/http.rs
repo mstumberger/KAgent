@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
-use super::{ops::Listing, By, Create, Filter, State as TState, TicketError, Tickets, Update};
+use super::{ops::Listing, By, Create, Filter, Mover, State as TState, TicketError, Tickets, Update};
 use crate::server::{ApiResult, HttpError};
 use crate::AppState;
 
@@ -84,12 +84,13 @@ pub async fn create(tickets: &Arc<Tickets>, body: &Value) -> Result<super::Ticke
     } else {
         input.project = None;
     }
-    Ok(tickets.create(input, By::Owner)?)
+    // Only the owner's token reaches this handler (the door refuses an agent token): the owner in the window.
+    Ok(tickets.create_as(input, By::Owner, Mover::OwnerWindow)?)
 }
 
 pub fn change(tickets: &Tickets, key: &str, body: &Value) -> Result<super::Ticket, HttpError> {
     let input: Update = serde_json::from_value(body.clone()).map_err(|e| shape_error("expected any of title, description, state, priority, labels, parent, links, assignee, doneWhen, note", e))?;
-    Ok(tickets.update(key, input, By::Owner)?.0)
+    Ok(tickets.update_as(key, input, By::Owner, Mover::OwnerWindow)?.0)
 }
 
 pub async fn get(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> ApiResult<Response> {

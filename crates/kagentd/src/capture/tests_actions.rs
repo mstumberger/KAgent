@@ -47,6 +47,7 @@ async fn a_ticket_is_a_backlog_item_with_the_quote_the_links_and_the_project() {
     let t = r.cap.tickets.get(k).unwrap();
     assert_eq!((t.state, t.title.as_str(), t.labels.clone()), (State::Backlog, "Rust 2024 news", vec!["web".to_string(), "rust".to_string()]));
     assert!(t.project.as_deref().unwrap().ends_with("projects/kagent"));
+    assert!(t.outside_text, "a page's text is marked: a move never starts it (factory.md section 12.3)");
     assert!(t.description.starts_with("read before Monday\n\n> The edition lands in February.\n>\n> Second paragraph.\n\nSource: [Rust 2024 news](https://example.com/news)"), "{}", t.description);
     let urls: Vec<(&str, &str)> = t.links.iter().map(|l| (l.value.as_str(), l.label.as_str())).collect();
     assert_eq!(urls, vec![("https://example.com/news", "Rust 2024 news"), ("https://example.com/news#:~:text=The%20edition", "Open at the text")]);

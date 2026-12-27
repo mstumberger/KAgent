@@ -10,6 +10,7 @@ pub mod conversation;
 pub mod desk;
 pub mod jira;
 pub mod kind;
+pub mod mover;
 mod ops;
 pub mod outcome;
 pub mod resolve;
@@ -36,6 +37,8 @@ mod tests_interview;
 #[cfg(test)]
 mod tests_kind;
 #[cfg(test)]
+mod tests_mover;
+#[cfg(test)]
 mod tests_tool;
 
 use std::path::PathBuf;
@@ -48,6 +51,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use tokio::sync::broadcast;
 
 pub use kind::{Kind, Missing};
+pub use mover::Mover;
 pub use ops::{Create, Filter, Update};
 
 pub const MAX_TITLE: usize = 200;
@@ -190,6 +194,10 @@ pub struct Ticket {
     /// The owner's last words before the request, attached by the daemon, never taken from a model (factory.md section 3.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<context::Context>,
+    /// The text came from outside KAgent (a captured page): fenced as untrusted in a brief, and never started by a move (factory.md section
+    /// 12.3). Set by the daemon only; gone when the owner changes the description in the window.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside_text: bool,
     #[serde(default)]
     pub notes: Vec<Note>,
     #[serde(default)]

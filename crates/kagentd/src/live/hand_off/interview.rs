@@ -335,7 +335,7 @@ fn make(hub: &Tickets, session: &str, session_project: Option<&str>, d: &Draft, 
         ..Default::default()
     };
     // The store hands the ready ticket to the desk (factory.md section 4.7).
-    let ticket = hub.create(create, By::Agent).map_err(|e| e.message().to_string())?;
+    let ticket = hub.create_as(create, By::Agent, crate::tickets::Mover::OwnerVoice).map_err(|e| e.message().to_string())?;
     let place = d.project.as_ref().map(|(_, name)| name.clone()).unwrap_or_else(|| "the Inbox".into());
     Ok(Reply::Made { say: format!("I added {} to {place}: it is ready to be planned.", ticket.key), key: ticket.key })
 }
