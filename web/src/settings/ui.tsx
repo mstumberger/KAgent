@@ -180,10 +180,10 @@ export function Confirm({
           <h3 id={titleId}>{title}</h3>
           <p>{body}</p>
           <div className="row">
-            <button ref={cancel} onClick={onCancel}>
+            <button type="button" ref={cancel} onClick={onCancel}>
               Cancel
             </button>
-            <button ref={confirm} className={danger ? "danger" : "primary"} onClick={onConfirm}>
+            <button type="button" ref={confirm} className={danger ? "danger" : "primary"} onClick={onConfirm}>
               {confirmLabel}
             </button>
           </div>
