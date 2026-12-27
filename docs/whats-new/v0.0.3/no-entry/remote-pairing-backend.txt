@@ -1,1 +1,0 @@
-The daemon's and the Gateway's part of pairing a phone; the Settings page that shows the code comes later, so a user sees nothing new yet.
