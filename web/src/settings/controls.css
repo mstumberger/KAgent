@@ -121,14 +121,25 @@
   color: var(--ink);
 }
 
+.ui-field > label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
 .ui-field > input,
 .ui-field > select,
-.ui-field > textarea {
+.ui-field > textarea,
+.ui-field > label > input,
+.ui-field > label > select,
+.ui-field > label > textarea {
   width: 100%;
   min-width: 0;
 }
 
-.ui-field > textarea {
+.ui-field > textarea,
+.ui-field > label > textarea {
   resize: vertical;
   min-height: 84px;
 }

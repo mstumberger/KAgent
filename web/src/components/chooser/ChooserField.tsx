@@ -5,9 +5,11 @@ import ModelChooser, { type ChooserNone } from "./ModelChooser";
 import { modelLabel, type ChooserModel } from "./data";
 import "../popup.css";
 import "./chooser.css";
+import { RowNamesContext, useRowNames } from "../../settings/rowNames";
 
 interface Props {
-  ariaLabel: string;
+  /** Names the button; without it the label of the row around it does. */
+  ariaLabel?: string;
   models: ChooserModel[];
   /** A ref, or "" for none. */
   value: string;
@@ -23,6 +25,7 @@ export default function ChooserField({ ariaLabel, models, value, onChange, none,
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popId = useId();
+  const { labelId, hintId } = useRowNames();
   const [open, setOpen] = useState(false);
   const [above, setAbove] = useState(false);
   const current = models.find((m) => m.ref === value);
@@ -63,6 +66,8 @@ export default function ChooserField({ ariaLabel, models, value, onChange, none,
         id={id}
         className={`dd-trigger mc-trigger${gone ? " gone" : ""}`}
         aria-label={ariaLabel}
+        aria-labelledby={ariaLabel || id ? undefined : labelId}
+        aria-describedby={hintId}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popId : undefined}
@@ -92,17 +97,20 @@ export default function ChooserField({ ariaLabel, models, value, onChange, none,
       </button>
       {open && (
         <div id={popId} className={`pop mc-pop${above ? " above" : ""}`}>
-          <ModelChooser
-            models={models}
-            value={value || null}
-            none={none}
-            kept={gone ? { label: goneLabel, hint: keptHint?.(value) ?? "not in the list" } : undefined}
-            onEscape={() => close(true)}
-            onPick={(ref) => {
-              onChange(ref ?? "");
-              close(true);
-            }}
-          />
+          {/* The chooser's own controls take none of the row's names. */}
+          <RowNamesContext value={{}}>
+            <ModelChooser
+              models={models}
+              value={value || null}
+              none={none}
+              kept={gone ? { label: goneLabel, hint: keptHint?.(value) ?? "not in the list" } : undefined}
+              onEscape={() => close(true)}
+              onPick={(ref) => {
+                onChange(ref ?? "");
+                close(true);
+              }}
+            />
+          </RowNamesContext>
         </div>
       )}
     </div>

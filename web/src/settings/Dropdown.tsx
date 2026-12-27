@@ -6,6 +6,7 @@ import { useEffect, useId, useLayoutEffect, isValidElement, useRef, useState, ty
 import "../components/popup.css";
 import "./dropdown.css";
 import { useOverlay } from "../router/overlays";
+import { useRowNames } from "./rowNames";
 
 export interface DropdownOption {
   value: string;
@@ -47,6 +48,9 @@ export default function Dropdown({ ariaLabel, value, options, onChange, placehol
   const list = useRef<HTMLUListElement>(null);
   const listId = useId();
   const optionId = (i: number) => `${listId}-${i}`;
+  // A dropdown with no name of its own (no `ariaLabel`, no `<label htmlFor>`) takes the label of its row.
+  const { labelId, hintId } = useRowNames();
+  const namedBy = ariaLabel || id ? undefined : labelId;
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState(0);
   // Where the list opens: under the trigger, or above it when there is no room below.
@@ -183,6 +187,8 @@ export default function Dropdown({ ariaLabel, value, options, onChange, placehol
         value={value}
         className="dd-trigger"
         aria-label={ariaLabel}
+        aria-labelledby={namedBy}
+        aria-describedby={hintId}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
@@ -207,6 +213,7 @@ export default function Dropdown({ ariaLabel, value, options, onChange, placehol
           id={listId}
           role="listbox"
           aria-label={ariaLabel}
+          aria-labelledby={namedBy}
           className={`pop dd-list${above ? " above" : ""}${alignRight ? " right" : ""}`}
           style={{ "--dd-space": `${Math.max(space, ROW * 2)}px` } as CSSProperties}
           // A press on a row must not take the focus from the trigger.

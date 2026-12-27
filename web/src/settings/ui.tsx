@@ -2,6 +2,8 @@
 // components only, so fast refresh keeps working; hooks live in the .ts files next to it.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useSettingPatch } from "./useSettingPatch";
+import { useFocusTrap } from "./useFocusTrap";
+import { RowNamesContext, useRowNames } from "./rowNames";
 
 /** The frame of a page: a fixed header (title, description, actions, save result) over the scrolling body. */
 export function SectionPage({ title, description, actions, wide = false, children }: { title: string; description: string; actions?: ReactNode; wide?: boolean; children: ReactNode }) {
@@ -53,9 +55,9 @@ function SaveStatus() {
 }
 
 /** One card of related rows. */
-export function GroupCard({ title, description, children }: { title?: string; description?: string; children: ReactNode }) {
+export function GroupCard({ title, description, id, children }: { title?: string; description?: string; id?: string; children: ReactNode }) {
   return (
-    <section className="ui-card">
+    <section className="ui-card" id={id}>
       {(title || description) && (
         <header className="ui-card-head">
           {title && <h3>{title}</h3>}
@@ -69,34 +71,56 @@ export function GroupCard({ title, description, children }: { title?: string; de
 
 /** A label and a hint on the left, the control on the right. `stacked` puts the control under the text. */
 export function Row({ label, hint, children, stacked }: { label: string; hint?: string; children: ReactNode; stacked?: boolean }) {
+  const id = useId();
+  const names = { labelId: `${id}-label`, hintId: hint ? `${id}-hint` : undefined };
   return (
     <div className={`ui-row${stacked ? " stacked" : ""}`}>
       <div className="ui-row-text">
-        <span className="ui-row-label">{label}</span>
-        {hint && <span className="hint">{hint}</span>}
+        <span className="ui-row-label" id={names.labelId}>{label}</span>
+        {hint && <span className="hint" id={names.hintId}>{hint}</span>}
       </div>
-      <div className="ui-row-control">{children}</div>
+      <div className="ui-row-control">
+        <RowNamesContext value={names}>{children}</RowNamesContext>
+      </div>
     </div>
   );
 }
 
-/** A label above one input (the label wraps it, so the input is named). */
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/** A label above one control. The `<label>` holds the text and the control, the hint stands outside it. With `group` there is no `<label>`:
+ * for a `Select`, a `Dropdown`, a `ChooserField` or a child that holds a button, which a click on the label would otherwise press. */
+export function Field({ label, hint, group, children }: { label: string; hint?: string; group?: boolean; children: ReactNode }) {
+  const id = useId();
+  const names = { labelId: `${id}-label`, hintId: hint ? `${id}-hint` : undefined };
+  const inner = (
+    <>
+      <span className="ui-field-label" id={names.labelId}>{label}</span>
+      <RowNamesContext value={names}>{children}</RowNamesContext>
+    </>
+  );
   return (
-    <label className="ui-field">
-      <span className="ui-field-label">{label}</span>
-      {children}
-      {hint && <span className="hint">{hint}</span>}
-    </label>
+    <div className="ui-field" role={group ? "group" : undefined} aria-labelledby={group ? names.labelId : undefined}>
+      {group ? inner : <label>{inner}</label>}
+      {hint && <span className="hint" id={names.hintId}>{hint}</span>}
+    </div>
   );
 }
 
-/** A switch. With `label` its text names it; without, `title` does. */
+/** A switch. With `label` its text names it; with `title`, that does; in a `Row` or `Field` without either, the row's label. */
 export function Toggle({ checked, onChange, label, disabled, title }: { checked: boolean; onChange: (checked: boolean) => void; label?: string; disabled?: boolean; title?: string }) {
+  const { labelId, hintId } = useRowNames();
+  const byRow = !label && !title && !!labelId;
   const name = label ?? title ?? (checked ? "On" : "Off");
   return (
     <label className={`ui-toggle${label ? "" : " bare"}`}>
-      <input type="checkbox" checked={checked} disabled={disabled} aria-label={label ? undefined : name} onChange={(e) => onChange(e.target.checked)} />
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        aria-label={label || byRow ? undefined : name}
+        aria-labelledby={byRow ? labelId : undefined}
+        aria-describedby={hintId}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       <span className="ui-toggle-track" aria-hidden="true" />
       {label && <span className="ui-toggle-label">{label}</span>}
     </label>
@@ -139,39 +163,33 @@ export function Confirm({
   onCancel: () => void;
 }) {
   const titleId = useId();
+  const box = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    // A dangerous dialog opens on Cancel, so Enter alone does nothing.
-    (danger ? cancel : confirm).current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [onCancel, danger]);
+  // A dangerous dialog opens on Cancel, so Enter alone does nothing.
+  useFocusTrap(box, onCancel, danger ? cancel : confirm);
   return (
-    <div
-      className="ui-confirm-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onCancel();
-      }}
-    >
-      <div className="ui-confirm" role="alertdialog" aria-modal="true" aria-labelledby={titleId}>
-        <h3 id={titleId}>{title}</h3>
-        <p>{body}</p>
-        <div className="row">
-          <button ref={cancel} onClick={onCancel}>
-            Cancel
-          </button>
-          <button ref={confirm} className={danger ? "danger" : "primary"} onClick={onConfirm}>
-            {confirmLabel}
-          </button>
+    <RowNamesContext value={{}}>
+      <div
+        className="ui-confirm-backdrop"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onCancel();
+        }}
+      >
+        <div ref={box} className="ui-confirm" role="alertdialog" aria-modal="true" aria-labelledby={titleId}>
+          <h3 id={titleId}>{title}</h3>
+          <p>{body}</p>
+          <div className="row">
+            <button ref={cancel} onClick={onCancel}>
+              Cancel
+            </button>
+            <button ref={confirm} className={danger ? "danger" : "primary"} onClick={onConfirm}>
+              {confirmLabel}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </RowNamesContext>
   );
 }
 
