@@ -1,15 +1,12 @@
 //! The network listener (remote.md sections 4.1, 5.1 and 6.3). It is open only while the control connection stands. Order for one
 //! connection: its source address, the first bytes, the TLS handshake with the client certificate, and only then HTTP.
 
-use std::convert::Infallible;
 use std::io::Cursor;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hyper::service::service_fn;
-use hyper_util::rt::{TokioIo, TokioTimer};
 use kagent_core::remote::wire::{DeviceList, Hello};
 use kagent_core::remote::{Listen, Mode, Refusal, SourceRule};
 use rustls::server::danger::ClientCertVerifier;
@@ -26,13 +23,13 @@ use tokio_rustls::TlsAcceptor;
 use crate::control::{hello, Control, ControlError, Link};
 use crate::counts::Counts;
 use crate::door::Door;
-use crate::health;
 use crate::identity::Identity;
 use crate::pairing::Desk;
+use crate::pass::{converse, Daemon};
 use crate::sessions::{Sessions, LINGER};
 use crate::start::Ready;
 
-/// A connection that has not finished its handshake by then is closed; so is one that takes longer to send a request's headers.
+/// A connection that has not finished its handshake by then is closed.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
 
 /// How long the daemon is asked before the Gateway gives up.
@@ -56,12 +53,13 @@ pub struct Hall {
     pub door: Arc<dyn Door>,
     pub devices: watch::Receiver<DeviceList>,
     pub sessions: Arc<Sessions>,
+    pub daemon: Daemon,
 }
 
 impl Hall {
-    pub fn new(ready: &Ready, door: Arc<dyn Door>, counts: Arc<Counts>, devices: watch::Receiver<DeviceList>, sessions: Arc<Sessions>) -> Arc<Self> {
+    pub fn new(ready: &Ready, door: Arc<dyn Door>, counts: Arc<Counts>, devices: watch::Receiver<DeviceList>, sessions: Arc<Sessions>, daemon_port: u16) -> Arc<Self> {
         let tls = tls_config(&ready.identity, Some(door.verifier(devices.clone())));
-        Arc::new(Self { tls, sources: ready.listen.sources, counts, door, devices, sessions })
+        Arc::new(Self { tls, sources: ready.listen.sources, counts, door, devices, sessions, daemon: Daemon { port: daemon_port, key: ready.key.clone() } })
     }
 }
 
@@ -97,7 +95,7 @@ impl Gateway {
                 Err(refusal) => return refusal,
             };
             let sessions = Sessions::new(link.say.clone(), LINGER);
-            let hall = Hall::new(&self.ready, self.door.clone(), self.counts.clone(), link.devices.clone(), sessions.clone());
+            let hall = Hall::new(&self.ready, self.door.clone(), self.counts.clone(), link.devices.clone(), sessions.clone(), self.daemon_port);
             let listener = match bind(SocketAddr::new(listen.address, listen.port)) {
                 Ok(l) => l,
                 Err(e) => return Refusal::CannotListen(listen.address, listen.port, e.kind().to_string()),
@@ -211,22 +209,13 @@ async fn one(stream: TcpStream, from: IpAddr, hall: Arc<Hall>) {
     };
     let mut seat = hall.sessions.enter(&device);
     let mut devices = hall.devices.clone();
-    let count = seat.counter();
-    let service = service_fn(|req| {
-        count.one();
-        async move { Ok::<_, Infallible>(health::answer(&req)) }
-    });
-    let served = hyper::server::conn::http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(PATIENCE).max_buf_size(24 * 1024).serve_connection(TokioIo::new(io), service);
+    let served = converse(io, hall.daemon.clone(), seat.presence());
     tokio::select! {
         biased;
         // The daemon wants the device out, or its list no longer has it.
         _ = &mut seat.gone => {}
         _ = devices.wait_for(|list| who(list).as_ref() != Some(&device)) => {}
-        end = served => {
-            if let Err(e) = end {
-                tracing::debug!("a connection ended: {e}");
-            }
-        }
+        _ = served => {}
     }
 }
 

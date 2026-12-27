@@ -425,11 +425,12 @@ The Gateway opens one (`rs_<8 hex>`) at the first accepted connection of a devic
 
 HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body of the daemon's answer reach the phone unchanged and streamed (never collected in memory), except as below.
 
-- **Paths**: `/api/...`, `/ws` and `/live` are forwarded, byte for byte as they came. The Gateway answers `/gateway/health` (`{"ok": true}` and nothing else), `/gateway/version` and `/gateway/apk` (`remote-app.md` section 6) itself. Everything else is 404 `not_found`, `/` too: the web UI is never served. 404 also for `/api/agent`, `/api/capture`, `/api/gateway`, `/api/ticket`, `/api/calendar/oauth` and anything under them. 400 `invalid_input` for a target that is not origin form, a decoded `.` or `..` part, `//`, a backslash, or a control character (raw or encoded). These lists are a second wall: the daemon's class (6.4) decides.
-- **Request headers forwarded**: `Accept`, `Accept-Language`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since`, `X-KAgent-Step-Up`, and for the two sockets the upgrade headers. Everything else is dropped.
+- **Paths**: `/api/...`, `/ws` and `/live` are forwarded, byte for byte as they came. The Gateway answers `/gateway/health` (`{"ok": true}` and nothing else), `/gateway/version` and `/gateway/apk` (`remote-app.md` section 6) itself. Everything else is 404 `not_found`, `/` too: the web UI is never served. 404 also for `/api/agent`, `/api/capture`, `/api/gateway`, `/api/ticket`, `/api/calendar/oauth` and anything under them. 400 `invalid_input`, and the connection closes, for a target that is not origin form, a decoded `.` or `..` part, `//`, a backslash (raw or encoded), a percent sign without two hex digits, a control character (raw anywhere, encoded in the path: a query may hold `%0A`), a `#`, or any other byte that is not printable ASCII. The path is decoded once, as the daemon does it, and an encoded slash counts as a slash in these checks and in the 404 list (`/api/agent%2Fstatus`); elsewhere it stays part of an id. These lists are a second wall: the daemon's class (6.4) decides.
+- **The head is judged as raw bytes**, before the HTTP library reads it, because the library is kinder than this page: HTTP/1.1 only, lines end with `\r\n` and nothing else, no continued line, one body length. Anything else is 400 and the connection closes. A request that was sent before the one before it was answered (pipelining) is 400 too.
+- **Request headers forwarded**: `Accept`, `Accept-Language`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since`, `X-KAgent-Step-Up`, and for the two sockets the upgrade headers. Everything else is dropped, `Expect`, the trailers of a body and `X-Forwarded-*` too. Of the answer only the headers of the connection itself are changed (`Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`).
 - **Set by the Gateway**: `Host: 127.0.0.1:<port>`, `Authorization: Bearer <Gateway key>`, `X-KAgent-Device`, `X-KAgent-Remote-Session`. What the phone sent under these names is dropped first: a device cannot name another device.
-- **Refused**: a request with an `Origin` header (403 `forbidden`), with both `Content-Length` and `Transfer-Encoding` or a repeated `Content-Length` (400 and the connection closes).
-- A daemon that does not answer: 503 `daemon_unreachable`. A 401 `gateway_key_refused` from the daemon becomes 503 `gateway_key_refused`. No answer within 15 minutes: 504 `timeout`.
+- **Refused**: a request with an `Origin` header (403 `forbidden`), with both `Content-Length` and `Transfer-Encoding` or a repeated `Content-Length`, equal or not, or a `Transfer-Encoding` other than `chunked` (400 and the connection closes).
+- A daemon that does not answer: 503 `daemon_unreachable`. A 401 `gateway_key_refused` from the daemon becomes 503 `gateway_key_refused`; every other 401 passes. One connection to the daemon for each request, closed with it: a phone that goes away ends its request. No answer within 15 minutes: 504 `timeout`.
 - **Never forwarded and never logged**: the Gateway key, a client certificate, a socket ticket, a query string, a body. The Gateway logs a line per Remote session, not per request. It starts no program, so nothing from the phone can reach a command line.
 
 ### 8.3 Limits at the Gateway
@@ -438,8 +439,9 @@ HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body 
 |---|---|---|
 | handshakes in progress, all sources | 64; 10 s each | the connection is closed |
 | connections per device | 16 | the oldest idle one is closed |
-| request line and headers | 8 KB and 16 KB; 10 s to arrive | 431, 408 |
-| body | 2 MiB (as the daemon's); 41 MiB on `POST /api/sessions/:id/images`, `/api/sessions/:id/artifacts` and `/api/ocr/read` | 413 `too_large` |
+| request line and headers | 8 KB and 16 KB, 100 headers; 10 s to arrive, from the first byte | 431 `too_large`, 408 `timeout`; the connection closes |
+| body | 2 MiB; on `POST` 9 MiB for `/api/sessions/:id/images`, 21 MiB for `/api/ocr/read`, 41 MiB for `/api/sessions/:id/artifacts` (each as the daemon's own) | 413 `too_large`: by its `Content-Length` before the daemon is asked, else where it passes the limit, and the daemon never gets the end |
+| a body of which nothing arrives, an answer of which the phone takes nothing | 120 s | 408 `timeout`; closed |
 | requests per device | 20 a second, 100 at once in a burst; 32 running | 429 `rate_limited` with `Retry-After` |
 | sockets per device | 4 on `/ws`, 1 on `/live` | 429 |
 | a message on a socket, from the phone | 1 MiB | the socket is closed (1009) |

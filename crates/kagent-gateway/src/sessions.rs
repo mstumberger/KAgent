@@ -41,28 +41,43 @@ struct Session {
 pub struct Seat {
     sessions: Arc<Sessions>,
     device: String,
+    session: String,
     number: u64,
     /// Ends when the daemon wants the device out.
     pub gone: oneshot::Receiver<()>,
 }
 
-/// Counts the requests of a connection into its session.
-pub struct Counter {
+/// The device behind a connection, and what the connection does now.
+pub struct Presence {
     sessions: Arc<Sessions>,
     device: String,
+    session: String,
 }
 
-impl Counter {
-    pub fn one(&self) {
-        if let Some(s) = self.sessions.open.lock().unwrap().sessions.get_mut(&self.device) {
+impl Presence {
+    pub fn device(&self) -> &str {
+        &self.device
+    }
+
+    /// The id of its Remote session.
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
+    /// A request begins.
+    pub fn asks(&self) {
+        if let Some(s) = self.sessions.open.lock().unwrap().sessions.get_mut(&self.device).filter(|s| s.id == self.session) {
             s.requests += 1;
         }
     }
+
+    /// Its answer is over.
+    pub fn rests(&self) {}
 }
 
 impl Seat {
-    pub fn counter(&self) -> Counter {
-        Counter { sessions: self.sessions.clone(), device: self.device.clone() }
+    pub fn presence(&self) -> Presence {
+        Presence { sessions: self.sessions.clone(), device: self.device.clone(), session: self.session.clone() }
     }
 }
 
@@ -90,6 +105,10 @@ impl Sessions {
     }
 
     fn tell(&self, device: &str, s: &Session, state: SessionState) {
+        if state == SessionState::Closed {
+            // The one line of a Remote session (section 8.2): no request is ever written.
+            tracing::info!("Remote session {} of {device} is over: {} requests", s.id, s.requests);
+        }
         // A daemon that is gone hears nothing: every connection ends with it.
         let _ = self.say.send(ToDaemon::RemoteSession { device: device.into(), id: s.id.clone(), state, requests: s.requests, at: Utc::now() });
     }
@@ -107,7 +126,7 @@ impl Sessions {
         });
         s.connections.insert(number, close);
         s.ends = None;
-        Seat { sessions: self.clone(), device: device.into(), number, gone }
+        Seat { sessions: self.clone(), device: device.into(), session: s.id.clone(), number, gone }
     }
 
     /// Close every connection of `device` and its session now; how many connections there were.
@@ -168,8 +187,8 @@ mod tests {
         let (_, id, state, _) = next(&mut said).unwrap();
         assert!(state == SessionState::Opened && kagent_core::remote::wire::is_short_id(&id, "rs_"));
         let second = sessions.enter(PHONE);
-        first.counter().one();
-        second.counter().one();
+        first.presence().asks();
+        second.presence().asks();
         drop((first, second));
         tokio::time::sleep(LINGER - Duration::from_secs(1)).await;
         let third = sessions.enter(PHONE);

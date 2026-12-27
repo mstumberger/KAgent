@@ -79,7 +79,7 @@ async fn the_health_answer_says_ok_and_nothing_else() {
     for word in ["kagent", env!("CARGO_PKG_VERSION"), "server", "hyper", "lan"] {
         assert!(!lower.contains(word), "{word}: {text}");
     }
-    for request in ["GET / HTTP/1.1", "GET /api/state HTTP/1.1", "POST /gateway/health HTTP/1.1", "GET /gateway/health/ HTTP/1.1", "GET /gateway/version HTTP/1.1"] {
+    for request in ["GET / HTTP/1.1", "GET /api/agent HTTP/1.1", "POST /gateway/health HTTP/1.1", "GET /gateway/health/ HTTP/1.1", "GET /gateway/version HTTP/1.1"] {
         let text = ask(r.port, client(&r.pin, Some(&phone), &TLS13), &format!("{request}\r\nHost: x\r\nConnection: close\r\n\r\n")).await;
         assert!(text.starts_with("HTTP/1.1 404 ") && text.contains("not_found") && !text.to_lowercase().contains("kagent"), "{request}: {text}");
     }
@@ -128,7 +128,7 @@ async fn a_source_the_mode_does_not_take_is_closed_before_tls_and_counted() {
         let counts = Arc::<Counts>::default();
         let (stop, lost) = tokio::sync::oneshot::channel();
         let (_list, devices) = tokio::sync::watch::channel(Default::default());
-        let hall = Hall { sources, ..Arc::into_inner(Hall::new(&ready, door.clone(), counts.clone(), devices, Sessions::new(tokio::sync::mpsc::unbounded_channel().0, LINGER))).unwrap() };
+        let hall = Hall { sources, ..Arc::into_inner(Hall::new(&ready, door.clone(), counts.clone(), devices, Sessions::new(tokio::sync::mpsc::unbounded_channel().0, LINGER), DAEMON_PORT)).unwrap() };
         let task = tokio::spawn(serve(listener, Arc::new(hall), lost));
         let got = ask(port, client(&ready.identity.fingerprint, Some(&phone), &TLS13), HEALTH).await;
         assert_eq!(!got.is_empty(), answered, "{mode} home={home}");
