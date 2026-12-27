@@ -26,13 +26,20 @@ export function useCardForm<T extends object>({
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const keys = Object.keys(edits) as (keyof T)[];
+  // Accepted and since read again: the stored value is what counts, so the edit goes (React renders again at once).
+  const passed = keys.filter((k) => edits[k]?.seen && !same(edits[k]?.seen?.stored, stored[k]));
+  if (passed.length)
+    setEdits((prev) => {
+      const next = { ...prev };
+      for (const k of passed) delete next[k];
+      return next;
+    });
 
   const draft = { ...stored };
   const changed: Partial<T> = {};
   for (const k of keys) {
     const e = edits[k] as Edit;
-    // Accepted and since read again: the stored value is what counts.
-    if (e.seen && !same(e.seen.stored, stored[k])) continue;
+    if (passed.includes(k)) continue;
     draft[k] = e.value as T[keyof T];
     if (!e.seen && !same(e.value, stored[k])) changed[k] = e.value as T[keyof T];
   }
