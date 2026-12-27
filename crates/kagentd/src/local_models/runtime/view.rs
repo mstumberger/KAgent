@@ -63,11 +63,14 @@ impl LocalModels {
         .unwrap_or_default()
     }
 
-    /// `foreign`, `units` and `setup` of `runtimes.llamaServer`; `found`: a llama-server is found (then no plan is made).
+    /// `available`, `yours`, `foreign`, `units` and `setup` of `runtimes.llamaServer`; `found`: a llama-server is found (then no plan is made).
     pub(crate) async fn setup_fields(&self, found: bool) -> Map<String, Value> {
         let (foreign, units) = self.foreign().await;
         let plan = if found { Value::Null } else { self.setup_plan().await };
         let mut out = Map::new();
+        let yours = super::yours::yours(&foreign, &units, &self.providers);
+        out.insert("available".into(), json!(super::yours::available(found, &yours)));
+        out.insert("yours".into(), yours);
         out.insert("foreign".into(), json!(foreign));
         out.insert("units".into(), json!(units));
         let phase = self.effective_phase();

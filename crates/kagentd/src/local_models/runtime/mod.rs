@@ -23,6 +23,7 @@ pub mod prove;
 pub mod release;
 pub mod unpack;
 pub mod view;
+pub mod yours;
 
 pub use lookup::lookup_order;
 

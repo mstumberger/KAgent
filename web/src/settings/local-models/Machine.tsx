@@ -1,8 +1,10 @@
 // Card 1 of the Local models page (local-models.md sections 4 and 8): every graphics card with its
 // memory, their total, RAM, and Ollama's state.
 import { Badge, GroupCard, Row, Toggle, type BadgeTone } from "../ui";
+import type { NewProvider } from "../../api";
 import type { RouterState, RouterView } from "./library-api";
 import { cardsOf, size, type Gpu, type LocalModelsView } from "./api";
+import OwnServerRow from "./OwnServerRow";
 
 function Card({ gpu }: { gpu: Gpu }) {
   const used = Math.max(0, gpu.vramTotalMb - gpu.vramFreeMb);
@@ -36,8 +38,9 @@ function RouterBadge({ router }: { router?: RouterView }) {
   return <Badge tone={s.tone}>{router.state === "running" && router.port ? `${s.label} on port ${router.port}` : s.label}</Badge>;
 }
 
-export default function Machine({ view, offload, onOffload }: { view: LocalModelsView; offload: boolean; onOffload: (on: boolean) => void }) {
+export default function Machine({ view, offload, onOffload, busy, onUseOwn }: { view: LocalModelsView; offload: boolean; onOffload: (on: boolean) => void; busy: boolean; onUseOwn: (p: NewProvider) => void }) {
   const { ollama } = view;
+  const own = view.runtimes?.llamaServer.yours ?? null;
   const cards = cardsOf(view);
   return (
     <GroupCard title="This machine" description="What the models below are judged against.">
@@ -68,8 +71,9 @@ export default function Machine({ view, offload, onOffload }: { view: LocalModel
       <Row label="Ollama" hint={ollama.baseUrl}>
         {ollama.reachable ? <Badge tone="ok">Running{ollama.version ? ` ${ollama.version}` : ""}</Badge> : <Badge tone="neutral">Not running</Badge>}
       </Row>
+      {own && <OwnServerRow server={own} busy={busy} onUse={onUseOwn} />}
       {view.runtimes && (
-        <Row label="llama-server (llama.cpp)" hint={view.runtimes.llamaServer.path ?? undefined} stacked={!view.runtimes.llamaServer.installed}>
+        <Row label={own ? "KAgent's own llama-server" : "llama-server (llama.cpp)"} hint={view.runtimes.llamaServer.path ?? undefined} stacked={!view.runtimes.llamaServer.installed}>
           {view.runtimes.llamaServer.installed ? (
             <span className="lm-router" data-router={view.runtimes.llamaServer.router?.state ?? "stopped"}>
               <Badge tone="ok">Installed{view.runtimes.llamaServer.missing.length > 0 ? `, ${view.runtimes.llamaServer.missing.length} options missing` : ""}</Badge>{" "}

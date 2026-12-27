@@ -1,5 +1,5 @@
 // The local models routes (local-models.md sections 1 and 3) and what they answer.
-import { api } from "../../api";
+import { api, type NewProvider } from "../../api";
 import type { RouterView } from "./library-api";
 
 export type Job = "chat" | "vision" | "embedding" | "stt";
@@ -77,9 +77,28 @@ export interface Recommended {
   preset?: string | null;
 }
 
+/** The owner's own llama-server (local-models.md section 13.1a): seen in the process list, never asked anything. */
+export interface OwnServer {
+  state: "running" | "noPort" | "stopped";
+  unit: string | null;
+  scope: string | null;
+  /** `http://127.0.0.1:8080/v1`, while it listens. */
+  url: string | null;
+  /** Started without a model: a router. */
+  router: boolean;
+  wantsKey: boolean;
+  /** The owner's provider that has its address. */
+  provider: { id: string; name: string; enabled: boolean } | null;
+  text: string;
+}
+
 /** `llama-server` as this machine has it (local-models.md section 13). */
 export interface LlamaServer {
+  /** KAgent has a program of its own to start. */
   installed: boolean;
+  /** `installed`, or a server of the owner's runs and listens (both absent in an older daemon's answer). */
+  available?: boolean;
+  yours?: OwnServer | null;
   path: string | null;
   options: string[];
   /** Options this version lacks. */
@@ -115,7 +134,21 @@ export interface LocalModelsView {
   pulls: Pull[];
 }
 
+/** The provider for the owner's own server: the router's template, or a plain OpenAI-style one for a server with one model. */
+export function ownServerProvider(s: OwnServer): NewProvider | null {
+  if (s.state !== "running" || !s.url || s.wantsKey || s.provider) return null;
+  const name = `llama.cpp (${new URL(s.url).host})`;
+  return s.router ? { templateId: "llama-router", name, baseUrl: s.url } : { templateId: "custom", name, baseUrl: s.url, apiType: "openai-chat-completions" };
+}
+
 export const localModelsApi = {
+  /** The owner's click on Use this server: the provider is added, then its model list is read (the first request the server gets). */
+  useOwnServer: async (request: NewProvider) => {
+    const p = await api.post<{ id: string }>("/api/providers", request);
+    await api.post(`/api/providers/${encodeURIComponent(p.id)}/fetch-models`).catch((e: unknown) => {
+      throw new Error(`the provider is in Settings, Models, but its model list could not be read (${e instanceof Error ? e.message : String(e)}). Press Fetch models there to try again`);
+    });
+  },
   view: (offload = false) => api.get<LocalModelsView>(offload ? "/api/local-models?offload=1" : "/api/local-models"),
   pull: (id: string) => api.post<{ id: string; pulls: Pull[] }>("/api/local-models/pull", { id }),
   cancel: (id: string) => api.del<void>(`/api/local-models/pull/${encodeURIComponent(id)}`),
