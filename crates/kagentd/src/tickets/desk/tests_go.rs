@@ -30,6 +30,13 @@ pub(crate) async fn build_rig() -> Rig {
 
 /// As `build_rig`, with the engine of the run (the gate's tests approve the run's check commands on it).
 pub(crate) async fn build_rig_engine() -> (Rig, Arc<kagent_core::workflow::Engine>) {
+    let (r, engine) = build_rig_unfollowed().await;
+    r.desk.follow_builds(r.events.subscribe());
+    (r, engine)
+}
+
+/// As `build_rig_engine`, but the desk does not follow its builds (a desk of before that, for the restart test).
+pub(crate) async fn build_rig_unfollowed() -> (Rig, Arc<kagent_core::workflow::Engine>) {
     let r = rig_with(PASS).await;
     git(&r.project, &["init", "-q", "-b", "main"]);
     std::fs::write(r.project.join("README.md"), "the project\n").unwrap();

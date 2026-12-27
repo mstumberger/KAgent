@@ -148,6 +148,8 @@ async fn after_a_build_the_owners_branch_checkout_config_and_data_are_byte_for_b
     assert_eq!(files(&r.project, &[".git", ".kagent"]), tree, "the owner's checkout");
     assert_eq!(files(&r.dir.path().join("config"), &[]), config, "KAgent's config folder");
     assert_eq!(std::fs::read(r.dir.path().join("data/memory-of-the-owner.md")).unwrap(), data);
+    // The desk and the check after the build write the same file: the ticket is freed and the check's record stays.
+    assert!(r.phase(&key, Phase::Built).await.after_build.is_some());
     // The build is on its own branch, from the project's last commit, in the run's worktree.
     let branch = format!("self/{key}-add-a-parser-test");
     assert!(!git_out(&r.project, &["rev-parse", "--verify", &format!("refs/heads/{branch}")]).is_empty(), "the branch {branch}");
