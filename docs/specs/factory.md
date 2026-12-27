@@ -1384,6 +1384,8 @@ This decides what may start unattended work on the owner's machine, so it is sec
 | `owner_voice` | the finished `hand_off` interview (4.5), create only | no: its ticket is planned at creation, as 5.1 says |
 | `other` | every other caller; the default | never |
 
+**From a phone** (`remote.md` section 9.2) the two handlers give `other`: the ticket moves and nothing starts. Start and Resume need a Step-up there.
+
 `Tickets::create` and `update` mean `other`; only `create_as` and `update_as` take a mover, so a caller nobody thought of starts nothing.
 
 **What counts**: a change INTO `todo` from another state, or a create in `todo`, by `owner_window`, of a ready ticket of kind `project`,
@@ -1482,7 +1484,7 @@ A go that passes every check of 5.6 while the most runs are active waits in `goe
 go is made again IN FULL, as the same caller: a plan or a ticket that changed meanwhile refuses it, and the ticket says why. A new plan or Drop
 removes it, and so does a move of the ticket to `backlog`, `dropped` or `done`, by whoever: "Your Go does not wait any more: the ticket is in
 dropped." The state is checked once more under the desk's lock when the go is made again. (A planned ticket rests in `in_review`: that and `todo`
-and `in_progress` keep the go.) While the queue is paused a go is not taken into it: it is refused as before.
+and `in_progress` keep the go.) While the queue is paused a go is not taken into it: it is refused as before. A go from a phone never waits either (`remote.md` section 10.2).
 
 ### 12.8 Decisions
 

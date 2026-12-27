@@ -13,6 +13,10 @@ stepUp POST /skills/import
 stepUp POST /import/commands
 stepUp POST /training/runs/{id}/resume
 stepUp DELETE /training/runs/{id}
+stepUp POST /tickets/{key}/desk/start
+stepUp POST /desk/resume
+pass GET /desk/queue
+pass POST /desk/pause
 pass GET /skills/sources
 pass GET /import/commands
 pass GET /training/runs/{id}

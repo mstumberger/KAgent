@@ -84,13 +84,13 @@ pub async fn create(tickets: &Arc<Tickets>, body: &Value) -> Result<super::Ticke
     } else {
         input.project = None;
     }
-    // Only the owner's token reaches this handler (the door refuses an agent token): the owner in the window.
-    Ok(tickets.create_as(input, By::Owner, Mover::OwnerWindow)?)
+    // Only the owner's token reaches this handler (the door refuses an agent token): the owner in the window, or his phone.
+    Ok(tickets.create_as(input, By::Owner, Mover::OwnerWindow.unless_a_phone())?)
 }
 
 pub fn change(tickets: &Tickets, key: &str, body: &Value) -> Result<super::Ticket, HttpError> {
     let input: Update = serde_json::from_value(body.clone()).map_err(|e| shape_error("expected any of title, description, state, priority, labels, parent, links, assignee, doneWhen, note, textIsMine", e))?;
-    Ok(tickets.update_as(key, input, By::Owner, Mover::OwnerWindow)?.0)
+    Ok(tickets.update_as(key, input, By::Owner, Mover::OwnerWindow.unless_a_phone())?.0)
 }
 
 pub async fn get(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> ApiResult<Response> {

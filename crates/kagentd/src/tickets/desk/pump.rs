@@ -358,7 +358,11 @@ impl Desk {
     }
 
     /// Keep a Go that found `workflows.maxRuns` runs active. False: there is no queue, or it is paused, and the Go is refused as ever.
+    /// So is a Go from a Paired device: the pump would start the build with no device behind it, and a revoke would not find it (remote.md 10.2).
     pub(super) fn keep_go(&self, go: WaitingGo, e: &mut Entry, said: &str) -> Result<bool, DeskError> {
+        if kagent_core::audit::remote::current().is_some() {
+            return Ok(false);
+        }
         let Some(q) = self.queue.get().filter(|q| !q.paused()) else { return Ok(false) };
         if q.put_go(go) {
             // By the agent: a note of the owner is part of the brief, and would make the plan he said Go to stale.
