@@ -655,6 +655,19 @@
      "notTried": true
     },
     {
+     "id": "protected-paths",
+     "area": "Workflows and coding agents",
+     "title": "Protected paths of a run",
+     "text": "A workflow can name files no worker may change, such as the test script; a change to one stops the round before any check runs.",
+     "steps": [
+      "Open Settings, then Workflows, and open a workflow of yours.",
+      "On the implementer's step write the paths, one per line.",
+      "While a run goes, add another under Protected paths on its page."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "pushed-rung",
      "area": "Workflows and coding agents",
      "title": "A task says when its branch was pushed",
