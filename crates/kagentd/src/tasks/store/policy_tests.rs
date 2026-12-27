@@ -130,6 +130,8 @@ fn the_policy_reads_both_spellings_and_refuses_what_it_does_not_know() {
     let snake: Policy = serde_json::from_value(serde_json::json!({"missed": "catch_up_one", "cooldown_sec": 60, "cooldown_from": "finish", "failed_counts": false})).unwrap();
     assert_eq!(camel, snake);
     assert_eq!(camel.overlap, Overlap::Skip, "a field left out has its default");
+    assert_eq!(camel.describe(), "missed time: run once when possible; last run still going: skip this time; pause 1 min from the last finish (a failed run does not count)");
+    assert_eq!(Policy::default().describe(), "missed time: skip it; last run still going: skip this time; no pause between runs");
     for bad in [serde_json::json!({"mised": "skip"}), serde_json::json!({"missed": "always"})] {
         assert!(serde_json::from_value::<Policy>(bad.clone()).is_err(), "{bad}");
     }

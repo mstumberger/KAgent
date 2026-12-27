@@ -69,6 +69,30 @@ impl Policy {
         }
         Ok(())
     }
+
+    /// The whole policy in plain words, for a list and an approval card.
+    pub fn describe(&self) -> String {
+        let missed = match self.missed {
+            Missed::Skip => "skip it",
+            Missed::CatchUpOne => "run once when possible",
+        };
+        let overlap = match self.overlap {
+            Overlap::Skip => "skip this time",
+            Overlap::QueueOne => "run once after it",
+        };
+        let pause = match self.cooldown_sec {
+            0 => "no pause between runs".to_string(),
+            sec => {
+                let from = match self.cooldown_from {
+                    CooldownFrom::Start => "start",
+                    CooldownFrom::Finish => "finish",
+                };
+                let failed = if self.failed_counts { "a failed run counts" } else { "a failed run does not count" };
+                format!("pause {} from the last {from} ({failed})", span(sec))
+            }
+        };
+        format!("missed time: {missed}; last run still going: {overlap}; {pause}")
+    }
 }
 
 fn span(sec: u32) -> String {
