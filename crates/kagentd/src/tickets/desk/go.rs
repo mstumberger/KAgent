@@ -6,6 +6,7 @@ use std::sync::Arc;
 use kagent_core::workflow::definition::{Kind as WorkerKind, Role};
 use kagent_core::workflow::{Engine, EngineError, StartRequest};
 
+use super::queue::WaitingGo;
 use super::settings::Build;
 use super::{brief, store::Phase, Desk, DeskError, Trigger, View};
 use crate::tickets::{By, Kind, State, Update};
@@ -125,12 +126,22 @@ impl Desk {
                 Some((_, branch)) => engine.start_self_run(req, branch).await,
                 None => engine.start_run(req).await,
             };
-            let run = started.map_err(|err| match err {
-                EngineError::Invalid(m) => DeskError::Invalid(m),
-                EngineError::NotFound(m) => DeskError::NotFound(m),
-                EngineError::Conflict(m) => DeskError::Conflict(m),
-                EngineError::Failed(m) => DeskError::Failed(m),
-            })?;
+            let run = match started {
+                Ok(run) => run,
+                // The most runs are active: the Go waits, bound to its plan, and is made again in full (section 12.7).
+                Err(EngineError::Conflict(m)) if engine.full() => {
+                    let go = WaitingGo { key: key.into(), plan_hash: plan_hash.into(), caller, build: Some(build), at: chrono::Utc::now() };
+                    if self.keep_go(go, &mut e, &m)? {
+                        drop(_guard);
+                        return self.view(key);
+                    }
+                    return Err(DeskError::Conflict(m));
+                }
+                Err(EngineError::Invalid(m)) => return Err(DeskError::Invalid(m)),
+                Err(EngineError::NotFound(m)) => return Err(DeskError::NotFound(m)),
+                Err(EngineError::Conflict(m)) => return Err(DeskError::Conflict(m)),
+                Err(EngineError::Failed(m)) => return Err(DeskError::Failed(m)),
+            };
             if let Some((bar, _)) = &self_bar {
                 bar.started(key, &run);
             }
@@ -139,6 +150,7 @@ impl Desk {
             e.after_build = None;
             e.reason.clear();
             self.save(&mut e, None)?;
+            self.forget_go(key);
             let how = if caller == Caller::OwnerVoice { "by voice" } else { "in the window" };
             let with = if build == Build::Team { format!(" with the team ({workflow})") } else { String::new() };
             let note = format!("Go by the owner ({how}): run {} builds plan {}{with}.", run.id, e.round);
@@ -198,6 +210,7 @@ impl Desk {
             e.phase = Phase::Dropped;
             e.reason = "Dropped at the desk.".into();
             self.save(&mut e, None)?;
+            self.forget_go(key);
             self.tickets.update(key, Update { state: Some(State::Dropped), note: Some("Dropped at the desk.".into()), ..Default::default() }, By::Owner)?;
         }
         self.view(key)

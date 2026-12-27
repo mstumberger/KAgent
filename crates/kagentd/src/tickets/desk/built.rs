@@ -40,9 +40,14 @@ impl Desk {
                         if let Some(key) = ticket {
                             me.build_ended(&key).await;
                         }
+                        // A run that ended or goes on may free the queue (section 12.5).
+                        me.wake();
                     }
                     Ok(_) => {}
-                    Err(broadcast::error::RecvError::Lagged(_)) => me.sweep_builds().await,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        me.sweep_builds().await;
+                        me.wake();
+                    }
                     Err(broadcast::error::RecvError::Closed) => return,
                 }
             }

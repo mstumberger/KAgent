@@ -17,6 +17,11 @@ impl Engine {
         self.start_inner_on(req, None, Some(self_branch.to_string()), None).await
     }
 
+    /// Are the most runs active that `workflows.maxRuns` allows?
+    pub fn full(&self) -> bool {
+        self.list(None).iter().filter(|r| r.state.is_active()).count() >= self.config().max_runs
+    }
+
     /// Start a run that is a candidate of a comparison (workflows.md section 22): its own copy of the definition, the comparison's base.
     pub(in crate::workflow) async fn start_inner(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>) -> Result<Run, EngineError> {
         self.start_inner_on(req, candidate, None, None).await
@@ -92,7 +97,7 @@ impl Engine {
             None => None,
         };
         let max = self.config().max_runs;
-        if self.list(None).iter().filter(|r| r.state.is_active()).count() >= max {
+        if self.full() {
             return Err(EngineError::Conflict(format!("{max} runs are active already (workflows.maxRuns): wait for one to end, or stop one")));
         }
         let title = title_of(&goal);

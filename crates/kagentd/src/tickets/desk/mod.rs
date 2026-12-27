@@ -1,6 +1,7 @@
 //! The desk (factory flow part 4, factory.md section 5): a ready ticket of kind `project` or `self` is planned by Claude Code as a
 //! `claude-plan` coder run on the owner's subscription, the plan comes back to the ticket (never as a turn of a chat model), and the
 //! owner's go starts the build. `plan.rs` makes the plan, `go.rs` is the owner's go, `built.rs` sees the build end, `store.rs` keeps the state, `brief.rs` writes the brief and the hashes.
+//! `auto.rs`, `queue.rs` and `pump.rs` start the plan of a ticket the owner moved to todo (section 12), `limit.rs` holds unattended work.
 
 pub mod auto;
 pub mod brief;
@@ -10,6 +11,7 @@ pub mod http;
 pub mod limit;
 mod models;
 mod plan;
+pub mod pump;
 pub mod queue;
 pub mod recommend;
 pub mod settings;
@@ -20,11 +22,15 @@ pub(crate) mod tests;
 #[cfg(test)]
 pub(crate) mod tests_go;
 #[cfg(test)]
+pub(crate) mod tests_auto;
+#[cfg(test)]
 mod tests_built;
 #[cfg(test)]
 mod tests_gate;
 #[cfg(test)]
 mod tests_models;
+#[cfg(test)]
+mod tests_queue;
 #[cfg(test)]
 mod tests_team;
 
@@ -88,6 +94,8 @@ pub enum Trigger {
     Click,
     /// The self queue (factory.md section 10.2): not held by `desk.autoPlan`, held by the cap; its end makes no outcome of its own.
     Schedule,
+    /// The owner moved the ticket to `todo` (section 12): not held by `desk.autoPlan`, held by the cap, and only with its record (`queue.rs`).
+    Moved,
 }
 
 /// The bar of a self build (factory.md section 10.7), kept by the self queue: the desk asks it before and tells it after a `self` build.
@@ -111,6 +119,12 @@ pub struct Desk {
     pub(super) outcomes: std::sync::OnceLock<Arc<super::outcome::Outcomes>>,
     /// The bar of a self build; without it a `self` ticket is not built (go.rs).
     pub(super) self_bar: std::sync::OnceLock<Arc<dyn SelfBar>>,
+    /// The tickets that wait for a plan (section 12.4); not open: a move starts nothing.
+    pub(super) queue: std::sync::OnceLock<queue::Queue>,
+    /// Wakes the queue's task.
+    pub(super) bell: Arc<tokio::sync::Notify>,
+    /// One look at the queue at a time.
+    pub(super) pumping: tokio::sync::Mutex<()>,
     me: Weak<Desk>,
     #[cfg(test)]
     pub(crate) day: std::sync::Mutex<Option<chrono::NaiveDate>>,
@@ -135,6 +149,8 @@ pub struct View {
     pub auto_plan: bool,
     pub can_plan: bool,
     pub can_go: bool,
+    /// The owner said Go and it waits for a free run (section 12.7).
+    pub go_waits: bool,
     /// Why Plan cannot be used now (a rule, the kind), when it cannot.
     pub plan_blocked: Option<String>,
     /// A `machine` ticket: its "plan" is the report of a research run, with no Go (factory.md section 5.12).
@@ -180,7 +196,7 @@ pub fn ticket_ready(hub: &Tickets, ticket: &Ticket) {
 
 impl Desk {
     pub fn new(tickets: Arc<Tickets>, agent: Arc<Agent>, settings: Arc<RwLock<Settings>>, dir: std::path::PathBuf) -> Arc<Self> {
-        let desk = Arc::new_cyclic(|me| Self { tickets: tickets.clone(), agent, settings, files: store::Files { dir }, lock: tokio::sync::Mutex::new(()), engine: std::sync::OnceLock::new(), outcomes: std::sync::OnceLock::new(), self_bar: std::sync::OnceLock::new(), me: me.clone(), #[cfg(test)] day: std::sync::Mutex::new(None) });
+        let desk = Arc::new_cyclic(|me| Self { tickets: tickets.clone(), agent, settings, files: store::Files { dir }, lock: tokio::sync::Mutex::new(()), engine: std::sync::OnceLock::new(), outcomes: std::sync::OnceLock::new(), self_bar: std::sync::OnceLock::new(), queue: std::sync::OnceLock::new(), bell: Default::default(), pumping: tokio::sync::Mutex::new(()), me: me.clone(), #[cfg(test)] day: std::sync::Mutex::new(None) });
         tickets.attach_desk(&desk);
         desk
     }
@@ -260,15 +276,24 @@ impl Desk {
         brief::sha(&brief::of_ticket(t))
     }
 
+    fn stale(plan: Option<&str>, t: &Ticket, e: &Entry) -> bool {
+        match (plan, &e.plan_hash, &e.brief_hash) {
+            (Some(p), Some(h), Some(b)) => brief::plan_hash(p, b) != *h || Self::brief_hash(t) != *b,
+            _ => false,
+        }
+    }
+
+    /// Whether the plan that was made is not of the ticket (or the file) as it is now.
+    pub(super) fn is_stale(&self, t: &Ticket, e: &Entry) -> bool {
+        Self::stale(self.files.read_plan(e).as_deref(), t, e)
+    }
+
     /// The page's view of `key`.
     pub fn view(&self, key: &str) -> Result<View, DeskError> {
         let t = self.tickets.get(key)?;
         let e = self.entry(key);
         let plan = self.files.read_plan(&e);
-        let stale = match (&plan, &e.plan_hash, &e.brief_hash) {
-            (Some(p), Some(h), Some(b)) => brief::plan_hash(p, b) != *h || Self::brief_hash(&t) != *b,
-            _ => false,
-        };
+        let stale = Self::stale(plan.as_deref(), &t, &e);
         let blocked = self.blocked(&t);
         let security = e.security || t.labels.iter().any(|l| l == brief::SECURITY_LABEL);
         let build_choice = plan.as_deref().filter(|_| e.phase == Phase::Planned && matches!(t.kind, Some(Kind::Project | Kind::SelfWork))).map(|p| recommend::choice(&self.config(), security, p));
@@ -296,6 +321,7 @@ impl Desk {
             build_model: self.build_model(&e),
             can_plan: blocked.is_none() && !busy && t.ready,
             can_go: e.phase == Phase::Planned && !stale && matches!(t.kind, Some(Kind::Project | Kind::SelfWork)),
+            go_waits: self.queue.get().is_some_and(|q| q.go_waits(key)),
             plan_blocked: blocked,
             research: t.kind == Some(Kind::Machine),
         })

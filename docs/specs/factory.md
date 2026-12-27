@@ -402,7 +402,7 @@ One file per ticket, `<data>/desk/<key>.json` (0600, atomic; a key that is not `
 | `reason` | the words the ticket shows for `waiting`, `failed` and `built` |
 
 `GET /api/tickets/:key/desk` answers `{phase, round, reason, planRun, buildRun, security, plan, planHash, stale, autoPlan,
-canPlan, canGo, planBlocked, research, planModel, buildModel, buildChoice}` (`buildChoice`: 5.6; `planModel` and `buildModel` are `{asked, used, differs}` or null: `used` is what
+canPlan, canGo, goWaits, planBlocked, research, planModel, buildModel, buildChoice}` (`goWaits`: a Go waits for a free run, 12.7; `buildChoice`: 5.6; `planModel` and `buildModel` are `{asked, used, differs}` or null: `used` is what
 the run reported, null when it reported nothing; `differs` when both are there and `used` does not contain `asked`): `research` is true for a `machine` ticket (its "plan" is the research report); `plan` is the text of the file; `stale` is true when the ticket's brief now differs from the one the plan
 was made from; `canPlan` is false for a refused rule, the research switch off, and while planning or building.
 

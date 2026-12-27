@@ -183,9 +183,18 @@ impl Agent {
         }
     }
 
+    /// What the daemon does before anything is cancelled: a queue that starts work by itself is paused (factory.md section 12.6).
+    pub fn set_on_stop_all(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        *self.on_stop_all.lock().unwrap() = Some(f);
+    }
+
     /// Kill switch: cancel every running turn (a subagent's too); returns how many. The
     /// subagents waiting for a slot never start, and every background task is killed.
     pub async fn stop_all(self: &Arc<Self>) -> usize {
+        let told = self.on_stop_all.lock().unwrap().clone();
+        if let Some(f) = told {
+            f();
+        }
         // First the waiting ones, so none of them starts when a running subagent ends.
         self.cancel_queued_children();
         self.cancel_running_coders().await;

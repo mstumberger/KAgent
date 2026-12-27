@@ -89,9 +89,11 @@ impl Tickets {
     /// As `create`, by a caller that knows who asked (factory.md section 12.1).
     pub fn create_as(&self, input: Create, by: By, mover: Mover) -> Result<Ticket, TicketError> {
         let ticket = self.create_saved(input, by)?;
-        tracing::debug!(key = %ticket.key, ?mover, "ticket made");
-        // A ready ticket of a work kind goes to the desk (factory.md section 5.1), whoever made it.
-        desk::ticket_ready(self, &ticket);
+        // The owner's own ticket in a project where a move starts the plan goes through the queue (factory.md section 12.1), never both ways.
+        if !desk::pump::changed(self, mover, None, &ticket) {
+            // A ready ticket of a work kind goes to the desk (factory.md section 5.1), whoever made it.
+            desk::ticket_ready(self, &ticket);
+        }
         Ok(ticket)
     }
 
@@ -188,6 +190,7 @@ impl Tickets {
         let (old, new, said) = self.update_saved(key, input, by, mover)?;
         if !said.is_empty() {
             super::signals::change::changed(self, &old, &new, by);
+            desk::pump::changed(self, mover, Some(old.state), &new);
         }
         Ok((new, said))
     }

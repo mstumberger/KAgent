@@ -926,7 +926,7 @@ spend in a local day. A model priced in another currency is not converted (the g
 
 ```json
 "desk": {"autoPlan": true, "plansPerDay": 10, "build": "single", "teamWorkflow": "team-ticket",
-         "planModel": "fable", "buildModel": "auto", "securityBuildModel": "opus"}
+         "planModel": "fable", "buildModel": "auto", "securityBuildModel": "opus", "auto": {}}
 ```
 
 | Key | Rule |
@@ -936,10 +936,13 @@ spend in a local day. A model priced in another currency is not converted (the g
 | `desk.build` | `single` (default) or `team`: what Go starts when the owner does not pick (`factory.md` section 7.1); a go by voice always follows it |
 | `desk.teamWorkflow` | a workflow name, default `team-ticket`: the workflow of a team build; it must have a `team` (`workflows.md` section 26) |
 | `desk.planModel`, `desk.buildModel`, `desk.securityBuildModel` | a coder's model name (`coders.md` section 3.2: `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$`) or empty (no `--model`); `buildModel` may be `auto` (the plan's recommendation); defaults `fable`, `auto`, `opus` (`factory.md` section 5.2) |
+| `desk.auto` | `{"<absolute folder>": {"on": bool}}`, at most 100, default `{}` (off everywhere): in a project that is on, the owner's own move of a ready ticket to `todo` starts its plan (`factory.md` section 12); when two spellings of one folder disagree, off wins |
 
 The section is typed (`deny_unknown_fields`) and PROTECTED: `desk` is in `PROTECTED_KEYS` of the `settings` tool. Files:
 `<data>/desk/<key>.json` (the desk's state of a ticket, 0600, atomic), `<data>/desk/<key>/plan-<round>.md` (the plans, 0600) and
-`<data>/desk/count.json` (`{day, count}`: the plan runs of the local day, kept over restarts). `<data>/outcomes.json` (`factory.md`
+`<data>/desk/count.json` (`{day, count}`: the plan runs of the local day, kept over restarts), `<data>/desk/queue.json` (`{paused, why, items, goes, seal}`: the tickets that wait
+for their plan and the Gos that wait for a free run, sealed with `<config>/runs.secret`; one that does not verify becomes `queue.json.refused`: `factory.md` 12.4)
+and `<data>/desk/limit.json` (the last Claude Code limit seen: `{until, said}`, shared with the self queue). `<data>/outcomes.json` (`factory.md`
 section 6): the last 200 outcomes (`{id, key, event, sentences, told, toasted, ...}`, 0600, atomic), so an outcome is made and told once
 over restarts.
 
@@ -1004,8 +1007,7 @@ the time), `<data>/review/count.json` (`{day, count}`, kept over restarts) and `
 | `selfQueue.buildsPerDay` | 1..10, default 3: self builds started in one local day (one at a time always) |
 
 The section is typed (`deny_unknown_fields`) and PROTECTED: `selfQueue` is in `PROTECTED_KEYS` of the `settings` tool. Files (0600, atomic):
-`<data>/self/state.json` (`lastWeekend`, `lastResult`), `<data>/self/builds.json` (`{day, count}`), `<data>/self/limit.json` (the last
-Claude Code limit seen: `{until, said}`), `<data>/self/checked.json` (the build runs checked after their end) and
+`<data>/self/state.json` (`lastWeekend`, `lastResult`), `<data>/self/builds.json` (`{day, count}`), `<data>/self/checked.json` (the build runs checked after their end) and
 `<data>/self/guard/<key>.json` (the owner's refs and checkout when the self build of `<key>` started).
 
 ## 34. settings.home (v0.0.3, `home-assistant.md` section 2)

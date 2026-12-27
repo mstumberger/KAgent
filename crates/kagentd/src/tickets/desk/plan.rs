@@ -6,6 +6,8 @@ use std::sync::Arc;
 use kagent_core::agent::children::{ChildStatus, CoderRequest, End};
 use kagent_core::session::SessionOrigin;
 
+use super::auto::{Check, CHANGED};
+use super::queue::Item;
 use super::{brief, store::Phase, Desk, DeskError, Entry, Trigger, AUTO_OFF, PLAN_AGAIN, PLAN_PROFILE, RESEARCH_PROFILE, RESEARCH_STOPPED, RESTARTED};
 use crate::tickets::{By, Kind, Link, LinkKind, State, Update};
 
@@ -20,9 +22,26 @@ impl Desk {
     /// Start a plan run of `key` (`changes`: the owner's words for a new round). One at a time per ticket; the reasons it does not
     /// start are written on the ticket and answered as errors.
     pub async fn start(&self, key: &str, trigger: Trigger, changes: Option<String>) -> Result<Entry, DeskError> {
+        self.start_bound(key, trigger, changes, None).await
+    }
+
+    /// As `start`, for a record of the queue (section 12.5): the record is checked against the very ticket the brief is made from, so
+    /// nothing that changed since the move is planned.
+    pub(super) async fn start_bound(&self, key: &str, trigger: Trigger, changes: Option<String>, record: Option<&Item>) -> Result<Entry, DeskError> {
         let _guard = self.lock.lock().await;
         let t = self.tickets.get(key)?;
         let mut e = self.entry(key);
+        if let Some(item) = record {
+            match self.check_item(item, Some(&t), &e) {
+                Check::Ok => {}
+                Check::Changed => return Err(DeskError::Stale(CHANGED.into())),
+                _ => return Err(DeskError::Conflict(format!("the move of {key} does not hold any more"))),
+            }
+            // Moved back from `dropped`: the desk opens the ticket again.
+            if e.phase == Phase::Dropped {
+                e.phase = Phase::Waiting;
+            }
+        }
         match e.phase {
             Phase::Planning => return Err(DeskError::Conflict(format!("a plan of {key} is being made"))),
             Phase::Building => return Err(DeskError::Conflict(format!("{key} is being built: run {}", e.build_run.clone().unwrap_or_default()))),
@@ -53,11 +72,8 @@ impl Desk {
             if let Err(why) = self.research_ready() {
                 return Err(self.wait(&mut e, why)?);
             }
-        } else {
-            let used = self.files.count(today);
-            if used >= cfg.plans_per_day {
-                return Err(self.wait(&mut e, format!("{used} plan runs today, the most desk.plansPerDay allows: plan it tomorrow, or raise the cap."))?);
-            }
+        } else if let Some(why) = self.cap_reached() {
+            return Err(self.wait(&mut e, why)?);
         }
         let previous = changes.as_ref().and_then(|_| self.files.read_plan(&e));
         let changes_pair = match (&changes, &previous) {
@@ -93,6 +109,8 @@ impl Desk {
         e.batch = trigger == Trigger::Schedule;
         e.reason.clear();
         self.save(&mut e, None)?;
+        // A Go that waited was for the plan before this one.
+        self.forget_go(key);
         let mut links = t.links.clone();
         links.push(Link { kind: LinkKind::Conversation, value: run.clone(), label: format!("{what} run {round}") });
         let note = if machine {
@@ -120,8 +138,14 @@ impl Desk {
         self.wait(&mut e, why).map(|_| ())
     }
 
+    /// The day's cap of plan runs, in words, when it is reached.
+    pub(super) fn cap_reached(&self) -> Option<String> {
+        let used = self.files.count(self.today());
+        (used >= self.config().plans_per_day).then(|| format!("{used} plan runs today, the most desk.plansPerDay allows: plan it tomorrow, or raise the cap."))
+    }
+
     /// Wait, with `why` on the ticket (once: the same reason twice is not noted again). The error for a click.
-    fn wait(&self, e: &mut Entry, why: String) -> Result<DeskError, DeskError> {
+    pub(super) fn wait(&self, e: &mut Entry, why: String) -> Result<DeskError, DeskError> {
         let changed = e.reason != why || e.phase != Phase::Waiting;
         if !matches!(e.phase, Phase::Failed | Phase::Planned | Phase::Built) {
             e.phase = Phase::Waiting;
@@ -132,7 +156,7 @@ impl Desk {
     }
 
     /// Why a research run cannot start now (the tool, the switch, the day's cap: the launcher's words), with the first letter up.
-    fn research_ready(&self) -> Result<(), String> {
+    pub(super) fn research_ready(&self) -> Result<(), String> {
         let profile = self.agent.coder_profile(RESEARCH_PROFILE).ok_or_else(|| format!("there is no coder profile {RESEARCH_PROFILE}"))?;
         let launcher = self.agent.coder_launcher().ok_or("coding agents are not available in this process")?;
         launcher.available(&profile).map_err(|why| {
@@ -321,4 +345,5 @@ async fn watch(desk: Arc<Desk>, key: String, session: String, run: String) {
     };
     desk.keep_model(&key, &run).await;
     desk.finish(&key, &run, end).await;
+    desk.wake();
 }
