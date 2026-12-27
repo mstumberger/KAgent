@@ -110,7 +110,7 @@ impl Rig {
             self.raise("persist-unit", Severity::High, "Systemd unit new: /home/me/.config/systemd/user/other.service"),
             self.raise("persist-unit", Severity::Review, "Systemd unit changed: /etc/systemd/system/cups.service"),
             self.raise("persist-shell-rc", Severity::Info, "Shell startup file changed: /home/me/.config/fish/config.fish"),
-            self.raise("unit-failed", Severity::Review, "Service whoopsie failed"),
+            self.raise("oom-kill", Severity::Review, "Out of memory: whoopsie was killed"),
             self.raise("disk-space", Severity::Info, "Disk / is 91% full"),
         ]
     }

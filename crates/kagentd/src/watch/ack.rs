@@ -21,8 +21,9 @@ pub const NAME: &str = "ack_alerts";
 /// Selections kept for calls that wait for their card; the oldest goes first, and its call is then refused.
 const MAX_KEPT: usize = 64;
 
-/// The rules about the machine's health. Every other rule can be an intruder's trace, or is new and not judged yet: it always asks.
-const HEALTH_RULES: [&str; 10] = ["oom-kill", "kernel-warning", "segfault", "unit-failed", "disk-space", "thermal", "throttling", "dkms-broken", "smart", "security-updates"];
+/// The rules about the machine's health. Every other rule can be an intruder's trace (a service that was stopped, a program or a kernel that
+/// an exploit crashed), or is new and not judged yet: it always asks.
+const HEALTH_RULES: [&str; 6] = ["oom-kill", "disk-space", "thermal", "throttling", "dkms-broken", "security-updates"];
 
 /// Whether an acknowledge of this alert asks every time, in every mode (rule 2).
 pub fn always_asks(alert: &Alert) -> bool {
@@ -61,7 +62,7 @@ impl AckAlerts {
                 "ids": {"type": "array", "items": {"type": "string"}, "description": "alert ids from list_alerts; not together with a filter"},
                 "all": {"type": "boolean", "description": "true: every open alert"},
                 "severity": {"type": "string", "enum": ["info", "review", "high"], "description": "only open alerts of this severity"},
-                "rule": {"type": "string", "description": "only open alerts of this rule, by its exact name, like unit-failed"},
+                "rule": {"type": "string", "description": "only open alerts of this rule, by its exact name, like disk-space"},
                 "text": {"type": "string", "description": "only open alerts with this in the title or the rule's name, any case, like cups"},
                 "note": {"type": "string", "description": "optional: why, in the owner's words"}
             }}),

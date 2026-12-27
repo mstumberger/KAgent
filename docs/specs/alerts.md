@@ -41,9 +41,9 @@ is `watch/ack.rs`; its schema and output are in `tools.md` section 10.
 
 1. **It only acknowledges.** No alert is deleted or resolved. An acknowledged alert stays in the list, with `ackedBy` and the note.
 2. **Alerts that always ask**: severity `high`, and every alert whose rule is not on the short list of machine health rules (`oom-kill`,
-   `kernel-warning`, `segfault`, `unit-failed`, `disk-space`, `thermal`, `throttling`, `dkms-broken`, `smart`, `security-updates`). So
-   honeytokens, persistence, SSH, sudo, AppArmor, kernel modules, the network and the router always ask at any severity, and so does a
-   rule nobody classified yet. One such alert in the selection makes the whole call ask: every time, in every mode, `full` included,
+   `disk-space`, `thermal`, `throttling`, `dkms-broken`, `security-updates`). So honeytokens, persistence, SSH, sudo, AppArmor, kernel
+   modules, the network and the router always ask at any severity, and so does a rule nobody classified yet. A failed unit, a segfault
+   and a kernel warning ask too: a protection that was stopped and an exploit that crashed its target look like that. One such alert in the selection makes the whole call ask: every time, in every mode, `full` included,
    before any override, Always rule, session allowance or allow list, and its card offers neither Always nor This session.
 3. **Only where the owner is.** Refused when the call runs, before any card: from a task or schedule, a workflow, a subagent or
    worker, an outside agent (agent API, MCP), a call a hook rewrote in one of those places, and in the turn an alert itself started

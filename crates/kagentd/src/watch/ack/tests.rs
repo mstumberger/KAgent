@@ -23,7 +23,7 @@ async fn ack_all_shows_every_alert_and_acknowledges_them() {
     let card = &done.cards[0];
     assert_eq!(card.summary, "acknowledge 6 alerts: 2 high, 2 review, 2 info");
     let preview = card.preview.as_deref().unwrap();
-    for line in ["high: 2 persist-unit", "review: 1 persist-unit, 1 unit-failed", "info: 1 disk-space, 1 persist-shell-rc", "High severity (2):", "hermes-gateway.service\" x1", "Note KAgent adds: \"I installed these\""] {
+    for line in ["high: 2 persist-unit", "review: 1 oom-kill, 1 persist-unit", "info: 1 disk-space, 1 persist-shell-rc", "High severity (2):", "hermes-gateway.service\" x1", "Note KAgent adds: \"I installed these\""] {
         assert!(preview.contains(line), "{line}: {preview}");
     }
     let (high, others) = (preview.find("hermes-gateway").unwrap(), preview.find("cups.service").unwrap());
@@ -97,7 +97,7 @@ async fn an_alert_that_came_or_changed_while_the_card_waited_is_not_acknowledged
         *late.lock().unwrap() = r.raise("honeytoken-access", Severity::High, "evil read ~/.aws/credentials.legacy");
         // Happened again: one that always asks, and an ordinary one. Rose: an ordinary one. Closed by the owner meanwhile.
         r.raise("persist-unit", Severity::Review, "Systemd unit changed: /etc/systemd/system/cups.service");
-        r.raise("unit-failed", Severity::Review, "Service whoopsie failed");
+        r.raise("oom-kill", Severity::Review, "Out of memory: whoopsie was killed");
         r.raise("disk-space", Severity::High, "Disk / is 91% full");
         r.alerts.ack(&ids[1], None, AckedBy::new("owner")).unwrap();
     }).await;

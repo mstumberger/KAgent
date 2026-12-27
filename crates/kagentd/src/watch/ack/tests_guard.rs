@@ -144,10 +144,10 @@ async fn a_hook_cannot_widen_a_call_unseen() {
 async fn high_severity_and_intrusion_rules_ask_every_time_whatever_is_allowed() {
     for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
         // High of a health rule, and rules of an intruder at any severity; the last is a rule nobody judged yet.
-        for (rule, severity) in [("disk-space", Severity::High), ("persist-unit", Severity::Review), ("persist-shell-rc", Severity::Info), ("honeytoken-access", Severity::High), ("ssh-login", Severity::Review), ("a-new-rule", Severity::Info)] {
+        for (rule, severity) in [("disk-space", Severity::High), ("persist-unit", Severity::Review), ("persist-shell-rc", Severity::Info), ("honeytoken-access", Severity::High), ("ssh-login", Severity::Review), ("unit-failed", Severity::Review), ("segfault", Severity::Info), ("kernel-warning", Severity::Review), ("smart", Severity::Review), ("a-new-rule", Severity::Info)] {
             let r = rig(mode).await;
             open_doors(&r);
-            r.raise("unit-failed", Severity::Info, "an ordinary one");
+            r.raise("thermal", Severity::Info, "an ordinary one");
             r.raise(rule, severity, "the one that asks");
             for _ in 0..2 {
                 // "This session" and "Always" on the card are not remembered.
@@ -169,7 +169,7 @@ async fn ordinary_alerts_follow_the_permission_mode_and_the_owners_always() {
         r.raise("disk-space", Severity::Review, "Disk / is 91% full");
         let done = r.call(json!({"all": true}), ApprovalDecision::AllowAlways).await;
         assert_eq!((done.cards.len() == 1, r.open()), (asks, 0), "{mode:?}: {}", done.text);
-        r.raise("unit-failed", Severity::Review, "Service x failed");
+        r.raise("thermal", Severity::Review, "Tctl is running hot");
         let done = r.call(json!({"all": true}), YES).await;
         assert!(done.cards.is_empty() && r.open() == 0, "{mode:?}: his Always covers the ordinary ones");
         r.raise("persist-cron", Severity::Review, "Scheduled job new: /etc/cron.d/x");
