@@ -6,7 +6,7 @@ mod common;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -28,14 +28,22 @@ use kagent_core::tools::shell::Shell;
 
 const PORT: &str = "7991";
 
-/// One home for the whole test program, set before any test reads it.
+/// The home of the tests that run now: the environment names it, so they share one. Each test holds it, and the last one removes the folder.
+/// (A `static` that owns the folder is never dropped, so every run left it in /tmp.)
 struct Home {
     dir: tempfile::TempDir,
     token: String,
     router: String,
 }
 
-static HOME: LazyLock<Home> = LazyLock::new(|| {
+static HOME: Mutex<Weak<Home>> = Mutex::new(Weak::new());
+
+fn home() -> Arc<Home> {
+    // A test that failed while it made the home leaves the lock poisoned, not wrong.
+    let mut kept = HOME.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(home) = kept.upgrade() {
+        return home;
+    }
     let dir = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
     for (k, v) in [("KAGENT_HOME", root.join("kagent")), ("HOME", root.join("user")), ("XDG_CONFIG_HOME", root.join("user/.config")), ("CODEX_HOME", root.join("user/.codex"))] {
@@ -53,11 +61,13 @@ static HOME: LazyLock<Home> = LazyLock::new(|| {
     std::os::unix::fs::symlink(config.join("token"), root.join("user/link")).unwrap();
     std::os::unix::fs::symlink(&config, root.join("user/folder")).unwrap();
     kagent_core::testkit::write_program(root.join("mark"), format!("#!/bin/sh\necho ran >> {}/marker-$1\n", root.display()));
-    Home { dir, token, router }
-});
+    let home = Arc::new(Home { dir, token, router });
+    *kept = Arc::downgrade(&home);
+    home
+}
 
 fn root() -> PathBuf {
-    std::fs::canonicalize(HOME.dir.path()).unwrap()
+    std::fs::canonicalize(home().dir.path()).unwrap()
 }
 
 fn config() -> String {
@@ -74,17 +84,19 @@ struct Rig {
     tasks: Background,
     told: Arc<Mutex<Vec<String>>>,
     _dir: tempfile::TempDir,
+    home: Arc<Home>,
 }
 
 async fn rig(mode: PermissionMode) -> Rig {
-    LazyLock::force(&HOME);
+    let home = home();
     let dir = tempfile::tempdir().unwrap();
     let sessions = dir.path().join("sessions");
     let store = SessionStore::new(&sessions).unwrap();
     let session = store.create("t").await.unwrap().id;
     let (etx, events) = broadcast::channel(256);
     let services = Arc::new(ToolServices::new(Arc::new(ChangeJournal::new(dir.path().join("journal")).unwrap()), Arc::new(PrivClient::with_path("/nonexistent/kagent-priv"))));
-    let masker = Masker::new(|| vec![Secret { label: API_TOKEN.into(), value: HOME.token.clone() }]);
+    let token = home.token.clone();
+    let masker = Masker::new(move || vec![Secret { label: API_TOKEN.into(), value: token.clone() }]);
     let redact: kagent_core::tool::Redactor = Arc::new(move |t: &str| masker.mask(t));
     *services.redact.write().unwrap() = Some(redact.clone());
     let told = Arc::new(Mutex::new(Vec::new()));
@@ -118,7 +130,7 @@ async fn rig(mode: PermissionMode) -> Rig {
         config: Arc::new(move |_| cfg.clone()),
         on_rules_changed: None,
     });
-    Rig { broker: agent.broker().clone(), agent, events, session, audit, sessions, tasks, told, _dir: dir }
+    Rig { broker: agent.broker().clone(), agent, events, session, audit, sessions, tasks, told, _dir: dir, home }
 }
 
 async fn run(r: &Rig, input: Value) -> (String, ToolCallStatus) {
@@ -165,6 +177,7 @@ async fn the_marker_program_runs_when_nothing_is_refused() {
 
 #[tokio::test]
 async fn a_credential_is_never_read_by_a_command() {
+    let _home = home();
     let c = config();
     refused(
         "credential",
@@ -192,11 +205,13 @@ async fn a_credential_is_never_read_by_a_command() {
 
 #[tokio::test]
 async fn a_link_to_a_credential_or_to_its_folder_is_followed() {
+    let _home = home();
     refused("link", &["cat ~/link".into(), "cat ~/folder/token".into(), "cat ~/folder/tok*".into(), "cd ~/folder && cat token".into(), "cat link".into()], "KAgent's own access token").await;
 }
 
 #[tokio::test]
 async fn the_own_api_is_never_called_by_a_command() {
+    let _home = home();
     refused(
         "api",
         &[
@@ -220,7 +235,7 @@ async fn what_slips_through_is_redacted_everywhere() {
     let script = root().join("reads-it.sh");
     kagent_core::testkit::write_program(&script, format!("#!/bin/sh\ncat {0}/token; echo; cut -c5-20 {0}/token; base64 -w0 {0}/token; echo; cat {0}/router.secret\n", config()));
     let clean = |text: &str, what: &str| {
-        for secret in [&HOME.token, &HOME.router] {
+        for secret in [&r.home.token, &r.home.router] {
             for i in 0..=secret.len() - 8 {
                 assert!(!text.contains(&secret[i..i + 8]), "{what} holds a part of a secret");
             }
@@ -247,7 +262,7 @@ async fn what_slips_through_is_redacted_everywhere() {
     clean(&std::fs::read_to_string(started["outputFile"].as_str().unwrap()).unwrap(), "the output file");
 
     // A secret the owner typed into the command itself stays out of the audit log.
-    let _ = run(&r, json!({"command": format!("echo {}", HOME.router)})).await;
+    let _ = run(&r, json!({"command": format!("echo {}", r.home.router)})).await;
     clean(&std::fs::read_to_string(&r.audit).unwrap(), "the audit log");
     fn walk(dir: &Path, seen: &mut dyn FnMut(&Path)) {
         for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -261,8 +276,8 @@ async fn what_slips_through_is_redacted_everywhere() {
 #[tokio::test]
 async fn a_command_starts_in_the_project_or_in_the_home_folder() {
     let r = rig(PermissionMode::Full).await;
-    let home = root().join("user").display().to_string();
-    assert_eq!(run(&r, json!({"command": "pwd"})).await.0.trim(), home, "no project: the owner's home");
+    let user = root().join("user").display().to_string();
+    assert_eq!(run(&r, json!({"command": "pwd"})).await.0.trim(), user, "no project: the owner's home");
     let project = root().join("user/work");
     std::fs::create_dir_all(project.join("sub")).unwrap();
     let store = SessionStore::new(&r.sessions).unwrap();
@@ -271,5 +286,5 @@ async fn a_command_starts_in_the_project_or_in_the_home_folder() {
     store.save_meta(&meta).await.unwrap();
     assert_eq!(run(&r, json!({"command": "pwd"})).await.0.trim(), project.display().to_string(), "the project");
     assert_eq!(run(&r, json!({"command": "pwd", "cwd": "sub"})).await.0.trim(), project.join("sub").display().to_string(), "a relative cwd starts there");
-    assert_eq!(run(&r, json!({"command": "pwd", "cwd": "~"})).await.0.trim(), home);
+    assert_eq!(run(&r, json!({"command": "pwd", "cwd": "~"})).await.0.trim(), user);
 }
