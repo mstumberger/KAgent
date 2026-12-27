@@ -36,7 +36,7 @@ def _text(content):
 class FakeModel:
     def __init__(self, port):
         self.port, self.base = port, f"http://127.0.0.1:{port}/v1"
-        self.rules, self.requests = [], []
+        self.rules, self.requests, self.hooks = [], [], []
         self.images, self.out_of_quota = [], set()
         self.props = {"default_generation_settings": {"n_ctx": 65536}, "chat_template_caps": {"reasoning_effort_levels": ["low", "high", "xhigh"]}}
         self.server = ThreadingHTTPServer(("127.0.0.1", port), _handler(self))
@@ -58,6 +58,10 @@ class FakeModel:
         self.rules.insert(0, (key, [("tool", n, a) for n, a in calls] + [("text", then)]))
 
     def answer(self, body):
+        for hook in self.hooks:
+            got = hook(body)
+            if got:
+                return got
         messages = body.get("messages") or []
         # The last message of the owner that is not a note of the daemon, and how many tool results came after it.
         results, said = 0, ""
