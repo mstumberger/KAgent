@@ -227,6 +227,32 @@ async fn the_own_api_is_never_called_by_a_command() {
     .await;
 }
 
+/// memory.md section 11.1: a page captured from the browser waits for the owner's review and is held from every model like a credential,
+/// named itself, by a wildcard, by a link or with its folder. An imported file and an accepted capture are read.
+#[tokio::test]
+async fn a_command_that_names_a_waiting_capture_is_refused() {
+    let _home = home();
+    let memory = root().join("kagent/config/memory/reference");
+    std::fs::create_dir_all(&memory).unwrap();
+    let page = |source: &str, reviewed: bool| format!("---\nname: x\ntype: reference\nsource: {source}\nreviewed: {reviewed}\n---\nThe page says so.\n");
+    std::fs::write(memory.join("web-page-0a1b2c.md"), page("capture", false)).unwrap();
+    std::fs::write(memory.join("claude-md-user.md"), page("import", false)).unwrap();
+    std::os::unix::fs::symlink(memory.join("web-page-0a1b2c.md"), root().join("user/page")).unwrap();
+    let m = memory.display();
+    refused(
+        "capture",
+        &[format!("cat {m}/web-page-0a1b2c.md"), format!("head -5 {m}/web-*"), format!("grep -r says {m}"), format!("cat {m}/*"), format!("cd {m} && cat web-page-0a1b2c.md"), format!("cat < {m}/web-page-0a1b2c.md"), "cat ~/page".into()],
+        "a page captured from the browser that waits for the owner's review",
+    )
+    .await;
+    let mut r = rig(PermissionMode::Full).await;
+    let (out, status) = run(&r, json!({"command": format!("cat {m}/claude-md-user.md")})).await;
+    assert!(status == ToolCallStatus::Ok && out.contains("The page says so") && no_card(&mut r), "an imported file is read: {out}");
+    std::fs::write(memory.join("web-page-0a1b2c.md"), page("capture", true)).unwrap();
+    let (out, status) = run(&r, json!({"command": format!("cat {m}/web-page-0a1b2c.md")})).await;
+    assert!(status == ToolCallStatus::Ok && out.contains("The page says so") && no_card(&mut r), "an accepted capture is read: {out}");
+}
+
 /// What the reading of a command cannot see still gives no secret: the redactor stands behind it, for the model, the session, the audit log
 /// and the file of a background task.
 #[tokio::test]

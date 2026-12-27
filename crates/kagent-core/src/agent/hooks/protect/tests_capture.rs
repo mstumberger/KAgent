@@ -1,6 +1,7 @@
 //! A browser capture that waits for the owner's review is refused to reads like a credential (memory.md section 11.1): the file tools,
-//! the rows of a search and a shell command that names it, its folder or a wildcard over it (`tests/refused_credentials.rs`). An imported file stays readable (decision
-//! F6: its original is on disk anyway), and an accepted capture is read as any memory. Fabricated files in a temporary folder only.
+//! the rows of a search here, and a shell command that names it, its folder or a wildcard over it in `tests/refused_credentials.rs`. An
+//! imported file stays readable (decision F6: its original is on disk anyway), and an accepted capture is read as any memory. Fabricated
+//! files in a temporary folder only.
 
 use std::sync::Arc;
 
