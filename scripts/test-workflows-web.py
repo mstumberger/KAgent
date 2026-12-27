@@ -111,7 +111,9 @@ def route(method, path, body):
             lib.CALLS.append(f"PUT {path} {json.dumps(body)}")
             if not body["schedule"].strip():
                 return err(400, "invalid_input", "schedule: say when")
-            S["schedules"][name] = {"id": f"task_wf_{name}", "enabled": body.get("enabled", True), "scheduleText": body["schedule"], "goal": body["goal"], "project": body["project"], "nextRun": "2026-12-01T08:30:00Z", "problem": None, "runs": []}
+            S["schedules"][name] = {"id": f"task_wf_{name}", "enabled": body.get("enabled", True), "scheduleText": body["schedule"], "goal": body["goal"], "project": body["project"], "nextRun": "2026-12-01T08:30:00Z", "problem": None, "runs": [],
+                                    # a save keeps the log, as the daemon does
+                                    "decisions": S["schedules"].get(name, {}).get("decisions", []), "policy": body.get("policy")}
             return 200, {"schedule": S["schedules"][name]}
         if rest[1:] == ["schedule"] and method == "DELETE":
             lib.CALLS.append(f"DELETE {path}")
@@ -345,6 +347,9 @@ async def tasks_checks(env, results, theme):
     await page.js("document.querySelector('.schedule-policy-editor summary').click()")
     await click(page, "Save policy")
     results[f"{t}: Save policy puts the task's policy"] = any(c.startswith("PUT /api/tasks/task_note ") and "catch_up_one" in c for c in calls())
+    # one row is open at a time: back to the workflow's
+    await page.click_when(".task[data-task=\"task_wf_nightly-check\"] .task-main", ".task[data-task=\"task_wf_nightly-check\"] .task-main")
+    await page.until(f"!!{BTN('Open Workflows')}", "the workflow's row again")
     await page.js(f"{BTN('Open Workflows')}.click()")
     await page.until("!!document.querySelector('.settings[data-section=workflows]')", "the Workflows page")
     results[f"{t}: Open Workflows opens the page"] = True
