@@ -350,8 +350,8 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   `eval` and a quoted word used as a program are scanned as commands too. A here-document's
   body is data when a program that only reads data gets it (`cat`, `tee`, `python3`...) and no shell runs in the line; else it
   is checked as plain text, fail closed: any `>` followed by an absolute or variable target there is destructive. When the text has a `>` anywhere and also an odd construct (process
-  substitution `>(...)`, a here-string `<<<`, `eval`, unbalanced quotes or an unclosed
-  `$(` or backtick), the command is destructive.
+  substitution `>(...)`, a here-string `<<<` for a program that may run it, `eval`, unbalanced quotes or an unclosed
+  `$(` or backtick), the command is destructive. A here-string for programs that only read it as data (`jq . <<< "$x" 2>/dev/null`) is data.
 - Root in the text: a command that would run a program as root is assessed exactly as
   `sudo=true` (privileged, always asks, risk high, never rememberable), so it asks in every
   mode, `full` included. Root programs: `sudo`, `sudoedit`, `doas`, `pkexec`, `run0` and `su` (any `su`:

@@ -11,9 +11,11 @@ pub struct Scan {
     /// A redirect writes a file: an absolute path that is not an allowed device, or a
     /// target with a variable or a substitution in it.
     pub file_redirect: bool,
-    /// Something the scanner cannot read surely (unbalanced quotes, `>(...)`, `<<<`,
+    /// Something the scanner cannot read surely (unbalanced quotes, `>(...)`, `<<<` for a program that may run it,
     /// `eval`, a redirect without a target, too deep a nesting).
     pub odd: bool,
+    /// A `<<<` stands in it (`scan` says whether it is odd).
+    pub here_string: bool,
     /// A program runs as root.
     pub root: bool,
 }
@@ -22,6 +24,7 @@ impl Scan {
     pub fn merge(&mut self, o: Scan) {
         self.file_redirect |= o.file_redirect;
         self.odd |= o.odd;
+        self.here_string |= o.here_string;
         self.root |= o.root;
     }
 }
@@ -36,7 +39,10 @@ const ALLOWED: &[&str] = &["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"
 pub(super) const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "fish", "busybox"];
 
 pub fn scan(cmd: &str) -> Scan {
-    scan_at(cmd, 0)
+    let mut out = scan_at(cmd, 0);
+    // A here-string is only text when every program of the line reads it as text (`jq . <<< "$x"`); a shell would run it.
+    out.odd |= out.here_string && !bodies_are_data(cmd);
+    out
 }
 
 /// A redirect in `cmd` writes a file, or the text has a `>` and an odd construct.
@@ -84,7 +90,7 @@ const DATA_READERS: &[&str] = &[
 
 /// Every program of the line is one that takes a here-document as data, or one that reads and prints: nothing in it runs text.
 fn bodies_are_data(cmd: &str) -> bool {
-    const PLAIN: &[&str] = &["cd", "echo", "printf", "mkdir", "ls", "true", "chmod", "set", "export"];
+    const PLAIN: &[&str] = &["cd", "echo", "printf", "mkdir", "ls", "true", "chmod", "set", "export", "read", "mapfile", "readarray"];
     super::programs::programs(cmd).iter().all(|p| !p.root && !p.unread_input && (DATA_READERS.contains(&p.name.as_str()) || super::shape::MESSAGES.contains(&p.name.as_str()) || PLAIN.contains(&p.name.as_str())))
 }
 

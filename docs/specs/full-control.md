@@ -130,7 +130,7 @@ was judged, so `bash -c 'rm -rf ~/x'` counted as inside):
 - `rm`, `mv`, `cp`, `ln`, `tee`, `truncate`, `sed -i`...: every operand and every `--option=path` is inside. `find -delete` and `-exec`: the
   folders searched, and the command it runs. `xargs rm`: only behind a `find` whose folders are inside. `git`: its folder, `-C`,
   `--git-dir` and `--work-tree`; a forced push and a command in a setting (`git -c alias.x='!...'`) never are. A redirect: the project or `/tmp`; a device is never inside but `/dev/null`, `stdout`, `stderr`, `tty`.
-- A variable the line sets itself is put in place with every value it gets. Any other name built when the line runs is not inside.
+- A variable the line sets itself is put in place with every value it gets, and `$PWD/x` is `./x` in the folder the line is in there. Any other name built when the line runs is not inside.
 - Not inside, so it asks: root, ending processes, power, packages, disks, `eval` and what the scanner cannot read surely, a shell that
   runs what nobody can read first, and a danger word given to `ssh`, `docker`, a wrapper that is not taken apart or an interpreter, in
   its words, its here-document or through a pipe.

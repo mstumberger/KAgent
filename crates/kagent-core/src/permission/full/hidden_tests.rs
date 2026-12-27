@@ -134,6 +134,24 @@ fn the_same_commands_on_the_project_stay_without_a_card() {
     ]);
 }
 
+/// `$PWD` is the folder the line is in at that moment; anything else that looks like it stays unknown.
+#[test]
+fn the_working_folder_by_its_variable() {
+    all_inside(&["rm -rf \"$PWD/build\"", "rm -rf $PWD/build", "rm -rf \"${PWD}/build\"", "rm -rf \"$PWD\"/build", "cd build && rm -rf $PWD/x", "bash -c 'rm -rf $PWD/build'"]);
+    none_inside(&owned(&[
+        "rm -rf $PWD/../x",
+        "cd / && rm -rf $PWD/x",
+        "cd ~; rm -rf \"$PWD/x\"",
+        "PWD=/srv; rm -rf $PWD/x",
+        "read PWD; rm -rf $PWD/x",
+        "rm -rf $PWD-old",
+        "rm -rf \"$PWD\"x",
+        "rm -rf $PWDX/x",
+        "rm -rf $OLDPWD/x",
+        "rm -rf /srv$PWD/x",
+    ]));
+}
+
 /// A forced push rewrites the remote, which is outside every project (security review of 2026-12-27).
 #[test]
 fn a_forced_push_and_a_hidden_git_command_are_not_the_projects() {

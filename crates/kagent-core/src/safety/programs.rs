@@ -54,7 +54,7 @@ fn walk(cmd: &str, depth: usize, root: bool, out: &mut Vec<Program>) {
     for t in toks {
         match t {
             // The word after a redirect is its target (`2>&1`, `> f`, a here-document's delimiter), not an argument.
-            Tok::Word(w) => match target.take() {
+            Tok::Word(w) => match target.take().inspect(|_| w.subs.iter().for_each(|s| walk(s, depth + 1, false, out))) {
                 Some(Redir::HereString) => input = Some(Input::Text(w.text.clone(), !w.expand && !w.ansi)),
                 Some(_) => {}
                 None => words.push(w),

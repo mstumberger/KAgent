@@ -302,3 +302,43 @@ async fn a_command_for_another_shell_asks_in_full_and_in_trusted() {
     }
     assert!(silent.is_empty(), "ran without a card: {silent:#?}");
 }
+
+/// The cards the owner has too many of (2026-12-27): plain work in `full` runs.
+#[tokio::test]
+async fn plain_work_runs_in_full_without_a_card() {
+    let mut carded = Vec::new();
+    for command in ["jq . <<< \"$x\" 2>/dev/null", "rm -rf \"$PWD/build\"", "rm -rf ./build", "ssh host uptime", "konsole -e htop"] {
+        if asks(PermissionMode::Full, command).await {
+            carded.push(command);
+        }
+    }
+    assert!(carded.is_empty(), "a card for: {carded:#?}");
+}
+
+/// What `full` does today with the work whose card is the owner's decision (full-control.md section 1): a change here is his to make.
+#[tokio::test]
+async fn the_cards_that_are_the_owners_to_decide() {
+    let mut other = Vec::new();
+    for (command, card) in [
+        ("echo x > /srv/kagent-no-such-file", true),
+        ("echo x > /tmp/kagent-no-such-file", false),
+        ("echo x > ~/kagent-no-such-file", false),
+        ("echo x > ../kagent-no-such-file", false),
+        ("rm /tmp/kagent-no-such-file", true),
+        ("kill 999999999", true),
+        ("pkill kagent-no-such-program", true),
+        ("rsync -a --delete a/ /srv/b/", false),
+        ("chmod -R 700 /srv/x", false),
+        ("chown -R me /srv/x", false),
+        ("mv a /srv/b", false),
+        ("cp a /srv/b", false),
+        ("docker system prune -af", false),
+        ("git restore .", false),
+        ("git push origin --delete old", false),
+    ] {
+        if asks(PermissionMode::Full, command).await != card {
+            other.push(command);
+        }
+    }
+    assert!(other.is_empty(), "not as the spec says: {other:#?}");
+}

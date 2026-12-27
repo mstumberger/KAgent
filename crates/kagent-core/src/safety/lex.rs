@@ -330,7 +330,7 @@ impl Lexer<'_> {
         } else {
             match (self.at(1), self.at(2)) {
                 (Some('<'), Some('<')) => {
-                    self.out.odd = true;
+                    self.out.here_string = true;
                     self.i += 3;
                     Redir::HereString
                 }

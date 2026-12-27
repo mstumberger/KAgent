@@ -41,12 +41,21 @@ pub fn command_inside(command: &str, cwd: Option<&str>, project: &Path) -> bool 
     if crate::safety::programs(command).iter().any(|p| p.piped && is_runner(&p.name, &p.args)) && !mentioned(command).is_empty() {
         return false;
     }
-    let Some(texts) = settled(command, &[("HOME", protect::home().to_string_lossy().to_string())]) else { return false };
+    let Some(texts) = settled(&here(command), &[("HOME", protect::home().to_string_lossy().to_string())]) else { return false };
     let placed = texts.iter().any(|t| t != command);
     texts.iter().all(|text| {
         let l = line(text);
         !l.deep && !(placed && l.cmds.iter().any(|c| READERS.contains(&c.name.as_str()))) && line_inside(&l, protect::base(cwd), project)
     })
+}
+
+/// `$PWD/x` as `./x`: the folder the line is in at that place. Only where the path starts with it and nothing in the line sets it.
+fn here(command: &str) -> String {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r#"(^|[\s=;&|(])("?)\$(?:PWD|\{PWD\})("?)/"#).expect("static"));
+    if command.replace("$PWD", "").replace("${PWD}", "").contains("PWD") {
+        return command.to_string();
+    }
+    RE.replace_all(command, "${1}${2}.${3}/").into_owned()
 }
 
 fn line_inside(l: &Line, start: PathBuf, project: &Path) -> bool {

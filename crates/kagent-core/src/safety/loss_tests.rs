@@ -237,3 +237,14 @@ fn a_command_that_goes_to_another_shell_or_through_an_unknown_wrapper_asks() {
     .collect();
     assert!(hit.is_empty(), "nothing is lost by: {hit:#?}");
 }
+
+/// A here-string for a program that reads it as text is no reason to doubt the redirects of the line (item of 2026-12-27).
+#[test]
+fn a_here_string_for_a_reader_is_data() {
+    for cmd in ["jq . <<< \"$x\" 2>/dev/null", "read -r a b <<< \"$x\" 2>/dev/null", "grep -c x <<< 'a > /etc/b'"] {
+        assert!(!looks_destructive(cmd), "{cmd}");
+    }
+    for cmd in ["jq . <<< \"$x\" > /etc/x", "bash <<< 'echo x > /etc/x'", "bash <<< \"$x\" 2>/dev/null", "jq . <<< \"$(rm x)\" 2>/dev/null"] {
+        assert!(looks_destructive(cmd), "{cmd}");
+    }
+}

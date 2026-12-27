@@ -88,7 +88,7 @@ fn an_odd_construct_with_a_redirect_is_destructive() {
     // Fail closed (tools.md section 5): what the scanner cannot read surely asks.
     for c in [
         "tee >(cat) < a",
-        "grep x <<< \"$v\" 2>/dev/null",
+        "bash <<< \"$v\" 2>/dev/null",
         "eval $cmd >/dev/null",
         "echo 'unclosed >/dev/null",
         "echo \"unclosed >/dev/null",
