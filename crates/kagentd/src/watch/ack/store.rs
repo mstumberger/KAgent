@@ -60,6 +60,9 @@ impl Shown {
     }
 }
 
+/// The acknowledged alerts, and the ids of the others with the reason.
+pub type Outcome = (Vec<Shown>, Vec<(String, String)>);
+
 impl AlertManager {
     /// The owner's own acknowledge of one alert. `Ok(None)`: no such alert. One that is not open stays as it is.
     pub fn ack(&self, id: &str, note: Option<String>, by: AckedBy) -> anyhow::Result<Option<Alert>> {
@@ -74,7 +77,15 @@ impl AlertManager {
 
     /// Acknowledge the alerts of `shown` that are still what was shown. Returns the acknowledged ones, and the others with the reason.
     /// The audit record is written first: when it cannot be, nothing changes.
-    pub fn ack_shown(&self, shown: &[Shown], note: Option<String>, by: AckedBy, call_id: &str) -> anyhow::Result<(Vec<Shown>, Vec<(String, String)>)> {
+    pub fn ack_shown(&self, shown: &[Shown], note: Option<String>, by: AckedBy, call_id: &str) -> anyhow::Result<Outcome> {
+        let session = by.session_id.clone().unwrap_or_else(|| "watch".into());
+        self.ack_recorded(shown, note, by, call_id, |data| match &self.audit {
+            Some(audit) => audit.append(AuditKind::Alert, &session, data).map(|_| ()),
+            None => Ok(()),
+        })
+    }
+
+    pub(super) fn ack_recorded(&self, shown: &[Shown], note: Option<String>, by: AckedBy, call_id: &str, record: impl FnOnce(serde_json::Value) -> anyhow::Result<()>) -> anyhow::Result<Outcome> {
         let mut g = self.inner.lock().unwrap();
         let (mut done, mut left) = (Vec::new(), Vec::new());
         for s in shown {
@@ -89,11 +100,8 @@ impl AlertManager {
         if done.is_empty() {
             return Ok((done, left));
         }
-        if let Some(audit) = &self.audit {
-            let alerts: Vec<_> = done.iter().map(|s| json!({"id": s.id, "rule": s.rule, "severity": s.severity, "title": s.title})).collect();
-            let data = json!({"action": "acknowledged", "by": by.by, "callId": call_id, "note": note, "alerts": alerts});
-            audit.append(AuditKind::Alert, by.session_id.as_deref().unwrap_or("watch"), data)?;
-        }
+        let alerts: Vec<_> = done.iter().map(|s| json!({"id": s.id, "rule": s.rule, "severity": s.severity, "title": s.title})).collect();
+        record(json!({"action": "acknowledged", "by": by.by, "callId": call_id, "note": note, "alerts": alerts}))?;
         let mut changed = Vec::new();
         for a in g.alerts.iter_mut().filter(|a| done.iter().any(|s| s.id == a.id)) {
             a.status = AlertStatus::Acked;

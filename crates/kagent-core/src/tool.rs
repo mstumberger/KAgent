@@ -153,6 +153,8 @@ pub struct CallSite<'a> {
     pub session_id: &'a str,
     pub call_id: &'a str,
     pub origin: crate::permission::Origin,
+    /// What started the running turn when it was not a message of the owner (an alert, the screen watch).
+    pub started_by: Option<&'static str>,
 }
 
 #[async_trait]

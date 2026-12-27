@@ -25,10 +25,15 @@ pub fn forward_rule(card: &ApprovalRequest, allow_privileged: bool) -> Result<()
     Ok(())
 }
 
-/// An install or a search of the whole disk (tools.md section 5) is answered on the desktop or by voice, never here.
+/// An install or a search of the whole disk (tools.md section 5) is answered on the desktop or by voice, never here; so is the
+/// acknowledging of alerts that always ask.
 fn every_time(card: &ApprovalRequest) -> Result<(), &'static str> {
     if kagent_core::tools::shell_ask::card_asks_every_time(&card.tool, &card.input) {
         return Err("an install or a search of the whole disk is answered on the desktop or by voice");
+    }
+    // The message has the summary and not the list of alerts (alerts.md section 1.1, rule 6).
+    if card.tool == crate::watch::ack::NAME && card.risk == kagent_core::tool::Risk::High {
+        return Err("alerts that always ask are acknowledged on the desktop, where the card lists them");
     }
     Ok(())
 }

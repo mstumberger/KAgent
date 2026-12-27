@@ -3,7 +3,7 @@
 //! description there. It is refused there too when it runs (`owner_only`). The list is EMPTY: `ui voice_start` was the one entry, and the
 //! tool no longer has it at all (voice-audio.md section 4, rule 2). The machinery stays for the next such action, and its tests set a list.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use super::Agent;
@@ -21,9 +21,20 @@ pub fn set_attended_actions(list: &[(&str, &str)]) {
     *ATTENDED_ACTIONS.lock().unwrap() = list.iter().map(|(t, a)| (t.to_string(), a.to_string())).collect();
 }
 
-/// The sessions whose running turn came from Telegram.
+/// The sessions whose running turn came from Telegram, and the ones whose turn the daemon started, with what started it.
 #[derive(Default)]
-pub(crate) struct Places(Mutex<HashSet<String>>);
+pub(crate) struct Places(Mutex<HashSet<String>>, Mutex<HashMap<String, &'static str>>);
+
+/// What the first message of an alert's session starts with (alerts.md section 1): its turn was started by the alert, not by the owner.
+pub const ALERT_TASK: &str = "[Starting task of this alert session]";
+
+/// What started a turn with this input when it was not the owner. A subagent's and a task's turn are known by their source already.
+fn started_by(text: &str, via: Via) -> Option<&'static str> {
+    if text.starts_with(ALERT_TASK) {
+        return Some("a turn an alert started");
+    }
+    (via == Via::Watch).then_some("a turn the screen watch started")
+}
 
 /// `spec` without `action`: out of the `action` enum, and out of the description (`voice_start / voice_stop` reads `voice_stop`).
 pub fn without_action(mut spec: ToolSpec, action: &str) -> ToolSpec {
@@ -39,13 +50,16 @@ pub fn without_action(mut spec: ToolSpec, action: &str) -> ToolSpec {
 impl Agent {
     /// The call `Tool::assess_for` is asked about.
     pub(crate) fn site<'a>(&self, session_id: &'a str, call_id: &'a str, origin: crate::permission::Origin) -> crate::tool::CallSite<'a> {
-        crate::tool::CallSite { session_id, call_id, origin }
+        // A call from voice is the owner's session, whatever ran in the conversation before it.
+        let started_by = if origin == crate::permission::Origin::Voice { None } else { self.conduct.places.1.lock().unwrap().get(session_id).copied() };
+        crate::tool::CallSite { session_id, call_id, origin, started_by }
     }
 
     /// A turn starts: where it came from is kept, and a new turn of the owner with a task file gets the file first, then his message,
     /// read last (agent-loop.md I.2). Whether the task note was given.
     pub(crate) async fn turn_opening(&self, session_id: &str, state: &super::state::SessionState, input: &super::state::TurnInput) -> anyhow::Result<bool> {
         self.mark_place(session_id, input.via);
+        self.mark_starter(session_id, input);
         Ok(!input.resume && self.task_note_before(session_id, state, &input.text, input.via).await?)
     }
 
@@ -56,6 +70,21 @@ impl Agent {
             remote.insert(session_id.to_string());
         } else {
             remote.remove(session_id);
+        }
+    }
+
+    /// What started the turn that opens now. A turn tried again is still what it was: its text is the last message that started one, and
+    /// what is known of it stays when that text does not say.
+    fn mark_starter(&self, session_id: &str, input: &super::state::TurnInput) {
+        let mut started = self.conduct.places.1.lock().unwrap();
+        match started_by(&input.text, input.via) {
+            Some(what) => {
+                started.insert(session_id.to_string(), what);
+            }
+            None if input.resume => {}
+            None => {
+                started.remove(session_id);
+            }
         }
     }
 

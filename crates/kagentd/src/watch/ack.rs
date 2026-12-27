@@ -13,7 +13,7 @@ use kagent_core::permission::Origin;
 use kagent_core::tool::{CallAssessment, CallSite, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use serde_json::{json, Value};
 
-use super::{Alert, AlertManager};
+use super::{Alert, AlertManager, Severity};
 use select::{Args, Selection};
 pub use store::{AckedBy, Shown};
 
@@ -21,13 +21,18 @@ pub const NAME: &str = "ack_alerts";
 /// Selections kept for calls that wait for their card; the oldest goes first, and its call is then refused.
 const MAX_KEPT: usize = 64;
 
-/// Whether an acknowledge of this alert asks every time, in every mode.
-pub fn always_asks(_alert: &Alert) -> bool {
-    true
+/// The rules about the machine's health. Every other rule can be an intruder's trace, or is new and not judged yet: it always asks.
+const HEALTH_RULES: [&str; 10] = ["oom-kill", "kernel-warning", "segfault", "unit-failed", "disk-space", "thermal", "throttling", "dkms-broken", "smart", "security-updates"];
+
+/// Whether an acknowledge of this alert asks every time, in every mode (rule 2).
+pub fn always_asks(alert: &Alert) -> bool {
+    alert.severity == Severity::High || !HEALTH_RULES.contains(&alert.rule.as_str())
 }
 
-/// The reason on the card of a selection that always asks.
-pub const ASKS_REASON: &str = "acknowledging these alerts asks every time, in every mode";
+/// The reason on the card of a selection that always asks, and in its refusal where nobody can answer.
+pub const ASKS_REASON: &str = "high severity, or an alert that can be an intruder's trace: acknowledging it asks every time, in every mode";
+/// Why no alert is acknowledged where the owner is not (rule 3).
+pub const UNATTENDED_REASON: &str = "alerts are acknowledged only when the owner himself asks for it; no setting changes that";
 /// The same for a call from voice (rule 6).
 const VOICE_REASON: &str = "from voice this asks every time: the card lists the alerts";
 
@@ -35,6 +40,8 @@ const VOICE_REASON: &str = "from voice this asks every time: the card lists the 
 struct Kept {
     args: Args,
     selection: Selection,
+    /// What started the turn when it was not the owner: the call is refused.
+    started_by: Option<&'static str>,
     at: Instant,
 }
 
@@ -65,6 +72,9 @@ impl AckAlerts {
 
     fn assessment(&self, read: &Result<(Args, Selection), String>, origin: Origin) -> CallAssessment {
         let mut a = CallAssessment::from_contract(&self.contract, String::new(), format!("{NAME} ordinary"));
+        // Refused from a task, a workflow, a subagent and an outside agent (`root_refusal`), whatever it selects.
+        a.attended_only = true;
+        a.ask_reason = Some(UNATTENDED_REASON.into());
         match read {
             Err(_) => a.summary = "acknowledge alerts: a call that is refused".into(),
             Ok((_, sel)) => {
@@ -72,7 +82,8 @@ impl AckAlerts {
                 if sel.alerts.iter().any(|s| s.asks) {
                     a.rule_key = format!("{NAME} asks every time");
                     a.risk = Risk::High;
-                    (a.always_ask, a.full_asks) = (true, true);
+                    // `owner_only`: refused from Telegram too, where the card would not list the alerts (rule 6).
+                    (a.always_ask, a.full_asks, a.owner_only) = (true, true, true);
                     a.ask_reason = Some(ASKS_REASON.into());
                 }
             }
@@ -80,7 +91,9 @@ impl AckAlerts {
         // By voice the card goes up before the question, so a yes counts for the alerts on it and for no later one.
         if origin == Origin::Voice {
             (a.always_ask, a.full_asks, a.guard_action) = (true, true, true);
-            a.ask_reason.get_or_insert_with(|| VOICE_REASON.into());
+            if !a.owner_only {
+                a.ask_reason = Some(VOICE_REASON.into());
+            }
         }
         a
     }
@@ -114,7 +127,7 @@ impl Tool for AckAlerts {
         let key = (site.session_id.to_string(), site.call_id.to_string());
         match read {
             Ok((args, selection)) => {
-                kept.insert(key, Kept { args, selection, at: Instant::now() });
+                kept.insert(key, Kept { args, selection, started_by: site.started_by, at: Instant::now() });
             }
             Err(_) => {
                 kept.remove(&key);
@@ -127,9 +140,13 @@ impl Tool for AckAlerts {
         a
     }
 
-    /// Refused before any card: a call that names nothing, or nothing that is open.
+    /// Refused before any card: a turn the owner did not start, a call that names nothing, or nothing that is open.
     async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
-        let kept = self.kept.lock().unwrap().get(&Self::key(ctx)).map(|k| k.selection.clone());
+        let kept = self.kept.lock().unwrap().get(&Self::key(ctx)).map(|k| (k.selection.clone(), k.started_by));
+        if let Some((_, Some(what))) = &kept {
+            return Some(format!("not executed: this is never done from {what}: {UNATTENDED_REASON}. Tell the owner what you found; when this turn has ended he can ask for it in his next message."));
+        }
+        let kept = kept.map(|(selection, _)| selection);
         let selection = match (kept, self.read(input)) {
             (_, Err(why)) => return Some(format!("not executed: {why}.")),
             (Some(kept), _) => kept,
@@ -153,8 +170,8 @@ impl Tool for AckAlerts {
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let kept = self.kept.lock().unwrap().remove(&Self::key(&ctx));
-        // No kept selection, or one of another input: nobody was shown this call.
-        let Some(kept) = kept.filter(|k| Args::read(&input).as_ref() == Ok(&k.args)) else {
+        // No kept selection, one of another input, or a turn the owner did not start: nobody was shown this call.
+        let Some(kept) = kept.filter(|k| k.started_by.is_none() && Args::read(&input).as_ref() == Ok(&k.args)) else {
             return Ok(ToolOutput::not_done("this call has no list of alerts that was checked first", "call it again"));
         };
         let asked = kept.selection.alerts.len() + kept.selection.missing.len();

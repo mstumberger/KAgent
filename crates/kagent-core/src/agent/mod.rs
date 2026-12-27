@@ -22,7 +22,7 @@ pub mod cache;
 mod calls;
 pub mod outside;
 pub mod children;
-mod attended;
+pub mod attended;
 #[doc(hidden)]
 #[cfg(any(test, feature = "testkit"))]
 pub use attended::set_attended_actions;
