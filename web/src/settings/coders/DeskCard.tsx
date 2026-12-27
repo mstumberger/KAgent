@@ -4,11 +4,21 @@ import { useState } from "react";
 import { useStore } from "../../store";
 import { Field, GroupCard, Row, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
+import { CODER_MODELS } from "./models";
 
 interface DeskSettings {
   autoPlan: boolean;
   plansPerDay: number;
+  planModel: string;
+  buildModel: string;
+  securityBuildModel: string;
 }
+
+const MODELS = [
+  { key: "planModel", label: "Model for plans", hint: "What plan runs ask for. Fable may be billed as usage credits: check /model in Claude Code." },
+  { key: "buildModel", label: "Model for builds", hint: "The implementer of a build by Claude Code alone. A team build uses its members'." },
+  { key: "securityBuildModel", label: "Model for security builds", hint: "The same, for a ticket marked security." },
+] as const;
 
 export default function DeskCard() {
   const { save, busy } = useSettingPatch();
@@ -19,6 +29,8 @@ export default function DeskCard() {
   const text = typed && typed.base === cap ? typed.text : String(cap);
   const n = Number(text);
   const valid = Number.isInteger(n) && n >= 1 && n <= 100;
+  const [models, setModels] = useState<Partial<Pick<DeskSettings, (typeof MODELS)[number]["key"]>>>({});
+  const changed = MODELS.some((m) => models[m.key] !== undefined && models[m.key] !== desk?.[m.key]);
   return (
     <GroupCard title="Ticket plans" description="A ticket that is ready (a project, what done means) is planned by Claude Code in plan mode: it reads the project and writes the plan on the ticket. You read it and click Go. Each plan run uses your subscription.">
       <Row label="Plan a ready ticket at once" hint="Off: a ready ticket waits for its Plan button. Tickets you make by voice follow this too.">
@@ -36,6 +48,29 @@ export default function DeskCard() {
         </Field>
         <div className="row">
           <button className="primary" type="submit" disabled={!valid || busy || !settings || n === cap}>
+            Save
+          </button>
+        </div>
+      </form>
+      <form
+        className="ui-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (changed) void save("desk", models).then(() => setModels({}));
+        }}
+      >
+        <datalist id="desk-models">
+          {CODER_MODELS.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+        {MODELS.map((m) => (
+          <Field key={m.key} label={m.label} hint={m.hint}>
+            <input list="desk-models" aria-label={m.label} value={models[m.key] ?? desk?.[m.key] ?? ""} placeholder="the profile's model" disabled={!settings} onChange={(e) => setModels({ ...models, [m.key]: e.target.value.trim() })} />
+          </Field>
+        ))}
+        <div className="row">
+          <button className="primary" type="submit" disabled={!changed || busy || !settings} aria-label="Save the models">
             Save
           </button>
         </div>
