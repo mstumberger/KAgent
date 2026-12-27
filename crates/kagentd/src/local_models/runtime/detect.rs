@@ -4,6 +4,7 @@
 //! fields below are taken from it, checked, and cut.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -69,6 +70,12 @@ pub struct Foreign {
     /// argv[0], at most 200 characters, scrubbed.
     pub program: String,
     pub ports: Vec<u16>,
+    /// Where it answers on this machine, `http://<address>:<port>/v1`, from its first listening socket (section 13.1a).
+    pub url: Option<String>,
+    /// Started without a model argument: a router.
+    pub router: bool,
+    /// Its arguments name an API key (the value is never kept).
+    pub wants_key: bool,
     pub unit: Option<String>,
     /// `user` or `system` with a unit.
     pub scope: Option<&'static str>,
@@ -121,8 +128,39 @@ pub fn stop_command(pid: u32, unit: Option<&(String, &'static str)>) -> String {
     }
 }
 
-/// The listening TCP ports of `/proc/net/tcp` or `tcp6` text, by socket inode.
-pub fn listening(tcp: &str) -> HashMap<u64, u16> {
+/// The address of `/proc/net/tcp` (8 digits) or `tcp6` (32 digits): 32-bit words printed in the machine's byte order.
+fn address(hex: &str) -> Option<IpAddr> {
+    let word = |i: usize| Some(u32::from_str_radix(hex.get(i * 8..i * 8 + 8)?, 16).ok()?.to_ne_bytes());
+    match hex.len() {
+        8 => Some(IpAddr::V4(Ipv4Addr::from(word(0)?))),
+        32 => {
+            let bytes: Vec<u8> = [word(0)?, word(1)?, word(2)?, word(3)?].concat();
+            Some(IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(bytes).ok()?)).to_canonical())
+        }
+        _ => None,
+    }
+}
+
+/// The base URL of a server that listens on `at`: a socket on every address is reached through the loopback one.
+fn url_of(at: SocketAddr) -> String {
+    let ip = match at.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ip => ip,
+    };
+    format!("http://{}/v1", SocketAddr::new(ip, at.port()))
+}
+
+/// Whether the arguments carry one of `names`, as `--name value` or `--name=value`. Only the names are looked at.
+fn has_flag(cmdline: &[u8], names: &[&str]) -> bool {
+    cmdline.split(|b| *b == 0).skip(1).any(|a| names.iter().any(|n| a.strip_prefix(n.as_bytes()).is_some_and(|rest| rest.is_empty() || rest[0] == b'=')))
+}
+
+const MODEL_FLAGS: [&str; 9] = ["-m", "--model", "-mu", "--model-url", "-hf", "-hfr", "--hf-repo", "-dr", "--docker-repo"];
+const KEY_FLAGS: [&str; 2] = ["--api-key", "--api-key-file"];
+
+/// The listening TCP sockets of `/proc/net/tcp` or `tcp6` text, by socket inode.
+pub fn listening(tcp: &str) -> HashMap<u64, SocketAddr> {
     tcp.lines()
         .skip(1)
         .filter_map(|line| {
@@ -130,8 +168,8 @@ pub fn listening(tcp: &str) -> HashMap<u64, u16> {
             if f.len() <= 9 || f[3] != "0A" {
                 return None;
             }
-            let port = u16::from_str_radix(f[1].rsplit(':').next()?, 16).ok()?;
-            Some((f[9].parse().ok()?, port))
+            let (ip, port) = f[1].rsplit_once(':')?;
+            Some((f[9].parse().ok()?, SocketAddr::new(address(ip)?, u16::from_str_radix(port, 16).ok()?)))
         })
         .collect()
 }
@@ -187,9 +225,9 @@ pub fn foreign_servers(root: &Path, presets: &Path) -> Vec<Foreign> {
         }
         out
     };
-    let mut ports = HashMap::new();
+    let mut at = HashMap::new();
     for f in ["net/tcp", "net/tcp6"] {
-        ports.extend(listening(&std::fs::read_to_string(root.join(f)).unwrap_or_default()));
+        at.extend(listening(&std::fs::read_to_string(root.join(f)).unwrap_or_default()));
     }
     let mut roots: Vec<Foreign> = Vec::new();
     let mut children: HashMap<u32, usize> = HashMap::new();
@@ -206,13 +244,18 @@ pub fn foreign_servers(root: &Path, presets: &Path) -> Vec<Foreign> {
             continue;
         }
         let unit = unit_of(&std::fs::read_to_string(root.join(pid.to_string()).join("cgroup")).unwrap_or_default());
-        let mut own: Vec<u16> = sockets(root, pid).iter().filter_map(|i| ports.get(i).copied()).collect();
-        own.sort_unstable();
-        own.dedup();
+        let mut own: Vec<SocketAddr> = sockets(root, pid).iter().filter_map(|i| at.get(i).copied()).collect();
+        own.sort_unstable_by_key(|a| (a.port(), a.ip()));
+        let mut ports: Vec<u16> = own.iter().map(|a| a.port()).collect();
+        ports.dedup();
+        let cmdline = &procs[&pid].cmdline;
         roots.push(Foreign {
             pid,
             program: shown(&procs[&pid].argv0, 200),
-            ports: own,
+            ports,
+            url: own.first().map(|a| url_of(*a)),
+            router: !has_flag(cmdline, &MODEL_FLAGS),
+            wants_key: has_flag(cmdline, &KEY_FLAGS),
             stop: stop_command(pid, unit.as_ref()),
             scope: unit.as_ref().map(|(_, s)| *s),
             unit: unit.map(|(u, _)| if plain_unit(&u) { u } else { "a unit with an unusual name".into() }),

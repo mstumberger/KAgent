@@ -106,6 +106,8 @@ impl LocalModels {
     pub async fn llama_info(&self) -> Value {
         let lookup = self.llama_lookup();
         let found = matches!(lookup, Binary::Found(_));
+        // The setup's read-only fields (section 13F.8) and the owner's own server (13.1a).
+        let fields = self.setup_fields(found).await;
         let mut info = match lookup {
             Binary::Found(bin) => {
                 let have = super::llama_args::probe(&self.llama_help(&bin).await);
@@ -115,11 +117,10 @@ impl LocalModels {
             }
             // Refused: the page shows the path and the plain reason.
             Binary::Refused { path, why } => json!({"installed": false, "path": path, "source": null, "options": [], "missing": [], "hint": why, "router": self.router_view().await}),
-            Binary::Missing => json!({"installed": false, "path": null, "source": null, "options": [], "missing": [], "hint": NOT_INSTALLED, "router": self.router_view().await}),
+            Binary::Missing => json!({"installed": false, "path": null, "source": null, "options": [], "missing": [], "hint": super::runtime::yours::missing_hint(&fields["yours"]), "router": self.router_view().await}),
         };
-        // The setup's read-only fields (section 13F.8).
         if let Value::Object(m) = &mut info {
-            m.extend(self.setup_fields(found).await);
+            m.extend(fields);
         }
         info
     }

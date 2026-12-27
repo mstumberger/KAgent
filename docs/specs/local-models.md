@@ -343,6 +343,39 @@ version made stays as the owner's and is not touched).
   `--offline` are wanted (left out with what that costs). Per-model options (13.2): a key the help does not show is not written, and the page says
   "this llama-server has no --<name>: <what that costs>".
 - `runtimes.llamaServer` of `GET /api/local-models`: `{installed, path, options, missing, hint, router}` (`router` is 13.7's state).
+- `installed` says one thing only: KAgent has a program it can start itself. Whether llama.cpp is **available** on the machine is 13.1a.
+
+### 13.1a When llama.cpp counts as available (`runtime/yours.rs`)
+
+A llama-server the owner runs (a systemd user service, a terminal) counts, also when its program is outside PATH and is not KAgent's build.
+`runtimes.llamaServer.available` is true when one of these holds, checked in this order:
+
+1. KAgent has a program of its own to start (`installed`: its build, or PATH, accepted by the rule of 13.1).
+2. A llama-server that is not KAgent's runs and listens on a TCP port (13F.3: read from `/proc`; the unit from its cgroup).
+
+`runtimes.llamaServer.yours` is the owner's own server, or null: `{state, unit, scope, url, router, wantsKey, provider, text}`.
+
+- `state`: `running` (a process with a port), `noPort` (a process, but no listening port of it is seen: it is starting, or belongs to another
+  user), `stopped` (a unit file starts a llama-server and no process runs from it). With several, the first that listens is shown, one in
+  router mode before one with a single model; then one without a port; then a stopped unit.
+- `url`: `http://<address>:<port>/v1`, from the socket it listens on, never from its arguments: `127.0.0.1` for a socket on every IPv4
+  address, `[::1]` for one on every IPv6 address, else the address of the socket.
+- `router`: it was started without a model argument (`-m`, `--model`, `-mu`, `--model-url`, `-hf`, `-hfr`, `--hf-repo`, `-dr`, `--docker-repo`).
+- `wantsKey`: its arguments carry `--api-key` or `--api-key-file`. Only the NAME of the argument is looked at; its value is never kept,
+  shown or logged.
+- `provider`: `{id, name, enabled}` of the owner's provider whose base URL has that address (any name of this machine counts as the same)
+  and port, or null.
+- `text`: what is so and what the owner can do, in one or two sentences. A stopped unit gets its start command as text (`systemctl --user
+  start <unit>`, `sudo systemctl start <unit>` for a system unit); KAgent never runs it.
+
+Nothing is sent to that server to find this out: "available" means it runs and listens, not that it answered. KAgent uses it only as a
+provider (13.8). While `provider` is null and the server runs, the machine card offers **Use this server**: the owner's click adds the
+provider (`POST /api/providers`: template `llama-router`, or `custom` for a server with one model, with `url`) and reads its model list
+(`fetch-models`), the first request it ever gets. With `wantsKey` there is no button: the text says to add it in Settings, Models, with its key.
+
+The page says "Running (your own server)" for `running`. When KAgent has no program of its own, `hint` says why: with an own server, that
+KAgent runs no second one and that only the library's Load needs KAgent's build; with none, which places were looked at (KAgent's build, PATH,
+running processes, unit files) and what to do. `installed`, `router` and the setup plan keep their meaning: they are about KAgent's own router.
 
 ### 13.2 The presets file (`llama_args.rs`, a pure writer)
 

@@ -265,7 +265,7 @@ export default function LocalModels({ title, description }: SectionProps) {
       )}
       {view && (
         <>
-          <Machine view={view} offload={offload} onOffload={setOffload} />
+          <Machine view={view} offload={offload} onOffload={setOffload} busy={busy} onUseOwn={(p) => void act("Use this server", () => localModelsApi.useOwnServer(p), "Added: its models are in Settings, Models")} />
           <Picks picks={picks} actions={picksActions} />
           <Find st={find} actions={findActions} />
           <Downloads downloads={downloads} actions={downloadActions} />

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Set up llama.cpp card of Settings -> Local models in headless Chrome against a mocked API (local-models.md section 13F.9): the plan
 said before any click, the pin note, the foreign server left alone with its stop command as text, Confirm before every action, the request
-being exactly {planId, routerAtStart}, a stop sentence, progress, the failed alert with its reason, the report, update, rollback and remove.
+being exactly {planId, routerAtStart}, a stop sentence, progress, the failed alert with its reason, the report, update, rollback and remove. The owner's own running server on the machine card (own_server_web_lib.py).
 The routes are answered by local_setup_web_lib.py alone. Run from the repo root after a build of the current tree."""
 import tempfile
 import asyncio, json, sys
@@ -9,6 +9,7 @@ import picker_web_lib
 from picker_web_lib import Env, calls, report
 from library_web_lib import HASH, build, got, press
 from local_setup_web_lib import FOREIGN, NEWER, PLAN, RT, rt_view
+from own_server_web_lib import own_server
 
 SHOTS = tempfile.gettempdir() + "/kagent-setup-shots"
 
@@ -113,6 +114,7 @@ async def main():
             await got("DELETE /api/local-models/runtime")
             results[f"{t}: after the confirmation the daemon is asked to remove"] = True
         RT["plan"], RT["view"] = PLAN, rt_view()
+        await own_server(page, show, results)
 
         results["no console errors"] = not page.errors
         if page.errors:

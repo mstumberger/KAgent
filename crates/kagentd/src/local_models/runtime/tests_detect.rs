@@ -111,7 +111,7 @@ fn unit_files_that_start_a_llama_server() {
     std::fs::write(user.join("notes.txt"), "ExecStart=/opt/llama-server\n").unwrap();
     std::fs::write(system.join("llama.service"), "[Service]\nExecStart=-/usr/local/bin/llama-server --port 9000\n").unwrap();
     std::os::unix::fs::symlink("/etc/passwd", user.join("linked.service")).unwrap();
-    let foreign = vec![Foreign { pid: 100, program: OWNER_BIN.into(), ports: vec![8080], unit: Some("llama-cpp-router.service".into()), scope: Some("user"), children: 1, stop: String::new() }];
+    let foreign = vec![Foreign { pid: 100, program: OWNER_BIN.into(), ports: vec![8080], url: None, router: true, wants_key: false, unit: Some("llama-cpp-router.service".into()), scope: Some("user"), children: 1, stop: String::new() }];
     let units = llama_units(&[(user, "user"), (system, "system")], &foreign);
     assert_eq!(units, vec![UnitFile { unit: "llama-cpp-router.service".into(), scope: "user", running: true }, UnitFile { unit: "llama.service".into(), scope: "system", running: false }]);
     assert!(starts_llama_server("ExecStart=@/usr/bin/llama-server llama-server\n"));

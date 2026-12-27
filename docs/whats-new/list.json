@@ -316,6 +316,19 @@
      "notTried": true
     },
     {
+     "id": "llama-own-server",
+     "area": "Models and providers",
+     "title": "Your own llama.cpp service is seen",
+     "text": "A llama.cpp server you run yourself, for example as a service, is shown as running with its address, also when its program is not on PATH. One click adds it as a provider; a stopped service says how to start it. KAgent never stops it and sends it nothing before your click.",
+     "steps": [
+      "Open Settings, then Local models, and look at llama.cpp under This machine.",
+      "Press Use this server: it is added as a provider and its models are read.",
+      "Choose one of its models in Settings, then Models."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "llama-setup",
      "area": "Models and providers",
      "title": "KAgent sets up llama.cpp for you",

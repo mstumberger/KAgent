@@ -54,7 +54,8 @@ function FileRow({ f, actions, llama }: { f: LibraryFile; actions: LibraryAction
   const st = rm ? (ROUTER[rm.status] ?? { label: rm.status, tone: "neutral" as BadgeTone }) : null;
   const up = rm?.status === "loaded" || rm?.status === "sleeping" || rm?.status === "loading";
   const canLoad = !!llama?.installed && !!rm && !f.headerError;
-  const loadWhy = !llama?.installed ? "llama-server is not installed: see Local models, This machine" : !rm ? "Not in the router's presets: it does not fit this machine, or its header could not be read" : "Load it in the llama.cpp router now (the first request would load it too)";
+  const missing = llama?.available ? "KAgent has no llama-server of its own to load it with" : "llama-server is not installed";
+  const loadWhy = !llama?.installed ? `${missing}: see Local models, This machine` : !rm ? "Not in the router's presets: it does not fit this machine, or its header could not be read" : "Load it in the llama.cpp router now (the first request would load it too)";
   return (
     <div className="lm-row lm-file" data-file={f.name} data-source={f.source} data-place={f.placement.class}>
       <div className="lm-main">
@@ -91,7 +92,7 @@ function FileRow({ f, actions, llama }: { f: LibraryFile; actions: LibraryAction
         </p>
         {f.needsLlama && !llama?.installed && (
           <p className="hint" data-needs="llama-server">
-            This needs llama-server (a split across cards, or part in RAM): it is not installed. Ollama can still try it.
+            This needs llama-server (a split across cards, or part in RAM): {llama?.available ? "KAgent has none of its own (Set up llama.cpp below)" : "it is not installed"}. Ollama can still try it.
           </p>
         )}
         {rm?.failed && (
