@@ -23,7 +23,7 @@ fn state_of(runner: Arc<SandboxRunner>) -> StateSource {
 }
 
 fn worker_box(r: &Rig, network: bool) -> WorkerBox {
-    WorkerBox { root: r.wt.clone(), project: r.project.clone(), commands: Commands::Sandboxed { grants: vec![r.home.join(".cargo")], network }, coder_files: false, forbidden: r.forbidden.clone(), state: state_of(Arc::new(SandboxRunner::default())), missing: None }
+    WorkerBox { root: r.wt.clone(), project: r.project.clone(), commands: Commands::Sandboxed { grants: vec![r.home.join(".cargo")], network }, coder_files: false, forbidden: r.forbidden.clone(), state: state_of(Arc::new(SandboxRunner::default())), missing: None, protected: None }
 }
 
 async fn shell_in(wbox: &WorkerBox, command: &str, cancel: CancellationToken) -> ToolOutput {
@@ -152,6 +152,7 @@ async fn no_sandbox_refuses_the_command() {
         forbidden: kagent_core::sandbox::grants::Forbidden::new(&root.join("home"), &[]),
         state: state_of(Arc::new(SandboxRunner::new(Some(fake.path().as_os_str().to_owned())))),
         missing: Some(Arc::new(move |why: &str| t2.lock().unwrap().push(why.to_string()))),
+        protected: None,
     };
     let out = shell_in(&wbox, &format!("touch {}/RAN", root.display()), CancellationToken::new()).await;
     assert!(out.is_error && out.content.starts_with("not executed: this project's workers run their commands in a sandbox and there is none on this machine"), "{}", out.content);
@@ -188,4 +189,31 @@ async fn kagents_git_refuses_a_worktree_whose_git_folder_is_not_the_one_it_made(
     let why = kagent_core::workflow::worktree::commit_round(&wt, "run_0000000a", 1, 2).unwrap_err();
     assert!(why.contains("not the one KAgent made"), "{why}");
     assert!(!Path::new("/tmp/kagent-fsmonitor-ran").exists());
+}
+
+/// workflows.md section 31.4: the write itself fails, for the patterns the run has when the command starts.
+#[tokio::test]
+async fn a_protected_path_is_read_only_for_a_workers_command() {
+    let Some(r) = rig("worker-protect").await else { return };
+    std::fs::create_dir_all(r.wt.join("scripts/deep")).unwrap();
+    std::fs::write(r.wt.join("scripts/gate.sh"), "exit 1\n").unwrap();
+    std::fs::write(r.wt.join("free.txt"), "free\n").unwrap();
+    std::os::unix::fs::symlink("scripts/gate.sh", r.wt.join("link")).unwrap();
+    let patterns = Arc::new(std::sync::Mutex::new(Some(vec!["scripts".to_string(), "later.txt".into()])));
+    let mut wbox = worker_box(&r, false);
+    let p = patterns.clone();
+    wbox.protected = Some(Arc::new(move || p.lock().unwrap().clone()));
+    let run = |c: &'static str| shell_in(&wbox, c, CancellationToken::new());
+    let t = run("for f in scripts/gate.sh scripts/new scripts/deep/new link; do (echo x > $f) 2>/dev/null && echo WROTE $f; done; rm -f scripts/gate.sh 2>/dev/null; mv scripts away 2>/dev/null; cat scripts/gate.sh; echo y > free.txt && echo FREE_OK").await.content;
+    assert!(!t.contains("WROTE") && t.contains("exit 1") && t.contains("FREE_OK"), "{t}");
+    assert_eq!(std::fs::read_to_string(r.wt.join("scripts/gate.sh")).unwrap(), "exit 1\n");
+    // Added while the worker goes: from its next command.
+    patterns.lock().unwrap().as_mut().unwrap().push("free.txt".into());
+    let t = run("(echo z > free.txt) 2>/dev/null && echo WROTE || echo DENIED").await.content;
+    assert!(t.contains("DENIED"), "{t}");
+    assert_eq!(std::fs::read_to_string(r.wt.join("free.txt")).unwrap(), "y\n");
+    // The patterns cannot be read: nothing runs.
+    *patterns.lock().unwrap() = None;
+    let t = run("touch ran").await.content;
+    assert!(t.contains("not executed: the protected paths of this run cannot be read") && !r.wt.join("ran").exists(), "{t}");
 }

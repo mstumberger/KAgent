@@ -17,6 +17,8 @@ use crate::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 
 /// Protected files at most; more is an error.
 pub const MAX_FILES: usize = 5000;
+/// Read-only binds of one sandboxed command at most (section 31.4).
+pub const MAX_BINDS: usize = 500;
 /// Names looked at, bytes hashed and folders inside folders at most.
 const MAX_SEEN: usize = 500_000;
 const MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
@@ -90,6 +92,8 @@ struct Walk {
     root: PathBuf,
     patterns: Vec<Pattern>,
     out: Snapshot,
+    /// Collect what a sandbox binds read-only, in place of hashes: a protected folder is one entry and is not read.
+    binds: Option<BTreeSet<PathBuf>>,
     seen: usize,
     bytes: u64,
     /// The folders being read now with the positions they were entered at: the same pair again is a loop of links.
@@ -131,6 +135,16 @@ impl Walk {
         // Two names that are shown alike (one is not UTF-8) share an entry that holds both.
         self.out.entries.entry(path).and_modify(|v| *v = format!("{v}+{what}")).or_insert(what);
         Ok(())
+    }
+
+    /// In the walk for the binds: `path` (real) is bound. `false`: this walk hashes.
+    fn bind(&mut self, path: &Path) -> Result<bool, String> {
+        let Some(binds) = self.binds.as_mut() else { return Ok(false) };
+        binds.insert(path.to_path_buf());
+        if binds.len() > MAX_BINDS {
+            return Err(format!("the protected paths need more than {MAX_BINDS} read-only binds: protect folders, not each file"));
+        }
+        Ok(true)
     }
 
     /// The hash of a file, with a mark when it is executable; what is not a regular file is named by its kind and never opened.
@@ -216,6 +230,8 @@ impl Walk {
             };
             if meta.file_type().is_symlink() {
                 self.link(&path, known, &next)?;
+            } else if self.covered(&next) && self.bind(&path)? {
+                continue;
             } else if meta.is_dir() {
                 self.folder(&path, &known, &next)?;
             } else if self.covered(&next) {
@@ -243,6 +259,14 @@ impl Walk {
         let beyond = at.iter().zip(&own).any(|(a, o)| a & !o != 0);
         if !beyond && !self.covered(at) {
             return Ok(());
+        }
+        if self.binds.is_some() {
+            // A link cannot be a mount point: what it leads to inside the folder is bound.
+            let Some(real) = target.filter(|t| !t.as_os_str().is_empty()).map(|t| self.root.join(t)) else { return Ok(()) };
+            if self.covered(at) {
+                return self.bind(&real).map(|_| ());
+            }
+            return if real.is_dir() { self.folder(&real, &known, at) } else { Ok(()) };
         }
         let mut what = format!("link:{}", hash(text.as_os_str().as_bytes()));
         let mut into = None;
@@ -280,15 +304,7 @@ pub fn snapshot(dir: &Path, patterns: &[String]) -> Result<Snapshot, String> {
     if patterns.is_empty() {
         return Ok(Snapshot::default());
     }
-    let root = std::fs::canonicalize(dir).map_err(|e| format!("the task's folder cannot be read: {e}"))?;
-    let patterns: Vec<Pattern> = patterns.iter().map(|p| Pattern { parts: writeset::components(p).into_iter().map(str::to_string).collect() }).collect();
-    // `writeset::pattern_problem` allows 200 characters, so at most 100 components: a bit each.
-    if patterns.iter().any(|p| p.parts.is_empty() || p.parts.len() > 120) {
-        return Err("a pattern is empty or has too many components".into());
-    }
-    let start: Vec<u128> = patterns.iter().map(Pattern::start).collect();
-    let mut walk = Walk { root: root.clone(), patterns, out: Snapshot::default(), seen: 0, bytes: 0, open: Vec::new() };
-    walk.folder(&root, "", &start)?;
+    let mut walk = walked(dir, patterns, None)?;
     let plain: Vec<String> = walk.patterns.iter().filter(|p| !p.parts.iter().any(|c| writeset::has_glob(c))).map(|p| p.parts.join("/")).collect();
     for rel in plain {
         if !walk.out.entries.contains_key(&rel) {
@@ -297,6 +313,27 @@ pub fn snapshot(dir: &Path, patterns: &[String]) -> Result<Snapshot, String> {
         }
     }
     Ok(walk.out)
+}
+
+/// The protected paths of `dir` that exist, as real paths inside it, for a sandbox to bind read-only (section 31.4).
+pub fn binds(dir: &Path, patterns: &[String]) -> Result<Vec<PathBuf>, String> {
+    if patterns.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(walked(dir, patterns, Some(BTreeSet::new()))?.binds.unwrap_or_default().into_iter().collect())
+}
+
+fn walked(dir: &Path, patterns: &[String], binds: Option<BTreeSet<PathBuf>>) -> Result<Walk, String> {
+    let root = std::fs::canonicalize(dir).map_err(|e| format!("the task's folder cannot be read: {e}"))?;
+    let patterns: Vec<Pattern> = patterns.iter().map(|p| Pattern { parts: writeset::components(p).into_iter().map(str::to_string).collect() }).collect();
+    // `writeset::pattern_problem` allows 200 characters, so at most 100 components: a bit each.
+    if patterns.iter().any(|p| p.parts.is_empty() || p.parts.len() > 120) {
+        return Err("a pattern is empty or has too many components".into());
+    }
+    let start: Vec<u128> = patterns.iter().map(Pattern::start).collect();
+    let mut walk = Walk { root: root.clone(), patterns, out: Snapshot::default(), binds, seen: 0, bytes: 0, open: Vec::new() };
+    walk.folder(&root, "", &start)?;
+    Ok(walk)
 }
 
 #[cfg(test)]

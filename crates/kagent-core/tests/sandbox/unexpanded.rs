@@ -25,7 +25,7 @@ async fn scoped_box(r: &Rig) -> Option<WorkerBox> {
         let r = runner.clone();
         Box::pin(async move { r.sandbox_state().await.expect("the sandbox runner has a state") })
     });
-    Some(WorkerBox { root: r.wt.clone(), project: r.project.clone(), commands: Commands::Sandboxed { grants: Vec::new(), network: false }, coder_files: false, forbidden: r.forbidden.clone(), state, missing: None })
+    Some(WorkerBox { root: r.wt.clone(), project: r.project.clone(), commands: Commands::Sandboxed { grants: Vec::new(), network: false }, coder_files: false, forbidden: r.forbidden.clone(), state, missing: None, protected: None })
 }
 
 #[tokio::test]

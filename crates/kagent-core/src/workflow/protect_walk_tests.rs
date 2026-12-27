@@ -158,3 +158,21 @@ fn an_added_pattern_brings_its_own_base_and_hides_no_violation() {
     std::fs::write(root.join("new/b"), "changed after").unwrap();
     assert_eq!(changed(&base, &snapshot(&root, &all).unwrap()), ["keep/planted", "new/b"]);
 }
+
+#[test]
+fn the_binds_are_the_protected_paths_that_exist_and_a_folder_is_one() {
+    let (dir, root) = folder(&["keep/a", "keep/deep/b", "gate.sh", "src/a.rs", "src/x/b.rs", "src/c.md", "real/z"]);
+    symlink("real", root.join("via")).unwrap();
+    symlink("src/c.md", root.join("doc")).unwrap();
+    symlink(dir.path(), root.join("out")).unwrap();
+    let of = |p: &[&str]| -> Vec<String> { binds(&root, &list(p)).unwrap().iter().map(|b| b.strip_prefix(&root).unwrap().to_string_lossy().to_string()).collect() };
+    assert_eq!(of(&["keep/", "gate.sh", "src/**/*.rs", "later"]), ["gate.sh", "keep", "src/a.rs", "src/x/b.rs"]);
+    assert_eq!(of(&["via/z", "doc", "out"]), ["real/z", "src/c.md"], "a link is bound by what it leads to, and only inside the folder");
+    assert_eq!(of(&[]), Vec::<String>::new());
+    assert!(binds(&root.join("gone"), &list(&["keep"])).is_err());
+    for i in 0..=MAX_BINDS {
+        std::fs::write(root.join(format!("real/{i}.txt")), "").unwrap();
+    }
+    assert!(binds(&root, &list(&["real/*.txt"])).unwrap_err().contains("more than 500 read-only binds"));
+    assert_eq!(of(&["real"]), ["real"]);
+}

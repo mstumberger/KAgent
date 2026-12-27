@@ -16,6 +16,8 @@ use tokio_util::sync::CancellationToken;
 use super::checks::{self, CheckJob, State};
 use super::grants::{recheck, Forbidden};
 use super::Output;
+use crate::workflow::protect::Source;
+use crate::workflow::protect_walk;
 
 /// Reads the sandbox's state when a command needs it (the engine's check runner: probed at most once a minute).
 pub type StateSource = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = State> + Send>> + Send + Sync>;
@@ -43,6 +45,8 @@ pub struct WorkerBox {
     pub forbidden: Forbidden,
     pub state: StateSource,
     pub missing: Option<Missing>,
+    /// The run's protected patterns, read before each command (section 31.4); `None`: a box outside a run, nothing is protected.
+    pub protected: Option<Source>,
 }
 
 impl std::fmt::Debug for WorkerBox {
@@ -100,6 +104,15 @@ impl WorkerBox {
         Some(state.reason)
     }
 
+    /// The protected paths in `root` to bind read-only. `Err`: they cannot be read, so nothing runs.
+    pub async fn read_only(&self, root: &std::path::Path) -> Result<Vec<PathBuf>, String> {
+        let Some(source) = &self.protected else { return Ok(Vec::new()) };
+        let refused = |why: String| format!("not executed: the protected paths of this run cannot be read: {why}");
+        let patterns = source().ok_or_else(|| refused("the run is gone".into()))?;
+        let root = root.to_path_buf();
+        tokio::task::spawn_blocking(move || protect_walk::binds(&root, &patterns)).await.unwrap_or_else(|e| Err(e.to_string())).map_err(refused)
+    }
+
     /// Run `argv` in the worker's sandbox, in `cwd` (inside the task's folder), for at most `timeout`, ended by `cancel`. `Err` is a
     /// refusal: nothing ran.
     pub async fn run(&self, argv: Vec<String>, cwd: Option<&str>, timeout: Duration, cancel: &CancellationToken) -> Result<Output, String> {
@@ -117,9 +130,10 @@ impl WorkerBox {
         }
         let root = self.root.to_string_lossy().to_string();
         let dir = crate::workflow::checks::confined(&root, cwd.filter(|c| !c.trim().is_empty())).map_err(|e| format!("not executed: {e}"))?;
+        let read_only = self.read_only(&self.root).await?;
         let env = crate::workflow::checks::scrubbed_env(&[], |k| std::env::var(k).ok());
         let scratch = std::env::temp_dir().join(format!("kagent-worker-{}", uuid::Uuid::new_v4().simple()));
-        let job = CheckJob { argv, cwd: dir, root: self.root.clone(), grants: now, network: *network, env, forbidden: self.forbidden.clone(), timeout, memory_mb: checks::MEMORY_MB, tasks_max: checks::TASKS_MAX, scratch: scratch.clone() };
+        let job = CheckJob { argv, cwd: dir, root: self.root.clone(), grants: now, read_only, network: *network, env, forbidden: self.forbidden.clone(), timeout, memory_mb: checks::MEMORY_MB, tasks_max: checks::TASKS_MAX, scratch: scratch.clone() };
         let unit = format!("kagent-worker-{}", super::short_id());
         let line = checks::outer_line_as(&state, &job, &unit, "KAgent worker command");
         let out = match line {
@@ -166,7 +180,7 @@ mod tests {
 
     fn a_box(commands: Commands) -> WorkerBox {
         let state: StateSource = Arc::new(|| Box::pin(async { State::unavailable("bubblewrap (bwrap) is not installed") }));
-        WorkerBox { root: "/w".into(), project: "/p".into(), commands, coder_files: false, forbidden: Forbidden::new(std::path::Path::new("/home/me"), &[]), state, missing: None }
+        WorkerBox { root: "/w".into(), project: "/p".into(), commands, coder_files: false, forbidden: Forbidden::new(std::path::Path::new("/home/me"), &[]), state, missing: None, protected: None }
     }
 
     #[test]

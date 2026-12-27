@@ -89,7 +89,7 @@ async fn a_workers_write_through_the_dispatcher_carries_its_judgment() {
     use kagent_core::sandbox::worker::{Commands, StateSource, WorkerBox};
     let (racy, c) = racy_case().await;
     let state: StateSource = Arc::new(|| Box::pin(async { State::unavailable("not used by the file tools") }));
-    let wbox = WorkerBox { root: c.folder.clone(), project: c.folder.clone(), commands: Commands::Unsandboxed, coder_files: false, forbidden: Forbidden::new(home(), &[]), state, missing: None };
+    let wbox = WorkerBox { root: c.folder.clone(), project: c.folder.clone(), commands: Commands::Unsandboxed, coder_files: false, forbidden: Forbidden::new(home(), &[]), state, missing: None, protected: None };
     c.r.agent.set_worker_box(&c.child, Some(wbox));
     let (out, status, _) = c.call(&c.child, "write_file", json!({"path": "src/new.rs", "content": "fn b() {}\n"}), None).await;
     assert_eq!(status, ToolCallStatus::Ok, "{out}");

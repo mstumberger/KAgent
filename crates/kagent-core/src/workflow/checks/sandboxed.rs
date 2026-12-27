@@ -51,7 +51,7 @@ impl CheckRunner for SandboxRunner {
             return RunOutput { outcome: Some(CheckOutcome::NoSandbox), error: format!("the project's checks run in a sandbox and there is none on this machine: {}", state.reason), ..Default::default() };
         }
         let scratch = std::env::temp_dir().join(format!("kagent-check-{}", uuid::Uuid::new_v4().simple()));
-        let job = CheckJob { argv: spec.argv.clone(), cwd: spec.dir.clone(), root: sb.root.clone(), grants: sb.grants.clone(), network: sb.network, env: spec.env.clone(), forbidden: sb.forbidden.clone(), timeout: spec.timeout, memory_mb: sbx::MEMORY_MB, tasks_max: sbx::TASKS_MAX, scratch: scratch.clone() };
+        let job = CheckJob { argv: spec.argv.clone(), cwd: spec.dir.clone(), root: sb.root.clone(), grants: sb.grants.clone(), read_only: Vec::new(), network: sb.network, env: spec.env.clone(), forbidden: sb.forbidden.clone(), timeout: spec.timeout, memory_mb: sbx::MEMORY_MB, tasks_max: sbx::TASKS_MAX, scratch: scratch.clone() };
         let unit = sbx::unit_name();
         let line = match sbx::outer_line(&state, &job, &unit) {
             Ok(l) => l,

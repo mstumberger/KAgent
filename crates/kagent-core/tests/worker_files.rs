@@ -36,7 +36,7 @@ fn rig() -> Rig {
     std::fs::write(home.join(".ssh/id_ed25519"), "SECRET-KEY\n").unwrap();
     let journal = Arc::new(ChangeJournal::new(base.join("journal")).unwrap());
     let state: kagent_core::sandbox::worker::StateSource = Arc::new(|| Box::pin(async { State::unavailable("not used by the file tools") }));
-    let wbox = WorkerBox { root: root.clone(), project: root.clone(), commands: Commands::Unsandboxed, coder_files: false, forbidden: Forbidden::new(&home, &[]), state, missing: None };
+    let wbox = WorkerBox { root: root.clone(), project: root.clone(), commands: Commands::Unsandboxed, coder_files: false, forbidden: Forbidden::new(&home, &[]), state, missing: None, protected: None };
     Rig { _dir: dir, root, outside, home, journal, wbox }
 }
 
