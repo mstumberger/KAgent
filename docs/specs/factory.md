@@ -1402,8 +1402,14 @@ protected `desk`: the `settings` tool cannot set it. `desk.autoPlan` is about cr
 `Ticket.outsideText` is set by the daemon on a ticket made from a capture (`tickets.md` section 10), never from a body. Such a ticket is not
 started by a move, whatever kind it was given: the ticket says "Not planned by the move: its text came from outside KAgent. Read it, then
 click Plan." In every brief its title and description are fenced as untrusted data instead of "what the owner wants", and in the build's
-goal its title too. The mark goes when the owner changes the description in the window. **A capture made before this part has no mark**:
-look at your old captures before you switch a project on.
+goal its title too. **An edit keeps the mark**, the owner's too: a typo put right does not make a page's text his words. It goes only when he says so:
+`textIsMine: true` in `PUT /api/tickets/:key`, which counts from his window alone (`Mover::OwnerWindow`; from any other caller it is refused, and
+the `tickets` tool has no such field; `false` is refused). The history says it. The window has no button for it yet. **A capture made before this
+part has no mark**: look at your old captures before you switch a project on.
+
+**Done when** is fenced in the prompts of the plan, the research and the build as "not the owner's words" when the ticket has the mark, or when the
+owner was not the last to write it: the last `doneWhen` line of the history, else who created the ticket; a history that was cut and says neither
+counts as not his. Who wrote it is not in the brief's hash, so a plan that waits stays good.
 
 ### 12.4 The queue
 

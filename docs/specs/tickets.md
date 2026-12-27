@@ -294,7 +294,7 @@ ready ticket to `todo` in the window starts the plan, and only the plan. The sto
 `tickets/mover.rs`), never from a field; `create` and `update` mean "somebody else" and start nothing by a move. The tool, a voice call, an agent
 token, a capture, a run, the self queue, Telegram and Jira are all "somebody else".
 
-`outsideText` (true only on a ticket made from a capture; left out while false; refused in a body): the text came from outside KAgent. It is fenced as untrusted in
+`outsideText` (true only on a ticket made from a capture; left out while false; refused in a body; an edit keeps it, only `textIsMine: true` from the owner's window clears it, `factory.md` 12.3): the text came from outside KAgent. It is fenced as untrusted in
 every brief, a move never starts the ticket, and the mark goes when the owner changes the description in the window.
 
 ## 15. Signals, priorities to accept, and what a change may start (I5 rest, A-tk-signals)

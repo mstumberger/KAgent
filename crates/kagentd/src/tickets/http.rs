@@ -89,7 +89,7 @@ pub async fn create(tickets: &Arc<Tickets>, body: &Value) -> Result<super::Ticke
 }
 
 pub fn change(tickets: &Tickets, key: &str, body: &Value) -> Result<super::Ticket, HttpError> {
-    let input: Update = serde_json::from_value(body.clone()).map_err(|e| shape_error("expected any of title, description, state, priority, labels, parent, links, assignee, doneWhen, note", e))?;
+    let input: Update = serde_json::from_value(body.clone()).map_err(|e| shape_error("expected any of title, description, state, priority, labels, parent, links, assignee, doneWhen, note, textIsMine", e))?;
     Ok(tickets.update_as(key, input, By::Owner, Mover::OwnerWindow)?.0)
 }
 

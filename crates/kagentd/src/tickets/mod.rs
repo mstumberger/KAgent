@@ -197,7 +197,7 @@ pub struct Ticket {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<context::Context>,
     /// The text came from outside KAgent (a captured page): fenced as untrusted in a brief, and never started by a move (factory.md section
-    /// 12.3). Set by the daemon only; gone when the owner changes the description in the window.
+    /// 12.3). Set by the daemon only; gone when the owner says in the window that the text is his (`textIsMine`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside_text: bool,
     #[serde(default)]

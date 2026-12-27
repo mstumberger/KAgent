@@ -57,6 +57,8 @@ pub struct Update {
     pub done_when: Option<Vec<String>>,
     /// The owner's: the tool never sets it (refused for `By::Agent`).
     pub kind: Option<Kind>,
+    /// The owner says, in the window, that the text is his own: the only thing that takes `outsideText` off (factory.md section 12.3).
+    pub text_is_mine: Option<bool>,
     /// The owner's own words, checked by the tool; appended as notes `by: owner`.
     #[serde(skip)]
     pub answers: Vec<String>,
@@ -217,11 +219,17 @@ impl Tickets {
             if d != t.description {
                 said.push("description".into());
                 t.description = d;
-                // The owner wrote it himself now: his words, not a page's (factory.md section 12.3).
-                if mover == Mover::OwnerWindow {
+            }
+        }
+        match input.text_is_mine {
+            None => {}
+            Some(true) if mover == Mover::OwnerWindow => {
+                if t.outside_text {
+                    said.push("text: taken as the owner's own".into());
                     t.outside_text = false;
                 }
             }
+            Some(_) => return Err(invalid("textIsMine: only true, and only from the owner's window")),
         }
         if let Some(s) = input.state {
             if s != t.state {
