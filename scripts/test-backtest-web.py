@@ -176,17 +176,19 @@ async def settings_checks(env, results, theme):
     reset_state()
     lib.daemon("PUT", "/api/settings", {"workflows": {"backtest": {"minFreeGb": 60}}})
     await env.open(theme, hash="&view=settings&section=workflows")
-    await page.until("!!document.querySelector('.wf-backtest') && !!document.querySelector('[aria-label=\"Include backtests\"]')", "the cards")
-    results[f"{t}: the floor is 60 GB until changed"] = await page.js("document.querySelector('.wf-backtest input').value") == "60"
+    await page.until("!!document.querySelector('#backtest input') && !!document.querySelector('[aria-label=\"Include backtests\"]')", "the cards")
+    results[f"{t}: the floor is 60 GB until changed"] = await page.js("document.querySelector('#backtest input').value") == "60"
     results[f"{t}: the scorecard leaves backtests out until ticked"] = await page.js("!document.querySelector('[aria-label=\"Include backtests\"]').checked") and not any("backtests=1" in c for c in calls())
     await page.js("document.querySelector('[aria-label=\"Include backtests\"]').click()")
     await asyncio.sleep(0.4)
     results[f"{t}: Include backtests asks the daemon for them"] = any("backtests=1" in c for c in calls())
-    # A headless window has no focus of its own: without this no blur event is sent.
-    await page.send("Emulation.setFocusEmulationEnabled", enabled=True)
-    await page.js(f"document.querySelector('.wf-backtest input').focus(); ({FILL})('.wf-backtest input', '80')")
-    await asyncio.sleep(0.1)
-    await page.js("document.querySelector('.wf-backtest input').blur()")
+    save = BUTTON("#backtest", "Save")
+    await page.js(f"({FILL})('#backtest input', '5')")
+    await asyncio.sleep(0.2)
+    results[f"{t}: a floor out of range says why and Save is off"] = await page.js(f"{save}.disabled") and "between 10 and 500" in await page.js("document.querySelector('#backtest').textContent")
+    await page.js(f"({FILL})('#backtest input', '80')")
+    await page.until(f"!{save}.disabled", "Save")
+    await page.js(f"{save}.click()")
     await asyncio.sleep(0.5)
     status, raw, _ = lib.daemon("GET", "/api/state")
     saved = ((json.loads(raw).get("settings") or {}).get("workflows") or {}).get("backtest") if status == 200 else None
