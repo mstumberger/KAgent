@@ -45,6 +45,9 @@ impl TaskStore {
                 done: false,
                 builtin: None,
                 workflow: Some(WorkflowJob { name: name.into(), project: project.into() }),
+                policy: Default::default(),
+                decisions: Vec::new(),
+                queued_slot: None,
             });
         } else {
             let task = inner.tasks.iter_mut().find(|t| t.id == id).expect("it was found above");
@@ -56,6 +59,9 @@ impl TaskStore {
             task.kind = KIND_WORKFLOW.into();
             task.enabled = on;
             task.schedule = Some(schedule.clone());
+            if moved || !on {
+                task.queued_slot = None;
+            }
             if moved || flipped || task.next_run.is_none() {
                 task.next_run = schedule.next_run(now);
                 task.done = false;

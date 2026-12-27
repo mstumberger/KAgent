@@ -22,7 +22,9 @@ mod tests;
 mod tests_remote;
 
 mod builtin;
+mod error;
 pub(crate) mod claim;
+pub mod policy;
 mod record;
 mod workflow;
 
@@ -30,7 +32,8 @@ mod workflow;
 pub use builtin::Builtin;
 
 use record::from_stored;
-pub use record::{RunStatus, SessionPolicy, Task, TaskError, TaskInput, TaskRun, What, WorkflowJob};
+pub use error::TaskError;
+pub use record::{RunStatus, SessionPolicy, Task, TaskInput, TaskRun, What, WorkflowJob};
 pub(crate) use record::chars;
 
 /// How many runs a task remembers.

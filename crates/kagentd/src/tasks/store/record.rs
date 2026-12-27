@@ -6,6 +6,8 @@ use chrono::{DateTime, Duration, Local};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::policy::{Decision, Policy};
+use super::TaskError;
 use crate::sections::{check_deliver, check_timeout, TaskApproval, TasksSection};
 use crate::tasks::schedule::{self, Schedule};
 
@@ -123,6 +125,15 @@ pub struct Task {
     /// What a task of kind `workflow` starts (workflows.md section 12.4); `what` is its goal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<WorkflowJob>,
+    /// What a time that cannot simply start a run does (automations.md section 10).
+    #[serde(default, skip_serializing_if = "Policy::is_default")]
+    pub policy: Policy,
+    /// The times that did not run, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decisions: Vec<Decision>,
+    /// The time kept by `queue_one`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_slot: Option<DateTime<Local>>,
 }
 
 /// The workflow a scheduled task starts and in which folder.
@@ -199,6 +210,8 @@ pub struct TaskInput {
     pub enabled: Option<bool>,
     #[serde(default)]
     pub done: Option<bool>,
+    #[serde(default)]
+    pub policy: Option<Policy>,
 }
 
 /// A schedule that is present but null removes the schedule (a to-do again): `Option`
@@ -229,6 +242,8 @@ impl TaskInput {
         check_deliver(&deliver)?;
         let timeout_min = self.timeout_min.unwrap_or(defaults.timeout_min);
         check_timeout(timeout_min)?;
+        let policy = self.policy.unwrap_or_default();
+        policy.check()?;
         let title = self.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).unwrap_or_else(|| chars(&what, 60).to_string());
         Ok(Task {
             id: new_id(),
@@ -253,12 +268,15 @@ impl TaskInput {
             done: self.done == Some(true),
             builtin: None,
             workflow: None,
+            policy,
+            decisions: Vec::new(),
+            queued_slot: None,
         })
     }
 
     /// Nothing but `enabled` is set: the only change a built-in task takes.
     pub fn only_enabled(&self) -> bool {
-        self.title.is_none() && self.what.is_none() && self.kind.is_none() && self.schedule.is_none() && self.delay_minutes.is_none() && self.deliver.is_none() && self.on_approval.is_none() && self.session.is_none() && self.timeout_min.is_none() && self.done.is_none()
+        self.title.is_none() && self.what.is_none() && self.kind.is_none() && self.schedule.is_none() && self.delay_minutes.is_none() && self.deliver.is_none() && self.on_approval.is_none() && self.session.is_none() && self.timeout_min.is_none() && self.done.is_none() && self.policy.is_none()
     }
 
     /// Change a task: only the fields that are present.
@@ -309,6 +327,8 @@ impl TaskInput {
                 task.next_run = task.schedule.as_ref().and_then(|s| s.next_run(now));
             }
         }
+        let moved = self.done == Some(true) || self.schedule.is_some() || self.delay_minutes.is_some();
+        super::policy::change(task, self.policy, moved)?;
         Ok(())
     }
 }
@@ -347,29 +367,6 @@ fn delayed(minutes: u32, now: DateTime<Local>) -> Result<Schedule, TaskError> {
         return Err(TaskError::Invalid(format!("delayMinutes must be between 1 and {MAX_DELAY_MINUTES}, not {minutes}")));
     }
     Ok(Schedule::Once { at: schedule::stamp(now + Duration::minutes(i64::from(minutes))) })
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TaskError {
-    NotFound(String),
-    Invalid(String),
-    /// The task is doing it already.
-    Busy(String),
-}
-
-impl std::fmt::Display for TaskError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotFound(id) => write!(f, "no task {id}"),
-            Self::Invalid(why) | Self::Busy(why) => write!(f, "{why}"),
-        }
-    }
-}
-
-impl From<String> for TaskError {
-    fn from(why: String) -> Self {
-        Self::Invalid(why)
-    }
 }
 
 /// The first `n` characters of a text.
