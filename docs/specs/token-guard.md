@@ -19,7 +19,7 @@ else XDG); the rules read the environment at each check.
 - The same check refuses a page captured from the browser that waits for the owner's review (a file under `<config>/memory/` with
   `source: capture` and not `reviewed: true`, `memory.md` section 11.1): `read_file` says "the file is a page captured from the browser
   that waits for the owner's review", the search leaves out its rows, and a shell command that names it, a folder of the memory folder
-  holding one or a wildcard over one asks (section 2). An imported file that waits is not refused (decision F6).
+  holding one or a wildcard over one is refused (section 2). An imported file that waits is not refused (decision F6).
 - `search_files` leaves out the rows that come from them.
 - `list_dir` shows their names and sizes only.
 
@@ -84,9 +84,22 @@ the start line with the token, and the redactor of section 3 takes it out.
 `/dev/tcp/`; for `http` and `xh` also `:port` alone. Braces and curl's ranges are written out first (`localhost:{7878,1}`). It counts as an address (`host:port`, or host and port as two arguments), in any program except those that only print or search
 text. The digits alone (`grep 7878 x`, `ss -ltn | grep 7878`, a file name) are not a hit.
 
-**The limit.** A shell cannot be analysed fully. A path or a port computed at run time (`base64 -d`, arithmetic, `dirname` of another file), a
-script file written earlier and run by name, a program of its own, and another name that
-resolves to loopback are not seen by this reading. Behind it stand: the redactor (section 3), which keeps the value itself out of the
+**The limit.** A shell cannot be analysed fully. This reading does not see:
+
+- a path or a port computed at run time (`base64 -d`, arithmetic, `dirname` of another file, letters joined in code), or one whose folder and
+  name are both unknown (`cat $D/token` with `D` from elsewhere);
+- a script file written earlier and run by name, a program of its own, `git add` or an editor's or a build's own rules;
+- the folder above taken whole in a way that is not on the list: a search (`grep -r x ~/.config`), a backup program with its folders in a file,
+  a container that is started from a compose file, a copy of the home folder made before by someone else;
+- a terminal typed step by step: `cd ~/.config/kagent`, Enter, then `cat token`. The pieces of ONE line are read together; the folder an earlier
+  line went to is not remembered. The answer of the terminal still passes through the redactor when a tool reads it;
+- another name that resolves to loopback, a proxy or a tunnel to it, and a port forward made earlier;
+- the coding tools (`coders.md`): they run their own shell, outside this check and outside the redactor's place in `execute_call`.
+
+What the MODEL writes is not covered by the redactor either: the input of a call stands unmasked in the local events of the page and in the
+stored assistant message (the audit log and the output are masked). A secret gets there only when the owner typed it or the model had it.
+
+Behind the reading stand: the redactor (section 3), which keeps the value itself out of the
 conversation; the file mode 0600, which keeps other users out but not a program of the owner; and the sandbox of a workflow worker
 (`workflows.md` section 29), which does not have these files at all. An ordinary shell call has no sandbox: a command that hides what it does
 can still USE the token without printing it. Only a separate proof for the owner's routes closes that (section 5).

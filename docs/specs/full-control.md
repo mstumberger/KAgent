@@ -32,6 +32,10 @@ The rule in one table (the owner's words of 2026-12-27: "I allow all execution e
 | asks, because it cannot be judged | a destructive line where what it loses is not readable before it runs: a name built when it runs (`rm -rf $DIR`, `$(...)`), a script piped into a shell, a remote or contained shell (`ssh host 'rm ...'`, `docker exec`), the code of an interpreter that starts a program with a danger word in it |
 | refused, no card | a command that reads a credential or calls KAgent's own API (`token-guard.md` section 2) |
 
+These lose something and run in `full` without a card, because the check does not know them (not new, `safety/loss.rs`): `rsync --delete`,
+`chmod -R`, `chown -R`, `mv` or `cp` over an existing file, `docker system prune`, `git restore`, `git push --delete`, a redirect to a name
+with `~` or `..` (`> ~/x`; `> /home/me/x` asks), and the content of a script run by its name.
+
 A redirect that only creates a new file, and a line that cannot be read surely, still ask today: whether they should run in `full` is a
 separate decision of the owner, not made here.
 
