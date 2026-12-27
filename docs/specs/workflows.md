@@ -1216,7 +1216,7 @@ picked, 19.3), `model` the model ref the engine used (the owner's pick for the t
 `class` the task's class (19.1; the planner row has none). **All four come from configuration and the engine's enums, never from a worker's, a
 model's or a tool's text.** What a row says in words (a reason, an error, a report, a finding, a title, a file) is **never stored**: a row holds a
 run id, a task id (the planner's: a short identifier, kept as a label only), the workflow's name (a validated file name), the four key fields and
-the numbers below.
+the numbers below. A field of an output contract (agents.md 12) is never a scorecard number.
 
 ### 18.2 The numbers (the complete list)
 

@@ -267,9 +267,11 @@ for a plan, `preview` holds the plan text.
 | | DELETE `/api/web/reader/sites/:host` | | 204; clears that site's cookies from the reader's profile and takes it off the list; 409 `busy`, 409 `no_browser` |
 | | DELETE `/api/web/reader/profile` | | 204; closes the reader's browser, deletes its profile and empties the list; 409 `busy` |
 | subagents | GET `/api/agents` | | `{agents: AgentProfileView[], invalid: [{file: string, reason: string}]}` |
-| | PUT `/api/agents/:name` | `{description, model?, toolGroups?, maxIterations?, prompt}` | `AgentProfileView` (201 when it creates, 200 when it changes; a field left out keeps its value); built-in names -> 409; an invalid name, a missing description, an unknown tool group, `maxIterations` outside 1..80 or a model the providers do not know -> 400 |
+| | PUT `/api/agents/:name` | `{description, model?, toolGroups?, maxIterations?, prompt, output?}` | `AgentProfileView` (201 when it creates, 200 when it changes; a field left out keeps its value); built-in names -> 409; an invalid name, a missing description, an unknown tool group, `maxIterations` outside 1..80 or a model the providers do not know -> 400 |
 | | DELETE `/api/agents/:name` | | 204 |
 | | POST `/api/sessions/:id/subagents/:child/stop` | | `{status}`; 404 for a subagent of another session, 409 when it ended already |
+| | GET `/api/sessions/:id/answer` | | the answer fact of a subagent (agents.md section 12) or `null`; 404 for an unknown session |
+| | POST `/api/sessions/:id/answer/extract` | `{profile}` | the last answer read again against that profile's contract: a fact, not stored, no model request; 404 unknown session or profile; 400 a profile without `output` |
 | | GET `/api/sessions?parent=<id>` | | `SessionMeta[]` |
 | hooks | GET `/api/hooks` | | `{hooks: HookView[], events: string[], samples: {<Event>: object}}` |
 | | POST `/api/hooks` | Hook without `id` | `HookView` (201) |
