@@ -94,7 +94,7 @@ impl Tool for Health {
             let mut a = CallAssessment::from_contract(&self.contract, format!("health fix {id} (the part that needs no root)"), format!("health fix {id}"));
             // Always asks: in every mode, from voice, Telegram and an outside agent; no stored rule covers it.
             a.always_ask = true;
-            return a.destructive();
+            return a.destructive(format!("removes or changes files to fix '{id}': the preview lists them, and a backup is kept for an undo"));
         }
         CallAssessment::from_contract(&self.contract, format!("health {action}"), format!("health {action}")).as_read_only()
     }

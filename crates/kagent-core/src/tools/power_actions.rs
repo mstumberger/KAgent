@@ -55,8 +55,8 @@ impl Tool for SystemPower {
     fn assess(&self, input: &Value) -> CallAssessment {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
         let m = input.get("minutes").and_then(Value::as_u64).unwrap_or(0);
-        let when = if m > 0 { format!(" in {m} min") } else { " now".into() };
-        let mut a = CallAssessment::from_contract(&self.contract, format!("{action}{}", if matches!(action, "reboot" | "poweroff") { when } else { String::new() }), format!("system_power {action}"));
+        let when = if m > 0 { format!(" in {m} min") } else { " now".to_string() };
+        let mut a = CallAssessment::from_contract(&self.contract, format!("{action}{}", if matches!(action, "reboot" | "poweroff") { when.clone() } else { String::new() }), format!("system_power {action}"));
         match action {
             "lock" | "cancel" => {
                 a.needs_approval = false;
@@ -64,7 +64,7 @@ impl Tool for SystemPower {
             }
             "reboot" | "poweroff" => {
                 a.always_ask = true;
-                a = a.destructive();
+                a = a.destructive(format!("{} the computer{when}: unsaved work in every program is lost", if action == "reboot" { "restarts" } else { "switches off" }));
             }
             _ => {}
         }

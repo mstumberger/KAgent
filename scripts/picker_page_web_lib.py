@@ -41,7 +41,9 @@ async def dd_open(page, trigger_sel):
 async def dd_set(page, trigger_sel, value):
     """Choose the option whose value is `value` in the Dropdown of `trigger_sel`."""
     await dd_open(page, trigger_sel)
-    await page.js(f"[...document.querySelectorAll('.dd-list [role=option]')].find(o => o.dataset.value === {json.dumps(value)}).click()")
+    option = f"[...document.querySelectorAll('.dd-list [role=option]')].find(o => o.dataset.value === {json.dumps(value)})"
+    # The list is drawn before its options under load, and drawn again when they arrive: found and clicked in one step.
+    await page.until(f"(() => {{ const o = {option}; if (!o) return false; o.click(); return true; }})()", f"the option {value!r} of {trigger_sel}")
     await page.until("!document.querySelector('.dd-list')", "the list closed by the pick")
 
 

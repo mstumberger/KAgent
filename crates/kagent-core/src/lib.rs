@@ -23,6 +23,7 @@ pub mod plan;
 pub mod platform;
 pub mod protocol;
 pub mod recording;
+pub mod redact;
 pub mod replay;
 pub mod safety;
 pub mod sandbox;

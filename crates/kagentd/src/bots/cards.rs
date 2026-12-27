@@ -19,10 +19,38 @@ pub fn forward_rule(card: &ApprovalRequest, allow_privileged: bool) -> Result<()
         return Err("a destructive call never comes from Telegram");
     }
     every_time(card)?;
+    shown_whole(card)?;
     if card.privileged && !allow_privileged {
         return Err("a root action is not forwarded while allowPrivileged is off");
     }
     Ok(())
+}
+
+/// The longest command a message can show whole beside its reason (Telegram takes 4096 characters).
+const SHOWN: usize = 2_000;
+
+/// The text a call runs: the shell's command, or what is typed into a terminal or a window.
+/// For an outside agent's proposal, whose input is the list of its calls, of each of them.
+fn command_of(card: &ApprovalRequest) -> Option<String> {
+    let of = |tool: &str, input: &serde_json::Value| {
+        let field = match tool {
+            "shell" => "command",
+            "terminal" | "input" => "text",
+            _ => return None,
+        };
+        input.get(field).and_then(|v| v.as_str()).filter(|t| !t.trim().is_empty()).map(String::from)
+    };
+    let Some(calls) = card.input.as_array().filter(|_| card.agent.is_some()) else { return of(&card.tool, &card.input) };
+    let all: Vec<String> = calls.iter().filter_map(|c| of(c.get("tool")?.as_str()?, c.get("input")?)).collect();
+    (!all.is_empty()).then(|| all.join("\n"))
+}
+
+/// What a message cannot show whole is not confirmed there: no part of a command runs that the owner did not see (tools.md section 16).
+fn shown_whole(card: &ApprovalRequest) -> Result<(), &'static str> {
+    match command_of(card) {
+        Some(c) if kagent_core::safety::shown(&c, true).chars().count() > SHOWN => Err("the command is too long to show whole in a message: it is answered on the desktop"),
+        _ => Ok(()),
+    }
 }
 
 /// An install or a search of the whole disk (tools.md section 5) is answered on the desktop or by voice, never here; so is the
@@ -48,6 +76,7 @@ pub fn ask_here_rule(card: &ApprovalRequest, allow_privileged: bool) -> Result<(
         return Err("a question is answered on the desktop only");
     }
     every_time(card)?;
+    shown_whole(card)?;
     if card.privileged && !allow_privileged {
         return Err("a root action is not forwarded while allowPrivileged is off");
     }
@@ -76,6 +105,9 @@ pub fn approval_text(card: &ApprovalRequest) -> String {
     if let Some(agent) = &card.agent {
         // The agent's words are its claim, in quotes, plain text (a Telegram message is sent without markup).
         text.push_str(&format!("\nAsked by: {} (an outside agent)\nThe agent says (its own words, not KAgent's): \"{}\"", agent.name, agent.reason));
+    }
+    if let Some(command) = command_of(card) {
+        text.push_str(&format!("\n\nThe whole command:\n{}", kagent_core::safety::shown(&command, true)));
     }
     // No preview: it may hold the content of a file, and a card leaves the machine (bots.md section 10).
     if card.privileged {
@@ -140,6 +172,28 @@ mod tests {
     }
 
     #[test]
+    fn a_card_shows_the_whole_command_or_is_answered_on_the_desktop() {
+        let mut c = card(ApprovalKind::Tool, true, false);
+        let command = format!("cd ~/work\n{}rm -rf ~/work/old\u{202e}", "echo step\n".repeat(120));
+        c.input = json!({ "command": command });
+        let text = approval_text(&c);
+        assert!(text.ends_with(&format!("The whole command:\n{}", command.replace('\u{202e}', "U+202E"))), "{text}");
+        assert!(text.chars().count() <= super::super::format::MAX_INPUT, "nothing of it is cut off on the way");
+        assert_eq!(ask_here_rule(&c, false), Ok(()));
+        c.input = json!({ "command": format!("{command}{}", "x".repeat(SHOWN)) });
+        let long = Err("the command is too long to show whole in a message: it is answered on the desktop");
+        assert_eq!(ask_here_rule(&c, true), long);
+        c.destructive = false;
+        assert_eq!(forward_rule(&c, true), long);
+        c.tool = "terminal".into();
+        c.input = json!({"action": "send", "text": "make install"});
+        assert!(approval_text(&c).contains("The whole command:\nmake install"));
+        c.agent = Some(kagent_core::permission::AgentAsk { name: "helper".into(), reason: "please".into(), token_id: "t".into(), proposal_id: "p".into() });
+        c.input = json!([{"tool": "shell", "input": {"command": "make test"}}]);
+        assert!(approval_text(&c).ends_with("The whole command:\nmake test"), "a proposal's calls too");
+    }
+
+    #[test]
     fn forwarding_rules() {
         // Scenario S29 item 1: destructive never; privileged per setting; plan never.
         let never = Err("a destructive call never comes from Telegram");
@@ -190,7 +244,7 @@ mod tests {
     #[test]
     fn a_card_shows_the_tool_the_summary_and_the_risk() {
         let mut plain = card(ApprovalKind::Tool, false, false);
-        assert_eq!(approval_text(&plain), "KAgent needs your approval\n\nTool: shell\nrestart the kagent service\nRisk: medium\nWhy: changes system state");
+        assert_eq!(approval_text(&plain), "KAgent needs your approval\n\nTool: shell\nrestart the kagent service\nRisk: medium\nWhy: changes system state\n\nThe whole command:\nsystemctl restart kagent");
         plain.preview = Some("the content of a file".into());
         assert!(!approval_text(&plain).contains("content of a file"), "a preview may be a file's content: it is not sent");
         plain.privileged = true;

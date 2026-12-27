@@ -89,3 +89,48 @@ fn typing_a_write_into_kagents_own_folders_asks() {
     assert!(a.destructive, "{a:?}");
     sent("?terminal:typed-test-6", "", true);
 }
+
+/// token-guard.md section 2: typing a refused command is running it, whole or in pieces, in a terminal or a window, and the tools refuse
+/// it again when they run (nothing is looked up or typed: the refusal comes first).
+#[tokio::test]
+async fn typed_text_that_reads_a_credential_is_refused_whole_and_in_pieces() {
+    use crate::tool::{Tool, ToolContext};
+    let token = crate::agent::hooks::protect::dirs().0.join("token").display().to_string();
+    let port = crate::agent::hooks::protect::own_port();
+    let terminal = crate::tools::terminal::Terminal::new();
+    let input = crate::tools::input::Input::new();
+    let ctx = || ToolContext::standalone(std::time::Duration::from_secs(5), 16_000);
+    for line in [format!("cat {token}"), format!("curl -s localhost:{port}/api/state")] {
+        let send = serde_json::json!({"action": "send", "target": "typed-test-refused", "text": line});
+        assert!(terminal.assess(&send).refuse.is_some_and(|w| w.starts_with("refused: ")), "{line}");
+        let out = terminal.call(send, ctx()).await.unwrap();
+        assert!(out.is_error && out.content.starts_with("refused: "), "{line}: {}", out.content);
+        let typed = serde_json::json!({"action": "type", "window": "typed-test-refused", "text": line});
+        assert!(input.assess(&typed).refuse.is_some(), "{line}");
+        let out = input.call(typed, ctx()).await.unwrap();
+        assert!(out.is_error && out.content.starts_with("refused: "), "{line}: {}", out.content);
+    }
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    resolve("typed-test-6", "tab-6");
+    let t = key("terminal", "typed-test-6");
+    let (a, b) = token.split_at(token.len() - 3);
+    sent(&t, &format!("cat {a}"), false);
+    let why = refusal(&t, b, true).expect("the pieces are read together");
+    assert!(why.contains("access token") && why.ends_with("clear it with ctrl+u."), "{why}");
+    assert!(refusal(&t, "\u{15}ls", true).is_none(), "the line was cleared");
+    sent(&t, "", true);
+}
+
+/// tools.md section 16: a danger word in an argument is no danger; a sentence typed to another agent is judged by its words.
+#[test]
+fn typed_commands_and_typed_sentences() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let judged = |text: &str| {
+        let mut a = blank();
+        check(&mut a, "id:typed-test-7", text, true);
+        a.danger
+    };
+    assert_eq!(judged("echo \"rm it\""), None);
+    assert_eq!(judged("rm -rf /tmp/typed-x").as_deref(), Some("deletes files under /tmp/typed-x"));
+    assert!(judged("Zakaj-ne-please rm the build folder").is_some_and(|d| d.contains("speaks of something that can lose data")));
+}

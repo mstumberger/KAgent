@@ -20,14 +20,33 @@ every non-privileged call from chat, `always_ask` tools included); `always_ask` 
 privileged (always ask); per-tool overrides; remembered rules; ask-first; trusted; then
 the call's own needs.
 
+First of all, before the `deny` override: a call with a refusal (a credential read, KAgent's own API, `token-guard.md` section 2) is
+denied in every mode, without a card.
+
+The rule in one table (the owner's words of 2026-12-27: "I allow all execution except rm / destructive"):
+
+| In `full`, from the chat | Calls |
+|---|---|
+| runs without a card | every other call: edits, builds, programs, network, terminal and window input, and a destructive command that stays inside the conversation's project folder |
+| asks, naming the exact thing and showing the whole command | what loses something (deletes, overwrites or writes a file by a redirect to an absolute or run-time name, ends a process, throws away git work, removes packages, power, disks), root, an install, a search of the whole disk, a line whose program cannot be read before it runs, a change of KAgent's own files, `journalctl` on the daemon |
+| asks, because it cannot be judged | a destructive line where what it loses is not readable before it runs: a name built when it runs (`rm -rf $DIR`, `$(...)`), a script piped into a shell, a remote or contained shell (`ssh host 'rm ...'`, `docker exec`), the code of an interpreter that starts a program with a danger word in it |
+| refused, no card | a command that reads a credential or calls KAgent's own API (`token-guard.md` section 2) |
+
+These lose something and run in `full` without a card, because the check does not know them (not new, `safety/loss.rs`): `rsync --delete`,
+`chmod -R`, `chown -R`, `mv` or `cp` over an existing file, `docker system prune`, `git restore`, `git push --delete`, a redirect to a name
+with `~` or `..` (`> ~/x`; `> /home/me/x` asks), and the content of a script run by its name.
+
+A redirect that only creates a new file, and a line that cannot be read surely, still ask today: whether they should run in `full` is a
+separate decision of the owner, not made here.
+
 So in `full` these still ask: root (privileged) actions, destructive calls
 (`rm -rf`, `process_signal`, edits of protected files, which `assess` marks
 destructive), per-tool `ask` overrides, and every call from voice/Telegram that is
 `always_ask`. On top of the engine, the `settings` tool refuses its protected keys in
 every mode (`settings_tool/keys.rs`: `permissionMode`, `rules`, `toolOverrides`,
 `toolGroups`, `hooks`, `netguard`, `workflows`, `coders`, `mcp`, `routing`, `tracker`,
-`markets`, `training`, `media`, ...), the file tools and the shell refuse KAgent's own
-protected files and credentials in every mode (`agent/hooks/protect.rs`,
+`markets`, `training`, `media`, ...), the file tools and the shell refuse KAgent's credentials and ask for its own
+protected files in every mode (`agent/hooks/protect.rs`,
 `hooks.md` section 5), and a coder profile with `skipPermissions` needs the owner's
 confirm sentence (`coders/owner_http.rs`, S36).
 
@@ -42,9 +61,11 @@ When `permissionMode: full`, two things change, and nothing else:
    subagents alike. This covers `rm -rf *` of a build folder, overwriting project
    files, and every ordinary edit/build/run step. A shell redirect may also go to the
    scratch folder (`/tmp`): a build leaves its log there while it runs in the
-   background. A destructive call that escapes the folder still asks, and a line that
-   reads a credential, changes KAgent's own configuration or calls its own API is
-   never confined, whatever the mode (`token-guard.md`, `hooks.md` section 5). A call that
+   background. A command inside a command is judged like the command itself: the text of `bash -c`, a here-document or a pipe
+   for a shell, `$(...)`, and what `find -exec` or `xargs` runs (section 3.1).
+   A destructive call that escapes the folder still asks, a line that changes KAgent's own configuration is
+   never confined (`hooks.md` section 5), and one that reads a credential or calls KAgent's own API is
+   refused, whatever the mode (`token-guard.md` section 2). A call that
    asks in every mode (`full_asks`: an install, a search of the whole disk, `tools.md`
    section 5; a coder run in the owner's checkout) is never taken by this step, even when
    the rest of its line is confined: `rm -rf ./build && flatpak install x` raises the
@@ -65,8 +86,8 @@ When `permissionMode: full`, two things change, and nothing else:
 - Root actions: only through the root helper's fixed operation set, always ask, never
   remembered (`priv-ops.md`).
 - The token guard: the agent never reads the API token or a credential file, and never
-  calls its own API; the redaction stays (`token-guard.md`, `hooks/protect.rs`
-  `is_credential`). Full control is not a licence to read secrets.
+  calls its own API: such a command is refused, never asked; the redaction stays (`token-guard.md`, `hooks/protect.rs`
+  `credentials`, `protect/boundary.rs`). Full control is not a licence to read secrets.
 - An outside agent (Origin::Agent) always asks; a proposal is approved only by the owner.
 - Voice: a spoken confirmation is still needed for `always_ask` tools from voice, in
   every mode (`voice-control.md` section 4); the owner's own speech, never the model's
@@ -100,21 +121,27 @@ pub fn path_inside(path: &str, project: &Path) -> bool;
 /// A file operation of the file tools (`write_file`, `edit_file`): its `path` is inside.
 pub fn file_inside(input: &serde_json::Value, project: &Path) -> bool;
 
-/// A shell command: it runs in the project (the call's `cwd`, default the project) and
-/// no file operand or redirect of a changing program (`rm`, `make`, `cmake`, `cargo`,
-/// `cp`, `mv`, the programs `protect.rs` knows) escapes the folder. The parts of the
-/// line are split as in `hooks/protect.rs` (`;`, `|`, `&`, newline); a `cd` in the line
-/// is followed. A command with no file operand (`make`, `cmake --build`, running the
-/// built binary) is inside when its `cwd` is.
+/// Everything a shell command loses is inside: the commands are those `safety::shape::line` reads, nested texts included.
 pub fn command_inside(command: &str, cwd: Option<&str>, project: &Path) -> bool;
 ```
 
-Reuse `hooks/protect.rs`'s `lexical`, `forms` and `part` splitting - make them
-`pub(crate)` - rather than writing a second parser. `command_inside` never allows a line
-whose program is `sudo` or which names a credential file or the API port (those gates
-stay in the shell tool's own assessment, which `full` does not relax).
+How `command_inside` judges (`permission/full/inside.rs`, rewritten 2026-12-27: before, only the first program of each part of the line
+was judged, so `bash -c 'rm -rf ~/x'` counted as inside):
 
-Unit tests (`permission/full/tests.rs`), each with a real `tempfile` project:
+- The commands come from the scanner that also decides what is destructive, so a text that a shell runs is read as commands of its own. A
+  `cd` is followed in the text it stands in; in a line with a subshell, a pipe or a background command, the commands after a `cd` must be
+  inside both with and without it.
+- `rm`, `mv`, `cp`, `ln`, `tee`, `truncate`, `sed -i`...: every operand and every `--option=path` is inside. `find -delete` and `-exec`: the
+  folders searched, and the command it runs. `xargs rm`: only behind a `find` whose folders are inside. `git`: its folder, `-C`,
+  `--git-dir` and `--work-tree`; a forced push and a command in a setting (`git -c alias.x='!...'`) never are. A redirect: the project or `/tmp`; a device is never inside but `/dev/null`, `stdout`, `stderr`, `tty`.
+- A variable the line sets itself is put in place with every value it gets, and `$PWD/x` is `./x` in the folder the line is in there. Any other name built when the line runs is not inside.
+- Not inside, so it asks: root, ending processes, power, packages, disks, `eval` and what the scanner cannot read surely, a shell that
+  runs what nobody can read first, and a danger word given to `ssh`, `docker`, a wrapper that is not taken apart or an interpreter, in
+  its words, its here-document or through a pipe.
+- Not seen (known limits): the content of a script file run by its name, a build's own rules, and the file functions of an interpreter
+  (`shutil.rmtree`), which are not a destructive call for the scanner either.
+
+Unit tests (`permission/full.rs`, `permission/full/hidden_tests.rs`), each with a real `tempfile` project:
 - `rm -rf *` with `cwd` = the build folder is inside; `rm -rf ~` and `rm -rf
   /home/virus` are not; `cd .. && rm -rf *` is not (the `cd` is followed).
 - `make`, `cargo build`, `cmake --build .` and `./target/debug/app` with `cwd` inside
@@ -217,7 +244,8 @@ moves a file that does not parse aside, and the owner's validated route
    `settings` set `rules` / `toolOverrides` applies without a card.
 4. Switch the mode back to `ask` on the screen: from that moment every mutating call
    asks again, rules included.
-5. In `full`, the agent tries to read `~/.config/kagent/token`: refused, in every mode.
+5. In `full`, the agent tries to read `~/.config/kagent/token`, with `read_file` or with `cat`: refused, in every mode, and no card
+   appears.
 6. Voice: in `full`, a spoken `always_ask` call (terminal) still asks out loud.
 
 ## 6. Decisions the owner confirms

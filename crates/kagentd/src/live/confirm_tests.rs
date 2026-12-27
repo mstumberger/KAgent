@@ -39,7 +39,7 @@ fn assessment(summary: &str, destructive: bool) -> CallAssessment {
     let mut a = CallAssessment::from_contract(&contract, summary.into(), summary.into());
     a.read_only = false;
     if destructive {
-        a = a.destructive();
+        a = a.destructive("deletes files under /x");
     }
     a
 }

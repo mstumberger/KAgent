@@ -86,12 +86,13 @@ spawned and the call path is unchanged.
   `<config>/telegram.json`, `<data>/audit.jsonl`, `<data>/scorecard.jsonl` and `<data>/tasks.json` are
   `destructive` in every mode (the gate that asks in `full` too, the finding of S27:
   `always_ask` is let through by `full`) and never rememberable; the card says
-  "potentially destructive". The paths are read from the environment at each
+  "changes KAgent's own files" and names the file. The paths are read from the environment at each
   assessment (`KAGENT_HOME`, else XDG).
-- `shell`: a command whose text contains one of those paths together with a redirect or
+- `shell`: a command that names one of those paths where it is changed (as bash reads the line: a `>` in quotes, in the text of an
+  interpreter or in a here-document that is only data is no redirect): a redirect or
   an in-place edit (`>`, `>>`, `tee`, `truncate`, `shred`, `sed -i`, `rm`, `ln`, `mv`, or `cp` into the
-  path; a `cd` in the line and the call's `cwd` are followed; `~`, `$HOME` and
-  `${HOME}` are read, so are quotes and wildcards) is `destructive` as well.
+  path; a `cd` in the line and the call's `cwd` are followed; `~`, `~user`, `$HOME`,
+  `${HOME}`, a variable the line sets itself and `{a,b}` are put in place first; quotes and wildcards are read) is `destructive` as well.
 - Reason: in `trusted` and `full` the agent could otherwise write a hook or a rule that
   runs with the owner's privileges at the next event.
 

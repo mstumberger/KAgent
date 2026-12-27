@@ -145,6 +145,8 @@ message are text only.
   Allow once and Deny for the others. Root actions follow `allowPrivileged`; a card that may not go to the phone (a
   root action while it is off, a plan) is announced in one line ("needs your approval on the desktop: <summary>"), so
   the turn is not left waiting in silence.
+- A card shows the whole command (or the whole text typed into a terminal or a window), a hidden character as `U+XXXX`. A command over 2000
+  characters is not asked here: it would be cut, and no part of a command runs that the owner did not see (`tools.md` section 16).
 - A button press resolves the card (`broker.resolve(..., ApprovalVia::Telegram)`; the audit record of the approval has
   `via: telegram`) and the message is edited to show the outcome, without its buttons. A press on an already
   resolved card answers "Already resolved" and edits nothing.

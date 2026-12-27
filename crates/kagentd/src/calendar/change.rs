@@ -248,8 +248,9 @@ impl Tool for CalendarChange {
 
     fn assess(&self, input: &Value) -> CallAssessment {
         let (summary, delete) = self.sentence(input);
+        let danger = format!("deletes from your calendar: {summary}");
         let a = CallAssessment::from_contract(&self.contract, summary, format!("calendar_change {}", Self::action(input)));
-        if delete { a.destructive() } else { a }
+        if delete { a.destructive(danger) } else { a }
     }
 
     /// An `add` whose answer was lost is looked up around its start before it is made again (agent-loop.md B.4). `update` and `delete`

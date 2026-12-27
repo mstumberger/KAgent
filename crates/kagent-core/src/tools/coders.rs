@@ -16,7 +16,7 @@ use crate::agent::children::brief::Brief;
 use super::coder_sessions::{resolve_resume, resume_card};
 use crate::agent::children::history::{find_session, is_session_prefix, CoderSession, Resume};
 use crate::agent::children::{self, CoderIsolation, CoderMode, CoderRequest, MAX_DESCRIPTION_CHARS, MAX_OUTPUT_CHARS};
-use crate::safety::looks_destructive;
+use crate::safety::mentions_danger;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
 /// How long `coder_run` with `background: false` waits (as `agent_run`).
@@ -178,8 +178,15 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
         Some(_) => primed.is_some_and(|p| p.outside),
         None => launcher.is_some_and(|l| text("project").is_some_and(|p| l.outside_projects(p))),
     };
-    if outside || looks_destructive(&prompt) {
-        a = a.destructive();
+    // A prompt is prose, not a command line: a danger word anywhere in it asks, as before.
+    let mentioned = mentions_danger(&prompt);
+    if outside || mentioned.is_some() {
+        let mut why: Vec<String> = Vec::new();
+        if outside {
+            why.push("runs a coding tool in a folder outside your projects".into());
+        }
+        why.extend(mentioned.map(|m| format!("the task given to the coding tool speaks of something that can lose data ({m})")));
+        a = a.destructive(why.join("; "));
     }
     a
 }

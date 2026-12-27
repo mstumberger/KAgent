@@ -25,7 +25,9 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 const GUARD: &str = "crates/kagentd/src/readiness/gh.rs";
-const NAMES_GH: [&str; 5] = [
+const NAMES_GH: [&str; 6] = [
+    // Reads commands and runs none: `gh` is a program whose `--body` is prose (tools.md section 16).
+    "crates/kagent-core/src/safety/shape.rs",
     "crates/kagentd/src/tracker/evidence/gh.rs",
     "crates/kagentd/src/tracker/evidence/mod.rs",
     "crates/kagentd/src/tracker/evidence/settings.rs",

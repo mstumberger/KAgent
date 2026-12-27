@@ -32,32 +32,65 @@ function AgentSays({ agent, input }: { agent: NonNullable<ApprovalRequest["agent
   return (
     <div className="approval-agent">
       <div className="approval-agent-head">
-        <span className="approval-agent-name">{agent.name}</span> is an agent outside KAgent and asks you to run this. Nothing runs unless you allow it here.
+        <span className="approval-agent-name">{visible(agent.name)}</span> is an agent outside KAgent and asks you to run this. Nothing runs unless you allow it here.
       </div>
       <ol className="approval-agent-calls" aria-label="What will run">
         {callsOf(input).map((c, i) => (
           <li key={i}>
-            <code>{c.tool}</code> <code>{JSON.stringify(c.input)}</code>
+            <code>{visible(c.tool)}</code> <code>{visible(JSON.stringify(c.input))}</code>
           </li>
         ))}
       </ol>
       <div className="approval-agent-says" role="note">
         <span className="approval-agent-label">The agent says (its own words, not KAgent's)</span>
-        <q>{agent.reason}</q>
+        <q>{visible(agent.reason)}</q>
       </div>
     </div>
   );
 }
 
+/** The text a call runs: the command of the shell, or what is typed into a terminal or a window. */
+function commandOf(a: ApprovalRequest): { label: string; text: string; cwd?: string } | null {
+  if (typeof a.input !== "object" || a.input === null) return null;
+  const { command, text, cwd } = a.input as { command?: unknown; text?: unknown; cwd?: unknown };
+  if (a.tool === "shell" && typeof command === "string") return { label: "The whole command", text: command, cwd: typeof cwd === "string" && cwd ? cwd : undefined };
+  if ((a.tool === "terminal" || a.tool === "input") && typeof text === "string" && text) return { label: "The whole text it types", text };
+  return null;
+}
+
+/** A character that is not seen, or turns the text around it, as `U+XXXX`: what is shown is what runs. */
+const HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0]/gu;
+function visible(text: string): string {
+  return text.replace(HIDDEN, (c) => `[U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`);
+}
+
+/** The complete command, never cut: long lines wrap, a long text scrolls and says how long it is. Plain text, never markup. */
+function WholeCommand({ a }: { a: ApprovalRequest }) {
+  const c = commandOf(a);
+  if (!c) return null;
+  const lines = c.text.split("\n").length;
+  return (
+    <div className="approval-command">
+      <div className="approval-command-head">
+        {c.label}
+        {lines > 10 || c.text.length > 800 ? ` (${lines} ${lines === 1 ? "line" : "lines"}, ${c.text.length} characters: scroll to read all of it)` : ""}
+        {c.cwd ? <> in <code>{visible(c.cwd)}</code></> : null}
+      </div>
+      <pre className="approval-command-text" tabIndex={0} aria-label={c.label}>{visible(c.text)}</pre>
+    </div>
+  );
+}
+
 /** The card of one tool call. */
-function ToolCard({ a }: { a: ApprovalRequest }) {  return (
+function ToolCard({ a }: { a: ApprovalRequest }) {
+  return (
     <div className={`approval-card ${a.privileged ? "privileged" : ""} ${a.agent ? "agent" : ""}`} data-agent={a.agent?.name}>
       {a.agent && <AgentSays agent={a.agent} input={a.input} />}
       <div className="approval-title">
-        {a.summary} <span className={`risk risk-${a.risk}`}>{a.risk}</span>
+        {visible(a.summary)} <span className={`risk risk-${a.risk}`}>{a.risk}</span>
         {a.privileged && <span className="risk risk-critical">root</span>}
       </div>
-      <div className={`approval-reason${a.rootAction && a.destructive ? " root-banner-destructive" : ""}`}>{a.reason}</div>
+      <div className={`approval-reason${a.rootAction && a.destructive ? " root-banner-destructive" : ""}`}>{visible(a.reason)}</div>
       {a.rootAction && (
         <div className="root-banner" role="note">
           <span className="root-banner-badge">{a.privileged ? "runs as root" : a.tool === "ack_alerts" ? "acknowledges alerts" : "changes the router"}</span>
@@ -65,7 +98,8 @@ function ToolCard({ a }: { a: ApprovalRequest }) {  return (
           <span>{a.voiceOk ? "You may also say \"confirm\" out loud." : "Confirm here: a spoken yes does not answer this card."}</span>
         </div>
       )}
-      {a.preview && <pre className="approval-preview">{a.preview}</pre>}
+      <WholeCommand a={a} />
+      {a.preview && <pre className="approval-preview">{visible(a.preview)}</pre>}
       <div className="approval-actions">
         <button className="primary" onClick={() => void decideApproval(a.requestId, "allowOnce")}>
           Allow once

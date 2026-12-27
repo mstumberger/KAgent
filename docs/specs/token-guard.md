@@ -19,7 +19,7 @@ else XDG); the rules read the environment at each check.
 - The same check refuses a page captured from the browser that waits for the owner's review (a file under `<config>/memory/` with
   `source: capture` and not `reviewed: true`, `memory.md` section 11.1): `read_file` says "the file is a page captured from the browser
   that waits for the owner's review", the search leaves out its rows, and a shell command that names it, a folder of the memory folder
-  holding one or a wildcard over one asks (section 2). An imported file that waits is not refused (decision F6).
+  holding one or a wildcard over one is refused (section 2). An imported file that waits is not refused (decision F6).
 - `search_files` leaves out the rows that come from them.
 - `list_dir` shows their names and sizes only.
 
@@ -30,26 +30,99 @@ KAgent's own API, nor one whose path argument resolves into `<config>` or `<data
 `<data>/net.sqlite` and its `-wal` and `-shm` are protected files too (`network-guard.md` section 5.3, 2026-12-06): the registry of the
 router blocks, whose rows the caps count and the unblock trusts. `sqlite3` with a protected file as an operand counts as a change.
 
-## 2. Shell rules (each asks in every mode)
+## 2. Commands: refused, never asked (security, the owner's rule of 2026-12-27)
 
-A shell command is marked destructive (the engine's gate that asks in `full` too, as
-hooks.md section 5 does; never rememberable) when:
+A command that reads a credential or calls KAgent's own API is **refused in every permission mode**, `full` included, from chat, voice,
+Telegram, a subagent and an outside agent. There is no card, and no session allowance, Always rule, `allow` override, allow-list entry,
+hook or project folder lets it run. Before this it was a card that said "potentially destructive"; the owner allowed such cards by click,
+a router password and a part of the token went into a conversation, and a command used the token to answer the API. With the token a
+command could approve its own requests, so no card can make it safe.
 
-- a word of it names a credential file in any written form: as an argument, inside `$(...)`
-  or backticks, after a `cd` of the line, or through a wildcard before it (`tok*`); `~`,
-  `$HOME` and `${HOME}` are read. A listing of the config folder with a wildcard
-  (`ls ~/.config/kagent/*`) is caught too: that is the safe direction;
-- it runs `journalctl` on the daemon (the command names `kagent`): the journal may hold the
-  start line with the token;
-- it contains `7878`, the port of KAgent's own API.
+The rule holds for `shell` (foreground, background, `sudo: true`), `terminal` send and `input` type (the pieces typed before Enter are
+read together, `tools.md` section 5). It is decided in the call's assessment (`CallAssessment.refuse`), enforced before any card
+(`agent/calls/execute.rs`), by the permission engine (`Deny` before every other step) and once more when the tool runs.
+The reason is one plain sentence for the model and the owner: what is refused, why, and what to do instead, for example "refused: this reads
+KAgent's own access token; with it a command could approve its own requests. Do not try another way: use the tool for this, or ask the
+owner to do it in the app." The code is `agent/hooks/protect/boundary.rs` with `boundary/` (credentials) and `own_api.rs`.
 
-## 3. The token never reaches the model
+**One list.** The credential files are those of section 1, from `hooks/protect.rs`, for every tool: `read_file`, `read_text`, the project
+notes, the restore after a compaction and the commands. Every `<config>/*.secret` is on it, whatever its name, also the agent token of the
+`kagent` program (`kagent-agent/token` beside `<config>`), and `providers.json` while a provider key stands in it (no keyring).
 
-- The daemon gives the agent a redactor (`ToolServices.redact`) that replaces its token in
-  every tool output with `<redacted: KAgent API token>`. It runs in `execute_call`, after
-  the output budget and before the result is stored, shown or sent: one place for chat,
-  voice, subagents, tasks and the MCP server. Outputs the agent reads later (`task_output`,
-  a session file) pass through the same place.
+**What is caught by reading the command** (quotes removed as bash does, `safety/shape.rs`):
+
+- the path as an argument, an option's value (`--file=`, `if=`, `@path`, `file://`, also with a host or `%65` in it), or the target of a
+  redirect (`< path`);
+- written with `~`, `~user`, `$HOME`, `${HOME%/}`, `$PWD`, `~+`, `KAGENT_HOME` and the XDG variables, `..`, a relative name after a `cd` or `pushd` of the line, from the call's
+  `cwd`, through a link that exists, or with quotes or escapes inside the name;
+- a wildcard, a `[...]`, a `{a,b}` or a `{a..z}` that covers one, also in the folder of a `cd`; a part of the name that is built at run time
+  counts as a wildcard (`<config>/$(...)`), and so does the `{}` of `xargs`;
+- a path whose start is not known (`$X/...`, `$(...)/...`, `~other/...`) and whose end is the folder and name of a credential (`kagent/token`);
+- a variable or a `for` loop of the same line that holds the path or a part of it;
+- inside `$(...)`, backticks, `<(...)`, `bash -c`, `eval`, `xargs`, `find -exec`, a wrapper, and a here-document or text fed to a shell;
+- in the text of an interpreter (`python3 -c`, `node -e`, `perl -e`, `awk`, a here-document), also as neighbouring string pieces joined into the path. In code
+  the end of the path is enough, whatever stands before it (`os.environ['HOME'] + '/.config/kagent/token'`), and so is the config folder
+  by itself, unless a file of another name follows it;
+- a program that takes whole folders (`grep`, `cp`, `tar`, `rsync`, `ln`, `mv`...) given the config folder itself;
+- a copy, an archive, a move, a link or a mount (`cp -r`, `tar c`, `rsync -a`, `zip -r`, `ln -s`, `mount --bind`, `docker run -v`, `docker cp`) of a
+  folder ABOVE it: `~/.config`, `~`, `/`. So an archive of the whole home folder is refused, and the owner makes it in his own terminal;
+- `find` from such a folder whose names go to a program that reads (`-exec`, `xargs`, `while read`, `$(find ...)`), unless its `-name` or `-path`
+  leaves every credential out, or the program only lists, counts or removes.
+
+Every folder a line goes to counts for every relative name in it, also the one it starts in: from the home folder, `cd /srv/x && tar cf y .` is
+refused as well; `tar cf y /srv/x` is not.
+
+A line whose commands stand more than 6 texts deep inside each other is refused too: nobody can read it before it runs.
+
+Not refused: listing names (`ls`, `stat`, `find` without `-exec`), a search with `grep -r` in a folder above the config folder (the redactor
+of section 3 stands behind it), a path that is only printed or stands in a commit message, reading
+`settings.json`, and a name such as `token` anywhere else. `journalctl` on the daemon still asks, with its true reason: old entries may hold
+the start line with the token, and the redactor of section 3 takes it out.
+
+**KAgent's own API** is the port the daemon really has (`protect::own_port`: 7878, or `KAGENT_PORT` under `KAGENT_HOME`) on a loopback address:
+`127.0.0.0/8` in dotted, short, decimal, octal or hex form, `localhost` and `*.localhost`, `[::1]`, `0.0.0.0`, the machine's own name, and bash's
+`/dev/tcp/`; for `http` and `xh` also `:port` alone. Braces and curl's ranges are written out first (`localhost:{7878,1}`). It counts as an address (`host:port`, or host and port as two arguments), in any program except those that only print or search
+text. The digits alone (`grep 7878 x`, `ss -ltn | grep 7878`, a file name) are not a hit.
+
+**The limit.** A shell cannot be analysed fully. This reading does not see:
+
+- a path or a port computed at run time (`base64 -d`, arithmetic, `dirname` of another file, letters joined in code), or one whose folder and
+  name are both unknown (`cat $D/token` with `D` from elsewhere);
+- a script file written earlier and run by name, a program of its own, `git add` or an editor's or a build's own rules;
+- the folder above taken whole in a way that is not on the list: a search (`grep -r x ~/.config`), a backup program with its folders in a file,
+  a container that is started from a compose file, a copy of the home folder made before by someone else;
+- a terminal typed step by step: `cd ~/.config/kagent`, Enter, then `cat token`. The pieces of ONE line are read together; the folder an earlier
+  line went to is not remembered. The answer of the terminal still passes through the redactor when a tool reads it;
+- another name that resolves to loopback, a proxy or a tunnel to it, and a port forward made earlier;
+- the coding tools (`coders.md`): they run their own shell, outside this check and outside the redactor's place in `execute_call`.
+
+What the MODEL writes is not covered by the redactor either: the input of a call stands unmasked in the local events of the page and in the
+stored assistant message (the audit log and the output are masked). A secret gets there only when the owner typed it or the model had it.
+
+Behind the reading stand: the redactor (section 3), which keeps the value itself out of the
+conversation; the file mode 0600, which keeps other users out but not a program of the owner; and the sandbox of a workflow worker
+(`workflows.md` section 29), which does not have these files at all. An ordinary shell call has no sandbox: a command that hides what it does
+can still USE the token without printing it. Only a separate proof for the owner's routes closes that (section 5).
+
+## 3. No credential reaches the model
+
+- The daemon gives the agent a redactor (`ToolServices.redact`, `kagent_core::redact`). It runs in `execute_call`, before the output is cut to its
+  budget and before the result is stored, shown or sent: one place for chat, voice, subagents, tasks and the MCP server. Outputs the agent reads later
+  (`task_output`, a session file) pass through the same place. The output file of a background command and the notice of its end pass through it
+  too, before they are written.
+- **What it knows**: the API token, every secret in the credential files of section 1, the provider keys in memory, and each secret
+  KAgent read from or wrote to the keyring. The files are read again when they change. A file or a keyring entry is one value, or a record
+  (JSON) of which only the fields that hold a secret count: the name has `token`, `secret`, `key`, `password`, `passwd`, `passphrase`,
+  `credential`, `authorization`, `cookie` or `hash` in it, or is `access`, `refresh`, `auth`, `bearer`, `pass` or `pin`; a name that ends in
+  `ref`, `type`, `endpoint`, `url`, `uri`, `name` or `id` only speaks about one. The account of a calendar, the scopes and the version of a
+  sign-in are ordinary text. In `mcp.secret` every value counts (the owner's variables have any name). Of an address and its secret in one
+  entry (`jira.secret`) only the secret counts. Addresses and file paths are not secrets, nor is a placeholder for a server that needs no key
+  (`none`, `ollama`, `lm-studio`...) or a provider key under 8 characters.
+- **The rule**: any run of N or more consecutive characters of a known secret is replaced, where N is half the secret's length, at least 6
+  and at most 8. A secret of 4 to 5 characters is replaced only where it stands alone; a shorter one is not. The base64 and hex forms of
+  a secret count as secrets too. The text put in place is `<redacted: KAgent API token>`, or the name of the other secret.
+- Costs, taken on purpose: a word that shares 6 to 8 characters in a row with a password is hidden too, and a piece shorter than N passes.
+  Pieces shorter than N taken in many calls, or a copy changed another way (reversed, characters replaced, compressed), are not recognised.
 - `kagentd` prints the URL with the token only when stdout is a terminal. Under systemd
   stdout is the journal: there it prints where the token lies instead.
 
@@ -58,10 +131,11 @@ hooks.md section 5 does; never rememberable) when:
 - `agent/hooks/protect/tests.rs`: the credential files in every written form (`~`, `$HOME`,
   `..`, `.`), and what is not one (`settings.json`, `token.bak`, `/tmp/token`); shell
   commands that read a credential or call the API (as an argument, quoted, inside `$(...)`,
-  in backticks, through a wildcard, after a `cd`, `journalctl` on the daemon, a call to
-  port 7878), and those that do not.
-- `tools/shell.rs`: such a command asks in every mode (`destructive`, not read-only);
-  reading the settings stays read-only.
+  in backticks, through a wildcard, after a `cd`, a call to the own port), and those that do not.
+- `agent/hooks/protect/boundary_tests.rs`, `boundary_more_tests.rs`: each shape of section 2, and the false alarms that must run.
+- `tests/refused_credentials.rs`: each shape through the whole call path, with a program that would leave a marker file, in `ask`, `trusted` and
+  `full`, with a session allowance, an Always rule, an override and an allow-list entry present: no card, nothing ran.
+- `redact/tests.rs`: whole, partial, encoded and short secrets, and text that must stay.
 - `tools/files.rs`: `read_file` refuses a credential file and does not leak its content
   (with an injected check and a temporary file, never the owner's token); the rows of
   `search_files` from a credential file are recognised.
@@ -144,14 +218,10 @@ random values from a loopback peer, not a compare; left as it is.
 - The owner's actions on the page (an approval, logging the day to Jira, `time-tracker.md` section 13) are proved by the token only: a
   program that holds it can send the same request, with any `Origin`. Signing them by a key of the native window is planned for v0.0.4.
 
-- A copy of the token that a command transforms before the output (`journalctl ... | sed
-  's/0/x/g'`, `base64`) is not recognised by the redactor.
-- A script that reads the token and calls the API without naming the path or the port in
-  its command line (a computed port, a path built from parts) is not caught by the shell
-  rules.
+- What the reading of a command does not see and what the redactor does not recognise: sections 2 ("The limit") and 3.
 - The token is also in the local storage of the app's browser profiles on disk
   (`<data>/app-profile`, `<data>/widget-profile`, and the Tauri host's `<data>/window-profile`). Reading it there brings it into the
-  output, where the redactor takes it out; an encoded copy is not covered.
+  output, where the redactor takes it out.
 - A ticket is a credential for 30 seconds: a process of the owner that reads the browser's command line in that time
   (before the page used it) can exchange it first. The page then shows the refusal, and the owner sees it.
 - Journal entries written before this stage still hold the start line with the token;

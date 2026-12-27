@@ -53,28 +53,13 @@ fn the_tracker_database_is_a_credential_file() {
     assert!(!is_credential(&format!("{}/usage.sqlite", f.data)), "the other counters are not the tracker");
 }
 
-#[test]
-fn shell_commands_that_read_a_credential_or_call_the_api() {
-    let f = files();
-    let token = format!("{}/token", f.config);
-    let tilde = f.home_form.as_ref().map(|h| format!("~/{h}/token")).unwrap_or_else(|| token.clone());
-    for cmd in [
-        format!("cat {token}"),
-        format!("cat {tilde}"),
-        format!("cat \"{tilde}\""),
-        format!("curl -s -H \"Authorization: Bearer $(cat {tilde})\" -X POST http://127.0.0.1:7878/api/approvals/1"),
-        format!("echo `cat {tilde}`"),
-        format!("cat {}/*", f.config),
-        format!("cd {} && cat token", f.config),
-        "journalctl --user -u kagentd.service -n 50".to_string(),
-        "curl http://localhost:7878/api/state".to_string(),
-        "curl http://127.0.0.1:7878/api/settings -X PUT -d '{}'".to_string(),
-    ] {
-        assert!(credential_command(&cmd, None) || own_api(&cmd), "must ask: {cmd}");
-    }
-    for cmd in [format!("cat {}/settings.json", f.config), format!("ls {}", f.config), "cat /proc/cpuinfo".to_string(), "journalctl -u ssh -n 20".to_string(), "cat /tmp/token".to_string(), format!("cat {token}2")] {
-        assert!(!credential_command(&cmd, None) && !own_api(&cmd), "must not ask: {cmd}");
-    }
+fn reads_credential(command: &str) -> bool {
+    boundary::credential_refusal(command, None).is_some()
+}
+
+/// The sentence of a card about one of KAgent's own files, which must name it.
+fn names_the_file(d: Decision, name: &str) -> bool {
+    matches!(d, Decision::Ask { reason } if reason.starts_with("changes KAgent's own files (") && reason.contains(name))
 }
 
 #[test]
@@ -160,14 +145,19 @@ fn the_shell_sees_a_redirect_or_an_in_place_edit_of_a_protected_file() {
         // (A redirect to an absolute path is "destructive" for a reason of its own, `safety.rs`.)
         assert!(!Shell::new().assess(&json!({ "command": command })).destructive || crate::safety::looks_destructive(command), "{command}");
     }
+    // Through a variable of the line, in braces and by the owner's own name.
+    for command in [format!("F={settings}; cp /tmp/new.json $F"), format!("D={config}; rm \"$D/settings.json\""), format!("cp /tmp/x {config}/{{settings,other}}.json")] {
+        assert!(protected_command(&command, None), "must ask: {command}");
+    }
     // A relative name is judged from the folder the call starts in, and from the one a `cd` names.
     assert!(!protected_command("echo x > settings.json", Some("/tmp")));
     assert!(protected_command("echo x > settings.json", Some(&f.config)));
     assert!(!protected_command("cat x", Some("~")));
     if let Some(suffix) = &f.home_form {
         let tail = suffix.strip_prefix('/').unwrap_or(suffix);
-        for written in [format!("$HOME/{tail}/settings.json"), format!("${{HOME}}/{tail}/telegram.json"), format!("~/{tail}/settings.json")] {
+        for written in [format!("$HOME/{tail}/settings.json"), format!("${{HOME}}/{tail}/telegram.json"), format!("~/{tail}/settings.json"), format!("~{}/{tail}/settings.json", home().file_name().unwrap().to_string_lossy())] {
             assert!(protected_command(&format!("echo x > {written}"), None), "{written}");
+            assert!(protected_command(&format!("cp /tmp/x {written}"), None), "cp {written}");
         }
         assert!(protected_command("echo x > settings.json", Some(&format!("~/{tail}"))), "the folder of the call, written with ~");
         assert!(protected_command("cd ~ && echo x > .config/kagent/settings.json", None), "a `cd` with ~");
@@ -187,8 +177,7 @@ fn the_protection_asks_in_every_mode_even_over_a_rule_and_an_override() {
         let engine = PermissionEngine::new(mode, ["write_file", "edit_file", "shell"].map(|tool| AllowRule { tool: tool.into(), prefix: String::new() }).to_vec());
         engine.set_overrides(HashMap::from([("write_file", ToolOverride::Allow), ("edit_file", ToolOverride::Allow), ("shell", ToolOverride::Allow)].map(|(t, o)| (t.to_string(), o))));
         for (tool, call) in [("write_file", &write), ("edit_file", &edit), ("shell", &shell), ("shell", &sed)] {
-            let decision = engine.evaluate("s", tool, call);
-            assert_eq!(decision, Decision::Ask { reason: "potentially destructive: needs your explicit confirmation".into() }, "{mode:?} {tool}");
+            assert!(names_the_file(engine.evaluate("s", tool, call), "settings.json"), "{mode:?} {tool}: {:?}", engine.evaluate("s", tool, call));
         }
         assert!(matches!(engine.evaluate("s", "shell", &reads), Decision::Allow { .. }), "{mode:?}: reading needs no card");
         let other: CallAssessment = WriteFile::new().assess(&json!({ "path": "~/kagent-s32-other.txt", "content": "x" }));
@@ -204,9 +193,9 @@ fn the_files_of_the_mcp_servers_are_protected_and_their_values_are_a_credential(
     assert!(is_protected(&format!("{}/mcp.json", f.config)), "a write to mcp.json asks");
     assert!(protected_command(&format!("echo '{{}}' > {}/mcp.json", f.config), None));
     assert!(is_credential(&format!("{}/mcp.secret", f.config)), "the values are a credential file");
-    assert!(credential_command(&format!("cat {}/mcp.secret", f.config), None));
+    assert!(reads_credential(&format!("cat {}/mcp.secret", f.config)));
     assert!(is_credential(&format!("{}/mcp-oauth.secret", f.config)), "the sign-in tokens of MCP servers are a credential file");
-    assert!(credential_command(&format!("cat {}/mcp-oauth.secret", f.config), None));
+    assert!(reads_credential(&format!("cat {}/mcp-oauth.secret", f.config)));
     assert!(!is_credential(&format!("{}/mcp.json", f.config)), "the list of servers is readable: it holds no value");
 }
 
@@ -297,7 +286,7 @@ fn the_projects_registry_is_protected_and_unreadable_for_the_agent() {
         assert!(protected_command(&cmd, None), "{cmd}");
     }
     for cmd in [format!("cat {file}"), format!("grep path {file}")] {
-        assert!(credential_command(&cmd, None), "{cmd}");
+        assert!(reads_credential(&cmd), "{cmd}");
     }
     assert!(!is_protected("/tmp/project/projects.json"), "a file of that name elsewhere is nothing");
     assert!(!is_credential(&format!("{}/projects.json.bak", f.config)));
@@ -327,7 +316,7 @@ fn the_records_of_the_runs_are_protected_and_their_key_is_a_credential() {
     }
     let secret = format!("{}/runs.secret", f.config);
     assert!(is_credential(&secret), "{secret}");
-    assert!(credential_command(&format!("cat {secret}"), None));
+    assert!(reads_credential(&format!("cat {secret}")));
     assert!(!is_credential("/tmp/project/runs.secret"));
 }
 
@@ -375,7 +364,7 @@ fn the_memory_folder_is_protected_for_writes_and_reads_stay_as_they_are() {
     for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
         let engine = PermissionEngine::new(mode, ["write_file", "edit_file", "shell"].map(|tool| AllowRule { tool: tool.into(), prefix: String::new() }).to_vec());
         for (tool, call) in [("write_file", &write), ("edit_file", &edit), ("shell", &redirect)] {
-            assert_eq!(engine.evaluate("s", tool, call), Decision::Ask { reason: "potentially destructive: needs your explicit confirmation".into() }, "{mode:?} {tool}");
+            assert!(names_the_file(engine.evaluate("s", tool, call), "memory/reference/x.md"), "{mode:?} {tool}: {:?}", engine.evaluate("s", tool, call));
         }
         assert!(matches!(engine.evaluate("s", "shell", &read), Decision::Allow { .. }), "{mode:?}: reading needs no card");
     }

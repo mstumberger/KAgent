@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use super::background::Background;
 use super::exec::exec;
 use super::parse;
+use crate::agent::hooks::protect;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
 /// Programs whose every invocation is read-only.
@@ -85,6 +86,37 @@ pub fn assess_read_only(command: &str) -> bool {
     })
 }
 
+/// Mark `a` with what `command` destroys or changes, each with its concrete sentence and its risk (tools.md section 16): it asks in every
+/// mode. The same check for the shell tool and for text typed into a terminal or a window.
+pub(super) fn judge(a: &mut CallAssessment, command: &str, cwd: Option<&str>) {
+    let mut found = crate::safety::loss::losses(command, cwd);
+    if let Some(path) = protect::protected_change(command, cwd) {
+        found.insert(0, crate::safety::loss::Loss { said: protect::change_reason(&path), risk: Risk::High });
+    }
+    if protect::journal_command(command) {
+        found.push(crate::safety::loss::Loss { said: "reads KAgent's own journal, whose old lines can hold its access token".into(), risk: Risk::Medium });
+    }
+    if let Some((said, risk)) = crate::safety::loss::sentence(&found) {
+        *a = a.clone().destructive(said);
+        a.risk = risk;
+    }
+}
+
+/// The card's reason of a command with a root program in its text: what runs as root.
+fn root_reason(command: &str) -> String {
+    let mut runs: Vec<String> = Vec::new();
+    for p in crate::safety::programs(command).iter().filter(|p| p.root) {
+        let one = crate::safety::shown(truncate(&format!("{} {}", p.written, p.args.join(" ")), 100).trim(), false);
+        if !runs.contains(&one) {
+            runs.push(one);
+        }
+    }
+    match runs.len() {
+        0 => "runs as root: a program the command names (sudo)".into(),
+        n => format!("runs as root: {}{}", runs.iter().take(3).cloned().collect::<Vec<_>>().join(", "), if n > 3 { format!(" and {} more", n - 3) } else { String::new() }),
+    }
+}
+
 pub struct Shell {
     contract: ToolContract,
     /// The background tasks `background: true` starts (agents.md section 4).
@@ -152,15 +184,9 @@ impl Tool for Shell {
         } else {
             CallAssessment::from_contract(&self.contract, truncate(command, 100), rule_key)
         };
-        // Destructive, it changes KAgent's own configuration (hooks.md section 5), reads one of its
-        // credentials or calls its own API (token-guard.md): all ask in every mode.
-        if crate::safety::looks_destructive(command)
-            || crate::agent::hooks::protect::protected_command(command, cwd)
-            || crate::agent::hooks::protect::credential_command(command, cwd)
-            || crate::agent::hooks::protect::own_api(command)
-        {
-            a = a.destructive();
-        }
+        // Refused in every mode, never asked: it reads a credential or calls KAgent's own API (token-guard.md section 2).
+        a.refuse = protect::refusal(command, cwd);
+        judge(&mut a, command, cwd);
         // The `sudo` option: a root action through the helper's `shell_root` (priv-ops.md section 7). The card shows the
         // exact command; by voice it is said in words, or it is a card when it cannot be said faithfully.
         if sudo {
@@ -175,8 +201,8 @@ impl Tool for Shell {
                 a.unsayable = true;
             }
             a.timeout_ms = Some(130_000);
-            a.ask_reason = Some(match crate::safety::destructive_reason(command) {
-                Some(why) => format!("runs as ROOT and looks destructive: {why}"),
+            a.ask_reason = Some(match &a.danger {
+                Some(why) => format!("runs as root: {why}"),
                 None => "runs as ROOT: check the exact command".into(),
             });
         }
@@ -184,12 +210,12 @@ impl Tool for Shell {
         let text_root = crate::safety::runs_as_root(command);
         if sudo || text_root {
             if text_root && !sudo {
-                a.ask_reason = Some("the command runs a program as root (sudo): needs your confirmation".into());
+                a.ask_reason = Some(root_reason(command));
             }
             a.privileged = true;
             a.always_ask = true;
             a.read_only = false;
-            a.risk = Risk::High;
+            a.risk = a.risk.max(Risk::High);
         }
         // An install or a search of the whole disk asks in every mode (tools.md section 5, #309).
         super::shell_ask::apply(&mut a, command, cwd);
@@ -200,6 +226,16 @@ impl Tool for Shell {
         let Some(command) = args.command.as_deref().filter(|c| !c.trim().is_empty()) else {
             return Ok(ToolOutput::error("command is required"));
         };
+        // Refused here too, whatever let the call through (token-guard.md section 2).
+        if let Some(why) = protect::refusal(command, args.cwd.as_deref()) {
+            return Ok(ToolOutput::error(why));
+        }
+        // Where it runs: the folder its paths were judged from (tools.md section 5).
+        let folder = protect::command_folder(args.cwd.as_deref());
+        if !folder.is_dir() && args.sudo != Some(true) {
+            return Ok(ToolOutput::error(format!("not executed: the folder {} does not exist; name another one in cwd", folder.display())));
+        }
+        let folder = Some(folder.display().to_string());
         // A worklog write is the owner's own (time-tracker.md section 13.2.2): refused here too, whatever the card said.
         if let Some(why) = crate::safety::worklog::shell_writes_worklog(command) {
             return Ok(ToolOutput::error(why));
@@ -229,20 +265,20 @@ impl Tool for Shell {
         // A command the owner's allow list allowed (allow-list.md section 1.2): its entry's absolute program with the
         // parsed arguments, no shell and no PATH lookup, so what was matched is what runs.
         if let Some(run) = crate::allowlist::ListedRun::current(command).filter(|_| args.background != Some(true)) {
-            let r = exec(&ctx, &run.argv).cwd(args.cwd.clone().map(expand_tilde)).run().await?;
+            let r = exec(&ctx, &run.argv).cwd(folder).run().await?;
             let out = r.render();
             return Ok(if r.success() { ToolOutput::ok(out) } else { ToolOutput::error(out) });
         }
         // In the background (agents.md section 4): started in its own process group, the
         // answer comes at once. What the call may do is judged as always (`assess`).
         if args.background == Some(true) {
-            return Ok(match self.tasks.start(&ctx.session_id, command, args.cwd.clone().map(expand_tilde)).await {
+            return Ok(match self.tasks.start(&ctx.session_id, command, folder).await {
                 Ok(info) => ToolOutput::json(&json!({"taskId": info.id, "outputFile": info.output_file})),
                 Err(reason) => ToolOutput::error(reason),
             });
         }
         let r = exec(&ctx, &["bash".to_string(), "-c".into(), command.to_string()])
-            .cwd(args.cwd.clone().map(expand_tilde))
+            .cwd(folder)
             .run()
             .await?;
         // A window or a server does not exit: the answer names the way to leave it running (tools.md section 5, #309).

@@ -8,7 +8,7 @@ use super::root::{base, is_prefix, is_root, program};
 use super::scan::{Scan, SHELLS};
 
 /// Nested bodies deeper than this are not read.
-const MAX_DEPTH: usize = 4;
+const MAX_DEPTH: usize = 8;
 
 /// One program a command line runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,7 +54,7 @@ fn walk(cmd: &str, depth: usize, root: bool, out: &mut Vec<Program>) {
     for t in toks {
         match t {
             // The word after a redirect is its target (`2>&1`, `> f`, a here-document's delimiter), not an argument.
-            Tok::Word(w) => match target.take() {
+            Tok::Word(w) => match target.take().inspect(|_| w.subs.iter().for_each(|s| walk(s, depth + 1, false, out))) {
                 Some(Redir::HereString) => input = Some(Input::Text(w.text.clone(), !w.expand && !w.ansi)),
                 Some(_) => {}
                 None => words.push(w),
@@ -78,7 +78,15 @@ fn walk(cmd: &str, depth: usize, root: bool, out: &mut Vec<Program>) {
                 }
                 target = Some(kind);
             }
-            Tok::HereBody { .. } => {}
+            // What an unquoted here-document expands runs, whatever program reads it (`cat <<EOF` with `$(rm x)` in it).
+            Tok::HereBody { literal: true, .. } => {}
+            Tok::HereBody { text, .. } => {
+                for t in lex(&super::scan::quoted(&text), depth, &mut Scan::default()) {
+                    if let Tok::Word(w) = t {
+                        w.subs.iter().for_each(|s| walk(s, depth + 1, false, out));
+                    }
+                }
+            }
         }
     }
     let fed = input.take().or_else(|| if piped { before.take().or(Some(Input::Unread)) } else { None });

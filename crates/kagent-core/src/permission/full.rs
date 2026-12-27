@@ -4,21 +4,14 @@
 //! when the mode is `full`. Pure and tested; the paths are resolved with the machinery
 //! of `agent/hooks/protect.rs`.
 
+mod inside;
+
+pub use inside::command_inside;
+
 use std::path::{Path, PathBuf};
 
 use crate::agent::hooks::protect;
 use crate::protocol::ToolCall;
-
-/// Programs whose destructive action is not files under the working folder: killing
-/// processes, powering off, removing packages, writing to a disk, or running as root.
-/// A line that runs one of these is never confined.
-const NEVER_CONFINED: [&str; 16] = [
-    "sudo", "kill", "pkill", "killall", "xkill", "reboot", "poweroff", "shutdown", "halt", "systemctl", "loginctl", "apt",
-    "apt-get", "dnf", "pacman", "dd",
-];
-
-/// Programs that change files by name: their operands and redirects must stay inside.
-const FILE_CHANGERS: [&str; 12] = ["rm", "rmdir", "shred", "unlink", "wipefs", "truncate", "tee", "ln", "mv", "cp", "sqlite3", "install"];
 
 /// The card of a call that asks in every mode, `full` included (`full_asks`), before an override `allow` and any remembered rule: a
 /// plain card (coders.md section 7.3, tools.md section 5). Checked before the destructive check, so the card names what asks every
@@ -30,7 +23,7 @@ pub(super) fn asks_every_time(call: &crate::tool::CallAssessment) -> Option<Stri
     }
     let mut reason = call.ask_reason.clone().unwrap_or_else(|| "this coder run asks every time: a resume of a conversation KAgent did not start or cannot place, or a run in your own checkout".into());
     if call.destructive {
-        reason.push_str("; also potentially destructive");
+        reason.push_str(&format!("; also: {}", call.danger.as_deref().unwrap_or("it can lose data or unsaved work")));
     }
     Some(reason)
 }
@@ -84,147 +77,6 @@ pub fn path_inside(path: &str, project: &Path) -> bool {
     inside(path, Path::new("."), project)
 }
 
-/// Whether the part changes files, and how: `(changes, git_like)` - a git part acts on
-/// the repository under the working folder, so its "operand" is the folder itself.
-fn changes_files(part: &str, program: &str) -> (bool, bool) {
-    let tokens: Vec<&str> = part.split_whitespace().flat_map(protect::split_redirects).collect();
-    if FILE_CHANGERS.contains(&program) {
-        return (true, false);
-    }
-    if program == "sed" {
-        return (tokens.iter().any(|a| *a == "-i" || a.starts_with("--in-place") || (a.starts_with('-') && a.contains('i'))), false);
-    }
-    if program == "find" && tokens.contains(&"-delete") {
-        return (true, false);
-    }
-    if program == "git" {
-        let lower = part.to_lowercase();
-        let destructive = ["reset --hard", "clean", "push --force", "push -f", "checkout --", "branch -d", "branch -d ", "stash drop"]
-            .iter()
-            .any(|verb| lower.contains(verb));
-        return (destructive, true);
-    }
-    (false, false)
-}
-
-/// The file operands of a part: the tokens after the program that are not flags. A git
-/// part is its working folder (an empty operand). Redirect targets are checked on their
-/// own (they may be scratch).
-fn file_operands<'a>(part: &'a str, program: &str) -> Vec<&'a str> {
-    let tokens: Vec<&str> = part.split_whitespace().flat_map(protect::split_redirects).collect();
-    let mut out: Vec<&'a str> = Vec::new();
-    let mut seen_program = false;
-    let mut i = 0;
-    while i < tokens.len() {
-        let t = tokens[i];
-        if !seen_program {
-            if t == program {
-                seen_program = true;
-            }
-            i += 1;
-            continue;
-        }
-        if t == ">" || t == ">>" {
-            i += 2;
-            continue;
-        }
-        if !t.starts_with('-') {
-            out.push(t);
-        }
-        i += 1;
-    }
-    out
-}
-
-/// The targets of the `>` / `>>` redirects of a part (a redirect writes a file whatever
-/// the program is, safety.rs `destructive_redirect`); a target that is a file
-/// descriptor (`2>&1`), `/dev/`, `-`, or the delimiter of a heredoc (`<< 'MARKER'`)
-/// writes no file and is left out.
-fn redirect_targets(part: &str) -> Vec<&str> {
-    let tokens: Vec<&str> = part.split_whitespace().flat_map(protect::split_redirects).collect();
-    let mut out = Vec::new();
-    for i in 1..tokens.len() {
-        if !matches!(tokens[i], ">" | ">>") {
-            continue;
-        }
-        // `<<` was split into `<` and `>`: what follows `>` is the heredoc marker, not a file.
-        if tokens[i] == ">" && tokens[i - 1] == "<" {
-            continue;
-        }
-        if let Some(&target) = tokens.get(i + 1) {
-            if !target.starts_with("/dev/") && !target.starts_with('&') && target != "-" {
-                out.push(target);
-            }
-        }
-    }
-    out
-}
-
-/// The delimiter of a heredoc a part opens (`<< 'MARKER'`, `<<MARKER`, `<<- MARKER`),
-/// with its quotes off. `None` when the part opens none (or the form is not recognised,
-/// then the part is parsed as a command as usual).
-fn heredoc_of(part: &str) -> Option<String> {
-    let i = part.find("<<")?;
-    let rest = &part[i + 2..];
-    let rest = rest.strip_prefix('-').unwrap_or(rest);
-    let word = rest.split_whitespace().next()?;
-    let word = word.trim_matches(|c| c == '\'' || c == '"' || c == '`');
-    (!word.is_empty()).then(|| word.to_string())
-}
-
-/// Whether a destructive shell command touches nothing outside `project`: the parts of
-/// the line are split as `protect.rs` splits them, a `cd` in the line is followed, and
-/// every file operand or redirect of a part that changes files must stay inside. The
-/// body of a heredoc is data, not a command, and is skipped. A part that changes
-/// nothing (a build, running the built binary) is inside when its working folder is. A
-/// line that kills, powers off, removes packages, writes to a disk or runs `sudo` is
-/// never confined.
-pub fn command_inside(command: &str, cwd: Option<&str>, project: &Path) -> bool {
-    let mut base = protect::base(cwd);
-    let mut heredoc: Option<String> = None;
-    for part in command.split([';', '|', '&', '\n']) {
-        if let Some(marker) = &heredoc {
-            if part.trim().trim_matches(|c| c == '\'' || c == '"') == marker {
-                heredoc = None;
-            }
-            continue;
-        }
-        if let Some(marker) = heredoc_of(part) {
-            heredoc = Some(marker);
-        }
-        if let Some(dir) = protect::cd_target(part) {
-            base = protect::resolve(dir, &base);
-            continue;
-        }
-        // `sudo` is a wrapper to `program_of` (it skips it), so a root line is caught
-        // here: it never runs without the root helper's card.
-        if part.split_whitespace().any(|t| t == "sudo") {
-            return false;
-        }
-        let program = protect::program_of(part);
-        if NEVER_CONFINED.contains(&program) || program.starts_with("mkfs") {
-            return false;
-        }
-        let (changes, git_like) = changes_files(part, program);
-        // A redirect that writes a file is destructive for any program (safety.rs
-        // `destructive_redirect`): its target must be the project's or the scratch
-        // folder's (a build log), never anywhere else.
-        if redirect_targets(part).iter().any(|target| !inside_or_scratch(target, &base, project)) {
-            return false;
-        }
-        if !changes {
-            continue;
-        }
-        let operands = if git_like { vec![""] } else { file_operands(part, program) };
-        for operand in operands {
-            if !inside(operand, &base, project) {
-                return false;
-            }
-        }
-    }
-    true
-}
-
 /// Whether the destructive call is confined to the project folder of its conversation:
 /// a shell command (`shell`) or a file write (`write_file`, `edit_file`, `write`) that
 /// touches nothing outside it (a shell redirect may also go to the scratch folder).
@@ -236,7 +88,7 @@ pub fn confined(call: &ToolCall, project: &Path) -> bool {
         "shell" => {
             let command = call.input.get("command").and_then(|c| c.as_str()).unwrap_or_default();
             let cwd = call.input.get("cwd").and_then(|c| c.as_str());
-            if protect::credential_command(command, cwd) || protect::protected_command(command, cwd) || protect::own_api(command) {
+            if protect::refusal(command, cwd).is_some() || protect::journal_command(command) || protect::protected_command(command, cwd) {
                 return false;
             }
             command_inside(command, cwd, project)
@@ -374,3 +226,7 @@ mod tests {
         assert!(!confined(&ToolCall { id: "c".into(), name: "shell".into(), input: json!({"command": "curl 127.0.0.1:7878"}) }, &project), "calling its own API is refused");
     }
 }
+
+#[cfg(test)]
+#[path = "full/hidden_tests.rs"]
+mod hidden_tests;

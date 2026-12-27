@@ -187,11 +187,7 @@ impl Tool for Terminal {
         let mut a = CallAssessment::from_contract(&self.contract, format!("type into terminal '{target}'{}: {}", self.named.get(input).map(|n| format!(" ({n})")).unwrap_or_default(), crate::util::truncate_str(text, 120)), format!("terminal send {target}"));
         // Each message is different: never covered by a remembered rule.
         a.always_ask = true;
-        // Typing a destructive command into a terminal is the same as running it.
-        if crate::safety::looks_destructive(text) {
-            a = a.destructive();
-        }
-        // So is typing an install or a search of the whole disk: a card in every mode, as in the shell (security review 1 of #309), on
+        // Typing a destructive command into a terminal is the same as running it, and so is typing an install or a search of the whole disk: a card in every mode, as in the shell (security review 1 of #309), on
         // what Enter runs, the pieces sent before it without Enter too (review 2). The terminal's folder is not known here.
         super::typed::check(&mut a, &super::typed::key("terminal", target), text, input.get("enter").and_then(Value::as_bool).unwrap_or(true));
         a
@@ -206,6 +202,9 @@ impl Tool for Terminal {
                 return Ok(ToolOutput::error(why));
             }
             let target = input.get("target").and_then(Value::as_str).unwrap_or("");
+            if let Some(why) = super::typed::refusal(&super::typed::key("terminal", target), text, input.get("enter").and_then(Value::as_bool).unwrap_or(true)) {
+                return Ok(ToolOutput::error(why));
+            }
             super::typed::sent(&super::typed::key("terminal", target), text, input.get("enter").and_then(Value::as_bool).unwrap_or(true));
         }
         let terms = list(&ctx).await;

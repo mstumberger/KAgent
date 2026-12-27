@@ -1,0 +1,12 @@
+{
+ "area": "Settings and safety",
+ "title": "Approval cards that say what they are about",
+ "text": "A card names the exact thing (which files go, which process ends) and shows the whole command. Text that only mentions rm raises no card. A command that reads KAgent's own keys or calls its own API is refused in every mode, and you are not asked.",
+ "steps": [
+  "Ask KAgent to delete a file outside the project of the conversation.",
+  "Read on the card what is deleted, and the whole command below it.",
+  "Allow it once, or deny it."
+ ],
+ "pictures": [],
+ "notTried": true
+}

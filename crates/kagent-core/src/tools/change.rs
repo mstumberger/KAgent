@@ -103,7 +103,8 @@ impl Tool for WriteFile {
         let mut a = CallAssessment::from_contract(&self.contract, format!("write {canon}"), format!("write {canon}"));
         // KAgent's own configuration (hooks.md section 5): a card in every mode, never rememberable.
         if protect::is_protected(path) {
-            a = a.destructive();
+            a = a.destructive(protect::change_reason(&protect::resolved(path)));
+            a.risk = Risk::High;
         }
         a
     }
@@ -184,7 +185,8 @@ impl Tool for Write {
         let mut a = CallAssessment::from_contract(&self.contract, format!("write {canon}"), format!("write {canon}"));
         // KAgent's own configuration (hooks.md section 5): a card in every mode, never rememberable.
         if protect::is_protected(path) {
-            a = a.destructive();
+            a = a.destructive(protect::change_reason(&protect::resolved(path)));
+            a.risk = Risk::High;
         }
         a
     }
@@ -275,7 +277,8 @@ impl Tool for EditFile {
         }
         // KAgent's own configuration (hooks.md section 5): a card in every mode, never rememberable.
         if protect::is_protected(path) {
-            a = a.destructive();
+            a = a.destructive(protect::change_reason(&protect::resolved(path)));
+            a.risk = Risk::High;
         }
         a
     }

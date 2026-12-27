@@ -63,6 +63,28 @@
 .approval-preview {
   overflow-wrap: anywhere;
 }
+/* The complete command of a card (tools.md section 16): wrapped, and scrolled when it is long. */
+.approval-command {
+  margin: 6px 0;
+  min-width: 0;
+}
+.approval-command-head {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.approval-command-text {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* Settings -> General -> Root: the commands the owner runs as root. */
 .root-commands {
   margin: 6px 0;

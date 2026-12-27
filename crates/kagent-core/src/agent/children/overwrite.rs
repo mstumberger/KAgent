@@ -277,7 +277,7 @@ pub(crate) fn assess(probe: &Probe, assessment: CallAssessment) -> CallAssessmen
     if !probe.replaces || probe.undo {
         return assessment;
     }
-    let mut a = assessment.destructive();
+    let mut a = assessment.destructive(format!("replaces {}, whose old content cannot be kept for an undo", plain(&probe.path)));
     a.summary = format!("{}; replaces {}, a file this subagent did not write, and its old content cannot be kept for an undo", a.summary, plain(&probe.path));
     a
 }

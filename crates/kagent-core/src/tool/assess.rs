@@ -167,6 +167,12 @@ pub struct CallAssessment {
     /// Telegram included, by the normal rules (home-assistant.md section 6.5: an ordinary device the owner did not list for that).
     #[serde(default)]
     pub attended_only: bool,
+    /// What a destructive call destroys, in one plain sentence with the concrete object, for its card (tools.md section 16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub danger: Option<String>,
+    /// Why this call is refused in every permission mode, with no card and whatever was allowed (token-guard.md section 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refuse: Option<String>,
     /// This call's own time limit, when it needs more than the tool's (an upgrade: 31 minutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
@@ -195,13 +201,16 @@ impl CallAssessment {
             full_asks: false,
             owner_only: false,
             attended_only: false,
+            danger: None,
+            refuse: None,
             timeout_ms: None,
         }
     }
 
-    /// Mark this call as potentially destructive (see `CallAssessment::destructive`).
-    pub fn destructive(mut self) -> Self {
+    /// Mark this call as destructive (see `CallAssessment::destructive`): `danger` names what it destroys, on its card.
+    pub fn destructive(mut self, danger: impl Into<String>) -> Self {
         self.destructive = true;
+        self.danger = Some(danger.into());
         self.read_only = false;
         self.needs_approval = true;
         self
@@ -216,6 +225,7 @@ impl CallAssessment {
         self.concurrency_safe = true;
         self.risk = Risk::Low;
         self.destructive = false;
+        self.danger = None;
         self.ask_first = false;
         self
     }

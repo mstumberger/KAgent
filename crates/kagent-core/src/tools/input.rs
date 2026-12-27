@@ -195,9 +195,12 @@ impl Tool for Input {
         let into = if target.is_empty() { self.named.get(input).unwrap_or_else(|| "the focused window".to_string()) } else { format!("'{target}'") };
         let mut a = CallAssessment::from_contract(&self.contract, format!("{what} into {into}"), format!("input {} {target}", s(input, "action")).trim().to_string());
         super::typed::check_input(&mut a, input); // typing an install, a whole-disk search or a destructive command is running it
-        if s(input, "action") == "type" && crate::safety::looks_destructive(s(input, "text")) { a.destructive() } else { a }
+        a
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        if let Some(why) = super::typed::input_refusal(&input) {
+            return Ok(ToolOutput::error(why));
+        }
         super::typed::input_sent(&input);
         run(self.desk.as_ref(), &input, &ctx).await
     }

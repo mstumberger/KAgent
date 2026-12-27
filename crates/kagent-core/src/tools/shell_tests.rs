@@ -91,7 +91,7 @@ fn a_command_that_runs_sudo_is_privileged_and_asks_in_full_control() {
     for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
         let e = PermissionEngine::new(mode, vec![]);
         match e.evaluate("s", "shell", &a) {
-            Decision::Ask { reason } => assert_eq!(reason, "the command runs a program as root (sudo): needs your confirmation", "{mode:?}"),
+            Decision::Ask { reason } => assert_eq!(reason, "runs as root: swapoff -a, swapon -a", "{mode:?}"),
             d => panic!("{mode:?}: must ask, got {d:?}"),
         }
     }
@@ -103,7 +103,7 @@ fn a_command_that_runs_sudo_is_privileged_and_asks_in_full_control() {
 }
 
 #[test]
-fn credentials_and_the_own_api_ask_in_every_mode() {
+fn credentials_and_the_own_api_are_refused_in_every_mode() {
     let t = Shell::new();
     let (config, _) = crate::agent::hooks::protect::dirs();
     let token = config.join("token").display().to_string();
@@ -114,10 +114,14 @@ fn credentials_and_the_own_api_ask_in_every_mode() {
         format!("cd {} && cat token", config.display()),
     ] {
         let a = t.assess(&json!({"command": cmd}));
-        assert!(a.destructive && a.needs_approval && !a.read_only, "must ask in every mode: {cmd}");
+        let why = a.refuse.clone().unwrap_or_else(|| panic!("must be refused: {cmd}"));
+        assert!(why.starts_with("refused: this ") && why.contains("Do not try another way"), "{why}");
+        for mode in [crate::permission::PermissionMode::Ask, crate::permission::PermissionMode::Trusted, crate::permission::PermissionMode::Full] {
+            assert_eq!(crate::permission::PermissionEngine::new(mode, vec![]).evaluate("s", "shell", &a), crate::permission::Decision::Deny { reason: why.clone() }, "{mode:?} {cmd}");
+        }
     }
     let a = t.assess(&json!({"command": format!("cat {}", config.join("settings.json").display())}));
-    assert!(a.read_only && !a.destructive, "reading the settings is still read-only");
+    assert!(a.read_only && !a.destructive && a.refuse.is_none(), "reading the settings is still read-only");
     let a = t.assess(&json!({"command": "cat /proc/cpuinfo"}));
     assert!(a.read_only && !a.destructive);
 }

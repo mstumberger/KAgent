@@ -250,11 +250,95 @@ async fn an_install_or_a_whole_disk_search_next_to_a_confined_rm_asks_in_full() 
         let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
         let card = next_card(&mut events).await;
         assert!(card.reason.starts_with(names), "{command}: {}", card.reason);
-        assert!(card.reason.ends_with("; also potentially destructive"), "{command}: {}", card.reason);
+        assert!(card.reason.contains("; also: deletes ") && card.reason.contains(&project.display().to_string()), "{command}: {}", card.reason);
         assert!(!card.can_remember, "{command}: an install is asked every time");
         assert!(r.broker.resolve(&card.request_id, kagent_core::permission::ApprovalDecision::Deny { reason: Some("no".into()) }, kagent_core::permission::ApprovalVia::Click));
         let result = handle.wait().await;
         assert_eq!(result.status, TurnStatus::Completed, "{:?}", result.error);
         assert!(r.spans.lock().unwrap().is_empty(), "{command}: nothing ran");
     }
+}
+
+/// One call in `mode` with the working folder in the project: whether a card was raised (it is denied) or it ran.
+async fn asks(mode: PermissionMode, command: &str) -> bool {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Schranz");
+    std::fs::create_dir_all(project.join("build")).unwrap();
+    let r = rig(mode, Some(&project), vec![calls(json!({"command": command, "cwd": project.display().to_string()})), says("ok")]).await;
+    let mut events = r.events.resubscribe();
+    let outcome = r.agent.send_with(&r.session, "go".into(), Via::Text, TurnOpts::default()).await.unwrap();
+    let SendOutcome::Started { handle, .. } = outcome else { panic!("nothing runs, so the input starts a turn") };
+    let wait = handle.wait();
+    tokio::pin!(wait);
+    loop {
+        tokio::select! {
+            _ = &mut wait => return r.spans.lock().unwrap().is_empty(),
+            e = events.recv() => if let Ok(AgentEvent::ApprovalRequested(card)) = e {
+                r.broker.resolve(&card.request_id, kagent_core::permission::ApprovalDecision::Deny { reason: Some("no".into()) }, kagent_core::permission::ApprovalVia::Click);
+            }
+        }
+    }
+}
+
+/// Security review of 2026-12-27 (H2): what another shell or an unknown program is told to destroy asks, in `full` and in `trusted`.
+#[tokio::test]
+async fn a_command_for_another_shell_asks_in_full_and_in_trusted() {
+    let mut silent = Vec::new();
+    for mode in [PermissionMode::Full, PermissionMode::Trusted] {
+        for command in [
+            "ssh host <<'EOF'\nrm -rf /data\nEOF",
+            "echo 'rm -rf /data' | ssh host bash",
+            "sshpass -p x ssh host rm -rf /data",
+            "konsole -e rm -rf ~/x",
+            "awk 'BEGIN{system(\"rm -rf ~/x\")}'",
+            "git -c alias.x='!rm -rf ~/x' x",
+            "git push --force",
+            "git push origin +main",
+        ] {
+            if !asks(mode, command).await {
+                silent.push((mode, command));
+            }
+        }
+    }
+    assert!(silent.is_empty(), "ran without a card: {silent:#?}");
+}
+
+/// The cards the owner has too many of (2026-12-27): plain work in `full` runs.
+#[tokio::test]
+async fn plain_work_runs_in_full_without_a_card() {
+    let mut carded = Vec::new();
+    for command in ["jq . <<< \"$x\" 2>/dev/null", "rm -rf \"$PWD/build\"", "rm -rf ./build", "ssh host uptime", "konsole -e htop"] {
+        if asks(PermissionMode::Full, command).await {
+            carded.push(command);
+        }
+    }
+    assert!(carded.is_empty(), "a card for: {carded:#?}");
+}
+
+/// What `full` does today with the work whose card is the owner's decision (full-control.md section 1): a change here is his to make.
+#[tokio::test]
+async fn the_cards_that_are_the_owners_to_decide() {
+    let mut other = Vec::new();
+    for (command, card) in [
+        ("echo x > /srv/kagent-no-such-file", true),
+        ("echo x > /tmp/kagent-no-such-file", false),
+        ("echo x > ~/kagent-no-such-file", false),
+        ("echo x > ../kagent-no-such-file", false),
+        ("rm /tmp/kagent-no-such-file", true),
+        ("kill 999999999", true),
+        ("pkill kagent-no-such-program", true),
+        ("rsync -a --delete a/ /srv/b/", false),
+        ("chmod -R 700 /srv/x", false),
+        ("chown -R me /srv/x", false),
+        ("mv a /srv/b", false),
+        ("cp a /srv/b", false),
+        ("docker system prune -af", false),
+        ("git restore .", false),
+        ("git push origin --delete old", false),
+    ] {
+        if asks(PermissionMode::Full, command).await != card {
+            other.push(command);
+        }
+    }
+    assert!(other.is_empty(), "not as the spec says: {other:#?}");
 }

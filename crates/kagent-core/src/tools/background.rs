@@ -16,15 +16,18 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::process::Command;
 
+mod output;
 mod shutdown;
 mod views;
 
 pub use views::{BackgroundTaskView, TaskEventSink};
 
 use super::exec::kill_group;
+use crate::tool::Redactor;
+use output::copy;
 
 /// At most this many tasks run at once; a further one is refused (agents.md section 4).
 pub const MAX_RUNNING: usize = 20;
@@ -180,6 +183,8 @@ struct Inner {
     sink: Mutex<Option<Sink>>,
     /// Told of every change of status (`set_event_sink`).
     events: Mutex<Option<TaskEventSink>>,
+    /// Takes every credential out of the output before it is written (token-guard.md section 3).
+    redact: Mutex<Option<Redactor>>,
     tasks: Mutex<HashMap<String, Arc<Task>>>,
     /// Ended tasks, oldest first: the memory of them is kept to the latest `KEPT_ENDED`.
     ended: Mutex<VecDeque<String>>,
@@ -194,13 +199,13 @@ pub struct Background(Arc<Inner>);
 impl Background {
     /// A registry of its own, writing into `dir` (tests).
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self(Arc::new(Inner { dir: Mutex::new(Some(dir.into())), sink: Mutex::new(None), events: Mutex::new(None), tasks: Mutex::new(HashMap::new()), ended: Mutex::new(VecDeque::new()), running: AtomicUsize::new(0) }))
+        Self(Arc::new(Inner { dir: Mutex::new(Some(dir.into())), sink: Mutex::new(None), events: Mutex::new(None), redact: Mutex::new(None), tasks: Mutex::new(HashMap::new()), ended: Mutex::new(VecDeque::new()), running: AtomicUsize::new(0) }))
     }
 
     /// The registry the daemon's `shell` tool uses.
     pub fn shared() -> Self {
         static SHARED: OnceLock<Background> = OnceLock::new();
-        SHARED.get_or_init(|| Self(Arc::new(Inner { dir: Mutex::new(None), sink: Mutex::new(None), events: Mutex::new(None), tasks: Mutex::new(HashMap::new()), ended: Mutex::new(VecDeque::new()), running: AtomicUsize::new(0) }))).clone()
+        SHARED.get_or_init(|| Self(Arc::new(Inner { dir: Mutex::new(None), sink: Mutex::new(None), events: Mutex::new(None), redact: Mutex::new(None), tasks: Mutex::new(HashMap::new()), ended: Mutex::new(VecDeque::new()), running: AtomicUsize::new(0) }))).clone()
     }
 
     /// Where the output files go (`<data>/task-out`), and who tells a session that a task
@@ -208,6 +213,11 @@ impl Background {
     pub fn configure(&self, dir: impl Into<PathBuf>, sink: Sink) {
         *self.0.dir.lock().unwrap() = Some(dir.into());
         *self.0.sink.lock().unwrap() = Some(sink);
+    }
+
+    /// What takes the credentials out of every task's output.
+    pub fn set_redactor(&self, redact: Redactor) {
+        *self.0.redact.lock().unwrap() = Some(redact);
     }
 
     /// Start `command` for `session` in its own process group and answer at once with its
@@ -249,6 +259,11 @@ impl Background {
         let task = self.0.tasks.lock().unwrap().get(id).cloned()?;
         let info = task.info(&task.state.lock().unwrap());
         Some((info, task.tail(tail).await))
+    }
+
+    /// Whether process group `pgid` is that of a running task.
+    pub fn owns_group(&self, pgid: u32) -> bool {
+        self.0.tasks.lock().unwrap().values().any(|t| t.state.lock().unwrap().pid == Some(pgid))
     }
 
     pub fn running(&self) -> usize {
@@ -327,26 +342,10 @@ async fn spawn(dir: &Path, session: &str, command: &str, cwd: Option<String>) ->
     Ok((task, child))
 }
 
-/// Read the output of the pipe into the file until the command's side of it closes.
-fn copy<P: AsyncRead + Unpin + Send + 'static>(task: Arc<Task>, mut pipe: Option<P>) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut buf = vec![0u8; 16 * 1024];
-        while let Some(reader) = pipe.as_mut() {
-            match reader.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if task.append(&buf[..n]).await.is_err() {
-                        break;
-                    }
-                }
-            }
-        }
-    })
-}
-
 /// Read the output of the task into its file until the command ends, then record how.
 async fn supervise(inner: Arc<Inner>, task: Arc<Task>, mut child: tokio::process::Child, sink: Option<Sink>) {
-    let readers = (copy(task.clone(), child.stdout.take()), copy(task.clone(), child.stderr.take()));
+    let redact = inner.redact.lock().unwrap().clone();
+    let readers = (copy(task.clone(), child.stdout.take(), redact.clone()), copy(task.clone(), child.stderr.take(), redact.clone()));
     // A task that outruns the limit is stopped like one the owner stops.
     let status = match tokio::time::timeout(MAX_RUNTIME, child.wait()).await {
         Ok(status) => status.ok(),
@@ -398,7 +397,7 @@ async fn supervise(inner: Arc<Inner>, task: Arc<Task>, mut child: tokio::process
     if info.status != TaskStatus::Killed {
         if let Some(sink) = sink {
             let tail = task.tail(MAX_OUTPUT_CHARS).await;
-            sink(task.session.clone(), info.notice(&tail));
+            sink(task.session.clone(), info.notice(&redact.map_or(tail.clone(), |r| r(&tail))));
         }
     }
 }

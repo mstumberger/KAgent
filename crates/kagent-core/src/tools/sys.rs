@@ -317,7 +317,7 @@ impl Tool for ProcessSignal {
         let mut a = CallAssessment::from_contract(&self.contract, format!("kill -{sig} {pid}"), format!("kill -{sig}"));
         // Ending a process can lose unsaved work.
         if matches!(sig, "TERM" | "KILL" | "INT" | "HUP" | "QUIT") {
-            a = a.destructive();
+            a = a.destructive(crate::safety::loss::ends_process(pid));
         }
         if sudo {
             a.privileged = true;

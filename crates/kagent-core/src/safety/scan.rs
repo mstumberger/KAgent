@@ -11,9 +11,11 @@ pub struct Scan {
     /// A redirect writes a file: an absolute path that is not an allowed device, or a
     /// target with a variable or a substitution in it.
     pub file_redirect: bool,
-    /// Something the scanner cannot read surely (unbalanced quotes, `>(...)`, `<<<`,
+    /// Something the scanner cannot read surely (unbalanced quotes, `>(...)`, `<<<` for a program that may run it,
     /// `eval`, a redirect without a target, too deep a nesting).
     pub odd: bool,
+    /// A `<<<` stands in it (`scan` says whether it is odd).
+    pub here_string: bool,
     /// A program runs as root.
     pub root: bool,
 }
@@ -22,6 +24,7 @@ impl Scan {
     pub fn merge(&mut self, o: Scan) {
         self.file_redirect |= o.file_redirect;
         self.odd |= o.odd;
+        self.here_string |= o.here_string;
         self.root |= o.root;
     }
 }
@@ -36,7 +39,10 @@ const ALLOWED: &[&str] = &["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"
 pub(super) const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "fish", "busybox"];
 
 pub fn scan(cmd: &str) -> Scan {
-    scan_at(cmd, 0)
+    let mut out = scan_at(cmd, 0);
+    // A here-string is only text when every program of the line reads it as text (`jq . <<< "$x"`); a shell would run it.
+    out.odd |= out.here_string && !bodies_are_data(cmd);
+    out
 }
 
 /// A redirect in `cmd` writes a file, or the text has a `>` and an odd construct.
@@ -53,14 +59,14 @@ pub(super) fn scan_at(cmd: &str, depth: usize) -> Scan {
         return out;
     }
     let toks = lex(cmd, depth, &mut out);
+    let data = toks.iter().any(|t| matches!(t, Tok::HereBody { .. })) && bodies_are_data(cmd);
     let mut words: Vec<Word> = Vec::new();
     let mut it = toks.into_iter().peekable();
     while let Some(t) = it.next() {
         match t {
             Tok::Word(w) => words.push(w),
             Tok::Op { .. } => command(&std::mem::take(&mut words), depth, &mut out),
-            // Already checked as text when it was read (`lex_here`).
-            Tok::HereBody { .. } => {}
+            Tok::HereBody { text, literal } => here_body(&text, literal, data, depth, &mut out),
             Tok::Redir(kind) => match it.peek() {
                 Some(Tok::Word(_)) => {
                     let Some(Tok::Word(target)) = it.next() else { unreachable!() };
@@ -76,11 +82,37 @@ pub(super) fn scan_at(cmd: &str, depth: usize) -> Scan {
     out
 }
 
+/// Programs that only read a here-document as data: a `>` or a program's name in it is text (tools.md section 5).
+const DATA_READERS: &[&str] = &[
+    "cat", "tee", "grep", "sed", "awk", "jq", "wc", "sort", "head", "tail", "patch", "mail", "python", "python3", "node", "deno", "bun", "perl", "ruby", "php",
+    "psql", "mysql", "sqlite3", "bc", "curl", "xclip", "wl-copy",
+];
+
+/// Every program of the line is one that takes a here-document as data, or one that reads and prints: nothing in it runs text.
+fn bodies_are_data(cmd: &str) -> bool {
+    const PLAIN: &[&str] = &["cd", "echo", "printf", "mkdir", "ls", "true", "chmod", "set", "export", "read", "mapfile", "readarray"];
+    super::programs::programs(cmd).iter().all(|p| !p.root && !p.unread_input && (DATA_READERS.contains(&p.name.as_str()) || super::shape::MESSAGES.contains(&p.name.as_str()) || PLAIN.contains(&p.name.as_str())))
+}
+
+/// A here-document's body: as data, only what bash itself runs in it (`$(...)`) counts; else plain text, fail closed (`body`).
+fn here_body(text: &str, literal: bool, data: bool, depth: usize, out: &mut Scan) {
+    if !data {
+        out.merge(body(text));
+    } else if !literal {
+        out.merge(scan_at(&quoted(text), depth + 1));
+    }
+}
+
+/// `text` as one double-quoted word: what bash expands in an unquoted here-document is what it expands in double quotes.
+pub(super) fn quoted(text: &str) -> String {
+    format!(": \"{}\"", text.replace('"', "\\\""))
+}
+
 fn writes_file(kind: Redir, target: &Word) -> bool {
     match kind {
         Redir::Input | Redir::HereString | Redir::Heredoc => false,
         Redir::DupOrOutput if !target.expand && (target.text == "-" || is_fd(&target.text)) => false,
-        Redir::Output | Redir::DupOrOutput => bad_target(&target.text, target.expand),
+        Redir::Output | Redir::Append | Redir::DupOrOutput => bad_target(&target.text, target.expand),
     }
 }
 
@@ -139,7 +171,7 @@ fn command(words: &[Word], depth: usize, out: &mut Scan) {
 
 /// A here-document's body, as plain text (fail closed): any `>` followed by an absolute
 /// or variable target counts as a file redirect, any word naming a root program as root.
-pub(super) fn body(text: &str) -> Scan {
+fn body(text: &str) -> Scan {
     let c: Vec<char> = text.chars().collect();
     let mut out = Scan { root: body_root(text), ..Scan::default() };
     for i in (0..c.len()).filter(|&i| c[i] == '>') {

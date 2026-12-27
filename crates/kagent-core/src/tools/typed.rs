@@ -120,11 +120,46 @@ pub fn check(a: &mut crate::tool::CallAssessment, key: &str, text: &str, enter: 
             a.owner_only = true;
         }
     }
-    // A write into KAgent's own folders (its settings, the conversations of `<data>/sessions`, whose stored note would come back marked)
-    // asks in every mode, as from the shell (security review 3, S7 iv).
-    let own = |line: &str| crate::agent::hooks::protect::protected_command(line, None) || crate::agent::hooks::protect::credential_command(line, None);
-    if readings.iter().any(|line| crate::safety::looks_destructive(line) || own(line)) {
-        *a = a.clone().destructive();
+    // Refused in every mode, as from the shell (token-guard.md section 2).
+    a.refuse = refusal(key, text, enter);
+    // What it destroys, and a write into KAgent's own folders (its settings, the conversations of `<data>/sessions`, whose stored note
+    // would come back marked): asks in every mode, as from the shell (security review 3, S7 iv).
+    for line in &readings {
+        // A sentence first: its first word is no program, so nothing in it is an argument of one.
+        if !a.destructive && is_prose(line) {
+            if let Some(why) = crate::safety::mentions_danger(line) {
+                *a = a.clone().destructive(format!("types a text that speaks of something that can lose data ({why})"));
+            }
+        }
+        if !a.destructive {
+            super::shell::judge(a, line, None);
+        }
+    }
+}
+
+/// Why typing `text` into `key` is refused: what it runs there, with the pieces typed before, reads a credential or calls KAgent's API.
+pub fn refusal(key: &str, text: &str, enter: bool) -> Option<String> {
+    let of = |line: &str| crate::agent::hooks::protect::refusal(line, None);
+    of(text).or_else(|| {
+        let joined = [runs(key, text, enter), run_together(key, text, enter)].iter().find_map(|line| of(line))?;
+        Some(format!("{joined} The text typed before is still on the line: clear it with ctrl+u."))
+    })
+}
+
+/// A sentence rather than a command: its first word is no program of this machine and nothing of the shell's own.
+fn is_prose(line: &str) -> bool {
+    const BUILTINS: &[&str] = &["cd", "echo", "export", "set", "source", ".", "alias", "eval", "exec", "if", "for", "while", "until", "case", "{", "!", "[", "[[", "trap", "type", "read", "function", "time"];
+    let Some(first) = line.split_whitespace().next() else { return false };
+    let word = first.trim_start_matches('(');
+    !(word.contains('/') || word.contains('=') || BUILTINS.contains(&word) || super::exec::which(word))
+}
+
+/// The refusal of an `input` call, checked again when it runs.
+pub fn input_refusal(input: &Value) -> Option<String> {
+    match s(input, "action") {
+        "type" => refusal(&input_key(input), s(input, "text"), input.get("enter").and_then(Value::as_bool).unwrap_or(false)),
+        "key" if key_names(input).0 => refusal(&input_key(input), "", true),
+        _ => None,
     }
 }
 

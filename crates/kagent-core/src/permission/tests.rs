@@ -31,6 +31,8 @@ fn call(read_only: bool, needs_approval: bool, privileged: bool) -> CallAssessme
         full_asks: false,
         owner_only: false,
         attended_only: false,
+        danger: None,
+        refuse: None,
         timeout_ms: None,
     }
 }
@@ -41,7 +43,7 @@ fn destructive_always_asks_even_with_full_control_and_rules() {
     let mut ovr = std::collections::HashMap::new();
     ovr.insert("system_power".to_string(), ToolOverride::Allow);
     e.set_overrides(ovr);
-    let reboot = call(false, true, false).destructive();
+    let reboot = call(false, true, false).destructive("deletes files under /x");
     assert!(matches!(e.evaluate("s", "system_power", &reboot), Decision::Ask { .. }), "full control + allow rule + allow override still ask");
     e.set_mode(PermissionMode::ReadOnly);
     assert!(matches!(e.evaluate("s", "system_power", &reboot), Decision::Deny { .. }));
@@ -238,13 +240,13 @@ fn a_call_that_only_reads_asks_once_by_voice_and_the_conversation_covers_the_nex
         assert!(matches!(e.evaluate_from("s1", "coder_run", &first(key), Origin::Voice), Decision::Ask { .. }), "{mode:?}: a call that is not research asks every time");
         assert!(matches!(e.evaluate_from("s1", "coder_run", &plan(), Origin::Telegram), Decision::Ask { .. }), "{mode:?}: Telegram asks every time");
         assert!(matches!(e.evaluate_from("s1", "coder_run", &plan(), Origin::Agent), Decision::Ask { .. }), "{mode:?}: an outside agent asks every time");
-        assert!(matches!(e.evaluate_from("s1", "coder_run", &plan().destructive(), Origin::Voice), Decision::Ask { .. }), "{mode:?}: a destructive job asks every time");
+        assert!(matches!(e.evaluate_from("s1", "coder_run", &plan().destructive("deletes files under /x"), Origin::Voice), Decision::Ask { .. }), "{mode:?}: a destructive job asks every time");
     }
 }
 
 #[test]
 fn a_folder_the_owner_approves_in_the_card_asks_in_every_mode_even_with_a_rule() {
-    let outside = first("coder_run claude-edit /srv/x").destructive();
+    let outside = first("coder_run claude-edit /srv/x").destructive("deletes files under /x");
     let e = PermissionEngine::new(PermissionMode::Full, vec![AllowRule { tool: "coder_run".into(), prefix: "coder_run".into() }]);
     assert!(matches!(e.evaluate("s", "coder_run", &outside), Decision::Ask { .. }));
 }
