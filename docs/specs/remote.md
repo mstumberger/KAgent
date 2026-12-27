@@ -146,12 +146,13 @@ An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is judged as its IPv4 address; a 
 | carrier-shared | 0 | 17 | ok | ok |
 | global | 0 | 16 | 16 | ok |
 
-Under `KAGENT_HOME` only (a throwaway daemon in a test), loopback is taken as private; the same rule as `KAGENT_PORT`. A test proves that without
+Under `KAGENT_HOME` only (a throwaway daemon in a test), loopback is taken as private; the same rule as `KAGENT_PORT`. An empty `KAGENT_HOME` is none. A test proves that without
 `KAGENT_HOME` it is 14.
 
 ### 4.4 Start refusals
 
-Checked in this order; the first that fails is printed on standard error (one line, `kagent-gateway: <sentence>`) and is the exit status. `<...>` is filled in.
+Checked in this order; the first that fails is printed on standard error (one line, `kagent-gateway: <sentence>`) and is the exit status. `<...>` is filled in; what comes from the settings or a
+file name is shown without control characters and cut at 200 characters, so it stays one line.
 
 | Status | Sentence |
 |---|---|
@@ -166,10 +167,10 @@ Checked in this order; the first that fails is printed on standard error (one li
 | 16 | `refused: <address> is a public address. Mode <mode> takes private addresses only.` |
 | 17 | `refused: <address> is a shared carrier or VPN address. Mode lan does not take it; mode vpn does.` |
 | 18 | `refused: mode public needs the acknowledgement: publicAcknowledgement is missing or not the exact sentence.` |
-| 19 | `refused: port <port> is already used by <the daemon\|pairing\|the Gateway> in the settings.` |
+| 19 | `refused: port <port> is already used by <the daemon\|pairing> in the settings.` |
 | 27 | `refused: the pairing address <address> is not a private address.` |
 | 20 | `refused: the certificate files cannot be used: <reason>.` (section 5.2) |
-| 21 | `refused: <path> is not safe: <a link\|not owned by you\|readable by others>.` (any file of `<config>/gateway/`) |
+| 21 | `refused: <path> is not safe: <a link\|not owned by you\|readable by others\|not a plain file>.` (`<config>/gateway/` and any file in it) |
 | 22 | `refused: there is no Gateway key: issue one in Settings -> Remote access.` |
 | 26 | `refused: KAgent does not answer on 127.0.0.1:<port>.` (after 60 s of trying; no listener was open) |
 | 24 | `refused: KAgent does not accept this Gateway key: issue a new one in Settings -> Remote access.` |
