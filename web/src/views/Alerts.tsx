@@ -16,8 +16,13 @@ export default function Alerts() {
   const [busy, setBusy] = useState<string | null>(null);
   const [tab, setTab] = useState<"alerts" | "markets">("alerts");
 
+  const load = async () => {
+    const now = await api.get<Alert[]>(`/api/alerts?limit=200${all ? "" : "&status=open"}`);
+    setAlerts(now);
+    return now;
+  };
   useEffect(() => {
-    void api.get<Alert[]>(`/api/alerts?limit=200${all ? "" : "&status=open"}`).then(setAlerts);
+    void load();
   }, [all, s.alertsTick]);
 
   const acked = (ids: string[]) => {
@@ -43,7 +48,7 @@ export default function Alerts() {
         actions={
           tab === "alerts" ? (
             <>
-              <AckAllAlerts shown={alerts} onAcked={acked} />
+              <AckAllAlerts shown={alerts} onAcked={acked} reload={load} />
               <label className="inline">
                 <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> show acknowledged
               </label>

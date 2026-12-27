@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::super::{AlertStatus, Severity};
 use super::test_rig::{ack, rig, YES};
-use super::{AckAlerts, AckedBy, Shown, HEALTH_RULES, NAME};
+use super::{AckAlerts, AckedBy, Shown, HEALTH_RULES, MAX_KEPT, NAME};
 
 fn no() -> ApprovalDecision {
     ApprovalDecision::Deny { reason: None }
@@ -124,6 +124,32 @@ async fn a_call_nobody_was_shown_does_nothing() {
     tool.assess_for(&json!({"text": "disk"}), &kagent_core::tool::CallSite { session_id: "", call_id: "", origin: Default::default(), started_by: None });
     let out = tool.call(json!({"all": true}), ctx).await.unwrap();
     assert!(out.is_error && r.open() == 6, "{}", out.content);
+}
+
+/// One card, one call: the same call id does nothing a second time, and a selection pushed out by later ones is refused.
+#[tokio::test]
+async fn a_call_id_used_twice_and_a_selection_pushed_out_do_nothing() {
+    let r = rig(PermissionMode::Full).await;
+    r.typical();
+    let tool = AckAlerts::new(r.alerts.clone());
+    let site = |call_id| kagent_core::tool::CallSite { session_id: "s", call_id, origin: Default::default(), started_by: None };
+    let ctx = |call_id: &str| {
+        let mut c = kagent_core::tool::ToolContext::standalone(std::time::Duration::from_secs(5), 4096);
+        (c.session_id, c.call_id) = ("s".into(), call_id.into());
+        c
+    };
+    tool.assess_for(&json!({"text": "disk"}), &site("c1"));
+    assert!(!tool.call(json!({"text": "disk"}), ctx("c1")).await.unwrap().is_error && r.open() == 5);
+    r.raise("disk-space", Severity::Info, "Disk /home is 92% full");
+    let again = tool.call(json!({"text": "disk"}), ctx("c1")).await.unwrap();
+    assert!(again.is_error && r.open() == 6, "{}", again.content);
+    tool.assess_for(&json!({"text": "disk"}), &site("old"));
+    for id in (0..MAX_KEPT).map(|i| format!("later-{i}")) {
+        tool.assess_for(&json!({"text": "disk"}), &kagent_core::tool::CallSite { call_id: &id, ..site("") });
+    }
+    let pushed = tool.call(json!({"text": "disk"}), ctx("old")).await.unwrap();
+    assert!(pushed.is_error && r.open() == 6, "{}", pushed.content);
+    assert!(!tool.call(json!({"text": "disk"}), ctx("later-0")).await.unwrap().is_error && r.open() == 5, "the others are kept");
 }
 
 /// Rule 4: the text of an alert is data: cleaned, quoted, on one line, and it selects nothing.

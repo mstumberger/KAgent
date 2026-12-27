@@ -1,6 +1,7 @@
 //! `ack_alerts` (alerts.md section 1.1, tools.md section 10): KAgent acknowledges alerts when the owner asks. Security work: the alerts
 //! are how the owner learns of an intruder, so what is acknowledged is exactly what the daemon showed on the card.
 
+pub mod route;
 mod select;
 mod store;
 

@@ -95,8 +95,8 @@ type AuditRecord = /* config.md section 6 */;
 | GET `/api/changes?limit=50` | | `Change[]` |
 | POST `/api/changes/:id/undo` | | `Change` (status updated); goes through approval like a tool call (undo_change) |
 | POST `/api/changes/:id/comments` | `{comments: [{path, line, side: "new" \| "old", text}]}` (the limits of `diff.md` section 9; owner only, no agent route) | `202 {via: "conversation" \| "steering", state, comments}`: one note with the owner's words by file and line, sent as his message to the conversation that made the change (a turn starts, or `queued` behind the running one); a running subagent is told by steering; 400 for a bad comment, 404 for an unknown change or a conversation that is gone, 409 for an ended subagent (`diff.md` section 10) |
-| GET `/api/alerts?status=open` | | `Alert[]` |
-| POST `/api/alerts/:id/ack` | `{note?}` | `Alert` with `ackedBy: {by, sessionId?, at}`; writes an audit record (`alerts.md` section 1.1); 404 for an unknown id, 500 when the record cannot be written (nothing is changed then) |
+| GET `/api/alerts?status=open` | | `Alert[]`, each with `asks: boolean`: acknowledging it always asks (`alerts.md` section 1.1, rule 2) |
+| POST `/api/alerts/:id/ack` | `{note?, severity?, count?}`; `severity` and `count` (both or neither, else 400) are the alert as it was shown | `Alert` with `ackedBy: {by, sessionId?, at}`; writes an audit record (`alerts.md` section 1.1); 404 for an unknown id; 409 `changed` when it is not what was shown any more (rule 5 there); 500 when the record cannot be written; nothing is changed then |
 | POST `/api/alerts/:id/investigate` | | `{sessionId}`: new session seeded with the alert evidence, turn started |
 | POST `/api/sentinel/honeytokens` | `{enable: boolean}` | `{tokens: [{path, kind}]}` |
 | POST `/api/sentinel/rebaseline` | | `{takenAt, items: number}` |

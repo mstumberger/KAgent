@@ -292,16 +292,11 @@ pub mod http {
     pub async fn list(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Response {
         let open = q.get("status").map(|s| s == "open").unwrap_or(false);
         let limit = q.get("limit").and_then(|l| l.parse().ok()).unwrap_or(100);
-        Json(st.alerts.list(open, limit)).into_response()
+        Json(st.alerts.list(open, limit).iter().map(super::ack::route::item).collect::<Vec<_>>()).into_response()
     }
 
     pub async fn ack(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: Option<Json<Value>>) -> Response {
-        let note = body.and_then(|b| b.get("note").and_then(Value::as_str).map(String::from));
-        match st.alerts.ack(&id, note, super::ack::AckedBy::new("owner")) {
-            Ok(Some(a)) => Json(a).into_response(),
-            Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": {"code": "internal", "message": format!("not acknowledged: {e:#}")}}))).into_response(),
-            Ok(None) => (axum::http::StatusCode::NOT_FOUND, Json(json!({"error": {"code": "not_found", "message": "no such alert"}}))).into_response(),
-        }
+        super::ack::route::acknowledge(&st.alerts, &id, body.map(|Json(b)| b))
     }
 
     /// New session seeded with the alert, turn started: "look into this".

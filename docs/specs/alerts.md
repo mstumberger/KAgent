@@ -68,8 +68,11 @@ is `watch/ack.rs`; its schema and output are in `tools.md` section 10.
    and title, written before the alerts change: when it cannot be written nothing is acknowledged. The owner's own Acknowledge (the
    window, Telegram) writes the same record.
 
-The Alerts view has **Acknowledge all shown**: a dialog names the count and lists the alerts that are `high`, and only the alerts that were
-in the list when it opened are acknowledged (`POST /api/alerts/:id/ack` for each).
+The Alerts view has **Acknowledge all shown**: a dialog names the count and lists by title every alert that always asks (`asks` of
+`GET /api/alerts`), the `high` ones first, and counts the others by rule. Only the alerts that were in the list when it opened are
+acknowledged: `POST /api/alerts/:id/ack` for each, with the `severity` and `count` that were shown. One that changed since (rule 5) is
+not acknowledged: the route answers 409, the dialog goes on with the others, reads the list again and shows the changed ones as they
+are now, to be acknowledged or left.
 
 ### 1.2 An acknowledged alert opens again
 

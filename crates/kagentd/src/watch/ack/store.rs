@@ -48,6 +48,11 @@ impl Shown {
         Self { id: a.id.clone(), rule: line(&a.rule, 80), severity: a.severity, title: line(&a.title, 200), count: a.count, asks: always_asks(a) }
     }
 
+    /// Nothing was named: the owner acts on the alert as it is now, whatever happens to it until then.
+    pub(super) fn as_it_is(a: &Alert) -> Self {
+        Self { severity: Severity::High, asks: true, count: u32::MAX, ..Self::of(a) }
+    }
+
     /// Why the alert as it is now is not the one that was shown (rule 5); `None`: it may be acknowledged.
     fn changed(&self, now: &Alert) -> Option<&'static str> {
         if now.status != AlertStatus::Open {
@@ -68,9 +73,7 @@ impl AlertManager {
     pub fn ack(&self, id: &str, note: Option<String>, by: AckedBy) -> anyhow::Result<Option<Alert>> {
         let Some(alert) = self.get(id) else { return Ok(None) };
         if alert.status == AlertStatus::Open {
-            // The owner acts on the alert as it is now: nothing was shown to him by a card.
-            let now = Shown { severity: Severity::High, asks: true, count: u32::MAX, ..Shown::of(&alert) };
-            self.ack_shown(&[now], note, by, "")?;
+            self.ack_shown(&[Shown::as_it_is(&alert)], note, by, "")?;
         }
         Ok(self.get(id))
     }
@@ -79,10 +82,15 @@ impl AlertManager {
     /// The audit record is written first: when it cannot be, nothing changes.
     pub fn ack_shown(&self, shown: &[Shown], note: Option<String>, by: AckedBy, call_id: &str) -> anyhow::Result<Outcome> {
         let session = by.session_id.clone().unwrap_or_else(|| "watch".into());
-        self.ack_recorded(shown, note, by, call_id, |data| match &self.audit {
-            Some(audit) => audit.append(AuditKind::Alert, &session, data).map(|_| ()),
+        self.ack_recorded(shown, note, by, call_id, |data| self.record(&session, data))
+    }
+
+    /// The audit record of an acknowledge.
+    pub(super) fn record(&self, session: &str, data: serde_json::Value) -> anyhow::Result<()> {
+        match &self.audit {
+            Some(audit) => audit.append(AuditKind::Alert, session, data).map(|_| ()),
             None => Ok(()),
-        })
+        }
     }
 
     pub(super) fn ack_recorded(&self, shown: &[Shown], note: Option<String>, by: AckedBy, call_id: &str, record: impl FnOnce(serde_json::Value) -> anyhow::Result<()>) -> anyhow::Result<Outcome> {
