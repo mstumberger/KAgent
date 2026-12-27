@@ -1,0 +1,1 @@
+Shared parts of the settings forms, keyboard reach and readable hints; the entry comes with settings-pass.

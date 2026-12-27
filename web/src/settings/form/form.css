@@ -1,0 +1,161 @@
+/* The fields of a settings form (ui-settings.md section 27). Widths are set here and nowhere else (R4). */
+.ui-number,
+.ui-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ui-field .ui-number,
+.ui-field .ui-time {
+  align-items: flex-start;
+}
+
+.ui-number-line,
+.ui-range-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+/* In a narrow window the second time goes under the first. */
+.ui-range-line {
+  flex-wrap: wrap;
+}
+
+input.ui-number-input {
+  width: 120px;
+}
+
+/* 110 px in a 24 hour locale; a 12 hour one needs more for "PM", and a cut time cannot be read. */
+input.ui-time-input {
+  width: auto;
+  min-width: 110px;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.ui-unit {
+  color: var(--dim);
+  font-size: 12.5px;
+}
+
+.ui-range {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ui-secret {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ui-secret input {
+  flex: 1 1 180px;
+  max-width: 380px;
+  min-width: 0;
+}
+
+.ui-form-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.ui-radios {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 380px;
+}
+
+.ui-radio {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-s);
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.ui-radio.on {
+  border-color: rgba(var(--ice-rgb), 0.6);
+  background: rgba(var(--ice-rgb), 0.1);
+}
+
+/* Not drawn, but in the page: it takes the focus and the arrows (R19). */
+.ui-radio input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  pointer-events: none;
+}
+
+.ui-radio:focus-within {
+  box-shadow: 0 0 0 3px rgba(var(--ice-rgb), 0.25);
+}
+
+.ui-radio:has(input:disabled) {
+  cursor: default;
+  border-style: dashed;
+}
+
+.ui-load-error {
+  flex-wrap: wrap;
+}
+
+.ui-advanced > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--dim);
+  padding: 6px 0;
+}
+
+.ui-card-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.ui-card-index button {
+  font-size: 12.5px;
+  padding: 4px 10px;
+}
+
+/* A field stacked under its label keeps to the left. */
+.ui-row.stacked .ui-number,
+.ui-row.stacked .ui-range {
+  align-items: flex-start;
+}
+
+.ui-row.stacked .ui-secret {
+  justify-content: flex-start;
+}

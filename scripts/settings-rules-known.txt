@@ -1,0 +1,89 @@
+# The files of web/src/settings/ that still break a form rule (ui-settings.md section 27), read by scripts/test-settings-rules-web.py.
+# One `path rule` per line, in the block of the part that tidies the page. A part deletes its own block; the list only shrinks.
+
+# S-A
+footprint/Card.tsx tsx-input-type
+sections/Browser.tsx tsx-input-type
+web/BraveKey.tsx tsx-input-type
+
+# S-B
+calendar/Calendars.tsx tsx-input-type
+calendar/Calendars.tsx tsx-style
+calendar/Connection.tsx tsx-input-type
+calendar/Places.tsx tsx-blur-save
+calendar/Places.tsx tsx-input-type
+calendar/Report.tsx tsx-input-type
+sections/Telegram.tsx tsx-blur-save
+sections/Telegram.tsx tsx-input-type
+sections/Voice.tsx tsx-blur-save
+sections/Voice.tsx tsx-input-type
+speech/KindBlock.tsx tsx-blur-save
+speech/KindBlock.tsx tsx-input-type
+speech/LocalEngine.tsx tsx-blur-save
+
+# S-C
+allow/EntryForm.tsx tsx-input-type
+hooks/HookEditor.tsx tsx-input-type
+sections/Subagents.tsx tsx-input-type
+sections/Tasks.tsx tsx-input-type
+sections/Tools.tsx tsx-input-type
+subagents/ProfileEditor.tsx tsx-input-type
+subagents/WorkerCard.tsx tsx-input-type
+
+# S-D
+coders/DeskCard.tsx tsx-input-type
+coders/ResearchCard.tsx tsx-input-type
+coders/ReviewCard.tsx tsx-input-type
+coders/RunsCard.tsx tsx-input-type
+coders/SelfQueueCard.tsx tsx-input-type
+sections/Coders.tsx tsx-input-type
+workflows/ChecksEditor.tsx tsx-input-type
+workflows/PushCard.tsx tsx-blur-save
+workflows/ReadinessCard.tsx tsx-blur-save
+workflows/ReadinessCard.tsx tsx-input-type
+workflows/StepCard.tsx tsx-input-type
+
+# S-E
+markets/Delivery.tsx tsx-input-type
+markets/Feeds.tsx tsx-input-type
+markets/Rules.tsx tsx-input-type
+markets/Watchlist.tsx tsx-blur-save
+sections/HomeAssistant.tsx tsx-input-type
+sections/Network.tsx tsx-input-type
+sections/TimeTracker.tsx tsx-style
+tracker/Jira.tsx tsx-input-type
+tracker/Logging.tsx tsx-style
+tracker/Mirror.tsx tsx-style
+
+# S-F
+sections/models/AddProvider.tsx tsx-input-type
+sections/models/CredentialsBlock.tsx tsx-input-type
+sections/models/Defaults.tsx tsx-input-type
+sections/models/ProviderCard.tsx tsx-blur-save
+sections/models/ProviderCard.tsx tsx-input-type
+sections/models/UsageBlock.tsx tsx-blur-save
+sections/models/UsageBlock.tsx tsx-input-type
+usage/Spend.tsx tsx-blur-save
+
+# S-G
+local-models/Find.tsx tsx-input-type
+local-models/Picks.tsx tsx-blur-save
+local-models/local-models.css css-ink-faint
+training/NewRun.tsx tsx-input-type
+training/SourceSettings.tsx tsx-input-type
+training/Sources.tsx tsx-input-type
+
+# S-H
+import/CommandOffers.tsx tsx-style
+import/InstructionOffers.tsx tsx-style
+import/McpOffers.tsx tsx-input-type
+import/McpOffers.tsx tsx-style
+mcp/AddRemote.tsx tsx-input-type
+mcp/AddRemote.tsx tsx-style
+mcp/AddServer.tsx tsx-style
+mcp/Bulk.tsx tsx-style
+mcp/CodeGraphCard.tsx tsx-style
+mcp/Paste.tsx tsx-style
+mcp/SignIn.tsx tsx-input-type
+mcp/SignIn.tsx tsx-style
+sections/Import.tsx tsx-style

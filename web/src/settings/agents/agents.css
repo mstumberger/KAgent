@@ -16,7 +16,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  border: 1px solid var(--bad, #d33);
+  border: 1px solid var(--bad);
   border-radius: 8px;
 }
 
@@ -50,7 +50,7 @@
   flex-direction: column;
   gap: 6px;
   padding: 8px 0;
-  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+  border-top: 1px solid var(--rim);
 }
 
 .ag-token-head {

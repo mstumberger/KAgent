@@ -3,7 +3,7 @@
 
 /* ---- cards, rows, fields */
 .ui-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.01));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 3%, transparent), color-mix(in srgb, var(--ink) 1%, transparent));
   border: 1px solid var(--rim);
   border-radius: var(--radius-m);
   padding: 16px 20px;
@@ -121,14 +121,25 @@
   color: var(--ink);
 }
 
+.ui-field > label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
 .ui-field > input,
 .ui-field > select,
-.ui-field > textarea {
+.ui-field > textarea,
+.ui-field > label > input,
+.ui-field > label > select,
+.ui-field > label > textarea {
   width: 100%;
   min-width: 0;
 }
 
-.ui-field > textarea {
+.ui-field > textarea,
+.ui-field > label > textarea {
   resize: vertical;
   min-height: 84px;
 }
@@ -266,7 +277,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(8, 12, 24, 0.55);
+  background: color-mix(in srgb, var(--black) 55%, transparent);
 }
 
 .ui-confirm {
@@ -279,7 +290,7 @@
   background: var(--glass);
   border: 1px solid var(--rim-strong);
   border-radius: var(--radius-l);
-  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 24px 60px -20px color-mix(in srgb, var(--black) 60%, transparent);
 }
 
 .ui-confirm h3 {

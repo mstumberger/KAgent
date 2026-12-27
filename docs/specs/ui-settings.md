@@ -94,6 +94,31 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 
 Each stays under 120 lines. `ui.tsx` may be split into `ui/` files if it grows.
 
+**Names and access** (section 27, R18 and R19). `Row` and `Field` give their label and hint ids to the controls below them (`useRowNames()`,
+`settings/rowNames.ts`): a control with no `aria-label` (or `title`) of its own takes `aria-labelledby` from the label, and every one takes
+`aria-describedby` from the hint. `Toggle`, `Select`, `Dropdown`, `ChooserField` and the fields below read it; a popup or a dialog opened from
+inside a row starts with no names. `Field` is a `div` with a `<label>` around the label text and the child, the hint outside it; with `group`
+it is a `role="group"` and no `<label>`, for a child that is a `Select`, `Dropdown`, `ChooserField` or holds a button. `GroupCard` takes an
+optional `id`. `Confirm` and `Dialog` keep the focus inside and give it back (`settings/useFocusTrap.ts`; only the newest one acts).
+
+The fields of a form (`settings/form/`, one file each, under 120 lines; a page uses them as they are):
+
+| Component | Props | Use |
+|---|---|---|
+| `NumberField` | `value: string, onChange, lo, hi, unit?, problem?, disabled?, ariaLabel?` | a whole number in a text input |
+| `TimeField` | `value: string, onChange, problem?, disabled?, ariaLabel?` | `HH:MM` |
+| `TimeRange` | `value: string, onChange, problem?, disabled?, ariaLabel` | `HH:MM-HH:MM` as two times with "to" between |
+| `SecretField` | `what: key\|token\|password, stored, placeholder?, ariaLabel, onSave, onRemove?, removeBody?` | a secret: never shown, emptied only after success, Remove asks |
+| `FormBar` | `form, label?` | Save (a submit button), Discard, "Not saved yet" |
+| `CheckGroup` | `label, options, value: string[], onChange` | chips |
+| `RadioCards` | `label, options, value: string, onChange` | one of a few, with a line each |
+| `CardState` | `load, children` | "Loading...", the reason with "Try again", then the children |
+| `Advanced` | `children, label?, open?` | a `<details>`; also used as "More" |
+| `CardIndex` | `items: {id, label}[]` | links that scroll to a card without changing the address |
+
+`settings/useCardForm.ts` is the draft of one card (`stored, check?, save`), `settings/useLoad.ts` reads a value from a route
+(`read, deps`), and `settings/form/limits.ts` holds the pure checks (`numberProblem`, `timeProblem`, `parseRange`, `joinRange`).
+
 ## 5. Saving
 
 - One hook, `useSettingPatch()`: `{save(sectionKey, patch), busy, error}`. It sends
@@ -105,6 +130,11 @@ Each stays under 120 lines. `ui.tsx` may be split into `ui/` files if it grows.
   `GET /api/state` for that event (today every change costs two GETs).
 - Every section shows the result of a save in one place: the `SectionPage` header
   ("Saved" / "Not saved: reason").
+- Switches, selects, radios and chips save on change. Typed values never save on blur: they live in a `useCardForm` draft and the card ends
+  in one `FormBar`; one Save is one request with only the changed keys. `useCardForm` has its own `busy`, so a save locks only its card;
+  `useSettingPatch().busy` is for the header.
+- A card with its own route reports through `report(text, failed)`, which shows in the same header.
+- After a refusal the draft stays and the header says why. A secret field is emptied only after success.
 
 ## 6. Files
 
@@ -599,3 +629,48 @@ daemon's list. The page reads `GET /api/whats-new` once when it opens: a version
 that fails the page's `isPlain()` is shown as plain text, never through the markdown renderer. About gets the link "What's new in vN". A
 one-time toast "KAgent vN is installed" with "See what's new" shows only when `kagent.whatsNew.seen` holds a different version (nothing stored:
 save it, no toast). The CSS lives in `web/src/whats-new.css`; the page fits 700x500 and 1200x820 in both skins.
+
+## 27. Rules for every settings form
+
+Every rule can be checked by reading one file. A page is done when all hold.
+
+**Layout**
+- R1. A page is `SectionPage` > `GroupCard`s. No `<section>` or `<h4>` of its own, except the detail side of a `ListDetail`.
+- R2. One setting = one `Row`: label and hint left, control right. `Field` (label above) only for a textarea, for text wider than 380 px (paths,
+  commands, addresses with a long value), and inside a grid of 3 or more short inputs (`.ui-form-grid`).
+- R3. Order in a card: the master switch, the main settings, `Advanced`, actions (Test, Send now), destructive actions last.
+- R4. Widths by component only: number 120 px, time 110 px (more where the locale writes AM and PM), text and select up to 380 px, textarea full width. No inline `style`, no page CSS for a width.
+- R5. A page with 7 or more cards gets `CardIndex`.
+
+**Words**
+- R6. A label is at most 5 words, sentence case, no colon, and never repeated by the control beside it (`Toggle` gets `title`, not `label`).
+- R7. A hint is at most 140 characters: what it does, then the range or the default. Longer text goes to `More`. A text that states a SAFETY or COST
+  fact is never shortened away: it may move, not vanish.
+- R8. Buttons: "Save" in a `FormBar`; "Save key" / "Replace key" / "Remove key" (or token, password) in a `SecretField`; "Remove" for a list entry,
+  "Delete" only when data is destroyed.
+
+**Saving**
+- R9. Switches, selects, radios and chips save on change.
+- R10. Typed values never save on blur. They live in a `useCardForm` draft; the card ends in one `FormBar`. One Save = one PUT with only the changed keys.
+- R11. The result shows in the page header (`useSettingPatch`), also when the card has its own route: then call `report(text, failed)`.
+- R12. After a refusal the draft stays and the header says why. A secret field is emptied only after success.
+
+**States**
+- R13. A value from a GET uses `useLoad` + `CardState`: "Loading..." at once, on failure the reason and "Try again". A `catch` that does nothing is a bug.
+- R14. A wrong value shows its reason under its own field, in the daemon's words ("must be between 1 and 240"), as `.ui-inline-bad` with `role="alert"`.
+- R15. An empty list is `EmptyState`, or one `.hint` line inside a card.
+- R16. A control that is off for a reason says the reason in its hint.
+
+**Safety and access**
+- R17. Destructive, or weakens protection: `Confirm danger`, naming what is lost.
+- R18. Every control has a name. In a `Row` it comes from the row; `aria-label` stays only where a suite or a list needs a different one.
+- R19. Never `display: none` on an input that carries a state.
+- R20. Colours by token only: `--rim`, `--rim-strong`, `--ink`, `--dim`, `--ok`, `--amber`, `--bad`, `--ice`, `--glass-2`, `--paper`. No hex, no `rgba()`
+  with numbers, no fallback inside `var()`. `--black` is allowed for a shadow or a backdrop (`color-mix`).
+
+**Checked by** `scripts/test-settings-rules-web.py` (no browser): in `web/src/settings/` it fails on `var(--line`, `var(--ink-faint`, a hex colour
+or a numeric `rgba(` in CSS, `style={{` in TSX (except the percentage width of a progress bar and a CSS custom property), `type="password"`,
+`"number"` or `"time"` outside `form/`, and an `onBlur` that saves. The pages that still break a rule stand in
+`scripts/settings-rules-known.txt`, one file and rule per line, in blocks `# S-A` to `# S-H`; an entry that is no longer needed fails too, so the
+list only shrinks. The behaviour (keyboard, names, contrast, the shared fields) is checked by `scripts/test-settings-form-web.py`, which builds a
+harness of every shared component (`web/form-harness/`, not part of the product build).
