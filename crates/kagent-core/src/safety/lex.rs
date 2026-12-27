@@ -21,8 +21,10 @@ pub struct Word {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Redir {
-    /// `>`, `>>`, `>|`, `<>`, `&>`, `&>>`: the next word is a file that is written.
+    /// `>`, `>|`, `<>`, `&>`: the next word is a file that is written.
     Output,
+    /// `>>`, `&>>`: the next word is a file that is written at its end.
+    Append,
     /// `>&`: the next word is an fd (`2`, `-`) or else a file that is written.
     DupOrOutput,
     /// `<`, `<&`: the next word is only read.
@@ -132,8 +134,9 @@ impl Lexer<'_> {
                 ';' => self.op(if self.at(1) == Some(';') { 2 } else { 1 }),
                 '&' if self.at(1) == Some('>') => {
                     self.flush();
-                    self.i += if self.at(2) == Some('>') { 3 } else { 2 };
-                    self.toks.push(Tok::Redir(Redir::Output));
+                    let append = self.at(2) == Some('>');
+                    self.i += if append { 3 } else { 2 };
+                    self.toks.push(Tok::Redir(if append { Redir::Append } else { Redir::Output }));
                 }
                 '&' => self.op(if self.at(1) == Some('&') { 2 } else { 1 }),
                 '|' => self.op(if matches!(self.at(1), Some('|') | Some('&')) { 2 } else { 1 }),
@@ -307,7 +310,11 @@ impl Lexer<'_> {
         }
         let kind = if ch == '>' {
             match self.at(1) {
-                Some('>') | Some('|') => {
+                Some('>') => {
+                    self.i += 2;
+                    Redir::Append
+                }
+                Some('|') => {
                     self.i += 2;
                     Redir::Output
                 }

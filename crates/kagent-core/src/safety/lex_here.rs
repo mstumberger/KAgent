@@ -3,9 +3,8 @@
 use super::lex::{Lexer, Tok};
 
 impl Lexer<'_> {
-    /// The bodies of the here-documents of the line that just ended: not commands, so
-    /// they are checked as plain text (fail closed, `scan::body`), and kept as a token for
-    /// what a shell fed with it runs.
+    /// The bodies of the here-documents of the line that just ended, kept as tokens: what a body means depends on the program that
+    /// reads it (`scan::here_body`).
     pub(super) fn heredoc_bodies(&mut self) {
         for (delim, strip, quoted) in std::mem::take(&mut self.pending) {
             let mut body = String::new();
@@ -25,8 +24,6 @@ impl Lexer<'_> {
             if !found {
                 self.out.odd = true;
             }
-            let b = super::scan::body(&body);
-            self.out.merge(b);
             // For `safety::programs`: a shell that reads it runs it (security review 2 of #309).
             let literal = quoted || !body.contains(['$', '`']);
             self.toks.push(Tok::HereBody { text: body, literal });

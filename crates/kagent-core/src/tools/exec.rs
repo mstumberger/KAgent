@@ -176,6 +176,14 @@ impl Drop for RunningGuard {
     }
 }
 
+/// Whether process `pid` belongs to a command KAgent started: a tool's child, a background task, or one of their children.
+pub fn started_here(pid: u32) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+    // After the command name in brackets: state, parent pid, process group.
+    let group = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(2)).and_then(|g| g.parse::<u32>().ok());
+    group.is_some_and(|g| RUNNING.lock().unwrap().contains(&g) || super::background::Background::shared().owns_group(g))
+}
+
 /// Number of tool child process groups alive right now.
 pub fn running_process_groups() -> usize {
     RUNNING.lock().unwrap().len()

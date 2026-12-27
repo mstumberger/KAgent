@@ -13,11 +13,32 @@ mod root;
 mod scan;
 mod wrappers;
 pub mod desk_input;
+pub mod loss;
+pub(crate) mod shape;
 pub mod talk;
 pub mod wide_search;
 pub mod worklog;
 
 pub use programs::{programs, Program};
+
+/// The files and folders a `grep`, `rg` or `ag` with `args` searches (`.` when it names none).
+pub(crate) fn searched_paths(name: &str, args: &[String]) -> Vec<String> {
+    search_args::paths(name, args)
+}
+
+/// The scanner cannot read the line surely.
+pub(crate) fn odd(cmd: &str) -> bool {
+    scan::scan(cmd).odd
+}
+
+/// `sudo`, `doas`, `pkexec`...
+pub(crate) fn is_root(program: &str) -> bool {
+    root::is_root(program)
+}
+
+pub(crate) fn is_shell(name: &str) -> bool {
+    scan::SHELLS.contains(&name)
+}
 
 /// A shell command line that can lose data or the session: deletes, overwrites, kills,
 /// power actions, disk/partition tools, destructive git.
@@ -25,36 +46,15 @@ pub fn looks_destructive(cmd: &str) -> bool {
     destructive_reason(cmd).is_some()
 }
 
-/// Why a command line looks destructive, in a few words (a root shell card says it, priv-ops.md section 7).
+/// Why a command line looks destructive, in a few words (a root shell card says it, priv-ops.md section 7). A danger word counts where a
+/// program runs, not anywhere in the text (tools.md section 16); the card of a call names the object too (`loss::losses`).
 pub fn destructive_reason(cmd: &str) -> Option<&'static str> {
-    let c = cmd.to_lowercase();
-    let words: Vec<&str> = c.split(|ch: char| ch.is_whitespace() || ";|&()`$".contains(ch)).filter(|w| !w.is_empty()).collect();
-    let has = |w: &str| words.contains(&w);
-    let power = ["reboot", "poweroff", "shutdown", "halt"].iter().any(|w| has(w))
-        || c.contains("systemctl reboot")
-        || c.contains("systemctl poweroff")
-        || c.contains("systemctl halt")
-        || c.contains("systemctl kexec")
-        || c.contains("loginctl terminate")
-        || c.contains("loginctl kill");
-    let delete = has("rm") || has("rmdir") || has("shred") || has("unlink") || has("wipefs") || c.contains("find ") && c.contains(" -delete");
-    let disk = words.iter().any(|w| w.starts_with("mkfs") || *w == "dd" || *w == "fdisk" || *w == "parted" || *w == "sgdisk" || *w == "mkswap");
-    let kill = ["kill", "pkill", "killall", "xkill"].iter().any(|w| has(w));
-    let git = c.contains("git reset --hard") || c.contains("git clean") || c.contains("git push --force") || c.contains("git push -f") || c.contains("git checkout -- ") || c.contains("git branch -d");
-    // A redirect only when it writes a file (tools.md section 5): `2>/dev/null` does not.
-    let truncate = scan::destructive_redirect(cmd) || has("truncate");
-    let pkg = (has("apt") || has("apt-get") || has("dnf") || has("pacman")) && (has("remove") || has("purge") || has("autoremove") || has("-r") || has("-rns"));
-    [
-        (power, "it powers off, reboots or ends the session"),
-        (delete, "it deletes files"),
-        (disk, "it writes to a disk or partition directly"),
-        (kill, "it kills processes"),
-        (git, "it throws away git work"),
-        (truncate, "it overwrites or truncates a file"),
-        (pkg, "it removes packages"),
-    ]
-    .into_iter()
-    .find_map(|(hit, why)| hit.then_some(why))
+    loss::first_class(cmd).map(loss::Class::words)
+}
+
+/// The danger a prose text speaks of, by its words alone: a task for a coding tool, or a sentence typed to another agent.
+pub fn mentions_danger(text: &str) -> Option<&'static str> {
+    loss::mentioned(text).first().map(|c| c.words()).or_else(|| scan::destructive_redirect(text).then(|| loss::Class::Overwrite.words()))
 }
 
 /// A character that is invisible, moves the cursor, or changes the reading direction (control characters but the plain
