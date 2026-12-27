@@ -296,3 +296,31 @@ async fn a_phone_cannot_allow_a_dangerous_card() {
     assert!(broker.resolve("r", D::AllowAlways, ApprovalVia::Click), "the window's own click");
     assert_eq!(wait.await.unwrap().2, None);
 }
+
+/// remote.md section 10.2: the "for this conversation" of a phone ends with the phone; the owner's own at the machine stays.
+#[test]
+fn an_allowance_of_a_phone_ends_with_the_phone() {
+    let phone = |id: &str| RemoteOrigin { device: id.into(), ..Default::default() };
+    let rule = || AllowRule { tool: "shell".into(), prefix: "shell ls".into() };
+    let mut ls = call(false, true, false);
+    ls.rule_key = "shell ls".into();
+    let allows = |e: &PermissionEngine| matches!(e.evaluate("A", "shell", &ls), Decision::Allow { .. });
+    let e = PermissionEngine::new(PermissionMode::Ask, vec![]);
+    let (one, two) = (phone("d_1"), phone("d_2"));
+    e.add_session_rule_of("A", rule(), Some(one.clone()));
+    assert!(allows(&e));
+    one.stay.end();
+    assert!(!allows(&e), "its stay is over");
+    e.add_session_rule_of("A", rule(), Some(one.clone()));
+    assert!(!allows(&e), "a click that was on its way");
+    e.add_session_rule_of("A", rule(), Some(two.clone()));
+    assert!(allows(&e), "another phone's own");
+    e.forget_session_rules_of(|by| by.is_some_and(|by| by.device == "d_1"));
+    assert!(allows(&e));
+    e.forget_session_rules_of(|by| by.is_some_and(|by| by.device == "d_2"));
+    assert!(!allows(&e));
+    e.add_session_rule_of("A", rule(), Some(two));
+    e.add_session_rule("A", rule());
+    e.forget_session_rules_of(|by| by.is_some());
+    assert!(allows(&e), "the owner allowed it at the machine too");
+}

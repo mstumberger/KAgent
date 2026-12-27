@@ -289,7 +289,7 @@ impl Agent {
                 "decision": decision.label(),
                 "via": via.label(),
             });
-            crate::audit::remote::answered(&mut data, by);
+            crate::audit::remote::answered(&mut data, by.clone());
             if let Err(e) = audit.append(crate::audit::AuditKind::Approval, session_id, data) {
                 tracing::warn!("audit append failed: {e:#}");
             }
@@ -298,16 +298,14 @@ impl Agent {
             // By voice there is no "for this conversation" to say: a yes to a call that only reads is that allowance
             // (coders.md section 4), so the next plan run of the same profile and project does not ask again.
             ApprovalDecision::AllowOnce if assessment.research && can_remember && origin == Origin::Voice && via == crate::permission::ApprovalVia::Voice => {
-                self.permissions.add_session_rule(session_id, AllowRule { tool: call.name.clone(), prefix: assessment.rule_key.clone() });
+                self.permissions.add_session_rule_of(session_id, AllowRule { tool: call.name.clone(), prefix: assessment.rule_key.clone() }, by);
                 Ok(())
             }
             ApprovalDecision::AllowOnce => Ok(()),
             ApprovalDecision::AllowSession => {
                 if can_remember {
-                    self.permissions.add_session_rule(session_id, AllowRule {
-                        tool: call.name.clone(),
-                        prefix: assessment.rule_key.clone(),
-                    });
+                    let rule = AllowRule { tool: call.name.clone(), prefix: assessment.rule_key.clone() };
+                    self.permissions.add_session_rule_of(session_id, rule, by);
                 }
                 Ok(())
             }

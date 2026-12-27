@@ -29,6 +29,7 @@ impl Work for Daemon {
             let Some(st) = self.0.upgrade() else { return Stopped::default() };
             st.socket_tickets.forget(whose);
             let pick = |by: Option<&_>| whose.is(by);
+            st.agent.permissions().forget_session_rules_of(pick);
             // Runs before turns: a run stops its workers itself, so their turns are not counted again.
             let mut runs = st.runs.engine.stop_started_by(&pick).await + st.training.stop_started_by(&pick) + st.screen_watch.stop_started_by(&pick);
             // Named before the turns stop: a task's run ends by itself when its turn does.

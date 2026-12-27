@@ -1,6 +1,8 @@
 //! What needs a Step-up on a route needs it also when a tool call does the same thing (remote.md section 9.2), in every permission mode: by
 //! the direct tool route, by a chat turn and by voice.
 
+use std::future::Future;
+
 use super::*;
 
 const MODES: [&str; 3] = ["ask", "trusted", "full"];
@@ -11,16 +13,30 @@ impl Stage {
     async fn signs_call(&self, a: &Paired, tool: &str, input: Value, untouched: impl Fn() -> bool) -> Value {
         let (line, body) = (format!("POST /api/ui/tools/{tool}/call"), json!({"input": input}).to_string());
         let call = a.ask(&line, JSON, body.as_bytes());
-        tokio::pin!(call);
-        tokio::select! {
-            biased;
-            answer = &mut call => panic!("{tool} was not asked about: {}", answer.json()),
-            () = self.signs_card(a, tool, untouched) => {}
-        }
-        let answer = call.await;
+        let answer = self.after_its_card(call, a, tool, untouched).await;
         assert_eq!(answer.status, 200, "{}", answer.json());
         self.no_card().await;
         answer.json()
+    }
+
+    /// The answer of `call`, which must raise the card of `tool` and end only after it is signed. A call that ends at once can answer before
+    /// the answer to its card is read.
+    async fn after_its_card(&self, call: impl Future<Output = Answer>, a: &Paired, tool: &str, untouched: impl Fn() -> bool) -> Answer {
+        let was_up = std::cell::Cell::new(false);
+        let seen = || {
+            was_up.set(true);
+            untouched()
+        };
+        let (call, signs) = (async { (call.await, was_up.get()) }, self.signs_card(a, tool, seen));
+        tokio::pin!(call, signs);
+        tokio::select! {
+            (answer, asked) = &mut call => {
+                assert!(asked, "{tool} was not asked about: {}", answer.json());
+                signs.await;
+                answer
+            }
+            () = &mut signs => call.await.0,
+        }
     }
 
     /// The card of `tool` that waits: no yes of the phone counts but the signed one.
@@ -174,13 +190,7 @@ impl Stage {
     async fn signs_undo(&self, a: &Paired, id: &str, untouched: impl Fn() -> bool) -> Value {
         let line = format!("POST /api/changes/{id}/undo");
         let call = a.ask(&line, JSON, b"{}");
-        tokio::pin!(call);
-        tokio::select! {
-            biased;
-            answer = &mut call => panic!("{id} was not asked about: {}", answer.json()),
-            () = self.signs_card(a, "undo_change", untouched) => {}
-        }
-        let answer = call.await;
+        let answer = self.after_its_card(call, a, "undo_change", untouched).await;
         assert_eq!(answer.status, 200, "{}", answer.json());
         self.no_card().await;
         answer.json()
@@ -276,4 +286,41 @@ async fn full_control_asks_a_phone_before_a_destructive_call_in_the_project() {
     assert!(s.daemon.window(Method::POST, &format!("/api/sessions/{session}/messages"), json!({"text": "delete it"})).await.0 < 300);
     is_gone(&folder).await;
     assert!(s.approvals().iter().all(|l| l["remote"]["device"] == json!(a.id)), "nobody was asked at the window");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_allowance_for_the_conversation_ends_with_the_phone_that_gave_it() {
+    let model = Model::new().await;
+    let s = Stage::up().await;
+    s.answered_by(&model).await;
+    let a = Paired::new(&s).await;
+    let session = s.new_session().await;
+    let line = format!("/api/sessions/{session}/messages");
+    let say = json!({"text": "go"});
+    let file = s.daemon.home.path().join("note.txt");
+    model.calls("shell", json!({"command": format!("touch {}", file.display())}));
+    assert!(a.ask(&format!("POST {line}"), JSON, say.to_string().as_bytes()).await.status < 300);
+    let card = s.card().await;
+    let answered = a.answers(card["requestId"].as_str().unwrap(), "allowSession", "").await;
+    assert_eq!(answered.status, 204, "an ordinary card needs no signature: {card}");
+    is_there(&file).await;
+    // The same conversation at the window: not asked again while the phone is Paired.
+    std::fs::remove_file(&file).unwrap();
+    assert!(s.daemon.window(Method::POST, &line, say.clone()).await.0 < 300);
+    is_there(&file).await;
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(s.daemon.window(Method::DELETE, &format!("/api/remote/devices/{}", a.id), Value::Null).await.0, 200);
+    assert!(s.daemon.window(Method::POST, &line, say).await.0 < 300);
+    assert_eq!(s.card().await["tool"], "shell", "it is asked about again");
+    assert!(!file.exists());
+}
+
+async fn is_there(file: &std::path::Path) {
+    for _ in 0..500 {
+        if file.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the command did not run");
 }

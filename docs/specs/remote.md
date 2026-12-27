@@ -644,6 +644,7 @@ New: a turn knows the device that started it. `startedBy: {device, name, remoteS
 - **After a restart of the daemon** no turn runs. A workflow run or a comparison of a device that is not Paired any more, or without a Gateway key, is stopped at the start; the others belong to their device again.
 - A training run that a device started and that was paused, and then resumed at the window, is the window's. A media job (`media.md` section 9.2) is not attributed: its turn is stopped, a job that was queued goes on.
 - A Go of a device at `workflows.maxRuns` does not wait for a free run (`factory.md` section 12.7): the queue would start the build later, with no device behind it. It is refused with the engine's words.
+- An allowance **for the conversation** (`allowSession`) that the device gave ends with it: such a card needs no Step-up, so it may not outlive the phone. The same allowance given at the window stays.
 - What the device **left behind** (a task, a hook, a rule) is not undone: each needed a Step-up and has its audit line. The answer of a revoke at the window links to these lines.
 
 ## 11. Push

@@ -5,6 +5,7 @@
 //! auto-allows unprivileged side effects. `always_ask` / privileged calls ask in every
 //! mode and can never be satisfied by a stored rule.
 
+use crate::audit::remote::RemoteOrigin;
 use std::collections::{HashMap, HashSet};
 use std::sync::RwLock;
 
@@ -68,13 +69,26 @@ impl ToolOverride {
 /// Why a call that widens asks when a phone is behind it.
 const PHONE_ASKS: &str = "asked from a phone, this needs your fingerprint or PIN";
 
+/// An allowance for one conversation, and the Paired device whose click gave it (`None`: the owner at the machine).
+struct SessionRule {
+    rule: AllowRule,
+    by: Option<RemoteOrigin>,
+}
+
+impl SessionRule {
+    /// The allowance of a phone ends with the phone, also one whose click was on its way when the phone went out.
+    fn holds(&self) -> bool {
+        self.by.as_ref().is_none_or(|by| !by.stay.is_over())
+    }
+}
+
 pub struct PermissionEngine {
     overrides: RwLock<std::collections::HashMap<String, ToolOverride>>,
     mode: RwLock<PermissionMode>,
     rules: RwLock<Vec<AllowRule>>,
     /// "Allow for this session" rules per session id: memory only, gone when the daemon
     /// stops, and never seen from another session.
-    session_rules: RwLock<HashMap<String, Vec<AllowRule>>>,
+    session_rules: RwLock<HashMap<String, Vec<SessionRule>>>,
     /// The sessions in plan mode (plan-todo.md section 2): memory only. The agent sets it
     /// with the session's meta, as it does the session rules; the plan step of `evaluate`
     /// reads it, so no mode, rule or override gets past it.
@@ -120,16 +134,32 @@ impl PermissionEngine {
     }
     /// Remember an allowance for the rest of this daemon run, in `session_id` only.
     pub fn add_session_rule(&self, session_id: &str, rule: AllowRule) {
+        self.add_session_rule_of(session_id, rule, None);
+    }
+
+    /// The same, given by the click of `by`: it ends when that device is out (remote.md section 10.2).
+    pub fn add_session_rule_of(&self, session_id: &str, rule: AllowRule, by: Option<RemoteOrigin>) {
+        let device = |by: &Option<RemoteOrigin>| by.as_ref().map(|by| by.device.clone());
         let mut rules = self.session_rules.write().unwrap();
         let list = rules.entry(session_id.to_string()).or_default();
-        if !list.contains(&rule) {
-            list.push(rule);
+        list.retain(SessionRule::holds);
+        if !list.iter().any(|r| r.rule == rule && device(&r.by) == device(&by)) {
+            list.push(SessionRule { rule, by });
         }
+    }
+
+    /// Forget the allowances that `whose` gave.
+    pub fn forget_session_rules_of(&self, whose: impl Fn(Option<&RemoteOrigin>) -> bool) {
+        let mut rules = self.session_rules.write().unwrap();
+        rules.retain(|_, list| {
+            list.retain(|r| !whose(r.by.as_ref()));
+            !list.is_empty()
+        });
     }
 
     /// Whether an allowance of this conversation covers the call.
     fn session_covers(&self, session_id: &str, tool: &str, call: &CallAssessment) -> bool {
-        !session_id.is_empty() && self.session_rules.read().unwrap().get(session_id).is_some_and(|rules| rules.iter().any(|r| r.tool == tool && call.rule_key.starts_with(&r.prefix)))
+        !session_id.is_empty() && self.session_rules.read().unwrap().get(session_id).is_some_and(|rules| rules.iter().any(|r| r.rule.tool == tool && call.rule_key.starts_with(&r.rule.prefix) && r.holds()))
     }
 
     /// Put `session_id` in or out of plan mode for `evaluate`: the agent does this with
@@ -245,13 +275,7 @@ impl PermissionEngine {
         }
         // A remembered rule of the shell tool allows nothing since the allow list (allow-list.md section 7).
         let matched = self.rules.read().unwrap().iter().any(|r| r.tool == tool && tool != "shell" && call.rule_key.starts_with(&r.prefix))
-            || (!session_id.is_empty()
-                && self
-                    .session_rules
-                    .read()
-                    .unwrap()
-                    .get(session_id)
-                    .is_some_and(|rules| rules.iter().any(|r| r.tool == tool && call.rule_key.starts_with(&r.prefix))));
+            || self.session_covers(session_id, tool, call);
         if matched {
             return Decision::Allow { reason: "matched an always-allow rule".into() };
         }
