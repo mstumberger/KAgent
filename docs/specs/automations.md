@@ -87,8 +87,8 @@ policy, delivery channels and a run history.
   - `deny` (default): the runner answers the card at once (it shows for a moment and
     is resolved as denied, in the audit log too), the call is refused with "unattended
     task: this needs approval on the desktop", and the final message lists what was
-    skipped. The same goes for the cards of the subagents the run started (agents.md
-    section 2c), also after the task's turn has ended, until they end; those later ones
+    skipped. The same goes for the cards of the subagents and the workflow workers
+    the run started (agents.md section 2c), also after the task's turn has ended, until they end; those later ones
     are not in the recorded result.
   - `wait`: the card stays in the UI (and in Telegram when S29 is on) until it is
     answered or `approvalTimeoutSec` passes.
@@ -105,7 +105,8 @@ policy, delivery channels and a run history.
 - Events: `tasksChanged` after every save, `taskRun` after every run. The
   `Notice{level: "tasks"}` convention is removed.
 - `TaskRunner` is the trait the loop depends on (`send`, `wait_idle`, `cancel`,
-  `session`, `deny`, `parent_of`, `open_children`, `events`); the tests use a fake and pass the clock.
+  `session`, `deny`, `parent_of`, `open_children`,
+  `waiting_cards`, `events`); the tests use a fake and pass the clock.
 
 ## 4. Tool `tasks` (group `tasks`; tools.md section 23)
 

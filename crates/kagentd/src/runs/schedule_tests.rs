@@ -42,6 +42,15 @@ impl TaskRunner for Never {
     async fn deny(&self, _r: &str, _why: &str) -> bool {
         false
     }
+    async fn parent_of(&self, _: &str) -> Option<String> {
+        None
+    }
+    async fn open_children(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn waiting_cards(&self) -> Vec<kagent_core::permission::ApprovalRequest> {
+        Vec::new()
+    }
     fn events(&self) -> broadcast::Receiver<AgentEvent> {
         self.0.subscribe()
     }

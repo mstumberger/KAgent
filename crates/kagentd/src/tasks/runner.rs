@@ -11,10 +11,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Local};
-use kagent_core::agent::Agent;
-use kagent_core::permission::ApprovalDecision;
-use kagent_core::protocol::{AgentEvent, Role, TurnStatus, Via};
-use kagent_core::session::SessionOrigin;
+use kagent_core::permission::ApprovalRequest;
+use kagent_core::protocol::{AgentEvent, TurnStatus};
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
@@ -24,12 +22,15 @@ use crate::notify::{Channel, Notification, Notifier, Urgency};
 use crate::sections::TaskApproval;
 use crate::AppState;
 
+mod agent;
 mod check;
+mod children;
 mod self_job;
 mod workflow;
 #[cfg(test)]
 mod tests;
 
+pub use agent::AgentRunner;
 pub use check::CheckRunner;
 pub use self_job::SelfJob;
 pub use workflow::{Started, WorkflowStarter};
@@ -82,66 +83,15 @@ pub trait TaskRunner: Send + Sync {
     async fn cancel(&self, session: &str) -> bool;
     /// Refuse a waiting approval card; false when nobody waits for it.
     async fn deny(&self, request_id: &str, reason: &str) -> bool;
+    /// The session `session` was started from: a subagent's parent, or for the session of a workflow run the conversation that
+    /// started the run. `None`: nobody's child.
+    async fn parent_of(&self, session: &str) -> Option<String>;
+    /// What `session` started that has not ended: its subagents and the sessions of its workflow runs.
+    async fn open_children(&self, session: &str) -> Vec<String>;
+    /// Every card that waits for an answer now (read when events were missed).
+    fn waiting_cards(&self) -> Vec<ApprovalRequest>;
     /// The events of the daemon, where the cards of the run arrive.
     fn events(&self) -> broadcast::Receiver<AgentEvent>;
-}
-
-/// The agent of the daemon.
-pub struct AgentRunner {
-    pub agent: Arc<Agent>,
-    /// An unattended run that ends lets its local model go (footprint.md section 7.4).
-    pub keeper: Option<Arc<crate::local_models::keeper::Keeper>>,
-    pub events: broadcast::Sender<AgentEvent>,
-}
-
-#[async_trait]
-impl TaskRunner for AgentRunner {
-    async fn session(&self, policy: SessionPolicy, title: &str, existing: Option<&str>) -> anyhow::Result<String> {
-        match (policy, existing) {
-            (SessionPolicy::Reuse, Some(id)) if self.agent.store().meta(id).await.is_ok() => Ok(id.to_string()),
-            _ => Ok(self.agent.store().create_with(&format!("Task: {title}"), SessionOrigin::Task, None).await?.id),
-        }
-    }
-
-    async fn send(&self, session: &str, prompt: &str) -> anyhow::Result<()> {
-        if let Some(k) = &self.keeper {
-            k.task_started();
-        }
-        self.agent.send(session, prompt.to_string(), Via::Task).await.map(|_| ())
-    }
-
-    async fn wait_idle(&self, session: &str) -> TurnEnd {
-        let result = self.agent.wait_idle(session).await;
-        if let Some(k) = &self.keeper {
-            k.task_ended_now();
-        }
-        let messages = self.agent.messages(session).await.unwrap_or_default();
-        let last = messages.iter().rev().find(|m| m.role == Role::Assistant && !m.content.trim().is_empty()).map(|m| m.content.trim().to_string()).unwrap_or_default();
-        // The last assistant message is this turn's answer when it ends the text the
-        // turn streamed; else the turn's own text (a reused session whose turn said
-        // nothing must not show the answer of the run before).
-        let streamed = result.text.trim().to_string();
-        let text = if streamed.is_empty() || last.is_empty() {
-            streamed
-        } else if streamed.ends_with(&last) {
-            last
-        } else {
-            streamed
-        };
-        TurnEnd { status: result.status, error: result.error, text }
-    }
-
-    async fn cancel(&self, session: &str) -> bool {
-        self.agent.cancel(session).await
-    }
-
-    async fn deny(&self, request_id: &str, reason: &str) -> bool {
-        self.agent.broker().resolve(request_id, ApprovalDecision::Deny { reason: Some(reason.to_string()) }, kagent_core::permission::ApprovalVia::Rule)
-    }
-
-    fn events(&self) -> broadcast::Receiver<AgentEvent> {
-        self.events.subscribe()
-    }
 }
 
 /// The state of the desktop sink in the log of a delivery.
@@ -266,12 +216,13 @@ impl Runner {
                 }
                 event = cards.recv() => match event {
                     Ok(AgentEvent::ApprovalRequested(card)) => {
-                        // Policy `deny`: the card is answered at once, and the run says so.
-                        if card.session_id == session && task.on_approval == TaskApproval::Deny && self.runner.deny(&card.request_id, NEEDS_APPROVAL).await {
-                            skipped.push(format!("{}: {}", card.tool, card.summary));
+                        // Policy `deny`: the card is answered at once, a subagent's too, and the run says so.
+                        if task.on_approval == TaskApproval::Deny {
+                            skipped.extend(children::deny(self.runner.as_ref(), &session, &card).await);
                         }
                     }
                     Ok(_) => {}
+                    Err(broadcast::error::RecvError::Lagged(_)) if task.on_approval == TaskApproval::Deny => skipped.extend(children::catch_up(self.runner.as_ref(), &session).await),
                     Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => {
                         // No more events will come: the turn alone ends the wait.
@@ -286,6 +237,9 @@ impl Runner {
                 },
             }
         };
+        if task.on_approval == TaskApproval::Deny {
+            skipped.extend(children::settle(&self.runner, &session, cards).await);
+        }
         let (status, text, error) = match how {
             How::Done(end) => (
                 match end.status {
@@ -379,7 +333,7 @@ pub fn start(st: Arc<AppState>) {
     st.tasks.set_defaults(Arc::new(move || settings.read().unwrap().tasks_config()));
     let runner = Arc::new(Runner {
         store: st.tasks.clone(),
-        runner: Arc::new(AgentRunner { agent: st.agent.clone(), keeper: Some(st.keeper.clone()), events: st.events.clone() }),
+        runner: Arc::new(AgentRunner { agent: st.agent.clone(), runs: Some(st.runs.engine.clone()), keeper: Some(st.keeper.clone()), events: st.events.clone() }),
         deliver: st.notifier.clone(),
         now: Arc::new(|| schedule::stamp(Local::now())),
         checks: Some(Arc::new(crate::health_weekly::Check::new(st.clone()))),

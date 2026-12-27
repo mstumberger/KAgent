@@ -226,7 +226,10 @@ subagent, a coding agent or a workflow either.
 5. **A `deny` task.** A child of an unattended task whose policy is `deny` is under the same policy (automations.md section 3), and
    so is anything below it: the runner answers its cards as denied, with the same sentence, and lists them in the task's result. A
    child that still runs when the task's turn has ended stays under it until it ends: its cards are denied, but the result is
-   recorded already and does not list them. A task whose subagents need approvals is set to `wait`.
+   recorded already and does not list them. The workers of a workflow run the task started (in `full`, `workflow_run` raises no card)
+   are under it too, followed from the run to the session that started it, until the run ends; a daemon restart ends that (the run
+   comes back paused, and the owner continues it). A runner that missed events reads the cards that wait and answers them the same way.
+   A task whose subagents need approvals is set to `wait`.
 6. The test is made when the child starts, and the child's own restriction is enforced on every call as before (section 2).
    Narrowing the parent later neither widens nor narrows a running child: its restriction is its own.
 7. Stated here, not new: delegation is one level deep, a planning session starts read-only children only, voice starts no worker,
@@ -341,8 +344,9 @@ read-only whatever their profile says, and the read-only refusal does not apply 
   profile within its groups and cannot start a coder; a read-only session starts only a read-only child; an allowance of the parent
   does not count in the child; a child is refused each of the orchestration tools and a group that is off
   (`tests/subagents/authority.rs`); `workflow_run` names the first worker outside, with no card, and the owner's board start is not
-  limited (`tests/workflow/authority.rs`); a `deny` task's child has its card denied and listed, a `wait` task's child keeps it
-  (`tasks/runner/tests_children.rs`).
+  limited (`tests/workflow/authority.rs`); a `deny` task's child has its card denied and listed, also when the
+  card's event was missed or the task's turn is over, and so has a worker of a run it started; a `wait` task's child keeps it
+  (`tasks/runner/tests/children.rs`).
 - Background tasks: the output cap keeps the tail; the limit of 20; stop-all kills
   `sleep 60`.
 
