@@ -159,3 +159,23 @@ _Avoid_: clip, import
 **Capture key**:
 The narrow key a paired browser extension holds. It can send a capture, list the project names and read the state of what it sent, only from its own origin.
 _Avoid_: extension token, API key
+
+**Gateway**:
+The optional program the phone app reaches. It lets in Paired devices only and passes what a Remote session does on to KAgent on this machine. Off unless the owner turns it on.
+_Avoid_: web client (the web UI exists without it), server, proxy
+
+**Paired device**:
+A phone the owner let in, at this machine, with a pairing code. It is known by a key that never leaves the phone; the owner can revoke each one on its own.
+_Avoid_: account, user, client
+
+**Remote session**:
+One connected use of the app on a Paired device, open while the phone is unlocked, until it ends or the device is revoked.
+_Avoid_: web session, login, session (alone: a session is a conversation)
+
+**Step-up**:
+A fresh fingerprint or device PIN on the Paired device for one approval of a root, destructive or protected-settings action, bound to exactly that request.
+_Avoid_: re-login, second factor
+
+**Gateway key**:
+What the Gateway shows KAgent so its requests are taken as coming from a Remote session. Issued and revoked by the owner at this machine.
+_Avoid_: owner's token, API key
