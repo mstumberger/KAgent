@@ -40,6 +40,8 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   hasClasses?: boolean;
   /** The project's provider rule and the workers it refuses (workflows.md section 21); null without a rule that restricts. */
   providerRule?: ProviderRule | null;
+  /** Set on a replay of a backtest (workflows.md section 32.3). */
+  backtest?: { id: string; source: string } | null;
   /** What the run ran with; null for a run of before they were recorded. */
   pins?: Pins | null;
   /** The paths no worker of the run may change (workflows.md section 31); only added to. */

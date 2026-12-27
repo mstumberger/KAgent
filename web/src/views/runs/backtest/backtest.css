@@ -1,0 +1,14 @@
+/* The Backtest page (workflows.md section 32): it uses the Compare page's form and table classes (compare.css). */
+.bt-page { align-content: start; }
+.bt-page h2, .bt-page h3 { margin: 6px 0 0; }
+.bt-role { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr); gap: 6px; align-items: center; }
+.bt-role input { min-width: 0; }
+.bt-items { margin: 0; padding-left: 18px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.bt-link { border: 0; background: transparent; padding: 0; color: var(--ice); text-decoration: underline; cursor: pointer; }
+.bt-missing { color: var(--dim); font-style: italic; }
+.bt-revisions { font-size: 13px; }
+.bt-page .rn-new label.cmp-switch { display: flex; justify-content: flex-start; }
+.bt-page .rn-new label.cmp-switch input { width: auto; flex: none; }
+@media (max-width: 760px) {
+  .bt-role { grid-template-columns: minmax(0, 1fr); }
+}

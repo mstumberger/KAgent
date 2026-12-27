@@ -219,6 +219,8 @@ export interface ScoreQuery {
   workflow?: string;
   days?: number;
   byClass?: boolean;
+  /** Also count the replays of backtests (workflows.md section 32.6). */
+  backtests?: boolean;
 }
 
 const enc = encodeURIComponent;
@@ -229,6 +231,7 @@ export const workflowsApi = {
     if (q.workflow) p.set("workflow", q.workflow);
     if (q.days) p.set("days", String(q.days));
     if (q.byClass) p.set("byClass", "1");
+    if (q.backtests) p.set("backtests", "1");
     const qs = p.toString();
     return api.get<Scorecard>(`/api/scorecard${qs ? `?${qs}` : ""}`);
   },

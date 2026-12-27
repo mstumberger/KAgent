@@ -9,6 +9,7 @@ import type { SideTab } from "../../components/work/state";
 import { getStore, patch, setPlace, useStore } from "../../store";
 import type { ChildView } from "../../settings/subagents/api";
 import { errorMessage, runsApi, type Run, type RunRow } from "./api";
+import BacktestPage from "./backtest/Page";
 import ChangesTab from "./ChangesTab";
 import { compareApi, STATE_WORD, type ComparisonRow } from "./compare/api";
 import CompareForm from "./compare/Form";
@@ -55,6 +56,8 @@ export default function Runs() {
   const [cmp, setCmp] = useState<string | null>(null);
   const [cmps, setCmps] = useState<ComparisonRow[]>([]);
   const [scoreNote, setScoreNote] = useState("");
+  // The Backtest page (workflows.md section 32).
+  const [back, setBack] = useState(false);
   const [error, setError] = useState("");
   const selectedRef = useRef<string | null>(selected);
 
@@ -141,6 +144,7 @@ export default function Runs() {
     setCmp(null);
     setCreating(false);
     setScore(false);
+    setBack(false);
     setPlace(id, null);
   };
   const openTab = (tab: Tab) => {
@@ -181,20 +185,21 @@ export default function Runs() {
   };
 
   return (
-    <div className={`runs${selected || creating || cmp ? " has-run" : ""}${cmp ? " cmp-open" : ""}`}>
+    <div className={`runs${selected || creating || cmp || back ? " has-run" : ""}${cmp || back ? " cmp-open" : ""}`}>
       <div className="rn-left">
         <div className="rn-head">
           <h2>Runs</h2>
-          <button type="button" className="primary" onClick={() => { setScore(false); setCmp(null); setCreating(true); }}>New run</button>
-          <button type="button" aria-pressed={cmp === "new"} onClick={() => { setScore(false); setCreating(false); setCmp("new"); }}>Compare</button>
-          <button type="button" aria-pressed={score} onClick={() => { setCreating(false); setCmp(null); setScore(!score); }}>Scorecard</button>
+          <button type="button" className="primary" onClick={() => { setScore(false); setBack(false); setCmp(null); setCreating(true); }}>New run</button>
+          <button type="button" aria-pressed={cmp === "new"} onClick={() => { setScore(false); setBack(false); setCreating(false); setCmp("new"); }}>Compare</button>
+          <button type="button" aria-pressed={score} onClick={() => { setCreating(false); setBack(false); setCmp(null); setScore(!score); }}>Scorecard</button>
+          <button type="button" aria-pressed={back} onClick={() => { setCreating(false); setCmp(null); setScore(false); setBack(!back); }}>Backtest</button>
         </div>
         {loaded && <Tree groups={groups} run={run} selectedRun={selected} selectedTask={task} onRun={open} onTask={pickTask} />}
         {cmps.length > 0 && (
           <div className="rn-compares" role="group" aria-label="Comparisons">
             <h3>Comparisons</h3>
             {cmps.map((c) => (
-              <button key={c.id} type="button" data-compare={c.id} className={cmp === c.id ? "selected" : ""} aria-pressed={cmp === c.id} onClick={() => { setScore(false); setCreating(false); setCmp(c.id); }}>
+              <button key={c.id} type="button" data-compare={c.id} className={cmp === c.id ? "selected" : ""} aria-pressed={cmp === c.id} onClick={() => { setScore(false); setBack(false); setCreating(false); setCmp(c.id); }}>
                 <span className="rn-name">{c.title}</span>
                 <span className="rn-count">{STATE_WORD[c.state]}</span>
               </button>
@@ -203,10 +208,12 @@ export default function Runs() {
         )}
       </div>
       <div className="rn-centre">
-        <button type="button" className="rn-back" onClick={() => { setCreating(false); setCmp(null); setPlace(null); }}>
+        <button type="button" className="rn-back" onClick={() => { setCreating(false); setCmp(null); setBack(false); setPlace(null); }}>
           <Icon name="chevron" size={12} /> Back to runs
         </button>
-        {cmp === "new" ? (
+        {back ? (
+          <BacktestPage titles={Object.fromEntries(rows.map((r) => [r.id, r.title]))} onRun={open} />
+        ) : cmp === "new" ? (
           <CompareForm
             projects={[...new Set(rows.map((r) => r.project))]}
             onCancel={() => setCmp(null)}
@@ -269,7 +276,7 @@ export default function Runs() {
           </>
         )}
       </div>
-      {run && selected && !creating && !cmp && <Side run={run} task={task} onOpenWorker={openWorker} />}
+      {run && selected && !creating && !cmp && !back && <Side run={run} task={task} onOpenWorker={openWorker} />}
     </div>
   );
 }

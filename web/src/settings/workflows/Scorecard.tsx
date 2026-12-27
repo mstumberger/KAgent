@@ -99,13 +99,14 @@ export default function Scorecard({ onChanged }: { onChanged: (message: string, 
   const [workflow, setWorkflow] = useState("");
   const [days, setDays] = useState(0);
   const [byClass, setByClass] = useState(false);
+  const [backtests, setBacktests] = useState(false);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const [confirm, setConfirm] = useState(false);
   useEffect(() => {
     let open = true;
-    workflowsApi.scorecard({ workflow, days, byClass }).then(
+    workflowsApi.scorecard({ workflow, days, byClass, backtests }).then(
       (d) => {
         if (open) {
           setData(d);
@@ -119,7 +120,7 @@ export default function Scorecard({ onChanged }: { onChanged: (message: string, 
     return () => {
       open = false;
     };
-  }, [workflow, days, byClass, tick]);
+  }, [workflow, days, byClass, backtests, tick]);
   const reset = () => {
     setConfirm(false);
     workflowsApi.resetScorecard().then(
@@ -159,6 +160,10 @@ export default function Scorecard({ onChanged }: { onChanged: (message: string, 
         <label className="ui-toggle-line">
           <input type="checkbox" checked={byClass} aria-label="Split by class" onChange={(e) => setByClass(e.target.checked)} />
           <span>Split by class (routine, hard)</span>
+        </label>
+        <label className="ui-toggle-line">
+          <input type="checkbox" checked={backtests} aria-label="Include backtests" onChange={(e) => setBacktests(e.target.checked)} />
+          <span>Include backtests</span>
         </label>
       </div>
       {error && (
