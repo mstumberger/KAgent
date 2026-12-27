@@ -43,7 +43,7 @@ impl Engine {
         if let Some(session) = session {
             rows.retain(|r| self.get(&r.run).is_none_or(|run| self.may_receive_run(session, &run.project)));
         }
-        let filter = super::super::scorecard::Filter { workflow: workflow.filter(|w| !w.trim().is_empty()), days: days.filter(|d| (1..=3650).contains(d)), by_class: true, comparison: super::super::scorecard::Mix::Exclude };
+        let filter = super::super::scorecard::Filter { workflow: workflow.filter(|w| !w.trim().is_empty()), days: days.filter(|d| (1..=3650).contains(d)), by_class: true, comparison: super::super::scorecard::Mix::Exclude, backtests: false };
         super::super::scorecard::table(&super::super::scorecard::groups(&rows, &filter, self.now().timestamp()))
     }
 }

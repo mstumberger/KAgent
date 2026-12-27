@@ -386,3 +386,29 @@ async fn a_full_daemon_keeps_the_item_queued_and_a_restart_waits_for_continue() 
     w.until_state(&other, RunState::Done).await;
     until_state(&w, &b.id, BacktestState::Done).await;
 }
+
+#[tokio::test]
+async fn facts_stand_side_by_side_and_the_scorecard_leaves_replays_out() {
+    let (w, ids) = set_of(&["one"]).await;
+    let sc = Arc::new(kagent_core::workflow::scorecard::Scorecard::new(w.dir.path().join("scorecard.jsonl")));
+    w.engine.set_scorecard(sc.clone());
+    let hold = Arc::new(Notify::new());
+    script_replay(&w, gate(&hold, REPORT));
+    let b = w.engine.start_backtest(request(true)).await.unwrap();
+    // While it runs, the replay has no number at all: not a zero.
+    let facts = w.engine.backtest_facts(&w.engine.backtest(&b.id).unwrap());
+    assert!(facts.lines.iter().all(|l| l.after.outcome.is_none() && l.after.rounds.is_none() && l.after.seconds.is_none()), "{facts:?}");
+    assert!(facts.totals.iter().all(|t| t.pairs == 0 && t.before.is_none() && t.after.is_none() && t.too_few), "{facts:?}");
+    hold.notify_one();
+    let done = until_state(&w, &b.id, BacktestState::Done).await;
+    let facts = w.engine.backtest_facts(&done);
+    let roles: Vec<(&str, &str)> = facts.lines.iter().map(|l| (l.task.as_str(), l.role.as_str())).collect();
+    assert_eq!(roles, [("T1", "implementer"), ("T1", "reviewer")], "no planner ran in the replay");
+    assert_eq!((facts.lines[0].source.as_str(), facts.lines[0].after.outcome.as_deref(), facts.lines[0].after.rounds), (ids[0].as_str(), Some("done"), Some(1)));
+    let (rows, _) = sc.snapshot();
+    assert!(rows.iter().all(|r| r.backtest && r.role != "planner") && rows.len() == 2, "{rows:?}");
+    let filter = kagent_core::workflow::scorecard::Filter::default();
+    assert!(kagent_core::workflow::scorecard::groups(&rows, &filter, 0).is_empty(), "left out unless asked for");
+    let asked = kagent_core::workflow::scorecard::Filter { backtests: true, ..filter };
+    assert_eq!(kagent_core::workflow::scorecard::groups(&rows, &asked, 0).len(), 2);
+}

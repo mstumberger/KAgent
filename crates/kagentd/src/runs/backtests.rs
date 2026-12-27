@@ -1,6 +1,7 @@
 //! The routes of backtests (workflows.md section 32.7). Owner routes only, and the only callers of `start_backtest` and its siblings: no
 //! `/api/agent/*` route, no tool, no MCP tool, no schedule, no trigger.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
@@ -9,6 +10,7 @@ use axum::response::Response;
 use axum::Json;
 use kagent_core::workflow::backtest::{Backtest, BacktestRequest, Variant};
 use kagent_core::workflow::budget::Limits;
+use kagent_core::workflow::scorecard::MIN_SAMPLES;
 use kagent_core::workflow::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -55,7 +57,8 @@ pub fn list(engine: &Arc<Engine>) -> Value {
 
 pub fn view(engine: &Arc<Engine>, id: &str) -> Result<Value, HttpError> {
     let b = engine.backtest(id).ok_or_else(|| HttpError(StatusCode::NOT_FOUND, "not_found", format!("no backtest '{id}'")))?;
-    Ok(json!({"backtest": b}))
+    let titles: HashMap<&str, String> = b.items.iter().filter_map(|i| engine.get(&i.source).map(|r| (i.source.as_str(), r.title))).collect();
+    Ok(json!({"backtest": b, "facts": engine.backtest_facts(&b), "titles": titles, "minSamples": MIN_SAMPLES}))
 }
 
 pub async fn get_list(State(st): State<Arc<AppState>>) -> ApiResult<Response> {

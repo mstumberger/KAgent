@@ -1,6 +1,7 @@
 //! Evaluation sets (workflows.md section 32.1): a named list of past runs, in revisions. `<data>/evalsets/<name>/rev-<n>.json` is made once,
 //! 0600, and never rewritten; nothing removes one. Who may join is `join.rs`.
 
+pub mod facts;
 mod join;
 
 use std::io::Write;

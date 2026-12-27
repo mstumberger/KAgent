@@ -65,6 +65,9 @@ pub struct Row {
     /// label, no comparison id: a row never says which candidate it was.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub comparison: bool,
+    /// The run was a replay of a backtest (workflows.md section 32.6): real work of the model, left out of the page unless asked for.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub backtest: bool,
     /// The row was made later from a stored run that ended before scorecards existed (workflows.md section 18.8), not when the run ended.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub backfilled: bool,
@@ -107,6 +110,7 @@ impl Default for Row {
             planned: 0,
             planned_done: 0,
             comparison: false,
+            backtest: false,
             backfilled: false,
             unknown: Vec::new(),
         }
@@ -190,9 +194,10 @@ fn build(run: &Run, backfill: bool) -> Vec<Row> {
         return Vec::new();
     }
     let at_run = run.updated_at.timestamp();
-    let base = |role: Role| Row { run: run.id.clone(), role: role.word().into(), workflow: name(&run.workflow), at: at_run, comparison: run.compare.is_some(), backfilled: backfill, ..Row::default() };
+    let base = |role: Role| Row { run: run.id.clone(), role: role.word().into(), workflow: name(&run.workflow), at: at_run, comparison: run.compare.is_some(), backtest: run.backtest.is_some(), backfilled: backfill, ..Row::default() };
     let mut rows = Vec::new();
-    if let Some(step) = run.definition.step(Role::Planner).filter(|_| run.planner_session.is_some() || !run.tasks.is_empty()) {
+    // A replay has the recorded plan: no planner ran, so there is no planner to count.
+    if let Some(step) = run.definition.step(Role::Planner).filter(|_| run.backtest.is_none() && (run.planner_session.is_some() || !run.tasks.is_empty())) {
         let Some(w) = step.worker.as_ref() else { return rows };
         let done = run.tasks.iter().filter(|t| t.state == TaskState::Done).count() as u32;
         let state = match (run.tasks.is_empty(), run.state) {

@@ -6,6 +6,8 @@ use chrono::Utc;
 
 use super::super::budget::Limits;
 use super::super::engine::{Engine, EngineError};
+use super::super::evalset::facts::{side_by_side, Facts, Pair};
+use super::super::scorecard::rows_of;
 use super::record::{Backtest, BacktestState, Item, ItemState};
 use super::Variant;
 use crate::audit::remote;
@@ -22,6 +24,13 @@ pub struct BacktestRequest {
 }
 
 impl Engine {
+    /// The recorded numbers of each source run and of its replay side by side (workflows.md section 32.6).
+    pub fn backtest_facts(&self, b: &Backtest) -> Facts {
+        let rows = |id: &str| self.get(id).map(|run| rows_of(&run)).unwrap_or_default();
+        let pairs: Vec<Pair> = b.items.iter().map(|i| Pair { source: i.source.clone(), replay: i.replay.clone(), before: rows(&i.source), after: i.replay.as_deref().map(rows).unwrap_or_default() }).collect();
+        side_by_side(&pairs)
+    }
+
     pub async fn start_backtest(self: &Arc<Self>, req: BacktestRequest) -> Result<Backtest, EngineError> {
         req.budget.check("budget").map_err(EngineError::Invalid)?;
         if req.budget.is_none() {
