@@ -21,6 +21,7 @@ mod compare;
 mod compare_blind;
 mod compare_facts;
 mod conflict;
+mod evalset;
 mod findings;
 mod foreign;
 mod ladder;

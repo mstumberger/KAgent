@@ -20,6 +20,7 @@ mod count;
 mod control;
 pub mod definition;
 pub mod emit;
+pub mod evalset;
 pub mod event;
 mod choose;
 mod drive;

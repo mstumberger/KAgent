@@ -137,6 +137,8 @@ pub struct Engine {
     /// The comparisons (workflows.md section 22) and where they are kept (`<data>/comparisons`).
     pub(super) comparisons: Mutex<HashMap<String, super::compare::Comparison>>,
     pub(super) compare_store: super::compare::CompareStore,
+    /// The evaluation sets (workflows.md section 32), `<data>/evalsets`.
+    pub(super) evalsets: super::evalset::EvalSets,
     /// One launch of candidates at a time.
     pub(super) compare_lock: tokio::sync::Mutex<()>,
     /// The daemon's decision on what a conversation may receive of a project (`visible.rs`); none: nothing is restricted.
@@ -157,11 +159,13 @@ impl Engine {
     pub fn new(agent: Arc<Agent>, dir: impl Into<PathBuf>, profiles: ProfileLookup, definitions: DefinitionLookup) -> Arc<Self> {
         let dir: PathBuf = dir.into();
         let compare_dir = dir.parent().map_or_else(|| dir.join("comparisons"), |p| p.join("comparisons"));
+        let sets_dir = dir.parent().map_or_else(|| dir.join("evalsets"), |p| p.join("evalsets"));
         let engine = Arc::new_cyclic(|me| Self {
             me: me.clone(),
             comparisons: Mutex::new(HashMap::new()),
             compare_store: super::compare::CompareStore::new(compare_dir),
             compare_lock: tokio::sync::Mutex::new(()),
+            evalsets: super::evalset::EvalSets::new(sets_dir),
             content: Mutex::new(None),
             join_lock: tokio::sync::Mutex::new(()),
             push_lock: tokio::sync::Mutex::new(()),
