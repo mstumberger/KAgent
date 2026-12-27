@@ -89,7 +89,7 @@ async fn prepare(api: &AgentApi, token: &TokenView, raw: RawCall) -> AgentResult
     }
     let privilege = api.settings.read().unwrap().privilege_method();
     let preview = api.agent.preview_for_agent(&call, privilege).await;
-    let asks = x.full_asks.then(|| x.ask_reason.clone()).flatten();
+    let asks = x.full_asks.then(|| x.ask_reason.clone()).flatten().or_else(|| x.danger.clone());
     Ok(PCall { id: call.id, tool: raw.tool, input: a.input, summary: x.summary.clone(), risk: x.risk, destructive: x.destructive, privileged: x.privileged, preview, asks })
 }
 
@@ -99,7 +99,7 @@ fn card_preview(calls: &[PCall]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
-/// The card's reason: what of it asks every time in the chat too (an install), then that an outside agent asks.
+/// The card's reason: what of it asks every time in the chat too (an install, what it deletes), then that an outside agent asks.
 fn card_reason(calls: &[PCall]) -> String {
     const AGENT: &str = "an outside agent asks: whatever it proposes asks you, in every permission mode, and nothing is remembered";
     let asks: Vec<&str> = calls.iter().filter_map(|c| c.asks.as_deref()).collect();

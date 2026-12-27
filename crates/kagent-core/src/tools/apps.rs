@@ -133,7 +133,7 @@ impl Tool for Windows {
         match action {
             "list" => a.as_read_only(),
             // Closing a window can lose unsaved work.
-            "close" => a.destructive(),
+            "close" => a.destructive(format!("closes the window '{}': unsaved work in it can be lost", s(input, "window"))),
             _ => a,
         }
     }

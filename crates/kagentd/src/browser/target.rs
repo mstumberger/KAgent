@@ -134,7 +134,8 @@ pub fn gated(mut a: CallAssessment, g: Gate) -> CallAssessment {
         // gate asks in every mode and takes no remembered rule and no override.
         Gate::Always => {
             a.always_ask = true;
-            a.destructive()
+            let what = a.summary.clone();
+            a.destructive(format!("acts in your own signed-in browser page: {what}"))
         }
         Gate::Refused => {
             a.needs_approval = false;
