@@ -396,7 +396,8 @@ One schedule per definition, stored in the tasks module (`automations.md`) so it
 - The task: id `task_wf_<name>`, kind `workflow`, title `Workflow: <name>`, `what` the goal, `workflow {name, project}`, `schedule` in words or cron
   (the same parser), `enabled`. It is not an agent task: no model turn, it does not count against `tasks.maxConcurrent`; `onApproval`, `session`
   and `timeoutMin` do not apply.
-- `PUT {schedule, goal, project, enabled?}`: `schedule` required (a to-do makes no sense here), `goal` 1..8000 characters, `project` a folder the
+- `PUT {schedule, goal, project, enabled?, policy?}` (`policy`: `automations.md` section 10, left out = kept; a time that does not start a run is
+  kept as a decision and shown on the card): `schedule` required (a to-do makes no sense here), `goal` 1..8000 characters, `project` a folder the
   attach check accepts (`sidebar.md` section 3). The definition must exist and be valid. 201 the first time, 200 after. `GET` answers
   `{schedule: null}` or `{schedule: {id, enabled, scheduleText, goal, project, nextRun, runs: [{at, status, result, runId, runState}]}}`
   with the last 5 runs; `runState` is the run's state now (a link to the run on the Runs view). `DELETE` removes it. On the Tasks page a
