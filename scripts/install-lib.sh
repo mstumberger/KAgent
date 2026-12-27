@@ -1,5 +1,5 @@
 # The parts of scripts/install.sh (docs/specs/install.md), sourced by it and never run alone. The functions read the variables that
-# install.sh sets: root, unit, unitdir, bindir, lockfile, state, marker, port, cfg, force, id, rel, was_running, was_enabled.
+# install.sh sets: root, unit, gw_unit, unitdir, bindir, lockfile, state, marker, port, cfg, force, id, rel, was_running, was_enabled.
 
 say() { echo "$*"; }
 die() { echo "refused: $*" >&2; exit 1; }
@@ -86,11 +86,11 @@ mkd() {
 # The paths a switch or the menu script can change. A record (`.txn` during a switch, `original` after the first good one) holds, for
 # each, a copy (`.file`, mode and times kept), the target of a link (`.link`) or that there was none (`.none`); the state file the same
 # way; and whether the service was running and enabled (`flags`). A record is made in `.txn.new` and becomes `.txn` by one rename.
-labels="unit bin-kagentd bin-kagent bin-kagent-window app-kagent app-kagent-talk app-kagent-window icon-kagent runner-kagent"
+labels="unit gateway-unit bin-kagentd bin-kagent bin-kagent-window app-kagent app-kagent-talk app-kagent-window icon-kagent runner-kagent"
 path_of() {
   local a="$HOME/.local/share/applications"
   case "$1" in
-    unit) echo "$unit" ;; bin-kagentd) echo "$bindir/kagentd" ;; bin-kagent) echo "$bindir/kagent" ;; bin-kagent-window) echo "$bindir/kagent-window" ;;
+    unit) echo "$unit" ;; gateway-unit) echo "$gw_unit" ;; bin-kagentd) echo "$bindir/kagentd" ;; bin-kagent) echo "$bindir/kagent" ;; bin-kagent-window) echo "$bindir/kagent-window" ;;
     app-kagent) echo "$a/kagent.desktop" ;; app-kagent-talk) echo "$a/kagent-talk.desktop" ;; app-kagent-window) echo "$a/kagent-window.desktop" ;;
     icon-kagent) echo "$HOME/.local/share/icons/hicolor/512x512/apps/kagent.png" ;; runner-kagent) echo "$HOME/.local/share/krunner/dbusplugins/kagent.desktop" ;;
   esac
@@ -103,9 +103,9 @@ snap_into() {
     if [ -L "$p" ]; then readlink -- "$p" > "$d/$l.link"; elif [ -f "$p" ]; then cp -p -- "$p" "$d/$l.file"; else : > "$d/$l.none"; fi
   done
   if [ -f "$state" ]; then cp -p -- "$state" "$d/state.file"; else : > "$d/state.none"; fi
-  printf 'active=%s\nenabled=%s\n' "$was_running" "$was_enabled" > "$d/flags"
+  printf 'active=%s\nenabled=%s\ngateway_active=%s\ngateway_enabled=%s\n' "$was_running" "$was_enabled" "$gw_was_running" "$gw_was_enabled" > "$d/flags"
 }
-record_ok() { local d="$1" l; [ -f "$d/flags" ] || return 1; for l in $labels state; do [ -f "$d/$l.file" ] || [ -f "$d/$l.link" ] || [ -f "$d/$l.none" ] || return 1; done; }
+record_ok() { local d="$1" l; [ -f "$d/flags" ] || return 1; for l in $labels state; do if [ "$l" = gateway-unit ] && gw_unknown "$d"; then continue; fi; [ -f "$d/$l.file" ] || [ -f "$d/$l.link" ] || [ -f "$d/$l.none" ] || return 1; done; }
 flag_of() { sed -n "s/^$2=//p" "$1/flags" | head -1; }
 drop_record() { # its own files, then the folder; anything else in it stays and is said
   local d="$1" l
@@ -178,6 +178,7 @@ keep_if_yours() {
 }
 restore_path() { # restore_path RECORD LABEL
   local d="$1" l="$2" p t; p="$(path_of "$l")"
+  if [ "$l" = gateway-unit ] && gw_unknown "$d"; then gw_restore_unknown "$d"; return; fi
   if [ -f "$d/$l.file" ]; then
     if [ -f "$p" ] && [ ! -L "$p" ] && cmp -s -- "$d/$l.file" "$p" && [ "$(stat -c %a.%Y -- "$p")" = "$(stat -c %a.%Y -- "$d/$l.file")" ]; then return 0; fi
     keep_if_yours "$d" "$l" || return 1
@@ -210,6 +211,7 @@ try() { # try WORDS COMMAND...: a step of putting back that may fail; the caller
 put_back() {
   local d="$1" nostart="${2:-0}" l ok=1 active enabled none=0
   active="$(flag_of "$d" active)"; enabled="$(flag_of "$d" enabled)"; if [ -f "$d/unit.none" ]; then none=1; fi
+  gw_quiet "$d" "$nostart"
   if [ "$active" != 1 ] || [ "$nostart" = 1 ] || [ "$none" = 1 ]; then if running; then try "stop kagentd.service" sctl stop kagentd.service; fi; fi
   if [ "$none" = 1 ] && [ -f "$unit" ]; then try "disable kagentd.service" sctl disable kagentd.service; fi
   for l in $labels; do try "put back $(path_of "$l")" restore_path "$d" "$l"; done
@@ -219,71 +221,16 @@ put_back() {
     if [ "$enabled" = 1 ] && [ "$nostart" = 0 ]; then try "enable kagentd.service" sctl enable kagentd.service; else try "disable kagentd.service" sctl disable kagentd.service; fi
     if [ "$active" = 1 ] && [ "$nostart" = 0 ]; then try "restart kagentd.service" sctl restart kagentd.service; fi
   fi
+  gw_back "$d" "$nostart"
   [ "$ok" = 1 ]
 }
-
-# ------------------------------------------------------------------------------------------------------ the unit
-# The owner's ExecStart keeps its prefix and its arguments; only the program moves. What cannot be kept exactly is refused.
-check_unit() {
-  local n line v re='^([-@:+!]*)([^[:space:]"\\]+)([[:space:]].*)?$'
-  exec_pre=""; exec_rest=" serve"
-  if [ -L "$unit" ]; then die "$unit is a symlink: the script will not write through it. Make it a plain file, then run again."; fi
-  if [ -e "$unit" ]; then
-    [ -f "$unit" ] || die "$unit is not a file"
-    if grep -q '\\$' "$unit"; then die "$unit has a line continued with a backslash: the script cannot keep such a line exactly. Join it by hand, then run again."; fi
-    n="$(awk '/^[[:space:]]*ExecStart[[:space:]]*=/ { c++ } END { print c + 0 }' "$unit")"
-    [ "$n" = 1 ] || die "$unit does not have exactly one ExecStart= line ($n): edit it by hand"
-    if grep -Eq '^[[:space:]]+(ExecStart|WorkingDirectory)|^(ExecStart|WorkingDirectory)[[:space:]]+=' "$unit"; then die "$unit writes ExecStart or WorkingDirectory with spaces around it: write it as ExecStart=..., then run again"; fi
-    line="$(grep '^ExecStart=' "$unit")"; v="${line#ExecStart=}"
-    case "$v" in *"'"*) die "$unit: ExecStart= holds a quote: the script cannot keep it exactly. Edit it by hand." ;; esac
-    [[ "$v" =~ $re ]] || die "$unit: ExecStart= is empty or quoted ($v): the script cannot keep it exactly. Edit it by hand."
-    exec_pre="${BASH_REMATCH[1]}"; exec_rest="${BASH_REMATCH[3]}"
-    [ "$(basename -- "${BASH_REMATCH[2]}")" = kagentd ] || die "$unit starts ${BASH_REMATCH[2]}, not kagentd: the script will not replace another program"
-  fi
-  if [ -d "$unit.d" ] && grep -Eqs '^[[:space:]]*(ExecStart|WorkingDirectory)[[:space:]]*=' "$unit.d"/*.conf; then die "a drop-in in $unit.d sets ExecStart= or WorkingDirectory=: it would override the switch. Remove that line first."; fi
-}
-unit_text() {
-  local line
-  if [ -f "$unit" ]; then
-    while IFS= read -r line || [ -n "$line" ]; do
-      case "$line" in
-        ExecStart=*) printf 'ExecStart=%s%s/bin/kagentd%s\n' "$exec_pre" "$rel" "$exec_rest" ;;
-        WorkingDirectory=*) printf 'WorkingDirectory=%s\n' "$rel" ;;
-        *) printf '%s\n' "$line" ;;
-      esac
-    done < "$unit"
-  else
-    cat <<UNIT
-# Managed by kagentd (settings.startup.autostart). The ExecStart and WorkingDirectory lines follow the binary; the rest is yours.
-[Unit]
-Description=KAgent system agent daemon
-After=graphical-session.target pipewire.service
-PartOf=graphical-session.target
-
-[Service]
-WorkingDirectory=$rel
-ExecStart=$rel/bin/kagentd serve
-Restart=on-failure
-RestartSec=3
-MemoryHigh=1G
-MemoryMax=4G
-CPUWeight=80
-TasksMax=4096
-
-[Install]
-WantedBy=graphical-session.target
-UNIT
-  fi
-}
-# The program a saved unit starts (the owner's original), or nothing.
-program_of() { sed -n 's/^ExecStart=[-@:+!]*\([^[:space:]]*\).*/\1/p' "$1" | head -1; }
 
 # ------------------------------------------------------------------------------------------------------ releases and their lists
 # The list of a release: one line per file or folder ("F path" or "D path"), written BEFORE the release is moved into place. It is
 # the only thing that is removed of a release; a file that is not on it, or reached through a link, stays and is said.
 in_use() {
   local n
-  if grep -qs -- "/releases/$1/" "$unit"; then return 0; fi
+  if grep -qs -- "/releases/$1/" "$unit" "$gw_unit"; then return 0; fi
   for n in kagentd kagent kagent-window; do case "$(readlink -- "$bindir/$n" 2>/dev/null)" in "$root/releases/$1/"*) return 0 ;; esac; done
   return 1
 }
@@ -308,8 +255,8 @@ remove_release() {
 }
 tree_sum() { if [ -d "$1" ]; then (cd "$1" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) | sha256sum | cut -d' ' -f1; else echo none; fi; }
 file_sum() { if [ -f "$1" ]; then sha256sum "$1" | cut -d' ' -f1; else echo none; fi; }
-# One number for what a release holds: the programs, the web files, the skills, the agent skill (and the window program when given).
-content_of() { { echo "kagentd $(file_sum "$1")"; echo "kagent $(file_sum "$2")"; echo "web $(tree_sum "$3")"; echo "skills $(tree_sum "$4")"; echo "skill $(file_sum "$5")"; echo "window $(file_sum "${6:-/nonexistent}")"; } | sha256sum | cut -d' ' -f1; }
+# One number for what a release holds: the programs, the web files, the skills, the agent skill, the window program (or "") and the Gateway.
+content_of() { { echo "kagentd $(file_sum "$1")"; echo "kagent $(file_sum "$2")"; echo "web $(tree_sum "$3")"; echo "skills $(tree_sum "$4")"; echo "skill $(file_sum "$5")"; echo "window $(file_sum "${6:-/nonexistent}")"; echo "gateway $(file_sum "$7")"; } | sha256sum | cut -d' ' -f1; }
 make_list() { (cd "$1" && find . -mindepth 1 \( -type d -printf 'D %P\n' -o -printf 'F %P\n' \) | sort); }
 
 # ------------------------------------------------------------------------------------------------------ the daemon, asked

@@ -27,6 +27,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 . "$(dirname "$0")/install-lib.sh"
+. "$(dirname "$0")/install-units.sh"
 
 [ "$(id -u)" != 0 ] || die "run it as yourself: this script puts files in your home, never in the system"
 [ -n "${HOME:-}" ] || die "HOME is not set"
@@ -34,7 +35,7 @@ done
 root="${KAGENT_INSTALL_ROOT:-$HOME/.local/lib/kagent}"; root="${root%/}"
 bindir="$HOME/.local/bin"
 unitdir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"; unitdir="${unitdir%/}"
-unit="$unitdir/kagentd.service"
+unit="$unitdir/kagentd.service"; gw_unit="$unitdir/kagent-gateway.service"
 lockfile="${XDG_STATE_HOME:-$HOME/.local/state}/kagent-install.lock"
 port="${KAGENT_PORT:-7878}"
 wait_s="${KAGENT_INSTALL_WAIT:-20}"
@@ -117,7 +118,7 @@ if [ "$uninstall" = 1 ]; then
   if [ "$dry" = 1 ]; then
     if [ -d "$root/.txn" ]; then say "would: put back the switch of a cut-off run (its record $root/.txn)"; fi
     if [ -d "$root/original" ]; then
-      say "would: stop kagentd.service, put back the unit, the links and the menu entries as they were before the first install ($root/original)"
+      say "would: stop kagentd.service and kagent-gateway.service, put back the unit, the links and the menu entries as they were before the first install ($root/original)"
       say "would: enable or disable and start or leave stopped kagentd.service, as it was then"
     else say "would: leave the unit, the links, the menu and the service alone (this script never switched them)"; fi
     say "would: remove each release by its list"
@@ -153,16 +154,18 @@ if [ "$uninstall" = 1 ]; then
   for d in "$root/releases" "$root/manifest"; do if [ -d "$d" ]; then rmd "$d" 2>/dev/null || say "left in place: $d"; fi; done
   if [ -z "$(ls -A "$root" | grep -vx '.kagent-install')" ]; then rmf "$marker"; rmdir -- "$root"; else say "left in place (not made by this install): $root"; fi
   rmf "$lockfile"
-  say "Left as it is: config, data, the token files."
+  say "Left as it is: config, data, the token files. Of remote access: $cfg/gateway/, gateway-key.json and remote-devices.json stay too."
+  say "While KAgent runs, Settings -> Remote access -> Revoke the Gateway key makes that key worthless."
   exit 0
 fi
 
 # ------------------------------------------------------------------------------------------------------ checks (nothing is changed)
 validate_root
 cd "$repo"
-kd="$repo/target/release/kagentd"; kc="$repo/target/release/kagent"; web="$repo/web/dist"
+kd="$repo/target/release/kagentd"; kc="$repo/target/release/kagent"; kg="$repo/target/release/kagent-gateway"; web="$repo/web/dist"
 [ -x "$kd" ] || die "$kd is missing: build it (cargo build --release -p kagentd) and run this again"
 [ -x "$kc" ] || die "$kc is missing: build it (cargo build --release -p kagentd) and run this again"
+[ -x "$kg" ] || die "$kg is missing: build it (cargo build --release -p kagent-gateway) and run this again"
 [ -f "$web/index.html" ] || die "$web/index.html is missing: build the web files (pnpm build in web/) and run this again"
 command -v python3 >/dev/null 2>&1 || die "python3 is needed: it reads KAgent's answers"
 git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || die "$repo is not a git checkout: the parts can only be matched to a commit there"
@@ -173,7 +176,7 @@ version_ok() {
   local v; v="$("$1" --version 2>&1)" || die "$1 does not run (--version failed)"
   case "$v" in *" commit $id clean"*) ;; *" commit "*" dirty"*) die "$1 was built from uncommitted changes ($v): commit, build again, then install (deploys go from version control)" ;; *" commit "*) die "$1 was built from another commit than $id ($v): build again" ;; *) die "$1 does not name its commit ($v): it is an old build, build again" ;; esac
 }
-version_ok "$kd"; version_ok "$kc"
+version_ok "$kd"; version_ok "$kc"; version_ok "$kg"
 [ -f "$web/build.json" ] || die "$web/build.json is missing: the web files were built without the stamp, build them again (pnpm build in web/)"
 grep -q "\"commit\": *\"$id\"" "$web/build.json" || die "the web files were built from another commit than $id: build them again"
 grep -q '"dirty": *false' "$web/build.json" || die "the web files were built from uncommitted changes: commit, build them again, then install"
@@ -195,7 +198,7 @@ if [ -n "$(find "$web" "$repo/skills" -name '*
 *' -print -quit 2>/dev/null)" ]; then die "a file name with a line break in web/dist or skills"; fi
 rel="$root/releases/$id"
 [[ "$rel" =~ ^/[A-Za-z0-9_./+-]+$ ]] || die "the release path has characters a unit file cannot carry safely: $rel"
-content="$(content_of "$kd" "$kc" "$web" "$repo/skills" "$skill" "$window")"
+content="$(content_of "$kd" "$kc" "$web" "$repo/skills" "$skill" "$window" "$kg")"
 check_links() {
   local l
   for l in kagentd kagent; do
@@ -207,13 +210,13 @@ check_release() {
   reuse=0
   if [ -e "$rel" ] && [ -f "$root/manifest/$id.list" ]; then
     [ -f "$rel/.kagent-release" ] || die "$rel exists and was not made by this script"
-    [ "$(content_of "$rel/bin/kagentd" "$rel/bin/kagent" "$rel/web/dist" "$rel/skills" "$rel/integrations/kagent-for-agents/SKILL.md" "$([ -n "$window" ] && echo "$rel/bin/kagent-window")")" = "$content" ] || die "$rel exists with other contents than this build (a different build of the same commit): remove it with --uninstall, or build again"
+    [ "$(content_of "$rel/bin/kagentd" "$rel/bin/kagent" "$rel/web/dist" "$rel/skills" "$rel/integrations/kagent-for-agents/SKILL.md" "$([ -n "$window" ] && echo "$rel/bin/kagent-window")" "$rel/bin/kagent-gateway")" = "$content" ] || die "$rel exists with other contents than this build (a different build of the same commit): remove it with --uninstall, or build again"
     [ "$(make_list "$rel")" = "$(cat "$root/manifest/$id.list")" ] || die "$rel holds files that are not in its list: something changed it"
     reuse=1
   elif [ -e "$rel" ] && [ ! -f "$rel/.kagent-release" ]; then die "$rel exists and was not made by this script"
   fi
 }
-check_unit; check_links; check_paths; check_release
+check_unit; check_gateway_unit; check_links; check_paths; check_release
 if [ -d "$root/original.gone" ]; then die "an uninstall was cut off: finish it first with $repo/scripts/install.sh --uninstall"; fi
 
 # ------------------------------------------------------------------------------------------------------ the plan
@@ -224,9 +227,10 @@ if [ "$dry" = 1 ]; then
   if [ "$was_running" = 1 ] && [ "$restart" != 1 ]; then
     say "would: stop here: kagentd is running, so nothing is switched without --restart"
   else
-    say "would: record the unit, the links, the menu entries and the service in $root/.txn (and save your unit once as $root/original at the first good switch)"
+    say "would: record the units, the links, the menu entries and the service in $root/.txn (and save your unit once as $root/original at the first good switch)"
     say "would: link $bindir/kagentd and $bindir/kagent into $rel/bin"
     say "would: write $unit (ExecStart=$exec_pre$rel/bin/kagentd$exec_rest)"
+    say "would: write $gw_unit (the Gateway of remote access; it is never enabled or started here, and restarted only when it runs)"
     say "would: systemctl --user daemon-reload, then $( if [ "$was_running" = 1 ]; then echo restart; else echo 'enable and start'; fi ) kagentd.service, then wait up to ${wait_s}s for the process of the unit to hold port $port and report commit $id; if not, put everything back"
     say "would: menu entries through scripts/desktop-integrate.sh"
     say "would: remove releases other than the current and the previous (by their lists)"
@@ -267,9 +271,11 @@ txn=1
 take_lock
 recover
 # The checks again, on what the recovery left.
-check_unit; check_links; check_paths; check_release
+check_unit; check_gateway_unit; check_links; check_paths; check_release
 was_running=0; if running; then was_running=1; fi
 was_enabled=0; if enabled; then was_enabled=1; fi
+gw_was_running=0; if gw_running; then gw_was_running=1; fi
+gw_was_enabled=0; if gw_enabled; then gw_was_enabled=1; fi
 prev="$(value current)"; if [ "$prev" = "$id" ]; then prev="$(value previous)"; fi
 if [ "$was_running" = 1 ] && [ "$restart" = 1 ]; then idle_check "Switching restarts it."; fi
 say "Installing commit $id from $repo into $rel"
@@ -289,7 +295,7 @@ else
   point "copy"
   staged="$root/releases/.stage-$id"
   mkdir -p "$staged/bin" "$staged/web" "$staged/integrations/kagent-for-agents"
-  cp -p -- "$kd" "$staged/bin/kagentd"; cp -p -- "$kc" "$staged/bin/kagent"
+  cp -p -- "$kd" "$staged/bin/kagentd"; cp -p -- "$kc" "$staged/bin/kagent"; cp -p -- "$kg" "$staged/bin/kagent-gateway"
   if [ -n "$window" ]; then cp -p -- "$window" "$staged/bin/kagent-window"; fi
   cp -rP -- "$web" "$staged/web/dist"
   if [ -d "$repo/skills" ]; then cp -rP -- "$repo/skills" "$staged/skills"; fi
@@ -297,11 +303,11 @@ else
   echo "kagent-release 1" > "$staged/.kagent-release"
   printf '{"commit":"%s","content":"%s","apiVersion":%s}\n' "$(git -C "$repo" rev-parse HEAD)" "$content" "$api" > "$staged/install.json"
   chmod -R go-w -- "$staged"
-  for prog in kagentd kagent; do
+  for prog in kagentd kagent kagent-gateway; do
     v="$("$staged/bin/$prog" --version 2>&1)" || die "the copy $staged/bin/$prog does not run"
     case "$v" in *" commit $id clean"*) ;; *) die "the copy $staged/bin/$prog names another build than the checkout ($v): nothing was switched" ;; esac
   done
-  [ "$(content_of "$staged/bin/kagentd" "$staged/bin/kagent" "$staged/web/dist" "$staged/skills" "$staged/integrations/kagent-for-agents/SKILL.md" "$([ -n "$window" ] && echo "$staged/bin/kagent-window")")" = "$content" ] || die "the copy differs from the build (a file changed while it was copied): run again"
+  [ "$(content_of "$staged/bin/kagentd" "$staged/bin/kagent" "$staged/web/dist" "$staged/skills" "$staged/integrations/kagent-for-agents/SKILL.md" "$([ -n "$window" ] && echo "$staged/bin/kagent-window")" "$staged/bin/kagent-gateway")" = "$content" ] || die "the copy differs from the build (a file changed while it was copied): run again"
   point "the list"
   put "$root/manifest/$id.list" < <(make_list "$staged"); made_list=1
   point "move the release into place"
@@ -334,11 +340,14 @@ say "do: record the current release $id (previous: ${prev:-none})"
 point "the state"; put "$state" < <(printf 'current=%s\nprevious=%s\n' "$id" "$prev")
 say "do: write $unit (ExecStart=$exec_pre$rel/bin/kagentd$exec_rest)"
 point "the unit"; put "$root/.txn/unit.wrote-file" < <(unit_text); cp_put "$root/.txn/unit.wrote-file" "$unit"
+if [ -e "$gw_unit" ]; then say "do: write $gw_unit (the Gateway of remote access: enabled or not, running or not, as it is)"; else say "do: write $gw_unit (the Gateway of remote access: neither enabled nor started)"; fi
+point "the Gateway unit"; put "$root/.txn/gateway-unit.wrote-file" < <(gateway_unit_text); cp_put "$root/.txn/gateway-unit.wrote-file" "$gw_unit"
 point "daemon-reload"; sctl daemon-reload
 if [ "$was_running" = 1 ]; then say "do: restart kagentd.service"; point "restart"; sctl restart kagentd.service
 else say "do: enable and start kagentd.service"; point "enable"; sctl enable kagentd.service; point "start"; sctl start kagentd.service; fi
 wait_for_answer || die "kagentd did not come up as commit $id (the process of the unit must hold port $port and report that commit) within ${wait_s}s"
 say "kagentd answers on port $port as commit $id."
+if [ "$gw_was_running" = 1 ]; then say "do: restart kagent-gateway.service (it was running)"; point "restart the Gateway"; sctl restart kagent-gateway.service; fi
 # the switch is done: the record becomes the saved original (the first time) or goes
 point "commit"
 save_wrote

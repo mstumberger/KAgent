@@ -600,7 +600,7 @@ Records that exist gain, only when a device is behind them: `toolCall`, `change`
 `scripts/install.sh` (ticket 03 amends `install.md` sections 2 to 5 with this):
 
 - The release gets `bin/kagent-gateway`, with the same commit stamp and checks as `bin/kagentd` (`kagent-gateway --version`). The only commands are `kagent-gateway run`, `--version`, `--help`; it takes no setting, address or key as an argument.
-- The user unit `$XDG_CONFIG_HOME/systemd/user/kagent-gateway.service` is written and left **disabled and stopped**. An update restarts it only when it was running, with the daemon. It is part of the record of a switch and is put back like the daemon's unit. There is no link in `~/.local/bin` and no container.
+- The user unit `$XDG_CONFIG_HOME/systemd/user/kagent-gateway.service` is written and left **disabled and stopped**. An update restarts it only when it was running, with the daemon. It is part of the record of a switch and is put back like the daemon's unit; an update changes its `ExecStart=` line and keeps every other. A unit that does not have the one line `ExecStart=<folder>/kagent-gateway run` is refused. There is no link in `~/.local/bin` and no container.
 
 ```
 [Unit]

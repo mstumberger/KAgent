@@ -24,19 +24,20 @@ scripts/install.sh --uninstall [--dry-run] [--force]                            
 - `--with-window`: also copy `window/target/release/kagent-window`. The window program has no stamp of its commit (it is a separate
   workspace), so it is never installed without this flag.
 
-The script is `scripts/install.sh` (the flow) and `scripts/install-lib.sh` (the guards, the records, the unit, the questions to the daemon).
+The script is `scripts/install.sh` (the flow) and `scripts/install-lib.sh` (the guards, the records, the questions to the daemon), with `scripts/install-units.sh` (the two units).
 It needs `python3` (it reads the daemon's answers as JSON).
 
 ## 2. What it puts where
 
 | What | Where |
 |---|---|
-| a release | `$KAGENT_INSTALL_ROOT` (default `~/.local/lib/kagent`)`/releases/<id>/`: `bin/kagentd`, `bin/kagent`, `web/dist/` (with `build.json`), `skills/`, `integrations/kagent-for-agents/SKILL.md`, `install.json`, `.kagent-release` (its marker); not writable by group or others |
+| a release | `$KAGENT_INSTALL_ROOT` (default `~/.local/lib/kagent`)`/releases/<id>/`: `bin/kagentd`, `bin/kagent`, `bin/kagent-gateway`, `web/dist/` (with `build.json`), `skills/`, `integrations/kagent-for-agents/SKILL.md`, `install.json`, `.kagent-release` (its marker); not writable by group or others |
 | its list | `<root>/manifest/<id>.list`: one line per file and folder the release holds (`F path`, `D path`). Written BEFORE the release is moved into place; the only thing that is ever removed of a release |
 | the commands | `~/.local/bin/kagentd` and `~/.local/bin/kagent`, links into the release's `bin/` (only a link of this install, or none, is replaced; a real file there is a refusal) |
 | the user unit | `$XDG_CONFIG_HOME/systemd/user/kagentd.service`: the text of `startup_unit.rs` (limits included) for a new one; an existing one keeps every line, and its `ExecStart=` keeps its prefix and its arguments: only the program becomes `<release>/bin/kagentd`; `WorkingDirectory=` becomes the release |
+| the Gateway's unit | `$XDG_CONFIG_HOME/systemd/user/kagent-gateway.service` (remote access, `remote.md` section 14): written at a switch, **never enabled and never started by this script**; an existing one keeps every line but `ExecStart=`. No link in `~/.local/bin` |
 | the switch's record | `<root>/.txn/` while a switch runs (section 4a) |
-| the owner's things before the first install | `<root>/original/`: the record of the first good switch, kept: the unit, the two links, the menu entries (`kagent.desktop`, `kagent-talk.desktop`, `kagent-window.desktop`, the icon, the KRunner file, the `kagent-window` link) as they were, and whether the service was running and enabled. Never replaced; `--uninstall` puts all of it back |
+| the owner's things before the first install | `<root>/original/`: the record of the first good switch, kept: the unit, the Gateway's unit, the two links, the menu entries (`kagent.desktop`, `kagent-talk.desktop`, `kagent-window.desktop`, the icon, the KRunner file, the `kagent-window` link) as they were, and whether the service and the Gateway were running and enabled. Never replaced; `--uninstall` puts all of it back |
 | the state | `<root>/state` (`current=`, `previous=`), `<root>/.kagent-install` (the install folder's marker, written before anything else in the folder), `~/.local/state/kagent-install.lock` (`flock`: two runs at once refuse; install and uninstall alike) |
 | the menu entries | through `scripts/desktop-integrate.sh` of the repo (its `kagent-open.sh` and icons stay in the repo; no window program unless `--with-window`) |
 
@@ -63,9 +64,9 @@ into the release instead). The end text of the script says the same.
    `$`), no `.` `..` `//` part, its name is `kagent`, it is not `$HOME` or a parent of it, not a symlink and not reached through one
    (`realpath -m` equals it), and, when it exists and is not empty, it holds this script's marker. Otherwise nothing happens, for install
    and for uninstall alike (`KAGENT_INSTALL_ROOT=$HOME` deletes nothing).
-3. **The parts exist and belong together, the same commit**: `kagentd --version` and `kagent --version` print
+3. **The parts exist and belong together, the same commit**: `kagentd --version`, `kagent --version` and `kagent-gateway --version` print
    `<program> <version> commit <12 characters> <clean|dirty|unknown>` (`build.rs`), `web/dist/build.json` holds `{"commit", "dirty"}`
-   (`web/stamp.mjs`). All three must name HEAD of the checkout and be clean; a binary built before the commit moved, from uncommitted
+   (`web/stamp.mjs`). All four must name HEAD of the checkout and be clean; a binary built before the commit moved, from uncommitted
    changes, or an old build with no stamp is refused with what to do. File times are not used. `skills/` and
    `integrations/kagent-for-agents/` must be committed (they are copied from the tree). **After the copy the copied programs are asked
    again** and the copy's content hash must equal the build's: a copy that names another build is refused and removed.
@@ -77,7 +78,8 @@ into the release instead). The end text of the script says the same.
    a backslash; `ExecStart`/`WorkingDirectory` written with spaces around `=`; an `ExecStart=` that is quoted or holds a quote; one whose
    program is not named `kagentd`; or a drop-in (`kagentd.service.d`) that sets `ExecStart=` or `WorkingDirectory=`: refused (what
    cannot be kept exactly is refused, never changed). A link name taken by something that is not a link of this install, or a menu path
-   that is a folder: refused. Drop-ins with limits only are fine.
+   that is a folder: refused. Drop-ins with limits only are fine. The Gateway's unit: the same refusals, and it must have the one line
+   `ExecStart=<folder>/kagent-gateway run`, with nothing before the program and nothing after `run` (the Gateway takes no setting as an argument).
 8. **A running service and `--restart`** (and every `--uninstall` while the service runs): KAgent is asked whether it is idle, from what
    it already reports, by `python3 -I` reading JSON (never a pattern over text): `GET /api/state` (`running`, `pendingApprovals`),
    `GET /api/runs` (a run in `planning` or `working`: a desk build is a run), `GET /api/self-queue` (`running`), and for each ticket
@@ -96,10 +98,11 @@ then the folder moved to `releases/<id>` by one rename. Nothing the service runs
 - **The service is running and `--restart` is not given**: the script says so ("kagentd is running: switching restarts it, so nothing was
   switched"), keeps the staged release and stops, exit 0. Nothing of the owner's was touched, and no record says otherwise: a later
   `--uninstall` removes only the release and the folder.
-- **Otherwise**: the record of the switch is made (4a); the links, the state and the unit are written, each to a new name moved over the
-  old one (the unit last); `daemon-reload`; `restart` (running) or `enable` and `start`; then, up to 20 seconds, "answers" means: **the
+- **Otherwise**: the record of the switch is made (4a); the links, the state, the unit and the Gateway's unit are written, each to a new name moved over the
+  old one (the units last); `daemon-reload`; `restart` (running) or `enable` and `start`; then, up to 20 seconds, "answers" means: **the
   process of the unit (`MainPID`) holds the port** (looked up in `/proc/net/tcp` and the process's file descriptors) **and the daemon,
-  asked with the token, reports the commit of this release** (`buildCommit`). Any HTTP answer from anyone else does not count.
+  asked with the token, reports the commit of this release** (`buildCommit`). Any HTTP answer from anyone else does not count. Then the
+  Gateway is restarted **when it was running**; when it was stopped it stays stopped.
 - **The commit of the switch**: the record becomes `<root>/original` by one rename (the first good switch) or goes (any later one). Until
   that rename the switch is not done; after it, a failure changes nothing of it.
 - **On any failure or interrupt** before that: everything the record names is put back from it (below), the new release (made by this
@@ -109,9 +112,9 @@ then the folder moved to `releases/<id>` by one rename. Nothing the service runs
 
 ### 4a. Records, and what a killed run leaves
 
-**A record** is a folder with, for each path a switch or the menu script can change (the unit, `~/.local/bin/kagentd`, `kagent` and
+**A record** is a folder with, for each path a switch or the menu script can change (the unit, the Gateway's unit, `~/.local/bin/kagentd`, `kagent` and
 `kagent-window`, the three menu entries, the icon, the KRunner file): a copy with mode and times (`<name>.file`), the target of a link
-(`<name>.link`) or that there was none (`<name>.none`); the same for the state file; and `flags` (`active=`, `enabled=`). It is written in
+(`<name>.link`) or that there was none (`<name>.none`); the same for the state file; and `flags` (`active=`, `enabled=`, `gateway_active=`, `gateway_enabled=`). It is written in
 `<root>/.txn.new` and becomes `<root>/.txn` by ONE rename, before the first change of the switch. So a `.txn` is always whole.
 
 **What the script wrote** is noted too, before it writes it: `<name>.wrote-file` (the unit as written), `<name>.wrote-link` (a link's
@@ -124,6 +127,10 @@ links only when they are links of this install, a menu entry, the icon or the KR
 else stays where it is, with a line); the state likewise; `daemon-reload`; enabled or disabled as then; restarted when it was
 running. Each step is done again by a re-run, so a putting back that was itself killed is finished by the next run. The record is removed
 (its own file names only, then the empty folder) only after every step succeeded; otherwise it stays and the script says so.
+
+**The Gateway in a record.** It is put back as the service is: stopped when it was not running then, disabled when there was no unit, restarted
+when it was running. A record that a script of before the Gateway made says nothing about its unit and is still whole: the unit then goes only
+when `<root>/wrote` or the record notes that this install wrote it, else it is left alone.
 
 **An edit of the owner is never lost.** Before a path is replaced or removed by a putting back (after a kill, or by `--uninstall`), what
 is there is compared with the record and with what the script wrote. When it is neither (the owner changed the unit, a link or a menu
@@ -160,7 +167,8 @@ it is idle (section 3, check 8; `--force` when it cannot be asked). Then the sta
 
 Then every release **by its list** (a file that is not on a list, or that is reached through a link, stays and is said), the records,
 the marker, the install folder when it is empty, and the lock file. It **leaves config and data**: `~/.config/kagent`,
-`~/.local/share/kagent`, the agent token files. A GNOME shortcut that `desktop-integrate.sh` added is not undone (it is in Settings).
+`~/.local/share/kagent`, the agent token files, and of remote access `<config>/gateway/`, `gateway-key.json` and `remote-devices.json`; the
+script says so and names the button that revokes the Gateway key (Settings -> Remote access -> Revoke the Gateway key). A GNOME shortcut that `desktop-integrate.sh` added is not undone (it is in Settings).
 
 **The guards.** Every `rm`, `mv` and write of the script goes through a guard: a path inside the install folder, the unit folder, the links
 folder, the lock's folder, `~/.local/share/applications`, the icon folder or the KRunner folder, never the folder itself, and **the real
@@ -207,11 +215,16 @@ switch goes on) and the owner's link (the run refuses before it writes; the unin
 foreign process on the port, a redirect to another listener and an `http_proxy` listener, each logging every `Authorization` header,
 never see it.
 
+`scripts/test-install-gateway.sh` (sourced after it) adds **the Gateway**: placed with the text of `remote.md` section 14, neither enabled nor
+started; an update leaves a stopped one stopped and restarts a running one once; a failed switch and an uninstall put it back or take it out; a
+record of before the Gateway; a missing build, another commit's build and units that cannot be kept exactly are refused. The suite takes two
+free ports of the system, so two checkouts can run it at once.
+
 **The stop loops.** The script has a test hook (`KAGENT_INSTALL_TEST_STOP=N`, `KAGENT_INSTALL_TEST_HOW=kill|int|fail`) that stops it at
 its N-th changing step by `kill -9`, by SIGINT, or by making that step fail. It counts **only when the `systemctl` on PATH is the test's
 stand-in** (a marker line in it); with any other it does nothing (a case checks that). For each way, the loops stop at step 1, 2, ...
-until a run ends before the stop: `install --restart` over the owner's service (15 steps), a first run without `--restart` (5), and
-`--uninstall` after a good install (16). After each stop (b) `--uninstall` leaves the owner's unit, links, files and service byte for
+until a run ends before the stop: `install --restart` over the owner's service (17 steps), a first run without `--restart` (6), and
+`--uninstall` after a good install (17). After each stop (b) `--uninstall` leaves the owner's unit, links, files and service byte for
 byte as before the first install, and, from the same stop again, (a) a re-run reaches a good end (switched, or staged) and its
 `--uninstall` puts everything back; for `--uninstall`, a re-run of it does. Two checks prove that nothing outside the temporary folder was
 touched: every entry named after kagent in the real systemd user folder, `~/.config/autostart`,
