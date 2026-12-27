@@ -4,8 +4,8 @@
 //  spectrum  circular sound spectrum: mirrored bars with peak hold
 //  wave      layered flowing waveforms
 //  kitt      scanner bar; hal  the red eye
-// Whoever is louder sets the colour: ice = KAgent speaking, green = you. With no audio
-// the visual breathes slowly; prefers-reduced-motion keeps it nearly still.
+// Whoever is louder sets the colour: --ice = KAgent speaking, --orb-you = you (brand.md
+// section 5.1). With no audio the visual breathes slowly; prefers-reduced-motion keeps it nearly still.
 import { useEffect, useRef } from "react";
 import { isIdle, onIdleChange } from "../idle";
 
@@ -30,6 +30,16 @@ const BARS = 72;
 
 function cssVar(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+/** The orb's colours, from the tokens of the skin and theme on the page. */
+function skinColours() {
+  return {
+    ice: cssVar("--ice", "#7cc4ff"),
+    you: cssVar("--orb-you", "#4fd1a5"),
+    bad: cssVar("--bad", "#ff6b7d"),
+    amber: cssVar("--signal", "#ffb547"),
+  };
 }
 
 /** "#7cc4ff" + alpha 0..1 -> rgba(). */
@@ -62,10 +72,12 @@ export default function Orb({ mic, play, state, theme, size = 280 }: Props) {
     let raf = 0;
     let level = 0;
     const t0 = performance.now();
-    const ice = cssVar("--ice", "#7cc4ff");
-    const you = cssVar("--orb-you", "#4fd1a5");
-    const bad = cssVar("--bad", "#ff6b7d");
-    const amber = cssVar("--signal", "#ffb547");
+    // Read again when the skin or the theme changes: a canvas does not follow CSS by itself.
+    let colours = skinColours();
+    const skinWatch = new MutationObserver(() => {
+      colours = skinColours();
+    });
+    skinWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-skin", "data-theme"] });
 
     const loudness = (a: AnalyserNode | null): number => {
       if (!a) return 0;
@@ -81,6 +93,7 @@ export default function Orb({ mic, play, state, theme, size = 280 }: Props) {
       const lu = loudness(mic);
       const la = loudness(play);
       const src = la >= lu ? play : mic;
+      const { ice, you, bad, amber } = colours;
       const color = state === "error" ? bad : state === "muted" ? amber : la >= lu || lu < 0.04 ? ice : you;
       level += (Math.max(lu, la) - level) * 0.2;
 
@@ -266,6 +279,7 @@ export default function Orb({ mic, play, state, theme, size = 280 }: Props) {
     });
     return () => {
       off();
+      skinWatch.disconnect();
       cancelAnimationFrame(raf);
     };
   }, [size]);
